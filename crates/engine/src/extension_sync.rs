@@ -133,20 +133,31 @@ pub fn index_downloads(sources: &[IndexSource]) -> Vec<Download> {
         .collect()
 }
 
-/// The files of the automatic updates that are on the network, at most [`MAX_SYNC_DOWNLOADS`],
-/// and how many more there are. None in safe mode, where nothing is installed.
-pub fn update_downloads(s: &Session) -> (Vec<Download>, usize) {
+/// The automatic updates that are on the network.
+#[derive(Debug, Default)]
+pub struct UpdateDownloads {
+    /// Their files, at most [`MAX_SYNC_DOWNLOADS`] with the refused ones.
+    pub files: Vec<Download>,
+    /// The updates whose address is refused: the entry's id, and why.
+    pub refused: Vec<(String, String)>,
+    /// How many more there are.
+    pub left: usize,
+}
+
+/// The files of the automatic updates that are on the network. None in safe mode, where nothing is installed.
+pub fn update_downloads(s: &Session) -> UpdateDownloads {
     if s.extensions().safe_mode {
-        return (Vec::new(), 0);
+        return UpdateDownloads::default();
     }
     let wanted: Vec<Update> = updates(s.extensions()).into_iter().filter(|u| u.automatic && u.network).collect();
-    let found = wanted
-        .iter()
-        .take(MAX_SYNC_DOWNLOADS)
-        .filter_map(|u| install_download(s, &u.id, Some(&u.version)).ok().flatten())
-        .map(|d| Download { purpose: Purpose::Update, ..d })
-        .collect();
-    (found, wanted.len().saturating_sub(MAX_SYNC_DOWNLOADS))
+    let mut out = UpdateDownloads { left: wanted.len().saturating_sub(MAX_SYNC_DOWNLOADS), ..UpdateDownloads::default() };
+    for u in wanted.iter().take(MAX_SYNC_DOWNLOADS) {
+        match install_download(s, &u.id, Some(&u.version)) {
+            Ok(file) => out.files.extend(file.map(|d| Download { purpose: Purpose::Update, ..d })),
+            Err(e) => out.refused.push((u.id.clone(), e)),
+        }
+    }
+    out
 }
 
 /// The first entry with `id` (and `version`, when given) in the session's indexes, and its index.
@@ -367,9 +378,12 @@ pub fn sync(s: &mut Session, options: SyncOptions, fetch: &Fetch) -> Result<Valu
 
     let mut left = 0usize;
     if !options.offer_only {
-        let (downloads, more) = update_downloads(s);
-        left = more;
-        for download in downloads {
+        let updates = update_downloads(s);
+        left = updates.left;
+        for (id, error) in updates.refused {
+            note_update(&mut report, &id, Some(error));
+        }
+        for download in updates.files {
             let Some((id, version)) = download.entry.clone() else { continue };
             if work::check().is_err() || !budget.allows(&download) {
                 left = left.saturating_add(1);

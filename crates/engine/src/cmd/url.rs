@@ -3,7 +3,7 @@
 //!
 //! URLs come from other apps and web pages, so they are untrusted. Only the `show` action is
 //! accepted: it opens font files (or finds them already open) and resolves the glyph layers to
-//! show; the shell's `url.show` adds the tabs. A URL never runs another command, writes a file or
+//! show; `url.show` does the same and adds the tabs. A URL never runs another command, writes a file or
 //! loads a module. Parsing is strict and finishes before anything opens, so a malformed URL
 //! changes nothing; within a well-formed URL, a file that cannot be opened and a glyph or layer
 //! the font lacks are skipped with a warning.
@@ -11,10 +11,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use glyphcraft_textlayout::{MAX_ITEMS, Text};
 use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::text_session::{TextSession, glyph_item};
 
 /// The scheme GlyphCraft answers to.
 pub const SCHEME: &str = "glyphcraft";
@@ -32,15 +34,26 @@ const MAX_WARNINGS: usize = 100;
 const MAX_QUOTED: usize = 100;
 
 pub fn specs() -> Vec<CommandSpec> {
-    vec![cmd!(
-        "url.open",
-        "Open URL",
-        [],
-        None,
-        "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} handle a glyphcraft://show/?path=…&glyph=…&production=…&layer=… URL (or the same request as `files`): open each file given by its absolute path unless it is already open, and resolve the glyph layers to show in a new tab of each, in order. `glyph` names a glyph, `production` names it by its production name, `layer` (repeatable) picks a layer of the glyph before it by id; a glyph without `layer` shows its layer of the first master. Values are percent-decoded as UTF-8; `+` stays a plus sign. Only the show action is accepted: any other URL is refused and nothing opens. Files that cannot be opened and glyphs or layers the font lacks are skipped with a warning; the command fails when no file could be opened. The last file's document becomes the active one. Limits: 64 KiB, 64 files, 10,000 glyphs, 64 layers per glyph → {tabs: [{document, title, path, opened, glyphs: [{glyph, layer, master}]}], warnings}",
-        always,
-        open
-    )]
+    vec![
+        cmd!(
+            "url.show",
+            "Show Glyphs in New Tab",
+            [],
+            None,
+            "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} open a glyphcraft://show/ URL as url.open does (files that are already open are not opened again) and add a new Edit View tab to each file's document with the glyph layers it lists, in order; a file the URL opened first gets a tab for each of its display strings. The tab draws in the master of the first layer listed, and a glyph listed in another layer shows that layer. The last file's document ends up active → {tabs: [{document: id, title, path, opened: bool, glyphs: [{glyph, layer, master}], tab: id | null (null: no glyph to show)}], warnings: [string]}",
+            always,
+            show
+        ),
+        cmd!(
+            "url.open",
+            "Open URL",
+            [],
+            None,
+            "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} handle a glyphcraft://show/?path=…&glyph=…&production=…&layer=… URL (or the same request as `files`): open each file given by its absolute path unless it is already open, and resolve the glyph layers to show in a new tab of each, in order. `glyph` names a glyph, `production` names it by its production name, `layer` (repeatable) picks a layer of the glyph before it by id; a glyph without `layer` shows its layer of the first master. Values are percent-decoded as UTF-8; `+` stays a plus sign. Only the show action is accepted: any other URL is refused and nothing opens. Files that cannot be opened and glyphs or layers the font lacks are skipped with a warning; the command fails when no file could be opened. The last file's document becomes the active one. Limits: 64 KiB, 64 files, 10,000 glyphs, 64 layers per glyph → {tabs: [{document, title, path, opened, glyphs: [{glyph, layer, master}]}], warnings}",
+            always,
+            open
+        ),
+    ]
 }
 
 /// What a URL asks for, before any file is touched.
@@ -285,10 +298,76 @@ fn parse_files(p: &Params, files: &[Value]) -> Result<Request> {
 }
 
 fn open(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("url.open", v)?;
+    open_files(s, &Params::new("url.open", v)?)
+}
+
+/// `url.show`: what `url.open` does, then a tab for each file.
+fn show(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("url.show", v)?;
+    let mut reply = open_files(s, &p)?;
+    let last = s.active().map(|d| d.id);
+    let mut warnings = Vec::new();
+    for file in reply.get_mut("tabs").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        let Some(at) = file.get("document").and_then(Value::as_u64).and_then(|id| s.position_of(id)) else { continue };
+        s.set_active(at)?;
+        let title = file.get("title").and_then(Value::as_str).unwrap_or_default().to_string();
+        // A file the URL opened brings back its tabs, before the URL's own tab.
+        if file.get("opened").and_then(Value::as_bool) == Some(true) {
+            warnings.extend(super::display_strings::open_tabs(s)?.1.into_iter().map(|w| format!("{title}: {w}")));
+        }
+        let listed: Vec<Value> = file.get("glyphs").and_then(Value::as_array).cloned().unwrap_or_default();
+        let tab = if listed.is_empty() { None } else { Some(listed_tab(s, &p, &listed, &title, &mut warnings)?) };
+        file.insert("tab".into(), json!(tab));
+    }
+    if let Some(at) = last.and_then(|id| s.position_of(id)) {
+        s.set_active(at)?;
+    }
+    if let Some(all) = reply.get_mut("warnings").and_then(Value::as_array_mut) {
+        let room = MAX_WARNINGS.saturating_sub(all.len());
+        all.extend(warnings.into_iter().take(room).map(Value::String));
+    }
+    Ok(reply)
+}
+
+/// Opens a tab in the active document with the glyph layers `listed`, entries of [`resolve`].
+fn listed_tab(s: &mut Session, p: &Params, listed: &[Value], title: &str, warnings: &mut Vec<String>) -> Result<u64> {
+    let font = s.doc()?.font.clone();
+    let word = |entry: &Value, key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
+    let master = listed.first().and_then(|entry| word(entry, "master"));
+    if listed.len() > MAX_ITEMS {
+        warnings.push(format!("{title}: a tab holds {MAX_ITEMS} glyphs; the others are left out"));
+    }
+    let mut items = Vec::new();
+    let mut layers = Vec::new();
+    for entry in listed.iter().take(MAX_ITEMS) {
+        let (Some(glyph), Some(layer)) = (word(entry, "glyph"), word(entry, "layer")) else { continue };
+        // The tab's master shows its own layer; another one is the item's.
+        layers.push((items.len(), Some(layer).filter(|id| Some(id) != master.as_ref())));
+        items.push(glyph_item(&font, &glyph));
+    }
+    let first = listed.first().and_then(|entry| word(entry, "glyph"));
+    let mut text = Text::new();
+    text.replace(0..0, items).map_err(|e| p.bad(e.to_string()))?;
+    text.set_cursor(0);
+    text.set_current_glyph(first.as_deref());
+    for (at, layer) in layers {
+        text.set_layer(at, layer.as_deref());
+    }
+    let id = s.add_tab(TextSession { text, ..TextSession::default() }, true).map_err(|e| p.bad(e))?;
+    if let Some(master) = master {
+        s.change_tabs(|tabs| {
+            tabs.select_master(&master);
+            Ok(())
+        })?;
+    }
+    Ok(id)
+}
+
+/// Opens the files the parameters `url` or `files` name and resolves their glyph layers.
+fn open_files(s: &mut Session, p: &Params) -> Result<Value> {
     let request = match (p.opt_str("url")?, p.opt_array("files")?) {
         (Some(url), None) => parse_url(url).map_err(|e| p.bad(e))?,
-        (None, Some(files)) => parse_files(&p, files)?,
+        (None, Some(files)) => parse_files(p, files)?,
         _ => return Err(p.bad("give `url` or `files`")),
     };
     if request.files.is_empty() {

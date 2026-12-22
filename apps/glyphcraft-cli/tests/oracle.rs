@@ -5,6 +5,9 @@
 use std::path::PathBuf;
 use std::process::Command;
 
+use glyphcraft_engine::Session;
+use serde_json::{Value, json};
+
 fn cli(args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli")).args(args).env_remove("NO_COLOR").output().unwrap();
     (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
@@ -38,6 +41,8 @@ fn contradictory_or_incomplete_options_are_refused() {
         (vec!["--gftools-bin", "/x"], "for --mode gftools"),
         (vec!["--variable", "--cache", "c"], "applies to the static comparison"),
         (vec!["--report", "html"], "--report needs --output-dir"),
+        (vec!["--report=pdf"], "--report must be json or html"),
+        (vec!["-x"], "unknown oracle option `-x`"),
         (vec!["--report", "pdf"], "--report must be json or html"),
         (vec!["--html-only"], "--html-only runs nothing"),
     ] {
@@ -77,5 +82,29 @@ fn gftools_mode_says_when_gftools_is_missing() {
     let (code, _, stderr) = cli(&["oracle", src.to_str().unwrap(), "--mode", "gftools", "--gftools-bin", missing.to_str().unwrap()]);
     assert_eq!(code, 4, "{stderr}");
     assert!(stderr.contains("gftools not found"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The one readable source has one master, so the stand-in for the reference compiler never runs.
+#[test]
+fn a_variable_run_with_an_unreadable_source_is_a_partial_failure() {
+    let dir = scratch("unreadable");
+    let good = dir.join("Good.glyphcraft");
+    Session::with_document().execute("file.saveAs", &json!({"path": good})).unwrap();
+    let bad = dir.join("Bad.glyphs");
+    std::fs::write(&bad, "not a source").unwrap();
+    let (good, bad) = (good.to_str().unwrap(), bad.to_str().unwrap());
+    let run = |sources: &[&str]| {
+        cli(&[&["oracle"][..], sources, &["--variable", "--json", "--reference-bin", env!("CARGO_BIN_EXE_glyphcraft-cli")]].concat())
+    };
+
+    let (code, stdout, stderr) = run(&[good, bad]);
+    assert_eq!(code, 5, "{stderr}");
+    let doc: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!((&doc["skipped"], &doc["unreadable"]), (&json!([good]), &json!([bad])));
+    assert!(stderr.contains("1 of 2 sources could not be read"), "{stderr}");
+
+    assert_eq!(run(&[good]).0, 0, "a source with one master is skipped");
+    assert_eq!(run(&[bad]).0, 3, "no source could be read");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -7,12 +7,13 @@
 
 use std::collections::HashMap;
 
+use glyphcraft_model::alternates::has_range;
 use glyphcraft_model::{Font, Glyph, Layer, axes};
 
 use crate::designspace::{Designspace, Location, variable_settings};
 use crate::instance::instances_beyond_masters;
 use crate::rules::RangeSet;
-use crate::sources::{has_range, is_inactive, is_outline_layer, own_location, range_box};
+use crate::sources::{is_inactive, is_outline_layer, own_location, range_box};
 use crate::{InterpError, MAX_INSTANCES, MAX_RANGE_SETS, MAX_SOURCES, params};
 
 /// Most problems one call reports.
@@ -30,6 +31,8 @@ pub const VIRTUAL_UNKNOWN_AXIS: &str = "virtual-master-unknown-axis";
 pub const AXIS_WITHOUT_RANGE: &str = "axis-without-range";
 /// An axis mapping that neither rises nor falls.
 pub const MAPPING_IGNORED: &str = "axis-mapping-ignored";
+/// An axis mapping whose internal values fall as the external ones rise.
+pub const MAPPING_FALLS: &str = "axis-mapping-falls";
 /// A variable font cannot start from the origin master.
 pub const ORIGIN_NOT_MINIMAL: &str = "origin-not-minimal";
 /// Every variable font setting disables a master.
@@ -49,13 +52,14 @@ pub const ALTERNATE_SET_INCOMPLETE: &str = "alternate-set-incomplete";
 pub const DUPLICATE_INSTANCE: &str = "duplicate-instance";
 
 /// Every code.
-pub const CODES: [&str; 14] = [
+pub const CODES: [&str; 15] = [
     UNUSABLE,
     SHARED_LOCATION,
     VIRTUAL_SHARES_LOCATION,
     VIRTUAL_UNKNOWN_AXIS,
     AXIS_WITHOUT_RANGE,
     MAPPING_IGNORED,
+    MAPPING_FALLS,
     ORIGIN_NOT_MINIMAL,
     MASTER_NOT_EXPORTED,
     UNKNOWN_DISABLED_MASTER,
@@ -126,7 +130,11 @@ pub fn problems(font: &Font) -> Vec<Problem> {
     match Designspace::new(font) {
         Ok(ds) => {
             axes_without_range(&ds, &mut out);
-            out.extend(ds.warnings().iter().map(|w| Problem::new(MAPPING_IGNORED, sentence(w))));
+            let falling: Vec<(usize, String)> = ds.axes().iter().filter_map(|a| Some((a.font_axis, a.falling_map_warning()?))).collect();
+            out.extend(ds.warnings().iter().map(|w| match falling.iter().find(|(_, warning)| warning == w) {
+                Some((axis, _)) => Problem::new(MAPPING_FALLS, sentence(w)).axis(*axis),
+                None => Problem::new(MAPPING_IGNORED, sentence(w)),
+            }));
             virtual_masters(font, &ds, &mut out);
             origins(font, &mut out);
             settings(font, &mut out);
@@ -220,7 +228,7 @@ fn virtual_masters(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
             out.push(Problem::new(VIRTUAL_SHARES_LOCATION, message).masters(vec![m.index]));
         }
     }
-    for (n, entry) in params::virtual_masters(font).unwrap_or_default().iter().enumerate() {
+    for (n, entry) in params::usable_virtual_masters(font).unwrap_or_default().0.iter().enumerate() {
         for (axis, _) in entry.coordinates.iter().filter(|(name, _)| !font.axes.iter().any(|a| a.name == *name)) {
             let message = format!("Virtual Master {} names the axis {axis}, which the font does not have.", n.saturating_add(1));
             out.push(Problem::new(VIRTUAL_UNKNOWN_AXIS, message));
@@ -317,7 +325,7 @@ fn glyph_layers(font: &Font, ds: &Designspace, out: &mut Vec<Problem>) {
             continue;
         }
         intermediate_layers(ds, g, out);
-        alternate_sets(ds, g, out);
+        alternate_sets(font, ds, g, out);
     }
 }
 
@@ -381,8 +389,9 @@ struct Set<'a> {
     layers: Vec<String>,
 }
 
-/// The alternate sets that lack a layer under a master the glyph draws.
-fn alternate_sets(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
+/// The alternate sets that lack a layer under a master the glyph draws. Masters at other values of
+/// a discrete axis than every layer of the set have no part in it.
+fn alternate_sets(font: &Font, ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
     let mut sets: Vec<Set<'_>> = Vec::new();
     for layer in g.layers.iter().filter(|l| has_range(l) && (l.is_master_layer() || is_outline_layer(l))) {
         if is_inactive(layer) || ds.master(&layer.master).is_none() {
@@ -408,7 +417,10 @@ fn alternate_sets(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
         if out.len() >= MAX_PROBLEMS {
             return;
         }
-        let missing: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some() && !set.masters.contains(&m.id.as_str())).collect();
+        let drawn: Vec<&Location> = ds.masters().iter().filter(|m| set.masters.contains(&m.id.as_str())).map(|m| &m.location).collect();
+        let takes_part = |at: &Location| drawn.is_empty() || drawn.iter().any(|d| crate::regions::same_sub_space(font, &d.0, &at.0));
+        let missing: Vec<_> =
+            ds.masters().iter().filter(|m| g.layer(&m.id).is_some() && !set.masters.contains(&m.id.as_str()) && takes_part(&m.location)).collect();
         if missing.is_empty() {
             continue;
         }
@@ -478,6 +490,23 @@ mod tests {
         assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED], "the export leaves Ultra out, so nothing is extrapolated");
     }
 
+    /// A mapping that falls is told apart from one that is ignored, and names its axis.
+    #[test]
+    fn a_falling_mapping_is_a_problem_of_its_axis() {
+        let mut f = font(&[("Width", "wdth"), ("Weight", "wght")], &[("Light", &[80.0, 100.0]), ("Bold", &[80.0, 50.0]), ("Wide", &[120.0, 100.0])]);
+        f.instances = Arc::new(Vec::new());
+        let map = |f: &mut Font, points: &[(f64, f64)]| {
+            let set = params::set_axis_mappings(&f.info.params, "wght", points).unwrap();
+            Arc::make_mut(&mut f.info).params = set;
+        };
+        map(&mut f, &[(300.0, 100.0), (700.0, 50.0)]);
+        let found = problems(&f);
+        assert_eq!(found.iter().map(|p| (p.code, p.axis)).collect::<Vec<_>>(), [(MAPPING_FALLS, Some(1))], "{found:?}");
+        assert!(CODES.contains(&MAPPING_FALLS) && found[0].message.starts_with("The mapping of axis Weight falls"), "{found:?}");
+        map(&mut f, &[(300.0, 50.0), (700.0, 100.0)]);
+        assert_eq!(codes(&f), [] as [&str; 0]);
+    }
+
     /// Each layer and instance problem appears with what it names and goes when it is mended.
     #[test]
     fn layer_and_instance_problems_appear_and_go() {
@@ -527,6 +556,26 @@ mod tests {
         assert_eq!((found[0].masters.as_slice(), found[0].layers.as_slice()), ([1].as_slice(), ["alt0".to_string()].as_slice()));
         g.layers.push(alternate("m1", "alt1"));
         set(&mut f, &g);
+
+        // The masters at another value of a discrete axis have no part in the set.
+        let mut split = f.clone();
+        Arc::make_mut(&mut split.axes).push(glyphcraft_model::Axis {
+            name: "Italic".into(),
+            tag: "ital".into(),
+            values: vec![0.0, 1.0],
+            ..Default::default()
+        });
+        for m in Arc::make_mut(&mut split.masters) {
+            m.location.push(0.0);
+        }
+        let mut italic = split.masters[0].clone();
+        (italic.id, italic.name, italic.location) = ("it".into(), "Italic".into(), vec![100.0, 1.0]);
+        Arc::make_mut(&mut split.masters).push(italic);
+        let mut with_italic = g.clone();
+        with_italic.layers.push(Layer::new("it", 500.0));
+        with_italic.layers[5].id = "it".into();
+        set(&mut split, &with_italic);
+        assert!(!codes(&split).contains(&ALTERNATE_SET_INCOMPLETE), "{:?}", problems(&split));
 
         Arc::make_mut(&mut f.instances)[1].location = vec![400.0];
         let found = problems(&f);

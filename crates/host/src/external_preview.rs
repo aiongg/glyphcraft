@@ -38,6 +38,8 @@ pub const REFRESH_SECONDS: u32 = 1;
 pub const WAIT_REFRESH_SECONDS: u32 = 2;
 /// The shortest time between two drawings of the tab; edits in between are drawn after it.
 pub const MIN_DRAW_INTERVAL: Duration = Duration::from_millis(250);
+/// How long after a failed start the server is tried again: the computer may have joined a network since.
+pub const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 /// The drawing's heights in pixels, tried in turn until the line fits `preview.render`'s width
 /// limit. The page scales the drawing to the width of the screen.
 const DRAW_HEIGHTS: [f64; 6] = [400.0, 160.0, 64.0, 32.0, 16.0, 8.0];
@@ -68,10 +70,12 @@ pub struct Tab {
 }
 
 impl Tab {
-    /// The active document's text session `tab` (`None`: the default tab), with the features it is shaped with, in
-    /// `master` (`None`: the first). `None` when no document is open or the tab or master cannot be read.
+    /// The active document's text session `tab` (`None`: the showing Edit View tab's, else the default tab), with the
+    /// features it is shaped with, in `master` (`None`: the one the tab draws in, else the first). `None` when no
+    /// document is open or the tab or master cannot be read.
     pub fn read(session: &mut Session, tab: Option<&str>, master: Option<&str>) -> Option<Tab> {
-        let tab = tab.unwrap_or(DEFAULT_TAB);
+        let showing = session.showing_tab().map(|id| id.to_string());
+        let tab = tab.or(showing.as_deref()).unwrap_or(DEFAULT_TAB);
         let (document, title) = session.active().map(|d| (d.id, d.title.clone()))?;
         let mut params = Map::new();
         params.insert("tab".into(), json!(tab));
@@ -197,8 +201,9 @@ pub struct ExternalPreview {
     scope: Scope,
     wake: Wake,
     server: Option<Server<Viewer>>,
-    /// The settings revision a start failed at: no new try until the settings change.
-    failed_at: Option<u64>,
+    /// The settings revision a start failed at, and when: the next try comes when the settings change or after
+    /// [`RETRY_INTERVAL`].
+    failed_at: Option<(u64, Instant)>,
     /// The device lists last handed to the server: trusted, pending, refused.
     devices: (Vec<String>, Vec<String>, Vec<String>),
     /// What the page shows was drawn from, and when.
@@ -216,7 +221,7 @@ impl ExternalPreview {
     /// in the session, hands the server the device lists, and draws the tab `tab` reads when a
     /// trusted device may see it and it changed; `tab` is not called while no device is trusted.
     /// Returns how long until the next call is needed, when a drawing waits for
-    /// [`MIN_DRAW_INTERVAL`].
+    /// [`MIN_DRAW_INTERVAL`] or a start that failed for [`RETRY_INTERVAL`].
     pub fn sync(&mut self, session: &mut Session, tab: impl FnOnce(&mut Session) -> Option<Tab>) -> Option<Duration> {
         if !sharing::enabled(session.settings()) {
             self.close(session);
@@ -224,8 +229,11 @@ impl ExternalPreview {
         }
         if self.server.is_none() {
             let revision = session.settings().revision();
-            if self.failed_at == Some(revision) {
-                return None;
+            if let Some((failed, at)) = self.failed_at
+                && failed == revision
+                && let Some(left) = RETRY_INTERVAL.checked_sub(at.elapsed()).filter(|left| !left.is_zero())
+            {
+                return Some(left);
             }
             match Server::serve(Arc::new(Viewer::new(Arc::clone(&self.wake))), self.scope, Limits::default()) {
                 Ok(server) => {
@@ -239,8 +247,8 @@ impl ExternalPreview {
                     let state = session.sharing_mut();
                     state.address = None;
                     state.problem = Some(problem);
-                    self.failed_at = Some(revision);
-                    return None;
+                    self.failed_at = Some((revision, Instant::now()));
+                    return Some(RETRY_INTERVAL);
                 }
             }
         }
@@ -308,11 +316,18 @@ fn draw(session: &mut Session, tab: Option<&Tab>) -> View {
     if tab.line.is_empty() {
         return say(&tab.title, "The Edit View shows no glyphs.");
     }
+    let mut shown = tab.line.clone();
+    // The page shows the line as Edit View does, whatever the tab's Preview Area is set to.
+    for (key, plain) in [("invert", json!(false)), ("flip", json!(false)), ("blur", json!(0))] {
+        shown.0.entry(key).or_insert(plain);
+    }
     // A master the font no longer has is drawn in the first master, as the tab draws it.
-    let mut lines = vec![tab.line.clone()];
-    let mut first_master = tab.line.clone();
-    if first_master.0.remove("master").is_some() {
-        lines.push(first_master);
+    let first = session.font().ok().and_then(|font| font.masters.first()).map(|m| m.id.clone());
+    let mut lines = vec![shown.clone()];
+    if let Some(first) = first
+        && shown.0.insert("master".into(), json!(first)).is_some()
+    {
+        lines.push(shown);
     }
     let mut problem = String::new();
     for line in &lines {
@@ -422,6 +437,23 @@ mod tests {
         assert!(TcpStream::connect_timeout(&at, Duration::from_secs(2)).is_err());
     }
 
+    /// A start that failed is tried again after a while, without a change of the settings.
+    #[test]
+    fn a_failed_start_is_tried_again_later() {
+        let mut session = Session::with_document();
+        session.execute("settings.set", &json!({"id": "sharing.enableExternalPreview", "value": true})).unwrap();
+        let mut preview = ExternalPreview::new(Scope::ThisComputer, Arc::new(|| {}));
+        let revision = session.settings().revision();
+        preview.failed_at = Some((revision, Instant::now()));
+        let wait = preview.sync(&mut session, |_| None).expect("the host is asked to come back");
+        assert!(wait <= RETRY_INTERVAL && session.sharing().address.is_none(), "{wait:?}");
+
+        preview.failed_at = Some((revision, Instant::now().checked_sub(RETRY_INTERVAL).expect("a computer up for longer")));
+        preview.sync(&mut session, |_| None);
+        assert!(session.sharing().address.is_some());
+        preview.close(&mut session);
+    }
+
     #[test]
     fn the_tab_is_read_with_its_features_and_an_empty_one_is_said_to_be_empty() {
         let mut session = Session::with_document();
@@ -441,5 +473,16 @@ mod tests {
         let line = Tab::read(&mut session, Some("two"), None).unwrap().line.0;
         assert_eq!((&line["glyphs"], &line["features"]), (&json!(["B", "A"]), &json!(["liga"])));
         assert_eq!((&line["script"], &line["language"]), (&json!("latn"), &json!("dflt")));
+
+        // The showing tab is the one a host without tabs of its own shows, as Edit View draws it.
+        session.execute("path.addRectangle", &json!({"glyph": "A", "x": 0, "y": 0, "width": 400, "height": 600})).unwrap();
+        session.execute("view.newTab", &json!({"glyphs": ["A"]})).unwrap();
+        let showing = Tab::read(&mut session, None, None).unwrap();
+        assert_eq!(showing.line.0["glyphs"], json!(["A"]));
+        let plain = draw(&mut session, Some(&showing));
+        assert!(plain.svg.is_some(), "{plain:?}");
+        session.execute("preview.invert", &json!({"on": true})).unwrap();
+        session.execute("preview.flip", &json!({"on": true})).unwrap();
+        assert_eq!(draw(&mut session, Some(&showing)), plain, "the Preview Area's settings are its own");
     }
 }

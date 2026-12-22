@@ -8,7 +8,7 @@
 //! glyph classes, attachment points, mark attachment classes, mark glyph sets and each ligature's
 //! number of carets must be the same in every master.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::rc::Rc;
 
@@ -53,8 +53,15 @@ pub(crate) struct Which {
 }
 
 /// Merges the tables `which` names over `masters`, the default first. A master without a table
-/// takes no part in it.
-pub(crate) fn merge(masters: &[Layout<'_>], axis_count: u16, which: Which) -> Result<Merged> {
+/// takes no part in it. An error comes with the table it is about.
+pub(crate) fn merge(masters: &[Layout<'_>], axis_count: u16, which: Which) -> std::result::Result<Merged, (Tag, TablesError)> {
+    let at = Cell::new(if which.gpos { GPOS } else { GDEF });
+    merge_tables(masters, axis_count, which, &at).map_err(|e| (at.get(), e))
+}
+
+/// [`merge`], with `at` set to the table being merged.
+fn merge_tables(masters: &[Layout<'_>], axis_count: u16, which: Which, at: &Cell<Tag>) -> Result<Merged> {
+    let first = at.get();
     let store = Rc::new(RefCell::new(VariationStoreBuilder::new(axis_count)));
     let default = masters.first().ok_or_else(|| bad("there is no default master"))?.font;
     let names = crate::ttx::glyph_order(default)?;
@@ -64,7 +71,9 @@ pub(crate) fn merge(masters: &[Layout<'_>], axis_count: u16, which: Which) -> Re
         let (ctx, tables) = read_all(masters, GPOS, &names, axis_count, &store, |data| {
             crate::layout_budget::check_gpos(data)?;
             let read = read_fonts::tables::gpos::Gpos::read(FontData::new(data)).map_err(|e| bad(format!("the GPOS table cannot be read: {e}")))?;
-            Ok::<Gpos, TablesError>(read.to_owned_table())
+            let mut table: Gpos = read.to_owned_table();
+            crate::layout_budget::restore_empty_pair_records(&mut table)?;
+            Ok::<Gpos, TablesError>(table)
         })?;
         gpos = Some(merge_gpos(&ctx, 0, &tables)?);
     }
@@ -76,8 +85,10 @@ pub(crate) fn merge(masters: &[Layout<'_>], axis_count: u16, which: Which) -> Re
     };
     let mut gdef = None;
     if which.gdef {
+        at.set(GDEF);
         let (ctx, tables) = read_all(masters, GDEF, &names, axis_count, &store, read_gdef)?;
         gdef = Some(merge_gdef(&ctx, &tables)?);
+        at.set(first);
     }
 
     let builder = std::mem::replace(&mut *store.borrow_mut(), VariationStoreBuilder::new(axis_count));

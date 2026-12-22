@@ -187,16 +187,27 @@ fn summary_json(font: &Font, i: usize, m: &Master) -> Value {
     json!({"index": i, "id": m.id, "name": m.name, "icon": m.icon, "axes": axes_json(font, m)})
 }
 
+/// The colour parameter `name` of `m` gives, as `[r, g, b, a]`.
+fn display_color(m: &Master, name: &str) -> Option<[u8; 4]> {
+    m.params.get(name).and_then(export::master_color).map(|c| [c.r, c.g, c.b, c.a])
+}
+
+/// The colours the outlines of `m` are drawn in with the Select All Layers tool: light, dark.
+pub(super) fn stroke_colors(m: &Master) -> (Option<[u8; 4]>, Option<[u8; 4]>) {
+    (display_color(m, "Master Stroke Color"), display_color(m, "Master Stroke Color Dark"))
+}
+
 /// The colours `m` is displayed in, by the parameters that give them.
 fn display_colors(m: &Master) -> Value {
-    let color = |name: &str| m.params.get(name).and_then(export::master_color).map(|c| json!([c.r, c.g, c.b, c.a]));
+    let color = |name: &str| display_color(m, name);
+    let (stroke, stroke_dark) = stroke_colors(m);
     json!({
         "color": color("Master Color"),
         "colorDark": color("Master Color Dark"),
         "background": color("Master Background Color"),
         "backgroundDark": color("Master Background Color Dark"),
-        "stroke": color("Master Stroke Color"),
-        "strokeDark": color("Master Stroke Color Dark"),
+        "stroke": stroke,
+        "strokeDark": stroke_dark,
     })
 }
 
@@ -696,6 +707,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
     s.edit("Remove Master", |font| {
+        let hints = HintLists::of(font);
         Arc::make_mut(&mut font.masters).retain(|m| !ids.contains(&m.id));
         for gi in 0..font.glyphs.len() {
             let has = font.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| ids.contains(&l.master)));
@@ -726,7 +738,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
         }
         // A new master may get a removed one's id, and must not find its results ignored.
         super::axis_refs::edit_ignored(font, |entry| !entry.get("master").and_then(Plist::as_str).is_some_and(|m| ids.contains(m)));
-        Ok(())
+        hints.follow_main(&p, font)
     })?;
     Ok(json!({"removed": ordered, "warnings": warnings}))
 }
@@ -739,8 +751,9 @@ fn reorder(s: &mut Session, p: &Value) -> Result<Value> {
     let ids: Vec<String> = order.moved.iter().filter_map(|i| font.masters.get(*i)).map(|m| m.id.clone()).collect();
     if order.changes() {
         s.edit("Reorder Masters", |font| {
+            let hints = HintLists::of(font);
             font.masters = Arc::new(order.order.iter().filter_map(|i| font.masters.get(*i).cloned()).collect());
-            Ok(())
+            hints.follow_main(&p, font)
         })?;
     }
     Ok(json!({"master": ids.first(), "masters": ids, "index": order.to, "indices": order.indices()}))

@@ -1354,39 +1354,42 @@ pub(crate) fn minimum_coverage(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         missing.dedup();
         missing
     };
-    let (set_name, missing, missing_names, unchecked) =
-        if let Some(set) = sets.glyph_set(key).or_else(|| sets.glyph_sets.iter().find(|s| s.name.eq_ignore_ascii_case(key))) {
-            (set.name.clone(), unmapped(&mut set.glyphs.iter().filter_map(|g| g.code_point)), Vec::new(), None)
-        } else {
-            let file = match ctx.services.glyph_set_file(key) {
-                Ok(file) => file,
-                Err(e) => {
-                    sink.skip(format!("`{key}` is not the id or name of a built-in glyph set, and as a file: {}", e.reason));
-                    return;
-                }
-            };
-            if file.code_points.is_empty() && file.names.is_empty() {
-                sink.skip(format!("the glyph set file {key} lists no glyph"));
+    let (set_name, missing, missing_names, unchecked) = if let Some(set) =
+        sets.glyph_set(key).or_else(|| sets.glyph_sets.iter().find(|s| s.name.eq_ignore_ascii_case(key)))
+    {
+        (set.name.clone(), unmapped(&mut set.glyphs.iter().filter_map(|g| g.code_point)), Vec::new(), None)
+    } else {
+        let file = match ctx.services.glyph_set_file(key) {
+            Ok(file) => file,
+            Err(e) => {
+                sink.skip(format!("`{key}` is not the id or name of a built-in glyph set, and as a file: {}", e.reason));
                 return;
             }
-            let (mut missing_names, mut unchecked) = (Vec::new(), None);
-            if !file.names.is_empty() {
-                let names = Names::new(&ctx.font);
-                let count = glyph_count(&ctx.font);
-                if ctx.source.is_none() && !(0..count).any(|g| names.get(g).is_some()) {
-                    unchecked = Some(file.names.len());
-                } else {
-                    let has: std::collections::HashSet<String> = (0..count).map(|g| glyph_label(ctx, &names, g)).collect();
-                    missing_names = file.names.iter().filter(|n| !has.contains(*n)).cloned().collect();
-                }
-            }
-            (key.to_string(), unmapped(&mut file.code_points.iter().copied()), missing_names, unchecked)
         };
+        if file.code_points.is_empty() && file.names.is_empty() {
+            sink.skip(format!("the glyph set file {key} lists no glyph"));
+            return;
+        }
+        let (mut missing_names, mut unchecked) = (Vec::new(), None);
+        if !file.names.is_empty() {
+            let names = Names::new(&ctx.font);
+            let count = glyph_count(&ctx.font);
+            if ctx.source.is_none() && names.synthesized {
+                unchecked = Some(file.names.len());
+            } else {
+                let has: std::collections::HashSet<String> = (0..count).map(|g| glyph_label(ctx, &names, g)).collect();
+                missing_names =
+                    file.names.iter().filter(|(listed, exported)| !has.contains(listed) && !has.contains(exported)).map(|(n, _)| n.clone()).collect();
+            }
+        }
+        (key.to_string(), unmapped(&mut file.code_points.iter().copied()), missing_names, unchecked)
+    };
     if !missing.is_empty() {
+        let names = unchecked.map(|n| format!(" Its {n} glyph names cannot be looked for, as the font has none.")).unwrap_or_default();
         sink.push(
             Hit::new(
                 "missing-codepoints",
-                format!("The font does not map {} characters of the glyph set {set_name}: {}.", missing.len(), cp_list(&missing)),
+                format!("The font does not map {} characters of the glyph set {set_name}: {}.{names}", missing.len(), cp_list(&missing)),
             )
             .data("count", missing.len() as f64)
             .place(table_place("cmap")),
@@ -1425,7 +1428,7 @@ pub(crate) fn renders_own_name(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
     };
     let place = || Location { name_id: Some(1), platform: Some(3), ..table_place("name") };
     let request = ShapeRequest { text: family.clone(), ..ShapeRequest::default() };
-    match ctx.services.shape(ctx.bytes, &request) {
+    match ctx.services.shape(ctx.shaper_bytes(), &request) {
         Ok(shaped) => {
             if shaped.iter().any(|g| g.glyph_id == 0) {
                 sink.push(

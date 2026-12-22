@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, MAX_COORDINATE, MAX_GLYPHS};
 use glyphcraft_textlayout::edit_view::item_at;
-use glyphcraft_textlayout::{Charmap, KerningMode, Layout, Text, kerning_master};
+use glyphcraft_textlayout::{Charmap, Direction, KerningMode, Layout, Text, kerning_master};
 use glyphcraft_tools::{Key, Modifiers};
 use serde_json::{Value, json};
 
@@ -16,11 +16,13 @@ use super::edit_view_layout::{apply_layers, chosen_master, item_layer, lay_out_t
 use super::text::tab;
 use super::*;
 use crate::params::Params;
-use crate::shortcuts::Custom;
+use crate::shortcuts::{Custom, Platform};
 use crate::text_session::{SessionTextExt, Step, TextSession, WritingDirection};
 
 /// Where the engine's commands say a shortcut works in text mode.
 const TEXT_MODE: &str = "textMode";
+/// What the ids of the kerning commands start with.
+const KERNING: &str = "kerning.";
 /// Most events one `editView.pointer` call takes.
 const MAX_EVENTS: usize = 1_000;
 /// Most modifier names one event lists.
@@ -33,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Tool Pointer",
             [],
             None,
-            "{tab?: id (default \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (default false: whether the measurement line shows), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while `measurementLine` is set, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
+            "{tab?: id (default: the showing tab's, else \"1\"), events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x: number, y: number, mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"]}], measurementLine?: bool (whether the measurement line shows; default: whether Show Measurement Line is on), master?, width?, layers?, origin? (as editView.layout)} the Text tool's clicks on the tab's text, in order, at points in editView.layout's coordinates: a press puts the cursor at the nearest place (editView.hit's index), a drag after it selects from the press to the pointer, a release ends the drag, Shift with a press extends the selection from its far end; a double-click on a glyph puts the cursor before it, makes it the current glyph and asks to leave text mode. Cmd+Ctrl+Alt with a press or a drag, while the line shows, moves the measurement line to the pointer's height above the baseline of the line under it. A drag keeps its start in the tab between calls → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null (leave text mode), measurementHeight: number | null}",
             has_doc,
             pointer
         ),
@@ -42,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Tool Key",
             [],
             None,
-            "{tab?: id (default \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow that is a spacing or kerning shortcut of text mode (the user's own, else the built-in one; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
+            "{tab?: id (default: the showing tab's, else \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow, or Home or End with Cmd, Ctrl or Alt, that is a spacing or kerning shortcut of text mode (the user's own, else this platform's built-in one, as settings.listShortcuts gives it; on Windows and Linux cmd and ctrl are one key; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). In a tab with lines of both directions (editView.setWritingDirection) the arrows keep the tab's direction and go through the text in its own order, and a kerning key takes the pair and the kerning direction of the run the current glyph stands in; between two runs there is no pair to kern. A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
             has_doc,
             key
         ),
@@ -93,13 +95,13 @@ fn event(p: &Params, i: usize, value: &Value) -> Result<Event> {
 
 fn pointer(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.pointer", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let list = p.array("events")?;
     if list.len() > MAX_EVENTS {
         return Err(p.bad(format!("`events` holds at most {MAX_EVENTS} events")));
     }
     let events: Vec<Event> = list.iter().enumerate().map(|(i, e)| event(&p, i, e)).collect::<Result<_>>()?;
-    let measurement_line = p.bool_or("measurementLine", false)?;
+    let measurement_line = p.bool_or("measurementLine", s.view_switches().measurement_line)?;
     let laid = lay_out_tab(s, &p, &tab)?;
     let mut session = laid.session.clone();
     let mut leave = false;
@@ -118,8 +120,7 @@ fn pointer_event(layout: &Layout, session: &mut TextSession, ev: &Event, x: f64,
     if measurement_line && m.cmd && m.ctrl && m.alt && ev.kind != Kind::Double {
         session.drag = None;
         if ev.kind != Kind::Up {
-            let line = layout.placed.get(layout.hit(x, y)).or(layout.placed.last()).map_or(0, |p| p.line);
-            let base = layout.lines.get(line).map_or(0.0, |l| l.baseline);
+            let base = layout.lines.get(layout.line_at(x, y)).map_or(0.0, |l| l.baseline);
             let height = (y - base).round().clamp(-MAX_COORDINATE, MAX_COORDINATE);
             if height.is_finite() {
                 session.measurement_height = Some(height);
@@ -160,7 +161,7 @@ fn pointer_event(layout: &Layout, session: &mut TextSession, ev: &Event, x: f64,
 
 fn key(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.key", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let name = p.str("key")?;
     let key = Key::parse(name).ok_or_else(|| p.bad(format!("`key` names no key: \"{}\"", name.chars().take(16).collect::<String>())))?;
     let m = modifiers(&p, p.get("mods"))?;
@@ -193,19 +194,23 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
                 session.step_glyph(&font, forward).map_err(|e| p.bad(e))?;
             }
         }
-        Key::Left | Key::Right | Key::Up | Key::Down => {
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
             let custom = Custom::of(s.settings());
             let direction = session.direction;
             match shortcut_key(direction, key).and_then(|k| text_mode_command(&custom, k, m)) {
                 Some(id) => {
-                    let master = chosen_master(&p, &font)?.id.clone();
+                    let master = chosen_master(s, &p, &font, &tab)?.id.clone();
                     // The items as the call shows them: `layers` picks the layer a key spaces or kerns in.
                     let mut shown = session.clone();
                     apply_layers(&p, &font, &mut shown.text)?;
-                    let params = shortcut_params(&font, &master, &shown, id).map_err(|e| p.bad(e))?;
+                    // Only the laid-out lines say which run of a mixed line a glyph stands in.
+                    let mixed = if session.bidi && id.starts_with(KERNING) { Some(lay_out_tab(s, &p, &tab)?.layout) } else { None };
+                    let params = shortcut_params(&font, &master, &shown, mixed.as_ref(), id).map_err(|e| p.bad(e))?;
                     let result = s.execute(id, &params)?;
                     command = Some(json!({"id": id, "params": params, "result": result}));
                 }
+                // Home and End have no other use with Cmd, Ctrl or Alt.
+                None if matches!(key, Key::Home | Key::End) => {}
                 None if plain => match along_line(direction, key) {
                     Some(forward) => session.move_cursor(Step::Item, forward, m.shift),
                     None => {
@@ -230,7 +235,7 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
                 None => {}
             }
         }
-        Key::Return | Key::Backspace | Key::Delete | Key::Home | Key::End | Key::Tab | Key::Escape => {}
+        Key::Return | Key::Backspace | Key::Delete | Key::Tab | Key::Escape => {}
     }
     let reply = reply(&session, handled, leave, command);
     s.put_text_session(&tab, session).map_err(|e| p.bad(e.to_string()))?;
@@ -240,7 +245,8 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
 /// The session after a Text tool event, as `editView.pointer` and `editView.key` answer.
 fn reply(session: &TextSession, handled: bool, leave: bool, command: Option<Value>) -> Value {
     let selection = session.text.selection();
-    json!({
+    let skipped = command.as_ref().and_then(|c| c.pointer("/result/skipped")).cloned();
+    let mut out = json!({
         "handled": handled,
         "cursor": session.text.cursor(),
         "selection": [selection.start, selection.end],
@@ -248,7 +254,12 @@ fn reply(session: &TextSession, handled: bool, leave: bool, command: Option<Valu
         "mode": leave.then_some("edit"),
         "measurementHeight": session.measurement_height,
         "command": command,
-    })
+    });
+    // What the key's command skipped is listed at the top, where notices read it.
+    if let (Some(skipped), Some(o)) = (skipped, out.as_object_mut()) {
+        o.insert("skipped".into(), skipped);
+    }
+    out
 }
 
 /// `c` as Shift types it: its upper-case letter, or `c` itself when that takes more than one character (`ß`).
@@ -265,22 +276,27 @@ fn type_char(font: &Font, session: &mut TextSession, c: char) -> std::result::Re
     session.insert(vec![Charmap::new(font).item(c)], None, None)
 }
 
-/// The arrow a spacing or kerning shortcut is written with when `key` is pressed in `direction`: in top-to-bottom text
+/// The key a spacing or kerning shortcut is written with when `key` is pressed in `direction`: in top-to-bottom text
 /// Up stands for Left and Down for Right, as the top sidebearing stands for the left one. `None` for an arrow across
-/// the line, which has no such shortcut.
+/// the line, which has no such shortcut. Home and End are the same in every direction.
 fn shortcut_key(direction: WritingDirection, key: Key) -> Option<Key> {
     match (direction, key) {
         (WritingDirection::Ttb, Key::Up) => Some(Key::Left),
         (WritingDirection::Ttb, Key::Down) => Some(Key::Right),
-        (WritingDirection::Ttb, _) => None,
-        (WritingDirection::Ltr | WritingDirection::Rtl, key) => Some(key),
+        (WritingDirection::Ttb, Key::Left | Key::Right) => None,
+        (_, key) => Some(key),
     }
 }
 
-/// The engine command whose text-mode shortcut (the user's own, else its built-in one) is `key` with `mods`.
+/// The engine command whose text-mode shortcut (the user's own, else its built-in one) is `key` with `mods`; one
+/// of the user's own comes before a built-in one.
 pub(crate) fn text_mode_command(custom: &Custom, key: Key, mods: Modifiers) -> Option<&'static str> {
+    // Off macOS Cmd and Ctrl are one key.
+    let held = |m: Modifiers| if Platform::here() == Platform::Mac { m } else { Modifiers { cmd: m.cmd || m.ctrl, ctrl: false, ..m } };
     let shortcut = |c: &CommandSpec| custom.shortcut(c.id, c.shortcut).as_deref().and_then(parse_shortcut);
-    command_specs().iter().filter(|c| c.when == Some(TEXT_MODE)).find(|c| shortcut(c) == Some((key, mods))).map(|c| c.id)
+    let runs = |c: &CommandSpec| c.when == Some(TEXT_MODE) && shortcut(c).is_some_and(|(k, m)| k == key && held(m) == held(mods));
+    let own = command_specs().iter().find(|c| runs(c) && custom.get(c.id).is_some());
+    own.or_else(|| command_specs().iter().find(|c| runs(c))).map(|c| c.id)
 }
 
 /// A shortcut such as `Cmd+Ctrl+Shift+Left` as a key and its modifiers.
@@ -336,9 +352,11 @@ fn across_lines(layout: &Layout, text: &Text, direction: WritingDirection, key: 
 /// The parameters of the spacing or kerning shortcut `id` in text mode. A spacing key acts on the current glyph in
 /// its item's layer; it is off in locked kerning mode. A kerning key acts on the pair on the current glyph's left
 /// (`…Left`) or right (`…Right`) as the text shows it, so in right-to-left text the left pair is the current glyph and
-/// the one after it; it is off in no-kerning mode. The pair is kerned in the master the line kerns it in.
-fn shortcut_params(font: &Font, master: &str, session: &TextSession, id: &str) -> std::result::Result<Value, String> {
-    let kerning = id.starts_with("kerning.");
+/// the one after it; it is off in no-kerning mode. The pair is kerned in the master the line kerns it in. `mixed` is the
+/// tab's layout when lines of both directions are on: the pair and its direction are then those of the current glyph's
+/// run.
+fn shortcut_params(font: &Font, master: &str, session: &TextSession, mixed: Option<&Layout>, id: &str) -> std::result::Result<Value, String> {
+    let kerning = id.starts_with(KERNING);
     match (kerning, session.kerning) {
         (true, KerningMode::None) => return Err("the kerning keys are off in the no-kerning mode".into()),
         (false, KerningMode::Locked) => return Err("the spacing keys are off in the locked kerning mode".into()),
@@ -347,15 +365,18 @@ fn shortcut_params(font: &Font, master: &str, session: &TextSession, id: &str) -
     let text = &session.text;
     if kerning {
         let current = text.edited_index().ok_or("the text has no current glyph")?;
-        let rtl = session.direction == WritingDirection::Rtl;
-        let first = if id.contains("Left") != rtl { current.checked_sub(1) } else { Some(current) };
+        let direction = mixed.map_or(session.direction.layout(), |l| l.run_direction(current));
+        let first = if id.contains("Left") != (direction == Direction::Rtl) { current.checked_sub(1) } else { Some(current) };
         let pair = first.and_then(|first| Some((first, first.checked_add(1)?)));
         let glyphs = pair.and_then(|(first, second)| text.item_glyph(first).zip(text.item_glyph(second)));
         let (Some((first, second)), Some((left, right))) = (pair, glyphs) else {
             return Err("a kerning key needs a glyph on each side of the pair".into());
         };
+        if mixed.is_some_and(|l| !l.same_run(first, second)) {
+            return Err("the glyphs on that side of the current glyph run in different directions, which do not kern".into());
+        }
         let master = kerning_master(font, master, text, None, first, second).ok_or("the font has no master")?;
-        return Ok(json!({"left": left, "right": right, "master": master.id, "direction": session.direction.layout().name()}));
+        return Ok(json!({"left": left, "right": right, "master": master.id, "direction": direction.name()}));
     }
     let name = text.current_glyph().ok_or("the text has no current glyph")?;
     let glyph = font.glyph(name).ok_or_else(|| format!("there is no glyph `{name}`"))?;

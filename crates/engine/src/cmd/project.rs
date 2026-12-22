@@ -130,7 +130,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export",
             [],
             None,
-            "{project?: id|path|title, outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], removeOverlap?: bool, timestamp?: number|\"now\", versionStamp?: bool} build every active static instance and every active variable font setting of the project from the linked font file, read from disk (it need not be open), into the export destination, through the same builds as File › Export; a variable font has glyf and gvar for truetype and CFF2 for cff; the Export Folder parameter of an instance or variable font setting puts its files in that sub-folder. Needs a saved project without unsaved changes, a font link that resolves and a destination. Default outlines truetype, container plain; with both outline formats the files go into ttf and otf subfolders. Instances between masters are skipped and listed. A failing export writes nothing → {destination, written: how many files, files: [one entry per file written: its instance, source, format and outlines, and the file as fonts[].files lists it], fonts: [{instance, source (instance or variable), format, outlines, fileName? (variable fonts), glyphs, warnings, files}], skipped: [{instance, source, reason}], warnings}",
+            "{project?: id|path|title, outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], removeOverlap?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool} build every active static instance and every active variable font setting of the project from the linked font file, read from disk (it need not be open), into the export destination, through the same builds as File › Export; a variable font has glyf and gvar for truetype and CFF2 for cff; the Export Folder parameter of an instance or variable font setting puts its files in that sub-folder. Needs a saved project without unsaved changes, a font link that resolves and a destination. Default outlines truetype, container plain; with both outline formats the files go into ttf and otf subfolders. strict (default true): a static instance whose glyphs have incompatible layers stops the export, naming the glyphs; false skips and lists it. A failing export writes nothing → {destination, written: how many files, files: [one entry per file written: its instance, source, format and outlines, and the file as fonts[].files lists it], fonts: [{instance, source (instance or variable), format, outlines, fileName? (variable fonts), glyphs, warnings, files}], skipped: [{instance, source, reason}], warnings}",
             has_project,
             export
         ).writes_files(),
@@ -668,6 +668,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         autohinter: crate::external_autohint::trusted(s),
         naming: Default::default(),
         instance_outputs: true,
+        strict: p.bool_or("strict", true)?,
     };
 
     let (mut font, mut warnings) = crate::project::read_font(&font_path)?;

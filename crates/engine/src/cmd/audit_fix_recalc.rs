@@ -134,7 +134,7 @@ impl View {
     }
 
     fn font(&self) -> Result<FontRef<'_>> {
-        FontRef::new(&self.bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))
+        FontRef::new(&self.bytes).map_err(|e| EngineError::Input(format!("the font cannot be read: {e}")))
     }
 }
 
@@ -164,19 +164,14 @@ fn lsb(f: &FontRef<'_>, gid: usize) -> i16 {
     f.hmtx().ok().and_then(|h| h.side_bearing(GlyphId::new(gid))).unwrap_or(0)
 }
 
-/// Bounds of an outline: every point (`control`, the TrueType convention for stored boxes) or
-/// the exact extent of the curves.
-struct BoundsPen {
-    control: bool,
-    at: (f64, f64),
+/// Bounds of an outline from every point, control points included: the TrueType convention for
+/// stored boxes.
+#[derive(Default)]
+struct PointsPen {
     bounds: Option<[f64; 4]>,
 }
 
-impl BoundsPen {
-    fn new(control: bool) -> Self {
-        Self { control, at: (0.0, 0.0), bounds: None }
-    }
-
+impl PointsPen {
     fn add(&mut self, x: f64, y: f64) {
         if !x.is_finite() || !y.is_finite() {
             return;
@@ -186,83 +181,70 @@ impl BoundsPen {
             Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
         });
     }
-
-    /// Adds the curve point at each `t` in (0, 1) where one coordinate has an extremum.
-    fn extrema(&mut self, ts: impl IntoIterator<Item = f64>, at: impl Fn(f64) -> (f64, f64)) {
-        for t in ts {
-            if t > 0.0 && t < 1.0 {
-                let (x, y) = at(t);
-                self.add(x, y);
-            }
-        }
-    }
 }
 
-/// The roots in (0, 1) of a t² + b t + c.
-fn roots(a: f64, b: f64, c: f64) -> Vec<f64> {
-    if a.abs() < 1e-12 {
-        return if b.abs() < 1e-12 { Vec::new() } else { vec![-c / b] };
-    }
-    let d = b * b - 4.0 * a * c;
-    if d < 0.0 {
-        return Vec::new();
-    }
-    let s = d.sqrt();
-    vec![(-b + s) / (2.0 * a), (-b - s) / (2.0 * a)]
-}
-
-impl OutlinePen for BoundsPen {
+impl OutlinePen for PointsPen {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.at = (f64::from(x), f64::from(y));
-        self.add(self.at.0, self.at.1);
+        self.add(f64::from(x), f64::from(y));
     }
     fn line_to(&mut self, x: f32, y: f32) {
         self.move_to(x, y);
     }
     fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
-        let (p0, c, p1) = (self.at, (f64::from(cx0), f64::from(cy0)), (f64::from(x), f64::from(y)));
-        if self.control {
-            self.add(c.0, c.1);
-        } else {
-            let at = |t: f64| {
-                let u = 1.0 - t;
-                (u * u * p0.0 + 2.0 * u * t * c.0 + t * t * p1.0, u * u * p0.1 + 2.0 * u * t * c.1 + t * t * p1.1)
-            };
-            let tx = roots(0.0, 2.0 * (p0.0 - 2.0 * c.0 + p1.0), 2.0 * (c.0 - p0.0));
-            let ty = roots(0.0, 2.0 * (p0.1 - 2.0 * c.1 + p1.1), 2.0 * (c.1 - p0.1));
-            self.extrema(tx.into_iter().chain(ty), at);
-        }
+        self.move_to(cx0, cy0);
         self.move_to(x, y);
     }
     fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
-        let p0 = self.at;
-        let (c0, c1, p1) = ((f64::from(cx0), f64::from(cy0)), (f64::from(cx1), f64::from(cy1)), (f64::from(x), f64::from(y)));
-        if self.control {
-            self.add(c0.0, c0.1);
-            self.add(c1.0, c1.1);
-        } else {
-            let at = |t: f64| {
-                let u = 1.0 - t;
-                let f = |a: f64, b: f64, c: f64, d: f64| u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d;
-                (f(p0.0, c0.0, c1.0, p1.0), f(p0.1, c0.1, c1.1, p1.1))
-            };
-            // The derivative of a cubic Bézier, divided by 3: a t² + b t + c.
-            let coef = |a: f64, b: f64, c: f64, d: f64| (-a + 3.0 * b - 3.0 * c + d, 2.0 * (a - 2.0 * b + c), b - a);
-            let (ax, bx, cx) = coef(p0.0, c0.0, c1.0, p1.0);
-            let (ay, by, cy) = coef(p0.1, c0.1, c1.1, p1.1);
-            self.extrema(roots(ax, bx, cx).into_iter().chain(roots(ay, by, cy)), at);
-        }
+        self.move_to(cx0, cy0);
+        self.move_to(cx1, cy1);
         self.move_to(x, y);
     }
     fn close(&mut self) {}
 }
 
-/// The drawn bounds of a glyph, unhinted, at the default location.
-fn drawn(f: &FontRef<'_>, gid: u32, control: bool) -> Option<[f64; 4]> {
+/// The exact extent of the curves, in the arithmetic the CFF compiler writes FontBBox with.
+#[derive(Default)]
+struct CurvesPen(glyphcraft_cff::BoundsPen);
+
+fn point(x: f32, y: f32) -> (f64, f64) {
+    (f64::from(x), f64::from(y))
+}
+
+impl OutlinePen for CurvesPen {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to(point(x, y));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to(point(x, y));
+    }
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        self.0.quad_to(point(cx0, cy0), point(x, y));
+    }
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.0.curve_to(point(cx0, cy0), point(cx1, cy1), point(x, y));
+    }
+    fn close(&mut self) {}
+}
+
+/// Draws a glyph into `pen`, unhinted, at the default location; `None` when it cannot be drawn.
+fn draw(f: &FontRef<'_>, gid: u32, pen: &mut impl OutlinePen) -> Option<()> {
     let glyph = f.outline_glyphs().get(GlyphId::new(gid))?;
-    let mut pen = BoundsPen::new(control);
-    glyph.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).ok()?;
+    glyph.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), pen).ok()?;
+    Some(())
+}
+
+/// The box of every point a glyph draws.
+fn drawn_points(f: &FontRef<'_>, gid: u32) -> Option<[f64; 4]> {
+    let mut pen = PointsPen::default();
+    draw(f, gid, &mut pen)?;
     pen.bounds
+}
+
+/// The exact box of a glyph's curves.
+fn drawn_curves(f: &FontRef<'_>, gid: u32) -> Option<[f64; 4]> {
+    let mut pen = CurvesPen::default();
+    draw(f, gid, &mut pen)?;
+    pen.0.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
 }
 
 fn int_box(b: [f64; 4]) -> Result<[i16; 4]> {
@@ -281,18 +263,18 @@ fn int_box(b: [f64; 4]) -> Result<[i16; 4]> {
 /// Each glyph's box: from `glyf` points for TrueType outlines (composites drawn), the exact
 /// curve extent for CFF. `None` for glyphs without an outline.
 fn glyph_boxes(f: &FontRef<'_>) -> Result<Vec<Option<[i16; 4]>>> {
-    let count = f.maxp().map_err(|e| EngineError::Io(format!("the maxp table cannot be read: {e}")))?.num_glyphs();
+    let count = f.maxp().map_err(|e| EngineError::Input(format!("the maxp table cannot be read: {e}")))?.num_glyphs();
     let mut out = Vec::with_capacity(usize::from(count));
     match (f.loca(None), f.glyf()) {
         (Ok(loca), Ok(glyf)) => {
             for gid in 0..u32::from(count) {
                 let b = match loca.get_glyf(GlyphId::new(gid), &glyf) {
                     Ok(Some(TtGlyph::Simple(s))) => {
-                        let mut pen = BoundsPen::new(true);
+                        let mut pen = PointsPen::default();
                         s.points().for_each(|p| pen.add(f64::from(p.x), f64::from(p.y)));
                         pen.bounds
                     }
-                    Ok(Some(TtGlyph::Composite(_))) => drawn(f, gid, true),
+                    Ok(Some(TtGlyph::Composite(_))) => drawn_points(f, gid),
                     _ => None,
                 };
                 out.push(b.map(int_box).transpose()?);
@@ -300,7 +282,7 @@ fn glyph_boxes(f: &FontRef<'_>) -> Result<Vec<Option<[i16; 4]>>> {
         }
         _ => {
             for gid in 0..u32::from(count) {
-                out.push(drawn(f, gid, false).map(int_box).transpose()?);
+                out.push(drawn_curves(f, gid).map(int_box).transpose()?);
             }
         }
     }
@@ -340,7 +322,7 @@ fn half_up(v: f64) -> f64 {
 }
 
 fn upm(f: &FontRef<'_>) -> Result<f64> {
-    Ok(f64::from(f.head().map_err(|e| EngineError::Io(format!("the head table cannot be read: {e}")))?.units_per_em()))
+    Ok(f64::from(f.head().map_err(|e| EngineError::Input(format!("the head table cannot be read: {e}")))?.units_per_em()))
 }
 
 fn code_points(f: &FontRef<'_>) -> BTreeSet<u32> {
@@ -574,7 +556,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             Ok(out)
         }
         "hhea.caretSlope" => {
-            let angle = f.post().map_err(|e| EngineError::Io(format!("the post table cannot be read: {e}")))?.italic_angle().to_f64();
+            let angle = f.post().map_err(|e| EngineError::Input(format!("the post table cannot be read: {e}")))?.italic_angle().to_f64();
             let upm = upm(&f)?;
             let run = py_round((-angle).to_radians().tan() * upm);
             let rise = if run == 0.0 { 1.0 } else { upm };

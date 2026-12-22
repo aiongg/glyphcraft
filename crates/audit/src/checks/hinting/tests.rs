@@ -412,6 +412,21 @@ fn cff_stem_hints_are_checked_against_the_glyph_box() {
     assert_eq!(size.data["hinted"], font.len() as f64);
 }
 
+/// The curve's right extreme is exactly 649, so a stem to 650 reaches out of the box.
+#[test]
+fn a_curve_extreme_on_a_whole_unit_does_not_widen_the_glyph_box() {
+    let glyph = |right: i32| {
+        let stem = [620, right - 620];
+        charstring(&[(&stem, 3), (&[648, -188], 21), (&[2, 2, -1, 1, -4, -1], 8), (&[-45, 0, 0, -2], 5), (&[], 14)])
+    };
+    let cases: [(i32, &[&str]); 2] = [(649, &[]), (650, &["above-glyph"])];
+    for (right, want) in cases {
+        let font = otf((-188, 0), &[charstring(&[(&[], 14)]), glyph(right)], blues(&[6], &[-12, 0]));
+        let r = run(&font, "check.hinting.stemHintSanity");
+        assert_eq!(codes(&r, "check.hinting.stemHintSanity"), want, "{right}: {:#?}", r.findings);
+    }
+}
+
 #[test]
 fn private_dict_numbers_are_read_exactly() {
     let mut bytes = blues(&[6], &[-1200, -1131, -108, 108, 1131, 40_000]);

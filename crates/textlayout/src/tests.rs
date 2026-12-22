@@ -698,3 +698,86 @@ fn space_center_lists_stop_at_the_limit() {
     assert_eq!(space_center::tokens(&f, &map, "/!", &cx, names.len(), &mut problems).len(), names.len());
     assert!(problems.is_empty(), "{problems:?}");
 }
+
+/// Kerning stands between an item and the one before it, which in a run against the layout's direction is on the item's
+/// far side.
+#[test]
+fn a_kerned_gap_stands_between_its_two_glyphs_in_a_run_of_the_other_direction() {
+    let mut f = bidi_font();
+    kern(&mut f, Direction::Rtl, "alef", "bet", -30.0);
+    // Left to right: a ␣ bet alef.
+    let l = layout(&f, "m01", &text(&f, "a \u{5d0}\u{5d1}"), &Options { bidi: true, ..Options::default() }).unwrap();
+    assert_eq!((l.placed[3].x, l.placed[2].x), (850.0, 1270.0));
+    assert_eq!(edit_view::kerned(&l, (0.0, 100.0)), [([1270.0, 0.0, 1300.0, 100.0], true)]);
+    // Right to left: f o ␣ alef, with f o kerned from the left-to-right table.
+    let rtl = Options { direction: Direction::Rtl, bidi: true, ..Options::default() };
+    let l = layout(&f, "m01", &text(&f, "\u{5d0} fo"), &rtl).unwrap();
+    assert_eq!((l.placed[2].x, l.placed[3].x), (-1910.0, -1350.0));
+    assert_eq!(edit_view::kerned(&l, (0.0, 100.0)), [([-1350.0, 0.0, -1310.0, 100.0], true)]);
+}
+
+/// A glyph entered by name and the glyph a placeholder shows take the direction of what they stand for.
+#[test]
+fn bidi_reads_glyphs_entered_by_name_and_placeholders_in_their_own_direction() {
+    let mut f = bidi_font();
+    for name in ["bet.fina", "alef_bet", "lam_alef-ar", "mystery"] {
+        f.add_glyph(name, vec![], 300.0).unwrap();
+    }
+    f.add_glyph("lam-ar", vec![0x644], 350.0).unwrap();
+    f.add_glyph("gimel.alt", vec![0xE001], 420.0).unwrap();
+    let levels = |f: &Font, t: &Text| layout(f, "m01", t, &Options { bidi: true, ..Options::default() }).unwrap().levels;
+
+    let t = text(&f, "a/alef/bet.fina b");
+    let l = layout(&f, "m01", &t, &Options { bidi: true, ..Options::default() }).unwrap();
+    assert_eq!(l.levels.as_deref(), Some(&[0, 1, 1, 0][..]));
+    assert_eq!((l.placed[2].x, l.placed[1].x, l.placed[3].x), (600.0, 900.0, 1400.0), "bet.fina stands left of alef");
+
+    // A ligature reads as its first component, a private-use code point says nothing.
+    assert_eq!(levels(&f, &text(&f, "/alef_bet/lam_alef-ar/gimel.alt")).as_deref(), Some(&[1, 1, 1][..]));
+
+    // A glyph nothing is known about is neutral until it stores a direction.
+    let t = text(&f, "/mystery/mystery");
+    assert_eq!(levels(&f, &t), None);
+    f.glyph_mut("mystery").unwrap().info.direction = Some("RTL".into());
+    assert_eq!(levels(&f, &t).as_deref(), Some(&[1, 1][..]));
+
+    let mut t = text(&f, "a/Placeholder/Placeholder");
+    t.set_current_glyph(Some("alef"));
+    assert_eq!(levels(&f, &t).as_deref(), Some(&[0, 1, 1][..]));
+    t.set_current_glyph(Some("n"));
+    assert_eq!(levels(&f, &t), None);
+}
+
+/// Cursive attachment joins right-to-left runs in text of either direction, and no left-to-right run.
+#[test]
+fn cursive_attachment_follows_the_run_in_mixed_lines() {
+    let mut f = bidi_font();
+    for (name, entry, exit) in [
+        ("alef", (480.0, 0.0), (20.0, 100.0)),
+        ("bet", (400.0, 50.0), (10.0, 0.0)),
+        ("a", (5.0, 0.0), (590.0, 30.0)),
+        ("b", (8.0, 0.0), (580.0, 0.0)),
+    ] {
+        let mut g = f.glyph_mut(name).unwrap();
+        g.layers[0].anchors.push(glyphcraft_model::Anchor::new("entry", entry.0, entry.1));
+        g.layers[0].anchors.push(glyphcraft_model::Anchor::new("exit", exit.0, exit.1));
+    }
+    let t = text(&f, "ab \u{5d0}\u{5d1}");
+    for direction in [Direction::Ltr, Direction::Rtl] {
+        let l = layout(&f, "m01", &t, &Options { direction, bidi: true, cursive: true, ..Options::default() }).unwrap();
+        let (alef, bet) = (&l.placed[3], &l.placed[4]);
+        assert!(bet.cursive, "{direction:?}");
+        assert_eq!((alef.x + 20.0, alef.y + 100.0), (bet.x + 400.0, bet.y + 50.0), "exit meets entry, {direction:?}");
+        assert!(!l.placed[1].cursive && l.placed[1].x == l.placed[0].x + 600.0, "a b stand by their advances, {direction:?}");
+    }
+}
+
+/// The cursor after a wrapped line's last item is the start of the next line; the item under the point is not.
+#[test]
+fn a_point_on_the_far_half_of_a_wrapped_lines_last_item_finds_that_item() {
+    let f = font();
+    let l = layout(&f, "m01", &text(&f, "ab cd"), &Options { line_width: 1500.0, ..Options::default() }).unwrap();
+    assert_eq!(l.lines[0].items, 0..3);
+    assert_eq!((l.hit(1400.0, 100.0), l.line_at(1400.0, 100.0)), (3, 0));
+    assert_eq!(edit_view::item_at(&l, 1400.0, 100.0), Some(2));
+}

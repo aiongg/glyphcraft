@@ -662,7 +662,9 @@ fn rule_cases(data: &Path, found: &mut Vec<(String, String)>) -> usize {
     const ABOVE: &str = r#"minimum="20""#;
     const SWAPPED: &str = r#"minimum="80" maximum="20""#;
     let third = 2.0f32 / 3.0;
-    let cases: [(&str, bool, &str, Option<(f32, f32)>); 8] = [
+    // Name, whether the axis falls, the condition's bounds, and the normalized range expected.
+    type Case = (&'static str, bool, &'static str, Option<(f32, f32)>);
+    let cases: [Case; 8] = [
         ("falling closed", true, CLOSED, Some((-third, 0.5))),
         ("falling below", true, BELOW, Some((-third, 1.0))),
         ("falling above", true, ABOVE, Some((-1.0, 0.5))),

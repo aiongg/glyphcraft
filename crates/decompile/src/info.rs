@@ -26,9 +26,9 @@
 //! - `OS/2`, `head`, `hhea`, `vhea` and `post` values become the parameters the export reads, the
 //!   vendor ID the `vendorID` property and the `head` created time the font's date. A value equal
 //!   to what the export computes from the opened metrics, units per em and code points is left
-//!   unset; a table that does not read (a truncated `OS/2`) gives no values. Style flags
-//!   (`fsSelection`) other than the ones the style name and italic angle give are named in a
-//!   warning.
+//!   unset; a table that does not read (a truncated `OS/2`) gives no values.
+//! - Style bits (`fsSelection`) other than the ones the style name and italic angle give become the
+//!   default master's Style Flags parameter ([`style_flags`]).
 //! - Limits: at most [`MAX_NAME_RECORDS`] records of the table are looked at and a value is cut at
 //!   [`MAX_NAME_TEXT`] characters (the compiler's own write limits, so a font this reader opens
 //!   writes back whole); both cuts are reported in the warnings.
@@ -36,6 +36,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use glyphcraft_model::param_names::STYLE_FLAGS;
 use glyphcraft_model::plist::{Array, Number, Str, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, FontInfo, LANGUAGES, Localized, Param, Params, Property, PropertyValue, ranges};
 use skrifa::MetadataProvider;
@@ -274,7 +275,6 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
     let variable = font.fvar().is_ok();
     let mut info = FontInfo::default();
     read_tables(font, &basics.measures, &mut info);
-    check_style_flags(font, basics, warnings);
     let Ok(name) = font.name() else { return Arc::new(info) };
     let records = name.name_record();
     if records.len() > MAX_NAME_RECORDS {
@@ -330,7 +330,8 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
     }
 
     let english = |id: u16| by_id.get(&id).and_then(|s| s.default.as_ref()).map(|(_, t)| t.as_str());
-    let made = [(1, legacy_family(family, style)), (2, ribbi_name(style_bits(basics)).to_string()), (4, full_name(family, style))];
+    let bits = style_bits(font, basics);
+    let made = [(1, legacy_family(family, style, bits)), (2, ribbi_name(bits).to_string()), (4, full_name(family, style))];
     lost.extend(made.iter().filter(|(id, text)| english(*id).is_some_and(|t| t.trim() != text)).map(|(id, _)| *id));
     for id in FAMILY_NAMES.into_iter().chain([4]) {
         let others: &[(&'static str, String)] = by_id.get(&id).map_or(&[], |s| s.others.as_slice());
@@ -403,19 +404,33 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
 const REGULAR: u16 = 1 << 6;
 const BOLD: u16 = 1 << 5;
 const ITALIC: u16 = 1;
+/// The bits of `fsSelection` with parameters of their own: `USE_TYPO_METRICS` and `WWS`.
+const OWN_PARAMS: u16 = (1 << 7) | (1 << 8);
 
-/// The style bits of `fsSelection` the export sets for the opened master.
-fn style_bits(basics: &Basics<'_>) -> u16 {
-    let mut bits = match basics.style.to_ascii_lowercase().as_str() {
-        "italic" => ITALIC,
-        "bold" => BOLD,
-        "bold italic" => BOLD | ITALIC,
-        _ => 0,
-    };
-    if basics.measures.italic_angle != 0.0 {
+/// The style bits of `fsSelection` the export sets for a master of this name and angle
+/// (`glyphcraft_compile::info::derive`).
+fn default_style_bits(basics: &Basics<'_>) -> u16 {
+    let mut bits = 0;
+    if basics.measures.italic_angle != 0.0 || basics.style.split_ascii_whitespace().any(|w| matches!(w, "Italic" | "Oblique")) {
         bits |= ITALIC;
     }
+    if matches!(basics.style, "Bold" | "Bold Italic" | "Bold Oblique") {
+        bits |= BOLD;
+    }
     if bits == 0 { REGULAR } else { bits }
+}
+
+/// The style bits an export of the opened font sets: the font's own, which [`style_flags`] states
+/// where they are not the default ones.
+fn style_bits(font: &FontRef, basics: &Basics<'_>) -> u16 {
+    font.os2().map_or_else(|_| default_style_bits(basics), |os2| os2.fs_selection().bits() & !OWN_PARAMS)
+}
+
+/// The master parameter for the style bits of `font`, where an export would set others from the
+/// style name and the italic angle.
+pub(crate) fn style_flags(font: &FontRef, basics: &Basics<'_>) -> Option<Param> {
+    let bits = style_bits(font, basics);
+    (bits != default_style_bits(basics)).then(|| Param::new(STYLE_FLAGS, bit_list(set_bits(&[u32::from(bits)]))))
 }
 
 fn ribbi_name(bits: u16) -> &'static str {
@@ -432,44 +447,29 @@ fn full_name(family: &str, style: &str) -> String {
     std::iter::once(family).chain(style.split_ascii_whitespace()).collect::<Vec<_>>().join(" ")
 }
 
-/// Name ID 1 as the export makes it: the family with the style's words before the last Regular,
-/// Bold and Italic ones.
-fn legacy_family(family: &str, style: &str) -> String {
-    let mut words: Vec<&str> = std::iter::once(family).chain(style.split_ascii_whitespace()).collect();
-    while words.last().is_some_and(|w| matches!(*w, "Regular" | "Bold" | "Italic")) {
-        words.pop();
+/// Name ID 1 as the export makes it for a style with the style bits `bits`: the family with the
+/// style's words, less the last Regular, Bold and Italic or Oblique that the bits say.
+fn legacy_family(family: &str, style: &str, bits: u16) -> String {
+    let (mut bold, mut italic) = (bits & BOLD != 0, bits & ITALIC != 0);
+    let mut regular = !(bold || italic);
+    let mut words = Vec::new();
+    for word in style.split_whitespace().rev() {
+        let said = match word {
+            "Regular" => &mut regular,
+            "Bold" => &mut bold,
+            "Italic" | "Oblique" => &mut italic,
+            _ => {
+                words.push(word);
+                continue;
+            }
+        };
+        if !std::mem::take(said) {
+            words.push(word);
+        }
     }
+    words.push(family);
+    words.reverse();
     words.join(" ")
-}
-
-/// Names the style flags of `OS/2` that the export will set differently.
-fn check_style_flags(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<String>) {
-    // USE_TYPO_METRICS (7) and WWS (8) are parameters.
-    const KEPT: u16 = (1 << 7) | (1 << 8);
-    const NAMES: [(u16, &str); 8] = [
-        (ITALIC, "italic"),
-        (1 << 1, "underscore"),
-        (1 << 2, "negative"),
-        (1 << 3, "outlined"),
-        (1 << 4, "strikeout"),
-        (BOLD, "bold"),
-        (REGULAR, "regular"),
-        (1 << 9, "oblique"),
-    ];
-    let Ok(os2) = font.os2() else { return };
-    let (has, makes) = (os2.fs_selection().bits() & !KEPT, style_bits(basics));
-    if has == makes {
-        return;
-    }
-    let words = |bits: u16| {
-        let list: Vec<&str> = NAMES.iter().filter(|(b, _)| bits & b != 0).map(|(_, w)| *w).collect();
-        if list.is_empty() { "none".to_string() } else { list.join(", ") }
-    };
-    warnings.push(format!(
-        "the style flags of the OS/2 table ({}) differ from the ones an export sets from the style name and italic angle ({})",
-        words(has),
-        words(makes)
-    ));
 }
 
 fn int(v: i64) -> Value {
@@ -569,7 +569,7 @@ fn read_tables(font: &FontRef, basis: &Basis, info: &mut FontInfo) {
         }
     }
     if font.post().is_ok_and(|post| post.is_fixed_pitch() != 0) {
-        params.set("isFixedPitch", int(1));
+        params.set("postscriptIsFixedPitch", int(1));
     }
     if let Ok(head) = font.head() {
         set_int(params, "openTypeHeadLowestRecPPEM", i64::from(head.lowest_rec_ppem()), 6);

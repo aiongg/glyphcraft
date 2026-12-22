@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use glyphcraft_engine::format::write_atomic;
 use serde_json::{Value, json};
 
-use crate::args::{self, Kind, OptSpec};
+use crate::args::{self, Aside, OptSpec};
 use crate::io::{Failure, Outcome, note, out, out_json, usage};
 
 use super::Subcommand;
@@ -42,7 +42,7 @@ const USAGE: &str = "\
 const OPTIONS: &[OptSpec] = &[
     OptSpec::value("runs", "N", "10", "timed runs"),
     OptSpec::value("warmup", "N", "1", "untimed runs before the timed ones"),
-    OptSpec::value("compare", "COMMAND", "", "also time this reference command line (quoted); may be repeated"),
+    OptSpec::value("compare", "COMMAND", "", "also time this reference command line (quoted); may be repeated").repeat(),
     OptSpec::switch("stages", false, "add the per-stage timing the subcommand prints with --timing"),
     OptSpec::value("save", "FILE", "", "store the result as JSON"),
     OptSpec::value("baseline", "FILE", "", "compare with a stored result; exit status 1 on a slowdown"),
@@ -67,17 +67,18 @@ const POLL: Duration = Duration::from_millis(1);
 
 fn run(args: &[String]) -> Outcome {
     let (head, command) = split(args);
-    let (mut compare, rest) = take_compare(&head)?;
-    let parsed = args::parse(OPTIONS, &rest)?;
+    // Written out first, so that the command lines of a response or options file are found too.
+    let (compare, rest) = take_compare(&args::spell_out(OPTIONS, &head)?)?;
+    let mut aside = Aside::default();
+    if !compare.is_empty() {
+        aside.saved.insert("compare".into(), compare.clone().into());
+    }
+    let parsed = args::parse_aside(OPTIONS, &rest, &aside)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
     if !parsed.positional.is_empty() {
         return Err(usage("bench's options come before the subcommand it times"));
-    }
-    // A `--compare` read from a response file.
-    if let Some(c) = parsed.value("compare") {
-        compare.push(c.to_string());
     }
     if compare.len() > MAX_COMPARE {
         return Err(usage(format!("at most {MAX_COMPARE} --compare command lines")));
@@ -163,7 +164,7 @@ fn run(args: &[String]) -> Outcome {
 }
 
 /// Splits the arguments into bench's own options and the timed command line: bench's options
-/// (with their values, and `@FILE`s) come first, and the first other word, or the word after
+/// and the common ones (with their values, and `@FILE`s) come first, and the first other word, or the word after
 /// `--`, starts the command.
 fn split(args: &[String]) -> (Vec<String>, Vec<String>) {
     let mut i = 0;
@@ -175,10 +176,7 @@ fn split(args: &[String]) -> (Vec<String>, Vec<String>) {
         if arg.len() < 2 || !(arg.starts_with('-') || arg.starts_with('@')) {
             break;
         }
-        if let Some(body) = arg.strip_prefix("--")
-            && !body.contains('=')
-            && takes_value(body)
-        {
+        if args::value_follows(OPTIONS, arg) {
             i += 1;
         }
         i += 1;
@@ -197,10 +195,6 @@ fn spec_of(name: &str) -> Option<&'static OptSpec> {
         (Some(spec), None) => Some(spec),
         _ => None,
     }
-}
-
-fn takes_value(name: &str) -> bool {
-    name == "options" || spec_of(name).is_some_and(|s| s.kind != Kind::Switch)
 }
 
 /// Takes every `--compare` out of bench's options: it may be repeated, and the parser keeps one
@@ -504,13 +498,29 @@ fn stage_report(exe: &OsString, command: &[String], shown: &str) -> Result<Optio
         }
         Ok(()) => {}
     }
-    let text = output.stderr.get(..MAX_STAGES).unwrap_or(output.stderr.as_slice());
-    let text = String::from_utf8_lossy(text).trim_end().to_string();
+    let text = stage_lines(&String::from_utf8_lossy(&output.stderr));
     if text.is_empty() {
         note(&format!("`{shown}` printed no stage timing"));
         return Ok(None);
     }
     Ok(Some(text))
+}
+
+/// The timing lines among the messages of a run, at most [`MAX_STAGES`] bytes of them.
+fn stage_lines(messages: &str) -> String {
+    let mut text = String::new();
+    for line in messages.lines() {
+        let Some((label, _)) = line.strip_prefix("glyphcraft-cli: ").and_then(|rest| rest.split_once(": ")) else { continue };
+        // The label is coloured when the timed command asks for colour.
+        if !label.contains("timing") || text.len().saturating_add(line.len()) > MAX_STAGES {
+            continue;
+        }
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(line);
+    }
+    text
 }
 
 /// Writes the result to `path`.
@@ -586,6 +596,17 @@ mod tests {
         assert_eq!(compare, ["a b", "c"], "--compare may be repeated and abbreviated");
         assert_eq!(rest, ["--runs=2"]);
         assert_eq!(split_words("fontc 'My Font.glyphs' -o \"out dir/x.ttf\""), ["fontc", "My Font.glyphs", "-o", "out dir/x.ttf"]);
+    }
+
+    #[test]
+    fn common_options_keep_their_values_and_stages_leave_out_other_messages() {
+        let line = args(&["-j", "4", "--log", "info", "--RUNS", "3", "-q", "dump", "-j", "2"]);
+        let (head, command) = split(&line);
+        assert_eq!((head.len(), command), (7, args(&["dump", "-j", "2"])));
+        let many = "glyphcraft-cli: warning: a.ttf: the timing: is off\n".repeat(4_000);
+        let text = stage_lines(&format!("{many}glyphcraft-cli: timing: file.open: 1.2 ms\nglyphcraft-cli: \x1b[1;34mtiming\x1b[0m: total: 2.0 ms\n"));
+        assert_eq!(text.lines().count(), 2, "{text}");
+        assert!(text.starts_with("glyphcraft-cli: timing: file.open") && text.ends_with("total: 2.0 ms"), "{text}");
     }
 
     #[test]

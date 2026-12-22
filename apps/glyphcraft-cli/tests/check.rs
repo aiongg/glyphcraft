@@ -311,11 +311,23 @@ fn check_outlines_repairs_a_font_file_to_a_new_file() {
     assert_eq!(std::fs::read(&otf).unwrap(), input, "the input is not changed");
     assert_eq!(cli(&["check", "outlines", out_s.as_str(), "-g", "A", "--fail-on", "warn"]).0, 0);
 
-    // An empty glyph has no repair: it is still reported, and nothing is written.
+    // Nothing to repair: the output is a copy, for the script that reads it next; a dry run and --in-place write nothing.
+    let again = dir.join("Again.otf");
+    let again_s = again.to_string_lossy().into_owned();
+    let clean = ["check", "outlines", out_s.as_str(), "-g", "A", "--fail-on", "warn", "--fix"];
+    let (code, stdout, stderr) = cli(&[&clean[..], &["-o", again_s.as_str(), "--dry-run"]].concat());
+    assert!(code == 0 && !again.exists(), "{stdout} {stderr}");
+    let (code, stdout, stderr) = cli(&[&clean[..], &["-o", again_s.as_str()]].concat());
+    assert_eq!(code, 0, "{stdout} {stderr}");
+    assert_eq!(std::fs::read(&again).unwrap(), std::fs::read(&out).unwrap());
+    let (code, stdout, stderr) = cli(&[&clean[..], &["--in-place"]].concat());
+    assert!(code == 0 && !format!("{stdout}{stderr}").contains("wrote"), "{stdout} {stderr}");
+
+    // An empty glyph has no repair: it is still reported, and the output is a copy too.
     let none = dir.join("None.otf");
     let (code, stdout, stderr) = cli(&["check", "outlines", otf.as_str(), "-g", "C", "--fail-on", "info", "--fix", "-o", none.to_str().unwrap()]);
     assert_eq!(code, 1, "{stdout} {stderr}");
-    assert!(!none.exists());
+    assert_eq!(std::fs::read(&none).unwrap(), input);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -431,6 +443,13 @@ fn check_interpolation_takes_compiled_masters() {
         s.execute("file.exportStatic", &json!({"destination": ttf, "timestamp": 0})).unwrap();
         fonts.push(ttf.to_string_lossy().into_owned());
     }
+    // A report is never written over a master.
+    let before = std::fs::read(&fonts[0]).unwrap();
+    for option in ["-o", "--pdf", "--html"] {
+        let (code, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "--glyphs", "A", option, &fonts[0]]);
+        assert!(code == 2 || code == 4, "{option}: {code} {stdout} {stderr}");
+        assert_eq!(std::fs::read(&fonts[0]).unwrap(), before, "{option}");
+    }
     let (_, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "--glyphs", "A", "--json"]);
     let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
     assert!(doc["results"].as_array().unwrap().iter().any(|r| r["check"] == "check.variations.nodeCount"), "{stdout}");
@@ -474,4 +493,79 @@ fn to_quadratic_converts_master_ufos_together() {
     assert!(light[0].2 && bold[0].2, "the cubic became quadratics: {light:?} {bold:?}");
     assert_eq!((light[0].1, bold[0].1), (100.0, 900.0), "each file keeps its own outline");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_outlines_judges_its_options_and_each_input() {
+    let dir = scratch("outline-lines");
+    let ufo = ufo_fixture(&dir);
+    let fixed = dir.join("Fixed.ufo");
+    let missing = dir.join("missing.ufo").to_string_lossy().into_owned();
+    let run = |more: &[&str]| cli(&[&["check", "outlines", ufo.as_str(), "-g", "A,C"][..], more].concat());
+
+    for refused in [&["-o", fixed.to_str().unwrap()][..], &["--in-place"], &["--write-layer", "processed"]] {
+        assert_eq!(run(refused).0, 2, "{refused:?} does nothing without --fix");
+    }
+    assert!(!fixed.exists());
+
+    // An input with findings and one that cannot be read: some inputs failed.
+    let (code, stdout, stderr) = run(&["--fail-on", "info", "--json", missing.as_str()]);
+    assert_eq!(code, 5, "{stderr}");
+    let docs: Vec<Value> = serde_json::Deserializer::from_str(&stdout).into_iter::<Value>().map(Result::unwrap).collect();
+    assert_eq!(
+        docs.iter().map(|d| (d["input"].clone(), d["ok"].clone())).collect::<Vec<_>>(),
+        [(json!(ufo), json!(true)), (json!(missing), json!(false))]
+    );
+
+    let hashes = std::path::Path::new(&ufo).join("data/com.adobe.type.processedHashMap");
+    assert!(hashes.exists());
+    assert_eq!(cli(&["check", "outlines", "--clear-cache", &ufo, "--dry-run"]).0, 0);
+    assert!(hashes.exists(), "a dry run deletes nothing");
+    assert_eq!(cli(&["check", "outlines", "--clear-cache"]).0, 2, "no UFO is named");
+
+    // A report that cannot be written is not an input that cannot be read.
+    let report = dir.join("no/such/folder/report.json");
+    assert_eq!(run(&["--report", report.to_str().unwrap()]).0, 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn check_loads_modules_and_profiles_only_from_a_named_settings_folder() {
+    let dir = scratch("setup");
+    let (source, _) = fixtures(&dir);
+    let settings = dir.join("settings");
+    let folder = settings.to_str().unwrap();
+    let save = r#"{"profile": "mine", "checks": ["check.outlines.overlap"]}"#;
+    let (code, _, stderr) = cli(&["run", "--settings-dir", folder, "--cmd", "audit.profile.save", "--params", save]);
+    assert_eq!(code, 0, "{stderr}");
+    let modules = settings.join("Modules");
+    std::fs::create_dir_all(&modules).unwrap();
+    let output = json!({"findings": [{"name": "path", "severity": "warning", "message": "a path"}]}).to_string();
+    let manifest = glyphcraft_plugins::wat::manifest("org.test.paths", "check", "{}");
+    std::fs::write(modules.join("paths.wasm"), glyphcraft_plugins::fixtures::returning(&manifest, &output)).unwrap();
+
+    let from_module = |stdout: &str| {
+        let doc: Value = serde_json::from_str(stdout).unwrap();
+        doc["results"].as_array().unwrap().iter().any(|r| r["check"].as_str().unwrap().starts_with("check.plugin.org.test.paths"))
+    };
+    // A module that was never turned on does not run, and the run records nothing about it.
+    let (code, stdout, stderr) = cli(&["check", source.as_str(), "--json", "--settings-dir", folder]);
+    assert!(code == 0 || code == 1, "{stderr}");
+    assert!(!from_module(&stdout), "{stdout}");
+    assert!(stderr.contains("org.test.paths"), "{stderr}");
+    assert!(!modules.join(".switches.json").exists());
+
+    std::fs::write(modules.join(".switches.json"), r#"{"version": 1, "modules": {"paths.wasm": true}}"#).unwrap();
+    let (code, stdout, stderr) = cli(&["check", source.as_str(), "--json", "--settings-dir", folder]);
+    assert!(code == 0 || code == 1, "{stderr}");
+    assert!(from_module(&stdout), "{stdout}");
+    let (_, stdout, _) = cli(&["check", source.as_str(), "--json"]);
+    assert!(!from_module(&stdout), "{stdout}");
+
+    let (code, _, stderr) = cli(&["check", source.as_str(), "--profile", "mine", "--settings-dir", folder]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(cli(&["check", source.as_str(), "--profile", "mine"]).0, 2);
+    let missing = dir.join("nowhere");
+    assert_eq!(cli(&["check", source.as_str(), "--settings-dir", missing.to_str().unwrap()]).0, 3);
+    assert!(!missing.exists());
 }

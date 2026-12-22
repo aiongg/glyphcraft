@@ -67,6 +67,30 @@ Beyond the rows in `06-font-info`:
 | Snippets menu | panel `fontInfo.featureSnippetsMenu`, `font.features.insertSnippet`, `font.features.showSnippetFolder` | See section 12. |
 | Reordering | `font.features.reorder` (inferred) | Order of features = order of feature blocks; chained suffixes must follow it. |
 
+### Renames followed into the code
+
+`updateFeatureCode` (off by default) makes a rename follow into the prefixes, classes and features written by hand, disabled
+ones included, in the rename's own undo step (`glyphcraft_features::rename`). The behaviour is ours; the reference's
+release notes mention only a dialog about the uses of a renamed glyph.
+
+| Command | Rewritten |
+|---|---|
+| `glyph.rename`, `edit.findAndReplace`, `glyph.updateGlyphInfo`, `font.renameGlyphsByNamelist` | glyph names and ranges, the glyph of `${glyph:…}` |
+| `font.features.rename`, a class | `@Name`, its definitions in code too, and `class(Name)` in a predicate token |
+| `font.features.rename`, a feature | `feature tag;` |
+| `font.features.rename`, a prefix | the lookup of the prefix's name, when its code defines one: both names of the block, and the calls |
+| `font.numbers.rename` | `$name`, and the name in `${…}` expressions |
+
+- Names are found by tokens: a longer name that holds the old one, comments and quoted text stay.
+- `updated` lists the places rewritten, with their lines. `stillUsed` lists those left: automatic entries (Update writes
+  them), predicate tokens that spell a glyph's name, places the new name cannot stand in, the feature parameters of
+  instances. Without the option every use is in `stillUsed`. Included files are not read.
+- A UFO master's own `features.fea` is rewritten with the entries, so it still counts afterwards. Its feature blocks are
+  renamed with their feature.
+- The whole command is refused when an entry to rewrite is or would be longer than the entry limit, or when the code
+  defines a class or lookup of the new name itself. While a second entry has the old name, or code holds a block of the
+  old feature, the references stay and are listed.
+
 ## 3. Tokens
 
 Tokens begin with `$` and are replaced by text before compilation (`token.kinds`). They may appear
@@ -319,12 +343,12 @@ against the reference's output.
 |---|---|---|---|---|
 | `aalt` | All Alternatives | At least one other feature in the font substitutes glyphs. | Built from every substituting feature in the list; expected form is one `feature <tag>;` line per such feature, leaving the grouping to the compiler †. | yes |
 | `liga` | Standard Ligatures | A ligature glyph, i.e. a name made of component names joined by underscores. Only f_f_i, f_f_l, f_f, fi, fl, lu_lakkhangyao-thai and ru_lakkhangyao-thai land here by default; any other ligature is forced in by a `.liga` suffix (f_b.liga, yi_yi-cy.liga). | One ligature rule per glyph, `sub <components> by <ligature>;`, with the components read from the name parts †. | yes |
-| `dlig` | Discretionary Ligatures | Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis. | One ligature rule per glyph from its name parts †. | yes |
+| `dlig` | Discretionary Ligatures | Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis. Left out: a ligature with a mark among its components (n_dieresiscomb), and an Indic conjunct (k_ya-deva) unless its name ends in `.dlig` †. | One ligature rule per glyph from its name parts †. | yes |
 | `hlig` | Historical Ligatures | Ligatures that contain longs as a component, or ligature names ending in `.hlig` or `.hist`. | One ligature rule per glyph from its name parts †. | yes |
 | `rlig` | Required Ligatures | Ligature names ending in `.rlig`, and the Arabic lam-alef set: lam_alef-ar, lam_alefHamzaabove-ar, lam_alefHamzabelow-ar, lam_alefMadda-ar, lam_alefWasla-ar and the `.fina` form of each. | One ligature rule per glyph from its name parts †. | yes |
-| `c2sc` | Small Capitals from Capitals | Glyphs ending in `.sc`, `.c2sc` or `.smcp`. To keep two separate sets, put `.c2sc` on uppercase base names and `.smcp` on lowercase base names. | Single substitutions from each capital to its small-cap glyph; with a shared `.sc` set the capital maps to the small cap named after the lowercase letter †. | yes |
+| `c2sc` | Small Capitals from Capitals | Glyphs ending in `.sc`, `.c2sc` or `.smcp`. To keep two separate sets, put `.c2sc` on uppercase base names and `.smcp` on lowercase base names. | Single substitutions from each capital to its small-cap glyph, and from each glyph whose character has no case (zero, ampersand) to its own; with a shared `.sc` set the capital maps to the small cap named after the lowercase letter †. | yes |
 | `smcp` | Small Capitals | Glyphs ending in `.sc` or `.smcp`. | Single substitutions `sub a by a.sc;` from each base glyph to its suffixed form. | yes |
-| `c2pc` | Petite Capitals from Capitals | Glyphs ending in `.pc`, `.c2pc` or `.pcap`. | Single substitutions from each capital to its petite-cap glyph †. | yes |
+| `c2pc` | Petite Capitals from Capitals | Glyphs ending in `.pc`, `.c2pc` or `.pcap`. | Single substitutions from each capital to its petite-cap glyph, and from each glyph whose character has no case to its own †. | yes |
 | `pcap` | Petite Capitals | Glyphs ending in `.pc` or `.pcap`. | Single substitutions from each base glyph to its suffixed form †. | yes |
 | `sups` | Superscript | Glyphs ending in `.sups`, or figure names with `superior` appended and no period (onesuperior). | Single substitutions from the default glyph to the superior form †. | yes |
 | `subs` | Subscript | Names with `inferior` appended, or ending in `.sinf` or `.subs`. A single `.subs` set is enough: it feeds both subs and sinf. | Single substitutions from the default glyph to the inferior form †. | yes |
@@ -365,6 +389,7 @@ against the reference's output.
 | `ruby` | Ruby Notation Forms | Glyphs ending in `.ruby`. | Single substitutions from the base glyph to the `.ruby` form †. | yes |
 | `twid` | Third Widths | Glyphs ending in `.thirdwidth`. | Single substitutions from the base glyph to the third-width form †. | yes |
 | `vkna` | Vertical Kana Alternates | Katakana or Hiragana glyphs ending in `.vert`. | Single substitutions from the kana to the `.vert` form †. | yes |
+| `vert` | Vertical Alternates | Glyphs ending in `.vert`. | The rules of `vrt2`. The handbook lists `vrt2` only; HarfBuzz and the shapers ported from it turn on `vert` for vertical text and never `vrt2`, so without this feature they keep the horizontal forms. | yes |
 | `vrt2` | Vertical Alternates and Rotation | Glyphs ending in `.vert`. | Single substitutions from the base glyph to the `.vert` form †. | yes |
 | `abvs` | Above-base Substitutions | Certain pairings of a base with a mark, in the scripts of South Asia. | Ligature rules `sub X M by L;` for each unencoded glyph whose production name (`uni0C950CBF`) spells a letter and a sign with a `_top` anchor; the halant and nukta are left to their own features. The pairing rule is ours. | yes |
 | `akhn` | Akhands | South Asian scripts only: a particular group of letters and ligatures (the classic akhand conjuncts). | Ligature rules of consonant, halant, consonant onto the akhand glyph †. | yes |

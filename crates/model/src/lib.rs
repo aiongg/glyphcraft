@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod address;
+pub mod alternates;
 pub mod attach;
 pub mod axes;
 pub mod cid;
@@ -51,13 +52,16 @@ pub mod smart_stuff;
 pub mod strike;
 pub mod ufo_classes;
 pub mod ufo_instance;
+mod variation;
+pub mod windows_language;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use extra::{Extra, ExtraEntry, Family};
 pub use features::{Features, Group, Snippet};
 pub use font::{
-    AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, Master, MetricDef,
-    MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated, metric,
+    AlignmentZone, Axis, AxisLabel, AxisRange, FileStore, Font, FontInfo, GlyphMut, GlyphTable, Guide, Instance, LangName, LocationLabel,
+    MAX_LOCATION_LABELS, Master, MetricDef, MetricValue, NameParts, NumberDef, Settings, Source, SourceFormat, StemDef, StyleClass, StyleMapStated,
+    metric,
 };
 pub use glyph::{Anchor, Component, Glyph, Layer, Node, NodeKind, Path, RawShape, Shape, Transform};
 pub use glyph_info::{ColorLabel, GlyphInfo, GlyphInfoBox, MetricsKeys, PartProperty};
@@ -66,13 +70,13 @@ pub use glyphcraft_glyphdata as glyphdata;
 pub use glyphcraft_plist as plist;
 pub use hoi::{DEFAULT_HOI_TIME, Hoi, HoiAxis, HoiCenter, HoiCurve, HoiDirection, HoiTiming};
 pub use info::{DEFAULT_LANGUAGE, LANGUAGES, Localized, Param, Params, Properties, Property, PropertyValue, UserData, language_id, param_flag};
-pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};
+pub use kerning::{KernContext, KernFirst, KernGroups, KernTable, KernWrite, Kerning, MasterKerning, glyphs_side, side_group, ufo_side};
 pub use layer_info::{Annotation, AxisRule, Background, Hint, Image, LayerAttrs, LayerInfo, LayerInfoBox, PaletteEntry, SmartPole};
 pub use order::{
     GLYPH_ORDER_PARAM, Placement, glyph_order, glyph_order_names, glyph_order_sections, insert_by_sort_key, insertion_index, is_section_header,
     keeps_alternates, place_by_sort_key, sort_key,
 };
-pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow};
+pub use paint::{Color, ColorStop, Extend, Gradient, GradientKind, MAX_GRADIENT_STOPS, Shadow, add_range_stops, drop_range_stops};
 pub use props_cache::PropsCache;
 pub use rare::{Rare, RareDefault};
 pub use rename::{GlyphReference, RenameReport, Renamed, rename_glyphs};
@@ -85,6 +89,10 @@ pub use shape_info::{
     ShapeAttrs, SmartValue,
 };
 pub use strike::{BitmapReference, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
+pub use variation::{
+    MAX_VARIATION_SEQUENCES, VARIATION_SEQUENCES_KEY, VariationSequence, effective_variation_sequences, is_variation_selector,
+    variation_sequences_from_value, variation_sequences_to_value,
+};
 
 /// Smallest and largest units-per-em the OpenType `head` table allows.
 pub const UPM_RANGE: std::ops::RangeInclusive<u16> = 16..=16384;

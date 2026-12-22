@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 use craft::ui::contract::Tracked;
 use egui::Pos2;
 use glyphcraft_engine::Session;
-use glyphcraft_engine::hinting::settings::main_master;
+use glyphcraft_engine::hinting::settings::{hint_masters, main_master};
 use glyphcraft_engine::hinting::{Direction, MAX_INSTRUCTOR_PPM, MIN_INSTRUCTOR_PPM, tt_instructions};
 use glyphcraft_engine::model::Font;
 use glyphcraft_render::hinted::Intent;
@@ -261,9 +261,11 @@ pub fn targets(scene: &Scene, selection: &Selection, view: &HintingView, id: &st
 pub const GLYPH_COMMANDS: [&str; 4] = ["hint.ps.autohintGlyph", "hint.ps.clearGlyphHints", "hint.tt.autohintGlyph", "hint.tt.removeHints"];
 
 /// The `layer` one of [`GLYPH_COMMANDS`] gets with several glyphs: the main master, whose hints an export reads. None
-/// for the command that takes `layers`, which then removes the hints of every layer.
+/// for the command that takes `layers`, which then removes the hints of every layer, and for the
+/// TrueType commands of a font with several hint masters, which then run on each.
 pub fn glyphs_layer(font: &Font, id: &str) -> Option<String> {
-    (id != "hint.ps.clearGlyphHints").then(|| main_master(font))
+    let every = id.starts_with("hint.tt.") && hint_masters(font).len() > 1;
+    (id != "hint.ps.clearGlyphHints" && !every).then(|| main_master(font))
 }
 
 #[cfg(test)]

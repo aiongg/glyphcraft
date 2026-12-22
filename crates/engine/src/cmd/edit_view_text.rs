@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\")} the tab's selected items as clipboard text, as Edit › Copy in text mode puts them: characters as typed, a glyph without one as `/name`, a placeholder as `/Placeholder` → {tab, text: string | null (null with nothing selected)}",
+            "{tab?: id (default: the showing tab's, else \"1\")} the tab's selected items as clipboard text, as Edit › Copy in text mode puts them: characters as typed, a glyph without one as `/name`, a placeholder as `/Placeholder` → {tab, text: string | null (null with nothing selected)}",
             has_doc,
             copy_text
         ),
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Tab Text",
             [],
             None,
-            "{tab?: id (default \"1\"), text: string} paste clipboard text into the tab's text in place of the selection, as Edit › Paste in text mode does: `/name` reads as the glyph name, `\\r\\n` and `\\r` as line breaks; at most 1 MiB; text that holds copied glyphs (JSON with a `format` key) is refused → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), text: string} paste clipboard text into the tab's text in place of the selection, as Edit › Paste in text mode does: `/name` reads as the glyph name, `\\r\\n` and `\\r` as line breaks; at most 1 MiB; text that holds copied glyphs (JSON with a `format` key) is refused → the text as editView.getText reports it",
             has_doc,
             paste_text
         ),
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Tab Feature",
             [],
             None,
-            "{tab?: id (default \"1\"), tag: feature tag, mode?: \"toggle\" | \"add\" | \"remove\" | \"replace\" (default \"toggle\")} turn one OpenType preview feature of the tab's text on or off: `toggle` flips it, `add` and `remove` set it, `replace` leaves it the only active one. Several can be on together; a tag the last feature compile does not have is kept and applies once a compile has it. The tab's text is then shaped with the active features (editView.layout, editView.getText with `shaped`) → the text as editView.getText reports it, with `features`",
+            "{tab?: id (default: the showing tab's, else \"1\"), tag: feature tag, mode?: \"toggle\" | \"add\" | \"remove\" | \"replace\" (default \"toggle\")} turn one OpenType preview feature of the tab's text on or off: `toggle` flips it, `add` and `remove` set it, `replace` leaves it the only active one. Several can be on together; a tag the last feature compile does not have is kept and applies once a compile has it. The tab's text is then shaped with the active features (editView.layout, editView.getText with `shaped`) → the text as editView.getText reports it, with `features`",
             has_doc,
             set_feature
         ),
@@ -62,7 +62,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Clear Tab Features",
             [],
             None,
-            "{tab?: id (default \"1\")} turn off every preview feature of the tab's text, and Localized Forms → the text as editView.getText reports it, with `features`",
+            "{tab?: id (default: the showing tab's, else \"1\")} turn off every preview feature of the tab's text, and Localized Forms → the text as editView.getText reports it, with `features`",
             has_doc,
             clear_features
         ),
@@ -71,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Tab Localized Forms",
             [],
             None,
-            "{tab?: id (default \"1\"), on?: bool, script?: tag, language?: tag} turn the language-specific forms of the tab's text on or off (omitted: on when a script or language is given, else the other state) and pick the OpenType script and language tags `locl` is evaluated for; turned on without them and with none chosen before, the first pair the compiled `locl` feature has → the text as editView.getText reports it, with `features`",
+            "{tab?: id (default: the showing tab's, else \"1\"), on?: bool, script?: tag, language?: tag} turn the language-specific forms of the tab's text on or off (omitted: on when a script or language is given, else the other state) and pick the OpenType script and language tags `locl` is evaluated for; turned on without them and with none chosen before, the first pair the compiled `locl` feature has → the text as editView.getText reports it, with `features`",
             has_doc,
             set_localized
         ),
@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Tab Features",
             [],
             None,
-            "{tab?: id (default \"1\")} what the Features menu offers for the tab → {tab, compiled (the document has a feature compile), current (the font has not changed since), features: [{tag, table: \"GSUB\" | \"GPOS\", active}] (the compiled features, each tag once, in feature-list order), languageSystems: [[script, language]] (the pairs Localized Forms offers: the compiled locl feature's, without the default language), active: [tags] (the tab's, compiled or not), localized, script, language}",
+            "{tab?: id (default: the showing tab's, else \"1\")} what the Features menu offers for the tab → {tab, compiled (the document has a feature compile), current (the font has not changed since), features: [{tag, table: \"GSUB\" | \"GPOS\", active}] (the compiled features, each tag once, in feature-list order), languageSystems: [[script, language]] (the pairs Localized Forms offers: the compiled locl feature's, without the default language), active: [tags] (the tab's, compiled or not), localized, script, language}",
             has_doc,
             feature_list
         ),
@@ -89,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Show Pair in Tab",
             [],
             None,
-            "{tab?: id (default \"1\"), left: glyph name or @group, right: glyph name or @group, direction?: \"ltr\" | \"rtl\" | \"ttb\" (default: the tab's)} put the pair in the tab's text in place of the current glyph and the glyph before it (with no glyph before it, at the cursor), the cursor between the two; a group side shows its first member on the side facing the pair, and `direction` also becomes the tab's writing direction → the text as editView.getText reports it",
+            "{tab?: id (default: the showing tab's, else \"1\"), left: glyph name or @group, right: glyph name or @group, direction?: \"ltr\" | \"rtl\" | \"ttb\" (default: the tab's)} put the pair in the tab's text in place of the current glyph and the glyph before it (with no glyph before it, at the cursor), the cursor between the two; a group side shows its first member on the side facing the pair, and `direction` also becomes the tab's writing direction → the text as editView.getText reports it",
             has_doc,
             show_pair
         ),
@@ -98,7 +98,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Sample Text",
             [],
             None,
-            "{tab?: id (default \"1\"), index?: integer, text?: string} replace the tab's whole text with a sample string: `index` counts the strings of all groups in order from 0 (settings.listSampleStrings), `text` gives a string itself (at most 4,096 bytes), stored or not; exactly one of them. `/name`, `/Placeholder` and the two characters `\\n`, a line break, are read as in the settings; the cursor ends after the text. The tab remembers the string for editView.stepSampleText → the text as editView.getText reports it, with `sample`: {index, group, string} | null (null for a `text` that is not stored)",
+            "{tab?: id (default: the showing tab's, else \"1\"), index?: integer, text?: string} replace the tab's whole text with a sample string: `index` counts the strings of all groups in order from 0 (settings.listSampleStrings), `text` gives a string itself (at most 4,096 bytes), stored or not; exactly one of them. `/name`, `/Placeholder` and the two characters `\\n`, a line break, are read as in the settings; the cursor ends after the text. The tab remembers the string for editView.stepSampleText → the text as editView.getText reports it, with `sample`: {index, group, string} | null (null for a `text` that is not stored)",
             has_doc,
             set_sample
         ),
@@ -107,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Step Sample Text",
             [],
             None,
-            "{tab?: id (default \"1\"), forward?: bool (default true)} replace the tab's whole text with the sample string after the one the tab took last (`forward: false`: before it), through the strings of all groups in order; after the last comes the first, before the first the last. A tab that took none yet, or one the settings no longer hold, takes the first (`forward: false`: the last). Refused when the settings hold no strings → the text as editView.getText reports it, with `sample`: {index, group, string}",
+            "{tab?: id (default: the showing tab's, else \"1\"), forward?: bool (default true)} replace the tab's whole text with the sample string after the one the tab took last (`forward: false`: before it), through the strings of all groups in order; after the last comes the first, before the first the last. A tab that took none yet, or one the settings no longer hold, takes the first (`forward: false`: the last). Refused when the settings hold no strings → the text as editView.getText reports it, with `sample`: {index, group, string}",
             has_doc,
             step_sample
         ),
@@ -137,7 +137,7 @@ pub(crate) fn selected_text(font: &Font, text: &Text) -> Option<String> {
 
 fn copy_text(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.copyText", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let font = s.font()?;
     let text = s.text_session(&tab).and_then(|session| selected_text(font, &session.text));
     Ok(json!({"tab": tab, "text": text}))
@@ -198,7 +198,7 @@ fn set_feature(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    let tab = tab(&Params::new("editView.setFeature", v)?)?;
+    let tab = tab(s, &Params::new("editView.setFeature", v)?)?;
     Ok(with_features(reply, s, &tab))
 }
 
@@ -208,7 +208,7 @@ fn clear_features(s: &mut Session, v: &Value) -> Result<Value> {
         session.features.localized = false;
         Ok(())
     })?;
-    let tab = tab(&Params::new("editView.clearTabFeatures", v)?)?;
+    let tab = tab(s, &Params::new("editView.clearTabFeatures", v)?)?;
     Ok(with_features(reply, s, &tab))
 }
 
@@ -245,7 +245,7 @@ fn set_localized(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    let tab = tab(&Params::new("editView.setTabLocalizedForms", v)?)?;
+    let tab = tab(s, &Params::new("editView.setTabLocalizedForms", v)?)?;
     Ok(with_features(reply, s, &tab))
 }
 
@@ -283,7 +283,7 @@ fn compiled_features(state: Option<&FeatureState>) -> Vec<(String, &'static str)
 
 fn feature_list(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.featureList", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let tab_features = s.text_session(&tab).map(|t| t.features.clone()).unwrap_or_default();
     let state = s.feature_state();
     let current = match (state.as_deref(), s.doc()) {
@@ -366,7 +366,7 @@ fn set_sample(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn step_sample(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.stepSampleText", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let forward = p.bool_or("forward", true)?;
     let samples = samples(s);
     let Some(end) = samples.len().checked_sub(1) else { return Err(p.bad("the settings hold no sample strings")) };

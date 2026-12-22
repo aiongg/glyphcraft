@@ -381,7 +381,7 @@ fn shared_location_warnings(font: &Font) -> Vec<String> {
 // ── Rewriting locations and parameters ──────────────────────────────────────────────────────────
 
 /// Where each axis of the edited list comes from: `Some(old index)`, or `None` for a new axis.
-struct Remap(Vec<Option<usize>>);
+pub(super) struct Remap(pub(super) Vec<Option<usize>>);
 
 impl Remap {
     fn location(&self, old: &[f64]) -> Vec<f64> {
@@ -391,7 +391,7 @@ impl Remap {
     /// An intermediate layer's coordinates; a missing entry inherits the master's value, so
     /// trailing ones are left out. A layer that had coordinates keeps at least one entry and so
     /// stays an intermediate layer.
-    fn coordinates(&self, old: &[Option<f64>]) -> Vec<Option<f64>> {
+    pub(super) fn coordinates(&self, old: &[Option<f64>]) -> Vec<Option<f64>> {
         if old.is_empty() {
             return Vec::new();
         }
@@ -407,7 +407,7 @@ impl Remap {
 
     /// An alternate layer's ranges; a missing entry is open. A layer that had ranges keeps at
     /// least one, so it stays an alternate layer (`[]` when every bound is gone).
-    fn rules(&self, old: &[AxisRule]) -> Vec<AxisRule> {
+    pub(super) fn rules(&self, old: &[AxisRule]) -> Vec<AxisRule> {
         if old.is_empty() {
             return Vec::new();
         }
@@ -767,6 +767,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let shares = sharing(font, i);
     let code_warning = if shares.tag { None } else { axis_refs::feature_code_warning(font, &axis.tag) };
     let origin = axis_refs::origin_value(font, i);
+    let user_default = glyphcraft_model::axes::mapping(font, i).default;
     let notes = s.edit("Remove Axis", |font| {
         let mut notes = axis_refs::move_local_interpolation(font, &remap.0);
         apply_remap(font, &remap, true);
@@ -778,6 +779,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         rewrite_params(font, &ParamEdit::Remove { name, tag });
         if let Some(tag) = tag {
             notes.extend(axis_refs::edit_tagged_data(font, TagEdit::Remove { tag }, origin));
+            notes.extend(axis_refs::remove_location_labels(font, tag, user_default));
         }
         if let Some(name) = name {
             axis_refs::edit_document(font, name, None);

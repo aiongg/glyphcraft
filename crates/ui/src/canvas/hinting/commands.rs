@@ -1,7 +1,7 @@
 //! The shell commands of hinting on the canvas: Show Hints, hint selection, the Instructor's direction, pixel size,
 //! point numbers, pixel preview, rendering intent and instruction selection, and the Review Hints dialog.
 //!
-//! Rows: `view.showHints`, `hint.ps.selectNextHint`, `hint.ps.selectPreviousHint`, `hint.ps.reviewHints`,
+//! Rows: `hint.ps.selectNextHint`, `hint.ps.selectPreviousHint`, `hint.ps.reviewHints`,
 //! `hint.tt.toggleDirection`, `hint.tt.increasePixelSize`, `hint.tt.decreasePixelSize`, `hint.tt.showPointIndexes`,
 //! `hint.tt.selectInstructions`, `hint.tt.showPixelPreview`, `hint.tt.setPixelSize`, `hint.tt.setRenderingIntent`.
 //!
@@ -27,13 +27,6 @@ pub const MASTER: &str = "master";
 
 const COMMANDS: &[UiCommand] = &[
     UiCommand {
-        id: "view.showHints",
-        label: "Show Hints",
-        menu: &["View"],
-        shortcut: None,
-        params: "{on?: bool} draw the edited layer's PostScript hints (bars, number badges, and the markers the Select tool drags); TrueType hints are not affected (omitted: toggle)",
-    },
-    UiCommand {
         id: "hint.ps.selectNextHint",
         label: "Select Next Hint",
         menu: &[],
@@ -53,62 +46,6 @@ const COMMANDS: &[UiCommand] = &[
         menu: &[],
         shortcut: None,
         params: "{glyph?: name (default: the open dialog's glyph when `step`, `direction` or `hint` is given, else the edited glyph), layer?: id (default the main master's layer), direction?: \"horizontal\" | \"vertical\" (default the direction of `hint`, else the one reviewed before, else horizontal), hint?: index (in the layer's PostScript hint list), step?: \"next\" | \"previous\" (from the reviewed hint, within the direction), open?: bool (false closes the dialog)} opens the Review Hints dialog on the layer's PostScript hints of one direction, in list order, and turns on Show Hints. Without `hint` or `step` the first hint of the direction is reviewed; stepping past the first or the last is refused",
-    },
-    UiCommand {
-        id: "hint.tt.toggleDirection",
-        label: "Toggle Hinting Direction",
-        menu: &[],
-        shortcut: None,
-        params: "{direction?: \"vertical\" | \"horizontal\" (omitted: the other one)} the TrueType Instructor's hinting direction: vertical instructions move points in y, horizontal ones in x. New instructions take it; the other direction's instructions are drawn dimmed and cannot be selected. A change clears the instruction selection",
-    },
-    UiCommand {
-        id: "hint.tt.increasePixelSize",
-        label: "Increase Pixel Size",
-        menu: &[],
-        shortcut: None,
-        params: "{} raise the TrueType Instructor's preview pixel size by one, up to 400 PPM",
-    },
-    UiCommand {
-        id: "hint.tt.decreasePixelSize",
-        label: "Decrease Pixel Size",
-        menu: &[],
-        shortcut: None,
-        params: "{} lower the TrueType Instructor's preview pixel size by one, down to 4 PPM",
-    },
-    UiCommand {
-        id: "hint.tt.showPointIndexes",
-        label: "Show Point Indexes",
-        menu: &[],
-        shortcut: None,
-        params: "{on?: bool} label each on-curve node of the edited glyph with its point number in the exported TrueType outline (omitted: toggle)",
-    },
-    UiCommand {
-        id: "hint.tt.selectInstructions",
-        label: "Select Instructions",
-        menu: &[],
-        shortcut: None,
-        params: "{instructions: [index], mode?: \"replace\" | \"add\" | \"remove\" | \"toggle\" (default replace)} select TrueType instructions of the edited glyph's layer by their position in its instruction list, as clicking their badges does. Instructions of the other direction cannot be selected; an unknown position or another direction changes nothing",
-    },
-    UiCommand {
-        id: "hint.tt.showPixelPreview",
-        label: "Show Pixel Preview",
-        menu: &[],
-        shortcut: None,
-        params: "{on?: bool (omitted: toggle, or on when `instance` is given), instance?: name (an instance by name, `#n` for the instance at position n counted from 0, or \"master\" for the edited master)} show or hide the TrueType Instructor's blue outline (the previewed instance before hinting) and red outline (after its instructions ran, grid-fitted), and choose the previewed instance. The pixel backdrop stays",
-    },
-    UiCommand {
-        id: "hint.tt.setPixelSize",
-        label: "Set Preview Pixel Size",
-        menu: &[],
-        shortcut: None,
-        params: "{ppm: whole number 4 to 400} the pixels per em of the TrueType Instructor's grid-fitted outline and pixel backdrop",
-    },
-    UiCommand {
-        id: "hint.tt.setRenderingIntent",
-        label: "Set Rendering Intent",
-        menu: &[],
-        shortcut: None,
-        params: "{intent: \"grayscale\" | \"cleartype\" | \"directwrite\"} the rendering the TrueType Instructor's grid-fitted outline and pixel backdrop imitate",
     },
 ];
 
@@ -130,18 +67,9 @@ fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
     }
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
-        "view.showHints" => {
-            let on = flag(params, "on")?.unwrap_or(!app.view.display.hints);
-            app.view.display.hints = on;
-            if !on {
-                // Hidden hints cannot be acted on.
-                app.tools.selection.hints.clear();
-            }
-            Ok(())
-        }
         "hint.ps.selectNextHint" => step(app, true),
         "hint.ps.selectPreviousHint" => step(app, false),
         "hint.ps.reviewHints" => review(app, params),
@@ -367,7 +295,8 @@ fn review(app: &mut GlyphCraftApp, params: &Value) -> Result<(), String> {
     };
     let target = crate::canvas::tools::target(&app.session, &app.view);
     app.view.hinting.review = ReviewState { open: true, glyph, layer: layer_id, horizontal, hint };
-    app.view.display.hints = true;
+    app.session.set_view_switch("hints", true);
+    crate::shell::switches::mirror(app);
     // The canvas marks the reviewed hint when it edits the reviewed layer.
     let review = &app.view.hinting.review;
     if let (Some(hint), Some(target)) = (hint, target)

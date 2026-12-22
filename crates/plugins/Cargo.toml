@@ -1,6 +1,6 @@
 [package]
 name = "glyphcraft-plugins"
-description = "GlyphCraft modules: a resource-limited WebAssembly host for filter, reporter and check modules (L2)"
+description = "GlyphCraft modules: a resource-limited WebAssembly host for filter, reporter, check and script modules (L2)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

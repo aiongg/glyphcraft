@@ -15,8 +15,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_features::auto::{self, AutoContext};
+use glyphcraft_features::rename::Subject;
 use glyphcraft_features::{EntryKind, EntryRef, FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, registry};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Localized, MAX_NAME_LEN, Snippet, language_id};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, Features, Font, Localized, MAX_NAME_LEN, Snippet, language_id};
 use serde_json::{Value, json};
 
 use super::*;
@@ -103,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Feature Entry",
             [],
             None,
-            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, newName: string} change a prefix's or class's name or a feature's tag; the new name follows the rules of addPrefix, addClass or addFeature and may not be another entry's in the group → {kind, name: new name, index}",
+            "{kind: \"prefix\"|\"class\"|\"feature\", name: string, index?, newName: string, updateFeatureCode?: bool (default false), dryRun?: bool (default false)} change a prefix's or class's name or a feature's tag; the new name follows the rules of addPrefix, addClass or addFeature and may not be another entry's in the group. Without updateFeatureCode the code stays, and stillUsed lists the entries that use the old name. With it hand-written entries are rewritten, disabled ones included: @Name and class(Name) for a class; `feature tag;` in aalt for a feature; for a prefix whose code defines a lookup of its name, that lookup and its calls. Automatic entries and instance parameters stay and are listed; comments, quoted text and included files are not read. References stay while another entry has the old name. Refused then when the code defines a class or lookup of the new name, or when an entry to rewrite is or would be over 4 MB. dryRun gives the reply and changes nothing → {kind, name: new name, index, updated: [{name: old name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -584,12 +585,21 @@ fn rename(s: &mut Session, raw: &Value) -> Result<Value> {
     let entry = entry_param(&p, f)?;
     let new_name = bare(entry.kind, p.str("newName")?).to_string();
     check_new_name(&p, f, entry.kind, &new_name, Some(entry.index))?;
+    let scope = rename_code::scope(&p)?;
     let command = p.command();
-    s.edit("Rename Feature Entry", |font| {
-        snippet_mut(Arc::make_mut(&mut font.features), entry, command)?.name = new_name.clone();
-        Ok(())
-    })?;
-    Ok(json!({ "kind": kind_name(entry.kind), "name": new_name, "index": entry.index }))
+    let subject = Subject::Entry { entry, to: &new_name };
+    let uses = if p.bool_or("dryRun", false)? {
+        rename_code::follow(command, &mut Font::clone(s.font()?), &subject, scope)?
+    } else {
+        s.edit("Rename Feature Entry", |font| rename_code::follow(command, font, &subject, scope))?
+    };
+    Ok(json!({
+        "kind": kind_name(entry.kind),
+        "name": new_name,
+        "index": entry.index,
+        "updated": rename_code::references(&uses.updated),
+        "stillUsed": rename_code::references(&uses.still_used),
+    }))
 }
 
 fn reorder(s: &mut Session, raw: &Value) -> Result<Value> {

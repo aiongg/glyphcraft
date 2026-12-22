@@ -14,7 +14,8 @@
 //! | Implicit features in neutral form | [`implicit`] | M8.7 |
 //! | Compiling | `glyphcraft_fea::compile` | M8.2 |
 //!
-//! Beside the pipeline: editor helpers ([`edit`], M8.15), snippets ([`snippets`], M8.16) and the
+//! Beside the pipeline: editor helpers ([`edit`], M8.15), renames followed into the code
+//! ([`rename`]), snippets ([`snippets`], M8.16) and the
 //! registered feature tags ([`registry`], M8.14). Every pass reads untrusted code within
 //! [`MAX_ENTRY_BYTES`] per entry and [`MAX_ENTRIES`] entries, and reports problems as
 //! diagnostics with byte spans, never a panic.
@@ -73,6 +74,7 @@ pub mod params;
 pub mod per_master;
 mod properties;
 pub mod registry;
+pub mod rename;
 mod resolve;
 pub mod snippets;
 pub mod source_map;

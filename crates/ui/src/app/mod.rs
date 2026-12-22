@@ -529,6 +529,9 @@ impl GlyphCraftApp {
 
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
         match msg {
+            Msg::Run(command) if command.id == crate::dialogs::form::OPEN => self.apply_now(Msg::Shell(command), ask_files, origin),
+            // The window runs these on its own tabs, whoever asks.
+            Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.
@@ -576,6 +579,12 @@ impl GlyphCraftApp {
                         return Err(error);
                     }
                 };
+                crate::shell::switches::mirror(self);
+                let reply = match command.id.as_str() {
+                    "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
+                    "tabs.list" => crate::shell::getters::tabs(self),
+                    _ => reply,
+                };
                 let switched = crate::shell::tabs::follow_document(self);
                 crate::shell::tabs::upkeep::after_command(self, &command.id, &params, &reply, before, switched);
                 // A file opened anew brings back its tabs from its display strings.
@@ -613,6 +622,9 @@ impl GlyphCraftApp {
                 if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
                     return self.apply_now(Msg::Run(command), ask_files, origin);
                 }
+                if crate::shell::switches::is_engines(&command.id) {
+                    return self.apply_now(Msg::Run(command), ask_files, origin);
+                }
                 if crate::shell::settings::ENGINE_SAMPLE_STRINGS.contains(&command.id.as_str()) {
                     let reply = self.apply_now(Msg::Run(command), ask_files, origin)?;
                     crate::shell::settings::after_sample_strings(self, &reply);
@@ -638,6 +650,8 @@ impl GlyphCraftApp {
 
     /// Copies what each panel shows into its view model when the engine or the view state moved.
     pub fn project(&mut self) {
+        // The switches another host of the session flipped, before anything reads them.
+        crate::shell::switches::mirror(self);
         // First: the Info box reads whether the image is still selected.
         crate::canvas::images::refresh(self);
         crate::canvas::bounding_box::refresh(self);
@@ -841,8 +855,15 @@ impl ShellApp for GlyphCraftApp {
     fn output(&mut self, output: FrameOutput) {
         for fired in output.fired {
             let by_key = fired.source == FireSource::Key;
-            // A numbered shortcut fires its catalog definition, whose id holds the parameters.
-            let command = craft_ext::ui::runtime::commands::fired_command(fired.command);
+            // A macro's or a filter module's shortcut and a numbered one fire a catalog definition of their own; the
+            // id of a numbered one holds the parameters.
+            let module = self.catalog.module_keys().iter().find(|key| key.is(&fired.command.id)).map(|key| (key.chord, key.command.clone()));
+            let command = match module {
+                // Another command the user gave the combination may come first.
+                Some((chord, command)) if by_key => shortcuts::pressed_command(self, &chord).unwrap_or(command),
+                Some((_, command)) => command,
+                None => craft_ext::ui::runtime::commands::fired_command(fired.command),
+            };
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
             if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
                 continue;

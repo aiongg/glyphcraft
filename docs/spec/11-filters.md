@@ -78,9 +78,14 @@ How GlyphCraft builds them:
 | Path menu filters | same | Transformations, AddExtremes and RemoveOverlap are listed under their export names and run their Path menu commands. Transformations reads its string with the parser of `path.transformations` |
 | Export | same | `parse_filter_string` and `run_filter_string` serve the `Filter` and `PreFilter` parameters (M7) |
 
-A filter changes paths only. Components and locked paths stay as they are. A surviving node keeps
-its name and user data; a path keeps its attributes. A run over many glyphs is one undo step, and
-the result of a filter command carries the export string of the settings it ran with (`string`).
+A filter changes paths only; components stay as they are. A locked path is filtered like any
+other, from the Filter menu and in a `Filter` or `PreFilter` string alike: the lock guards a path
+against editing in Edit View, not against filters, plug-ins and scripts (`path.lockPath`). It keeps
+its lock. When a filter builds new paths, each takes the lock of the path its first surviving node
+came from, and one without a surviving node is locked when every filtered path of the layer was. A
+surviving node keeps its name and user data; a path keeps its attributes. A run over many glyphs is
+one undo step, and the result of a filter command carries the export string of the settings it ran
+with (`string`).
 
 ## Built-in filters
 
@@ -161,7 +166,9 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
 
 - The pen: a point whose path runs in unit direction `t` moves by `(−t.y · horizontal, t.x · vertical)`
   times a side factor. Vertical edges move by `horizontal`, horizontal edges by `vertical`, and equal
-  values give the usual parallel curve. Outward is away from the filled side, read from nesting.
+  values give the usual parallel curve. Outward is away from the filled side, read from nesting
+  as Correct Path Direction does, in exact mode and with Keep Compatible: a path inside another is a
+  counter whichever way it is drawn. A layer with more than 1,000 closed paths is refused.
 - Corners stay sharp: the offset lines meet in a mitre, bevelled beyond 4 times the offset.
 - Exact mode (the default): curves are offset as cubics within 0.1 units of the true offset, split
   where needed. The outline is united with the stroke of its own paths (positive) or reduced by it
@@ -182,6 +189,9 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   through the end when the path ends closer to horizontal, else along the horizontal).
 - Keep Compatible: every node moves to where the offset lines of its segments meet, handles are
   refitted, nothing is merged; in a stroke, caps add a fixed number of nodes.
+- Variable export: the export string has no slot for Keep Compatible. Where an `OffsetCurve`
+  filter of the variable font leaves a glyph's masters incompatible, the export runs it again with
+  Keep Compatible on every source of that glyph and warns with the names.
 
 ### Roughen (`filter.roughen`)
 
@@ -292,11 +302,15 @@ How GlyphCraft runs it (our design, unconfirmed):
 - The default origin is the baseline. A metrics origin sits at half the advance width.
 - `string` takes an export string in place of the other settings and gives what the export gives:
   it slants, then scales, about x = 0 at the origin's height, leaves the points unrounded and
-  scales the advance (row `filter.customParameter.transformations`). A copied string therefore
-  lands elsewhere than the dialog's own settings when they scale horizontally, or scale
-  vertically and slant. A missing `ScaleX` or `ScaleY` means 100; the writer writes each axis
-  that is not 100 and always writes `Origin`. `SlantCorrection:1` is Cursivy. `include` and
-  `exclude` limit the glyphs; with neither `glyph` nor `glyphs`, every glyph is changed.
+  scales the advance (row `filter.customParameter.transformations`).
+- A filter parameter runs on every exported glyph. When each of them needs the same correction
+  (for a horizontal scale: they all have one advance width), the copied string holds it as
+  `OffsetX`, `OffsetY` and `Width`, and the export gives what the dialog shows. Otherwise, and
+  when the settings slant with two different scales, the string holds the settings as they are
+  and the reply's `warnings` says how the export differs.
+- A missing `ScaleX` or `ScaleY` means 100; the writer writes each axis that is not 100 and always
+  writes `Origin`. `SlantCorrection:1` is Cursivy. `include` and `exclude` limit the glyphs; with
+  neither `glyph` nor `glyphs`, every glyph is changed.
 - `LSB`, `RSB` and `Width` in a string change the metrics of each layer, as Transform Metrics
   does, once every layer is transformed. A value with a sign (`+20`, `-5`) is added to the metric;
   one without a sign replaces it, so no string sets a negative sidebearing. `Width` does not go

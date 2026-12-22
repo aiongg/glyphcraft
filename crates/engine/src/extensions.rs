@@ -44,7 +44,8 @@ use serde_json::{Value, json};
 use crate::extension_index::{SOURCES_SETTING, redact_lines};
 use crate::log::CommandLog;
 use crate::macros::{
-    FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_RESOLVED_VALUES, Macro, Recording, file_stem, natural_cmp,
+    FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_REFERENCED_BYTES, MAX_RESOLVED_VALUES, Macro, Recording, file_stem,
+    natural_cmp,
 };
 
 /// Most files listed from one extension folder (subfolders included).
@@ -126,6 +127,8 @@ pub struct MacroRun {
     pub values_left: usize,
     /// Bytes of macro files it may still read.
     pub bytes_left: usize,
+    /// Bytes of step results it may still copy into later steps.
+    pub result_bytes_left: usize,
     /// The macros read so far: by the name a step gave (`name:` and the name) and by their path
     /// in the Macros folder (`folder:` and the path).
     pub loaded: HashMap<String, LoadedMacro>,
@@ -133,7 +136,13 @@ pub struct MacroRun {
 
 impl Default for MacroRun {
     fn default() -> Self {
-        Self { steps_left: MAX_MACRO_RUN_STEPS, values_left: MAX_RESOLVED_VALUES, bytes_left: MAX_MACRO_RUN_BYTES, loaded: HashMap::new() }
+        Self {
+            steps_left: MAX_MACRO_RUN_STEPS,
+            values_left: MAX_RESOLVED_VALUES,
+            bytes_left: MAX_MACRO_RUN_BYTES,
+            result_bytes_left: MAX_REFERENCED_BYTES,
+            loaded: HashMap::new(),
+        }
     }
 }
 
@@ -186,6 +195,16 @@ pub fn shown_reporters(settings: &crate::settings::UserSettings) -> Vec<String> 
     list
 }
 
+/// What `script.rerunLast` runs again.
+#[derive(Clone, Debug)]
+pub enum LastRun {
+    /// A macro: its path in the Macros folder or its file (`None` for one given inline) and the
+    /// arguments it ran with.
+    Macro { path: Option<String>, m: Box<Macro>, args: Value },
+    /// A script module: the parameters `script.run` took.
+    Module(Value),
+}
+
 /// Everything about extensions a session keeps.
 #[derive(Debug, Default)]
 pub struct ExtensionState {
@@ -195,9 +214,8 @@ pub struct ExtensionState {
     pub macros: Vec<MacroEntry>,
     /// Bumped whenever `macros` changes; menus compare it with the registry's revision.
     pub macros_revision: u64,
-    /// The macro run last, for `script.rerunLast`: its path in the Macros folder (or `None` for
-    /// one run from parameters) and the macro itself with the arguments it ran with.
-    pub last_macro: Option<(Option<String>, Macro, Value)>,
+    /// The macro or script module run last, for `script.rerunLast`.
+    pub last_run: Option<LastRun>,
     /// The macro being recorded (`script.recordMacro`).
     pub recording: Option<Recording>,
     /// The macros of the Macros folder that could be read, by their path in `macros`.
@@ -216,6 +234,9 @@ pub struct ExtensionState {
     pub running_macros: Vec<String>,
     /// What the running top-level macro may still do, and the macros it has read.
     pub macro_run: MacroRun,
+    /// JSON values the running macros, scripts and batches keep as results of their steps
+    /// ([`MAX_RESULT_VALUES`](crate::macros::MAX_RESULT_VALUES)).
+    pub results_held: usize,
     /// Modules are listed but none runs (`app.launchWithoutPlugins`).
     pub safe_mode: bool,
     /// The Modules folder; `None` in the web app and in headless sessions without one.
@@ -279,11 +300,15 @@ impl ExtensionState {
             && !matches!(command, "edit.undo" | "edit.redo")
             && let Some(recording) = &mut self.recording
         {
-            // A re-run is recorded as the macro it ran, so the recording does not depend on
-            // which macro ran last.
+            // A re-run is recorded as the macro or module it ran, so the recording does not depend on
+            // what ran last.
             if matches!(command, "script.rerunLast" | "script.repeatLastAction") {
-                if let Some((_, m, args)) = &self.last_macro {
-                    recording.record("script.run", &serde_json::json!({ "macro": m.to_json(), "args": args }));
+                match &self.last_run {
+                    Some(LastRun::Macro { m, args, .. }) => {
+                        recording.record("script.run", &serde_json::json!({ "macro": m.to_json(), "args": args }))
+                    }
+                    Some(LastRun::Module(params)) => recording.record("script.run", params),
+                    None => {}
                 }
             } else {
                 recording.record(command, params);
@@ -369,6 +394,13 @@ impl ExtensionState {
         self.module_errors.remove(id);
         self.retain_reporter_drawings();
         Some(file)
+    }
+
+    /// Drops a file of the Modules folder that could not be loaded from
+    /// [`ExtensionState::module_failures`], with its switch, as removing it does.
+    pub fn forget_failed_module(&mut self, file: &str) {
+        self.module_failures.retain(|(name, _)| name != file);
+        self.module_switches.remove(file);
     }
 
     /// Keeps `error` as the last error of the module `id` (cut to a readable length).
@@ -654,16 +686,28 @@ const SESSION_PARAMS: &[(&str, &str)] = &[
     ("pluginManager.install", "dataBase64"),
 ];
 
-/// `params` without the [`SESSION_PARAMS`] of `command`.
+/// Parameters that hold the location of an index, which may have a user name and password: logged without them.
+const INDEX_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "index")];
+
+/// `params` without the [`SESSION_PARAMS`] of `command` and the passwords of its [`INDEX_PARAMS`].
 pub(crate) fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
     let keys: Vec<&str> = SESSION_PARAMS.iter().filter(|(c, k)| *c == command && params.get(k).is_some()).map(|(_, k)| *k).collect();
-    if keys.is_empty() {
+    let location = |key: &str| params.get(key).and_then(Value::as_str);
+    let shown: Vec<(&str, String)> = INDEX_PARAMS
+        .iter()
+        .filter(|(c, _)| *c == command)
+        .filter_map(|(_, k)| location(k).map(|at| (*k, crate::extension_index::redact(at))).filter(|(k, clean)| location(k) != Some(clean.as_str())))
+        .collect();
+    if keys.is_empty() && shown.is_empty() {
         return std::borrow::Cow::Borrowed(params);
     }
     let mut kept = params.clone();
     if let Some(map) = kept.as_object_mut() {
         for k in keys {
             map.remove(k);
+        }
+        for (k, clean) in shown {
+            map.insert(k.to_string(), json!(clean));
         }
     }
     std::borrow::Cow::Owned(kept)
@@ -971,6 +1015,15 @@ mod module_checks {
                 out.modules.push(Module { plugin: m.plugin.clone(), params, by_default });
             }
             out
+        }
+
+        /// Whether a module of the run can report the check `id`.
+        pub(crate) fn may_run(&self, id: &str) -> bool {
+            self.modules.iter().any(|m| {
+                let manifest = m.plugin.manifest();
+                let name = id.strip_prefix(MODULE_CHECK_PREFIX).and_then(|rest| rest.strip_prefix(manifest.id.as_str())?.strip_prefix('.'));
+                name.is_some_and(|name| manifest.checks.is_empty() || manifest.checks.iter().any(|c| c.name == name))
+            })
         }
 
         fn has(&self, scope: Scope) -> bool {

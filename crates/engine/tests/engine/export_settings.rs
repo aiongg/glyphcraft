@@ -67,6 +67,9 @@ fn a_failed_export_keeps_the_settings_before() {
     let e = s.execute("file.exportStatic", &json!({"outlines": "cff", "instances": ["No Such Instance"], "destination": dir.join("b")}));
     assert!(e.is_err());
     assert_eq!(run(&mut s, "file.exportSettings", json!({"tab": "otf"})), before);
+    // Nor does an export that only returns its fonts, as the hinting preview runs, set up the next one.
+    run(&mut s, "file.exportStatic", json!({"outlines": "cff", "containers": ["woff"], "timestamp": 0}));
+    assert_eq!(run(&mut s, "file.exportSettings", json!({"tab": "otf"})), before);
 }
 
 #[test]

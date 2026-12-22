@@ -183,7 +183,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.variations.designspaceSetup",
         label: "Designspace setup",
-        description: "The axes, masters, virtual masters or variable font settings do not work together: an axis without a range, an origin no variable font can start from, a master every setting leaves out, or a name the font does not have.",
+        description: "The axes, masters, virtual masters or variable font settings do not work together: an axis without a range, an axis mapping that falls or is ignored, an origin no variable font can start from, a master every setting leaves out, or a name the font does not have.",
         severity: Warn,
         profile: Universal,
         codes: compat::SETUP_CODES,

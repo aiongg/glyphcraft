@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Questions Before a File Command",
             [],
             None,
-            "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object} what a person is asked before the command runs with params; a request that runs the command itself is not asked. changedOnDisk (file.save and file.saveAs): the file to be written is the document's own and changed since it was read, asked unless force is true. losses (file.save, file.saveAs, file.exportUfo): the format cannot hold part of the document that its file does not already leave out (the fresh entries of file.lossReport), asked unless strict is given; a UFO format with smart components also offers to draw them as outlines or keep them. collection (file.open): the file is a font collection of several fonts, one answer per member (at most 2000), asked unless face or faces is given; to open several, run each chosen answer. A command that would have nothing to write yet (a Save of a document without a file it can write) asks nothing (file.pickerRequest asks for one). Each answer has the params to run the command with, null to run nothing; ask again with them until no question is left → {command, questions: [{kind: \"changedOnDisk\"|\"losses\"|\"collection\", document?, title?, path?, file?, format?, losses?, smartComponents?, members?, answers: [{id, label, params}]}]}",
+            "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object} what a person is asked before the command runs with params; a request that runs the command itself is not asked. changedOnDisk (file.save and file.saveAs): the file to be written is the document's own and changed since it was read, asked unless force is true or \"changed\". losses (file.save, file.saveAs, file.exportUfo): the format cannot hold part of the document that its file does not already leave out (the fresh entries of file.lossReport), asked unless strict is given; a UFO format with smart components also offers to draw them as outlines or keep them. newerVersion (file.save and file.saveAs to a .glyphcraft file): the document came from a file of a newer format version, and `keys` of its keys that this version does not know would be left out, asked until an answer sets dropNewer or a save has left them out. collection (file.open): the file is a font collection of several fonts, one answer per member (at most 2000), asked unless face or faces is given; to open several, run each chosen answer. A command that would have nothing to write yet (a Save of a document without a file it can write) asks nothing (file.pickerRequest asks for one). Each answer has the params to run the command with, null to run nothing; ask again with them until no question is left → {command, questions: [{kind: \"changedOnDisk\"|\"newerVersion\"|\"losses\"|\"collection\", document?, title?, path?, version?, keys?, file?, format?, losses?, smartComponents?, members?, answers: [{id, label, params}]}]}",
             always,
             questions
         ),
@@ -200,7 +200,8 @@ fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &
         return Err(p.bad(format!("`document` is not the active document ({title})")));
     }
     let export = command == "file.exportUfo";
-    let path = set(checked, "path").and_then(Value::as_str).map(PathBuf::from);
+    // The command takes the document's own file by any name for it.
+    let path = set(checked, "path").and_then(Value::as_str).map(|path| super::file::own_spelling(s, PathBuf::from(path)));
     let format = match command {
         "file.exportUfo" => Some(SaveFormat::Ufo),
         "file.saveAs" => match p.opt_str("format")? {
@@ -223,13 +224,26 @@ fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &
         "file.saveAs" => path,
         _ => None,
     };
-    if let Some(target) = target
-        && set(checked, "force") != Some(&Value::Bool(true))
-        && super::file::changed_since_read(doc, &target)
+    if let Some(target) = &target
+        && !matches!(set(checked, "force"), Some(Value::Bool(true)))
+        && set(checked, "force").and_then(Value::as_str) != Some("changed")
+        && super::file::changed_since_read(doc, target)
     {
         out.push(json!({
             "kind": "changedOnDisk", "document": id, "title": title, "path": target.to_string_lossy(),
-            "answers": [answer("replace", "Replace", with(&base, "force", json!(true))), cancel()],
+            "answers": [answer("replace", "Replace", with(&base, "force", json!("changed"))), cancel()],
+        }));
+    }
+    // Refused without the answer, whatever `strict` says. The newer file itself is never written over.
+    if format == SaveFormat::Native
+        && target != doc.path
+        && set(checked, "dropNewer") != Some(&Value::Bool(true))
+        && let Some((_, keys, newer)) = super::file::newer_loss(doc)?
+        && !newer.drop_accepted
+    {
+        out.push(json!({
+            "kind": "newerVersion", "document": id, "title": title, "version": newer.version, "keys": keys,
+            "answers": [answer("dropNewer", "Save Without Them", with(&base, "dropNewer", json!(true))), cancel()],
         }));
     }
     // The browser writes no files by path, so there is no report to ask about.

@@ -510,6 +510,32 @@ fn update_order_puts_a_metric_after_the_ones_that_change_it_on_its_layer() {
     assert_eq!(order.iter().map(|s| s.field).collect::<Vec<_>>(), [Field::Width, Field::Left]);
 }
 
+/// `=|` beside a width key is half the sum of the two sidebearings, and is set after the width; what reads either
+/// sidebearing, or shows the glyph, comes after it.
+#[test]
+fn a_self_mirrored_key_beside_a_width_key_centres_in_that_width() {
+    let mut f = font();
+    // ka: L10 R90 in 200.
+    set_glyph_key(&mut f, "ka", Field::Right, "=|");
+    assert_eq!(evaluate(&f, "ka", "m01", Field::Right), Ok(Some(10.0)), "no width key: the other side");
+    set_glyph_key(&mut f, "ka", Field::Width, "=ka-deva");
+    assert_eq!(evaluate(&f, "ka", "m01", Field::Right), Ok(Some(50.0)));
+    // The vertical width key does not bear on the left and right sides, nor the width key on the top.
+    set_glyph_key(&mut f, "o", Field::Left, "=|");
+    set_glyph_key(&mut f, "o", Field::VertWidth, "=1000");
+    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Ok(Some(50.0)));
+
+    set_glyph_key(&mut f, "n", Field::Left, "=ka");
+    set_glyph_key(&mut f, "H", Field::Right, "=ka");
+    let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
+    let given = [slot("n", Field::Left), slot("H", Field::Right), slot("ka", Field::Right), slot("ka", Field::Width), slot("ka-deva", Field::Width)];
+    let order = update_order(&f, &given);
+    let at = |g: &str, field| order.iter().position(|s| *s == slot(g, field)).unwrap();
+    assert_eq!(order.len(), given.len());
+    assert!(at("ka-deva", Field::Width) < at("ka", Field::Width) && at("ka", Field::Width) < at("ka", Field::Right), "{order:?}");
+    assert!(at("ka", Field::Right) < at("n", Field::Left) && at("ka", Field::Right) < at("H", Field::Right), "{order:?}");
+}
+
 #[test]
 fn linked_masters_name_their_source() {
     let mut f = font();
@@ -762,4 +788,32 @@ fn a_scripts_italic_angle_measures_its_glyphs_and_the_cache_notices_it() {
     assert_eq!(left(&font, "o"), 50.0, "a Latin glyph keeps the master's upright measure");
     same_as_scan(&mut cache, &font, "the parameter");
     assert_eq!(cache.glyph("o").iter().filter(|f| f.layer == "m01").count(), 1, "o reads n, which measures differently now");
+}
+
+/// The measures that are given the glyph read its script from it. They do not look for the layer in the font, so
+/// measuring every glyph stays linear and a copy of a layer measures as the layer does.
+#[test]
+fn a_measure_given_the_glyph_takes_its_scripts_angle_for_a_copied_layer() {
+    let mut f = font();
+    f.glyph_mut("n").unwrap().info.script = Some("cyrillic".into());
+    Arc::make_mut(&mut f.info).params.set("italicAngle", Value::String(Str::new("cyrillic: 9")));
+    let n = f.glyph("n").unwrap();
+    let layer = &n.layers[0];
+    let copy = layer.clone();
+    let tan = 9f64.to_radians().tan();
+    let upright = crate::measure::upright_bounds(&f, layer).unwrap().unwrap();
+    for field in [Field::Left, Field::Right, Field::Top, Field::Width] {
+        let given = glyph_metric(&f, n, &copy, field).unwrap();
+        assert_eq!(given, metric(&f, layer, field).unwrap(), "{field:?}");
+    }
+    let left = glyph_metric(&f, n, &copy, Field::Left).unwrap().unwrap();
+    assert!((left - upright.x0).abs() > 10.0, "slanted back: {left}");
+    let bounds = crate::measure::glyph_bounds(&f, n, &copy).unwrap().unwrap();
+    assert_eq!(bounds.x0, left);
+    let outline = crate::measure::glyph_measured_outline(&f, n, &copy).unwrap();
+    assert_eq!(glyphcraft_geom::Shape::bounding_box(&outline), bounds);
+    // 100 units higher, the measuring line has moved right by 100 times the tangent.
+    let at = |y: f64| glyph_sidebearings_at_height(&f, n, &copy, y).unwrap().unwrap();
+    assert_eq!(at(100.0), sidebearings_at_height(&f, layer, 100.0).unwrap().unwrap());
+    assert!((at(100.0).0 - at(200.0).0 - 100.0 * tan).abs() < 1e-6, "{:?} {:?}", at(100.0), at(200.0));
 }

@@ -45,7 +45,7 @@ A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.fcmacro`.
 | Key | Required | What it holds |
 |---|---|---|
 | `format` | yes | `"glyphcraft.macro"` |
-| `version` | yes | `1`. A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
+| `version` | yes | `1`, or `2` for a macro that uses [step results](#step-results). A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
 | `title` | no | the Script menu label; the file name when empty |
 | `description` | no | the menu tooltip and the text agents read; may hold line breaks |
 | `args` | no | the arguments the macro takes (below) |
@@ -56,8 +56,9 @@ Each step is a command with the parameters it takes anywhere else. `commands.lis
 `glyphcraft-cli commands`) lists every command with its parameters.
 
 These commands cannot be steps: `edit.undo`, `edit.redo`, `script.recordMacro`,
-`script.rerunLast` and `script.repeatLastAction`. Undo and redo act on history outside the
-macro's own undo step, and the others would make a macro depend on what ran before it.
+`script.rerunLast`, `script.repeatLastAction` and `script.allowCommands`. Undo and redo act on
+history outside the macro's own undo step, only the user allows a script module its commands, and
+the others would make a macro depend on what ran before it.
 
 ## Arguments
 
@@ -100,6 +101,38 @@ Two arguments are built in and need no declaration:
 | `glyphs` | the glyph names selected in Font View, or the glyph being edited, when the macro runs from the menu; the `glyphs` parameter of `script.run` otherwise |
 | `layers` | the `layers` parameter of `script.run`: layer ids, or `"active"`, `"visible"` or `"masters"` |
 
+## Step results
+
+In format version 2 a value `{"$step": n, "pointer": "/json/pointer"}` in a step's parameters
+takes what step `n` returned. Steps are counted from 1, and `n` is an earlier step. `pointer` is a
+[JSON pointer](https://www.rfc-editor.org/rfc/rfc6901) into the result; without it the value is the
+whole result. Each command's result is listed by `commands.list`.
+
+```json
+{
+  "format": "glyphcraft.macro",
+  "version": 2,
+  "title": "Add a Narrow Glyph",
+  "steps": [
+    { "command": "glyph.newGlyph" },
+    { "command": "spacing.setWidth", "params": { "glyphs": [{ "$step": 1, "pointer": "/name" }], "value": 320 } }
+  ]
+}
+```
+
+- Every reference is checked before any step runs, and filled in just before its own step.
+- A result with nothing at the pointer fails that step, so the macro changes nothing.
+- `dryRun` shows the references as written.
+- References inside a macro given to a step belong to that macro and count its steps.
+- An argument's value is never read as a reference.
+- One run copies at most 64 MiB of results into later steps.
+- The results a run keeps hold at most 10,000,000 JSON values, a text counting once more for every
+  32 bytes; a run that goes past that fails as a whole.
+- In a version 1 file `{"$step": …}` is an ordinary object.
+
+A macro given as an object to `script.run` without a `version`, and lines of macro text, may use
+references. In macro text `n` counts the steps of the lines run.
+
 ## Running a macro
 
 `script.run` takes the macro in one of three forms:
@@ -126,7 +159,7 @@ What a run does:
 A macro may run another macro with a `script.run` step, up to 8 levels deep. A macro that would
 run itself, directly or through others, is refused.
 
-`script.rerunLast` runs the last macro again with the same arguments; `glyphs` and `layers` given
+`script.rerunLast` runs the last macro (or script module) again with the same arguments; `glyphs` and `layers` given
 to it replace the ones of the last run. `script.repeatLastAction` does the same.
 
 Action sets are macros: `script.runActionSet` runs one as `script.run` does, and
@@ -185,6 +218,9 @@ A macro runs a filter module with a `plugin.runFilter` step, and names the modul
   ]
 }
 ```
+
+A `script.run {"module": id}` step runs a script module. The user has to have allowed the module
+its commands before the macro runs; a macro cannot allow them.
 
 ## Renamed commands
 

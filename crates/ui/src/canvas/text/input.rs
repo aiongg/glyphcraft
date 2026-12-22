@@ -7,7 +7,7 @@ use std::sync::Arc;
 use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::cmd::CommandSpec;
 use glyphcraft_engine::command_specs;
-use glyphcraft_engine::shortcuts::Custom;
+use glyphcraft_engine::shortcuts::{Custom, Platform};
 use glyphcraft_textlayout::{KerningMode, Layout};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind};
 use serde_json::{Value, json};
@@ -164,11 +164,13 @@ fn key(app: &mut GlyphCraftApp, ev: KeyEvent) -> Result<(), String> {
             };
             engine(app, id, json!({}))
         }
-        Key::Left | Key::Right | Key::Up | Key::Down => {
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
             let custom = app.catalog.custom();
             let id = shortcut_key(app.view.text.direction, ev.key).and_then(|key| text_mode_command(custom, key, m));
             match id {
                 Some(id) => shortcut(app, id),
+                // Home and End have no other use with Cmd, Ctrl or Alt.
+                None if matches!(ev.key, Key::Home | Key::End) => Ok(()),
                 None if plain => move_cursor(app, ev.key, m.shift),
                 None if m.alt && !m.cmd && !m.ctrl => move_by_word(app, ev.key, m.shift),
                 None if m.cmd && !m.alt && !m.ctrl && along_line(app.view.text.direction, ev.key).is_none() => {
@@ -177,26 +179,31 @@ fn key(app: &mut GlyphCraftApp, ev: KeyEvent) -> Result<(), String> {
                 None => Ok(()),
             }
         }
-        Key::Return | Key::Backspace | Key::Delete | Key::Home | Key::End | Key::Tab | Key::Escape => Ok(()),
+        Key::Return | Key::Backspace | Key::Delete | Key::Tab | Key::Escape => Ok(()),
     }
 }
 
-/// The arrow a spacing or kerning shortcut is written with when `key` is pressed in `direction`: in top-to-bottom text Up
+/// The key a spacing or kerning shortcut is written with when `key` is pressed in `direction`: in top-to-bottom text Up
 /// stands for Left and Down for Right, as the top sidebearing stands for the left one. `None` for an arrow across the
-/// line, which has no such shortcut.
+/// line, which has no such shortcut. Home and End are the same in every direction.
 fn shortcut_key(direction: WritingDirection, key: Key) -> Option<Key> {
     match (direction, key) {
         (WritingDirection::Ttb, Key::Up) => Some(Key::Left),
         (WritingDirection::Ttb, Key::Down) => Some(Key::Right),
-        (WritingDirection::Ttb, _) => None,
-        (WritingDirection::Ltr | WritingDirection::Rtl, key) => Some(key),
+        (WritingDirection::Ttb, Key::Left | Key::Right) => None,
+        (_, key) => Some(key),
     }
 }
 
-/// The engine command whose text-mode shortcut (the user's own, else its built-in one) is `key` with `mods`.
+/// The engine command whose text-mode shortcut (the user's own, else its built-in one) is `key` with `mods`; one
+/// of the user's own comes before a built-in one.
 pub fn text_mode_command(custom: &Custom, key: Key, mods: Modifiers) -> Option<&'static str> {
+    // Off macOS Cmd and Ctrl are one key.
+    let held = |m: Modifiers| if Platform::here() == Platform::Mac { m } else { Modifiers { cmd: m.cmd || m.ctrl, ctrl: false, ..m } };
     let shortcut = |c: &CommandSpec| custom.shortcut(c.id, c.shortcut).as_deref().and_then(parse_shortcut);
-    command_specs().iter().filter(|c| c.when == Some(TEXT_MODE)).find(|c| shortcut(c) == Some((key, mods))).map(|c| c.id)
+    let runs = |c: &CommandSpec| c.when == Some(TEXT_MODE) && shortcut(c).is_some_and(|(k, m)| k == key && held(m) == held(mods));
+    let own = command_specs().iter().find(|c| runs(c) && custom.get(c.id).is_some());
+    own.or_else(|| command_specs().iter().find(|c| runs(c))).map(|c| c.id)
 }
 
 /// A shortcut such as `Cmd+Ctrl+Shift+Left` as a key of the tools and its modifiers.

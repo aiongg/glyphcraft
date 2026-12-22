@@ -28,7 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_model::param_names::ITALIC_ANGLE;
+use glyphcraft_model::param_names::{ITALIC_ANGLE, STYLE_FLAGS};
 use glyphcraft_model::plist::{Num, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Params, PropertyValue, Resolved, is_ufo_family, language_id};
 use write_fonts::tables::head::Flags;
@@ -170,6 +170,9 @@ const MAX_LIST: usize = 256;
 pub(crate) fn param<T>(params: &Params, names: &[&str], read: impl Fn(&Value) -> Option<T>) -> Option<T> {
     names.iter().find_map(|n| params.get(n).and_then(&read))
 }
+
+/// The highest bit of `fsSelection` with a meaning (oblique).
+const LAST_SELECTION_BIT: i64 = 9;
 
 /// The value of a set of bits given as their numbers, bits beyond `max` left out.
 fn bits(list: &[i64], max: i64) -> u64 {
@@ -391,16 +394,10 @@ impl NameBuilder {
         self.names.get(&id).map(String::as_str)
     }
 
-    /// A family name with the words of a style name added; with `drop_ribbi`, trailing
-    /// `Regular`, `Bold` and `Italic` words left out (fontc's `make_family_name`).
-    fn family_name(family: &str, style: &str, drop_ribbi: bool) -> String {
+    /// A family name with the words of a style name added (fontc's `make_family_name`).
+    fn family_name(family: &str, style: &str) -> String {
         let mut words = vec![family];
         words.extend(style.split_ascii_whitespace());
-        if drop_ribbi {
-            while words.last().is_some_and(|w| matches!(*w, "Regular" | "Bold" | "Italic")) {
-                words.pop();
-            }
-        }
         words.join(" ")
     }
 
@@ -437,7 +434,7 @@ impl NameBuilder {
             self.add(5, &format!("Version {major}.{minor:0>3}"));
         }
         if self.get(4).is_none() {
-            let full = Self::family_name(self.get(16).unwrap_or_default(), self.get(17).unwrap_or_default(), false);
+            let full = Self::family_name(self.get(16).unwrap_or_default(), self.get(17).unwrap_or_default());
             self.add(4, &full);
         }
         if self.get(6).is_none() {
@@ -446,7 +443,7 @@ impl NameBuilder {
             if !style.is_empty() {
                 family.push('-');
             }
-            let mut ps = Self::family_name(&family, style, false);
+            let mut ps = Self::family_name(&family, style);
             ps.retain(|c| !c.is_ascii_whitespace() && !"[](){}<>/%".contains(c) && (33..127).contains(&u32::from(c)));
             self.add(6, &ps);
         }
@@ -630,16 +627,14 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
             selection |= SelectionFlags::REGULAR;
         }
     } else {
-        if metric_angle != 0.0 {
+        // An italic angle or an italic word anywhere in the master's name; bold only for these
+        // whole names (fontc and glyphsLib's `names.py`).
+        if metric_angle != 0.0 || style.split_ascii_whitespace().any(|w| matches!(w, "Italic" | "Oblique")) {
             selection |= SelectionFlags::ITALIC;
         }
-        // The master's name, compared in lower case as it is.
-        selection |= match style.to_ascii_lowercase().as_str() {
-            "italic" => SelectionFlags::ITALIC,
-            "bold" => SelectionFlags::BOLD,
-            "bold italic" => SelectionFlags::BOLD | SelectionFlags::ITALIC,
-            _ => SelectionFlags::empty(),
-        };
+        if matches!(style, "Bold" | "Bold Italic" | "Bold Oblique") {
+            selection |= SelectionFlags::BOLD;
+        }
         if let Some(link) = &font.style {
             if link.is_bold {
                 selection |= SelectionFlags::BOLD;
@@ -650,6 +645,17 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         }
         if !selection.intersects(SelectionFlags::ITALIC | SelectionFlags::BOLD) {
             selection |= SelectionFlags::REGULAR;
+        }
+    }
+
+    if let Some(stated) = params.get(STYLE_FLAGS) {
+        match ints(stated).filter(|list| list.iter().all(|b| (0..=LAST_SELECTION_BIT).contains(b))) {
+            Some(list) => {
+                let own = SelectionFlags::from_bits_truncate(u16::try_from(bits(&list, LAST_SELECTION_BIT)).unwrap_or(0));
+                selection = own | (selection & (SelectionFlags::USE_TYPO_METRICS | SelectionFlags::WWS));
+            }
+            None => warnings
+                .push(format!("the {STYLE_FLAGS} parameter was not used: its value is not a list of bit numbers from 0 to {LAST_SELECTION_BIT}")),
         }
     }
 
@@ -688,9 +694,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok())
     } else {
         // Without a weight axis the font's own class, as an opened binary font states it.
-        axis("wght")
-            .map(|w| ot_round(w.clamp(1.0, 1000.0)) as u16)
-            .or_else(|| param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok()))
+        axis("wght").map(weight_class_at).or_else(|| param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok()))
     }
     .unwrap_or(400);
     let width_class = if let Some((_, width)) = instance_classes {
@@ -733,11 +737,8 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     let fixed_pitch = param(params, &["isFixedPitch", "postscriptIsFixedPitch"], boolean).unwrap_or(false);
 
     let metrics = metrics(font, italic_angle, ufo);
-    let stated_vertical = if ufo {
-        ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(float).is_some())
-    } else {
-        ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(int).is_some()) || font.vertical_layers
-    };
+    let vhea_stated = ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(float).is_some());
+    let stated_vertical = vhea_stated || (!ufo && font.vertical_layers);
     let vertical = crate::export_params::vertical_table(params).unwrap_or(stated_vertical);
 
     Info {
@@ -763,8 +764,13 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     }
 }
 
+/// The `OS/2` weight class of a font whose weight axis is at the user coordinate `weight`.
+pub(crate) fn weight_class_at(weight: f64) -> u16 {
+    ot_round(weight.clamp(1.0, 1000.0)) as u16
+}
+
 /// The `OS/2` width class whose percentage is nearest (fontc's `WidthClass::nearest`).
-fn nearest_width_class(percent: f64) -> u16 {
+pub(crate) fn nearest_width_class(percent: f64) -> u16 {
     const PERCENT: [f64; 9] = [50.0, 62.5, 75.0, 87.5, 100.0, 112.5, 125.0, 150.0, 200.0];
     let mut best = (5u16, f64::INFINITY);
     for (class, p) in (1u16..).zip(PERCENT) {
@@ -911,7 +917,7 @@ fn fill_version(template: &str, major: i64, minor: u64, warnings: &mut Vec<Strin
 const MAX_VERSION_WIDTH: usize = 10;
 
 /// The name IDs the `Prevent Name ID` parameters of every level name.
-fn prevented_ids(font: &Resolved, warnings: &mut Vec<String>) -> BTreeSet<u16> {
+pub(crate) fn prevented_ids(font: &Resolved, warnings: &mut Vec<String>) -> BTreeSet<u16> {
     let mut out = BTreeSet::new();
     for v in font.params.all("Prevent Name ID") {
         match int(v).and_then(|id| u16::try_from(id).ok()) {
@@ -1054,9 +1060,10 @@ fn names(
         }
     } else {
         // fontc's `.glyphs` rules: the legacy style from the style flags, the legacy family
-        // with the master's style words that are not Regular, Bold or Italic.
+        // with the master's style words that the flags do not say.
         b.add(2, ribbi_name(selection & (SelectionFlags::BOLD | SelectionFlags::ITALIC)));
-        b.add(1, &NameBuilder::family_name(family, style, true));
+        let words = linked_style_words(style, selection.contains(SelectionFlags::BOLD), selection.contains(SelectionFlags::ITALIC));
+        b.add(1, &NameBuilder::family_name(family, &words));
         if b.get(16).is_none() {
             b.add(16, family);
         }
@@ -1276,8 +1283,9 @@ fn ribbi_name(flags: SelectionFlags) -> &'static str {
 fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
     let upm = f64::from(font.units_per_em);
     let p = &font.params;
-    let get = |names: &[&str]| param(p, names, if ufo { float } else { |v: &Value| int(v).map(|i| i as f64) });
-    let getf = |names: &[&str]| param(p, names, float);
+    // A fraction counts too: Scale to UPM leaves one on a grid finer than a unit, and masters that
+    // state fractions interpolate to one.
+    let get = |names: &[&str]| param(p, names, float);
     let m = &font.metrics;
     let (ascender, descender, x_height, cap_height) = (m.ascender, m.descender, m.x_height, m.cap_height);
 
@@ -1290,11 +1298,11 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
     let superscript_y_offset = get(&["superscriptYOffset", "openTypeOS2SuperscriptYOffset"]).unwrap_or(upm * 0.35);
     // The model means the `.glyphs` format's defaults here for every format: a UFO without the
     // keys reads as parameters with ufo2ft's (`crates/io-ufo/src/fontinfo.rs`).
-    let underline_thickness = getf(&["underlineThickness"]).unwrap_or(50.0);
-    let cff_underline_position = getf(&["underlinePosition"]).unwrap_or(-100.0);
-    let underline_position = getf(&[crate::drawing::POST_UNDERLINE_POSITION]).unwrap_or(cff_underline_position);
+    let underline_thickness = get(&["underlineThickness"]).unwrap_or(50.0);
+    let cff_underline_position = get(&["underlinePosition"]).unwrap_or(-100.0);
+    let underline_position = get(&[crate::drawing::POST_UNDERLINE_POSITION]).unwrap_or(cff_underline_position);
     let (vhea_ascender, vhea_descender, vhea_line_gap) = if ufo {
-        (getf(&["vheaVertAscender"]).unwrap_or(0.0), getf(&["vheaVertDescender"]).unwrap_or(0.0), getf(&["vheaVertLineGap"]).unwrap_or(0.0))
+        (get(&["vheaVertAscender"]).unwrap_or(0.0), get(&["vheaVertDescender"]).unwrap_or(0.0), get(&["vheaVertLineGap"]).unwrap_or(0.0))
     } else {
         (get(&["vheaVertAscender"]).unwrap_or(upm / 2.0), get(&["vheaVertDescender"]).unwrap_or(-upm / 2.0), get(&["vheaVertLineGap"]).unwrap_or(upm))
     };
@@ -1342,3 +1350,7 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
         vhea_caret_offset: r(get(&["openTypeVheaCaretOffset"]).unwrap_or(0.0)),
     }
 }
+
+#[cfg(test)]
+#[path = "info_tests.rs"]
+mod tests;

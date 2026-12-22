@@ -141,9 +141,38 @@ fn match_moves_moves_a_node_on_every_compatible_master_in_one_undo_step() {
     assert_eq!(font_json(&s), before, "one undo restores both masters");
     run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 10, "dy": 0}));
     assert_eq!(node_at(&s, "m02", 0, 1), (x2, y2), "without matchLayers only the edited master moves");
-    assert!(
-        s.execute("selection.move", &json!({"glyph": "A", "points": [[0, 1]], "dx": 10, "dy": 0, "matchLayers": true, "duplicate": true})).is_err()
-    );
+}
+
+#[test]
+fn a_matched_duplicate_copies_the_path_and_its_corner_on_every_compatible_master_in_one_undo_step() {
+    let (mut s, first) = three_masters();
+    run(&mut s, "glyph.newGlyph", json!({"name": "_corner.one"}));
+    run(&mut s, "cornerComponent.add", json!({"glyph": "A", "points": [[0, 1]], "corner": "_corner.one", "matchLayers": true}));
+    // The second master's outline lies elsewhere, so that the copies differ too.
+    run(&mut s, "selection.move", json!({"glyph": "A", "layer": "m02", "shapes": [0], "dx": 35, "dy": 0}));
+    let before = font_json(&s);
+    let counts = |s: &Session| -> Vec<(usize, usize)> {
+        let g = s.font().unwrap().glyph("A").unwrap();
+        [first.as_str(), "m02", "m03"]
+            .iter()
+            .map(|id| g.layers.iter().find(|l| l.id == *id).map(|l| (l.shapes.len(), l.info.hints.len())).unwrap())
+            .collect()
+    };
+    let old = counts(&s);
+    let all: Vec<[usize; 2]> = (0..4).map(|n| [0, n]).collect();
+    let r = run(&mut s, "selection.move", json!({"glyph": "A", "points": all, "dx": 10, "dy": 20, "duplicate": true, "matchLayers": true}));
+    assert_eq!(r["matched"], json!([{"glyph": "A", "layer": "m02"}]));
+    assert_eq!(r["skipped"][0]["layer"], "m03", "{r}");
+    let new = counts(&s);
+    assert_eq!((new[0], new[1], new[2]), ((old[0].0 + 1, old[0].1 + 1), (old[1].0 + 1, old[1].1 + 1), old[2]));
+    let copy = old[0].0;
+    assert_eq!(r["selection"]["points"][0], json!([copy, 0]), "the copy is selected");
+    for layer in [first.as_str(), "m02"] {
+        let (x, y) = node_at(&s, layer, 0, 2);
+        assert_eq!(node_at(&s, layer, copy, 2), (x + 10.0, y + 20.0), "{layer}: the copy lies beside its own original");
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font_json(&s), before, "one undo takes both copies back");
 }
 
 #[test]

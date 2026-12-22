@@ -1,11 +1,8 @@
-//! Which glyphs a proof shows, and in what order (`--glyphs`, `--exclude-glyphs`, `--sort`).
+//! Which glyphs a proof shows, and in what order (`--sort`). The caller reads the glyph list.
 
 use std::collections::HashMap;
 
 use crate::{MAX_SHEET_GLYPHS, ProofError};
-
-/// Most glyph indices a selection may walk through, ranges included.
-const MAX_SELECTION_WORK: usize = 16 * MAX_SHEET_GLYPHS;
 
 /// The order glyphs are shown in.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -19,13 +16,11 @@ pub enum GlyphSort {
     Unicode,
 }
 
-/// A glyph selection. Each item is a glyph name or a range of two names, `a-b` or `a..b`, taken
-/// by glyph index; a name that exists as written wins over reading it as a range.
+/// The glyphs a proof shows, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     /// Glyphs to show; empty shows them all.
     pub glyphs: Vec<String>,
-    pub exclude: Vec<String>,
     pub sort: GlyphSort,
 }
 
@@ -38,37 +33,6 @@ pub fn select_glyphs(bytes: &[u8], face: u32, selection: &Selection) -> Result<V
     let face = crate::font::Face::new(font, &location)?;
     let gids = select(&face.names, &face.unicodes, selection)?;
     Ok(gids.into_iter().map(|g| face.name(g).to_string()).collect())
-}
-
-/// As [`select_glyphs`], but an item that names no glyph is left out instead of refused: the
-/// names, and the items left out.
-pub fn select_glyphs_lenient(bytes: &[u8], face: u32, selection: &Selection) -> Result<(Vec<String>, Vec<String>), ProofError> {
-    let loaded = crate::font::load(bytes, face)?;
-    let font = crate::font::font_ref(&loaded.sfnt)?;
-    let location = skrifa::instance::Location::default();
-    let face = crate::font::Face::new(font, &location)?;
-    let index = name_index(&face.names);
-    let mut skipped = Vec::new();
-    let mut keep = |items: &[String]| -> Vec<String> {
-        items
-            .iter()
-            .filter(|i| {
-                let known = i.trim().is_empty() || resolve(&index, i.trim()).is_ok();
-                if !known {
-                    skipped.push(i.trim().to_string());
-                }
-                known
-            })
-            .cloned()
-            .collect()
-    };
-    let picked = Selection { glyphs: keep(&selection.glyphs), exclude: keep(&selection.exclude), sort: selection.sort };
-    // Every item named a missing glyph: nothing is left to show, which is not "show all".
-    if picked.glyphs.is_empty() && !selection.glyphs.is_empty() {
-        return Ok((Vec::new(), skipped));
-    }
-    let gids = select(&face.names, &face.unicodes, &picked)?;
-    Ok((gids.into_iter().map(|g| face.name(g).to_string()).collect(), skipped))
 }
 
 /// The names of `items` the font has, in the order given, and those it lacks.
@@ -94,10 +58,13 @@ pub(crate) fn name_index(names: &[String]) -> HashMap<&str, u32> {
 /// The glyph ids `selection` picks, sorted.
 pub(crate) fn select(names: &[String], unicodes: &[Option<u32>], selection: &Selection) -> Result<Vec<u32>, ProofError> {
     let index = name_index(names);
-    let mut work = 0usize;
     let mut chosen = vec![selection.glyphs.is_empty(); names.len()];
-    mark(&index, &selection.glyphs, &mut chosen, true, &mut work)?;
-    mark(&index, &selection.exclude, &mut chosen, false, &mut work)?;
+    for name in &selection.glyphs {
+        let gid = index.get(name.as_str()).ok_or_else(|| ProofError::BadOptions(format!("the font has no glyph `{name}`")))?;
+        if let Some(slot) = chosen.get_mut(*gid as usize) {
+            *slot = true;
+        }
+    }
     let mut gids: Vec<u32> = chosen.iter().enumerate().filter(|(_, c)| **c).map(|(g, _)| g as u32).collect();
     if gids.len() > MAX_SHEET_GLYPHS {
         return Err(ProofError::BadOptions(format!("a proof shows at most {MAX_SHEET_GLYPHS} glyphs; select fewer")));
@@ -110,44 +77,6 @@ pub(crate) fn select(names: &[String], unicodes: &[Option<u32>], selection: &Sel
     Ok(gids)
 }
 
-fn mark(index: &HashMap<&str, u32>, items: &[String], chosen: &mut [bool], value: bool, work: &mut usize) -> Result<(), ProofError> {
-    for item in items {
-        let item = item.trim();
-        if item.is_empty() {
-            continue;
-        }
-        let (first, last) = resolve(index, item)?;
-        let (lo, hi) = if first <= last { (first, last) } else { (last, first) };
-        *work = work.saturating_add((hi - lo) as usize + 1);
-        if *work > MAX_SELECTION_WORK {
-            return Err(ProofError::BadOptions(format!("the glyph selection covers more than {MAX_SELECTION_WORK} glyphs")));
-        }
-        for gid in lo..=hi {
-            if let Some(slot) = chosen.get_mut(gid as usize) {
-                *slot = value;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The glyph ids an item names: one glyph twice, or the two ends of a range.
-fn resolve(index: &HashMap<&str, u32>, item: &str) -> Result<(u32, u32), ProofError> {
-    if let Some(gid) = index.get(item) {
-        return Ok((*gid, *gid));
-    }
-    for sep in ["..", "-"] {
-        // Every split point, so names that contain the separator still pair up.
-        for (at, _) in item.match_indices(sep) {
-            let (a, b) = (item.get(..at), item.get(at + sep.len()..));
-            if let (Some(a), Some(b)) = (a.and_then(|a| index.get(a)), b.and_then(|b| index.get(b))) {
-                return Ok((*a, *b));
-            }
-        }
-    }
-    Err(ProofError::BadOptions(format!("the font has no glyph `{item}`")))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -157,19 +86,13 @@ mod tests {
     }
 
     #[test]
-    fn ranges_exclusions_and_sorting() {
+    fn names_and_sorting() {
         let names = names();
         let unicodes = vec![None, Some(0x30), Some(0x31), Some(0x32), Some(0x33), None, Some(0x41), Some(0x42)];
-        let pick = |glyphs: &[&str], exclude: &[&str], sort| {
-            let sel =
-                Selection { glyphs: glyphs.iter().map(|s| s.to_string()).collect(), exclude: exclude.iter().map(|s| s.to_string()).collect(), sort };
-            select(&names, &unicodes, &sel)
-        };
-        assert_eq!(pick(&["zero-three"], &["two"], GlyphSort::Gid).unwrap(), vec![1, 2, 4]);
-        assert_eq!(pick(&["three..one"], &[], GlyphSort::Gid).unwrap(), vec![2, 3, 4], "a reversed range is taken by index");
-        assert_eq!(pick(&["a-b"], &[], GlyphSort::Gid).unwrap(), vec![5], "a name with a hyphen is a name first");
-        assert_eq!(pick(&["B", "A", "zero"], &[], GlyphSort::Name).unwrap(), vec![6, 7, 1]);
-        assert_eq!(pick(&[], &["notdef"], GlyphSort::Unicode).unwrap(), vec![1, 2, 3, 4, 6, 7, 5]);
-        assert!(pick(&["nope"], &[], GlyphSort::Gid).unwrap_err().to_string().contains("no glyph `nope`"));
+        let pick = |glyphs: &[&str], sort| select(&names, &unicodes, &Selection { glyphs: glyphs.iter().map(|s| s.to_string()).collect(), sort });
+        assert_eq!(pick(&["two", "zero", "two"], GlyphSort::Gid).unwrap(), vec![1, 3]);
+        assert_eq!(pick(&["B", "A", "zero"], GlyphSort::Name).unwrap(), vec![6, 7, 1]);
+        assert_eq!(pick(&[], GlyphSort::Unicode).unwrap(), vec![1, 2, 3, 4, 6, 7, 0, 5]);
+        assert!(pick(&["nope"], GlyphSort::Gid).unwrap_err().to_string().contains("no glyph `nope`"));
     }
 }

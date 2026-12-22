@@ -193,13 +193,13 @@ label = "Save"
 menu = ["File"]
 shortcut = "Cmd+S"
 kind = "engine"
-params = "{path?: string, force?: bool, document?: number, smartComponents?: components|outlines, strict?: bool, layer?: string}"
+params = "{path?: string, force?: bool|path|changed, document?: number, smartComponents?: components|outlines, strict?: bool, layer?: string}"
 area = "import-export"
 milestone = "M1"
 summary = "Writes the document to disk. The first save asks for a name, a folder and one of three source file formats (the default being the native single-file format)."
 ref = "Create"
 status = "handbook"
-notes = "GlyphCraft UI: Save from the menu or Cmd+S on a document that has never been saved, or that was opened from a compiled font, asks the system save chooser for the file, offering the document's title with the extension of its format (.glyphcraft for a new document); the command then runs with that `path`, and Cancel saves nothing. A window without a chooser (the browser, the control channel, MCP) runs the command as given, which refuses without a `path`. A person's Save whose format leaves out data that the document's file does not already leave out asks first (roundtrip.lossReport); `strict` is the answer a request gives: false writes, true refuses."
+notes = "GlyphCraft UI: Save from the menu or Cmd+S on a document that has never been saved, or that was opened from a compiled font, asks the system save chooser for the file, offering the document's title with the extension of its format (.glyphcraft for a new document); the command then runs with that `path`, and Cancel saves nothing. A window without a chooser (the browser, the control channel, MCP) runs the command as given, which refuses without a `path`. A person's Save whose format leaves out data that the document's file does not already leave out asks first (roundtrip.lossReport); `strict` is the answer a request gives: false writes, true refuses. A designspace save replaces only the UFOs the document read or wrote: a UFO already there under the name a new or diverged master gets (`Font-Bold-2.ufo`) stops the save before anything is written, unless `force` is true. A UFO of a master that was deleted or renamed before a save is still the document's when undo brings the master back. `force` \"changed\", the answer Replace to a file changed on disk, replaces the document's own files and still stops at any other."
 guesses = [
   "The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed.",
 ]
@@ -210,27 +210,44 @@ label = "Save As…"
 menu = ["File"]
 shortcut = "Cmd+Shift+S"
 kind = "engine"
-params = "{path: string, format?: string, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, smartComponents?: components|outlines, strict?: bool, layer?: string, version?: 2, force?: bool}"
+params = "{path: string, format?: string, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, smartComponents?: components|outlines, strict?: bool, layer?: string, version?: 2, force?: bool|path|changed}"
 area = "import-export"
 milestone = "M1"
 summary = "Saves the document under a new name or location, and is the way to switch an existing document to another of the source file formats at any time. GlyphCraft: smartComponents chooses whether a UFO or designspace holds smart components as components (default) or drawn as outlines (export.ufoSmartComponentsAsOutlines)."
 ref = "Create"
 status = "handbook"
-notes = "GlyphCraft UI: Save As… from the menu or Cmd+Shift+S asks the system save chooser for the file, offering the document's title with the extension of its current format, and runs the command with the chosen `path`; the format follows the chosen extension, and a name without a source extension is saved in the offered format. Cancel saves nothing. The .glyphs format version is the document's own; `version` converts between .glyphs versions 2, 3 and 4 (single file or package) and between UFO 2 and 3, and the document takes the version it was saved in. `losses` (and file.lossReport with the same `version`) lists what that version cannot hold: going below version 4 contextual kerning, below version 3 the version 3 properties and feature labels, into a UFO 2 every layer but the masters' own, backgrounds, UFO 3 font information keys (guidelines, WOFF metadata, gasp and name records) and the data and images folders. A designspace whose masters include layers of another UFO is refused as UFO 2. With masterDir or instanceDir, UFOs that would get the same file name are numbered (`Font.ufo`, `Font-2.ufo`), and the other files of a renamed UFO (its data and images folders) go with it. A window without a chooser (the browser, the control channel, MCP) runs the command as given, which refuses without a `path`. A person's Save As to a format that cannot hold part of the document asks first (roundtrip.lossReport)."
+notes = "GlyphCraft UI: Save As… from the menu or Cmd+Shift+S asks the system save chooser for the file, offering the document's title with the extension of its current format, and runs the command with the chosen `path`; the format follows the chosen extension, and a name without a source extension is saved in the offered format. Cancel saves nothing. The .glyphs format version is the document's own; `version` converts between .glyphs versions 2, 3 and 4 (single file or package) and between UFO 2 and 3, and the document takes the version it was saved in. `losses` (and file.lossReport with the same `version`) lists what that version cannot hold: going below version 4 contextual kerning, below version 3 the version 3 properties and feature labels, into a UFO 2 every layer but the masters' own, backgrounds, UFO 3 font information keys (guidelines, WOFF metadata, gasp and name records) and the data and images folders. A designspace whose masters include layers of another UFO is refused as UFO 2. With masterDir or instanceDir, UFOs that would get the same file name are numbered (`Font.ufo`, `Font-2.ufo`), and the other files of a renamed UFO (its data and images folders) go with it. A window without a chooser (the browser, the control channel, MCP) runs the command as given, which refuses without a `path`. A person's Save As to a format that cannot hold part of the document asks first (roundtrip.lossReport). A designspace save refuses, before anything is written, a .designspace or UFO in its way that the document neither read nor wrote; `force` true replaces them all, and the window and the command line pass `force` \"path\" for the file the person chose."
 guesses = [
   "Save As offers one filter with every source extension and no format or version pop-up, so the extension picks the format; the reference's save sheet picks the format from a pop-up, which observing it would let us match.",
   "Converting between .glyphs versions writes keys this app does not read unchanged into the new version, rewrites hints between version 2's brace strings and the lists of versions 3 and 4, and leaves out (and reports) shapes kept in a syntax the new version does not share.",
   "A UFO 2 is written with the default layer alone; the reference may keep other layers some other way.",
+  "Replacing an existing .designspace in the save chooser also replaces the UFOs that file names, but not other UFOs beside it, which stop the save; what the reference does with a master file already in the folder is not observed.",
 ]
 
 # ───────────────────────────── Tabs and Edit View modes ─────────────────────────────
+
+[[command]]
+id = "tabs.list"
+label = "List Tabs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "automation"
+milestone = "M3"
+summary = "Query returning the document's tab strip: which tab shows, and for each Edit View tab its title, edited glyph, layer, master, side and preview settings, so every host of a session sees the same tabs."
+ref = "Edit View"
+status = "inferred"
+own = true
+notes = "The strip is the session's, per document (`crates/engine/src/edit_tabs.rs`). A change reaches hosts as a `session` event with `area: \"tabs\"`."
+guesses = ["The Preview Area and the Preview Panel keep their settings per Edit View tab, and a new tab starts with the defaults; changing Invert in one tab and showing another in the reference app would settle it."]
 
 [[command]]
 id = "view.newTab"
 label = "New Tab"
 menu = ["View"]
 shortcut = "Cmd+T"
-kind = "ui"
+kind = "engine"
 params = "{glyphs?: [names], text?: string}"
 area = "ui-chrome"
 milestone = "M3"
@@ -244,7 +261,7 @@ id = "view.editSelectedGlyphs"
 label = "Edit Selected Glyphs"
 menu = []
 shortcut = "Cmd+Down"
-kind = "ui"
+kind = "engine"
 params = "{glyphs?: [names]}"
 area = "font-view"
 milestone = "M4"
@@ -260,12 +277,12 @@ guesses = [
 id = "view.showTab"
 label = "Show Tab"
 menu = []
-shortcut = "Cmd+Alt+2"
-kind = "ui"
+shortcut = ""
+kind = "engine"
 params = "{index: integer}"
 area = "ui-chrome"
 milestone = "M3"
-summary = "Switches to the tab at the given position. The reference binds Cmd+Alt+2 through Cmd+Alt+9 to tab positions 2 to 9 (position 1 is Font View); the shortcut field holds only the first of that range."
+summary = "Switches to the tab at the given position. The reference binds Cmd+Alt+2 through Cmd+Alt+9 to tab positions 2 to 9 (position 1 is Font View); the keys come from the numbered series, not the shortcut field."
 ref = "Edit View"
 status = "handbook"
 notes = "Built in M3.2. In `crates/ui` a click on a tab title runs it, and Cmd+Alt+2 to Cmd+Alt+9 run it with their position (`shell/numbered_keys.rs`)."
@@ -275,7 +292,7 @@ id = "view.showNextTab"
 label = "Show Next Tab"
 menu = ["View", "Navigation"]
 shortcut = "Ctrl+Tab"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "ui-chrome"
 milestone = "M3"
@@ -292,7 +309,7 @@ id = "view.showPreviousTab"
 label = "Show Previous Tab"
 menu = ["View", "Navigation"]
 shortcut = "Ctrl+Shift+Tab"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "ui-chrome"
 milestone = "M3"
@@ -305,7 +322,7 @@ id = "view.closeTab"
 label = "Close Tab"
 menu = ["View"]
 shortcut = "Cmd+Shift+W"
-kind = "ui"
+kind = "engine"
 params = "{index?: integer}"
 area = "ui-chrome"
 milestone = "M3"
@@ -323,7 +340,7 @@ id = "view.closeOtherTabs"
 label = "Close Other Tabs"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{keep?: integer}"
 area = "ui-chrome"
 milestone = "M3"
@@ -337,7 +354,7 @@ id = "view.reopenLastClosedTab"
 label = "Reopen Last Closed Tab"
 menu = ["View"]
 shortcut = "Cmd+Alt+Shift+W"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "ui-chrome"
 milestone = "M3"
@@ -353,7 +370,7 @@ milestone = "M3"
 summary = "One document window holds Font View as its fixed first tab followed by any number of Edit View tabs; clicking a tab title switches to it."
 ref = "Edit View"
 status = "handbook"
-notes = "Built in M3.2. In `crates/ui` (`shell/tabs.rs`, `panels/tab_strip.rs`) the strip is craft's document tab strip at the top of the document area: Font View first and not closable, then the Edit View tabs titled by their first four glyphs. Tabs that do not fit are listed in the menu of the button at the strip's end (More Tabs; Alt+Down opens it), and a pick there shows the tab; every tab and close button has an accessible name (M14.9). Each tab keeps its glyph, camera, text and preview features, master and picked layers, selection and path focus, Edit Background and Preview Area; at most 1,000 tabs are open and the last 32 closed are kept. Each open document has its own tab set within those limits: switching the active document shows that document's tabs with the tab that showed last, and closing a document drops its tabs. A window and each new document open on Font View; `docs/ui.md` has the design. A renamed glyph keeps its place in every tab, closed ones included; a removed glyph leaves the tabs, a tab left without glyphs closes and is not kept for Reopen Last Closed Tab (Font View shows when it was showing), and a closed tab left without glyphs is forgotten."
+notes = "Built in M3.2. In `crates/ui` (`shell/tabs.rs`, `panels/tab_strip.rs`) the strip is craft's document tab strip at the top of the document area: Font View first and not closable, then the Edit View tabs titled by their first four glyphs. Tabs that do not fit are listed in the menu of the button at the strip's end (More Tabs; Alt+Down opens it), and a pick there shows the tab; every tab and close button has an accessible name (M14.9). Each tab keeps its glyph, camera, text and preview features, master and picked layers, selection and path focus, Edit Background and Preview Area; at most 1,000 tabs are open and the last 32 closed are kept. Each open document has its own tab set within those limits: switching the active document shows that document's tabs with the tab that showed last, and closing a document drops its tabs. A window and each new document open on Font View; `docs/ui.md` has the design. A renamed glyph keeps its place in every tab, closed ones included; a removed glyph leaves the tabs, a tab left without glyphs closes and is not kept for Reopen Last Closed Tab (Font View shows when it was showing), and a closed tab left without glyphs is forgotten. The engine session keeps the same strip per document for hosts without that window (`crates/engine/src/edit_tabs.rs`, `tabs.list`): a tab's id is its text's `tab` in the `editView` commands."
 guesses = [
   "A window, and each document opened into it, opens on Font View with no Edit View tab, and a file's stored tabs open behind Font View; the handbook does not say which tab a file opens on. Opening a new file in the reference app settles it.",
   "Font View draws in the master of the Edit View tab shown last; the handbook gives Font View no master of its own. Switching masters in two tabs and then showing Font View in the reference app settles it.",
@@ -724,7 +741,7 @@ id = "editView.toolbar"
 label = "Edit View Toolbar"
 location = "toolbar"
 controls = [
-  "one button per tool, or per group of tools sharing a key (Select/Lasso, the two Primitives modes, Erase/Knife, the annotation tools)",
+  "one button per tool, or per group of tools sharing a key (Select/Lasso/Select All Layers, the two Primitives modes, Erase/Knife, the annotation tools)",
   "the active tool's button highlighted",
   "a shared button shows the group's tool used last and carries a small corner triangle; click-and-hold opens a menu of the group's tools",
   "hover text: the tool's name and key, e.g. Knife (E)",
@@ -820,7 +837,7 @@ id = "view.showNodesInForeground"
 label = "In Foreground"
 menu = ["View", "Show Nodes"]
 shortcut = "Cmd+Shift+N"
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "drawing"
 milestone = "M3"
@@ -864,7 +881,7 @@ gestures = [
   "click an anchor: select it; double-click an anchor: rename it",
   "click a guide: select it; drag its knob: move it; drag the guide elsewhere: change its angle; double-click the knob: turn it by 90°",
   "right-click or Ctrl+click: open the context menu for the item under the pointer",
-  "Shift+V or click-and-hold on the toolbar icon › Lasso Select: switch to the Lasso tool",
+  "Shift+V or click-and-hold on the toolbar icon › Lasso Select: switch to the Lasso tool (Shift+V again: Select All Layers)",
 ]
 area = "drawing"
 milestone = "M3"
@@ -883,7 +900,7 @@ shortcut = "V"
 group = "select"
 gestures = [
   "drag: draw a free-form outline; the points inside it become the selection",
-  "Shift+V: switch back to the Select tool",
+  "Shift+V: step on to Select All Layers, then back to the Select tool",
 ]
 area = "drawing"
 milestone = "M3"
@@ -1211,13 +1228,13 @@ label = "Reshape Segment"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y]} → {changed, selection}"
+params = "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y], matchLayers?: bool} → {changed, selection, matched?, skipped?}"
 area = "drawing"
 milestone = "M3"
 summary = "Changes the lengths of a curve segment's first and last handles, keeping both end nodes and each handle's direction, so that the segment's point at t lands on a given position. It is what an Option-drag on a curve segment runs."
 ref = "Edit View › Moving Selected Nodes and Paths"
 status = "handbook"
-notes = "Documented gesture (move.dragSegment), not yet observed; the construction is ours. t runs from 0.01 to 0.99. A line segment is left as it is and returns changed: false, as a curve does when no handle moves; a quadratic segment is reshaped as move.dragSegment says. The selection afterwards is the segment's two end nodes, as the press selected them."
+notes = "Documented gesture (move.dragSegment), not yet observed; the construction is ours. t runs from 0.01 to 0.99. A line segment is left as it is and returns changed: false, as a curve does when no handle moves; a quadratic segment is reshaped as move.dragSegment says. The selection afterwards is the segment's two end nodes, as the press selected them. `matchLayers` (sent by the Select All Layers tool): on every layer with the same shapes and node types the segment's point at t moves by the same offset; a layer whose handles cannot take it keeps its curve."
 guesses = [
   "A handle that lies on its node takes the direction towards the other handle, else towards the other end node.",
 ]
@@ -1442,7 +1459,7 @@ id = "view.showBoundingBox"
 label = "Show Bounding Box"
 menu = ["View"]
 shortcut = "Cmd+Alt+Shift+B"
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "drawing"
 milestone = "M3"
@@ -1502,14 +1519,14 @@ id = "infoBox.setSizeLock"
 label = "Lock Info Box Proportions"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{locked?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "The lock between the width and height fields of the Info box. Closed, editing either scales the selection in both directions by the same factor; open, only in the edited one."
 ref = "Edit View › Scaling & Rotating"
 status = "inferred"
-notes = "The handbook describes the lock; the command id and label are ours. The Info box draws it as a closed or open lock icon between the fields, its label as tooltip and accessible name."
+notes = "The handbook describes the lock; the command id and label are ours. The Info box draws it as a closed or open lock icon between the fields, its label as tooltip and accessible name. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The lock starts open; the handbook gives no default.",
   "The lock is an icon without a caption, as the kerning locks of the Info box are.",
@@ -1986,12 +2003,15 @@ kind = "engine"
 params = "{glyph: name, layer?: id, from: [x, y], to: [x, y], shapes?: [index], side?} → {selection}"
 area = "path-ops"
 milestone = "M3"
-summary = "Headless equivalent of the Knife tool: the segment from `from` to `to` cuts every path it crosses. Along the line, crossings with closed paths are paired in order within each stretch that enters and leaves the filled area (nonzero winding), and each pair is joined by straight segments along the line, so the pieces close along the cut and pieces of overlapping paths join one another. A stretch where the line starts or ends inside a shape is not cut; points where the line only touches a path are not crossings. Open paths are split where the line crosses them. Our own command."
+summary = "Headless equivalent of the Knife tool: the segment from `from` to `to` cuts every path it crosses. Along the line, within each stretch that enters and leaves the filled area (nonzero winding), every crossing that leaves a closed path is paired with the last crossing that entered one and is still unpaired, and each pair is joined by straight segments along the line, so the pieces close along the cut, each on one side of it, and pieces of overlapping paths join one another. A stretch where the line starts or ends inside a shape is not cut; points where the line only touches a path are not crossings. Open paths are split where the line crosses them. Our own command."
 ref = "Edit View › Cutting Paths"
 status = "inferred"
 own = true
 guesses = [
-  "Crossings are paired within each stretch where the line enters and leaves the filled area, so a cut through overlapping paths joins their pieces; no source shows the Knife on overlapping paths.",
+  "A cut through overlapping paths pairs each exit with the last open entry, so the joined pieces lie on either side of the cut; no source shows the Knife on overlapping paths.",
+]
+observe = [
+  "Draw two rectangles that overlap at a corner, drag the Knife through both across the overlap, and move the pieces apart: do they lie on either side of the cut, and which pieces are one path?",
 ]
 
 # ───────────────────────────── Re-segmenting (open corners) ─────────────────────────────
@@ -2065,10 +2085,11 @@ milestone = "M3"
 summary = "An opened corner whose triangular overlap is small compared with the visible segments next to it is treated as invisible and does not show in the final outline, which allows opened corners on the outside of a shape. Once the overlap exceeds the threshold it becomes visible. The threshold is not specified."
 ref = "Edit View › Re-segmenting Outlines"
 status = "handbook"
-notes = "Video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:24.5: in the filled preview the join is clean and the overlap loop of an opened corner does not show. The threshold is not visible. M3.31: the rule of glyphsLib's eraseOpenCorners filter (Apache-2.0), whose thresholds its authors had from the reference app's maker; export, Fill Preview, the Preview panel, preview.render and Remove Overlap use it. The previews close corners on the resolved outline, so a mirrored component's corners show there; an export erases them in the base glyph."
+notes = "Video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:24.5: in the filled preview the join is clean and the overlap loop of an opened corner does not show. The threshold is not visible. M3.31: the rule of glyphsLib's eraseOpenCorners filter (Apache-2.0), whose thresholds its authors had from the reference app's maker; export, Fill Preview, the Preview panel, preview.render and Remove Overlap use it. Fill Preview (layer.display), preview.render, preview.line and preview.compare erase the corners in each glyph's own contours before a component places them, as an export does, and keep the trimmed paths until the glyph is edited. The window's Preview panel and its text on the canvas erase them on the resolved outline, so a mirrored component's corners show there."
 guesses = [
   "The size test is that of glyphsLib's filter: the parts of the two segments beyond their crossing are both under half of the segment, or one is under 0.3 and the other under 0.99.",
   "Only a loop closed by a straight segment, on the outside of a path drawn in the PostScript direction, is invisible.",
+  "A preview hides the corners an export erases, those of mirrored and nested components included, by the settings of the glyph that holds the contour.",
   "Remove Overlap erases invisible open corners only in a font whose export erases them in every glyph, which a UFO's does when its filter list says so.",
 ]
 observe = [
@@ -2126,7 +2147,7 @@ milestone = "M3"
 summary = "Reverses the point order of the selected paths, or of every path on the layer when no path is selected. The shortcut is stated in the Font View chapter. The context menu offers the same action as Reverse Selected Contours or Reverse All Contours depending on whether a path is selected."
 ref = "Edit View › Controlling Path Direction"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 10:57–11:30: the Path menu lists Reverse Contours with Cmd+Ctrl+Alt+R; with a path selected the context menu offers Reverse Selected Contours, and running it on an inner contour drawn in the same direction as the outer one turns it into a counter. Not shown: the case with no path selected and the Reverse All Contours label. The context menu's label follows the paths it reverses: whole paths selected read Reverse Selected Contours, anything else (some nodes, components) Reverse All Contours, as the command then takes every path (M6.34)."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 10:57–11:30: the Path menu lists Reverse Contours with Cmd+Ctrl+Alt+R; with a path selected the context menu offers Reverse Selected Contours, and running it on an inner contour drawn in the same direction as the outer one turns it into a counter. Not shown: the case with no path selected and the Reverse All Contours label. The context menu's label follows the paths it reverses: whole paths selected read Reverse Selected Contours, anything else (some nodes, components) Reverse All Contours, as the command then takes every path (M6.34). A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "path.reverseContoursForAllMasters"
@@ -2143,6 +2164,7 @@ status = "handbook"
 guesses = [
   "The label \"Reverse Contours for All Masters\" is ours, and paths are matched across masters by address (03a questions 11 and 18).",
 ]
+notes = "A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "path.correctPathDirection"
@@ -2402,11 +2424,11 @@ milestone = "M3"
 summary = "Writes the stroke attributes of one or more paths, the action behind the Stroke palette fields; setting width to null removes the stroke. The reference exposes these only as palette controls."
 ref = "Edit View › Creating Strokes"
 status = "inferred"
-notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving. No `.glyphs` version has a key for the forced cap axis, and the loss report names it."
+notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving. No `.glyphs` version has a key for the forced cap axis: versions 3 and 4 keep it in the layer's user data (`com.glyphcraft.pathAttributes`), and version 2 lists it as lost."
 guesses = [
   "The axis-aligned cap is stored as cap code 4; not confirmed against the reference's files.",
   "Between masters, a master without a stroke on a path counts as width 0 there and the instance's report names the glyph; settle by generating an instance from a stroked and an unstroked master in the reference app.",
-  "A forced cap axis is kept in the native key `lineCapAxis`, which .glyphs files do not hold, so saving as .glyphs loses it (a known loss).",
+  "A forced cap axis is kept in the native key `lineCapAxis`, for which .glyphs files have no path attribute; versions 3 and 4 keep it in the layer user data, and version 2 loses it (a known loss).",
   "A UFO keeps strokes, masks and the other path attributes in GlyphCraft's own glyph lib key `com.glyphcraft.pathAttributes` (glyphsLib keeps none); the key's name and form are ours, so the reference app and glyphsLib drop it when they read the UFO.",
   "A UFO does not record the .glyphs format version, so an intersecting mask is also written as `maskMode: intersect` in `com.glyphcraft.pathAttributes`, and reading it back gives the path the native `maskMode` attribute.",
   "Stroke positions and mask values keep the stored form of the document's .glyphs version, so converting a document between versions 3 and 4 changes where strokes sit and what masks do (a known loss until the reference's conversion is observed).",
@@ -2624,7 +2646,7 @@ ref = "Edit View › Masking"
 status = "handbook"
 notes = "Built in M3.11: writes mask value 1 (subtract), which every format version reads as a mask. H2.path.3: `mode: intersect` writes value 2, version 4's intersecting mask, which keeps only what lies inside the mask; a document of an earlier format version also gets the native attribute `maskMode`, because those versions read value 2 as subtract. Clearing the mask removes both. Documented, not yet observed."
 guesses = [
-  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file cannot hold, so saving such a document as .glyphs 3 turns it into a subtracting mask; the loss report names it. Converting a version 4 document to an earlier version gives its intersecting masks the attribute.",
+  "An intersecting mask in a document of .glyphs version 3 is kept with GlyphCraft's own path attribute `maskMode`, which a version 3 .glyphs file has no key for; the layer's user data keeps it under `com.glyphcraft.pathAttributes`, and other programs read the mask as subtracting. Converting a version 4 document to an earlier version gives its intersecting masks the attribute.",
   "Only paths take the mask flag, though a mask cuts components below it too (03a question 23).",
 ]
 
@@ -2643,7 +2665,7 @@ ref = "Edit View › Paths"
 status = "inferred"
 notes = "H2.path.4: the attribute `reversePaths` was read and written by every format but nothing used it. The compiler's drawing step ([`drawing.rs`]) reverses a flagged path's contours before strokes and masks apply, so a layer with a flagged path is compiled as contours only, like a layer with a stroke or a mask. Not yet observed in the reference app."
 guesses = [
-  "The attribute reverses the path's own contour only; a component of a glyph that has flagged paths gets the reversed paths, and a flag on a component's shape is not read.",
+  "The attribute reverses the path's own contour only; a component of a glyph that has flagged paths gets the reversed paths. The same attribute on a component is read when it is decomposed or exported (`component.decompose`, `glyph.decomposeGlyph`); this command does not set it.",
   "A stroked path's stroke outline does not depend on the direction, so Reverse Paths changes nothing visible there.",
   "The canvas draws the stored direction; only export applies the flag.",
 ]
@@ -2672,7 +2694,7 @@ milestone = "M3"
 summary = "Opens a dialog listing the layer's shapes for reordering by drag and drop; OK applies the new order. With an explicit order it reorders without the dialog."
 ref = "Edit View › Masking"
 status = "handbook"
-notes = "Built in M3.11 (engine form): `order` is required. Filter › Shape Order opens dialog.shapeOrder, which supplies it (M3.14). Hints that refer to a path by its index are not renumbered."
+notes = "Built in M3.11 (engine form): `order` is required. Filter › Shape Order opens dialog.shapeOrder, which supplies it (M3.14). Hints that refer to a path follow it."
 
 [[panel]]
 id = "dialog.shapeOrder"
@@ -3144,7 +3166,7 @@ id = "view.showGuides"
 label = "Show Guides"
 menu = ["View"]
 shortcut = "Cmd+Shift+L"
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "guides-metrics"
 milestone = "M3"
@@ -3402,23 +3424,26 @@ summary = "A guide's horizontal position is measured from the left sidebearing b
 ref = "Edit View › Local & Global Guides"
 status = "handbook"
 guesses = [
-  "In a version 2 document a local guide referenced to both sidebearings keeps its fraction of the width when the width changes (03a question 27) and moves with the outline on a sidebearing change. In any other document no change of width or sidebearings writes its x, until it is observed what that x counts from: it may already be relative.",
-  "The Info box and the commands give a right-referenced guide's x from the left, as for any other guide, and choosing another reference leaves the guide where the layer shows it.",
+  "In a version 2 document a local guide referenced to both sidebearings keeps its fraction of the width when the width changes (03a question 27) and moves with the outline on a sidebearing change. In any other document no change of width or sidebearings writes a both-referenced guide's x.",
+  "The Info box and the commands give the x of a guide whose stored x counts from the right or the middle from the left, as for any other guide, and choosing another reference leaves the guide where the layer shows it.",
   "Version 2's `position` of a guide with `alignment = right` counts from the right sidebearing too: the key was renamed, and no source states another meaning.",
-  "The x of a both-referenced guide is taken as its place, local and global alike, and kept as the file has it: the format's name for it (`center`) and its wording for components suggest the middle of the width, but the 296 local `center` guides of Inter's source have x values that lie inside their glyphs only when read as places, beside others thousands of units away, so the file data settles nothing.",
-  "A UFO's global guide has one place for every glyph, so a right-referenced global guide is written there with its stored x; the export names the reference as lost.",
+  "The x of a global guide referenced to both sidebearings counts from the middle of the width, as the format's name for it (`center`) and its wording for components suggest: it is drawn at half the glyph's width plus x.",
+  "The x of a local guide referenced to both sidebearings is its place: the 296 local `center` guides of Inter's source have x values that lie inside their glyphs only when read as places, beside others thousands of units away.",
+  "`guide.makeGlobal` and `guide.makeLocal` leave a both-referenced guide where the glyph shows it and rewrite its x, which the two scopes count differently.",
+  "A UFO's global guide has one place for every glyph, so a global guide referenced to the right or to both sidebearings is written there with its stored x; the export names the reference as lost.",
   "A left sidebearing change moves every local guide with the outline, whatever its reference (a both-referenced one in version 2 only); a right-referenced one keeps its distance from the right edge, which moves as far.",
   "A command that moves the outline inside an unchanged width (a shift, centring) moves right-referenced guides with it.",
   "A both-referenced guide of a version 2 document in a glyph of width zero moves by half the change.",
   "Locked guides follow the width too: the lock guards against editing the guide, not against its layer's metrics.",
   "Scaling the units per em keeps every reference without moving guides further, since positions and widths scale together.",
 ]
-notes = "Documented, not yet observed. GlyphCraft (M3.42): `glyphcraft_model::guide_follow::follow_width` moves the local guides of a version 2 document that are referenced to both sidebearings, foreground and background, and runs in the same edit as every command that writes a width with the contents left in place: the right sidebearing, width and nudge commands, metrics keys, Auto Space and its value setters, Transform Metrics, automatic alignment, the import of metrics, copying metrics from a glyph set, the stem filters, and colour layers following the master width. Found in X.fix106, in the file format documentation and sample of the reference's public SDK (Apache-2.0): the key is `orientation` (`left`, `center` or `right`) from version 3 on, renamed from version 2's `alignment`; a right-referenced guide's `pos` counts from the right sidebearing, for local and global guides alike (the sample's A, 459 wide, has one at x -74, its master two at -25 and -34). GlyphCraft (M3.45) keeps both as the file has them: the version 2 reader and writer spell the key `alignment`, the others `orientation`, and `glyphcraft_model::guide_follow` gives a guide's place in a layer from its stored x and the layer's width (`placed_x`, `placed`) and stores a place (`place_x`, `edit_placed`). Drawing, hit testing, snapping, the Info box, the commands, anchor expressions, construction rules and the optical bounds guides all ask it, so a right-referenced guide, local or global, is at the width plus its x in every glyph and needs no move when a width changes. Commands take and return places; pasted guides keep their stored x. The key of the other spelling, and either key held as a guide's unknown data, is never written, by the native and the `.glyphs` writers alike, and choosing a reference removes it: GlyphCraft kept the reference there before this. A version 3 file's `alignment` is dropped, so the guide reads as left-referenced at the place it had; a version 2 file's `orientation` (GlyphCraft wrote a version 3 guide's there, with its offset) is read as its `alignment`. A command refuses a place whose offset is beyond the coordinate limit."
+notes = "Documented, not yet observed. GlyphCraft (M3.42): `glyphcraft_model::guide_follow::follow_width` moves the local guides of a version 2 document that are referenced to both sidebearings, foreground and background, and runs in the same edit as every command that writes a width with the contents left in place: the right sidebearing, width and nudge commands, metrics keys, Auto Space and its value setters, Transform Metrics, automatic alignment, the import of metrics, copying metrics from a glyph set, the stem filters, and colour layers following the master width. Found in X.fix106, in the file format documentation and sample of the reference's public SDK (Apache-2.0): the key is `orientation` (`left`, `center` or `right`) from version 3 on, renamed from version 2's `alignment`; a right-referenced guide's `pos` counts from the right sidebearing, for local and global guides alike (the sample's A, 459 wide, has one at x -74, its master two at -25 and -34). GlyphCraft (M3.45) keeps both as the file has them: the version 2 reader and writer spell the key `alignment`, the others `orientation`, and `glyphcraft_model::guide_follow` gives a guide's place in a layer from its stored x and the layer's width (`placed_x`, `placed`) and stores a place (`place_x`, `edit_placed`). Drawing, hit testing, snapping, the Info box, the commands, anchor expressions, construction rules and the optical bounds guides all ask it, so a right-referenced guide, local or global, is at the width plus its x in every glyph, a global guide referenced to both sidebearings at half the width plus its x, and neither needs a move when a width changes. Commands take and return places; pasted guides keep their stored x. The key of the other spelling, and either key held as a guide's unknown data, is never written, by the native and the `.glyphs` writers alike, and choosing a reference removes it: GlyphCraft kept the reference there before this. A version 3 file's `alignment` is dropped, so the guide reads as left-referenced at the place it had; a version 2 file's `orientation` (GlyphCraft wrote a version 3 guide's there, with its offset) is read as its `alignment`. A command refuses a place whose offset is beyond the coordinate limit."
 observe = [
   "Change the width of a glyph with a right-referenced local guide and with a both-referenced one: note where each guide goes, and whether one undo puts the width and the guides back.",
   "Do the same with a right-referenced global guide: note whether it is drawn at a distance from the right edge of each glyph.",
   "In a glyph 600 wide, place a vertical local guide at x 500, choose the arrow pointing left and right from a bar in the Info box, and note the x the Info box then shows; save as a version 3 file and read the guide's `pos` and `orientation`; then set the width to 800 and note where the guide is drawn.",
   "In a glyph 600 wide, place a vertical global guide at x 500, choose the right arrow, and note the x the Info box shows and where the guide is drawn in a glyph 300 wide.",
+  "Do the same with the arrow pointing left and right from a bar: at half the width plus x the guide would be drawn at 350 in the glyph 300 wide, and the saved `pos` would hold 200.",
 ]
 
 [[behavior]]
@@ -3470,15 +3495,57 @@ notes = "GlyphCraft differs on purpose (decision 0004 item 4, open decision D4):
 [[tool]]
 id = "selectAllLayers"
 label = "Select All Layers"
-shortcut = "Shift+V"
+shortcut = "V"
 group = "select"
-gestures = ["as the Select tool, acting on the visible layers of the glyph at once (details not documented)"]
+gestures = [
+  "Shift+V: step to it from the other tools on the Select button",
+  "click, Shift+click, marquee, double-click, Tab: as the Select tool, on the edited layer; the same points are selected on every matching layer",
+  "drag, Alt+drag (copy), Ctrl+Alt+drag (nudge), arrow keys: the same offset on every matching layer",
+  "Alt+drag a curve segment: reshape it on every matching layer",
+  "double-click a node, Return, Alt+click a line, Delete, Shift+Delete: the same edit on every matching layer",
+]
 area = "drawing"
-milestone = "fidelity"
-summary = "A variant of the Select tool sharing its toolbar button, named only in the appendix with its shortcut. What exactly it selects across layers must be observed."
+milestone = "M3"
+summary = "A variant of the Select tool sharing its toolbar button. It shows the outlines of the masters over one another, each in its Master Stroke Color, and selects and moves the same points on all layers with the same structure."
 ref = "Appendix › Custom Parameters (mention only)"
-status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: no source describes what the tool does; its behaviour has to be seen in the running app or a tutorial video first."
+status = "inferred"
+notes = "M3.28 (owner decision Q1, 22 Dec 2026: build it on recorded guesses). The handbook's appendix gives the name, the shortcut, and that the masters' outlines show in their Master Stroke Color; nothing describes the selection. `crates/tools/src/all_layers.rs` turns the Select tool's commands into their form for all layers (`matchLayers`, or the command in All Masters); `layer.displayAllLayers` gives the outlines, colours and selected points to draw. A headless session's state lists the layers that follow and the ones left alone in `layers`, and `status` names the latter after an edit. The egui window has the tool and its edits but does not draw the other layers. It changes no export."
+guesses = [
+  "The edits reach the master, intermediate and alternate layers with the edited layer's shapes and node types; one that differs stays as it is, and a master or intermediate layer is then named in the status line.",
+  "Only the edited layer's objects can be clicked or caught by a marquee; the same addresses are selected on the other layers.",
+  "A drag moves every layer's points by the same offset in font units, not in proportion to each layer's own size; snapping follows the edited layer.",
+  "Points that follow a move (Power Nudge, servant nodes) move on the other layers by the edited layer's offsets.",
+  "Shift+V steps from Select to Lasso Select to Select All Layers and round again.",
+  "Guides, annotations, PostScript hints and smart handles are changed on the edited layer only.",
+  "An open end dropped on another open end moves there without joining, because the ends need not meet on the other layers.",
+  "The bounding-box knobs, Tunni lines and sliding along the curve are not in this tool.",
+  "On the background, or on a backup layer, the tool edits that layer alone.",
+]
+observe = [
+  "In a two-master font, choose Select All Layers and drag one node: note whether the node of the other master moves too, and by the same distance or in proportion.",
+  "With the tool, click a node of a master that is not the current one: note whether it is selected, and what a drag then moves.",
+  "Drag a marquee over nodes of two masters that lie in different places: note which nodes are selected on each.",
+  "Give one master an extra node and drag another node: note whether that master moves or stays, and whether a message appears.",
+  "Press Shift+V several times from the Select tool and note the order of the tools.",
+]
+
+[[command]]
+id = "layer.displayAllLayers"
+label = "Describe All Layers Display"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]]} → {glyph, layer, side, complete, layers: [{layer, master, title, kind, edited, matched, reason, stroke, strokeDark, width, outline, points}]}"
+area = "drawing"
+milestone = "M3"
+summary = "Query returning what the canvas draws while the Select All Layers tool is in use: the outline of the edited layer and of every master, intermediate and alternate layer of the glyph, the stroke colour of each one's master, whether the tool's edits change the layer too or why not, and where the given points lie on it. Our own command."
+ref = "Appendix › Custom Parameters (mention only)"
+status = "inferred"
+own = true
+notes = "M3.28: `crates/engine/src/cmd/all_layers.rs`. Whether a layer follows is the decision `matchLayers` makes (`crates/engine/src/cmd/node/matching.rs`). At most 256 layers; `complete` is false when there are more."
+guesses = [
+  "Intermediate and alternate layers are shown beside the masters, in the stroke colour of their master.",
+]
 
 # ── plan36 H11.ev.1: the Edit View text layout and hit test as engine queries. ──
 
@@ -3494,7 +3561,7 @@ milestone = "M5"
 summary = "Query laying out a tab's text as Edit View draws it: each item's place and layer, the kerned gaps, the selection boxes, the text cursor, the text's rectangle, and on request the metrics labels, the measurement line and the group members."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
-notes = "plan36 H11.ev.1, ported from the window's text model (`app/models/text.rs`); geometry in `glyphcraft_textlayout::edit_view`, the query in `cmd/edit_view_layout.rs`. Reads the tab's text session; the line width is `appearance.textViewWidth` × unitsPerEm / 1000 unless `width` is given, as `editView.getText {layout}` uses. Coordinates are text coordinates (first baseline at y = 0, y up), or measured from the edited item's origin with `origin: \"edited\"`, which is what the window's canvas draws in. Boxes run from the master's descender to its ascender. Outlines come from `font.glyphOutlines`; colour glyphs and Fill Preview's filled corners stay with the caller."
+notes = "plan36 H11.ev.1, ported from the window's text model (`app/models/text.rs`); geometry in `glyphcraft_textlayout::edit_view`, the query in `cmd/edit_view_layout.rs`. Reads the tab's text session; the line width is `appearance.textViewWidth` × unitsPerEm / 1000 unless `width` is given, as `editView.getText {layout}` uses. Coordinates are text coordinates (first baseline at y = 0, y up), or measured from the edited item's origin with `origin: \"edited\"`, which is what the window's canvas draws in. Boxes run from the master's descender to its ascender. In a tab with lines of both directions (`editView.setWritingDirection` with `bidi`) `levels` gives each item's UAX #9 level, the cursor stands on the leading edge of the item after it, a kerned gap stands between its two glyphs, and labels and group members take the sides of the item's run. Outlines come from `font.glyphOutlines`; colour glyphs and Fill Preview's filled corners stay with the caller."
 guesses = [
   "The text's rectangle is given for one glyph too; the window fits the canvas to it only from two glyphs on.",
   "Without `master` the layout uses the first master, as editView.getText does; the window uses the tab's current master, which is view state.",
@@ -3512,7 +3579,7 @@ milestone = "M5"
 summary = "Query turning a point in a tab's laid-out text into the cursor place a click there gives, the glyph item under it and the half of that item it falls in."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
-notes = "plan36 H11.ev.1, ported from the window's `item_at` (`app/models/text.rs`) and `Layout::hit`. The point is in the same coordinates as editView.layout with the same `origin`. The Text tool's click sets the cursor at `index`; a double-click selects `item`."
+notes = "plan36 H11.ev.1, ported from the window's `item_at` (`app/models/text.rs`) and `Layout::hit`. The point is in the same coordinates as editView.layout with the same `origin`. The Text tool's click sets the cursor at `index`; a double-click selects `item`. Where runs of both directions meet, one point is two cursor places, and the half of the item clicked decides."
 guesses = [
   "`side` is the visual half of the item's advance box (left or right, top or bottom in vertical text), not the logical one.",
 ]
@@ -3549,10 +3616,12 @@ milestone = "M5"
 summary = "Command running one key of the Text tool on a tab's text: typing, Return, Backspace and Delete, Cmd+A, Escape, Home and End, the arrows by writing direction (Alt by word, Cmd to the text's ends, Shift extends), and the spacing and kerning shortcuts of text mode on the glyphs at the cursor."
 ref = "Edit View › Entering Text › Text Tool; Spacing and Kerning › Keyboard Shortcuts"
 status = "inferred"
-notes = "plan36 H11.ev.2, ported from the window's `canvas/text/input.rs` (`key`, `across_lines`, `shortcut_key`, `shortcut`). The shortcut table is the commands with `when = textMode` and the user's custom shortcuts; the spacing key acts on the current glyph in its item's layer, the kerning key on the pair left or right of the current glyph as the text shows it (right to left reversed), in the master the line kerns that pair in, and the command runs inside editView.key's undo step. A character with Cmd or Ctrl answers `handled: false` so the caller can route it to the app's shortcuts."
+notes = "plan36 H11.ev.2, ported from the window's `canvas/text/input.rs` (`key`, `across_lines`, `shortcut_key`, `shortcut`). The shortcut table is the commands with `when = textMode` and the user's custom shortcuts; the spacing key acts on the current glyph in its item's layer, the kerning key on the pair left or right of the current glyph as the text shows it (right to left reversed; in a tab with lines of both directions, as the current glyph's run reads), in the master the line kerns that pair in, and the command runs inside editView.key's undo step. A character with Cmd or Ctrl answers `handled: false` so the caller can route it to the app's shortcuts."
 guesses = [
   "A refused shortcut (spacing keys in locked mode, kerning keys without kerning, a pair missing a glyph) fails the command, which changes nothing; the window shows the same text as an error.",
   "Without `master` the shortcuts kern and space in the first master, as editView.getText lays out; the window uses the tab's current master.",
+  "In lines of both directions an arrow goes through the text in its own order by the tab's direction, so in a run of the other direction the cursor moves against the arrow; no source says what the reference does.",
+  "A kerning key between two runs of different directions is refused, since no kerning applies there.",
 ]
 
 # ── plan36 H11.ev.3: a tab's text clipboard, preview features and pair display, headless. ──

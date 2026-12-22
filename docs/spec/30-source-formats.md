@@ -61,7 +61,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | File and tool version | `.appVersion`, `.formatVersion` | `metainfo.plist` `creator`, `formatVersion`, `formatVersionMinor` | |
 | WOFF metadata | none in the schema | `woffMajorVersion`, `woffMinorVersion`, `woffMetadata*` | UFO only. |
 | Legacy fields | none | `year`, `macintoshFONDFamilyID`, `macintoshFONDName`, `postscriptUniqueID`, `postscriptWeightName`, `postscriptDefaultCharacter`, `postscriptWindowsCharacterSet`, `postscriptDefaultWidthX`, `postscriptNominalWidthX`, `postscriptSlantAngle`, `postscriptForceBold`, `openTypeOS2FamilyClass` | UFO only; carried as parameters under their UFO names. |
-| Unicode variation sequences | none in the schema | lib `public.unicodeVariationSequences` | UFO only. |
+| Unicode variation sequences | none in the schema | lib `public.unicodeVariationSequences` | .glyphs keeps the list in font `userData` under the same key, and `.uvNNN` glyph names give sequences too. |
 
 ### 2.2 Axes
 
@@ -77,7 +77,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | STAT | custom parameters `Export STAT Table`, `Style Name as STAT entry`, `Elidable STAT Axis Value Name` | `<axes elidedfallbackname>`, per-axis `<labels ordering><label name uservalue userminimum usermaximum linkeduservalue elidable oldersibling>`, top-level `<labels><label><location>` (format 4) | DS is explicit and localisable; Glyphs derives most of STAT from instance names. |
 | Glyph-local axes | glyph `partsSettings[] {name, bottomValue, topValue}`; `[4]` glyph `axes[]` | none | Smart glyphs only exist in Glyphs. |
 | Extra extremes | custom parameter `Virtual Master` (repeatable) | not needed: axis ranges are explicit | |
-| Default location | custom parameter `Variable Font Origin` (a master id); otherwise the first master | the source located at every axis default | |
+| Default location | custom parameter `Variable Font Origin` (a master id); otherwise the first master | the source located at every axis default. A save puts the axes' defaults at the master the origin parameters name (else at the default source the document was read with), so a parameter set, changed or taken out in an opened document moves them. Where the user default, written with six decimals, does not lead back through the axis's map to exactly that master, the save adds a `<map>` point there. Reading takes the source at the default, else the first one within 0.001 design units of it on every axis, else the first source | |
 
 ### 2.3 Masters / sources
 
@@ -173,7 +173,7 @@ also be an alternate).
 | Node name | `name` in the fourth tuple item `{name = hr00;}` `[2: a dictionary after the type, "131 250 LINE {name = hr00;}"]` (seen in fontc's test files and the format samples; not in the format documents) | `name` (used as `pointTag` by `public.postscript.hints`) | glyphsLib treats the whole dictionary as user data with `name` in it; GlyphCraft reads `name` as the name and `userData` as the user data. |
 | Node identity | none (hints address nodes by index) | `identifier` | UFO only. |
 | Node data | fourth tuple item: `attr`, containing `userData`; `[4]` also `hoi {axisTag: {ip} \| {rc, rd} \| {tl, tu, al, au}}` | glyph lib `public.objectLibs {identifier: dict}` | |
-| Path drawing attributes | `attr {fill, fillColor, gradient, strokeColor, strokeWidth, strokeHeight, strokePos, lineCapStart, lineCapEnd, lineJoin, mask, reversePaths, shadow, shadowIn, color}`, `[4]` `{strokeGradient, opacity, hidden, compositing, group}` | none; glyphsLib keeps none. GlyphCraft writes the glyph lib key `com.glyphcraft.pathAttributes`: one dictionary per contour, with the path's lock and its attributes under their `.glyphs` names, except gradients, shadows and compositing. No `.glyphs` version has a key for the forced axis of an axis-aligned cap or for a contour name, and only version 4 says that a mask intersects; a contour name has no UFO key either. Saving reports each as lost | `reversePaths`: the compiler draws a flagged path with its direction reversed (`path.setReversePaths`). Stroke sizes may be numbers or expression strings in v4. `strokePos` changes meaning: v3 0 = outside, 0.5 = centred, 1 = inside; v4 −1 = inside, 0 = centred, 1 = outside. The model keeps the v4 convention and converts v3 on reading and writing. Fill, stroke, stop and shadow colours are RGBA, gray with alpha, or `(p, index, alpha)` palette references (alpha a byte in v3, a fraction in v4). `mask` is a boolean in v3 and 0/1/2 in v4. |
+| Path drawing attributes | `attr {fill, fillColor, gradient, strokeColor, strokeWidth, strokeHeight, strokePos, lineCapStart, lineCapEnd, lineJoin, mask, reversePaths, shadow, shadowIn, color}`, `[4]` `{strokeGradient, opacity, hidden, compositing, group}` | none; glyphsLib keeps none. GlyphCraft writes the glyph lib key `com.glyphcraft.pathAttributes`: one dictionary per contour, with the path's lock and its attributes under their `.glyphs` names, except gradients, shadows and compositing. No `.glyphs` version has a key for the forced axis of an axis-aligned cap or for a contour name, and only version 4 says that a mask intersects. GlyphCraft keeps the three in the layer's user data, `com.glyphcraft.pathAttributes`: one dictionary per path in shape order (`contourName`, `lineCapAxis`, `maskMode`), with the background's in `com.glyphcraft.backgroundPathAttributes`. A list whose length is not the number of paths is ignored with a warning. Version 2 keeps only the names. A contour name has no UFO key; saving a UFO reports it as lost | `reversePaths`: the compiler draws a flagged path with its direction reversed (`path.setReversePaths`). Stroke sizes may be numbers or expression strings in v4. `strokePos` changes meaning: v3 0 = outside, 0.5 = centred, 1 = inside; v4 −1 = inside, 0 = centred, 1 = outside. The model keeps the v4 convention and converts v3 on reading and writing. Fill, stroke, stop and shadow colours are RGBA, gray with alpha, or `(p, index, alpha)` palette references (alpha a byte in v3, a fraction in v4). `mask` is a boolean in v3 and 0/1/2 in v4. |
 | Colours | tuple: `[r, g, b, a]`, `[gray, a]`, `[c, m, y, k, a]`, or `["p", index, alpha]`; components are `u8` in v3, 0–1 floats in v4 | UFO colour definition `"r,g,b,a"`, 0–1, sRGB | |
 | Gradients | linear `{colors[[color, offset]], start, end}`; radial adds `type` (`circle` in v3, `radial` in v4) and `[4]` `startRadius`, `endRadius`, `angle`; `[4]` conic `{type: conic, center, angle, startAngle, controlRadius}`; `[4]` `extend: repeat \| reflect` | none | Start and end points are relative to the shape's bounds. |
 | Shape groups `[4]` | shape `{groupId, attr}`; members name it in `attr.group` | none | |
@@ -273,37 +273,127 @@ also be an alternate).
 ## 3. Concepts that exist in only one format
 
 What a lossless superset has to hold, and where each item travels when written to the other family.
-"Seen" keys are the spellings found in the reference repositories; `org.glyphcraft.*` marks keys we
-would have to define because none was found (`roundtrip.ufoGlyphsLibKeys`, `roundtrip.extraIsPerFormat`).
+"Seen" keys are the spellings found in the reference repositories; `com.glyphcraft.*` are our own
+keys, for what none was found for (§ 3.1a), and `org.glyphcraft.*` marks ones still to be defined (`roundtrip.ufoGlyphsLibKeys`, `roundtrip.extraIsPerFormat`).
 
 ### 3.1 Glyphs only → carried in UFO / designspace as
 
 | Concept | Carrier |
 |---|---|
 | Master id, master order, icon, name parts | lib `com.schriftgestaltung.fontMasterID` (a single UFO; a designspace's source `name`), `…fontMasterOrder`, `…customParameter.GSFontMaster.iconName`, `…weight`, `…width`, `…customName` (implemented, M1.7 step 8a) |
-| Custom parameters with no font-info field; `disabled` state; duplicates; order | lib `com.schriftgestaltung.customParameter.GSFont.<name>` / `…GSFontMaster.<name>`, and glyphsLib's own keys for `Color Palettes`, `meta Table`, `Don't use Production Names`, `Virtual Master` (implemented, M1.7 step 8a); disabled and duplicate entries are reported lost (an ordered `org.glyphcraft.customParameters` list would hold them) |
-| Instance parameters, `exports`, `visible`, `weightClass`, `isBold`/`isItalic`/`linkStyle` | DS instance attributes where they exist; `lib` → `public.fontInfo` for font-info values; the rest in the instance `lib` |
-| `settings`, `DisplayStrings`, `.appVersion` | lib `com.schriftgestaltung.customParameter.GSFont.disablesAutomaticAlignment`, `…GSFont.useNiceNames`, `com.schriftgestaltung.keyboardIncrement`, `…GSFont.DisplayStrings`, `com.schriftgestaltung.appVersion` (implemented, M1.7 step 8a); the other settings have no glyphsLib key and are reported lost |
+| Custom parameters with no font-info field; `disabled` state; duplicates; order | lib `com.schriftgestaltung.customParameter.GSFont.<name>` / `…GSFontMaster.<name>`, and glyphsLib's own keys for `Color Palettes`, `meta Table`, `Don't use Production Names`, `Virtual Master` (implemented, M1.7 step 8a); disabled and repeated entries and the order are in GlyphCraft's own keys (§ 3.1a) |
+| Instance parameters, `exports`, `visible`, `weightClass`, `isBold`/`isItalic`/`linkStyle` | DS instance attributes where they exist; `lib` → `public.fontInfo` for font-info values; the rest in the instance `lib`: glyphsLib's keys, and `com.glyphcraft.instance` for the id, visibility, switched-off parameters and the rest (§ 3.1a) |
+| `settings`, `DisplayStrings`, `.appVersion` | lib `com.schriftgestaltung.customParameter.GSFont.disablesAutomaticAlignment`, `…GSFont.useNiceNames`, `com.schriftgestaltung.keyboardIncrement`, `…GSFont.DisplayStrings`, `com.schriftgestaltung.appVersion` (implemented, M1.7 step 8a); the other settings, and a default that is stated, are in `com.glyphcraft.settings` (§ 3.1a) |
 | Font, master `userData` | font: the designspace `<lib>`, or in a single UFO lib `com.schriftgestaltung.Glyphs.fontUserData`; master: the UFO lib's own keys (implemented, M1.7 steps 2 and 8a) |
-| Extensible metrics with filters and overshoots, named stems, numbers | font-info fixed fields get the unfiltered values; the full lists go to lib `org.glyphcraft.metrics`, `…stems`, `…numbers` |
-| Glyph category, subcategory, script, case, direction, tags, lock, sort names, last change, user data | glyph lib `com.schriftgestaltung.Glyphs.category`, `…subCategory`, `…script`, `…lastChange`, and the masters' lib `…Glyphs.glyphUserData.<glyph>` (implemented, M1.7 step 8b); the others planned as `org.glyphcraft.glyph.*`, reported lost until then; plus `public.openTypeCategories` derived for compilers from the categories and anchors when the font was read from another format, as glyphsLib derives it (`ufo.openTypeCategories`); a UFO's own map is written back as read |
+| Extensible metrics with filters and overshoots, named stems, numbers | font-info fixed fields get the unfiltered values; the full lists go to lib `com.glyphcraft.metrics`, `…stems`, `…numbers` (implemented, § 3.1a) |
+| Glyph category, subcategory, script, case, direction, tags, lock, sort names, last change, user data | glyph lib `com.schriftgestaltung.Glyphs.category`, `…subCategory`, `…script`, `…lastChange`, and the masters' lib `…Glyphs.glyphUserData.<glyph>` (implemented, M1.7 step 8b); the others: glyph lib `com.glyphcraft.glyph` (implemented, § 3.1a); plus `public.openTypeCategories` derived for compilers from the categories and anchors when the font was read from another format, as glyphsLib derives it (`ufo.openTypeCategories`); a UFO's own map is written back as read |
 | Colour label by index | `public.markColor` with the label colour glyphsLib uses for the index; reading that exact text gives the index back (implemented, M1.7), so no extra key is needed |
-| Metrics keys (glyph and layer) | left, right and width: glyph lib `com.schriftgestaltung.Glyphs.glyph.leftMetricsKey`… and `…Glyphs.layer.leftMetricsKey`… (implemented, M1.7 step 8b); top, bottom and vertical: planned `org.glyphcraft.metricsKeys`, reported lost |
-| Kerning groups for top and bottom, `kerningVertical`, `kerningContext`, separate `kerningRTL` | planned: lib `org.glyphcraft.kerning.vertical`, `…context`; RTL pairs are merged into `kerning.plist` with a lib marker listing which pairs came from the RTL table. Until then saving as UFO reports them lost (M1.7) |
-| Backup layers, their names, ids and order | UFO layers named after the layers; `layerinfo.plist` lib `com.schriftgestaltung.layerId` (when every layer in the UFO layer has the same id) and `…layerOrderInGlyph.<glyph>`; a UFO layer's lib as master user data `…Glyphs.layerLib.<layer>` (implemented, M1.7 steps 5b and 8b). Per-glyph layer ids have no glyphsLib key and are reported lost |
-| Intermediate layers | UFO layer named by the coordinates + DS `<source layer>` named `<master id> <layer>`, as glyphsLib writes it (implemented, M1.7 step 8c); read back as intermediate layers when in that form. A single UFO holds the layer without its location (reported) |
-| Alternate layers | generated `<glyph>.BRACKET.varAltNN` glyphs in every master's UFO, with the layer's name in the GLIF lib `com.schriftgestaltung.Glyphs._originalLayerName`, + DS `<rules>`, as glyphsLib writes them (implemented, M1.7 step 8c); read back as alternate layers when in that form. A single UFO leaves them out (reported) |
+| Metrics keys (glyph and layer) | left, right and width: glyph lib `com.schriftgestaltung.Glyphs.glyph.leftMetricsKey`… and `…Glyphs.layer.leftMetricsKey`… (implemented, M1.7 step 8b); top, bottom and vertical: in `com.glyphcraft.glyph` and `com.glyphcraft.layer` (implemented, § 3.1a) |
+| Kerning groups for top and bottom, `kerningVertical`, `kerningContext`, separate `kerningRTL` | right-to-left pairs are written into `kerning.plist` with their sides changed over, and the groups of their glyphs too, as glyphsLib writes them; `com.glyphcraft.kerning.rightToLeft` lists which pairs they are. Vertical and contextual kerning: `com.glyphcraft.kerning.vertical`, `…contextual`; top and bottom groups: glyph lib `com.glyphcraft.glyph` (implemented, § 3.1a) |
+| Backup layers, their names, ids and order | UFO layers named after the layers; `layerinfo.plist` lib `com.schriftgestaltung.layerId` (when every layer in the UFO layer has the same id) and `…layerOrderInGlyph.<glyph>`; a UFO layer's lib as master user data `…Glyphs.layerLib.<layer>` (implemented, M1.7 steps 5b and 8b). Per-glyph layer ids, a name the UFO layer cannot have, and layers without a name: `com.glyphcraft.layer` (implemented, § 3.1a) |
+| Intermediate layers | UFO layer named by the coordinates + DS `<source layer>` named `<master id> <layer>`, as glyphsLib writes it (implemented, M1.7 step 8c); read back as intermediate layers when in that form. A single UFO holds the location in `com.glyphcraft.layer` (§ 3.1a) |
+| Alternate layers | generated `<glyph>.BRACKET.varAltNN` glyphs in every master's UFO, with the layer's name in the GLIF lib `com.schriftgestaltung.Glyphs._originalLayerName`, + DS `<rules>`, as glyphsLib writes them (implemented, M1.7 step 8c); read back as alternate layers when in that form. A single UFO, and a designspace without axes, holds them as ordinary UFO layers with their ranges in `com.glyphcraft.layer` (§ 3.1a) |
 | Colour palette layers | UFO layers `color.<index>`, and on the master layer's GLIF `com.github.googlei18n.ufo2ft.colorLayerMapping` (implemented, M1.7 steps 5b and 8b), whose order is the palette layers' order in the model; read from `…ufo2ft.colorLayers`, or beside a full-colour layer, entries of that list. A glyph's palette layers in one master all go to one of the two, since a reader takes no list entry for a glyph with a mapping. The mapping in `lib.plist` that ufo2ft uses for every glyph without one stays `userData`, with a warning |
-| Layer background of non-master layers; annotations | backgrounds: UFO layers `<layer>.background` (implemented, M1.7 step 5b); annotations: glyph lib `com.schriftgestaltung.annotations` (implemented, step 8b; a background's are reported lost) |
+| Layer background of non-master layers; annotations | backgrounds: UFO layers `<layer>.background` (implemented, M1.7 step 5b); annotations: glyph lib `com.schriftgestaltung.annotations` (implemented, step 8b), a background's in `com.glyphcraft.layer` (§ 3.1a) |
 | Shape order; component `anchor` | glyph lib `com.schriftgestaltung.Glyphs.shapeOrder`, `…ComponentInfo` (implemented, M1.7 step 8b) |
-| Component alignment, `masterId`, lock, orientation; smart `piece` values | alignment in `…ComponentInfo`, locks and smart values in `com.schriftgestaltung.componentsLocked` and `…componentsSmartComponentValues` (implemented, M1.7 step 8b; smart components stay components); `masterId` and orientation planned as an object lib `org.glyphcraft.component`, reported lost |
-| Smart glyph definition and poles | glyph lib `com.schriftgestaltung.smartComponentAxes` (implemented, M1.7 step 8b); version 2 poles travel in layer user data `PartSelection`; version 3 and 4 poles planned as `org.glyphcraft.smart`, reported lost |
-| Corner, cap, segment, brush components; node-attached hints; TT instructions as authored | glyph lib `com.schriftgestaltung.hints` in glyphsLib's form, index paths as `.glyphs` counts them (implemented, M1.7 step 8b; hint `settings` and a background's hints reported lost); optionally decomposed outlines for other tools |
-| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); the rest planned as object libs `org.glyphcraft.shape`, `org.glyphcraft.node`; v4 curve types additionally need a cubic approximation as the visible outline |
-| Guide filter, measurement, lock, circle and rectangle guides | object lib `org.glyphcraft.guide`; non-line guides are omitted from the visible guideline list |
-| Feature structure (`automatic`, `disabled`, `notes`, `labels`, snippet boundaries) | comment markers in `features.fea` as glyphsLib writes them (`# Prefix: <name>`, `# automatic`, `# notes:`, `# disabled`, `featureNames`; implemented, M1.7). Notes of prefixes and classes have no marker and are reported lost |
+| Component alignment, `masterId`, lock, orientation; smart `piece` values | alignment in `…ComponentInfo`, locks and smart values in `com.schriftgestaltung.componentsLocked` and `…componentsSmartComponentValues` (implemented, M1.7 step 8b; smart components stay components); `masterId`, orientation, drawing attributes, user data and the placement of a background's components: the object lib key `com.glyphcraft.component` (implemented, § 3.1a) |
+| Smart glyph definition and poles | glyph lib `com.schriftgestaltung.smartComponentAxes` (implemented, M1.7 step 8b); version 2 poles travel in layer user data `PartSelection`; version 3 and 4 poles in `com.glyphcraft.layer` (implemented, § 3.1a) |
+| Corner, cap, segment, brush components; node-attached hints; TT instructions as authored | glyph lib `com.schriftgestaltung.hints` in glyphsLib's form, index paths as `.glyphs` counts them (implemented, M1.7 step 8b), hint `settings` and a background's hints in `com.glyphcraft.layer` (§ 3.1a); optionally decomposed outlines for other tools |
+| Path and component drawing attributes, gradients, shape groups, node flags, node `hoi` data, v4 curve types | node user data and other node attribute keys: glyph lib `com.schriftgestaltung.Glyphs.nodeUserData.<path>.<node>` (implemented, M1.7 step 8b); anchor user data: `public.objectLibs` under the anchor's identifier (step 8b); node locks, orientations and tangent joins, and the path attributes the key `com.glyphcraft.pathAttributes` has no form for: GlyphCraft's object libs (implemented, § 3.1a). Version 4 curve types additionally need a cubic approximation as the visible outline |
+| Guide filter, measurement, lock, circle and rectangle guides | in `com.glyphcraft.layer`, a master's in `com.glyphcraft.guides` (implemented, § 3.1a); non-line guides are omitted from the visible guideline list |
+| Feature structure (`automatic`, `disabled`, `notes`, `labels`, snippet boundaries) | comment markers in `features.fea` as glyphsLib writes them (`# Prefix: <name>`, `# automatic`, `# notes:`, `# disabled`, `featureNames`; implemented, M1.7). Notes of prefixes and classes, and what else has no marker: `com.glyphcraft.features` (implemented, § 3.1a) |
+| Bitmap strikes (model only, from imported bitmap fonts) | UFO 3: `data/com.glyphcraft.bitmapStrikes/<ppem>.bdf` (`<ppem>@<depth>.bdf` when grey) with composite bitmaps drawn in, and a `.json` beside it with the strike exactly and a checksum of the BDF; a designspace uses the default master's UFO. A BDF another program changed is read instead of the JSON (implemented, H9.strike.1) |
 | Image crop, alpha, lock, original path and type | crop, alpha, lock: glyph lib `com.schriftgestaltung.backgroundImage.crop`, `…alpha`, `…locked` (implemented, M1.7 step 8b); original path and type planned as `org.glyphcraft.image` |
 | Long axis tags, glyph-local axes, `fontType` | DS document `lib` (planned). `Virtual Master` travels in the UFOs' libs (M1.7 step 8a) and `Variable Font Origin` as the designspace's default source (step 3c) |
+
+### 3.1a GlyphCraft's own keys in a UFO and a designspace
+
+What no UFO file, designspace element or glyphsLib key holds is stored in lib keys of our own
+(`crates/io-ufo/src/ownkeys.rs`), so that a document saved as a UFO or a designspace and opened again is
+the document that was saved. Other tools keep lib keys they do not know.
+
+Rules for every key:
+
+- **Written only when needed.** The writer writes the font without its glyphs, reads it back, and stores what came
+  back differently. A document the files hold entirely gets no key, and an unedited save adds or changes none.
+- **The file wins.** On opening, the stored data is written and read the same way and compared with the file. Where
+  they differ, another tool changed the file: its value replaces ours (one parameter, metric, stem, zone, pair or
+  instance field at a time), and the rest stays.
+- **Damage never keeps a file from opening.** An entry of another form, or a part this version does not know, stays in
+  the lib as it is and is named in a warning. In a dictionary the sound parts are still read; a list is read whole or
+  not at all. A list holds at most 10,000 entries.
+- Dictionaries are written sorted by key, as fontTools writes them. Only `value` entries hold free data.
+
+`lib.plist` of the default source, for the font. In a designspace, where the default source has none of these keys
+(another tool made it the default), the first source that has any gives them all. A save writes them to the default
+source and takes them out of the other sources; a copy that said something else is named in a warning on opening.
+
+| Key | Form |
+|---|---|
+| `com.glyphcraft.settings` | dictionary: `gridLength`, `gridSubDivision`, `keyboardIncrement`, `keyboardIncrementBig`, `keyboardIncrementHuge` (numbers), `disablesAutomaticAlignment`, `disablesNiceNames`, `keepAlternatesTogether`, `previewRemoveOverlap`, `snapToObjects` (booleans), `fontType` (string), `extra` |
+| `com.glyphcraft.font.customParameters` | the whole ordered parameter list: `{name, value, disabled?, extra?}`. An entry with a `name` alone takes the value the file states elsewhere; for `Variable Font Origin` and `Variation Font Origin` in a designspace, that is the id or the name of the default source's master |
+| `com.glyphcraft.font.properties` | the whole ordered list of names: `{key, value}` or `{key, values: [{language, value}]}`, `extra?`; a `key` alone as above |
+| `com.glyphcraft.font.date` | the creation date with its time zone as text; `false` for none |
+| `com.glyphcraft.font.extra` | the `extra` list of the font |
+| `com.glyphcraft.features` | dictionary of the lists `prefixes`, `classes`, `features`. An entry has the `index` and `name` of a snippet and the fields `features.fea` does not give back: `notes`, `labels`, `code`, `automatic`, `disabled`, `fileName`, `extra`. With `whole` true the lists are complete, for code that does not split back into the same snippets |
+| `com.glyphcraft.kerning.contextual` | list of `{context, values: {master id: number}}` |
+| `com.glyphcraft.kerning.flippedGlyphs` | names of the glyphs whose first-side and second-side kerning groups are changed over in `groups.plist` |
+| `com.glyphcraft.axes`, `com.glyphcraft.instances` | only in a document of one master saved as one UFO: the axes `{name, tag, hidden?, range?: [minimum, default, maximum], values?, labelNames?, labels?, ordering?, extra?}`, and the instances as `com.glyphcraft.instance` has them, every field that is not the default |
+
+`lib.plist` of each source, for its master:
+
+| Key | Form |
+|---|---|
+| `com.glyphcraft.master` | dictionary: `visible`, the design `location` where the document does not hold it exactly, `iconName`, `weight`, `width`, `customName` when they state a default, and `extra` |
+| `com.glyphcraft.master.customParameters`, `…master.properties` | as the font's |
+| `com.glyphcraft.metrics` | the font's metrics in order with this master's values: `{type, name?, filter?, extra?, value?: [position, overshoot]}`. The default source's list defines the metrics; where it has none, the first source's that has one |
+| `com.glyphcraft.alignmentZones` | list of `[position, size]`: the zones that are no metric's overshoot |
+| `com.glyphcraft.stems` | `{name?, horizontal?, filter?, extra?, value?}` |
+| `com.glyphcraft.numbers` | `{name, extra?, value?}` |
+| `com.glyphcraft.guides` | what a guideline cannot say of the master's guides: `count`, how many there are, and `guides`, a list of `{index, filter?, angleLocked?, showMeasurement?, orientation?, distance?, extra?}`. `distance` is the stored x of a guide that counts from the right edge. A guide's place is the file's; with another number of guides than `count` the entry stays unread |
+| `com.glyphcraft.colorGradients` | beside ufo2ft's `colorLayers` list, whose radial paints are circles: base glyph → a list of `{index, geometry}`, the place of a paint in the glyph's entry and the gradient's geometry as JSON, for a radial gradient that is an ellipse or turned and a conic one with a knob radius. Read only while the paint in the list is the one it gives (`crates/io-ufo/src/colorkeys.rs`) |
+| `com.glyphcraft.kerning.rightToLeft` | `pairs`: first side → second side → value, spelled as the model spells them; `leftToRight?`: the left-to-right values of pairs both tables have, where `kerning.plist` has the right-to-left one |
+| `com.glyphcraft.kerning.vertical` | first side → second side → value |
+
+Elsewhere:
+
+| Key | Form |
+|---|---|
+| `com.glyphcraft.instance`, in an instance's or variable font's `<lib>` | dictionary of the fields the element does not give back: `id`, `visible`, `exports`, `type`, `name`, `location`, `isBold`, `isItalic`, `linkStyle`, `weightClass`, `widthClass`, `interpolation`, `manualInterpolation`, `styleMapStated` (`false` for a field that is not set), the whole lists `customParameters` and `properties`, `extra`, and `order`, its place in the document when static and variable instances are mixed |
+| `com.glyphcraft.glyph`, in the glyph's GLIF lib of the default source (or of the first source that has the glyph) | dictionary: `topKerningGroup`, `bottomKerningGroup`, `case`, `direction`, `tags`, `locked`, `sortName`, `sortNameKeep`, `topMetricsKey`, `bottomMetricsKey`, `vertWidthMetricsKey`, `vertOriginMetricsKey`, `extra`; and, only when the usual place does not give them back, `note`, `lastChange` (a time zone other than UTC, or switched off), `color` (an index without a label colour, or `[r, g, b, a]`) and `smartProperties` (`{name, bottomValue, topValue, bottomName?, topName?, extra?}`) |
+| `com.glyphcraft.layer`, in the GLIF lib of the layer | dictionary: `id` when the UFO layer's lib does not give it, `name` (`false` for none) with `nameInFile`, the UFO layer's name it stands for; `color`, `visible`, the four metrics keys as above, `vertWidth` of 0, `vertOrigin` without an ascender to measure from; `coordinates` and `axisRules` (`[minimum, maximum]` per axis, `false` for an open end) where no source or rule of a designspace gives them back; `fullColor`, `svg`, `sbixSize`, `smartPoles` (`{property, top}`), `attributeExtra`; `guides` as `com.glyphcraft.guides`; the whole lists `hints` (`{family, value}`) and `annotations` (`{type, position, angle, width, text?, extra?}`) when glyphsLib's form leaves part of them out; `image` (`alpha`, `crop` that state a default, `extra`); `background`, a dictionary of the background's `hints`, `annotations`, `guides`, `image` and `extra`; `extra` |
+
+`extra` is a list of `{family, key, value}`: the keys a `.glyphs` file (`glyphs`) or a newer GlyphCraft (`native`) had
+on the object that the model has no field for, and the mark (`ufo`, `raw`) of a font information value written as it was.
+
+Data of one shape or anchor follows its object: it is a key of that object's dictionary in the GLIF's
+`public.objectLibs` (`crates/io-ufo/src/shapedata.rs`), so it stays with it when another tool adds or removes
+nodes or shapes. An object gets an identifier only when it has something to keep and none of its own; that
+identifier is derived from the glyph's name and the object's place, and is taken off on reading while it still
+matches. Deleting an object deletes what was kept for it.
+
+| Object lib key | Holds |
+|---|---|
+| `com.glyphcraft.node` | `locked`, `orientation` (`right` or `center`), `tangent`, and `smooth` for the first node of an open path |
+| `com.glyphcraft.path` | `contourName`, and `more`: gradient, shadows and other stored attributes, as JSON |
+| `com.glyphcraft.component` | `orientation`, `masterId`, `attributes` (as in `com.glyphcraft.pathAttributes`), `more`, `userData`; in a background also `alignment`, `anchor`, `locked`, `smartValues` |
+| `com.glyphcraft.anchor` | `locked`, `orientation` |
+
+Images among the shapes are in the GLIF lib key `com.glyphcraft.imageShapes`: `count` of contours and components,
+and `images`, a list of `{index, image, shown?}`. A layer without a layer image also writes its first image shape
+as the GLIF's `<image>`, so other tools see it (`shown`).
+
+On opening, data whose object is gone or no longer agrees with it (a tangent join on a node another tool made a
+corner, images beside another number of shapes, a `<image>` another tool changed) is dropped with a warning; an
+entry that does not read stays in the lib with a warning. UFO 2 has no identifiers, so it keeps none of the object
+lib keys; the loss report names what is lost.
+
+A note, a hint list, an annotation list or a layer name of ours is used only while the file still says what it would
+say of it, so an edit in another tool wins. A layer without a name goes to a UFO layer called `unnamed`.
+
+Still lost: the data of a master stored as a layer of another source's UFO, which has no lib of its own; and the axes and
+instances of a family of which one master is exported as a UFO (`file.exportUfo`), since the UFO is not the document. An
+instance's UFO is built, not kept, and gets none of these keys.
 
 ### 3.2 UFO / designspace only → carried in `.glyphs` as
 
@@ -313,21 +403,31 @@ would have to define because none was found (`roundtrip.ufoGlyphsLibKeys`, `roun
 | Font-info values that differ per master where Glyphs has one font-level value | master custom parameter or master `properties[]` override |
 | Float `unitsPerEm` | rounded value in `unitsPerEm`, exact value in `userData` (loss report) |
 | Point `name`, point/contour/component/anchor/guideline `identifier`, object libs | node `attr.userData` (nodes), `userData`/`attr` of the object; contour identifiers in the path's `attr` |
-| GLIF file names, layer directory names, `layerinfo.plist` colour and lib | font `userData` → `org.glyphcraft.ufo` |
+| GLIF file names, layer directory names, `layerinfo.plist` colour and lib | the records below (implemented, P12.files.10) |
 | Non-kerning groups | classes after the feature classes, named in font `userData` `com.schriftgestaltung.Glyphs.groupsNotInFeature`, as glyphsLib writes them (implemented, M1.7) |
-| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | font or master `userData` → `org.glyphcraft.ufo.groups` (planned) |
-| Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | layer `userData` on the master layer that differs (planned; for now they stay in that layer's `Extra`, written back to the UFO and counted as lost when saving `.glyphs`) |
+| Kerning group member order, members not in the font, empty kerning groups, per-master group differences | the records below (implemented, P12.files.10) |
+| Primary code point order; code points, note, mark colour or lib that differ between masters' GLIFs | the records below (implemented, P12.files.10) |
 | Anchor and guideline colour; unnamed anchors | `userData` / `attr` of the object |
 | `public.postscript.hints`, and otfautohint's `com.adobe.type.autohint.v2` | the stems as the layer's PostScript hints and the dictionary in `com.glyphcraft.psAutohint` user data, written back under its own key while its id names the outline and its stems are the layer's hints (`crates/io-ufo/src/pskeys.rs`; [13 § 10](13-postscript-hinting.md)); a dictionary that cannot be taken stays `userData` under its own key |
 | `public.truetype.overlap`, `public.verticalOrigin` (when not equal to `vertOrigin` semantics), `public.unicodeVariationSequences`, `public.openTypeMeta`, any foreign lib key | layer or font `userData` under the same key name, so that writing UFO again restores it verbatim |
 | `public.truetype.instructions` (glyph lib and `lib.plist`) | the layer's imported glyph program (`com.glyphcraft.ttGlyphProgram`, kept while the glyph id names the outline) and the master's cvt Table, prep and fpgm Table Assembly parameters with its `maxp` values in `com.glyphcraft.ttMaxp` user data (H3.ufo.1, `crates/io-ufo/src/ttkeys.rs`); a value that cannot be taken stays `userData`. The other lib keys glyphsLib writes stay `userData` in the same way; the file keeps such a value until the model's data for the key is edited, which then replaces it (reported on saving) |
 | `data/` directory content | not embeddable in a text plist at sensible size: kept beside the Glyphs file only in the native format; loss report when saving as `.glyphs` |
-| Embedded PNG images | the files layers name are written into `<name> images/` next to the Glyphs file and referenced by `imagePath`; saving as UFO reads them back into `images/`, as PNG (implemented, `image-png`) |
+| Embedded PNG images | the files layers name are written into `<name> images/` next to the Glyphs file and referenced by `imagePath`; saving as UFO reads them back into `images/`, as PNG, and so does saving a UFO after placing an image from disk (implemented, `image-png`) |
 | Axis minimum and maximum, `<map>` nodes | `Axis Mappings` custom parameter, listing every axis (one without a map gets the identity over its range), as glyphsLib does (implemented, M1.7) |
 | Discrete axes, avar 2 `<mappings>`, variable-font axis subsets, STAT labels with ranges and linked values, location labels | discrete values, localised axis names, STAT labels with the design-axis order, and a range the axis parameters do not give back: font `userData` → `org.glyphcraft.designspace`, a dictionary whose `axes` list has one entry per axis, named by its tag (implemented, H10.fmt.1). Planned: the parts Glyphs can express (STAT names, variable settings) also written natively |
 | Rules that swap unrelated glyphs (not expressible as alternate layers of one glyph) | font `userData`, plus feature code when a fixed feature is acceptable |
-| DS `filename` paths, source and instance `name`, deprecated MutatorMath elements, the three libs | an instance's `filename` is its `UFO Filename` parameter and its lib its user data, a source's `name` the master id (implemented, M1.7); the rest: font, master and instance `userData` → `org.glyphcraft.designspace` (planned) |
+| DS `filename` paths, source and instance `name`, deprecated MutatorMath elements, the three libs | an instance's `filename` is its `UFO Filename` parameter and its lib its user data, a source's `name` the master id (implemented, M1.7); the rest: the records below (implemented, P12.files.10) |
 | Quadratic contours made only of off-curve points | stored as `q`/`o` nodes if the reference accepts it; otherwise an explicit on-curve is inserted and flagged (Open questions) |
+
+What the UFO and designspace readers keep about their files (their `Extra` entries) is in `.glyphs`
+user data as a string under `com.glyphcraft.ufoRecords`: the font's in the font `userData`, each
+master's, glyph's and layer's in its own, and a background's in its layer's under
+`com.glyphcraft.ufoBackgroundRecords`. The string is the native format's JSON form of the entries,
+which keeps booleans, dates and data. Opening the file gives the objects their entries back, so
+saving as a UFO or designspace writes what the files held: per-master groups, feature code, code
+points, notes and mark colours, layer colours, kept GLIF elements, rules that are not alternate
+layers, location labels and variable-font subsets. The contents of `data/` are not carried. A string
+over 16 MB is left out and the save reports it.
 
 ### 3.3 Consequences for the model
 
@@ -846,7 +946,7 @@ the file without losing what the newer one added (`crates/format/src/unknown.rs`
 - **A higher version.** `file.open` reads the file as far as this build understands it and opens it
   view-only, with a warning naming both versions; a file that does not parse or check that way is
   refused. Save As to a `.glyphcraft` file drops the unknown keys and needs `dropNewer`; no save
-  writes over a file of a higher version. Every other reader (commands that take a font path, linked
+  of such a document writes over a file of a higher version. Every other reader (commands that take a font path, linked
   fonts, review of external changes) refuses it.
 - **Reading.** The deserialisers report each key they skip (the `serde_ignored` crate). A file with none
   is read in one pass. Otherwise each skipped key is folded into the `extra` of its object, as an
@@ -879,7 +979,13 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
 | Version 2's top-level `copyright`, `designer`, `designerURL`, `manufacturer`, `manufacturerURL` in a version 3 or 4 file | names | names, where the font has no such property | the property, where the font has none; the key stays and is written back where it was, and the property is left out while the key holds the same text |
 | A `.glyphs` class or prefix without `code`, an axis without `name` or `tag` | the empty text | the empty text | the empty text; the format documents give it as the default |
 | A version 2 flag as the string `"0"` or `"1"` (`GlyphsFileFormatv2.md` allows both) | | | the flag; the quotes stay where the model keeps spellings, else it is written bare |
-| A `.glyphs` path without `closed` (a required key) | closed | open | kept as written and not drawn: the two disagree |
+| A `.glyphs` path without `closed` (a required key) | closed | open | closed, as glyphsLib reads it, with a warning that names the glyph and layer; saved with `closed = 1`. A path whose nodes make no outline is kept as written |
+| A `fontinfo.plist` value the format does not allow (`openTypeOS2WidthClass` 15, text for a number) | refuses the UFO | refuses the UFO | a switched-off parameter under the UFO key: written back, named on opening, not compiled; the key counts as missing. Allowed beyond ufoLib: a whole number written as a real, and any `styleMapStyleName` (kept in the lib) |
+| A GLIF identifier that is not valid or is repeated; a colour that is not four numbers from 0 to 1 | refuses the glyph | refuses the glyph | no field; the start tag stays while the object is unchanged, and the writer never gives two objects one identifier |
+| A second `<advance>`, `<note>`, `<image>`, `<outline>` or `<lib>` in a GLIF | refuses the glyph | refuses the glyph | the first is read, the second kept as written |
+| A GLIF `curve` after one off-curve point, or a `curve` or `qcurve` after none | a quadratic curve; a line | the same | the same (a `qcurve` or `line` node), the file's type kept |
+| A GLIF contour with other point sequences the format does not allow (a `curve` after three off-curve points, a `move` that is not first, a smooth off-curve point, off-curve points at the end of an open contour) | refuses the glyph (format 1: loose off-curve points are dropped) | refuses the glyph | kept as written, not drawn, named on opening |
+| Two UFO layers in one directory; a layer without a name; `public.default` on another layer than the default | refuses the UFO | refuses the UFO | the first is read; the others get a name (`layer #1`, `public.default #2`) |
 | A designspace source without a metric another source has | ufo2ft's default for that UFO (0.8, −0.2, 0.5, 0.7 em) | the same: it builds that UFO alone | absent when no later metric is stated, so the compiler uses the same default; 0 when the source states a later metric, since a master's value list has no gaps |
 | A GLIF without a height, in a UFO with the three `openTypeVheaVertTypo…` keys | 0 (glyphsLib's crosswalk reads it as `vertWidth` 0) | 0 | 0, written back as no height |
 | A GLIF whose height is the default (typographic ascender minus descender) | no `vertWidth` (glyphsLib) | the height | no height in the model; the compiler writes the default, the same number |
@@ -910,7 +1016,8 @@ ufo2ft for fontmake, fontc's readers), checked with the oracle harness (`docs/pl
    without a specification. Before fixing our UFO carrier keys, read the glyphsLib (Apache-2.0)
    builder constants, which were not in the reference set, and decide which keys we adopt verbatim and
    which go under `org.glyphcraft.`. Also confirm what the reference's own UFO export writes.
-8. **Undocumented Glyphs files.** `.glyphsproject` and the proprietary Metrics File have no public
+8. **Undocumented Glyphs files.** `.glyphsproject` is refused until a real file is available to test
+   against (the owner, 2026-12-22). It and the proprietary Metrics File have no public
    description; both need sample files before a reader can be specified. Do we need our own project
    file, or are projects just extra instance lists inside a `.glyphcraft` file?
 9. **FontLab VFJ.** The task assumed a documented JSON format; FontLab's help pages give no schema and

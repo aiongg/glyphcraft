@@ -308,6 +308,12 @@ fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(80.0, -10.0, 500.0, 720.0)}));
+    // The right edge of the font: a curve that reaches exactly 649.
+    let curved = json!([
+        {"x": 0, "y": -188}, {"x": 648, "y": -188}, {"x": 650, "y": -186, "type": "offcurve"}, {"x": 649, "y": -185, "type": "offcurve"},
+        {"x": 645, "y": -186, "type": "curve"}, {"x": 645, "y": 0}, {"x": 0, "y": 0},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": curved}));
     let otf = dir.join("Font.otf");
     run(&mut s, "file.exportStatic", json!({"outlines": "cff", "destination": otf, "timestamp": 0}));
     // post.isFixedPitch as the advances give it, so that only the CFF entry disagrees.
@@ -316,7 +322,7 @@ fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
     let PatchValue::Number(post_fixed) = glyphcraft_tables::patch::read_field(&original, *b"post", "isFixedPitch").unwrap() else { panic!() };
     let fixed = i64::from(post_fixed != 0.0);
     let compiled_box = cff_top_ints(&original, CFF_FONT_BBOX).unwrap();
-    assert!(compiled_box.is_some());
+    assert_eq!(compiled_box.as_ref().map(|b| b[2]), Some(649));
 
     let broken = set_cff_top_ints(&original, CFF_FONT_BBOX, &[0, 0, 1, 1]).unwrap();
     let broken = set_cff_top_ints(&broken, CFF_IS_FIXED_PITCH, &[1 - fixed]).unwrap();
@@ -608,6 +614,50 @@ fn audit_fix_on_files_creates_the_output_folder_and_never_writes_over_an_input()
 }
 
 #[test]
+fn audit_fix_copies_a_font_with_nothing_to_fix_to_a_named_output() {
+    let dir = scratch("copies");
+    let (mut s, ttf) = exported(&dir);
+    let original = std::fs::read(&ttf).unwrap();
+    let call = |key: &str, value: Value| {
+        let mut p = json!({"target": ttf, "profile": "strict", "checks": ["check.metrics.maxAdvanceWidth"]});
+        p[key] = value;
+        p
+    };
+    let none = run(&mut s, "audit.fix", call("dryRun", json!(false)));
+    assert_eq!(none["output"], Value::Null, "{none}");
+    assert!(!dir.join("Font.fixed.ttf").exists());
+
+    let mut dry = call("output", json!(dir.join("copy.ttf")));
+    dry["dryRun"] = json!(true);
+    run(&mut s, "audit.fix", dry);
+    assert!(!dir.join("copy.ttf").exists(), "a dry run writes no copy");
+
+    for (key, value, output) in
+        [("output", dir.join("copy.ttf"), dir.join("copy.ttf")), ("outputDir", dir.join("out"), dir.join("out/Font.fixed.ttf"))]
+    {
+        let r = run(&mut s, "audit.fix", call(key, json!(value)));
+        assert_eq!((r["output"].clone(), r["applied"].clone()), (json!(output), json!([])), "{r}");
+        assert_eq!(std::fs::read(&output).unwrap(), original, "{key}");
+    }
+    let mut taken = call("output", json!(dir.join("copy.ttf")));
+    taken["noClobber"] = json!(true);
+    assert!(s.execute("audit.fix", &taken).is_err());
+    assert!(s.execute("audit.fix", &call("output", json!(ttf))).is_err(), "never over the input");
+
+    // A family: every file has its copy in the folder.
+    let bold = dir.join("Bold.ttf");
+    std::fs::write(&bold, &original).unwrap();
+    let mut family = call("outputDir", json!(dir.join("family")));
+    family["target"] = json!([ttf, bold]);
+    let r = run(&mut s, "audit.fix", family);
+    let outputs = [dir.join("family/Font.fixed.ttf"), dir.join("family/Bold.fixed.ttf")];
+    assert_eq!(r["outputs"], json!(outputs), "{r}");
+    assert!(outputs.iter().all(|o| std::fs::read(o).unwrap() == original));
+    assert_eq!(std::fs::read(&ttf).unwrap(), original);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn audit_fix_on_a_family_makes_only_the_fixes_that_fixes_lists() {
     let dir = scratch("family-chosen");
     let (mut s, regular) = exported(&dir);
@@ -667,5 +717,40 @@ fn tables_rebuild_cmap_refuses_a_symbol_font_and_name_changes_count_records() {
 
     let r = run(&mut s, "tables.cleanNameRecords", json!({"font": ttf}));
     assert_eq!((r["removed"].clone(), r["changed"].clone()), (json!(0), json!(1)), "one record changed, twice: {r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Without names in `post` the checks call glyph 36 `gid36` and the outline commands `glyph00036`.
+#[test]
+fn outline_repairs_reach_the_glyphs_of_a_font_without_names() {
+    let dir = scratch("nameless");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(200.0, 200.0, 500.0, 500.0)}));
+    let ttf = dir.join("Nameless.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "removeOverlap": false, "timestamp": 0}));
+    let mut font = read(&ttf);
+    let mut post = font.get(*b"post").unwrap().to_vec();
+    post.truncate(32);
+    post[..4].copy_from_slice(&[0, 3, 0, 0]);
+    font.insert(*b"post", post);
+    save(&ttf, &font);
+
+    let overlaps = |r: &Value| -> Vec<String> {
+        let list = r["results"].as_array().unwrap().iter().filter(|x| x["check"] == "check.outlines.overlap");
+        list.map(|x| x["location"]["glyph"].as_str().unwrap().to_string()).collect()
+    };
+    let checks = json!(["check.outlines.overlap"]);
+    let found = overlaps(&run(&mut s, "audit.run", json!({"target": ttf, "checks": checks})));
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    let fixed = dir.join("Fixed.ttf");
+    let r = run(&mut s, "audit.fix", json!({"target": ttf, "checks": checks, "safeOnly": false, "output": fixed}));
+    assert!(fixed.exists() && overlaps(&r["remaining"]).is_empty(), "{r}");
+
+    let cleaned = dir.join("Cleaned.ttf");
+    let r = run(&mut s, "audit.checkOutlines", json!({"target": ttf, "fix": true, "output": cleaned}));
+    assert_eq!(r["fix"]["changed"], json!(found), "the glyph has the name its finding gives");
+    assert!(cleaned.exists() && overlaps(&r["remaining"]).is_empty(), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

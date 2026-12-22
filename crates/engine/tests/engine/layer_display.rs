@@ -126,7 +126,8 @@ fn layer_display_marks_duplicate_nodes_metric_nodes_and_path_ends() {
     assert_eq!(ends.len(), 2);
     assert_eq!(ends[0], json!({"node": [1, 0], "dir": [1.0, 0.0], "start": true}));
     assert_eq!(ends[1], json!({"node": [1, 1], "dir": [1.0, 0.0], "start": false}));
-    assert_eq!(display(&mut s, "probe")["nodeMarks"], Value::Null, "node marks only on request");
+    s.execute("view.showNodes", &json!({"on": false})).unwrap();
+    assert_eq!(display(&mut s, "probe")["nodeMarks"], Value::Null, "no node marks while Show Nodes is off");
 }
 
 #[test]

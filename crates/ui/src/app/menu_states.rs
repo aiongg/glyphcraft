@@ -20,11 +20,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use craft::behavior::dock::PanelState;
 use glyphcraft_engine::CommandSpec;
+use glyphcraft_engine::view_state::switch_key;
 
 use super::GlyphCraftApp;
 use super::context_menu::{item_state, scene_of};
-use crate::canvas::Display;
-use crate::canvas::overlays::Switches;
 use crate::shell::dock::PanelId;
 
 /// The menu commands that flip an on/off switch: each row shows a check mark while its switch is on. A command that
@@ -157,31 +156,17 @@ fn exempt(app: &GlyphCraftApp, spec: &CommandSpec, text_mode: bool) -> bool {
 
 /// Each switch of [`SWITCHES`] that the window has, and whether it is on.
 pub fn checks(app: &GlyphCraftApp) -> Vec<(&'static str, bool)> {
-    // `flag` and `switch` hand out the field a command flips; copies keep the state untouched.
-    let mut display = app.view.display;
-    let mut switches = app.overlays.switches.clone();
-    SWITCHES.iter().filter_map(|&id| checked(app, &mut display, &mut switches, id).map(|on| (id, on))).collect()
+    SWITCHES.iter().filter_map(|&id| checked(app, id).map(|on| (id, on))).collect()
 }
 
 /// The state of the switch `id` flips; `None` for a command that is no switch. Edit Background reads the edit view's
 /// side, Power Nudge the user setting, the panel switches whether their panel shows.
-fn checked(app: &GlyphCraftApp, display: &mut Display, switches: &mut Switches, id: &str) -> Option<bool> {
-    if let Some(on) = crate::shell::view::flag(display, id) {
-        return Some(*on);
-    }
-    if let Some(on) = crate::shell::overlays::switch(switches, id) {
-        return Some(*on);
+fn checked(app: &GlyphCraftApp, id: &str) -> Option<bool> {
+    if let Some(key) = switch_key(id) {
+        return app.session.view_switches().get(key);
     }
     let shows = |panel: PanelId| app.view.workspace.layout().panel_state(&panel) != PanelState::Hidden;
     Some(match id {
-        "view.showMasterCompatibility" => app.view.display.master_compatibility,
-        "edit.keepLayerSelectionInSync" => app.view.display.keep_layer_selection_in_sync,
-        "edit.toggleMatchWhenEditing" => app.view.display.match_when_editing,
-        "view.showHints" => app.view.display.hints,
-        "view.showGroupMembers" => app.view.text.group_members,
-        "view.showMeasurementLine" => app.view.text.measurement,
-        "view.showIndexes" => app.overlays.switches.indexes.any(),
-        "view.showMetricsBeam" => app.overlays.switches.beam,
         "view.setSpacingCutOff" => app.view.space_center.cut_off.on,
         "path.editBackground" => app.view.edit_background,
         "path.togglePowerNudge" => app.session.settings().get_bool(glyphcraft_tools::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false),

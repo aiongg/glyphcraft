@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Review External Changes",
         [],
         None,
-        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents or the path it was opened from; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph refuses an accepted change. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, and whether the text was cut]}",
+        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents or the path it was opened from; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, and whether the text was cut]}",
         has_file,
         review
     )]
@@ -129,7 +129,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Taken before the read: a change made while reading shows on the next check.
     let stamp = doc.stamp_now();
-    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face())?;
+    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (base, cur) = (doc.saved.clone(), doc.font.clone());
@@ -138,7 +138,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         Some(name) => Some(glyph_text(&p, &cur, &disk, name)?),
         None => None,
     };
-    let accept = parse_accept(&p, &diff)?;
+    let mut accept = parse_accept(&p, &diff)?;
+    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &disk, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
             let next = merge(&cur, &disk, &diff, picks);
@@ -168,6 +169,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         if accept.is_some() {
             o.insert("accepted".into(), json!(accepted));
             o.insert("rejected".into(), json!(rejected));
+            o.insert("skipped".into(), Value::Array(skipped));
         }
         if let Some((text, cut)) = text {
             o.insert("text".into(), Value::Array(text.into_iter().map(|(op, line)| json!({ "op": op.to_string(), "text": line })).collect()));
@@ -202,21 +204,32 @@ fn target(s: &Session, p: &Params) -> Result<usize> {
     }
 }
 
-/// The file as `file.open` would give it now, and what reading it reported.
+/// The file as `file.open` would give it now, and what reading it reported. `through`: the format module and
+/// parameters its document was opened with.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
-    read_source(s, path, face).map(|(font, _, warnings)| (font, warnings))
+fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>, through: Option<&crate::OpenedThrough>) -> Result<(Font, Vec<String>)> {
+    read_source(s, path, face, through).map(|(font, _, warnings)| (font, warnings))
 }
 
-/// The file's font as [`read_disk`] reads it, and whether the file is a native one.
+/// The file's font as [`read_disk`] reads it, and whether the file is a native one, which Save can write: a format
+/// module's is not.
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read_original(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool)> {
-    read_source(s, path, face).map(|(font, native, _)| (font, native))
+pub(super) fn read_original(s: &Session, path: &std::path::Path, through: Option<&crate::OpenedThrough>) -> Result<(Font, bool)> {
+    read_source(s, path, None, through).map(|(font, native, _)| (font, native))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool, Vec<String>)> {
+fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>, through: Option<&crate::OpenedThrough>) -> Result<(Font, bool, Vec<String>)> {
     crate::file_access::check_read(path).map_err(EngineError::Io)?;
+    // A file a format module opened is read by it again, and is taken as written.
+    let through = match through {
+        Some(through) => Some((through.module.clone(), through.params.clone())),
+        None => super::format_module::claimed(s, path)?.map(|module| (module, Default::default())),
+    };
+    if let Some((module, params)) = through {
+        let (font, warnings) = super::format_module::read(s, &module, path, &params)?;
+        return Ok((font, false, warnings));
+    }
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, face, &mut native)?;
     let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);
@@ -585,6 +598,26 @@ fn parse_accept(p: &Params, diff: &Diff) -> Result<Option<Picks>> {
         }
     }
     Ok(Some(picks))
+}
+
+/// Takes the locked glyphs whose drawing the picked items would change out of `picks`, and returns their `skipped`
+/// entries: they stay as the document has them. A new set of masters or axes needs every glyph, so with either picked
+/// none is taken out, and a locked glyph the file changes refuses the whole review.
+fn leave_locked(cur: &Font, disk: &Font, diff: &Diff, picks: &mut Picks) -> Vec<Value> {
+    if picks.parts.contains("masters") || picks.parts.contains("axes") {
+        return Vec::new();
+    }
+    let mut skipped = Vec::new();
+    for g in diff.glyphs.iter().filter(|g| g.locked && g.change == Change::Changed) {
+        let Some(pick) = picks.glyphs.get(&g.name) else { continue };
+        let (Some(mine), Some(theirs)) = (cur.glyphs.get(&g.name), disk.glyphs.get(&g.name)) else { continue };
+        let merged = merge_glyph(mine, theirs, pick.attributes, &pick.layers);
+        if merged.layers != mine.layers || merged.info.metrics_keys != mine.info.metrics_keys {
+            picks.glyphs.remove(&g.name);
+            skipped.push(super::common::locked_entry(&g.name));
+        }
+    }
+    skipped
 }
 
 /// The document with the picked items taken from the file.

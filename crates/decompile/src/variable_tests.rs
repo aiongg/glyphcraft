@@ -298,6 +298,154 @@ fn a_reopened_variable_font_compiles_to_the_same_outlines_and_advances() {
     }
 }
 
+/// One region of an `avar` version 2 store, `(start, peak, end)` per axis, and its delta.
+pub(crate) type RegionDelta = (Vec<(f64, f64, f64)>, i32);
+
+/// The static font given `axes` (tag, minimum, default, maximum), an `avar` map per axis and a
+/// variation store with one row of deltas (in F2Dot14 units) per axis.
+pub(crate) fn avar2_font(axes: &[(&[u8; 4], f64, f64, f64)], maps: &[&[(f64, f64)]], rows: &[Vec<RegionDelta>]) -> Vec<u8> {
+    use write_fonts::NullableOffsetMarker;
+    use write_fonts::tables::variations::ivs_builder::VariationStoreBuilder;
+    use write_fonts::tables::variations::{DeltaSetIndexMap, RegionAxisCoordinates, VariationRegion};
+    let f2 = write_fonts::types::F2Dot14::from_f64;
+    let (_, compiled) = source();
+    let base = FontRef::new(&compiled.bytes).unwrap();
+    let records = axes
+        .iter()
+        .map(|&(tag, lo, de, hi)| {
+            VariationAxisRecord::new(Tag::new(tag), Fixed::from_f64(lo), Fixed::from_f64(de), Fixed::from_f64(hi), 0, NameId::new(1))
+        })
+        .collect();
+    let fvar = Fvar::new(AxisInstanceArrays::new(records, Vec::new()));
+    let mut avar =
+        Avar::new(maps.iter().map(|m| SegmentMaps::new(m.iter().map(|&(from, to)| AxisValueMap::new(f2(from), f2(to))).collect())).collect());
+    let region_axes = rows.iter().flatten().map(|(region, _)| region.len()).max().unwrap();
+    let mut store = VariationStoreBuilder::new(region_axes as u16);
+    let ids: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            let region = |tents: &[(f64, f64, f64)]| {
+                VariationRegion::new(tents.iter().map(|&(start, peak, end)| RegionAxisCoordinates::new(f2(start), f2(peak), f2(end))).collect())
+            };
+            store.add_deltas(row.iter().map(|(tents, delta)| (region(tents), *delta)).collect::<Vec<_>>())
+        })
+        .collect();
+    let (store, remap) = store.build();
+    let map: DeltaSetIndexMap = ids
+        .into_iter()
+        .map(|id| remap.get(id).map_or(0xFFFF_FFFF, |v| (u32::from(v.delta_set_outer_index) << 16) | u32::from(v.delta_set_inner_index)))
+        .collect();
+    avar.axis_index_map = NullableOffsetMarker::new(Some(map));
+    avar.var_store = NullableOffsetMarker::new(Some(store));
+    let mut builder = FontBuilder::new();
+    builder.add_table(&fvar).unwrap().add_table(&avar).unwrap();
+    builder.copy_missing_tables(base);
+    builder.build()
+}
+
+/// The stored cross-axis mappings, input and output as `tag value` pairs, sorted.
+fn cross_axis(f: &Font) -> Vec<(String, String)> {
+    let Some(root) = f.info.user_data.get(fc_keys::CROSS_AXIS_MAPPINGS) else { return Vec::new() };
+    let side = |d: &Dict, key: &str| {
+        let side = d.get(key).and_then(Value::as_dict).unwrap();
+        assert!(!side.entries.is_empty(), "each side names an axis");
+        side.entries.iter().map(|(tag, v)| format!("{} {}", tag.as_str(), v.as_num().unwrap().as_f64())).collect::<Vec<_>>().join(", ")
+    };
+    let list = root.as_dict().unwrap().get("mappings").and_then(Value::as_array).unwrap();
+    let mut out: Vec<_> = list.items.iter().map(|m| m.as_dict().unwrap()).map(|m| (side(m, "input"), side(m, "output"))).collect();
+    out.sort();
+    out
+}
+
+const IDENTITY: &[(f64, f64)] = &[(-1.0, -1.0), (0.0, 0.0), (1.0, 1.0)];
+/// A region axis that does not take part.
+const ANY: (f64, f64, f64) = (0.0, 0.0, 0.0);
+
+#[test]
+fn avar_version_2_opens_as_cross_axis_mappings_in_design_coordinates() {
+    // The weight axis has a map of its own: user 650 is design 775 (normalized 0.75). There the
+    // width narrows to -0.25 and the weight itself drops by 1638 units; at the full weight the
+    // width is at -0.5. The narrowest width adds 0.125 to the weight.
+    let weight: &[(f64, f64)] = &[(-1.0, -1.0), (0.0, 0.0), (0.5, 0.75), (1.0, 1.0)];
+    let narrow = vec![ANY, (-1.0, -1.0, 0.0)];
+    let (bolder, boldest) = (vec![(0.0, 0.75, 1.0), ANY], vec![(0.75, 1.0, 1.0), ANY]);
+    let bytes = avar2_font(
+        &[(b"wght", 100.0, 400.0, 900.0), (b"wdth", 75.0, 100.0, 125.0)],
+        &[weight, IDENTITY],
+        &[vec![(narrow, 2048), (bolder.clone(), -1638)], vec![(bolder, -4096), (boldest, -8192)]],
+    );
+    let d = open_variable(&bytes, None).unwrap();
+    let want = [("wdth 75", "wght 462.5"), ("wght 775", "wdth 93.75, wght 725.012"), ("wght 900", "wdth 87.5")];
+    assert_eq!(cross_axis(&d.font), want.map(|(i, o)| (i.to_string(), o.to_string())));
+    assert_eq!(
+        glyphcraft_model::axes::mapping_parameter(&d.font, "wght"),
+        Some(vec![(100.0, 100.0), (400.0, 400.0), (650.0, 775.0), (900.0, 900.0)])
+    );
+    assert!(!d.warnings.iter().any(|w| w.contains("avar") || w.contains("cross-axis")), "{:?}", d.warnings);
+
+    // Without a variation store there are no mappings.
+    assert!(cross_axis(&open_variable(&variable_font(), None).unwrap().font).is_empty());
+}
+
+#[test]
+fn avar_version_2_mappings_at_the_edges_of_the_axes() {
+    // The optical size has no values below its default. The region there is out of reach; the
+    // width at +1 is sent to 1.1, beyond its range.
+    let bytes = avar2_font(
+        &[(b"opsz", 10.0, 10.0, 20.0), (b"wdth", 75.0, 100.0, 125.0)],
+        &[IDENTITY, IDENTITY],
+        &[vec![(vec![ANY, (-1.0, -1.0, 0.0)], 8192)], vec![(vec![(-1.0, -1.0, 0.0), ANY], 4096), (vec![ANY, (0.0, 1.0, 1.0)], 1638)]],
+    );
+    let d = open_variable(&bytes, None).unwrap();
+    assert_eq!(cross_axis(&d.font), [("wdth 125", "wdth 125"), ("wdth 75", "opsz 15")].map(|(i, o)| (i.to_string(), o.to_string())));
+    assert!(d.warnings.iter().any(|w| w.starts_with("1 cross-axis mapping values beyond")), "{:?}", d.warnings);
+
+    // A location where the deltas cancel out bounds the mapping before it: it stays, mapped to itself.
+    let axes: &[(&[u8; 4], f64, f64, f64)] = &[(b"wght", 100.0, 400.0, 900.0), (b"wdth", 75.0, 100.0, 125.0)];
+    let bytes =
+        avar2_font(axes, &[IDENTITY, IDENTITY], &[Vec::new(), vec![(vec![(0.0, 0.5, 1.0), ANY], -4096), (vec![(0.5, 0.75, 1.0), ANY], 2048)]]);
+    let d = open_variable(&bytes, None).unwrap();
+    assert_eq!(cross_axis(&d.font), [("wght 650", "wdth 93.75"), ("wght 775", "wght 775")].map(|(i, o)| (i.to_string(), o.to_string())));
+    assert!(!d.warnings.iter().any(|w| w.contains("avar")), "{:?}", d.warnings);
+
+    // A region that ends where nothing is mapped comes from no set of mappings: the reader says so.
+    let bytes = avar2_font(axes, &[IDENTITY, IDENTITY], &[Vec::new(), vec![(vec![(0.0, 0.25, 0.5), ANY], -4096)]]);
+    let d = open_variable(&bytes, None).unwrap();
+    assert_eq!(cross_axis(&d.font), [("wght 525".to_string(), "wdth 93.75".to_string())]);
+    assert!(d.warnings.iter().any(|w| w.contains("only approximate")), "{:?}", d.warnings);
+
+    // The default location itself moves.
+    let bytes = avar2_font(axes, &[IDENTITY, IDENTITY], &[Vec::new(), vec![(vec![ANY, ANY], -4096)]]);
+    let d = open_variable(&bytes, None).unwrap();
+    assert_eq!(cross_axis(&d.font), [("wdth 100".to_string(), "wdth 93.75".to_string())]);
+    assert!(d.warnings.iter().any(|w| w.contains("only approximate")), "{:?}", d.warnings);
+}
+
+#[test]
+fn an_avar_version_2_store_that_cannot_be_read_leaves_the_mappings_out() {
+    let axes: &[(&[u8; 4], f64, f64, f64)] = &[(b"wght", 100.0, 400.0, 900.0), (b"wdth", 75.0, 100.0, 125.0)];
+    let weight: &[(f64, f64)] = &[(-1.0, -1.0), (0.0, 0.0), (0.5, 0.75), (1.0, 1.0)];
+    // A region on a third axis the font does not have; and a corner count past the limit, from
+    // eleven axes with two corners each.
+    let third = vec![vec![(vec![ANY, ANY, (0.0, 1.0, 1.0)], 100)]];
+    let many: Vec<(&[u8; 4], f64, f64, f64)> =
+        [b"AAAA", b"BBBB", b"CCCC", b"DDDD", b"EEEE", b"FFFF", b"GGGG", b"HHHH", b"IIII", b"JJJJ", b"KKKK"].map(|t| (t, -100.0, 0.0, 100.0)).to_vec();
+    let corners = vec![vec![(vec![(0.25, 0.5, 0.75); 11], 100)]];
+    let mut maps = vec![weight];
+    maps.resize(11, IDENTITY);
+    for (bytes, why) in [
+        (avar2_font(axes, &[weight, IDENTITY], &third), "more axes than the fvar table"),
+        (avar2_font(&many, &maps, &corners), "more than the limit"),
+    ] {
+        let d = open_variable(&bytes, None).unwrap();
+        assert!(d.font.info.user_data.get(fc_keys::CROSS_AXIS_MAPPINGS).is_none());
+        assert!(d.warnings.iter().any(|w| w.contains("version 2") && w.contains(why)), "{:?}", d.warnings);
+        // The font still opens with its axes and their own maps.
+        let tag = d.font.axes[0].tag.clone();
+        assert_eq!(glyphcraft_model::axes::mapping_parameter(&d.font, &tag).unwrap().len(), 4, "{tag}");
+    }
+}
+
 /// `glyphs` empty glyphs on a weight axis (no `avar`, no named instances); glyph 1 has a `gvar`
 /// tuple at each of `peaks` distinct locations, so every one of them becomes a master.
 fn many_locations(glyphs: u16, peaks: u16) -> Vec<u8> {

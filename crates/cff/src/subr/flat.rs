@@ -7,7 +7,7 @@
 //! and it draws nothing). A `CFF ` `div` of two literal numbers is written as its quotient, to the
 //! 16.16 precision rasterizers divide with; everything else keeps its bytes.
 
-use super::{CharstringSet, MAX_CALL_DEPTH, MAX_CHARSTRING, MAX_OPS_PER_GLYPH, MAX_STACK_LIMIT, SubrError, bias, push_int};
+use super::{CharstringSet, MAX_CALL_DEPTH, MAX_OPS_PER_GLYPH, MAX_STACK_LIMIT, SubrError, bias, max_charstring, push_int};
 
 /// One token of a flat charstring: a number, an operator, or `hintmask`/`cntrmask` with its mask
 /// bytes.
@@ -82,7 +82,7 @@ struct Run<'a, 'b> {
 
 /// Glyph `gid` of `set`, its calls expanded. `budget` counts operators down across glyphs.
 pub(super) fn flatten(set: &CharstringSet, gid: usize, budget: &mut usize) -> Result<Flat, SubrError> {
-    flatten_within(set, gid, budget, MAX_CHARSTRING)
+    flatten_within(set, gid, budget, max_charstring(set.cff2))
 }
 
 /// [`flatten`], the flat output held to `max_bytes`.

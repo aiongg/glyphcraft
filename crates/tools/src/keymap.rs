@@ -24,8 +24,13 @@ pub struct KeyBinding {
 
 /// The key map of the pointer tools.
 pub const KEYMAP: &[KeyBinding] = &[
-    KeyBinding { keys: "V", when: "editView", command: "tool.select", note: "the Select group's tool last used (Select or Lasso)" },
-    KeyBinding { keys: "Shift+V", when: "editView", command: "tool.select", note: "the other tool of the Select group" },
+    KeyBinding {
+        keys: "V",
+        when: "editView",
+        command: "tool.select",
+        note: "the Select group's tool last used (Select, Lasso or Select All Layers)",
+    },
+    KeyBinding { keys: "Shift+V", when: "editView", command: "tool.select", note: "the next tool of the Select group" },
     KeyBinding { keys: "H", when: "editView", command: "tool.select", note: "Hand" },
     KeyBinding { keys: "Z", when: "editView", command: "tool.select", note: "Zoom" },
     KeyBinding { keys: "L", when: "editView", command: "tool.select", note: "Measurement" },

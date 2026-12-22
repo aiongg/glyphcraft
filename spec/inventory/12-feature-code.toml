@@ -249,18 +249,15 @@ id = "url.show"
 label = "Show Glyphs in New Tab"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]}"
 area = "automation"
 milestone = "M13"
 summary = "Opens each listed file unless it is already open and adds a new Edit tab to it containing the listed glyph layers in order. Proposed target of `glyphcraft://show/`."
 ref = "Appendix › URL Scheme"
 status = "inferred"
-notes = "Follows the reference handbook's URL Scheme page (documented, not yet observed); GlyphCraft's scheme is `glyphcraft://` (docs/plans/M13.md, M13.13). Runs `url.open`, then adds one tab per file to that file's document; a file the URL opened also gets the tabs of its display strings, as File › Open gives it. The last file's document comes to the front. Registering the scheme with the operating system is packaging work for M14."
-guesses = [
-  "A tab holds one layer per glyph, so a glyph listed in several layers appears once per listing but every copy draws in the first layer given, with a warning; the reference shows each listed layer. Per-item layers in tabs would remove the difference.",
-  "The new tab draws in the master of its first listed layer. Opening a show URL whose first glyph names a second master's layer in the reference app would settle it.",
-]
+notes = "Follows the reference handbook's URL Scheme page (documented, not yet observed); GlyphCraft's scheme is `glyphcraft://` (docs/plans/M13.md, M13.13). Runs `url.open`, then adds one tab per file to that file's document; a file the URL opened also gets the tabs of its display strings, as File › Open gives it. The last file's document comes to the front. Registering the scheme with the operating system is packaging work for M14. In the engine each listed layer shows, as a layer of its text item; the window in `crates/ui` draws every copy of a glyph in the first layer listed."
+guesses = ["The new tab draws in the master of its first listed layer. Opening a show URL whose first glyph names a second master's layer in the reference app would settle it."]
 
 # ----------------------------------------------------------------------------
 # Behaviours: Feature editor
@@ -798,10 +795,10 @@ observe = [
 id = "featureCode.conditionLowering"
 area = "features"
 milestone = "M9"
-summary = "A condition and its rules are lowered to a `conditionset` plus a `variation <tag> <set> { ... }` block for the compiler; fea-rs supports that pair."
+summary = "A condition and its rules are lowered to a `conditionset` plus a `variation <tag> <set> { ... }` block for the compiler; fea-rs supports that pair. The block repeats the script, language and lookupflag statements in force before the condition, so that each location has the rules and flags of the static font there; what a block cannot say is refused with the feature and the condition."
 ref = "fea-rs src/parse/grammar/variations.rs"
 status = "docs"
-notes = "glyphsLib 6.15.0 lowers it the same way, with overlapping regions split into non-overlapping ones most specific first (fontTools `overlayFeatureVariations`); an inverted range is dropped with a warning. Built in M9.11: the output equals glyphsLib's on 32 synthetic feature texts (`crates/features/tests/data/variable_syntax`), after white space, `.0` endings and condition-set names are normalised. Sets are named `conditionset_1`, `conditionset_2`… across all entries of one assembly, each defined once before its first use. A limit past the axis's end is the axis's end, as fea-rs refuses a bound outside the axis. A lookup defined in rules that go into several `variation` blocks is defined in the first and referred to by name in the others. The warning for an inverted range is not shown yet."
+notes = "glyphsLib 6.15.0 lowers it the same way, with overlapping regions split into non-overlapping ones most specific first (fontTools `overlayFeatureVariations`); an inverted range is dropped with a warning. Built in M9.11: the output equals glyphsLib's on 32 synthetic feature texts (`crates/features/tests/data/variable_syntax`), after white space, `.0` endings and condition-set names are normalised. Sets are named `conditionset_1`, `conditionset_2`… across all entries of one assembly, each defined once before its first use. A limit past the axis's end is the axis's end, as fea-rs refuses a bound outside the axis. A lookup defined in rules that go into several `variation` blocks is defined in the first and referred to by name in the others. The warning for an inverted range is not shown yet. The conditions of all features of a table and of the alternate layers apply together: where several hold, one record has the lookups of all of them, at a limit two of them share too, and more than 4096 overlapping regions in a table are refused with the features named. Several blocks of one feature are refused where a condition of one lies in another condition that both have. A `variation` block the code writes itself keeps the first matching record, so exported feature text with `conditionset` blocks applies only the first match when another compiler builds it. A script that only conditions name has, at each location without rules for it, the features of the default script (`latn` without one), as the static font at that location does."
 
 [[behavior]]
 id = "featureCode.variablePos"
@@ -900,7 +897,7 @@ milestone = "M8"
 summary = "Standard syntax has no way to define a lookup inside a feature without registering it. GlyphCraft lowers it by closing the feature block before the lookup, defining the lookup at top level and reopening the feature with its current script, language and lookupflag statements repeated: blocks with one tag add up, and lookups are ordered by their place in the file. fea-rs does not have the keyword."
 ref = "Feature Code › Standalone Lookups"
 status = "inferred"
-notes = "A feature entry is lowered with its `feature tag { … } tag;` wrapper so the block can be split. The reopened block repeats the last `script` and `language` statements and the lookup flags in effect, as fea-rs carries them: a `script` statement resets the flags, a `lookupflag` inside a named lookup of the feature stays in effect after it. A block with a `condition`, or with a `language` after the lookup that inherits the rules before it, is not split: there the lookup moves before the feature block, so classes and lookups it uses must be defined outside the feature. Nothing but a call by name uses a standalone lookup, so its place in lookup order changes no text."
+notes = "A feature entry is lowered with its `feature tag { … } tag;` wrapper so the block can be split. The reopened block repeats the last `script` and `language` statements and the lookup flags in effect, as fea-rs carries them: a `script` statement resets the flags unless it names the script in force with the default language, which at the start of a block is the first `languagesystem` by script and language (those of a file a prefix includes are not seen), a `lookupflag` inside a named lookup of the feature stays in effect after it. A block with a `condition`, or with a `language` after the lookup that inherits the rules before it, is not split: there the lookup moves before the feature block, so classes and lookups it uses must be defined outside the feature. Nothing but a call by name uses a standalone lookup, so its place in lookup order changes no text."
 guesses = [
   "The split-block lowering keeps the lookup's place in lookup order and leaves it out of the feature; a reference export of a feature with a standalone lookup, read back with a font tool, would settle it.",
   "A standalone lookup starts with the lookup flags in effect in its feature, as a named lookup inside a feature does in fea-rs, so the split lookup states them; a reference export of a standalone lookup after `lookupflag IgnoreMarks;` would settle it.",
@@ -931,7 +928,7 @@ notes = "Documented, not yet observed."
 id = "featureCode.multipleLanguagesCompiler"
 area = "features"
 milestone = "M8"
-summary = "fea-rs 1.0.0 refuses a `language` statement with several tags, so the syntax-extension pass writes the statement and the statements after it once per tag (up to the next `script` or `language` statement or the end of the feature block), keeping trailing options such as exclude_dflt or required on each; a named lookup block is written once and referred to by name in the repeats. A repeat starts under the `condition` its `language` statement stood under; the variable font's conditional rules, which have no language, are written once."
+summary = "fea-rs 1.0.0 refuses a `language` statement with several tags, so the syntax-extension pass writes the statement and the statements after it once per tag (up to the next `script` or `language` statement or the end of the feature block), keeping trailing options such as exclude_dflt or required on each; a named lookup block is written once and referred to by name in the repeats. A repeat starts under the `condition` and with the lookup flags its `language` statement stood under, and a reference to a named lookup is followed by the flags the block sets, so each rule has the flags it has for the first language. The rules of a condition are repeated with the others, in the static and the variable font alike."
 ref = "fea-rs test-data/compile-tests/mini-latin (multiple_languages*)"
 status = "docs"
 notes = "Built in X.integ4 (`features/src/lower.rs`, `split_languages`). Each language gets its own copy of the anonymous lookups, so the compiled font has one feature record per language rather than one shared record."
@@ -1098,12 +1095,14 @@ observe = [
 id = "autoFeature.dlig"
 area = "features"
 milestone = "M8"
-summary = "dlig (Discretionary Ligatures). Trigger: Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis. Generated: One ligature rule per glyph from its name parts (rule shape inferred, the handbook gives only the trigger)."
+summary = "dlig (Discretionary Ligatures). Trigger: Any underscore-joined ligature name that no other ligature feature claims, e.g. f_odieresis, but not a ligature with a mark among its components (n_dieresiscomb) nor an Indic conjunct (k_ya-deva). Generated: One ligature rule per glyph from its name parts (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 notes = "The reference's stored output in the corpus (2 sources): as liga, `lookupflag IgnoreMarks;` in the newer file (M8 planning pass). Arabic components take the positional forms rlig's do."
 guesses = [
   "Generated like liga, with `lookupflag IgnoreMarks;` and longer ligatures first; Update on a font with f_odieresis would settle it.",
+  "A ligature with a mark among its components gets no dlig rule, with or without the suffix `.dlig`, as a lookup that ignores marks could never apply it; Update on a font with n, dieresiscomb and n_dieresiscomb would settle it.",
+  "A conjunct gets no dlig rule, as akhn, rkrf and cjct form it, unless its name ends in `.dlig`; a conjunct is a glyph with the subcategory Conjunct or a ligature of letters in one of the nine scripts the Indic features are written for. Update on a font with k-deva, ya-deva and k_ya-deva would settle it.",
 ]
 observe = [
   "In F1 (Latin features), press Update in Font Info › Features and copy the code of the dlig entry: compare it with GlyphCraft's generator for the same font, or note that no dlig entry is created.",
@@ -1144,12 +1143,13 @@ observe = [
 id = "autoFeature.c2sc"
 area = "features"
 milestone = "M8"
-summary = "c2sc (Small Capitals from Capitals). Trigger: Glyphs ending in `.sc`, `.c2sc` or `.smcp`. To keep two separate sets, put `.c2sc` on uppercase base names and `.smcp` on lowercase base names. Generated: Single substitutions from each capital to its small-cap glyph; with a shared `.sc` set the capital maps to the small cap named after the lowercase letter (rule shape inferred, the handbook gives only the trigger)."
+summary = "c2sc (Small Capitals from Capitals). Trigger: Glyphs ending in `.sc`, `.c2sc` or `.smcp`. To keep two separate sets, put `.c2sc` on uppercase base names and `.smcp` on lowercase base names. Generated: Single substitutions from each capital to its small-cap glyph, and from each glyph whose character has no case (zero, ampersand) to its own; with a shared `.sc` set the capital maps to the small cap named after the lowercase letter (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "With a shared `.sc` set each capital maps to the small cap named after its lowercase letter (`sub A by a.sc;`), with a `.c2sc` set to its own suffix; Update on a font with A, a and a.sc would settle it.",
   "A capital takes its own `.c2sc` form first, then a shared-set glyph on its own base (A.sc), then the shared-set glyph of its lowercase letter (a.sc); the case pair is found by code point, else by the name with its first letter changed. Update on a font with A.c2sc, A.sc and a.sc would settle it.",
+  "A glyph whose character has no case is in c2sc as well as in smcp (`sub zero by zero.sc;`), so figures and signs follow in text set in small capitals throughout; Update on a font with zero and zero.sc would settle it.",
 ]
 notes = "Documented, not yet observed."
 observe = [
@@ -1177,12 +1177,13 @@ observe = [
 id = "autoFeature.c2pc"
 area = "features"
 milestone = "M8"
-summary = "c2pc (Petite Capitals from Capitals). Trigger: Glyphs ending in `.pc`, `.c2pc` or `.pcap`. Generated: Single substitutions from each capital to its petite-cap glyph (rule shape inferred, the handbook gives only the trigger)."
+summary = "c2pc (Petite Capitals from Capitals). Trigger: Glyphs ending in `.pc`, `.c2pc` or `.pcap`. Generated: Single substitutions from each capital to its petite-cap glyph, and from each glyph whose character has no case (zero, ampersand) to its own (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
   "Capitals are paired with petite capitals as c2sc pairs them with small capitals: `.c2pc` first, then `.pc` or `.pcap` on the capital, then on its lowercase letter.",
+  "A glyph whose character has no case is in c2pc as well as in pcap (`sub zero by zero.pc;`), as in c2sc and smcp; Update on a font with zero and zero.pc would settle it.",
 ]
 notes = "Documented, not yet observed."
 observe = [
@@ -1778,6 +1779,20 @@ observe = [
 ]
 
 [[behavior]]
+id = "autoFeature.vert"
+area = "features"
+milestone = "M8"
+summary = "vert (Vertical Alternates). Trigger: Glyphs ending in `.vert`. Generated: the same single substitutions as vrt2, from the base glyph to the `.vert` form."
+ref = "Appendix › Automatic Feature Generation (vrt2)"
+status = "inferred"
+guesses = [
+  "Update writes vert beside vrt2 with the same rules, in front of it, though the handbook's table lists only vrt2: HarfBuzz-based shapers apply vert to vertical text and never vrt2. Update in the reference app on a font with `.vert` glyphs would show whether it writes vert.",
+]
+observe = [
+  "In F4 (widths and kana), press Update in Font Info › Features: note whether a vert entry is created beside vrt2 and copy its code.",
+]
+
+[[behavior]]
 id = "autoFeature.vrt2"
 area = "features"
 milestone = "M8"
@@ -2168,7 +2183,7 @@ status = "handbook"
 # ----------------------------------------------------------------------------
 notes = "Documented, not yet observed. M7 plan § 4: M7.13; the same property names as M8's glyph property tokens in feature code (layout__tokens), of which M7 implements width, LSB, RSB, anchors.<name>.x and .y, TSB and BSB (as feature-code tokens measure them), and the bounds as bounds.origin.x, bounds.origin.y, bounds.size.width and bounds.size.height. An instance reads its interpolated layer; anchors are the layer's own."
 guesses = [
-  "In a font or instance context the token reads the first master's layer (an instance does not interpolate the value yet); the reference app with `{{{H:width}}}` in an instance's name settles it.",
+  "In a font context, without a master or an instance, the token reads the first master's layer; the reference app with `{{{H:width}}}` in the family name settles it.",
   "LSB and RSB of an empty layer name nothing and stay as written; the reference app with `{{{space:LSB}}}` settles it.",
   "Numbers are written without a fraction when whole and with at most three decimals otherwise; a glyph with a fractional width in the reference app settles it.",
   "The bounds are spelled as the reference's scripting object names them (`bounds.origin.x`, `bounds.size.width`); the reference app with those tokens settles it.",

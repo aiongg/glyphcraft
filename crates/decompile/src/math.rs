@@ -18,7 +18,7 @@
 //!
 //! Only the glyphs in the first [`MAX_ENTRIES`] places of each coverage list are read, and at most
 //! [`MAX_VARIANTS`] variants, [`MAX_PARTS`] parts and [`MAX_KERN_POINTS`] kern points a glyph
-//! has.
+//! has, [`MAX_ITEMS`] of them for the whole table.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -45,6 +45,11 @@ pub const MAX_VARIANTS: usize = 256;
 pub const MAX_PARTS: usize = 256;
 /// Most kerning points of one corner of a glyph.
 pub const MAX_KERN_POINTS: usize = 64;
+/// Most variants, parts and kerning points read from one table: many glyphs can share one list.
+pub const MAX_ITEMS: usize = 1_000_000;
+/// Where counting the glyphs of a coverage list stops. A list without repeats is no longer; ranges
+/// that overlap can make it as long as the square of that.
+const MAX_COUNTED: usize = 65_536;
 
 /// The master's dictionary of constants (`glyphcraft_compile::math::CONSTANTS_KEY`).
 pub const CONSTANTS_KEY: &str = "com.nagwa.MATHPlugin.constants";
@@ -260,11 +265,27 @@ struct Cut {
     long_lists: usize,
     outside: usize,
     devices: usize,
+    /// Variants, parts and kern points kept so far, against [`MAX_ITEMS`].
+    items: usize,
+    full: bool,
+}
+
+impl Cut {
+    /// Whether a list of `n` more items fits in [`MAX_ITEMS`]; it is counted when it does.
+    fn room(&mut self, n: usize) -> bool {
+        let items = self.items.saturating_add(n);
+        if items > MAX_ITEMS {
+            self.full = true;
+            return false;
+        }
+        self.items = items;
+        true
+    }
 }
 
 /// The first [`MAX_ENTRIES`] glyphs of `coverage` with their values.
 fn covered<'v, T>(coverage: CoverageTable<'_>, values: &'v [T], what: &str, cut: &mut Cut) -> Vec<(usize, &'v T)> {
-    let count = coverage.iter().count().min(values.len());
+    let count = coverage.iter().take(MAX_COUNTED).count().min(values.len());
     if count > MAX_ENTRIES {
         cut.notes.push(format!("the {what} of the `MATH` table lists {count} glyphs; only the first {MAX_ENTRIES} were read"));
     }
@@ -272,7 +293,7 @@ fn covered<'v, T>(coverage: CoverageTable<'_>, values: &'v [T], what: &str, cut:
 }
 
 fn coverage_glyphs(coverage: CoverageTable<'_>, what: &str, cut: &mut Cut) -> Vec<usize> {
-    let count = coverage.iter().count();
+    let count = coverage.iter().take(MAX_COUNTED).count();
     if count > MAX_ENTRIES {
         cut.notes.push(format!("the {what} of the `MATH` table lists {count} glyphs; only the first {MAX_ENTRIES} were read"));
     }
@@ -351,12 +372,16 @@ fn constants(c: &MathConstants, cut: &mut Cut) -> [f64; 56] {
 
 /// The kern points of one corner: values with their heights, the last without.
 fn kern_points(kern: &MathKern, cut: &mut Cut) -> Vec<(f64, Option<f64>)> {
-    let heights: Vec<f64> = kern.correction_height().iter().map(|h| value(h, cut)).collect();
-    let values: Vec<f64> = kern.kern_values().iter().map(|k| value(k, cut)).collect();
-    if values.len() > MAX_KERN_POINTS {
+    let count = kern.kern_values().len();
+    if count > MAX_KERN_POINTS {
         cut.long_lists += 1;
     }
-    values.iter().take(MAX_KERN_POINTS).enumerate().map(|(i, k)| (*k, heights.get(i).copied())).collect()
+    if !cut.room(count.min(MAX_KERN_POINTS)) {
+        return Vec::new();
+    }
+    let heights: Vec<f64> = kern.correction_height().iter().take(MAX_KERN_POINTS).map(|h| value(h, cut)).collect();
+    let values: Vec<f64> = kern.kern_values().iter().take(MAX_KERN_POINTS).map(|k| value(k, cut)).collect();
+    values.iter().enumerate().map(|(i, k)| (*k, heights.get(i).copied())).collect()
 }
 
 /// The entry of glyph `gid`, or `None` (counted) when the font has no such glyph.
@@ -487,7 +512,8 @@ fn read_variants(math: &Math, glyphs: &Glyphs, out: &mut Collected, cut: &mut Cu
                 cut.long_lists += 1;
             }
             let mut list: Vec<String> = Vec::new();
-            for r in records.iter().take(MAX_VARIANTS) {
+            let shown = if cut.room(records.len().min(MAX_VARIANTS)) { MAX_VARIANTS } else { 0 };
+            for r in records.iter().take(shown) {
                 match name(r.variant_glyph().to_u16()) {
                     Some(n) => list.push(n),
                     None => cut.outside += 1,
@@ -504,7 +530,8 @@ fn read_variants(math: &Math, glyphs: &Glyphs, out: &mut Collected, cut: &mut Cu
                         if parts.len() > MAX_PARTS {
                             cut.long_lists += 1;
                         }
-                        for p in parts.iter().take(MAX_PARTS) {
+                        let shown = if cut.room(parts.len().min(MAX_PARTS)) { MAX_PARTS } else { 0 };
+                        for p in parts.iter().take(shown) {
                             let gid = usize::from(p.glyph_id().to_u16());
                             match glyphs.names.get(gid) {
                                 Some(n) => {
@@ -562,6 +589,11 @@ fn read(math: &Math, glyphs: &Glyphs, warnings: &mut Vec<String>) -> Collected {
         warnings.push(format!(
             "{} lists of the `MATH` table are longer than the limits ({MAX_VARIANTS} variants, {MAX_PARTS} parts, {MAX_KERN_POINTS} kern points); the first entries of each were read",
             cut.long_lists
+        ));
+    }
+    if cut.full {
+        warnings.push(format!(
+            "the `MATH` table holds more than {MAX_ITEMS} variants, assembly parts and kern points; the lists past that were left out"
         ));
     }
     if cut.outside > 0 {
@@ -630,4 +662,4 @@ fn apply(collected: Collected, glyphs: &Glyphs, d: &mut Decompiled) {
 
 #[cfg(test)]
 #[path = "math_tests.rs"]
-mod tests;
+pub(crate) mod tests;

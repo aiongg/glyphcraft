@@ -65,6 +65,20 @@ pub(crate) fn in_unicode<G>(mapping: &(u32, G)) -> bool {
     mapping.0 <= LAST_CODE_POINT
 }
 
+/// Most bytes the Private DICTs of a `CFF ` or `CFF2` table's font dicts take together, counted
+/// once for each font dict: font dicts may name the same bytes, so the size of the table does not
+/// bound what reading them costs.
+pub const MAX_CFF_PRIVATE_BYTES: usize = 16 << 20;
+
+/// Adds the `size` bytes one font dict reads to `total`, refusing past [`MAX_CFF_PRIVATE_BYTES`].
+pub(crate) fn charge_private(total: &mut usize, size: usize) -> crate::Result<()> {
+    *total = total.saturating_add(size);
+    if *total > MAX_CFF_PRIVATE_BYTES {
+        return Err(crate::TablesError::TooLarge { what: "the Private DICTs of a CFF table", limit: MAX_CFF_PRIVATE_BYTES });
+    }
+    Ok(())
+}
+
 /// Deepest nesting of contextual lookups followed by the layout closure.
 pub const MAX_LOOKUP_NESTING: usize = 64;
 /// Most records, offsets and glyphs a `GSUB`, `GPOS` or `GDEF` table may expand to when a tool
@@ -83,8 +97,12 @@ pub const MAX_SUBR_NESTING: usize = 10;
 pub const MAX_CFF_STACK: usize = 48;
 /// Argument stack of a CFF2 charstring.
 pub const MAX_CFF2_STACK: usize = 513;
-/// Longest charstring, in bytes.
+/// Longest charstring of a `CFF ` table, in bytes.
 pub const MAX_CHARSTRING: usize = 65_535;
+/// Longest charstring of a `CFF2` table (`cff2`) or a `CFF ` table, in bytes.
+pub const fn max_charstring(cff2: bool) -> usize {
+    if cff2 { glyphcraft_cff::subr::MAX_CFF2_CHARSTRING } else { MAX_CHARSTRING }
+}
 /// Most memory the charstrings of one `CFF ` or `CFF2` table may take once their subroutine
 /// calls are expanded and they are read into operators, counted as the bytes the expanded
 /// charstrings, the operator records, the operands and the mask bytes hold. A full CJK font
@@ -144,6 +162,9 @@ pub const MAX_DIFF_HEX: usize = 64 << 10;
 
 /// Largest VOLT, FontDame or feature-code input, in bytes.
 pub const MAX_FEATURE_SOURCE: usize = 64 << 20;
+
+/// Most lines and tab-separated fields, counted together, one FontDame file may hold.
+pub const MAX_FONTDAME_FIELDS: usize = 1 << 23;
 
 /// Most nodes `tables show` builds for one call.
 pub const MAX_SHOW_NODES: usize = 1_000_000;

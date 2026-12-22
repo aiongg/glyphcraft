@@ -5,7 +5,9 @@
 //! Each subcommand declares its options as data ([`OptSpec`]); [`parse`] reads a command line
 //! against them and [`help`] prints them. Rules:
 //!
-//! - `--x` turns a switch on and `--no-x` off.
+//! - `--x` turns a switch on and `--no-x` off; `--x=true` and `--x=false` say the same.
+//! - On Windows, whose shells leave wildcards alone, `*` and `?` in the file name of an input are
+//!   expanded ([`expand_wildcards`]) where [`behaviours::inputs`] says an argument is an input.
 //! - A value follows as `--opt=v` or `--opt v`. An option whose value is optional
 //!   ([`OptSpec::optional_value`]) takes the next argument only when it does not start with `-`
 //!   and holds no `=`; given bare, its value is empty. A list is comma-separated (`--opt=a,b`) and
@@ -115,8 +117,12 @@ pub struct OptSpec {
     /// The list's items are hexadecimal code points or ranges (`41`, `U+0041`, `41-5A`).
     pub hex: bool,
     /// A list option that may be given several times: each plain value after the first adds its
-    /// items instead of replacing the list ([`OptSpec::repeat`]).
+    /// items instead of replacing the list ([`OptSpec::repeat`]). For a value option, which the
+    /// subcommand collects itself, an options file holds the values as an array.
     pub repeat: bool,
+    /// A switch that also takes a value the subcommand reads itself, as `--opt=v` only
+    /// ([`OptSpec::or_value`]).
+    pub or_value: bool,
 }
 
 impl OptSpec {
@@ -130,17 +136,18 @@ impl OptSpec {
             help,
             hex: false,
             repeat: false,
+            or_value: false,
         }
     }
     pub const fn value(name: &'static str, value_name: &'static str, default: &'static str, help: &'static str) -> Self {
-        OptSpec { name, short: None, kind: Kind::Value, value_name, default, help, hex: false, repeat: false }
+        OptSpec { name, short: None, kind: Kind::Value, value_name, default, help, hex: false, repeat: false, or_value: false }
     }
     pub const fn list(name: &'static str, value_name: &'static str, default: &'static str, help: &'static str) -> Self {
-        OptSpec { name, short: None, kind: Kind::List, value_name, default, help, hex: false, repeat: false }
+        OptSpec { name, short: None, kind: Kind::List, value_name, default, help, hex: false, repeat: false, or_value: false }
     }
     /// A value option whose value may be left out; given bare, its value is empty.
     pub const fn optional_value(name: &'static str, value_name: &'static str, help: &'static str) -> Self {
-        OptSpec { name, short: None, kind: Kind::OptionalValue, value_name, default: "", help, hex: false, repeat: false }
+        OptSpec { name, short: None, kind: Kind::OptionalValue, value_name, default: "", help, hex: false, repeat: false, or_value: false }
     }
     pub const fn short(mut self, c: char) -> Self {
         self.short = Some(c);
@@ -150,9 +157,16 @@ impl OptSpec {
         self.hex = true;
         self
     }
-    /// Marks a list option as repeatable (`--check a --check b` keeps both).
+    /// Marks a list option as repeatable (`--check a --check b` keeps both), or a value option the
+    /// subcommand collects itself.
     pub const fn repeat(mut self) -> Self {
         self.repeat = true;
+        self
+    }
+    /// Marks a switch that also takes a value (`--varstore=2`), which the subcommand reads before
+    /// [`parse_aside`].
+    pub const fn or_value(mut self) -> Self {
+        self.or_value = true;
         self
     }
 }
@@ -175,6 +189,9 @@ pub struct Parsed {
     pub help: bool,
     /// The `--opt?` queries, in order, read by [`parse_with_queries`].
     pub queries: Vec<Query>,
+    /// The switches the line turns off (`--no-x`, `--x=false`), for those whose absence and
+    /// refusal differ.
+    pub off: Vec<&'static str>,
 }
 
 /// One `--opt?` on a command line: the option's value at that point of the line.
@@ -215,34 +232,59 @@ impl Parsed {
     /// ([`io::jobs`]).
     #[allow(dead_code)] // The subcommands that work on inputs in parallel adopt it.
     pub fn jobs(&self) -> Result<usize, Failure> {
-        io::jobs(self.value("jobs"))
+        match self.value("jobs") {
+            Some(value) => io::jobs(Some(value)),
+            None => io::common_jobs(),
+        }
     }
 }
 
+/// A subcommand and, when its first argument is one of its actions, that action.
+pub type Current = (&'static str, Option<&'static str>);
+
 /// The subcommand that runs: what [`behaviours`] is asked about.
-static CURRENT: Mutex<Option<&'static str>> = Mutex::new(None);
+static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 
 /// Sets the subcommand that runs; answers the one before.
-pub fn set_current(name: Option<&'static str>) -> Option<&'static str> {
-    CURRENT.lock().map(|mut c| std::mem::replace(&mut *c, name)).unwrap_or(None)
+pub fn set_current(current: Option<Current>) -> Option<Current> {
+    CURRENT.lock().map(|mut c| std::mem::replace(&mut *c, current)).unwrap_or(None)
 }
 
-fn current() -> Option<&'static str> {
+fn current() -> Option<Current> {
     CURRENT.lock().ok().and_then(|c| *c)
+}
+
+/// The options a subcommand took off its line before [`parse_aside`], for `--save-options`.
+#[derive(Clone, Debug, Default)]
+pub struct Aside {
+    /// By long name, what the saved file holds for each.
+    pub saved: toml::Table,
+    /// The options given that a file of option names cannot hold, for a warning.
+    pub left_out: Option<&'static str>,
 }
 
 /// Reads `args` against `specs`.
 pub fn parse(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, false)
+    parse_inner(specs, args, false, false, &Aside::default())
+}
+
+/// [`parse`] for a subcommand that read the options `aside` itself.
+pub fn parse_aside(specs: &[OptSpec], args: &[String], aside: &Aside) -> Result<Parsed, Failure> {
+    parse_inner(specs, args, false, false, aside)
+}
+
+/// [`parse`] for a subcommand whose second argument is its output: `-` there is standard output.
+pub fn parse_in_out(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
+    parse_inner(specs, args, false, true, &Aside::default())
 }
 
 /// Reads `args` against `specs`, also accepting `--opt?` (and `--no-opt?`), which records the
 /// option's value at that point of the line in [`Parsed::queries`].
 pub fn parse_with_queries(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, true)
+    parse_inner(specs, args, true, false, &Aside::default())
 }
 
-fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Parsed, Failure> {
+fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_output: bool, aside: &Aside) -> Result<Parsed, Failure> {
     let globals = globals_for(specs);
     let tiers: [&[OptSpec]; 2] = [specs, &globals];
     let mut expanded = Vec::with_capacity(args.len());
@@ -298,8 +340,16 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
             }
             match spec.kind {
                 Kind::Switch => {
-                    if inline.is_some() {
-                        return Err(usage(format!("--{} takes no value", spec.name)));
+                    let on = match inline.as_deref() {
+                        None => on,
+                        Some("true") if on => true,
+                        Some("false") if on => false,
+                        Some(v) if on => return Err(usage(format!("--{} takes true or false, not `{v}`", spec.name))),
+                        Some(_) => return Err(usage(format!("--no-{} takes no value", spec.name))),
+                    };
+                    parsed.off.retain(|n| *n != spec.name);
+                    if !on {
+                        parsed.off.push(spec.name);
                     }
                     parsed.values.insert(spec.name, OptValue::Switch(on));
                 }
@@ -334,6 +384,7 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
             let spec = specs.iter().chain(&globals).find(|s| s.short == Some(c)).ok_or_else(|| usage(format!("unknown option -{c}")))?;
             match spec.kind {
                 Kind::Switch => {
+                    parsed.off.retain(|n| *n != spec.name);
                     parsed.values.insert(spec.name, OptValue::Switch(true));
                 }
                 Kind::OptionalValue => {
@@ -355,16 +406,101 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
     apply_globals(&parsed, &globals, levels)?;
     io::set_json(parsed.switch("json"));
     if !parsed.help {
-        if let Some(name) = current() {
+        if let Some((name, action)) = current() {
+            if cfg!(windows) {
+                expand_inputs(name, action, &mut parsed.positional)?;
+            }
+            for i in behaviours::inputs(name, action, &parsed.positional) {
+                if let Some(input) = parsed.positional.get(i) {
+                    io::warn_mismatch(input);
+                }
+            }
+            if second_is_output && let Some(slot) = parsed.positional.get_mut(1).filter(|p| p.as_str() == "-") {
+                *slot = io::stdout_place("")?;
+            }
             use_standard_streams(name, &mut parsed)?;
         }
         if !specs.is_empty()
             && let Some(file) = io::take_save_options()
         {
-            options_file::save(&file, &options_table(&parsed, specs))?;
+            let mut table = options_table(&parsed, specs);
+            table.extend(aside.saved.clone());
+            options_file::save(&file, &table)?;
+            if let Some(options) = aside.left_out {
+                io::warn(&format!("{file} does not hold {options}"));
+            }
         }
     }
     Ok(parsed)
+}
+
+/// Replaces each input of `name` among `positional` that holds a wildcard with the files it
+/// matches.
+fn expand_inputs(name: &str, action: Option<&str>, positional: &mut Vec<String>) -> Result<(), Failure> {
+    // From the back, so that the places before stay where they are.
+    for i in behaviours::inputs(name, action, positional).into_iter().rev() {
+        let Some(found) = positional.get(i).map(|p| expand_wildcards(p)).transpose()? else { continue };
+        positional.splice(i..=i, found);
+    }
+    Ok(())
+}
+
+/// The files `pattern` names, sorted: `*` stands for any characters and `?` for one, in the file
+/// name only, without regard to letter case, as Windows compares names. An argument without
+/// either, or that matches nothing, is answered as it is.
+pub fn expand_wildcards(pattern: &str) -> Result<Vec<String>, Failure> {
+    let as_given = || Ok(vec![pattern.to_string()]);
+    let split = pattern.rfind(['/', '\\', ':']).map_or(0, |i| i.saturating_add(1));
+    let (folder, name) = pattern.split_at(split);
+    if !name.contains(['*', '?']) || std::path::Path::new(pattern).exists() {
+        return as_given();
+    }
+    let Ok(entries) = std::fs::read_dir(if folder.is_empty() { "." } else { folder }) else { return as_given() };
+    let wanted: Vec<char> = name.to_lowercase().chars().collect();
+    let mut found: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let Some(file) = entry.file_name().to_str().map(str::to_string) else { continue };
+        // A hidden file is matched only by a pattern that starts with its dot.
+        if (file.starts_with('.') && !name.starts_with('.')) || !matches_wildcard(&wanted, &file.to_lowercase()) {
+            continue;
+        }
+        if found.len() >= io::MAX_BATCH_INPUTS {
+            return Err(usage(format!("{pattern} matches more than {} files", io::MAX_BATCH_INPUTS)));
+        }
+        found.push(format!("{folder}{file}"));
+    }
+    if found.is_empty() {
+        return as_given();
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Whether `name` matches `pattern`, in time proportional to the product of their lengths.
+fn matches_wildcard(pattern: &[char], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    let (mut p, mut n) = (0usize, 0usize);
+    // The last `*` passed, and how much of the name it has taken.
+    let mut star: Option<(usize, usize)> = None;
+    while let Some(c) = name.get(n) {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, n));
+                p = p.saturating_add(1);
+            }
+            Some(w) if *w == '?' || w == c => {
+                p = p.saturating_add(1);
+                n = n.saturating_add(1);
+            }
+            _ => {
+                let Some((at, taken)) = star else { return false };
+                p = at.saturating_add(1);
+                n = taken.saturating_add(1);
+                star = Some((at, n));
+            }
+        }
+    }
+    pattern.get(p..).is_some_and(|rest| rest.iter().all(|c| *c == '*'))
 }
 
 /// Puts standard input and output in place of `-` for the subcommand `name`.
@@ -383,17 +519,18 @@ fn use_standard_streams(name: &str, parsed: &mut Parsed) -> Result<(), Failure> 
         }
     }
     if behaviours::writes_stdout(name) && parsed.value("output") == Some("-") {
-        parsed.values.insert("output", OptValue::Value(io::stdout_place("")));
+        parsed.values.insert("output", OptValue::Value(io::stdout_place("")?));
     }
     Ok(())
 }
 
-/// The options of `specs` set to something other than their default, for `--save-options`.
+/// The options of `specs` set to something other than their default, and the switches turned off
+/// on the line (for some that differs from saying nothing), for `--save-options`.
 fn options_table(parsed: &Parsed, specs: &[OptSpec]) -> toml::Table {
     let mut table = toml::Table::new();
     for spec in specs {
         let value = match parsed.values.get(spec.name) {
-            Some(OptValue::Switch(on)) if *on != (spec.default == "true") => toml::Value::Boolean(*on),
+            Some(OptValue::Switch(on)) if *on != (spec.default == "true") || parsed.off.contains(&spec.name) => toml::Value::Boolean(*on),
             Some(OptValue::Value(v)) if v != spec.default => {
                 toml::Value::String(if options_file::is_path(spec.value_name) { options_file::path_value(v) } else { v.clone() })
             }
@@ -412,9 +549,22 @@ fn shape_of(tiers: &[&[OptSpec]], key: &str) -> Option<Shape> {
     let spec = tiers.iter().flat_map(|t| t.iter()).find(|s| s.name == key).filter(|s| !matches!(s.name, "options" | "save-options"))?;
     let name = format!("--{}", spec.name);
     Some(match spec.kind {
-        Kind::Switch => Shape::Switch { on: name, off: Some(format!("--no-{}", spec.name)) },
-        _ => Shape::Value { name, path: options_file::is_path(spec.value_name) },
+        Kind::Switch => Shape::Switch { on: name, off: Some(format!("--no-{}", spec.name)), or_value: spec.or_value },
+        kind => Shape::Value { name, path: options_file::is_path(spec.value_name), each: spec.repeat && kind == Kind::Value },
     })
+}
+
+/// What the common option `key` of an options file takes, for a subcommand with its own parser.
+pub fn common_shape(key: &str) -> Option<Shape> {
+    shape_of(&[GLOBAL], key)
+}
+
+/// Refuses `--options` where the subcommand that runs has no options a file could fill.
+pub fn check_options_file() -> Result<(), Failure> {
+    match current().filter(|(name, _)| behaviours::refuses(name, "options")) {
+        Some((name, _)) => Err(usage(format!("--options does not apply to `{name}`"))),
+        None => Ok(()),
+    }
 }
 
 /// The common options `own` leaves free: those whose long name it does not declare, without
@@ -493,7 +643,7 @@ fn apply_globals(parsed: &Parsed, globals: &[OptSpec], levels: Levels) -> Result
         glyphcraft_engine::parallel::set_default(io::jobs(Some(jobs))?);
         io::set_jobs(jobs);
     }
-    if let Some(name) = current() {
+    if let Some((name, _)) = current() {
         for option in ["dry-run", "no-clobber", "options", "save-options", "layer", "write-layer"] {
             let given = global(option) && (switch(option) || value(option).is_some());
             if given && behaviours::refuses(name, option) {
@@ -591,6 +741,59 @@ pub fn take_globals(args: &[String], own: &[&str]) -> Result<Vec<String>, Failur
     Ok(rest)
 }
 
+/// The arguments of a subcommand that reads its own, as its loop expects them: `@FILE`s read, the
+/// common options applied and taken out ([`take_globals`]), the long names among `spellings`
+/// written in full, and `--opt=VALUE` as two arguments where `valued` names the option. Nothing
+/// after `--` is changed.
+pub fn own_args(args: &[String], spellings: &[&str], valued: &[&str]) -> Result<Vec<String>, Failure> {
+    let takes_next = |arg: &str| spell_long(spellings, arg).is_ok_and(|a| valued.contains(&a.as_str())) || global_arg(arg, spellings) == Some(true);
+    let args = options_file::expand(args, spellings, &|_| None, &takes_next)?;
+    let rest = take_globals(&args, spellings)?;
+    let mut out = Vec::with_capacity(rest.len());
+    let mut it = rest.into_iter();
+    while let Some(arg) = it.next() {
+        if arg == "--" {
+            out.push(arg);
+            out.extend(it.by_ref());
+            break;
+        }
+        let arg = spell_long(spellings, &arg)?;
+        match arg.split_once('=').filter(|(name, _)| spellings.contains(name)) {
+            Some((name, _)) if !valued.contains(&name) => return Err(usage(format!("{name} takes no value"))),
+            Some((name, value)) => out.extend([name.to_string(), value.to_string()]),
+            None => out.push(arg),
+        }
+    }
+    Ok(out)
+}
+
+/// The common options before a subcommand's name, and apart from them its `--options FILE`s:
+/// only the subcommand knows the options such a file holds.
+pub fn split_options_files(leading: &[String]) -> (Vec<String>, Vec<String>) {
+    let (mut common, mut files) = (Vec::new(), Vec::new());
+    let mut it = leading.iter();
+    while let Some(arg) = it.next() {
+        let slot = if names_options_file(arg, &[]) { &mut files } else { &mut common };
+        slot.push(arg.clone());
+        if global_arg(arg, &[]) == Some(true) {
+            slot.extend(it.next().cloned());
+        }
+    }
+    (common, files)
+}
+
+/// Whether `arg` is the common `--options`, in any spelling that `own` does not claim.
+pub fn names_options_file(arg: &str, own: &[&str]) -> bool {
+    common_option(arg, own).is_some_and(|(spec, _)| spec.name == "options")
+}
+
+/// Whether the argument after `arg` is its value, as [`parse`] reads `arg` against `specs` and the
+/// common options.
+pub fn value_follows(specs: &[OptSpec], arg: &str) -> bool {
+    let globals = globals_for(specs);
+    spell_one(&[specs, &globals], arg).is_ok_and(|(_, next, _)| next == Next::Always)
+}
+
 /// How many arguments the common options at the start of a command line take
 /// (`glyphcraft-cli -q --log-file x convert …` → 3).
 pub fn leading_globals(args: &[String]) -> usize {
@@ -606,10 +809,16 @@ pub fn leading_globals(args: &[String]) -> usize {
 }
 
 /// Whether `arg` is a common option that `own` does not claim, and if so whether its value is
-/// the next argument. A long name is read as [`parse`] reads it, `own`'s long spellings tried
+/// the next argument ([`common_option`]).
+pub fn global_arg(arg: &str, own: &[&str]) -> Option<bool> {
+    common_option(arg, own).map(|(_, takes_next)| takes_next)
+}
+
+/// The common option `arg` names, unless `own` claims it, and whether its value is the next
+/// argument. A long name is read as [`parse`] reads it, `own`'s long spellings tried
 /// before the common options at each step: exact, letter case, prefix. A prefix of one of `own`'s
 /// spellings, or of several common options, is left to the subcommand.
-fn global_arg(arg: &str, own: &[&str]) -> Option<bool> {
+fn common_option(arg: &str, own: &[&str]) -> Option<(&'static OptSpec, bool)> {
     if let Some(body) = arg.strip_prefix("--") {
         let (name, inline) = match body.split_once('=') {
             Some((n, _)) => (n, true),
@@ -620,17 +829,17 @@ fn global_arg(arg: &str, own: &[&str]) -> Option<bool> {
         }
         let given = format!("--{name}");
         let own_long: Vec<&str> = own.iter().copied().filter(|o| o.starts_with("--")).collect();
-        let common: Vec<(String, &OptSpec, bool)> = forms(GLOBAL).map(|(n, s, on)| (format!("--{n}"), s, on)).collect();
+        let common: Vec<(String, &'static OptSpec, bool)> = forms(GLOBAL).map(|(n, s, on)| (format!("--{n}"), s, on)).collect();
         let steps: [fn(&str, &str) -> bool; 3] =
             [|c: &str, g: &str| c == g, |c: &str, g: &str| c.eq_ignore_ascii_case(g), |c: &str, g: &str| c.starts_with(g)];
         for step in steps {
             if own_long.iter().any(|o| step(o, &given)) {
                 return None;
             }
-            let hits: Vec<&(String, &OptSpec, bool)> = common.iter().filter(|(form, _, _)| step(form, &given)).collect();
+            let hits: Vec<&(String, &'static OptSpec, bool)> = common.iter().filter(|(form, _, _)| step(form, &given)).collect();
             match hits.as_slice() {
                 [] => continue,
-                [(_, spec, on)] => return Some(spec.kind != Kind::Switch && !inline && *on),
+                [(_, spec, on)] => return Some((*spec, spec.kind != Kind::Switch && !inline && *on)),
                 _ => return None,
             }
         }
@@ -650,7 +859,7 @@ fn global_arg(arg: &str, own: &[&str]) -> Option<bool> {
     if claimed(format!("-{c}")) {
         return None;
     }
-    Some(spec.kind != Kind::Switch)
+    Some((spec, spec.kind != Kind::Switch))
 }
 
 /// The value of an option whose value may be left out: the next argument when it is not an
@@ -845,16 +1054,21 @@ fn walk(tiers: &[&[OptSpec]], args: &[String], w: &mut Walk, out: &mut Vec<Strin
             out.extend(it.by_ref().cloned());
             return Ok(true);
         }
-        let (file, options) = if let Some(path) = arg.strip_prefix('@').filter(|p| !p.is_empty()) {
-            (Some(path.to_string()), false)
-        } else if arg == "--options" {
-            (Some(it.next().ok_or_else(|| usage("--options needs a file"))?.clone()), true)
+        let (written, next, name) = spell_one(tiers, arg)?;
+        let options = name == "options";
+        let file = if let Some(path) = arg.strip_prefix('@').filter(|p| !p.is_empty()) {
+            Some(path.to_string())
+        } else if options {
+            match arg.split_once('=') {
+                Some((_, file)) => Some(file.to_string()),
+                None => Some(it.next().ok_or_else(|| usage("--options needs a file"))?.clone()),
+            }
         } else {
-            (arg.strip_prefix("--options=").map(str::to_string), true)
+            None
         };
         if let Some(file) = file {
-            if let Some(name) = current().filter(|name| options && behaviours::refuses(name, "options")) {
-                return Err(usage(format!("--options does not apply to `{name}`")));
+            if options {
+                check_options_file()?;
             }
             if options && options_file::is_toml(&file) {
                 let words = options_file::words(&file, &|key| shape_of(tiers, key))?;
@@ -881,7 +1095,6 @@ fn walk(tiers: &[&[OptSpec]], args: &[String], w: &mut Walk, out: &mut Vec<Strin
             }
             continue;
         }
-        let (written, next, name) = spell_one(tiers, arg)?;
         let written = if w.spell { written.unwrap_or_else(|| arg.clone()) } else { arg.clone() };
         match (next, it.peek().is_some(), &inside) {
             (Next::Always, false, Some(file)) => return Err(usage(format!("{arg} at the end of {file} needs its value in the file"))),
@@ -1065,6 +1278,25 @@ pub fn option_lines(specs: &[OptSpec]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wildcards_match_file_names_only() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-cli-wild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["B.TTF", "a.ttf", "a.otf", ".hidden.ttf"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let at = |n: &str| format!("{}/{n}", dir.display());
+        assert_eq!(super::expand_wildcards(&at("*.ttf")).unwrap(), [at("B.TTF"), at("a.ttf")]);
+        assert_eq!(super::expand_wildcards(&at("?.otf")).unwrap(), [at("a.otf")]);
+        for unchanged in [at("*.woff"), at("a.ttf"), "re:A.*".to_string(), at("none/*.ttf")] {
+            assert_eq!(super::expand_wildcards(&unchanged).unwrap(), std::slice::from_ref(&unchanged));
+        }
+        assert!(super::matches_wildcard(&['a', '*', 'b', '*', 'c'], "axxbyybzc"));
+        assert!(!super::matches_wildcard(&['a', '*', 'b'], "abc"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
 
     const SPECS: &[OptSpec] = &[

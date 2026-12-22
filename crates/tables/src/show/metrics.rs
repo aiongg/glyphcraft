@@ -187,8 +187,11 @@ pub(super) fn kern(t: &mut Tree<'_>, k: &mut Kids, d: &[u8]) {
                 _ => k.extend(t.leaf("data", "note", format!("format {format} is not expanded"))),
             }
         }));
-        at = start.saturating_add(length as usize);
-        length as usize >= header
+        // The 16-bit length of 10,921 pairs or more wraps around: the pair count gives the size.
+        let pairs = if !apple && format == 0 { count(d, start.saturating_add(6), Ty::U16).saturating_mul(6).saturating_add(14) } else { 0 };
+        let length = (length as usize).max(pairs);
+        at = start.saturating_add(length);
+        length >= header
     });
 }
 

@@ -119,7 +119,10 @@ root of `ttFont` or `designspace`, a property list that is a `.glyphs` file, a d
   derived name: a new extension for a format change (`Font.otf` → `Font.ttf`), otherwise a
   dot-separated suffix naming the operation (`Font.subset.ttf`, `Font.instance.ttf`).
 - The input is never overwritten unless `--in-place` is given. In-place writes are atomic: the result is
-  written to a temporary file in the same directory and renamed.
+  written to a temporary file in the same directory and renamed. The other files a run reads (the UFOs of
+  a designspace, lists, donors) are not overwritten either.
+- Several inputs whose outputs would be one file (`a/Font.ttf b/Font.ttf --output-dir out`) are a usage
+  error, and nothing is written.
 - Existing outputs are replaced. `--no-clobber` makes that an error. No numbered alternative names.
 - `--name-by postscript-name` names compiled or extracted fonts `<PostScript name>.<ext>` (the makeotf
   and `tx -A` convention) instead of after the input file.
@@ -127,7 +130,8 @@ root of `ttFont` or `designspace`, a property list that is a `.glyphs` file, a d
 ### Standard input and output (`cli.global.stdinStdout`)
 
 `-` as an input reads one font, XML dump or feature file from standard input. Directory formats cannot
-be piped. A run with `-o -` prints its messages on standard error. A binary result is never written to a terminal: if standard output is a terminal and `-o -`
+be piped. Standard input has no name to call an output after, so a run that writes a font from it needs
+`-o`, and `--in-place` is refused. A run with `-o -` prints its messages on standard error. A binary result is never written to a terminal: if standard output is a terminal and `-o -`
 was asked for, the run stops with a usage error. This allows pipelines such as
 
 ```
@@ -151,7 +155,9 @@ exit status is then 5.
 
 `result` is the return value of the engine command and is documented with that command; the subcommands
 that print the command's own object print those keys beside `input`, `ok`, `outputs`, `warnings` and
-`errors`. An input that fails gives an object with `ok` false and the message in `errors`, after the
+`errors`. `warnings` and `errors` are lists of messages also where the command counts them (`features
+lint`). `ok` says that the input was worked through: findings of `check` and `features lint` leave it
+true and set the exit status. An input that fails gives an object with `ok` false and the message in `errors`, after the
 others'.
 Nothing else is written to standard output in this mode.
 
@@ -184,7 +190,8 @@ glyphcraft-cli: warning: Font.ttf: no 'GPOS' table
 `--trace FILE` writes them as Chrome trace events. An error is followed by the causes it does not
 name, one `caused by` line each. These options, with `-j`/`--jobs`, `--dry-run`, `--no-clobber`,
 `--options`, `--save-options`, `--layer`, `--backtrace` and
-`-V`/`--version`, belong to every subcommand and may also come before its name; an option of the
+`-V`/`--version`, belong to every subcommand that can give what they ask for (its `--help` lists them;
+the others refuse them) and may also come before its name; an option of the
 subcommand's own with the same long name takes precedence (`dump --version`).
 
 ### Reproducible output (`cli.global.determinism`, `.timestamp`)
@@ -213,7 +220,7 @@ place for the subcommands without an option of their own.
 `false`, a list an array; relative paths are relative to the file), for `compile` also a makeotf project
 (`.fpr`), and any other file as a response file. The options of a TOML or project file come before
 the line's, which override them. `--save-options FILE` writes the options that differ from their
-defaults.
+defaults, for `compile` in the order given.
 
 `--layer NAME|default|processed` reads another glyph layer of a UFO, for the subcommands that open one as
 a document. `docs/cli-options.md` › Shared behaviours lists what each subcommand gives.
@@ -222,7 +229,10 @@ a document. `docs/cli-options.md` › Shared behaviours lists what each subcomma
 
 - **Collections** (`cli.global.faceSelection`): `--face N`, `--face PostScriptName`, `--face all`.
 - **Glyph lists** (`cli.global.glyphSelector`): names, `gid` numbers, `/CID`, `U+XXXX`, ranges with
-  `..` (or `-` between two numbers), `re:` patterns, `*`; file variants read the same items.
+  `..` (or `-` between two numbers, CIDs or code points), `re:` patterns, `*`; file variants read the same
+  items, with `#` comments. One reader serves every command (`crates/engine/src/cmd/glyph_selector.rs`). A
+  glyph's name as written wins over any other reading. An item the font has no glyph for is refused, or
+  warned about and left out where the reference tool does that (`autohint`, `stems`, `check`).
 - **Locations** (`cli.global.locationSyntax`): `wght=600 wdth=85`; ranges `wght=400:700`; `opsz=drop`.
 - **Table tags** (`cli.global.tableTags`): padded to four characters; file-name-safe form for extraction.
 - **Lists** (`cli.global.listValues`): `--opt=a,b`; `--opt=+c,-a` edits the default; `*`; empty.
@@ -307,9 +317,11 @@ the name fontmake gives it.
   the pair, else zero. The lookups, features, glyph classes, mark sets, caret counts and the set of anchors must
   agree.
 - `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
-  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
+  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`. Under
+  `rvrn` alone their lookups go first; the lookup indices in a `JSTF` table then move with the lookups, which fontTools
+  leaves out.
 - `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
-  `<designspace>-VF.ttf`.
+  `<designspace>-VF.ttf`, or `.otf` for CFF masters.
 - Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
   the default location, TrueType mixed with CFF masters, CID-keyed CFF or `CFF2` masters, `seac` glyphs, `GPOS` or
   `GDEF` tables that cannot be merged, and `GSUB`, `BASE` or version 1 `COLR` tables that differ between full
@@ -333,8 +345,9 @@ without instances builds its first master. `--instances=NAME,...` builds only th
 names; a value holding a regular expression character is an expression matched in full against each
 exported instance's name and its family and style name, as fontmake's `-i`.
 `--masters-as-instances` adds one font per master. An instance away from the masters is built from the
-font interpolated at it; one that cannot be interpolated is listed as skipped, and a source that
-builds nothing fails. `--output-layout by-format` writes into fontmake's folders: `master_ttf` or
+font interpolated at it. One whose glyphs have incompatible layers stops the build, naming the glyph;
+with `--skip-incompatible` it is listed as skipped, as is one that cannot be interpolated for another
+reason. A source that builds nothing fails. `--output-layout by-format` writes into fontmake's folders: `master_ttf` or
 `master_otf` for a font built from its first master, `instance_ttf` or `instance_otf` for instances
 and masters built as instances, `variable_ttf` or `variable_otf` for variable fonts. Overlapping contours are merged unless
 `--keep-overlaps` is given; a glyph whose overlaps cannot be removed keeps them, with a warning
@@ -393,8 +406,8 @@ is written. The argument after the option is its folder only when it is not an o
 not end in a source extension.
 
 **Looking inside a build.** `--plan` answers questions such as "what will the glyph order be" or "what
-feature code is actually compiled" without building (`font.compilePlan`). `--tables GSUB,GPOS` builds
-just those tables for inspection. `--emit-debug` keeps every intermediate file.
+feature code is actually compiled" without building (`font.compilePlan`). `--tables GSUB,GPOS`
+also writes those tables of each static or variable font as raw files. `--emit-debug` keeps every intermediate file.
 
 Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `autohint.ps.run` or
 `autohint.tt.run`. The pipeline stages are specified in `docs/spec/40-compile.md`.
@@ -668,7 +681,10 @@ The graphical spot views (`CFF_=6/7/8`, `glyf=6/7/8`, `cmap=9/10`, `GPOS=8`, `GS
 em, the hint dictionaries (zones, stems, blue scale), and for CID fonts the registry-ordering-supplement
 and font-dict array. `@glyphs` lists each selected glyph: index, name or CID, encoding, advance, bounding
 box, and with `medium`/`long` detail the path in absolute coordinates with hints. Both work for CFF, CFF2,
-TrueType and Type 1 alike, as `tx -dump` does through its abstract font.
+TrueType and Type 1 alike, as `tx -dump` does through its abstract font. A CFF2 table stores no names or
+metrics, so `@font` takes them from `head`, `post` and `name`, and blended hint values print at the default
+location. A charset that names more glyphs than the font has is cut at the last glyph, and a CFF or CFF2 font
+without `maxp` has as many glyphs as charstrings.
 
 **Normalised dump.** `--normalize` is the `ttxn` idea: remove everything that can differ between two
 functionally equal fonts. Charstrings are written without subroutines; GSUB/GPOS are written as feature
@@ -748,7 +764,7 @@ glyphcraft-cli info INPUT... [--section NAME,...] [--json]
 ```
 
 The output is text, one block per input: the path, then each section with its fields indented
-under it. `--json` prints the engine result, a list of them for several inputs.
+under it. `--json` prints one object per input, on a line each when there are several.
 
 `info` answers "what is this file" without the reader needing to know table names. It never fails on a
 font that merely has problems: unreadable tables are reported in place and the rest is still printed.
@@ -1006,8 +1022,8 @@ Engine command: `font.listGlyphs`.
 Renames glyphs everywhere they are referenced: outline table, post or CFF names, and for sources also components, kerning, groups and feature code. Names come from a GOADB (source name to final name), a two-column map, the production-name rules, or pairs on the command line. Renaming two glyphs to the same name is an error.
 
 In a source's feature code the glyph names are rewritten by their tokens: class members, range ends, rules, `markClass` and
-GDEF statements. A range whose new ends no longer stand for the same glyphs is written out. Comments, tags, lookup names and
-`$` tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
+GDEF statements, and the glyph of a `${glyph:…}` token. A range whose new ends no longer stand for the same glyphs is written
+out. Automatic entries are rewritten too. Comments, tags, lookup names and predicate tokens stay, and `stillUsed` lists the places that may still use an old name. Included feature files are not read.
 
 ```
 glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
@@ -1053,6 +1069,9 @@ What moves with the glyphs of a compiled font, beyond outlines, metrics, `cmap` 
   subtables in glyph order, split where they would overlap; composite bitmaps name their new components.
 - `MATH`, `BASE`, `JSTF`, `VARC`, and `kern`: the OpenType table (formats 0 and 2) and the Apple one (0 to 3).
 
+Every `cmap` format is rewritten, 8 and 10 included, where reorderGlyphs keeps the bytes of the formats
+it does not decode.
+
 A font with `morx`, `mort`, `kerx`, `just`, `Zapf`, `bloc`, `TSI0`, `TSI1` or another table known to index
 glyphs is refused, and nothing is written.
 
@@ -1061,8 +1080,11 @@ glyphs is refused, and nothing is written.
 Reports glyph metrics computed from the outlines: per glyph the identity, advance width and exact bounding box, optionally side bearings, the font-wide bounding box with the glyphs that set each edge, the kerning pair list, and shape statistics (area, centre of mass, slant). It can also write an AFM file.
 
 ```
-glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR]
+glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR] [--json]
 ```
+
+`--format json` prints an indented document per font, `--json` one line per font; both hold exact values
+whatever `--precision` says.
 
 Bounding boxes are computed from the curves themselves, not from control points, so they are exact; the
 values stored in `head`, `hhea` or the CFF Top DICT are not consulted (comparing the two is a `check`).
@@ -1098,6 +1120,7 @@ Rewrites a font or source in another format while keeping its content: between o
 
 ```
 glyphcraft-cli convert INPUT... --to FORMAT [-o PATH | --output-dir DIR] [options]
+glyphcraft-cli convert IN OUT | IN -o OUT
 ```
 
 **Scope.** `convert` never changes what the font *is*: the glyph set, metrics, layout behaviour and names
@@ -1333,7 +1356,7 @@ tables this way keeps the same glyphs as pyftsubset.
 - In an `SVG ` document, an element stays when a kept glyph names it in `stroke`, `mask`, `filter`, a
   marker property or a plain `href` too. pyftsubset follows `xlink:href`, `fill` and `clip-path`.
 
-A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
+A kept `cmap` subtable of format 2 keeps its format; one of format 8 or 10 is written as format 12.
 
 **Apple layout tables.** `ankr`, `lcar` and `opbd` keep the records of the kept glyphs, and go when none
 is left. `bsln` and `prop` take the value most kept glyphs have as their default and list the others; a
@@ -1531,7 +1554,7 @@ interpolated: outlines, components, anchors, metrics, kerning, font info and lib
 instances are written as UFOs to the paths recorded in the designspace, rounded, PostScript-autohinted and
 normalised; overlap removal is opt-in. `--to ttf|otf` compiles them in the same run, which is `compile
 --instances`. Glyphs whose masters are not compatible are skipped with a warning, or stop the run with
-`--strict`.
+`--strict`. A compiled instance in which another glyph draws such a glyph as a component is refused.
 
 **Layout only.** `--layout-only` reads only the designspace (not its UFOs), or a `.glyphs` or `.glyphspackage` source, and the compiled masters. A designspace source names its master font or TTX file, or `--master-finder` turns the source's file name into the master's (`{fullname}`, `{dirname}`, `{basename}`, `{stem}`, `{ext}`; default `master_ttf_interpolatable/{stem}.ttf`, relative to the source's folder). For a `.glyphs` source the file names are those glyphsLib gives the master UFOs when fontmake builds its designspace: `master_ufo/` beside the source, the master's `UFO Filename` parameter, else `Family-Master.ufo` with the spaces taken out. The result is the base master with its `GPOS` interpolated at the location, as fontTools' `varLib.interpolate_layout` makes it; `GDEF`, `GSUB` and every other table stay the base master's. Masters whose `GPOS` tables differ in structure are refused.
 
@@ -1744,7 +1767,11 @@ its compiled font move alike. A component takes own ∘ component ∘ base⁻¹:
 transformed base is transformed once. Anchors, layer guides and annotations move, and advances follow
 `--widths`. PostScript hints stay under a shift or a positive axis scale and are removed otherwise;
 TrueType instructions are removed. Kerning scales, and master guides move, only when the whole font is
-transformed. Master metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
+transformed. A guide's thickness and markers scale with it. Where the widths do not follow the matrix, a
+master's guide that counts from the right sidebearing or the middle of the width has one place only when
+those move alike in all glyphs; otherwise it is placed as for a width of 0, with a warning. Master
+metrics, zones and stems stay. Locked glyphs are left as they are and listed in the result's `skipped`; a glyph
+table still renames them.
 `--fd`, `--exclude-fd` and `--to` apply to compiled fonts only. A component left sheared over its base
 cannot be saved to `.glyphs`.
 
@@ -1768,7 +1795,7 @@ Engine command: `font.transform`.
 
 ### `optimize`
 
-Re-encodes parts of an existing binary font more compactly, or more simply for speed, without changing how it renders or shapes: CFF subroutines and operator forms, CFF default and nominal widths, class-kerning subtable layout, shared variation-store data, gvar delta optimisation, implied on-curve points and table order. Without options it applies every lossless size optimisation.
+Re-encodes parts of an existing binary font more compactly, or more simply for speed, without changing how it renders or shapes: CFF subroutines and operator forms, CFF default and nominal widths, class-kerning subtable layout, shared variation-store data, gvar delta optimisation, implied on-curve points and table order. Without options it applies every lossless size optimisation; `--no-STEP` (`--no-subroutinize`, `--no-varstore`) leaves one out.
 
 ```
 glyphcraft-cli optimize FONT... [--for size|speed] [--subroutinize | --desubroutinize] [--cff-widths] [--charstrings specialize|generalize] [--gpos-compaction N] [--varstore] [--gvar-iup] [options] [-o OUT]
@@ -2020,7 +2047,8 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
   metrics, code points and glyph properties; for the other parts, each field with both values.
 - Every change has an id. `merge` applies the chosen ids from OTHER to BASE and writes BASE's
   format. A change whose place in BASE no longer matches what `diff` saw refuses the whole merge.
-  The merge is two-way: there is no common ancestor.
+  The merge is two-way: there is no common ancestor. BASE changes only with `--in-place`, OTHER never;
+  a designspace is refused where its UFOs would replace theirs.
 - Exit status of `diff`: 1 when the sources differ.
 
 Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`.
@@ -2057,8 +2085,10 @@ then removes the subroutines nothing calls any more, as fontTools does, unless
 refused: CFF outlines have no components. Every other table, `head`, `hhea` and `hmtx` included,
 keeps its bytes.
 
-Several inputs of `direction`, `extremes` and `round` are worked on at once, `-j` workers, and their
-results are printed in the order the inputs were given.
+Several inputs are worked on at once, `-j` workers, and their results are printed in the order the
+inputs were given; one that fails does not stop the others (exit status 5). Two runs are done whole or
+not at all: `to-quadratic --interpolatable`, and `decompose` with a folder. An option of another action
+is refused. `--min-area` is for compiled fonts and refused on a source.
 
 | Action | Engine command | Editor counterpart |
 |---|---|---|
@@ -2144,6 +2174,9 @@ Engine command: `outlines.roundCoordinates`.
 
 Converts cubic curves to quadratic splines within an error bound, in sources (UFO in place or to a new UFO) or in a font. With --interpolatable several masters are converted together so that every master gets the same number of points per segment.
 
+- With `--interpolatable` a glyph whose masters have different contours or nodes fails the run, which names every such glyph; `--ignore-errors` leaves those glyphs as they are. Masters in which the glyph has no contours do not count.
+- A UFO of which every glyph was converted says so in its `lib`, under the key cu2qu uses (`com.github.googlei18n.cu2qu.curve_type`). When all inputs say so they are copied: their curves are not converted and their contours not reversed a second time. `outlines to-cubic` removes the key.
+
 ```
 glyphcraft-cli outlines to-quadratic INPUT... [--max-error EM] [--mixed] [--interpolatable] [--keep-direction] [-o OUT | --output-dir DIR]
 ```
@@ -2191,6 +2224,10 @@ Replaces contours of TrueType glyphs with component references. With a reference
 glyphcraft-cli outlines componentize FONT.ttf [--reference UFO | --detect] [-o OUT]
 ```
 
+Of a GOADB, given or found, only the two name columns are read. A line without two names, and one that gives a
+source or final name again, is left out with a warning, as ttfcomponentizer does; the other commands that take a
+GOADB refuse such a file.
+
 Engine command: `outlines.componentize`.
 
 | Reference tool | Reference option | Ours | Note |
@@ -2209,6 +2246,9 @@ glyphcraft-cli outlines decompose INPUT... [--nested-only] [--transformed-only] 
 ```
 
 Engine command: `outlines.decompose`.
+
+In a source, a locked glyph or a locked component stays as it is and is listed in the result's `skipped`, a
+component with its layer and its index in the result. Neither needs `--ignore-errors`.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2241,8 +2281,9 @@ observed (open question 5).
 explicitly. `-o` takes as many paths as there are inputs. `--report-only` cannot be combined with
 `--allow-changes`.
 
-**Global data.** Results depend on the font's alignment zones and standard stems. Without them the run
-stops unless `--no-zones-stems`. `stems` produces the reports from which to choose them.
+**Global data.** Results depend on the font's alignment zones and standard stems. A font without them is
+hinted all the same, with a warning, so `--no-zones-stems` changes nothing. `stems` produces the reports
+from which to choose them.
 
 **fontinfo overrides.** A file with `begin FDDict NAME … end FDDict NAME` blocks (zone pairs such as
 `BaselineYCoord`/`BaselineOvershoot`, `CapHeight`/`CapOvershoot`, `LcHeight`/`LcOvershoot`, the stem
@@ -2260,9 +2301,15 @@ CFF2 variable font can be hinted directly; stems whose order changes between mas
 
 **TrueType.** With `--tt-options` or `--tt-control`, or when the first input is a compiled TrueType
 font, the TrueType autohinter runs: `autohint.tt.run` on a source, `autohint.tt.runFont` on a compiled
-font. The options of the PostScript autohinter are refused then. A compiled static font is hinted on
+font. The options of the PostScript autohinter are refused then. On a source, every hint master is hinted (the main
+master and, with a discrete axis, one of each other value), and a layer that has TrueType
+instructions is skipped unless `--all`. A compiled static font is hinted on
 its own points and keeps its other tables; every glyph selected is hinted again, whatever `--all` says.
 A variable TrueType font is refused, except with `--report-only`.
+
+`--layer` and `--write-layer` name layers of a UFO and are refused when an input is a compiled font.
+Two inputs whose outputs would be one file, and an output that is another input, are refused before
+anything is written; so they are in `stems`, `dehint`, `outlines` and `check outlines --fix`.
 
 Engine commands: `autohint.ps.run`, `autohint.ps.runFont`, `autohint.ps.listFdDicts`, `autohint.tt.run`,
 `autohint.tt.runFont` (defined with the hinting inventories).
@@ -2345,8 +2392,8 @@ For rehinting, run `dehint` and then `autohint`, or simply `autohint --all`, whi
 hints glyph by glyph.
 
 Engine command: `hints.remove`, for compiled fonts and sources. From a source it removes the
-PostScript hints of every layer and the TrueType instructions of the main master; zones, stems and
-font-wide TrueType data stay.
+PostScript hints of every layer and the TrueType instructions of the main master and, with a discrete
+axis, of the hint master of each other value; zones, stems and font-wide TrueType data stay.
 
 | Reference tool | Reference option | Ours | Note |
 |---|---|---|---|
@@ -2360,7 +2407,7 @@ font-wide TrueType data stay.
 Runs the quality checks of a profile on sources or binary fonts and prints the findings; several files or a folder are also checked as a family. Three action words give the classic single-purpose audits with the option sets of their reference tools: outlines, family and interpolation. Nothing is changed unless --fix is given. Exit status 1 when a finding reaches the --fail-on severity.
 
 ```
-glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [options]
+glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--fix] [--report PATH] [--settings-dir DIR] [options]
 ```
 
 The check registry, the profiles, the result document and the repairs are specified in
@@ -2372,6 +2419,11 @@ saved over itself or to `-o`, or font files, each written beside itself as `NAME
 printed and the exit status describe what the repair left. `--set NAME=VALUE` without a dot gives a project
 value for the run (`vendorId`, `fsType`, `allowedTables`…). `--report` uses `audit.export`; `--list`, `--describe` and `--profiles` dispatch `audit.list`,
 `audit.describe` and `audit.profile.list`.
+
+A run depends on nothing installed on the machine unless `--settings-dir DIR` names a settings folder. It then has
+that folder's check modules that are turned on, under the engine's limits, and its audit profiles and default
+profile. Nothing else is read from the folder and nothing is written to it: a module never turned on stays off and
+is named in a warning. A folder that is not there is an input error (exit 3).
 
 Text output lists findings sorted by severity, then group, check, glyph order and master, and ends with
 counts per severity. `-q` prints nothing.
@@ -2483,7 +2535,7 @@ Engine commands: `audit.compareFamily`, and for the four reports `audit.report.m
 | comparefamily | `-rp` | --panose |  |
 | comparefamily | `-rf` | --layout |  |
 | comparefamily | `-nohints` | --no-hints |  |
-| comparefamily | `-l` | --log-file |  |
+| comparefamily | `-l` | -l / --log-output |  |
 | comparefamily | `-st` | --single |  |
 | comparefamily | `-ft` | --family |  |
 | comparefamily | `-u / -h` | -h / --help |  |
@@ -2518,7 +2570,7 @@ Engine command: `audit.checkInterpolation`.
 | varLib.interpolatable | `--tolerance` | --tolerance |  |
 | varLib.interpolatable | `--kinkiness` | --kinkiness |  |
 | varLib.interpolatable | `--json` | --json |  |
-| varLib.interpolatable | `--pdf / --html` | --report PATH | findings as a report; the illustrated side-by-side pages of the reference are not designed yet |
+| varLib.interpolatable | `--pdf / --html` | --pdf / --html | each glyph with problems drawn on both masters and halfway between |
 | varLib.interpolatable | `--quiet` | -q (exit status only) |  |
 | varLib.interpolatable | `--output` | -o |  |
 | varLib.interpolatable | `--ignore-missing` | --ignore-missing |  |
@@ -3056,7 +3108,8 @@ glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...
 ```
 
 A script file holds one step per line: `ID {JSON}` runs an engine command on the open document, and a
-complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own. The run stops at the first
+complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own, with the common options of the
+run and its own; those of one line do not reach the next, and `-o -` is refused. The run stops at the first
 failing step (exit status 5 when earlier steps succeeded) unless `--keep-going` is given.
 
 `--in` may be repeated: every file opens, and the steps run on the last one; `document.activate`
@@ -3398,7 +3451,8 @@ before implementation.
    **Answered:** recorded in `21-qa.md` § 6; the illustrated report stays out of M12 (`21-qa.md` question 10).
 10. **Adobe CMap resources.** makeotf finds default CMap files in its installed shared data. Decide
     whether GlyphCraft bundles the cmap-resources files or requires `--cmap-*` paths.
-   **Answer (`docs/plans/M12.md` § 7, question 6):** CMap files given by path in M12; whether data is bundled is decided with M7's ROS row.
+   **Answered:** CMap files are given by path (`docs/plans/M12.md` § 7, question 6); Adobe's data is not
+   bundled (the owner, 2026-12-22).
 11. **Type 1 output.** PFA/PFB writing is kept for parity with `tx` and `mergefonts` workflows. Decide
     whether it is in scope for 1.0 or reading alone suffices.
    **Answer (`docs/plans/M12.md` § 7, question 5):** Type 1 is read, never written.

@@ -166,14 +166,15 @@ pub(crate) fn erase_open_corners(glyphs: &mut [ResolvedGlyph], loops: bool, eras
     Ok(())
 }
 
-/// Does a component's 2×2 transform hold a value that `glyf` cannot store?
-pub(crate) fn overflows(c: &ResolvedComponent) -> bool {
-    c.transform.as_coeffs().iter().take(4).any(|v| !(-2.0..=2.0).contains(v))
+/// Is a component one that `glyf` cannot store: reversed, or with a value in its 2×2 transform that
+/// is out of range?
+pub(crate) fn unstorable(c: &ResolvedComponent) -> bool {
+    c.reversed || c.transform.as_coeffs().iter().take(4).any(|v| !(-2.0..=2.0).contains(v))
 }
 
 /// Should `g` be decomposed for `flavour`?
 pub fn must_decompose(g: &ResolvedGlyph, flavour: Flavour) -> bool {
-    !g.components.is_empty() && (flavour == Flavour::Cff || !g.contours.is_empty() || g.components.iter().any(overflows))
+    !g.components.is_empty() && (flavour == Flavour::Cff || !g.contours.is_empty() || g.components.iter().any(unstorable))
 }
 
 /// Prepares every glyph of the final order.
@@ -207,6 +208,7 @@ pub(crate) fn prepare_filtered(
                     &index,
                     i,
                     None,
+                    false,
                     0,
                     &mut Walk { out: &mut out, budget: &mut budget, expansion: &mut expansion, name: &g.name },
                 )?;
@@ -290,8 +292,8 @@ pub(crate) fn decomposed(
     let too_large = || CompileError::from(ModelError::OutlineTooLarge(g.name.clone()));
     let mut out = g.contours.clone();
     let mut budget = MAX_OUTLINE_ELEMENTS.checked_sub(out.iter().map(|c| c.elements().len()).sum()).ok_or_else(too_large)?;
-    let mut frontier: VecDeque<(&str, Affine)> = g.components.iter().map(|c| (c.base.as_str(), c.transform)).collect();
-    while let Some((base, affine)) = frontier.pop_front() {
+    let mut frontier: VecDeque<(&str, Affine, bool)> = g.components.iter().map(|c| (c.base.as_str(), c.transform, c.reversed)).collect();
+    while let Some((base, affine, reversed)) = frontier.pop_front() {
         budget = budget.checked_sub(1).ok_or_else(too_large)?;
         // Charged to the font as well: a shared tree of composites without contours costs
         // every glyph that uses it a visit per path through it.
@@ -302,15 +304,15 @@ pub(crate) fn decomposed(
             for c in decomposed(glyphs, index, decompose, j, depth + 1, memo, expansion)? {
                 budget = budget.checked_sub(c.elements().len()).ok_or_else(too_large)?;
                 expansion.take(c.elements().len(), &g.name)?;
-                out.push(transformed(&c, affine));
+                out.push(transformed(&c, affine, reversed));
             }
         } else {
             for c in &r.contours {
                 budget = budget.checked_sub(c.elements().len()).ok_or_else(too_large)?;
                 expansion.take(c.elements().len(), &g.name)?;
-                out.push(transformed(c, affine));
+                out.push(transformed(c, affine, reversed));
             }
-            frontier.extend(r.components.iter().map(|c| (c.base.as_str(), affine * c.transform)));
+            frontier.extend(r.components.iter().map(|c| (c.base.as_str(), affine * c.transform, reversed != c.reversed)));
         }
     }
     memo.insert(i, out.clone());
@@ -410,12 +412,13 @@ struct Walk<'a> {
 /// placed by its transform within `t`, all in single precision: the reference's UFO reader
 /// reads coordinates and transforms as `f32` and combines them before placing a point, so a
 /// component's point can land a hundredth away from where double precision puts it once the
-/// charstring keeps two decimals.
+/// charstring keeps two decimals. `reversed` turns the contours round.
 fn decomposed_single(
     glyphs: &[ResolvedGlyph],
     index: &HashMap<&str, usize>,
     i: usize,
     t: Option<SingleTransform>,
+    reversed: bool,
     depth: usize,
     walk: &mut Walk,
 ) -> Result<(), CompileError> {
@@ -433,7 +436,8 @@ fn decomposed_single(
         if depth > 0 {
             walk.expansion.take(c.elements().len(), walk.name)?;
         }
-        walk.out.push(single_contour(c, t).ok_or_else(out_of_range)?);
+        let placed = single_contour(c, t).ok_or_else(out_of_range)?;
+        walk.out.push(if reversed { placed.reverse_subpaths() } else { placed });
     }
     for c in &g.components {
         *walk.budget = walk.budget.checked_sub(1).ok_or_else(too_large)?;
@@ -445,7 +449,7 @@ fn decomposed_single(
         if placed.is_some_and(|p| !p.is_finite()) {
             return Err(out_of_range());
         }
-        decomposed_single(glyphs, index, j, placed, depth + 1, walk)?;
+        decomposed_single(glyphs, index, j, placed, reversed != c.reversed, depth + 1, walk)?;
     }
     Ok(())
 }

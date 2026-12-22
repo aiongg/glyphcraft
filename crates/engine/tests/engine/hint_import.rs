@@ -114,6 +114,20 @@ fn removing_only_the_glyph_programs_keeps_the_tables() {
     assert!(h_program(&bytes).is_empty());
 }
 
+/// The program a locked glyph keeps needs the control value program, so only a call that leaves that alone skips it.
+#[test]
+fn a_locked_glyph_keeps_its_program_and_the_tables_it_needs() {
+    let mut s = opened_session("locked");
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["H"], "locked": true}));
+    let before = s.doc().unwrap().font.clone();
+    let e = s.execute("hint.tt.removeImportedHinting", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("locked"), "{e}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    let r = run(&mut s, "hint.tt.removeImportedHinting", json!({"controlValueProgram": false}));
+    assert_eq!(r["skipped"], json!([{"glyph": "H", "reason": "the glyph is locked"}]));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}
+
 #[test]
 fn bad_parameters_are_refused_and_change_nothing() {
     let mut s = opened_session("refused");

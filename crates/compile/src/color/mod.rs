@@ -23,6 +23,7 @@
 pub mod cbdt;
 pub mod colr;
 pub mod cpal;
+mod crop;
 pub mod sbix;
 pub mod svg;
 pub mod variable;
@@ -437,7 +438,7 @@ fn draw_shapes(
                 if !transform.as_coeffs().iter().all(|v| v.is_finite()) {
                     return Err("a component transform is not a number".to_string());
                 }
-                out.components.push(ResolvedComponent { base: c.glyph.clone(), transform });
+                out.components.push(ResolvedComponent { base: c.glyph.clone(), transform, reversed: c.is_reversed() });
             }
             Shape::Image(_) | Shape::Raw(_) => {}
         }
@@ -1184,6 +1185,56 @@ mod tests {
     }
 
     #[test]
+    fn a_repeating_gradient_repeats_over_0_to_1_wherever_its_stops_are() {
+        // The stops of A's gradient at 0.25 and 0.75, as the reader of the table gives them: it
+        // moves a line that starts or ends elsewhere to 0 and 1.
+        let stops = |extend: Extend| {
+            let mut f = full_colour_font();
+            let mut a = f.glyph_mut("A").unwrap();
+            let Some(Shape::Path(p)) = a.layers.last_mut().unwrap().shapes.first_mut() else { panic!("a path") };
+            let g = p.info.attrs.gradient.as_mut().unwrap();
+            g.extend = extend;
+            g.stops[0].offset = 0.25;
+            g.stops[1].offset = 0.75;
+            drop(a);
+            let out = compile(&f, &f.default_target().unwrap(), Flavour::TrueType, &Options::default()).unwrap();
+            let font = FontRef::new(&out.bytes).unwrap();
+            let a = GlyphId::new(u32::from(gid(&out, "A")));
+            let glyph = font.color_glyphs().get_with_format(a, ColorGlyphFormat::ColrV1).unwrap();
+            let mut log = PaintLog { names: &out.glyph_order, events: Vec::new() };
+            glyph.paint(LocationRef::default(), &mut log).unwrap();
+            let linear = log.events.iter().find(|e| e.starts_with("linear")).unwrap();
+            linear.split_once('[').map(|(_, stops)| format!("[{stops}")).unwrap()
+        };
+        assert_eq!(stops(Extend::Pad), "[0 0 1, 1 1 0.5]");
+        for extend in [Extend::Repeat, Extend::Reflect] {
+            assert_eq!(stops(extend), "[0 0 1, 0.25 0 1, 0.75 1 0.5, 1 1 0.5]", "{extend:?}");
+        }
+
+        // A variable font whose stops reach 0 and 1 at one master only: both get the added stops.
+        let mut f = variable_colour_font();
+        let mut a = f.glyph_mut("A").unwrap();
+        for (k, from, to) in [(0, 0.0, 1.0), (1, 0.25, 0.75)] {
+            let Shape::Path(p) = &mut a.layers[k].shapes[0] else { panic!("a path") };
+            let g = p.info.attrs.gradient.as_mut().unwrap();
+            g.extend = Extend::Repeat;
+            g.stops[0].offset = from;
+            g.stops[1].offset = to;
+        }
+        drop(a);
+        let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        let out = &var.compiled;
+        let font = FontRef::new(&out.bytes).unwrap();
+        for (at, want) in [(0.0, "[0 2 1, 0 2 1, 1 3 1, 1 3 1]"), (1.0, "[0 2 1, 0.25 2 1, 0.75 3 1, 1 3 1]")] {
+            let coords = [skrifa::instance::NormalizedCoord::from_f32(at)];
+            let glyph = font.color_glyphs().get_with_format(GlyphId::new(u32::from(gid(out, "A"))), ColorGlyphFormat::ColrV1).unwrap();
+            let mut log = PaintLog { names: &out.glyph_order, events: Vec::new() };
+            glyph.paint(LocationRef::new(&coords), &mut log).unwrap();
+            assert!(log.events.iter().any(|e| e.starts_with("linear") && e.ends_with(want)), "{:?} {:?}", log.events, out.warnings);
+        }
+    }
+
+    #[test]
     fn an_instance_between_masters_exports_its_interpolated_colour_layers() {
         let mut f = variable_colour_font();
         Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![550.0], ..Default::default() });
@@ -1200,6 +1251,51 @@ mod tests {
         let b = metrics.bounds(GlyphId::new(u32::from(gid(&out, "B.color0")))).unwrap();
         assert_eq!((b.x_min, b.y_min, b.x_max, b.y_max), (100.0, 100.0, 400.0, 400.0));
         assert_eq!(colr_records_any(&out), [("B".to_string(), vec![("B.color0".to_string(), 0)])]);
+    }
+
+    #[test]
+    fn an_instance_takes_the_colour_layers_of_its_value_of_a_discrete_axis() {
+        // The upright masters of [`variable_colour_font`], and italic ones at 1 on a discrete axis
+        // whose palette layers use the other colour.
+        let mut f = variable_colour_font();
+        Arc::make_mut(&mut f.axes).push(glyphcraft_model::Axis {
+            name: "Italic".into(),
+            tag: "ital".into(),
+            values: vec![0.0, 1.0],
+            ..Default::default()
+        });
+        let italic = |id: &str| if id == "m01" { "m03" } else { "m04" };
+        let masters = Arc::make_mut(&mut f.masters);
+        let mut added: Vec<Master> = masters.clone();
+        masters.iter_mut().for_each(|m| m.location.push(0.0));
+        for m in &mut added {
+            m.location.push(1.0);
+            m.id = italic(&m.id).into();
+            m.name.push_str(" Italic");
+        }
+        masters.extend(added);
+        for i in 0..f.glyphs.len() {
+            let mut g = f.glyphs.get_mut_at(i).unwrap();
+            let mut layers = g.layers.clone();
+            for l in &mut layers {
+                let master = italic(&l.master).to_string();
+                if l.is_master_layer() {
+                    l.id.clone_from(&master);
+                } else {
+                    l.id.push_str("-italic");
+                    l.info.attrs = with_kind(&l.info.attrs, Some(ColorLayerKind::Palette(PaletteEntry::Index(1))));
+                }
+                l.master = master;
+            }
+            g.layers.extend(layers);
+        }
+        for (name, ital) in [("Medium", 0.0), ("Medium Italic", 1.0)] {
+            Arc::make_mut(&mut f.instances).push(Instance { name: name.into(), location: vec![550.0, ital], ..Default::default() });
+        }
+        for (instance, entry) in [(0, 0), (1, 1)] {
+            let out = compile(&f, &Target::Instance(instance), Flavour::TrueType, &Options::default()).unwrap();
+            assert_eq!(colr_records_any(&out), [("B".to_string(), vec![("B.color0".to_string(), entry)])], "{:?}", out.warnings);
+        }
     }
 
     #[test]

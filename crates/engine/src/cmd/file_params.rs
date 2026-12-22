@@ -169,15 +169,16 @@ mod tests {
             "true or a folder relative to the source's folder; each master file read from it is checked against the automation roots when opened",
         ),
         ("plugin.installFromFile", &["dataBase64"], "the file's bytes; `path` is the declared one"),
-        // Only a macro the session already lists in its Macros folder matches, and its file
+        // Only a file the session already lists in its Modules or Macros folder matches, and it
         // moves to the Removed folder beside it; a path naming anything else is refused.
-        ("pluginManager.remove", &["id"], "an installed module's id or a known macro's path or title"),
+        ("pluginManager.remove", &["id"], "an installed module's id, a known macro's path or title, or a listed file that failed to load"),
         // These run steps or open files the declarations cannot describe; a restricted MCP
         // server refuses them outright (its INDIRECT_COMMANDS).
         ("script.readText", &["macro"], "a macro's name, or a macro file checked against the automation roots when it is read"),
         ("script.run", &["macro"], "refused whenever file access is restricted"),
         ("script.runActionSet", &["set"], "refused whenever file access is restricted"),
         ("url.open", &["files", "path"], "refused whenever file access is restricted"),
+        ("url.show", &["files", "path"], "refused whenever file access is restricted"),
     ];
 
     fn not_a_path(id: &str, key: &str) -> bool {

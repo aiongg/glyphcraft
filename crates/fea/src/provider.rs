@@ -12,7 +12,7 @@
 //! also claimed for a script of our own ([`CLAIM_SCRIPT`]), which [`drop_claim`] takes out of the
 //! finished table.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use fea_rs::GlyphSet;
 use fea_rs::compile::{FeatureBuilder, FeatureKey as FeaKey, FeatureProvider, LookupId, PendingLookup};
@@ -29,6 +29,8 @@ use write_fonts_052::tables::layout::{
 use write_fonts_052::tables::variations::{RegionAxisCoordinates, VariationRegion};
 use write_fonts_052::types::F2Dot14;
 
+use crate::dialect::Dialect;
+use crate::overlap::{Block, Region};
 use crate::{Anchor, Condition, Diagnostic, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphId16, LookupFlags, Metric, Severity, Tag, Value};
 
 /// Most distinct mark filtering sets the generated lookups may use; the code's own sets and
@@ -183,13 +185,15 @@ fn condition_key(set: &ConditionSet) -> Vec<(u16, i16, i16)> {
 /// Adds the feature variations: one single-substitution lookup per distinct substitution list,
 /// at the front of the lookup list when the feature is `rvrn` alone (it runs before every other
 /// feature), and the records under every tag the variations name.
-fn add_feature_variations(builder: &mut FeatureBuilder, generated: &GeneratedLookups) {
+fn add_feature_variations(builder: &mut FeatureBuilder, generated: &GeneratedLookups, under: &HashMap<Tag, Tag>) {
     let mut tags: Vec<Tag> = generated.feature_variations.iter().map(|v| v.tag).collect();
     tags.sort();
     tags.dedup();
     let front = tags == [Tag::new(b"rvrn")];
     let mut lookups: BTreeMap<Vec<(GlyphId16, GlyphId16)>, LookupId> = BTreeMap::new();
     let mut conditions: Vec<(ConditionSet, Vec<LookupId>)> = Vec::with_capacity(generated.feature_variations.len());
+    // fea-rs keeps one entry for a condition set, so those with equal sets are one.
+    let mut places: HashMap<Vec<(u16, i16, i16)>, usize> = HashMap::new();
     for v in &generated.feature_variations {
         let mut subs = v.substitutions.clone();
         subs.sort();
@@ -211,11 +215,22 @@ fn add_feature_variations(builder: &mut FeatureBuilder, generated: &GeneratedLoo
             ids.push(id);
         }
         let set = condition_set(&v.conditions, &generated.axes);
-        // A record under several features comes as one entry per feature, side by side.
-        if conditions.last().is_some_and(|(last, last_ids)| *last == set && *last_ids == ids) {
-            continue;
+        // A record under several features comes as one entry per feature.
+        match places.get(&condition_key(&set)).and_then(|at| conditions.get_mut(*at)) {
+            Some((_, known)) => {
+                ids.retain(|id| !known.contains(id));
+                known.append(&mut ids);
+            }
+            None => {
+                places.insert(condition_key(&set), conditions.len());
+                conditions.push((set, ids));
+            }
         }
-        conditions.push((set, ids));
+    }
+    for tag in &mut tags {
+        if let Some(stand_in) = under.get(tag) {
+            *tag = *stand_in;
+        }
     }
     builder.add_feature_variations(tags, conditions);
 }
@@ -225,13 +240,195 @@ fn add_feature_variations(builder: &mut FeatureBuilder, generated: &GeneratedLoo
 /// code made go after.
 pub(crate) fn order_feature_variations(gsub: &mut Gsub, generated: &GeneratedLookups) {
     let Some(fv) = gsub.feature_variations.as_mut() else { return };
-    let order: Vec<Vec<(u16, i16, i16)>> =
-        generated.feature_variations.iter().map(|v| condition_key(&condition_set(&v.conditions, &generated.axes))).collect();
-    let rank = |r: &FeatureVariationRecord| {
-        let key = r.condition_set.as_ref().map(condition_key).unwrap_or_default();
-        order.iter().position(|k| *k == key).unwrap_or(usize::MAX)
+    sort_as_generated(&mut fv.feature_variation_records, generated);
+}
+
+fn sort_as_generated(records: &mut [FeatureVariationRecord], generated: &GeneratedLookups) {
+    let mut order: HashMap<Vec<(u16, i16, i16)>, usize> = HashMap::new();
+    for (n, v) in generated.feature_variations.iter().enumerate() {
+        order.entry(record_key(Some(&condition_set(&v.conditions, &generated.axes)))).or_insert(n);
+    }
+    records.sort_by_cached_key(|r| order.get(&record_key(r.condition_set.as_ref())).copied().unwrap_or(usize::MAX));
+}
+
+/// The conditions of a set whatever their order.
+fn record_key(set: Option<&ConditionSet>) -> Vec<(u16, i16, i16)> {
+    let mut key = set.map(condition_key).unwrap_or_default();
+    key.sort_unstable();
+    key
+}
+
+/// Joins the records of the code's `variation` blocks and those of the generated feature variations,
+/// whose features are under the tags of `under`. A shaper takes the first record that holds, so
+/// where one of each holds there has to be one with the lookups of both ([`with_pairs`]). The code's
+/// own records are overlaid first ([`overlay_code`]). An error when that is more than [`crate::MAX_FEATURE_VARIATIONS`].
+pub(crate) fn join_feature_variations(gsub: &mut Gsub, dialect: &Dialect, overlaid: &[Block], generated: &GeneratedLookups) -> Result<(), String> {
+    let under = &dialect.generated;
+    let features = &gsub.feature_list.feature_records;
+    let stand_ins: HashSet<Tag> = under.values().copied().collect();
+    let is_generated = |index: u16| features.get(usize::from(index)).is_some_and(|r| stand_ins.contains(&r.feature_tag));
+    let Some(fv) = gsub.feature_variations.as_mut() else { return Ok(()) };
+    let (mut code, mut made) = (Vec::new(), Vec::new());
+    for record in std::mem::take(&mut fv.feature_variation_records) {
+        let of = |want: bool| {
+            let mut record = record.clone();
+            if let Some(table) = record.feature_table_substitution.as_mut() {
+                table.substitutions.retain(|s| is_generated(s.feature_index) == want);
+            }
+            record
+        };
+        let count = |record: &FeatureVariationRecord| record.feature_table_substitution.as_ref().map_or(0, |t| t.substitutions.len());
+        let (theirs, ours) = (of(false), of(true));
+        // A record of the code that substitutes nothing still keeps later ones from applying.
+        if count(&ours) == 0 {
+            code.push(theirs);
+        } else {
+            if count(&theirs) > 0 {
+                code.push(theirs);
+            }
+            made.push(ours);
+        }
+    }
+    sort_as_generated(&mut made, generated);
+    overlay_code(&mut code, &gsub.feature_list, dialect, overlaid)?;
+    let conditions = code.len();
+    fv.feature_variation_records = with_pairs(code, made).ok_or_else(|| {
+        let tags = under.keys().map(Tag::to_string).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join("`, `");
+        format!(
+            "the generated substitutions of the feature `{tags}` under their conditions and the {conditions} conditions of the `variation` blocks \
+             need more than {} condition sets together",
+            crate::MAX_FEATURE_VARIATIONS
+        )
+    })?;
+    Ok(())
+}
+
+/// A record for each pair of `first` and `second` whose conditions can hold together, in the order
+/// of `first` and then `second`, then each kind alone; `None` when that could be more than
+/// [`crate::MAX_FEATURE_VARIATIONS`].
+fn with_pairs(first: Vec<FeatureVariationRecord>, second: Vec<FeatureVariationRecord>) -> Option<Vec<FeatureVariationRecord>> {
+    let total = first.len().saturating_mul(second.len()).saturating_add(first.len()).saturating_add(second.len());
+    if total > crate::MAX_FEATURE_VARIATIONS {
+        return None;
+    }
+    let mut out = Vec::new();
+    for one in &first {
+        out.extend(second.iter().filter_map(|other| both(one, other)));
+    }
+    out.extend(first);
+    out.extend(second);
+    // Behind a record with the same conditions a record never applies.
+    let mut seen = HashSet::new();
+    out.retain(|r| seen.insert(record_key(r.condition_set.as_ref())));
+    Some(out)
+}
+
+/// Makes the substitutions of the `overlaid` blocks apply together ([`crate::overlap`]), and beside
+/// those of other `variation` blocks, of which the first record that holds stays the one applied.
+pub(crate) fn overlay_code(
+    records: &mut Vec<FeatureVariationRecord>,
+    features: &FeatureList,
+    dialect: &Dialect,
+    overlaid: &[Block],
+) -> Result<(), String> {
+    if overlaid.is_empty() {
+        return Ok(());
+    }
+    let tag_of = |index: u16| {
+        let tag = features.feature_records.get(usize::from(index))?.feature_tag;
+        Some(dialect.own.get(&tag).copied().unwrap_or(tag))
     };
-    fv.feature_variation_records.sort_by_cached_key(rank);
+    let mut lowered: HashMap<&Region, HashSet<Tag>> = HashMap::new();
+    for block in overlaid {
+        for region in &block.regions {
+            lowered.entry(region).or_default().insert(block.feature);
+        }
+    }
+    let (mut ours, mut others) = (Vec::new(), Vec::new());
+    for record in std::mem::take(records) {
+        let tags = lowered.get(&crate::overlap::region(record.condition_set.as_ref()));
+        let of = |want: bool| {
+            let mut record = record.clone();
+            if let Some(table) = record.feature_table_substitution.as_mut() {
+                table.substitutions.retain(|s| tag_of(s.feature_index).zip(tags).is_some_and(|(tag, tags)| tags.contains(&tag)) == want);
+            }
+            record
+        };
+        let substitutes = |record: &FeatureVariationRecord| record.feature_table_substitution.as_ref().is_some_and(|t| !t.substitutions.is_empty());
+        let (own, rest) = (of(true), of(false));
+        // A record of other blocks that substitutes nothing still keeps later ones from applying.
+        let has_own = substitutes(&own);
+        if substitutes(&rest) || !has_own {
+            others.push(rest);
+        }
+        if has_own {
+            ours.push(own);
+        }
+    }
+    if ours.is_empty() {
+        *records = others;
+        return Ok(());
+    }
+    let tags: BTreeSet<String> = ours
+        .iter()
+        .filter_map(|r| r.feature_table_substitution.as_ref())
+        .flat_map(|t| &t.substitutions)
+        .filter_map(|s| tag_of(s.feature_index))
+        .map(|tag| tag.to_string())
+        .collect();
+    let refused = |why: String| {
+        let tags = tags.iter().cloned().collect::<Vec<_>>().join("`, `");
+        format!("the conditions of the features `{tags}` {why}")
+    };
+    let ours = crate::overlap::overlaid(ours, overlaid, tag_of).map_err(refused)?;
+    *records = if others.is_empty() {
+        ours
+    } else {
+        with_pairs(ours, others)
+            .ok_or_else(|| refused(format!("and those of the `variation` blocks need more than {} condition sets", crate::MAX_FEATURE_VARIATIONS)))?
+    };
+    Ok(())
+}
+
+/// The record that holds where `first` and `second` both do, with the substitutions of both; `None`
+/// when there is no such place.
+fn both(first: &FeatureVariationRecord, second: &FeatureVariationRecord) -> Option<FeatureVariationRecord> {
+    let mut set = first.condition_set.as_ref().cloned().unwrap_or_default();
+    for other in second.condition_set.as_ref().into_iter().flat_map(|s| &s.conditions) {
+        let RawCondition::Format1AxisRange(theirs) = &**other else { return None };
+        let same = set.conditions.iter_mut().find_map(|c| match &mut **c {
+            RawCondition::Format1AxisRange(mine) if mine.axis_index == theirs.axis_index => Some(mine),
+            _ => None,
+        });
+        match same {
+            Some(mine) => {
+                mine.filter_range_min_value = mine.filter_range_min_value.max(theirs.filter_range_min_value);
+                mine.filter_range_max_value = mine.filter_range_max_value.min(theirs.filter_range_max_value);
+                if mine.filter_range_min_value > mine.filter_range_max_value {
+                    return None;
+                }
+            }
+            None => set.conditions.push(other.clone()),
+        }
+    }
+    let mut out = second.clone();
+    if let (Some(table), Some(more)) = (out.feature_table_substitution.as_mut(), first.feature_table_substitution.as_ref()) {
+        table.substitutions.extend(more.substitutions.iter().cloned());
+        table.substitutions.sort_by_key(|s| s.feature_index);
+        // A shaper takes one substitution of a feature.
+        table.substitutions.dedup_by(|next, kept| {
+            let same = next.feature_index == kept.feature_index;
+            if same {
+                let lookups = &mut kept.alternate_feature.lookup_list_indices;
+                lookups.extend(next.alternate_feature.lookup_list_indices.iter().copied());
+                lookups.sort_unstable();
+                lookups.dedup();
+            }
+            same
+        });
+    }
+    out.condition_set.set(set);
+    Some(out)
 }
 
 /// Whether `next` can share the lookup of `before`.
@@ -311,6 +508,8 @@ fn lookup_metrics(lookup: &GeneratedLookup) -> Box<dyn Iterator<Item = &Metric> 
 /// The feature writer fea-rs calls once per compile. Only built from lookups [`check`] passed.
 pub(crate) struct Provider<'a> {
     pub generated: &'a GeneratedLookups,
+    /// [`crate::dialect::Dialect::generated`].
+    pub under: &'a HashMap<Tag, Tag>,
 }
 
 impl FeatureProvider for Provider<'_> {
@@ -344,7 +543,7 @@ impl FeatureProvider for Provider<'_> {
             builder.force_append(tag);
         }
         if !generated.feature_variations.is_empty() {
-            add_feature_variations(builder, generated);
+            add_feature_variations(builder, generated, self.under);
         }
         // A `table GDEF` block of the code replaces the generated carets only when it states carets itself.
         if builder.gdef().is_none_or(|g| g.ligature_pos.is_empty()) && !generated.carets.is_empty() {
@@ -457,7 +656,7 @@ fn renumber(i: &mut u16, dropped: &BTreeSet<u16>) {
     *i = i.saturating_sub(u16::try_from(dropped.range(..*i).count()).unwrap_or(0));
 }
 
-fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangSys)) {
+pub(crate) fn for_lang_systems(script: &mut Script, mut f: impl FnMut(&mut LangSys)) {
     if let Some(lang) = script.default_lang_sys.as_mut() {
         f(lang);
     }

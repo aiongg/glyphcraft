@@ -6,15 +6,16 @@
 //! reference's format. Without it, the map comes from the masters' `Axis Location` parameters, or
 //! from the instances' weight and width classes.
 //!
-//! Ported from glyphsLib 6.15.0 (Apache-2.0): `builder/axes.py` (`AxisDefinition.get_user_loc`,
-//! `to_designspace_axes`, `get_regular_master`, `find_base_style`) and the weight and width
+//! Ported from glyphsLib 6.17.2 (Apache-2.0): `builder/axes.py` (`AxisDefinition.get_user_loc`,
+//! `to_designspace_axes`, `_choose_instance_or_master_mapping`, `_extend_to_masters`,
+//! `_trim_to_masters`, `get_regular_master`, `find_base_style`) and the weight and width
 //! tables of `classes.py` and `builder/constants.py`. [`piecewise_linear_map`] ports fontTools'
 //! `varLib.models.piecewiseLinearMap` (MIT). Where these rules differ from glyphsLib, the
 //! function says so.
 
 use glyphcraft_plist::{Num, Value};
 
-use crate::{Font, Instance, Master, Params, StyleClass};
+use crate::{Axis, AxisRange, Family, Font, Instance, Master, Params, StyleClass};
 
 /// The font parameter that holds the user-to-design map of every axis.
 pub const AXIS_MAPPINGS: &str = "Axis Mappings";
@@ -28,6 +29,12 @@ pub const ORIGIN: &str = "Variable Font Origin";
 pub const MAX_MAPPING_POINTS: usize = 256;
 /// The older name of [`ORIGIN`], which names the master by name.
 pub const ORIGIN_BY_NAME: &str = "Variation Font Origin";
+/// The key of the font's `extra` (designspace family) with the id of the default source the document
+/// had when it was read.
+pub const DEFAULT_SOURCE: &str = "defaultSource";
+/// The key of the font's `extra` (designspace family) that says the reader named that source in an
+/// [`ORIGIN`] parameter, so a font without one had it taken out.
+pub const ORIGIN_READ: &str = "originRead";
 
 /// The reference's weight names and the user value of each.
 const WEIGHT_CODES: &[(&str, f64)] = &[
@@ -118,6 +125,31 @@ pub fn design_value(location: &[f64], i: usize) -> f64 {
     location.get(i).copied().filter(|v| v.is_finite()).unwrap_or(if i < 2 { 100.0 } else { 0.0 })
 }
 
+/// Whether two coordinates are the same, to the rounding of a computed location.
+fn same(a: f64, b: f64) -> bool {
+    (a - b).abs() <= 1e-9 * (1.0 + a.abs().max(b.abs()))
+}
+
+/// The default of a discrete axis (one with `values`), in user coordinates.
+pub fn discrete_default(axis: &Axis) -> f64 {
+    axis.range.map(|r| r.default).or_else(|| axis.values.first().copied()).unwrap_or(0.0)
+}
+
+/// Whether two design locations (parallel to [`Font::axes`]) are at the same value of every
+/// discrete axis; a location that does not reach one is at its default.
+pub fn same_discrete_values(font: &Font, a: &[f64], b: &[f64]) -> bool {
+    font.axes.iter().enumerate().filter(|(_, axis)| !axis.values.is_empty()).all(|(i, axis)| {
+        let value = |l: &[f64]| l.get(i).copied().unwrap_or_else(|| mapping(font, i).to_design(discrete_default(axis)));
+        same(value(a), value(b))
+    })
+}
+
+/// Whether two design locations (parallel to [`Font::axes`]) are at the same place on every axis
+/// that is not discrete.
+pub fn same_continuous_values(font: &Font, a: &[f64], b: &[f64]) -> bool {
+    font.axes.iter().enumerate().filter(|(_, axis)| axis.values.is_empty()).all(|(i, _)| same(design_value(a, i), design_value(b, i)))
+}
+
 /// The `Location` an `Axis Location` parameter gives for the axis called `name`.
 fn axis_location(params: &Params, name: &str) -> Option<f64> {
     let list = params.get(AXIS_LOCATION)?.as_array()?;
@@ -180,38 +212,56 @@ pub fn instance_class_value(inst: &Instance, tag: &str) -> f64 {
 
 /// The words every master name shares, in the first master's order (glyphsLib's
 /// `find_base_style`).
-fn base_style(masters: &[Master]) -> String {
-    let Some(first) = masters.first() else { return String::new() };
-    let mut base: Vec<&str> = first.name.split_whitespace().collect();
-    for m in masters {
-        base = m.name.split_whitespace().filter(|w| base.contains(w)).collect();
+fn base_style(names: &[&str]) -> String {
+    let Some(first) = names.first() else { return String::new() };
+    let mut base: Vec<&str> = first.split_whitespace().collect();
+    for name in names {
+        base = name.split_whitespace().filter(|w| base.contains(w)).collect();
     }
     base.join(" ")
 }
 
+/// The master the origin parameters name: `Variable Font Origin` by id (or by name, as the variable
+/// font export reads it too), else, in a font without that one, the older `Variation Font Origin`
+/// by name.
+pub fn named_origin(font: &Font) -> Option<&Master> {
+    let masters = font.masters.as_slice();
+    let by_name = |n: &str| masters.iter().find(|m| m.name == n);
+    match font.info.params.get(ORIGIN) {
+        Some(id) => id.as_str().and_then(|id| masters.iter().find(|m| m.id == id).or_else(|| by_name(id))),
+        None => font.info.params.get(ORIGIN_BY_NAME).and_then(Value::as_str).and_then(by_name),
+    }
+}
+
+/// The master whose source is the default one of the font's designspace: the one the origin
+/// parameters name, else the default source of the document that was read, else the origin. An
+/// [`ORIGIN`] parameter that was read and taken out since takes the document's default source with
+/// it.
+pub fn default_source(font: &Font) -> Option<&Master> {
+    let read = |key: &str| font.extra.get(Family::Designspace, key);
+    let cleared = read(ORIGIN_READ).is_some() && font.info.params.get(ORIGIN).is_none();
+    let stated = || read(DEFAULT_SOURCE).filter(|_| !cleared).and_then(Value::as_str);
+    named_origin(font).or_else(|| stated().and_then(|id| font.masters.iter().find(|m| m.id == id))).or_else(|| origin(font))
+}
+
 /// The origin master by glyphsLib's rules, which `heuristic` alone ignores the origin
-/// parameters for: the master the `Variable Font Origin` parameter names by id (or the older
-/// `Variation Font Origin` by name), else the master named by the words all master names share
+/// parameters for: the master they name ([`named_origin`]), else the master named by the words all master names share
 /// (`Regular` when none), else one with that name once `Regular` is left out of it, else the
 /// first.
 fn origin_by(font: &Font, heuristic: bool) -> Option<&Master> {
     let masters = font.masters.as_slice();
-    if !heuristic {
-        if let Some(id) = font.info.params.get(ORIGIN) {
-            if let Some(m) = id.as_str().and_then(|id| masters.iter().find(|m| m.id == id)) {
-                return Some(m);
-            }
-        } else if let Some(m) = font.info.params.get(ORIGIN_BY_NAME).and_then(Value::as_str).and_then(|n| masters.iter().find(|m| m.name == n)) {
-            return Some(m);
-        }
+    if !heuristic && let Some(m) = named_origin(font) {
+        return Some(m);
     }
-    let base = base_style(masters);
+    let names: Vec<&str> = masters.iter().map(|m| font.master_name(m)).collect();
+    let base = base_style(&names);
     let base = if base.is_empty() { "Regular".to_string() } else { base };
-    masters
+    let at = names
         .iter()
-        .find(|m| m.name == base)
-        .or_else(|| masters.iter().find(|m| m.name.split(' ').filter(|w| *w != "Regular").collect::<Vec<_>>().join(" ") == base))
-        .or_else(|| masters.first())
+        .position(|n| *n == base)
+        .or_else(|| names.iter().position(|n| n.split(' ').filter(|w| *w != "Regular").collect::<Vec<_>>().join(" ") == base))
+        .unwrap_or(0);
+    masters.get(at)
 }
 
 /// The origin master: the one at every axis's default.
@@ -225,7 +275,8 @@ pub fn origin_without_parameter(font: &Font) -> Option<&Master> {
 }
 
 /// fontTools' `piecewiseLinearMap`: `v` through the `(input, output)` points, interpolated
-/// between them and shifted by the nearest end's offset outside them.
+/// between them and shifted by the nearest end's offset outside them. So the result rises with `v`
+/// beyond the points even where the points fall.
 pub fn piecewise_linear_map(v: f64, pairs: &[(f64, f64)]) -> f64 {
     if let Some((_, out)) = pairs.iter().find(|(k, _)| *k == v) {
         return *out;
@@ -280,17 +331,6 @@ fn as_sorted_map_first(pairs: impl IntoIterator<Item = (f64, f64)>) -> Vec<(f64,
     out
 }
 
-/// Whether two of `points` share a first value but not a second.
-fn conflicting(points: &[(f64, f64)]) -> bool {
-    let mut sorted: Vec<(f64, f64)> = points.iter().copied().filter(|(u, _)| !u.is_nan()).collect();
-    // A second value that is not a number differs even from itself.
-    if sorted.iter().any(|(_, d)| d.is_nan()) {
-        return true;
-    }
-    sorted.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.total_cmp(&b.1)));
-    sorted.windows(2).any(|w| matches!(w, [a, b] if a.0 == b.0 && a.1 != b.1))
-}
-
 /// The `(user, design)` pairs the `Axis Mappings` parameter gives for the axis tagged `tag`,
 /// sorted by user value; `None` when the parameter has no entry for it.
 pub fn mapping_parameter(font: &Font, tag: &str) -> Option<Vec<(f64, f64)>> {
@@ -308,13 +348,16 @@ pub struct Mapping {
     /// where two share a design value.
     inverse: Vec<(f64, f64)>,
     pub default: f64,
+    /// The instances state user values the map does not give back: it was not made from all of
+    /// them ([`instance_axis_value`] takes theirs).
+    unmapped: bool,
 }
 
 impl Mapping {
     /// The map of `pairs` (`(user, design)`, sorted by user value) with user default `default`.
     pub fn new(pairs: Vec<(f64, f64)>, default: f64) -> Mapping {
         let inverse = as_sorted_map_first(pairs.iter().map(|(u, d)| (*d, *u)));
-        Mapping { pairs, inverse, default }
+        Mapping { pairs, inverse, default, unmapped: false }
     }
 
     /// The `(user, design)` points, sorted by user value.
@@ -363,15 +406,116 @@ fn active_instances(font: &Font) -> impl Iterator<Item = &Instance> {
     font.instances.iter().filter(|i| i.exports && i.kind.as_deref() != Some("variable"))
 }
 
+/// `v` as `fvar` stores it, in 16.16 (fontTools' `floatToFixedToFloat`).
+fn fixed(v: f64) -> f64 {
+    (v * 65_536.0 + 0.5).floor() / 65_536.0
+}
+
+/// The user value `pairs` interpolates to at `design`, as `fvar` stores it.
+fn interpolated_user(pairs: &[(f64, f64)], design: f64) -> f64 {
+    fixed(piecewise_linear_map(design, &as_sorted_map(pairs.iter().map(|(u, d)| (*d, *u)))))
+}
+
+/// The lowest and the highest of `values`.
+fn ends(mut values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
+    let first = values.next()?;
+    Some(values.fold((first, first), |(lo, hi), v| (lo.min(v), hi.max(v))))
+}
+
+fn has_design(pairs: &[(f64, f64)], design: f64) -> bool {
+    pairs.iter().any(|(_, d)| *d == design)
+}
+
+/// The instances' map `pairs` with its end segments drawn out to the outermost masters, at the
+/// design values `first` and `last`, whether the map rises or falls. `None` when that would be no
+/// sensible guess: the map has one point, none of its points is within the masters, the segment
+/// on a master's side is flat, or the user value would be outside what the axis may hold (weights
+/// from 1 to 1,000, widths above 0).
+fn extended_to_masters(tag: &str, pairs: &[(f64, f64)], first: f64, last: f64) -> Option<Vec<(f64, f64)>> {
+    let mut points: Vec<(f64, f64)> = pairs.iter().map(|(u, d)| (*d, *u)).collect();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    let ([low0, low1, ..], [.., high0, high1]) = (points.as_slice(), points.as_slice()) else { return None };
+    if !points.iter().any(|(d, _)| (first..=last).contains(d)) {
+        return None;
+    }
+    let mut out = pairs.to_vec();
+    for design in [first, last] {
+        let ((d0, u0), (d1, u1)) = if design < low0.0 {
+            (*low0, *low1)
+        } else if design > high1.0 {
+            (*high0, *high1)
+        } else {
+            continue;
+        };
+        if d0 == d1 || u0 == u1 {
+            return None;
+        }
+        let user = fixed(u0 + (design - d0) * (u1 - u0) / (d1 - d0));
+        let valid = match tag {
+            "wght" => (1.0..=1000.0).contains(&user),
+            "wdth" => user > 0.0,
+            _ => user.is_finite(),
+        };
+        if !valid {
+            return None;
+        }
+        out.push((user, design));
+    }
+    Some(as_sorted_map(out))
+}
+
+/// `pairs` without the points beyond the outermost masters, at the design values `first` and
+/// `last`: the axis spans the masters only, and an instance beyond them is extrapolated. An
+/// outermost master between two points gets the user value it interpolates to.
+fn trimmed_to_masters(pairs: &[(f64, f64)], first: f64, last: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = pairs.iter().copied().filter(|(_, d)| (first..=last).contains(d)).collect();
+    if out.len() == pairs.len() {
+        return out;
+    }
+    for design in [first, last] {
+        if !has_design(&out, design) {
+            out.push((interpolated_user(pairs, design), design));
+        }
+    }
+    as_sorted_map(out)
+}
+
+/// The map of an axis without `Axis Location`s, and whether the instances state user values it
+/// does not give back: the instances' map where it is not the identity and reaches every master,
+/// or can be drawn out to them, cut to the masters and with a point at the origin (`regular`);
+/// else the masters' design values as their user values.
+fn from_instances_or_masters(tag: &str, instances: &[(f64, f64)], masters: &[f64], regular: f64) -> (Vec<(f64, f64)>, bool) {
+    let by_masters = || as_sorted_map(masters.iter().map(|d| (*d, *d)));
+    let (Some((first, last)), Some((low, high))) = (ends(masters.iter().copied()), ends(instances.iter().map(|p| p.1))) else {
+        return (by_masters(), false);
+    };
+    if instances.iter().all(|(u, d)| u == d) {
+        return (by_masters(), low < first || high > last);
+    }
+    let spanning = if low <= first && last <= high { Some(instances.to_vec()) } else { extended_to_masters(tag, instances, first, last) };
+    let Some(spanning) = spanning else { return (by_masters(), true) };
+    let mut pairs = trimmed_to_masters(&spanning, first, last);
+    let unmapped = pairs != spanning;
+    if !has_design(&pairs, regular) {
+        pairs.push((interpolated_user(&pairs, regular), regular));
+        pairs = as_sorted_map(pairs);
+    }
+    (pairs, unmapped)
+}
+
 /// The map and user default of axis `i` by glyphsLib's `to_designspace_axes`: from the `Axis
 /// Mappings` parameter; else, when every master has an `Axis Location`, from the masters' user
-/// coordinates (and the instances' `Axis Location`s); else from the exported instances' user
-/// coordinates when they make a map that is not the identity, else the masters' design
-/// coordinates as their user coordinates. The default is the origin master's user coordinate.
+/// coordinates and the instances' `Axis Location`s; else from the exported instances' user
+/// coordinates; else the masters' design coordinates as their user coordinates. Of two masters
+/// or instances at one user value the last one counts. The default is the origin master's user
+/// coordinate.
+///
+/// Only an `Axis Mappings` parameter reaches beyond the masters. The other maps are cut to them,
+/// and a map from instances that do not reach every master is drawn out to them, or left out
+/// where that would be no sensible guess ([`extended_to_masters`]), as fontc does too.
 ///
 /// Unlike glyphsLib, an axis the `Axis Mappings` parameter leaves out gets the next rule's map
-/// (glyphsLib leaves the axis out of the designspace); instances that put one user value at
-/// different design values make no map (glyphsLib keeps the last one's).
+/// (glyphsLib leaves the axis out of the designspace).
 ///
 /// When the map is the identity, the font's `Virtual Master` parameters widen the range: each
 /// one's location on the axis becomes a point of the map (glyphsLib's issue 859 rule).
@@ -380,37 +524,36 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
     let regular = origin(font);
     let regular_design = regular.map_or(0.0, |m| design_value(&m.location, i));
     let reverse_default = |pairs: &[(f64, f64)]| piecewise_linear_map(regular_design, &as_sorted_map(pairs.iter().map(|(u, d)| (*d, *u))));
+    let designs: Vec<f64> = font.masters.iter().map(|m| design_value(&m.location, i)).collect();
+    let mut unmapped = false;
     let (pairs, default) = if let Some(pairs) = mapping_parameter(font, &axis.tag).filter(|p| !p.is_empty()) {
         let default = reverse_default(&pairs);
         (pairs, default)
     } else if uses_axis_locations(font) {
         let masters = font.masters.iter().map(|m| (master_user_value(font, i, m), design_value(&m.location, i)));
         let instances = active_instances(font).filter_map(|inst| Some((axis_location(&inst.params, &axis.name)?, design_value(&inst.location, i))));
-        let pairs = as_sorted_map(masters.chain(instances));
+        let stated = as_sorted_map(masters.chain(instances));
+        let (first, last) = ends(designs.iter().copied()).unwrap_or_default();
+        let pairs = trimmed_to_masters(&stated, first, last);
+        unmapped = pairs != stated;
         let default = regular.map_or(regular_design, |m| master_user_value(font, i, m));
         (pairs, default)
     } else {
-        let points: Vec<(f64, f64)> =
-            active_instances(font).map(|inst| (instance_user_value(font, i, inst), design_value(&inst.location, i))).collect();
-        // Instances that give one user value different design values do not make a map.
-        let conflict = conflicting(&points);
-        let from_instances = if conflict { Vec::new() } else { as_sorted_map(points) };
-        let pairs = if !from_instances.is_empty() && from_instances.iter().any(|(u, d)| u != d) {
-            from_instances
-        } else {
-            as_sorted_map(font.masters.iter().map(|m| (design_value(&m.location, i), design_value(&m.location, i))))
-        };
+        let instances = as_sorted_map(active_instances(font).map(|inst| (instance_user_value(font, i, inst), design_value(&inst.location, i))));
+        let (pairs, apart) = from_instances_or_masters(&axis.tag, &instances, &designs, regular_design);
+        unmapped = apart;
         let default = reverse_default(&pairs);
         (pairs, default)
     };
     let pairs = if pairs.is_empty() { vec![(default, default)] } else { pairs };
     let pairs = if pairs.iter().all(|(u, d)| u == d) {
-        let virtual_points = virtual_locations(font, &axis.name).map(|v| (v, v));
+        let virtual_points = virtual_locations(font, &axis.name).into_iter().map(|v| (v, v));
         as_sorted_map(pairs.into_iter().chain(virtual_points))
     } else {
         pairs
     };
     let mut mapping = Mapping::new(pairs, default);
+    mapping.unmapped = unmapped;
     // The default, clamped to the range.
     mapping.default = default.max(mapping.minimum()).min(mapping.maximum());
     if !mapping.default.is_finite() {
@@ -419,28 +562,75 @@ pub fn mapping(font: &Font, i: usize) -> Mapping {
     mapping
 }
 
-/// The locations on the axis named `axis` of the font's switched-on `Virtual Master` parameters
-/// (each a list of `{Axis, Location}`).
-fn virtual_locations<'a>(font: &'a Font, axis: &'a str) -> impl Iterator<Item = f64> + 'a {
-    font.info
-        .params
-        .0
-        .iter()
-        .filter(|p| p.name == VIRTUAL_MASTER && !p.disabled)
-        .filter_map(|p| p.value.as_array())
-        .flat_map(|a| a.items.iter())
-        .filter_map(|v| v.as_dict())
-        .filter(move |d| d.get("Axis").and_then(Value::as_str) == Some(axis))
-        .filter_map(|d| d.get("Location").and_then(Value::as_num).map(Num::as_f64))
+/// Where an instance sits on axis `i` in user coordinates once the axis is mapped: its location
+/// through [`mapping`]; its own weight or width class or `Axis Location` on a weight or width axis
+/// whose map does not come from all the instances, as glyphsLib keeps those classes apart.
+pub fn instance_axis_value(font: &Font, i: usize, inst: &Instance) -> f64 {
+    let map = mapping(font, i);
+    if map.unmapped && font.axes.get(i).is_some_and(|a| a.tag == "wght" || a.tag == "wdth") {
+        return instance_user_value(font, i, inst);
+    }
+    map.to_user(design_value(&inst.location, i))
 }
 
-/// The user range of axis `i`: the one the source states, else the one [`mapping`] derives.
-pub fn range(font: &Font, i: usize) -> crate::AxisRange {
-    if let Some(r) = font.axes.get(i).and_then(|a| a.range) {
+/// The coordinates of one `Virtual Master` value (a list of `{Axis, Location}`) by axis name, a
+/// location being a number or its text, as some versions of the format write it. `None` when a
+/// location is not a number: the whole virtual master is then left out, as glyphsLib does.
+fn virtual_master_coordinates(value: &Value) -> Option<Vec<(&str, f64)>> {
+    fn entry(v: &Value) -> Option<(&str, f64)> {
+        let d = v.as_dict()?;
+        Some((d.get("Axis").and_then(Value::as_str)?, d.get("Location").and_then(number_of)?))
+    }
+    value.as_array()?.items.iter().map(entry).collect()
+}
+
+/// The locations on the axis named `axis` of the font's switched-on `Virtual Master` parameters.
+fn virtual_locations(font: &Font, axis: &str) -> Vec<f64> {
+    font.info.params.all(VIRTUAL_MASTER).filter_map(virtual_master_coordinates).flatten().filter(|(name, _)| *name == axis).map(|(_, v)| v).collect()
+}
+
+/// The lowest and highest design coordinate of each axis that the masters, the switched-on virtual
+/// masters and the `Axis Mappings` parameter reach.
+pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
+    font.axes
+        .iter()
+        .enumerate()
+        .map(|(i, axis)| {
+            let masters = font.masters.iter().map(|m| design_value(&m.location, i));
+            let mapped = mapping_parameter(font, &axis.tag).unwrap_or_default().into_iter().map(|(_, design)| design);
+            ends(masters.chain(virtual_locations(font, &axis.name)).chain(mapped).filter(|v| v.is_finite())).unwrap_or((0.0, 0.0))
+        })
+        .collect()
+}
+
+/// The stated range `r` of axis `i`, its default moved to the default source ([`default_source`])
+/// where that is not the one the document was read with.
+fn with_default(font: &Font, i: usize, r: AxisRange) -> AxisRange {
+    /// Design coordinates closer than this are the same.
+    const SAME_PLACE: f64 = 0.001;
+    let read = font.extra.get(Family::Designspace, DEFAULT_SOURCE).and_then(Value::as_str);
+    let Some(m) = default_source(font).filter(|m| Some(m.id.as_str()) != read) else { return r };
+    let design = design_value(&m.location, i);
+    // A stated range is in the user coordinates of the parameter's map, or of the identity.
+    let map = font.axes.get(i).and_then(|a| mapping_parameter(font, &a.tag)).unwrap_or_default();
+    if (piecewise_linear_map(r.default, &map) - design).abs() <= SAME_PLACE {
         return r;
     }
+    let default = piecewise_linear_map(design, &as_sorted_map(map.iter().map(|(u, d)| (*d, *u))));
+    if !default.is_finite() {
+        return r;
+    }
+    AxisRange { minimum: r.minimum.min(default), default, maximum: r.maximum.max(default) }
+}
+
+/// The user range of axis `i`: the one the source states, its default at the font's default source,
+/// else the one [`mapping`] derives.
+pub fn range(font: &Font, i: usize) -> AxisRange {
+    if let Some(r) = font.axes.get(i).and_then(|a| a.range) {
+        return with_default(font, i, r);
+    }
     let m = mapping(font, i);
-    crate::AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
+    AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
 }
 
 /// The integer form of a whole number, for map keys and the like.
@@ -545,10 +735,11 @@ mod tests {
         let m = mapping(&f, 0);
         assert_eq!(m.pairs(), [(300.0, 40.0), (700.0, 90.0)]);
         assert_eq!(m.default, 300.0);
-        // Two instances at one user value and different design values: the masters' map.
+        // Two instances at one user value: the last one counts, and the map is drawn out to the
+        // Light master it leaves out.
         let mut g = f.clone();
         Arc::make_mut(&mut g.instances).push(inst("Light 2", 50.0, "Light"));
-        assert!(mapping(&g, 0).is_identity());
+        assert_eq!(mapping(&g, 0).pairs(), [(200.0, 40.0), (300.0, 50.0), (700.0, 90.0)]);
         // The width axis: every instance is at the normal width.
         assert_eq!(mapping(&f, 1).pairs(), [(100.0, 100.0)]);
         // A `weightClass` parameter and an `Axis Location` override the name.
@@ -573,6 +764,38 @@ mod tests {
         assert_eq!(m.default, 300.0);
     }
 
+    /// glyphsLib's `test_extend_to_masters` and fontc's `extend_axis_map_to_masters`
+    /// (`glyphs-reader/src/font.rs` at 4504578); both Apache-2.0.
+    #[test]
+    fn a_map_from_instances_is_drawn_out_to_the_masters() {
+        // The map, the outermost masters, and the points the masters get.
+        type Case<'a> = (&'a str, &'a [(f64, f64)], (f64, f64), Option<&'a [(f64, f64)]>);
+        let rising: &[(f64, f64)] = &[(400.0, 50.0), (700.0, 100.0), (800.0, 150.0)];
+        let cases: &[Case<'_>] = &[
+            ("each master along the segment on its side", rising, (10.0, 160.0), Some(&[(160.0, 10.0), (820.0, 160.0)])),
+            ("both masters towards one end", rising, (10.0, 50.0), Some(&[(160.0, 10.0)])),
+            ("no point within the masters", rising, (10.0, 20.0), None),
+            ("one point", &[(400.0, 100.0)], (50.0, 100.0), None),
+            ("a falling map", &[(400.0, 100.0), (300.0, 150.0)], (50.0, 200.0), Some(&[(500.0, 50.0), (200.0, 200.0)])),
+            ("a flat segment", &[(400.0, 100.0), (700.0, 100.0)], (50.0, 100.0), None),
+            ("a weight above 1000", &[(400.0, 90.0), (900.0, 100.0)], (90.0, 190.0), None),
+            ("a weight below 1", &[(100.0, 50.0), (400.0, 100.0)], (0.0, 100.0), None),
+        ];
+        let mut wrong = Vec::new();
+        for (name, map, (first, last), added) in cases {
+            let got = extended_to_masters("wght", map, *first, *last);
+            let want = added.map(|points| as_sorted_map(map.iter().chain(points).copied()));
+            if got != want {
+                wrong.push(format!("{name}: {got:?} against {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        // A width may not be 0 or less; other axes have no such bound.
+        let steep: &[(f64, f64)] = &[(50.0, 50.0), (100.0, 60.0)];
+        assert_eq!(extended_to_masters("wdth", steep, 10.0, 60.0), None);
+        assert_eq!(extended_to_masters("opsz", steep, 10.0, 60.0).unwrap()[0], (-150.0, 10.0));
+    }
+
     #[test]
     fn the_origin_is_named_or_found_by_the_shared_style() {
         let mut f = font(&[("Weight", "wght")], &[("Light Italic", &[1.0]), ("Italic", &[2.0]), ("Bold Italic", &[3.0])]);
@@ -593,6 +816,8 @@ mod tests {
         assert_eq!(piecewise_linear_map(50.0, &m), -40.0);
         assert_eq!(piecewise_linear_map(250.0, &m), 80.0);
         assert_eq!(piecewise_linear_map(7.0, &[]), 7.0);
+        let falls = [(300.0, 100.0), (700.0, 50.0)];
+        assert_eq!([200.0, 500.0, 800.0].map(|v| piecewise_linear_map(v, &falls)), [0.0, 75.0, 150.0]);
     }
 
     #[test]
@@ -600,10 +825,6 @@ mod tests {
         let got = as_sorted_map([(2.0, 1.0), (1.0, 5.0), (2.0, 3.0), (0.0, 7.0), (-0.0, 8.0), (f64::NAN, 1.0), (3.0, f64::INFINITY)]);
         assert_eq!(got, [(0.0, 8.0), (1.0, 5.0), (2.0, 3.0)]);
         assert!(got[0].0.is_sign_positive(), "the first key of a run is kept");
-        assert!(conflicting(&[(1.0, 2.0), (3.0, 4.0), (1.0, 2.5)]));
-        assert!(!conflicting(&[(1.0, 2.0), (3.0, 4.0), (1.0, 2.0), (-0.0, 1.0), (0.0, 1.0)]));
-        assert!(conflicting(&[(1.0, f64::NAN)]), "not a number differs even from itself");
-        assert!(!conflicting(&[(f64::NAN, 1.0), (f64::NAN, 2.0)]));
         let m = Mapping::new(vec![(100.0, 10.0), (200.0, 30.0), (300.0, 30.0)], 100.0);
         assert_eq!(m.to_user(30.0), 200.0, "the first point wins backwards");
         assert_eq!(m.to_user(20.0), 150.0);
@@ -629,7 +850,8 @@ mod tests {
         f.instances = Arc::new((0..60_000).map(|k| if k % 2 == 0 { inst("Light", 40.0) } else { inst("Bold", 90.0) }).collect());
         assert_eq!(mapping(&f, 0).pairs(), [(300.0, 40.0), (700.0, 90.0)]);
         Arc::make_mut(&mut f.instances).push(inst("Light", 41.0));
-        assert_eq!(mapping(&f, 0).pairs(), [(40.0, 40.0), (90.0, 90.0)], "one user value at two design values makes no map");
+        let light = fixed(300.0 - 400.0 / 49.0);
+        assert_eq!(mapping(&f, 0).pairs(), [(light, 40.0), (300.0, 41.0), (700.0, 90.0)], "the last Light instance counts");
     }
 
     #[test]

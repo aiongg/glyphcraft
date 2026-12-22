@@ -122,6 +122,19 @@ fn arabic_letters_without_initial_forms_are_reported() {
     assert_eq!(audit(&mut s, "ar", json!({})), []);
 }
 
+/// Arabic writes alef maksura at the end of a word only: a final form is all it needs.
+#[test]
+fn alef_maksura_needs_no_initial_or_medial_form_in_arabic() {
+    let mut s = document();
+    let name = add_language(&mut s, "ar").into_iter().find(|(c, _)| *c == '\u{649}').unwrap().1;
+    let shaped = format!("{name}.fina");
+    run(&mut s, "glyph.newGlyph", json!({"name": shaped}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "fina", "code": format!("script arab;\nsub {name} by {shaped};\n")}));
+    let found = audit(&mut s, "ar", json!({}));
+    assert!(found.iter().any(|f| f.0 == "unjoined-letter"), "the other letters have no forms: {found:?}");
+    assert!(found.iter().all(|f| !f.1.contains("U+0649")), "{found:?}");
+}
+
 /// A font with Turkish's characters and a small cap of i from `code`.
 fn turkish(code: &str) -> Session {
     let mut s = document();

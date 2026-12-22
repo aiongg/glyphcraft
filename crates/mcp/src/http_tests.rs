@@ -445,6 +445,15 @@ fn a_session_that_ends_cancels_the_preview_it_left_running() {
     let e = initialize(addr);
     assert!(adds_glyph(addr, &e, "two"), "the replaced session's preview was cancelled");
 
+    // So is the dialog a session opened, one that holds no interaction included.
+    let open = json!({"command": "dialog.open", "params": {"dialog": "dialog.addGlyphs"}});
+    assert_ne!(call_tool(addr, &e, "run_command", open.clone())["isError"], true);
+    assert_eq!(call_tool(addr, &d, "run_command", open.clone())["isError"], true, "one dialog is open at a time");
+    assert_eq!(end(&e).status, 200);
+    assert_ne!(call_tool(addr, &d, "run_command", open)["isError"], true);
+    assert_ne!(call_tool(addr, &d, "interaction_cancel", json!({}))["isError"], true);
+    let e = initialize(addr);
+
     // After a commit the preview belongs to nobody, so the next one is its own session's.
     assert_ne!(call_tool(addr, &e, "interaction_begin", json!({"label": "Scale"}))["isError"], true);
     assert_ne!(call_tool(addr, &d, "interaction_commit", json!({}))["isError"], true);

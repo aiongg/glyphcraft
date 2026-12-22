@@ -124,6 +124,25 @@ fn text_commands_edit_the_text_and_the_shown_glyph_follows_the_cursor() {
     assert_eq!(items(&app)[1], json!("x"));
 }
 
+/// Without the claim the window's keymap runs the command with no pair and no layer.
+#[test]
+fn the_text_tool_takes_the_home_and_end_shortcuts_from_the_keymap() {
+    let mut app = text_app();
+    try_post(&mut app, Msg::View(ViewMsg::SelectTool(super::TEXT_TOOL))).unwrap();
+    let claimed = app.active_tool.claims().keys;
+    let taken: Vec<_> = glyphcraft_engine::command_specs()
+        .iter()
+        .filter(|c| c.when == Some("textMode"))
+        .filter_map(|c| c.shortcut.map(|s| glyphcraft_engine::shortcuts::built_in(c.id, s, glyphcraft_engine::shortcuts::Platform::Linux)))
+        .filter(|s| s.ends_with("Home") || s.ends_with("End"))
+        .collect();
+    assert_eq!(taken.len(), 12);
+    for shortcut in taken {
+        let chord = craft::keymap::Chord::parse(shortcut).unwrap();
+        assert!(claimed.contains(&chord), "{shortcut}");
+    }
+}
+
 #[test]
 fn the_text_tool_types_deletes_moves_the_cursor_and_escape_leaves_text_mode() {
     let mut app = text_app();

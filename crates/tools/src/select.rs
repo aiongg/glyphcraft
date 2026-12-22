@@ -296,9 +296,51 @@ pub struct SelectTool {
     knobs: Option<crate::bbox::BoxDrag>,
     /// A Tunni line drag or a slide ([`crate::drag_aids`]).
     aid: Option<crate::drag_aids::AidDrag>,
+    /// This is the Select All Layers tool ([`crate::all_layers`]).
+    all_layers: bool,
 }
 
 impl SelectTool {
+    /// The Select All Layers tool: the same gestures, with the edits made on every matching layer
+    /// ([`crate::all_layers`]).
+    pub fn all_layers() -> Self {
+        Self { all_layers: true, ..Self::default() }
+    }
+
+    fn handle_pointer(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
+        // The release of the gesture before was lost: it ends first, whatever takes this press.
+        if ev.kind == PointerKind::Down && self.busy() {
+            let mut out = self.cancel();
+            out.extend(self.handle_pointer(cx, ev));
+            return out;
+        }
+        if !self.all_layers {
+            if let Some(out) = crate::bbox::route(&mut self.knobs, cx, ev) {
+                return out;
+            }
+            if let Some(out) = crate::drag_aids::route(&mut self.aid, cx, ev) {
+                return out;
+            }
+        }
+        match ev.kind {
+            PointerKind::Move => {
+                if matches!(self.state, State::Idle) {
+                    self.hover = hit_test_with_corners(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance);
+                }
+                Output::default()
+            }
+            PointerKind::Down => self.down(cx, ev),
+            PointerKind::Drag => self.drag(cx, ev),
+            PointerKind::Up => self.up(cx, ev),
+            PointerKind::DoubleClick => self.double_click(cx, ev),
+        }
+    }
+
+    /// `out` as this tool asks for it: in the Select All Layers tool, its edits on every matching layer.
+    fn asked(&self, cx: &Context<'_>, out: Output) -> Output {
+        if self.all_layers { crate::all_layers::output_in_all_layers(cx.scene, out) } else { out }
+    }
+
     fn down(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         let mut out = self.cancel();
         out.handled = true;
@@ -364,7 +406,7 @@ impl SelectTool {
         // added to them; Alt duplicates.
         let guide = match hit.hit {
             Hit::Guide { guide } if !ev.mods.alt => {
-                let knob = crate::guide_drag::guide(scene, guide).is_some_and(|g| crate::guide_drag::on_knob(cx, g, ev.pos));
+                let knob = crate::guide_drag::guide(scene, guide).is_some_and(|g| crate::guide_drag::on_knob(cx, guide.scope, g, ev.pos));
                 if (knob || ev.mods.shift) && selection.len() > 1 { None } else { GuideDrag::press(cx, guide, ev.pos, hit.at) }
             }
             _ => None,
@@ -415,7 +457,9 @@ impl SelectTool {
                 let handles_only = press.selection.is_handles_only(cx.scene);
                 let points_only = mods.alt && !mods.ctrl && !copyable && !handles_only;
                 let only = press.selection.points.iter().next().copied().filter(|_| press.selection.len() == 1);
-                let end = only.filter(|&(s, n)| !duplicate && cx.scene.is_open_end(s, n));
+                // The ends need not meet on the other layers, so the Select All Layers tool joins none.
+                let joins = !duplicate && !self.all_layers;
+                let end = only.filter(|&(s, n)| joins && cx.scene.is_open_end(s, n));
                 let followers = if duplicate {
                     Default::default()
                 } else {
@@ -665,37 +709,15 @@ impl Drag {
 
 impl Tool for SelectTool {
     fn id(&self) -> &'static str {
-        "select"
+        if self.all_layers { crate::all_layers::ID } else { "select" }
     }
 
     fn pointer(&mut self, cx: &Context<'_>, ev: &PointerEvent) -> Output {
         if !finite(ev.pos) {
             return Output::default();
         }
-        // The release of the gesture before was lost: it ends first, whatever takes this press.
-        if ev.kind == PointerKind::Down && self.busy() {
-            let mut out = self.cancel();
-            out.extend(self.pointer(cx, ev));
-            return out;
-        }
-        if let Some(out) = crate::bbox::route(&mut self.knobs, cx, ev) {
-            return out;
-        }
-        if let Some(out) = crate::drag_aids::route(&mut self.aid, cx, ev) {
-            return out;
-        }
-        match ev.kind {
-            PointerKind::Move => {
-                if matches!(self.state, State::Idle) {
-                    self.hover = hit_test_with_corners(cx.scene, &cx.view, ev.pos, cx.settings.hit_tolerance);
-                }
-                Output::default()
-            }
-            PointerKind::Down => self.down(cx, ev),
-            PointerKind::Drag => self.drag(cx, ev),
-            PointerKind::Up => self.up(cx, ev),
-            PointerKind::DoubleClick => self.double_click(cx, ev),
-        }
+        let out = self.handle_pointer(cx, ev);
+        self.asked(cx, out)
     }
 
     fn key(&mut self, cx: &Context<'_>, ev: &KeyEvent) -> Output {
@@ -708,6 +730,13 @@ impl Tool for SelectTool {
             && let Some(out) = crate::hint_drag::key(cx, ev)
         {
             return out;
+        }
+        if self.all_layers {
+            // The Edit View keys, which the toolbox would run on the edited layer alone. Sliding is not in this tool.
+            let settings = ToolSettings { slide: false, ..cx.settings };
+            if let Some(action) = crate::keymap::edit_view_key(&Context { settings, ..*cx }, ev) {
+                return self.asked(cx, Output::with(action));
+            }
         }
         Output::default()
     }
@@ -738,7 +767,7 @@ impl Tool for SelectTool {
             }
             _ => {}
         }
-        out
+        self.asked(cx, out)
     }
 
     fn cancel(&mut self) -> Output {

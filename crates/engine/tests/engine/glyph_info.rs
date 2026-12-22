@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::compile::{Options, compile_ttf};
 use glyphcraft_engine::model::plist::{Array, Str, Value as Plist};
-use glyphcraft_engine::model::{Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, GLYPH_ORDER_PARAM, Shape};
+use glyphcraft_engine::model::{Alignment, ColorLabel, Component, ComponentInfo, ComponentInfoBox, Features, GLYPH_ORDER_PARAM, Shape, Snippet};
 use glyphcraft_testkit::{check_session, rect};
 use serde_json::{Value, json};
 
@@ -371,6 +371,80 @@ fn rename_dry_run_gives_the_reply_of_the_real_rename_and_changes_nothing() {
     refused(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "A", "dryRun": true}));
 }
 
+/// A font whose code names `a`, `b` and `uni0416`, in a comment and an automatic entry too.
+fn with_code(last: &str) -> Session {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "a.sc"}));
+    s.edit("code", |f| {
+        let entry = |name: &str, code: &str| Snippet { name: name.into(), code: code.into(), ..Snippet::default() };
+        f.features = Arc::new(Features {
+            prefixes: Vec::new(),
+            classes: vec![entry("a", "a a.sc b")],
+            features: vec![
+                entry("smcp", "# a to a.sc\nsub a by a.sc;"),
+                Snippet { automatic: true, ..entry("aalt", "sub a by a.sc;") },
+                entry("ss01", last),
+            ],
+        });
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+fn codes(s: &Session) -> Vec<String> {
+    let f = &s.font().unwrap().features;
+    f.classes.iter().chain(&f.features).map(|e| e.code.clone()).collect()
+}
+
+#[test]
+fn glyph_renames_follow_into_hand_written_feature_code_when_asked() {
+    let mut s = with_code("sub @a by b;");
+    let written = codes(&s);
+    let before = Arc::clone(&s.doc().unwrap().font);
+    let mut ask = json!({"glyph": "a", "newName": "a.alt", "updateFeatureCode": true, "dryRun": true});
+    let dry = run(&mut s, "glyph.rename", ask.clone());
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    ask["dryRun"] = json!(false);
+    let r = run(&mut s, "glyph.rename", ask);
+    assert_eq!(r, dry);
+    assert_eq!(codes(&s), ["a.alt a.sc b", "# a to a.sc\nsub a.alt by a.sc;", "sub a by a.sc;", "sub @a by b;"]);
+    assert_eq!(r["updated"], json!([{"name": "a", "place": "class `a`, line 1"}, {"name": "a", "place": "feature `smcp`, line 2"}]));
+    assert_eq!(r["stillUsed"], json!([{"name": "a", "place": "feature `aalt`, line 1"}]));
+    run(&mut s, "edit.undo", json!({}));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "the glyph and the code are one undo step");
+
+    // Without the option no code changes.
+    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt"}));
+    assert_eq!(codes(&s), written);
+
+    // Find and Replace, and a name list that swaps two names without touching other references.
+    let mut s = with_code("sub a by b;");
+    let swap = json!({"glyphs": ["a", "b"], "find": "^(a|b)$", "replace": "\\1.x", "regex": true, "updateFeatureCode": true});
+    run(&mut s, "edit.findAndReplace", swap);
+    assert_eq!(codes(&s)[3], "sub a.x by b.x;");
+    let mut s = with_code("sub a by b;");
+    let list = json!({"text": "0x0061 b\n0x0062 a\n", "glyphs": ["a", "b"], "updateReferences": false, "updateFeatureCode": true});
+    run(&mut s, "font.renameGlyphsByNamelist", list);
+    assert_eq!(codes(&s)[3], "sub b by a;");
+}
+
+#[test]
+fn update_glyph_info_follows_into_feature_code_and_an_oversize_entry_refuses_a_rename() {
+    let mut s = with_code("sub uni0416 by b;");
+    run(&mut s, "glyph.newGlyph", json!({"name": "zz"}));
+    run(&mut s, "glyph.rename", json!({"glyph": "zz", "newName": "uni0416", "updateInfo": false}));
+    let r = run(&mut s, "glyph.updateGlyphInfo", json!({"glyphs": ["uni0416"], "updateFeatureCode": true}));
+    let nice = r["renamed"][0]["to"].as_str().unwrap().to_string();
+    assert_eq!(codes(&s)[3], format!("sub {nice} by b;"));
+
+    // A file may hold an entry larger than the commands write.
+    let mut s = with_code(&format!("sub a by b;{}", " ".repeat(4 << 20)));
+    let e = refused(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt", "updateFeatureCode": true}));
+    assert!(e.contains("feature `ss01`"), "{e}");
+    run(&mut s, "glyph.rename", json!({"glyph": "a", "newName": "a.alt"}));
+}
+
 #[test]
 fn validate_glyph_names_reports_position_and_duplicates() {
     let mut s = Session::with_document();
@@ -499,7 +573,13 @@ fn glyph_data_character_info_describes_one_character() {
     assert_eq!(a["decompositions"], json!({"canonical": ["0041", "0301"], "full": ["0041", "0301"]}));
     assert_eq!(a["glyphs"], json!([]));
 
+    assert_eq!((&a["assigned"], &a["link"]), (&json!(true), &json!("https://util.unicode.org/UnicodeJsps/character.jsp?a=00C1")));
+    let g_acute = run(&mut s, "glyphData.characterInfo", json!({"unicode": "01F4"}));
+    assert_eq!(g_acute["decompositions"]["canonical"], json!(["0047", "0301"]));
+    let beyond_the_bmp = run(&mut s, "glyphData.characterInfo", json!({"unicode": "1F600"}));
+    assert_eq!(beyond_the_bmp["link"], json!("https://util.unicode.org/UnicodeJsps/character.jsp?a=1F600"));
     let unassigned = run(&mut s, "glyphData.characterInfo", json!({"unicode": "0378"}));
+    assert_eq!(unassigned["assigned"], json!(false));
     assert_eq!((&unassigned["name"], &unassigned["generalCategory"]), (&Value::Null, &json!("Cn")));
     assert_eq!(unassigned["decompositions"], json!({"canonical": null, "full": null}));
     let private = run(&mut s, "glyphData.characterInfo", json!({"unicode": "E000"}));

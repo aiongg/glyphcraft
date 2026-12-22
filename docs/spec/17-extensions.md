@@ -9,8 +9,9 @@ are design, not reference facts; that is why every inventory row of this chapter
 
 Our model in one paragraph: every action is a command in one registry, reachable from the UI, the
 CLI, the JSON control channel and the MCP server. Code that must run inside the app is a sandboxed
-WebAssembly module of one of three kinds: filter, reporter or check (decision 0005). A script is a
-macro: a data file of command steps, which is also FontLab's action set (open decision D8). There
+WebAssembly module: a filter, a reporter, a check or a script (decision 0005). A script is a
+macro, a data file of command steps, which is also FontLab's action set (open decision D8), or a
+script module, which reads the font and returns the steps. There
 is no embedded Python. The M13 plan (`docs/plans/M13.md`) gives the packages and § 3 there the
 decisions; the module ABI follows the sibling apps' WebAssembly plug-in ABI.
 
@@ -62,7 +63,8 @@ A host without the window does the same work (`glyphcraft_engine::extension_sync
 - A module that is off stays off after an update.
 - A macro is updated when its file differs from the index's. One the user wrote or edited is only
   offered (`edited`).
-- An address with a user name and password is shown without them in replies, errors and the log.
+- An address with a user name and password is shown without them in the replies and errors of the extension commands and
+  in the log. The settings commands give the index list as the user typed it, for a settings screen to edit.
 
 ## Scripts
 
@@ -80,11 +82,16 @@ Reference:
 
 GlyphCraft:
 
-- A "script" splits into two things. A **macro** is a data file listing command invocations with
+- A "script" splits into three things. A **macro** is a data file listing command invocations with
   parameters; it has a title and a description, lives in a macros folder mirrored by the Script
   menu (subfolders become submenus), is itself a command, runs as one undo group and stops at the
-  first failing step. Anything needing logic is an **external program** in any language that calls
-  the CLI, the control channel or MCP.
+  first failing step. A **script module** is sandboxed WebAssembly (ABI version 2): it gets a
+  summary of the font (names, code points, categories, masters, metrics, the selection), asks for
+  layers over at most 16 rounds, and returns command steps that run as a macro's do
+  (`script.run {module}`). It is untrusted, so it runs only commands its manifest lists and the
+  user has allowed that module file (`script.allowCommands`); commands that touch files, settings, extensions or
+  other documents, or run other commands, cannot be allowed. An **external program** in any
+  language calls the CLI, the control channel or MCP.
 - Existing Python scripts for the reference do not load. We provide a porting table from common API
   tasks to command ids and an optional Python client for the control channel
   (`script.importExistingPython`).
@@ -155,12 +162,12 @@ Reference:
 GlyphCraft:
 
 - The scripting API is the command registry; its reference is generated from command metadata.
-- The module ABI is small and versioned: data and parameters in, results out. Module templates for the
-  three kinds (filter, reporter, check), Rust first.
+- The module ABI is small and versioned: data and parameters in, results out. Module templates for
+  filters, reporters, checks and scripts, Rust first.
 - External interoperation is the main path (control channel, MCP), not an extra.
 - No OSA dictionary; the CLI and control channel cover it on all platforms.
 - Sandbox: a module imports nothing (no file, network, clock or interface access), with an
-  instruction budget, a memory cap and a time limit; ABI version 1 grants no capabilities
+  instruction budget, a memory cap and a time limit; no ABI version grants capabilities
   (`extensions.sandboxCapabilities`).
 
 ## Open questions
@@ -193,8 +200,10 @@ reference app are in `docs/plans/M13.md` § 8.
   ABI keeps that shape: reporter output is cached per layer revision and scale; filter export
   strings resolve to modules by name or id (`filter.customParameter.thirdParty`).
 - **Which palette, tool and general plug-ins our kinds cannot express.** Answered (ours): tools
-  and general plug-ins, which run interface code; file-format plug-ins. Their rows are dropped
-  (`docs/plans/M13.md` § 7 question 2). Palette needs are met by parameter forms of filter modules.
+  and general plug-ins, which run interface code. Their rows are dropped (`docs/plans/M13.md`
+  § 7 question 2). Palette needs are met by parameter forms of filter modules, and file-format
+  plug-ins by format modules, which only turn bytes into native font JSON and back
+  (`plugin.kind.fileFormat`).
 - **Macro file format, variables, conditionals.** Answered (D8, `docs/plans/M13.md` § 3): JSON
   `.fcmacro` files with a format marker and version, title, description, declared arguments,
   `requires` and steps; placeholders fill arguments; no conditionals or loops, which belong in an

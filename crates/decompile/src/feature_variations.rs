@@ -397,12 +397,18 @@ fn read_record(
         for sub in subtables.iter() {
             *work = work.saturating_add(1);
             let Ok(sub) = sub else { return Read::Stays(lookups) };
+            // Ranges that overlap make a coverage list far longer than its table: one entry past the
+            // limit is enough to stop at.
+            let room = MAX_WORK.saturating_sub(*work).saturating_add(1);
             let read = match &sub {
                 SingleSubst::Format1(f) => f.coverage().map(|cov| {
-                    cov.iter().map(|g| (g.to_u16(), (i32::from(g.to_u16()) + i32::from(f.delta_glyph_id())).rem_euclid(65_536))).collect::<Vec<_>>()
+                    cov.iter()
+                        .take(room)
+                        .map(|g| (g.to_u16(), (i32::from(g.to_u16()) + i32::from(f.delta_glyph_id())).rem_euclid(65_536)))
+                        .collect::<Vec<_>>()
                 }),
                 SingleSubst::Format2(f) => f.coverage().map(|cov| {
-                    cov.iter().zip(f.substitute_glyph_ids()).map(|(g, to)| (g.to_u16(), i32::from(to.get().to_u16()))).collect::<Vec<_>>()
+                    cov.iter().zip(f.substitute_glyph_ids()).take(room).map(|(g, to)| (g.to_u16(), i32::from(to.get().to_u16()))).collect::<Vec<_>>()
                 }),
             };
             let Ok(read) = read else { return Read::Stays(lookups) };
@@ -458,6 +464,8 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
     let mut font = d.font.clone();
     let mut converted: Vec<String> = Vec::new();
     let (mut left_out, mut rekerned) = (0usize, 0usize);
+    // The layer ids of each parent glyph, which can get the layers of many substitute glyphs.
+    let mut ids: HashMap<u16, HashSet<String>> = HashMap::new();
     for (alt, (g, region)) in &boxes {
         let (Some(alt_name), Some(g_name)) = (name(*alt), name(*g)) else { continue };
         let Some(source) = font.glyph(&alt_name).cloned() else { continue };
@@ -485,10 +493,11 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
         }
         let Ok(mut parent) = font.glyph_mut(&g_name) else { continue };
         rekerned += usize::from(parent.kern_groups != source.kern_groups);
+        let taken = ids.entry(*g).or_insert_with(|| parent.layers.iter().map(|l| l.id.clone()).collect());
         for mut layer in layers {
             let mut n = parent.layers.len();
             layer.id = format!("{}.alt{n}", layer.master);
-            while parent.layers.iter().any(|l| l.id == layer.id) {
+            while !taken.insert(layer.id.clone()) {
                 n = n.saturating_add(1);
                 layer.id = format!("{}.alt{n}", layer.master);
             }
@@ -558,4 +567,4 @@ pub(crate) fn forget_glyphs(font: &mut Font, gone: &HashSet<&str>) {
 
 #[cfg(test)]
 #[path = "feature_variations_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -79,6 +79,8 @@ pub struct GlyphMenu {
     pub statuses: Vec<StatusItem>,
     /// The main master, where the Hinting submenu's commands hint several glyphs.
     pub main_master: Option<String>,
+    /// The same for its TrueType commands; none where they run on every hint master.
+    pub tt_master: Option<String>,
 }
 
 /// A status of the Status submenu.
@@ -134,7 +136,8 @@ pub fn open(app: &GlyphCraftApp, glyphs: &[String], screen: [f32; 2]) -> GlyphMe
         screen,
         layer: menu_layer(app, font, &glyphs),
         statuses: status_items(font, &glyphs),
-        main_master: glyphs_layer(font, "hint.tt.autohintGlyph"),
+        main_master: glyphs_layer(font, "hint.ps.autohintGlyph"),
+        tt_master: glyphs_layer(font, "hint.tt.autohintGlyph"),
         glyphs,
         alt: false,
     }
@@ -201,7 +204,8 @@ pub fn steps(menu: &GlyphMenu, action: &GlyphAction) -> Vec<Msg> {
         GlyphAction::Hinting(id) => {
             let mut m = Map::new();
             m.insert("glyphs".into(), json!(menu.glyphs));
-            if let Some(layer) = menu.main_master.as_ref().filter(|_| *id != "hint.ps.clearGlyphHints") {
+            let master = if id.starts_with("hint.tt.") { &menu.tt_master } else { &menu.main_master };
+            if let Some(layer) = master.as_ref().filter(|_| *id != "hint.ps.clearGlyphHints") {
                 m.insert("layer".into(), json!(layer));
             }
             vec![Msg::run(id, Value::Object(m))]

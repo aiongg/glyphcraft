@@ -4,7 +4,8 @@
 //!   parameters. They are always set when the table exists: the export writes `vhea` and `vmtx`
 //!   only when the three are stated.
 //! - A glyph's vertical advance becomes its layer's `vert_width` unless it equals the export's
-//!   default, the typographic ascender minus descender.
+//!   default, the typographic ascender minus descender. A glyph a `vrt2` substitution gives always
+//!   states it: the export gives such a glyph the horizontal advance of the glyph it replaces.
 //! - A glyph's vertical origin comes from `VORG` (its entry, else the table's default) or, without
 //!   `VORG`, from `vmtx`: top side bearing plus the glyph's top. The model measures it down from the
 //!   typographic ascender, and an origin at the ascender stays unset.
@@ -12,13 +13,14 @@
 //!   location ([`vary`]): through `VVAR`, or through `gvar`'s phantom points for what `VVAR` does not
 //!   say.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, FontInfo, Layer, metric};
 use skrifa::MetadataProvider;
 use skrifa::prelude::{LocationRef, Size};
+use skrifa::raw::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use skrifa::raw::types::GlyphId;
 use skrifa::raw::{FontRef, TableProvider};
 
@@ -33,6 +35,8 @@ pub(crate) struct Vertical<'a> {
     has_vmtx: bool,
     /// `VORG`'s default origin and its glyphs' own.
     origins: Option<(f64, HashMap<u16, i16>)>,
+    /// The glyphs a `vrt2` substitution gives.
+    rotated: HashSet<u16>,
 }
 
 impl<'a> Vertical<'a> {
@@ -43,7 +47,7 @@ impl<'a> Vertical<'a> {
             let own = vorg.vert_origin_y_metrics().iter().rev().map(|m| (m.glyph_index().to_u16(), m.vert_origin_y())).collect();
             (f64::from(vorg.default_vert_origin_y()), own)
         });
-        Some(Self { font, typo_ascender, typo_descender, has_vmtx: font.vmtx().is_ok(), origins })
+        Some(Self { font, typo_ascender, typo_descender, has_vmtx: font.vmtx().is_ok(), origins, rotated: vrt2_targets(font) })
     }
 
     /// Sets the three `vhea` parameters.
@@ -72,14 +76,47 @@ impl<'a> Vertical<'a> {
 
     /// Sets `layer`'s vertical advance and origin from glyph `gid`, whose top is `top`.
     pub(crate) fn read_glyph(&self, gid: u32, top: f64, layer: &mut Layer) {
-        place(layer, self.values(gid, top), self.typo_ascender, self.typo_descender);
+        place(layer, self.values(gid, top), self.typo_ascender, self.typo_descender, self.is_rotated(gid));
+    }
+
+    fn is_rotated(&self, gid: u32) -> bool {
+        u16::try_from(gid).is_ok_and(|g| self.rotated.contains(&g))
     }
 }
 
+/// The glyphs the single substitutions of the font's `vrt2` features give; a lookup or subtable
+/// that cannot be read gives none.
+fn vrt2_targets(font: &FontRef) -> HashSet<u16> {
+    let mut out = HashSet::new();
+    let Ok(gsub) = font.gsub() else { return out };
+    let (Ok(features), Ok(lookups)) = (gsub.feature_list(), gsub.lookup_list()) else { return out };
+    let vrt2 = features.feature_records().iter().filter(|r| r.feature_tag().into_bytes() == *b"vrt2");
+    let wanted: HashSet<u16> = vrt2
+        .filter_map(|r| r.feature(features.offset_data()).ok())
+        .flat_map(|f| f.lookup_list_indices().iter().map(|i| i.get()).collect::<Vec<_>>())
+        .collect();
+    for index in wanted {
+        let Ok(lookup) = lookups.lookups().get(usize::from(index)) else { continue };
+        let Ok(SubstitutionSubtables::Single(subtables)) = lookup.subtables() else { continue };
+        for subtable in subtables.iter().flatten() {
+            match subtable {
+                SingleSubst::Format1(f) => {
+                    let delta = i32::from(f.delta_glyph_id());
+                    let Ok(coverage) = f.coverage() else { continue };
+                    out.extend(coverage.iter().filter_map(|g| u16::try_from((i32::from(g.to_u16()) + delta).rem_euclid(65_536)).ok()));
+                }
+                SingleSubst::Format2(f) => out.extend(f.substitute_glyph_ids().iter().map(|g| g.get().to_u16())),
+            }
+        }
+    }
+    out
+}
+
 /// Sets `layer`'s vertical advance and origin, unless they are the ones the export gives a layer
-/// of a master with this typographic ascender and descender.
-fn place(layer: &mut Layer, (advance, origin): (Option<f64>, Option<f64>), ascender: f64, descender: f64) {
-    if let Some(advance) = advance.filter(|a| *a != ascender - descender) {
+/// of a master with this typographic ascender and descender. `rotated`: a `vrt2` substitution
+/// gives the glyph, so its advance is always set.
+fn place(layer: &mut Layer, (advance, origin): (Option<f64>, Option<f64>), ascender: f64, descender: f64, rotated: bool) {
+    if let Some(advance) = advance.filter(|a| rotated || *a != ascender - descender) {
         layer.info.vert_width = Some(advance);
     }
     if let Some(down) = origin.map(|o| ascender - o).filter(|down| *down != 0.0) {
@@ -118,7 +155,7 @@ pub(crate) fn vary(sfnt: &FontRef, font: &mut Font) {
                 Some(_) => vvar.as_ref().and_then(|t| t.v_origin_y_delta(id, &coords)).map_or(0.0, |d| d.to_f64()),
                 None => phantoms.0,
             };
-            place(layer, (advance.map(|a| whole(a + taller)), origin.map(|o| whole(o + higher))), ascender, descender);
+            place(layer, (advance.map(|a| whole(a + taller)), origin.map(|o| whole(o + higher))), ascender, descender, vertical.is_rotated(gid));
         }
     }
 }

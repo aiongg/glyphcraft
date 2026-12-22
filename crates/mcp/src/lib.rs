@@ -527,7 +527,8 @@ impl Server {
         Ok(self.catalogue.as_ref().and_then(|c| c.get(id).cloned()))
     }
 
-    /// Checks a command and, for `command.batch`, each of its steps; `depth` counts batches.
+    /// Checks a command, for `command.batch` each of its steps, and for `dialog.open` every command the dialog can run;
+    /// `depth` counts batches.
     fn check_command(&mut self, id: &str, params: &Value, depth: usize) -> Result<(), String> {
         if depth > policy::MAX_BATCH_NESTING {
             return Err(format!("command.batch nests deeper than {} levels", policy::MAX_BATCH_NESTING));
@@ -538,6 +539,18 @@ impl Server {
                 // A step without a command id is refused by the batch itself.
                 let Some(command) = step.get("command").and_then(Value::as_str) else { continue };
                 self.check_command(command, step.get("params").unwrap_or(&Value::Null), depth + 1)?;
+            }
+        }
+        // The dialog's own commands name none, so everything it can run is checked when it opens.
+        if id == policy::OPEN_DIALOG_COMMAND && self.policy.is_restricted() {
+            for command in glyphcraft_engine::dialog::reachable_commands(params) {
+                if command == policy::BATCH_COMMAND {
+                    return Err(format!(
+                        "this dialog runs steps this server cannot check against its restrictions first; use dialog.params and run the {} it returns",
+                        policy::BATCH_COMMAND
+                    ));
+                }
+                self.admit(command)?;
             }
         }
         Ok(())
@@ -629,7 +642,7 @@ impl Server {
             list.retain(|c| {
                 let id = c.get("id").and_then(Value::as_str).unwrap_or("");
                 let facts = policy::CommandFacts::from_entry(c).map(|(_, f)| f);
-                policy.admit(id, facts.as_ref()).is_ok() && !(confined && policy::INDIRECT_COMMANDS.contains(&id))
+                policy.admit(id, facts.as_ref()).is_ok() && !(confined && glyphcraft_engine::file_access::command::always_refused(id))
             });
         }
         if detail {
@@ -946,6 +959,22 @@ mod tests {
         assert!(is_error);
     }
 
+    #[test]
+    fn a_restricted_server_opens_only_dialogs_whose_commands_it_allows() {
+        let mut s = restricted(Policy::unrestricted().deny("file.export*").unwrap());
+        let open = |s: &mut Server, params: Value| tool(s, "run_command", json!({"command": "dialog.open", "params": params}));
+        for named in [json!({"command": "file.export"}), json!({"dialog": "dialog.exportMetrics"})] {
+            let (is_error, text) = open(&mut s, named);
+            assert!(is_error && text.contains("--deny"), "{text}");
+        }
+        // Its steps come from its values, so no check can be made before it runs.
+        let (is_error, text) = open(&mut s, json!({"dialog": "dialog.colorPalettes"}));
+        assert!(is_error && text.contains("dialog.params"), "{text}");
+        let (is_error, text) = open(&mut s, json!({"dialog": "dialog.transformations", "glyphs": ["A"]}));
+        assert!(!is_error, "{text}");
+        assert_eq!(serde_json::from_str::<Value>(&text).unwrap()["id"], "dialog.transformations");
+    }
+
     /// A fresh folder holding `in` (the read root), `out` (the write root) and `outside`.
     fn roots(name: &str) -> (std::path::PathBuf, Option<Arc<AutomationRoots>>) {
         let dir = std::env::temp_dir().join(format!("glyphcraft-mcp-{name}-{}", std::process::id()));
@@ -1024,7 +1053,7 @@ mod tests {
         // Macros run steps the server cannot see in advance; they are not even listed.
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "script.run", "params": {"macro": "missing"}}));
         assert!(is_error && text.contains("automation roots"), "{text}");
-        assert!(!listed(&mut s).iter().any(|i| i == "script.run"));
+        assert!(!listed(&mut s).iter().any(|i| i == "script.run" || i == "app.recoverDocuments"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

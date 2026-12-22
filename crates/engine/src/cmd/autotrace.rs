@@ -87,7 +87,7 @@ fn autotrace(s: &mut Session, value: &Value) -> Result<Value> {
             Err(reason) => skipped.push(json!({"glyph": name, "layer": layer_id, "reason": reason})),
         }
     }
-    if done.is_empty() {
+    if done.is_empty() && !super::common::only_locked(&skipped) {
         let listed: Vec<String> = skipped
             .iter()
             .take(MAX_LISTED)

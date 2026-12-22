@@ -70,6 +70,18 @@ fn metrics_curve_bounds_are_exact_and_statistics_match_the_statistics_pen() {
 }
 
 #[test]
+fn an_extreme_on_a_whole_unit_is_measured_as_that_unit() {
+    // The cubic of fontTools' `Tests/merge/data/CFFFont1.ttx` whose right extreme is 649, and a
+    // quadratic whose top is 27.
+    let cubic = Seg::Cubic(pt(648.0, -188.0), pt(650.0, -186.0), pt(649.0, -185.0), pt(645.0, -186.0));
+    let c = Contour { start: pt(648.0, -188.0), segs: vec![cubic, Seg::Line(pt(645.0, -186.0), pt(648.0, -188.0))] };
+    let [x_min, y_min, x_max, _] = exact_bounds(&[c]).unwrap();
+    assert_eq!([x_min, y_min, x_max], [645.0, -188.0, 649.0]);
+    let quad = Seg::Quad(pt(0.0, 0.0), pt(50.0, 45.0), pt(100.0, 15.0));
+    assert_eq!(exact_bounds(&[Contour { start: pt(0.0, 0.0), segs: vec![quad] }]), Some([0.0, 0.0, 100.0, 27.0]));
+}
+
+#[test]
 fn metrics_truetype_contours_get_implied_points() {
     let off = |x: f64, y: f64| TtPoint { x, y, on: false };
     let on = |x: f64, y: f64| TtPoint { x, y, on: true };
@@ -99,10 +111,20 @@ fn sample() -> Font {
     f
 }
 
-fn measured(flavour: glyphcraft_compile::Flavour, options: &MetricsOptions) -> MetricsReport {
+/// The glyph ids of the glyphs named `names`.
+fn ids(font: &crate::SfntFont, names: &[&str]) -> Option<std::collections::BTreeSet<u32>> {
+    let all = reported_names(font).unwrap();
+    Some(names.iter().map(|n| all.iter().position(|a| a == n).unwrap() as u32).collect())
+}
+
+fn sample_font(flavour: glyphcraft_compile::Flavour) -> crate::SfntFont {
     let f = sample();
     let bytes = glyphcraft_compile::compile(&f, &f.default_target().unwrap(), flavour, &glyphcraft_compile::Options::default()).unwrap().bytes;
-    report(&crate::sfnt::read(&bytes, 0).unwrap(), options).unwrap()
+    crate::sfnt::read(&bytes, 0).unwrap()
+}
+
+fn measured(flavour: glyphcraft_compile::Flavour, options: &MetricsOptions) -> MetricsReport {
+    report(&sample_font(flavour), options).unwrap()
 }
 
 #[test]
@@ -131,8 +153,8 @@ fn font_report_metrics_measures_compiled_fonts() {
 
 #[test]
 fn font_report_metrics_selects_glyphs_and_writes_text_forms() {
-    let options =
-        MetricsOptions { glyphs: vec!["A,C".into(), "V".into()], exclude_glyphs: vec!["C".into()], kerning: true, ..MetricsOptions::default() };
+    let glyphs = ids(&sample_font(glyphcraft_compile::Flavour::Cff), &["A", "V"]);
+    let options = MetricsOptions { glyphs, kerning: true, ..MetricsOptions::default() };
     let r = measured(glyphcraft_compile::Flavour::Cff, &options);
     let names: Vec<&str> = r.glyphs.iter().map(|g| g.name.as_str()).collect();
     assert_eq!(names, ["A", "V"]);
@@ -147,15 +169,9 @@ fn font_report_metrics_selects_glyphs_and_writes_text_forms() {
     let csv = to_csv(&r.rescaled(2000.0), &TextOptions::default());
     assert!(csv.contains("2,A,U+0041,1240,120,0,1120,1400"), "{csv}");
 
-    let all =
-        measured(glyphcraft_compile::Flavour::Cff, &MetricsOptions { glyphs: vec!["0-2".into(), "U+0043".into()], ..MetricsOptions::default() });
-    let names: Vec<&str> = all.glyphs.iter().map(|g| g.name.as_str()).collect();
-    assert_eq!(names, [".notdef", "space", "A", "C"]);
-    let f = sample();
-    let bytes = glyphcraft_compile::compile_ttf(&f, &glyphcraft_compile::Options::default()).unwrap().bytes;
-    let font = crate::sfnt::read(&bytes, 0).unwrap();
-    assert!(matches!(report(&font, &MetricsOptions { glyphs: vec!["nosuch".into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))));
-    assert!(matches!(report(&font, &MetricsOptions { glyphs: vec!["70000".into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))));
+    let font = sample_font(glyphcraft_compile::Flavour::TrueType);
+    assert!(report(&font, &MetricsOptions { glyphs: Some([].into()), ..MetricsOptions::default() }).unwrap().glyphs.is_empty(), "no glyph chosen");
+    assert!(matches!(report(&font, &MetricsOptions { glyphs: Some([70_000].into()), ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))));
 }
 
 #[test]
@@ -180,16 +196,14 @@ fn font_report_metrics_refuses_damaged_fonts_without_panicking() {
 }
 
 #[test]
-fn metrics_vertical_side_bearings_and_name_patterns() {
+fn metrics_vertical_side_bearings() {
     let mut f = sample();
     f.glyph_mut("A").unwrap().layers[0].info.vert_width = Some(900.0);
-    let options = MetricsOptions { glyphs: vec!["re:[AV]".into()], ..MetricsOptions::default() };
     let mut origins = Vec::new();
     for flavour in [glyphcraft_compile::Flavour::TrueType, glyphcraft_compile::Flavour::Cff] {
         let bytes = glyphcraft_compile::compile(&f, &f.default_target().unwrap(), flavour, &glyphcraft_compile::Options::default()).unwrap().bytes;
-        let r = report(&crate::sfnt::read(&bytes, 0).unwrap(), &options).unwrap();
-        let names: Vec<&str> = r.glyphs.iter().map(|g| g.name.as_str()).collect();
-        assert_eq!(names, ["A", "V"], "re: matches whole names");
+        let font = crate::sfnt::read(&bytes, 0).unwrap();
+        let r = report(&font, &MetricsOptions { glyphs: ids(&font, &["A", "V"]), ..MetricsOptions::default() }).unwrap();
         let a = r.glyphs[0].vertical.unwrap();
         assert_eq!(a.advance, 900.0);
         assert_eq!(a.top_side_bearing, a.origin - 700.0, "{flavour:?}");
@@ -204,13 +218,4 @@ fn metrics_vertical_side_bearings_and_name_patterns() {
 
     let plain = measured(glyphcraft_compile::Flavour::Cff, &MetricsOptions::default());
     assert!(!plain.has_vertical());
-    let font = crate::sfnt::read(&glyphcraft_compile::compile_ttf(&sample(), &glyphcraft_compile::Options::default()).unwrap().bytes, 0).unwrap();
-    for bad in ["re:(", "re:A)|(V", "re:a{100000}{100000}"] {
-        assert!(
-            matches!(report(&font, &MetricsOptions { glyphs: vec![bad.into()], ..MetricsOptions::default() }), Err(TablesError::BadOptions(_))),
-            "{bad}"
-        );
-    }
-    let many = vec!["re:A".to_string(); MAX_PATTERN_ITEMS + 1];
-    assert!(matches!(report(&font, &MetricsOptions { glyphs: many, ..MetricsOptions::default() }), Err(TablesError::TooLarge { .. })));
 }

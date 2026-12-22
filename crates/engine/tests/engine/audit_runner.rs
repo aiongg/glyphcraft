@@ -276,6 +276,28 @@ fn compare_family_maps_the_reference_test_numbers() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Tests named of one kind run alone; an empty list names none, so it leaves the other kind whole.
+#[test]
+fn compare_family_with_tests_of_one_kind_runs_only_those() {
+    let dir = scratch("compare-one-kind");
+    let (mut s, one) = exported(&dir, "One.ttf");
+    let two = dir.join("Two.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": two, "timestamp": 0}));
+    // The checks that passed are only counted; the report lists the others.
+    let mut selected = |mut params: Value| -> u64 {
+        params["fonts"] = json!([one, two]);
+        let r = run(&mut s, "audit.compareFamily", params);
+        r["summary"]["passed"].as_u64().unwrap() + r["checks"].as_array().unwrap().len() as u64
+    };
+    assert_eq!(selected(json!({"singleTests": [13]})), 1);
+    assert_eq!(selected(json!({"familyTests": [9]})), 1);
+    assert_eq!(selected(json!({"singleTests": [13], "familyTests": [9]})), 2);
+    let (all, families) = (selected(json!({})), selected(json!({"singleTests": []})));
+    assert_eq!(families, selected(json!({"singleTests": [], "familyTests": (1..=21).collect::<Vec<u8>>()})));
+    assert!(families > 2 && families < all, "{families} of {all}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn audit_folder_and_glyph_limits_refuse_the_run() {
     let dir = scratch("limits");

@@ -166,7 +166,7 @@ fn a_release_project_compile_renames_orders_and_signs_by_the_goadb() {
     }
     assert!(!map.values().any(|n| n == "extra"));
     let font = FontRef::new(&bytes).unwrap();
-    assert_eq!(font.table_data(skrifa::raw::types::Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 1]);
+    assert_eq!(font.table_data(skrifa::raw::types::Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 0]);
     assert!(font.gpos().is_ok(), "the kerning written with source names is kept");
 
     // Subsetting leaves out the glyph the GOADB does not list.
@@ -843,4 +843,53 @@ fn project_defaults_false_changes_nothing_and_cff_optimize_wins_over_the_option_
     assert_eq!(off, plain);
     let optimize = |word: &str| build(&dir, json!({"projectOptions": [word], "cff": {"optimize": 1}})).0;
     assert_eq!(optimize("subroutinize"), optimize("no-subroutinize"));
+}
+
+/// The encoding id and language of each Macintosh `cmap` record.
+fn mac_cmap_ids(bytes: &[u8]) -> Vec<(u16, u16)> {
+    let font = FontRef::new(bytes).unwrap();
+    let cmap = font.cmap().unwrap();
+    let data = cmap.offset_data().as_bytes();
+    cmap.encoding_records()
+        .iter()
+        .filter(|r| r.platform_id() == skrifa::raw::tables::cmap::PlatformId::Macintosh)
+        .map(|r| {
+            // The language follows the format and the length.
+            let at = r.subtable_offset().to_u32() as usize + 4;
+            (r.encoding_id(), u16::from_be_bytes([data[at], data[at + 1]]))
+        })
+        .collect()
+}
+
+#[test]
+fn the_macintosh_subtable_takes_the_script_and_language_asked_for() {
+    let dir = temp("mac-ids");
+    let (bytes, _) = build(&dir, json!({"projectOptions": []}));
+    assert_eq!(mac_cmap_ids(&bytes), [(0, 0)]);
+    let (bytes, result) = build(&dir, json!({"projectOptions": [], "cidMacScript": 1, "cidMacLanguage": 12}));
+    assert_eq!(mac_cmap_ids(&bytes), [(1, 12)]);
+    assert!(!result.to_string().contains("not CID-keyed"), "{result}");
+    // An ordinary compile writes no Macintosh subtable or name record.
+    let (bytes, _) = build(&dir, json!({}));
+    assert_eq!(mac_cmap_ids(&bytes), []);
+    assert!(names(&bytes).keys().all(|k| k.1 != 1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_release_project_compile_drops_truetype_glyph_names_unless_asked_to_keep_them() {
+    use skrifa::raw::types::Version16Dot16;
+    let dir = temp("post3");
+    for (extra, version) in [
+        (json!({"projectOptions": ["release"]}), Version16Dot16::VERSION_3_0),
+        (json!({"projectOptions": ["release"], "postFormat": 2}), Version16Dot16::VERSION_2_0),
+        (json!({"projectOptions": []}), Version16Dot16::VERSION_2_0),
+        (json!({}), Version16Dot16::VERSION_2_0),
+    ] {
+        let mut params = extra.clone();
+        params["formats"] = json!(["ttf"]);
+        let (bytes, _) = build(&dir, params);
+        assert_eq!(FontRef::new(&bytes).unwrap().post().unwrap().version(), version, "{extra}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

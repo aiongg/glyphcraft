@@ -223,8 +223,8 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
             if let (Some(y), Some(m)) = (beam, entry.as_object_mut()) {
                 let at = font
                     .glyph(&c.glyph)
-                    .and_then(|g| g.layers.iter().find(|l| l.id == c.layer))
-                    .and_then(|layer| glyphcraft_spacing::sidebearings_at_height(font, layer, y).ok().flatten());
+                    .and_then(|g| Some((g, g.layers.iter().find(|l| l.id == c.layer)?)))
+                    .and_then(|(g, layer)| glyphcraft_spacing::glyph_sidebearings_at_height(font, g, layer, y).ok().flatten());
                 m.insert("beam".into(), at.map_or(Value::Null, |(left, right)| json!([left, right])));
             }
             if !overlays.is_empty()
@@ -376,6 +376,8 @@ fn set_value(s: &mut Session, v: &Value) -> Result<Value> {
     let master = master(&p, font)?;
     let name = p.str("glyph")?;
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("the font has no glyph `{}`", name.chars().take(64).collect::<String>())))?;
+    // A glyph named on its own is refused, where `spacing.*` would skip it in silence.
+    crate::check_unlocked(glyph)?;
     let row_id = p.str("row")?;
     let row = Row::of_id(row_id)
         .ok_or_else(|| p.bad(format!("`row` must be width, left or right, got `{}`", row_id.chars().take(32).collect::<String>())))?;

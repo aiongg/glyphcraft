@@ -5,11 +5,13 @@
 //! its built-in shortcut. [`Custom::of`] reads the list; an entry that cannot be read is left out and reported, and one
 //! for a command this build does not have is kept. The commands that change the list are in `cmd/shortcuts.rs`.
 //!
-//! An entry may also carry `params`, which name what the command runs ([`arg_key`]): a macro for `script.run`, a
-//! filter module for `plugin.runFilter`. Each is a shortcut of its own, so two macros have different keys.
+//! An entry may also carry `params`, which name what the command runs ([`arg_key`]): a macro or a script module for
+//! `script.run`, a filter module for `plugin.runFilter`. Each is a shortcut of its own, so two macros have different
+//! keys.
 //!
 //! A custom shortcut is one key with at least one modifier, written in Mac notation (`Cmd+Alt+K`). Off macOS Cmd is
-//! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]).
+//! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]), and a command whose built-in shortcut
+//! would then be another command's has one of its own there ([`built_in`]).
 
 use std::collections::BTreeMap;
 
@@ -26,7 +28,21 @@ pub const MAX_COMMAND_BYTES: usize = 128;
 /// Longest macro name or module id a shortcut entry holds, in bytes.
 pub const MAX_ARG_BYTES: usize = 1024;
 
-/// The parameter a shortcut of `command` may carry: `script.run {macro}` and `plugin.runFilter {id}`.
+/// Marks an argument of `script.run` that names a script module (`{module}`) and not a macro. No macro
+/// name read from `params` starts with a NUL.
+const MODULE_MARK: &str = "\0module:";
+
+/// The module id of the argument of a script module's shortcut; `None` for any other argument.
+pub fn script_module(arg: &str) -> Option<&str> {
+    arg.strip_prefix(MODULE_MARK)
+}
+
+/// What an argument is called in labels and messages.
+pub fn arg_name(arg: &str) -> &str {
+    script_module(arg).unwrap_or(arg)
+}
+
+/// The parameter a shortcut of `command` may carry: `script.run {macro}` (or `{module}`) and `plugin.runFilter {id}`.
 pub fn arg_key(command: &str) -> Option<&'static str> {
     match command {
         "script.run" => Some("macro"),
@@ -40,10 +56,19 @@ pub fn read_arg(command: &str, params: &Value) -> Result<String, String> {
     let Some(key) = arg_key(command) else {
         return Err(format!("a shortcut of `{command}` takes no `params`: only script.run and plugin.runFilter do"));
     };
-    let only = params.as_object().filter(|map| map.len() == 1).and_then(|map| map.get(key)).and_then(Value::as_str);
-    match only {
-        Some(arg) if !arg.is_empty() && arg.len() <= MAX_ARG_BYTES => Ok(arg.to_string()),
-        _ => Err(format!("`params` of `{command}` is {{\"{key}\": string}} of 1 to {MAX_ARG_BYTES} bytes")),
+    let map = params.as_object().filter(|map| map.len() == 1);
+    let text = |key: &str| map.and_then(|map| map.get(key)).and_then(Value::as_str).filter(|a| !a.is_empty() && a.len() <= MAX_ARG_BYTES);
+    if command == "script.run"
+        && let Some(id) = text("module")
+    {
+        return Ok(format!("{MODULE_MARK}{id}"));
+    }
+    match text(key).filter(|arg| !arg.starts_with('\0')) {
+        Some(arg) => Ok(arg.to_string()),
+        None => {
+            let or = if command == "script.run" { " or {\"module\": id}" } else { "" };
+            Err(format!("`params` of `{command}` is {{\"{key}\": string}}{or} of 1 to {MAX_ARG_BYTES} bytes"))
+        }
     }
 }
 
@@ -51,7 +76,8 @@ pub fn read_arg(command: &str, params: &Value) -> Result<String, String> {
 pub fn arg_params(command: &str, arg: &str) -> Option<Value> {
     arg_key(command).map(|key| {
         let mut map = serde_json::Map::new();
-        map.insert(key.to_string(), json!(arg));
+        let key = if command == "script.run" && script_module(arg).is_some() { "module" } else { key };
+        map.insert(key.to_string(), json!(arg_name(arg)));
         Value::Object(map)
     })
 }
@@ -198,6 +224,39 @@ impl Platform {
             "linux" => Some(Platform::Linux),
             _ => None,
         }
+    }
+}
+
+/// The built-in shortcuts, in Mac notation, that commands have off macOS because their own one is another command's
+/// there. In text mode the arrows with Ctrl are the left side's; Home stands for Left and End for Right on the right
+/// side, and with Alt alone they shift the outline.
+const OFF_MAC: &[(&str, &str)] = &[
+    ("spacing.increaseRightSidebearing", "Cmd+End"),
+    ("spacing.increaseRightSidebearingBy10", "Cmd+Shift+End"),
+    ("spacing.decreaseRightSidebearing", "Cmd+Home"),
+    ("spacing.decreaseRightSidebearingBy10", "Cmd+Shift+Home"),
+    ("spacing.shiftOutlineLeft", "Alt+Home"),
+    ("spacing.shiftOutlineLeftBy10", "Alt+Shift+Home"),
+    ("spacing.shiftOutlineRight", "Alt+End"),
+    ("spacing.shiftOutlineRightBy10", "Alt+Shift+End"),
+    ("kerning.increaseRight", "Cmd+Alt+End"),
+    ("kerning.increaseRightBy10", "Cmd+Alt+Shift+End"),
+    ("kerning.decreaseRight", "Cmd+Alt+Home"),
+    ("kerning.decreaseRightBy10", "Cmd+Alt+Shift+Home"),
+    ("fitCurve.applyStep", "Cmd+Alt+Shift+1"),
+    ("glyph.createComposite", "Cmd+Shift+K"),
+    ("glyph.updateMetricsForAllMasters", "Cmd+Alt+Shift+M"),
+    ("hint.tt.autohintGlyph", "Cmd+Alt+Shift+H"),
+    ("path.reverseContours", "Cmd+Alt+Shift+V"),
+    ("path.swapWithBackground", "Cmd+Shift+J"),
+];
+
+/// The built-in shortcut of `command` on `platform`; `shortcut` is the one of its row in the command table, which is
+/// written for macOS.
+pub fn built_in<'a>(command: &str, shortcut: &'a str, platform: Platform) -> &'a str {
+    match OFF_MAC.iter().find(|(id, _)| platform != Platform::Mac && *id == command) {
+        Some(&(_, own)) => own,
+        None => shortcut,
     }
 }
 
@@ -465,7 +524,8 @@ pub fn resolve(chord: &Chord, custom: &Custom, place: Place, tool: &str) -> Opti
             continue;
         }
         let Some(spec) = crate::cmd::command_specs().iter().find(|spec| spec.id == command) else { continue };
-        let found = Resolved { command: spec.id, label: arg.to_string(), params: arg_params(spec.id, arg), shortcut: chord.text(), custom: true };
+        let found =
+            Resolved { command: spec.id, label: arg_name(arg).to_string(), params: arg_params(spec.id, arg), shortcut: chord.text(), custom: true };
         best = Some((true, 0, found));
     }
     best.map(|(_, _, found)| found)
@@ -573,7 +633,8 @@ impl Custom {
         self.map.get(&(command.to_string(), arg.map(str::to_string))).copied()
     }
 
-    /// The shortcut of `command`, whose built-in one is `default`.
+    /// The shortcut of `command` on this platform; `default` is the built-in one of its row in the command table
+    /// ([`built_in`]).
     pub fn shortcut(&self, command: &str, default: Option<&str>) -> Option<String> {
         self.shortcut_for(command, None, default)
     }
@@ -582,7 +643,7 @@ impl Custom {
     pub fn shortcut_for(&self, command: &str, arg: Option<&str>, default: Option<&str>) -> Option<String> {
         match self.get_for(command, arg) {
             Some(chord) => chord.map(|c| c.text()),
-            None => default.map(str::to_string),
+            None => default.map(|text| built_in(command, text, Platform::here()).to_string()),
         }
     }
 
@@ -677,6 +738,54 @@ mod tests {
         }
         assert_eq!(display("Hyper+Q", Platform::Mac), "Hyper+Q", "what cannot be read is shown as it is");
         assert_eq!(Platform::parse("Mac"), None);
+    }
+
+    /// No two built-in shortcuts are one key press on a platform where both commands could get it. A tool's own key
+    /// comes before the edit view's ([`resolve`]), so those pairs are meant.
+    #[test]
+    fn no_built_in_shortcut_is_another_commands_on_any_platform() {
+        use crate::window_commands::{WINDOW_COMMANDS, numbered_keys};
+
+        let specs = crate::cmd::command_specs();
+        for (id, own) in OFF_MAC {
+            let spec = specs.iter().find(|c| c.id == *id).unwrap_or_else(|| panic!("no command {id}"));
+            assert_eq!(Chord::custom(own).unwrap().text(), *own, "{id}");
+            let table = Chord::parse(spec.shortcut.unwrap()).unwrap();
+            assert_ne!(Chord::parse(own).unwrap().pressed_on(Platform::Linux), table.pressed_on(Platform::Linux), "{id}: no row needed");
+        }
+        for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+            let engine = specs.iter().filter_map(|c| Some((c.id.to_string(), c.when, built_in(c.id, c.shortcut?, platform).to_string())));
+            let window = WINDOW_COMMANDS.iter().filter_map(|c| Some((c.id.to_string(), c.when, built_in(c.id, c.shortcut?, platform).to_string())));
+            let numbered = numbered_keys().into_iter().map(|n| (n.label, None, n.shortcut));
+            let keys: Vec<(String, Option<&str>, Chord)> = engine
+                .chain(window)
+                .chain(numbered)
+                .map(|(id, when, text)| {
+                    let chord = Chord::parse(&text).unwrap_or_else(|e| panic!("{id}: {e}"));
+                    (id, when, chord.pressed_on(platform))
+                })
+                .collect();
+            assert!(keys.len() > 100, "{}", keys.len());
+            let tool = |when: Option<&str>| when.is_some_and(|w| w.starts_with("tool:"));
+            let mut clashes = Vec::new();
+            for (at, (a, a_when, a_chord)) in keys.iter().enumerate() {
+                for (b, b_when, b_chord) in keys.iter().skip(at + 1) {
+                    if a_chord == b_chord && meet(*a_when, *b_when) && tool(*a_when) == tool(*b_when) {
+                        clashes.push(format!("{}: {a} and {b}", a_chord.display(platform)));
+                    }
+                }
+            }
+            assert!(clashes.is_empty(), "{platform:?}: {clashes:#?}");
+        }
+    }
+
+    #[test]
+    fn a_command_has_the_built_in_shortcut_of_its_platform() {
+        let of = |platform| built_in("kerning.increaseRight", "Cmd+Alt+Right", platform);
+        assert_eq!([of(Platform::Mac), of(Platform::Windows), of(Platform::Linux)], ["Cmd+Alt+Right", "Cmd+Alt+End", "Cmd+Alt+End"]);
+        assert_eq!(built_in("edit.undo", "Cmd+Z", Platform::Linux), "Cmd+Z");
+        let own = Custom::read(&json!([{"command": "kerning.increaseRight", "shortcut": "Cmd+Alt+Right"}]));
+        assert_eq!(own.shortcut("kerning.increaseRight", Some("Cmd+Alt+Right")).as_deref(), Some("Cmd+Alt+Right"), "the user's own stays as set");
     }
 
     #[test]

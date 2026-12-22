@@ -13,8 +13,9 @@
 //!    (`glyphcraft_features::auto::update`), unless the target's Update Features parameter is
 //!    off or DisableAllAutomaticBehaviour on; Update adds no entry here. Then the instance parameters (Add, Replace and Remove
 //!    Classes, Prefixes and Features).
-//!    A UFO master with a feature file of its own compiles that file, and a variable font the
-//!    masters' files merged (`glyphcraft_features::per_master`).
+//!    A UFO master with a feature file of its own compiles that file, a static instance the file of
+//!    the default source of its part of the discrete axes, and a variable font the masters' files
+//!    merged (`glyphcraft_features::per_master`).
 //! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`).
 //! 3. The first pass (`glyphcraft_fea::first_pass`): `GSUB` alone, the code's language systems
 //!    and the features it declares with or without an `# Automatic Code` marker.
@@ -118,6 +119,15 @@ impl LayoutTables {
     /// as lookups, not as code, so they are not in it. `None` when the target has no code.
     pub fn assembled_code(&self) -> Option<&str> {
         self.code.as_deref()
+    }
+
+    /// Takes out `GSUB`, `GPOS`, `GDEF` and the `Debg` table that describes their lookups. What
+    /// the code's other table blocks set stays.
+    pub(crate) fn drop_opentype(&mut self) {
+        self.compiled.gsub = None;
+        self.compiled.gpos = None;
+        self.compiled.gdef = None;
+        self.debg = None;
     }
 
     /// The tables to add to the font as compiled, by tag: the layout tables, the code's whole
@@ -297,6 +307,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;
+                crate::export_params::warn_morx_prefix(&entries, &resolved.params, warnings);
                 crate::info::expand_feature_labels(font, resolved, &mut entries, warnings);
                 glyphcraft_features::optical::add_missing(&mut entries, optical);
                 let mut values = MasterValues::new(font, data, &resolved.master)
@@ -371,7 +382,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     }
 
     // Step 3: what the writers read from the code.
+    let overlaid = assembly.as_ref().map(|a| a.conditions.clone()).unwrap_or_default();
     let mut request = CompileRequest::new(&files, &glyph_order);
+    request.overlaid = &overlaid;
     request.gpos = opts.gpos;
     request.debug_lookups = opts.debug_lookups;
     request.lookup_per_rule_type = opts.lookup_per_rule_type || crate::makeotf::compatibility_mode(resolved);
@@ -391,7 +404,10 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         warnings.extend(unknown_writers(setting));
     }
     let declared_without_marker: Vec<String> = first.features.iter().filter(|(_, marker)| !marker).map(|(t, _)| t.to_string()).collect();
-    let declared: Vec<&str> = declared_without_marker.iter().map(|t| t.trim_end()).filter(|t| !append.contains(t)).collect();
+    let removed = glyphcraft_features::params::removed_features(&entries, &resolved.params);
+    let mut declared: Vec<&str> = declared_without_marker.iter().map(|t| t.trim_end()).filter(|t| !append.contains(t)).collect();
+    // A feature the instance removes is not generated either.
+    declared.extend(removed.iter().map(String::as_str));
 
     // Step 4: the implicit features.
     let mut generated_lookups = glyphcraft_fea::GeneratedLookups::default();

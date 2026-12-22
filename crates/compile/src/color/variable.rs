@@ -25,7 +25,7 @@ use glyphcraft_color::layers::{ColorLayerKind, kind, with_kind};
 use glyphcraft_color::paint::{
     MasterPaints, Paint, PaintVariation, ShapeRef, interpolate_paint_attrs, numbered_shape_refs, same_structure, shape_refs,
 };
-use glyphcraft_interp::instance::{InterpOptions, interpolate_layer, master_weights};
+use glyphcraft_interp::instance::{InterpOptions, interpolate_layer_in, master_weights};
 use glyphcraft_interp::{Designspace, GlyphSources, MasterPairs};
 use glyphcraft_model::{Font, Glyph, Layer, Shape};
 
@@ -111,7 +111,8 @@ fn plain_copy(layer: &Layer, id: &str, master: &str) -> Layer {
 /// its paint attributes are mixed with the master weights when every master that weighs in has
 /// the layer ([`interpolate_paint_attrs`]). A master layer marked full colour gets its paint
 /// attributes mixed the same way. A colour layer that cannot be interpolated is the origin
-/// master's, with a warning. iColor and svg layers are the origin master's.
+/// master's, with a warning. iColor and svg layers are the origin master's. The masters are those
+/// at the instance's values of the discrete axes, and the origin is theirs.
 pub fn interpolate_color_layers(
     font: &Font,
     index: usize,
@@ -122,8 +123,14 @@ pub fn interpolate_color_layers(
     if !has_color_layers(font) {
         return Ok(());
     }
-    let designspace = Designspace::new(font)?;
-    let (Some(origin), Some(target)) = (designspace.origin().map(|m| m.id.clone()), out.masters.first().map(|m| m.id.clone())) else {
+    let Some(instance) = font.instances.get(index) else { return Ok(()) };
+    // The instance font is made in the sub-space of the discrete axes the instance is in.
+    let (designspace, declared) = Designspace::for_static(font, &instance.location)?;
+    // The declared origin's own, for the colour layers the master the model starts from does not have.
+    let from_declared = declared.is_some().then(|| Designspace::for_discrete(font, &instance.location)).transpose()?;
+    let anchor = designspace.origin().map(|m| m.id.clone());
+    let origin = declared.or_else(|| anchor.clone());
+    let (Some(origin), Some(target)) = (origin, out.masters.first().map(|m| m.id.clone())) else {
         return Ok(());
     };
     let location = designspace.instance_location(font, index)?;
@@ -177,8 +184,12 @@ pub fn interpolate_color_layers(
         }
     }
     for job in jobs {
-        let interpolated =
-            GlyphSources::of(&probe, &designspace, &job.probe).and_then(|sources| interpolate_layer(&probe, &sources, &location, options));
+        let anchored = probe.glyph(&job.probe).is_some_and(|g| anchor.as_deref().is_some_and(|m| g.layer(m).is_some()));
+        let space = from_declared.as_ref().filter(|_| !anchored).unwrap_or(&designspace);
+        let interpolated = GlyphSources::of(&probe, space, &job.probe).and_then(|sources| {
+            let location = space.instance_location(&probe, index)?;
+            interpolate_layer_in(&probe, space, &sources, &location, options)
+        });
         let mut layer = match interpolated {
             Ok(layer) => layer,
             Err(e) => {

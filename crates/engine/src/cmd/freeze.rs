@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::dehint::face_index;
 use super::file_io::{self, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -27,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Freeze Features",
         [],
         None,
-        "{font: path, face?: int|name, features: [tag]|\"tag,tag\", script?: tag (default latn, else DFLT), lang?: tag (default: the script's default language system), suffix?: bool (add a suffix to the family names), useSuffix?: string (the suffix; default the feature tags), replaceNames?: [\"search/replace\"]|\"search/replace,…\", info?: bool (add the frozen features to the version string and unique ID), zapNames?: bool (post version 3, no glyph names), reportOnly?: bool (write nothing), output?: path, outputDir?: path, inPlace?: bool (not on a collection of several fonts), noClobber?: bool} each character whose glyph the chosen features substitute (single substitutions, the first choice of alternates, lookups chained in order) is mapped to the substitute in every cmap subtable → {output, script, language, lookups, remapped: [{codepoint, from, to}], skipped, namesChanged}",
+        "{font: path, face?: int|name, features: [tag]|\"tag,tag\", script?: tag (default latn, else DFLT), lang?: tag (default: the script's default language system), suffix?: bool (add a suffix to the family names), useSuffix?: string (the suffix; default the feature tags), replaceNames?: [\"search/replace\"]|\"search/replace,…\", info?: bool (add the frozen features to the version string and unique ID), zapNames?: bool (post version 3, no glyph names), reportOnly?: bool (write nothing), timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool (not on a collection of several fonts), noClobber?: bool} each character whose glyph the chosen features substitute (single substitutions, the first choice of alternates, lookups chained in order) is mapped to the substitute in every cmap subtable → {output, script, language, lookups, remapped: [{codepoint, from, to}], skipped, namesChanged}",
         always,
         freeze
     )
@@ -70,8 +71,9 @@ fn freeze(_: &mut Session, v: &Value) -> Result<Value> {
         file_io::check_in_place(&file, &request)?;
     }
     let face = face_index(&p, &file.bytes)?;
-    let font = glyphcraft_tables::read(&file.bytes, face)?;
-    let frozen = freeze_features(&font, &options)?;
+    let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
+    let mut frozen = freeze_features(&font, &options)?;
+    Stamp::from_params(&p)?.apply(&font, &mut frozen.font);
 
     let output = if report_only {
         Value::Null

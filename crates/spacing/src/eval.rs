@@ -65,6 +65,21 @@ pub fn effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Op
         .or_else(|| some(field.key_in(&glyph.info.metrics_keys)).map(|k| (Scope::Glyph, k)))
 }
 
+/// Whether `key` in `field` centres the outline of `layer` in a width that stays: `=|` in a sidebearing whose width (the
+/// vertical width for top and bottom) has a key of its own. Its value is then half the sum of the two sidebearings, and
+/// setting it moves the outline inside the width. Without a width key `=|` takes the opposite sidebearing and the width
+/// follows.
+pub fn key_centres_in_width(glyph: &Glyph, layer: &Layer, field: Field, key: &Key) -> bool {
+    key.body == Body::SelfMirror && field.width_field().is_some_and(|w| effective_key(glyph, layer, w).is_some())
+}
+
+/// [`key_centres_in_width`] for the key that applies to `field`; false without one, or when it cannot be read.
+pub fn centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool {
+    effective_key(glyph, layer, field)
+        .and_then(|(scope, text)| parse_stored(text, scope, field, |n| font.glyph(n).is_some()).ok())
+        .is_some_and(|key| key_centres_in_width(glyph, layer, field, &key))
+}
+
 /// The value of the key that applies to `field` of layer `layer` of `glyph`; `None` when no key
 /// applies, which includes a field that automatic alignment derives ([`crate::aligned`]): there
 /// alignment sets the metric, and applies an offset key itself.
@@ -480,7 +495,14 @@ impl<'a> Ctx<'a> {
             Body::SelfMirror => {
                 let v = self.metric(glyph, layer, field.opposite());
                 self.record(glyph, layer, field.opposite(), None, &v);
-                v?.ok_or_else(|| EvalError::Empty(glyph.name.clone()))?
+                let opposite = v?.ok_or_else(|| EvalError::Empty(glyph.name.clone()))?;
+                if key_centres_in_width(glyph, layer, field, key) {
+                    let own = self.metric(glyph, layer, field);
+                    self.record(glyph, layer, field, None, &own);
+                    (own?.ok_or_else(|| EvalError::Empty(glyph.name.clone()))? + opposite) / 2.0
+                } else {
+                    opposite
+                }
             }
             Body::Name { name, mirrored, op, .. } => {
                 let font = self.font;

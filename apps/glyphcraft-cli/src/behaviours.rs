@@ -44,16 +44,42 @@ const STDIN: &[&str] = &[
     "variations",
     "convert",
     "compile",
+    "metrics",
+    "merge",
+    "diff",
+    "glyphs",
+    "autohint",
+    "stems",
+    "check",
+    "features",
+    "collection",
 ];
 
 /// Subcommands that write one font to standard output with `-o -`.
-const STDOUT: &[&str] = &["compile", "subset", "instance", "merge", "transform", "optimize", "woff", "outlines", "dehint", "convert", "features"];
+const STDOUT: &[&str] = &[
+    "compile",
+    "subset",
+    "instance",
+    "merge",
+    "transform",
+    "optimize",
+    "woff",
+    "outlines",
+    "dehint",
+    "convert",
+    "features",
+    "tables",
+    "glyphs",
+    "collection",
+    "sources",
+];
 
 /// Subcommands whose own code writes text to standard output for `-o -`.
 const OWN_STDOUT: &[&str] = &["dump", "stems"];
 
 /// Subcommands that work on several inputs at once.
-const JOBS: &[&str] = &["compile", "info", "tables", "subset", "optimize", "woff", "outlines", "autohint", "stems", "dehint", "check", "metrics"];
+const JOBS: &[&str] =
+    &["compile", "transform", "info", "tables", "subset", "optimize", "woff", "outlines", "autohint", "stems", "dehint", "check", "metrics"];
 
 /// Subcommands that open a UFO as a document, so `--layer` can choose its glyph layer.
 const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run", "outlines"];
@@ -63,7 +89,7 @@ const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run", "outl
 const WRITE_LAYER: &[&str] = &["autohint", "check", "run"];
 
 /// Subcommands without an option table to fill from a file.
-const NO_OPTIONS_FILE: &[&str] = &["mcp", "oracle", "run", "commands", "completion"];
+const NO_OPTIONS_FILE: &[&str] = &["mcp", "control", "oracle", "run", "commands", "completion"];
 
 /// Whether the subcommand `name`, which accepts the long options `own`, gives `behaviour`.
 pub fn gives(name: &str, own: &[String], behaviour: &str) -> bool {
@@ -78,6 +104,29 @@ pub fn gives(name: &str, own: &[String], behaviour: &str) -> bool {
         "layer" => LAYER.contains(&name),
         "write-layer" => WRITE_LAYER.contains(&name),
         option => has(option),
+    }
+}
+
+/// The places among the positional arguments of `name` that hold input files: the action of a
+/// subcommand with actions, output names, glyph names and `NAME=VALUE` items are left out. Empty
+/// for a subcommand whose arguments are not files. `tables`, `variations` and `features` read their
+/// arguments without the action, which is `action`; the others keep it as the first positional one.
+pub fn inputs(name: &str, action: Option<&str>, positional: &[String]) -> Vec<usize> {
+    let first = positional.first().map(String::as_str).unwrap_or_default();
+    let all = 0..positional.len();
+    match name {
+        "info" | "dump" | "optimize" | "woff" | "outlines" | "autohint" | "stems" | "dehint" | "metrics" | "transform" | "merge" | "diff"
+        | "proof" | "check" => all.collect(),
+        "subset" | "instance" | "convert" => all.take(1).collect(),
+        "tables" if action == Some("list") => all.collect(),
+        "variations" if action == Some("model") => Vec::new(),
+        "tables" | "variations" => all.take(1).collect(),
+        "collection" if matches!(first, "list" | "pack" | "unpack") => all.skip(1).collect(),
+        "collection" => all.collect(),
+        "sources" => all.skip(1).collect(),
+        "features" if matches!(action, Some("compile" | "convert")) => all.collect(),
+        "features" => all.take(1).collect(),
+        _ => Vec::new(),
     }
 }
 
@@ -108,6 +157,18 @@ pub fn row(name: &str, own: &[String]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_inputs_are_found_with_and_without_the_action() {
+        let at = |name, action, line: &[&str]| inputs(name, action, &line.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(at("tables", Some("list"), &["a.ttf", "b.ttf"]), [0, 1]);
+        assert_eq!(at("tables", Some("extract"), &["a.ttf", "cmap"]), [0]);
+        assert_eq!(at("variations", Some("map"), &["a.ttf", "wght=400"]), [0]);
+        assert_eq!(at("features", Some("freeze"), &["a.ttf", "out.ttf"]), [0]);
+        assert_eq!(at("features", Some("convert"), &["a.vtp", "b.vtp"]), [0, 1]);
+        assert_eq!(at("collection", Some("pack"), &["pack", "a.ttf", "b.ttf"]), [1, 2]);
+        assert_eq!(at("sources", Some("diff"), &["diff", "a.ufo", "b.ufo"]), [1, 2]);
+    }
 
     #[test]
     fn the_lists_name_subcommands() {

@@ -84,10 +84,10 @@ pub struct Options<'a> {
     /// With `bidi`: ranges of items with their own base direction.
     pub embeddings: &'a [Embedding],
     /// Edit View: the substitutions of the compiled preview font, applied before the items are
-    /// placed ([`crate::shape`]). Not combined with `bidi`, which it ignores.
+    /// placed ([`crate::shape`]). With `bidi`, each run is shaped in its own direction.
     pub shaping: Option<Shaping<'a>>,
-    /// Edit View: in right-to-left text, attach each glyph's `entry` anchor to the `exit` anchor
-    /// of the glyph before it ([`crate::cursive`]).
+    /// Edit View: in right-to-left text (with `bidi`, in right-to-left runs), attach each glyph's
+    /// `entry` anchor to the `exit` anchor of the glyph before it ([`crate::cursive`]).
     pub cursive: bool,
     /// Text Preview: lines break at the opportunities of the Unicode Line Breaking Algorithm
     /// ([`crate::linebreak`]), and a word wider than the line breaks between two clusters. Off,
@@ -186,18 +186,27 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// The cursor index nearest to a point: the line (column) under it, then the item boundary
-    /// nearest along that line.
-    pub fn hit(&self, x: f64, y: f64) -> usize {
+    /// The line (column) under a point: the first one before the text, the last one past it.
+    pub fn line_at(&self, x: f64, y: f64) -> usize {
         let lh = self.line_height;
-        let (band, along) = match self.direction {
-            Direction::Ltr => ((self.ascender - y) / lh, x),
-            Direction::Rtl => ((self.ascender - y) / lh, -x),
-            Direction::Vertical => ((0.5 * lh - x) / lh, -y),
+        let band = match self.direction {
+            Direction::Ltr | Direction::Rtl => (self.ascender - y) / lh,
+            Direction::Vertical => (0.5 * lh - x) / lh,
         };
         let last = self.lines.len().saturating_sub(1);
-        let index = if band.is_finite() && band > 0.0 { (band.floor() as usize).min(last) } else { 0 };
-        let Some(line) = self.lines.get(index) else { return 0 };
+        if band.is_finite() && band > 0.0 { (band.floor() as usize).min(last) } else { 0 }
+    }
+
+    /// The cursor index nearest to a point: the line (column) under it, then the item boundary
+    /// nearest along that line. The end of a wrapped line is the start of the next one, so the
+    /// item at the index can stand on the line after [`Layout::line_at`]'s.
+    pub fn hit(&self, x: f64, y: f64) -> usize {
+        let along = match self.direction {
+            Direction::Ltr => x,
+            Direction::Rtl => -x,
+            Direction::Vertical => -y,
+        };
+        let Some(line) = self.lines.get(self.line_at(x, y)) else { return 0 };
         if self.levels.is_some() {
             return self.hit_mixed(line, along);
         }
@@ -210,10 +219,32 @@ impl Layout {
         line.items.end
     }
 
+    /// The direction item `i` reads in: its run's, which without [`Layout::levels`] is the
+    /// layout's.
+    pub fn run_direction(&self, i: usize) -> Direction {
+        bidi::direction_at(self.direction, self.levels.as_ref().and_then(|l| l.get(i).copied()))
+    }
+
+    /// Whether two neighbouring items stand in one run, so that kerning applies between them:
+    /// always without [`Layout::levels`], else when their levels are the same.
+    pub fn same_run(&self, a: usize, b: usize) -> bool {
+        self.levels.as_ref().is_none_or(|l| l.get(a) == l.get(b))
+    }
+
+    /// The items of line `line` as they stand from left to right (top to bottom in vertical text).
+    pub fn visual_items(&self, line: usize) -> Vec<usize> {
+        let Some(range) = self.lines.get(line).map(|l| l.items.clone()) else { return Vec::new() };
+        let rtl = self.direction == Direction::Rtl;
+        match &self.levels {
+            Some(levels) => bidi::visual_order(range, levels, rtl),
+            None if rtl => range.rev().collect(),
+            None => range.collect(),
+        }
+    }
+
     /// Whether item `i` reads along the layout's direction (always, without bidi levels).
-    fn follows_direction(&self, i: usize) -> bool {
-        let rtl_item = self.levels.as_ref().and_then(|l| l.get(i)).is_some_and(|l| l % 2 == 1);
-        rtl_item == (self.direction == Direction::Rtl)
+    pub(crate) fn follows_direction(&self, i: usize) -> bool {
+        self.run_direction(i) == self.direction
     }
 
     /// The edge of item `i` along its line where a character typed before it stands: its start
@@ -426,7 +457,10 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let home = font.masters.iter().position(|m| m.id == master).unwrap_or(0);
     let table: Option<Table<'_>> = index.map(|i| i.table(direction, master)).transpose()?;
     let mut levels = (options.bidi && direction != Direction::Vertical)
-        .then(|| bidi::levels(text.items(), direction == Direction::Rtl, options.embeddings))
+        .then(|| {
+            let chars: Vec<char> = text.items().iter().map(|item| bidi::char_of(font, item, text.current_glyph())).collect();
+            bidi::levels(text.items(), &chars, direction == Direction::Rtl, options.embeddings)
+        })
         .flatten();
     // A run of the other direction kerns from that direction's table.
     let opposite = if direction == Direction::Rtl { Direction::Ltr } else { Direction::Rtl };
@@ -507,7 +541,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     // Shaping: an item shows the glyphs the preview font's substitutions give it.
     let mut shaping_error = None;
     if let Some(shaping) = options.shaping.as_ref() {
-        let shaped = shape_items(font, text, direction, shaping);
+        let shaped = shape_items(font, text, direction, levels.as_deref(), shaping);
         shaping_error.clone_from(&shaped.1);
         for (at, (m, glyphs)) in items.iter_mut().zip(&shaped.0).enumerate() {
             let Some(glyphs) = glyphs else { continue };
@@ -569,15 +603,20 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
             free.insert([of(direction), other.and_then(|_| of(opposite))]);
         }
     }
-    let attaches = options.cursive && direction == Direction::Rtl;
+    let attaches = options.cursive && (direction == Direction::Rtl || levels.is_some());
 
-    // The cursive attachment of item `i` to the item before it: the shift along the line that
-    // puts its entry anchor on that item's exit anchor, and the rise from that anchor to its own.
-    let attachment = |i: usize| -> Option<(f64, f64)> {
+    // The cursive attachment of item `i` to the item before it in the same right-to-left run: the
+    // shift along the run that puts its entry anchor on that item's exit anchor, and the rise from
+    // that anchor to its own.
+    let attachment = |i: usize, levels: Option<&[u8]>| -> Option<(f64, f64)> {
         if !attaches || items.get(i)?.merged {
             return None;
         }
         let p = before.get(i).copied().flatten()?;
+        let level = |k: usize| levels.and_then(|l| l.get(k).copied());
+        if level(p) != level(i) || bidi::direction_at(direction, level(i)) != Direction::Rtl {
+            return None;
+        }
         let (Some(exit), Some(entry)) = (items.get(p)?.exit, items.get(i)?.entry) else { return None };
         let between = items.get(p + 1..i).map_or(0.0, |merged| merged.iter().map(|m| m.advance).sum::<f64>());
         Some((cursive::shift(exit, entry, items.get(i)?.advance) - between, exit.1 - entry.1))
@@ -586,7 +625,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     // the same level: two such items stand side by side in the same run). Cursive attachment
     // replaces it.
     let kern = |i: usize, levels: Option<&[u8]>| {
-        if let Some((shift, _)) = attachment(i) {
+        if let Some((shift, _)) = attachment(i, levels) {
             return shift;
         }
         let Some(p) = (if options.shaping.is_some() { before.get(i).copied().flatten() } else { i.checked_sub(1) }) else { return 0.0 };
@@ -735,7 +774,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
     let mut attached = vec![false; n];
     if attaches {
         for i in 0..n {
-            let Some((_, rise)) = attachment(i) else { continue };
+            let Some((_, rise)) = attachment(i, levels.as_deref()) else { continue };
             let Some(p) = before.get(i).copied().flatten() else { continue };
             if line_of.get(p) != line_of.get(i) || line_of.get(i).and_then(|l| lines.get(*l)).is_some_and(|(r, _)| r.start == i) {
                 continue;
@@ -751,16 +790,18 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
         .iter()
         .zip(offsets.iter().zip(used.iter()).zip(line_of.iter()))
         .zip(rises.iter().zip(attached.iter()))
-        .map(|((m, ((offset, kern), line)), (rise, cursive))| {
+        .enumerate()
+        .map(|(i, ((m, ((offset, kern), line)), (rise, cursive)))| {
             let (x, y) = match direction {
                 Direction::Ltr => (*offset, base(*line) + rise),
                 Direction::Rtl => (-offset - m.advance, base(*line) + rise),
                 Direction::Vertical => (base(*line) - m.width / 2.0, -offset - m.top),
             };
-            // The first glyph of several stands at the start of the item's advance along the
-            // line: on the right in right-to-left text, at the top in vertical text.
+            // The first glyph of several stands at the start of the item's advance as the item
+            // reads: on the right in a right-to-left run, at the top in vertical text.
+            let reads = bidi::direction_at(direction, levels.as_ref().and_then(|l| l.get(i).copied()));
             let first_advance = m.advance - m.extra.iter().map(|e| e.advance).sum::<f64>();
-            let (x, y) = match direction {
+            let (x, y) = match reads {
                 Direction::Rtl if !m.extra.is_empty() => (x + m.advance - first_advance, y),
                 _ => (x, y),
             };
@@ -769,7 +810,7 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 .extra
                 .iter()
                 .map(|e| {
-                    let at = match direction {
+                    let at = match reads {
                         Direction::Ltr => (x + along, y),
                         Direction::Rtl => (x - along + first_advance - e.advance, y),
                         // Each glyph is centred in the column and hangs from its own top.

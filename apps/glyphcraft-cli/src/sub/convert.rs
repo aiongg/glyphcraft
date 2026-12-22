@@ -2,10 +2,14 @@
 //! through `font.convert` (M12.30).
 
 use super::Subcommand;
-use crate::args::{self, OptSpec};
-use crate::io::{Failure, Outcome, execute, open, out, out_json_line, usage};
+use super::collection::{check_stdin, distinct_outputs, is_given, keep_inputs, report_errors, stem};
+use crate::args::{self, OptSpec, OptValue};
+use crate::io::{self, Failure, Outcome, execute, open, out, out_json_line, usage};
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::file_io;
+use glyphcraft_engine::format::output;
 use serde_json::{Map, Value, json};
+use std::path::{Path, PathBuf};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "convert",
@@ -17,7 +21,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli convert IN OUT [--smart-components components|outlines]
+  glyphcraft-cli convert IN OUT | IN -o OUT [--smart-components components|outlines]
       Open IN (a source) and write OUT in the format its extension names (.glyphcraft, .glyphs,
       .glyphspackage, .ufo for one master, .ufoz for one master in a ZIP archive, .designspace
       with a UFO per master), or compile it to one static font (.ttf, .otf with CFF outlines,
@@ -124,7 +128,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("ufo-structure", "package|zip", "", "UFO output: a folder (default) or a zipped UFOZ"),
     OptSpec::value("skip-export-key", "public|glyphs", "", "UFO output: where non-exporting glyphs are listed (a compiled font has none)"),
     OptSpec::value("timestamp", "keep|now|SECONDS", "", "head.modified: keep it, the current time, or seconds since 1970"),
-    OptSpec::value("glyphs", "SELECTOR", "", "keep only these glyphs and .notdef: names, glyph ids, ranges (3-9), U+0041"),
+    OptSpec::value("glyphs", "SELECTOR", "", "keep only these glyphs and .notdef: names, glyph ids, /CID, U+XXXX, ranges (A..Z, 3-9), re:PATTERN, *"),
     OptSpec::value("exclude-glyphs", "SELECTOR", "", "leave these glyphs out"),
     OptSpec::list("fd-select", "N,...", "", "keep only the glyphs of these Font DICTs (CID-keyed CFF or CFF2, numbered from 0)"),
     OptSpec::list("exclude-fd", "N,...", "", "leave out the glyphs of these Font DICTs"),
@@ -169,12 +173,38 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("json", false, "print one JSON result per input"),
 ];
 
+/// The options a source converted to another source format, or compiled, reads.
+const SOURCE_OPTIONS: &[&str] = &[
+    "to",
+    "zopfli",
+    "smart-components",
+    "master-dir",
+    "instance-dir",
+    "family-name",
+    "normalize",
+    "validate-sources",
+    "emit-designspace",
+    "indent-json",
+    "output",
+    "no-clobber",
+    "json",
+];
+
 fn convert(raw: &[String]) -> Outcome {
     // Written out in full, so the checks below for `--no-…` forms see shortened ones too.
     let raw = &args::spell_out(OPTIONS, raw)?;
-    let parsed = args::parse(OPTIONS, raw)?;
+    let mut parsed = args::parse(OPTIONS, raw)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
+    }
+    let emits = parsed.value("emit-designspace").is_some_and(|v| !v.is_empty());
+    if parsed.positional.len() == 1
+        && parsed.value("to").is_none()
+        && !emits
+        && let Some(OptValue::Value(named)) = parsed.values.remove("output")
+    {
+        // `convert IN -o OUT` is `convert IN OUT`.
+        parsed.positional.push(named);
     }
     let Some(first) = parsed.positional.first() else { return Err(usage(super::help(&SUBCOMMAND))) };
     let second = parsed.positional.get(1).map(String::as_str);
@@ -199,47 +229,17 @@ fn convert(raw: &[String]) -> Outcome {
         (input, output)
     } else {
         let [input, output] = parsed.positional.as_slice() else { return Err(usage("convert needs IN and OUT")) };
+        if parsed.value("output").is_some() {
+            return Err(usage("give OUT or -o, not both"));
+        }
         (input, output.as_str())
     };
-    let given = ["glyphs", "exclude-glyphs", "goadb"].into_iter().find(|name| parsed.value(name).is_some_and(|v| !v.is_empty()));
-    let given = given.or_else(|| ["location", "fd-select", "exclude-fd"].into_iter().find(|name| !parsed.list(name).is_empty()));
-    let given = given.or_else(|| parsed.value("cid-keyed").is_some().then_some("cid-keyed"));
-    let given = given.or_else(|| {
-        ["charstring-optimize", "fd", "name-by", "optimize-for", "svg-glyph-names", "newline", "ufo-structure", "skip-export-key"]
-            .into_iter()
-            .find(|name| parsed.value(name).is_some_and(|v| !v.is_empty()))
-    });
-    let given = given.or_else(|| ["t1-leniv", "cid-info"].into_iter().find(|name| parsed.value(name).is_some_and(|v| !v.is_empty())));
-    let given = given.or_else(|| (!parsed.list("rebuild-tables").is_empty()).then_some("rebuild-tables"));
-    let given = given.or_else(|| raw.iter().any(|a| a == "--no-recalc-bounds").then_some("no-recalc-bounds"));
-    let given = given.or_else(|| {
-        [
-            "no-rename",
-            "subset-to-goadb",
-            "goadb-order",
-            "no-clamp",
-            "remove-overlaps",
-            "ignore-overlap-errors",
-            "optimize-widths",
-            "flatten-seac",
-            "cff-embed-minimal",
-            "dedupe-family-blues",
-            "standard-encoding",
-            "keep-unique-id",
-            "warn-hints",
-            "keep-glyph-order",
-            "allow-missing-notdef",
-            "decid",
-            "svg-absolute",
-            "svg-standalone",
-            "recalc-bounds",
-            "allow-virtual-gids",
-        ]
-        .into_iter()
-        .find(|name| parsed.switch(name))
+    let given = OPTIONS.iter().filter(|o| !SOURCE_OPTIONS.contains(&o.name)).find_map(|o| {
+        let off = format!("--no-{}", o.name);
+        if raw.contains(&off) { Some(off) } else { is_given(&parsed, o).then(|| format!("--{}", o.name)) }
     });
     if let Some(name) = given {
-        return Err(usage(format!("--{name} applies to compiled fonts; a source is converted as it is (see instance and subset)")));
+        return Err(usage(format!("{name} applies to compiled fonts; a source is converted as it is (see instance and subset)")));
     }
     let smart = parsed.value("smart-components").filter(|v| !v.is_empty());
     if let Some(v) = smart
@@ -270,10 +270,18 @@ fn convert(raw: &[String]) -> Outcome {
         return Err(usage("--smart-components applies to .ufo, .ufoz and .designspace output"));
     }
     refuse_zopfli(&parsed, &extension)?;
-    let result = match extension.as_str() {
+    // A designspace writes its UFOs beside itself, where those of the input can be.
+    let ufos = if input.to_ascii_lowercase().ends_with(".designspace") {
+        file_io::designspace_ufos(Path::new(input)).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let folder = Path::new(input).parent().unwrap_or(Path::new("."));
+    let _inputs = keep_inputs(&parsed, std::iter::once(PathBuf::from(input)).chain(ufos.iter().map(|u| folder.join(u))));
+    let mut result = match extension.as_str() {
         "ttf" | "otf" | "woff" | "woff2" => execute(&mut session, "file.exportStatic", &json!({"destination": output}))?,
         "glyphcraft" | "glyphs" | "glyphspackage" | "ufo" | "ufoz" | "designspace" => {
-            let mut params = json!({"path": output});
+            let mut params = json!({"path": output, "force": "path"});
             if let (Some(v), Value::Object(m)) = (smart, &mut params) {
                 m.insert("smartComponents".into(), json!(v));
             }
@@ -298,7 +306,10 @@ fn convert(raw: &[String]) -> Outcome {
             )));
         }
     };
-    out(&result.to_string())
+    if let Some(map) = result.as_object_mut() {
+        map.entry("outputs").or_insert_with(|| json!([output]));
+    }
+    io::with_input(input, || out_json_line(&result))
 }
 
 /// `--zopfli` with a result of `container` (`plain`, `woff`, `woff2`): no zopfli compressor is
@@ -333,8 +344,11 @@ enum Program {
 /// Whether the file at `path` starts like a Type 1 font, a bare CFF table or TTX text.
 fn program_kind(path: &str) -> Option<Program> {
     use std::io::Read as _;
-    let mut head = Vec::new();
-    std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head)).ok()?;
+    let mut head = output::held(Path::new(path)).unwrap_or_default();
+    if head.is_empty() {
+        std::fs::File::open(path).and_then(|f| f.take(4096).read_to_end(&mut head)).ok()?;
+    }
+    head.truncate(4096);
     if head.starts_with(&[0x80, 0x01]) || head.starts_with(b"%!PS-AdobeFont") || head.starts_with(b"%!FontType1") {
         return Some(Program::PostScript);
     }
@@ -352,6 +366,11 @@ fn writes_binary(output: &str) -> bool {
     matches!(extension.as_str(), "ttf" | "otf" | "cff" | "cff2" | "woff" | "woff2" | "svg" | "ufoz")
 }
 
+/// The bytes of an input, which can be standard input.
+fn bytes_of(path: &str) -> Result<Vec<u8>, Failure> {
+    output::held(Path::new(path)).map_or_else(|| io::read_input(path), Ok)
+}
+
 /// The flavour already in a compiled font, for `IN OUT.woff`: from the sfnt version and, for
 /// `OTTO`, whether the table directory lists `CFF2`. A Type 1 font or bare CFF table keeps CFF
 /// outlines; TTX text the flavour its `sfntVersion` and tables name.
@@ -359,7 +378,7 @@ fn flavour_of(path: &str) -> Result<&'static str, Failure> {
     match program_kind(path) {
         Some(Program::PostScript) => return Ok("otf"),
         Some(Program::Ttx) => {
-            let bytes = crate::io::read_input(path)?;
+            let bytes = bytes_of(path)?;
             let text = String::from_utf8_lossy(&bytes);
             return Ok(if !text.contains("sfntVersion=\"OTTO\"") {
                 "ttf"
@@ -371,7 +390,7 @@ fn flavour_of(path: &str) -> Result<&'static str, Failure> {
         }
         None => {}
     }
-    let bytes = crate::io::read_input(path)?;
+    let bytes = bytes_of(path)?;
     let at = |i: usize| bytes.get(i..i + 4);
     let version = match at(0) {
         Some(b"wOFF" | b"wOF2") => at(4),
@@ -388,17 +407,46 @@ fn flavour_of(path: &str) -> Result<&'static str, Failure> {
 }
 
 fn convert_fonts(parsed: &args::Parsed, raw: &[String]) -> Outcome {
-    let source_only =
-        ["master-dir", "instance-dir", "family-name", "emit-designspace"].into_iter().find(|n| parsed.value(n).is_some_and(|v| !v.is_empty()));
+    let source_only = ["master-dir", "instance-dir", "family-name", "emit-designspace", "smart-components"]
+        .into_iter()
+        .find(|n| parsed.value(n).is_some_and(|v| !v.is_empty()));
     let source_only = source_only.or_else(|| ["normalize", "validate-sources", "indent-json"].into_iter().find(|n| parsed.switch(n)));
     if let Some(name) = source_only {
         return Err(usage(format!("--{name} applies to a source converted to a designspace or another source format")));
     }
     let params = font_params(parsed, raw)?;
-    let result = execute(&mut Session::new(), "font.convert", &Value::Object(params)).map_err(|f| match f {
-        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-        other => other,
+    let inputs: Vec<String> =
+        params.get("inputs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    let by_font = params.get("nameBy") == Some(&json!("postscript-name"));
+    let named = params.contains_key("output");
+    if inputs.len() > 1 && named {
+        return Err(usage("-o names one output: give one input, or use --output-dir"));
+    }
+    check_stdin(parsed, &inputs, named || by_font)?;
+    let lists = ["goadb", "cid-info"].into_iter().filter_map(|o| parsed.value(o)).map(str::to_string);
+    let _inputs = keep_inputs(parsed, inputs.iter().cloned().chain(lists));
+    if by_font && inputs.len() > 1 {
+        // The outputs' names are in the fonts: one command reads them all before it writes.
+        let result = execute(&mut Session::new(), "font.convert", &Value::Object(params))?;
+        return print_results(parsed, &result);
+    }
+    if !named {
+        distinct_outputs(parsed, &inputs, stem)?;
+    }
+    let results = io::batch(&inputs, 1, |input| {
+        let mut one = params.clone();
+        one.insert("inputs".into(), json!([input]));
+        execute(&mut Session::new(), "font.convert", &Value::Object(one))
     })?;
+    for result in results.iter().flatten() {
+        print_results(parsed, result)?;
+    }
+    report_errors(&inputs, &results);
+    io::batch_outcome(&results)
+}
+
+/// Prints what one `font.convert` run answers: a JSON line or `IN -> OUT` per input.
+fn print_results(parsed: &args::Parsed, result: &Value) -> Outcome {
     let results = result.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
     for r in &results {
         if parsed.switch("json") {
@@ -406,13 +454,12 @@ fn convert_fonts(parsed: &args::Parsed, raw: &[String]) -> Outcome {
         } else {
             let input = r.get("input").and_then(Value::as_str).unwrap_or("?");
             for w in r.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                crate::io::warn(&format!("{input}: {w}"));
+                io::warn(&format!("{input}: {w}"));
             }
             let left: Vec<&str> =
                 r.get("leftBehind").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             out(&format!(
-                "{} -> {}{}",
-                r.get("input").and_then(Value::as_str).unwrap_or("?"),
+                "{input} -> {}{}",
                 r.get("output").and_then(Value::as_str).unwrap_or("?"),
                 if left.is_empty() { String::new() } else { format!(" (left behind: {})", left.join("; ")) }
             ))?;

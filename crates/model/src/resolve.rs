@@ -43,7 +43,7 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
-use crate::param_names::{self, ParamKey, canonical_params};
+use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
@@ -88,7 +88,7 @@ pub struct Resolved {
     /// place.
     pub properties: Properties,
     /// The font's enabled parameters, with the master's and then the instance's of the same name
-    /// in their place, each under its catalogue name ([`crate::param_names`]).
+    /// in their place, each under the name [`param_names::canonical_params`] gives it.
     pub params: Params,
     /// Some layer of the font has a vertical width or origin of its own.
     pub vertical_layers: bool,
@@ -196,6 +196,9 @@ pub struct ResolvedGlyph {
 pub struct ResolvedComponent {
     pub base: String,
     pub transform: Affine,
+    /// Its contours run the other way ([`crate::Component::is_reversed`]), which `glyf` cannot
+    /// say: a glyph with such a component is written as contours.
+    pub reversed: bool,
 }
 
 impl ResolvedGlyph {
@@ -321,8 +324,8 @@ impl Font {
         }
         if ufo_instance {
             // The embedding type is copied from the default source, so its file decides.
-            let default_id = self.extra.get(crate::Family::Designspace, "defaultSource").and_then(glyphcraft_plist::Value::as_str);
-            let source = if lone { master } else { self.masters.iter().find(|m| Some(m.id.as_str()) == default_id).unwrap_or(master) };
+            let of_document = self.extra.get(crate::Family::Designspace, crate::axes::DEFAULT_SOURCE).filter(|_| !lone);
+            let source = of_document.and_then(|_| crate::axes::default_source(self)).unwrap_or(master);
             for (param, _, value) in crate::ufo_instance::glyphs_defaults(self, &params, source) {
                 params.set(param, value);
             }
@@ -347,9 +350,12 @@ impl Font {
             }
             overlay(&mut properties, &mut params, &inst.properties, &inst.params);
         }
+        if instance.is_some() || master.params.get(STYLE_FLAGS).is_none() {
+            params.remove(STYLE_FLAGS);
+        }
         let style_name = match instance {
             Some(inst) if !inst.name.is_empty() => inst.name.clone(),
-            _ => master.name.clone(),
+            _ => self.master_name(master).to_string(),
         };
         // A master's value list may be shorter than the definitions: a value it does not have is
         // absent, and the format's default applies (the editor shows it as zero).
@@ -367,8 +373,10 @@ impl Font {
         let axes = (0..self.axes.len())
             .filter_map(|i| {
                 let axis = self.axes.get(i)?;
-                let location = instance.map_or(&master.location, |inst| &inst.location);
-                let user = crate::axes::mapping(self, i).to_user(axis_value(location, i));
+                let user = match instance {
+                    Some(inst) => crate::axes::instance_axis_value(self, i, inst),
+                    None => crate::axes::mapping(self, i).to_user(axis_value(&master.location, i)),
+                };
                 let range = crate::axes::range(self, i);
                 Some(ResolvedAxis { tag: axis.tag.chars().take(4).collect(), user, variable: range.minimum < range.maximum })
             })
@@ -388,7 +396,7 @@ impl Font {
             if g.layers.iter().any(|l| l.master == master.id && !l.is_master_layer() && !l.info.attrs.axis_rules.is_empty()) {
                 alternates += 1;
             }
-            let Some(layer) = g.layer(&master.id) else {
+            let Some(layer) = crate::alternates::normal_layer(g, &master.id) else {
                 if g.export {
                     missing.push(g.name.clone());
                 }
@@ -434,7 +442,7 @@ impl Font {
                             }
                             continue;
                         }
-                        out.components.push(ResolvedComponent { base: c.glyph.clone(), transform });
+                        out.components.push(ResolvedComponent { base: c.glyph.clone(), transform, reversed: c.is_reversed() });
                     }
                     Shape::Image(_) => {}
                     Shape::Raw(_) => undrawable += 1,
@@ -732,7 +740,7 @@ mod tests {
         let lines = a.contours[0].elements().iter().filter(|e| matches!(e, PathEl::LineTo(_))).count();
         assert_eq!(lines, 4);
         let b = r.glyphs.iter().find(|g| g.name == "B").unwrap();
-        assert_eq!(b.components, [ResolvedComponent { base: "A".into(), transform: Affine::translate((10.0, 20.0)) }]);
+        assert_eq!(b.components, [ResolvedComponent { base: "A".into(), transform: Affine::translate((10.0, 20.0)), reversed: false }]);
         assert!(r.notes.is_empty(), "{:?}", r.notes);
         assert!(matches!(f.resolve(&Target::Master("nope".into())), Err(ModelError::NoSuchMaster(_))));
     }

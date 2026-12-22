@@ -35,11 +35,15 @@ guesses = ["An instruction on a cubic handle moves the off-curve point of the co
 id = "hinting.tt.mainMasterOnly"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Glyph-level TrueType instructions are defined on one master only, the main master: the first in the masters list, or the one named by a Get Hints From Master custom parameter on the font. The same parameter controls PostScript hints."
+summary = "Glyph-level TrueType instructions are defined on one master only, the main master: the first in the masters list, or the one named by a Get Hints From Master custom parameter on the font. The same parameter controls PostScript hints. A font with a discrete axis (roman and italic) has one such hint master for each value of that axis; a glyph without instructions there takes the main master's when they fit its outline."
 ref = "TrueType Hinting › introduction"
 status = "handbook"
-notes = "M10.2 reads and writes the instruction forms of the format samples (crates/hinting/src/tt.rs): horizontal = 1 for vertical hinting, the rounding in the low bits of options (0 round, 1 up, 2 down, 4 no rounding, as the reference's scripting constants name them), bit 128 for triple hints, stem −2 automatic and −1 none, the moved point in origin for Snap and Delta, settings.deltaV for deltas; format 2's Anchor, Align, Interpolate and Delta names are read too. An unchanged instruction is written back byte for byte. Documented, not yet observed."
+notes = "M10.2 reads and writes the instruction forms of the format samples (crates/hinting/src/tt.rs): horizontal = 1 for vertical hinting, the rounding in the low bits of options (0 round, 1 up, 2 down, 4 no rounding, as the reference's scripting constants name them), bit 128 for triple hints, stem −2 automatic and −1 none, the moved point in origin for Snap and Delta, settings.deltaV for deltas; format 2's Anchor, Align, Interpolate and Delta names are read too. An unchanged instruction is written back byte for byte. DEC.5: `hint_master_at` (crates/hinting/src/settings.rs) names the hint master of a location and `tt_source` (crates/hinting/src/tt.rs) the layer a glyph takes its instructions from; exports of masters, instances and variable fonts, point indexes and Delta instructions follow them. Instructions that cannot be read count as present, so nothing replaces them. PostScript hints come from the main master at every value. Documented, not yet observed."
 guesses = [
+  "A font with a discrete axis has one hint master for each of its values, and a glyph without instructions there takes the main master's; no source says what the reference app does with an italic's own instructions.",
+  "The hint master of another value of a discrete axis is the master at the main master's place on the other axes, else the first master with that value.",
+  "The TT zones and stems, their order, deltas and filters are one list for the whole font, the main master's, also for the instructions of another hint master, since instructions name zones and stems by their place in the list.",
+  "The main master's instructions fit an outline with the same paths in the same order, open or closed alike, with the same number of nodes, on and off the curve alike; a glyph they do not fit is exported without instructions, with a warning.",
   "Rounding only in GDI ClearType is stored as options 3, which no source shows; a file saved by the reference app with that rounding mode would show the value.",
   "A Snap stores its zone in the stem key (−2 automatic, −1 none, else the index), as a Stem stores its stem; a file with a Snap set to a named zone would show the key.",
   "Stem instructions flagged as triple form groups of three in list order; a file with two triple hints in one glyph would show how they are kept apart.",
@@ -58,7 +62,7 @@ observe = [
 id = "hinting.tt.replicateToOtherMasters"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Every master carries its own TT zones and stems, and these font-level values are what lets the main master's instructions be re-applied to all other masters and to interpolated instances: an instruction that refers to zone or stem N uses that master's or instance's value of N. It follows (our inference, not stated) that zone and stem lists must correspond across masters."
+summary = "Every master carries its own TT zones and stems, and these font-level values are what lets the main master's instructions be re-applied to all other masters and to interpolated instances: an instruction that refers to zone or stem N uses that master's or instance's value of N. With a discrete axis the instructions are those of the hint master of its value (hinting.tt.mainMasterOnly). It follows (our inference, not stated) that zone and stem lists must correspond across masters."
 ref = "TrueType Hinting › Font-level Hints"
 status = "handbook"
 
@@ -91,7 +95,7 @@ milestone = "M10"
 summary = "With the Autohint export option off, the manual instructions stored in the source are compiled into the exported font. Glyphs without instructions are exported unhinted."
 ref = "TrueType Hinting › Autohinting"
 status = "handbook"
-notes = "M10.19, crates/compile/src/tt_hints.rs: with Autohint off (the instance's Autohint parameter, else the export option) each glyph whose main-master layer has instructions gets its glyph program, and the font gets our cvt, fpgm and prep and maxp values that cover the analysed needs of every program; glyphs without instructions and composites get none. skrifa runs every glyph at 8 to 72 PPM in the three intents. Documented, not yet observed."
+notes = "M10.19, crates/compile/src/tt_hints.rs: with Autohint off (the instance's Autohint parameter, else the export option) each glyph whose main-master layer has instructions (with a discrete axis, the layer hinting.tt.mainMasterOnly names) gets its glyph program, and the font gets our cvt, fpgm and prep and maxp values that cover the analysed needs of every program; glyphs without instructions and composites get none. skrifa runs every glyph at 8 to 72 PPM in the three intents. Documented, not yet observed."
 
 [[behavior]]
 id = "hinting.tt.param.ttfAutohintOptions"
@@ -115,14 +119,14 @@ label = "Autohint TrueType"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [names], excludeGlyphs?: [names], instance?: name, options?: string, controlInstructions?: string}"
+params = "{glyphs?: [names], excludeGlyphs?: [names], instance?: name, options?: string, controlInstructions?: string, hintAll?: bool}"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Runs the TrueType autohinter over the glyphs of the font (every exporting glyph unless some are named) and stores its Snap and Stem instructions on each glyph's main-master layer, replacing the instructions there, with the TTFAutohint options and control instructions of an instance or given as parameters. The export's Autohint option runs the same autohinter on the build; exposing it as a command is our design."
+summary = "Runs the TrueType autohinter over the glyphs of the font (every exporting glyph unless some are named) and stores its Snap and Stem instructions on each glyph's main-master layer and, with a discrete axis, on the layer of each other value's hint master (with an instance, only on the layer of its hint master), replacing the instructions there (with `hintAll` false, a layer that has some is left as it is), with the TTFAutohint options and control instructions of an instance or given as parameters. The export's Autohint option runs the same autohinter on the build; exposing it as a command is our design."
 ref = "TrueType Hinting › Autohinting"
 status = "inferred"
 guesses = ["Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.", "The built-in TrueType autohinter is GlyphCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint."]
-notes = "Facts from the ttfautohint manual and black-box runs (M10 planning pass): it accepts TrueType outlines only; it replaces cvt, fpgm and prep, always writes gasp with one record (65535: all four bits), removes hdmx, LTSH and VDMX and puts a dummy DSIG; on Oswald Italic it instructed 339 of 555 glyphs and none of the composites; on a static Inter (2,937 glyphs) it takes 0.09 s; rehinting a dehinted font with a later 1.8.4 build gave identical bytecode sizes, so it can serve as a byte-level oracle. fontmake runs it only for TrueType output, with -a or when an instance carries TTFAutohint options. M10.52b: overshoots show from half a pixel in an autohinted build unless TTFOvershootSuppressionBelowPPM is set. The rule is fitted to ttfautohint 1.8.4.16's rows on synthetic fonts (overshoots of 10 to 60 units at 2,000 per em, 8 to 200 PPM): the zone's overshoot at the size, scaled by the x-height factor, shows as nothing under 1/2 pixel, as 1/2 pixel from 1/2 and as 1 pixel from 3/4; above that ttfautohint switches the zone off and rounds the edges one by one, which puts the round extreme a whole number of pixels past the row. A round extreme past half of the zone's size takes the overshoot, all of them alike; nearer ones, and flat extremes, stay on the row."
+notes = "Facts from the ttfautohint manual and black-box runs (M10 planning pass): it accepts TrueType outlines only; it replaces cvt, fpgm and prep, always writes gasp with one record (65535: all four bits), removes hdmx, LTSH and VDMX and puts a dummy DSIG; on Oswald Italic it instructed 339 of 555 glyphs and none of the composites; on a static Inter (2,937 glyphs) it takes 0.09 s; rehinting a dehinted font with a later 1.8.4 build gave identical bytecode sizes, so it can serve as a byte-level oracle. fontmake runs it only for TrueType output, with -a or when an instance carries TTFAutohint options. M10.52b: overshoots show from half a pixel in an autohinted build unless TTFOvershootSuppressionBelowPPM is set. The rule is fitted to ttfautohint 1.8.4.16's rows on synthetic fonts (overshoots of 10 to 60 units at 2,000 per em, 8 to 200 PPM): the zone's overshoot at the size, scaled by the x-height factor, shows as nothing under 1/2 pixel, as 1/2 pixel from 1/2 and as 1 pixel from 3/4; above that ttfautohint switches the zone off and rounds the edges one by one, which puts the round extreme a whole number of pixels past the row. A round extreme past half of the zone's size takes the overshoot, all of them alike; nearer ones, and flat extremes, stay on the row. A locked glyph is skipped and listed in `skipped`."
 observe = ["T3: export a TTF with Autohint on from a font whose glyphs carry TrueType instructions; render a hinted glyph at 12 PPM and note whether the manual instructions or the autohinter's result shows."]
 
 [[command]]
@@ -131,7 +135,7 @@ label = "Autohint TrueType Font File"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{font: path, face?: number|name, glyphs?: [names], excludeGlyphs?: [names], options?: string, controlInstructions?: string, zones?: [{name?, position, size}], stems?: [{name?, width}], dryRun?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{font: path, face?: number|name, glyphs?: selector, excludeGlyphs?: selector, options?: string, controlInstructions?: string, zones?: [{name?, position, size}], stems?: [{name?, width}], dryRun?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font, ttfautohint's main use: each simple glyph is hinted on its own points, which keep their places and numbers, and the font is written again with new glyph programs, cvt, fpgm, prep, gasp and maxp limits, without hdmx, LTSH and VDMX, and with every other table unchanged. The TTFAutohint options and control instructions apply as in an autohinted export."
@@ -475,7 +479,10 @@ summary = "Minus button of the TTFZones editor: deletes the selected zone. What 
 ref = "TrueType Hinting › TrueType Zones"
 status = "handbook"
 notes = "M10.5: removes the zone from every master; Snap instructions name zones by index, so later indexes move down. Documented, not yet observed."
-guesses = ["Snap instructions that name a removed zone fall back to Auto, and zones aligned to it lose their alignment; a rename updates both; the reference app would settle it."]
+guesses = [
+  "Snap instructions that name a removed zone fall back to Auto, and zones aligned to it lose their alignment; a rename updates both; the reference app would settle it.",
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+]
 observe = ["T3: remove a TT zone that a Snap instruction names; note what the instruction shows afterwards (Auto, another zone, or an error)."]
 
 [[command]]
@@ -491,7 +498,10 @@ summary = "Changes any property of a TT zone: name, position, size, alignment ta
 ref = "TrueType Hinting › TrueType Zones"
 status = "inferred"
 notes = "M10.5: a new name applies in every master; position, size and alignment belong to the named master; an alignment that leads back to the zone is refused. Deltas take a master id or an instance name as the column; up and down set a cell, none clears it. The filter is a glyph predicate."
-guesses = ["One command edits any property of a TT zone, as the sheet's row does, and refuses deltas and filters outside the main master; the reference app's sheet would settle whether other masters show those buttons at all."]
+guesses = [
+  "One command edits any property of a TT zone, as the sheet's row does, and refuses deltas and filters outside the main master; the reference app's sheet would settle whether other masters show those buttons at all.",
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+]
 
 # ---------------------------------------------------------------------------------------------
 # Font-level hints: stems
@@ -630,7 +640,10 @@ summary = "Minus button of the TTFStems editor: deletes the selected stem. What 
 ref = "TrueType Hinting › TrueType Stems"
 status = "handbook"
 notes = "M10.5: removes the stem from every master; Stem instructions name stems by index, so later indexes move down. Documented, not yet observed."
-guesses = ["Stem instructions that name a removed stem fall back to Auto; a rename updates them; the reference app would settle it."]
+guesses = [
+  "Stem instructions that name a removed stem fall back to Auto; a rename updates them; the reference app would settle it.",
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+]
 observe = ["T3: remove a TT stem that a Stem instruction names; note what the instruction shows afterwards (Auto, another stem, or an error)."]
 
 [[command]]
@@ -646,7 +659,10 @@ summary = "Changes any property of a TT stem: orientation, name, size, per-maste
 ref = "TrueType Hinting › TrueType Stems"
 status = "inferred"
 notes = "M10.5: a new name and the orientation apply in every master; the size belongs to the named master."
-guesses = ["One command edits any property of a TT stem, as the sheet's row does, and refuses deltas and filters outside the main master; the reference app's sheet would settle whether other masters show those buttons at all.", "Turning a stem's orientation turns the Stem instructions it no longer suits to Auto; the reference app would settle it by switching a stem that a Stem instruction names."]
+guesses = [
+  "One command edits any property of a TT stem, as the sheet's row does, and refuses deltas and filters outside the main master; the reference app's sheet would settle whether other masters show those buttons at all.", "Turning a stem's orientation turns the Stem instructions it no longer suits to Auto; the reference app would settle it by switching a stem that a Stem instruction names.",
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+]
 
 # ---------------------------------------------------------------------------------------------
 # Font-level hints: other settings
@@ -741,7 +757,10 @@ ref = "TrueType Hinting › Advanced TrueType Hinting › Control Value Program"
 status = "inferred"
 own = true
 notes = "M10.22: glyphPrograms and controlValueProgram default to true, gasp to false; each parameter is removed wherever it is set (font, masters, instances), since export reads it at each scope. One undo step; nothing to remove makes no step."
-guesses = ["The gasp Table parameter stays unless gasp is true, since an unhinted font may still want its rendering ranges; whether the owner wants it removed by default would settle it."]
+guesses = [
+  "The gasp Table parameter stays unless gasp is true, since an unhinted font may still want its rendering ranges; whether the owner wants it removed by default would settle it.",
+  "Locked glyphs with an imported program are skipped and listed only with `controlValueProgram: false`; else the command refuses, since a program that stays needs the font's control values, prep and fpgm. No source describes this; a request for the other choice would settle it.",
+]
 
 # ---------------------------------------------------------------------------------------------
 # gasp
@@ -873,7 +892,7 @@ id = "hint.tt.showPixelPreview"
 label = "Show Pixel Preview"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{on?: bool, instance?: name}"
 area = "hinting-tt"
 milestone = "M10"
@@ -881,14 +900,14 @@ summary = "Edit View context-menu toggle that shows or hides the blue (unhinted 
 ref = "TrueType Hinting › Hinting Outlines"
 status = "handbook"
 guesses = ["The toggle hides only the blue and red outlines, as the handbook says; the pixel backdrop stays while the Instructor is active. Choosing an instance turns the preview on. The reference app would settle whether the backdrop goes with the outlines."]
-notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: {on?: bool, instance?: name or #n or \"master\"}; the outlines are on when the Instructor starts. The canvas context menu offers it, checked while the outlines show, in its Instructor section (shell/context_menu.rs; `app/context_menu` in `crates/ui`). Documented, not yet observed."
+notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: {on?: bool, instance?: name or #n or \"master\"}; the outlines are on when the Instructor starts. The canvas context menu offers it, checked while the outlines show, in its Instructor section (shell/context_menu.rs; `app/context_menu` in `crates/ui`). Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.setRenderingIntent"
 label = "Set Rendering Intent"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{intent: 'grayscale'|'cleartype'|'directwrite'}"
 area = "hinting-tt"
 milestone = "M10"
@@ -896,7 +915,7 @@ summary = "Chooses which Windows rendering mode the grid-fitted outline and the 
 ref = "TrueType Hinting › Hinting Outlines"
 status = "inferred"
 guesses = ["The rendering intent is a pop-up in the TrueType Instructor's Info box beside the pixel size; Grayscale maps to skrifa's smooth normal target, ClearType to its LCD target without symmetric rendering (no vertical oversampling), DirectWrite to LCD with symmetric rendering; the reference app would settle the control and the comparison of outlines."]
-notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: the intent is Instructor state (RenderingIntent, default grayscale) that the grid-fitted outline, the pixel backdrop, the Info box pop-up (M10.27) and the hinting waterfall (M10.29) read; glyphcraft_render::hinted maps it to skrifa's targets."
+notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: the intent is Instructor state (RenderingIntent, default grayscale) that the grid-fitted outline, the pixel backdrop, the Info box pop-up (M10.27) and the hinting waterfall (M10.29) read; glyphcraft_render::hinted maps it to skrifa's targets. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 observe = ["T3: with the TrueType Instructor active, look for the Grayscale, ClearType and DirectWrite choice; note where it is (Info box, toolbar or menu) and what kind of control it is."]
 
 [[panel]]
@@ -929,7 +948,7 @@ id = "hint.tt.setPixelSize"
 label = "Set Preview Pixel Size"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{ppm: number}"
 area = "hinting-tt"
 milestone = "M10"
@@ -937,7 +956,7 @@ summary = "Sets the pixels-per-em value used for the grid-fitted outline and pix
 ref = "TrueType Hinting › Pixel Size"
 status = "handbook"
 guesses = ["The pixel size field accepts whole numbers from 4 to 400 PPM; the reference app would settle the limits."]
-notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: a whole number from 4 to 400 is taken; anything else is refused and changes nothing. Documented, not yet observed."
+notes = "M10.26, crates/ui/src/canvas/hinting/pixels.rs: a whole number from 4 to 400 is taken; anything else is refused and changes nothing. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 observe = ["T3: type 2, then 500, into the TrueType Instructor's pixel size field; note the smallest and the largest value it accepts."]
 
 [[command]]
@@ -946,7 +965,7 @@ label = "Increase Pixel Size"
 menu = []
 shortcut = "."
 when = "tool:trueTypeInstructor"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "hinting-tt"
 milestone = "M10"
@@ -954,7 +973,7 @@ summary = "Raises the preview pixel size by one. Keys: Period or Plus while the 
 ref = "TrueType Hinting › Pixel Size"
 status = "handbook"
 guesses = ["The pixel size starts at 12 PPM, the handbook example; the reference app would show its starting value."]
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size by one within 4 to 400 PPM; Period, Plus and Equals run it through the tool. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size by one within 4 to 400 PPM; Period, Plus and Equals run it through the tool. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.decreasePixelSize"
@@ -962,14 +981,14 @@ label = "Decrease Pixel Size"
 menu = []
 shortcut = ","
 when = "tool:trueTypeInstructor"
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Lowers the preview pixel size by one. Keys: Comma or Minus while the pixel size field is not focused; Down while it is focused; also the stepper button."
 ref = "TrueType Hinting › Pixel Size"
 status = "handbook"
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size down by one, not below 4 PPM; Comma and Minus run it through the tool. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: steps the Instructor pixel size down by one, not below 4 PPM; Comma and Minus run it through the tool. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.toggleDirection"
@@ -977,14 +996,14 @@ label = "Toggle Hinting Direction"
 menu = []
 shortcut = "X"
 when = "tool:trueTypeInstructor"
-kind = "ui"
+kind = "engine"
 params = "{direction?: 'vertical'|'horizontal'}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Switches the tool between vertical hinting (points move in Y; used for horizontal stems) and horizontal hinting (points move in X; used for vertical stems). The Info box offers the same switch as its wavy-arrow button. New instructions are created in the current direction."
 ref = "TrueType Hinting › Hint Direction"
 status = "handbook"
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: a shell command on the Instructor view state; a change clears the instruction selection. The X key runs it through the tool. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: a shell command on the Instructor view state; a change clears the instruction selection. The X key runs it through the tool. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[behavior]]
 id = "hinting.tt.tool.otherDirectionDimmed"
@@ -1030,7 +1049,7 @@ id = "hint.tt.showPointIndexes"
 label = "Show Point Indexes"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "hinting-tt"
 milestone = "M10"
@@ -1038,22 +1057,22 @@ summary = "Edit View context-menu toggle that labels every on-curve node with it
 ref = "TrueType Hinting › Show Point Indexes"
 status = "handbook"
 guesses = ["The point numbers show with every tool, not only the TrueType Instructor, since the handbook puts the toggle in the Edit View context menu; the reference app would settle it.", "The canvas context menu offers the toggle only while the TrueType Instructor is active, so other tools' menus stay short; the reference app would settle whether every tool's menu has it."]
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: labels each on-curve node with the number hint.tt.getPointIndexes gives for the edited layer master, overlaps removed; the numbers are cached per document revision. The canvas context menu offers it in its Instructor section. Documented, not yet observed."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: labels each on-curve node with the number hint.tt.getPointIndexes gives for the edited layer master, overlaps removed; the numbers are cached per document revision. The canvas context menu offers it in its Instructor section. Documented, not yet observed. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.selectInstructions"
 label = "Select Instructions"
 menu = []
 shortcut = ""
-kind = "ui"
-params = "{instructions: [index], mode?: 'replace'|'add'|'remove'|'toggle'}"
+kind = "engine"
+params = "{instructions: [index], mode?: 'replace'|'add'|'remove'|'toggle', glyph?: name, layer?: id}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Selects TrueType instructions of the edited glyph's layer by list position, as clicking their badges in the TrueType Instructor does (Shift+click toggles). Only instructions of the current direction can be selected. The Info box shows the options of the selected instructions."
 ref = "TrueType Hinting › Instructions; Hint Direction"
 status = "inferred"
 own = true
-notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: our command for the badge clicks, so agents and tests can select instructions; the selection is view state, kept per glyph and layer, and cleared when the direction changes. Not documented; inferred."
+notes = "M10.25, crates/ui/src/canvas/hinting/badges.rs: our command for the badge clicks, so agents and tests can select instructions; the selection is view state, kept per glyph and layer, and cleared when the direction changes. Not documented; inferred. The command and its state are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `instructor`; the window keeps its own copy."
 
 [[command]]
 id = "hint.tt.getPointIndexes"
@@ -1061,13 +1080,13 @@ label = "Get Point Indexes"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, instance?: id, removeOverlaps?: bool (default true)}"
+params = "{glyph: name, instance?: name, master?: id, removeOverlaps?: bool (default true)}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Read-only query returning, for each source node of the glyph, the point index it receives in the exported quadratic outline. Headless counterpart of Show Point Indexes, for agents writing control instructions."
 ref = "TrueType Hinting › Show Point Indexes"
 status = "inferred"
-notes = "M10.19, crates/engine/src/cmd/hint_points.rs over crates/compile/src/points.rs: the numbers come from the same point map the export uses, for the main master or a named static instance, with overlap removal on unless removeOverlaps is false; export parameters that rename or decompose glyphs are not applied. Tested against the exported glyf."
+notes = "M10.19, crates/engine/src/cmd/hint_points.rs over crates/compile/src/points.rs: the numbers come from the same point map the export uses, for the main master, a master given by id or a named static instance, with overlap removal on unless removeOverlaps is false; export parameters that rename or decompose glyphs are not applied. Tested against the exported glyf."
 own = true
 
 # ---------------------------------------------------------------------------------------------
@@ -1211,7 +1230,7 @@ milestone = "M10"
 summary = "Context-menu item of the TrueType Instructor that generates editable instructions for the glyph as a starting point: Snap and Stem instructions only, never Shift, Interpolate or Delta. The shortcut acts on all glyphs selected in Edit View and can be reassigned in the Commands section of the settings. For a glyph it cannot handle it reports 'There was a problem compiling TrueType instructions'."
 ref = "TrueType Hinting › Instructions"
 status = "handbook"
-notes = "M10.21, crates/engine/src/cmd/autohint_tt.rs: the built-in autohinter on the layer of the named master (default the main master), with the TT zones and stems that apply to the glyph; H3.hint.2: `layer` may also be any layer id of the glyphs (a brace, bracket or backup layer), hinted with the TT zones and stems of the masters interpolated at a brace layer's location and with its master's for any other layer, the instructions stored on that layer and the master layers left as they were; a glyph it cannot hint is listed under skipped, an unknown glyph or master refuses the run. Documented, not yet observed. M10.34, crates/ui/src/app/context_menu: while the Instructor is active, the glyph section of the canvas context menu offers it on the edited glyph, for the master of the edited layer. M10.50, crates/ui/src/canvas/hinting (GLYPH_COMMANDS): fired from a menu or a key it acts on the glyphs selected in Font View, in text mode on those of the text selection, both in the main master, else on the edited glyph in the master of the edited layer; with no glyph chosen it says to select one. It sits in the Hinting submenu of Font View's glyph menu and in the Glyph menu. The glyphs it could not hint are named with the reasons in the status line. H.tt.4: on many glyphs it reports its progress glyph by glyph to a host that asks for it, and a cancel leaves every glyph as it was, also those it had finished."
+notes = "M10.21, crates/engine/src/cmd/autohint_tt.rs: the built-in autohinter on the layer of the named master (default the main master), with the TT zones and stems that apply to the glyph; H3.hint.2: `layer` may also be any layer id of the glyphs (a brace, bracket or backup layer), hinted with the TT zones and stems of the masters interpolated at a brace layer's location and with its master's for any other layer, the instructions stored on that layer and the master layers left as they were; a glyph it cannot hint is listed under skipped, an unknown glyph or master refuses the run. Documented, not yet observed. M10.34, crates/ui/src/app/context_menu: while the Instructor is active, the glyph section of the canvas context menu offers it on the edited glyph, for the master of the edited layer. M10.50, crates/ui/src/canvas/hinting (GLYPH_COMMANDS): fired from a menu or a key it acts on the glyphs selected in Font View, in text mode on those of the text selection, both in the main master, else on the edited glyph in the master of the edited layer; with no glyph chosen it says to select one. It sits in the Hinting submenu of Font View's glyph menu and in the Glyph menu. The glyphs it could not hint are named with the reasons in the status line. H.tt.4: on many glyphs it reports its progress glyph by glyph to a host that asks for it, and a cancel leaves every glyph as it was, also those it had finished. A locked glyph is skipped and listed in `skipped`."
 guesses = ["With several glyphs selected, Autohint in the Instructor writes to the main master's layers, the ones an export reads, whatever master is shown; the reference app would settle the layer.", "The Instructor's Autohint writes vertical Snap on every extreme in a TT zone and vertical Stem for each horizontal stem the PostScript stem analysis finds, and nothing horizontal, as ttfautohint hints heights only; a glyph hinted by the reference app would show which points and directions it picks.", "A cancelled run on many glyphs keeps none of the glyphs it had finished, as every command that fails changes nothing; cancelling a long run in the reference app would show whether it keeps them.", "A special layer's TT zones and stems are, for a brace layer, those of the weighted masters interpolated at its location (zone positions and sizes and stem sizes, kept as its master's when the masters state different numbers of them), for any other layer its master's; the Delta column of corrections is the brace layer's location, else its master's, and control instructions address the exported point numbers of the layer's master. The reference app's instructions on a brace layer would settle these."]
 
 [[command]]
@@ -1220,14 +1239,14 @@ label = "Remove Hints"
 menu = ["Glyph", "TrueType Hinting"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs: [name] (or glyph: name), layer?: id (default: the main master's layer)}"
+params = "{glyphs: [name] (or glyph: name), layer?: id (default: every hint master's layer)}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Context-menu item of the TrueType Instructor that deletes every glyph-level TrueType instruction from the current glyph, in both directions."
 ref = "TrueType Hinting › Instructions"
 status = "handbook"
 guesses = ["Remove Hints in the TrueType Instructor removes TrueType instructions only and leaves PostScript hints, since the handbook names it in the TrueType section; running it on a glyph with both in the reference app would settle it.", "A cancelled run on many glyphs keeps none of the glyphs it had finished, as every command that fails changes nothing; cancelling a long run in the reference app would show whether it keeps them."]
-notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: deletes every TrueType instruction of the layer (default the main master's) of each named glyph, in one undo step, and reports the glyphs that had some; PostScript hints and other stored hints stay. Documented, not yet observed. M10.34, crates/ui/src/app/context_menu: while the Instructor is active, the glyph section of the canvas context menu offers it on the edited glyph's edited layer, in the danger tone. M10.50, crates/ui/src/canvas/hinting (GLYPH_COMMANDS): fired from a menu or a key it acts on the glyphs selected in Font View, in text mode on those of the text selection, both in the main master, else on the edited glyph on the edited layer; with no glyph chosen it says to select one. It sits in the Hinting submenu of Font View's glyph menu and in the Glyph menu. H.tt.4: on many glyphs it reports its progress glyph by glyph to a host that asks for it, and a cancel leaves every glyph as it was, also those it had finished."
+notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: deletes every TrueType instruction of the layer (default the main master's) of each named glyph, in one undo step, and reports the glyphs that had some; PostScript hints and other stored hints stay. Documented, not yet observed. M10.34, crates/ui/src/app/context_menu: while the Instructor is active, the glyph section of the canvas context menu offers it on the edited glyph's edited layer, in the danger tone. M10.50, crates/ui/src/canvas/hinting (GLYPH_COMMANDS): fired from a menu or a key it acts on the glyphs selected in Font View, in text mode on those of the text selection, both in the main master, else on the edited glyph on the edited layer; with no glyph chosen it says to select one. It sits in the Hinting submenu of Font View's glyph menu and in the Glyph menu. H.tt.4: on many glyphs it reports its progress glyph by glyph to a host that asks for it, and a cancel leaves every glyph as it was, also those it had finished. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[command]]
 id = "hint.tt.deleteInstructions"
@@ -1273,7 +1292,7 @@ milestone = "M10"
 summary = "Read-only query returning the layer's instruction list in execution order: type, direction, the nodes involved (origin, target, references), zone or stem reference, rounding mode, triple-hint membership and delta cells, and why a variable export drops an instruction. Our design, for agents and tests."
 ref = "TrueType Hinting › Instructions"
 status = "inferred"
-notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: returns each instruction with index, type, direction, target, origin or references, rounding, zone or stem by name (or auto, none), triple group and delta cells with the instances and masters at each column's location, plus the instructions whose needs are not met. `variableDrop` marks an instruction a variable export leaves out: `extraNode`, `delta`, or `intermediateLayer` for every instruction of an intermediate layer whose instructions differ from the main master's (`compile::tt_hints`, the rule the export follows). `hint.displayItems` marks the same."
+notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: returns each instruction with index, type, direction, target, origin or references, rounding, zone or stem by name (or auto, none), triple group and delta cells with the instances and masters at each column's location, plus the instructions whose needs are not met. `mainMaster` says whether the layer belongs to the main master, `hintMaster` whether it belongs to a master whose instructions are exported (hinting.tt.mainMasterOnly). `variableDrop` marks an instruction a variable export leaves out: `extraNode`, `delta`, or `intermediateLayer` for every instruction of an intermediate layer whose instructions differ from the hint master's (`compile::tt_hints`, the rule the export follows). `hint.displayItems` marks the same."
 own = true
 
 [[command]]
@@ -1408,6 +1427,7 @@ milestone = "M10"
 summary = "Context-menu item on a Stem instruction that swaps its originating and target points."
 ref = "TrueType Hinting › Stem (S)"
 status = "handbook"
+guesses = ["A Stem whose target an earlier instruction touched and whose origin none did, as Reverse can leave, is compiled from the target: the touched point stays and the origin moves to the stem's width from it; what the reference app does is not documented."]
 notes = "M10.6, crates/engine/src/cmd/hint_tt.rs: swaps origin and target of Stem instructions, without checking the touched state; reversing a member dissolves its triple hint (guess on hint.tt.makeTripleHint). The canvas context menu offers it in the instruction section a right-click on a badge opens while the Instructor is active; a badge that is not selected becomes the selection first, and the item is greyed out unless only Stem instructions are selected (crates/ui/src/app/context_menu). Documented, not yet observed."
 
 [[command]]
@@ -1598,7 +1618,7 @@ ref = "TrueType Hinting › Delta (E)"
 status = "handbook"
 observe = ["T3: select a Delta instruction, open its Delta table from the Info box and note whether the columns are masters or instances."]
 guesses = ["Delta columns accept masters as well as static instances, both stored as the location key; the reference app's Delta table for an instruction would show which columns it offers."]
-notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: one Delta per point, touched or not, at the end of the list. A column is an instance or master by name or id, stored as the key of its location (glyphcraft_hinting::tt::delta_column_key), or a key in braces, read as axis values and stored in the same form (so {100} and {100, 0, 0, 0, 0, 0} are one column); a PPM key is a size from 1 to 255 or a range such as 12-14. A horizontal direction and a layer outside the main master are refused. Documented, not yet observed. M10.34, crates/ui/src/app/context_menu: while the Instructor is active, the node and path sections of the canvas context menu start with it, on the selected points and the Instructor's direction; it is greyed out with the reason the command would refuse with (point_ready)."
+notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: one Delta per point, touched or not, at the end of the list. A column is an instance or master by name or id, stored as the key of its location (glyphcraft_hinting::tt::delta_column_key), or a key in braces, read as axis values and stored in the same form (so {100} and {100, 0, 0, 0, 0, 0} are one column); a PPM key is a size from 1 to 255 or a range such as 12-14. A horizontal direction and a layer of a master that is not a hint master (hinting.tt.mainMasterOnly) are refused. Documented, not yet observed. M10.34, crates/ui/src/app/context_menu: while the Instructor is active, the node and path sections of the canvas context menu start with it, on the selected points and the Instructor's direction; it is greyed out with the reason the command would refuse with (point_ready)."
 
 [[command]]
 id = "hint.tt.setDeltas"
@@ -1613,7 +1633,7 @@ summary = "Sets at which sizes, and in which column, the selected Delta instruct
 ref = "TrueType Hinting › Delta (E)"
 status = "handbook"
 guesses = ["Set Delta Cells changes only the cells it names and keeps the rest, as clicking single cells of the table does; the reference app's table would settle it."]
-notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: sets the named cells of Delta instructions, keeping the others; none clears a cell and an emptied column is dropped. Columns and PPMs as for hint.tt.addDelta; other instruction types and layers outside the main master are refused. Documented, not yet observed."
+notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: sets the named cells of Delta instructions, keeping the others; none clears a cell and an emptied column is dropped. Columns and PPMs as for hint.tt.addDelta; other instruction types and layers of a master that is not a hint master (hinting.tt.mainMasterOnly) are refused. Documented, not yet observed."
 
 [[behavior]]
 id = "hinting.tt.delta.restrictions"
@@ -1622,7 +1642,7 @@ milestone = "M10"
 summary = "Delta instructions exist only for vertical hinting, are left out of variable-font exports entirely, and should be added last and sparingly. Pressing E in horizontal direction should do nothing (or report why)."
 ref = "TrueType Hinting › Delta (E)"
 status = "handbook"
-notes = "M10.7: hint.tt.addDelta refuses the horizontal direction with a message, and both Delta commands refuse a layer outside the main master (hinting.tt.mainMasterOnly). Variable exports leave Delta instructions out (M10.19, hinting.tt.variable.deltasIgnored). Documented, not yet observed. M10.18, crates/hinting/src/tt_glyph.rs: a Delta compiles to one FN_POINT_DELTA call per cell of the build's delta column, at its place in the list and so before IUP (a rasterizer in backward-compatibility mode drops moves made after IUP); a horizontal Delta, or a cell outside 1 to 255 PPM, is left out with a warning."
+notes = "M10.7: hint.tt.addDelta refuses the horizontal direction with a message, and both Delta commands refuse a layer of a master that is not a hint master: the main master, or with a discrete axis the hint master of another value (hinting.tt.mainMasterOnly). Variable exports leave Delta instructions out (M10.19, hinting.tt.variable.deltasIgnored). Documented, not yet observed. M10.18, crates/hinting/src/tt_glyph.rs: a Delta compiles to one FN_POINT_DELTA call per cell of the build's delta column, at its place in the list and so before IUP (a rasterizer in backward-compatibility mode drops moves made after IUP); a horizontal Delta, or a cell outside 1 to 255 PPM, is left out with a warning."
 
 # ---------------------------------------------------------------------------------------------
 # Export behaviour and variable fonts
@@ -1676,10 +1696,10 @@ observe = ["T3: give a TT zone a delta and export a variable TTF; note whether t
 id = "hinting.tt.variable.cvar"
 area = "hinting-tt"
 milestone = "M10"
-summary = "In a variable TrueType export the glyph programs come once from the main master, and the control values derived from zones and stems (cvt) are those of the default master, with each other master's differences written to the cvar table so that zone positions and stem widths follow the design space. The handbook does not describe this; it follows from per-master zones and stems being the mechanism that replicates hints across masters."
+summary = "In a variable TrueType export the glyph programs come once from the main master (with a discrete axis, which gives one variable font for each value, from the hint master of the font's value), and the control values derived from zones and stems (cvt) are those of the default master, with each other master's differences written to the cvar table so that zone positions and stem widths follow the design space. The handbook does not describe this; it follows from per-master zones and stems being the mechanism that replicates hints across masters."
 ref = "TrueType Hinting › Font-level Hints; OpenType spec › cvar"
 status = "inferred"
-notes = "M10.19: a variable TrueType export with instructions uses the default master's cvt, fpgm and prep and the main master's instructions without Delta instructions. Its glyphs with instructions keep every on-curve point their nodes give, in all sources, so the instructions find them. M10.19b (crates/compile/src/var/cvar.rs): each other master's zone positions and stem widths, laid out on the main master's zone and stem lists, go into cvar as deltas from the default master's; prep then fits the varied positions at each size. Identical values write no cvar; values that do not line up write none, with a warning. A master with Dehint on adds no region and the others still vary the values, as fontTools treats a master without cvt as sparse. A master at a location another master already has adds no region, with a warning when its values differ (fontTools refuses the duplicate location). `hint.tt.renderPreview {variable: true, location}` shows the hinted result at a location."
+notes = "M10.19: a variable TrueType export with instructions uses the default master's cvt, fpgm and prep and the hint master's instructions (hinting.tt.mainMasterOnly) without Delta instructions. Its glyphs with instructions keep every on-curve point their nodes give, in all sources, so the instructions find them. M10.19b (crates/compile/src/var/cvar.rs): each other master's zone positions and stem widths, laid out on the main master's zone and stem lists, go into cvar as deltas from the default master's; prep then fits the varied positions at each size. Identical values write no cvar; values that do not line up write none, with a warning. A master with Dehint on adds no region and the others still vary the values, as fontTools treats a master without cvt as sparse. A master at a location another master already has adds no region, with a warning when its values differ (fontTools refuses the duplicate location). `hint.tt.renderPreview {variable: true, location}` shows the hinted result at a location."
 guesses = ["Per-master zones and stems reach a variable font as cvt values of the default master plus cvar deltas; a variable export from the reference app would settle it."]
 observe = ["T3: give a TT zone a delta and export a variable TTF; note whether a cvar table is written and which cvt entries it varies."]
 
@@ -1703,8 +1723,8 @@ milestone = "M10"
 summary = "For a static instance, TT zone positions and sizes, stem sizes and master-level TTFBlueFuzz are interpolated from the masters like other master values; instance-level parameters (TTFBlueFuzz, TTZoneRoundingThreshold, TTMinimumDistance, gasp Table) then override font-level ones. Zones and stems are matched across masters; the handbook does not say whether by name or by list position."
 ref = "TrueType Hinting › TrueType BlueFuzz; Font-level Hints"
 status = "handbook"
-notes = "M10.19: a static instance between the masters is exported from its interpolated font; each glyph there takes the hints of its main-master layer when that layer has hints and the same paths, and TTFZones and TTFStems positions, sizes and widths are interpolated by name in the main master's order (crates/compile/src/tt_hints.rs). A static instance at exactly an intermediate (brace) layer's location, where that layer has instructions, takes that layer's own instructions; elsewhere between layers the main master's apply. A variable export writes the default master's program and warns once for the glyphs whose intermediate layers carry different instructions (the layers add no control values to cvar). The Delta column is the instance's location key; the zone and stem delta column is the instance's name. When the masters that weigh in an instance state different numbers of TTFZones or TTFStems, the values do not interpolate, the instance keeps the origin master's, and the export warns with each master's counts; a glyph whose instance paths differ from its main-master layer's keeps its interpolated layer's hints with a warning (H2.int.2, H2.ps.2). Documented, not yet observed."
-guesses = ["Composite glyphs get no glyph program of their own: their components' programs apply; Alternate and Intermediate layers that replace the main master's layer carry their own instructions, as the PostScript chapter says for hints; a reference export would settle both.", "An intermediate layer's own instructions are used only for an instance exactly at its location, since the interpolated layer is then that layer; between layers the main master's apply, and a variable font keeps the default master's program with a warning."]
+notes = "M10.19: a static instance between the masters is exported from its interpolated font; each glyph there takes the hints of its main-master layer when that layer has hints and the same paths, and TTFZones and TTFStems positions, sizes and widths are interpolated by name in the main master's order (crates/compile/src/tt_hints.rs). At a value of a discrete axis with a hint master of its own, the TrueType instructions are that master's, or the main master's where it has none and they fit; the PostScript hints stay the main master's, and TTFZones and TTFStems are laid out in the main master's order. A static instance at exactly an intermediate (brace) layer's location, where that layer has instructions, takes that layer's own instructions; elsewhere between layers the hint master's apply. A variable export writes the hint master's program and warns once for the glyphs whose intermediate layers carry different instructions (the layers add no control values to cvar). The Delta column is the instance's location key; the zone and stem delta column is the instance's name. When the masters that weigh in an instance state different numbers of TTFZones or TTFStems, the values do not interpolate, the instance keeps the origin master's, and the export warns with each master's counts; a glyph whose instance paths differ from its hint-master layer's keeps its interpolated layer's hints with a warning (H2.int.2, H2.ps.2). Generate Instances, Instance as Master and an instance written as a UFO carry the same instructions, zones and stems into the source they make. Documented, not yet observed."
+guesses = ["Composite glyphs get no glyph program of their own: their components' programs apply; Alternate and Intermediate layers that replace the main master's layer carry their own instructions, as the PostScript chapter says for hints; a reference export would settle both.", "An intermediate layer's own instructions are used only for an instance exactly at its location, since the interpolated layer is then that layer; between layers the hint master's apply, and a variable font keeps the hint master's program with a warning."]
 observe = [
   "T3: instruct A, export as TTF and read Aacute in glyf; note whether the composite has instructions of its own.",
   "T3: add an Alternate layer for master 1 of n with instructions of its own, export as TTF and read n's glyph program; note which layer's instructions were used.",

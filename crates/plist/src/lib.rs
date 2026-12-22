@@ -31,6 +31,7 @@ pub mod xmlplist;
 #[cfg(test)]
 mod hostile_tests;
 
+use std::collections::HashMap;
 use std::fmt;
 
 /// Largest input accepted, in bytes.
@@ -63,6 +64,11 @@ pub enum Layout {
 }
 
 /// A dictionary in file order. Keys may repeat in malformed input; lookups return the first.
+///
+/// [`get`](Self::get) and [`insert`](Self::insert) search the entries. Code that asks for many keys
+/// of a dictionary that may be large takes a [`lookup`](Self::lookup) first, and changes many
+/// entries with [`extend`](Extend::extend), [`retain`](Self::retain) and
+/// [`insert_all`](Self::insert_all), which pass over the entries once.
 #[derive(Clone, Debug, Default)]
 pub struct Dict {
     pub entries: Vec<(Str, Value)>,
@@ -123,6 +129,31 @@ impl Spacing {
             }
         }
     }
+
+    /// Drops the gaps of the entries `kept` says `false` for, in a dictionary of `kept.len()`.
+    fn retain_pairs(&mut self, kept: &[bool]) {
+        if let Some(g) = self.0.as_mut().filter(|g| g.len() == kept.len() * 2 + 1) {
+            let all = std::mem::take(g).into_vec();
+            *g = all.into_iter().enumerate().filter(|(i, _)| kept.get(i / 2).copied().unwrap_or(true)).map(|(_, gap)| gap).collect();
+        }
+    }
+
+    /// [`insert_pair`](Self::insert_pair) for a new entry before each entry `places` names (in
+    /// ascending order, `entries` for the end) of a dictionary of `entries`, at least one.
+    fn insert_pairs(&mut self, places: &[usize], entries: usize) {
+        let Some(g) = self.0.as_mut().filter(|g| g.len() == entries * 2 + 1) else { return };
+        let mut v: Vec<Box<str>> = Vec::with_capacity(g.len() + places.len() * 2);
+        let mut places = places.iter().copied().peekable();
+        // The last chunk is the gap before the end; entries there are laid out as the last one.
+        for (i, own) in g.chunks(2).enumerate() {
+            let like = i.min(entries.saturating_sub(1)) * 2;
+            while places.next_if(|at| *at <= i).is_some() {
+                v.extend(g.get(like..like + 2).unwrap_or_default().iter().map(|gap| Box::<str>::from(white_space(gap))));
+            }
+            v.extend(own.iter().cloned());
+        }
+        *g = v.into_boxed_slice();
+    }
 }
 
 /// The white space a gap ends with; of one that ends with markup, what it starts with.
@@ -181,6 +212,92 @@ impl Dict {
         let i = i.min(self.entries.len());
         self.spacing.insert_pair(i * 2, self.entries.len() * 2);
         self.entries.insert(i, (key.into(), value));
+    }
+
+    /// The values by key; the first of a key that repeats.
+    pub fn lookup(&self) -> HashMap<&str, &Value> {
+        let mut out = HashMap::with_capacity(self.entries.len());
+        for (k, v) in &self.entries {
+            out.entry(k.as_str()).or_insert(v);
+        }
+        out
+    }
+
+    /// [`remove_at`](Self::remove_at) for every entry `keep` says `false` for.
+    pub fn retain(&mut self, mut keep: impl FnMut(&str, &Value) -> bool) {
+        let kept: Vec<bool> = self.entries.iter().map(|(k, v)| keep(k.as_str(), v)).collect();
+        if kept.iter().all(|k| *k) {
+            return;
+        }
+        self.spacing.retain_pairs(&kept);
+        let mut kept = kept.into_iter();
+        self.entries.retain(|_| kept.next().unwrap_or(true));
+    }
+
+    /// [`insert_at`](Self::insert_at) for many entries: each goes before the entry that is at its
+    /// place now, those of one place in the given order.
+    pub fn insert_all(&mut self, mut new: Vec<(usize, Str, Value)>) {
+        new.sort_by_key(|(at, ..)| *at);
+        if self.entries.is_empty() {
+            // The first entry takes over the white space and comments inside the tags.
+            let mut rest = new.into_iter();
+            let Some((_, k, v)) = rest.next() else { return };
+            self.insert_at(0, k, v);
+            new = rest.map(|(_, k, v)| (1, k, v)).collect();
+        }
+        if new.is_empty() {
+            return;
+        }
+        let len = self.entries.len();
+        let places: Vec<usize> = new.iter().map(|(at, ..)| (*at).min(len)).collect();
+        self.spacing.insert_pairs(&places, len);
+        let mut out = Vec::with_capacity(len + new.len());
+        let mut new = new.into_iter().peekable();
+        for (i, entry) in std::mem::take(&mut self.entries).into_iter().enumerate() {
+            while let Some((_, k, v)) = new.next_if(|(at, ..)| *at <= i) {
+                out.push((k, v));
+            }
+            out.push(entry);
+        }
+        out.extend(new.map(|(_, k, v)| (k, v)));
+        self.entries = out;
+    }
+}
+
+/// [`Dict::insert`] of each entry in turn.
+impl Extend<(Str, Value)> for Dict {
+    fn extend<I: IntoIterator<Item = (Str, Value)>>(&mut self, entries: I) {
+        let len = self.entries.len();
+        let mut places: HashMap<String, usize> = HashMap::with_capacity(len);
+        for (i, (k, _)) in self.entries.iter().enumerate() {
+            places.entry(k.as_str().to_string()).or_insert(i);
+        }
+        let mut new: Vec<(usize, Str, Value)> = Vec::new();
+        for (k, v) in entries {
+            let Some(at) = places.get(k.as_str()).copied() else {
+                places.insert(k.as_str().to_string(), len + new.len());
+                new.push((len, k, v));
+                continue;
+            };
+            let slot = match at.checked_sub(len) {
+                None => self.entries.get_mut(at).map(|(_, old)| old),
+                Some(at) => new.get_mut(at).map(|(_, _, old)| old),
+            };
+            if let Some(old) = slot {
+                *old = v;
+            }
+        }
+        self.insert_all(new);
+    }
+}
+
+/// The entries in their order; of a key that repeats, the first place and the last value, as
+/// [`Dict::insert`] of each in turn gives them.
+impl FromIterator<(Str, Value)> for Dict {
+    fn from_iter<I: IntoIterator<Item = (Str, Value)>>(entries: I) -> Self {
+        let mut d = Dict::new();
+        d.extend(entries);
+        d
     }
 }
 

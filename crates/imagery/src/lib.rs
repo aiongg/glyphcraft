@@ -11,6 +11,11 @@
 //!   [`MAX_TIFF_IFD_ENTRIES`] directory entries.
 //! - [`resolution`] reads the pixels per inch a header states, which Add Image uses to place an
 //!   image at one point per font unit.
+//! - A JPEG whose Exif data, or a TIFF whose first page, states an orientation is turned and
+//!   mirrored as it says: [`sniff`], [`resolution`] and [`decode_rgba`] all give the upright image.
+//!   A damaged orientation counts as none. Whoever passes a file's bytes on undecoded asks
+//!   [`is_turned`] first; [`decode_rgba_as_stored`] is for data whose container places the stored
+//!   pixels itself.
 //! - A PSD's merged image is decoded by the `psd` module (gray, RGB and CMYK, 8 and 16 bits, raw
 //!   or PackBits; its header states the size, so [`sniff`] reads it). A PSD of another kind is
 //!   [`ImageError::Corrupt`] with the reason.
@@ -22,6 +27,8 @@
 #![forbid(unsafe_code)]
 
 mod psd;
+
+use image::metadata::Orientation;
 
 /// Largest image file read for display or export.
 pub const MAX_FILE_BYTES: usize = 64 << 20;
@@ -66,8 +73,8 @@ impl ImageFormat {
     }
 }
 
-/// What [`sniff`] learns from a header. `width` and `height` are 0 for formats whose size is not
-/// read (PDF, SVG, other).
+/// What [`sniff`] learns from a header. `width` and `height` are those of the upright image, and 0
+/// for formats whose size is not read (PDF, SVG, other).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageInfo {
     pub format: ImageFormat,
@@ -119,9 +126,9 @@ pub fn sniff(bytes: &[u8]) -> Result<ImageInfo, ImageError> {
     if bytes.starts_with(PNG_SIGNATURE) {
         sized(ImageFormat::Png, png_size(bytes)?)
     } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        sized(ImageFormat::Jpeg, jpeg_size(bytes)?)
+        sized(ImageFormat::Jpeg, upright(jpeg_size(bytes)?, orientation(bytes)))
     } else if let Some(tiff) = Tiff::new(bytes) {
-        sized(ImageFormat::Tiff, tiff_size(&tiff)?)
+        sized(ImageFormat::Tiff, upright(tiff_size(&tiff)?, orientation(bytes)))
     } else if bytes.starts_with(b"%PDF-") {
         unsized_(ImageFormat::Pdf)
     } else if bytes.starts_with(b"8BPS") {
@@ -133,9 +140,27 @@ pub fn sniff(bytes: &[u8]) -> Result<ImageInfo, ImageError> {
     }
 }
 
-/// `bytes` decoded to RGBA, refused beyond `max_pixels` (capped at [`MAX_PIXELS`]) or
-/// [`MAX_SIDE`] before decoding.
+/// `bytes` decoded to RGBA and turned upright, refused beyond `max_pixels` (capped at
+/// [`MAX_PIXELS`]) or [`MAX_SIDE`] before decoding.
 pub fn decode_rgba(bytes: &[u8], max_pixels: u64) -> Result<Rgba8, ImageError> {
+    let stored = decode_rgba_as_stored(bytes, max_pixels)?;
+    let turn = match orientation(bytes) {
+        Orientation::NoTransforms => return Ok(stored),
+        turn => turn,
+    };
+    let (width, height) = (stored.width, stored.height);
+    let image = image::RgbaImage::from_raw(width, height, stored.pixels)
+        .ok_or_else(|| ImageError::Corrupt(format!("the pixels do not fill {width} × {height}")))?;
+    let mut image = image::DynamicImage::ImageRgba8(image);
+    image.apply_orientation(turn);
+    let image = image.into_rgba8();
+    let (width, height) = image.dimensions();
+    Ok(Rgba8 { width, height, pixels: image.into_raw() })
+}
+
+/// [`decode_rgba`] without turning the image: the pixels as the file stores them, whose width and
+/// height [`sniff`] gives the other way round when the image lies on its side.
+pub fn decode_rgba_as_stored(bytes: &[u8], max_pixels: u64) -> Result<Rgba8, ImageError> {
     use image::ImageFormat as Codec;
     let info = sniff(bytes)?;
     let codec = match info.format {
@@ -182,8 +207,8 @@ fn unpremultiply(pixels: &mut [u8]) {
     }
 }
 
-/// The resolution the file states, in pixels per inch across and up: PNG `pHYs` in pixels per
-/// metre, JPEG JFIF density in dots per inch or centimetre, else its Exif resolution, TIFF
+/// The resolution the file states, in pixels per inch across and up the upright image: PNG `pHYs`
+/// in pixels per metre, JPEG JFIF density in dots per inch or centimetre, else its Exif resolution, TIFF
 /// `XResolution` and `YResolution`. `None` when the file states none, or none that is usable
 /// (an aspect ratio only, zero, or beyond 1 to 100,000 pixels per inch).
 pub fn resolution(bytes: &[u8]) -> Option<(f64, f64)> {
@@ -197,9 +222,30 @@ pub fn resolution(bytes: &[u8]) -> Option<(f64, f64)> {
     } else {
         Tiff::new(bytes).and_then(|t| tiff_resolution(&t))
     };
-    let (x, y) = found?;
+    let (x, y) = upright(found?, orientation(bytes));
     let usable = |v: f64| v.is_finite() && (1.0..=100_000.0).contains(&v);
     (usable(x) && usable(y)).then_some((x, y))
+}
+
+/// Whether the file is a JPEG or TIFF image that [`decode_rgba`] turns or mirrors: its bytes show
+/// it upright only to a reader that applies the orientation they state.
+pub fn is_turned(bytes: &[u8]) -> bool {
+    orientation(bytes) != Orientation::NoTransforms
+}
+
+/// The orientation a JPEG's Exif data or a TIFF's first page states. A tag that is missing, of
+/// another type, or not 1 to 8 turns nothing, and neither does a directory that cannot be read.
+fn orientation(bytes: &[u8]) -> Orientation {
+    let tiff = if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) { jpeg_exif(bytes) } else { Tiff::new(bytes) };
+    tiff.and_then(|t| tiff_orientation(&t)).unwrap_or(Orientation::NoTransforms)
+}
+
+/// A pair of values across and up the stored image, as they are for the upright one.
+fn upright<T>((x, y): (T, T), turn: Orientation) -> (T, T) {
+    match turn {
+        Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH => (y, x),
+        Orientation::NoTransforms | Orientation::Rotate180 | Orientation::FlipHorizontal | Orientation::FlipVertical => (x, y),
+    }
 }
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -323,8 +369,13 @@ fn jpeg_size(b: &[u8]) -> Result<(u32, u32), ImageError> {
     Ok((u32::from(width), u32::from(height)))
 }
 
+/// The Exif data of a JPEG file, from the first segment that holds any.
+fn jpeg_exif(b: &[u8]) -> Option<Tiff<'_>> {
+    let exif = jpeg_segments(b).filter(|(marker, _)| *marker == 0xE1).find_map(|(_, data)| data.strip_prefix(b"Exif\0\0".as_slice()))?;
+    Tiff::new(exif)
+}
+
 fn jpeg_resolution(b: &[u8]) -> Option<(f64, f64)> {
-    let mut exif = None;
     for (marker, data) in jpeg_segments(b) {
         if marker == 0xE0 && data.starts_with(b"JFIF\0") {
             let (x, y) = (f64::from(be16(data, 8)?), f64::from(be16(data, 10)?));
@@ -333,17 +384,16 @@ fn jpeg_resolution(b: &[u8]) -> Option<(f64, f64)> {
                 Some(2) => return Some((x * CM_PER_INCH, y * CM_PER_INCH)),
                 _ => {}
             }
-        } else if marker == 0xE1 && exif.is_none() {
-            exif = data.strip_prefix(b"Exif\0\0".as_slice());
         }
     }
-    tiff_resolution(&Tiff::new(exif?)?)
+    tiff_resolution(&jpeg_exif(b)?)
 }
 
 // ── TIFF (and the Exif data inside JPEG files) ──────────────────────────────────────────────────
 
 const TAG_WIDTH: u16 = 256;
 const TAG_HEIGHT: u16 = 257;
+const TAG_ORIENTATION: u16 = 274;
 const TAG_X_RESOLUTION: u16 = 282;
 const TAG_Y_RESOLUTION: u16 = 283;
 const TAG_RESOLUTION_UNIT: u16 = 296;
@@ -474,6 +524,12 @@ fn tiff_size(t: &Tiff) -> Result<(u32, u32), ImageError> {
 fn tiff_is_premultiplied(t: &Tiff) -> bool {
     let entries = t.first_directory().unwrap_or_default();
     entries.iter().find(|e| e.tag == TAG_EXTRA_SAMPLES).and_then(|e| t.first_short(e)) == Some(ASSOCIATED_ALPHA)
+}
+
+fn tiff_orientation(t: &Tiff) -> Option<Orientation> {
+    let entries = t.first_directory().ok()?;
+    let e = entries.iter().find(|e| e.tag == TAG_ORIENTATION && e.count == 1)?;
+    Orientation::from_exif(u8::try_from(t.uint(e)?).ok()?)
 }
 
 fn tiff_resolution(t: &Tiff) -> Option<(f64, f64)> {
@@ -781,6 +837,114 @@ mod tests {
         }
         assert_eq!(sniff(&big).unwrap(), ImageInfo { format: ImageFormat::Tiff, width: 4, height: 3 });
         assert_eq!(resolution(&big), Some((144.0, 72.0)));
+    }
+
+    /// A TIFF of 3 × 2 opaque pixels whose reds are 1 2 3 above 4 5 6, 100 pixels per inch across
+    /// and 200 up, with the orientation entry `(type, count, value)`.
+    fn turned_tiff(orientation: (u16, u32, u32)) -> Vec<u8> {
+        let at = tiff_tail_at(12);
+        let entries = [
+            (TAG_WIDTH, 3, 1, 3),
+            (TAG_HEIGHT, 3, 1, 2),
+            (258, 3, 3, at),      // BitsPerSample
+            (259, 3, 1, 1),       // Compression: none
+            (262, 3, 1, 2),       // PhotometricInterpretation: RGB
+            (273, 4, 1, at + 22), // StripOffsets
+            (TAG_ORIENTATION, orientation.0, orientation.1, orientation.2),
+            (277, 3, 1, 3),  // SamplesPerPixel
+            (278, 3, 1, 2),  // RowsPerStrip
+            (279, 4, 1, 18), // StripByteCounts
+            (TAG_X_RESOLUTION, 5, 1, at + 6),
+            (TAG_Y_RESOLUTION, 5, 1, at + 14),
+        ];
+        let mut tail = Vec::new();
+        for bits in [8u16; 3] {
+            tail.extend(bits.to_le_bytes());
+        }
+        for v in [100u32, 1, 200, 1] {
+            tail.extend(v.to_le_bytes());
+        }
+        tail.extend((1..=6u8).flat_map(|red| [red, 0, 0]));
+        tiff(&entries, &tail)
+    }
+
+    fn reds(image: &Rgba8) -> Vec<u8> {
+        image.pixels.iter().step_by(4).copied().collect()
+    }
+
+    /// `jpg` with `segment` as an APP1 segment before everything else.
+    fn with_app1(jpg: &[u8], segment: &[u8]) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        b.extend(((2 + segment.len()) as u16).to_be_bytes());
+        b.extend(segment);
+        b.extend(jpg.get(2..).unwrap());
+        b
+    }
+
+    #[test]
+    fn all_eight_orientations_turn_the_size_the_resolution_and_the_pixels() {
+        // A JPEG of 24 × 16 pixels, black but for a white block of 8 × 8 at its top left.
+        let black = RgbImage::from_fn(24, 16, |x, y| image::Rgb([if x < 8 && y < 8 { 255 } else { 0 }; 3]));
+        let jpg = encode(DynamicImage::ImageRgb8(black), Codec::Jpeg);
+        for (value, size, want, white) in [
+            (1, (3, 2), [1, 2, 3, 4, 5, 6], (4, 4)),
+            (2, (3, 2), [3, 2, 1, 6, 5, 4], (20, 4)),
+            (3, (3, 2), [6, 5, 4, 3, 2, 1], (20, 12)),
+            (4, (3, 2), [4, 5, 6, 1, 2, 3], (4, 12)),
+            (5, (2, 3), [1, 4, 2, 5, 3, 6], (4, 4)),
+            (6, (2, 3), [4, 1, 5, 2, 6, 3], (12, 4)),
+            (7, (2, 3), [6, 3, 5, 2, 4, 1], (12, 20)),
+            (8, (2, 3), [3, 6, 2, 5, 1, 4], (4, 20)),
+        ] {
+            let tif = turned_tiff((3, 1, value));
+            assert_eq!(sniff(&tif).unwrap(), ImageInfo { format: ImageFormat::Tiff, width: size.0, height: size.1 }, "{value}");
+            assert_eq!(resolution(&tif), Some(if value < 5 { (100.0, 200.0) } else { (200.0, 100.0) }), "{value}");
+            let decoded = decode_rgba(&tif, MAX_PIXELS).unwrap();
+            assert_eq!(((decoded.width, decoded.height), reds(&decoded)), (size, want.to_vec()), "{value}");
+            let stored = decode_rgba_as_stored(&tif, MAX_PIXELS).unwrap();
+            assert_eq!(((stored.width, stored.height), reds(&stored)), ((3, 2), vec![1, 2, 3, 4, 5, 6]), "{value}");
+            assert_eq!(is_turned(&tif), value != 1);
+
+            // The same tag in a JPEG's Exif data, after a segment of another kind.
+            let mut exif = b"Exif\0\0".to_vec();
+            exif.extend(tiff(&[(TAG_ORIENTATION, 3, 1, value)], &[]));
+            let photo = with_app1(&with_app1(&jpg, &exif), b"http://ns.adobe.com/xap/1.0/\0<x/>");
+            let size = if value < 5 { (24, 16) } else { (16, 24) };
+            assert_eq!(sniff(&photo).unwrap(), ImageInfo { format: ImageFormat::Jpeg, width: size.0, height: size.1 }, "{value}");
+            let decoded = decode_rgba(&photo, MAX_PIXELS).unwrap();
+            assert_eq!((decoded.width, decoded.height), size, "{value}");
+            let bright: Vec<(u32, u32)> = [4, 12, 20]
+                .into_iter()
+                .flat_map(|y| [4, 12, 20].map(|x| (x, y)))
+                .filter(|&(x, y)| x < size.0 && y < size.1 && reds(&decoded)[(y * size.0 + x) as usize] > 128)
+                .collect();
+            assert_eq!(bright, [white], "{value}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_orientation_turns_nothing() {
+        // Not 1 to 8, 262 (6 in its low byte), a BYTE, two values, and a SHORT with no value.
+        for tag in [(3, 1, 0), (3, 1, 9), (3, 1, 262), (4, 1, u32::MAX), (1, 1, 6), (3, 2, 6), (3, 0, 6)] {
+            let tif = turned_tiff(tag);
+            assert!(!is_turned(&tif), "{tag:?}");
+            assert_eq!(sniff(&tif).unwrap().width, 3, "{tag:?}");
+            assert_eq!(resolution(&tif), Some((100.0, 200.0)), "{tag:?}");
+            assert_eq!(reds(&decode_rgba(&tif, MAX_PIXELS).unwrap()), [1, 2, 3, 4, 5, 6], "{tag:?}");
+        }
+        // Exif data cut short anywhere in its directory's entry; whole, the tag counts.
+        let jpg = encode(DynamicImage::ImageRgb8(RgbImage::from_pixel(16, 8, image::Rgb([200, 40, 40]))), Codec::Jpeg);
+        let mut exif = b"Exif\0\0".to_vec();
+        exif.extend(tiff(&[(TAG_ORIENTATION, 3, 1, 6)], &[]));
+        for cut in 0..6 + 8 + 2 + 12 {
+            let photo = with_app1(&jpg, exif.get(..cut).unwrap());
+            assert_eq!((is_turned(&photo), sniff(&photo).unwrap().width), (false, 16), "{cut}");
+            assert_eq!(decode_rgba(&photo, MAX_PIXELS).unwrap().width, 16, "{cut}");
+        }
+        assert_eq!(sniff(&with_app1(&jpg, &exif)).unwrap().width, 8);
+        // The tag means nothing in a file that is neither.
+        assert!(!is_turned(&encode(DynamicImage::ImageRgba8(sample()), Codec::Png)));
+        assert!(!is_turned(b""));
     }
 
     /// The decoding speed target of the M11 plan (§ 5): a 1024 × 1024 PNG in under 20 ms. Run

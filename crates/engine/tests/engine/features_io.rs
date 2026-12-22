@@ -1,7 +1,7 @@
 //! Feature files (`file.importFeatures`, `file.exportFeatures`): a file splits into entries that
 //! go after the font's, clashing names get suffixes, includes are inlined from inside the file's
 //! folder, the UFO writer's form keeps its flags, an import exported again gives the same
-//! entries, kerning exports as a `kern` feature, and hostile files fail with messages.
+//! entries, kerning exports as `kern` and `vkrn` features, and hostile files fail with messages.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -236,6 +236,39 @@ fn export_features_writes_kerning_as_a_kern_feature() {
     assert!(e.contains("fea or fea-kern"), "{e}");
 }
 
+/// Where a glyph–group and a group–glyph pair cover the same two glyphs, the glyph–group one applies in the font. A
+/// feature file applies the rule written first, so the rules go out in that order, not in the stored one.
+#[test]
+fn exported_exceptions_stand_in_the_order_they_apply() {
+    let mut f = Font::new("Features Test");
+    for (glyph, right, left, bottom, top) in [("H", Some("H"), None, Some("H"), None), ("K", None, Some("K"), None, Some("K"))] {
+        let mut g = f.glyph_mut(glyph).unwrap();
+        g.kern_groups.right = right.map(str::to_string);
+        g.kern_groups.left = left.map(str::to_string);
+        g.kern_groups.bottom = bottom.map(str::to_string);
+        g.kern_groups.top = top.map(str::to_string);
+    }
+    let master = f.masters[0].id.clone();
+    let k = Arc::make_mut(&mut f.kerning);
+    k.ltr.set(&master, "@MMK_L_H", "K", -5.0);
+    k.ltr.set(&master, "H", "@MMK_R_K", -7.0);
+    k.vertical.set(&master, "@MMK_T_H", "K", -5.0);
+    k.vertical.set(&master, "H", "@MMK_B_K", -7.0);
+    let mut s = session(f);
+    for direction in ["ltr", "vertical"] {
+        let applied = run(&mut s, "kerning.groupsEditor", json!({"direction": direction, "pair": {"left": "H", "right": "K"}}));
+        assert_eq!(applied["combinations"]["rows"][0]["value"], json!(-7.0), "{direction}");
+    }
+    let r = run(&mut s, "file.exportFeatures", json!({"format": "fea-kern"}));
+    let text = r["text"].as_str().unwrap();
+    for (applies, covered) in
+        [("enum pos H @MMK_R_K -7;", "enum pos @MMK_L_H K -5;"), ("enum pos H @MMK_B_K <0 0 0 -7>;", "enum pos @MMK_T_H K <0 0 0 -5>;")]
+    {
+        let at = |rule: &str| text.find(rule).unwrap_or_else(|| panic!("{rule}: {text}"));
+        assert!(at(applies) < at(covered), "{text}");
+    }
+}
+
 /// The font of `kerned_font` with its kerning and groups taken away.
 fn unkerned_font() -> Font {
     let mut f = kerned_font();
@@ -271,6 +304,137 @@ fn import_kerning_reads_back_what_export_writes() {
     run(&mut s, "edit.undo", json!({}));
     let font = s.doc().unwrap().font.clone();
     assert!(font.glyph("Tcaron").unwrap().kern_groups.right.is_none());
+}
+
+/// Vertical pairs alone: bottom group `flat` (A, H), top groups `bar` (T, V) and `flat` (O); no
+/// horizontal kerning. A–T has a value of its own, A–@bar another than the groups'.
+fn vertical_font() -> Font {
+    let mut f = Font::new("Features Test");
+    for (glyph, top, bottom) in
+        [("A", None, Some("flat")), ("H", None, Some("flat")), ("T", Some("bar"), None), ("V", Some("bar"), None), ("O", Some("flat"), None)]
+    {
+        let mut g = f.glyph_mut(glyph).unwrap();
+        g.kern_groups.top = top.map(str::to_string);
+        g.kern_groups.bottom = bottom.map(str::to_string);
+    }
+    let master = f.masters[0].id.clone();
+    let k = &mut Arc::make_mut(&mut f.kerning).vertical;
+    k.set(&master, "@MMK_T_flat", "@MMK_B_bar", -30.5);
+    k.set(&master, "@MMK_T_flat", "@MMK_B_flat", 8.0);
+    k.set(&master, "A", "T", 12.0);
+    k.set(&master, "A", "@MMK_B_bar", 3.0);
+    k.set(&master, "@MMK_T_flat", "X", 40.0);
+    f
+}
+
+const VERTICAL_FEA: &str = "@MMK_T_flat = [A H];\n@MMK_B_bar = [T V];\n@MMK_B_flat = [O];\n\nfeature vkrn {\nlookup kern_vertical {\n    pos A T <0 0 0 12>;\n    enum pos A @MMK_B_bar <0 0 0 3>;\n    enum pos @MMK_T_flat X <0 0 0 40>;\n    pos @MMK_T_flat @MMK_B_bar <0 0 0 -30>;\n    pos @MMK_T_flat @MMK_B_flat <0 0 0 8>;\n} kern_vertical;\n} vkrn;\n";
+
+#[test]
+fn vertical_kerning_goes_out_as_vkrn_and_comes_back() {
+    let sorted = |t: &str| {
+        let mut lines: Vec<String> = t.lines().map(str::to_string).collect();
+        lines.sort();
+        lines
+    };
+    let mut s = session(vertical_font());
+    let r = run(&mut s, "file.exportFeatures", json!({"format": "fea-kern"}));
+    assert_eq!(sorted(r["text"].as_str().unwrap()), sorted(VERTICAL_FEA), "{}", r["text"]);
+    assert_eq!((&r["pairs"], &r["classes"], &r["warnings"]), (&json!(5), &json!(3), &json!([])));
+
+    // Beside horizontal kerning it is a second feature.
+    let mut both = kerned_font();
+    let master = both.masters[0].id.clone();
+    Arc::make_mut(&mut both.kerning).vertical.set(&master, "A", "V", 25.0);
+    let text = run(&mut session(both), "file.exportFeatures", json!({"format": "fea-kern"}))["text"].as_str().unwrap().to_string();
+    assert!(text.ends_with("} kern;\n\nfeature vkrn {\nlookup kern_vertical {\n    pos A V <0 0 0 25>;\n} kern_vertical;\n} vkrn;\n"), "{text}");
+
+    let mut plain = vertical_font();
+    plain.kerning = Arc::default();
+    for name in ["A", "H", "T", "V", "O"] {
+        plain.glyph_mut(name).unwrap().kern_groups = Default::default();
+    }
+    let mut s = session(plain);
+    let r = run(&mut s, "metrics.importKerning", json!({"text": VERTICAL_FEA}));
+    assert_eq!((&r["kerning"]["directions"], &r["kerning"]["pairs"], &r["skipped"]), (&json!(["vertical"]), &json!(5), &json!([])));
+    let font = s.font().unwrap();
+    let want = vertical_font();
+    for g in want.glyphs.iter() {
+        assert_eq!(font.glyph(&g.name).unwrap().kern_groups, g.kern_groups, "{}", g.name);
+    }
+    let again = run(&mut s, "file.exportFeatures", json!({"format": "fea-kern"}));
+    assert_eq!(sorted(again["text"].as_str().unwrap()), sorted(VERTICAL_FEA));
+}
+
+/// The y advance the `vkrn` feature of `font` gives each pair of `letters`: per lookup the first
+/// subtable that applies.
+fn vkrn_values(bytes: &[u8], letters: &str) -> Vec<(char, char, i32)> {
+    use skrifa::MetadataProvider;
+    use skrifa::raw::TableProvider;
+    use skrifa::raw::tables::gpos::{PairPos, PositionSubtables};
+    use skrifa::raw::types::GlyphId16;
+    let font = skrifa::FontRef::new(bytes).unwrap();
+    let gpos = font.gpos().unwrap();
+    let features = gpos.feature_list().unwrap();
+    let record = features.feature_records().iter().find(|r| r.feature_tag() == "vkrn").expect("a vkrn feature");
+    let lookups: Vec<u16> = record.feature(features.offset_data()).unwrap().lookup_list_indices().iter().map(|i| i.get()).collect();
+    let list = gpos.lookup_list().unwrap();
+    let value = |g1: GlyphId16, g2: GlyphId16| {
+        let mut total = 0;
+        for li in &lookups {
+            let PositionSubtables::Pair(subtables) = list.lookups().get(usize::from(*li)).unwrap().subtables().unwrap() else {
+                panic!("a pair lookup")
+            };
+            for sub in subtables.iter() {
+                match sub.unwrap() {
+                    PairPos::Format1(t) => {
+                        let Some(i) = t.coverage().unwrap().get(g1) else { continue };
+                        if let Some(r) = t.pair_sets().get(usize::from(i)).unwrap().find_pair_value_record(g2) {
+                            assert_eq!(r.value_record1().x_advance().unwrap_or(0), 0);
+                            total += r.value_record1().y_advance().map_or(0, i32::from);
+                            break;
+                        }
+                    }
+                    PairPos::Format2(t) => {
+                        if t.coverage().unwrap().get(g1).is_none() {
+                            continue;
+                        }
+                        let (c1, c2) = (t.class_def1().unwrap().get(g1), t.class_def2().unwrap().get(g2));
+                        if let Some([v, _]) = t.value_record_refs(c1, c2) {
+                            total += v.y_advance().map_or(0, i32::from);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        total
+    };
+    let gid = |c: char| GlyphId16::try_from(font.charmap().map(c).unwrap()).unwrap();
+    letters.chars().flat_map(|a| letters.chars().map(move |b| (a, b))).map(|(a, b)| (a, b, value(gid(a), gid(b)))).collect()
+}
+
+#[test]
+fn exported_vertical_kerning_compiles_to_the_values_of_the_generated_vkrn() {
+    let dir = temp("vkrn");
+    let build = |font: Font, name: &str| {
+        let out = dir.join(name);
+        run(&mut session(font), "font.compile", json!({"formats": ["ttf"], "destination": out, "timestamp": 0}));
+        std::fs::read(&out).unwrap()
+    };
+    let generated = vkrn_values(&build(vertical_font(), "Generated.ttf"), "AHTVOX");
+    let text = run(&mut session(vertical_font()), "file.exportFeatures", json!({"format": "fea-kern"}))["text"].clone();
+    let mut plain = vertical_font();
+    plain.kerning = Arc::default();
+    let mut s = session(plain);
+    run(&mut s, "file.importFeatures", json!({"text": text}));
+    let written = vkrn_values(&build(s.font().unwrap().clone(), "Written.ttf"), "AHTVOX");
+    assert_eq!(written, generated);
+    let kerned: Vec<_> = generated.into_iter().filter(|(_, _, v)| *v != 0).collect();
+    assert_eq!(
+        kerned,
+        [('A', 'T', 12), ('A', 'V', 3), ('A', 'O', 8), ('A', 'X', 40), ('H', 'T', -30), ('H', 'V', -30), ('H', 'O', 8), ('H', 'X', 40)]
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

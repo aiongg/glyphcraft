@@ -240,6 +240,59 @@ fn thickness_markers_and_appearance_are_one_undo_step_each() {
     refused(&mut s, "guide.setAppearance", json!({"glyph": "A", "guide": g, "magnetism": 101}), "magnetism");
 }
 
+/// `toHint`: the hint covers the band, whichever way the guide points, and its size is negative.
+#[test]
+fn a_negative_thickness_becomes_a_hint_of_negative_direction() {
+    let mut s = session_with_bar();
+    let add =
+        |s: &mut Session, x: f64, y: f64, angle: f64| run(s, "guide.add", json!({"glyph": "A", "x": x, "y": y, "angle": angle}))["guide"].clone();
+    let hints = |s: &mut Session| {
+        let out = s.query("hint.ps.listHints", &json!({"glyph": "A"})).unwrap();
+        let list = out["hints"].as_array().unwrap().clone();
+        list.iter()
+            .map(|h| (h["direction"].as_str().unwrap().to_owned(), h["origin"].as_f64().unwrap(), h["size"].as_f64().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": "A", "origin": 5, "size": 7}));
+
+    // The guide has the band already.
+    let level = add(&mut s, 0.0, 100.0, 0.0);
+    run(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": level, "thickness": -30}));
+    let out = one_step(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": level, "toHint": true}));
+    assert_eq!((&out["hint"], &out["thickness"]), (&json!(1), &json!(0.0)), "{out}");
+    assert_eq!(out["warnings"].as_array().unwrap().len(), 1, "a node lies at y 100, none at y 70: {out}");
+    assert_eq!(guide_data::thickness(&local_guide(&s, "A", 0)), None);
+    // The right of a guide that points left is above it, of one that points up to its right.
+    let left = add(&mut s, 0.0, 40.0, 180.0);
+    one_step(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": left, "thickness": -20, "toHint": true}));
+    let up = add(&mut s, 250.0, 0.0, 90.0);
+    one_step(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": up, "thickness": -50, "toHint": true}));
+    let expected = [("vertical", 5.0, 7.0), ("horizontal", 100.0, -30.0), ("horizontal", 60.0, -20.0), ("vertical", 300.0, -50.0)];
+    assert_eq!(hints(&mut s), expected.map(|(d, o, z)| (d.to_owned(), o, z)));
+
+    // The place counts, not the stored x.
+    let width = s.font().unwrap().glyph("A").unwrap().layers[0].width;
+    run(&mut s, "guide.setProperties", json!({"glyph": "A", "guide": up, "relativeTo": "right"}));
+    assert_eq!(local_guide(&s, "A", 2).x, 250.0 - width);
+    run(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": up, "thickness": -10, "toHint": true}));
+    assert_eq!(hints(&mut s).last().unwrap(), &("vertical".to_owned(), 260.0, -10.0));
+
+    let slanted = add(&mut s, 0.0, 0.0, 45.0);
+    let global = run(&mut s, "guide.addGlobal", json!({"y": 200}))["guide"].clone();
+    for (guide, thickness, needle) in [
+        (&slanted, json!(-20), "45 degrees"),
+        (&global, json!(-20), "local guide"),
+        (&level, json!(20), "negative"),
+        (&level, json!(0), "negative"),
+        (&level, json!(-10001), "negative"),
+        (&level, Value::Null, "no thickness"),
+    ] {
+        refused(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": guide, "thickness": thickness, "toHint": true}), needle);
+    }
+    run(&mut s, "guide.lock", json!({"glyph": "A", "guides": [level]}));
+    refused(&mut s, "guide.setThickness", json!({"glyph": "A", "guide": level, "thickness": -20, "toHint": true}), "locked");
+}
+
 #[test]
 fn locking_is_one_undo_step_and_scoped_to_the_named_guides() {
     let mut s = session_with_bar();
@@ -577,4 +630,89 @@ fn line_links_round_trip_through_glyphs_and_native_files() {
     let mut opened = Session::new();
     run(&mut opened, "file.open", json!({ "path": path }));
     assert_eq!(guide_data::line_links(opened.font().unwrap().default_master().unwrap()), want);
+}
+
+#[test]
+fn local_links_stay_on_their_nodes_when_glyphs_are_renamed_in_a_chain() {
+    let mut s = session_with_bar();
+    run(&mut s, "glyph.newGlyph", json!({"name": "A.alt"}));
+    add_path(&mut s, "A.alt", &APART);
+    for (glyph, x) in [("A", 100.0), ("A.alt", 500.0)] {
+        let g = vertical(&mut s, glyph, x);
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": glyph, "guides": [g], "nodes": [[0, 1]]}));
+    }
+    // `A` takes the name that `A.alt`, with other paths and an equal link, gives up.
+    let out = one_step(&mut s, "edit.findAndReplace", json!({"glyphs": ["A", "A.alt"], "find": "", "replace": ".alt"}));
+    assert_eq!(linked(&s, "A.alt", &local_guide(&s, "A.alt", 0)), [(100.0, 100.0)], "{out}");
+    assert_eq!(linked(&s, "A.alt.alt", &local_guide(&s, "A.alt.alt", 0)), [(500.0, 100.0)], "{out}");
+}
+
+#[test]
+fn a_power_guide_keeps_its_nodes_when_it_is_made_global_and_local_again() {
+    let mut s = session_with_bar();
+    add_path(&mut s, "B", &BAR);
+    let g = vertical(&mut s, "A", 100.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[0, 0], [0, 1]]}));
+    let out = one_step(&mut s, "guide.makeGlobal", json!({"glyph": "A", "guides": [g]}));
+    let g = out["selection"]["guides"][0].clone();
+    assert_eq!(guide_data::links(&global_guide(&s, 0)), [Link::global("A", 0, 0), Link::global("A", 0, 1)]);
+    // It moves its nodes still, and takes another glyph's.
+    run(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": g, "x": 80}));
+    assert_eq!(xs(&s, "A")[..2], [80.0, 80.0]);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "B", "guides": [g], "nodes": [[0, 0]]}));
+    one_step(&mut s, "guide.makeLocal", json!({"glyph": "A", "guides": [g]}));
+    assert_eq!(guide_data::links(&local_guide(&s, "A", 0)), [Link::local(0, 0), Link::local(0, 1)], "B's node is not the layer's");
+}
+
+#[test]
+fn a_pasted_power_guide_links_the_pasted_path() {
+    // The guide links the bar, shape 1 of `A`; `B` has a path of its own.
+    let mut s = session_with_links(&APART);
+    add_path(&mut s, "B", &OVERLAPPING);
+    let guide = json!({"scope": "local", "index": 0});
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "A", "shapes": [1], "guides": [guide]}))["json"].clone();
+    one_step(&mut s, "edit.paste", json!({"glyph": "B", "json": copied}));
+    assert_eq!(linked(&s, "B", &local_guide(&s, "B", 0)), LINKED);
+    // Without the path, the guide is an ordinary one.
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "A", "guides": [guide]}))["json"].clone();
+    run(&mut s, "edit.paste", json!({"glyph": "B", "json": copied}));
+    assert!(!guide_data::is_power_guide(&local_guide(&s, "B", 1)));
+}
+
+/// Version 2 of the format has a metric list of its own, and so has a font merged from several: the links follow their
+/// metrics there.
+#[test]
+fn line_links_follow_their_metrics_into_another_metric_list() {
+    use glyphcraft_engine::model::MetricDef;
+    use glyphcraft_engine::model::plist::{Number, Value as Plist};
+    let mut font = session_with_line_links().font().unwrap().clone();
+    let mut light = font.clone();
+    std::sync::Arc::make_mut(&mut light.info).params.set("weightClass", Plist::Number(Number::int(300)));
+    let of_kind = |font: &glyphcraft_engine::model::Font, master: usize| {
+        let mut out: Vec<(String, bool, usize)> = guide_data::line_links(&font.masters[master])
+            .into_iter()
+            .map(|(l, link)| (font.metrics[l.metric].kind.clone(), l.zone, link.node))
+            .collect();
+        out.sort();
+        out
+    };
+    let want = of_kind(&font, 0);
+    // The same metrics, with one that version 2 cannot hold before them.
+    std::sync::Arc::make_mut(&mut font.metrics).insert(0, MetricDef { name: Some("small".into()), ..MetricDef::new("x-height") });
+    let master = &mut std::sync::Arc::make_mut(&mut font.masters)[0];
+    master.metric_values.insert(0, Default::default());
+    guide_data::renumber_lines(master, |i| Some(i + 1));
+    assert_eq!(of_kind(&font, 0), want);
+
+    let mut v2 = font.clone();
+    v2.source.glyphs_version = Some(2);
+    let back = glyphcraft_io_glyphs::read(&glyphcraft_io_glyphs::write(&v2).unwrap()).unwrap();
+    assert!(back.metrics.iter().all(|d| d.name.is_none()), "{:?}", back.metrics);
+    assert_eq!(of_kind(&back, 0), want);
+
+    let mut s = Session::new();
+    s.add_document(light, None).unwrap();
+    s.add_document(font, None).unwrap();
+    run(&mut s, "font.mergeFontsToMasters", json!({"fonts": ["Untitled", "Untitled 2"]}));
+    assert_eq!(of_kind(s.font().unwrap(), 1), want);
 }

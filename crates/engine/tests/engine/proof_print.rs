@@ -51,5 +51,9 @@ fn a_waterfall_of_glyphs_without_characters_is_refused_rather_than_showing_the_w
     run(&mut s, "glyph.newGlyph", json!({"name": "A.alt"}));
     let e = s.execute("font.proof", &json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": ["A.alt"]})).unwrap_err().to_string();
     assert!(e.contains("give `text`"), "{e}");
-    run(&mut s, "font.proof", json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": ["A.alt"], "text": "A"}));
+    let r = run(&mut s, "font.proof", json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": ["A.alt"], "text": "A"}));
+    assert!(r.get("warnings").is_none(), "{r}");
+    // Beside a glyph that has a character, the reply names the one left out.
+    let r = run(&mut s, "font.proof", json!({"preset": "print", "layout": "glyphWaterfall", "glyphs": ["A", "A.alt"]}));
+    assert!(r["warnings"][0].as_str().unwrap().contains("A.alt"), "{r}");
 }

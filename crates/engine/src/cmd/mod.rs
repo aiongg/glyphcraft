@@ -8,6 +8,7 @@
 //! parameters through [`crate::params::Params`] and changes fonts only through
 //! [`crate::Session::edit`], which makes the change one undo step.
 
+pub mod all_layers;
 mod all_masters;
 mod anchor;
 mod anchor_context;
@@ -28,7 +29,7 @@ mod axis_refs;
 pub mod background;
 pub mod bitmap_edit;
 mod bitmap_region;
-mod bitmap_strikes;
+pub(crate) mod bitmap_strikes;
 mod bitmap_view;
 mod cell_marks;
 mod clipboard;
@@ -59,7 +60,7 @@ mod custom_params;
 mod custom_params_effective;
 mod decompose;
 mod designspace_layout;
-mod dialog;
+pub(crate) mod dialog;
 mod dimensions;
 mod edit;
 mod edit_view_input;
@@ -93,6 +94,7 @@ mod glyph_info;
 mod glyph_menu;
 mod glyph_properties;
 mod glyph_search;
+pub mod glyph_selector;
 mod glyph_set;
 pub mod glyph_sources;
 mod glyph_sources_query;
@@ -119,6 +121,7 @@ pub mod instance_names;
 mod instance_preview;
 mod instances;
 mod interpolation;
+mod kern_carry;
 mod kerning;
 mod kerning_batch_plan;
 mod kerning_context;
@@ -144,11 +147,13 @@ mod meta;
 mod metric_defs;
 mod metrics_io;
 pub(crate) mod metrics_keys;
+mod mirror_attached;
 mod new_document;
 mod node;
 mod numbers;
 mod palette;
 mod palette_dark;
+pub(crate) mod paste_scale;
 mod path;
 mod pathops;
 pub mod preview;
@@ -158,6 +163,7 @@ mod project;
 mod recent;
 mod recovery;
 mod reference_font;
+mod rename_code;
 mod result_notice;
 mod sample_strings;
 mod scale_upm;
@@ -175,6 +181,7 @@ mod space_center;
 mod spacing;
 mod spacing_shared;
 mod special_layers;
+mod stamp;
 pub mod stroke;
 mod targets;
 mod text;
@@ -214,6 +221,7 @@ mod instance;
 mod layout_file;
 mod merge_file;
 mod merge_masters;
+mod merged_layers;
 mod metrics_report;
 mod optimize;
 mod outlines_file;
@@ -228,6 +236,7 @@ mod table_tree;
 mod tables_file;
 mod tables_import;
 mod transform_file;
+mod variation_sequences;
 pub mod variation_tools;
 mod variations_file;
 // M13 command modules (M13.1 skeleton; each package fills its own file).
@@ -264,9 +273,11 @@ mod expressions;
 pub mod external_changes;
 mod file_helpers;
 mod find_outline;
+mod format_module;
 mod geometry_helpers;
 mod glyph_artwork;
 mod glyph_outlines;
+mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
 pub mod math_base;
@@ -275,6 +286,7 @@ pub(crate) mod metrics_files;
 mod nonlinear;
 mod overlay;
 pub mod pair_list;
+mod palette_settings;
 mod pixel;
 mod plugin;
 mod plugin_manager;
@@ -284,11 +296,16 @@ pub mod related;
 mod reporter_draw;
 mod rules_schema;
 mod script;
+mod script_module;
 mod segment_reshape;
 mod selections;
+mod stat_labels;
 pub mod status;
 mod stem_filters;
+mod tab_previews;
+mod tabs;
 pub mod tension;
+pub mod test_install;
 mod thickness;
 pub mod tt_assembly;
 mod tt_debug;
@@ -296,10 +313,12 @@ mod tt_program_text;
 mod ttvm;
 mod url;
 mod view_export;
+mod view_switches;
 
 use serde::Serialize;
 use serde_json::Value;
 
+pub(crate) use self::file::keep_file_notes;
 pub use self::file_params::{FileAccess, FileForm, FileParam};
 pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
@@ -342,6 +361,15 @@ pub struct CommandSpec {
     pub writes_files: bool,
 }
 
+/// An on/off switch of the session, as `commands.list` names it.
+#[derive(Clone, Copy, Debug, Serialize)]
+pub struct SwitchInfo {
+    /// Its name in `view.getDisplayOptions`.
+    pub key: &'static str,
+    /// Whether it is on in a new session.
+    pub default: bool,
+}
+
 /// What `commands.list` and the control channel return for a command.
 #[derive(Clone, Debug, Serialize)]
 pub struct CommandInfo {
@@ -351,6 +379,9 @@ pub struct CommandInfo {
     pub shortcut: Option<&'static str>,
     pub params: &'static str,
     pub query: bool,
+    /// The on/off switch the command flips, one of the session's view switches: its key and its state in a new session.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub switch: Option<SwitchInfo>,
     #[serde(skip_serializing_if = "<[_]>::is_empty")]
     pub targets: Vec<TargetKind>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -416,9 +447,11 @@ impl CommandSpec {
             id: self.id,
             label: self.label,
             menu: self.menu.to_vec(),
-            shortcut: self.shortcut,
+            shortcut: self.shortcut.map(|text| crate::shortcuts::built_in(self.id, text, crate::shortcuts::Platform::here())),
             params: self.params,
             query: !self.journal,
+            switch: crate::view_state::switch_key(self.id)
+                .and_then(|key| crate::view_state::ViewSwitches::default().get(key).map(|default| SwitchInfo { key, default })),
             targets: self.targets.to_vec(),
             when: self.when,
             context: self.context.to_vec(),
@@ -497,6 +530,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
+    test_install::specs,
     all_masters::specs,
     export_results::specs,
     edit::specs,
@@ -598,6 +632,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_highlight::specs,
     feature_code_edit::specs,
     numbers::specs,
+    variation_sequences::specs,
     features_compile::specs,
     features_check::specs,
     smart::specs,
@@ -690,6 +725,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     plugin_manager::specs,
     reporter_draw::specs,
     script::specs,
+    script_module::specs,
+    format_module::specs,
     url::specs,
     detect::specs,
     expressions::specs,
@@ -716,9 +753,15 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     attach_cap::specs,
     component_describe::specs,
     layer_display::specs,
+    view_switches::specs,
+    hint_view::specs,
+    palette_settings::specs,
+    tabs::specs,
+    tab_previews::specs,
     glyph_artwork::specs,
     glyph_outlines::specs,
     display_aids::specs,
+    all_layers::specs,
     display_strings::specs,
     component_instance::specs,
     attach_segment::specs,
@@ -740,6 +783,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     file_picker::specs,
     console::specs,
     dialog::specs,
+    stat_labels::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

@@ -1,6 +1,7 @@
 //! Read-only getters for agents (`editView.getText`, `editView.getFeatures`, `fontView.getState`,
-//! `transform.getSettings`, `view.getDisplayOptions`, `tool.list`) and the `ui.inspect` keys that report the same state (`display`,
-//! `switches`, `selectedGlyphs`, `editing`, `interaction`, `dialog`, `transform`, `fontView`).
+//! `transform.getSettings`, `tool.list`), what the window adds to the engine's `view.getDisplayOptions`, and the
+//! `ui.inspect` keys that report the same state (`display`, `switches`, `selectedGlyphs`, `editing`, `interaction`,
+//! `dialog`, `transform`, `fontView`).
 //!
 //! A getter is a shell command that changes nothing and returns its reply: `GlyphCraftApp::apply` answers it through
 //! [`find`] before any shell module runs, so `engine.execute` returns the reply. The replies keep the shapes the
@@ -11,6 +12,7 @@ use serde_json::{Map, Value, json};
 
 use super::commands::{Module, UiCommand};
 use super::palette::{OriginMode, TransformSettings};
+use super::preview::{Shows, Target};
 use crate::app::GlyphCraftApp;
 use crate::app::font_view::Column;
 
@@ -35,20 +37,6 @@ const COMMANDS: &[UiCommand] = &[
         params: "{} → {showing, mode, cellSize, master, sort, columns, hidden, sidebarEntries, search, selected: [names], visible: [names in display order], counts: {selected, visible, total}, error}; visible and the counts are empty while Font View does not show",
     },
     UiCommand {
-        id: "transform.getSettings",
-        label: "Get Transformation Settings",
-        menu: &[],
-        shortcut: None,
-        params: "{} the Transformations panel's settings → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
-    },
-    UiCommand {
-        id: "view.getDisplayOptions",
-        label: "Get Display Options",
-        menu: &[],
-        shortcut: None,
-        params: "{} every display toggle of the View menu, the showing tab, the zoom, the canvas centre, whether the Palette shows, the writing direction, the active preview features and guideOpacity: {metricLines, zones, localGuides, globalGuides, hintBands} (0 to 100 each)",
-    },
-    UiCommand {
         id: "tool.list",
         label: "List Tools",
         menu: &[],
@@ -61,7 +49,6 @@ const GETTERS: &[(&str, Getter)] = &[
     ("editView.getFeatures", features),
     ("fontView.getState", font_view_state),
     ("transform.getSettings", transform_settings),
-    ("view.getDisplayOptions", display_options),
     ("tool.list", tool_list),
 ];
 
@@ -71,7 +58,7 @@ pub fn find(id: &str) -> Option<Getter> {
 }
 
 /// A getter fired from a key or the command palette shows nothing: its reply is for agents.
-fn run(_: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(_: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     find(&command.id).map(|_| ()).ok_or_else(|| format!("no getter `{}`", command.id))
 }
 
@@ -112,16 +99,81 @@ fn display(app: &GlyphCraftApp) -> Map<String, Value> {
     out
 }
 
-fn display_options(app: &GlyphCraftApp) -> Value {
+/// `tabs.list` for the window's own tabs, in the engine's shape; the showing tab's state is the live view's.
+pub fn tabs(app: &GlyphCraftApp) -> Value {
+    let Ok(font) = app.session.font() else { return Value::Null };
+    let tabs = &app.view.tabs;
+    let settings = |target| {
+        let (o, shows) = (app.view.preview.options(target), app.view.preview.shows(target));
+        let (shows, instance) = match shows {
+            Shows::Master => ("master", None),
+            Shows::Instance(name) => ("instance", Some(name)),
+            Shows::All => ("all", None),
+            Shows::Location => ("location", None),
+        };
+        let mut out =
+            json!({"shows": shows, "invert": o.invert, "flip": o.flip, "blur": o.blur(), "offset": o.offset(), "alwaysCenter": o.always_center});
+        if let (Some(name), Some(out)) = (instance, out.as_object_mut()) {
+            out.insert("instance".into(), json!(name));
+        }
+        out
+    };
+    // The window's previews are shared by its tabs.
+    let preview = json!({"area": settings(Target::Area), "panel": settings(Target::Panel)});
+    let rows: Vec<Value> = tabs
+        .tabs
+        .iter()
+        .enumerate()
+        .map(|(at, tab)| {
+            let live = tabs.live() == Some(tab.id);
+            let (glyph, master, layers, background, text) = if live {
+                let view = &app.view;
+                (&view.glyph, &view.layers.master, &view.layers.layers, view.edit_background, &view.text.text)
+            } else {
+                (&tab.state.glyph, &tab.state.master, &tab.state.layers, tab.state.edit_background, &tab.state.text.text)
+            };
+            let names: Vec<&str> = (0..text.len()).filter_map(|i| text.item_glyph(i)).take(5).collect();
+            let master = font.masters.iter().find(|m| Some(&m.id) == master.as_ref()).or_else(|| font.masters.first());
+            let edited = glyph.as_deref().and_then(|name| font.glyph(name));
+            let layer = edited.and_then(|g| {
+                let picked = layers.get(&g.name).and_then(|id| g.layers.iter().find(|l| l.id == *id));
+                picked.or_else(|| g.layer(&master?.id)).map(|l| l.id.as_str())
+            });
+            json!({
+                "id": tab.id,
+                "position": at + 2,
+                "title": names.iter().take(4).copied().collect::<Vec<_>>().join(" "),
+                "more": names.len() > 4,
+                "glyph": edited.map(|g| g.name.as_str()),
+                "layer": layer,
+                "master": master.map(|m| m.id.as_str()),
+                "side": if background { "background" } else { "foreground" },
+                "layers": layers,
+                "preview": preview,
+            })
+        })
+        .collect();
+    json!({
+        "document": app.session.active().map(|d| d.id),
+        "position": tabs.position(),
+        "active": tabs.active,
+        "master": super::masters::current_master_id(font, &app.view.layers),
+        "tabs": rows,
+        "closed": tabs.closed.len(),
+    })
+}
+
+/// The engine's `view.getDisplayOptions` reply with the state the window keeps: the showing tab, the zoom, the canvas
+/// centre, whether the Palette shows, the writing direction and the active preview features.
+pub fn display_options(app: &GlyphCraftApp, reply: Value) -> Value {
+    let Value::Object(mut out) = reply else { return reply };
     let canvas = &app.view.canvas;
-    let mut out = display(app);
     out.insert("tab".into(), json!(app.view.tabs.active));
     out.insert("zoom".into(), json!(canvas.zoom));
     out.insert("center".into(), json!([canvas.center.x, canvas.center.y]));
     out.insert("palette".into(), json!(crate::shell::window::palette_shows(app)));
     out.insert("direction".into(), json!(app.view.text.direction.name()));
     out.insert("previewFeatures".into(), json!(app.models.features.active));
-    out.insert("guideOpacity".into(), Value::Object(app.session.settings().guide_opacities()));
     Value::Object(out)
 }
 

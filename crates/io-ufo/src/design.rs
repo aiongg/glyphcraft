@@ -12,13 +12,19 @@
 //! | `guidelines` | guides | the master's guides |
 //!
 //! Reading is checked by writing, as for the rest of the font information ([`crate::fontinfo`]):
-//! a key that would not be written back the same is kept as written. The two blue keys are
-//! typed or kept together, since one list of zones makes both.
+//! a key that would not be written back the same is kept as written. A guideline's colour or
+//! identifier that the format does not allow, or an identifier an earlier guideline has, is no part
+//! of the guide; it is written back with the guideline while the guide stays as it was read. The
+//! two blue keys are typed or kept together, since one list of zones makes both.
+
+use std::collections::HashSet;
 
 use glyphcraft_model::{AlignmentZone, Family, Guide, blue_values};
 use glyphcraft_plist::{Array, Dict, Value};
 
 use crate::fontinfo::{number, string};
+use crate::glif::Problem;
+use crate::valid;
 
 pub(crate) const BLUES: &str = "postscriptBlueValues";
 pub(crate) const OTHER_BLUES: &str = "postscriptOtherBlues";
@@ -31,6 +37,8 @@ pub(crate) const KEYS: [&str; 5] = [BLUES, OTHER_BLUES, STEMS_H, STEMS_V, GUIDEL
 /// The guide extra key of a guideline whose form in the file is not the writer's (all three values
 /// where one says it): the guideline as read, written back while it still means the guide.
 const SOURCE: &str = "guideline";
+/// The guide extra key of a guideline whose identifier an earlier one has.
+const REPEATED: &str = "repeatedIdentifier";
 
 /// The suffix glyphsLib adds to a locked guide's name.
 const LOCKED: &str = " [locked]";
@@ -76,9 +84,51 @@ pub(crate) fn read(info: &Dict, raw: &[String]) -> Design {
         d.stems_v = info.get(STEMS_V).and_then(numbers).unwrap_or_default();
     }
     if !is_raw(GUIDELINES) {
-        d.guides = info.get(GUIDELINES).and_then(Value::as_array).and_then(|a| a.items.iter().map(kept_guide).collect()).unwrap_or_default();
+        d.guides = info.get(GUIDELINES).and_then(Value::as_array).and_then(|a| kept_guides(&a.items)).unwrap_or_default();
     }
     d
+}
+
+/// The guides of a list of guidelines; `None` when one cannot be read.
+fn kept_guides(items: &[Value]) -> Option<Vec<Guide>> {
+    let mut ids: HashSet<String> = HashSet::new();
+    let mut guides = Vec::with_capacity(items.len());
+    for v in items {
+        let mut g = kept_guide(v)?;
+        if g.identifier.as_ref().is_some_and(|i| !ids.insert(i.clone())) {
+            g.identifier = None;
+            if g.extra.get(Family::Ufo, SOURCE).is_none() {
+                g.extra.push(Family::Ufo, SOURCE, v.without_spellings());
+            }
+            g.extra.push(Family::Ufo, REPEATED, Value::Bool(true));
+        }
+        guides.push(g);
+    }
+    Some(guides)
+}
+
+/// What the guidelines of a `fontinfo.plist` hold that the format does not allow, when their list
+/// can be read.
+pub(crate) fn guide_problems(info: &Dict) -> Vec<Problem> {
+    let mut ids: HashSet<&str> = HashSet::new();
+    let mut out = Vec::new();
+    let mut add = |p: Problem| {
+        if !out.contains(&p) {
+            out.push(p);
+        }
+    };
+    for d in info.get(GUIDELINES).and_then(Value::as_array).into_iter().flat_map(|a| &a.items).filter_map(Value::as_dict) {
+        if d.get("identifier").and_then(Value::as_str).is_some_and(|i| !valid::identifier(i) || !ids.insert(i)) {
+            add(Problem::Identifier);
+        }
+        if d.get("color").and_then(Value::as_str).is_some_and(|c| !valid::color(c)) {
+            add(Problem::Color);
+        }
+        if d.get("angle").and_then(finite).is_some_and(|a| !(0.0..=360.0).contains(&a)) {
+            add(Problem::Angle);
+        }
+    }
+    out
 }
 
 /// [`guide_of`], the guide remembering a form the writer would not give it.
@@ -95,7 +145,13 @@ fn guideline_as_read(g: &Guide) -> Option<Value> {
     if let Some(kept) = g.extra.get(Family::Ufo, SOURCE) {
         let mut bare = g.clone();
         bare.extra.remove(Family::Ufo, SOURCE);
-        if guide_of(kept).as_ref() == Some(&bare) {
+        let mut read = guide_of(kept);
+        if bare.extra.remove(Family::Ufo, REPEATED).is_some()
+            && let Some(r) = &mut read
+        {
+            r.identifier = None;
+        }
+        if read.as_ref() == Some(&bare) {
             return Some(kept.clone());
         }
     }
@@ -153,9 +209,20 @@ fn write_typed(d: &Design, skip: &[String], out: &mut Vec<(String, Value)>, lost
     }
     if !skipped(GUIDELINES) && !d.guides.is_empty() {
         let mut items = Vec::new();
+        let mut ids: HashSet<String> = HashSet::new();
         for g in &d.guides {
             match guideline_as_read(g) {
-                Some(v) => items.push(v),
+                Some(mut v) => {
+                    // A copied guide does not take the identifier along.
+                    if let Value::Dict(d) = &mut v
+                        && g.extra.get(Family::Ufo, REPEATED).is_none()
+                        && let Some(at) = d.entries.iter().position(|(k, _)| k.as_str() == "identifier")
+                        && d.entries.get(at).and_then(|(_, i)| i.as_str()).is_some_and(|i| valid::identifier(i) && !ids.insert(i.to_string()))
+                    {
+                        d.remove_at(at);
+                    }
+                    items.push(v);
+                }
                 None => lost.push("a guide: a value is not a finite number".into()),
             }
             let parts = [
@@ -214,7 +281,8 @@ fn is_horizontal(x: Option<f64>, angle: Option<f64>) -> bool {
 /// coordinate is 0; a missing angle is 90 for a guideline without `y` and 0 for one without `x`
 /// (with both, 90 when `y` is 0, else 0); a name ending in ` [locked]` is a locked guide.
 /// glyphsLib reads `y` 0 alone as a vertical line; here it is horizontal, as the UFO
-/// specification says. `None` for a key it does not know or a value of the wrong type.
+/// specification says. A colour or identifier the format does not allow is left out. `None` for a
+/// key it does not know or a value of the wrong type.
 pub(crate) fn guide_of(v: &Value) -> Option<Guide> {
     let d = v.as_dict()?;
     let (mut x, mut y, mut angle) = (None, None, None);
@@ -225,8 +293,8 @@ pub(crate) fn guide_of(v: &Value) -> Option<Guide> {
             "y" => y = Some(finite(v)?),
             "angle" => angle = Some(finite(v)?),
             "name" => g.name = Some(v.as_str()?.to_string()),
-            "color" => g.color = Some(v.as_str()?.to_string()),
-            "identifier" => g.identifier = Some(v.as_str()?.to_string()),
+            "color" => g.color = Some(v.as_str()?).filter(|c| valid::color(c)).map(str::to_string),
+            "identifier" => g.identifier = Some(v.as_str()?).filter(|i| valid::identifier(i)).map(str::to_string),
             _ => return None,
         }
     }
@@ -276,7 +344,8 @@ fn split_color(name: &str) -> Option<(&str, &str)> {
 /// A guide as a UFO guideline, as glyphsLib's `to_ufo_guidelines` writes it: `x` alone for a
 /// vertical guide through `y` 0, `y` alone for a horizontal one through `x` 0, else all three; a
 /// colour or identifier the guide does not have is taken from the end of its name; a locked guide
-/// gets ` [locked]` after its name; an empty name is left out. Keys in sorted order, as fontTools
+/// gets ` [locked]` after its name; an empty name is left out. A colour or identifier the format
+/// does not allow is left out too, and stays in a name that ends with one. Keys in sorted order, as fontTools
 /// writes them. `None` when a value is not finite.
 pub(crate) fn guideline(g: &Guide) -> Option<Value> {
     if !(g.x.is_finite() && g.y.is_finite() && g.angle.is_finite()) {
@@ -292,16 +361,16 @@ pub(crate) fn guideline(g: &Guide) -> Option<Value> {
         (Some(g.x), Some(g.y), Some(angle))
     };
     let mut name = g.name.clone();
-    let mut identifier = g.identifier.clone();
-    let mut color = g.color.clone();
+    let mut identifier = g.identifier.clone().filter(|i| valid::identifier(i));
+    let mut color = g.color.clone().filter(|c| valid::color(c));
     if identifier.is_none()
-        && let Some((rest, id)) = name.as_deref().and_then(split_identifier)
+        && let Some((rest, id)) = name.as_deref().and_then(split_identifier).filter(|(_, id)| valid::identifier(id))
     {
         identifier = Some(id.to_string());
         name = Some(rest.to_string());
     }
     if color.is_none()
-        && let Some((rest, c)) = name.as_deref().and_then(split_color)
+        && let Some((rest, c)) = name.as_deref().and_then(split_color).filter(|(_, c)| valid::color(c))
     {
         color = Some(c.to_string());
         name = Some(rest.to_string());

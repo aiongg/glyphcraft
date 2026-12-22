@@ -103,12 +103,13 @@ fn profiles_include_override_and_delete_in_both_stores() {
             row("opentype", "builtIn", false),
             row("universal", "builtIn", false),
             row("strict", "builtIn", false),
+            row("legibility", "builtIn", false),
             row("repo", "project", true),
             row("repo-strict", "project", false),
             row("house", "user", false),
         ]
     );
-    assert_eq!(listed["profiles"][6]["checks"], outlines - 1);
+    assert_eq!(listed["profiles"][7]["checks"], outlines - 1);
     run(&mut s, "audit.profile.setDefault", json!({"profile": null, "target": "document"}));
 
     // Refusals change nothing.

@@ -48,7 +48,7 @@ use std::sync::Arc;
 use glyphcraft_model::{
     AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
     MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, Properties, RawShape, Settings, Shape, Source,
-    SourceFormat, StemDef, Transform, guide_follow, metric,
+    SourceFormat, StemDef, Transform, guide_data, guide_follow, metric,
 };
 use glyphcraft_plist::openstep::Dialect;
 use glyphcraft_plist::openstep::canonical_number;
@@ -254,6 +254,8 @@ fn take_font_info(root: &mut Dict) -> FontInfo {
         date: crate::take_plain_string(root, "date"),
         user_data: crate::info::take_user_data(root),
         style_map_stated: None,
+        location_labels: Vec::new(),
+        variation_sequences: Vec::new(),
     }
 }
 
@@ -405,6 +407,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
         .into_iter()
         .map(|(mut m, _)| {
             m.metric_values = m.metric_values.into_iter().zip(&keep).filter(|(_, k)| **k).map(|(v, _)| v).collect();
+            guide_data::renumber_lines(&mut m, |i| keep.get(i).filter(|k| **k).map(|_| keep.iter().take(i).filter(|k| **k).count()));
             m
         })
         .collect();
@@ -427,6 +430,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
     let kerning = Kerning { ltr: take_kern_table(&mut root, "kerning"), vertical: take_kern_table(&mut root, "vertKerning"), ..Default::default() };
     let mut features = take_features(&mut root, "name");
     let groups = crate::groups::take_groups(&mut features.classes, &mut font_info.user_data);
+    crate::uvs::take(&mut font_info);
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
     Ok(Font {
@@ -774,7 +778,7 @@ fn node_string(n: &Node) -> String {
     s
 }
 
-fn read_path(v: Value) -> Option<Shape> {
+pub(crate) fn read_path(v: Value) -> Option<Shape> {
     let Value::Dict(mut d) = v else { return None };
     let closed = crate::as_bool01(&take(&mut d, "closed")?, "closed").ok()?;
     let mut nodes = as_items(take(&mut d, "nodes")?, "nodes").ok()?.iter().map(read_node).collect::<Option<Vec<_>>>()?;
@@ -941,7 +945,13 @@ fn write_master(font: &Font, m: &Master) -> Result<Value> {
         zones.sort_by(|a, b| b.0.total_cmp(&a.0));
         e.push(("alignmentZones".into(), list(zones.into_iter().map(|(_, z)| z).collect())));
     }
-    crate::push_master_info(&mut e, m, 2);
+    // The power-guide links of metric lines name a metric by its place in the list: here in [`KINDS`].
+    let mut linked = m.clone();
+    guide_data::renumber_lines(&mut linked, |i| {
+        let plain = |d: &MetricDef, kind: &str| d.kind == kind && d.name.is_none() && d.filter.is_none();
+        KINDS.iter().position(|kind| font.metrics.iter().position(|d| plain(d, kind)) == Some(i))
+    });
+    crate::push_master_info(&mut e, &linked, 2);
     Ok(Value::Dict(finish_ordered(e, &crate::without_key(&m.extra, "name", stale_name), MASTER_ORDER)))
 }
 

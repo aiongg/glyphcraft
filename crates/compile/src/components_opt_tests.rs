@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glyphcraft_geom::PathEl;
 use glyphcraft_model::plist::{Dict, Number, Str, Value, openstep::parse_value};
 use glyphcraft_model::{Component, Font, Node, NodeKind, Param, Path, Shape, Transform, UserData};
 use skrifa::instance::{LocationRef, Size};
@@ -10,7 +11,7 @@ use skrifa::raw::tables::glyf::{Anchor, Glyph as RawGlyph};
 use skrifa::raw::types::GlyphId;
 use skrifa::{FontRef, MetadataProvider};
 
-use super::{ComponentOptions, DECOMPOSE_COMPONENTS, DECOMPOSE_GLYPHS, FILTERS_KEY};
+use super::{ComponentOptions, CornerCache, DECOMPOSE_COMPONENTS, DECOMPOSE_GLYPHS, FILTERS_KEY, OpenCorners};
 use crate::{Compiled, Options, compile_ttf};
 
 /// A glyph as `glyf` stores it: simple, or its components as (base, x scale, x offset, y offset).
@@ -396,4 +397,56 @@ fn splitting_leaves_out_the_glyphs_other_rules_decompose() {
         assert_eq!(stored(&out)["H"], Stored::Simple, "case {i}");
         assert!(!out.glyph_order.iter().any(|n| n.starts_with("H.")), "case {i}: {:?}", out.glyph_order);
     }
+}
+
+#[test]
+fn previews_trim_each_glyph_before_a_component_places_it_and_keep_the_result() {
+    let mut f = Font::new("Ears");
+    f.glyph_mut("A").unwrap().layers[0].shapes = vec![eared(40.0)];
+    let mirrored = Component { transform: Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 300.0, 0.0]), ..Component::new("A", 0.0, 0.0) };
+    f.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(mirrored)];
+    let cache = CornerCache::default();
+    let points = |f: &Font, corners: &OpenCorners, cache: &CornerCache| -> Vec<(f64, f64)> {
+        let glyph = f.glyph("B").unwrap();
+        let filled = corners.fill(f, "B", &glyph.layers[0], cache).unwrap();
+        filled.elements().iter().filter_map(PathEl::end_point).map(|p| (p.x, p.y)).collect()
+    };
+    let trimmed = |points: Vec<(f64, f64)>, tip: f64| !points.contains(&(tip, 100.0)) && points.contains(&(200.0, 100.0));
+
+    // Work that has run out leaves the ear, and that drawing is not kept.
+    let spent = OpenCorners::of(&f);
+    spent.work.set(0);
+    assert!(points(&f, &spent, &cache).contains(&(160.0, 100.0)));
+    assert!(trimmed(points(&f, &OpenCorners::of(&f), &cache), 160.0));
+    // Kept: no work is needed the next time.
+    assert!(trimmed(points(&f, &spent, &cache), 160.0));
+
+    // Work that runs out between two ears of one path leaves the second: that is not kept either.
+    let mut two = f.clone();
+    let n = |x, y| Node::new(x, y, NodeKind::Line);
+    let corners = [(100.0, 0.0), (100.0, 140.0), (140.0, 100.0), (0.0, 100.0), (0.0, -40.0), (-40.0, 0.0)];
+    two.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Path::new(true, corners.map(|(x, y)| n(x, y)).to_vec()))];
+    let whole = points(&two, &OpenCorners::of(&two), &CornerCache::default());
+    let tips = |points: &[(f64, f64)]| [(160.0, 100.0), (340.0, 0.0)].iter().filter(|t| points.contains(t)).count();
+    assert_eq!(tips(&whole), 0, "{whole:?}");
+    let mut halfway = 0;
+    for work in 1..500 {
+        let short = OpenCorners::of(&two);
+        short.work.set(work);
+        let cache = CornerCache::default();
+        halfway += usize::from(tips(&points(&two, &short, &cache)) == 1);
+        assert_eq!(points(&two, &OpenCorners::of(&two), &cache), whole, "after a drawing with {work} steps of work");
+    }
+    assert!(halfway > 0);
+
+    // An edit of the base glyph is drawn anew.
+    f.glyph_mut("A").unwrap().layers[0].shapes = vec![eared(30.0)];
+    assert!(points(&f, &spent, &cache).contains(&(170.0, 100.0)));
+    assert!(trimmed(points(&f, &OpenCorners::of(&f), &cache), 170.0));
+
+    // The base glyph's own setting decides, not the composite's, and a kept path does not outlast it.
+    master_filters(&mut f, "({name = eraseOpenCorners; include = (B);})");
+    assert!(points(&f, &OpenCorners::of(&f), &cache).contains(&(170.0, 100.0)));
+    master_filters(&mut f, "({name = eraseOpenCorners; include = (A);})");
+    assert!(trimmed(points(&f, &OpenCorners::of(&f), &cache), 170.0));
 }

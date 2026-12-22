@@ -368,3 +368,103 @@ fn a_cid_keyed_fonts_macintosh_script_tells_the_chinese_code_page() {
     let bytes = cid_compile("cid-simplified", 19, ranges, json!({"projectOptions": [], "cidMacScript": 25}));
     assert_eq!(os2_bits(&bytes), (unicode, [0x0004_0001, 0]));
 }
+
+/// Name records as (ID, platform) → text.
+fn names(bytes: &[u8]) -> BTreeMap<(u16, u16), String> {
+    let font = FontRef::new(bytes).unwrap();
+    let name = font.name().unwrap();
+    let text = |r: &skrifa::raw::tables::name::NameRecord| r.string(name.string_data()).unwrap().to_string();
+    name.name_record().iter().map(|r| ((r.name_id().to_u16(), r.platform_id()), text(r))).collect()
+}
+
+/// The Macintosh subtable's script and language ids.
+fn mac_ids(bytes: &[u8]) -> Vec<(u16, u16)> {
+    let font = FontRef::new(bytes).unwrap();
+    let table = font.table_data(Tag::new(b"cmap")).unwrap();
+    let at = |i: usize| u16::from_be_bytes([table.as_bytes()[i], table.as_bytes()[i + 1]]);
+    let records = (0..usize::from(at(2))).map(|i| 4 + 8 * i).filter(|r| at(*r) == 1);
+    records.map(|r| (at(r + 2), at((usize::from(at(r + 4)) << 16) + usize::from(at(r + 6)) + 4))).collect()
+}
+
+#[test]
+fn the_macintosh_ids_serve_a_name_keyed_font_too() {
+    let ufo = Ufo::new(&[".notdef", "a"]);
+    let build = |name: &str, params: Value| ufo.compile(name, params).unwrap();
+    assert_eq!(mac_ids(&build("mac-none", json!({"projectOptions": []})).0), [(0, 0)]);
+    let (bytes, result) = build("mac-both", json!({"projectOptions": [], "cidMacScript": 25, "cidMacLanguage": 7}));
+    assert_eq!(mac_ids(&bytes), [(25, 7)]);
+    assert!(!result.to_string().contains("not CID-keyed"), "{result}");
+    // Converted to CID-keyed, the font keeps the Mac Roman subtable, and has no vertical tables.
+    let (bytes, _) = build("mac-converted", json!({"projectOptions": [], "cff": {"cidKeyed": true}, "cidMacScript": 1}));
+    assert_eq!(mac_ids(&bytes), [(1, 0)]);
+    assert!(FontRef::new(&bytes).unwrap().table_data(Tag::new(b"vhea")).is_none());
+}
+
+#[test]
+fn a_menu_name_db_without_the_font_leaves_the_names_to_the_postscript_name() {
+    let mut ufo = Ufo::new(&[".notdef", "a"]);
+    ufo.info.insert("postscriptFontName", "<string>Some-Thin-Cut</string>".into());
+    let dir = temp("menu-db");
+    let db = dir.join("FontMenuNameDB");
+    std::fs::write(&db, "[Other-Font]\n\tf=Other\n\ts=Font\n").unwrap();
+    let (bytes, _) = ufo.compile("menu-missing", json!({"projectOptions": ["bold"], "menuNames": db})).unwrap();
+    let n = names(&bytes);
+    let at = |id: u16, platform: u16| n.get(&(id, platform)).map(String::as_str);
+    for platform in [1, 3] {
+        assert_eq!((at(1, platform), at(2, platform), at(4, platform)), (Some("Some"), Some("Bold"), Some("Some Bold")));
+        assert_eq!(at(16, platform), None);
+    }
+    assert_eq!((at(17, 1), at(17, 3)), (Some("Thin-Cut"), None), "the style is a Macintosh name only");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn bump_version_raises_the_font_revision_of_the_feature_code() {
+    let mut ufo = Ufo::new(&[".notdef", "a"]);
+    let revision = |bytes: &[u8]| FontRef::new(bytes).unwrap().head().unwrap().font_revision().to_f64();
+    let build = |ufo: &Ufo, bump: &str| ufo.compile("bump", json!({"projectOptions": [], "bumpVersion": bump})).unwrap();
+    let (bytes, _) = build(&ufo, "7");
+    assert!((revision(&bytes) - 1.007).abs() < 0.0001, "without a head block the version is 1.000");
+    assert_eq!(names(&bytes)[&(3, 3)], "1.007;UKWN;Synth-Light");
+    ufo.features = "table head {\n  FontRevision 1.02; # FontRevision 5.000\n} head;\n";
+    assert!((revision(&build(&ufo, "31").0) - 1.051).abs() < 0.0001);
+    assert!((revision(&build(&ufo, "3.4").0) - 3.4).abs() < 0.0001);
+    let (bytes, result) = build(&ufo, "40000.000");
+    assert!((revision(&bytes) - 1.02).abs() < 0.0001);
+    assert!(result.to_string().contains("40000.000"), "{result}");
+}
+
+#[test]
+fn a_missing_notdef_is_empty_and_a_vmtx_block_brings_the_vertical_tables() {
+    let mut ufo = Ufo::new(&["a", "b"]);
+    ufo.features = "table vmtx {\n  VertOriginY a 700;\n} vmtx;\n";
+    let (bytes, _) = ufo.project("vertical", &[]);
+    let font = FontRef::new(&bytes).unwrap();
+    assert!(points(&bytes, 0).is_empty());
+    assert_eq!(font.hmtx().unwrap().advance(GlyphId::new(0)), Some(500));
+    let vhea = font.vhea().unwrap();
+    assert_eq!((vhea.ascender().to_i16(), vhea.descender().to_i16(), vhea.line_gap().to_i16()), (500, -500, 1000));
+    assert_eq!((vhea.caret_slope_rise(), vhea.caret_slope_run(), vhea.advance_height_max().to_u16()), (0, 1, 1000));
+    assert!(font.table_data(Tag::new(b"VORG")).is_some());
+
+    ufo.features = FEATURES;
+    let (bytes, _) = ufo.project("horizontal", &[]);
+    assert!(FontRef::new(&bytes).unwrap().table_data(Tag::new(b"vhea")).is_none());
+}
+
+/// An ordinary compile of a UFO takes ufo2ft's embedding default, preview and print; a stated
+/// value, an empty one included, is kept.
+#[test]
+fn a_ufo_without_an_embedding_type_is_preview_and_print() {
+    let glyphs = [".notdef", "space", "A"];
+    for (name, stated, fs_type) in
+        [("fstype-none", None, 4), ("fstype-editable", Some("<array><integer>3</integer></array>"), 8), ("fstype-installable", Some("<array/>"), 0)]
+    {
+        let mut ufo = Ufo::new(&glyphs);
+        if let Some(value) = stated {
+            ufo.info.insert("openTypeOS2Type", value.to_string());
+        }
+        let bytes = ufo.compile(name, json!({})).unwrap().0;
+        assert_eq!(FontRef::new(&bytes).unwrap().os2().unwrap().fs_type(), fs_type, "{name}");
+    }
+}

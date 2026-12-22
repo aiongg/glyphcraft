@@ -7,6 +7,7 @@ pub fn for_tool(id: &str) -> &'static str {
     match id {
         "select" => "pointer",
         "lasso" => "lasso",
+        "selectAllLayers" => "layers",
         "draw" => "pen_tool",
         "pencil" => "pencil",
         "pixel" => "grid_small",

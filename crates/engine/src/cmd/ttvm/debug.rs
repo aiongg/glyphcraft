@@ -36,8 +36,8 @@ pub struct GlyphRun {
     pub point_count: usize,
     /// The last point of each contour.
     pub contours: Vec<u16>,
-    /// The glyph program: byte offset and text of each instruction.
-    pub listing: Vec<(usize, String)>,
+    /// The glyph program that ran ([`listing`] gives its text); empty without `hinting`.
+    pub program: Vec<u8>,
     /// False when the control value program turned hinting off or failed; the program is then
     /// not run.
     pub hinting: bool,
@@ -123,7 +123,6 @@ impl<'a> SizeContext<'a> {
         }
         let hinting = self.hinting();
         let program = if hinting { bytecode } else { &[] };
-        let listing = listing(program);
         let mut phantom = [Point::<F26Dot6>::default(); 4];
         let mut stack = vec![0; self.instance.max_stack()];
         let mut cvt = vec![0; self.instance.cvt_len()];
@@ -151,7 +150,7 @@ impl<'a> SizeContext<'a> {
             coords: &[],
         };
         let snapshot = self.instance.hint_debug(&self.outlines, &mut outline, stop).map_err(|e| format!("the hinting state is inconsistent: {e}"))?;
-        Ok(GlyphRun { snapshot, point_count, contours, listing, hinting })
+        Ok(GlyphRun { snapshot, point_count, contours, program: program.to_vec(), hinting })
     }
 }
 

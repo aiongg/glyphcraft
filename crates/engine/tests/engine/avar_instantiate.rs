@@ -155,6 +155,14 @@ fn instantiate_at_a_location_matches_the_interpolation_of_the_masters() {
     assert_eq!(ink(&narrow, None), (250.0, 350.0), "the new default");
     assert_eq!(ink(&narrow, Some(700.0)), (300.0, 400.0), "the end of the range");
 
+    // optimizeGvar false writes the deltas interpolation would infer too; the font draws the same.
+    let every = dir.join("every.ttf");
+    let range = json!({"wght": {"min": 400, "default": 550, "max": 700}});
+    run(&mut s, "font.instantiate", json!({"input": input, "location": range, "optimizeGvar": false, "output": every}));
+    let gvar = |path: &FsPath| tables(path).get(*b"gvar").unwrap().len();
+    assert!(gvar(&every) > gvar(&dir.join("narrow.ttf")));
+    assert_eq!(ink(&std::fs::read(&every).unwrap(), Some(700.0)), (300.0, 400.0));
+
     assert_eq!(std::fs::read(&input).unwrap(), before, "the input is not changed");
     assert!(s.documents().is_empty(), "a file command opens no document");
 }

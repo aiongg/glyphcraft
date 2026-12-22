@@ -7,7 +7,8 @@
 //! fix in the order of the file-target table of `docs/spec/21-qa.md` § 5 › Fix calls, and runs
 //! the calls one after the other on a temporary copy next to the output, each reading what the
 //! previous one wrote. The copy replaces the output (or the input with `inPlace`) only when every
-//! call succeeded; otherwise it is removed and nothing is written.
+//! call succeeded; otherwise it is removed and nothing is written. A named output (`output` or
+//! `outputDir`) is written as an unchanged copy when there is nothing to fix.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -438,6 +439,33 @@ fn plan(results: &[Value], safe_only: bool, chosen: Option<&[&str]>, truetype: b
     out
 }
 
+/// The glyphs of `font` by glyph id, each as the checks name it (the decompiler's name) and as the
+/// outline commands do. The two differ where the font stores no name, uses one name twice or is
+/// CID-keyed.
+pub(super) fn outline_names(font: &glyphcraft_tables::SfntFont) -> Result<Vec<(String, String)>> {
+    let sfnt = glyphcraft_tables::write(font, &glyphcraft_tables::WriteOptions::default())?;
+    let read = glyphcraft_decompile::decompile_glyphs(&sfnt)?;
+    let commands = glyphcraft_tables::outlines::selection_names(font)?;
+    Ok(read.font.glyphs.iter().map(|g| g.name.clone()).zip(commands).collect())
+}
+
+/// Names the glyphs of the outline repairs among `calls` as the outline commands know them;
+/// `bytes` is the file the calls repair.
+fn name_outline_glyphs(calls: &mut [Call], bytes: &[u8]) -> Result<()> {
+    for call in calls.iter_mut().filter(|c| c.fix == "removeOverlap") {
+        let face = call.params.get("face").and_then(Value::as_u64).and_then(|f| u32::try_from(f).ok()).unwrap_or(0);
+        let Some(Value::Array(glyphs)) = call.params.get_mut("glyphs") else { continue };
+        let names: BTreeMap<String, String> = outline_names(&glyphcraft_tables::read(bytes, face)?)?.into_iter().collect();
+        for glyph in glyphs {
+            let known = glyph.as_str().and_then(|g| names.get(g)).cloned();
+            if let Some(name) = known {
+                *glyph = json!(name);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The parameters of `call` on the font at `font`, replaced in place.
 fn call_params(call: &Call, font: &Path, in_place: bool) -> Value {
     let mut params = call.params.clone();
@@ -489,8 +517,11 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     let results = before.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
 
     let mut report = FileReport::default();
-    let calls = plan(&results, safe_only, chosen.as_deref(), matches!(source.kind, file_io::InputKind::TrueType), &mut report);
-    if dry_process && !calls.is_empty() {
+    let mut calls = plan(&results, safe_only, chosen.as_deref(), matches!(source.kind, file_io::InputKind::TrueType), &mut report);
+    name_outline_glyphs(&mut calls, &source.bytes)?;
+    // A named output gets a copy of a font with nothing to fix, so whoever reads it next finds a font.
+    let writes = !calls.is_empty() || req.output.is_some() || req.output_dir.is_some();
+    if dry_process && writes {
         glyphcraft_format::output::plan_whole(&output, None)?;
     }
     if dry {
@@ -499,7 +530,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
         let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"output": output, "applied": [], "skipped": report.skipped, "planned": planned, "remaining": before, "dryRun": true}));
     }
-    if calls.is_empty() {
+    if !writes {
         let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"output": Value::Null, "applied": [], "skipped": report.skipped, "remaining": before, "dryRun": false}));
     }
@@ -758,6 +789,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     }
     for (i, f) in files.iter_mut().enumerate() {
         f.calls = plan(per_file.get(i).map(Vec::as_slice).unwrap_or_default(), safe_only, chosen.as_deref(), f.truetype, &mut report);
+        name_outline_glyphs(&mut f.calls, &f.bytes)?;
     }
     for ((file, face), (values, checks)) in family {
         let Some(f) = files.get_mut(file) else { continue };
@@ -768,7 +800,9 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         f.calls.push(Call { fix: "syncFamilyValues", command: "tables.recalculate", params, checks });
     }
 
-    let outputs: Vec<&PathBuf> = files.iter().filter(|f| !f.calls.is_empty()).map(|f| &f.output).collect();
+    // In a named folder every font gets its output, a copy where there is nothing to fix.
+    let copies = req.output_dir.is_some();
+    let outputs: Vec<&PathBuf> = files.iter().filter(|f| copies || !f.calls.is_empty()).map(|f| &f.output).collect();
     if dry_process {
         for path in &outputs {
             glyphcraft_format::output::plan_whole(path, None)?;
@@ -801,7 +835,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     };
     let mut staged = Vec::new();
     let mut applied = Vec::new();
-    for (n, f) in files.iter().enumerate().filter(|(_, f)| !f.calls.is_empty()) {
+    for (n, f) in files.iter().enumerate().filter(|(_, f)| copies || !f.calls.is_empty()) {
         let one = match super::file_io::stage(&f.output, &f.bytes, n) {
             Ok(one) => one,
             Err(e) => {
@@ -843,8 +877,8 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         file_io::remove_created(&created);
         return Err(e);
     }
-    // The family as written: the outputs, and the files that needed nothing.
-    let written: Vec<&PathBuf> = files.iter().map(|f| if f.calls.is_empty() { &f.input } else { &f.output }).collect();
+    // The family as written: the outputs, and the files that got none.
+    let written: Vec<&PathBuf> = files.iter().map(|f| if copies || !f.calls.is_empty() { &f.output } else { &f.input }).collect();
     run.insert("target".into(), json!(written));
     run.insert("maxResults".into(), json!(max));
     let (remaining, warnings) = match super::audit::check_files(s, &Value::Object(run)) {

@@ -1,6 +1,6 @@
 //! Feature files: File › Import › Features… reads a `.fea` file into the font's prefixes, classes
 //! and features, and `file.exportFeatures` writes a master's assembled feature code (the `fea`
-//! format) or its kerning as a `kern` feature (the `fea-kern` format). Rows: `file.importFeatures`,
+//! format) or its kerning as `kern` and `vkrn` features (the `fea-kern` format). Rows: `file.importFeatures`,
 //! `dialog.importFeatures`, `file.exportFeatures` (`spec/inventory/07-import-export.toml`), the
 //! `fea` and `fea-kern` formats (`spec/inventory/30-formats.toml`).
 //!
@@ -32,6 +32,7 @@ use std::path::PathBuf;
 use glyphcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, Target, assemble};
 use glyphcraft_io_ufo::features as ufo_features;
 use glyphcraft_model::{Features, Font, Snippet};
+use glyphcraft_spacing::fea_kern;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, group_list, pairs};
 use glyphcraft_spacing::{metrics_source, round_half_up};
 use serde_json::{Value, json};
@@ -71,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Features",
             [],
             None,
-            "{format?: \"fea\" (default) | \"fea-kern\", master?: id (default: the default master), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master, or Family-Master-kern for fea-kern)} writes a feature file. fea: the font's enabled prefixes, classes and features assembled for the master as export compiles them (classes, then prefixes, then features; tokens expanded, the syntax extensions lowered), without running Update first. fea-kern: the master's kerning pairs (those of the master it follows, when linked) as a kern feature: the groups the pairs use as @MMK_L_ and @MMK_R_ classes, then a lookup per direction with glyph pairs first, glyph–group pairs as enum rules next and group pairs last; right-to-left pairs also move the glyph. Values are rounded half up; pairs naming missing glyphs, empty groups or names feature code cannot spell are left out and counted in warnings. With path, or destination, the file is written atomically; with neither, the text is returned → {master, format, bytes, entries?, pairs?, classes?, warnings, path?, text?}",
+            "{format?: \"fea\" (default) | \"fea-kern\", master?: id (default: the default master), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master, or Family-Master-kern for fea-kern)} writes a feature file. fea: the font's enabled prefixes, classes and features assembled for the master as export compiles them (classes, then prefixes, then features; tokens expanded, the syntax extensions lowered), without running Update first. fea-kern: the master's kerning pairs (those of the master it follows, when linked) as a kern feature and, for vertical pairs, a vkrn feature: the groups the pairs use as classes (@MMK_L_ and @MMK_R_ for right and left groups, @MMK_T_ and @MMK_B_ for bottom and top groups), then a lookup per direction with glyph pairs first, then glyph–group and group–glyph pairs as enum rules, and group pairs last; right-to-left pairs also move the glyph, vertical pairs change the y advance. Values are rounded half up; pairs naming missing glyphs, empty groups or names feature code cannot spell are left out and counted in warnings. With path, or destination, the file is written atomically; with neither, the text is returned → {master, format, bytes, entries?, pairs?, classes?, warnings, path?, text?}",
             has_doc,
             export_features
         ).files(const { &[FileParam::write("path"), FileParam::write("destination")] }).writes_files(),
@@ -796,18 +797,20 @@ struct LeftOut {
     values: usize,
 }
 
-/// The master's kerning as a `kern` feature: the text, the rules and the classes written.
+/// The master's kerning as a `kern` feature, and a `vkrn` feature for its vertical pairs: the text,
+/// the rules and the classes written, and the warnings.
 fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<String>) {
     let source = metrics_source(font, master).map_or_else(|| master.to_string(), |m| m.id.clone());
     let members: HashMap<GroupSide, HashMap<&str, Vec<&str>>> =
-        [GroupSide::Left, GroupSide::Right].into_iter().map(|side| (side, group_list(font, side).into_iter().collect())).collect();
+        GroupSide::ALL.into_iter().map(|side| (side, group_list(font, side).into_iter().collect())).collect();
     let mut classes: Vec<String> = Vec::new();
     let mut defined: HashSet<String> = HashSet::new();
     let mut left_out = LeftOut::default();
-    let mut lookups: Vec<String> = Vec::new();
+    let (mut horizontal, mut vertical): (Vec<String>, Vec<String>) = Default::default();
     let mut rules = 0usize;
-    for direction in [Direction::Ltr, Direction::Rtl] {
-        let mut tiers: [Vec<String>; 3] = Default::default();
+    for direction in Direction::ALL {
+        // In lookup order: where two rules cover one pair of glyphs, the first one written applies.
+        let mut tiers: [Vec<String>; 4] = Default::default();
         for pair in pairs::stored_pairs(font, direction, &source) {
             let value = round_half_up(pair.value);
             if !(-32768.0..=32767.0).contains(&value) {
@@ -831,11 +834,6 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
                     }
                     Side::Group(group) => {
                         let group_side = facing(direction, position);
-                        let prefix = match group_side {
-                            GroupSide::Right => "MMK_L_",
-                            GroupSide::Left => "MMK_R_",
-                            _ => return None,
-                        };
                         let glyphs: Vec<String> = members
                             .get(&group_side)
                             .and_then(|m| m.get(group.as_str()))
@@ -849,7 +847,7 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
                             left_out.unspellable += 1;
                             return None;
                         }
-                        let class = format!("@{prefix}{group}");
+                        let class = format!("@{}", fea_kern::class_name(group_side, &group));
                         if defined.insert(class.clone()) {
                             classes.push(format!("{class} = [{}];", glyphs.join(" ")));
                         }
@@ -860,13 +858,15 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
             let Some(left) = side(pair.left(), Position::First) else { continue };
             let Some(right) = side(pair.right(), Position::Second) else { continue };
             let record = match direction {
+                Direction::Ltr => value.to_string(),
                 Direction::Rtl => format!("<{value} 0 {value} 0>"),
-                _ => value.to_string(),
+                Direction::Vertical => format!("<0 0 0 {value}>"),
             };
             let (tier, text) = match (&left, &right) {
                 (RuleSide::Glyph(l), RuleSide::Glyph(r)) => (0, format!("pos {l} {r} {record};")),
-                (RuleSide::Class(l), RuleSide::Class(r)) => (2, format!("pos {l} {r} {record};")),
-                (RuleSide::Glyph(l) | RuleSide::Class(l), RuleSide::Glyph(r) | RuleSide::Class(r)) => (1, format!("enum pos {l} {r} {record};")),
+                (RuleSide::Glyph(l), RuleSide::Class(r)) => (1, format!("enum pos {l} {r} {record};")),
+                (RuleSide::Class(l), RuleSide::Glyph(r)) => (2, format!("enum pos {l} {r} {record};")),
+                (RuleSide::Class(l), RuleSide::Class(r)) => (3, format!("pos {l} {r} {record};")),
             };
             if let Some(t) = tiers.get_mut(tier) {
                 t.push(text);
@@ -876,7 +876,11 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
         if tiers.iter().all(Vec::is_empty) {
             continue;
         }
-        let name = if direction == Direction::Rtl { "kern_rtl" } else { "kern_ltr" };
+        let (name, lookups) = match direction {
+            Direction::Ltr => ("kern_ltr", &mut horizontal),
+            Direction::Rtl => ("kern_rtl", &mut horizontal),
+            Direction::Vertical => ("kern_vertical", &mut vertical),
+        };
         let body: Vec<String> = tiers.concat().into_iter().map(|r| format!("    {r}")).collect();
         lookups.push(format!("lookup {name} {{\n{}\n}} {name};", body.join("\n")));
     }
@@ -891,7 +895,7 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
             warnings.push(format!("{n} kerning pairs were left out: they {what}"));
         }
     }
-    if lookups.is_empty() {
+    if horizontal.is_empty() && vertical.is_empty() {
         return (String::new(), 0, 0, warnings);
     }
     let mut text = String::new();
@@ -899,7 +903,12 @@ fn kern_feature_text(font: &Font, master: &str) -> (String, usize, usize, Vec<St
         text.push_str(&classes.join("\n"));
         text.push_str("\n\n");
     }
-    text.push_str(&format!("feature kern {{\n{}\n}} kern;\n", lookups.join("\n\n")));
+    let features: Vec<String> = [("kern", horizontal), ("vkrn", vertical)]
+        .into_iter()
+        .filter(|(_, lookups)| !lookups.is_empty())
+        .map(|(tag, lookups)| format!("feature {tag} {{\n{}\n}} {tag};\n", lookups.join("\n\n")))
+        .collect();
+    text.push_str(&features.join("\n"));
     (text, rules, classes.len(), warnings)
 }
 

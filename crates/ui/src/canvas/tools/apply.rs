@@ -152,8 +152,14 @@ pub fn sync(app: &mut GlyphCraftApp) {
     app.active_tool.set_tool(base);
 }
 
-/// Hands `input` to the toolbox and carries out its answer. Returns the errors, in order.
+/// Hands `input` to the toolbox and carries out its answer; the shortcut of a macro or a filter module runs that
+/// instead. Returns the errors, in order.
 pub fn input(app: &mut GlyphCraftApp, input: ToolInput) -> Vec<String> {
+    if let ToolInput::Key(ev) = &input
+        && let Some(errors) = crate::app::shortcuts::canvas_key(app, ev)
+    {
+        return errors;
+    }
     let taken = match &input {
         ToolInput::Pointer(ev) => crate::canvas::compatibility::pointer(app, ev),
         ToolInput::Key(ev) => crate::canvas::compatibility::key(app, ev),

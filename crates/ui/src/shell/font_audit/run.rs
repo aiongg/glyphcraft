@@ -33,7 +33,7 @@ pub const GROUPS: [&str; 18] = [
     "plugin",
 ];
 /// The built-in profiles, in the order the profile pop-up lists them.
-pub const BUILT_IN: [&str; 4] = ["outlines", "opentype", "universal", "strict"];
+pub const BUILT_IN: [&str; 5] = ["outlines", "opentype", "universal", "strict", "legibility"];
 
 /// Most results the panel keeps from one run (the engine lists at most this many per document).
 pub const MAX_ITEMS: usize = 100_000;

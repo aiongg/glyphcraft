@@ -38,6 +38,10 @@ instance built from the first master (`export.staticUsesInstancesOrDefault`).
 | Export Destination | checkbox + folder path | Write files to this folder. Clicking the path picks another folder. |
 | Test Install | checkbox | Register the fonts with the OS font system without writing files. |
 
+GlyphCraft's `testInstall` copies the plain fonts into the user's font folder instead, under
+names that start `GlyphCraftTest-`, and replaces only files it wrote itself
+(`file.removeTestInstalls` removes them).
+
 Pipeline rules stated:
 
 - Sources are cubic. TrueType export converts to quadratic during compilation; the result can
@@ -96,6 +100,9 @@ Destinations:
     (`export.metricsFileIsComplete`).
   - AFM File: for other editors; cannot hold group kerning or metrics keys
     (`export.afmIsLossy`).
+- GlyphCraft's Metrics File is kerning-text (`kerning-text` in 30-formats.toml). The dialog writes
+  the pairs of every direction, the groups on four sides, and the horizontal and vertical metrics
+  with their keys; the command writes one direction unless told `all`.
 
 ## 2. Source formats and saving
 
@@ -257,6 +264,11 @@ Other rules:
 
 - An imported value that contradicts automatic alignment switches alignment off for those
   components, unless Keep Aligned Components is ticked (`import.metricsBreaksAutoAlignment`).
+- The modes concern the horizontal metrics. A kerning-text file's vertical metrics lines set the
+  vertical width, vertical origin and vertical keys as they stand, after the horizontal values
+  (our choice, in the guesses of `file.importMetrics`).
+- Kerning in a kerning-text file replaces the master's pairs direction by direction, one table for
+  each direction the file names.
 - Default scope is all glyphs. Selected Glyphs limits it to the Font View selection, and an
   empty selection means all glyphs (`import.metricsSelectedGlyphs`).
 - Kerning values between Glyphs files: copy and paste in the Kerning window
@@ -265,6 +277,11 @@ Other rules:
 ### 4.3 Feature files (`file.importFeatures`, File › Import › Features…)
 
 Pick a `.fea` file (AFDKO feature syntax); its features are added to Font Info › Features.
+
+GlyphCraft also writes a master's kerning as feature code (`file.exportFeatures` with `fea-kern`)
+and reads such code back into pairs and groups (`metrics.importKerning`): horizontal pairs in
+`kern`, vertical pairs in `vkrn` with `@MMK_T_` (bottom group of the upper glyph) and `@MMK_B_`
+(top group of the lower glyph) classes.
 
 ## 5. Pasting from vector drawing applications
 
@@ -283,12 +300,20 @@ Edit › Paste (Cmd+V) onto the current glyph accepts outlines from common vecto
 
 GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
 
-- Copy returns two flavours: our JSON fragment (format `glyphcraft-clipboard`, with a version) and
-  an SVG document. The engine never touches the system clipboard; the desktop shell does.
+- Copy returns two flavours: our JSON fragment (format `glyphcraft-clipboard`, with a version and
+  the font's units per em) and an SVG document. The engine never touches the system clipboard; the desktop shell does.
 - A path is copied whole when it is a target shape or all its on-curve nodes are target points.
   Otherwise each run of its selected segments becomes an open path.
 - Paste prefers the fragment and falls back to SVG. SVG is read at one unit per SVG unit with
   SVG y = 0 on the baseline, so our own SVG flavour pastes back at the copied coordinates.
+- Things copied in a font of other units per em are scaled to the target's (a guess of ours, in
+  the `edit.paste` row). `edit.paste`, `edit.pasteSpecial`, `edit.pasteAfter` and
+  `edit.pasteAttributes` share the rule: every length is multiplied by target ÷ source and rounded
+  to the target's grid (nodes, handles, anchors, guides, hints, stroke widths, advance widths, side
+  bearings, component offsets, images); metrics keys, component scales and angles are kept.
+  `scale: false` pastes the numbers as they are. A result past ±32768 units is refused. The reply
+  says `scaled: {from, to}`. GLIF, `.glyphs` text, SVG and PDF name no units per em and are not
+  scaled. Copied corners, caps, segment components and brushes hold no lengths.
 - "Far outside" means more than half an em outside the glyph box (advance width by descender to
   ascender). The suggested correction moves the pasted box's bottom left to the origin. Both
   are our choices; the dialog (`dialog.pastedOutlineBounds`) offers that move as `selection.move`
@@ -337,6 +362,8 @@ Export:
 7. Remove Overlap at export when the filter is also set by custom parameter: is it really run
    twice, or detected?
 8. Test Install: mechanism per platform, and what replaces it on Linux, Windows and the web.
+   **Decided** (the owner, 2026-12-22): copy into the user's font folder and replace the previous test
+   copy; no system font cache refresh.
 9. Metrics file: actual syntax and extension of the reference's format; do we read it at all?
    **Answered for M5 (our decision):** the reference's metrics file is undocumented, so GlyphCraft
    neither reads nor writes it; the Metrics tab writes our kerning-text format or AFM
@@ -359,7 +386,8 @@ Export:
     source master defaults to the source file's first master; the default mode is LSB and width;
     the Glyphs and UFO dialog offers Selected Glyphs too (`file.importMetrics`,
     `import.metricsModes`).
-18. Import Features: merge or replace on name clashes; are classes and prefixes imported too?
+18. Import Features: merge or replace on name clashes; are classes and prefixes imported too? A `kern`
+    feature stays feature code (the owner, 2026-12-22).
 19. Pasted-outline correction: threshold, and whether it translates only.
 20. Projects: file syntax; is the font link stored relative or absolute; does the project keep
     its own copy of the instances or overrides on top of the font's?

@@ -145,3 +145,28 @@ fn a_master_made_of_a_layer_takes_no_part() {
     Arc::make_mut(&mut f.masters)[2].extra.push(Family::Designspace, "layer", Value::String("{500}".into()));
     assert_eq!(merge(&f, &layout).code.as_deref(), Some("pos A V (wght=0n:-40 wght=1n:-80);"));
 }
+
+/// The masters of a discrete axis's other value: the origin has a file of its own, which is the one
+/// the others are compared with, not the font's.
+#[test]
+fn an_origin_with_its_own_file_is_the_base() {
+    let upright = "feature kern { pos A V -40; } kern;\n";
+    let italic = |v: i32| format!("feature kern {{ lookup it {{ pos A V {v}; }} it; }} kern;\n");
+    let layout_of = |ids: &[&str]| {
+        let places = ids.iter().zip([0.0, 1.0]).map(|(id, at)| VarMaster { id: (*id).into(), location: vec![at] }).collect();
+        VarLayout::new(vec![Tag::new(b"wght")], places).unwrap()
+    };
+    let (f, _) = font(upright, &[Some(Some(italic(-50).as_str())), Some(Some(italic(-50).as_str()))]);
+    let same = merge(&f, &layout_of(&["m1", "m2"]));
+    assert_eq!((same.code, same.warnings), (Some(italic(-50)), Vec::new()));
+
+    let (f, _) = font(upright, &[Some(Some(italic(-50).as_str())), Some(Some(italic(-90).as_str()))]);
+    let varying = merge(&f, &layout_of(&["m1", "m2"]));
+    assert_eq!(varying.code, Some("feature kern { lookup it { pos A V (wght=0n:-50 wght=1n:-90); } it; } kern;\n".to_string()));
+
+    // A master that shares the font's file differs from this origin, whose code stays.
+    let (f, _) = font(upright, &[Some(Some(italic(-50).as_str())), None]);
+    let kept = merge(&f, &layout_of(&["m1", "m2"]));
+    assert_eq!(kept.code, Some(italic(-50)));
+    assert!(kept.warnings.len() == 1 && kept.warnings[0].contains("`M2`"), "{:?}", kept.warnings);
+}

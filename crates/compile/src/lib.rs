@@ -61,6 +61,7 @@ mod kern_ext;
 pub mod kern_table;
 pub mod layout;
 pub mod layout_tables;
+pub mod left_out;
 pub mod makeotf;
 mod marks;
 mod marks_located;
@@ -465,10 +466,13 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
 fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
     font.check()?;
     color::check_instance(font, target)?;
+    // A `[]` layer takes the place of its master layer, for the anchors as for the drawing.
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let font = plain.as_ref().unwrap_or(font);
     let mut notes = Vec::new();
     let filtered = source_filters::apply(font, &mut notes)?;
     let font: &Font = &filtered;
-    let (source, prepared) = sources_at(font, target, &mut notes)?;
+    let (source, prepared) = sources_at(font, target, options, &mut notes)?;
     let resolved = drawing::resolve(&prepared, target)?;
     let options = with_instance_feature_axes(options, font, target);
     let mut compiled = compile_resolved_from(&source, resolved, flavour, &options)?;
@@ -530,16 +534,34 @@ fn missing_attachment_glyphs(font: &Font, warnings: &mut Vec<String>) {
 /// instance between or beyond the masters, or at a master where an alternate layer applies, both
 /// are the font [`glyphcraft_interp::instance::instance_font`] makes at the instance, which
 /// resolves at `target` like any instance at a master. The prepared font is interpolated after
-/// corners and smart components are drawn into every master.
-pub fn sources_at<'a>(font: &'a Font, target: &Target, warnings: &mut Vec<String>) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
+/// corners and smart components are drawn into every master. A glyph that cannot be interpolated
+/// refuses the instance only when the export with `options` needs it ([`left_out`]).
+pub fn sources_at<'a>(
+    font: &'a Font,
+    target: &Target,
+    options: &Options,
+    warnings: &mut Vec<String>,
+) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
+    sources_with(font, target, options, None, warnings)
+}
+
+/// [`sources_at`] for a caller that reads the drawing of the glyph `asked`, exported or not.
+pub(crate) fn sources_with<'a>(
+    font: &'a Font,
+    target: &Target,
+    options: &Options,
+    asked: Option<&str>,
+    warnings: &mut Vec<String>,
+) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
     let prepared = prepare_source(font, warnings);
     let Some(index) = needs_instance_font(font, target) else { return Ok((Cow::Borrowed(font), prepared)) };
-    let source = instance_source(font, index, warnings)?;
-    let prepared = match prepared {
-        Cow::Borrowed(_) => source.clone(),
-        Cow::Owned(p) => instance_source(&p, index, &mut Vec::new())?,
+    let own = match &prepared {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(p) => Some(p),
     };
-    Ok((Cow::Owned(source), Cow::Owned(prepared)))
+    let (source, drawn) = left_out::instance_pair(font, own, index, options, asked, warnings)?;
+    let drawn = drawn.unwrap_or_else(|| source.clone());
+    Ok((Cow::Owned(source), Cow::Owned(drawn)))
 }
 
 /// The static instance `target` names when the compile must interpolate it: it lies away from
@@ -569,6 +591,11 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
         font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())));
     if !has_alternates {
         return None;
+    }
+    // A master layer with a range whose normal drawing is on a `[]` layer: the instance font holds
+    // the drawing that applies.
+    if font.glyphs.iter().any(|g| font.masters.iter().any(|m| glyphcraft_model::alternates::partner(g, &m.id).is_some())) {
+        return Some(index);
     }
     let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
     let location = designspace.instance_location(font, index).ok()?;
@@ -602,18 +629,51 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
     }
 }
 
-/// The instance font of the static instance at `index`, its notes added to `warnings`.
-pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
+/// The instance font of the static instance at `index` as an export with `options` reads it
+/// ([`sources_at`]), its notes added to `warnings`.
+pub fn instance_source(font: &Font, index: usize, options: &Options, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
+    left_out::instance_pair(font, None, index, options, None, warnings).map(|(source, _)| source)
+}
+
+/// The instance font of the static instance at `index`, its notes added to `warnings`, and the
+/// glyphs that could not be interpolated
+/// ([`glyphcraft_interp::instance::instance_font_with_stand_ins`]).
+pub(crate) fn interpolated_source(
+    font: &Font,
+    index: usize,
+    warnings: &mut Vec<String>,
+) -> Result<(Font, Vec<glyphcraft_interp::instance::StandIn>), CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
     let differing = tt_hints::tt_count_note(font, index, &options);
     let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
     warnings.extend(differing);
-    let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
+    let staged = staged.as_ref().unwrap_or(font);
+    let (mut out, notes, stand_ins) = glyphcraft_interp::instance::instance_font_with_stand_ins(staged, index, &options)?;
     warnings.extend(notes);
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, Some(index), warnings);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
     tt_hints::finish_instance(font, index, &mut out, warnings);
-    Ok(out)
+    Ok((out, stand_ins))
+}
+
+/// The instance font of the static instance at `index` for a document or a master made from it,
+/// interpolated as `options` say, and what the user should be told: it has the TrueType
+/// instructions, TTFZones and TTFStems the instance exports with
+/// (`hinting.tt.export.instanceValues`), whichever master weighs most in it, and its other hints
+/// as they interpolate. The document holds every glyph, those Keep and Remove Glyphs leave out of an
+/// export included, so any exporting glyph that cannot be interpolated is refused.
+pub fn hinted_instance_font(
+    font: &Font,
+    index: usize,
+    options: &glyphcraft_interp::InterpOptions,
+) -> Result<(Font, Vec<String>), glyphcraft_interp::InterpError> {
+    let differing = tt_hints::tt_count_note(font, index, options);
+    let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
+    let mut notes: Vec<String> = differing.into_iter().collect();
+    let (mut out, interpolated) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, options)?;
+    notes.extend(interpolated);
+    tt_hints::finish_instance_source(font, index, &mut out, &mut notes);
+    Ok((out, notes))
 }
 
 /// Compiles the first master of `font` to a static TrueType font.
@@ -639,6 +699,8 @@ pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
+    /// `post.italicAngle` in place of the origin's: a variable font's slant axis default.
+    pub post_italic_angle: Option<f64>,
     pub names: Vec<(u16, String)>,
     /// Records of [`Self::names`] in other languages: ID, Windows language id, text.
     pub localized_names: Vec<(u16, u16, String)>,
@@ -687,6 +749,7 @@ pub(crate) fn glyph_stages(
     info::expand_tokens(font, resolved, warnings);
     export_params::without_subset_lists(resolved, options.subset);
     export_params::apply(font, resolved, warnings)?;
+    export_params::fixed_pitch(font, resolved, warnings);
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), warnings)?;
     let glyphs = order::final_order(glyphs, resolved, flavour, warnings)?;
     let mut expansion = Expansion::new(MAX_EXPANDED_ELEMENTS);
@@ -707,14 +770,32 @@ pub(crate) fn compile_stages_with(
     info::expand_tokens(font, &mut resolved, &mut warnings);
     export_params::without_subset_lists(&mut resolved, options.subset);
     let edits = export_params::apply(font, &mut resolved, &mut warnings)?;
+    export_params::warn_aat(&resolved.params, &mut warnings);
+    export_params::fixed_pitch(font, &mut resolved, &mut warnings);
+    // From here on the glyphs have their exported names, and so has the source.
+    let data = font.filter(|_| !edits.renamed.is_empty()).and_then(|_| compile_glyph_data(options));
+    let renamed = match font {
+        Some(font) if !edits.renamed.is_empty() => export_params::renamed_source(font, &resolved.params, data.as_deref(), &mut Vec::new()),
+        _ => None,
+    };
+    let (font, edits) = match &renamed {
+        Some(font) => (Some(font), edits.after_renaming()),
+        None => (font, edits),
+    };
     check_stop()?;
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
-    let synthesised_notdef = !glyphs.iter().any(|g| g.name == ".notdef");
-    let glyphs = order::final_order(glyphs, &resolved, flavour, &mut warnings)?;
-    let (glyphs, cid_plan) = match font {
-        Some(font) if flavour == Flavour::Cff && var.is_none() => cid::plan(font, &resolved.params, glyphs, &options.cid, &mut warnings)?,
+    let keyed = font.filter(|_| flavour == Flavour::Cff && var.is_none());
+    let (glyphs, synthesised_notdef) = cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
+    let (glyphs, mut cid_plan) = match font {
+        Some(font) if flavour == Flavour::Cff && var.is_none() => {
+            cid::plan(font, &resolved.params, glyphs, &options.cid, options.project.is_some(), &mut warnings)?
+        }
         _ => (glyphs, None),
     };
+    if let (Some(plan), true) = (cid_plan.as_mut().filter(|p| p.converted()), options.project.is_some()) {
+        // The converted font keeps the Mac Roman subtable of the name-keyed one.
+        plan.without_mac();
+    }
     preflight::check_cmap(&glyphs)?;
     let glyph_data = font.and_then(|_| compile_glyph_data(options));
     let mut color_plan = if var.is_some() {
@@ -784,6 +865,8 @@ pub(crate) fn compile_stages_with(
     }
     if let Some(uvs) = &options.cid.uvs {
         cid::uvs::finish(&mut compiled, uvs, extra.cid.as_ref())?;
+    } else if let Some(font) = font {
+        cid::uvs::finish_source(&mut compiled, font)?;
     }
     extras::finish(font, &mut compiled, options)?;
     Ok(compiled)
@@ -836,6 +919,10 @@ pub(crate) fn layout_tables(
     let mut tables = layout::build(&input, &layout_options, warnings)?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());
+    }
+    // The code still compiles: its errors stop the export and its table blocks apply.
+    if export_params::without_opentype(&resolved.params) {
+        tables.drop_opentype();
     }
     Ok(tables)
 }
@@ -895,6 +982,13 @@ pub(crate) fn i16_of(v: f64) -> i16 {
 /// [`ot_round`] into the 16-bit unsigned range the tables store, saturating.
 pub(crate) fn u16_of(v: f64) -> u16 {
     ot_round(v).clamp(0.0, f64::from(u16::MAX)) as u16
+}
+
+/// The advance a charstring states for a glyph `width` wide: the width, unless `hmtx` cannot hold
+/// it, when it is what `hmtx` says.
+pub(crate) fn charstring_advance(width: f64) -> f64 {
+    let written = f64::from(u16_of(width));
+    if ot_round(width) == written { width } else { written }
 }
 
 #[cfg(test)]

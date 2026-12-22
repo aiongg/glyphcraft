@@ -110,7 +110,7 @@ milestone = "M5"
 summary = "Sets the left sidebearing of a glyph layer to a number, or stores a metrics key (a string such as 'l', '=h+8' or '==u') for it. A number changes the space left of the outline and, we assume, the advance width with it (as the spacing shortcuts do); a key is stored and evaluated. This is what typing into the Info box field does."
 ref = "Spacing & Kerning › Spacing › Info Box; Metrics Keys"
 status = "handbook"
-notes = "Documented, not yet observed. Entering a glyph's name gives the field that glyph's value at once (tutorial \"Spacing\", glyphsapp.com/learn/spacing, updated 2022-01-16). FontLab's metrics expressions always measure at the bounding box, whatever the Metrics line shows (FontLab 8 What's new › Metrics & kerning), so a key has no meaning at the beam."
+notes = "Documented, not yet observed. Entering a glyph's name gives the field that glyph's value at once (tutorial \"Spacing\", glyphsapp.com/learn/spacing, updated 2022-01-16). FontLab's metrics expressions always measure at the bounding box, whatever the Metrics line shows (FontLab 8 What's new › Metrics & kerning), so a key has no meaning at the beam. Locked glyphs are skipped and named in `skipped`."
 guesses = [
   "A numeric left sidebearing moves the outline, components, anchors, guides, annotations, placed image and background sideways and changes the width by the same amount, so the right sidebearing stays.",
   "A glyph-level key is applied to the edited layer only; the glyph's other layers keep their numbers, out of sync, until Update Metrics runs.",
@@ -138,7 +138,7 @@ milestone = "M5"
 summary = "Sets the right sidebearing of a glyph layer to a number (changing the width) or stores a metrics key for it. This is what typing into the Info box field does."
 ref = "Spacing & Kerning › Spacing › Info Box; Metrics Keys"
 status = "handbook"
-notes = "Documented, not yet observed. Entering a glyph's name gives the field that glyph's value at once (tutorial \"Spacing\", glyphsapp.com/learn/spacing, updated 2022-01-16)."
+notes = "Documented, not yet observed. Entering a glyph's name gives the field that glyph's value at once (tutorial \"Spacing\", glyphsapp.com/learn/spacing, updated 2022-01-16). Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.setWidth"
@@ -152,7 +152,7 @@ milestone = "M5"
 summary = "Sets the advance width of a glyph layer to a number or stores a metrics key for it; the handbook names the width as the third metric a key can link. A numeric width change moves the right sidebearing; the left one stays."
 ref = "Spacing & Kerning › Spacing › Metrics Keys"
 status = "handbook"
-notes = "Documented, not yet observed. A width change moves only the right sidebearing (developer's answer in the thread \"Glyph Info box and changing width\", forum.glyphsapp.com/t/838, 2015-03-25; users' reports of 2023 and 2024 in \"How to change multiple width values\", forum.glyphsapp.com/t/26481). The 2015 answer adds that the field takes no plain arithmetic."
+notes = "Documented, not yet observed. A width change moves only the right sidebearing (developer's answer in the thread \"Glyph Info box and changing width\", forum.glyphsapp.com/t/838, 2015-03-25; users' reports of 2023 and 2024 in \"How to change multiple width values\", forum.glyphsapp.com/t/26481). The 2015 answer adds that the field takes no plain arithmetic. Locked glyphs are skipped and named in `skipped`."
 guesses = [
   "A width key may be a glyph name, a constant or a calculation; `|` and `@` are refused in the width field.",
 ]
@@ -172,7 +172,7 @@ milestone = "M5"
 summary = "Sets the top sidebearing (the T field of the vertical Info box). The chapter only says the field is shown for top-to-bottom text; editing it and its effect on the vertical origin and height are assumed by analogy with the horizontal fields."
 ref = "Spacing & Kerning › Spacing › Info Box"
 status = "inferred"
-notes = "The scripting API has settable TSB and BSB and, since 3.4, topMetricsKey and bottomMetricsKey (docu.glyphsapp.com)."
+notes = "The scripting API has settable TSB and BSB and, since 3.4, topMetricsKey and bottomMetricsKey (docu.glyphsapp.com). Locked glyphs are skipped and named in `skipped`."
 guesses = [
   "Setting the top sidebearing moves the vertical origin and changes the vertical width by the same amount, so the bottom sidebearing stays, as the left sidebearing does horizontally.",
   "The top and bottom fields take the same key forms as the left and right ones, with `|` naming the opposite vertical sidebearing; `@` is refused there.",
@@ -200,6 +200,7 @@ guesses = [
 observe = [
   "In top-to-bottom text type 50 into the B field and read T, O and H.",
 ]
+notes = "Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.setVerticalOrigin"
@@ -213,7 +214,7 @@ milestone = "M5"
 summary = "Sets the vertical origin of a glyph layer (the O field of the vertical Info box and of the Font View inspector) to a number or stores a metrics key for it. The origin is stored as `vertOrigin`, measured down from the master's ascender; the vertical width stays, so the top and bottom sidebearings change in opposite directions."
 ref = "Edit View › Info Box › Vertical Layout; Font View › Glyph Properties › Metrics"
 status = "inferred"
-notes = "The handbook documents the O field in the vertical Info box and the inspector; editing it is assumed by analogy with the other fields. Built in M5.20 (`cmd/vertical_metrics.rs`, sharing the setter of `cmd/spacing.rs`); the key is stored in `vertOrigin` metrics keys, glyph-level or, with `==`, on the layer. One undo step. A developer's answer says the vertical origin defaults to the ascender and can be changed for glyphs shared with horizontal text (thread \"Ideas about a better vertical mode of the Edit view\", forum.glyphsapp.com/t/14230, 2020-03-29); the scripting API resets vertOrigin to its default with None (docu.glyphsapp.com); the Info box also shows a negative origin (version 3 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html), build 3308)."
+notes = "The handbook documents the O field in the vertical Info box and the inspector; editing it is assumed by analogy with the other fields. Built in M5.20 (`cmd/vertical_metrics.rs`, sharing the setter of `cmd/spacing.rs`); the key is stored in `vertOrigin` metrics keys, glyph-level or, with `==`, on the layer. One undo step. A developer's answer says the vertical origin defaults to the ascender and can be changed for glyphs shared with horizontal text (thread \"Ideas about a better vertical mode of the Edit view\", forum.glyphsapp.com/t/14230, 2020-03-29); the scripting API resets vertOrigin to its default with None (docu.glyphsapp.com); the Info box also shows a negative origin (version 3 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html), build 3308). Locked glyphs are skipped and named in `skipped`."
 guesses = [
   "Setting the vertical origin keeps the vertical width, so the whole vertical box moves; a glyph with a vertical origin typed into the reference Info box settles it.",
   "The vertical origin field takes the width's key forms (a glyph name, a constant, a calculation, `==` for the layer); `|` and `@` are refused.",
@@ -237,7 +238,7 @@ milestone = "M5"
 summary = "Sets the vertical width (the H field of the vertical Info box and of the Font View inspector) of a glyph layer to a number or stores a metrics key for it; the handbook lists `vertWidthMetricsKey` among the stored metrics keys. The vertical origin stays, so the bottom sidebearing takes the change."
 ref = "Edit View › Info Box › Vertical Layout; Font View › Glyph Properties › Metrics"
 status = "inferred"
-notes = "The handbook documents the H field and the `vertWidthMetricsKey` attribute; editing the field is assumed by analogy with the width. Built in M5.20 (`cmd/vertical_metrics.rs`). Update Metrics and the out-of-sync scan cover the key; a layer with no stored vertical width reads the master's ascender minus its descender. One undo step."
+notes = "The handbook documents the H field and the `vertWidthMetricsKey` attribute; editing the field is assumed by analogy with the width. Built in M5.20 (`cmd/vertical_metrics.rs`). Update Metrics and the out-of-sync scan cover the key; a layer with no stored vertical width reads the master's ascender minus its descender. One undo step. Locked glyphs are skipped and named in `skipped`."
 guesses = [
   "A numeric vertical width change is absorbed by the bottom sidebearing, as the width's is by the right one.",
   "A vertical width key may be a glyph name, a constant or a calculation; `|` and `@` are refused, as in the width field.",
@@ -313,7 +314,7 @@ milestone = "M5"
 summary = "Text tool: adds 1 unit (or amount) of space on the left side of the current glyph, widening it."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.increaseLeftSidebearingBy10"
@@ -328,7 +329,7 @@ milestone = "M5"
 summary = "Text tool: adds 10 units of space on the left side of the current glyph."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.decreaseLeftSidebearing"
@@ -343,7 +344,7 @@ milestone = "M5"
 summary = "Text tool: removes 1 unit (or amount) of space from the left side of the current glyph, narrowing it."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.decreaseLeftSidebearingBy10"
@@ -358,7 +359,7 @@ milestone = "M5"
 summary = "Text tool: removes 10 units of space from the left side of the current glyph."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.increaseRightSidebearing"
@@ -373,7 +374,7 @@ milestone = "M5"
 summary = "Text tool: adds 1 unit (or amount) of space on the right side of the current glyph, widening it."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.increaseRightSidebearingBy10"
@@ -388,7 +389,7 @@ milestone = "M5"
 summary = "Text tool: adds 10 units of space on the right side of the current glyph."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.decreaseRightSidebearing"
@@ -403,7 +404,7 @@ milestone = "M5"
 summary = "Text tool: removes 1 unit (or amount) of space from the right side of the current glyph, narrowing it."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.decreaseRightSidebearingBy10"
@@ -418,7 +419,7 @@ milestone = "M5"
 summary = "Text tool: removes 10 units of space from the right side of the current glyph."
 ref = "Spacing & Kerning › Spacing › Spacing Shortcuts"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Locked glyphs are skipped and named in `skipped`."
 
 [[command]]
 id = "spacing.shiftOutlineLeft"
@@ -806,6 +807,13 @@ milestone = "M5"
 summary = "'=|' with no glyph name refers to this glyph's own sidebearing on the other side, making the two sidebearings equal and so keeping the outline centred in its advance width."
 ref = "Spacing & Kerning › Spacing › Metrics Keys › Mirrored Metrics Keys"
 status = "handbook"
+notes = "Without a width key the sidebearing takes the value of the other one and the width follows. With one, Update Metrics applies the width key first and then moves the outline inside that width (`centres_in_width` in crates/spacing/src/eval.rs)."
+guesses = [
+  "Beside a width key `=|` centres the outline in the width that key gives, the odd unit going to the side that holds `=|`; the same for the top and bottom sidebearings beside a vertical width key.",
+]
+observe = [
+  "Give a glyph the width key =600 and the left key =|, run Update Metrics twice, and note the sidebearings and the width after each run.",
+]
 
 [[behavior]]
 id = "metricsKey.glyphLevelByDefault"
@@ -1406,7 +1414,7 @@ id = "view.showGroupMembers"
 label = "Show Group Members"
 menu = ["View"]
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = '{on?: bool}'
 area = "spacing-kerning"
 milestone = "M5"
@@ -1870,7 +1878,7 @@ milestone = "M5"
 summary = "Adds the kerning pairs on the clipboard to the current master, which may be a different master or a different font than the one they were copied from. In the UI this is Edit › Paste (Cmd+V) in the Kerning window. Pairs that already exist are handled according to the conflict choice."
 ref = "Spacing & Kerning › Kerning › Kerning Window › Editing Kerning Pairs"
 status = "handbook"
-notes = "The engine has no clipboard: the pairs come as kerning-text (`text`) or as JSON (`pairs`). `ask`, the default, changes nothing when a pair conflicts and returns the conflicts, which is what the dialog shows; without conflicts it pastes at once. A linked master is refused. At most 500,000 pairs. Values are rounded half up to whole units and must be from −32,767 to 32,767, as for `kerning.setPair`; glyph names with control characters are refused."
+notes = "The engine has no clipboard: the pairs come as kerning-text (`text`) or as JSON (`pairs`). A text with the pairs of several directions is refused, since a paste goes into one table; file.importMetrics reads it. `ask`, the default, changes nothing when a pair conflicts and returns the conflicts, which is what the dialog shows; without conflicts it pastes at once. A linked master is refused. At most 500,000 pairs. Values are rounded half up to whole units and must be from −32,767 to 32,767, as for `kerning.setPair`; glyph names with control characters are refused."
 guesses = [
   "A pasted group side keeps its name; a group the target font lacks is pasted as it is and reported.",
   "A glyph the target font lacks is pasted as it is and reported, like a missing group.",

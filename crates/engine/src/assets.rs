@@ -10,7 +10,8 @@
 //!   path relative to the new file ([`rebase_image_paths`], built on [`relative_to`]). Undo steps
 //!   keep the paths of the folder they were made in; undo and redo rewrite them for the
 //!   document's current folder ([`rebased`]). A file name in a UFO's `images/` folder is not a path
-//!   on disk and stays ([`crate::image_carry`] moves such files).
+//!   on disk and stays ([`crate::image_carry`] moves such files); in the document of a UFO the
+//!   path of a file on disk names a folder, `./` for the UFO's own ([`crate::image_carry::disk_path`]).
 //! - [`FsAssets`] reads regular files at most [`glyphcraft_color::MAX_ASSET_BYTES`] long and
 //!   caches their bytes by absolute path and modification time, at most [`MAX_CACHE_BYTES`] in
 //!   all, least recently used evicted. The cache is shared by every store of one session.
@@ -271,7 +272,9 @@ impl Session {
     /// The path Add Image stores for `file`. In a saved document: an absolute `file` relative
     /// to the document's folder, a relative one as given (it is already relative to that
     /// folder). In an unsaved document: absolute, a relative `file` taken from the working
-    /// directory. In the web build: as given, the name of an uploaded file.
+    /// directory. In a UFO's document it names a folder ([`crate::image_carry::disk_path`]), so that
+    /// a save tells it from a file of `images/`. In the web build: as given, the name of an
+    /// uploaded file.
     pub(crate) fn stored_image_path(&self, file: &str) -> Option<String> {
         if file.is_empty() || file.contains('\0') {
             return None;
@@ -283,12 +286,14 @@ impl Session {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let path = Path::new(file);
-            match self.document_folder() {
+            let stored = match self.document_folder() {
                 Some(base) if path.is_absolute() => Some(relative_to(file, None, &base).unwrap_or_else(|| file.to_string())),
                 Some(_) => Some(file.to_string()),
                 None if path.is_absolute() => Some(file.to_string()),
                 None => std::path::absolute(path).ok()?.to_str().map(str::to_string),
-            }
+            };
+            let in_ufo = self.active().is_some_and(|d| glyphcraft_model::is_ufo_family(d.file_format()));
+            if in_ufo { stored.map(crate::image_carry::disk_path) } else { stored }
         }
     }
 }
@@ -349,27 +354,65 @@ fn normalize(path: &Path) -> Option<PathBuf> {
 /// Nothing changes when the folder stays the same, and a name of a file in the font's UFO
 /// `images/` folder stays. Returns how many paths changed.
 pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: &Path) -> usize {
+    rebase(font, old_path, new_path, false)
+}
+
+/// [`rebase_image_paths`] for a font in the document of a UFO, whose bare file names are files of
+/// its `images/` folder, there or missing: only the paths of files on disk
+/// ([`crate::image_carry::on_disk`]) change.
+pub(crate) fn rebase_disk_images(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: &Path) -> usize {
+    rebase(font, old_path, new_path, true)
+}
+
+fn rebase(font: &mut glyphcraft_model::Font, old_path: Option<&Path>, new_path: &Path, in_ufo: bool) -> usize {
     let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
     let Some(new_base) = folder(new_path) else { return 0 };
     let old_base = old_path.and_then(folder);
     if old_base.as_deref() == Some(new_base.as_path()) {
         return 0;
     }
-    rewrite_image_paths(font, |stored| relative_to(stored, old_base.as_deref(), &new_base))
+    rewrite_image_paths(font, |stored| {
+        if in_ufo && !crate::image_carry::on_disk(stored) {
+            return None;
+        }
+        let moved = relative_to(stored, old_base.as_deref(), &new_base)?;
+        Some(if in_ufo { crate::image_carry::disk_path(moved) } else { moved })
+    })
 }
 
-/// Keeps the images of `font`, copied out of the document at `from` (`None`: never saved), naming the same files in the
-/// document at `to`: relative to its folder, or absolute when it was never saved. Not for the UFO family, whose images are
-/// named inside the UFO.
-pub(crate) fn carry_image_paths(font: &mut glyphcraft_model::Font, from: Option<&Path>, to: Option<&Path>) {
-    if let Some(to) = to {
-        rebase_image_paths(font, from, to);
-        return;
+/// A document's file and whether bare image names in it are files of its UFO's `images/` folder.
+#[derive(Clone, Copy)]
+pub(crate) struct ImageBase<'a> {
+    /// `None`: never saved.
+    pub path: Option<&'a Path>,
+    pub in_ufo: bool,
+}
+
+impl<'a> ImageBase<'a> {
+    pub fn of(doc: &'a crate::DocState) -> Self {
+        let ufo = glyphcraft_model::is_ufo_family;
+        ImageBase { path: doc.path.as_deref(), in_ufo: ufo(doc.file_format()) && ufo(doc.font.source.format) }
     }
-    let Some(base) = from.and_then(|p| std::path::absolute(p).ok()).and_then(|p| p.parent().map(Path::to_path_buf)) else { return };
+}
+
+/// Keeps the images of `font`, copied out of the document `from`, naming the same files on disk in the document `to`:
+/// relative to its folder, or absolute when it was never saved. The names of files inside a UFO stay
+/// ([`crate::image_carry::keyed`] takes those along).
+pub(crate) fn carry_image_paths(font: &mut glyphcraft_model::Font, from: ImageBase<'_>, to: ImageBase<'_>) {
+    let folder = |p: &Path| std::path::absolute(p).ok().and_then(|p| p.parent().map(Path::to_path_buf));
+    let (old, new) = (from.path.and_then(folder), to.path.and_then(folder));
     rewrite_image_paths(font, |stored| {
-        let usable = !stored.is_empty() && !stored.contains('\0');
-        usable.then(|| normalize(&base.join(stored))).flatten()?.to_str().map(str::to_string)
+        if stored.is_empty() || stored.contains('\0') || (from.in_ufo && !crate::image_carry::on_disk(stored)) {
+            return None;
+        }
+        let moved = match (&old, &new) {
+            (Some(old), Some(new)) if old == new => None,
+            (old, Some(new)) => relative_to(stored, old.as_deref(), new),
+            (Some(old), None) => normalize(&old.join(stored)).and_then(|p| p.to_str().map(str::to_string)),
+            (None, None) => None,
+        };
+        let moved = moved.unwrap_or_else(|| stored.to_string());
+        Some(if to.in_ufo { crate::image_carry::disk_path(moved) } else { moved })
     });
 }
 
@@ -403,14 +446,15 @@ fn rewrite_image_paths(font: &mut glyphcraft_model::Font, rewrite: impl Fn(&str)
 /// `font` with its image paths rewritten from `old_path`'s folder to `new_path`'s, for a font kept
 /// from before a save into another folder (an undo step, a batch's starting point). The same
 /// font when nothing changes. In a document of the UFO family (`ufo`), a font read from a UFO
-/// names its images by file name inside its own `images/` folder, so those paths never change.
+/// names its images by file name inside its own `images/` folder, so those names never change.
 pub(crate) fn rebased(font: Arc<glyphcraft_model::Font>, old_path: Option<&Path>, new_path: Option<&Path>, ufo: bool) -> Arc<glyphcraft_model::Font> {
     let Some(new_path) = new_path else { return font };
-    if old_path == Some(new_path) || (ufo && glyphcraft_model::is_ufo_family(font.source.format)) {
+    if old_path == Some(new_path) {
         return font;
     }
+    let in_ufo = ufo && glyphcraft_model::is_ufo_family(font.source.format);
     let mut copy = glyphcraft_model::Font::clone(&font);
-    if rebase_image_paths(&mut copy, old_path, new_path) == 0 { font } else { Arc::new(copy) }
+    if rebase(&mut copy, old_path, new_path, in_ufo) == 0 { font } else { Arc::new(copy) }
 }
 
 /// Whether `layer` holds a placed image, an image shape, or either in its background.

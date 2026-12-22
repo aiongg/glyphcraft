@@ -4,7 +4,7 @@
 //! Opening a compiled font is a reconstruction, not a load (`open.compiledIsLossy`): the result is
 //! a document with the outlines, advance widths, code points, glyph names, vertical metrics and
 //! names of the font. A static font opens with one master; a variable font (one with `fvar`)
-//! opens with its axes, masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
+//! opens with its axes and the mappings across them ([`cross_axis`]), masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
 //! components (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`); CFF outlines come
 //! back cubic. Pair kerning and kerning groups come back from the GPOS `kern` feature
 //! (`gpos_kern`), mark, mark-to-mark and cursive attachment as anchors (`anchors`), and the rest
@@ -33,8 +33,11 @@ pub mod bare_cff;
 mod bitmap;
 mod cbdt;
 pub mod cff_hints;
+pub mod charstrings;
+pub mod cid;
 pub mod color;
 mod composite;
+pub mod cross_axis;
 pub mod fea;
 pub mod feature_variations;
 mod gpos_kern;
@@ -55,7 +58,7 @@ pub use gpos_kern::{LegacyPairs, MAX_CLASS_RECORDS, MAX_KERN_PAIRS, legacy_pairs
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
-    Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
+    Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Params, Path, Shape, Source,
     SourceFormat, Transform, metric,
 };
 use skrifa::MetadataProvider;
@@ -286,6 +289,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     // Shapers use the legacy table only when GPOS has no `kern` feature, whatever that feature holds.
     let legacy_kern = !gpos_kern::has_feature(font) && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
+    charstrings::check(font, &[&[]], charstrings::MAX_CHARSTRING_WORK)?;
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
     let mut skipped_anchored = 0usize;
@@ -443,6 +447,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         },
     };
     let mut info = info::read(font, &basics, &mut warnings);
+    let master_params = Params(info::style_flags(font, &basics).into_iter().collect());
     if let Some(v) = &vertical {
         v.read_params(Arc::make_mut(&mut info));
     }
@@ -461,7 +466,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         metrics: Arc::new(defs),
         stems: Arc::default(),
         numbers: Arc::default(),
-        masters: Arc::new(vec![Master { id: MASTER.into(), name: style, metric_values: values, ..Default::default() }]),
+        masters: Arc::new(vec![Master { id: MASTER.into(), name: style, metric_values: values, params: master_params, ..Default::default() }]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs),
         info,
@@ -561,6 +566,8 @@ impl OutlinePen for CubicPen {
     }
 }
 
+#[cfg(test)]
+mod hostile_tests;
 #[cfg(test)]
 mod info_tests;
 #[cfg(test)]

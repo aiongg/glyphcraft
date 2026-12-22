@@ -47,6 +47,9 @@ pub struct ToolSettings {
     /// The time of the pointer event being handled, in milliseconds from any fixed start, when
     /// the caller knows it.
     pub event_time: Option<f64>,
+    /// The pointer event being handled is a drag that another drag of the same request follows at
+    /// once, so nobody sees its preview. A tool that previews a whole stroke waits for the last.
+    pub drag_follows: bool,
 }
 
 impl Default for ToolSettings {
@@ -66,6 +69,7 @@ impl Default for ToolSettings {
             tt_direction: Default::default(),
             suggest_activation: Default::default(),
             event_time: None,
+            drag_follows: false,
         }
     }
 }
@@ -149,6 +153,7 @@ pub struct ToolInfo {
 pub const TOOLS: &[ToolInfo] = &[
     ToolInfo { id: "select", label: "Select", shortcut: "V", group: "select" },
     ToolInfo { id: "lasso", label: "Lasso Select", shortcut: "V", group: "select" },
+    ToolInfo { id: crate::all_layers::ID, label: "Select All Layers", shortcut: "V", group: "select" },
     ToolInfo { id: "draw", label: "Draw", shortcut: "P", group: "" },
     ToolInfo { id: "pencil", label: "Pencil", shortcut: "B", group: "pencil" },
     ToolInfo { id: "pixel", label: "Pixel", shortcut: "X", group: "pencil" },
@@ -181,6 +186,7 @@ pub fn make_tool(id: &str) -> Option<Box<dyn Tool>> {
     let tool: Box<dyn Tool> = match id {
         "select" => Box::new(SelectTool::default()),
         "lasso" => Box::new(LassoTool::default()),
+        crate::all_layers::ID => Box::new(SelectTool::all_layers()),
         "text" => Box::new(crate::text::TextTool),
         "hand" => Box::new(HandTool::default()),
         "zoom" => Box::new(ZoomTool::default()),

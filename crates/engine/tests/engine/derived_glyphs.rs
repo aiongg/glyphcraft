@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::{Component, Shape};
+use glyphcraft_model::{Alignment, Anchor, Component, Shape, Transform};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -184,4 +184,70 @@ fn a_component_points_at_the_small_cap_of_its_own_base() {
     let font = s.font().unwrap();
     let shapes = &font.glyph("iacute.sc").unwrap().layer(&font.masters[0].id).unwrap().shapes;
     assert!(matches!(shapes.as_slice(), [Shape::Component(c)] if c.glyph == "i.sc"), "{shapes:?}");
+}
+
+/// The offsets of the glyph's components on the first master, and the layer's width.
+fn placement(s: &Session, glyph: &str) -> (Vec<f64>, f64) {
+    let font = s.font().unwrap();
+    let g = font.glyph(glyph).unwrap_or_else(|| panic!("no glyph `{glyph}`"));
+    let layer = g.layer(&font.masters[0].id).unwrap();
+    let offsets = layer.shapes.iter().filter_map(|c| if let Shape::Component(c) = c { Some(c.affine().as_coeffs()[4]) } else { None });
+    (offsets.collect(), layer.width)
+}
+
+/// Stems kept at their full width make `h.sc` 23 units wider than the scaling does (452, not 429).
+#[test]
+fn a_composite_takes_the_width_of_its_derived_base_and_its_accents_are_centred_again() {
+    let mut s = fixture();
+    s.edit("marks", |f| {
+        f.glyph_mut("H")?.layers[0].width = 600.0;
+        f.glyph_mut("H")?.layers[0].anchors.push(Anchor::new("top", 300.0, 700.0));
+        f.add_glyph("mark", vec![], 0.0)?;
+        f.glyph_mut("mark")?.layers[0].anchors.push(Anchor::new("_top", 0.0, 700.0));
+        Ok(())
+    })
+    .unwrap();
+    add_polygon(&mut s, "mark", &[(-50, 750), (50, 750), (50, 850), (-50, 850)]);
+
+    let flipped = Transform::Decomposed { pos: (600.0, 0.0), scale: (-1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) };
+    let at = |glyph: &str, x: f64| Component::new(glyph, x, 0.0);
+    // (glyph, character, aligned, components, their offsets after the run, width after it)
+    let cases = [
+        // Built on another composite of the run, and planned before it.
+        ("Hdieresis", 0x1E26, false, vec![at("Hcircumflex", 0.0), at("mark", 300.0)], vec![0.0, 226.0], 452.0),
+        // One accent in the middle, one near the right side.
+        ("Hcircumflex", 0x124, false, vec![at("H", 0.0), at("mark", 300.0), at("mark", 540.0)], vec![0.0, 226.0, 407.0], 452.0),
+        // Two bases side by side.
+        ("Hbar", 0x126, false, vec![at("H", 0.0), at("H", 600.0), at("mark", 900.0)], vec![0.0, 452.0, 678.0], 904.0),
+        ("Hbrevebelow", 0x1E2A, false, vec![Component { transform: flipped, ..at("H", 0.0) }, at("mark", 300.0)], vec![452.0, 226.0], 452.0),
+        // Placed by its anchors, which have to follow the stems of the base.
+        ("Hdotaccent", 0x1E22, true, vec![at("H", 0.0), at("mark", 300.0)], vec![0.0, 226.0], 452.0),
+    ];
+    s.edit("composites", |f| {
+        for (name, unicode, aligned, parts, _, width) in &cases {
+            f.add_glyph(name, vec![*unicode], if *width > 600.0 { 1200.0 } else { 600.0 })?;
+            for part in parts {
+                let mut part = part.clone();
+                if !aligned {
+                    part.info.alignment = Alignment::Disabled;
+                }
+                f.glyph_mut(name)?.layers[0].shapes.push(Shape::Component(part));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+
+    // The composites come first, so the new glyphs are made in the order of `cases`.
+    let glyphs: Vec<&str> = cases.iter().map(|c| c.0).chain(["H"]).collect();
+    let out = run(&mut s, "glyph.addSmallCaps", json!({"glyphs": glyphs, "stemScale": {"v": 1.0}}));
+    let created: Vec<String> = out["created"].as_array().unwrap().iter().map(|n| n.as_str().unwrap().to_string()).collect();
+    assert_eq!(created.len(), cases.len() + 1, "{out}");
+    let (_, base) = placement(&s, "h.sc");
+    assert!(near(base, 452.0, 1.0), "h.sc is {base} wide");
+    for ((_, _, _, _, offsets, width), wanted) in cases.iter().zip(&created) {
+        let (got, got_width) = placement(&s, wanted);
+        assert!(near(got_width, *width, 1.0), "{wanted}: width {got_width}, not {width}");
+        assert!(got.len() == offsets.len() && got.iter().zip(offsets).all(|(a, b)| near(*a, *b, 1.0)), "{wanted}: {got:?}, not {offsets:?}");
+    }
 }

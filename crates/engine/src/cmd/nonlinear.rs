@@ -1,4 +1,4 @@
-//! Filter › Non-Linear Transform: every point of a layer's unlocked paths and its anchors goes
+//! Filter › Non-Linear Transform: every point of a layer's paths and its unlocked anchors goes
 //! through two expressions in `x` and `y` (the grammar of `glyphcraft_geom::expr`) that give its
 //! new x and new y. Rows: `filter.nonLinearTransform`.
 //!
@@ -12,7 +12,7 @@
 //! the affine transformations do.
 //!
 //! Like the other filters it changes whole layers: one `glyph` or a `glyphs` list, the first
-//! master's layer unless `layer` or `layers` names others. Locked paths and anchors stay, and
+//! master's layer unless `layer` or `layers` names others. Locked anchors stay, and
 //! components and images stay where they are (a non-linear map has no matrix to give them).
 //! With `glyphs`, a locked glyph, a missing layer or a layer the map leaves as it is goes to
 //! `skipped`. A run over many glyphs is one undo step, and moved points land on the font's grid.
@@ -52,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Non-Linear Transform…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), x?: expression = \"x\", y?: expression = \"y\", tolerance?: number = 0.5 (0.01 to 100 units)} moves every point of the unlocked paths and every unlocked anchor to the new x and new y the two expressions give; at least one of `x` and `y` is needed. Expressions use numbers, + - * /, parentheses, min, max, abs, round, floor, ceil, sqrt, sin, cos, tan (radians), atan2 and the names x, y (the point), width (the layer's advance width), xHeight, capHeight, ascender, descender (the layer's master), unitsPerEm and pi; e.g. x: \"x + 20*sin(y/100)\". A segment whose mapped curve strays from the mapped outline by more than `tolerance` is split until it does not; a straight segment that bends becomes a curve. Components and images stay. Points land on the grid. A point mapped outside the coordinate range or an expression that fails changes nothing → {glyphs: [names], skipped: [{glyph, layer?, reason}], points: count (after the transform), split: count (segments split)}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), x?: expression = \"x\", y?: expression = \"y\", tolerance?: number = 0.5 (0.01 to 100 units)} moves every point of the paths (locked ones too, which keep their lock) and every unlocked anchor to the new x and new y the two expressions give; at least one of `x` and `y` is needed. Expressions use numbers, + - * /, parentheses, min, max, abs, round, floor, ceil, sqrt, sin, cos, tan (radians), atan2 and the names x, y (the point), width (the layer's advance width), xHeight, capHeight, ascender, descender (the layer's master), unitsPerEm and pi; e.g. x: \"x + 20*sin(y/100)\". A segment whose mapped curve strays from the mapped outline by more than `tolerance` is split until it does not; a straight segment that bends becomes a curve. Components and images stay. Points land on the grid. A point mapped outside the coordinate range or an expression that fails changes nothing → {glyphs: [names], skipped: [{glyph, layer?, reason}], points: count (after the transform), split: count (segments split)}",
             has_doc,
             non_linear_transform
         )
@@ -384,13 +384,11 @@ impl Warp<'_> {
     }
 }
 
-/// Moves one layer's unlocked paths and anchors; `None` when they stay where they were.
+/// Moves one layer's paths and unlocked anchors; `None` when they stay where they were.
 fn warp_layer(w: &mut Warp, layer: &mut Layer) -> std::result::Result<Option<String>, String> {
     let mut new_paths: Vec<(usize, Vec<Node>)> = Vec::new();
     for (i, shape) in layer.shapes.iter().enumerate() {
-        if let Shape::Path(path) = shape
-            && !path.info.locked
-        {
+        if let Shape::Path(path) = shape {
             new_paths.push((i, w.path(path)?));
         }
     }
@@ -402,7 +400,7 @@ fn warp_layer(w: &mut Warp, layer: &mut Layer) -> std::result::Result<Option<Str
         }
     }
     if new_paths.is_empty() && new_anchors.is_empty() {
-        return Ok(Some("the layer has no unlocked paths or anchors".into()));
+        return Ok(Some("the layer has no paths or unlocked anchors".into()));
     }
     let mut changed = false;
     for (i, nodes) in new_paths {

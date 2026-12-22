@@ -10,7 +10,7 @@
 //! round trip and rasterising answer "not available", which makes the checks that need them skip
 //! with the reason.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -85,10 +85,18 @@ impl AuditServices for EngineServices {
     fn shape_all(&self, bytes: &[u8], requests: &[ShapeRequest]) -> std::result::Result<Vec<Vec<ShapedGlyph>>, Unavailable> {
         let font = shaping_font(bytes)?;
         let mut total = 0usize;
+        // Requests for one location follow each other and share the font placed there, which
+        // keeps its shaping plans.
+        let mut placed: Option<(&[(String, f64)], glyphcraft_shaping::ShapingFont)> = None;
         requests
             .iter()
             .map(|request| {
-                let glyphs = shape_with(&font, request)?;
+                let at = request.location.as_slice();
+                if !at.is_empty() && placed.as_ref().is_none_or(|(kept, _)| *kept != at) {
+                    placed = Some((at, place(&font, at)?));
+                }
+                let font = placed.as_ref().filter(|_| !at.is_empty()).map_or(&font, |(_, placed)| placed);
+                let glyphs = shape_at(font, request)?;
                 total = total.saturating_add(glyphs.len());
                 if total > MAX_BATCH_GLYPHS {
                     return Err(Unavailable::new(format!("shaping gives more than {MAX_BATCH_GLYPHS} glyphs")));
@@ -116,9 +124,10 @@ impl AuditServices for EngineServices {
         let data = self.glyph_data()?;
         let mut set = GlyphSetFile { code_points: listed.code_points, names: Vec::new() };
         for name in listed.names {
-            match data.lookup(&name, &[]).unicode {
+            let known = data.lookup(&name, &[]);
+            match known.unicode {
                 Some(u) => set.code_points.push(u.value),
-                None => set.names.push(name),
+                None => set.names.push((name, known.production_name.value)),
             }
         }
         Ok(set)
@@ -168,28 +177,31 @@ fn tag_of(text: &str) -> Option<glyphcraft_shaping::Tag> {
 /// encoded), at its location when it is variable. Bad tags are refused with the reason; more
 /// than [`MAX_SHAPED_GLYPHS`] output glyphs are cut there.
 fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
-    shape_with(&shaping_font(bytes)?, request)
+    let font = shaping_font(bytes)?;
+    if request.location.is_empty() {
+        return shape_at(&font, request);
+    }
+    shape_at(&place(&font, &request.location)?, request)
 }
 
 fn shaping_font(bytes: &[u8]) -> std::result::Result<glyphcraft_shaping::ShapingFont, Unavailable> {
     glyphcraft_shaping::ShapingFont::new(std::sync::Arc::from(bytes), &[]).map_err(|e| Unavailable::new(e.to_string()))
 }
 
-fn shape_with(font: &glyphcraft_shaping::ShapingFont, request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
+/// `font` at `location` (axis tags and user values).
+fn place(font: &glyphcraft_shaping::ShapingFont, location: &[(String, f64)]) -> std::result::Result<glyphcraft_shaping::ShapingFont, Unavailable> {
+    let mut at = Vec::new();
+    for (axis, value) in location.iter().take(glyphcraft_shaping::MAX_LOCATION_AXES) {
+        let tag = tag_of(axis).ok_or_else(|| Unavailable::new(format!("`{axis}` is not an axis tag")))?;
+        at.push((tag, *value as f32));
+    }
+    Ok(font.at_location(&at))
+}
+
+/// Shapes `request` with `font`, which is at the request's location already.
+fn shape_at(font: &glyphcraft_shaping::ShapingFont, request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
     use glyphcraft_shaping::FeatureSetting;
     let unavailable = |e: glyphcraft_shaping::ShapeError| Unavailable::new(e.to_string());
-    let placed;
-    let font = if request.location.is_empty() {
-        font
-    } else {
-        let mut location = Vec::new();
-        for (axis, value) in request.location.iter().take(glyphcraft_shaping::MAX_LOCATION_AXES) {
-            let tag = tag_of(axis).ok_or_else(|| Unavailable::new(format!("`{axis}` is not an axis tag")))?;
-            location.push((tag, *value as f32));
-        }
-        placed = font.at_location(&location);
-        &placed
-    };
     let script = match request.script.as_deref() {
         None => None,
         Some(s) => Some(tag_of(s).ok_or_else(|| Unavailable::new(format!("`{s}` is not a script code")))?),
@@ -516,7 +528,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Outlines",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. noClobber refuses to replace an existing output and dryRun writes nothing; both, like the output parameters, are for font files only. Repairing a variable font file is refused → the result document of audit.run on the input (without `results` when quiet), with `examined`: [glyph names the run covered, in font order] and `skipped`: [glyph names of the selection that `skipGlyphs` left out]; with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on the open document, and `remaining`: the same checks after the repair",
+            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. noClobber refuses to replace an existing output and dryRun writes nothing; both, like the output parameters, are for font files only. When no glyph changed, `output` or `outputDir` gets a copy of the input, and inPlace writes nothing (its `fix.output` is null). Repairing a variable font file is refused → the result document of audit.run on the input (without `results` when quiet), with `examined`: [glyph names the run covered, in font order] and `skipped`: [glyph names of the selection that `skipGlyphs` left out]; with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on the open document, and `remaining`: the same checks after the repair",
             always,
             check_outlines
         )
@@ -566,7 +578,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Family",
             [],
             None,
-            "{fonts?: [paths], directory?: path, singleTests?: [1-34], familyTests?: [1-21], tolerance?: number = 0, noHints?: bool, expectUrl?: text, expectVendor?: text, reports?: [\"menuNames\" | \"metrics\" | \"panose\" | \"featureLanguages\"]} the family audit of compiled fonts: the single-face and family checks behind the reference tool's numbered tests (all of them, or the numbers given; a number whose checks are not built is listed in `warnings`), on fonts grouped by name ID 1 and by name ID 16. `tolerance` sets the `tolerance` threshold of the checks that have one; `noHints` leaves out the stem-hint checks; `expectUrl` and `expectVendor` are the foundry URL and vendor ID that test 6 compares with name ID 11 and OS/2.achVendID (the reference's CF_DEFAULT_URL and CF_DEFAULT_FOUNDRY_CODE); `reports` adds the named audit.report.* tables of the same fonts → the result document of audit.run, with `reports: {name: table}` when asked",
+            "{fonts?: [paths], directory?: path, singleTests?: [1-34], familyTests?: [1-21], tolerance?: number = 0, noHints?: bool, expectUrl?: text, expectVendor?: text, reports?: [\"menuNames\" | \"metrics\" | \"panose\" | \"featureLanguages\"]} the family audit of compiled fonts: the single-face and family checks behind the reference tool's numbered tests (all of them, or only the numbers given: naming tests of one kind runs none of the other kind unless its list names some too; a number whose checks are not built is listed in `warnings`), on fonts grouped by name ID 1 and by name ID 16. `tolerance` sets the `tolerance` threshold of the checks that have one; `noHints` leaves out the stem-hint checks; `expectUrl` and `expectVendor` are the foundry URL and vendor ID that test 6 compares with name ID 11 and OS/2.achVendID (the reference's CF_DEFAULT_URL and CF_DEFAULT_FOUNDRY_CODE); `reports` adds the named audit.report.* tables of the same fonts → the result document of audit.run, with `reports: {name: table}` when asked",
             always,
             compare_family
         )
@@ -743,8 +755,9 @@ fn glyph_hashes(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "hashes": hashes }))
 }
 
-/// Repairs the glyphs `options` names in the font file at `input`. Returns what was done and,
-/// when a file was written, its path.
+/// Repairs the glyphs `options` names in the font file at `input`. Returns what was done and, when a
+/// repaired file was written, its path. An `output` or `outputDir` gets a copy of the input when no
+/// glyph changed, as checkoutlinesufo copies its input to -o first: whoever reads it next finds a font.
 fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &OutlineOptions) -> Result<(Value, Option<PathBuf>)> {
     let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)?;
@@ -753,25 +766,37 @@ fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &Outl
         return Err(EngineError::Unsupported(format!("repairing the outlines of a {} file: convert it to a TTF or OTF first", read.kind.name())));
     }
     let output = file_io::output_path(input, request, "", None)?;
-    // An empty glyph list would select every glyph; nothing reported means nothing to do.
+    let named = request.output.is_some() || request.output_dir.is_some();
+    // An empty glyph list would select every glyph; nothing reported means nothing to repair.
     if options.glyphs.is_empty() {
-        return Ok((json!({"output": Value::Null, "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
+        if named && !dry {
+            file_io::write_output(&output, &read.bytes, request)?;
+        }
+        return Ok((json!({"output": named.then_some(&output), "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
     }
-    let font = glyphcraft_tables::read(&read.bytes, 0)?;
+    let font = crate::cmd::file_io::input_font(&read.bytes, 0)?;
     // A new charstring or outline would drop the glyph's variation data.
     if font.get(*b"fvar").is_some() {
         return Err(EngineError::Unsupported("repairing the outlines of a variable font: instantiate it first".into()));
     }
-    let repaired = glyphcraft_tables::outlines::repair_report(&font, options)?;
-    let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
-    let changed = repaired.result.changed;
-    let write = !changed.is_empty();
-    if write && !dry {
+    // The report names glyphs as the checks do, the repair as the outline commands do.
+    let names = super::audit_fix_binary::outline_names(&font)?;
+    let commands: HashMap<&str, &str> = names.iter().map(|(check, command)| (check.as_str(), command.as_str())).collect();
+    let checks: HashMap<&str, &str> = names.iter().map(|(check, command)| (command.as_str(), check.as_str())).collect();
+    let renamed = |map: &HashMap<&str, &str>, name: &String| map.get(name.as_str()).map_or_else(|| name.clone(), |n| (*n).to_string());
+    let options = OutlineOptions { glyphs: options.glyphs.iter().map(|g| renamed(&commands, g)).collect(), ..options.clone() };
+    let repaired = glyphcraft_tables::outlines::repair_report(&font, &options)?;
+    let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": renamed(&checks, &f.glyph), "reason": f.reason})).collect();
+    let changed: Vec<String> = repaired.result.changed.iter().map(|g| renamed(&checks, g)).collect();
+    let repair = !changed.is_empty();
+    if repair && !dry {
         let bytes = glyphcraft_tables::write(&repaired.result.font, &glyphcraft_tables::WriteOptions::default())?;
         file_io::write_output(&output, &bytes, request)?;
+    } else if named && !dry {
+        file_io::write_output(&output, &read.bytes, request)?;
     }
-    let result = json!({"output": write.then_some(&output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
-    Ok((result, (write && !dry && !dry_process).then_some(output)))
+    let result = json!({"output": (repair || named).then_some(&output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
+    Ok((result, (repair && !dry && !dry_process).then_some(output)))
 }
 
 /// The reference's clean-up of each glyph its fix changed, on every layer audit.fix changed
@@ -909,11 +934,27 @@ fn on_master_files(s: &mut Session, p: &Params, v: &Value, id: &str) -> Result<V
     }
     master_set::check_count(p, paths.len())?;
     let fonts = paths.iter().map(|path| Ok(((*path).to_string(), master_set::open(path)?))).collect::<Result<Vec<_>>>()?;
+    // The joined document has no path, so its report cannot say which files must stay.
+    let places: HashSet<PathBuf> = paths.iter().map(|path| file_io::resolved(Path::new(path))).collect();
+    for key in ["pdf", "html"] {
+        if let Some(path) = p.get(key).and_then(Value::as_str).filter(|x| !x.is_empty())
+            && places.contains(&file_io::resolved(Path::new(path)))
+        {
+            return Err(p.bad(format!("the report {path} would replace a master file it reports on: give another path")));
+        }
+    }
     let set = master_set::join(p, &fonts)?;
     let mut own = s.without_documents();
     own.push_document(set.font, None);
     params.remove("target");
-    own.execute(id, &Value::Object(params))
+    let mut result = own.execute(id, &Value::Object(params))?;
+    // `audit.export` refuses to write the report over these.
+    for at in ["/target", "/report/target"] {
+        if let Some(target) = result.pointer_mut(at).and_then(Value::as_object_mut) {
+            target.insert("masters".into(), json!(paths));
+        }
+    }
+    Ok(result)
 }
 
 // ── audit.interpolationReport ───────────────────────────────────────────────────────────────────
@@ -1225,9 +1266,13 @@ const FAMILY_TESTS: [(u8, &[&str]); 21] = [
 /// The stem-hint checks `noHints` leaves out.
 const HINT_CHECKS: [&str; 2] = ["check.hinting.missingStemHints", "check.hinting.stemHintSanity"];
 
-/// The test numbers of `key` (all of `table` when absent), each within the table.
-fn tests<'t>(p: &Params, key: &str, table: &'t [(u8, &'t [&'t str])]) -> Result<Vec<&'t (u8, &'t [&'t str])>> {
-    let Some(list) = p.opt_array(key)? else { return Ok(table.iter().collect()) };
+/// The tests of `table` that `key` numbers, each within the table. Without `key`: all of them,
+/// or none when the list `other` names tests of the other kind.
+fn tests<'t>(p: &Params, key: &str, other: &str, table: &'t [(u8, &'t [&'t str])]) -> Result<Vec<&'t (u8, &'t [&'t str])>> {
+    let Some(list) = p.opt_array(key)? else {
+        let other_named = p.opt_array(other)?.is_some_and(|l| !l.is_empty());
+        return Ok(if other_named { Vec::new() } else { table.iter().collect() });
+    };
     let max = table.len();
     let mut out = Vec::new();
     for v in list {
@@ -1266,10 +1311,10 @@ fn compare_family(s: &mut Session, v: &Value) -> Result<Value> {
     let no_hints = p.bool_or("noHints", false)?;
     let mut wanted: Vec<&str> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    for (kind, (n, ids)) in tests(&p, "singleTests", &SINGLE_TESTS)?
+    for (kind, (n, ids)) in tests(&p, "singleTests", "familyTests", &SINGLE_TESTS)?
         .into_iter()
         .map(|t| ("single-face", t))
-        .chain(tests(&p, "familyTests", &FAMILY_TESTS)?.into_iter().map(|t| ("family", t)))
+        .chain(tests(&p, "familyTests", "singleTests", &FAMILY_TESTS)?.into_iter().map(|t| ("family", t)))
     {
         let built = registered(ids.iter().copied());
         if built.is_empty() && !ids.is_empty() {

@@ -17,6 +17,7 @@ mod convert;
 mod dehint;
 mod diff;
 mod dump;
+mod examples;
 mod extensions;
 mod features;
 mod glyphs;
@@ -43,6 +44,41 @@ use glyphcraft_engine::format::output;
 
 use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
+
+/// Largest glyph list file read, in bytes.
+const MAX_GLYPH_LIST_FILE: usize = 16 << 20;
+
+/// The items of the file a `--glyphs-file` option names (`cli.global.glyphSelector`): separated by
+/// commas or white space, `#` starting a comment.
+fn glyph_list_file(path: &str) -> Result<Vec<String>, Failure> {
+    let bytes = io::read_input(path)?;
+    if bytes.len() > MAX_GLYPH_LIST_FILE {
+        return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPH_LIST_FILE} bytes")));
+    }
+    Ok(glyphcraft_engine::cmd::glyph_selector::file_items(&String::from_utf8_lossy(&bytes)))
+}
+
+/// `--timestamp` of the subcommands that rewrite a compiled font (`cli.global.timestamp`).
+const TIMESTAMP: OptSpec = OptSpec::value(
+    "timestamp",
+    "keep|now|EPOCH",
+    "",
+    "head.modified of a compiled font: keep it, the current time, or seconds since 1970 (default: SOURCE_DATE_EPOCH, else now, when its data changes)",
+);
+
+/// Puts `--timestamp` into the parameters of an engine command.
+fn timestamp(parsed: &args::Parsed, params: &mut serde_json::Map<String, serde_json::Value>) -> Outcome {
+    let Some(text) = parsed.value("timestamp").filter(|v| !v.is_empty()) else { return Ok(()) };
+    let value = match text {
+        "keep" | "now" => serde_json::Value::from(text),
+        other => other
+            .parse::<i64>()
+            .map(serde_json::Value::from)
+            .map_err(|_| usage(format!("--timestamp takes keep, now or seconds since 1970, not `{other}`")))?,
+    };
+    params.insert("timestamp".into(), value);
+    Ok(())
+}
 
 /// One subcommand.
 pub struct Subcommand {
@@ -101,6 +137,15 @@ pub const PLANNED: &[&str] = &[];
 /// themselves: [`run`] answers it and takes the common options out first.
 const OWN_PARSERS: &[&str] = &["compile", "control", "mcp", "oracle"];
 
+/// The option tables of the actions of `name` that its own table ([`Subcommand::options`]) leaves out.
+fn action_options(name: &str) -> &'static [&'static [OptSpec]] {
+    match name {
+        "features" => features::ACTION_OPTIONS,
+        "check" => check::ACTION_OPTIONS,
+        _ => &[],
+    }
+}
+
 /// The subcommand named `name`.
 pub fn find(name: &str) -> Option<&'static Subcommand> {
     ALL.iter().find(|s| s.name == name)
@@ -119,15 +164,14 @@ pub fn lookup(given: &str) -> Result<Option<&'static Subcommand>, Failure> {
     Ok(full_name(given, &[])?.and_then(find))
 }
 
-/// The option spellings of a subcommand in [`OWN_PARSERS`], so that [`args::take_globals`]
-/// leaves a prefix of one of them to the subcommand.
-fn own_spellings(name: &str) -> Vec<&'static str> {
+/// The option spellings of a subcommand in [`OWN_PARSERS`] besides `compile`, and those of them
+/// that take a value ([`args::own_args`]).
+fn own_spellings(name: &str) -> (&'static [&'static str], &'static [&'static str]) {
     match name {
-        "compile" => compile_opts::OPTIONS.iter().flat_map(|o| o.flags.iter().copied()).collect(),
-        "control" => control::SPELLINGS.to_vec(),
-        "mcp" => mcp::SPELLINGS.to_vec(),
-        "oracle" => oracle::SPELLINGS.to_vec(),
-        _ => Vec::new(),
+        "control" => (control::SPELLINGS, control::VALUED),
+        "mcp" => (mcp::SPELLINGS, mcp::VALUED),
+        "oracle" => (oracle::SPELLINGS, oracle::VALUED),
+        _ => (&[], &[]),
     }
 }
 
@@ -154,20 +198,36 @@ pub fn run(sub: &Subcommand, args: &[String]) -> Outcome {
         return out(&short_help(sub));
     }
     // A line of a script leaves the next one its own switches.
-    let before = (output::dry_run(), output::no_clobber(), io::layer(), args::set_current(Some(sub.name)));
-    let refused = [(before.0, "dry-run"), (before.1, "no-clobber")];
-    let result = match refused.iter().find(|(on, option)| *on && crate::behaviours::refuses(sub.name, option)) {
+    let (dry_run, no_clobber, switches) = (output::dry_run(), output::no_clobber(), io::switches());
+    let action = args.first().and_then(|first| sub.actions.iter().find(|a| *a == first)).copied();
+    let outer = args::set_current(Some((sub.name, action)));
+    let in_script = outer.is_some();
+    if in_script {
+        io::enter_script_line();
+    }
+    // The common options given before the name. A script's lines make do without what they cannot
+    // use of the run's, except where that would write a file the run promised not to.
+    let given = [
+        (dry_run, "dry-run"),
+        (no_clobber, "no-clobber"),
+        (!in_script && io::layer().is_some(), "layer"),
+        (!in_script && io::write_layer().is_some(), "write-layer"),
+        (!in_script && io::wants_saved_options(), "save-options"),
+    ];
+    let result = match given.iter().find(|(on, option)| *on && crate::behaviours::refuses(sub.name, option)) {
         Some((_, option)) => Err(usage(format!("--{option} does not apply to `{}`", sub.name))),
         None => run_current(sub, args),
     };
     let result = result.and_then(|()| io::open_log_file());
-    let (dry_run, no_clobber, layer, current) = before;
-    if current.is_some() {
+    if in_script {
+        if let Err(failure) = &result {
+            io::report_failure(None, failure);
+        }
         output::set_dry_run(dry_run);
         output::set_no_clobber(no_clobber);
-        io::set_layer(layer);
+        io::restore(switches);
     }
-    args::set_current(current);
+    args::set_current(outer);
     result
 }
 
@@ -178,12 +238,33 @@ fn run_current(sub: &Subcommand, args: &[String]) -> Outcome {
     if args.iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
         return out(&help(sub));
     }
-    let args = if sub.name == "compile" { compile_opts::expand(args)? } else { args.to_vec() };
-    (sub.run)(&args::take_globals(&args, &own_spellings(sub.name))?)
+    if sub.name == "compile" {
+        return (sub.run)(&args::take_globals(&compile_opts::expand(args)?, &compile_opts::spellings())?);
+    }
+    let (spellings, valued) = own_spellings(sub.name);
+    (sub.run)(&args::own_args(args, spellings, valued)?)
+}
+
+/// Most characters of a line of the common options in a help text.
+const COMMON_WIDTH: usize = 100;
+
+/// The common options `name` takes, wrapped, for the end of its help.
+fn common_options(name: &str) -> String {
+    let mut lines = vec!["COMMON OPTIONS:".to_string()];
+    for spec in args::GLOBAL.iter().filter(|s| !crate::behaviours::refuses(name, s.name)) {
+        let short = spec.short.map(|c| format!("-{c}/")).unwrap_or_default();
+        let value = if spec.value_name.is_empty() { String::new() } else { format!(" {}", spec.value_name) };
+        let word = format!(" {short}--{}{value},", spec.name);
+        match lines.last_mut() {
+            Some(line) if line.len().saturating_add(word.len()) <= COMMON_WIDTH => line.push_str(&word),
+            _ => lines.push(word.trim_start().to_string()),
+        }
+    }
+    format!("{} (`glyphcraft-cli help` describes them)", lines.join("\n").trim_end_matches(','))
 }
 
 /// The help text of a subcommand: its usage and options, the engine command it runs, and a
-/// pointer to the common options.
+/// common options it takes.
 pub fn help(sub: &Subcommand) -> String {
     let mut text = format!("glyphcraft-cli {}: {}\n\nUSAGE:\n{}", sub.name, sub.summary, args::help(sub.usage, sub.options));
     let commands: Vec<String> = commands::ENGINE_COMMANDS
@@ -194,11 +275,16 @@ pub fn help(sub: &Subcommand) -> String {
     if !commands.is_empty() {
         text.push_str(&format!("\n\nENGINE COMMANDS: {}", commands.join(", ")));
     }
-    text.push_str(
-        "\n\nCOMMON OPTIONS: -q, -v, -vv, --log LEVEL, --log-file FILE, --color auto|always|never, --timing,\n\
-         --backtrace, -j/--jobs N, --dry-run, --no-clobber, --options FILE, --save-options FILE, --trace FILE,\n\
-         --layer NAME, -V/--version (`glyphcraft-cli help` describes them)",
-    );
+    if let Some((_, lines)) = examples::EXAMPLES.iter().find(|(name, _)| *name == sub.name) {
+        text.push_str("\n\nEXAMPLES:");
+        for line in *lines {
+            // Quoted as a shell takes it, where the argument is JSON.
+            let shown: Vec<String> = line.split(' ').map(|a| if a.starts_with('{') { format!("'{a}'") } else { a.to_string() }).collect();
+            text.push_str(&format!("\n  glyphcraft-cli {}", shown.join(" ")));
+        }
+    }
+    text.push_str("\n\n");
+    text.push_str(&common_options(sub.name));
     text
 }
 
@@ -259,5 +345,40 @@ mod tests {
         assert!(e.message().contains("not built"));
         let e = (find("collection").unwrap().run)(&["bogus".to_string()]).unwrap_err();
         assert_eq!(e.exit_code(), 2, "an unknown action is a usage error");
+    }
+}
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+
+    /// Every subcommand has two or three examples, each naming itself first and using only options
+    /// its help describes.
+    #[test]
+    fn every_example_uses_options_of_its_subcommand() {
+        for sub in ALL {
+            let lines = examples::EXAMPLES.iter().find(|(name, _)| *name == sub.name).map(|(_, lines)| *lines).unwrap_or_default();
+            assert!((2..=3).contains(&lines.len()), "{}: {} examples", sub.name, lines.len());
+            let text = help(sub);
+            let reference = text.split("\n\nEXAMPLES:").next().unwrap_or_default();
+            // A switch is listed as `--[no-]name`.
+            let negated: String = reference.split("--[no-]").skip(1).map(|rest| format!(" --{rest} --no-{rest}")).collect();
+            let reference = format!("{reference}{negated}");
+            for line in lines {
+                let mut words = line.split(' ');
+                assert_eq!(words.next(), Some(sub.name), "{line}");
+                for word in words.filter(|w| w.starts_with('-')) {
+                    let option = word.split('=').next().unwrap_or_default();
+                    let common = args::GLOBAL.iter().any(|spec| option.strip_prefix("--") == Some(spec.name));
+                    let spelled = reference.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).any(|w| w == option);
+                    assert!(common || spelled, "{line}: {option} is not an option of {}", sub.name);
+                }
+                // An option list given as data parses the line as a whole.
+                if !sub.options.is_empty() && sub.actions.is_empty() && !OWN_PARSERS.contains(&sub.name) && sub.name != "bench" {
+                    let rest: Vec<String> = line.split(' ').skip(1).map(str::to_string).collect();
+                    assert!(args::parse(sub.options, &rest).is_ok(), "{line}");
+                }
+            }
+        }
     }
 }

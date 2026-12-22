@@ -6,8 +6,8 @@
 //! | Table | Drawn |
 //! |---|---|
 //! | `COLR` (versions 0 and 1) with `CPAL` | through skrifa's colour painter: clips, solid fills, linear, radial and sweep gradients, transforms, and composite layers, with the palette [`ColorOptions::palette`] |
-//! | `SVG ` | the glyph's document, inflated first when it is gzip-compressed, through the SVG drawing of `glyphcraft_color` ([`svg_draw::drawing`]): filled outlines with solid, gradient or pattern paint, embedded PNG and JPEG images, clip paths, masks and filters |
-//! | `sbix` | the PNG or JPEG image of the strike nearest the pixel size: the smallest strike at least that large, else the largest |
+//! | `SVG ` | the element `glyph<ID>` of the glyph's document, inflated first when it is gzip-compressed, through the SVG drawing of `glyphcraft_color` ([`svg_draw::drawing`]): filled outlines with solid, gradient or pattern paint, embedded PNG and JPEG images, clip paths, masks and filters |
+//! | `sbix` | the PNG or JPEG image of the strike nearest the pixel size: the smallest strike at least that large, else the largest; when the table's header says to draw outlines (bit 1 of its flags), the glyph's outline over the image, in the text colour |
 //! | `CBDT` with `CBLC` | the image of the strike nearest the pixel size, by the same rule: PNG data, 32-bit colour, and masks of 1 to 8 bits drawn in the text colour |
 //!
 //! A glyph in more than one table is drawn from `COLR`, else `SVG `, else `sbix`, else `CBDT`;
@@ -35,6 +35,13 @@
 //!   runs from the glyph origin `units_per_em` right and down, by the root's
 //!   `preserveAspectRatio` (by default centred, the whole viewport shown), as the OpenType
 //!   `SVG ` table defines.
+//! - Of an `SVG ` document only the glyph's element is drawn, as the table's specification has it:
+//!   as if a `use` in the root referred to it ([`svg_draw::glyph_alone`]). A document without that
+//!   element is drawn whole when no other glyph uses it; one that other glyphs use too is
+//!   refused, since nothing in it says what the glyph is.
+//! - `COLR` gradients are interpolated, and layers composited and blended, on the palette's sRGB
+//!   values, with alpha interpolated beside them, as Skia does. The OpenType specification asks
+//!   for linear light in both, and for gradients with the alpha multiplied in.
 //! - A compressed document inflates to at most `glyphcraft_color::MAX_SVG_FILE_BYTES`; the images
 //!   of one document decode to at most [`MAX_BITMAP_PIXELS`] pixels together, and an image that
 //!   cannot be decoded or would pass that budget is left out, with a warning. An image used
@@ -82,6 +89,7 @@ use skrifa::color::{Brush, Color, ColorPainter, CompositeMode, Extend, Transform
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::raw::TableProvider;
+use skrifa::raw::tables::sbix::HeaderFlags;
 use skrifa::raw::types::{BoundingBox, Tag};
 use skrifa::{FontRef, GlyphId, MetadataProvider, OutlineGlyphCollection};
 
@@ -560,7 +568,7 @@ fn draw(font: &FontRef, gid: u16, kind: ColorKind, options: &ColorOptions, sourc
     let source = source.map_err(|e| Refusal::new(e.to_string(), read))?;
     let drawn = match kind {
         ColorKind::Svg => draw_svg(font, &source, options),
-        _ => draw_bitmaps(font, &source, kind, options),
+        _ => draw_bitmaps(font, gid, &source, kind, options),
     };
     match drawn {
         Ok((raster, work)) => Ok((raster, work.saturating_add(read))),
@@ -1835,6 +1843,13 @@ impl Bitmap {
         Ok(Bitmap { width: image.width, height: image.height, pixels: image.pixels, mask: false })
     }
 
+    /// [`Bitmap::decode`] without turning the image: renderers draw the pixels of an `sbix` record
+    /// as they are stored, whatever its Exif orientation says.
+    fn decode_stored(data: &[u8], max_pixels: u64) -> Result<Self, String> {
+        let image = glyphcraft_imagery::decode_rgba_as_stored(data, max_pixels).map_err(|e| e.to_string())?;
+        Ok(Bitmap { width: image.width, height: image.height, pixels: image.pixels, mask: false })
+    }
+
     fn pixel_count(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
     }
@@ -2173,6 +2188,19 @@ fn root_clips(doc: &[u8]) -> bool {
     !overflow.is_some_and(|v| v.eq_ignore_ascii_case(b"visible") || v.eq_ignore_ascii_case(b"auto"))
 }
 
+/// Whether the `SVG ` document of glyph `gid` is another glyph's too, by its own record or
+/// another one.
+fn svg_is_shared(font: &FontRef, gid: u16) -> bool {
+    let Some(list) = font.svg().ok().and_then(|s| s.svg_document_list().ok()) else { return false };
+    let records = list.document_records();
+    let Some(own) = records.iter().find(|r| (r.start_glyph_id().to_u16()..=r.end_glyph_id().to_u16()).contains(&gid)) else { return false };
+    let place = (own.svg_doc_offset(), own.svg_doc_length());
+    records
+        .iter()
+        .filter(|r| (r.svg_doc_offset(), r.svg_doc_length()) == place)
+        .any(|r| r.start_glyph_id().to_u16() != gid || r.end_glyph_id().to_u16() != gid)
+}
+
 fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
     let Some(stored) = font.svg().ok().and_then(|s| s.glyph_data(GlyphId::new(u32::from(gid)))) else {
         return (Err("the glyph has no SVG document".into()), 0);
@@ -2191,6 +2219,14 @@ fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
         Cow::Borrowed(stored)
     };
     work = work.saturating_add(doc.len() as u64);
+    let glyph = match svg_draw::glyph_alone(&doc, gid) {
+        Ok(Some(glyph)) => glyph,
+        Ok(None) if svg_is_shared(font, gid) => {
+            return (Err(format!("the SVG document, which other glyphs use too, has no element `glyph{gid}`")), work);
+        }
+        Ok(None) => Cow::Borrowed(&*doc),
+        Err(e) => return (Err(format!("the SVG document cannot be drawn: {e}")), work),
+    };
     let upem = units_per_em(font);
     let fit = root_fit(&doc);
     let mut unplaced = false;
@@ -2200,7 +2236,7 @@ fn prepare_svg(font: &FontRef, gid: u16) -> (Result<Source, String>, u64) {
             Affine::IDENTITY
         })
     };
-    let drawing = match svg_draw::drawing(&doc, place) {
+    let drawing = match svg_draw::drawing(&glyph, place) {
         Ok(drawing) => drawing,
         Err(e) => return (Err(format!("the SVG document cannot be drawn: {e}")), work),
     };
@@ -2513,7 +2549,7 @@ fn prepare_sbix(font: &FontRef, gid: u16, ppem: f64) -> (Result<Source, String>,
     if tag != Tag::new(b"png ") && tag != Tag::new(b"jpg ") {
         return (Err(format!("sbix images of type `{tag}` are not drawn")), 0);
     }
-    let bitmap = match Bitmap::decode(data, MAX_BITMAP_PIXELS) {
+    let bitmap = match Bitmap::decode_stored(data, MAX_BITMAP_PIXELS) {
         Ok(b) => b,
         Err(e) => return (Err(format!("the sbix image cannot be read: {e}")), data.len() as u64),
     };
@@ -2601,8 +2637,13 @@ fn prepare_cbdt(font: &FontRef, gid: u16, ppem: f64) -> (Result<Source, String>,
     (Ok(Source { items: vec![Drawable::Image { bitmap: Arc::new(bitmap), place, opacity: 1.0 }], warnings: Vec::new() }), work)
 }
 
-/// A glyph drawn from a bitmap source (`sbix` or `CBDT`).
-fn draw_bitmaps(font: &FontRef, source: &Source, kind: ColorKind, options: &ColorOptions) -> Result<Done, Refusal> {
+/// A glyph drawn from a bitmap source (`sbix` or `CBDT`), with its outline over the image when
+/// the header of `sbix` says so.
+fn draw_bitmaps(font: &FontRef, gid: u16, source: &Source, kind: ColorKind, options: &ColorOptions) -> Result<Done, Refusal> {
+    let mut outlines = Outlines::new(font);
+    let overlaid = kind == ColorKind::Sbix && font.sbix().is_ok_and(|s| s.flags().contains(HeaderFlags::DRAW_OUTLINES));
+    let outline = overlaid.then(|| outlines.get(GlyphId::new(u32::from(gid)))).filter(|o| !o.elements().is_empty());
+    let measured = outline.as_ref().map_or(0, |o| outline_work(o));
     let rect = source
         .items
         .iter()
@@ -2610,18 +2651,24 @@ fn draw_bitmaps(font: &FontRef, source: &Source, kind: ColorKind, options: &Colo
             Drawable::Image { place, .. } => Some(place.transform_rect_bbox(unit())),
             Drawable::Shape(_) | Drawable::Group(_) => None,
         })
+        .chain(outline.as_ref().map(|o| o.bounding_box()))
         .filter(|r| has_area(*r) && finite_rect(*r))
         .reduce(|a, b| a.union(b));
     let Some(rect) = rect else { return blank(kind) };
     let sprite = sprite(rect, options.scale)?;
-    let mut outlines = Outlines::new(font);
     let mut raster = Raster::new(&sprite, &mut outlines, &[], options.text_color);
     for item in &source.items {
         if let Drawable::Image { bitmap, place, opacity } = item {
             raster.draw_bitmap(bitmap, *place, *opacity);
         }
     }
-    raster.finish(sprite.left, sprite.top, kind)
+    if let Some(outline) = outline {
+        let text = Leaf::Solid(raster.text);
+        raster.push_clip_path(&outline);
+        raster.fill_leaf(&text);
+        raster.clips.pop();
+    }
+    raster.finish(sprite.left, sprite.top, kind).map(|(raster, work)| (raster, work.saturating_add(measured)))
 }
 
 #[cfg(test)]
@@ -2743,9 +2790,19 @@ mod tests {
 
     /// An `SVG ` table with document `doc` for glyph 1.
     fn svg_table(doc: &[u8]) -> ([u8; 4], Vec<u8>) {
-        let mut t = vec![0, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1];
-        t.extend(14u32.to_be_bytes());
-        t.extend((doc.len() as u32).to_be_bytes());
+        svg_table_for(&[(1, 1)], doc)
+    }
+
+    /// An `SVG ` table with a record for each of `ranges`, all of them giving document `doc`.
+    fn svg_table_for(ranges: &[(u16, u16)], doc: &[u8]) -> ([u8; 4], Vec<u8>) {
+        let mut t = vec![0, 0, 0, 0, 0, 10, 0, 0, 0, 0];
+        t.extend((ranges.len() as u16).to_be_bytes());
+        for (first, last) in ranges {
+            t.extend(first.to_be_bytes());
+            t.extend(last.to_be_bytes());
+            t.extend((2 + 12 * ranges.len() as u32).to_be_bytes());
+            t.extend((doc.len() as u32).to_be_bytes());
+        }
         t.extend(doc);
         (*b"SVG ", t)
     }
@@ -2830,6 +2887,92 @@ mod tests {
         let mut r = ColorRenderer::new(sfnt(2, vec![svg_table(&broken)]), &[]).unwrap();
         let options = ColorOptions { scale: 0.1, palette: 0, text_color: [0, 0, 0, 255] };
         assert!(matches!(r.glyph(1, &options, &mut FrameBudget::frame()), Painted::Refused(_)));
+    }
+
+    #[test]
+    fn an_svg_document_of_several_glyphs_draws_each_glyph_alone() {
+        // Glyph 1 is red (the root's fill) at x 0 to 200, glyph 2 blue at x 500 to 800; the
+        // green square belongs to neither.
+        let doc = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="#FF0000">
+            <rect x="0" y="-1000" width="1000" height="1000" fill="#00FF00"/>
+            <rect id="glyph1" x="0" y="-300" width="200" height="300"/>
+            <g><g id="glyph2" transform="translate(500 0)"><rect x="0" y="-400" width="300" height="400" fill="#0000FF"/></g></g></svg>"##;
+        let options = ColorOptions { scale: 0.1, palette: 0, text_color: [0, 0, 0, 255] };
+        for ranges in [&[(1, 3)][..], &[(1, 1), (2, 3)][..]] {
+            let mut r = ColorRenderer::new(sfnt(4, vec![svg_table_for(ranges, doc.as_bytes())]), &[]).unwrap();
+            for (gid, inked, colour) in [(1, (0, 20, 0, 30), [255, 0, 0, 255]), (2, (50, 80, 0, 40), [0, 0, 255, 255])] {
+                let painted = r.glyph(gid, &options, &mut FrameBudget::frame());
+                let Painted::Color(raster) = painted else { panic!("{ranges:?}, glyph {gid}: {painted:?}") };
+                assert_eq!(ink(&raster), inked, "{ranges:?}, glyph {gid}");
+                assert_eq!(colour_at(&raster, inked.0 + 5, 5), colour, "{ranges:?}, glyph {gid}");
+            }
+            // The document has no element for glyph 3, so its outline is drawn.
+            let missing = r.glyph(3, &options, &mut FrameBudget::frame());
+            assert!(matches!(&missing, Painted::Refused(why) if why.contains("glyph3")), "{missing:?}");
+        }
+        // A document of one glyph: only that glyph's element is drawn too.
+        assert_eq!(ink(&glyph1(sfnt(2, vec![svg_table(doc.as_bytes())]), 0.1)), (0, 20, 0, 30));
+    }
+
+    /// The tables of an outline font of two glyphs, glyph 1 a rectangle from (100, 0) to (300, 600).
+    fn outline_tables() -> Vec<([u8; 4], Vec<u8>)> {
+        let mut glyph = Vec::new();
+        // One contour, the box, the last point's index, no instructions, four on-curve points.
+        for v in [1i16, 100, 0, 300, 600, 3, 0] {
+            glyph.extend(v.to_be_bytes());
+        }
+        glyph.extend([1u8; 4]);
+        for v in [100i16, 0, 200, 0, 0, 600, 0, -600] {
+            glyph.extend(v.to_be_bytes());
+        }
+        // Short offsets, halved: glyph 0 empty, glyph 1 the 34 bytes.
+        let loca = [0u16, 0, (glyph.len() / 2) as u16].iter().flat_map(|v| v.to_be_bytes()).collect();
+        let mut hhea = vec![0u8; 36];
+        hhea[..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+        hhea[35] = 1;
+        // One advance; the side bearings 0 and 100, glyph 1's the left of its box.
+        vec![(*b"glyf", glyph), (*b"hhea", hhea), (*b"hmtx", vec![0, 0, 0, 0, 0, 100]), (*b"loca", loca)]
+    }
+
+    /// An `sbix` table of `flags` with `image` for glyph 1 of 2, one strike of 100 pixels per em.
+    fn sbix_table(flags: u16, image: &[u8]) -> ([u8; 4], Vec<u8>) {
+        let mut t = Vec::new();
+        t.extend(1u16.to_be_bytes());
+        t.extend(flags.to_be_bytes());
+        t.extend(1u32.to_be_bytes());
+        t.extend(12u32.to_be_bytes());
+        // The strike: pixels per em, pixels per inch, three glyph offsets from its start.
+        t.extend(100u16.to_be_bytes());
+        t.extend(72u16.to_be_bytes());
+        for offset in [16, 16, 16 + 8 + image.len() as u32] {
+            t.extend(offset.to_be_bytes());
+        }
+        t.extend([0; 4]);
+        t.extend(b"png ");
+        t.extend(image);
+        (*b"sbix", t)
+    }
+
+    #[test]
+    fn an_sbix_table_that_says_so_draws_the_outline_over_the_image() {
+        // The image covers x 0 to 200 and y 0 to 400, the outline x 100 to 300 and y 0 to 600.
+        let image = png(20, 40, [255, 0, 0, 255]);
+        let draw = |flags, outlines: bool| {
+            let mut tables = if outlines { outline_tables() } else { Vec::new() };
+            tables.push(sbix_table(flags, &image));
+            let mut r = ColorRenderer::new(sfnt(2, tables), &[]).unwrap();
+            let options = ColorOptions { scale: 0.1, palette: 0, text_color: [0, 0, 255, 255] };
+            let painted = r.glyph(1, &options, &mut FrameBudget::frame());
+            let Painted::Color(raster) = painted else { panic!("{painted:?}") };
+            raster
+        };
+        assert_eq!(ink(&draw(1, true)), (0, 20, 0, 40), "the image alone");
+        let both = draw(3, true);
+        assert_eq!(ink(&both), (0, 30, 0, 60));
+        assert_eq!(colour_at(&both, 5, 20), [255, 0, 0, 255], "the image left of the outline");
+        assert_eq!(colour_at(&both, 15, 20), [0, 0, 255, 255], "the outline over the image, in the text colour");
+        assert_eq!(colour_at(&both, 25, 50), [0, 0, 255, 255], "the outline past the image");
+        assert_eq!(ink(&draw(3, false)), (0, 20, 0, 40), "a glyph without an outline");
     }
 
     #[test]

@@ -45,6 +45,7 @@ guesses = [
   "The entries of Axis Location, Virtual Master and Axis Mappings are put in the new axis order too; settle by reordering axes in a font with those parameters in the reference app and saving.",
   "The values of Local Interpolation, one per axis in axis order, move with their axes. An axis without a value that now comes before one with a value gets the export's own coordinate; a font's Local Interpolation whose exports differ there is copied to each export that used it. Settle by reordering axes in a font with that parameter in the reference app and saving.",
   "`order` takes axis indexes as well as tags, so a font with two axes of one tag can be reordered; Font Info sends indexes. A tag two axes share is refused.",
+  "Refused when it would change the coordinates or ranges of a special layer in a locked glyph, since those have one value for each axis. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In F2 (special layers) with two axes, try to reorder the axes: note whether a drag or a button does it, and how the layer labels read afterwards.",
@@ -139,7 +140,7 @@ summary = "The origin master is a designer's choice only for variable fonts. Whe
 ref = "Interpolation › Setting up Masters › Minimal Multiple Masters Setup"
 status = "handbook"
 guesses = [
-  "Static instances use the same variation model as the variable font, anchored at the variable origin; the result does not depend on the origin for the variable model. Settle by comparing instances of an irregular two-axis setup in the reference app (docs/plans/M9.md § 8).",
+  "Static instances use the same variation model as the variable font, anchored at the variable origin. Where no variable font can start from that origin (`masters.minimalSetup`), static instances, previews and interpolateGlyph anchor the model at the first master one can start from, else at the origin itself; a glyph that master lacks is interpolated from the variable origin, whose glyphs make the instance; names, parameters and everything else that does not interpolate still come from the variable origin, and the export report names both masters. Settle by comparing instances of an irregular two-axis setup in the reference app (docs/plans/M9.md § 8).",
 ]
 observe = [
   "In F3 (irregular two axes), export the instance at (650, 60) with Font Type Default, then Variable: note whether the outlines differ, which shows whether a static export picks its origin automatically.",
@@ -197,7 +198,7 @@ milestone = "M9"
 summary = "Interpolates the instances of the current document, turns each into a master and creates new source documents from them, so each instance can be edited as ordinary outlines. The chapter says a file per instance in one sentence and a new file holding those masters in the next; which it is must be observed."
 ref = "Interpolation › Working with Multiple Fonts › Glyphs Files, Masters, & Instances"
 status = "handbook"
-notes = "Documented, not yet observed. Every instance is interpolated before any document opens or any file is written. A run that would replace a file an open document was opened from, or one the active document reads (a designspace's UFOs), is refused. Placed images keep naming the same files: absolute in a document never saved, else relative to the new file. The menu item opens dialog.generateInstances (M7.35)."
+notes = "Documented, not yet observed. Every instance is interpolated before any document opens or any file is written. A run that would replace a file an open document was opened from, or one the active document reads (a designspace's UFOs), is refused. Placed images keep naming the same files: absolute in a document never saved, else relative to the new file; a UFO source's instances hold a copy of their images' files. The menu item opens dialog.generateInstances (M7.35)."
 guesses = [
   "Without a list, every active static instance is generated; settle with an inactive instance in F1 in the reference app.",
   "The new document keeps the instance as its only export, without the parameters only interpolation reads, and saved files are named Family-Style; settle by running the command in the reference app.",
@@ -413,12 +414,14 @@ observe = [
 id = "compatibility.exportBlocked"
 area = "compile"
 milestone = "M9"
-summary = "Export of interpolated static instances and of variable fonts fails while any exported glyph has incompatible layers; the error names the glyphs."
+summary = "Export of interpolated static instances and of variable fonts fails while any glyph that reaches the font has incompatible layers: an exported glyph, or one an exported glyph draws as a component at any depth, whatever its own export flag; the error names the glyphs. Any other glyph that does not export, or that Keep Glyphs or Remove Glyphs leaves out, does not stop it."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines"
 status = "handbook"
-notes = "M2.20: a variable export stopped by incompatible layers lists each glyph with the first difference and its layer. A static export skips the instances that cannot be interpolated, naming their glyphs, and writes the others; the reference app may refuse the whole export. H2.cmpl.1: the exported glyphs are those the export holds after Export Glyphs, Keep Glyphs and Remove Glyphs, read at the origin master (`glyphcraft_compile::export_params::exported_source_names`), so a glyph those lists leave out cannot block the export and one Export Glyphs adds is checked; file.exportCheck and the interpolatable master compile use the same set. At intermediate locations a left-out glyph is interpolated as a glyph that does not export (its nearest layer where its layers do not match), so a composite that keeps it decomposed still gets an outline."
+notes = "M2.20: a variable export stopped by incompatible layers lists each glyph with the first difference and its layer. A static export stops at an instance that cannot be interpolated because of incompatible layers, naming the glyphs, and writes nothing; `strict: false` (`compile --skip-incompatible` on the command line) skips such instances, lists them with their glyphs and writes the others. H2.cmpl.1: the exported glyphs are those the export holds after Export Glyphs, Keep Glyphs and Remove Glyphs, read at the origin master (`glyphcraft_compile::export_params::exported_set`), so a glyph those lists leave out cannot block the export and one Export Glyphs adds is checked; file.exportCheck and the interpolatable master compile use the same set. At intermediate locations a left-out glyph is interpolated as a glyph that does not export. The check of a variable font also covers the outlines (not the anchors) of the glyphs that exported ones draw as components (FIX.15). FIX.14: a static instance between the masters applies the lists after interpolation (`glyphcraft_compile::left_out`): a glyph left out, or whose own export flag is off (FIX.15), does not stop it unless the export reads its drawing, as an exported glyph (Export Glyphs adds it), as a component of one at any depth or through a token of feature code or of a name (`${A:width}`). Smart and pinned components are drawn into each master first, so their glyphs do not count. An instance on a master is not interpolated and is not checked. A query about masters or layers (`mastersCompatible=0`) is answered from the font for a glyph that cannot be interpolated. A feature rule that names a glyph left out is an error of the feature code. Metrics keys do not count, as the compiler takes the stored widths. file.generateInstances and Instance as Master refuse every incompatible glyph with the export flag, because their documents hold every glyph; one without it takes its nearest layer, with a note."
 guesses = [
   "A variable export checks compatibility only for the glyphs left after Export, Keep and Remove Glyphs, so a work-in-progress glyph listed in Remove Glyphs does not stop it; the handbook applies the lists to the export without saying whether the check runs before or after them.",
+  "A static instance between the masters is refused for an incompatible glyph that Remove Glyphs leaves out only when an exported glyph has it as a component or a token reads it.",
+  "An incompatible glyph that does not export stops an export in which an exported glyph has it as a component, where fontmake's instancer draws it from one source; settle by exporting an instance of such a composite from the reference app.",
   "Layers whose shapes match and whose anchors differ do not stop an export: a static instance gets the anchors every layer has, a variable font varies each over the layers that have it, with a warning. An export from the reference app of a font with an anchor missing in one master would settle it.",
 ]
 
@@ -488,7 +491,7 @@ milestone = "M9"
 summary = "Headless form of a drag in the Shape Order window: reorders the shapes (paths and components) of one layer to the given permutation of current indices. Hints on that side follow their shapes: corner components by shape index, PostScript hints and TrueType instructions by path index. Rejects lists that are not a permutation."
 ref = "Interpolation › Outline Compatibility › Reordering Shapes; docs/spec/21-qa.md § 5 (fix fixCompatibility)"
 status = "inferred"
-notes = "The audit fix fixCompatibility names it, with path.makeNodeFirst and path.reverseContours, to give a master the contour order of the reference master. audit.fix does not call it yet: a check.variations.contourOrder result names the shapes that move but not the proposed order, so that fix is reported as not available."
+notes = "The audit fix fixCompatibility names it, with path.makeNodeFirst and path.reverseContours, to give a master the contour order of the reference master. audit.fix calls it with the order a check.variations.contourOrder result proposes."
 guesses = [
   "A headless form of our own for the drag in the Shape Order window: it takes the whole new order of one layer and refuses anything but a permutation; watching a drag in the reference app would show whether one drag moves a single shape or swaps two.",
 ]
@@ -559,7 +562,7 @@ id = "view.showMasterCompatibility"
 label = "Show Master Compatibility"
 menu = ["View"]
 shortcut = "Cmd+Ctrl+Alt+N"
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "interpolation"
 milestone = "M9"
@@ -742,6 +745,7 @@ guesses = [
 observe = [
   "In F2 (special layers), type 2000 into the intermediate layer's coordinate popover: note whether it is accepted, clamped or refused.",
 ]
+notes = "With `allMasters`, locked glyphs among `glyphs` are skipped and listed in `skipped`; a locked `glyph` is refused."
 
 [[command]]
 id = "layers.clearIntermediate"
@@ -917,6 +921,7 @@ observe = [
   "In F1 (two masters), add two backup layers to a glyph, select both rows and choose Alternate: note how many layers get the range.",
   "In F1 (two masters), choose Alternate on a master layer: note whether a `[]` layer is added by itself.",
 ]
+notes = "With `allMasters`, locked glyphs among `glyphs` are skipped and listed in `skipped`; a locked `glyph` is refused."
 
 [[command]]
 id = "layers.clearAlternate"
@@ -1040,7 +1045,7 @@ milestone = "M9"
 summary = "A master layer can itself be given an axis range. Its counterpart is an extra layer under the same master marked Alternate with both bounds empty, shown as []; in that case the master layer holds the alternate outline while the [] layer holds the normal one. Which arrangement is used changes nothing in exported fonts."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "fontc reads no range on a master layer (glyphs-reader 1.0.0 clears it), so in its builds the master layer stays the normal shape and the `[]` layer becomes an alternate that covers every axis."
+notes = "fontc 1.0.0 reads no range on a master layer, so in its builds the master layer stays the normal shape and the `[]` layer becomes an alternate that covers every axis. Later versions of fontc and glyphsLib read the pair as described here, and take a `[]` layer beside a master layer without a range, or beside another `[]` layer, for an ordinary layer. GlyphCraft does the same in variable and static fonts and in the designspace it writes (`crates/model/src/alternates.rs`)."
 guesses = [
   "A master layer with a range and no `[]` partner is both the master's normal shape and its alternate shape. Settle by exporting such a font from the reference app at a location inside the range.",
   "A `[]` layer whose master layer has no range is not a source. Settle by exporting such a font from the reference app and comparing the glyph with and without the `[]` layer.",
@@ -1071,7 +1076,7 @@ ref = "Interpolation › Switching Shapes"
 status = "handbook"
 notes = "Documented, not yet observed. Built in M9.4: bounds are inclusive, and at a master's location an alternate layer that applies replaces the master layer too, which makes the compiler build such an instance from the interpolated font. Agrees with fontmake on the corpus bracket sources except `manual_bracket_layer_and_component_has_one_too.glyphs`, where fontmake keeps the master layers at Black."
 guesses = [
-  "When several alternate sets contain the location, the set with the most bounds applies, the later one in the glyph when they have as many; settle with overlapping bracket ranges in the reference app.",
+  "Where the ranges of several alternate sets of a glyph overlap, the set that covers the smallest part of the designspace applies, in static and variable fonts alike, and the later one in the glyph when they cover as much; settle with overlapping bracket ranges in the reference app.",
   "The alternate shape interpolates from the layers of its set alone, with a master layer where the set has none: intermediate layers of the normal shape do not count inside the range, and the set's own do, as in a variable font.",
 ]
 
@@ -1082,7 +1087,7 @@ milestone = "M9"
 summary = "In a variable font, alternate layers are switched on by an OpenType feature whose substitution applies only inside the stated region (a feature variation). The feature is chosen by the Feature for Feature Variations parameter; without it a default is used (the chapter says rlig, the appendix says rvrn). Compiling the alternate outlines as extra glyphs that the feature swaps in is our implementation choice, following fontc and fonttools."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "Both oracles default to `rvrn` (fontc `glyphs2fontir/src/source.rs` `make_feature_variations`, glyphsLib `builder/bracket_layers.py`); fontc's comment notes the reference's own tutorial says `rlig`. GlyphCraft's default is `rvrn` (docs/plans/M9.md § 7, question 2 (a), decided by the orchestrator on the owner's behalf). M9.8b: `compile_variable` builds the alternate glyphs and merges the feature variations into the feature code's GSUB; the variable measure's GSUB variations, kerning and marks match both oracles on the corpus sources with alternate layers, except where a layer has axis rules with every bound empty: both oracles make such a layer an alternate set covering the whole designspace (BlankAlternateLayers, ReverseBracketLayers, ReverseBracketLayersMirror), where GlyphCraft reads it as the `[]` partner of a master layer with a range (`alternateLayer.onMasterLayer`). Opening such a variable font reverses it (H7.open.2, `variable-ttf.open`): each alternate glyph becomes alternate layers of its parent again, its components name the parent glyphs, and compiling the opened font gives the same feature variations."
+notes = "Both oracles default to `rvrn` (fontc `glyphs2fontir/src/source.rs` `make_feature_variations`, glyphsLib `builder/bracket_layers.py`); fontc's comment notes the reference's own tutorial says `rlig`. GlyphCraft's default is `rvrn` (docs/plans/M9.md § 7, question 2 (a), decided by the orchestrator on the owner's behalf). M9.8b: `compile_variable` builds the alternate glyphs and merges the feature variations into the feature code's GSUB; the variable measure's GSUB variations, kerning and marks match both oracles on the corpus sources with alternate layers, except where a layer has axis rules with every bound empty: fontc 1.0.0 and glyphsLib 6.15.0 make such a layer an alternate set covering the whole designspace (BlankAlternateLayers, ReverseBracketLayers, ReverseBracketLayersMirror), where GlyphCraft reads it as the `[]` partner of a master layer with a range (`alternateLayer.onMasterLayer`). Opening such a variable font reverses it (H7.open.2, `variable-ttf.open`): each alternate glyph becomes alternate layers of its parent again, its components name the parent glyphs, and compiling the opened font gives the same feature variations."
 observe = [
   "In F2 (special layers), export the variable font with no Feature for Feature Variations parameter and read GSUB: note the feature that holds the `dollar` swap (rvrn or rlig).",
 ]
@@ -1164,7 +1169,7 @@ id = "edit.keepLayerSelectionInSync"
 label = "Keep Layer Selection in Sync"
 menu = ["Edit"]
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{on?: bool}"
 area = "interpolation"
 milestone = "M9"
@@ -1401,14 +1406,14 @@ id = "hoi.selectAxis"
 label = "HOI Axis"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{axis: tag}"
 area = "interpolation"
 milestone = "M9"
 summary = "The pop-up button at the bottom right of the window while the HOI tool is active: picks the axis along which neighbouring layers are found and curves are edited."
 ref = "Interpolation › Higher-Order Interpolation › Node Visualization"
 status = "handbook"
-notes = "Built in M9.31 (crates/ui/src/canvas/hoi): a shell command and the pop-up at the right end of the status bar (crates/ui/src/panels/edit_bar.rs), shown while the tool is the current one. The first axis is edited until one is chosen; choosing one drops the picked knobs."
+notes = "Built in M9.31 (crates/ui/src/canvas/hoi): a shell command and the pop-up at the right end of the status bar (crates/ui/src/panels/edit_bar.rs), shown while the tool is the current one. The first axis is edited until one is chosen; choosing one drops the picked knobs. The command and the chosen axis are the engine's (`cmd/hint_view.rs`), reported by `view.getDisplayOptions` under `hoiAxis`; the headless tools follow it and the window keeps its own copy."
 guesses = [
   "The first axis of the font is the one shown until another is chosen; settle by choosing the tool in a two-axis font of the reference app.",
 ]
@@ -1641,6 +1646,7 @@ notes = "Checked in the M9 planning pass: a `.glyphs` file stores the parameter 
 guesses = [
   "A mapping read from a file whose internal values neither rise nor fall throughout is ignored (identity) and reported as a warning; settle by giving the reference app such a mapping and exporting.",
   "The mapping editor accepts internal values that fall throughout as the external values rise (an axis whose internal coordinate shrinks as the user value grows), and refuses a map that rises in one part and falls in another; settle by entering a falling map in the reference app's Axis Mappings dialog.",
+  "Beyond the ends of a falling map (300 to 100, 700 to 50) internal values rise one for one with the external ones, as fontTools' piecewiseLinearMap has it, so external 800 is internal 150, on the side of the light end. The export, the designspace's problems and the audit warn that the map falls; settle by exporting an instance beyond the ends of a falling map from the reference app.",
 ]
 
 [[behavior]]
@@ -2184,6 +2190,37 @@ ref = "Interpolation › Variable Font Options › Axis Mappings"
 status = "inferred"
 guesses = [
   "OK keeps all edits made while the dialog was open as one undo step and Cancel restores the font as it was; one undo step is our choice, and undoing after OK in the reference app would settle it.",
+]
+
+[[command]]
+id = "font.statLabels.list"
+label = "List STAT Location Labels"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: the names for combinations of axis values, each with its location in user values, the elidable and older-sibling flags and its translations. Written as STAT axis value format 4 and as a designspace's labels."
+ref = "fontTools designspaceLib location labels, varLib.stat"
+status = "inferred"
+own = true
+
+[[command]]
+id = "font.statLabels.set"
+label = "Set STAT Location Label"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name, newName?, location?: {tag: value}, elidable?: bool, olderSibling?: bool, names?: {language: name}, remove?: bool}"
+area = "interpolation"
+milestone = "M9"
+summary = "Adds, changes, renames or removes a name for a combination of axis values. A location lists user values inside each axis's range; an axis left out sits at its default. Removing an axis takes the labels that sit away from its default with it, and a new tag replaces the old one in every label."
+ref = "fontTools designspaceLib location labels, varLib.stat"
+status = "inferred"
+own = true
+guesses = [
+  "The reference app has no list of names for combinations of axis values, so a .glyphs file keeps them in the org.glyphcraft.locationLabels user data key; saving a variable font in the reference app and reading its STAT settles whether it makes any.",
 ]
 
 [[panel]]

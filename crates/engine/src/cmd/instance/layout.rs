@@ -131,15 +131,15 @@ pub(in crate::cmd) fn read_designspace(input: &Path) -> Result<Font> {
         )));
     }
     let (text, stubs) = stubbed(input)?;
-    Ok(glyphcraft_io_ufo::designspace::read_sources(&text, &stubs)?)
+    glyphcraft_io_ufo::designspace::read_sources(&text, &stubs).map_err(|e| EngineError::from(e).reading())
 }
 
 /// The text of the designspace at `input`, and an empty UFO for each one it names.
 fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, glyphcraft_io_ufo::Files>)> {
     let read = file_io::read_input(input)?;
-    let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", input.display())))?;
+    let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", input.display())))?;
     let mut stubs = BTreeMap::new();
-    for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text)? {
+    for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::from(e).reading())? {
         stubs.insert(rel, stub_ufo());
     }
     Ok((text, stubs))
@@ -147,8 +147,15 @@ fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, glyphcraft_io_ufo::
 
 /// The compiled master of every source of `ds`, a designspace of the font [`read_designspace`]
 /// read from `input`, found as the module notes say. A source that is a layer of a UFO has a
-/// master of its own, named `{stem}-{layer}` as fontmake names it.
-pub(in crate::cmd) fn designspace_masters(p: &Params<'_>, input: &Path, font: &Font, ds: &Designspace, finder: &str) -> Result<Vec<Master>> {
+/// master of its own, named `{stem}-{layer}` as fontmake names it. With the masters, the files
+/// they were read from.
+pub(in crate::cmd) fn designspace_masters(
+    p: &Params<'_>,
+    input: &Path,
+    font: &Font,
+    ds: &Designspace,
+    finder: &str,
+) -> Result<(Vec<Master>, Vec<PathBuf>)> {
     if ds.masters().len() > MAX_MASTERS {
         return Err(EngineError::Unsupported(format!("merging more than {MAX_MASTERS} masters")));
     }
@@ -156,6 +163,7 @@ pub(in crate::cmd) fn designspace_masters(p: &Params<'_>, input: &Path, font: &F
     infos.sort_by_key(|m| m.index);
     let dir = source_dir(input);
     let mut out = Vec::with_capacity(infos.len());
+    let mut paths = Vec::with_capacity(infos.len());
     for info in infos {
         let master = font.masters.get(info.index).ok_or_else(|| p.bad(format!("source `{}` is missing", info.name)))?;
         let text = |key: &str| master.extra.get(Family::Designspace, key).and_then(|v| v.as_str());
@@ -170,13 +178,14 @@ pub(in crate::cmd) fn designspace_masters(p: &Params<'_>, input: &Path, font: &F
                 PathBuf::from(format!("{stem}-{layer}{ext}"))
             }
         };
-        let compiled = open_master(p, &dir.join(file), finder, dir)?;
+        let (compiled, path) = open_master(p, &dir.join(file), finder, dir)?;
+        paths.push(path);
         // An end of an axis read through its map can miss 1 by a rounding error.
         let snap = |v: f64| if (v.abs() - 1.0).abs() < 1.0e-9 { v.signum() } else { v };
         let location = ds.to_normalized(&info.location).map_err(|e| p.bad(e.to_string()))?.0.into_iter().map(snap).collect();
         out.push(Master { name: master.id.clone(), font: compiled, location });
     }
-    Ok(out)
+    Ok((out, paths))
 }
 
 /// The compiled masters of a source, in its masters' order, with the model that weighs them.
@@ -203,7 +212,7 @@ impl CompiledMasters {
         let mut locations = Vec::with_capacity(infos.len());
         for info in &infos {
             let file = files.get(info.index).ok_or_else(|| p.bad(format!("source `{}` is missing", info.name)))?;
-            masters.push(open_master(p, &dir.join(file), finder, dir)?);
+            masters.push(open_master(p, &dir.join(file), finder, dir)?.0);
             locations.push(ds.to_normalized(&info.location).map_err(|e| p.bad(e.to_string()))?.0);
         }
         let model = VariationModel::new(&locations, false).map_err(|e| p.bad(format!("the masters' locations: {e}")))?;
@@ -476,23 +485,25 @@ fn read_source(input: &Path) -> Result<Font> {
 }
 
 /// The compiled master of the source at `source`: the file itself when it is a font or TTX
-/// file, else the file `finder` names for it (fontTools' `_open_font`).
-fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Result<SfntFont> {
+/// file, else the file `finder` names for it (fontTools' `_open_font`); with the file it came from.
+fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Result<(SfntFont, PathBuf)> {
     let as_font = |path: &Path| -> Result<Option<SfntFont>> {
         // Checked before the file is looked at, so that the answer does not tell whether a file
         // outside the read root exists.
-        crate::file_access::check_read(path).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+        crate::file_access::check_read(path).map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))?;
         if !path.is_file() {
             return Ok(None);
         }
         let read = file_io::read_input(path)?;
         match read.kind {
             InputKind::Ttx => {
-                let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))?;
+                let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))?;
                 let empty = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
-                Ok(Some(glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default())?))
+                glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default())
+                    .map(Some)
+                    .map_err(file_io::input_error)
             }
-            k if k.is_font() => Ok(Some(glyphcraft_tables::read(&read.bytes, 0)?)),
+            k if k.is_font() => Ok(Some(crate::cmd::file_io::input_font(&read.bytes, 0)?)),
             _ => Ok(None),
         }
     };
@@ -500,12 +511,14 @@ fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Resul
     if crate::file_access::check_read(source).is_ok()
         && let Some(font) = as_font(source)?
     {
-        return Ok(font);
+        return Ok((font, source.to_path_buf()));
     }
     let found = find(finder, source).map_err(|e| p.bad(e))?;
     let found = if found.is_absolute() { found } else { dir.join(found) };
-    as_font(&found)?
-        .ok_or_else(|| EngineError::Io(format!("the compiled master of {} is not at {} (a font or TTX file)", source.display(), found.display())))
+    match as_font(&found)? {
+        Some(font) => Ok((font, found)),
+        None => Err(EngineError::Input(format!("the compiled master of {} is not at {} (a font or TTX file)", source.display(), found.display()))),
+    }
 }
 
 /// fontTools' `MasterFinder`: `pattern` with `{fullname}` (the source's absolute path),

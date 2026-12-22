@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use super::collection::resolved;
+use super::common::{COMPONENT_LOCKED, components_by_lock, locked_component, skip_locked};
 use super::file_io::{self, InputKind, OutputRequest};
+use super::glyph_selector::{Lists, Roster, Rules};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -33,7 +36,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Remove Overlaps (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, layer?: string (UFO sources), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs; `minArea` is refused → {input, output, kind, changed: [names], failed: [{glyph, reason}]}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, layer?: string (UFO sources), timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs; `minArea` is refused. In a source a locked glyph stays as it is and is listed in `skipped`, for every command of this kind → {input, output, kind, changed: [names], skipped?: [{glyph, reason}] (a source), failed: [{glyph, reason}]}",
             always,
             remove_overlaps
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -42,7 +45,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Correct Contour Direction (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], flavour?: \"postscript\" | \"truetype\" | \"reverse\" (default the input's convention: truetype for a TrueType font, postscript for a CFF font or a source), layer?: string (UFO sources), ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.correctPathDirection on every selected glyph, the TrueType convention reversing the result; reverse only reverses every contour; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, failed}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, flavour?: \"postscript\" | \"truetype\" | \"reverse\" (default the input's convention: truetype for a TrueType font, postscript for a CFF font or a source), layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.correctPathDirection on every selected glyph, the TrueType convention reversing the result; reverse only reverses every contour; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, skipped?, failed}",
             always,
             correct_direction
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -51,7 +54,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Add Extremes (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], minSegment?: units (skip an extreme closer than this to a point; 0: add every extreme; absent: the rule of path.addExtremes), layer?: string (UFO sources: the layer read, a name, default or processed), ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.addExtremes on every selected glyph; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, failed, pointsAdded: {glyph: count}}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, minSegment?: units (skip an extreme closer than this to a point; 0: add every extreme; absent: the rule of path.addExtremes), layer?: string (UFO sources: the layer read, a name, default or processed), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. path.addExtremes on every selected glyph; in a CFF font a changed glyph loses its hints → {input, output, kind, changed, skipped?, failed, pointsAdded: {glyph: count}}",
             always,
             add_extremes
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -60,7 +63,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Round Coordinates (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], grid?: units (default 1, at most 1000), tolerance?: units (round only values this close to the grid), layer?: string (UFO sources), ignoreErrors?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: point coordinates, component offsets and advance widths to the grid. A CFF font: point coordinates; widths stay. A source: path.roundCoordinatesForAllMasters with the grid; with tolerance, the near values of every layer (points, offsets, anchors) → {input, output, kind, changed, failed, valuesChanged}",
+            "{input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, grid?: units (default 1, at most 1000), tolerance?: units (round only values this close to the grid), layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: point coordinates, component offsets and advance widths to the grid. A CFF font: point coordinates; widths stay. A source: path.roundCoordinatesForAllMasters with the grid; with tolerance, the near values of every layer (points, offsets, anchors) → {input, output, kind, changed, skipped?, failed, valuesChanged}",
             always,
             round_coordinates
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -69,7 +72,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Decompose Components (Whole Font)",
             [],
             None,
-            "{inputs: [path] | input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], nestedOnly?: bool, transformedOnly?: bool, layer?: string (UFO sources), ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: every selected composite becomes contours without instructions; nestedOnly flattens components of components instead; transformedOnly decomposes only glyphs with a scaled, rotated or slanted component. A source: glyph.decomposeGlyphForAllMasters, with transformedOnly on the glyphs with a scaled, rotated or slanted component; nestedOnly: component.decompose on the components that are composites themselves. A folder that is not a source stands for the TrueType fonts in it → {results: [{input, output, kind, changed, failed}]}",
+            "{inputs: [path] | input: path, face?: int, glyphs?: selector, excludeGlyphs?: selector, nestedOnly?: bool, transformedOnly?: bool, layer?: string (UFO sources), ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: every selected composite becomes contours without instructions; nestedOnly flattens components of components instead; transformedOnly decomposes only glyphs with a scaled, rotated or slanted component. A source: glyph.decomposeGlyphForAllMasters, with transformedOnly on the glyphs with a scaled, rotated or slanted component; nestedOnly: component.decompose on the components that are composites themselves. In a source a locked component stays as it is and is listed in `skipped` with its layer and its index in the result. A folder that is not a source stands for the TrueType fonts in it → {results: [{input, output, kind, changed, skipped?: [{glyph, layer?, component?: index, reason}], failed}]}",
             always,
             decompose
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -84,7 +87,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Convert Curve Type",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (the masters convert together: a source's masters always do, and several `inputs` are then single-master sources taken as the masters of one design and each written on its own), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph fails the call unless ignoreErrors, which lists it in `failed`. Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units}]}",
+            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (several `inputs` are single-master sources taken as the masters of one design, converted together and each written on its own; a glyph whose masters do not have the same contours and nodes fails the call. The masters of one source convert together without it too, and there such a glyph is converted master by master), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: selector, excludeGlyphs?: selector, ignoreErrors?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph stays as it is and is listed in `skipped`, in every input when it is locked in one of several that are converted together. With ignoreErrors glyphs that cannot be done stay as they are, in `failed`. A UFO converted whole says so in its lib, as cu2qu writes it, and is only copied the next time (`alreadyConverted`). Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], skipped?: [{glyph, reason}] (a source), failed: [{glyph, reason}], segments, maxError: units, alreadyConverted?: true}]}",
             always,
             convert_curves
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -93,7 +96,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Componentize Glyphs",
             [],
             None,
-            "{font: path, reference?: path (a source; default the first .ufo in the font's folder), goadb?: path (source names to the font's names; default the source's production names, else a GlyphOrderAndAliasDB beside the source or up to 3 folders above), detect?: bool (find glyphs made of other glyphs moved by whole units instead), allowTransforms?: bool (reference only: also scaled, rotated or flipped components), face?: int, glyphs?: [names], excludeGlyphs?: [names], output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: each glyph the reference builds only from components (only shifted, unless allowTransforms) becomes that composite when the components give its contours; the first component supplies the metrics when the advances agree; the composite has no instructions. Without output the result goes beside the input, named with .components before the extension → {input, output, kind, changed: [names], skipped: [{glyph, reason}], reference?: path}",
+            "{font: path, reference?: path (a source; default the first .ufo in the font's folder), goadb?: path (source names to the font's names; default the source's production names, else a GlyphOrderAndAliasDB beside the source or up to 3 folders above; only its two name columns are read, and a line without two names or with a name given before is left out with a warning), detect?: bool (find glyphs made of other glyphs moved by whole units instead), allowTransforms?: bool (reference only: also scaled, rotated or flipped components), face?: int, glyphs?: selector, excludeGlyphs?: selector, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: each glyph the reference builds only from components (only shifted, unless allowTransforms) becomes that composite when the components give its contours; the first component supplies the metrics when the advances agree; the composite has no instructions. Without output the result goes beside the input, named with .components before the extension → {input, output, kind, changed: [names], skipped: [{glyph, reason}], reference?: path, warnings?: [text]}",
             always,
             componentize
         ).files(const { &[FileParam::read("font"), FileParam::read("reference"), FileParam::read("goadb"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -226,10 +229,10 @@ fn is_source_folder(path: &Path) -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn fonts_in(p: &Params, folder: &Path) -> Result<Vec<PathBuf>> {
-    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Io(format!("cannot list {}: {e}", folder.display())))?;
+    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
     let mut fonts = Vec::new();
     for entry in entries {
-        let path = entry.map_err(|e| EngineError::Io(format!("cannot list {}: {e}", folder.display())))?.path();
+        let path = entry.map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?.path();
         if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf")) && path.is_file() {
             if fonts.len() >= MAX_INPUTS {
                 return Err(p.bad(format!("more than {MAX_INPUTS} fonts in {}", folder.display())));
@@ -255,22 +258,37 @@ fn common_options(p: &Params, action: OutlineAction) -> Result<OutlineOptions> {
         return Err(EngineError::Unsupported("`writeLayer`: whole-font outline commands write the default layer".into()));
     }
     let mut o = OutlineOptions::new(action);
-    o.glyphs = names(p, "glyphs")?;
-    o.exclude_glyphs = names(p, "excludeGlyphs")?;
     o.ignore_errors = p.bool_or("ignoreErrors", false)?;
     Ok(o)
 }
 
-/// A glyph list: an array of names or one comma-separated string.
-fn names(p: &Params, key: &str) -> Result<Vec<String>> {
-    if let Some(Value::String(s)) = p.get(key) {
-        return Ok(s.split(',').map(str::trim).filter(|n| !n.is_empty()).map(str::to_string).collect());
+/// The names of the glyphs of `roster` that `glyphs` and `excludeGlyphs` pick, in glyph order;
+/// `None` when neither names anything, for every glyph.
+fn chosen(p: &Params, lists: &Lists<'_>, roster: &Roster) -> Result<Option<Vec<String>>> {
+    Ok(lists.choose(p, roster, Rules::REFUSE, |_| false)?.map(|picked| roster.names_of(&picked.glyphs)))
+}
+
+/// The same for a source, every glyph named.
+fn chosen_in_source(p: &Params, font: &glyphcraft_model::Font) -> Result<Vec<String>> {
+    let lists = Lists::read(p)?.without_empty();
+    let roster = Roster::of_source(font, &lists.all()).map_err(|e| p.bad(e))?;
+    Ok(chosen(p, &lists, &roster)?.unwrap_or_else(|| font.glyphs.iter().map(|g| g.name.clone()).collect()))
+}
+
+/// The same for a compiled font, as the glyph lists of the font tools: names to work on, where an
+/// empty list is every glyph, and names to leave out.
+fn chosen_in_font(p: &Params, font: &glyphcraft_tables::SfntFont) -> Result<(Vec<String>, Vec<String>)> {
+    let lists = Lists::read(p)?.without_empty();
+    if lists.is_none() {
+        return Ok((Vec::new(), Vec::new()));
     }
-    let list = p.opt_strings(key)?.unwrap_or_default();
-    if list.len() > glyphcraft_tables::limits::MAX_GLYPHS {
-        return Err(p.bad(format!("`{key}` names more than {} glyphs", glyphcraft_tables::limits::MAX_GLYPHS)));
-    }
-    Ok(list.into_iter().map(str::to_string).collect())
+    let names = outlines::selection_names(font)?;
+    let roster = Roster::of_sfnt(names.clone(), font, &lists.all())?;
+    Ok(match chosen(p, &lists, &roster)? {
+        None => (Vec::new(), Vec::new()),
+        Some(picked) if picked.is_empty() => (Vec::new(), names),
+        Some(picked) => (picked, Vec::new()),
+    })
 }
 
 fn run_one(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Value> {
@@ -318,8 +336,10 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
             if p.get("layer").is_some() {
                 return Err(p.bad(format!("`layer` applies to UFO sources; {} is a compiled font", input.display())));
             }
-            let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
-            let report = outlines::repair_report(&font, o)?;
+            let font = file_io::input_font(&read.bytes, face.unwrap_or(0))?;
+            let (glyphs, exclude_glyphs) = chosen_in_font(p, &font)?;
+            let mut report = outlines::repair_report(&font, &OutlineOptions { glyphs, exclude_glyphs, ..o.clone() })?;
+            Stamp::from_params(p)?.apply(&font, &mut report.result.font);
             // A WOFF or WOFF2 input comes out as a plain font, unless it is written in place.
             let extension = file_io::plain_extension(read.kind, font.is_cff());
             let output = file_io::output_path(input, &request, "", extension)?;
@@ -375,7 +395,7 @@ fn transformed(c: &glyphcraft_model::Component) -> bool {
 
 /// `tolerance` on a source: points, component offsets and anchors of every layer that are within
 /// it of the grid move onto it; the rest stay. Advance widths stay, as when every value rounds.
-fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, failed: &mut Vec<Value>) -> Result<()> {
+fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions) -> Result<()> {
     use glyphcraft_model::{Shape, Transform};
     let (grid, tolerance) = (o.grid, o.tolerance.unwrap_or(0.0));
     let r = |v: &mut f64| {
@@ -386,10 +406,6 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, fail
     };
     session.edit("Round Coordinates", |font| {
         for name in glyphs {
-            if font.glyph(name).is_some_and(|g| g.info.locked) {
-                failed.push(json!({"glyph": name, "reason": "the glyph is locked"}));
-                continue;
-            }
             let mut glyph = font.glyph_mut(name)?;
             for layer in &mut glyph.layers {
                 for shape in &mut layer.shapes {
@@ -425,8 +441,8 @@ fn round_near(session: &mut Session, glyphs: &[String], o: &OutlineOptions, fail
 
 /// `nestedOnly` on a source: on every master layer, a component whose own layer is made only of
 /// components is replaced by them (`component.decompose`), until every composite refers to glyphs
-/// that draw something of their own.
-fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Value>) -> Result<()> {
+/// that draw something of their own. A locked component stays and is listed in `skipped`.
+fn flatten_nested(session: &mut Session, glyphs: &[String], skipped: &mut Vec<Value>, failed: &mut Vec<Value>) -> Result<()> {
     use glyphcraft_model::{Font, Shape};
     let composite = |font: &Font, name: &str, master: &str| {
         font.glyph(name)
@@ -440,14 +456,12 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Val
             loop {
                 let font = session.font()?;
                 let Some(layer) = font.glyph(name).and_then(|g| g.layer(master)) else { break };
-                let nested: Vec<usize> = layer
-                    .shapes
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, s)| matches!(s, Shape::Component(c) if composite(font, &c.glyph, master)))
-                    .map(|(i, _)| i)
-                    .collect();
+                let is_nested = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if composite(font, &c.glyph, master));
+                let (mut nested, mut held) = components_by_lock(layer);
+                nested.retain(is_nested);
                 if nested.is_empty() {
+                    held.retain(is_nested);
+                    skipped.extend(held.into_iter().map(|i| locked_component(name, master, i)));
                     break;
                 }
                 depth += 1;
@@ -465,12 +479,17 @@ fn flatten_nested(session: &mut Session, glyphs: &[String], failed: &mut Vec<Val
     Ok(())
 }
 
+/// Whether an entry of `skipped` is a locked component left in place, which is no failure.
+fn is_locked_component(entry: &Value) -> bool {
+    entry.get("reason").and_then(Value::as_str) == Some(COMPONENT_LOCKED)
+}
+
 /// Adds a document command's `skipped` entries to `failed`, each once: two commands on the same
-/// glyphs skip a locked one twice.
+/// glyphs may leave out the same one. Locked components are not among them ([`is_locked_component`]).
 fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
     let Some(skipped) = result.get("skipped").and_then(Value::as_array) else { return };
     let mut seen: std::collections::HashSet<String> = failed.iter().map(Value::to_string).collect();
-    for s in skipped {
+    for s in skipped.iter().filter(|s| !is_locked_component(s)) {
         let entry = json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)});
         if seen.insert(entry.to_string()) {
             failed.push(entry);
@@ -478,7 +497,8 @@ fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
     }
 }
 
-/// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given.
+/// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given. Locked glyphs are not
+/// among `failed`: they are left out before the commands run and listed under `skipped`, as locked components are.
 fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
     if failed.is_empty() || ignore {
         return Ok(());
@@ -491,6 +511,7 @@ fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
 /// result for writing.
 fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputRequest, face: Option<u32>) -> Result<Done> {
     use crate::io::SaveFormat;
+    Stamp::refuse(p, "a source")?;
     if p.get("minArea").is_some() {
         return Err(EngineError::Unsupported("`minArea` on a source".into()));
     }
@@ -499,21 +520,19 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     if let Some(name) = p.opt_str("layer")? {
-        font = super::file::with_layer(p, font, name)?;
+        font = super::file::with_layer(p, font, name, &mut Vec::new())?;
     }
     let output = file_io::output_path(input, &request, "", None)?;
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
-    let mut glyphs: Vec<String> = if o.glyphs.is_empty() { font.glyphs.iter().map(|g| g.name.clone()).collect() } else { o.glyphs.clone() };
-    for name in &glyphs {
-        if font.glyph(name).is_none() {
-            return Err(p.bad(format!("the font has no glyph named `{name}`")));
-        }
-    }
-    glyphs.retain(|g| !o.exclude_glyphs.contains(g));
+    let mut glyphs = chosen_in_source(p, &font)?;
+    let mut skipped = skip_locked(&font, &mut glyphs);
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
+    if o.action == OutlineAction::RemoveOverlaps && o.min_area != OutlineOptions::new(o.action).min_area {
+        return Err(p.bad(format!("`minArea` applies to compiled fonts; {} is a source, whose merged contours all stay", input.display())));
+    }
     if o.action == OutlineAction::Round && !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
         return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
     }
@@ -574,6 +593,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             steps.push(("glyph.decomposeGlyphForAllMasters", json!({"glyphs": composites})));
         }
     }
+    let font = super::shared::with_stated_positions(font);
     let before = font.clone();
     let mut session = Session::new();
     session.push_document(font, None);
@@ -583,20 +603,23 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         if names_empty {
             continue;
         }
-        add_skipped(&mut failed, &session.execute(id, params)?);
+        let result = session.execute(id, params)?;
+        add_skipped(&mut failed, &result);
+        let left = result.get("skipped").and_then(Value::as_array).into_iter().flatten();
+        skipped.extend(left.filter(|entry| is_locked_component(entry)).cloned());
     }
     if o.action == OutlineAction::Round && o.tolerance.is_some() {
-        round_near(&mut session, &glyphs, o, &mut failed)?;
+        round_near(&mut session, &glyphs, o)?;
     }
     if o.action == OutlineAction::Decompose && o.nested_only {
-        flatten_nested(&mut session, &glyphs, &mut failed)?;
+        flatten_nested(&mut session, &glyphs, &mut skipped, &mut failed)?;
     }
     refuse_failed(p, &failed, o.ignore_errors)?;
     let mut after = session.font()?.clone();
     std::sync::Arc::make_mut(&mut after.info).settings = settings;
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
-    let summary = json!({"kind": "source", "changed": changed, "failed": failed});
+    let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
 }
 
@@ -607,6 +630,11 @@ const DEFAULT_MAX_ERROR_EM: f64 = 0.001;
 /// Folders above a reference source searched for a GOADB (ttfcomponentizer's three).
 #[cfg(not(target_arch = "wasm32"))]
 const GOADB_LEVELS_UP: usize = 3;
+/// The UFO `lib` key where cu2qu keeps the curves it left, `quadratic` or `mixed`. cu2qu and the
+/// compilers that call it do not convert such a UFO again, nor reverse its contours a second time.
+const CURVE_TYPE_KEY: &str = "com.github.googlei18n.cu2qu.curve_type";
+/// Most glyph names an error lists.
+const MAX_LISTED: usize = 20;
 
 /// What `outlines.convertCurves` asks for, read once for every input.
 struct CurveRequest {
@@ -615,8 +643,10 @@ struct CurveRequest {
     mixed: bool,
     all_cubic: bool,
     keep_direction: bool,
-    glyphs: Vec<String>,
-    exclude_glyphs: Vec<String>,
+    /// The masters must match: a glyph whose masters have different contours is an error.
+    interpolatable: bool,
+    /// No glyph list narrows the conversion.
+    whole: bool,
     ignore_errors: bool,
 }
 
@@ -637,8 +667,8 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
         mixed: p.bool_or("mixed", false)?,
         all_cubic: p.bool_or("allCubic", false)?,
         keep_direction: p.bool_or("keepDirection", false)?,
-        glyphs: names(&p, "glyphs")?,
-        exclude_glyphs: names(&p, "excludeGlyphs")?,
+        interpolatable: p.bool_or("interpolatable", false)?,
+        whole: Lists::read(&p)?.without_empty().is_none(),
         ignore_errors: p.bool_or("ignoreErrors", false)?,
     };
     if r.mixed && to_cubic {
@@ -647,7 +677,6 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
     if r.all_cubic && !to_cubic {
         return Err(p.bad("`allCubic` belongs to the conversion to cubic curves"));
     }
-    let interpolatable = p.bool_or("interpolatable", false)?;
     let inputs: Vec<&str> = match (p.opt_strings("inputs")?, p.opt_str("input")?) {
         (Some(_), Some(_)) => return Err(p.bad("give `inputs` or `input`, not both")),
         (Some(list), None) => list,
@@ -660,7 +689,7 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
     if inputs.len() > 1 && p.get("output").is_some() {
         return Err(p.bad("`output` names one file: give `outputDir` or `inPlace` for several inputs"));
     }
-    let done = if interpolatable && inputs.len() > 1 {
+    let done = if r.interpolatable && inputs.len() > 1 {
         prepare_curves_masters(&p, &inputs, &r)?
     } else {
         inputs.iter().map(|input| prepare_curves(&p, Path::new(input), &r)).collect::<Result<Vec<_>>>()?
@@ -698,10 +727,10 @@ fn check_targets(p: &Params, inputs: &[&str], done: &[Done]) -> Result<()> {
 
 /// A compiled font's units per em, as `head` gives them.
 fn units_per_em(font: &glyphcraft_tables::sfnt::SfntFont) -> Result<f64> {
-    let head = font.get(*b"head").ok_or_else(|| EngineError::Io("the font has no head table".into()))?;
+    let head = font.get(*b"head").ok_or_else(|| EngineError::Input("the font has no head table".into()))?;
     let upm = head.get(18..20).map(|b| u16::from_be_bytes([b.first().copied().unwrap_or(0), b.get(1).copied().unwrap_or(0)])).unwrap_or(0);
     if !(16..=16_384).contains(&upm) {
-        return Err(EngineError::Io(format!("the font's units per em ({upm}) are outside 16 to 16384")));
+        return Err(EngineError::Input(format!("the font's units per em ({upm}) are outside 16 to 16384")));
     }
     Ok(f64::from(upm))
 }
@@ -721,16 +750,16 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
             if p.get("layer").is_some() {
                 return Err(p.bad(format!("`layer` applies to UFO sources; {} is a compiled font", input.display())));
             }
-            let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
+            let font = file_io::input_font(&read.bytes, face.unwrap_or(0))?;
             let max_error = r.max_error_em * units_per_em(&font)?;
             let target = if r.to_cubic { CurveTarget::Cubic { max_error } } else { CurveTarget::Quadratic { max_error, reverse_direction: false } };
             let mut o = CurveOptions::new(target);
             o.all_cubic = r.all_cubic;
             o.mixed = r.mixed;
-            o.glyphs = r.glyphs.clone();
-            o.exclude_glyphs = r.exclude_glyphs.clone();
+            (o.glyphs, o.exclude_glyphs) = chosen_in_font(p, &font)?;
             o.ignore_errors = r.ignore_errors;
-            let report = curves::convert_curves_report(&font, &o)?;
+            let mut report = curves::convert_curves_report(&font, &o)?;
+            Stamp::from_params(p)?.apply(&font, &mut report.result.font);
             let extension = match read.kind {
                 InputKind::Woff | InputKind::Woff2 | InputKind::Collection => Some("ttf"),
                 _ => None,
@@ -751,32 +780,94 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 /// converted together, new points not rounded.
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
+    Stamp::refuse(p, "a source")?;
     let (mut font, _) = crate::io::open(input, face)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
     if let Some(name) = p.opt_str("layer")? {
-        font = super::file::with_layer(p, font, name)?;
+        font = super::file::with_layer(p, font, name, &mut Vec::new())?;
     }
     let output = file_io::output_path(input, &request, suffix, None)?;
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
-    let mut glyphs: Vec<String> = if r.glyphs.is_empty() { font.glyphs.iter().map(|g| g.name.clone()).collect() } else { r.glyphs.clone() };
-    for name in &glyphs {
-        if font.glyph(name).is_none() {
-            return Err(p.bad(format!("the font has no glyph named `{name}`")));
-        }
-    }
-    glyphs.retain(|g| !r.exclude_glyphs.contains(g));
+    let mut glyphs = chosen_in_source(p, &font)?;
     let max_error = r.max_error_em * f64::from(font.units_per_em);
+    if !r.to_cubic && converted_before(font.masters.iter()) {
+        let output_source = Some((font, format.name()));
+        return Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source, summary: unchanged(max_error) });
+    }
+    let skipped = skip_locked(&font, &mut glyphs);
+    let unmatched = if r.interpolatable { leave_unmatched(p, &font, &mut glyphs, r)? } else { Vec::new() };
     let before = font.clone();
-    let (after, segments, failed) = convert_font(font, &glyphs, r)?;
+    let (mut after, segments, mut failed) = convert_font(font, &glyphs, r)?;
     refuse_failed(p, &failed, r.ignore_errors)?;
+    failed.extend(unmatched);
+    mark_curves(&mut after, format, r, failed.is_empty() && skipped.is_empty());
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
-    let summary = json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error});
+    let summary = json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed, "segments": segments, "maxError": max_error});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
+}
+
+/// Do the UFOs these masters come from all say that their curves are quadratic already, or all that
+/// they are mixed? cu2qu copies such sources as they are.
+fn converted_before<'a>(masters: impl Iterator<Item = &'a glyphcraft_model::Master>) -> bool {
+    let mut kinds = masters.map(|m| m.user_data.get(CURVE_TYPE_KEY).and_then(|v| v.as_str()));
+    let first = kinds.next().flatten();
+    matches!(first, Some("quadratic" | "mixed")) && kinds.all(|kind| kind == first)
+}
+
+/// The result for a source that was converted before.
+fn unchanged(max_error: f64) -> Value {
+    json!({"kind": "source", "changed": [], "failed": [], "segments": 0, "maxError": max_error, "alreadyConverted": true})
+}
+
+/// Takes the glyphs whose masters cannot be converted together out of `glyphs` and returns them
+/// with the reason; an error that names them unless the call ignores errors.
+fn leave_unmatched(p: &Params, font: &glyphcraft_model::Font, glyphs: &mut Vec<String>, r: &CurveRequest) -> Result<Vec<Value>> {
+    if r.to_cubic {
+        // An exact conversion, which needs no other master.
+        return Ok(Vec::new());
+    }
+    let matches = |name: &String| {
+        font.glyph(name).is_none_or(|g| super::pathops::convert_together(&g.layers.iter().filter(|l| l.is_master_layer()).collect::<Vec<_>>()))
+    };
+    let (kept, unmatched): (Vec<String>, Vec<String>) = std::mem::take(glyphs).into_iter().partition(matches);
+    *glyphs = kept;
+    if !unmatched.is_empty() && !r.ignore_errors {
+        let listed: Vec<&str> = unmatched.iter().take(MAX_LISTED).map(String::as_str).collect();
+        let more = if unmatched.len() > MAX_LISTED { format!(" and {} more", unmatched.len() - MAX_LISTED) } else { String::new() };
+        return Err(p.bad(format!(
+            "the masters of {}{more} do not have the same contours and nodes, so their curves cannot be converted together; pass ignoreErrors to leave these glyphs as they are",
+            listed.join(", ")
+        )));
+    }
+    Ok(unmatched.iter().map(|name| json!({"glyph": name, "reason": "its masters do not have the same contours and nodes"})).collect())
+}
+
+/// Records in the masters of a converted font saved as UFO which curves it has now
+/// ([`CURVE_TYPE_KEY`]), when every glyph was converted: `complete` says none failed or was
+/// skipped. A conversion to cubic takes the record away in any format.
+fn mark_curves(font: &mut glyphcraft_model::Font, format: crate::io::SaveFormat, r: &CurveRequest, complete: bool) {
+    let whole = r.whole && complete;
+    if r.to_cubic {
+        if font.masters.iter().all(|m| m.user_data.get(CURVE_TYPE_KEY).is_none()) {
+            return;
+        }
+        for master in std::sync::Arc::make_mut(&mut font.masters) {
+            let lib = &mut master.user_data.0;
+            if let Some(at) = lib.entries.iter().position(|(k, _)| k.as_str() == CURVE_TYPE_KEY) {
+                lib.remove_at(at);
+            }
+        }
+    } else if whole && format.is_ufo() {
+        let kind = if r.mixed { "mixed" } else { "quadratic" };
+        for master in std::sync::Arc::make_mut(&mut font.masters) {
+            master.user_data.0.insert(CURVE_TYPE_KEY, glyphcraft_model::plist::Value::String(kind.into()));
+        }
+    }
 }
 
 /// The document conversion on `glyphs` of every master of `font`: the converted font, the
@@ -796,7 +887,7 @@ fn convert_font(mut font: glyphcraft_model::Font, glyphs: &[String], r: &CurveRe
         }
     }
     let mut session = Session::new();
-    session.push_document(font, None);
+    session.push_document(super::shared::with_stated_positions(font), None);
     let mut segments = 0u64;
     let mut failed = Vec::new();
     if !glyphs.is_empty() {
@@ -816,29 +907,37 @@ fn convert_font(mut font: glyphcraft_model::Font, glyphs: &[String], r: &CurveRe
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Result<Vec<Done>> {
     use crate::io::SaveFormat;
-    if r.mixed {
-        return Err(EngineError::Unsupported("`mixed` on a source: the editor's conversion makes every curve quadratic".into()));
-    }
     super::master_set::check_count(p, inputs.len())?;
     let mut fonts = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let font = super::master_set::open(input)?;
+        let mut font = super::master_set::open(input)?;
+        if let Some(name) = p.opt_str("layer")? {
+            font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name, &mut Vec::new())?);
+        }
         if font.source.format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
             return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
         }
         fonts.push(((*input).to_string(), font));
     }
     let set = super::master_set::join(p, &fonts)?;
-    let mut glyphs: Vec<String> = if r.glyphs.is_empty() { set.font.glyphs.iter().map(|g| g.name.clone()).collect() } else { r.glyphs.clone() };
-    for name in &glyphs {
-        if set.font.glyph(name).is_none() {
-            return Err(p.bad(format!("no master has a glyph named `{name}`")));
-        }
-    }
-    glyphs.retain(|g| !r.exclude_glyphs.contains(g));
+    let mut glyphs = chosen_in_source(p, &set.font)?;
     let max_error = r.max_error_em * f64::from(set.font.units_per_em);
-    let (converted, segments, failed) = convert_font(set.font, &glyphs, r)?;
+    let skip = !r.to_cubic && converted_before(set.font.masters.iter());
+    // A glyph locked in one of the sources stays in all of them, so that they still match.
+    let mut skipped = Vec::new();
+    if !skip {
+        glyphs.retain(|name| {
+            let held = fonts.iter().any(|(_, font)| font.glyph(name).is_some_and(|g| g.info.locked));
+            if held {
+                skipped.push(super::common::locked_entry(name));
+            }
+            !held
+        });
+    }
+    let unmatched = if skip { Vec::new() } else { leave_unmatched(p, &set.font, &mut glyphs, r)? };
+    let (converted, segments, mut failed) = if skip { (set.font, 0, Vec::new()) } else { convert_font(set.font, &glyphs, r)? };
     refuse_failed(p, &failed, r.ignore_errors)?;
+    failed.extend(unmatched);
     let suffix = if r.to_cubic { ".cubic" } else { ".quadratic" };
     let mut done = Vec::with_capacity(fonts.len());
     for ((input, font), master) in fonts.iter().zip(&set.names) {
@@ -866,7 +965,12 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
             }
             changed.push(name.clone());
         }
-        let summary = json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error});
+        let summary = if skip {
+            unchanged(max_error)
+        } else {
+            mark_curves(&mut out, format, r, failed.is_empty() && skipped.is_empty());
+            json!({"kind": "source", "changed": changed, "skipped": skipped, "failed": failed, "segments": segments, "maxError": max_error})
+        };
         done.push(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((out, format.name())), summary });
     }
     Ok(done)
@@ -899,30 +1003,31 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
         _ => return Err(p.bad(format!("{} is not a TrueType font", input.display()))),
     };
     file_io::check_in_place(&read, &request)?;
-    let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
-    let mut options = ComponentizeOptions {
-        allow_transforms,
-        glyphs: names(&p, "glyphs")?,
-        exclude_glyphs: names(&p, "excludeGlyphs")?,
-        ..ComponentizeOptions::default()
-    };
+    let font = file_io::input_font(&read.bytes, face.unwrap_or(0))?;
+    let (glyphs, exclude_glyphs) = chosen_in_font(&p, &font)?;
+    let mut options = ComponentizeOptions { allow_transforms, glyphs, exclude_glyphs, ..ComponentizeOptions::default() };
     let mut reference_path = None;
+    let mut warnings = Vec::new();
     if !detect {
         let path = match p.opt_str("reference")? {
             Some(path) => PathBuf::from(path),
             None => source_beside(input)?,
         };
         let goadb = p.opt_str("goadb")?.map(Path::new);
-        options.reference = Some(reference_glyphs(&path, goadb)?);
+        options.reference = Some(reference_glyphs(&path, goadb, &mut warnings)?);
         reference_path = Some(path);
     }
-    let report = curves::componentize_report(&font, &options)?;
+    let mut report = curves::componentize_report(&font, &options)?;
+    Stamp::from_params(&p)?.apply(&font, &mut report.result.font);
     let output = file_io::output_path(input, &request, ".components", extension)?;
     let bytes = file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
     let skipped: Vec<Value> = report.skipped.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
     let mut summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "skipped": skipped});
     if let (Some(path), Some(map)) = (&reference_path, summary.as_object_mut()) {
         map.insert("reference".into(), json!(path.display().to_string()));
+        if !warnings.is_empty() {
+            map.insert("warnings".into(), json!(warnings));
+        }
     }
     let done = Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary };
     done.write()
@@ -932,11 +1037,11 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
 #[cfg(not(target_arch = "wasm32"))]
 fn source_beside(font: &Path) -> Result<PathBuf> {
     let folder = font.parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Io(format!("cannot list {}: {e}", folder.display())))?;
+    let entries = std::fs::read_dir(folder).map_err(|e| EngineError::Input(format!("cannot list {}: {e}", folder.display())))?;
     let sources = entries.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ufo")));
     first_by_name(sources, MAX_INPUTS)
-        .map_err(|()| EngineError::Io(format!("more than {MAX_INPUTS} .ufo sources beside {}: give `reference`", font.display())))?
-        .ok_or_else(|| EngineError::Io(format!("no .ufo source beside {}: give `reference`, or `detect` to work without one", font.display())))
+        .map_err(|()| EngineError::Input(format!("more than {MAX_INPUTS} .ufo sources beside {}: give `reference`", font.display())))?
+        .ok_or_else(|| EngineError::Input(format!("no .ufo source beside {}: give `reference`, or `detect` to work without one", font.display())))
 }
 
 /// The least of `paths` by name, whatever order they come in; `Err` when there are more than
@@ -976,13 +1081,18 @@ fn goadb_near(source: &Path) -> Option<PathBuf> {
 }
 
 /// How the reference source builds its composites, by the compiled font's glyph names: the
-/// default master's layer of each glyph that has components.
+/// default master's layer of each glyph that has components. Lines the GOADB is read without are
+/// named in `warnings`.
 #[cfg(not(target_arch = "wasm32"))]
-fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
+fn reference_glyphs(
+    path: &Path,
+    goadb: Option<&Path>,
+    warnings: &mut Vec<String>,
+) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
     use glyphcraft_model::Shape;
     use glyphcraft_tables::curves::{ReferenceComponent, ReferenceGlyph};
     let (font, _) = crate::io::open(path, None)?;
-    let master = font.default_master().map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?.id.clone();
+    let master = font.default_master().map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))?.id.clone();
     // Source names to the font's: an explicit GOADB, else the production names, else a GOADB
     // found near the source.
     let goadb = match goadb {
@@ -993,8 +1103,10 @@ fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collection
     let table = match &goadb {
         Some(g) => {
             let read = file_io::read_input(g)?;
-            let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", g.display())))?;
-            Some(glyphcraft_tables::goadb::parse(&text)?)
+            let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", g.display())))?;
+            let (names, left_out) = glyphcraft_tables::goadb::parse_names(&text)?;
+            warnings.extend(left_out.into_iter().map(|w| format!("{}: {w}", g.display())));
+            Some(names)
         }
         None => None,
     };
@@ -1031,7 +1143,11 @@ fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collection
 }
 
 #[cfg(target_arch = "wasm32")]
-fn reference_glyphs(_: &Path, _: Option<&Path>) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
+fn reference_glyphs(
+    _: &Path,
+    _: Option<&Path>,
+    _: &mut Vec<String>,
+) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
     Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 

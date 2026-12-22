@@ -12,9 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_io_ufo::designspace;
-use glyphcraft_io_ufo::features::{FEATURE_LOSSES, label_record};
-use glyphcraft_io_ufo::kerning::KERNING_LOSSES;
-use glyphcraft_io_ufo::ufo::{GLYPH_LOSSES, LAYER_LOSSES, SHAPE_LOSSES, ufo_layer_name};
+use glyphcraft_io_ufo::ufo::{GLYPHS_LOST, SHAPE_LOSSES, ufo_layer_name};
 use glyphcraft_model::plist::{Array, Dict, Value};
 use glyphcraft_model::{
     Anchor, Axis, AxisLabel, Background, ColorLabel, Family, Font, Glyph, GlyphInfo, Guide, Image, Instance, LangName, Layer, Master, Param, Params,
@@ -252,18 +250,18 @@ fn glyphs_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
         ("the glyphs' production names", |i| format!("{:?}", i.production)),
         ("the glyphs' OpenType categories", |i| format!("{:?}", i.opentype_category)),
         ("travelling: the glyphs' categories, subcategories and scripts", |i| format!("{:?}", (&i.category, &i.sub_category, &i.script))),
-        (GLYPH_LOSSES[0], |i| format!("{:?}", (&i.case, &i.direction))),
+        ("the glyphs' case and writing direction", |i| format!("{:?}", (&i.case, &i.direction))),
         ("travelling: the glyphs' left, right and width metrics keys", |i| metrics_keys(&i.metrics_keys).0),
-        (GLYPH_LOSSES[1], |i| metrics_keys(&i.metrics_keys).1),
-        (GLYPH_LOSSES[2], |i| format!("{:?}", i.tags)),
-        (GLYPH_LOSSES[3], |i| format!("{:?}", i.locked)),
-        (GLYPH_LOSSES[4], |i| format!("{:?}", i.last_change)),
-        (GLYPH_LOSSES[5], |i| format!("{:?}", (&i.sort_name, &i.sort_name_keep))),
-        (GLYPH_LOSSES[6], |i| format!("{:?}", i.parts)),
+        ("the glyphs' top, bottom and vertical metrics keys", |i| metrics_keys(&i.metrics_keys).1),
+        ("the glyphs' tags", |i| format!("{:?}", i.tags)),
+        ("the glyphs' locks", |i| format!("{:?}", i.locked)),
+        ("the glyphs' last-change dates", |i| format!("{:?}", i.last_change)),
+        ("the glyphs' sort names", |i| format!("{:?}", (&i.sort_name, &i.sort_name_keep))),
+        ("the glyphs' smart-glyph properties", |i| format!("{:?}", i.parts)),
         ("travelling: the glyphs' user data", |i| user_data_form(&i.user_data)),
-        (GLYPH_LOSSES[8], |i| i.note.clone()),
+        ("the glyphs' notes", |i| i.note.clone()),
         // An index: the label colours; components: 8-bit ones survive a UFO.
-        (GLYPH_LOSSES[7], |i| format!("{:?}", color_form(&i.color).map(|c| c.0))),
+        ("the glyphs' label colours", |i| format!("{:?}", color_form(&i.color).map(|c| c.0))),
         ("the glyphs' colours, rounded to 8 bits", |i| format!("{:?}", color_form(&i.color).map(|c| c.1))),
         ("the glyphs' colours", |i| format!("{:?}", i.color.is_some())),
     ];
@@ -273,7 +271,7 @@ fn glyphs_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     }
     for g in font.glyphs.iter() {
         let Some(b) = back.glyph(&g.name) else {
-            let what = if g.layers.is_empty() { GLYPH_LOSSES[9] } else { "missing" };
+            let what = if g.layers.is_empty() { GLYPHS_LOST } else { "missing" };
             diffs.push(format!("glyph `{}`: {what}", g.name));
             continue;
         };
@@ -389,7 +387,8 @@ fn image_form(i: &Option<Image>) -> String {
 /// The guides of a layer `width` wide at their places, which is what a UFO holds of a guide
 /// referenced to the right sidebearing.
 fn guides_form(g: &[Guide], width: f64) -> Vec<(f64, f64, f64, String, bool)> {
-    g.iter().map(|g| guide_form(&glyphcraft_engine::model::guide_follow::placed(g, width))).collect()
+    use glyphcraft_engine::model::guide_follow::Holder;
+    g.iter().map(|g| guide_form(&glyphcraft_engine::model::guide_follow::placed(g, Holder::Layer, width))).collect()
 }
 
 fn background_form(b: &Option<Background>, width: f64) -> String {
@@ -442,10 +441,10 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 if let Some(x) = hit {
                     used.push(&x.id);
                     if x.info.name != l.info.name {
-                        diffs.push(format!("{}: {at} {:?} → {:?}", LAYER_LOSSES[0], l.info.name, x.info.name));
+                        diffs.push(format!("{}: {at} {:?} → {:?}", "the layers' names", l.info.name, x.info.name));
                     }
                     if x.id != l.id {
-                        diffs.push(format!("{}: {at} → `{}`", LAYER_LOSSES[13], x.id));
+                        diffs.push(format!("{}: {at} → `{}`", "the layers' ids", x.id));
                     }
                     let (before, after) = (
                         designspace::alternate_region(font, &l.info.attrs.axis_rules),
@@ -460,19 +459,22 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                 hit
             } else {
                 let Some(name) = glyphcraft_io_ufo::ufo::ufo_layer_name(font, l) else { continue };
-                let hit = b.layers.iter().find(|x| {
-                    let n = x.info.name.as_deref().unwrap_or("");
-                    x.master == l.master
-                        && !used.contains(&x.id.as_str())
-                        && (n == name || n.strip_prefix(name.as_str()).is_some_and(|r| r.starts_with(" #")))
+                let by_id = b.layers.iter().find(|x| x.id == l.id && x.master == l.master && !used.contains(&x.id.as_str()));
+                let hit = by_id.or_else(|| {
+                    b.layers.iter().find(|x| {
+                        let n = x.info.name.as_deref().unwrap_or("");
+                        x.master == l.master
+                            && !used.contains(&x.id.as_str())
+                            && (n == name || n.strip_prefix(name.as_str()).is_some_and(|r| r.starts_with(" #")))
+                    })
                 });
                 if let Some(x) = hit {
                     used.push(&x.id);
                     if x.info.name != l.info.name {
-                        diffs.push(format!("{}: {at} {:?} → {:?}", LAYER_LOSSES[0], l.info.name, x.info.name));
+                        diffs.push(format!("{}: {at} {:?} → {:?}", "the layers' names", l.info.name, x.info.name));
                     }
                     if x.id != l.id {
-                        diffs.push(format!("{}: {at} → `{}`", LAYER_LOSSES[13], x.id));
+                        diffs.push(format!("{}: {at} → `{}`", "the layers' ids", x.id));
                     }
                 }
                 hit
@@ -487,8 +489,8 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
             } else {
                 positions.extend(at_back)
             }
-            if l.is_master_layer() && l.info.name.is_some() {
-                diffs.push(format!("{}: {at} {:?}", LAYER_LOSSES[0], l.info.name));
+            if l.is_master_layer() && l.info.name != x.info.name {
+                diffs.push(format!("{}: {at} {:?}", "the layers' names", l.info.name));
             }
             let master = font.masters.iter().find(|m| m.id == l.master);
             let default = master.and_then(|m| glyphcraft_io_ufo::ufo::default_vertical_width(font, m));
@@ -518,23 +520,23 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
             let checks: [(&str, String, String); 15] = [
                 ("the layer's width", format!("{}", l.width), format!("{}", x.width)),
                 (drawing_label(l), drawing(&l.shapes, &l.anchors), drawing(&x.shapes, &x.anchors)),
-                (LAYER_LOSSES[1], attrs(l), attrs(x)),
-                (LAYER_LOSSES[2], format!("{:?}", width(l)), format!("{:?}", width(x))),
-                (LAYER_LOSSES[3], format!("{:?}", l.info.vert_origin.filter(|o| *o != 0.0)), format!("{:?}", x.info.vert_origin)),
+                ("the layers' attributes", attrs(l), attrs(x)),
+                ("the layers' vertical widths", format!("{:?}", width(l)), format!("{:?}", width(x))),
+                ("the layers' vertical origins", format!("{:?}", l.info.vert_origin.filter(|o| *o != 0.0)), format!("{:?}", x.info.vert_origin)),
                 (
                     "travelling: the layer's left, right and width metrics keys",
                     metrics_keys(&l.info.metrics_keys).0,
                     metrics_keys(&x.info.metrics_keys).0,
                 ),
-                (LAYER_LOSSES[4], metrics_keys(&l.info.metrics_keys).1, metrics_keys(&x.info.metrics_keys).1),
+                ("the layers' top, bottom and vertical metrics keys", metrics_keys(&l.info.metrics_keys).1, metrics_keys(&x.info.metrics_keys).1),
                 (
-                    LAYER_LOSSES[7],
+                    "the layers' hints",
                     format!("{:?}", (hints_form(&l.info.hints), bg_hints(l))),
                     format!("{:?}", (hints_form(&x.info.hints), bg_hints(x))),
                 ),
-                (LAYER_LOSSES[8], format!("{:?}", (notes(l), bg_notes(l))), format!("{:?}", (notes(x), bg_notes(x)))),
-                (LAYER_LOSSES[11], format!("{:?}", guides_form(&l.info.guides, l.width)), format!("{:?}", guides_form(&x.info.guides, x.width))),
-                (LAYER_LOSSES[9], image_form(&l.info.image), image_form(&x.info.image)),
+                ("the layers' annotations", format!("{:?}", (notes(l), bg_notes(l))), format!("{:?}", (notes(x), bg_notes(x)))),
+                ("the layers' guides", format!("{:?}", guides_form(&l.info.guides, l.width)), format!("{:?}", guides_form(&x.info.guides, x.width))),
+                ("the layers' images", image_form(&l.info.image), image_form(&x.info.image)),
                 ("the layer's background", background_form(&l.info.background, l.width), background_form(&x.info.background, x.width)),
                 ("the layer's user data", user_data_form(&numbered(&l.info.user_data)), user_data_form(&numbered(&x.info.user_data))),
                 ("booleans in user data", user_data_form(&l.info.user_data), user_data_form(&x.info.user_data)),
@@ -557,11 +559,8 @@ fn layers_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
                     }
                 }
             }
-            let lost: [(&str, bool); 2] = [(LAYER_LOSSES[5], l.info.color.is_some()), (LAYER_LOSSES[6], l.info.visible)];
-            for (what, on) in lost {
-                if on {
-                    diffs.push(format!("{what}: {at}"));
-                }
+            if (l.info.color, l.info.visible) != (x.info.color, x.info.visible) {
+                diffs.push(format!("the layers' colours and visibility: {at}"));
             }
         }
         if positions.windows(2).any(|w| matches!(w, [a, b] if a > b)) {
@@ -669,12 +668,10 @@ fn intermediate_and_alternate_layers_survive_a_designspace() {
     assert!(intermediate > 0 && alternate > 0, "the corpus exercises intermediate and alternate layers");
 }
 
-/// The left-to-right pairs, with sides spelled as the reference's format spells them.
-fn pairs(font: &Font) -> Vec<(String, String, String, f64)> {
+/// The pairs of one direction, with sides spelled as the reference's format spells them.
+fn pairs(table: &glyphcraft_model::KernTable) -> Vec<(String, String, String, f64)> {
     let side = |s: &str| glyphcraft_model::glyphs_side(s).into_owned();
-    let mut out: Vec<_> = font
-        .kerning
-        .ltr
+    let mut out: Vec<_> = table
         .0
         .iter()
         .flat_map(|m| m.firsts.iter().flat_map(move |f| f.seconds.iter().map(move |(s, v)| (m.master.clone(), side(&f.first), side(s), *v))))
@@ -685,19 +682,18 @@ fn pairs(font: &Font) -> Vec<(String, String, String, f64)> {
 
 /// Kerning, kerning groups and the other groups.
 fn kerning_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
-    if pairs(font) != pairs(back) {
-        diffs.push(format!("kerning: {} left-to-right pairs → {}", pairs(font).len(), pairs(back).len()));
+    let (a, b) = (&font.kerning, &back.kerning);
+    for (what, x, y) in [("left-to-right", &a.ltr, &b.ltr), ("right-to-left", &a.rtl, &b.rtl), ("vertical", &a.vertical, &b.vertical)] {
+        if pairs(x) != pairs(y) {
+            diffs.push(format!("kerning: {} {what} pairs → {}", pairs(x).len(), pairs(y).len()));
+        }
     }
-    let lost = [
-        (KERNING_LOSSES[0], font.kerning.rtl.pair_count() > 0),
-        (KERNING_LOSSES[1], font.kerning.vertical.pair_count() > 0),
-        (KERNING_LOSSES[2], !font.kerning.context.is_empty()),
-        (KERNING_LOSSES[3], font.glyphs.iter().any(|g| g.kern_groups.top.is_some() || g.kern_groups.bottom.is_some())),
-    ];
-    diffs.extend(lost.iter().filter(|(_, on)| *on).map(|(what, _)| what.to_string()));
+    if a.context != b.context {
+        diffs.push(format!("contextual kerning {:?} → {:?}", a.context, b.context));
+    }
     for g in font.glyphs.iter() {
         let Some(b) = back.glyph(&g.name) else { continue };
-        if (&g.kern_groups.left, &g.kern_groups.right) != (&b.kern_groups.left, &b.kern_groups.right) {
+        if g.kern_groups != b.kern_groups {
             diffs.push(format!("kerning groups: glyph `{}` {:?} → {:?}", g.name, g.kern_groups, b.kern_groups));
         }
     }
@@ -706,44 +702,15 @@ fn kerning_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     }
 }
 
-/// The prefixes, classes and features, with the losses the report names applied first.
+/// The prefixes, classes and features.
 fn features_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
-    let mut f = (*font.features).clone();
-    let mut lost = [false; 5];
-    for s in &mut f.features {
-        let before = s.labels.len();
-        s.labels.retain(|l| label_record(l).is_some());
-        lost[0] |= s.labels.len() != before;
-        if s.notes.ends_with('\n') || s.disabled && s.code.ends_with('\n') {
-            s.notes = s.notes.trim_end_matches('\n').to_string();
-            if s.disabled {
-                s.code = s.code.trim_end_matches('\n').to_string();
-            }
-            lost[3] = true;
-        }
-    }
-    for s in f.prefixes.iter_mut().chain(f.classes.iter_mut()) {
-        lost[2] |= !s.notes.is_empty();
-        s.notes.clear();
-    }
-    for s in f.prefixes.iter_mut().chain(f.classes.iter_mut()).chain(f.features.iter_mut()) {
-        lost[4] |= !s.extra.is_empty();
-        s.extra = Default::default();
-        s.file_name = None;
-    }
-    let manual_labels: Vec<String> = f.features.iter().filter(|s| !s.automatic && !s.labels.is_empty()).map(|s| s.name.clone()).collect();
-    lost[1] = !manual_labels.is_empty();
-    diffs.extend(FEATURE_LOSSES.iter().zip(lost).filter(|(_, on)| *on).map(|(what, _)| what.to_string()));
     let fields = |s: &glyphcraft_model::Snippet| (s.name.clone(), s.code.clone(), s.automatic, s.disabled, s.notes.clone(), s.labels.clone());
-    let lists = [("prefixes", &f.prefixes, &back.features.prefixes), ("classes", &f.classes, &back.features.classes)];
-    for (what, before, after) in lists {
+    let (a, b) = (&font.features, &back.features);
+    for (what, before, after) in [("prefixes", &a.prefixes, &b.prefixes), ("classes", &a.classes, &b.classes), ("features", &a.features, &b.features)]
+    {
         if before.iter().map(fields).ne(after.iter().map(fields)) {
             diffs.push(format!("features: {what} {before:?} → {after:?}"));
         }
-    }
-    let kept = |list: &[glyphcraft_model::Snippet]| list.iter().filter(|s| !manual_labels.contains(&s.name)).map(fields).collect::<Vec<_>>();
-    if kept(&f.features) != kept(&back.features.features) || f.features.len() != back.features.features.len() {
-        diffs.push(format!("features: features {:?} → {:?}", f.features, back.features.features));
     }
 }
 
@@ -802,8 +769,8 @@ fn master_names(m: &Master) -> (Option<&str>, Option<&str>, Option<&str>, Option
 }
 
 /// What glyphsLib's lib keys carry for the font and its masters: the app version, the edit-tab
-/// texts, three settings, the font's user data, and the masters' icons and name parts; the other
-/// settings and the masters' visibility only where the loss report lists them.
+/// texts, three settings, the font's user data, and the masters' icons and name parts; and what
+/// GlyphCraft's own keys carry, the other settings and the masters' visibility.
 fn lib_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     if font.source.app_version != back.source.app_version {
         diffs.push(format!("font: app version {:?} → {:?}", font.source.app_version, back.source.app_version));
@@ -815,7 +782,12 @@ fn lib_trip(font: &Font, back: &Font, diffs: &mut Vec<String>) {
     if travelling_settings(a) != travelling_settings(b) {
         diffs.push(format!("font: settings {:?} → {:?}", travelling_settings(a), travelling_settings(b)));
     }
-    let rest = |s: &Settings| Settings { keyboard_increment: None, disables_automatic_alignment: None, disables_nice_names: None, ..s.clone() };
+    let rest = |s: &Settings| {
+        let mut s = Settings { keyboard_increment: None, disables_automatic_alignment: None, disables_nice_names: None, ..s.clone() };
+        // How the .glyphs file was laid out is no setting.
+        s.extra.retain(|e| !e.key.as_str().starts_with(glyphcraft_io_glyphs::LAYOUT_KEY));
+        s
+    };
     if rest(a) != rest(b) {
         diffs.push(format!("the font's settings: {:?} → {:?}", rest(a), rest(b)));
     }

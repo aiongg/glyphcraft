@@ -145,3 +145,17 @@ fn gpos_kerning_prints_as_spot_does() {
         "Comment Begin Script DFLT Language dflt\nStartKernPairs 7\nKPX A V -50\nKPX A o 0\nKPX T o -20\nKPX V V -30\nKPX o GC_ALL_GLYPHS 5\nKPX o o 3\nKPX2 T T 15\nEndKernPairs\nComment End Script\nComment Begin Script latn Language TRK \nStartKernPairs 1\nKPX V A -40\nEndKernPairs\nComment End Script\nComment Begin Script latn Language dflt\nStartKernPairs 8\nKPX A V -50\nKPX A o 0\nKPX T o -20\nKPX V V -30\nKPX o GC_ALL_GLYPHS 5\nKPX o o 3\nKPX2 T T 15\nKPY A V -10\nEndKernPairs\nComment End Script\n"
     );
 }
+
+/// One class-pair subtable: a coverage range of 65,535 glyphs, one first class and 65,535 second
+/// classes that name no glyph. Some 80 bytes that stand for four billion cells.
+#[test]
+fn gpos_kerning_refuses_a_grid_of_empty_classes() {
+    let gpos = words(&[
+        1, 0, 10, 30, 44, 1, 0x4446, 0x4C54, 8, 4, 0, 0, 0xFFFF, 1, 0, 1, 0x6B65, 0x726E, 8, 0, 1, 0, 1, 4, 2, 0, 1, 8, 2, 16, 0, 0, 0, 0, 1, 0xFFFF,
+        2, 1, 0, 0xFFFE, 0,
+    ]);
+    let f = font(*b"GPOS", gpos);
+    let options = ViewOptions { view: "pairs".into(), tables: vec![*b"GPOS"], ..Default::default() };
+    let err = super::view(&f, &options).unwrap_err().to_string();
+    assert!(err.contains("pairs"), "{err}");
+}

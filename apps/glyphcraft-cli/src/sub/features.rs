@@ -11,6 +11,8 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::autohint::{judged, refuse_inputs_as_outputs};
+use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "features",
@@ -76,10 +78,14 @@ const CONVERT_OPTIONS: &[OptSpec] = &[
     OptSpec::value("to", "fea|ttx", "fea", "feature code, or the TTX text of the tables that code compiles to (needs --font)"),
     OptSpec::list("table", "TAG", "", "only these of GDEF, GSUB, GPOS; for one FontDame file without a header line, the table it describes"),
     OptSpec::value("font", "FONT", "", "the font whose glyph order FontDame `# N` references and class 0 use; required by --to ttx"),
-    OptSpec::value("face", "N", "", "the face of a collection given as --font"),
+    OptSpec::value("face", "N|NAME", "", "the face of a collection given as --font"),
     OptSpec::value("output", "FILE", "", "write the result to FILE instead of stdout").short('o'),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output file"),
 ];
+
+/// The options of each action, for the listings of what the subcommand accepts.
+pub(super) const ACTION_OPTIONS: &[&[OptSpec]] =
+    &[LIST_OPTIONS, COMPILE_OPTIONS, DECOMPILE_OPTIONS, LINT_OPTIONS, CONVERT_OPTIONS, NORMALIZE_OPTIONS, FREEZE_OPTIONS];
 
 /// The options of `features freeze` (H10.cli.1); the short forms are the reference feature
 /// freezer's.
@@ -99,12 +105,13 @@ const FREEZE_OPTIONS: &[OptSpec] = &[
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output file"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection, by number, full name or PostScript name"),
     OptSpec::switch("json", false, "print the engine command's result as JSON"),
+    super::TIMESTAMP,
 ];
 
 /// `features freeze FONT [OUT] -f TAGS`: the characters the features substitute mapped to their
 /// substitutes (`font.freezeFeatures`).
 fn freeze(args: &[String]) -> Outcome {
-    let parsed = args::parse(FREEZE_OPTIONS, args)?;
+    let parsed = args::parse_in_out(FREEZE_OPTIONS, args)?;
     if parsed.help {
         return out(&format!("{}\n{}", super::help(&SUBCOMMAND), args::help("", FREEZE_OPTIONS)));
     }
@@ -114,6 +121,8 @@ fn freeze(args: &[String]) -> Outcome {
         [_, _] => return Err(usage("give the output as OUT or -o, not both")),
         _ => return Err(usage("features freeze needs FONT and, optionally, OUT")),
     };
+    refuse_inputs_as_outputs(&[font.as_str()], &[out_path])?;
+    check_stdin(&parsed, std::slice::from_ref(font), out_path.is_some() || parsed.switch("report"))?;
     let features = parsed.list("features");
     if features.is_empty() {
         return Err(usage("features freeze needs -f TAG,... (the features to freeze)"));
@@ -144,12 +153,13 @@ fn freeze(args: &[String]) -> Outcome {
         params.insert(key.into(), json!(parsed.switch(option)));
     }
     face_value(&mut params, parsed.value("face"));
+    super::timestamp(&parsed, &mut params)?;
     let result = execute("font.freezeFeatures", params)?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        return io::with_input(font, || io::out_json(&result));
     }
     for s in result.get("skipped").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        io::note(s);
+        io::warn(s);
     }
     let remapped = result.get("remapped").and_then(Value::as_array).cloned().unwrap_or_default();
     if parsed.switch("report") || parsed.switch("names") {
@@ -178,20 +188,51 @@ fn run(args: &[String]) -> Outcome {
     }
 }
 
+/// The actions that print text: without `output` their command writes nothing.
+const TEXT_COMMANDS: [&str; 3] = ["layout.decompileFeatures", "layout.convertSyntax", "layout.normalize"];
+
 /// Runs one engine command, mapping its errors to exit statuses.
 fn execute(command: &str, params: serde_json::Map<String, Value>) -> Result<Value, Failure> {
-    let mut session = Session::new();
-    session.execute(command, &Value::Object(params)).map_err(|e| match e {
+    let params = Value::Object(params);
+    Session::new().execute(command, &params).map_err(|e| match e {
         glyphcraft_engine::EngineError::BadParams { .. } => Failure::Usage(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) | glyphcraft_engine::EngineError::Tables(_) => Failure::Input(e.to_string()),
-        other => Failure::Failed(other.to_string()),
+        // A table error says nothing about which side of the run it came from.
+        glyphcraft_engine::EngineError::Tables(_) => file_failure(command, &params, e.to_string()),
+        other => crate::io::engine_failure(&other),
     })
 }
 
-fn face_param(params: &mut serde_json::Map<String, Value>, face: Option<&str>) -> Result<(), Failure> {
+/// A file error of `command`: an input that cannot be read, or an output that cannot be written.
+fn file_failure(command: &str, params: &Value, message: String) -> Failure {
+    if TEXT_COMMANDS.contains(&command) {
+        // The same run without its output tells: it reads every input and writes nothing.
+        let mut params = params.clone();
+        let written = params.as_object_mut().and_then(|p| p.remove("output")).is_some();
+        let reads = written && Session::new().execute(command, &params).is_ok();
+        return if reads { Failure::Failed(message) } else { Failure::Input(message) };
+    }
+    let text = |key: &str| params.get(key).and_then(Value::as_str);
+    let sources = params.get("source").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    let mut files = sources.chain(text("source")).chain(text("goadb")).chain(text("glyphOrder"));
+    if files.any(|f| !crate::io::is_input_file(std::path::Path::new(f))) {
+        return Failure::Input(message);
+    }
+    match text("font") {
+        Some(font) => judged(&[font], Failure::Failed(message)),
+        None => Failure::Input(message),
+    }
+}
+
+/// Refuses an output that is one of the files the action reads.
+fn refuse_overwriting(parsed: &args::Parsed, output: Option<&str>) -> Outcome {
+    let mut read: Vec<&str> = parsed.positional.iter().map(String::as_str).collect();
+    read.extend(["font", "goadb"].iter().filter_map(|o| parsed.value(o)));
+    refuse_inputs_as_outputs(&read, &[output, parsed.value("emit-fea")])
+}
+
+fn face_param(params: &mut serde_json::Map<String, Value>, input: &str, face: Option<&str>) -> Result<(), Failure> {
     if let Some(face) = face {
-        let n: u64 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
-        params.insert("face".into(), json!(n));
+        params.insert("face".into(), json!(crate::io::face_number(input, face)?));
     }
     Ok(())
 }
@@ -215,7 +256,7 @@ fn list(args: &[String]) -> Outcome {
     face_value(&mut params, parsed.value("face"));
     let result = execute("layout.listFeatures", params)?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        return io::with_input(font, || io::out_json(&result));
     }
     let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
     let lookups = |v: &Value| -> String {
@@ -263,6 +304,7 @@ const COMPILE_OPTIONS: &[OptSpec] = &[
     OptSpec::value("to", "font|ttx", "font", "write a font, or the built tables as TTX text"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection, by number, full name or PostScript name"),
     OptSpec::switch("json", false, "print the engine command's result as JSON"),
+    super::TIMESTAMP,
 ];
 
 /// The options of `features lint` (M12.14).
@@ -278,12 +320,7 @@ const LINT_OPTIONS: &[OptSpec] = &[
 /// `file:line:column: severity: message` for one diagnostic of a compile or lint result.
 fn diagnostic_line(d: &Value) -> String {
     let text = |key: &str| d.get(key).and_then(Value::as_str).unwrap_or_default();
-    let place = match (d.get("file").and_then(Value::as_str), d.get("line").and_then(Value::as_u64), d.get("column").and_then(Value::as_u64)) {
-        (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}: "),
-        (Some(file), _, _) => format!("{file}: "),
-        _ => String::new(),
-    };
-    format!("{place}{}: {}", text("severity"), text("message"))
+    format!("{}{}: {}", io::diagnostic_place(d), text("severity"), text("message"))
 }
 
 fn face_value(params: &mut serde_json::Map<String, Value>, face: Option<&str>) {
@@ -303,6 +340,7 @@ fn compile(args: &[String]) -> Outcome {
         return Err(usage("features compile needs FEATURES (one feature file, VOLT project, or one FontDame file per table)"));
     }
     let Some(font) = parsed.value("font") else { return Err(usage("features compile needs --font FONT")) };
+    refuse_overwriting(&parsed, parsed.value("output"))?;
     let mut params = serde_json::Map::new();
     match parsed.positional.as_slice() {
         [one] => params.insert("source".into(), json!(one)),
@@ -324,15 +362,16 @@ fn compile(args: &[String]) -> Outcome {
         params.insert(key.into(), json!(parsed.switch(option)));
     }
     face_value(&mut params, parsed.value("face"));
+    super::timestamp(&parsed, &mut params)?;
     let result = execute("layout.compileFeatures", params)?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        return io::with_input(parsed.positional.first().map(String::as_str).unwrap_or_default(), || io::out_json(&result));
     }
     for d in result.get("diagnostics").and_then(Value::as_array).into_iter().flatten() {
-        io::note(&diagnostic_line(d));
+        io::warn(&diagnostic_line(d));
     }
     for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        io::note(w);
+        io::warn(w);
     }
     let tables: Vec<&str> = result.get("tables").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     let output = result.get("output").and_then(Value::as_str).unwrap_or_default();
@@ -358,7 +397,7 @@ fn lint(args: &[String]) -> Outcome {
     face_value(&mut params, parsed.value("face"));
     let result = execute("layout.lintFeatures", params)?;
     if parsed.switch("json") {
-        io::out_json(&result)?;
+        io::with_input(source, || io::out_json(&result))?;
     } else {
         for d in result.get("diagnostics").and_then(Value::as_array).into_iter().flatten() {
             out(&diagnostic_line(d))?;
@@ -395,13 +434,14 @@ fn decompile(args: &[String]) -> Outcome {
         }
     }
     face_value(&mut params, parsed.value("face"));
+    refuse_overwriting(&parsed, parsed.value("output"))?;
     if let Some(output) = parsed.value("output") {
         params.insert("output".into(), json!(output));
         params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     }
     let result = execute("layout.decompileFeatures", params)?;
     for item in result.get("unsupported").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        io::note(&format!("not written as feature code: {item}"));
+        io::warn(&format!("not written as feature code: {item}"));
     }
     match result.get("text").and_then(Value::as_str) {
         Some(text) if !text.is_empty() => out(text.strip_suffix('\n').unwrap_or(text)),
@@ -430,14 +470,15 @@ fn convert(args: &[String]) -> Outcome {
             params.insert(key.into(), json!(v));
         }
     }
-    face_param(&mut params, parsed.value("face"))?;
+    face_param(&mut params, parsed.value("font").unwrap_or_default(), parsed.value("face"))?;
+    refuse_overwriting(&parsed, parsed.value("output"))?;
     if let Some(output) = parsed.value("output") {
         params.insert("output".into(), json!(output));
         params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     }
     let result = execute("layout.convertSyntax", params)?;
     for warning in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        io::note(warning);
+        io::warn(warning);
     }
     match result.get("text").and_then(Value::as_str) {
         Some(text) if !text.is_empty() => out(text.strip_suffix('\n').unwrap_or(text)),
@@ -457,18 +498,22 @@ fn normalize(args: &[String]) -> Outcome {
     if let Some(table) = parsed.value("table") {
         params.insert("table".into(), json!(table));
     }
-    if let Some(face) = parsed.value("face") {
-        params.insert("face".into(), face.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(face)));
-    }
+    face_param(&mut params, font, parsed.value("face"))?;
     let mut location = serde_json::Map::new();
     for item in parsed.list("location") {
         let Some((axis, value)) = item.split_once('=') else { return Err(usage(format!("--location takes AXIS=VALUE, got `{item}`"))) };
-        let value: f64 = value.trim().parse().map_err(|_| usage(format!("--location {axis}: `{value}` is not a number")))?;
+        let value: f64 = value
+            .trim()
+            .parse()
+            .ok()
+            .filter(|v: &f64| v.is_finite())
+            .ok_or_else(|| usage(format!("--location {axis}: `{value}` is not a number")))?;
         location.insert(axis.trim().to_string(), json!(value));
     }
     if !location.is_empty() {
         params.insert("location".into(), Value::Object(location));
     }
+    refuse_overwriting(&parsed, parsed.value("output"))?;
     if let Some(output) = parsed.value("output") {
         params.insert("output".into(), json!(output));
         params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));

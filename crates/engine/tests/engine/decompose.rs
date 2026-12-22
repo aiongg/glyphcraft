@@ -114,6 +114,54 @@ fn decompose_keeps_nested_components_and_adds_no_anchors() {
     assert_eq!(corner_shapes(l), [2]);
 }
 
+/// `reversePaths` on a component turns its paths round, a component left inside takes it on, and two reversals cancel. A
+/// mirrored component's paths keep their direction on their own, so reversed they run the other way.
+#[test]
+fn a_reversed_component_decomposes_to_turned_paths() {
+    let mut s = composites();
+    let reverse = |s: &mut Session, glyph: &'static str, shape: usize| {
+        s.edit("reverse", |f| {
+            let mut g = f.glyph_mut(glyph)?;
+            let Shape::Component(c) = &mut g.layers[0].shapes[shape] else { panic!("shape {shape} of {glyph} is not a component") };
+            c.info.attrs.reverse_paths = true;
+            Ok(())
+        })
+        .unwrap();
+    };
+    let area = |shape: &Shape| {
+        let Shape::Path(p) = shape else { panic!("not a path: {shape:?}") };
+        let next = p.nodes.iter().cycle().skip(1);
+        p.nodes.iter().zip(next).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() / 2.0
+    };
+    let areas = |s: &Session, glyph: &str| layer(s.font().unwrap(), glyph, "m01").shapes.iter().map(area).collect::<Vec<_>>();
+    // `Aacute` reverses its accent, `Aacute.alt` the whole of `Aacute`.
+    reverse(&mut s, "Aacute", 1);
+    reverse(&mut s, "Aacute.alt", 0);
+    run(&mut s, "component.decompose", json!({"glyph": "Aacute.alt", "components": [0]}));
+    let flags: Vec<bool> =
+        layer(s.font().unwrap(), "Aacute.alt", "m01").shapes[..2].iter().map(|sh| matches!(sh, Shape::Component(c) if c.is_reversed())).collect();
+    assert_eq!(flags, [true, false], "A takes the reversal on, the accent's own cancels it");
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    let two_steps = areas(&s, "Aacute.alt");
+    assert_eq!(two_steps, [-392_000.0, 10_000.0, 100.0]);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    assert_eq!(areas(&s, "Aacute.alt"), two_steps, "in one step the same");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "component.flatten", json!({"glyph": "Aacute.alt"}));
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    assert_eq!(areas(&s, "Aacute.alt"), two_steps, "and through the components of the innermost glyphs");
+
+    // The attribute stays through a copy and a new base glyph.
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "Aacute", "shapes": [1]}));
+    run(&mut s, "edit.paste", json!({"glyph": "B", "json": copied["json"]}));
+    run(&mut s, "component.setBaseGlyph", json!({"glyph": "B", "component": 0, "base": "A"}));
+    run(&mut s, "component.setTransform", json!({"glyph": "B", "component": 0, "scaleX": -100}));
+    run(&mut s, "component.decompose", json!({"glyph": "B"}));
+    assert_eq!(areas(&s, "B"), [-392_000.0]);
+}
+
 /// A component counts no paths and its decomposition adds some: a stem hint on the path after it
 /// is renumbered by paths, a corner by shapes, and the session's hint upkeep leaves both alone.
 #[test]
@@ -151,6 +199,124 @@ fn decompose_refuses_what_it_cannot_do_and_changes_nothing() {
         let e = s.execute(id, &p).unwrap_err().to_string();
         assert!(e.contains(says), "{id} {p}: {e}");
         assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id} {p} changed the font");
+    }
+}
+
+/// Locks a component as a source file may: `component.lock` refuses one that is aligned automatically.
+fn lock(s: &mut Session, glyph: &'static str, component: usize) {
+    s.edit("lock", |f| {
+        let mut g = f.glyph_mut(glyph)?;
+        let Shape::Component(c) = &mut g.layers[0].shapes[component] else { panic!("shape {component} of {glyph} is not a component") };
+        c.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The components of a glyph's first master layer: shape index, base glyph and lock.
+fn components<'s>(s: &'s Session, glyph: &str) -> Vec<(usize, &'s str, bool)> {
+    let of = |(i, sh): (usize, &'s Shape)| match sh {
+        Shape::Component(c) => Some((i, c.glyph.as_str(), c.info.locked)),
+        _ => None,
+    };
+    layer(s.font().unwrap(), glyph, "m01").shapes.iter().enumerate().filter_map(of).collect()
+}
+
+/// `Aacute.alt` is `Aacute` (which nests `A` and the acute), a square, and a locked `acutecomb`; `Aacute`'s own acute is
+/// placed by hand and locked too.
+fn locked_composites() -> Session {
+    let mut s = composites();
+    s.edit("locks", |f| {
+        let held = |x: f64, y: f64| {
+            let mut c = Component::new("acutecomb", x, y);
+            c.info.locked = true;
+            Shape::Component(c)
+        };
+        f.glyph_mut("Aacute")?.layers[0].shapes[1] = held(300.0, 200.0);
+        f.glyph_mut("Aacute.alt")?.layers[0].shapes.push(held(700.0, 200.0));
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn a_locked_component_named_by_index_is_refused_and_nothing_changes() {
+    let mut s = locked_composites();
+    let before = s.doc().unwrap().font.clone();
+    for p in [
+        json!({"glyph": "Aacute.alt", "components": [2]}),
+        json!({"glyph": "Aacute.alt", "shapes": [2]}),
+        json!({"glyph": "Aacute.alt", "components": [0, 2]}),
+    ] {
+        let e = s.execute("component.decompose", &p).unwrap_err().to_string();
+        assert!(e.contains("component 2 is locked"), "{p}: {e}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{p} changed the font");
+    }
+    // The free one beside it can be named, and what it brings in is not locked.
+    let r = run(&mut s, "component.decompose", json!({"glyph": "Aacute.alt", "components": [0]}));
+    assert_eq!((&r["decomposed"], r.get("skipped")), (&json!(1), None), "{r}");
+    assert_eq!(components(&s, "Aacute.alt"), [(0, "A", false), (1, "acutecomb", false), (3, "acutecomb", true)]);
+}
+
+/// The entry gives the component's index after the command, which is the one `component.unlock` takes.
+#[test]
+fn decomposing_a_whole_layer_leaves_and_lists_its_locked_component() {
+    let entry = |i: usize| json!([{"glyph": "Aacute.alt", "layer": "m01", "component": i, "reason": "the component is locked"}]);
+    let mut s = locked_composites();
+    let r = run(&mut s, "component.decompose", json!({"glyph": "Aacute.alt"}));
+    assert_eq!((&r["decomposed"], &r["skipped"], &r["selection"]["shapes"]), (&json!(1), &entry(3), &json!([0, 1])), "{r}");
+    assert_eq!(components(&s, "Aacute.alt"), [(0, "A", false), (1, "acutecomb", false), (3, "acutecomb", true)]);
+
+    // Decompose Glyph goes down through the lock inside `Aacute` and stops at the one on the layer itself.
+    let mut s = locked_composites();
+    let r = run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    assert_eq!((&r["glyphs"], &r["skipped"]), (&json!(["Aacute.alt"]), &entry(3)), "{r}");
+    assert_eq!(components(&s, "Aacute.alt"), [(3, "acutecomb", true)]);
+    let l = layer(s.font().unwrap(), "Aacute.alt", "m01");
+    let boxes: Vec<_> = l.shapes[..3].iter().map(bbox).collect();
+    assert_eq!(boxes, [(120.0, 0.0, 680.0, 700.0), (350.0, 720.0, 450.0, 820.0), (0.0, -100.0, 10.0, -90.0)]);
+    assert_eq!(corner_shapes(l), [2], "the hint stays on its square");
+    let mut names: Vec<(&str, f64, f64)> = l.anchors.iter().map(|a| (a.name.as_str(), a.x, a.y)).collect();
+    names.sort_by(|a, b| a.0.cmp(b.0));
+    assert_eq!(names, [("bottom", 400.0, 0.0), ("top", 700.0, 920.0)], "every anchor the glyph had, that of the locked accent too");
+    run(&mut s, "component.unlock", json!({"glyph": "Aacute.alt", "components": [3]}));
+    run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "Aacute.alt"}));
+    assert!(components(&s, "Aacute.alt").is_empty());
+}
+
+#[test]
+fn a_run_over_many_glyphs_leaves_and_lists_the_locked_components() {
+    for id in ["glyph.decomposeGlyph", "glyph.decomposeGlyphForAllMasters"] {
+        let mut s = locked_composites();
+        lock(&mut s, "Aacute", 0);
+        let steps = s.doc().unwrap().history.undo.len();
+        let r = run(&mut s, id, json!({"glyphs": ["Aacute", "Aacute.alt"]}));
+        assert_eq!(r["glyphs"], json!(["Aacute.alt"]), "{id}: only the glyph that changed: {r}");
+        let listed: Vec<(&str, u64)> =
+            r["skipped"].as_array().unwrap().iter().map(|v| (v["glyph"].as_str().unwrap(), v["component"].as_u64().unwrap())).collect();
+        assert_eq!(listed, [("Aacute", 0), ("Aacute", 1), ("Aacute.alt", 3)], "{id}: {r}");
+        assert_eq!(components(&s, "Aacute"), [(0, "A", true), (1, "acutecomb", true)], "{id}");
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "{id}: one undo step");
+    }
+}
+
+#[test]
+fn a_layer_whose_components_are_all_locked_is_left_without_an_undo_step() {
+    let mut s = locked_composites();
+    lock(&mut s, "Aacute", 0);
+    let before = s.doc().unwrap().font.clone();
+    let steps = s.doc().unwrap().history.undo.len();
+    for (id, p) in [
+        ("component.decompose", json!({"glyph": "Aacute"})),
+        ("glyph.decomposeGlyph", json!({"glyph": "Aacute"})),
+        ("glyph.decomposeGlyph", json!({"glyphs": ["Aacute"]})),
+        ("glyph.decomposeGlyphForAllMasters", json!({"glyph": "Aacute"})),
+    ] {
+        let r = run(&mut s, id, p);
+        assert_eq!(r["skipped"].as_array().unwrap().len(), 2, "{id}: {r}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id} changed the font");
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps, "{id} made an undo step");
     }
 }
 

@@ -3,11 +3,12 @@
 //! menu opened on (or the row dropped and its neighbours); the engine decides which layers an item acts on, why it
 //! is refused, and which commands it runs, as one undo step. Rows are those of `layers.rows`, filters ignored.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use super::common::{locked_entry, report_locked, skip_locked};
 use super::layers_rows::{LayerRow, MAX_ROWS, panel_rows, row_menu};
 use super::*;
 use crate::EngineError;
@@ -101,6 +102,9 @@ type Step = (String, Value);
 /// The palette a request describes: its glyphs, their rows, and the selected rows.
 struct Panel {
     glyphs: Vec<String>,
+    /// The locked ones of several glyphs: a command that takes one `glyph` is not run on them, as
+    /// it would refuse the whole item.
+    locked: Vec<String>,
     all: Vec<LayerRow>,
     selection: Vec<String>,
 }
@@ -135,7 +139,13 @@ impl Panel {
                 selection.push(id.to_string());
             }
         }
-        Ok(Panel { glyphs, all, selection })
+        let mut free = glyphs.clone();
+        if glyphs.len() > 1 {
+            skip_locked(font, &mut free);
+        }
+        let free: HashSet<String> = free.into_iter().collect();
+        let locked = glyphs.iter().filter(|g| glyphs.len() > 1 && !free.contains(*g)).cloned().collect();
+        Ok(Panel { glyphs, locked, all, selection })
     }
 
     fn row(&self, id: &str) -> Option<&LayerRow> {
@@ -196,7 +206,9 @@ fn on_layers(panel: &Panel, rows: &[&LayerRow], command: &str, fields: &Value) -
 /// `command`, which takes `glyph` and `layer`, on the layers `rows` stand for in every glyph, one run per glyph.
 fn on_each(panel: &Panel, rows: &[&LayerRow], command: &str, fields: &Value) -> Vec<Step> {
     let layers = rows.iter().flat_map(|row| layer_groups(row, &panel.glyphs));
-    let targets = layers.flat_map(|(layer, glyphs)| glyphs.into_iter().map(move |glyph| json!({ "glyph": glyph, "layer": layer })));
+    let locked: HashSet<&str> = panel.locked.iter().map(String::as_str).collect();
+    let each = layers.flat_map(|(layer, glyphs)| glyphs.into_iter().map(move |glyph| (glyph, layer.clone())));
+    let targets = each.filter(|(glyph, _)| !locked.contains(glyph.as_str())).map(|(glyph, layer)| json!({ "glyph": glyph, "layer": layer }));
     steps(command, fields, targets.collect())
 }
 
@@ -362,7 +374,7 @@ fn menu_action(s: &mut Session, v: &Value) -> Result<Value> {
     if let Some(why) = &item.refused {
         return Err(EngineError::Disabled(id.to_string(), why.clone()));
     }
-    let plan = {
+    let (plan, locked) = {
         let font = s.font()?;
         let panel = Panel::read(&p, font)?;
         let row = panel.opt_row(&p, "row")?.ok_or_else(|| p.bad("`row` is required"))?;
@@ -370,13 +382,18 @@ fn menu_action(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(why) = refusal(&panel, id, row, &rows) {
             return Err(EngineError::Disabled(id.to_string(), why.to_string()));
         }
-        plan(&panel, row, id, &p)?
+        // The other items run commands on `glyphs` lists, which list the locked ones themselves.
+        let listed = matches!(id, "layers.delete" | "layers.useAsMaster" | "layers.rename");
+        let locked: Vec<Value> = if listed { Vec::new() } else { panel.locked.iter().map(|g| locked_entry(g)).collect() };
+        (plan(&panel, row, id, &p)?, locked)
     };
     match plan {
         Plan::Editor(editor) => Ok(json!({ "id": id, "steps": [], "results": [], "editor": editor })),
         Plan::Steps(steps) => {
             let results = run_plan(s, &item.label, &steps)?;
-            Ok(json!({ "id": id, "steps": steps_json(&steps), "results": results, "editor": null }))
+            let mut reply = json!({ "id": id, "steps": steps_json(&steps), "results": results, "editor": null });
+            report_locked(&mut reply, locked);
+            Ok(reply)
         }
     }
 }

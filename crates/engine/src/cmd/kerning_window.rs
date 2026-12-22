@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, MAX_NAME_LEN};
+use glyphcraft_model::{Font, KernWrite, MAX_NAME_LEN};
 use glyphcraft_spacing::kerning::pairs::{self, Column, EntryKind, Filter, Match, NewPair, SearchSide};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, members};
 use glyphcraft_spacing::kerning_text::{self, KerningText, MAX_PAIRS, MAX_TEXT_BYTES};
@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Kerning Pairs",
             [],
             None,
-            "{text?: kerning-text, pairs?: [{left, right, value}] (exactly one of the two), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: the text's direction line, else ltr), onConflict?: \"ask\"|\"overwrite\"|\"keepExisting\" (default ask)} adds the pairs to the master. A pair the master has with another value is a conflict: overwrite replaces it, keepExisting leaves it, ask changes nothing when there is one and lists them. Values are rounded half up to whole units and must be from -32767 to 32767. Glyphs and groups the font lacks are pasted and listed. At most 500000 pairs → {master, direction, asked, added, overwritten, kept, unchanged, conflictCount, conflicts: [{left, right, value, existing}], unknownGlyphs, unknownGroups}",
+            "{text?: kerning-text, pairs?: [{left, right, value}] (exactly one of the two), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default: the text's direction line, else ltr), onConflict?: \"ask\"|\"overwrite\"|\"keepExisting\" (default ask)} adds the pairs to the master. A pair the master has with another value is a conflict: overwrite replaces it, keepExisting leaves it, ask changes nothing when there is one and lists them. Values are rounded half up to whole units and must be from -32767 to 32767. Glyphs and groups the font lacks are pasted and listed. A text with the pairs of several directions is refused (file.importMetrics reads it). At most 500000 pairs → {master, direction, asked, added, overwritten, kept, unchanged, conflictCount, conflicts: [{left, right, value, existing}], unknownGlyphs, unknownGroups}",
             has_doc,
             paste_pairs
         ),
@@ -368,6 +368,10 @@ fn paste_pairs(s: &mut Session, p: &Value) -> Result<Value> {
                 return Err(p.bad(format!("`text` is {} bytes long; at most {MAX_TEXT_BYTES} are allowed", text.len())));
             }
             let mut doc = kerning_text::read(text).map_err(|e| p.bad(format!("`text`: {e}")))?;
+            // One paste goes to one table: pasting a part without a word would lose the rest.
+            if !doc.more.is_empty() {
+                return Err(p.bad("`text` holds the pairs of several directions; import it with file.importMetrics"));
+            }
             for pair in &mut doc.pairs {
                 pair.value = pasted_value(pair.value).ok_or_else(|| {
                     p.bad(format!(
@@ -553,9 +557,11 @@ fn set_pairs(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        for pair in &new {
-            table.set(&master, &pair.left.stored(direction, Position::First), &pair.right.stored(direction, Position::Second), pair.value);
-        }
+        let spelled: Vec<(String, String, f64)> = new
+            .iter()
+            .map(|pair| (pair.left.stored(direction, Position::First), pair.right.stored(direction, Position::Second), pair.value))
+            .collect();
+        table.apply(spelled.iter().map(|(first, second, value)| KernWrite { master: &master, first, second, value: Some(*value) }));
         Ok(())
     })?;
     let rows: Vec<Value> = wanted

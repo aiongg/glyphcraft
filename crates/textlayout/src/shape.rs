@@ -16,8 +16,10 @@
 //!
 //! A run of shapeable items ends at a line break, a missing character and a glyph the preview font
 //! does not have (added since the last compile, or not exported); those items keep their own
-//! glyph. Each run is split into script runs, and each script run is shaped once. A shaping error
-//! leaves that script run unshaped, and the first message is kept on the layout.
+//! glyph. In a tab with lines of both directions a run also ends where the bidirectional level
+//! changes, and every run is shaped in its own direction. Each run is split into script runs, and
+//! each script run is shaped once. A shaping error leaves that script run unshaped, and the first
+//! message is kept on the layout.
 //!
 //! What a text shaped to depends on its characters, the direction and the features, not on the
 //! glyphs' outlines or widths, so a [`PreviewShaper`] keeps its last shapings: laying the same text
@@ -30,6 +32,7 @@ use std::sync::{Arc, Mutex};
 use glyphcraft_model::Font;
 use glyphcraft_shaping::{FeatureSetting, MAX_FEATURES, ShapeError, ShapeRequest, ShapingFont, Tag};
 
+use crate::bidi::direction_at;
 use crate::text::{Item, Text};
 use glyphcraft_spacing::kerning::Direction;
 
@@ -63,6 +66,7 @@ const MAX_KEPT: usize = 4;
 struct ShapeKey {
     chars: Vec<Option<char>>,
     direction: Direction,
+    levels: Option<Vec<u8>>,
     on: Vec<bool>,
     language: Option<String>,
 }
@@ -105,15 +109,15 @@ impl PreviewShaper {
         &self.features
     }
 
-    /// Whether a layout of `text` finds its shaping kept.
+    /// Whether a layout of `text` in one direction finds its shaping kept.
     pub fn is_shaped(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) -> bool {
         let shaping = Shaping { shaper: self, active, localized };
-        self.kept(&shaping.key(font, text, direction)).is_some()
+        self.kept(&shaping.key(font, text, direction, None)).is_some()
     }
 
-    /// Shapes `text` for the layouts to come, which find it kept.
+    /// Shapes `text` for the layouts in one direction to come, which find it kept.
     pub fn shape_ahead(&self, font: &Font, text: &Text, direction: Direction, active: &[Tag], localized: Option<(Tag, Tag)>) {
-        shape_items(font, text, direction, &Shaping { shaper: self, active, localized });
+        shape_items(font, text, direction, None, &Shaping { shaper: self, active, localized });
     }
 
     fn kept(&self, key: &ShapeKey) -> Option<Arc<Shaped>> {
@@ -193,7 +197,7 @@ impl Shaping<'_> {
     }
 
     /// What the shaping of `text` depends on.
-    fn key(&self, font: &Font, text: &Text, direction: Direction) -> ShapeKey {
+    fn key(&self, font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>) -> ShapeKey {
         let current = text.current_glyph();
         let chars = text
             .items()
@@ -204,7 +208,7 @@ impl Shaping<'_> {
                 Item::Missing(_) | Item::LineBreak => None,
             })
             .collect();
-        ShapeKey { chars, direction, on: self.on(), language: self.language() }
+        ShapeKey { chars, direction, levels: levels.map(<[u8]>::to_vec), on: self.on(), language: self.language() }
     }
 
     /// The language tag that carries Localized Forms' OpenType script and language tags to the
@@ -232,30 +236,37 @@ type ShapedItems = Vec<Option<Vec<Arc<str>>>>;
 /// The glyphs each item shows after shaping: `None` keeps the item's own glyph; an empty list
 /// means the item's glyph merged into an earlier item's (the components of a ligature after the
 /// first); more than one glyph means the item became several. The second value is the first
-/// shaping error.
-pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, shaping: &Shaping<'_>) -> Arc<Shaped> {
-    let key = shaping.key(font, text, direction);
+/// shaping error. `levels` holds the bidirectional level of every item (`None`: all read in
+/// `direction`).
+pub(crate) fn shape_items(font: &Font, text: &Text, direction: Direction, levels: Option<&[u8]>, shaping: &Shaping<'_>) -> Arc<Shaped> {
+    let key = shaping.key(font, text, direction, levels);
     if let Some(kept) = shaping.shaper.kept(&key) {
         return kept;
     }
     let mut out: ShapedItems = vec![None; key.chars.len()];
     let mut error = None;
     let settings: Vec<FeatureSetting> = shaping.shaper.features().iter().zip(&key.on).map(|(tag, on)| FeatureSetting::global(*tag, *on)).collect();
-    let request = Request { direction, settings: &settings, language: key.language.as_deref() };
+    let request = |level: Option<u8>| Request { direction: direction_at(direction, level), settings: &settings, language: key.language.as_deref() };
     let mut run = Run::default();
+    let mut run_level = None;
     for (i, c) in key.chars.iter().enumerate() {
-        match c {
-            Some(c) => run.push(i, *c),
-            None => run.flush(shaping.shaper, &request, &mut out, &mut error),
+        let level = levels.and_then(|l| l.get(i).copied());
+        if c.is_none() || level != run_level {
+            run.flush(shaping.shaper, &request(run_level), &mut out, &mut error);
+            run_level = level;
+        }
+        if let Some(c) = c {
+            run.push(i, *c);
         }
     }
-    run.flush(shaping.shaper, &request, &mut out, &mut error);
+    run.flush(shaping.shaper, &request(run_level), &mut out, &mut error);
     let shaped = Arc::new((out, error));
     shaping.shaper.keep(key, &shaped);
     shaped
 }
 
 struct Request<'a> {
+    /// The direction the run reads in.
     direction: Direction,
     settings: &'a [FeatureSetting],
     language: Option<&'a str>,

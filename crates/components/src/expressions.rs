@@ -44,7 +44,7 @@ use std::sync::Arc;
 use glyphcraft_geom::expr::Expr;
 use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::fc_keys::ANCHOR_EXPRESSIONS;
-use glyphcraft_model::guide_follow::placed;
+use glyphcraft_model::guide_follow::{Holder, placed};
 use glyphcraft_model::plist::{Dict, Str, Value};
 use glyphcraft_model::{Anchor, Font, Glyph, GlyphTable, Layer, MAX_COORDINATE, Master, Metrics, metric};
 
@@ -163,8 +163,10 @@ fn split_axis(text: &str) -> Option<(&str, char)> {
 
 fn guide_value(layer: &Layer, master: Option<&Master>, text: &str) -> Option<f64> {
     let find = |name: &str| {
-        let found = layer.info.guides.iter().chain(master.into_iter().flat_map(|m| m.guides.iter())).find(|g| g.name.as_deref() == Some(name));
-        found.map(|g| placed(g, layer.width))
+        let local = layer.info.guides.iter().map(|g| (Holder::Layer, g));
+        let global = master.into_iter().flat_map(|m| m.guides.iter()).map(|g| (Holder::Master, g));
+        let found = local.chain(global).find(|(_, g)| g.name.as_deref() == Some(name));
+        found.map(|(holder, g)| placed(g, holder, layer.width))
     };
     if let Some(g) = find(text) {
         let angle = g.angle.rem_euclid(180.0);

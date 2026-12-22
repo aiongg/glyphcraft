@@ -33,7 +33,8 @@ fn a_custom_shortcut_wins_over_the_built_in_one() {
 #[test]
 fn an_edit_view_command_does_not_resolve_in_font_view() {
     let mut s = Session::with_document();
-    let chord = json!({"key": "1", "ctrl": true, "alt": true});
+    // Off macOS Ctrl+Alt+1 shows Font View, so the first Fit Curve step has Shift as well.
+    let chord = json!({"key": "1", "ctrl": true, "alt": true, "shift": !cfg!(target_os = "macos")});
     let mut edit = chord.clone();
     edit["place"] = json!("editView");
     assert_eq!(resolve(&mut s, edit)["command"], "fitCurve.applyStep");

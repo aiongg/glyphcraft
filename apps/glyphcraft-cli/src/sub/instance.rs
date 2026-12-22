@@ -9,6 +9,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, keep_inputs};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "instance",
@@ -42,7 +43,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("recalc-bounds", true, "recompute the font-wide bounds of the result"),
     OptSpec::switch("round", true, "round interpolated coordinates to integers"),
     OptSpec::value("timestamp", "keep|now|EPOCH", "", "head.modified of the result (default: SOURCE_DATE_EPOCH, else now)"),
-    OptSpec::value("face", "N", "", "the font of a collection, from 0"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection, by number from 0 or by name"),
     OptSpec::value("output", "FILE", "", "the output font (default: INPUT.instance.EXT beside the input)").short('o'),
     OptSpec::value("output-dir", "DIR", "", "the folder the outputs go into"),
     OptSpec::switch("in-place", false, "replace the input font"),
@@ -75,13 +76,28 @@ fn run(args: &[String]) -> Outcome {
         return out(&super::help(&SUBCOMMAND));
     }
     let params = params(&parsed)?;
+    let inputs: Vec<String> = parsed.positional.iter().take(1).cloned().collect();
+    // The named instances of a font have names of their own.
+    let picked = parsed.switch("all") || parsed.value("named").is_some_and(|v| !v.is_empty()) || !parsed.list("index").is_empty();
+    let named = parsed.value("output").is_some() || (picked && parsed.value("output-dir").is_some());
+    check_stdin(&parsed, &inputs, named)?;
+    let _inputs = keep_inputs(&parsed, &inputs);
     let mut session = glyphcraft_engine::Session::new();
-    let result = io::execute(&mut session, "font.instantiate", &params).map_err(|f| match f {
-        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-        other => other,
-    })?;
+    let mut result = io::execute(&mut session, "font.instantiate", &params)?;
+    let input = inputs.first().map(String::as_str).unwrap_or_default();
     if parsed.switch("json") {
-        return io::out_json(&result);
+        let results = result.get("results").and_then(Value::as_array).into_iter().flatten();
+        let outputs: Vec<Value> = results.filter_map(|r| r.get("output").cloned()).collect();
+        if let Some(map) = result.as_object_mut() {
+            map.insert("outputs".into(), Value::Array(outputs));
+        }
+        return io::with_input(input, || io::out_json(&result));
+    }
+    let entries = result.get("results").and_then(Value::as_array).into_iter().flatten();
+    for warnings in std::iter::once(&result).chain(entries).filter_map(|v| v.get("warnings")).filter_map(Value::as_array) {
+        for w in warnings.iter().filter_map(Value::as_str) {
+            io::with_input(input, || io::warn(w));
+        }
     }
     for r in result.get("results").and_then(Value::as_array).into_iter().flatten() {
         out(r.get("output").and_then(Value::as_str).unwrap_or_default())?;
@@ -193,8 +209,7 @@ fn params(parsed: &Parsed) -> Result<Value, Failure> {
         p.insert("interpolateBinaryLayout".into(), if dir.is_empty() { json!(true) } else { json!(dir) });
     }
     if let Some(face) = parsed.value("face").filter(|v| !v.is_empty()) {
-        let face: u32 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
-        p.insert("face".into(), json!(face));
+        p.insert("face".into(), face.parse::<u32>().map(Value::from).unwrap_or_else(|_| json!(face)));
     }
     if let Some(t) = parsed.value("timestamp").filter(|v| !v.is_empty()) {
         let value = match t {

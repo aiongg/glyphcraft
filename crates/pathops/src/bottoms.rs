@@ -28,6 +28,9 @@
 //!   node that stays, if that lies on it.
 //! - A curve whose end changed is taken from the input again, when the input has a piece between
 //!   the two ends that runs where the engine's does.
+//! - A curve that then ends where it starts and lies flat beside the spots, there and back, goes.
+//!   Its off-curve points can reach from one spot to the next where two lowest points are
+//!   hundredths of a unit apart.
 //!
 //! A repaired contour whose area or bounds differ from the engine's by more than nodes moved along
 //! such a distance explain is not used: the engine's stands, whatever went wrong.
@@ -192,12 +195,18 @@ impl Bottoms {
 
     /// Is all of `seg` beside `spot`?
     fn is_within(&self, seg: &PathSeg, spot: &Spot) -> bool {
-        let beside = |p: Point| self.is_beside(p, spot);
-        match *seg {
-            PathSeg::Line(l) => beside(l.p0) && beside(l.p1),
-            PathSeg::Quad(q) => beside(q.p0) && beside(q.p1) && beside(q.p2),
-            PathSeg::Cubic(c) => beside(c.p0) && beside(c.p1) && beside(c.p2) && beside(c.p3),
-        }
+        every_point(seg, |p| self.is_beside(p, spot))
+    }
+
+    /// Is all of `seg` beside the spots `near`, or between two of them? No higher or lower than they
+    /// are, that is, and no farther to a side than a node beside one of them can be.
+    fn is_among(&self, seg: &PathSeg, near: &[usize]) -> bool {
+        let spots = || near.iter().filter_map(|&s| self.spots.get(s));
+        let left = spots().map(|s| s.point.x - s.reach).fold(f64::INFINITY, f64::min) - self.band;
+        let right = spots().map(|s| s.point.x + s.reach).fold(f64::NEG_INFINITY, f64::max) + self.band;
+        let low = spots().map(|s| s.point.y).fold(f64::INFINITY, f64::min) - self.band;
+        let high = spots().map(|s| s.point.y).fold(f64::NEG_INFINITY, f64::max) + self.band;
+        every_point(seg, |p| (left..=right).contains(&p.x) && (low..=high).contains(&p.y))
     }
 
     /// The spots `p` is beside, the nearest first.
@@ -426,15 +435,14 @@ impl Bottoms {
             near.extend(self.spots_beside(step.seg.start()));
             near.extend(self.spots_beside(step.seg.end()));
             let play = self.play(&near);
-            let cut = self.cut(step, next, play);
+            let mut cut = self.cut(step, next, play);
             let mut seg = step.seg;
             if let Some(piece) = cut.and_then(|cut| self.piece(cut)) {
                 (seg, most) = (piece, most.max(play));
-            } else if step.start.distance(next.start) <= MERGE_DISTANCE
-                && near.iter().filter_map(|&s| self.spots.get(s)).any(|spot| self.is_within(&step.seg, spot))
-            {
-                // There and back beside the spot. As a line it is merged with the next piece.
-                seg = PathSeg::Line(Line::new(step.start, next.start));
+            }
+            if step.start.distance(next.start) <= MERGE_DISTANCE && self.is_among(&seg, &near) {
+                // There and back beside the spots. As a line it is merged with the next piece.
+                (seg, cut) = (PathSeg::Line(Line::new(step.start, next.start)), None);
             }
             parts.push(Part { seg: with_ends(seg, step.start, next.start), cut, from: step.spot });
         }
@@ -572,6 +580,15 @@ fn rises(seg: &PathSeg, t: f64, to: f64, level: &[f64], point: Point, band: f64)
         return if seg.eval(beyond).y > point.y { (seg.eval(inside).x - point.x).abs() } else { 0.0 };
     }
     0.0
+}
+
+/// Do all points of `seg`, on and off the curve, pass `test`?
+fn every_point(seg: &PathSeg, test: impl Fn(Point) -> bool) -> bool {
+    match *seg {
+        PathSeg::Line(l) => test(l.p0) && test(l.p1),
+        PathSeg::Quad(q) => test(q.p0) && test(q.p1) && test(q.p2),
+        PathSeg::Cubic(c) => test(c.p0) && test(c.p1) && test(c.p2) && test(c.p3),
+    }
 }
 
 /// Does the line through the ends of `seg` pass `p` within `most` units?
@@ -752,6 +769,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_curve_there_and_back_between_two_near_bottoms_goes() {
+        // Two bowls whose bottoms, `a` and `b`, are 15/1024 of a unit apart, each with a reach of
+        // half that.
+        let (a, b) = (Point::new(50.0, 0.0), Point::new(50.0146484375, 0.0));
+        let bowls = [path(BOWL), glyphcraft_geom::Affine::translate((b.x - a.x, 0.0)) * path(BOWL)];
+        let bottoms = Bottoms::new(&[&bowls[0], &bowls[1]], 1e-6);
+        let at_a = bottoms.by_point.get(&key(a)).copied();
+        assert!(at_a.is_some());
+        let nodes = |tiny: &str| {
+            // The engine's piece from `a` to a node beside `b`, which was moved to `a`.
+            let tiny = path(tiny).segments().next().unwrap();
+            assert!(bottoms.spots.iter().all(|spot| !bottoms.is_within(&tiny, spot)), "beside no single spot");
+            let bowl: Vec<PathSeg> = path(BOWL).segments().collect();
+            let step =
+                |seg: PathSeg, start: Point, spot: Option<usize>| Step { seg, start, spot, fixed: true, done: true, dropped: false, curve: None };
+            let steps = [
+                step(bowl[0], Point::new(0.0, 50.0), None),
+                step(tiny, a, at_a),
+                step(bowl[1], a, at_a),
+                step(bowl[2], Point::new(100.0, 50.0), None),
+            ];
+            let (repaired, _) = bottoms.redrawn(&steps, 0.02);
+            repaired.segments().map(|s| (s.start().x, s.start().y)).collect::<Vec<_>>()
+        };
+        assert_eq!(nodes("M50,0 C50.012,0 50.013,0.0000001 50.009,0.0000002"), [(0.0, 50.0), (50.0, 0.0), (100.0, 50.0)]);
+        // One that leaves their height is part of the shape.
+        assert_eq!(nodes("M50,0 C50.012,0 50.013,0.01 50.009,0.0000002"), [(0.0, 50.0), (50.0, 0.0), (50.0, 0.0), (100.0, 50.0)]);
     }
 
     #[test]

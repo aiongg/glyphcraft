@@ -11,6 +11,7 @@
 
 use std::collections::HashSet;
 
+use glyphcraft_geom::Affine;
 use glyphcraft_plist::{Array, Dict, Number, Value};
 
 use crate::fc_keys::{GUIDE_MAGNETIC, GUIDE_MARKERS, GUIDE_THICKNESS, POWER_GUIDE_LINKS, POWER_LINE_LINKS};
@@ -154,6 +155,44 @@ pub fn set_markers(g: &mut Guide, positions: &[f64]) -> Result<(), String> {
         put(g, GUIDE_MARKERS, None);
     } else {
         put(g, GUIDE_MARKERS, Some(array(sorted.into_iter().map(num).collect::<Result<_, _>>()?)));
+    }
+    Ok(())
+}
+
+/// What the linear part of `m` multiplies the lengths of a guide at `angle` degrees by: those along
+/// the guide (markers), and those across it (thickness), negative when `m` mirrors, which puts the
+/// left of the direction on the other side. `(1, 1)` when `m` flattens the guide to a point.
+pub fn length_factors(angle: f64, m: Affine) -> (f64, f64) {
+    let [a, b, c, d, _, _] = m.as_coeffs();
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let along = (a * cos + c * sin).hypot(b * cos + d * sin);
+    let across = (a * d - b * c) / along;
+    // Rounded to 1e-9, so a quarter turn gives 1 after sin and cos.
+    let clean = |f: f64| (f * 1e9).round() / 1e9;
+    if along > 1e-12 && across.is_finite() { (clean(along), clean(across)) } else { (1.0, 1.0) }
+}
+
+/// Multiplies the guide's markers by `along` and its thickness by `across`, each result rounded by
+/// `round`; a thickness that would round to 0 is not rounded, so a thin band stays. A factor of 1
+/// leaves its values as stored. Magnetism is in screen points and stays. On an error (a result past
+/// the limits) the guide is unchanged.
+pub fn scale_lengths(g: &mut Guide, along: f64, across: f64, round: impl Fn(f64) -> f64) -> Result<(), String> {
+    let band = thickness(g).filter(|_| across != 1.0).map(|t| {
+        let exact = t * across;
+        let rounded = round(exact);
+        if rounded == 0.0 { exact } else { rounded }
+    });
+    if let Some(t) = band.filter(|t| *t != 0.0 && !valid_thickness(*t)) {
+        return Err(format!("a guide's thickness would be {t}, outside -{MAX_GUIDE_THICKNESS} to {MAX_GUIDE_THICKNESS}"));
+    }
+    let marks = if along == 1.0 { Vec::new() } else { markers(g) };
+    if !marks.is_empty() {
+        // Adding 0.0 turns a -0 into 0.
+        let marks: Vec<f64> = marks.into_iter().map(|d| round(d * along) + 0.0).collect();
+        set_markers(g, &marks)?;
+    }
+    if band.is_some() {
+        set_thickness(g, band)?;
     }
     Ok(())
 }
@@ -327,6 +366,18 @@ pub fn set_line_links(master: &mut Master, links: &[(MetricLine, Link)]) -> Resu
     Ok(())
 }
 
+/// Moves the links of the master's metric lines and zones to the metric indices `place` gives,
+/// for a master taken into another metric list; the links of a metric without a place there go.
+pub fn renumber_lines(master: &mut Master, place: impl Fn(usize) -> Option<usize>) {
+    let links = line_links(master);
+    let moved = |(line, link): &(MetricLine, Link)| Some((MetricLine { metric: place(line.metric)?, zone: line.zone }, link.clone()));
+    let next: Vec<(MetricLine, Link)> = links.iter().filter_map(moved).collect();
+    if next != links {
+        // No longer than the list just read, so storing it cannot fail.
+        let _ = set_line_links(master, &next);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,5 +415,33 @@ mod tests {
         set_magnetism(&mut g, Some(0.0)).unwrap();
         set_links(&mut g, &[]).unwrap();
         assert!(g.extra.is_empty(), "{:?}", g.extra);
+    }
+
+    #[test]
+    fn lengths_follow_an_affine_map_along_and_across_the_guide() {
+        // A horizontal and a vertical guide under a stretch by 3 across and 2 up.
+        let stretch = Affine::new([3.0, 0.0, 0.0, 2.0, 50.0, 60.0]);
+        assert_eq!(length_factors(0.0, stretch), (3.0, 2.0));
+        assert_eq!(length_factors(90.0, stretch), (2.0, 3.0));
+        // A turn and a shift keep lengths; a mirror puts the left on the other side.
+        assert_eq!(length_factors(30.0, Affine::rotate(1.0)), (1.0, 1.0));
+        assert_eq!(length_factors(30.0, Affine::new([-1.0, 0.0, 0.0, 1.0, 0.0, 0.0])), (1.0, -1.0));
+        // A slant moves a horizontal guide along itself.
+        assert_eq!(length_factors(0.0, Affine::new([1.0, 0.0, 0.3, 1.0, 0.0, 0.0])), (1.0, 1.0));
+
+        let mut g = Guide::default();
+        set_thickness(&mut g, Some(3.0)).unwrap();
+        set_markers(&mut g, &[-10.0, 25.0]).unwrap();
+        set_magnetism(&mut g, Some(8.0)).unwrap();
+        let before = g.clone();
+        scale_lengths(&mut g, 1.0, 1.0, |_| 7.0).unwrap();
+        assert_eq!(g, before, "a factor of 1 rounds nothing");
+        scale_lengths(&mut g, 0.5, 0.1, f64::round).unwrap();
+        assert!(thickness(&g).is_some_and(|t| (t - 0.3).abs() < 1e-9), "a thin band stays a band");
+        assert_eq!((markers(&g), magnetism(&g)), (vec![-5.0, 13.0], Some(8.0)));
+        let before = g.clone();
+        assert!(scale_lengths(&mut g, 1e6, 2.0, |v| v).is_err(), "a marker beyond its limit");
+        assert!(scale_lengths(&mut g, 2.0, 1e6, |v| v).is_err(), "a band beyond its limit");
+        assert_eq!(g, before);
     }
 }

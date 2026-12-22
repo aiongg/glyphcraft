@@ -186,6 +186,13 @@ fn export_opens_on_its_first_tab_and_profiles_list_every_profile() {
     let ufo = run(&mut s, "dialog.describe", json!({"command": "file.export", "tab": "ufo"}));
     assert_eq!(ufo["id"], "dialog.exportUfo");
 
+    let metrics = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportMetrics"}));
+    assert_eq!((&metrics["params"]["format"], &metrics["params"]["direction"]), (&json!("metrics"), &json!("all")), "{metrics}");
+    let afm = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportMetrics", "values": {"format": "afm"}}));
+    assert!(afm["params"].get("direction").is_none(), "AFM takes no direction: {afm}");
+    let rtl = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportMetrics", "params": {"direction": "rtl"}}));
+    assert_eq!(rtl["params"]["direction"], "rtl");
+
     let profiles = run(&mut s, "dialog.describe", json!({"dialog": "dialog.exportProfiles"}));
     assert!(!field(&profiles, "existing")["rows"].as_array().unwrap().is_empty(), "{profiles}");
     let saved = run(&mut s, "dialog.params", json!({"dialog": "dialog.exportProfiles", "values": {"name": "Web", "keepGlyphs": "A B"}}));

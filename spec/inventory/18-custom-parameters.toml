@@ -38,7 +38,7 @@ milestone = "M7"
 summary = "UFO-derived parameter names are accepted both in the full UFO spelling and in a short form with the keyword prefix dropped, for example `description` for `openTypeNameDescription` and `blueScale` for `postscriptBlueScale`. Both spellings must be read as the same parameter."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. At export every spelling the catalogue lists reads as the catalogue's name (crates/model/src/param_names.rs), so a more specific level's long spelling overrides a less specific short one; curly quotes in a name read as straight ones. Stored parameters keep their spelling. The name parameters fill name properties by their own rules. M7 plan § 4: M7.2."
+notes = "Documented, not yet observed. At export every spelling the catalogue lists reads as the catalogue's name (crates/model/src/param_names.rs), so a more specific level's long spelling overrides a less specific short one (`postscriptIsFixedPitch` sets the flag of `isFixedPitch` and not its widths); curly quotes in a name read as straight ones. Stored parameters keep their spelling. The name parameters fill name properties by their own rules. M7 plan § 4: M7.2."
 guesses = [
   "A parameter added under another spelling is stored under the catalogue's spelling (the short name), and set and remove find rows of either spelling; the saved file of the observe step settles which spelling the reference app keeps.",
   "Where one list holds both spellings of a parameter, the short one is used at export, as glyphsLib does; exporting a font that states both settles it.",
@@ -647,7 +647,8 @@ effect = "other"
 summary = "By default, morx instructions entered as a feature prefix are built into a morx table; setting this off suppresses that and gives a pure OpenType font."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Moved to M14 by the M8 planning pass, with the other Mac-only stand-ins (open decision D10): building morx needs Apple's external ftxenhancer tool in the reference, fontTools and the fontations crates have no MIF compiler, and no corpus source uses it."
+notes = "No morx table is built: there is no MIF compiler among our dependencies or fontTools, and no corpus source uses it. A feature prefix named `morx` is left out of every assembled feature code."
+guesses = ["A value that is on, and a `morx` prefix without the parameter, give an export warning; off says nothing, as the font already has no morx."]
 
 [[parameter]]
 name = "Export COLR Table"
@@ -739,7 +740,8 @@ effect = "other"
 summary = "Adds a morx table built from the feature prefix named `morx`, which must contain metamorphosis input (MIF) code. In the reference this depends on Apple's external ftxenhancer tool being installed."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Moved to M14 by the M8 planning pass, with the other Mac-only stand-ins (open decision D10): building morx needs Apple's external ftxenhancer tool in the reference, fontTools and the fontations crates have no MIF compiler, and no corpus source uses it."
+notes = "No morx table is built: the reference needs Apple's external ftxenhancer tool, and no corpus source uses it."
+guesses = ["A value that is on gives an export warning and no table."]
 
 [[parameter]]
 name = "Export OpenType"
@@ -751,7 +753,8 @@ effect = "other"
 summary = "Setting this off leaves out most OpenType tables; with morx code present in a feature prefix the result is a pure AAT font. The source does not list which tables are affected."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Moved to M14 by the M8 planning pass, with the other Mac-only stand-ins (open decision D10): building morx needs Apple's external ftxenhancer tool in the reference, fontTools and the fontations crates have no MIF compiler, and no corpus source uses it."
+notes = "The source does not say which tables most OpenType tables are."
+guesses = ["Off leaves out GSUB, GPOS, GDEF and Debg, so a variable font also loses its alternate layers' substitutions; BASE, STAT and the other values of the code's table blocks stay.", "The feature code still compiles when off, so an error in it still stops the export."]
 
 [[parameter]]
 name = "Export PostScript Hints"
@@ -965,7 +968,7 @@ effect = "hinting"
 summary = "Chooses the master that supplies manual PostScript and TrueType hints; hints in other masters are ignored. Defaults to the first master. Only that master's TTFStems and TTFZones editors offer the delta and scope controls."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "A value matching no master id or name gives a warning when added or set; the value is kept (M7.21)."
+notes = "A value matching no master id or name gives a warning when added or set; the value is kept (M7.21). With a discrete axis, the TrueType instructions at another value of it than the named master's come from the hint master of that value, and from the named master for a glyph without any there (hinting.tt.mainMasterOnly); PostScript hints come from the named master alone."
 
 [[parameter]]
 name = "glyphOrder"
@@ -1180,6 +1183,7 @@ effect = "table-value"
 summary = "Sets post.isFixedPitch. As a side effect every glyph's width is made equal to the width of the space glyph; a `.monospace` number in the master settings can override that width."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
+guesses = ["Every glyph takes the width, non-spacing marks and ligatures too, and outlines stay where they are.", "A `.monospace` number value counts only when it is above 0; without one and without `space` the widths stay, with a warning.", "A UFO source keeps its advances, and so does `postscriptIsFixedPitch`, which opening a compiled font writes: only post.isFixedPitch is set.", "Saving a UFO or designspace as `.glyphs` or `.glyphspackage` writes the parameter as `postscriptIsFixedPitch`, so the advances stay the same, and both spellings are read back as written; so a `.glyphs` file saved as a UFO and then as `.glyphs` again exports with each glyph's own width. Whether the reference app reads the long name is not known: opening such a file there and exporting it would settle it.", "The widths change under DisableAllAutomaticBehaviour too: the parameter asks for them."]
 
 [[parameter]]
 name = "Italic Style Linking"
@@ -1887,7 +1891,7 @@ effect = "export-filter"
 summary = "List of `oldname=newname` entries (for example `g.single=g`); the two glyphs trade names. Composites using them and automatic features are updated, and the glyphs' export flags are swapped too, so the unwanted one must be non-exporting or handled with Export Glyphs."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it on instances: it swaps the outlines and keeps the code points; fontc ignores it. GlyphCraft follows the handbook for the export flags, which go with the glyph (the drawing now called `g` exports only if `g.single` did, or with Export Glyphs), and fontmake for code points, composites and kerning. M7 plan § 4: M7.9."
+notes = "Documented, not yet observed. fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it on instances: it swaps the outlines and keeps the code points; fontc ignores it. GlyphCraft follows the handbook for the export flags, which go with the glyph (the drawing now called `g` exports only if `g.single` did, or with Export Glyphs), and fontmake for code points, composites and kerning. Everything else a glyph holds goes with its drawing too: hints, colour layers, intermediate and alternate layers, UFO groups (`compile::export_params::renamed_source`). M7 plan § 4: M7.9."
 guesses = [
   "An entry naming a glyph the font lacks renames the existing glyph to the new name, keeping its code points, with a warning; an entry whose old name is missing is skipped with a warning; the reference app settles both.",
   "Code points and production names stay with the names while the drawing, export flag and kerning go with the glyph, and composites keep the drawing they used (fontmake rewrites component references), although the handbook's Decompose Glyphs entry suggests that composites show the swapped drawing; check 38 in the reference app settles it.",
@@ -2071,6 +2075,20 @@ effect = "table-value"
 summary = "Integer written to OS/2.yStrikeoutSize; normally the em dash thickness and equal to the underline thickness."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
+
+[[parameter]]
+name = "Style Flags"
+scope = ["master"]
+kind = "list"
+values = ["0", "1", "2", "3", "4", "5", "6", "9"]
+area = "compile"
+milestone = "M2"
+effect = "table-value"
+summary = "List of bit numbers: the style bits of OS/2.fsSelection of this master's own font (0 italic, 1 underscore, 2 negative, 3 outlined, 4 strikeout, 5 bold, 6 regular, 9 oblique), in place of the ones the style name and italic angle give. Bold and italic also decide head.macStyle and the style-linked names; bits 7 and 8 have parameters of their own. An instance follows its style linking instead."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Opening a compiled font sets it on the (default) master when the font's bits differ from the ones an export would set, so a re-export keeps them; an empty list means no style bit. A value that is not a list of bit numbers from 0 to 9 gives a warning and changes nothing. A UFO master's stated bits go into the font too, but its names keep following its style-map names."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own (decided, Q68)."]
 
 [[parameter]]
 name = "Style Name as STAT entry"
@@ -2949,3 +2967,56 @@ guesses = [
 observe = [
   "Open a copy of font A (m7-one) with an unknown custom parameter `Master Name` added in a text editor: note whether it is shown, and whether it is kept or dropped on save.",
 ]
+
+[[parameter]]
+name = "PostScript Autohint All"
+scope = []
+kind = "bool"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "Autohinting at export replaces the hand hints of every glyph it hints."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Ignored for a glyph that is not autohinted (Autohint off, or listed in Disable autohinting for glyphs)."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+
+[[parameter]]
+name = "PostScript Autohint Font Info"
+scope = []
+kind = "string"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "Override sets for PostScript autohinting at export, as otfautohint's fontinfo text: FDDict and GlyphSet blocks give some glyphs their own zones and stems."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Read in a static name-keyed CFF font only; a CID-keyed or variable font warns. The Private dict keeps the font's own zones and stems. Text that cannot be read is a warning and no set applies."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+picker = "Override sets for PostScript autohinting at export: FDDict and GlyphSet blocks give groups of glyphs their own alignment zones and stems. Read in a static, name-keyed font with PostScript outlines."
+
+[[parameter]]
+name = "PostScript Autohint Max Segments"
+scope = []
+kind = "number"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "A direction of a glyph with more candidate segments than this is left unhinted at export."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Below 1 the hinting parameters are refused. A variable font takes the smallest value of its masters."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+
+[[parameter]]
+name = "PostScript Autohint No Flex"
+scope = []
+kind = "bool"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "PostScript autohinting at export writes no flex hints."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Hand-hinted glyphs get no flex either; a variable font has none without it."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]

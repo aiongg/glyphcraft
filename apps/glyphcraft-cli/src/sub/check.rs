@@ -7,9 +7,10 @@
 //! cannot be read, 4 when the run itself failed. Ignored and skipped results never count.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::format::{output, write_atomic};
+use glyphcraft_engine::settings_file::load_check_setup;
 use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Map, Value, json};
 
@@ -17,7 +18,9 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::autohint::{derived_output, judged, place, refuse_shared_outputs};
 use super::check_cache::{self, Cache};
+use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "check",
@@ -30,7 +33,7 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 
 const USAGE: &str = "\
   glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--check ID]... [--exclude ID]... [--config FILE] [--set NAME=VALUE]... [--fix]
-      [-o OUT | --output-dir DIR | --in-place] [--report PATH] [options]
+      [-o OUT | --output-dir DIR | --in-place] [--report PATH] [--settings-dir DIR] [options]
   glyphcraft-cli check outlines INPUT... [--fix] [--no-overlap-checks] [--no-basic-checks] [--min-area N] [--tolerance N] [--glyphs LIST] [--all]
       [-o OUT | --output-dir DIR | --in-place]
       [--decimal] [--no-keep-contour-order] [--keep-original backup-layer|none] [--clear-cache]
@@ -85,6 +88,7 @@ const OPTIONS: &[OptSpec] = &{
         OptSpec::value("describe", "ID", "", "print everything about one check and exit"),
         OptSpec::switch("profiles", false, "list the available profiles and exit"),
         OptSpec::switch("include-passed", false, "also list the checks that passed"),
+        OptSpec::value("settings-dir", "DIR", "", "load the check modules turned on and the audit profiles saved in this settings folder"),
         c[0],
         c[1],
         c[2],
@@ -140,8 +144,8 @@ const FAMILY: &[OptSpec] = &{
         OptSpec::switch("metrics", false, "print the table of global metrics per typographic family"),
         OptSpec::switch("panose", false, "print the PANOSE digits of each font with their labels"),
         OptSpec::switch("layout", false, "print the report of features and lookups per script and language system"),
-        OptSpec::list("single", "LIST", "", "run only these single-face tests, by number 1 to 34"),
-        OptSpec::list("family", "LIST", "", "run only these family tests, by number 1 to 21"),
+        OptSpec::list("single", "LIST", "", "run only these single-face tests, by number 1 to 34, and no family tests but those --family names"),
+        OptSpec::list("family", "LIST", "", "run only these family tests, by number 1 to 21, and no single-face tests but those --single names"),
         OptSpec::switch("hints", true, "check stem-hint widths and positions"),
         OptSpec::value("expect-url", "URL", "", "the foundry URL test 6 expects in name ID 11"),
         OptSpec::value("expect-vendor", "ID", "", "the vendor ID test 6 expects in OS/2.achVendID (1 to 4 characters)"),
@@ -171,7 +175,7 @@ const INTERPOLATION: &[OptSpec] = &{
         OptSpec::switch("ignore-missing", false, "do not report glyphs absent from a sparse master"),
         OptSpec::list("master", "NAME", "", "restrict the test to these masters; repeatable").repeat(),
         OptSpec::list("name", "NAME", "", "the same as --master").repeat(),
-        OptSpec::value("output", "PATH", "", "the same as --report"),
+        OptSpec::value("output", "PATH", "", "the same as --report").short('o'),
         OptSpec::value(
             "pdf",
             "PATH",
@@ -188,6 +192,9 @@ const INTERPOLATION: &[OptSpec] = &{
         c[6],
     ]
 };
+
+/// The options of each action, for the listings of what the subcommand accepts.
+pub(super) const ACTION_OPTIONS: &[&[OptSpec]] = &[OUTLINES, FAMILY, INTERPOLATION];
 
 fn help_for(action: &str, specs: &[OptSpec]) -> String {
     let line = USAGE.lines().find(|l| l.contains(&format!("check {action} "))).unwrap_or(USAGE);
@@ -207,15 +214,23 @@ fn run(argv: &[String]) -> Outcome {
 fn failure(e: EngineError) -> Failure {
     match e {
         EngineError::BadParams { .. } => Failure::Usage(e.to_string()),
-        EngineError::Io(_) | EngineError::Decompile(_) | EngineError::Glyphs(_) | EngineError::Ufo(_) | EngineError::Format(_) => {
-            Failure::Input(e.to_string())
-        }
-        other => Failure::Failed(other.to_string()),
+        // The audit commands only read sources, so a reader's error is about an input; `exec_write`
+        // is for the runs that save one.
+        EngineError::Glyphs(_) | EngineError::Ufo(_) | EngineError::Format(_) => Failure::Input(e.to_string()),
+        other => io::engine_failure(&other),
     }
 }
 
 fn exec(s: &mut Session, id: &str, p: &Value) -> Result<Value, Failure> {
     s.execute(id, p).map_err(failure)
+}
+
+/// Runs a command that writes a file from what was read already: a file error is exit status 4.
+fn exec_write(s: &mut Session, id: &str, p: &Value) -> Result<Value, Failure> {
+    exec(s, id, p).map_err(|f| match f {
+        Failure::Input(message) => Failure::Failed(message),
+        other => other,
+    })
 }
 
 /// One target value: a path, or the list of paths.
@@ -252,6 +267,7 @@ impl Output {
         if !matches!(format.as_str(), "text" | "json" | "markdown" | "html") {
             return Err(usage(format!("--format takes text, json, markdown or html, not {format}")));
         }
+        io::set_json(format == "json");
         let level = |opt: &str| {
             let v = p.value(opt).unwrap_or("info");
             severity_rank(v).ok_or_else(|| usage(format!("--{opt} takes info, warn or fail, not {v}")))
@@ -302,7 +318,7 @@ fn finish(s: &mut Session, doc: Value, o: &mut Output) -> Outcome {
         obj.insert("results".into(), Value::Array(kept));
     }
     if let Some(path) = &o.report {
-        exec(s, "audit.export", &json!({"path": path, "results": shown}))?;
+        exec_write(s, "audit.export", &json!({"path": path, "results": shown}))?;
     }
     if !o.quiet {
         let format = o.format.clone();
@@ -330,7 +346,10 @@ fn emit(log: &mut Option<String>, line: &str) -> Outcome {
 
 /// Prints one JSON value, indented, or keeps it in `log`.
 fn emit_json(log: &mut Option<String>, value: &Value) -> Outcome {
-    emit(log, &serde_json::to_string_pretty(value).map_err(|e| Failure::Failed(e.to_string()))?)
+    if log.is_none() {
+        return io::out_json(value);
+    }
+    emit(log, &serde_json::to_string_pretty(&io::with_result_keys(value)).map_err(|e| Failure::Failed(e.to_string()))?)
 }
 
 /// Prints a result document (or keeps it in `log`): JSON as is, text as one line per result and
@@ -340,7 +359,7 @@ fn print_doc(s: &mut Session, doc: &Value, format: &str, log: &mut Option<String
         "json" => emit_json(log, doc),
         "text" => {
             for w in doc.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-                io::note(w);
+                io::warn(w);
             }
             for line in plan_lines(doc) {
                 emit(log, &line)?;
@@ -385,10 +404,8 @@ fn plan_lines(doc: &Value) -> Vec<String> {
 
 /// Whether `path` is a file with the signature of a compiled font.
 fn is_font_file(path: &str) -> bool {
-    use std::io::Read as _;
-    let mut head = [0u8; 4];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok()
-        && matches!(&head, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf" | b"wOFF" | b"wOF2")
+    io::head::<4>(std::path::Path::new(path))
+        .is_some_and(|head| matches!(&head, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf" | b"wOFF" | b"wOF2"))
 }
 
 /// Puts `-o`, `--output-dir` and `--in-place` into a command's parameters.
@@ -414,10 +431,18 @@ fn source_outputs(p: &args::Parsed) -> Outcome {
     Ok(())
 }
 
+/// Refuses `--write-layer` when the run does not save a source.
+fn refuse_write_layer(saves_source: bool) -> Outcome {
+    if io::write_layer().is_some() && !saves_source {
+        return Err(usage("--write-layer names the layer --fix writes in a UFO: it needs --fix on a source"));
+    }
+    Ok(())
+}
+
 /// Says on standard error what a repair wrote and left.
 fn note_fix(fixed: &Value) {
     let count = |k: &str| fixed.get(k).and_then(Value::as_array).map_or(0, Vec::len);
-    if fixed.get("dryRun").and_then(Value::as_bool) == Some(true) {
+    if output::dry_run() || fixed.get("dryRun").and_then(Value::as_bool) == Some(true) {
         return;
     }
     let applied = count("applied") + count("changed");
@@ -534,6 +559,9 @@ fn audit(argv: &[String]) -> Outcome {
     }
     let mut o = Output::read(&p)?;
     let mut s = Session::new();
+    if let Some(dir) = p.value("settings-dir").filter(|v| !v.is_empty()) {
+        load_setup(&mut s, Path::new(dir))?;
+    }
     if p.switch("profiles") {
         return io::out_json(&exec(&mut s, "audit.profile.list", &json!({}))?);
     }
@@ -591,13 +619,17 @@ fn audit(argv: &[String]) -> Outcome {
         }
     }
     let fix = p.switch("fix") || p.switch("fix-unsafe");
+    if fix {
+        check_stdin(&p, &p.positional, p.value("output").is_some_and(|v| !v.is_empty()))?;
+    }
+    refuse_write_layer(fix && !p.positional.iter().any(|i| is_font_file(i)))?;
     if !fix {
         if ["output", "output-dir"].iter().any(|o| p.value(o).is_some_and(|v| !v.is_empty())) || p.switch("in-place") {
             return Err(usage("--output, --output-dir and --in-place need --fix"));
         }
         q.insert("target".into(), target(&p.positional));
         let doc = exec(&mut s, "audit.run", &Value::Object(q))?;
-        return finish(&mut s, doc, &mut o);
+        return finish_inputs(&mut s, &p.positional, doc, &mut o);
     }
     let safe_only = !p.switch("fix-unsafe");
     if p.positional.iter().all(|i| is_font_file(i)) {
@@ -607,7 +639,8 @@ fn audit(argv: &[String]) -> Outcome {
         f.insert("safeOnly".into(), json!(safe_only));
         f.insert("target".into(), target(&p.positional));
         output_params(&p, &mut f);
-        let mut fixed = exec(&mut s, "audit.fix", &Value::Object(f))?;
+        let read: Vec<&str> = p.positional.iter().map(String::as_str).collect();
+        let mut fixed = exec(&mut s, "audit.fix", &Value::Object(f)).map_err(|f| judged(&read, f))?;
         let mut doc = fixed.get_mut("remaining").map(Value::take).unwrap_or_default();
         let Some(obj) = doc.as_object_mut() else {
             let warning = fixed.pointer("/warnings/0").and_then(Value::as_str).unwrap_or("the repaired font was not checked");
@@ -617,7 +650,7 @@ fn audit(argv: &[String]) -> Outcome {
             note_fix(&fixed);
         }
         obj.insert("fix".into(), fixed);
-        return finish(&mut s, doc, &mut o);
+        return finish_inputs(&mut s, &p.positional, doc, &mut o);
     }
     let [input] = p.positional.as_slice() else { return Err(usage("--fix takes one source, or font files")) };
     source_outputs(&p)?;
@@ -647,15 +680,35 @@ fn audit(argv: &[String]) -> Outcome {
     if let Some(obj) = doc.as_object_mut() {
         obj.insert("fix".into(), fixed);
     }
-    finish(&mut s, doc, &mut o)
+    finish_inputs(&mut s, &p.positional, doc, &mut o)
+}
+
+/// Loads the check modules and audit profiles of `--settings-dir`. A folder that is not there is refused, so that
+/// a mistyped name does not pass as a run without them.
+fn load_setup(s: &mut Session, dir: &Path) -> Outcome {
+    if !dir.is_dir() {
+        return Err(Failure::Input(format!("--settings-dir: {} is not a folder", dir.display())));
+    }
+    for problem in load_check_setup(s, dir) {
+        io::warn(&format!("settings: {problem}"));
+    }
+    Ok(())
+}
+
+/// [`finish`], naming the input when there is one.
+fn finish_inputs(s: &mut Session, inputs: &[String], doc: Value, o: &mut Output) -> Outcome {
+    match inputs {
+        [one] => io::with_input(one, || finish(s, doc, o)),
+        _ => finish(s, doc, o),
+    }
 }
 
 /// Saves the fixed document to `--output` (or `--output-file`), else over the input.
 fn save(s: &mut Session, p: &args::Parsed, input: &str) -> Outcome {
     let output = p.value("output").or_else(|| p.value("output-file")).filter(|v| !v.is_empty());
     match output {
-        Some(path) => exec(s, "file.saveAs", &io::save_params(json!({"path": path}))).map(|_| ()),
-        None if std::path::Path::new(input).exists() => exec(s, "file.save", &io::save_params(json!({}))).map(|_| ()),
+        Some(path) => exec_write(s, "file.saveAs", &io::save_params(json!({"path": path}))).map(|_| ()),
+        None if std::path::Path::new(input).exists() => exec_write(s, "file.save", &io::save_params(json!({}))).map(|_| ()),
         None => Err(Failure::Failed(format!("cannot save {input}"))),
     }
 }
@@ -670,8 +723,14 @@ fn outlines(argv: &[String]) -> Outcome {
     let mut o = Output::read(&p)?;
     let mut s = Session::new();
     if p.switch("clear-cache") || p.switch("clear-hash-map") {
+        if p.positional.is_empty() {
+            return Err(usage("--clear-cache needs the UFO whose glyph hashes go"));
+        }
+        if let Some(missing) = p.positional.iter().find(|i| !Path::new(i).exists()) {
+            return Err(Failure::Input(format!("cannot open {missing}: there is no such file")));
+        }
         for input in p.positional.iter().filter(|i| check_cache::is_ufo(i)) {
-            if check_cache::remove(Path::new(input))? && !o.quiet {
+            if check_cache::remove(Path::new(input))? && !o.quiet && !output::dry_run() {
                 io::note(&format!("{input}: deleted the glyph hashes"));
             }
         }
@@ -705,36 +764,71 @@ fn outlines(argv: &[String]) -> Outcome {
     };
     q.insert("keepOriginal".into(), json!(keep));
     q.insert("all".into(), json!(p.switch("all")));
-    let mut results = Vec::with_capacity(p.positional.len());
-    for input in &p.positional {
-        if fix {
-            if p.positional.len() > 1 && ["output", "output-file"].iter().any(|o| p.value(o).is_some_and(|v| !v.is_empty())) {
-                return Err(usage("--output takes one input"));
-            }
-            if !is_font_file(input) {
-                source_outputs(&p)?;
-            }
-        }
-        let outcome = outlines_of(&mut s, &p, input, q.clone(), fix, o.quiet);
-        let result = outcome.and_then(|doc| finish(&mut s, doc, &mut o));
-        if let Err(e) = &result
-            && !matches!(e, Failure::Found(_))
-        {
-            io::note(&format!("{input}: {}", e.message()));
-        }
-        results.push(result);
-    }
-    match results.as_slice() {
-        [one] => one.clone(),
-        many if many.iter().all(|r| matches!(r, Ok(()) | Err(Failure::Found(_)))) => {
-            if many.iter().any(Result::is_err) {
-                Err(Failure::Found(String::new()))
-            } else {
+    check_outline_outputs(&p, fix)?;
+    let quiet = o.quiet;
+    let docs = io::batch(&p.positional, p.jobs()?, |input| outlines_of(&mut Session::new(), &p, input, q.clone(), fix, quiet))?;
+    // Findings are a result, not a failure of the input.
+    let mut found = None;
+    let mut ran = Vec::with_capacity(docs.len());
+    for (input, doc) in p.positional.iter().zip(docs) {
+        let result = doc.and_then(|doc| io::with_input(input, || finish(&mut s, doc, &mut o)));
+        ran.push(match result {
+            Err(Failure::Found(message)) => {
+                found = Some(message);
                 Ok(())
             }
-        }
-        many => io::batch_outcome(many),
+            Err(e) => {
+                if p.positional.len() > 1 {
+                    io::error(&format!("{input}: {}", e.message()));
+                }
+                Err(e)
+            }
+            Ok(()) => Ok(()),
+        });
     }
+    io::batch_outcome(&ran)?;
+    match found {
+        Some(message) => Err(Failure::Found(if p.positional.len() == 1 { message } else { String::new() })),
+        None => Ok(()),
+    }
+}
+
+/// Checks the output options of `check outlines` against every input, before anything is written.
+fn check_outline_outputs(p: &args::Parsed, fix: bool) -> Outcome {
+    let named = |opt: &str| p.value(opt).filter(|v| !v.is_empty());
+    let output = named("output").or(named("output-file"));
+    let (dir, in_place) = (named("output-dir"), p.switch("in-place"));
+    if !fix {
+        if output.is_some() || dir.is_some() || in_place {
+            return Err(usage("--output, --output-dir and --in-place need --fix"));
+        }
+        return refuse_write_layer(false);
+    }
+    if output.is_some() && p.positional.len() > 1 {
+        return Err(usage("--output takes one input"));
+    }
+    if usize::from(output.is_some()) + usize::from(dir.is_some()) + usize::from(in_place) > 1 {
+        return Err(usage("give one of --output, --output-dir and --in-place"));
+    }
+    check_stdin(p, &p.positional, output.is_some())?;
+    let fonts: Vec<&String> = p.positional.iter().filter(|i| is_font_file(i)).collect();
+    refuse_write_layer(fonts.is_empty())?;
+    if fonts.len() < p.positional.len() {
+        source_outputs(p)?;
+    }
+    if !fonts.is_empty() && output.is_none() && dir.is_none() && !in_place {
+        return Err(usage("--fix on a font file needs --output, --output-dir or --in-place"));
+    }
+    if output.is_some() {
+        return Ok(());
+    }
+    // A source is saved over itself.
+    let written: Vec<PathBuf> =
+        p.positional.iter().map(|i| if dir.is_none() { PathBuf::from(i) } else { derived_output(i, None, dir, "") }).collect();
+    if let Some((input, _)) = p.positional.iter().zip(&written).find(|(i, w)| dir.is_some() && place(Path::new(i)) == place(w)) {
+        return Err(usage(format!("the repaired {input} would replace it: give --in-place, or another --output-dir")));
+    }
+    refuse_shared_outputs(&p.positional, &written)
 }
 
 /// Runs `audit.checkOutlines` on `input` and returns the document to print, after a fix the one
@@ -750,7 +844,7 @@ fn outlines_of(s: &mut Session, p: &args::Parsed, input: &str, mut call: Map<Str
     if fix && is_font_file(input) {
         call.insert("target".into(), json!(input));
         output_params(p, &mut call);
-        return exec(s, "audit.checkOutlines", &Value::Object(call)).map(|doc| repaired(doc, false, quiet));
+        return exec(s, "audit.checkOutlines", &Value::Object(call)).map_err(|f| judged(&[input], f)).map(|doc| repaired(doc, false, quiet));
     }
     let ufo = check_cache::is_ufo(input) && default_tests(&call);
     if !fix && !ufo {
@@ -860,6 +954,7 @@ fn family(argv: &[String]) -> Outcome {
     if p.help {
         return out(&help_for("family", FAMILY));
     }
+    refuse_write_layer(false)?;
     let mut o = Output::read(&p)?;
     // -l: everything printed goes to the file instead, as the reference's log option does.
     let log_path = p.value("log-output").filter(|v| !v.is_empty()).map(str::to_string);
@@ -920,7 +1015,7 @@ fn family_run(p: &args::Parsed, o: &mut Output) -> Outcome {
             emit_json(&mut o.log, &report)?;
         }
     }
-    if asked == ["audit.report.featureLanguages"] {
+    if asked == ["audit.report.featureLanguages"] && o.report.is_none() {
         return Ok(());
     }
     let doc = exec(&mut s, "audit.compareFamily", &Value::Object(q))?;
@@ -944,6 +1039,7 @@ fn interpolation(argv: &[String]) -> Outcome {
     if p.help {
         return out(&help_for("interpolation", INTERPOLATION));
     }
+    refuse_write_layer(false)?;
     let mut o = Output::read(&p)?;
     if o.report.is_none() {
         o.report = p.value("output").filter(|v| !v.is_empty()).map(str::to_string);
@@ -981,7 +1077,8 @@ fn interpolation(argv: &[String]) -> Outcome {
     for (k, v) in drawn {
         q.insert(k.into(), json!(v));
     }
-    let mut drawn = exec(&mut s, "audit.interpolationReport", &Value::Object(q))?;
+    let read: Vec<&str> = p.positional.iter().map(String::as_str).collect();
+    let mut drawn = exec(&mut s, "audit.interpolationReport", &Value::Object(q)).map_err(|f| judged(&read, f))?;
     let doc = drawn.get_mut("report").map(Value::take).unwrap_or(Value::Null);
     finish(&mut s, doc, &mut o)
 }

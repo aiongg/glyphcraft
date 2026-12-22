@@ -8,7 +8,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::openstep::parse_value;
-use glyphcraft_engine::model::{AlignmentZone, Axis, AxisRule, Layer, Node, NodeKind, Param, Path, Shape};
+use glyphcraft_engine::model::{AlignmentZone, Axis, AxisRule, Layer, Node, NodeKind, Param, Path, Shape, SourceFormat};
 use serde_json::{Value, json};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cs::CommandSink;
@@ -157,6 +157,40 @@ fn special_session() -> Session {
     })
     .unwrap();
     s
+}
+
+/// Turns every layer of `l` clockwise and makes the font one read from a TrueType file.
+fn as_opened_truetype(s: &mut Session) {
+    s.edit("clockwise", |font| {
+        for layer in &mut font.glyph_mut("l")?.layers {
+            for shape in &mut layer.shapes {
+                let Shape::Path(p) = shape else { panic!() };
+                p.nodes.reverse();
+            }
+        }
+        font.source.format = SourceFormat::Binary;
+        Ok(())
+    })
+    .unwrap();
+}
+
+#[test]
+fn autohint_ps_run_finds_the_stems_of_an_opened_truetype_font() {
+    // Two masters hinted together, then a special layer hinted alone.
+    let rows = |s: &mut Session| {
+        let run = run(s, "autohint.ps.run", json!({"glyphs": ["l"]}))["hinted"].clone();
+        (run, s.execute("hint.ps.autohintGlyph", &json!({"glyphs": ["l"], "layer": "backup"})).unwrap()["hinted"].clone())
+    };
+    let mut drawn = special_session();
+    let expected = rows(&mut drawn);
+    assert_eq!((&expected.0[0]["vertical"], &expected.1[0]["vertical"]), (&json!(1), &json!(1)), "{expected:?}");
+
+    let mut opened = special_session();
+    as_opened_truetype(&mut opened);
+    let shapes = |s: &Session| s.font().unwrap().glyph("l").unwrap().layers.iter().map(|l| l.shapes.clone()).collect::<Vec<_>>();
+    let before = shapes(&opened);
+    assert_eq!(rows(&mut opened), expected, "the stems the counter-clockwise outline has");
+    assert_eq!(shapes(&opened), before, "the outlines keep their direction");
 }
 
 fn layer_hints(s: &Session, id: &str) -> usize {

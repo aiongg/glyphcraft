@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Strike Properties",
             [],
             None,
-            "{strike: {ppem: number, depth?: number (needed when the font has the size at several depths)}, name?: string, pointSize?: number, resolution?: [x, y] (dots per inch; 0 for unknown), ascent?: number, descent?: number, properties?: [{name, value: string | whole number}] (replaces the strike's file properties, in order)} edits one strike's name, size in points, resolution, line metrics and the properties a BDF file carries, as one undo step. Refused, changing nothing: no change given, a strike the font lacks, an empty or repeated property name, more than 4,096 properties, a name or text over 65,536 bytes, a point size beyond 0..32767, a resolution beyond 0..100000, an ascent or descent beyond ±32767 → {strike, name, pointSize, resolution, ascent, descent, properties}",
+            "{strike: {ppem: number, depth?: number (needed when the font has the size at several depths)}, name?: string, pointSize?: number, resolution?: [x, y] (dots per inch; 0 for unknown), ascent?: number, descent?: number, properties?: [{name, value: string | whole number}] (replaces the strike's file properties, in order)} edits one strike's name, size in points, resolution, line metrics and the properties a BDF file carries, as one undo step. A changed name also goes into the strike's `FONT` property, and a changed point size or resolution into its `POINT_SIZE`, `RESOLUTION_X` and `RESOLUTION_Y`, where it has them, over the values `properties` gives, so that a PCF file states the new ones; a value set to empty or 0 takes the property out. Refused, changing nothing: no change given, a strike the font lacks, an empty or repeated property name, more than 4,096 properties, a name or text over 65,536 bytes, a point size beyond 0..32767, a resolution beyond 0..100000, an ascent or descent beyond ±32767 → {strike, name, pointSize, resolution, ascent, descent, properties}",
             has_doc,
             set_strike_properties
         ),
@@ -681,6 +681,7 @@ fn set_strike_properties(s: &mut Session, v: &Value) -> Result<Value> {
     s.edit("Strike Properties", |font| {
         let strikes = Arc::make_mut(&mut font.bitmap_strikes);
         let Some(strike) = strikes.get_mut(index) else { return Err(p.bad("the strike is gone")) };
+        let was = (strike.name.clone(), strike.point_size, strike.resolution);
         if let Some(name) = name {
             strike.name = name.to_string();
         }
@@ -699,6 +700,20 @@ fn set_strike_properties(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(list) = properties {
             strike.properties = list;
         }
+        // The dialog sends the whole property list back beside the field that was changed, so the
+        // changed field wins over the list's entry.
+        if strike.name != was.0 {
+            let name = Some(&strike.name).filter(|n| !n.is_empty()).map(|n| StrikeValue::Text(n.clone()));
+            restate(&mut strike.properties, "FONT", name);
+        }
+        if (strike.point_size, strike.resolution) != (was.1, was.2) {
+            let [x, y] = strike.resolution;
+            let integer = |v: i64| Some(v).filter(|v| *v > 0).map(StrikeValue::Integer);
+            let decipoints = (strike.point_size * 10.0).round() as i64;
+            restate(&mut strike.properties, "POINT_SIZE", integer(decipoints));
+            restate(&mut strike.properties, "RESOLUTION_X", integer(x.into()));
+            restate(&mut strike.properties, "RESOLUTION_Y", integer(y.into()));
+        }
         Ok(json!({
             "strike": strike.label(),
             "name": strike.name,
@@ -709,6 +724,16 @@ fn set_strike_properties(s: &mut Session, v: &Value) -> Result<Value> {
             "properties": strike.properties.len(),
         }))
     })
+}
+
+/// Gives the property `name` a new value where the list has it; without a value (the strike no
+/// longer states one) takes it out. A property the list lacks is not added: the PCF writer adds
+/// those it needs, and a BDF file states them outside its property list.
+fn restate(properties: &mut Vec<StrikeProperty>, name: &str, value: Option<StrikeValue>) {
+    match value {
+        Some(value) => properties.iter_mut().filter(|p| p.name == name).for_each(|p| p.value = value.clone()),
+        None => properties.retain(|p| p.name != name),
+    }
 }
 
 /// The `properties` items: names unique and not empty, values text or whole numbers.

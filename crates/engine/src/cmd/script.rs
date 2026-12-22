@@ -8,17 +8,18 @@
 //! undoes all of them when one fails, and their edits become one undo step per document labelled
 //! with the macro's title, as `command.batch` does.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::extensions::{LoadedMacro, MacroRun, without_session_params};
+use crate::extensions::{LastRun, LoadedMacro, MacroRun, without_session_params};
 use crate::macros::text::{self as macro_text, ParsedText};
 use crate::macros::{
     self, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError, Recording,
-    Step,
+    Step, StepRef,
 };
 use crate::params::Params;
 use crate::{EngineError, work};
@@ -30,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(script name)",
             [],
             None,
-            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value]}",
+            "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id (in place of macro), args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run a macro: `macro` is a macro of the Macros folder (its path there, with or without `.fcmacro`, or its title), a `.fcmacro` file, or the macro itself. Every step's command and every {\"$arg\": name} placeholder is checked first; `args` fill the declared arguments (defaults fill the rest), `glyphs` and `layers` fill the built-in arguments of the same names. In a macro of format version 2 (the version an inline macro has when it names none) a value {\"$step\": n, \"pointer\"?: JSON pointer} takes what step n, an earlier one, returned (the whole result without a pointer); it is filled in just before its step runs, a result with nothing at the pointer fails that step, and dryRun leaves it as written. The steps then run in order as one undo step labelled with the title; if one fails, none takes effect and the error names it (steps counted from 1). A macro may run macros 8 deep and never itself. dryRun: return the filled-in steps without running them → {title, steps: count | [{command, params}], results: [value]}. Or {module: id, args?, glyphs?, layers?, dryRun?} run a script module: it reads the font's names, code points, categories, masters, metrics, the selection (`glyphs`, `layers`) and the layers it asks for, and returns the steps, which run the same way; `args` are its parameters. It must be turned on and may run only the commands its manifest lists, each allowed with script.allowCommands; a script that fails changes nothing → {title, module, steps, results, log: [line]}",
             always,
             run
         ),
@@ -39,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(macro text)",
             [],
             None,
-            "{text: string (at most 4 MiB), first?: line, last?: line, header?: {title?, description?, args?, requires?}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run lines `first` to `last` of a macro text (counted from 1; default all of them) as one macro, as script.run runs one. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, the pair repeated), one step per command; blank lines are skipped. Every line is read and checked first: if one does not read, names an unknown command or an undeclared argument, nothing runs and the error names the line. `header` gives the macro's title (the undo label), description, declared arguments and required modules; `args`, `glyphs` and `layers` fill them as in script.run. The steps run as one undo step; if one fails, none takes effect and the error names its line → {title, steps: count | [{command, params}], results: [value]}",
+            "{text: string (at most 4 MiB), first?: line, last?: line, header?: {title?, description?, args?, requires?}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool} run lines `first` to `last` of a macro text (counted from 1; default all of them) as one macro, as script.run runs one. A line is a command id then its JSON parameters, or a run-style line (`run --cmd ID --params JSON`, the pair repeated), one step per command; blank lines are skipped. A step reference counts the steps of the lines run. Every line is read and checked first: if one does not read, names an unknown command or an undeclared argument, nothing runs and the error names the line. `header` gives the macro's title (the undo label), description, declared arguments and required modules; `args`, `glyphs` and `layers` fill them as in script.run. The steps run as one undo step; if one fails, none takes effect and the error names its line → {title, steps: count | [{command, params}], results: [value]}",
             always,
             run_text
         ),
@@ -66,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Re-run Last Script",
             ["Script"],
             Some("Cmd+Alt+R"),
-            "{glyphs?: [name], layers?: [id]} run the macro that ran last again with the same arguments; `glyphs` and `layers` replace the ones it ran with (the current selection) → as script.run",
+            "{glyphs?: [name], layers?: [id]} run the macro or script module that ran last again with the same arguments; `glyphs` and `layers` replace the ones it ran with (the current selection) → as script.run",
             has_last_macro,
             rerun_last
         ),
@@ -75,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Repeat Actions",
             ["Script"],
             None,
-            "{glyphs?: [name], layers?: [id]} the same as script.rerunLast: run the last macro or action set again → as script.run",
+            "{glyphs?: [name], layers?: [id]} the same as script.rerunLast: run the last macro, action set or script module again → as script.run",
             has_last_macro,
             repeat_last
         ),
@@ -128,7 +129,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn has_last_macro(s: &Session) -> std::result::Result<(), String> {
-    if s.extensions().last_macro.is_some() { Ok(()) } else { Err("no macro has run yet".into()) }
+    if s.extensions().last_run.is_some() { Ok(()) } else { Err("no macro or script has run yet".into()) }
 }
 
 fn has_macros_dir(s: &Session) -> std::result::Result<(), String> {
@@ -146,7 +147,12 @@ struct Loaded {
 
 fn run(s: &mut Session, value: &Value) -> Result<Value> {
     let p = Params::new("script.run", value)?;
-    let spec = p.get("macro").ok_or_else(|| p.bad("give `macro`: a macro's name, a path to a macro file or a macro object"))?;
+    if p.get("module").is_some() {
+        return super::script_module::run(s, &p);
+    }
+    let spec = p
+        .get("macro")
+        .ok_or_else(|| p.bad("give `macro` (a macro's name, a path to a macro file or a macro object) or `module` (a script module's id)"))?;
     let loaded = load(s, &p, spec)?;
     let args = call_args(&p)?;
     run_loaded(s, loaded, args, p.bool_or("dryRun", false)?, None)
@@ -172,8 +178,19 @@ fn repeat_last(s: &mut Session, value: &Value) -> Result<Value> {
 }
 
 fn rerun(s: &mut Session, p: Params) -> Result<Value> {
-    let Some((path, m, args)) = s.extensions().last_macro.clone() else {
-        return Err(p.bad("no macro has run yet"));
+    let (path, m, args) = match s.extensions().last_run.clone() {
+        None => return Err(p.bad("no macro or script has run yet")),
+        Some(LastRun::Module(mut params)) => {
+            if let Value::Object(map) = &mut params {
+                for key in BUILT_IN_ARGS {
+                    if let Some(v) = p.get(key) {
+                        map.insert((*key).to_string(), v.clone());
+                    }
+                }
+            }
+            return super::script_module::run(s, &Params::new("script.run", &params)?);
+        }
+        Some(LastRun::Macro { path, m, args }) => (path, m, args),
     };
     let mut args = match args {
         Value::Object(map) => map,
@@ -184,7 +201,7 @@ fn rerun(s: &mut Session, p: Params) -> Result<Value> {
             args.insert((*key).to_string(), v.clone());
         }
     }
-    run_loaded(s, Loaded { key: None, path, m: Arc::new(m) }, Value::Object(args), false, None)
+    run_loaded(s, Loaded { key: None, path, m: Arc::new(*m) }, Value::Object(args), false, None)
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
@@ -295,13 +312,14 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines
     let resolved = m.resolve_within(&args, &mut values_left);
     s.extensions_mut().macro_run.values_left = values_left;
     let steps = resolved?;
+    let refs = m.references()?;
     if dry_run {
         return Ok(json!({ "title": label, "steps": steps }));
     }
     s.extensions_mut().running_macros.push(key.unwrap_or_default());
     // A panic is caught inside the step, so the batch it started ends with it.
     let ran = super::session::one_step_naming_files(s, &label, "script.run", |s| {
-        crate::guard::catch_panic(|| run_steps(s, &steps, lines))
+        crate::guard::catch_panic(|| run_steps(s, &steps, &refs, lines))
             .map_err(|panic| EngineError::Internal(format!("the macro `{label}` failed unexpectedly: {panic}")))
             .and_then(|r| r)
     });
@@ -313,13 +331,14 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines
     let results = ran?;
     if outermost {
         work::seal()?;
-        s.extensions_mut().last_macro = Some((path, Arc::unwrap_or_clone(m), args));
+        s.extensions_mut().last_run = Some(LastRun::Macro { path, m: Box::new(Arc::unwrap_or_clone(m)), args });
     }
     Ok(json!({ "title": label, "steps": steps.len(), "results": results }))
 }
 
-/// Runs resolved steps in order.
-fn run_steps(s: &mut Session, steps: &[Step], lines: Option<&[usize]>) -> Result<Vec<Value>> {
+/// Runs resolved steps in order. `refs` holds each step's references to earlier results (none for
+/// a step past its end), filled in just before the step runs.
+pub(super) fn run_steps(s: &mut Session, steps: &[Step], refs: &[Vec<StepRef>], lines: Option<&[usize]>) -> Result<Vec<Value>> {
     let mut results = Vec::with_capacity(steps.len());
     let mut ran = Ok(());
     for (i, step) in steps.iter().enumerate() {
@@ -332,10 +351,23 @@ fn run_steps(s: &mut Session, steps: &[Step], lines: Option<&[usize]>) -> Result
             break;
         };
         run.steps_left = left;
-        let ran_step = s.execute(&step.command, &step.params);
+        let filled = match refs.get(i).filter(|r| !r.is_empty()) {
+            None => Ok(Cow::Borrowed(&step.params)),
+            Some(r) => macros::fill_references(&step.params, r, &results, &mut run.values_left, &mut run.result_bytes_left).map(Cow::Owned),
+        };
+        let params = filled.as_deref().unwrap_or(&step.params);
+        let ran_step = match &filled {
+            Ok(params) => match s.execute(&step.command, params) {
+                // A cancel stays a cancel, so the caller can tell it from a step that failed.
+                Err(EngineError::Cancelled) => return Err(EngineError::Cancelled),
+                Ok(v) => macros::hold_result(s.extensions_mut(), &v).map(|()| v),
+                Err(e) => Err(e.to_string()),
+            },
+            Err(why) => Err(why.clone()),
+        };
         if s.console_on() {
-            let logged = without_session_params(&step.command, &step.params);
-            s.extensions().console.write(&crate::log::command_line(&step.command, &logged, ran_step.as_ref().map_err(ToString::to_string)));
+            let logged = without_session_params(&step.command, params);
+            s.extensions().console.write(&crate::log::command_line(&step.command, &logged, ran_step.as_ref().map_err(Clone::clone)));
         }
         match ran_step {
             Ok(v) => results.push(v),

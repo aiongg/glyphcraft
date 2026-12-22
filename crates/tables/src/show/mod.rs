@@ -302,6 +302,12 @@ impl Tree<'_> {
         }
     }
 
+    /// The text of a value that takes work to write. A node that is only counted (below the depth
+    /// shown) gets none, so records that share long lists cost no more collapsed than open.
+    fn value(&self, write: impl FnOnce() -> String) -> String {
+        if self.counting { String::new() } else { write() }
+    }
+
     /// An array of glyphs, one leaf each, named by position.
     fn glyphs(&mut self, name: &str, offset: Option<usize>, gids: impl Iterator<Item = u32>) -> Option<ShowNode> {
         self.group(name, "array", offset, |t, k| {
@@ -319,9 +325,21 @@ impl Tree<'_> {
         match coverage {
             Ok(c) => {
                 let at = self.at(c.offset_data());
+                if !self.charge_coverage(&c) {
+                    return None;
+                }
                 self.glyphs(name, at, c.iter().map(|g| g.to_u32()))
             }
             Err(e) => self.err(name, e),
+        }
+    }
+
+    /// Charges the ranges of a coverage table before it is walked: a range that ends before it
+    /// starts yields no glyph, so charging the glyphs alone would leave the walk unbounded.
+    fn charge_coverage(&mut self, c: &CoverageTable<'_>) -> bool {
+        match c {
+            CoverageTable::Format1(_) => true,
+            CoverageTable::Format2(f) => self.charge(f.range_records().len()),
         }
     }
 
@@ -331,6 +349,11 @@ impl Tree<'_> {
                 let at = self.at(cd.offset_data());
                 self.group(name, "ClassDef", at, |t, k| {
                     k.extend(t.leaf("classFormat", "uint16", cd.class_format()));
+                    if let ClassDef::Format2(f) = &cd
+                        && !t.charge(f.class_range_records().len())
+                    {
+                        return;
+                    }
                     for (gid, class) in cd.iter() {
                         if t.truncated {
                             break;

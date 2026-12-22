@@ -124,7 +124,7 @@ fn tt_box(s: &mut Session, p: &Params) -> Result<Value> {
         Some(_) => Some(super::hint_preview::intent_name(super::hint_preview::intent(p)?)),
         None => None,
     };
-    let vertical = super::hint_tt::direction(p)? == Direction::Vertical;
+    let vertical = super::hint_tt::direction(p, s.tool_state().instructor.direction)? == Direction::Vertical;
     let font = s.font()?;
     let r = super::hint_tt::read(p, font)?;
     let res = r.target.resolve(font)?;

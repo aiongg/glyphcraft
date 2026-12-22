@@ -90,8 +90,14 @@ pub fn runs_without_dialog(session: &Session, command: &str) -> bool {
 const UFO: DialogSpec = DialogSpec::new("dialog.exportUfo", "Export", "file.exportUfo", Fields::Fixed(ufo_fields)).run_on_ok().buttons("Next…", "");
 
 /// One master's spacing and kerning as a metrics file or an AFM file.
-const METRICS: DialogSpec =
-    DialogSpec::new("dialog.exportMetrics", "Export", "file.exportMetrics", Fields::Fixed(metrics_fields)).run_on_ok().buttons("Next…", "");
+const METRICS: DialogSpec = DialogSpec::new(
+    "dialog.exportMetrics",
+    "Export",
+    "file.exportMetrics",
+    Fields::Shaped(Shaped { fields: metrics_fields, given: metrics_given, params: metrics_params, link: no_link }),
+)
+.run_on_ok()
+.buttons("Next…", "");
 
 const PROFILES: DialogSpec = DialogSpec::new(
     "dialog.exportProfiles",
@@ -220,7 +226,13 @@ fn ufo_fields(session: &Session) -> Vec<Field> {
             true,
             "Draw corners, caps, segments, brushes, smart and pinned components into the paths; off keeps them as glyph data",
         ),
-        destination(),
+        Field::folder("destination", "Export Folder", "The folder the UFOs are written to"),
+        Field::bool(
+            "force",
+            "Replace Existing UFOs",
+            false,
+            "Replace UFOs of the same name that this document did not export; off, the export stops before it writes anything",
+        ),
     ]
 }
 
@@ -232,11 +244,31 @@ fn metrics_fields(session: &Session) -> Vec<Field> {
             "Format",
             &[("metrics", "Metrics File"), ("afm", "AFM File")],
             "metrics",
-            "Metrics File: every pair, group, width, sidebearing and metrics key, read back exactly; AFM File: widths and glyph pairs for other editors, without groups or keys",
+            "Metrics File: pairs, groups, widths, sidebearings and metrics keys, read back exactly; AFM File: widths and glyph pairs for other editors, without groups or keys",
+        ),
+        Field::choice(
+            "direction",
+            "Kerning",
+            &[("all", "Every Direction"), ("ltr", "Left to Right"), ("rtl", "Right to Left"), ("vertical", "Vertical")],
+            "all",
+            "The pairs a Metrics File holds; Every Direction and Vertical also give the vertical metrics. An AFM File holds left-to-right pairs",
         ),
         Field::text("fileName", "File Name", 200, "The file name without its extension (.tsv or .afm is added); empty: family and master name"),
         destination(),
     ]
+}
+
+fn metrics_given(_: &Session, given: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    Ok(given.clone())
+}
+
+/// AFM has one direction, so Every Direction, which the field opens on, is left out for it.
+fn metrics_params(values: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = values.clone();
+    if out.get("format") == Some(&json!("afm")) && out.get("direction") == Some(&json!("all")) {
+        out.remove("direction");
+    }
+    out
 }
 
 // ── Export profiles ─────────────────────────────────────────────────────────────────────────────────────────────────

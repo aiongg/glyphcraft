@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Extension Downloads",
             [],
             None,
-            "{phase: \"indexes\" | \"updates\" | \"install\" | \"screenshot\", id?: entry id (install and screenshot need it), version?: string (install; default: the first listed)} the files the host has to download: the HTTPS indexes of the addons.alternatePluginRepos setting, the automatic updates on the network (none in safe mode), an entry's file, or its screenshot; a file the engine reads from disk is not listed. `index` is an index's position in the list, for the `fetched` of pluginManager.reloadIndexes; `source` is the address without its user name and password; refuse a body over `maxBytes`. At most 256 are listed; `left` counts the others → {downloads: [{purpose: \"index\" | \"update\" | \"install\" | \"screenshot\", id?, version?, index?, source, maxBytes}], left}",
+            "{phase: \"indexes\" | \"updates\" | \"install\" | \"screenshot\", id?: entry id (install and screenshot need it), version?: string (install; default: the first listed)} the files the host has to download: the HTTPS indexes of the addons.alternatePluginRepos setting, the automatic updates on the network (none in safe mode), an entry's file, or its screenshot; a file the engine reads from disk is not listed. `index` is an index's position in the list, for the `fetched` of pluginManager.reloadIndexes; `source` is the address without its user name and password; refuse a body over `maxBytes`. At most 256 are listed; `left` counts the others; `failed` names the updates whose address is refused → {downloads: [{purpose: \"index\" | \"update\" | \"install\" | \"screenshot\", id?, version?, index?, source, maxBytes}], failed: [{id, error}], left}",
             always,
             downloads
         ),
@@ -124,15 +124,20 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
 fn downloads(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("pluginManager.downloads", v)?;
     let phase = p.str("phase")?;
+    let mut failed = Vec::new();
     let (found, left) = match phase {
         "indexes" => (extension_sync::index_downloads(&extension_sync::user_sources(s)), 0),
-        "updates" => extension_sync::update_downloads(s),
+        "updates" => {
+            let updates = extension_sync::update_downloads(s);
+            failed.extend(updates.refused.into_iter().map(|(id, error)| json!({"id": id, "error": error})));
+            (updates.files, updates.left)
+        }
         "install" => (extension_sync::install_download(s, p.str("id")?, p.opt_str("version")?).map_err(|e| p.bad(e))?.into_iter().collect(), 0),
         "screenshot" => (extension_sync::screenshot_download(s, p.str("id")?).map_err(|e| p.bad(e))?.into_iter().collect(), 0),
         other => return Err(p.bad(format!("`phase` is \"indexes\", \"updates\", \"install\" or \"screenshot\", not {other:?}"))),
     };
     let found: Vec<Value> = found.iter().map(extension_sync::Download::to_json).collect();
-    Ok(json!({"downloads": found, "left": left}))
+    Ok(json!({"downloads": found, "failed": failed, "left": left}))
 }
 
 /// Reads one index: a local file, or the base64 the host fetched for an HTTPS one.

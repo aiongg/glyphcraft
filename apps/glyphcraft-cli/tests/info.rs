@@ -66,12 +66,13 @@ fn a_source_and_several_inputs() {
     assert_eq!(v["format"]["kind"], "glyphcraft");
     assert_eq!(v["masters"][0]["ascender"].as_f64(), Some(800.0), "{v}");
 
-    // Several inputs: a list in JSON, one block each in text separated by an empty line.
+    // Several inputs: one object per line in JSON, one block each in text separated by an empty line.
     let (code, stdout, stderr) = cli(&["info", &src, &ttf, "--section", "format", "--json"]);
     assert_eq!(code, 0, "{stderr}");
-    let v: Value = serde_json::from_str(&stdout).unwrap();
-    let kinds: Vec<&str> = v.as_array().unwrap().iter().map(|r| r["format"]["kind"].as_str().unwrap()).collect();
+    let lines: Vec<Value> = stdout.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let kinds: Vec<&str> = lines.iter().map(|r| r["format"]["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["glyphcraft", "TrueType"]);
+    assert_eq!((&lines[0]["input"], &lines[1]["input"]), (&json!(src), &json!(ttf)));
     let (code, stdout, _) = cli(&["info", &src, &ttf, "--section", "format"]);
     assert_eq!(code, 0);
     assert!(stdout.contains(&format!("\n\n{ttf}\n")), "{stdout}");
@@ -82,6 +83,10 @@ fn a_source_and_several_inputs() {
     assert_ne!(code, 0, "one input failed");
     assert!(stdout.contains("kind: TrueType"), "{stdout}");
     assert!(stderr.contains("missing.ttf"), "{stderr}");
+    let (code, stdout, _) = cli(&["info", missing.to_str().unwrap(), &ttf, "--section", "format", "--json"]);
+    assert_eq!(code, 5);
+    let ok: Vec<Value> = stdout.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["ok"].clone()).collect();
+    assert_eq!(ok, [json!(true), json!(false)], "the input that failed comes after the others: {stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

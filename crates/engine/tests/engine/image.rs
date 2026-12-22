@@ -127,6 +127,26 @@ fn add_image_places_one_file_at_the_origin_one_point_per_unit() {
 }
 
 #[test]
+fn a_photo_on_its_side_is_measured_upright() {
+    let dir = folder("sideways");
+    // Stored as 30 × 20 pixels at 36 by 72 dots per inch; orientation 6 turns it a quarter clockwise.
+    let mut photo = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+    photo.extend(b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
+    photo.extend([0, 6, 0, 0, 0, 0, 0, 0]);
+    let mut stored = jpeg(30, 20, 36);
+    stored[16..18].copy_from_slice(&72u16.to_be_bytes());
+    photo.extend(&stored[2..]);
+    let photo = write(&dir, "photo.jpg", &photo);
+    let mut s = Session::with_document();
+    let r = run(&mut s, "glyph.addImage", json!({"files": [photo], "glyphs": ["A"]}));
+    let placed = &r["placed"][0];
+    assert_eq!((placed["pixelWidth"].as_u64(), placed["pixelHeight"].as_u64()), (Some(20), Some(30)));
+    assert_eq!(placed["scale"], json!([1.0, 2.0]));
+    let i = info(&mut s, "A");
+    assert_eq!((i["width"].as_f64(), i["height"].as_f64()), (Some(20.0), Some(60.0)));
+}
+
+#[test]
 fn add_image_matches_several_files_to_glyph_names_exactly() {
     let dir = folder("batch");
     // Upper- and lower-case files in separate folders, as file systems that ignore case need.

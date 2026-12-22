@@ -76,7 +76,6 @@ fn tab_walks_the_nodes_then_the_component_and_the_anchor_and_wraps() {
 }
 
 #[test]
-#[ignore = "round 3 brings the shortcuts it asks for (e373787)"]
 fn the_menu_shortcuts_select_all_in_two_stages_invert_and_deselect() {
     let (mut s, mut tools) = session();
     let all = json!({"key": "a", "cmd": true, "menuShortcuts": true});

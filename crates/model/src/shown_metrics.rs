@@ -191,8 +191,8 @@ pub fn glyph_italic_angle(font: &Font, master: &Master, glyph: Option<&Glyph>, d
 }
 
 /// [`italic_angle`] for the glyph `layer` belongs to, with the built-in glyph data. A layer that
-/// is not one of the font's own (a copy) has no script. The glyphs are searched only when an
-/// entry names a script.
+/// is not one of the font's own (a copy) has no script. While an entry names a script, every call
+/// searches the glyphs: what has the glyph calls [`glyph_italic_angle`].
 pub fn layer_italic_angle(font: &Font, master: &Master, layer: &Layer) -> Option<f64> {
     let wanted = has_scripted_angle(&master.params) || has_scripted_angle(&font.info.params);
     let glyph = if wanted { font.glyphs.iter().find(|g| g.layers.iter().any(|l| std::ptr::eq(l, layer))) } else { None };

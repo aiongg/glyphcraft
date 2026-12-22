@@ -158,7 +158,7 @@ pub struct Guide {
     /// The glyphs it is shown in, as a glyph predicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
-    /// The sidebearing the guide follows (`left`, `center` or `right`), and for `right` what `x`
+    /// The sidebearing the guide follows (`left`, `center` or `right`), which can be what `x`
     /// counts from: [`crate::guide_follow`] gives the guide's place in a layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orientation: Option<String>,
@@ -467,6 +467,34 @@ pub struct FontInfo {
     /// to be computed; `None`: both. The UFO writer leaves the others out of `fontinfo.plist`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_map_stated: Option<StyleMapStated>,
+    /// Names for combinations of axis values (`STAT` axis value format 4; a designspace's
+    /// location labels). At most [`MAX_LOCATION_LABELS`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub location_labels: Vec<LocationLabel>,
+    /// Unicode variation sequences, ordered by selector and base character
+    /// ([`crate::effective_variation_sequences`] adds those glyph names stand for).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variation_sequences: Vec<crate::VariationSequence>,
+}
+
+/// Most location labels one font keeps.
+pub const MAX_LOCATION_LABELS: usize = 1000;
+
+/// A name for one place in the design space.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct LocationLabel {
+    pub name: String,
+    /// `(axis tag, user value)`; an axis not listed sits at its default.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub location: Vec<(String, f64)>,
+    /// Left out of names built from labels.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub elidable: bool,
+    /// The STAT flag for a label that older applications may use for the same location.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub older_sibling: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<LangName>,
 }
 
 impl FontInfo {
@@ -749,6 +777,17 @@ impl<'de> Deserialize<'de> for GlyphTable {
 }
 
 impl Font {
+    /// The name of `master`, one of the font's: a master whose name a `.glyphs` source leaves out
+    /// is `Regular`, or `Italic` with an italic angle (glyphsLib's `GSFontMaster.name`). A UFO
+    /// without a style name has none.
+    pub fn master_name<'a>(&self, master: &'a Master) -> &'a str {
+        if !master.name.is_empty() || crate::is_ufo_family(self.source.format) {
+            return &master.name;
+        }
+        let angle = self.metrics.iter().position(|d| d.is_plain(metric::ITALIC_ANGLE)).and_then(|i| master.metric_values.get(i));
+        if angle.is_some_and(|v| v.pos != 0.0) { "Italic" } else { "Regular" }
+    }
+
     /// A new family with one Regular master and the starting glyph set: `.notdef`, `space` and
     /// the basic Latin letters (empty, encoded, ready to draw).
     pub fn new(family_name: impl Into<String>) -> Self {
@@ -1148,6 +1187,11 @@ impl Font {
             let settings = [s.grid_length, s.grid_sub_division, s.keyboard_increment, s.keyboard_increment_big, s.keyboard_increment_huge];
             if !finite(settings.into_iter().flatten()) {
                 return Err(ModelError::NotFinite("the font's settings".into()));
+            }
+            for l in &self.info.location_labels {
+                if !finite(l.location.iter().map(|(_, v)| *v)) {
+                    return Err(label("location label", &l.name));
+                }
             }
         }
         if changed(&self.kerning, before.map(|b| &b.kerning)) {

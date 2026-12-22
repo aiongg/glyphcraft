@@ -134,7 +134,7 @@ impl Search {
     /// [`MAX_ENTRY_BYTES`] is refused as soon as it grows past it.
     fn replace(&self, p: &Params, text: &str, replacement: &str, only_at: Option<usize>) -> Result<(String, usize, usize)> {
         let too_big = || p.bad(format!("the replaced code would have more than the {MAX_ENTRY_BYTES} bytes one entry may hold"));
-        let parts = if self.expands { replacement_parts(replacement).len() } else { 1 };
+        let parts = if self.expands { replacement_parts(replacement).len().saturating_add(numbered(replacement).count()) } else { 1 };
         let mut written = 0usize;
         // How many places of the replacement may each take as much text as a match.
         let mut references = 0;
@@ -433,6 +433,18 @@ mod tests {
             caps.expand(replacement, &mut whole);
             replacement_parts(replacement).iter().for_each(|part| caps.expand(part, &mut parts));
             assert_eq!(parts, whole, "{replacement}");
+        }
+    }
+
+    #[test]
+    fn groups_that_take_no_text_count_as_parts_in_either_spelling() {
+        let raw = json!({});
+        let p = Params::new("font.features.replace", &raw).unwrap();
+        let s = search("()a", true, false);
+        let text = "a".repeat(MAX_REPLACED_PARTS / 20_000 + 1);
+        for group in ["$1", r"\1"] {
+            let e = s.replace(&p, &text, &group.repeat(20_000), None).unwrap_err().to_string();
+            assert!(e.contains("too many groups"), "{group}: {e}");
         }
     }
 

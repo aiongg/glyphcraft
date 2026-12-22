@@ -1,7 +1,7 @@
 //! Report files of a run (`--report json|html`, `--html-only`).
 //!
 //! A run writes its JSON document (the `--json` output: `sources`, `summary`, and for the
-//! variable and instance runs `measure` and `skipped`) to [`REPORT_JSON`] and, for `html`, a
+//! variable and instance runs `measure`, `skipped` and `unreadable`) to [`REPORT_JSON`] and, for `html`, a
 //! page rendered from it to [`REPORT_HTML`]. `--html-only` renders the page again from the JSON
 //! file without running anything. The page is drawn from the JSON value, not from the typed
 //! reports, so a file written by an earlier version still renders; the file is untrusted input,
@@ -157,10 +157,12 @@ pub fn html(doc: &Value) -> String {
             esc(&text(m.get("failed")))
         );
     }
-    let skipped = items(doc.get("skipped"));
-    if !skipped.is_empty() {
-        let names: Vec<String> = skipped.iter().take(MAX_ROWS).map(|v| esc(&text(Some(v)))).collect();
-        let _ = writeln!(out, "<p>{} sources skipped: {}</p>", skipped.len(), names.join(", "));
+    for (key, what) in [("skipped", "skipped"), ("unreadable", "that could not be read")] {
+        let left_out = items(doc.get(key));
+        if !left_out.is_empty() {
+            let names: Vec<String> = left_out.iter().take(MAX_ROWS).map(|v| esc(&text(Some(v)))).collect();
+            let _ = writeln!(out, "<p>{} sources {what}: {}</p>", left_out.len(), names.join(", "));
+        }
     }
     let sources = items(doc.get("sources"));
     let _ = writeln!(out, "<h2>Sources</h2>");

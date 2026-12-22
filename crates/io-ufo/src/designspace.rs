@@ -34,7 +34,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, piecewise_linear_map};
+use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
@@ -44,11 +44,13 @@ use glyphcraft_plist::xml::{self, Element, Node as XNode, Text};
 use glyphcraft_plist::{Array, Dict, Value, xmlplist};
 
 use crate::fontinfo;
+use crate::ownkeys::{self, Doc};
 use crate::ufo::{self, FEATURES_KEY, ReadUfo, Target};
 use crate::{Files, Result, UfoError, bad};
 
 mod axes;
 mod instances;
+mod location_labels;
 mod rules;
 mod sparse;
 
@@ -247,11 +249,25 @@ pub fn read(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
 /// [`read`] without the intermediate and alternate layers: every source is a master, and the rules
 /// stay the document's.
 pub fn read_sources(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
+    let mut font = read_sources_plain(text, ufos)?;
+    ownkeys::unstow(&mut font, Doc::Designspace);
+    Ok(font)
+}
+
+/// [`read_sources`] with GlyphCraft's own lib keys ([`crate::ownkeys`]) left in the user data.
+pub(crate) fn read_sources_plain(text: &str, ufos: &BTreeMap<String, Files>) -> Result<Font> {
     read_as(text, ufos, false).map(|(font, _, _)| font)
 }
 
 /// [`read`], with warnings about what was read in a plainer form than the files allow.
 pub fn read_reporting(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Font, Vec<String>)> {
+    let (mut font, mut warnings) = read_plain(text, ufos)?;
+    warnings.extend(ownkeys::unstow(&mut font, Doc::Designspace));
+    Ok((font, warnings))
+}
+
+/// [`read_reporting`] with GlyphCraft's own lib keys ([`crate::ownkeys`]) left in the user data.
+fn read_plain(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Font, Vec<String>)> {
     let (font, _, warnings) = read_as(text, ufos, false)?;
     let plain = (font, warnings);
     let doc = xml::parse(text).map_err(|e| UfoError::Syntax { file: DOC.into(), error: e })?;
@@ -260,10 +276,14 @@ pub fn read_reporting(text: &str, ufos: &BTreeMap<String, Files>) -> Result<(Fon
         return Ok(plain);
     }
     let Ok((converted, true, warnings)) = read_as(text, ufos, true) else { return Ok(plain) };
-    let Ok(ours) = write(&converted) else { return Ok(plain) };
+    let Ok(ours) = write_plain(&converted) else { return Ok(plain) };
     // The files as read, or as the plain reading writes them.
     let as_read = ours.document == text && ours.ufos.len() == ufos.len() && ours.ufos.iter().all(|(k, v)| ufos.get(k) == Some(v));
-    if as_read || write(&plain.0).is_ok_and(|b| b.document == ours.document && b.ufos == ours.ufos) { Ok((converted, warnings)) } else { Ok(plain) }
+    if as_read || write_plain(&plain.0).is_ok_and(|b| b.document == ours.document && b.ufos == ours.ufos) {
+        Ok((converted, warnings))
+    } else {
+        Ok(plain)
+    }
 }
 
 /// The coordinates of source `i` when it is a sparse source as glyphsLib writes one for
@@ -315,7 +335,13 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         });
     }
     let defaults: Vec<f64> = axes.iter().map(AxisInfo::design_default).collect();
-    let default_index = sources.iter().position(|s| s.layer.is_none() && s.location == defaults).unwrap_or(0);
+    // The source at the default, else the one so near to it that only the rounding of the user value lies between.
+    let near = |s: &SourceInfo| s.location.iter().zip(&defaults).all(|(a, b)| (a - b).abs() <= axes::SAME_PLACE);
+    let default_index = sources
+        .iter()
+        .position(|s| s.layer.is_none() && s.location == defaults)
+        .or_else(|| sources.iter().position(|s| s.layer.is_none() && near(s)))
+        .unwrap_or(0);
 
     // Read each source's UFO as its master; a UFO two sources share is read for each.
     let mut warnings: Vec<String> = Vec::new();
@@ -463,7 +489,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     let features = default_features.as_deref().map(crate::features::read).unwrap_or_default();
     let mut extra = Extra::new();
     ds(&mut extra, "document", Value::String(text.into()));
-    ds(&mut extra, "defaultSource", Value::String(default_id.as_str().into()));
+    ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
     let family = family_name.unwrap_or_default();
     let model_axes = model_axes(root)?;
     // The axes' maps, as the `Axis Mappings` parameter.
@@ -491,7 +517,14 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
         masters: Arc::new(masters),
         instances: Arc::new(read_instances(root, &instances::Ctx { family: &family, axes: &axes, labels: &labels, unit: &indent_unit(root) })?),
         glyphs: GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect()),
-        info: Arc::new(FontInfo { properties: font_info.properties, params, date: font_info.date, user_data, ..Default::default() }),
+        info: Arc::new(FontInfo {
+            properties: font_info.properties,
+            params,
+            date: font_info.date,
+            user_data,
+            location_labels: location_labels::read(root, &axes)?,
+            ..Default::default()
+        }),
         kerning: Arc::new(Kerning { ltr: KernTable::new(kerning), ..Default::default() }),
         features: Arc::new(features),
         groups: Arc::new(groups),
@@ -503,9 +536,13 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     };
     if names_origin(&font, &default_id) {
         Arc::make_mut(&mut font.info).params.0.push(Param::new(ORIGIN, Value::String(default_id.as_str().into())));
+        ds(Arc::make_mut(&mut font.extra), ORIGIN_READ, Value::Bool(true));
     }
+    warnings.extend(crate::shapedata::read(&mut font));
     crate::glyphkeys::read(&mut font, &default_id);
+    warnings.extend(crate::shapedata::read_images(&mut font));
     crate::libkeys::read(&mut font, true, &default_id);
+    warnings.extend(crate::uvs::read(&mut font, &default_id));
     warnings.extend(crate::glyphkeys::read_warnings(&font));
     warnings.extend(crate::colorkeys::read(&mut font));
     warnings.extend(crate::ttkeys::read_warnings(&font));
@@ -536,12 +573,12 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
 }
 
 /// Whether a designspace holds an alternate layer, as a glyph of its own that a rule substitutes
-/// (one of a glyph that is not exported comes back as that glyph): an alternate layer of a master
-/// with a UFO of its own, in a font with axes.
+/// (one of a glyph that is not exported comes back as that glyph): an alternate layer with a bound,
+/// of a master with a UFO of its own, in a font with axes.
 pub(crate) fn alternate_comes_back(font: &Font, l: &glyphcraft_model::Layer) -> bool {
     !font.axes.is_empty()
         && !l.is_master_layer()
-        && !l.info.attrs.axis_rules.is_empty()
+        && glyphcraft_model::alternates::has_range(l)
         && !l.info.name.as_deref().is_some_and(|n| n.contains(".background"))
         && font.masters.iter().any(|m| m.id == l.master && m.extra.get(Family::Designspace, "layer").is_none())
 }
@@ -591,13 +628,6 @@ pub fn instance_names(font: &Font, inst: &Instance) -> InstanceNames {
     }
 }
 
-/// The master whose source is the document's default: the one the document read states, else the
-/// font's origin.
-fn default_master(font: &Font) -> Option<&Master> {
-    let stated = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str);
-    stated.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| glyphcraft_model::axes::origin(font))
-}
-
 /// Whether reading a document whose default source is the master `id` names it in a
 /// `Variable Font Origin` parameter: when glyphsLib would not find it by the masters' names, or
 /// the variable font, which starts from the first master, would not take it.
@@ -616,9 +646,12 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         .get(ORIGIN)
         .and_then(Value::as_str)
         .is_some_and(|id| glyphcraft_model::axes::origin(font).is_some_and(|m| m.id == id) && names_origin(font, id));
-    let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace);
+    let carried = ownkeys::carried(font, ufo::FilesFrom::Designspace);
+    let mut out: Vec<String> = ufo::font_losses(font, ufo::FilesFrom::Designspace, carried);
     let alternates = rules::alternate_losses(font);
+    let blank = font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| glyphcraft_model::alternates::is_blank_alternate(l)).count();
     let lines = [
+        (blank, "alternate layers with every bound empty, which come back as the master layer they stand for or as ordinary layers"),
         (
             alternates.ranges,
             "the rules of alternate layers that a later alternate layer of their glyph overlaps, which come back running on to the axis's end",
@@ -638,16 +671,20 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     if font.info.params.get(AXIS_MAPPINGS).is_some() && !maps_back {
         out.push(format!("parameter `{AXIS_MAPPINGS}`"));
     }
-    if font.info.params.get(ORIGIN).is_some() && !origin_back {
+    // Where the reader does not name the default source, our own key brings the parameter back.
+    if font.info.params.get(ORIGIN).is_some() && !origin_back && !carried.info {
         out.push(format!("parameter `{ORIGIN}`"));
     }
     // The document states its default source, which the reader names where the masters do not give it.
+    // The older parameter, which our own key holds, names it too.
     if font.info.params.get(ORIGIN).is_none()
-        && let Some(m) = default_master(font).filter(|m| names_origin(font, &m.id))
+        && !(carried.info && named_origin(font).is_some())
+        && let Some(m) = default_source(font).filter(|m| names_origin(font, &m.id))
     {
         out.push(format!("the default master `{}` (comes back as `{ORIGIN}`)", m.name));
     }
-    for i in font.instances.iter() {
+    let instances: &[Instance] = if carried.instances { &[] } else { font.instances.as_slice() };
+    for i in instances {
         let fields = [("id", i.id.is_some()), ("type", i.kind.as_deref().is_some_and(|k| k != "variable")), ("visibility", !i.visible)];
         let set: Vec<&str> = fields.iter().filter(|(_, on)| *on).map(|(what, _)| *what).collect();
         if !set.is_empty() {
@@ -674,13 +711,14 @@ pub fn info_losses(font: &Font) -> Vec<String> {
 }
 
 /// Whether the `Axis Mappings` parameter comes back from the designspace written for `font`: the
-/// maps and ranges the writer gives the axes make the same parameter when read.
+/// maps and ranges the writer gives the axes make the same parameter when read. The point it may
+/// add for the default source lies on the map and loses nothing.
 fn mappings_come_back(font: &Font) -> bool {
     let Some(model) = axes::model_mappings(font) else { return true };
     let written: Vec<(glyphcraft_model::Axis, Vec<(f64, f64)>)> = (0..font.axes.len())
         .filter_map(|i| {
             let a = font.axes.get(i)?;
-            let (map, range) = axes::map_and_range(font, i);
+            let (map, range) = axes::model_map_and_range(font, i);
             Some((glyphcraft_model::Axis { range: Some(range), ..a.clone() }, map))
         })
         .collect();
@@ -886,6 +924,12 @@ pub fn int_or_float(v: f64) -> String {
 /// Writes a document as a designspace and its UFOs. Intermediate layers get sparse sources
 /// ([`sparse`]); alternate layers become glyphs of their own with rules ([`rules`]).
 pub fn write(font: &Font) -> Result<Written> {
+    write_plain(&ownkeys::stow(font, Doc::Designspace))
+}
+
+/// [`write`] without making GlyphCraft's own lib keys ([`crate::ownkeys`]): those of the user data
+/// are written as they are.
+pub(crate) fn write_plain(font: &Font) -> Result<Written> {
     let braces = sparse::braces(font);
     let rules::Lowered { font: mut lowered, rules, any, feature_tag, .. } = rules::lower(font)?;
     if any
@@ -895,7 +939,7 @@ pub fn write(font: &Font) -> Result<Written> {
         Arc::make_mut(&mut lowered.to_mut().info).user_data.0.insert(rules::FEATURE_TAG_KEY, Value::String(tag.as_str().into()));
     }
     let font: &Font = &lowered;
-    let default = default_master(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
+    let default = default_source(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
     let names = master_files(font);
     let mut file_of: HashMap<&str, String> = font.masters.iter().map(|m| m.id.as_str()).zip(names.iter().cloned()).collect();
@@ -978,7 +1022,8 @@ pub fn keep_ufo_name(font: &mut Font, master: &str) -> Option<String> {
 }
 
 /// A file name for a master's UFO: `Family-Style.ufo` with only letters, digits, `-` and `_`,
-/// made unique among `taken`, upper and lower case being the same to many file systems.
+/// made unique among `taken`, upper and lower case being the same to many file systems, and `./A.ufo`
+/// the same as `A.ufo`.
 pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
     let clean = |s: &str| s.chars().filter(|c| c.is_alphanumeric() || *c == '-' || *c == '_').collect::<String>();
     let family = if font.family_name.is_empty() { "Font".to_string() } else { clean(&font.family_name) };
@@ -986,7 +1031,9 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
     let base = format!("{family}-{style}");
     let mut name = format!("{base}.ufo");
     let mut n = 2;
-    while taken.iter().any(|t| t.to_lowercase() == name.to_lowercase()) {
+    let taken: HashSet<String> =
+        taken.iter().map(|t| t.split('/').filter(|part| *part != ".").collect::<Vec<_>>().join("/").to_lowercase()).collect();
+    while taken.contains(&name.to_lowercase()) {
         name = format!("{base}-{n}.ufo");
         n += 1;
     }
@@ -995,7 +1042,8 @@ pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
 
 /// Moves the files `font` holds beside its UFOs ([`Font::files`]) from where a document of the
 /// UFO format `from` keeps them to where the writer of `to` looks: a UFO's at the root, a
-/// designspace's under its UFO's file name, which the master they came with then keeps. Returns
+/// designspace's under its UFO's file name, which the master they came with then keeps. In a
+/// designspace every other master gets the images its layers name in the UFO of its own. Returns
 /// the files of UFOs the one written is not, which are taken out.
 pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<String> {
     let (from, to) = (from == SourceFormat::Designspace, to == SourceFormat::Designspace);
@@ -1013,7 +1061,26 @@ pub fn move_files(font: &mut Font, from: SourceFormat, to: SourceFormat) -> Vec<
             m.extra.insert(Family::Designspace, "filename", Value::String(name.as_str().into()));
         }
         let files = std::mem::take(Arc::make_mut(&mut font.files));
-        font.files = Arc::new(FileStore(files.0.into_iter().map(|(path, bytes)| (format!("{name}/{path}"), bytes)).collect()));
+        let mut moved: BTreeMap<String, Arc<[u8]>> = files.0.iter().map(|(path, bytes)| (format!("{name}/{path}"), bytes.clone())).collect();
+        let others: Vec<(String, String)> =
+            font.masters.iter().map(|m| m.id.clone()).zip(master_files(font)).filter(|(id, own)| *id != source && *own != name).collect();
+        for (id, own) in others {
+            let named = |g: &Arc<Glyph>| -> Vec<String> {
+                let layers = g.layers.iter().filter(|l| l.master == id);
+                layers.flat_map(crate::images::images).filter_map(|i| i.path.as_ref()).map(|path| format!("images/{path}")).collect()
+            };
+            let mut any = false;
+            for path in font.glyphs.as_arcs().iter().flat_map(named) {
+                if let Some(bytes) = files.0.get(&path) {
+                    moved.entry(format!("{own}/{path}")).or_insert_with(|| bytes.clone());
+                    any = true;
+                }
+            }
+            if any && let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == id) {
+                m.extra.insert(Family::Designspace, "filename", Value::String(own.as_str().into()));
+            }
+        }
+        font.files = Arc::new(FileStore(moved));
         return Vec::new();
     }
     // Several masters are not one UFO: `ufo::write` refuses them.
@@ -1171,6 +1238,67 @@ pub fn remove_axis(document: &str, name: &str) -> Option<String> {
     Some(doc.write())
 }
 
+/// `document` with every bound that the rules' conditions state for the axis `name` put through
+/// `moved`; with `reverses`, for a move that turns the axis round, a minimum becomes the maximum and
+/// the other way about. Text that is not a finite number stays as written. `None` when that changes
+/// nothing or the document does not parse; the first error `moved` gives ends it.
+pub fn move_rules<E>(
+    document: &str,
+    name: &str,
+    reverses: bool,
+    mut moved: impl FnMut(f64) -> std::result::Result<f64, E>,
+) -> std::result::Result<Option<String>, E> {
+    let Ok(mut doc) = xml::parse(document) else { return Ok(None) };
+    let mut changed = false;
+    for rules in doc.root.elements_mut().filter(|e| e.name() == "rules") {
+        for rule in rules.elements_mut().filter(|e| e.name() == "rule") {
+            // Conditions can stand in the rule itself.
+            changed |= move_conditions(rule, name, reverses, &mut moved)?;
+            for set in rule.elements_mut().filter(|e| e.name() == "conditionset") {
+                changed |= move_conditions(set, name, reverses, &mut moved)?;
+            }
+        }
+    }
+    Ok(changed.then(|| doc.write()))
+}
+
+/// [`move_rules`] for the conditions directly in `parent`; whether one changed.
+fn move_conditions<E>(
+    parent: &mut Element,
+    name: &str,
+    reverses: bool,
+    moved: &mut impl FnMut(f64) -> std::result::Result<f64, E>,
+) -> std::result::Result<bool, E> {
+    let mut changed = false;
+    for c in parent.elements_mut().filter(|e| e.name() == "condition" && e.attr("name") == Some(name)) {
+        let mut bound = |attr: &str| -> std::result::Result<Option<String>, E> {
+            let Some(text) = c.attr(attr) else { return Ok(None) };
+            let Some(value) = text.trim().parse::<f64>().ok().filter(|v| v.is_finite()) else { return Ok(Some(text.to_string())) };
+            let new = moved(value)?;
+            Ok(Some(if new == value { text.to_string() } else { int_or_float(new) }))
+        };
+        let (mut min, mut max) = (bound("minimum")?, bound("maximum")?);
+        if reverses {
+            std::mem::swap(&mut min, &mut max);
+        }
+        for (attr, value) in [("minimum", min), ("maximum", max)] {
+            if c.attr(attr) == value.as_deref() {
+                continue;
+            }
+            changed = true;
+            match value {
+                Some(v) => {
+                    c.set_attr(attr, v);
+                }
+                None => {
+                    c.remove_attr(attr);
+                }
+            }
+        }
+    }
+    Ok(changed)
+}
+
 /// Removes the child elements `element` of `parent` whose `name` is `name`; whether there was one.
 fn remove_named(parent: &mut Element, element: &str, name: &str) -> bool {
     let found: Vec<usize> =
@@ -1325,6 +1453,7 @@ fn patch_document(font: &Font, kept: &str, file_of: &HashMap<&str, String>, laye
     if any_axes {
         drop_stale_dimensions(&mut doc.root, &names, &added, &unit);
     }
+    patch_location_labels(&mut doc.root, font, &axes, &labels, &unit)?;
     patch_cross_mappings(&mut doc.root, font, &unit)?;
     patch_root_lib(&mut doc.root, font, &unit)?;
     Ok(doc.write())
@@ -1489,8 +1618,10 @@ fn patch_axis(
             el.remove_attr("hidden");
         }
     }
-    if was.range != axis.range || was.values != axis.values {
-        axes::set_range(el, axis, glyphcraft_model::axes::range(font, i));
+    let range = glyphcraft_model::axes::range(font, i);
+    let range_changed = was.range != axis.range.map(|_| range) || was.values != axis.values;
+    if range_changed {
+        axes::set_range(el, axis, range);
     }
     if was.label_names != axis.label_names {
         replace_children(el, "labelname", axes::label_name_elements(axis), &[], unit, 2);
@@ -1498,9 +1629,18 @@ fn patch_axis(
     if (&was.labels, was.ordering) != (&axis.labels, axis.ordering) {
         replace_children(el, "labels", axes::labels_element(axis).into_iter().collect(), &["labelname", "map"], unit, 2);
     }
-    if maps_changed {
-        let desired = glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default();
-        if axes::read_map(el)? != desired {
+    if maps_changed || range_changed {
+        let kept = axes::read_map(el)?;
+        let map = if maps_changed {
+            glyphcraft_model::axes::mapping_parameter(font, &axis.tag).filter(|m| m.iter().any(|(u, d)| u != d)).unwrap_or_default()
+        } else {
+            kept.clone()
+        };
+        let desired = match number(el, "default")? {
+            Some(default) => axes::with_default_point(font, i, map, default),
+            None => map,
+        };
+        if kept != desired {
             replace_children(el, "map", axes::map_elements(&desired), &["labelname"], unit, 2);
         }
     }
@@ -1812,6 +1952,34 @@ struct DocLayers<'a> {
     braces: &'a [sparse::Brace],
 }
 
+/// Rewrites `<labels>` where the font's location labels differ from what it says. A source or
+/// instance that named a label which moved or went (`before` has the labels it was read with)
+/// states its location itself.
+fn patch_location_labels(root: &mut Element, font: &Font, axes: &[AxisInfo], before: &HashMap<String, Vec<f64>>, unit: &str) -> Result<()> {
+    if location_labels::read(root, axes)? == font.info.location_labels {
+        return Ok(());
+    }
+    let new = location_labels::patched(root.child("labels"), &font.info.location_labels, axes, unit)?;
+    replace_children(root, "labels", new.into_iter().collect(), &["axes"], unit, 0);
+    let after = read_labels(root, axes)?;
+    for list in root.elements_mut().filter(|e| matches!(e.name(), "sources" | "instances")) {
+        for el in list.elements_mut() {
+            let Some(old) = el.attr("location").and_then(|n| before.get(n).filter(|old| after.get(n) != Some(*old))) else { continue };
+            el.remove_attr("location");
+            let stated = el.elements().position(|e| e.name() == "location");
+            if let Some(at) = stated {
+                remove_child(el, at);
+            }
+            let mut location = Element::new("location");
+            for (axis, v) in axes.iter().zip(old) {
+                location = location.with_child(Element::new("dimension").with_attr("name", &axis.name).with_attr("xvalue", int_or_float(*v)));
+            }
+            append_child(el, location, unit, 2);
+        }
+    }
+    Ok(())
+}
+
 /// A new designspace in designspaceLib's layout.
 fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers<'_>) -> String {
     let names: Vec<String> = font.axes.iter().map(|a| a.name.clone()).collect();
@@ -1826,6 +1994,7 @@ fn new_document(font: &Font, file_of: &HashMap<&str, String>, layers: &DocLayers
         axes_el.children.extend(cross.map(XNode::Element));
         root.children.push(XNode::Element(axes_el));
     }
+    root.children.extend(location_labels::new_element(&font.info.location_labels, &infos).map(XNode::Element));
     if !layers.rules.rules.is_empty() {
         root.children.push(XNode::Element(rules::rules_element(layers.rules)));
     }
@@ -2558,6 +2727,53 @@ mod tests {
         assert_eq!(remove_axis(&out, "Width"), None);
     }
 
+    #[test]
+    fn the_bounds_of_rules_move_on_one_axis() {
+        let text = r#"<?xml version='1.0' encoding='UTF-8'?>
+<designspace format="5.0">
+  <rules>
+    <rule name="heavy">
+      <condition name="Weight" minimum="700"/>
+      <conditionset>
+        <condition name="Weight" minimum="600" maximum="650.5"/>
+        <condition name="Width" minimum="600" maximum="700"/>
+      </conditionset>
+      <conditionset>
+        <condition name="Weight" minimum="much"/>
+      </conditionset>
+      <sub name="Weight" with="b"/>
+    </rule>
+  </rules>
+  <sources>
+    <source filename="A.ufo">
+      <location>
+        <dimension name="Weight" xvalue="600"/>
+      </location>
+    </source>
+  </sources>
+</designspace>
+"#;
+        let fine = |v: f64| -> std::result::Result<f64, String> { Ok(v * 2.0) };
+        let doubled = text
+            .replace(r#"name="Weight" minimum="700""#, r#"name="Weight" minimum="1400""#)
+            .replace(r#"name="Weight" minimum="600" maximum="650.5""#, r#"name="Weight" minimum="1200" maximum="1301""#);
+        assert_eq!(move_rules(text, "Weight", false, fine), Ok(Some(doubled)));
+
+        // Turned round, each range keeps its two ends in order.
+        let turned = move_rules(text, "Weight", true, |v| Ok::<f64, String>(1000.0 - v)).unwrap().unwrap();
+        let root = xml::parse(&turned).unwrap().root;
+        let rules = rules::read_rules(&root).unwrap_err().to_string();
+        assert!(rules.contains("much"), "the bound that is no number stays as written: {rules}");
+        assert!(turned.contains(r#"<condition name="Weight" maximum="300"/>"#), "{turned}");
+        assert!(turned.contains(r#"minimum="349.5""#) && turned.contains(r#"maximum="400""#), "{turned}");
+        assert!(turned.contains(r#"<condition name="Width" minimum="600" maximum="700"/>"#), "{turned}");
+
+        assert_eq!(move_rules(text, "Slant", false, fine), Ok(None));
+        assert_eq!(move_rules(text, "Weight", false, Ok::<f64, String>), Ok(None));
+        assert_eq!(move_rules("<designspace", "Weight", false, fine), Ok(None));
+        assert_eq!(move_rules(text, "Weight", false, |_| Err::<f64, _>("too far")), Err("too far"));
+    }
+
     /// Every designspace document in the corpus, its UFOs or not: its axes, instances and variable
     /// fonts read, and written back unchanged.
     #[test]
@@ -2885,6 +3101,78 @@ mod tests {
         assert_eq!(axis.to_design(100.0), -200.0);
         assert_eq!(axis.to_design(900.0), 1200.0);
         assert_eq!(axis.design_default(), -200.0);
+    }
+
+    /// The user default of a source between two map points, written with six decimals, need not lead back to the
+    /// source: the map then gets a point there, and only then.
+    #[test]
+    fn a_default_source_between_map_points_is_found_again() {
+        let font = |map: &[(&str, f64)], at: f64| {
+            let mut f = duo();
+            let masters = Arc::make_mut(&mut f.masters);
+            masters[0].location = vec![80.0];
+            masters[1].location = vec![at];
+            let mut pairs = Dict::new();
+            for (user, design) in map {
+                pairs.insert(*user, glyphcraft_model::axes::number_value(*design).unwrap());
+            }
+            let mut tags = Dict::new();
+            tags.insert("wght", Value::Dict(pairs));
+            let params = &mut Arc::make_mut(&mut f.info).params.0;
+            params.push(Param::new(AXIS_MAPPINGS, Value::Dict(tags)));
+            params.push(Param::new(ORIGIN, Value::String("m02".into())));
+            f
+        };
+        let rising: &[(&str, f64)] = &[("400", 80.0), ("700", 150.0)];
+        type Case<'a> = (&'a str, &'a [(&'a str, f64)], f64, Option<f64>);
+        let cases: [Case<'_>; 5] = [
+            ("between points, rounded", rising, 100.0, Some(485.714286)),
+            ("on a point", rising, 150.0, None),
+            ("between points, exact", &[("400", 80.0), ("700", 110.0)], 100.0, None),
+            ("a falling map", &[("400", 150.0), ("700", 80.0)], 100.0, Some(614.285714)),
+            ("beyond the points", rising, 60.0, None),
+        ];
+        let map_of = |text: &str| read_axes(&xml::parse(text).unwrap().root).unwrap().remove(0);
+        for (what, map, at, point) in cases {
+            let f = font(map, at);
+            let out = write(&f).unwrap();
+            let axis = map_of(&out.document);
+            let mut wanted: Vec<(f64, f64)> = map.iter().map(|(u, d)| (u.parse().unwrap(), *d)).collect();
+            wanted.extend(point.map(|user| (user, at)));
+            wanted.sort_by(|a, b| a.0.total_cmp(&b.0));
+            assert_eq!(axis.map, wanted, "{what}");
+            assert_eq!(axis.design_default(), at, "{what}: other tools compare exactly");
+            let back = read(&out.document, &out.ufos).unwrap();
+            assert_eq!(default_source(&back).unwrap().name, "Bold", "{what}");
+            assert_eq!(map_of(&write(&back).unwrap().document).map, wanted, "{what}: saved again");
+            assert!(mappings_come_back(&f), "{what}: the point loses nothing");
+        }
+
+        // A document without the point, as other tools and older saves leave it: the source is found all the same, and
+        // an unedited save adds nothing.
+        let out = write(&font(rising, 100.0)).unwrap();
+        let bare: String = out.document.lines().filter(|l| !l.contains("input=\"485.714286\"")).map(|l| format!("{l}\n")).collect();
+        assert_eq!(map_of(&bare).map.len(), 2);
+        let mut back = read(&bare, &out.ufos).unwrap();
+        assert_eq!(default_source(&back).unwrap().name, "Bold");
+        assert_eq!(map_of(&write(&back).unwrap().document).map.len(), 2);
+
+        // In an opened document the default moves to Regular, on a point, and from there to Bold, between two.
+        let id = |f: &Font, name: &str| f.masters.iter().find(|m| m.name == name).unwrap().id.clone();
+        let move_to = |back: &mut Font, name: &str| {
+            let to = id(back, name);
+            let params = &mut Arc::make_mut(&mut back.info).params;
+            params.remove(ORIGIN);
+            params.0.push(Param::new(ORIGIN, Value::String(to.as_str().into())));
+            write(back).unwrap()
+        };
+        let regular = back.masters.iter().find(|m| m.name != "Bold").unwrap().name.clone();
+        let out = move_to(&mut back, &regular);
+        assert_eq!((map_of(&out.document).user_default, map_of(&out.document).map.len()), (400.0, 2));
+        let mut back = read(&out.document, &out.ufos).unwrap();
+        let out = move_to(&mut back, "Bold");
+        assert_eq!(map_of(&out.document).map, [(400.0, 80.0), (485.714286, 100.0), (700.0, 150.0)]);
+        assert_eq!(default_source(&read(&out.document, &out.ufos).unwrap()).unwrap().name, "Bold");
     }
 
     #[test]

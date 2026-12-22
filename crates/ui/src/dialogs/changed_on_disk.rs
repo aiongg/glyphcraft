@@ -1,6 +1,6 @@
 //! Save: the file changed on disk. Asked when `file.save` refuses because another program changed the document's
-//! file since it was read. Replace runs the save again with `force: true` and the document it was asked for, so the
-//! person can always save their work; Cancel leaves the file and the document as they are (File › Review External
+//! file since it was read. Replace runs the save again with `force: "changed"` and the document it was asked for, which
+//! still stops at a UFO that is not the document's; Cancel leaves the file and the document as they are (File › Review External
 //! Changes… can then take the other program's changes in). When another document is active by the time Replace is
 //! pressed, the engine refuses the save and says so.
 
@@ -28,7 +28,7 @@ pub fn after_error(app: &mut GlyphCraftApp, command: &str, request: &Value, erro
     }
     let Some(doc) = app.session.active() else { return };
     let mut params = request.as_object().cloned().unwrap_or_default();
-    params.insert("force".into(), json!(true));
+    params.insert("force".into(), json!("changed"));
     params.entry("document").or_insert(json!(doc.id));
     app.view.changed_on_disk = Some(Asked { title: doc.title.clone(), params, shown: false });
 }

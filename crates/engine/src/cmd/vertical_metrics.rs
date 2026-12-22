@@ -16,7 +16,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Vertical Origin",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the vertical origin of each glyph's layer: how far below the ascender the top of its vertical advance lies (a layer without one has 0). The vertical width stays, so the top and bottom sidebearings change by the same amount in opposite directions. A number removes the key the field holds; a key (`n`, `=n`, `=n+20`, `=-40`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. Empty layers are set too → {glyphs: [names changed], layer, values: {glyph: vertical origin}, key?: text as shown, skipped: []}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the vertical origin of each glyph's layer: how far below the ascender the top of its vertical advance lies (a layer without one has 0). The vertical width stays, so the top and bottom sidebearings change by the same amount in opposite directions. A number removes the key the field holds; a key (`n`, `=n`, `=n+20`, `=-40`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. Empty layers are set too; locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: vertical origin}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_vertical_origin
         )
@@ -26,7 +26,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Vertical Width",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the vertical width (the vertical advance) of each glyph's layer, from 0 to 65535 (a layer without one has the master's ascender to descender). The vertical origin stays, so the bottom sidebearing takes the change. A number removes the key the field holds; a key (`n`, `=n`, `=n*2`, `=1000`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. Empty layers are set too → {glyphs: [names changed], layer, values: {glyph: vertical width}, key?: text as shown, skipped: []}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the vertical width (the vertical advance) of each glyph's layer, from 0 to 65535 (a layer without one has the master's ascender to descender). The vertical origin stays, so the bottom sidebearing takes the change. A number removes the key the field holds; a key (`n`, `=n`, `=n*2`, `=1000`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. Empty layers are set too; locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: vertical width}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_vertical_width
         )

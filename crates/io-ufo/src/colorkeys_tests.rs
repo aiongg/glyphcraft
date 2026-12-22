@@ -171,7 +171,14 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
             "a.color0",
             Transform::default(),
             gradient(
-                GradientKind::Radial { start: (0.5, 0.5).into(), end: (0.25, 0.5).into(), start_radius: 0.0, end_radius: 0.5, angle: 0.0 },
+                GradientKind::Radial {
+                    start: (0.5, 0.5).into(),
+                    end: (0.25, 0.5).into(),
+                    start_radius: 0.0,
+                    end_radius: 0.5,
+                    angle: 0.0,
+                    circle: true,
+                },
                 Extend::Reflect,
             ),
         ),
@@ -206,7 +213,7 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
     // A radial gradient with both radii 0 runs to the farthest corner, as the compiler paints it.
     let mut corner = plain();
     let radial = gradient(
-        GradientKind::Radial { start: (0.0, 0.0).into(), end: (0.0, 0.0).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0 },
+        GradientKind::Radial { start: (0.0, 0.0).into(), end: (0.0, 0.0).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0, circle: false },
         Extend::Pad,
     );
     corner.glyph_mut("a").unwrap().layers.push(full(&m, 0, painted("a.color0", Transform::default(), radial)));
@@ -215,6 +222,67 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
     let r1 = r1.and_then(|a| a.items.first()).and_then(Value::as_dict).and_then(|d| d.get("Paint")).and_then(Value::as_dict);
     let r1 = r1.and_then(|d| d.get("r1")).and_then(Value::as_num).map(Num::as_f64).unwrap();
     assert!((r1 - 200.0f64.hypot(700.0)).abs() < 1e-9, "{r1}");
+}
+
+#[test]
+fn a_repeating_gradient_repeats_over_0_to_1_in_the_list_too() {
+    // Stops inside 0..1 get a stop at each end in the list, and come back without them.
+    let mut font = plain();
+    let m = master(&font);
+    let mut attrs = gradient(GradientKind::Linear { start: (0.0, 0.5).into(), end: (1.0, 0.5).into() }, Extend::Repeat);
+    let g = attrs.gradient.as_mut().unwrap();
+    (g.stops[0].offset, g.stops[1].offset) = (0.25, 0.75);
+    let layer = full(&m, 0, painted("a.color0", Transform::default(), attrs));
+    font.glyph_mut("a").unwrap().layers.push(layer.clone());
+    let out = crate::ufo::write(&font).unwrap();
+    let text = String::from_utf8(out["lib.plist"].clone()).unwrap();
+    assert_eq!(text.matches("<key>StopOffset</key>").count(), 4, "{text}");
+    assert_eq!(other_layers(&crate::ufo::read(&out).unwrap(), "a"), [layer]);
+
+    // A line over 0.25..0.75 opens as the gradient over that part of the paint, and is written back as it was.
+    let linear = |x0: f64, x1: f64, from: f64, to: f64, vary: bool| {
+        let stop = |offset: f64, index: i64| {
+            let mut s = vec![("Alpha", number(1.0)), ("PaletteIndex", int(index)), ("StopOffset", number(offset))];
+            if vary {
+                s.push(("VarIndexBase", int(index + 6)));
+            }
+            dict(s)
+        };
+        let mut d = vec![
+            ("ColorLine", dict(vec![("ColorStop", array(vec![stop(from, 0), stop(to, 1)])), ("Extend", string("reflect"))])),
+            ("Format", int(if vary { format::LINEAR + 1 } else { format::LINEAR })),
+            ("x0", number(x0)),
+            ("x1", number(x1)),
+            ("x2", number(x0)),
+            ("y0", number(0.0)),
+            ("y1", number(0.0)),
+            ("y2", number(x0 - x1)),
+        ];
+        if vary {
+            d.push(("VarIndexBase", int(0)));
+        }
+        glyph_paint("a.color0", dict(d))
+    };
+    let open = |paint: Value| {
+        let mut list = Dict::new();
+        list.insert("a", paint);
+        let entry = Value::Dict(list);
+        let mut font = with_list(plain(), entry.clone());
+        read(&mut font);
+        let layers = other_layers(&font, "a");
+        assert_eq!(layers.len(), 1, "the entry is typed");
+        let (v, _) = value(&font, &font.masters[0], 2).unwrap();
+        assert!(close(&v, &entry), "{v:?}");
+        let Shape::Component(c) = &layers[0].shapes[0] else { panic!("{layers:?}") };
+        c.info.attrs.gradient.clone().unwrap()
+    };
+    let whole = open(linear(100.0, 300.0, 0.0, 1.0, false));
+    for vary in [false, true] {
+        let part = open(linear(0.0, 400.0, 0.25, 0.75, vary));
+        assert_eq!(part.stops, whole.stops);
+        let same = part.numbers().zip(whole.numbers()).all(|(a, b)| (a - b).abs() < 1e-9);
+        assert!(same && part.extend == Extend::Reflect, "{part:?} {whole:?}");
+    }
 }
 
 #[test]
@@ -399,4 +467,68 @@ fn a_spent_box_budget_is_reported_on_save_and_on_read() {
     let (back, warnings) = crate::ufo::read_reporting(&out).unwrap();
     assert!(warnings.iter().any(|w| w.contains("stay user data")), "{warnings:?}");
     assert!(back.masters[0].user_data.get(COLOR_LAYERS).is_some(), "the entry stays user data");
+}
+
+#[test]
+fn ellipses_and_sweep_knobs_of_listed_gradients_come_back() {
+    let radial = |start_radius: f64, end_radius: f64, angle: f64, circle: bool| GradientKind::Radial {
+        start: (0.5, 0.5).into(),
+        end: (0.5, 0.5).into(),
+        start_radius,
+        end_radius,
+        angle,
+        circle,
+    };
+    let mut font = plain();
+    let m = master(&font);
+    let kinds = [
+        radial(0.0, 0.5, 0.0, true),
+        radial(0.125, 0.5, 0.0, false),
+        radial(0.0, 0.85, 30.0, false),
+        GradientKind::Conic { center: (0.5, 0.5).into(), start_angle: 0.0, angle: 90.0, control_radius: 0.25 },
+    ];
+    let layers: Vec<Layer> = kinds
+        .iter()
+        .enumerate()
+        .map(|(k, kind)| full(&m, k, painted(if k % 2 == 0 { "a.color0" } else { "a.color1" }, Transform::default(), gradient(*kind, Extend::Pad))))
+        .collect();
+    font.glyph_mut("a").unwrap().layers.extend(layers.clone());
+    assert!(!losses(&font).iter().any(|l| l.contains("other than a fill colour or gradient")), "{:?}", losses(&font));
+
+    let out = crate::ufo::write(&font).unwrap();
+    let text = String::from_utf8(out["lib.plist"].clone()).unwrap();
+    assert_eq!(text.matches("<key>geometry</key>").count(), 3, "the circle needs no entry: {text}");
+    let read = |files: &Files| {
+        let (font, warnings) = crate::ufo::read_reporting(files).unwrap();
+        (font, warnings.into_iter().filter(|w| w.contains("geometry of gradients")).collect::<Vec<String>>())
+    };
+    let (back, warnings) = read(&out);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(other_layers(&back, "a"), layers);
+    assert!(back.masters[0].user_data.get(GRADIENTS).is_none());
+    assert_eq!(crate::ufo::write(&back).unwrap(), out, "written again the same");
+
+    // Another tool changes one radius: its paint is what it says, the other gradients stay ours.
+    // The third paint's: 0.85 of the box's width of 200.
+    assert_eq!(text.matches("<integer>170</integer>").count(), 1, "{text}");
+    let mut edited = out.clone();
+    edited.insert("lib.plist".into(), text.replace("<integer>170</integer>", "<integer>120</integer>").into_bytes());
+    let (back, warnings) = read(&edited);
+    assert!(warnings.len() == 1 && warnings[0].contains("no longer fits"), "{warnings:?}");
+    let got: Vec<GradientKind> = other_layers(&back, "a")
+        .iter()
+        .map(|l| match l.shapes.as_slice() {
+            [Shape::Component(c)] => c.info.attrs.gradient.as_ref().unwrap().kind,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!((got[1], got[3]), (kinds[1], kinds[3]));
+    assert!(matches!(got[2], GradientKind::Radial { angle: 0.0, circle: true, end_radius, .. } if (end_radius - 0.6).abs() < 1e-9), "{:?}", got[2]);
+
+    // An entry that does not read stays in the lib.
+    let mut odd = out.clone();
+    odd.insert("lib.plist".into(), text.replace("conic", "cone").into_bytes());
+    let (back, warnings) = read(&odd);
+    assert!(warnings.len() == 1 && warnings[0].contains("could not be read"), "{warnings:?}");
+    assert!(back.masters[0].user_data.get(GRADIENTS).is_some());
 }

@@ -87,3 +87,58 @@ fn a_phrase_maps_words_to_glyphs_with_spaces_between_character_words() {
     assert!(s.query("text.glyphsForString", &json!({"text": "a".repeat(1_001)})).is_err(), "over 1000 glyphs");
     assert!(s.query("text.glyphsForString", &json!({"text": "a ".repeat(40_000)})).is_err(), "over 64 KiB");
 }
+
+fn kpl_session() -> Session {
+    let mut f = Font::new("KPL");
+    f.add_glyph("adieresis", vec![0xE4], 500.0).unwrap();
+    f.add_glyph("adieresis.alt", vec![], 500.0).unwrap();
+    f.add_glyph("Adieresis", vec![0xC4], 500.0).unwrap();
+    f.add_glyph("Adieresis.sc", vec![], 500.0).unwrap();
+    f.add_glyph("f_adieresis", vec![], 500.0).unwrap();
+    f.add_glyph("T.sc", vec![], 500.0).unwrap();
+    f.add_glyph("slash", vec![0x2F], 300.0).unwrap();
+    f.add_glyph("lslash", vec![0x142], 300.0).unwrap();
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    s
+}
+
+#[test]
+fn kpl_pair_rows_read_unicode_glyph_specifiers() {
+    let mut s = kpl_session();
+    let list = "#KPL:P: Pairs\nT adieresis\nT ä\nT ä.alt\nT f_ä\n\\u0054 \\u00e4\n";
+    for (row, right) in ["adieresis", "adieresis", "adieresis.alt", "f_adieresis", "adieresis"].into_iter().enumerate() {
+        let shown = step(&mut s, json!({"text": list, "index": row}));
+        assert_eq!(shown["show"], json!({"kind": "pair", "left": "T", "right": right}), "row {row}");
+    }
+}
+
+#[test]
+fn kpl_word_rows_mark_the_pair_at_their_first_space() {
+    let mut s = kpl_session();
+    let list = "#KPL:W: Words\nT ypo\nk/lslash am\n/T.sc /Ä.sc/T.sc\n\\u0054// o a\n";
+    let shows: [(&[&str], u64); 4] = [
+        (&["T", "y", "p", "o"], 1),
+        (&["k", "lslash", "a", "m"], 2),
+        (&["T.sc", "Adieresis.sc", "T.sc"], 1),
+        (&["T", "slash", "o", "space", "a"], 2),
+    ];
+    for (row, (glyphs, mark)) in shows.into_iter().enumerate() {
+        let shown = step(&mut s, json!({"text": list, "index": row}));
+        assert_eq!(shown["show"], json!({"kind": "phrase", "glyphs": glyphs, "mark": mark}), "row {row}");
+    }
+    let review = s.query("kerning.reviewRows", &json!({"text": "#KPL:W\nk/lslash am"})).unwrap();
+    let row = &review["rows"][0];
+    assert_eq!((&row["pair"], &row["left"], &row["right"], &row["mark"]), (&json!(true), &json!("lslash"), &json!("a"), &json!(2)));
+}
+
+#[test]
+fn an_undocumented_mark_a_bad_specifier_and_a_long_list_do_no_harm() {
+    let mut s = kpl_session();
+    for text in ["|", "#KPL:P\nT ä.none", "#KPL:W\n/nothing o", "\\u12 A"] {
+        assert!(s.query("kerning.stepList", &json!({"text": text})).is_err(), "{text:?}");
+    }
+    let long = "A V\n".repeat(100_000);
+    let last = step(&mut s, json!({"text": long, "index": 99_999}));
+    assert_eq!(last["sourceLine"], 100_000);
+}

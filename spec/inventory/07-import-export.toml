@@ -29,7 +29,7 @@ label = "Export All"
 menu = ["File"]
 shortcut = "Cmd+Alt+E"
 kind = "engine"
-params = "{documents?: [titles or paths], outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: path, fallbackDestination?: path, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool}"
+params = "{documents?: [titles or paths], outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: path, fallbackDestination?: path, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool}"
 area = "compile"
 milestone = "M2"
 summary = "Exports every open document in one go without showing the export dialog; the menu item replaces Export… while Option is held. Each document is exported with its last-used export settings: every exportable instance of each chosen document, in each outline flavour and container, into its folder, reporting what it wrote and what it skipped."
@@ -57,7 +57,7 @@ milestone = "M3"
 summary = "GlyphCraft's query of the Export dialog's settings kept from a document's last successful export, per tab: outline format, containers, Remove Overlap, Autohint, CBDT, the export folder and whether its Export Destination box was ticked. The dialog opens with them and Export All reuses the OTF tab's."
 ref = "Import & Export › Exporting Font Files"
 status = "inferred"
-notes = "M3.39. file.exportStatic and file.exportVariable keep the settings they ran with after they succeed; a failing export keeps the settings before. A saved document's settings live in the user settings under export.keptSettings, keyed by its path (at most 64 documents, newest first); an unsaved document's are kept for the session. Entries read from the settings file are checked; one that fails is listed under problems and not used."
+notes = "M3.39. file.exportStatic and file.exportVariable keep the settings they ran with after they succeed; a failing export, and one without a destination, which returns the fonts, keep the settings before. A saved document's settings live in the user settings under export.keptSettings, keyed by its path (at most 64 documents, newest first); an unsaved document's are kept for the session. Entries read from the settings file are checked; one that fails is listed under problems and not used."
 guesses = [
   "Settings are kept per document path, not app-wide: the handbook says Export All uses each document's last settings.",
   "An unsaved document's settings last for the session only; after Save As they are kept by path from its next export.",
@@ -72,7 +72,7 @@ label = "Export Static Fonts"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{instances?: [string], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool}"
+params = "{instances?: [string], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool}"
 area = "compile"
 milestone = "M2"
 summary = "Compiles one static font per export instance (or one default instance derived from the first master when the font defines none) in the chosen outline flavour, writing each requested container format. Existing files with the same name are replaced. This is the headless form of the dialog's OTF tab."
@@ -86,7 +86,7 @@ label = "Export Variable Fonts"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{settings?: [names], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: path, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool}"
+params = "{settings?: [names], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: path, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool, testInstall?: bool}"
 area = "compile"
 milestone = "M9"
 summary = "Compiles one variable font per variable font setting, or one from a default setting when the font defines none. Output is TrueType-flavoured unless `outlines: cff2` asks for CFF2 (an addition of ours; the dialog offers TrueType only); container formats and destination work as for static export. Headless form of the dialog's Variable Fonts tab."
@@ -104,13 +104,16 @@ label = "Export UFO"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{destination: path, masters?: [ids], productionNames?: bool, decomposeSmartStuff?: bool (default true), strict?: bool}"
+params = "{destination: path, masters?: [ids], productionNames?: bool, decomposeSmartStuff?: bool (default true), strict?: bool, force?: bool}"
 area = "import-export"
 milestone = "M1"
 summary = "Writes each chosen master as its own UFO 3 package into the destination folder. Options rename glyphs to production names and decide whether editor-only constructs are turned into plain paths or dropped. Headless form of the dialog's UFO tab. Corners, caps, segments, brushes, smart and pinned components are drawn into the paths unless decomposeSmartStuff is false, as in the reference's export dialog; file.saveAs keeps them as data unless smartComponents is outlines."
 ref = "Import & Export › Exporting Font Files › Exporting UFO"
 status = "handbook"
-notes = "productionNames renames a copy of the font before writing it (export.ufoProductionNames, M1.9)."
+notes = "productionNames renames a copy of the font before writing it (export.ufoProductionNames, M1.9). A UFO already in the folder is replaced when this document exported it and it has not changed since; any other stops the export before anything is written, unless `force` is true."
+guesses = [
+  "The export stops at a UFO of the same name that this document did not export; whether the reference asks, replaces or renames is not observed.",
+]
 
 [[command]]
 id = "file.exportCheck"
@@ -163,16 +166,17 @@ label = "Export Metrics"
 menu = []
 shortcut = ""
 kind = "engine"
-params = '{master?: id, format: "metrics"|"afm", direction?: "ltr"|"rtl"|"vertical", path?: path, destination?: folder, fileName?: string}'
+params = '{master?: id, format: "metrics"|"afm", direction?: "ltr"|"rtl"|"vertical"|"all", path?: path, destination?: folder, fileName?: string}'
 area = "spacing-kerning"
 milestone = "M5"
 summary = "Writes the spacing and kerning of one master to a metrics file or an AFM file, or returns the text. Commands take explicit targets, so the master defaults to the first master; the dialog's Metrics tab passes the master the toolbar shows. Headless form of that tab."
 ref = "Import & Export › Exporting Font Files › Exporting Metrics"
 status = "handbook"
-notes = "Built (M5.14) in `crates/engine/src/cmd/metrics_io.rs`. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and one metrics line per glyph (LSB, RSB, width and the three keys as the fields show them); file.importMetrics reads it back to the same font. afm: `glyphcraft_spacing::afm::from_master`. A linked master writes what it shows: the widths and kerning of the master it follows. `destination` with `fileName` (default Family-Master) adds .tsv or .afm; the file is written atomically. Documented, not yet observed."
+notes = "Built (M5.14) in `crates/engine/src/cmd/metrics_io.rs`. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and one metrics line per glyph (LSB, RSB, width and the three keys as the fields show them); file.importMetrics reads it back to the same font. `direction: \"all\"` writes a section for each direction that has pairs and the groups on all four sides; it and `vertical` add a vertical metrics line (TSB, BSB, the stored vertical width and origin, the four keys) for each glyph that stores any of them. afm: `glyphcraft_spacing::afm::from_master`. A linked master writes what it shows: the widths and kerning of the master it follows. `destination` with `fileName` (default Family-Master) adds .tsv or .afm; the file is written atomically. Documented, not yet observed."
 guesses = [
   "The `metrics` format is our kerning-text format (`kerning-text` in 30-formats.toml), because the reference does not document its own metrics file; files in the reference format are neither read nor written.",
-  "A metrics file holds the pairs of one direction (left to right by default, `direction` for the others), because kerning-text has one direction line; an export of a master with right-to-left or vertical pairs needs one file per direction. A reference metrics file with such pairs would settle it.",
+  "The command writes left-to-right pairs unless `direction` names another direction or `all`; the dialog opens on every direction. A reference metrics file of a master with right-to-left and vertical pairs would show whether it holds them all.",
+  "A master without vertical metrics, right-to-left pairs or vertical groups gives the same file with `all` as with `ltr`; a glyph that stores no vertical metric gets no vertical line.",
   "The metrics file's extension is .tsv; the reference's own extension is not documented.",
 ]
 
@@ -285,6 +289,7 @@ location = "dialog"
 controls = [
   "Master pop-up: the master the toolbar shows at first",
   "Format pop-up: Metrics File or AFM File",
+  "Kerning pop-up: Every Direction, Left to Right, Right to Left or Vertical (an AFM File holds left-to-right pairs)",
   "File Name field (without extension; empty: family and master name)",
   "Export Folder with Choose…",
   "Next… / Cancel",
@@ -297,6 +302,7 @@ status = "handbook"
 notes = "Built (M5.14) as the Metrics tab of dialog.export (`crates/ui/src/dialogs/export.rs`), running file.exportMetrics on Next…; Next… with no folder asks for one, as the other tabs do. Documented, not yet observed."
 guesses = [
   "The format, file name and folder sit on the tab, with the folder chooser for the folder, because the dialog framework has no save-file chooser; the handbook puts them in a save dialog after Next…. A save-file chooser in the shell would settle it.",
+  "The tab has a Kerning pop-up for the direction, on Every Direction at first, so a Metrics File holds all the master's kerning; the handbook names no such control.",
   "The tab shows a Master pop-up that starts on the toolbar's master, so a master can be exported without changing the toolbar; the handbook names no such control.",
 ]
 
@@ -482,6 +488,14 @@ milestone = "M14"
 summary = "Test Install registers the compiled fonts directly with the operating system's font system without writing files. They become usable in applications that go through the system text framework (Core Text on macOS) but not in applications with their own font handling, sidestep font-cache staleness, and are gone after a reboot. Platform-specific; needs an equivalent per OS."
 ref = "Import & Export › Exporting Font Files › Export Destination"
 status = "handbook"
+notes = "Built as testInstall on file.exportStatic and file.exportVariable: copies of the plain fonts go into the user's font folder as GlyphCraftTest-<document>-<name>, replacing the document's earlier copies; file.removeTestInstalls removes them. Only files GlyphCraft wrote and that did not change since are replaced or removed. A caller confined to automation folders needs the setting export.testInstallFromAutomation. Refused in the browser."
+guesses = [
+  "Test Install copies files into the user's font folder, where the reference registers the fonts from memory until a restart.",
+  "The same saved document replaces its own copy by its path, an unsaved one by its family name.",
+]
+observe = [
+  "On macOS and Windows, test-install a font, then look for it in a text editor that was already open: note whether it appears without a restart or cache refresh.",
+]
 
 [[behavior]]
 id = "export.promptWhenNoDestination"
@@ -599,7 +613,7 @@ milestone = "M5"
 summary = "The reference's own metrics file format carries all spacing and kerning data of the master, including what AFM cannot express. Its layout is proprietary and undocumented in the handbook; we need our own lossless equivalent."
 ref = "Import & Export › Exporting Font Files › Exporting Metrics"
 status = "handbook"
-notes = "Built (M5.14) with kerning-text: pairs in stored order, groups, LSB, RSB, width and the left, right and width keys of every glyph. Exporting a master and importing the file into the master again gives back the same glyphs and kerning (test `kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step`). Vertical metrics (TSB, BSB, vertical width) and their keys are not in the format."
+notes = "Built (M5.14) with kerning-text: pairs in stored order, groups, LSB, RSB, width and the left, right and width keys of every glyph. Exporting a master and importing the file into the master again gives back the same glyphs and kerning (test `kerning_text_export_then_import_restores_the_master_exactly_as_one_undo_step`). With `direction: \"all\"` (what the dialog sends) the file holds the pairs of every direction, the groups on four sides, and TSB, BSB, vertical width, vertical origin and their keys (test `a_master_in_every_direction_with_its_vertical_metrics_is_restored_exactly_as_one_undo_step`)."
 
 [[behavior]]
 id = "export.afmIsLossy"
@@ -749,7 +763,7 @@ label = "Open…"
 menu = ["File"]
 shortcut = "Cmd+O"
 kind = "engine"
-params = "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string}"
+params = "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string, module?: id, params?: object}"
 area = "import-export"
 milestone = "M1"
 summary = "Opens a source (.glyphs, .glyphspackage, .ufo) or a compiled font (.otf, .ttf, .ttc, .pfb) as a document. The item is File › Open… with the platform's Cmd+O shortcut; face picks one font of a collection, a GlyphCraft addition."
@@ -757,12 +771,13 @@ ref = "Import & Export › Opening Font Files"
 status = "handbook"
 notes = "GlyphCraft additions (M13.55d): a BDF or PCF bitmap font opens as a bitmap-only font whose glyphs come from the file and whose strike holds the bitmaps (formats `bdf`, `pcf`; gzip-compressed `.pcf.gz` and `.bdf.gz`, Windows `fnt` and `fon` added in M13.55e, TeX `pk` and `gf` and Mac `nfnt` in M13.55f; a FON file or a Mac family opens with one strike per font or size, its glyphs from the first strike, the smallest of a Mac family, and the other strikes holding the bitmaps whose names that strike has), and a compiled font's EBLC/EBDT (or bloc/bdat) strikes open as the font's bitmap strikes, so a bitmap-only `.otb` opens with its glyphs and strikes (table EBDT). The handbook says nothing about bitmap fonts."
 guesses = [
-  "faces (several collection members as the masters of one document) places each member by its OS/2 weight class on a Weight axis and its width class (as the percentage the OpenType specification gives) on a Width axis, each axis made only when the members differ on it; two members with the same classes are refused. The first listed member is the default master; kerning follows each member; the OpenType features and the kerning groups are the first member's, and a member whose groups or stems differ is named in a warning. The handbook does not say how the reference app places masters it builds from collection members.",
+  "faces (several collection members as the masters of one document) places each member by its OS/2 weight class on a Weight axis and its width class (as the percentage the OpenType specification gives) on a Width axis, each axis made only when the members differ on it; two members with the same classes are refused. The first listed member is the default master; kerning follows each member; the OpenType features and the kerning groups are the first member's, the pairs of a member's group that holds other glyphs there become pairs of its glyphs, and a member whose groups or stems differ is named in a warning. The handbook does not say how the reference app places masters it builds from collection members.",
   "The menu label and place are our assumption, and the shortcut is the platform convention; the chapter states neither.",
   "File › Open… without a path asks the system chooser for files with one filter, Fonts, that holds every extension file.open reads (gz standing for .pcf.gz and .bdf.gz); the reference app's chooser filter is not documented.",
   "Several files chosen at once each open, the last one shown; when some fail, the status bar lists the failures.",
   "A .glyphcraftproject file given to file.open opens as a project, as project.open does, since the reference app's File › Open opens project files.",
   "A font file dropped on the window opens as with File › Open…, recognised by its extension; an SVG file is left to the image drop, which places it on a glyph, so a dropped SVG font does not open.",
+  "With `layer`, where the other UFO layer draws another outline than the default layer and has no hints of its own, the default layer's hints (PostScript, TrueType, corner and cap components) and instructions are left out of the document, with a warning, because they name nodes and places of the outline that was replaced; the file keeps them until it is saved over. Where both layers have the same shapes the hints stay. The PostScript tools give a processed layer hints of its own; no source says what to do when it has none.",
 ]
 observe = [
   "Drop a .glyphs file on an open font window and note whether it opens as a new document.",
@@ -792,7 +807,7 @@ kind = "engine"
 params = "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object}"
 area = "import-export"
 milestone = "M1"
-summary = "What a person is asked before the command runs: a file changed on disk, data the format leaves out, or which members of a font collection to open; each answer with the params to run."
+summary = "What a person is asked before the command runs: a file changed on disk, data the format leaves out, the keys of a newer format version that a save would drop, or which members of a font collection to open; each answer with the params to run."
 ref = "GlyphCraft design"
 status = "docs"
 guesses = [
@@ -854,7 +869,8 @@ notes = "GlyphCraft also opens WOFF, WOFF2, bare CFF and Type 1 text fonts. A st
 guesses = [
   "A name string longer than 8,000 characters is cut there, the compiler's own limit, and at most 1,000 name records are read, with a warning.",
   "A version string, PostScript name or unique ID equal to what the export would make from the version, family, style and vendor is not stored, so a later rename still updates it; a `;GlyphCraft x.y` stamp on the version string is not part of the comparison.",
-  "The `OS/2`, `head`, `hhea` and `post` values come back as the parameters the export reads (`weightClass`, `widthClass`, `fsType`, `winAscent`, `winDescent`, `typoLineGap`, `hheaAscender`, `hheaDescender`, `hheaLineGap`, `panose`, `underlinePosition`, `underlineThickness`, `openTypeHeadLowestRecPPEM`, `openTypeHeadFlags`, `Use Typo Metrics`, `isFixedPitch`, `unicodeRanges`, `codePageRanges`), the vendor ID as the `vendorID` property and the `head` created time as the font's date; a value equal to what the export computes (from the opened ascender, descender, units per em and code points) is left unset.",
+  "The `OS/2`, `head`, `hhea` and `post` values come back as the parameters the export reads (`weightClass`, `widthClass`, `fsType`, `winAscent`, `winDescent`, `typoLineGap`, `hheaAscender`, `hheaDescender`, `hheaLineGap`, `panose`, `underlinePosition`, `underlineThickness`, `openTypeHeadLowestRecPPEM`, `openTypeHeadFlags`, `Use Typo Metrics`, `postscriptIsFixedPitch`, `unicodeRanges`, `codePageRanges`), the vendor ID as the `vendorID` property and the `head` created time as the font's date; a value equal to what the export computes (from the opened ascender, descender, units per em and code points) is left unset.",
+  "Style bits of `OS/2.fsSelection` that the style name and italic angle do not give (Oblique, or Bold in a style named Condensed Bold) become the master parameter Style Flags, which the export writes back (decided, Q68).",
   "A font without a weight or width axis keeps its `OS/2` classes in the `weightClass` and `widthClass` parameters, which the export also reads for sources that are not UFOs when no axis or instance gives the class.",
   "A Windows record in a language with no OpenType language tag and a Macintosh record in a language other than English are not read; a Macintosh or Unicode-platform record gives the default value only when Windows has no English one.",
 ]
@@ -866,7 +882,7 @@ milestone = "M1"
 summary = "Opening a compiled font is a reconstruction, not a faithful load: some hinting data and some OpenType tables are dropped, so re-exporting never reproduces the original binary. Sources are the preferred starting point."
 ref = "Import & Export › Opening Font Files"
 status = "handbook"
-notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the document keeps them (document.openReport, which also says whether it is view-only and whether a save has made them obsolete), the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender). Colour bitmaps of sbix open as iColor layers (color.open.compiledColorTables). MATH comes back as source data: constants (and MinConnectorOverlap) in the default master's user data under com.nagwa.MATHPlugin.constants, extended shapes and size variants and assemblies in glyph user data (com.nagwa.MATHPlugin.extendedShape, .variants), italic correction, top accent and math kerning as the math.ic, math.ta and math.tr1/tl1/br1/bl1… anchors, so the export writes the same table; the advances of variants and parts are measured from the glyphs again, and device or variation tables are not read (a variable font's MATH keeps its default values, with a warning). meta comes back as the meta Table parameter (dlng and slng as text, other tags as hexadecimal text, which the export leaves out with a warning). CFF FamilyBlues and FamilyOtherBlues come back as the Family Alignment Zones parameter. OS/2, hhea, vhea and post metrics that differ from what the export works out become parameters: the line gap, clipping and line metrics, sub- and superscript sizes and offsets, strikeout, underline, caret slopes and the family class; post's italic angle becomes the master's italic angle, positive to the right. Style flags that an export would set otherwise are named in a warning. A CID-keyed CFF font opens keyed by glyph name, with a warning. A component placed by point matching gets the offset its points give in a static font (in a variable font it is left out, with a warning), and an offset in the component's own scale is converted as renderers do."
+notes = "GlyphCraft: what opening a file left out (tables of a compiled font that are not read, parts of a source that were skipped, name strings that were cut or had no language tag) is in file.open's warnings; the document keeps them (document.openReport, which also says whether it is view-only and whether a save has made them obsolete), the window keeps them per document, counts them in the bar over it and lists them with Show Warnings… (file.openReport). Vertical metrics come back: vhea gives the three vheaVert* parameters; vmtx advances become layer vertical widths unless they equal the typographic ascender minus descender; VORG, or vmtx top side bearings plus the glyph top without it, give vertical origins measured down from the typographic ascender (unset at the ascender). Colour bitmaps of sbix open as iColor layers (color.open.compiledColorTables). MATH comes back as source data: constants (and MinConnectorOverlap) in the default master's user data under com.nagwa.MATHPlugin.constants, extended shapes and size variants and assemblies in glyph user data (com.nagwa.MATHPlugin.extendedShape, .variants), italic correction, top accent and math kerning as the math.ic, math.ta and math.tr1/tl1/br1/bl1… anchors, so the export writes the same table; the advances of variants and parts are measured from the glyphs again, and device or variation tables are not read (a variable font's MATH keeps its default values, with a warning). meta comes back as the meta Table parameter (dlng and slng as text, other tags as hexadecimal text, which the export leaves out with a warning). CFF FamilyBlues and FamilyOtherBlues come back as the Family Alignment Zones parameter. OS/2, hhea, vhea and post metrics that differ from what the export works out become parameters: the line gap, clipping and line metrics, sub- and superscript sizes and offsets, strikeout, underline, caret slopes and the family class; post's italic angle becomes the master's italic angle, positive to the right. Style flags that an export would set otherwise are named in a warning. A CID-keyed CFF font keeps its character collection, its glyphs' CIDs and its font dicts (as sub-fonts with their own hinting values, StdHW and StdVW standing in for missing stem snaps), so it exports CID-keyed; one whose registry or ordering holds other characters than letters, digits and underscores opens keyed by glyph name, with a warning. A component placed by point matching gets the offset its points give in a static font (in a variable font it is left out, with a warning), and an offset in the component's own scale is converted as renderers do."
 guesses = ["An opened MATH table puts an italic correction, top accent and kerning anchors at the glyph's top (the table has no height for them; the last kern value of a corner has none either), keeps zero constants out of the constants dictionary, and gives an assembly's italic correction to the anchor of its last part, where the compiler reads it.", "An opened meta table stores the data of tags other than dlng and slng as lowercase hexadecimal text in the meta Table parameter. Mark, mark-to-mark, mark-to-ligature and cursive attachment come back as anchors (`open.reconstructsFeatures`)."]
 
 [[behavior]]
@@ -1002,7 +1018,7 @@ milestone = "M10"
 summary = "From a CFF or Type 1 font, most glyph-level stem hints, the alignment zones and the standard stems are kept. Imported glyph hints are mostly positional and no longer attached to outline nodes; in a multi-master font the user re-attaches them by dragging each hint's two handles (drawn as a blue circle and a blue triangle) onto matching nodes."
 ref = "Import & Export › Opening Font Files › Importing PostScript Hints"
 status = "handbook"
-notes = "M10.22: documented, not yet observed. Opening an OpenType font with a CFF table reads the table as a bare CFF font program: each glyph's distinct declared stems (at most 96), whether or not a hint mask selects them, become numeric hints on its layer in declaration order, widths of -20 and -21 top and bottom ghost hints; hint replacement and counter hints are dropped, since export builds the masks again. BlueValues become metric overshoots where a zone starts at a metric (the baseline zone at 0) and alignment zones otherwise, OtherBlues likewise at the descender; StemSnapH and StemSnapV (else StdHW and StdVW) become the font's stems; BlueScale, BlueShift and BlueFuzz become master parameters when set. Type 1 and bare CFF files were read this way already. CFF2 hints are read at every master (cff2.open)."
+notes = "M10.22: documented, not yet observed. Opening an OpenType font with a CFF table reads the table as a bare CFF font program: each glyph's distinct declared stems (at most 96), whether or not a hint mask selects them, become numeric hints on its layer in declaration order, widths of -20 and -21 top and bottom ghost hints; hint replacement and counter hints are dropped, since export builds the masks again. BlueValues become metric overshoots where a zone starts at a metric (the baseline zone at 0) and alignment zones otherwise, OtherBlues likewise at the descender; StdHW and StdVW, then the other widths of StemSnapH and StemSnapV, become the font's stems, so that an export writes the same standard widths; BlueScale, BlueShift and BlueFuzz become master parameters when set, FamilyBlues and FamilyOtherBlues the Family Alignment Zones parameter, ForceBold the postscriptForceBold parameter. Type 1 and bare CFF files were read this way already. CFF2 hints are read at every master (cff2.open)."
 guesses = ["Imported stem hints are numbers, none linked to nodes, and a stem repeated by hint replacement is kept once; opening a CFF font with hint replacement in the reference app would show whether it keeps repeats or links edges to nodes."]
 
 # ───────────────────────────── Importing font data ─────────────────────────────
@@ -1019,7 +1035,7 @@ milestone = "M3"
 summary = "Imports the vector paths of PDF, EPS or SVG files as glyph outlines. From Font View several files are matched to glyphs by file name; from Edit View one file goes into the current glyph. With an explicit glyph parameter the file-name matching is bypassed."
 ref = "Import & Export › Importing Font Data › Importing Outlines"
 status = "handbook"
-notes = "SVG, EPS and PDF files import (EPS through the fixed PostScript subset of the SVG crate's EPS reader, PDF through `glyphcraft-io-pdf`, each recognised by its header). A PDF gives the paths of its first page; unscaled puts the top of its page (crop box, else media box) at the ascender, one unit per point. `scale: em` fits the drawing's box to the em, and points are rounded to the grid as a paste does. File › Import › Outlines… in the desktop app opens the system file chooser (SVG files, several at once) and imports them as the person's run, so dialog.importOutlinesMissingGlyph can follow; without a chooser it says to run the command with `files`. From Edit View the files are matched by name too, not put into the current glyph (not built)."
+notes = "SVG, EPS and PDF files import (EPS through the fixed PostScript subset of the SVG crate's EPS reader, PDF through `glyphcraft-io-pdf`, each recognised by its header). A PDF gives the paths of its first page; unscaled puts the top of its page (crop box, else media box) at the ascender, one unit per point. `scale: em` fits the drawing's box to the em, and points are rounded to the grid as a paste does. File › Import › Outlines… in the desktop app opens the system file chooser (SVG files, several at once) and imports them as the person's run, so dialog.importOutlinesMissingGlyph can follow; without a chooser it says to run the command with `files`. From Edit View the files are matched by name too, not put into the current glyph (not built). A file whose glyph is locked is listed in `skipped`; the other files are imported."
 guesses = [
   "An SVG reads as one font unit per SVG unit with SVG y = 0 at the ascender; the handbook does not say how a drawing is scaled.",
 ]
@@ -1087,15 +1103,18 @@ milestone = "M5"
 summary = "Reads spacing and kerning for one master from a metrics file, an AFM file, a Glyphs file or a UFO and applies the parts the user ticks to the open document. Available from Font View. Which options exist depends on the file type (see the two dialogs); sourceMaster for multi-master source files is our addition."
 ref = "Import & Export › Importing Font Data › Importing Metrics"
 status = "handbook"
-notes = "Built (M5.14) in `crates/engine/src/cmd/metrics_io.rs`; one undo step, refused for a linked master. Sources by content: kerning-text, AFM (`StartFontMetrics`), or any font source GlyphCraft opens; `text` takes a file's contents (for the browser) and `sourceDocument` another open document. Kerning replaces the master's pairs in each direction the source holds; a kerning-text with neither a direction line nor pairs (metrics or groups alone) holds none and leaves the kerning. Values keep their fractions. Kerning classes: kerning-text sets the groups on the sides its group lines name (a file of pairs alone leaves the groups); a font source copies the groups of glyphs of the same name. Glyph metrics in the four modes of import.metricsModes; a glyph with components takes its metrics after the glyphs its components show (a composite of composites after the composites in it), as it measures them. An AFM box is the upright outline's, so AFM sidebearings are compared with the upright box and an italic master comes back unchanged from an AFM export and import. Unknown glyphs and groups are listed. A composite aligned automatically whose imported metrics differ from the derived ones has alignment switched off on that layer; `keepAlignedComponents: true` keeps it aligned and lists it in `skipped`. Documented, not yet observed."
+notes = "Built (M5.14) in `crates/engine/src/cmd/metrics_io.rs`; one undo step, refused for a linked master. Sources by content: kerning-text, AFM (`StartFontMetrics`), or any font source GlyphCraft opens; `text` takes a file's contents (for the browser) and `sourceDocument` another open document. Kerning replaces the master's pairs in each direction the source holds; a kerning-text with neither a direction line nor pairs (metrics or groups alone) holds none and leaves the kerning. Values keep their fractions. Kerning classes: kerning-text sets the groups on the sides its group lines name (a file of pairs alone leaves the groups); a font source copies the groups of glyphs of the same name. Glyph metrics in the four modes of import.metricsModes; a glyph with components takes its metrics after the glyphs its components show (a composite of composites after the composites in it), as it measures them. An AFM box is the upright outline's, so AFM sidebearings are compared with the upright box and an italic master comes back unchanged from an AFM export and import. Unknown glyphs and groups are listed. A composite aligned automatically whose imported metrics differ from the derived ones has alignment switched off on that layer; `keepAlignedComponents: true` keeps it aligned and lists it in `skipped`. Documented, not yet observed. The metrics of a locked glyph are skipped and the glyph is listed in `skipped`."
 guesses = [
   "The import goes to the master given, else the first master, and `sourceMaster` defaults to the first master of the source file.",
   "Importing kerning replaces the master's pairs in each imported direction, so export then import gives back the same table; the handbook does not say whether it merges. Importing into a master with pairs in the reference app would settle it.",
   "Import Kerning and Import Kerning Classes default to on (Import Kerning off for a Glyphs file, which cannot give kerning values), and Import Metrics to off; the handbook states no defaults.",
   "A metrics file also sets the left, right and width keys as it gives them, an empty key field removing the key the field shows; an AFM leaves the keys as they are.",
+  "In every import mode a vertical metrics line sets the layer's vertical width, vertical origin and the four vertical keys as it gives them; where the line has no width or origin the layer keeps none of its own, unless its BSB or TSB would then differ from the line's: that sidebearing then sets the width or the origin. A glyph without such a line keeps its vertical metrics. The handbook's four modes name horizontal metrics only.",
+  "A kerning-text that names no direction and holds no pairs leaves the kerning as it is.",
   "Width, Outline Centred rounds the new LSB half up, so the outline stays on whole units; the handbook does not say.",
   "Selected Glyphs limits glyph metrics and kerning classes; kerning values are imported whole.",
   "Selected Glyphs means the glyphs selected in Font View, also while an Edit View tab shows; the handbook does not say which selection. Ticking it with a tab open in the reference app would settle it.",
+  "The kerning groups of a locked glyph are imported, since a lock guards the drawing and the metrics keys. Settled by importing metrics into a font with a locked glyph in the reference app.",
 ]
 
 [[command]]
@@ -1107,15 +1126,15 @@ kind = "engine"
 params = '{path?: file, text?: string, format?: "fea-kern", master?: id, importKerningGroups?: bool}'
 area = "spacing-kerning"
 milestone = "M8"
-summary = "Reads the kerning of a feature file into one master: the class definitions as kerning groups and the pair rules of its kern (or dist) feature as pairs. Headless form; reads what file.exportFeatures writes with format fea-kern."
+summary = "Reads the kerning of a feature file into one master: the class definitions as kerning groups and the pair rules of its kern (or dist) and vkrn features as pairs. Headless form; reads what file.exportFeatures writes with format fea-kern."
 ref = "Import & Export › Importing OpenType Features"
 status = "inferred"
-notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value). A lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_` and `MMK_R_` prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767."
+notes = "Built (H4.io.1) in `crates/engine/src/cmd/metrics_io.rs` with the reader `crates/spacing/src/fea_kern.rs`; one undo step, refused for a linked master. Reads `@name = [...]` classes (a class inside a class is expanded), and in `feature kern` or `feature dist`, directly or in nested lookups, `pos a b v;`, `enum pos @a b v;` and `pos @a @b <v 0 v 0>;` (the x advance is the value); in `feature vkrn` the same rules give vertical pairs, with the y advance as the value. Outside `vkrn` a lookup with `lookupflag RightToLeft` or a name holding `rtl` gives right-to-left pairs. A class is a group on the side that faces the pair where it stands (so a class used first in a right-to-left rule is a left-side group); `MMK_L_`, `MMK_R_`, `MMK_T_` (a bottom group) and `MMK_B_` (a top group) prefixes are dropped from the group name. Pairs replace the master's pairs in each direction the file has rules for. Groups are set on the listed glyphs only; other glyphs keep theirs. Rules that are not a plain pair, other features and inline classes are counted in `skipped`. Limits: 16 MB, 65,535 classes, 262,140 class members, 500,000 pairs, blocks 8 deep, values from -32,768 to 32,767."
 guesses = [
   "Pairs replace the master's pairs in each direction the file has rules for (as file.importMetrics does), so export then import gives back the same table.",
   "A glyph named in two classes of one side keeps the first class; glyphs no class names keep their groups, since the fea-kern export writes only the groups pairs use.",
-  "A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule is left to right.",
-  "The value of a value record is its x advance, the third number.",
+  "A lookup is right to left when it holds `lookupflag RightToLeft` or its name holds `rtl` (the fea-kern export names it `kern_rtl`); every other rule of `kern` and `dist` is left to right, and every rule of `vkrn` is vertical.",
+  "The value of a value record is its x advance, the third number, and in `vkrn` its y advance, the fourth.",
 ]
 
 [[panel]]
@@ -1259,14 +1278,14 @@ kind = "engine"
 params = '{format?: "fea"|"fea-kern", master?: id, path?: path, destination?: folder, fileName?: string}'
 area = "features"
 milestone = "M8"
-summary = "Writes a feature file, or returns its text: the font's enabled prefixes, classes and features assembled for one master as export compiles them (`fea`), or the master's kerning as a `kern` feature with the groups it uses as classes (`fea-kern`). Headless form of the feature-file formats; file.importFeatures reads the first back to the same entries."
+summary = "Writes a feature file, or returns its text: the font's enabled prefixes, classes and features assembled for one master as export compiles them (`fea`), or the master's kerning as a `kern` feature, and a `vkrn` feature for vertical pairs, with the groups they use as classes (`fea-kern`). Headless form of the feature-file formats; file.importFeatures reads the first back to the same entries."
 ref = "AFDKO OpenTypeFeatureFileSpecification; Import & Export › Importing Font Data › Importing Feature Files"
 status = "inferred"
-notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically."
+notes = "Built (M8.22) in `crates/engine/src/cmd/features_io.rs`. fea: `glyphcraft_features::assemble` for the master, tokens expanded and the extensions lowered. fea-kern: the stored pairs of the master (of the master it follows, when linked), a lookup per direction holding glyph pairs, then glyph–group pairs as `enum` rules, then group pairs; right-to-left pairs carry `<v 0 v 0>`; vertical pairs go into `feature vkrn` as `<0 0 0 v>`, the y advance the generated `vkrn` has; values rounded half up. `destination` with `fileName` (default Family-Master, Family-Master-kern) adds .fea; the file is written atomically."
 guesses = [
   "The reference app documents no feature-file export; the command exists for the command line and automation.",
   "The fea export assembles the stored entries without running Update first, so automatic entries are written as they were last updated; running Update before the export gives the regenerated code.",
-  "The fea-kern export names group classes as the reference's feature code does (`@MMK_L_` for a right-side group, `@MMK_R_` for a left-side group) and leaves out pairs whose glyphs are missing or whose names feature code cannot spell, counting them in the warnings.",
+  "The fea-kern export names group classes as the reference's feature code does (`@MMK_L_` for a right-side group, `@MMK_R_` for a left-side group, `@MMK_T_` for a bottom group, `@MMK_B_` for a top group) and leaves out pairs whose glyphs are missing or whose names feature code cannot spell, counting them in the warnings.",
 ]
 
 
@@ -1521,6 +1540,7 @@ summary = "Makes one edit of a General field or custom parameter row of the sele
 ref = "Import & Export › Projects › Setting up a Project"
 status = "inferred"
 notes = "Headless form of the project window's row edits (H11.info.1; `panels/project.rs::field_edits` and `parameter_edit`). The steps run on the project's instances as project.editInstance runs its edits."
+guesses = ["Every step runs on the project's instances or none does, and the project keeps its saved state until project.save; the reference app documents the rows of the project window, not how an edit of several instances fails."]
 
 [[command]]
 id = "project.setExportDestination"
@@ -1545,7 +1565,7 @@ label = "Export"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{project?: id|path|title, outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], removeOverlap?: bool, timestamp?: number|\"now\", versionStamp?: bool}"
+params = "{project?: id|path|title, outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], removeOverlap?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool}"
 area = "compile"
 milestone = "M7"
 summary = "Compiles every instance configured in the project from the linked font into the project's export destination. Requires a saved project and a resolvable font link; the linked font need not be open."
@@ -1795,14 +1815,28 @@ notes = "Documented, not yet observed. Same rules as export.instanceExportFolder
 id = "dialog.saveChangedOnDisk"
 label = "Save: file changed on disk"
 location = "dialog"
-controls = ["Overwrite: save again with force, replacing the file on disk", "Cancel: leave the file and the document as they are"]
+controls = ["Overwrite: save again with force \"changed\", replacing the document's file on disk and no other", "Cancel: leave the file and the document as they are"]
 area = "import-export"
 milestone = "M13"
 summary = "Asked when Save refuses because another program changed the document's file since it was read, so the person can always save their work."
 ref = "File › Save"
 status = "inferred"
 own = true
-notes = "Our design: file.save refuses to overwrite a file that changed on disk unless force is true, and this question is how the desktop app passes force. File › Review External Changes… takes the other program's changes in instead."
+notes = "Our design: file.save refuses to overwrite a file that changed on disk unless force is true or \"changed\", and this question is how the desktop app passes force. File › Review External Changes… takes the other program's changes in instead."
 guesses = [
   "The reference app asks before overwriting a file changed on disk, with Overwrite and Cancel; saving over a file another program changed in the reference app settles it.",
 ]
+
+[[command]]
+id = "file.removeTestInstalls"
+label = "Remove Test Installs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "compile"
+milestone = "M14"
+summary = "Deletes the fonts Test Install put in the user's font folder."
+ref = "Import & Export › Exporting Font Files › Export Destination"
+status = "inferred"
+guesses = ["The reference drops its test fonts at a restart, and copies in a folder need a command to remove them."]

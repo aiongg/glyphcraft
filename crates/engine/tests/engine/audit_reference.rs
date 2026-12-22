@@ -158,3 +158,25 @@ fn the_id_map_matches_the_inventory() {
     let kept = std::fs::read_to_string(root.join("crates/audit/src/data/reference_ids.txt")).unwrap();
     assert_eq!(kept.lines().collect::<Vec<_>>(), expected);
 }
+
+/// Naming the shaping test folder runs its tests, in a profile that leaves the check out too.
+#[test]
+fn the_shaping_folder_of_a_file_is_run_in_any_profile() {
+    let path = file("shaping", "config.yaml", "shaping:\n  test_directory: qa\n");
+    let dir = path.parent().unwrap();
+    std::fs::create_dir_all(dir.join("qa")).unwrap();
+    std::fs::write(dir.join("qa/a.json"), json!({"tests": [{"input": "A", "expectation": "B"}]}).to_string()).unwrap();
+    let doc = run(&mut Session::with_document(), json!({"configFile": path}));
+    assert_eq!(doc["profile"], "universal", "{doc}");
+    assert!(doc["results"].as_array().unwrap().iter().any(|r| r["code"] == "shaping-differs"), "{}", doc["results"]);
+}
+
+#[test]
+fn a_selected_check_the_profile_lacks_is_warned_about() {
+    let mut s = Session::with_document();
+    let doc = run(&mut s, json!({"checks": ["iso15008/proportions", UPM]}));
+    let warned = warnings(&doc);
+    assert!(warned.contains("check.vendor.iso15008Proportions") && !warned.contains(UPM), "{warned}");
+    let doc = run(&mut s, json!({"checks": ["iso15008/proportions"], "profile": "legibility"}));
+    assert_eq!(warnings(&doc), "", "the profile holds it");
+}

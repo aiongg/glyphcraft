@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use read_fonts::ps::encoding::PredefinedEncoding;
 use read_fonts::tables::cmap::{Cmap, CmapSubtable, PlatformId};
+use read_fonts::types::GlyphId;
 use read_fonts::{FontData, FontRead};
 
 use super::core::Glyf;
@@ -22,6 +23,7 @@ use crate::limits::{MAX_CODE_POINTS, MAX_SUBSET_TEXT};
 use crate::reorder::cff;
 use crate::reorder::names::post_names;
 use crate::sfnt::SfntFont;
+use crate::ttx::core::cmap::wide_mappings;
 use crate::ttx::core::names_from_cmap;
 use crate::{Result, TablesError};
 
@@ -245,7 +247,15 @@ fn unicode_cmap(font: &SfntFont) -> Result<UnicodeCmap> {
                 }
             }
             _ => {
-                for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode) {
+                // Formats 2 and 8 are read here; `sub.iter()` gives nothing for them.
+                let wide = match &sub {
+                    CmapSubtable::Format2(_) | CmapSubtable::Format8(_) => {
+                        wide_mappings(bytes.get(record.subtable_offset().to_u32() as usize..).unwrap_or_default())?
+                    }
+                    _ => Vec::new(),
+                };
+                let wide = wide.into_iter().map(|(cp, gid)| (cp, GlyphId::new(gid)));
+                for (cp, gid) in sub.iter().chain(wide).take_while(crate::limits::in_unicode) {
                     budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CODE_POINTS })?;
                     if gid.to_u32() == 0 {
                         continue;

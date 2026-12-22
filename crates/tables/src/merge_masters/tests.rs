@@ -411,13 +411,19 @@ fn rules_join_the_default_masters_substitutions() {
         let mut f = font(&[("A", a, 600.0), ("B", a, 600.0), ("D", a, 600.0)]);
         let gsub = contextual_gsub(&f);
         f.insert(GSUB, gsub);
+        // Justification that turns the context, lookup 1, off when a line shrinks: a script at 12, its language system
+        // at 18, the priority at 22 and the list at 42.
+        let jstf = [1, 0, 1, 0x6C61, 0x746E, 12, 0, 6, 0, 1, 4, 0, 20, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1u16];
+        f.insert(*b"JSTF", jstf.iter().flat_map(|v| v.to_be_bytes()).collect());
         f
     };
     let masters = [master("Light", with(200.0), 0.0), master("Bold", with(500.0), 1.0)];
     let rule = |to: &str| RuleRecord { conditions: vec![(0, 0.5, 1.0)], substitutions: vec![vec![("A".into(), to.into())]] };
     let rules = [rule("D")];
-    let build =
-        |features: &[OtTag]| gsub_of(&merge_masters(&masters, &MergePlan { rules: &rules, rule_features: features, ..plan(&axes) }).unwrap().font);
+    let build = |features: &[OtTag]| {
+        let font = merge_masters(&masters, &MergePlan { rules: &rules, rule_features: features, ..plan(&axes) }).unwrap().font;
+        (gsub_of(&font), font.get(*b"JSTF").unwrap()[44..].to_vec())
+    };
     let called = |gsub: &Gsub, i: usize| match &*gsub.lookup_list.lookups[i] {
         SubstitutionLookup::Contextual(l) => {
             let context: &SequenceContext = &l.subtables[0];
@@ -430,7 +436,8 @@ fn rules_join_the_default_masters_substitutions() {
     };
 
     // `rvrn` runs first, so its lookup moves the others up, the one the context calls too.
-    let gsub = build(&[OtTag::new(b"rvrn")]);
+    let (gsub, justified) = build(&[OtTag::new(b"rvrn")]);
+    assert_eq!(justified, [0, 2], "justification still turns the context off");
     let tags: Vec<String> = gsub.feature_list.feature_records.iter().map(|r| r.feature_tag.to_string()).collect();
     assert_eq!(tags, ["calt", "rvrn"]);
     assert_eq!(gsub.feature_list.feature_records[0].feature.lookup_list_indices, [2]);
@@ -446,7 +453,8 @@ fn rules_join_the_default_masters_substitutions() {
     }
 
     // Any other feature runs its lookup last, after the ones it has.
-    let gsub = build(&[OtTag::new(b"calt"), OtTag::new(b"rclt")]);
+    let (gsub, justified) = build(&[OtTag::new(b"calt"), OtTag::new(b"rclt")]);
+    assert_eq!(justified, [0, 1]);
     assert_eq!(gsub.feature_list.feature_records[0].feature.lookup_list_indices, [1]);
     assert_eq!(called(&gsub, 1), 0);
     assert_eq!(varied(&gsub), [("calt".to_string(), vec![1, 2]), ("rclt".to_string(), vec![2])]);
@@ -479,7 +487,7 @@ fn axis_and_instance_names_take_free_ids() {
     let axes = wght();
     let instances = [VarInstance { name: "Semi".into(), translations: Vec::new(), postscript_name: None, coordinates: vec![600.0] }];
     let stat_axis = StatAxis { tag: OtTag::new(b"wght"), name: "Weight".into(), translations: Vec::new(), ordering: 0, values: Vec::new() };
-    let input = StatInput { axes: vec![stat_axis], elided_fallback_name: None, warnings: Vec::new() };
+    let input = StatInput { axes: vec![stat_axis], locations: Vec::new(), elided_fallback_name: None, warnings: Vec::new() };
     let masters = [master("Light", boxes(200.0), 0.0), master("Bold", boxes(500.0), 1.0)];
     let made = merge_masters(&masters, &MergePlan { instances: &instances, stat: Some(&input), ..plan(&axes) }).unwrap().font;
     let names = layout_install::english_names(&made).unwrap();
@@ -503,7 +511,7 @@ fn translated_axis_names_are_written_once() {
         ordering: 0,
         values: Vec::new(),
     };
-    let input = StatInput { axes: vec![stat_axis], elided_fallback_name: None, warnings: Vec::new() };
+    let input = StatInput { axes: vec![stat_axis], locations: Vec::new(), elided_fallback_name: None, warnings: Vec::new() };
     let masters = [master("Light", font(&[("A", 200.0, 600.0)]), 0.0), master("Bold", font(&[("A", 500.0, 600.0)]), 1.0)];
     let made = merge_masters(&masters, &MergePlan { stat: Some(&input), ..plan(&axes) }).unwrap().font;
     let id = u16_at(made.get(*b"fvar").unwrap(), 34).unwrap();
@@ -692,6 +700,73 @@ fn carets_that_differ_in_number_are_refused() {
     other.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
     let e = refused(&[light, master("Bold", other, 1.0)], &plan(&wght()));
     assert!(e.contains("'GDEF'") && e.contains("`B`") && e.contains("`Bold`"), "{e}");
+}
+
+/// Class kerning of `A`: against `B`, `value` (class 1), and nothing against the rest, in cells of
+/// one format; the mark anchor is at `anchor`.
+fn with_classes(value: ValueRecord, rest: ValueRecord, anchor: i16) -> SfntFont {
+    use write_fonts::tables::gpos::{Class1Record, Class2Record};
+    use write_fonts::tables::layout::ClassDef;
+    let mut f = with_layout(&[("B", -50)], anchor, 250);
+    let id = |name: &str| GlyphId16::new(u16::try_from(gid(&f, name)).unwrap());
+    let cell = |v: ValueRecord| Class2Record::new(v, ValueRecord::new());
+    let second: ClassDef = [(id("B"), 1u16)].into_iter().collect();
+    let pair = PairPos::format_2(
+        CoverageTable::format_1(vec![id("A")]),
+        std::iter::empty::<(GlyphId16, u16)>().collect(),
+        second,
+        vec![Class1Record::new(vec![cell(rest), cell(value)])],
+    );
+    let mut gpos: Gpos = read_fonts::tables::gpos::Gpos::read(FontData::new(f.get(*b"GPOS").unwrap())).unwrap().to_owned_table();
+    *gpos.lookup_list.lookups[0] = PositionLookup::Pair(Lookup::new(LookupFlag::empty(), vec![pair]));
+    f.insert(*b"GPOS", write_fonts::dump_table(&gpos).unwrap());
+    f
+}
+
+/// Right-to-left kerning moves the glyph too, and a compiler leaves out a field that is 0 in a whole subtable.
+#[test]
+fn a_kerning_field_only_one_master_has_varies_from_zero() {
+    let zero = ValueRecord::new;
+    let light = with_classes(zero().with_x_advance(-10), zero().with_x_advance(0), 100);
+    let bold = with_classes(zero().with_x_placement(5).with_x_advance(-20), zero().with_x_placement(0).with_x_advance(0), 100);
+    let made = merged(&[master("Light", light, 0.0), master("Bold", bold, 1.0)]).font;
+    let at = |wght: f64| {
+        let made = full_instance(&made, &[(WGHT, wght)]).unwrap();
+        let gpos: Gpos = read_fonts::tables::gpos::Gpos::read(FontData::new(made.get(*b"GPOS").unwrap())).unwrap().to_owned_table();
+        let PositionLookup::Pair(l) = &*gpos.lookup_list.lookups[0] else { panic!("not kerning") };
+        let PairPos::Format2(t) = &*l.subtables[0] else { panic!("not classes") };
+        let cells: Vec<(i16, i16)> = t
+            .class1_records
+            .iter()
+            .flat_map(|r| &r.class2_records)
+            .map(|c| (c.value_record1.x_placement.unwrap_or(0), c.value_record1.x_advance.unwrap_or(0)))
+            .collect();
+        cells.into_iter().find(|c| *c != (0, 0)).unwrap()
+    };
+    let axis = wght();
+    let (low, high) = (axis.axes[0].min, axis.axes[0].max);
+    assert_eq!((at(low), at(high)), ((0, -10), (5, -20)));
+}
+
+/// A pair subtable that moves nothing has records of no bytes, which a reader gives back as none.
+#[test]
+fn class_kerning_of_nothing_is_merged() {
+    let empty = |anchor: i16| with_classes(ValueRecord::new(), ValueRecord::new(), anchor);
+    let made = merged(&[master("Light", empty(100), 0.0), master("Bold", empty(140), 1.0)]).font;
+    assert!(made.get(*b"GPOS").is_some());
+}
+
+/// The advice names the table that cannot be merged, not the first one that differs.
+#[test]
+fn a_gdef_conflict_beside_differing_kerning_names_gdef() {
+    let light = master("Light", with_layout(&[("B", -50)], 100, 250), 0.0);
+    let mut other = with_layout(&[("B", -90)], 100, 250);
+    let b = GlyphId16::new(u16::try_from(gid(&other, "B")).unwrap());
+    let two = LigGlyph::new(vec![CaretValue::format_1(200), CaretValue::format_1(400)]);
+    let gdef = Gdef { lig_caret_list: Some(LigCaretList::new(CoverageTable::format_1(vec![b]), vec![two])).into(), ..Default::default() };
+    other.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
+    let e = refused(&[light, master("Bold", other, 1.0)], &plan(&wght()));
+    assert!(e.contains("leaving 'GDEF' out"), "{e}");
 }
 
 /// A compiled CFF font whose glyphs `boxes` are rectangles from 50 to `right`, `width` wide.

@@ -44,7 +44,7 @@ pub fn remove(ufo: &Path) -> Result<bool, Failure> {
     if !file.exists() {
         return Ok(false);
     }
-    std::fs::remove_file(&file).map_err(|e| Failure::Failed(format!("cannot delete {}: {e}", file.display())))?;
+    glyphcraft_engine::format::output::remove_file(&file).map_err(|e| Failure::Failed(format!("cannot delete {}: {e}", file.display())))?;
     Ok(true)
 }
 

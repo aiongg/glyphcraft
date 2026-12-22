@@ -51,4 +51,10 @@ fn point_indexes_match_the_exported_outline() {
     }
     let refused = s.execute("hint.tt.getPointIndexes", &json!({"glyph": "nope"})).expect_err("unknown glyph");
     assert!(refused.to_string().contains("nope"));
+    // A master other than the main one is named by id.
+    let out = s.execute("hint.tt.getPointIndexes", &json!({"glyph": "I", "master": "m01"})).unwrap();
+    assert_eq!((&out["master"], out["count"].as_u64()), (&json!("m01"), Some(8)), "{out}");
+    for bad in [json!({"glyph": "I", "master": "nope"}), json!({"glyph": "I", "master": "m01", "instance": "Regular"})] {
+        assert!(s.execute("hint.tt.getPointIndexes", &bad).is_err(), "{bad}");
+    }
 }

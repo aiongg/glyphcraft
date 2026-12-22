@@ -134,7 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove PostScript Hints",
             ["Glyph", "PostScript Hinting"],
             None,
-            "{glyphs?: [names] (default: every glyph; locked glyphs are then skipped), layers?: [layer id] | \"all\" (default all)} remove every PostScript hint from those layers of the glyphs, so the export autohints them again once no master layer of a glyph has any; a named glyph that is locked is refused → {cleared: [{glyph, layer}], skipped: [glyph]}",
+            "{glyphs?: [names] (default: every glyph), layers?: [layer id] | \"all\" (default all)} remove every PostScript hint from those layers of the glyphs, so the export autohints them again once no master layer of a glyph has any; a locked glyph that has hints there is skipped → {cleared: [{glyph, layer}], skipped: [glyph]}",
             has_doc,
             clear
         )
@@ -351,7 +351,7 @@ fn is_extreme(layer: &Layer, r: NodeRef, horizontal: bool) -> bool {
 
 /// What is doubtful about hint `i` on `layer`: a linked node that is gone or is not an extreme,
 /// a numeric edge of a horizontal hint that no node lies on.
-fn hint_warnings(layer: &Layer, i: usize, h: &PsHint) -> Vec<String> {
+pub(super) fn hint_warnings(layer: &Layer, i: usize, h: &PsHint) -> Vec<String> {
     let mut out = Vec::new();
     let axis = if h.horizontal { "y" } else { "x" };
     for (end, edge) in [("origin", Some(h.origin)), ("target", h.other)] {
@@ -670,9 +670,7 @@ fn delete(s: &mut Session, v: &Value) -> Result<Value> {
 fn clear(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.clearGlyphHints", v)?;
     let font = s.font()?;
-    let named = p.opt_glyphs("glyphs", font)?;
-    let explicit = named.is_some();
-    let glyphs = named.unwrap_or_else(|| font.glyphs.iter().map(|g| g.name.clone()).collect());
+    let glyphs = p.opt_glyphs("glyphs", font)?.unwrap_or_else(|| font.glyphs.iter().map(|g| g.name.clone()).collect());
     let layers: Option<Vec<&str>> = match p.get("layers") {
         None => None,
         Some(Value::String(all)) if all == "all" => None,
@@ -696,10 +694,7 @@ fn clear(s: &mut Session, v: &Value) -> Result<Value> {
         if chosen.is_empty() {
             continue;
         }
-        if let Err(e) = crate::check_unlocked(glyph) {
-            if explicit {
-                return Err(e);
-            }
+        if glyph.info.locked {
             skipped.push(name.clone());
             continue;
         }

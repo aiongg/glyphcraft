@@ -23,9 +23,10 @@
 use std::collections::HashSet;
 
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Features, Params, Snippet};
+use glyphcraft_model::{Features, Param, Params, Snippet};
 
 use crate::FeatureError;
+use crate::source_map::EntryKind;
 
 pub const ADD_CLASS: &str = "Add Class";
 pub const ADD_FEATURE: &str = "Add Feature";
@@ -119,6 +120,27 @@ fn name_and_code<'a>(param: &str, value: &'a Value) -> Result<(&'a str, &'a str)
     Ok((name, code.trim_start()))
 }
 
+/// What an instance parameter says about the entries: the group it acts on, the entries of the
+/// font it replaces or leaves out by name, and the code it brings. `None` for other parameters and
+/// for a value [`apply_instance_params`] refuses.
+pub(crate) fn entry_param(param: &Param) -> Option<(EntryKind, Vec<String>, &str)> {
+    let name = param.name.as_str();
+    let kind = match name {
+        ADD_CLASS | REPLACE_CLASS | REMOVE_CLASSES => EntryKind::Class,
+        ADD_PREFIX | REPLACE_PREFIX | REMOVE_PREFIXES => EntryKind::Prefix,
+        ADD_FEATURE | REPLACE_FEATURE | REMOVE_FEATURES => EntryKind::Feature,
+        _ => return None,
+    };
+    let bare = |n: &str| if kind == EntryKind::Class { strip_at(n).to_string() } else { n.to_string() };
+    if matches!(name, REMOVE_CLASSES | REMOVE_PREFIXES | REMOVE_FEATURES) {
+        let names = name_list(name, &param.value).ok()?;
+        return Some((kind, names.iter().map(|n| bare(n)).collect(), ""));
+    }
+    let (target, code) = name_and_code(name, &param.value).ok()?;
+    let replaces = matches!(name, REPLACE_CLASS | REPLACE_PREFIX | REPLACE_FEATURE);
+    Some((kind, if replaces { vec![bare(target)] } else { Vec::new() }, code))
+}
+
 fn add(entries: &mut Features, list: List, param: &str, value: &Value) -> Result<(), FeatureError> {
     let (name, code) = name_and_code(param, value)?;
     let name = match list {
@@ -148,7 +170,52 @@ fn remove(entries: &mut Features, list: List, param: &str, value: &Value) -> Res
     };
     let names: HashSet<String> = names.iter().map(|n| key(n)).collect();
     list.of(entries).retain(|e| !names.contains(&key(&e.name)));
+    if matches!(list, List::Features) {
+        // `aalt` lists features by tag, and may list only those the font has.
+        for entry in entries.features.iter_mut().filter(|e| e.name == "aalt") {
+            entry.code = without_feature_references(&entry.code, &names);
+        }
+    }
     Ok(())
+}
+
+/// The features the Remove Features parameters of `params` name and `entries`, the code after
+/// every parameter, does not have: nothing is generated for them (glyphsLib's `builder/
+/// custom_params.py`, `RemoveFeaturesParamHandler`). Values that are no list of names are skipped;
+/// [`apply_instance_params`] refuses them.
+pub fn removed_features(entries: &Features, params: &Params) -> Vec<String> {
+    let mut out: Vec<String> = params
+        .0
+        .iter()
+        .filter(|p| !p.disabled && p.name == REMOVE_FEATURES)
+        .filter_map(|p| name_list(REMOVE_FEATURES, &p.value).ok())
+        .flatten()
+        .filter(|name| !entries.features.iter().any(|e| !e.disabled && e.name == *name))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `code` without the `feature <tag>;` statements that name one of `tags`; a line that held
+/// nothing else goes with them. Comments stay.
+fn without_feature_references(code: &str, tags: &HashSet<String>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in code.split('\n') {
+        let (statements, comment) = line.split_at(line.find('#').unwrap_or(line.len()));
+        let names_a_tag = |s: &str| {
+            s.trim().strip_prefix("feature").filter(|rest| rest.starts_with(char::is_whitespace)).is_some_and(|tag| tags.contains(tag.trim()))
+        };
+        if !statements.contains(';') || !statements.split(';').any(names_a_tag) {
+            out.push(line.to_string());
+            continue;
+        }
+        let kept: String = statements.split_inclusive(';').filter(|s| !names_a_tag(s.trim_end_matches(';'))).collect();
+        if !kept.trim().is_empty() || !comment.is_empty() {
+            out.push(format!("{kept}{comment}"));
+        }
+    }
+    out.join("\n")
 }
 
 /// The names of a list parameter: an array of names, or one text with the names separated by

@@ -46,6 +46,37 @@ pub const SPELLINGS: &[&str] = &[
     "--filter-param",
 ];
 
+/// Those of them that take a value ([`crate::args::own_args`]).
+pub const VALUED: &[&str] = &[
+    "--corpus",
+    "--against",
+    "--format",
+    "--reference-bin",
+    "--output-dir",
+    "--match",
+    "--timestamp",
+    "--timeout",
+    "--differences",
+    "--mode",
+    "--config",
+    "--gftools-bin",
+    "--rebuild",
+    "--cache",
+    "--off-by-one-budget",
+    "--expect-hash",
+    "--report",
+    "--filter-param",
+];
+
+/// A temporary folder, removed when the run ends, however it ends.
+struct Scratch(std::path::PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 const USAGE: &str = "\
   glyphcraft-cli oracle (SOURCE... | --corpus [DIR]) [--against fontc|fontmake] [--format ttf|otf]
                       [--reference-bin PATH] [--output-dir DIR] [--timestamp SECS] [--timeout SECS]
@@ -61,7 +92,7 @@ const USAGE: &str = "\
       structures; with --format otf, CFF2 variable fonts against fontmake's -o variable-cff2.
       --instances compares each exported static instance with fontmake's (-i) by the
       static comparison. In both, a font GlyphCraft does not build yet counts as not built and
-      does not set the exit status.
+      does not set the exit status; sources that cannot be read set it to 5, or to 3 when none can.
 
       Builds:
       --mode gftools builds the reference through gftools' builder with a gftools configuration
@@ -130,7 +161,6 @@ fn oracle(args: &[String]) -> Outcome {
         v.parse::<u64>().ok().filter(|n| *n <= max).ok_or_else(|| usage(format!("{opt} must be a whole number up to {max}, got `{v}`")))
     };
     while let Some(arg) = it.next() {
-        let arg = crate::args::spell_long(SPELLINGS, arg)?;
         match arg.as_str() {
             "--corpus" => corpus = Some(PathBuf::from(it.next_if(|n| !n.starts_with("--")).map(String::as_str).unwrap_or("corpus"))),
             "--against" => {
@@ -208,7 +238,7 @@ fn oracle(args: &[String]) -> Outcome {
             }
             "--html-only" => html_only = true,
             "--filter-param" => filter_param = Some(it.next().ok_or_else(|| usage("--filter-param needs a filter string"))?.clone()),
-            other if other.starts_with("--") => return Err(usage(format!("unknown oracle option `{other}`"))),
+            other if other.len() > 1 && other.starts_with('-') => return Err(usage(format!("unknown oracle option `{other}`"))),
             source => sources.push(source.to_string()),
         }
     }
@@ -306,11 +336,11 @@ fn oracle(args: &[String]) -> Outcome {
         jobs.retain(|(_, label)| label.contains(f.as_str()));
     }
     // With --filter-param each source is compared from a copy that has the parameter.
-    let scratch = std::env::temp_dir().join(format!("glyphcraft-oracle-filter-{}", std::process::id()));
+    let scratch = Scratch(std::env::temp_dir().join(format!("glyphcraft-oracle-filter-{}", std::process::id())));
     if let Some(value) = &filter_param {
         let mut copies = Vec::with_capacity(jobs.len());
         for (i, (path, label)) in jobs.iter().enumerate() {
-            let copy = glyphcraft_oracle::filter_param::write_copy(path, value, &scratch.join(i.to_string())).map_err(Failure::Input)?;
+            let copy = glyphcraft_oracle::filter_param::write_copy(path, value, &scratch.0.join(i.to_string())).map_err(Failure::Input)?;
             copies.push((copy, label.clone()));
         }
         jobs = copies;
@@ -432,7 +462,6 @@ fn oracle(args: &[String]) -> Outcome {
         out("")?;
         out(glyphcraft_oracle::render_summary(&summary).trim_end())?;
     }
-    let _ = std::fs::remove_dir_all(&scratch);
     write_report(files.as_ref(), &doc, as_json)?;
     use glyphcraft_oracle::Outcome;
     let differing = reports.iter().filter(|r| r.has_differences() || !matches!(r.outcome, Outcome::Compared | Outcome::Unchanged)).count();
@@ -474,7 +503,7 @@ fn write_report(files: Option<&(glyphcraft_oracle::report::Report, std::path::Pa
 
 /// `--variable` and `--instances` (M9.10).
 mod varrun {
-    use crate::io::{Failure, Outcome, out};
+    use crate::io::{Failure, Outcome, out, warn};
     use glyphcraft_engine::compile::{self, CompileError};
     use glyphcraft_engine::interp::{Designspace, GlyphSources, InterpError, Location};
     use glyphcraft_engine::model::{Font, Target};
@@ -576,18 +605,28 @@ mod varrun {
     ) -> Outcome {
         let mut reports: Vec<SourceReport> = Vec::new();
         let mut skipped: Vec<String> = Vec::new();
+        let mut unreadable: Vec<String> = Vec::new();
+        // A source that cannot be read is a line of the report, or a warning beside a JSON one.
+        let cannot_read = |label: &str, why: &str| {
+            let line = format!("{label}  GlyphCraft cannot read the source: {why}");
+            if as_json {
+                warn(&line);
+                return Ok(());
+            }
+            out(&line)
+        };
         for (path, label) in jobs {
             let opened = glyphcraft_engine::guard::catch_panic(|| glyphcraft_engine::io::open(path, None).map_err(|e| e.to_string()));
             let (font, warnings) = match opened {
                 Ok(Ok((f, w))) => (super::with_names(f, settings), w),
                 Ok(Err(e)) => {
-                    out(&format!("{label}  GlyphCraft cannot read the source: {e}"))?;
-                    skipped.push(label.clone());
+                    cannot_read(label, &e)?;
+                    unreadable.push(label.clone());
                     continue;
                 }
                 Err(panic) => {
-                    out(&format!("{label}  GlyphCraft cannot read the source: internal error: {panic}"))?;
-                    skipped.push(label.clone());
+                    cannot_read(label, &format!("internal error: {panic}"))?;
+                    unreadable.push(label.clone());
                     continue;
                 }
             };
@@ -629,17 +668,32 @@ mod varrun {
         let measure = variable::measure(&reports);
         let what = if instances { "instances" } else { "variable fonts" };
         let skip_why = if instances { "without an exported static instance" } else { "with one master" };
-        let doc = json!({ "sources": reports, "summary": summary, "measure": measure, "skipped": skipped });
+        let doc = json!({ "sources": reports, "summary": summary, "measure": measure, "skipped": skipped, "unreadable": unreadable });
         if as_json {
             out(&serde_json::to_string_pretty(&doc).map_err(|e| Failure::Failed(e.to_string()))?)?;
         } else {
             out("")?;
             out(glyphcraft_oracle::render_summary(&summary).trim_end())?;
             out(&variable::render_measure(what, &measure))?;
-            out(&format!("{} sources skipped ({skip_why}, or unreadable)", skipped.len()))?;
+            out(&format!("{} sources skipped ({skip_why})", skipped.len()))?;
+            if !unreadable.is_empty() {
+                out(&format!("{} sources could not be read", unreadable.len()))?;
+            }
         }
         super::write_report(files, &doc, as_json)?;
+        if unreadable.len() == jobs.len() {
+            return Err(Failure::Input("no source could be read".into()));
+        }
         let failing = measure.different + measure.failed;
-        if failing > 0 { Err(Failure::Found(format!("{failing} of {} {what} differ or failed", reports.len()))) } else { Ok(()) }
+        let found = (failing > 0).then(|| format!("{failing} of {} {what} differ or failed", reports.len()));
+        // A source that was not compared says more about the run than a difference, as in every batch.
+        match (unreadable.len(), found) {
+            (0, None) => Ok(()),
+            (0, Some(found)) => Err(Failure::Found(found)),
+            (n, found) => {
+                let also = found.map(|f| format!("; {f}")).unwrap_or_default();
+                Err(Failure::Partial(format!("{n} of {} sources could not be read{also}", jobs.len())))
+            }
+        }
     }
 }

@@ -92,7 +92,8 @@ pub enum Paint {
     },
 }
 
-/// A gradient's stops and what it paints beyond them.
+/// A gradient's stops and what it paints before 0 and after 1. A repeating line repeats over 0 to 1,
+/// wherever its first and last stops are, as in SVG; the `COLR` writer adds the stops that takes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColorLine {
     /// In offset order.
@@ -610,7 +611,7 @@ fn run_bounds(font: &Font, layer: &Layer, shapes: &[usize]) -> Result<Rect, Stri
 /// as both oracles write it. A radial gradient with radii has circles in the box's own
 /// proportions: in a box that is not square they are ellipses, squashed by its height over its
 /// width and turned by the gradient's angle, written as circles drawn through that transform
-/// ([`ellipse`]). Stops are sorted by offset and their offsets clamped to 0..1.
+/// ([`ellipse`]). One marked `circle` is written as circles without a transform. Stops are sorted by offset and their offsets clamped to 0..1.
 fn gradient_paint(gradient: &Gradient, bounds: Rect) -> Result<Paint, String> {
     if gradient.stops.len() > crate::MAX_STOPS {
         return Err(format!("a gradient has more than {} stops", crate::MAX_STOPS));
@@ -628,7 +629,7 @@ fn gradient_paint(gradient: &Gradient, bounds: Rect) -> Result<Paint, String> {
             let (p0, p1) = (at(start), at(end));
             Paint::Linear { p0, p1, p2: Point::new(p0.x + (p1.y - p0.y), p0.y - (p1.x - p0.x)), line }
         }
-        GradientKind::Radial { start, end, start_radius, end_radius, angle } => {
+        GradientKind::Radial { start, end, start_radius, end_radius, angle, circle } => {
             let c0 = at(start);
             if start_radius == 0.0 && end_radius == 0.0 {
                 let corners = [(bounds.x0, bounds.y0), (bounds.x1, bounds.y0), (bounds.x0, bounds.y1), (bounds.x1, bounds.y1)];
@@ -637,7 +638,7 @@ fn gradient_paint(gradient: &Gradient, bounds: Rect) -> Result<Paint, String> {
             } else {
                 let w = bounds.width();
                 let (r0, r1, end) = ((start_radius * w).abs(), (end_radius * w).abs(), at(end));
-                match ellipse(c0, angle, bounds) {
+                match ellipse(c0, angle, bounds).filter(|_| !circle) {
                     // The end centre is given where it lies after the transform.
                     Some(t) => Paint::Radial { c0, r0, c1: t.inverse() * end, r1, transform: Some(t), line },
                     None => Paint::Radial { c0, r0, c1: end, r1, transform: None, line },
@@ -965,7 +966,9 @@ fn mix_gradients(gradients: &[(&Gradient, f64)]) -> Option<Gradient> {
         }
         GradientKind::Radial { .. } => {
             let (start, end) = (Point::new(next(), next()), Point::new(next(), next()));
-            GradientKind::Radial { start, end, start_radius: next(), end_radius: next(), angle: next() }
+            // A master whose box is square may not be marked, and draws the same either way.
+            let circle = gradients.iter().any(|(g, _)| matches!(g.kind, GradientKind::Radial { circle: true, .. }));
+            GradientKind::Radial { start, end, start_radius: next(), end_radius: next(), angle: next(), circle }
         }
         GradientKind::Conic { .. } => {
             let center = Point::new(next(), next());
@@ -1090,7 +1093,14 @@ mod tests {
         // A version 3 radial gradient (no radii) is a circle around its start out to the farthest
         // corner of the box.
         let radial = Gradient {
-            kind: GradientKind::Radial { start: Point::new(0.25, 0.5), end: Point::new(0.25, 0.5), start_radius: 0.0, end_radius: 0.0, angle: 0.0 },
+            kind: GradientKind::Radial {
+                start: Point::new(0.25, 0.5),
+                end: Point::new(0.25, 0.5),
+                start_radius: 0.0,
+                end_radius: 0.0,
+                angle: 0.0,
+                circle: false,
+            },
             stops: gradient.stops.clone(),
             extend: Extend::Pad,
         };
@@ -1106,7 +1116,14 @@ mod tests {
         // before the transform, so it lands where the fractions put it.
         let ellipse_of = |box_: [f64; 4], angle: f64| {
             let radial = Gradient {
-                kind: GradientKind::Radial { start: Point::new(0.5, 0.5), end: Point::new(0.75, 0.5), start_radius: 0.0, end_radius: 0.25, angle },
+                kind: GradientKind::Radial {
+                    start: Point::new(0.5, 0.5),
+                    end: Point::new(0.75, 0.5),
+                    start_radius: 0.0,
+                    end_radius: 0.25,
+                    angle,
+                    circle: false,
+                },
                 stops: gradient.stops.clone(),
                 extend: Extend::Pad,
             };

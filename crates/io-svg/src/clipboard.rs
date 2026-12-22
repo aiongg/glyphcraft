@@ -5,15 +5,16 @@
 //! The document is one JSON object:
 //!
 //! ```json
-//! {"format": "glyphcraft-clipboard", "version": 1,
+//! {"format": "glyphcraft-clipboard", "version": 1, "unitsPerEm": 1000,
 //!  "shapes": [{"path": {…}}, {"component": {…}}],
 //!  "anchors": [{"name": "top", "x": 250, "y": 700}],
 //!  "guides": [{"scope": "local", "guide": {"x": 0, "y": 500}}]}
 //! ```
 //!
 //! Shapes, anchors and guides are written as the native file writes them. Empty lists are left
-//! out. A reader takes the versions up to its own and refuses newer ones; fields it does not know
-//! are ignored. Pasted text is untrusted: [`decode`] caps its size and its counts and checks every
+//! out. `unitsPerEm` is that of the font they were copied from, so that a paste into a font of
+//! another size can scale them; text without it is pasted as it is. A reader takes the versions
+//! up to its own and refuses newer ones; fields it does not know are ignored. Pasted text is untrusted: [`decode`] caps its size and its counts and checks every
 //! number before the engine sees it.
 
 use glyphcraft_model::{Anchor, Component, Guide, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, MAX_OUTLINE_ELEMENTS, Path, Shape};
@@ -86,6 +87,15 @@ pub enum GuideScope {
     Global,
 }
 
+impl From<GuideScope> for glyphcraft_model::guide_follow::Holder {
+    fn from(scope: GuideScope) -> Self {
+        match scope {
+            GuideScope::Local => Self::Layer,
+            GuideScope::Global => Self::Master,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FragmentGuide {
     pub scope: GuideScope,
@@ -98,6 +108,12 @@ pub struct Fragment {
     pub shapes: Vec<FragmentShape>,
     pub anchors: Vec<Anchor>,
     pub guides: Vec<FragmentGuide>,
+    /// The units per em of the source font, as the text states it: not checked, and `None` when
+    /// it states none.
+    pub units_per_em: Option<u16>,
+    /// The file format version of the source font, which says how a shape's `mask` 2 reads: not
+    /// checked, and `None` when the text states none.
+    pub glyphs_version: Option<u32>,
 }
 
 impl Fragment {
@@ -111,9 +127,14 @@ fn empty<T>(v: &&[T]) -> bool {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct WireOut<'a> {
     format: &'static str,
     version: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    units_per_em: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    glyphs_version: Option<u32>,
     #[serde(skip_serializing_if = "empty")]
     shapes: &'a [FragmentShape],
     #[serde(skip_serializing_if = "empty")]
@@ -133,7 +154,12 @@ struct Header {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct WireIn {
+    #[serde(default)]
+    units_per_em: Option<u16>,
+    #[serde(default)]
+    glyphs_version: Option<u32>,
     #[serde(default)]
     shapes: Vec<FragmentShape>,
     #[serde(default)]
@@ -147,6 +173,8 @@ pub fn encode(fragment: &Fragment) -> Result<String, ClipboardError> {
     let wire = WireOut {
         format: FRAGMENT_FORMAT,
         version: FRAGMENT_VERSION,
+        units_per_em: fragment.units_per_em,
+        glyphs_version: fragment.glyphs_version,
         shapes: &fragment.shapes,
         anchors: &fragment.anchors,
         guides: &fragment.guides,
@@ -178,7 +206,13 @@ pub fn decode(text: &str) -> Result<Fragment, ClipboardError> {
         Some(_) => {}
     }
     let wire: WireIn = serde_json::from_str(text).map_err(|e| ClipboardError::Invalid(e.to_string()))?;
-    let fragment = Fragment { shapes: wire.shapes, anchors: wire.anchors, guides: wire.guides };
+    let fragment = Fragment {
+        shapes: wire.shapes,
+        anchors: wire.anchors,
+        guides: wire.guides,
+        units_per_em: wire.units_per_em,
+        glyphs_version: wire.glyphs_version,
+    };
     check(&fragment)?;
     Ok(fragment)
 }

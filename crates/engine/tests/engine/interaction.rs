@@ -342,6 +342,36 @@ fn created_and_moved_points_land_on_the_grid() {
     }
 }
 
+/// A cancel gives only the font back, so a command that changes something else is no preview, also inside a batch.
+#[test]
+fn a_preview_leaves_files_settings_and_the_view_alone() {
+    let dir = glyphcraft_testkit::temp_dir("preview-leaves");
+    let file = dir.join("Preview.glyphcraft");
+    let mut s = session();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    let set = json!({"id": "editing.powerNudge", "value": true});
+    let batch = |command: &str, params: Value| json!({"label": "Step", "steps": [{"command": command, "params": params}]});
+    let before = s.edit_tabs().cloned();
+    s.begin("Dialog").unwrap();
+    for (id, params) in [
+        ("file.saveAs", json!({"path": file})),
+        ("settings.set", set.clone()),
+        ("command.batch", batch("settings.set", set)),
+        ("command.batch", batch("view.showNodes", json!({}))),
+        ("command.batch", batch("view.newTab", json!({"glyphs": ["B"]}))),
+        ("editView.setText", json!({"text": "B"})),
+    ] {
+        let e = s.preview(id, &params).unwrap_err().to_string();
+        assert!(e.contains("cannot be previewed"), "{id}: {e}");
+    }
+    s.cancel().unwrap();
+    assert!(!file.exists());
+    assert_eq!(s.settings().get_bool("editing.powerNudge"), Some(false));
+    assert!(s.view_switches().nodes);
+    assert_eq!(s.edit_tabs().cloned(), before);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The `interaction` events after `since`, as `action label`.
 fn interaction_events(s: &mut Session, since: u64) -> Vec<Value> {
     s.events(since).events.into_iter().filter(|e| e["kind"] == "interaction").collect()

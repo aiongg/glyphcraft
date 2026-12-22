@@ -5,7 +5,8 @@
 //! strike of each pair. Each strike glyph names the font glyph it belongs to; it stays in the
 //! strike when that glyph is deleted, and follows it when it is renamed. The X font properties a
 //! file stated are kept as they were, so a strike imported from a BDF file is written back with
-//! them.
+//! them; only renaming or resizing the strike changes those that state its name, point size and
+//! resolution.
 //!
 //! A strike glyph may also draw other bitmaps of its strike, placed at a pixel offset
 //! ([`BitmapReference`]). References nest at most [`MAX_BITMAP_REFERENCE_DEPTH`] deep and never

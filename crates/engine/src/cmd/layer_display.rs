@@ -1,6 +1,6 @@
 //! `layer.display`: what the canvas draws of one layer: the composite outline (strokes expanded, masks applied),
 //! the outline Fill Preview fills, each component's outline and state, the crossings Extra Nodes marks, and the
-//! metric lines, zones and vertical span the glyph's scope leaves; on request, how Show Nodes marks the nodes (start
+//! metric lines, zones and vertical span the glyph's scope leaves; while Show Nodes is on, how it marks the nodes (start
 //! nodes, open ends, duplicates, nodes on metrics, handle lines) and which components get a light fill. The window's
 //! canvas model calls
 //! [`display`] and the other functions here; the query returns the same data.
@@ -14,7 +14,7 @@ use glyphcraft_model::shown_metrics::{ShownMetric, shown_metrics};
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, Master, MetricDef, Path, Shape, metric};
 use serde_json::{Value, json};
 
-use super::stroke::{OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
+use super::stroke::{CornerCache, OpenCorners, format_version, layer_outline, mask_mode, shapes_outline, stroke_style};
 use super::*;
 use crate::components::align::{AlignMode, component_alignment};
 use crate::interp_cache::SessionInterpExt as _;
@@ -26,6 +26,8 @@ const MAX_REFERENCE_VISITS: usize = 4096;
 pub const MAX_COMPONENTS: usize = 2000;
 /// Most outline elements kept for one background or other layer.
 const MAX_ELEMENTS: usize = 200_000;
+/// The tools under which Fill Preview fills the edited glyph.
+const FILLING_TOOLS: &[&str] = &["text", "hand", "zoom"];
 /// Most coordinates in a `location`.
 const MAX_LOCATION: usize = 64;
 /// Most outline elements the light fills of one glyph's components cover; components past it show their outline
@@ -44,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Layer Display",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool (default false), textMode?: bool (default false), fillPreview?: bool (Fill Preview is filling the outline; default false)} what the canvas draws of the layer, in font units; outlines are SVG path data → {glyph, layer, master, side, width, descender, ascender, lines: [{name, y}] (the metric lines the glyph shows), zones: [[bottom, top]], outline (strokes expanded, masks applied, components resolved; the plain outline on the background), fill (the outline as Fill Preview fills it when open corners differ, else null), source (the paths as drawn when strokes or masks make the composite differ, else null), components: [{shape, base, state: \"aligned\" | \"horizontal\" | \"manual\" | \"placeholder\", placeholder: null | \"empty\" | \"missing\" | \"circular\", outline, box: null | [[x, y] × 4] (a placeholder's corners), filled: bool (drawn over a light fill)}], fillComponents: bool (components get a light fill: not on the background, in text mode or under Fill Preview; components fill in order while they fit in 1,500 outline elements), extraNodes: [[x, y]], atLocation: null | outline of the glyph interpolated at `location`, nodeMarks: null | {startNodes: [{node: [shape, node], dir: [dx, dy] | null}] (first on-curve node of each closed path, with the unit direction the path runs), openEnds: [{node: [shape, node], dir: [dx, dy], start: bool}] (both ends of each open path, dir along the path), duplicates: [[shape, node]] (an on-curve node at the same place as the next one), onMetric: [{node: [shape, node], kind: \"line\" | \"zone\"}], handleLines: [[shape, from, to]] (the lines drawn from handles: a cubic handle to its own node, a quadratic segment's control polygon), impliedNodes: [[x, y]]}, unfitted: [{hint: index | null, kind, glyph, message}] (the corners, caps, segment components and brushes the outline is drawn without; a null hint is a layer past a work or node limit, drawn with none; empty on the background)}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", location?: [axis coordinates], nodeMarks?: bool (default: whether Show Nodes is on, on the background In Background; false in text mode), extraNodes?: bool (default: whether Extra Nodes is on), metrics?: bool (default: whether Show Metrics is on), textMode?: bool (default false), tool?: tool id (the active tool), fillPreview?: bool (Fill Preview is filling the outline; default: it is on and `tool` is the Text, Hand or Zoom tool)} what the canvas draws of the layer, in font units; outlines are SVG path data → {glyph, layer, master, side, width, descender, ascender, lines: [{name, y}] (the metric lines the glyph shows), zones: [[bottom, top]] (both empty without `metrics`), outline (strokes expanded, masks applied, components resolved; the plain outline on the background), fill (the outline as Fill Preview fills it when open corners differ, else null), source (the paths as drawn when strokes or masks make the composite differ, else null), components: [{shape, base, state: \"aligned\" | \"horizontal\" | \"manual\" | \"placeholder\", placeholder: null | \"empty\" | \"missing\" | \"circular\", outline, box: null | [[x, y] × 4] (a placeholder's corners), filled: bool (drawn over a light fill)}], fillComponents: bool (components get a light fill: not on the background, in text mode or under Fill Preview; components fill in order while they fit in 1,500 outline elements), extraNodes: [[x, y]] (empty without `extraNodes`), atLocation: null | outline of the glyph interpolated at `location`, nodeMarks: null | {startNodes: [{node: [shape, node], dir: [dx, dy] | null}] (first on-curve node of each closed path, with the unit direction the path runs), openEnds: [{node: [shape, node], dir: [dx, dy], start: bool}] (both ends of each open path, dir along the path), duplicates: [[shape, node]] (an on-curve node at the same place as the next one), onMetric: [{node: [shape, node], kind: \"line\" | \"zone\"}], handleLines: [[shape, from, to]] (the lines drawn from handles: a cubic handle to its own node, a quadratic segment's control polygon), impliedNodes: [[x, y]]}, unfitted: [{hint: index | null, kind, glyph, message}] (the corners, caps, segment components and brushes the outline is drawn without; a null hint is a layer past a work or node limit, drawn with none; empty on the background)}",
             has_doc,
             layer_display
         )
@@ -118,7 +120,11 @@ pub fn display(font: &Font, data: Option<&GlyphData>, glyph: &Glyph, full: &Laye
             Err(_) => (plain, None),
         }
     };
-    let fill = OpenCorners::of(font).filled(&layer.master, &glyph.name, &outline);
+    let corners = OpenCorners::of(font);
+    let fill = match corners.fill(font, &glyph.name, &layer, &CornerCache::default()) {
+        Ok(fill) => (fill != outline).then_some(fill),
+        Err(_) => corners.filled(&layer.master, &glyph.name, &outline),
+    };
     let components = layer
         .shapes
         .iter()
@@ -315,9 +321,20 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("takes no target lists"));
     }
     let location = location_list(&p)?;
-    let want_marks = p.bool_or("nodeMarks", false)?;
+    let switches = *s.view_switches();
     let text_mode = p.bool_or("textMode", false)?;
-    let fill_preview = p.bool_or("fillPreview", false)?;
+    let nodes_shown = if t.side == LayerSide::Background { switches.nodes_in_background } else { switches.nodes };
+    let want_marks = p.bool_or("nodeMarks", nodes_shown && !text_mode)?;
+    let want_extra_nodes = p.bool_or("extraNodes", switches.extra_nodes)?;
+    let want_metrics = p.bool_or("metrics", switches.metrics)?;
+    let tool = p.opt_str("tool")?;
+    if let Some(id) = tool
+        && !glyphcraft_tools::tool::TOOLS.iter().any(|known| known.id == id)
+    {
+        return Err(p.bad(format!("no tool `{id}`; tool.list names them")));
+    }
+    let tool_fills = tool.is_some_and(|id| FILLING_TOOLS.contains(&id));
+    let fill_preview = p.bool_or("fillPreview", switches.fill_preview && tool_fills)?;
     let data = s.glyph_data().ok();
     let font = s.font()?;
     let r = t.resolve(font)?;
@@ -347,8 +364,8 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
         "width": layer.width,
         "descender": d.descender,
         "ascender": d.ascender,
-        "lines": d.lines.iter().map(|(name, y)| json!({"name": name, "y": y})).collect::<Vec<_>>(),
-        "zones": d.zones.iter().map(|(b, t)| json!([b, t])).collect::<Vec<_>>(),
+        "lines": d.lines.iter().filter(|_| want_metrics).map(|(name, y)| json!({"name": name, "y": y})).collect::<Vec<_>>(),
+        "zones": d.zones.iter().filter(|_| want_metrics).map(|(b, t)| json!([b, t])).collect::<Vec<_>>(),
         "outline": d.outline.to_svg(),
         "fill": d.fill.as_ref().map(BezPath::to_svg),
         "source": d.source.as_ref().map(BezPath::to_svg),
@@ -365,7 +382,7 @@ fn layer_display(s: &mut Session, v: &Value) -> Result<Value> {
             })
         }).collect::<Vec<_>>(),
         "fillComponents": fill_components,
-        "extraNodes": d.extra_nodes.iter().map(pt).collect::<Vec<_>>(),
+        "extraNodes": d.extra_nodes.iter().filter(|_| want_extra_nodes).map(pt).collect::<Vec<_>>(),
         "atLocation": at_location,
         "nodeMarks": marks,
         "unfitted": unfitted,

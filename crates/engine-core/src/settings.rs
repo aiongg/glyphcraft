@@ -196,6 +196,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "appearance.textViewWidth", kind: Kind::Number { min: 1.0, max: 100_000.0 }, default: DefaultValue::Number(10_000.0) },
     SettingDef { id: "editing.leverRatio", kind: Kind::Number { min: 1.0, max: 100.0 }, default: DefaultValue::Number(6.0) },
     SettingDef { id: "editing.powerNudge", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: "export.testInstallFromAutomation", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "export.ttfAutohintBinary", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "files.compressNativeAbove", kind: Kind::Number { min: 0.0, max: 536_870_912.0 }, default: DefaultValue::Number(0.0) },
     SettingDef { id: "sharing.enableExternalPreview", kind: Kind::Bool, default: DefaultValue::Bool(false) },
@@ -511,6 +512,13 @@ pub const SCREEN: &[ScreenDef] = &[
     screen("editing.leverRatio", "Lever Ratio", "How much lever dragging slows the pointer; 1 switches it off.", "Editing", "other"),
     screen("editing.powerNudge", "Power Nudge", "Nudging a node adjusts the neighbouring handles with it.", "Editing", "other"),
     screen(
+        "export.testInstallFromAutomation",
+        "Test Install from Automation",
+        "Lets a caller confined to automation folders install test fonts in your font folder.",
+        "Export",
+        "other",
+    ),
+    screen(
         POWER_GUIDE_KINDS,
         "Power Guide Kinds",
         "Which lines nodes may be linked to: local, global, metric and zone, separated by commas.",
@@ -571,10 +579,12 @@ pub enum Reserved {
     ExportSettings,
     /// The user's keyboard shortcuts, `[{command, shortcut}]` (`settings.setShortcut`).
     Shortcuts,
+    /// The commands each script module may run, `[{module, sha256, commands}]` (`script.allowCommands`).
+    ScriptCommands,
 }
 
 impl Reserved {
-    pub const ALL: [Reserved; 11] = [
+    pub const ALL: [Reserved; 12] = [
         Reserved::Filters,
         Reserved::VisibleScripts,
         Reserved::RecentDocuments,
@@ -586,6 +596,7 @@ impl Reserved {
         Reserved::ShownReporters,
         Reserved::ExportSettings,
         Reserved::Shortcuts,
+        Reserved::ScriptCommands,
     ];
 
     pub fn id(self) -> &'static str {
@@ -601,6 +612,7 @@ impl Reserved {
             Reserved::ShownReporters => "view.shownReporters",
             Reserved::ExportSettings => "export.keptSettings",
             Reserved::Shortcuts => "shortcuts.custom",
+            Reserved::ScriptCommands => "script.allowedCommands",
         }
     }
 
@@ -618,6 +630,7 @@ impl Reserved {
             Reserved::ShownReporters => "view.showReporter",
             Reserved::ExportSettings => "file.exportStatic and file.exportVariable when they succeed",
             Reserved::Shortcuts => "settings.setShortcut, settings.removeShortcut and settings.resetShortcut",
+            Reserved::ScriptCommands => "script.allowCommands",
         }
     }
 

@@ -24,6 +24,7 @@
 //! A font without TrueType instructions, a CFF font and a variable font get none of the tables.
 //! A size at which the font's programs fail, or a glyph whose program fails, is measured unhinted.
 
+use glyphcraft_cff::BoundsPen;
 use read_fonts::{FontRef, TableProvider};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, Target};
@@ -86,75 +87,37 @@ struct Measure {
 
 /// Collects the vertical extent of an outline, curve extremes included.
 #[derive(Default)]
-struct YBounds {
-    current: (f32, f32),
-    y: Option<(f64, f64)>,
-}
+struct YBounds(BoundsPen);
 
 impl YBounds {
-    fn add(&mut self, y: f64) {
-        if !y.is_finite() {
-            return;
-        }
-        self.y = Some(match self.y {
-            Some((hi, lo)) => (hi.max(y), lo.min(y)),
-            None => (y, y),
-        });
+    /// The highest and lowest y, when anything was drawn.
+    fn y(&self) -> Option<(f64, f64)> {
+        self.0.bounds().map(|b| (b.y_max, b.y_min)).filter(|(hi, lo)| hi.is_finite() && lo.is_finite())
     }
 }
 
 impl OutlinePen for YBounds {
     fn move_to(&mut self, x: f32, y: f32) {
-        self.add(f64::from(y));
-        self.current = (x, y);
+        self.0.move_to(wide(x, y));
     }
 
     fn line_to(&mut self, x: f32, y: f32) {
-        self.add(f64::from(y));
-        self.current = (x, y);
+        self.0.line_to(wide(x, y));
     }
 
-    fn quad_to(&mut self, _cx0: f32, cy0: f32, x: f32, y: f32) {
-        let (p0, p1, p2) = (f64::from(self.current.1), f64::from(cy0), f64::from(y));
-        self.add(p2);
-        let denom = p0 - 2.0 * p1 + p2;
-        if denom != 0.0 {
-            let t = (p0 - p1) / denom;
-            if t > 0.0 && t < 1.0 {
-                let u = 1.0 - t;
-                self.add(u * u * p0 + 2.0 * u * t * p1 + t * t * p2);
-            }
-        }
-        self.current = (x, y);
+    fn quad_to(&mut self, cx0: f32, cy0: f32, x: f32, y: f32) {
+        self.0.quad_to(wide(cx0, cy0), wide(x, y));
     }
 
-    fn curve_to(&mut self, _cx0: f32, cy0: f32, _cx1: f32, cy1: f32, x: f32, y: f32) {
-        let (p0, p1, p2, p3) = (f64::from(self.current.1), f64::from(cy0), f64::from(cy1), f64::from(y));
-        self.add(p3);
-        // The derivative 3(a t² + b t + c) of the cubic's y.
-        let a = -p0 + 3.0 * p1 - 3.0 * p2 + p3;
-        let b = 2.0 * (p0 - 2.0 * p1 + p2);
-        let c = p1 - p0;
-        let mut roots = [None, None];
-        if a.abs() < 1e-12 {
-            if b != 0.0 {
-                roots[0] = Some(-c / b);
-            }
-        } else {
-            let disc = b * b - 4.0 * a * c;
-            if disc >= 0.0 {
-                let s = disc.sqrt();
-                roots = [Some((-b + s) / (2.0 * a)), Some((-b - s) / (2.0 * a))];
-            }
-        }
-        for t in roots.into_iter().flatten().filter(|t| *t > 0.0 && *t < 1.0) {
-            let u = 1.0 - t;
-            self.add(u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3);
-        }
-        self.current = (x, y);
+    fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+        self.0.curve_to(wide(cx0, cy0), wide(cx1, cy1), wide(x, y));
     }
 
     fn close(&mut self) {}
+}
+
+fn wide(x: f32, y: f32) -> (f64, f64) {
+    (f64::from(x), f64::from(y))
 }
 
 /// Whether a glyph of `advance` units with hinted width `hinted` pixels scales linearly at `ppem`.
@@ -284,7 +247,7 @@ pub fn compute(bytes: &[u8], options: &DeviceTableOptions, warnings: &mut Vec<St
                 }
             };
             let width = metrics.and_then(|m| m.advance_width).map(f64::from).filter(|a| a.is_finite()).map_or(linear, f64::round);
-            row.push(Measure { advance: to_pixels(width), y: pen.y });
+            row.push(Measure { advance: to_pixels(width), y: pen.y() });
         }
         measures.push(row);
     }

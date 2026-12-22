@@ -512,3 +512,17 @@ fn metrics_tables_that_are_too_short_or_too_long() {
     let counted = with(b"hhea", &|t| t[34..36].copy_from_slice(&u16::MAX.to_be_bytes())).unwrap();
     assert_eq!(counted.get(*b"hmtx"), expected.get(*b"hmtx"));
 }
+
+/// The 16-bit length of a kern subtable with 10,923 pairs wraps to 16; the subtable after it is still found.
+#[test]
+fn the_kern_subtable_after_a_large_one_is_scaled() {
+    const PAIRS: u16 = 10_923;
+    let mut words = vec![0, 2, 0, 16, 1, PAIRS, 0, 0, 0];
+    for _ in 0..PAIRS {
+        words.extend([1, 2, 0]);
+    }
+    words.extend([0, 20, 1, 1, 6, 0, 0, 1, 2, 100]);
+    let mut kern: Vec<u8> = words.iter().flat_map(|v| v.to_be_bytes()).collect();
+    assert_eq!(super::fixed::scale_kern(&mut kern, super::layout::Scaler { factor: 2.0 }).unwrap(), 0);
+    assert_eq!(i16_at(&kern, kern.len() - 2), 200);
+}

@@ -26,15 +26,17 @@ use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::{Direction, Item, Layout, Options, PreviewShaper, Shaping, Text, bidi, tag};
 use serde_json::{Map, Value, json};
 
+use super::edit_view_layout::chosen_master;
 use super::preview::{MAX_RENDER_GLYPHS, MAX_RENDER_HEIGHT, MIN_RENDER_HEIGHT, preview_range};
-use super::stroke::{OpenCorners, layer_outline};
+use super::stroke::{CornerCache, OpenCorners};
+use super::tab_previews::{Asks, from_showing_tab};
 use super::*;
-use crate::color_drawing::{ColorArt, ColorFiles, Content, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
+use crate::color_drawing::{ColorArt, ColorFiles, Content, Held, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
 use crate::interp_cache::view_master_id;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::preview_shapers::{PreviewPlace, shaper};
-use crate::text_session::{DEFAULT_TAB, WritingDirection, check_tab};
+use crate::text_session::WritingDirection;
 
 /// Most features one line is shaped with.
 pub const MAX_FEATURES: usize = 256;
@@ -58,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Preview Line",
             [],
             None,
-            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (one of the two is required; at most 1000 glyphs together; \"all\" shows the first), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text colour)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for; \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
+            "{target?: \"master\" | \"instance\" | \"location\" | \"all\" (default: \"instance\" with `instance`, \"location\" with `location`, else \"master\"), master?: id or name (with \"master\": the master drawn; with \"all\": the strip's edges; default the first), instance?: id|name|index (with \"instance\": a static instance), location?: {axis tag: internal value} (with \"location\": axes not named stand at the origin master), text?: string, glyphs?: [names] (at most 1000 glyphs together; \"all\" shows the first), settings?: \"area\" | \"panel\" (default area: which preview of the tab fills in what is left out), features?: [tags], script?: tag, language?: tag, direction?: \"ltr\" | \"rtl\" (default: that of the line's first letter), bidi?: bool (default false: runs of both directions, as preview.render), size?: pixels (8 to 2048: the strip height, for `scale`), color?: bool, palette?: index from 0 (with color), dark?: bool (with color: a dark ground, so Master Color Dark and white text colour)} the preview line as data, laid out as `preview.render` draws it: each glyph where it stands on one line, with the advances and the kerning of the master or the instance, shaped with the features asked for. While an Edit View tab shows, what is left out comes from it: the text (with its direction and features) without `text` and `glyphs`, and what its preview shows (preview.setInstance) without `target`, `master`, `instance` and `location`; without a tab, `text` or `glyphs` is required. \"all\" is the first glyph once for each static instance whose eye is on, side by side by its advance there. A glyph that cannot be interpolated is left out with a warning. Draw each glyph from `font.glyphOutlines` at the same place; with `color`, a glyph with a `key` draws as `font.glyphArtwork` gives it under that key, with the same master, palette and dark → {target, extent: [0, length] (font units; x runs from the line's left end in either direction), items: [{glyph, x, advance, source: the master id, the instance's name (`#index` when the name does not find it), or \"location\", key?: string | null (with `color`; null: drawn as an outline)}], instances: [{index, name, visible, chosen}] (every static instance; chosen: the one the line shows), location: {axis tag: internal value} | null (\"all\"), range: [lower, upper] (the strip's edges, from Preview Descender and Preview Ascender), direction, scale: pixels per font unit | null (with `size`), warnings}",
             has_doc,
             line_query
         ),
@@ -76,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Preview Line",
             [],
             None,
-            "{tab?: id (the text session; default \"1\"), master?: id or name (the tab's current master; default the first), features?: [tags] (the tab's active features; invalid tags are dropped, at most 256 kept), localized?: bool (Localized Forms is on; default: whether `script` or `language` is given), script?: tag, language?: tag (with `localized`; an invalid tag reads DFLT or dflt)} the line a viewer outside the window draws for the tab: its glyphs in text order (a placeholder's is the current glyph's; at most 1000), its direction, and whether Edit View draws the current glyph in colour → {tab, shown: false while the tab has no glyph, line: {glyphs, master, features, script?, language?, direction, color} (the parameters `preview.render` takes for it)}",
+            "{tab?: id (the text session; default: the showing tab's, else \"1\"), master?: id or name (default: the one the tab draws in, else the first), features?: [tags] (default: the tab's active features; invalid tags are dropped, at most 256 kept), localized?: bool (Localized Forms is on; default: whether `script` or `language` is given), script?: tag, language?: tag (with `localized`; an invalid tag reads DFLT or dflt)} the line a viewer outside the window draws for the tab: its glyphs in text order (a placeholder's is the current glyph's; at most 1000), its direction, and whether Edit View draws the current glyph in colour → {tab, shown: false while the tab has no glyph, line: {glyphs, master, features, script?, language?, direction, bidi?: true (the tab has lines of both directions on and is not top to bottom), color} (the parameters `preview.render` takes for it)}",
             has_doc,
             edit_view_line
         ),
@@ -438,17 +440,12 @@ fn drawn(layout: &Layout) -> impl Iterator<Item = (&Arc<str>, f64, f64, usize)> 
     })
 }
 
-fn joined(parts: Vec<BezPath>) -> BezPath {
-    parts.into_iter().fold(BezPath::new(), |mut all, part| {
-        all.extend(part.elements().iter().copied());
-        all
-    })
-}
-
 /// `layer` of `name` as it is filled: strokes expanded, masks applied, open corners closed.
-pub(super) fn filled(font: &Font, corners: &OpenCorners, master: &str, name: &str, layer: &Layer) -> BezPath {
-    let outline = layer_outline(font, layer).map(joined).unwrap_or_else(|_| font.outline(name, master).unwrap_or_default());
-    corners.filled(master, name, &outline).unwrap_or(outline)
+pub(super) fn filled(font: &Font, corners: &OpenCorners, cache: &CornerCache, name: &str, layer: &Layer) -> BezPath {
+    corners.fill(font, name, layer, cache).unwrap_or_else(|_| {
+        let outline = font.outline(name, &layer.master).unwrap_or_default();
+        corners.filled(&layer.master, name, &outline).unwrap_or(outline)
+    })
 }
 
 /// The line the parameters ask for. `invert` draws Master Colors for a dark ground.
@@ -458,6 +455,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     let mut place = place(p, &font)?;
     let color = p.bool_or("color", false)?;
     let direction = direction(p, &font, &items)?;
+    let bidi = p.bool_or("bidi", false)?;
     let asked = features(p)?;
     let first = font.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("the font has no master"))?;
 
@@ -496,8 +494,15 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     // The glyphs the instance is interpolated for: the text's own and the ones they shape to.
     let wanted = |items: &[Item]| -> Result<Vec<String>> {
         let text = text_of(p, items.to_vec())?;
-        let plain =
-            Options { direction, kerning: glyphcraft_textlayout::KerningMode::None, single_line: true, shaping, cursive: true, ..Options::default() };
+        let plain = Options {
+            direction,
+            bidi,
+            kerning: glyphcraft_textlayout::KerningMode::None,
+            single_line: true,
+            shaping,
+            cursive: true,
+            ..Options::default()
+        };
         let layout = glyphcraft_textlayout::layout(&font, &first, &text, &plain).map_err(|e| p.bad(e.to_string()))?;
         let mut seen = std::collections::HashSet::new();
         let typed = items.iter().filter_map(|i| if let Item::Glyph { name, .. } = i { Some(name) } else { None });
@@ -527,8 +532,16 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
         Place::Instance(_) | Place::Location(_) => None,
     };
     let text = text_of(p, items)?;
-    let options =
-        Options { direction, single_line: true, index: index.as_deref(), layers: Some(&own_layers), shaping, cursive: true, ..Options::default() };
+    let options = Options {
+        direction,
+        bidi,
+        single_line: true,
+        index: index.as_deref(),
+        layers: Some(&own_layers),
+        shaping,
+        cursive: true,
+        ..Options::default()
+    };
     let layout = glyphcraft_textlayout::layout(&view, &master, &text, &options).map_err(|e| p.bad(e.to_string()))?;
     if let Some(error) = &layout.shaping_error {
         warnings.push(error.clone());
@@ -544,8 +557,10 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     });
     let assets = s.assets();
     let mut files = ColorFiles::default();
+    let (mut held, mut crowded) = (Held::default(), false);
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };
     let corners = OpenCorners::of(&view);
+    let cache = s.corner_cache.clone();
     let mut found: HashMap<&str, (Option<Arc<ColorArt>>, BezPath)> = HashMap::new();
     let mut out = Line {
         glyphs: Vec::new(),
@@ -592,7 +607,12 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
                     None => cell_color(source, source.glyph(name)?, mode, &mut src),
                 }
             });
-            let outline = if art.is_some() { BezPath::new() } else { filled(&view, &corners, &master, name, layer) };
+            let art = art.filter(|art| {
+                let fits = held.take(&art.content);
+                crowded |= !fits;
+                fits
+            });
+            let outline = if art.is_some() { BezPath::new() } else { filled(&view, &corners, &cache, name, layer) };
             (art, outline)
         });
         if want_placed {
@@ -618,6 +638,9 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     }
     if left_out {
         warnings.push(format!("only the first {MAX_SHOWN_NODES} nodes are shown"));
+    }
+    if crowded {
+        warnings.push("some colour glyphs are drawn as outlines: the line's images are too large together".to_string());
     }
     Ok(out)
 }
@@ -812,7 +835,7 @@ fn shows_of(p: &Params, key: &str) -> Result<Option<Shows>> {
 }
 
 /// Whether the instance at `index` is a static instance, not a variable font setting.
-fn is_static(font: &Font, index: usize) -> bool {
+pub(super) fn is_static(font: &Font, index: usize) -> bool {
     font.instances.get(index).is_some_and(|i| i.kind.as_deref() != Some("variable"))
 }
 
@@ -909,7 +932,8 @@ impl Keys {
 
 /// `preview.line`.
 fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("preview.line", v)?;
+    let (filled, mut warnings) = from_showing_tab(s, "preview.line", v, Asks::Line)?;
+    let p = Params::new("preview.line", &filled)?;
     let font = Arc::clone(&s.doc()?.font);
     let shows = match shows_of(&p, "target")? {
         Some(shows) => shows,
@@ -925,7 +949,7 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`master` goes with \"master\" or \"all\", not \"{}\"", shows.name())));
     }
     if shows == Shows::All {
-        return all_line(s, &p, &font);
+        return all_line(s, &p, &font, warnings);
     }
     if shows == Shows::Location && font.axes.is_empty() {
         return Err(p.bad("the font has no axes: there is no location to show"));
@@ -933,7 +957,7 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
 
     // The arguments of the line `preview.render` draws.
     let mut forwarded = Map::new();
-    for key in ["text", "glyphs", "features", "script", "language", "direction", "color", "palette"] {
+    for key in ["text", "glyphs", "features", "script", "language", "direction", "bidi", "color", "palette"] {
         if let Some(value) = p.get(key) {
             forwarded.insert(key.to_string(), value.clone());
         }
@@ -957,7 +981,6 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
         _ => master_of(&p, &font)?.location.clone(),
     };
 
-    let mut warnings = Vec::new();
     let (color, dark) = color_of(&p)?;
     let drawn_line = line(s, &fp, dark, false, &mut warnings)?;
     let source = match (shows, instance) {
@@ -996,8 +1019,7 @@ fn line_query(s: &mut Session, v: &Value) -> Result<Value> {
 /// `preview.line` with target "all": the first glyph asked for once per static instance whose eye is on, in font order,
 /// each from the instance's view and placed after the advances before it. An instance the glyph cannot be interpolated
 /// at is left out with a warning.
-fn all_line(s: &mut Session, p: &Params, font: &Arc<Font>) -> Result<Value> {
-    let mut warnings = Vec::new();
+fn all_line(s: &mut Session, p: &Params, font: &Arc<Font>, mut warnings: Vec<String>) -> Result<Value> {
     let glyph = items(p, font, &mut warnings)?
         .into_iter()
         .find_map(|item| match item {
@@ -1102,15 +1124,16 @@ fn previewed_location(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// `preview.editViewLine`: the line Edit View's tab shows, as a viewer outside the window draws it with
 /// `preview.render`. The tab's text is the engine's text session; the master, the features and Localized Forms are the
-/// window's, given as parameters.
+/// window's when it gives them, else the tab's.
 fn edit_view_line(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("preview.editViewLine", v)?;
-    let tab = p.opt_str("tab")?.unwrap_or(DEFAULT_TAB);
-    check_tab(tab).map_err(|e| p.bad(e))?;
+    let tab = super::text::tab(s, &p)?;
+    let tab = tab.as_str();
     let font = Arc::clone(&s.doc()?.font);
-    let master = master_of(&p, &font)?;
+    let master = if p.get("master").is_some() { master_of(&p, &font)? } else { chosen_master(s, &p, &font, tab)? };
+    let own: Vec<&str> = s.text_session(tab).map(|t| t.features.active.iter().map(String::as_str).collect()).unwrap_or_default();
     let features: Vec<String> =
-        p.opt_strings("features")?.unwrap_or_default().into_iter().filter(|t| tag(t).is_some()).take(MAX_FEATURES).map(str::to_string).collect();
+        p.opt_strings("features")?.unwrap_or(own).into_iter().filter(|t| tag(t).is_some()).take(MAX_FEATURES).map(str::to_string).collect();
     let localized = p.bool_or("localized", p.get("script").is_some() || p.get("language").is_some())?;
     // As Edit View shapes: a tag it cannot take is the default.
     let known = |key: &str, default: &str| -> Result<String> { Ok(p.opt_str(key)?.filter(|t| tag(t).is_some()).unwrap_or(default).to_string()) };
@@ -1128,6 +1151,7 @@ fn edit_view_line(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .unwrap_or_default();
     let rtl = session.is_some_and(|t| t.direction == WritingDirection::Rtl);
+    let bidi = session.is_some_and(|t| t.bidi && t.direction != WritingDirection::Ttb);
     let color = session
         .and_then(|t| t.text.current_glyph())
         .and_then(|name| font.glyph(name))
@@ -1146,6 +1170,9 @@ fn edit_view_line(s: &mut Session, v: &Value) -> Result<Value> {
         line.insert("language".into(), json!(language));
     }
     line.insert("direction".into(), json!(if rtl { "rtl" } else { "ltr" }));
+    if bidi {
+        line.insert("bidi".into(), json!(true));
+    }
     line.insert("color".into(), json!(color));
     Ok(json!({"tab": tab, "shown": shown, "line": line}))
 }

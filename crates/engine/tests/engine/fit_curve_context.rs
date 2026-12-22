@@ -112,6 +112,29 @@ fn increase_and_decrease_move_to_the_next_of_the_eight_steps() {
 }
 
 #[test]
+fn nearly_parallel_handles_are_measured_by_the_chord() {
+    let lean = |dx: f64| {
+        let mut s = session(100.0, 100.0);
+        s.edit("lean", |font| {
+            let mut g = font.glyph_mut("T")?;
+            let Some(Shape::Path(p)) = g.layer_mut("m01").and_then(|l| l.shapes.first_mut()) else { panic!("no path") };
+            p.nodes[1].x = dx;
+            p.nodes[2].x = 300.0 - dx;
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "fitCurve.setHandleLength", json!({"glyph": "T", "segments": [[0, 3]], "percent": 50}));
+        let p = path(&s, 0);
+        [(p.nodes[1].x, p.nodes[1].y), (p.nodes[2].x, p.nodes[2].y)]
+    };
+    // The lines cross at (150, 600), two chords up: half way there.
+    assert_eq!(lean(25.0), [(75.0, 300.0), (225.0, 300.0)]);
+    // They cross at (150, 5000): half the chord, 150 units along each handle.
+    let [(x1, y1), (x2, y2)] = lean(3.0);
+    assert!((y1, y2) == (150.0, 150.0) && (4.0..=5.0).contains(&x1) && (295.0..=296.0).contains(&x2), "{x1} {y1} {x2} {y2}");
+}
+
+#[test]
 fn increase_never_shortens_and_decrease_never_lengthens() {
     let mut s = session(300.0 * 0.9, 300.0 * 0.9);
     run(&mut s, "fitCurve.increase", json!({"glyph": "T", "segments": [[0, 3]]}));

@@ -28,50 +28,7 @@ pub const METRICS: [&str; 5] = ["baseline", "halfXHeight", "xHeight", "halfCapHe
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
-const COMMANDS: &[UiCommand] = &[
-    UiCommand {
-        id: "infoBox.setReferencePoint",
-        label: "Set Info Box Reference Point",
-        menu: &[],
-        shortcut: None,
-        params: "{point: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\"} the point of the selection's box that the Info box X and Y report and edit",
-    },
-    UiCommand {
-        id: "infoBox.setSizeLock",
-        label: "Lock Info Box Proportions",
-        menu: &[],
-        shortcut: None,
-        params: "{locked?: bool (omitted: toggle)} locked: editing the Info box width or height scales both",
-    },
-    UiCommand {
-        id: "transform.setOrigin",
-        label: "Set Transformation Origin",
-        menu: &[],
-        shortcut: None,
-        params: "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point (what a click with the Rotate or Scale tool does), which those tools turn and scale about in every glyph; without `mode` the mode stays. `point: null` takes the reference point away: the tools turn about the centre of the selection's box again, and mode \"reference\" becomes \"box\". `boxPoint` and `metric` are kept for their modes",
-    },
-    UiCommand {
-        id: "transform.setScaleLock",
-        label: "Lock Scale Proportions",
-        menu: &[],
-        shortcut: None,
-        params: "{locked?: bool} lock the vertical scale field to the horizontal one (omitted: toggle)",
-    },
-    UiCommand {
-        id: "transform.setSettings",
-        label: "Set Transformation Values",
-        menu: &[],
-        shortcut: None,
-        params: "{scaleX?: percent (non-zero, within ±1000000), scaleY?: percent, rotate?: degrees (within ±3600), slant?: degrees (between -90 and 90)} the values of the Transformations fields",
-    },
-    UiCommand {
-        id: "fitCurve.setRange",
-        label: "Set Fit Curve Range",
-        menu: &[],
-        shortcut: None,
-        params: "{min?: percent, max?: percent} the Fit Curve range fields, each held to 1..100; step 1 applies min, step 8 max",
-    },
-];
+const COMMANDS: &[UiCommand] = &[];
 
 /// Which fixed point the Transformations buttons use.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -198,7 +155,7 @@ fn point(p: &Value, key: &str) -> Result<Option<[f64; 2]>, String> {
     }
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let p = &command.params;
     match command.id.as_str() {
         "infoBox.setReferencePoint" => {

@@ -1,6 +1,6 @@
-//! A dialog built from its spec and what it is given, without state: the fields, the values it opens with, the
-//! targets, and how values become the command's parameters. `dialog.describe`, `dialog.check` and `dialog.params`
-//! build one per request.
+//! A dialog built from its spec and what it is given: the fields, the values it opens with, the targets, and how
+//! values become the command's parameters. `dialog.describe`, `dialog.check` and `dialog.params` build one per request;
+//! an open dialog (`super::session`) keeps one.
 
 use serde_json::{Map, Value, json};
 
@@ -33,6 +33,9 @@ pub struct Built {
 /// The tabs of a dialog and the position of the one shown.
 pub type ShownTab = (&'static [Tab], usize);
 
+/// What is wrong with a dialog's values: the field it is about (`None`: the dialog's own), and the message.
+pub type FieldErrors = Vec<(Option<String>, String)>;
+
 /// The spec `id` names and its tabs; a dialog with tabs gives the tab `tab` (its id, its dialog's id or its position;
 /// the first when `None`).
 pub fn resolve(spec: DialogSpec, tab: Option<&Value>) -> Result<(DialogSpec, Option<ShownTab>), String> {
@@ -41,18 +44,25 @@ pub fn resolve(spec: DialogSpec, tab: Option<&Value>) -> Result<(DialogSpec, Opt
     };
     let at = match tab {
         None | Some(Value::Null) => 0,
-        Some(Value::String(name)) => list
-            .iter()
-            .position(|t| t.id == name.as_str() || t.dialog.id == name.as_str())
-            .ok_or_else(|| format!("`{}` has no tab `{name}`; its tabs are {}", spec.title, tab_names(list)))?,
-        Some(v) => v
-            .as_u64()
-            .and_then(|n| usize::try_from(n).ok())
-            .filter(|n| *n < list.len())
-            .ok_or_else(|| format!("`tab` must be a tab id or a position below {}", list.len()))?,
+        Some(tab) => tab_at(list, spec.title, tab)?,
     };
     let tab = list.get(at).ok_or_else(|| format!("`{}` has no tabs", spec.title))?;
     Ok((tab.dialog, Some((list, at))))
+}
+
+/// The position of `tab` (a tab's id, its dialog's id or its position) in `list`, the tabs of the dialog `title`.
+pub fn tab_at(list: &[Tab], title: &str, tab: &Value) -> Result<usize, String> {
+    match tab {
+        Value::String(name) => list
+            .iter()
+            .position(|t| t.id == name.as_str() || t.dialog.id == name.as_str())
+            .ok_or_else(|| format!("`{title}` has no tab `{name}`; its tabs are {}", tab_names(list))),
+        v => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| *n < list.len())
+            .ok_or_else(|| format!("`tab` must be a tab id or a position below {}", list.len())),
+    }
 }
 
 fn tab_names(list: &[Tab]) -> String {
@@ -152,7 +162,7 @@ impl Built {
 
     /// Checks `changes` (field key → value) and takes those that fit; linked fields follow, `changed` first when
     /// given, else each changed key in turn. → the errors, as `(key, text)`; a key of `None` is the dialog's own.
-    pub fn apply(&mut self, session: &Session, changes: &Map<String, Value>, changed: Option<&str>) -> Vec<(Option<String>, String)> {
+    pub fn apply(&mut self, session: &Session, changes: &Map<String, Value>, changed: Option<&str>) -> FieldErrors {
         let mut errors = Vec::new();
         let mut taken = Vec::new();
         for (key, raw) in changes {
@@ -204,6 +214,17 @@ impl Built {
     /// The third button, while the dialog has the field it answers.
     pub fn third(&self) -> Option<super::spec::Third> {
         self.spec.third.filter(|t| self.fields.iter().any(|f| f.key == t.key))
+    }
+
+    /// What `button` (`ok` or the third button's id) answers: the field and the value it gives it, when the dialog has
+    /// a third button.
+    pub fn answer(&self, button: &str) -> Result<Option<(&'static str, &'static str)>, String> {
+        match self.third() {
+            Some(t) if button == t.id => Ok(Some((t.key, t.value))),
+            Some(t) if button == "ok" => Ok(Some((t.key, t.ok))),
+            None if button == "ok" => Ok(None),
+            third => Err(format!("`button` must be \"ok\"{}", third.map(|t| format!(" or \"{}\"", t.id)).unwrap_or_default())),
+        }
     }
 
     /// The command's parameters on `targets`: the targets and every field's value (shaped, when the fields are). An

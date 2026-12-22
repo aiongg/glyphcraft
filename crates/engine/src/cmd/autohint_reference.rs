@@ -19,14 +19,13 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::{FdDict, HintInput, MAX_MASTERS, MAX_SEGMENTS, Options, hint_masters};
-use glyphcraft_compile::cff::path_ops;
-use glyphcraft_compile::cff_hints::{PathOp, contours, master_autohint_dict};
+use glyphcraft_compile::cff_hints::{PathOp, master_autohint_dict};
 use glyphcraft_geom::BezPath;
 use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::autohint::{Hinted, MasterDicts, Outcome as Hints, glyph_dict, layer_hints, note_near_misses, overlap_free, store};
+use super::autohint::{Hinted, MasterDicts, Outcome as Hints, glyph_dict, hinted_outline, layer_hints, note_near_misses, overlap_free, store};
 use super::autohint_marks::{hinted_on_layer, marks, unmarked_warning};
 use super::file_io;
 use super::*;
@@ -271,8 +270,24 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
 
     for name in &glyphs {
         crate::work::check()?;
-        let reference_glyph = main.glyph(name).ok_or_else(|| p.bad(format!("the reference has no glyph `{name}`")))?;
-        crate::check_unlocked(reference_glyph)?;
+        if main.glyph(name).is_none() {
+            return Err(p.bad(format!("the reference has no glyph `{name}`")));
+        }
+        // The fonts are hinted together, so a glyph locked in one of them keeps its hints in all of them.
+        let locked_in = members
+            .iter()
+            .zip(&fonts)
+            .find(|(member, font)| font.glyph(name).is_some_and(|g| g.info.locked && g.layer(&member.master).is_some()))
+            .map(|(member, _)| member.input.display());
+        if let Some(input) = locked_in {
+            let reason = format!("the glyph is locked in {input}");
+            for (k, slot) in found.iter_mut().enumerate() {
+                if font_has(&fonts, k, name) {
+                    slot.skipped.push(json!({"glyph": name, "reason": reason}));
+                }
+            }
+            continue;
+        }
         if let Some(on) = write_layer {
             let mut have = members.iter().zip(&fonts).filter_map(|(member, font)| {
                 let glyph = font.glyph(name)?;
@@ -293,9 +308,6 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
         for (i, ((member, font), dict)) in members.iter().zip(&fonts).zip(&dicts).enumerate() {
             let Some(glyph) = font.glyph(name) else { continue };
             let Some(layer) = glyph.layer(&member.master) else { continue };
-            if i > 0 {
-                crate::check_unlocked(glyph)?;
-            }
             if !hint_all && has_ps_hints(layer) {
                 let reason = format!("{} already has PostScript hints: give hintAll to replace them", member.input.display());
                 for (k, slot) in found.iter_mut().enumerate() {
@@ -308,8 +320,9 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
             }
             match font.outline_of(glyph, &member.master) {
                 Ok(outline) => {
-                    let path = path_ops(&outline, true);
-                    layers.push((i, glyph_dict(dict, name), contours(&path).0, path));
+                    // Each font by itself: one may be drawn as TrueType draws and another not.
+                    let (drawn, path) = hinted_outline(font, &outline, &mut None);
+                    layers.push((i, glyph_dict(dict, name), drawn, path));
                 }
                 Err(e) => {
                     if let Some(slot) = found.get_mut(i) {
@@ -398,6 +411,7 @@ fn write_member(member: &mut Member, layer: Option<&str>) -> Result<()> {
         member.session.execute("file.save", &Value::Object(params))?;
     } else {
         params.insert("path".into(), json!(member.output));
+        params.insert("force".into(), json!("path"));
         member.session.execute("file.saveAs", &Value::Object(params))?;
     }
     Ok(())

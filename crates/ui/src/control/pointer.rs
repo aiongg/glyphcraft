@@ -11,12 +11,13 @@
 use craft::keymap::{Key as WindowKey, Mods};
 use craft::ui::runtime::commands::{Binding, CommandRef};
 use egui::ViewportId;
-use glyphcraft_engine::shortcuts::Custom;
+use glyphcraft_engine::shortcuts::{Chord, Custom};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::{Key, KeyEvent, Modifiers, PointerEvent, PointerKind, TOOLS};
 use serde_json::{Value, json};
 
 use super::Method;
+use crate::app::shortcuts::{self, chord_text};
 use crate::app::{GlyphCraftApp, Msg, ViewMsg};
 use crate::canvas::tools::{ToolInput, apply};
 
@@ -97,24 +98,12 @@ fn pointer(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     Ok(finish(app, errors))
 }
 
-/// The binding text of `name` held with `mods`, in the engine's shortcut notation (`Cmd+Alt+Shift+A`).
-fn chord_text(name: &str, mods: Modifiers) -> String {
-    let mut text = String::new();
-    for (on, word) in [(mods.cmd, "Cmd+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")] {
-        if on {
-            text.push_str(word);
-        }
-    }
-    text.push_str(name);
-    text
-}
-
 /// The engine or shell command whose shortcut (the user's own, else its built-in one) is `chord` and works while Font View shows (`font_view`) with `tool`
 /// current (`catalog::shortcut_works`), then the numbered shortcuts with their parameters.
 fn shortcut_command(chord: &Binding, custom: &Custom, font_view: bool, tool: &str) -> Option<CommandRef> {
     let engine = glyphcraft_engine::cmd::command_specs()
         .iter()
-        .filter(|spec| crate::app::catalog::shortcut_works(spec.id, font_view, tool))
+        .filter(|spec| !crate::shell::commands::is_scoped(spec.id) && crate::app::catalog::shortcut_works(spec.id, font_view, tool))
         .filter_map(|spec| Some((spec.id, custom.shortcut(spec.id, spec.shortcut)?)));
     let shell =
         crate::shell::commands::MODULES.iter().flat_map(|m| m.commands.iter()).filter_map(|c| Some((c.id, custom.shortcut(c.id, c.shortcut)?)));
@@ -126,8 +115,9 @@ fn shortcut_command(chord: &Binding, custom: &Custom, font_view: bool, tool: &st
 }
 
 /// `{key, shift?, alt?, cmd?, ctrl?, mods?, action?: tap | press | release}`: a key as the keyboard gives it, the
-/// tools' keys first, then the menu shortcuts that work where the window is. While Font View shows, its own keys and
-/// the characters no shortcut there takes go to the window, for the grid or list that has the keyboard.
+/// shortcuts of macros and filter modules first, then the tools' keys, then the menu shortcuts that work where the
+/// window is. While Font View shows, its own keys and the characters no shortcut there takes go to the window, for the
+/// grid or list that has the keyboard.
 fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     const M: &str = "ui.key";
     let name =
@@ -185,7 +175,12 @@ fn key(app: &mut GlyphCraftApp, params: &Value) -> Result<Value, String> {
     let mut handled = false;
     let mut command = None;
     if press {
-        if let Some(k) = tool_key
+        let module = Chord::parse(&chord_text(name, mods)).ok().and_then(|chord| shortcuts::module_command(app, &chord));
+        if let Some(fired) = module {
+            handled = true;
+            command = Some(fired.id.clone());
+            errors.extend(shortcuts::run_module(app, fired));
+        } else if let Some(k) = tool_key
             && let Some(errs) = apply::key(app, KeyEvent::press(k, mods))
         {
             handled = true;

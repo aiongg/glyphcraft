@@ -1,61 +1,15 @@
-//! Show Master Compatibility: the View menu toggle that draws every source layer of the edited glyph beside it
-//! (`canvas::compatibility`), Edit › Keep Layer Selection in Sync, which carries the canvas selection to another
-//! master of a compatible glyph ([`carried`]), and Edit › Match When Editing, which makes the window's structural edits
-//! on every compatible layer ([`with_matching`]).
+//! What two of the engine's switches do in the window: Edit › Keep Layer Selection in Sync carries the canvas selection
+//! to another master of a compatible glyph ([`carried`]), and Edit › Match When Editing makes the window's structural
+//! edits on every compatible layer ([`with_matching`]).
 
-use craft::ui::runtime::commands::CommandRef;
 use glyphcraft_engine::interp::{Designspace, GlyphSources, Source};
 use glyphcraft_engine::model::{Layer, Shape};
 use glyphcraft_engine::prelude::*;
 use glyphcraft_tools::Selection;
 use serde_json::Value;
 
-use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
 use crate::canvas::tools::Target;
-
-pub const MODULE: Module = Module { commands: COMMANDS, run };
-
-const COMMANDS: &[UiCommand] = &[
-    UiCommand {
-        id: "view.showMasterCompatibility",
-        label: "Show Master Compatibility",
-        menu: &["View"],
-        shortcut: Some("Cmd+Ctrl+Alt+N"),
-        params: "{on?: bool} draw every master, intermediate and alternate layer of the edited glyph beside it: shapes tinted by their index, lines joining start nodes, component centres, anchors and selected points across the layers, segments green (compatible), yellow (turning more than 20°) or red (incompatible) (omitted: toggle)",
-    },
-    UiCommand {
-        id: "edit.keepLayerSelectionInSync",
-        label: "Keep Layer Selection in Sync",
-        menu: &["Edit"],
-        shortcut: None,
-        params: "{on?: bool} while on, editing another master or intermediate layer of a compatible glyph, or another layer of the same alternate set, keeps the selected nodes, shapes and anchors, matched by index (omitted: toggle)",
-    },
-    UiCommand {
-        id: "edit.toggleMatchWhenEditing",
-        label: "Match When Editing",
-        menu: &["Edit"],
-        shortcut: None,
-        params: "{on?: bool} while on, inserting and deleting nodes, setting a start node and reversing contours in the window also edit every compatible layer of the glyph, in the same undo step (the `matchLayers` parameter of those commands); layers that differ are left alone and named in the status line (omitted: toggle)",
-    },
-];
-
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
-    let display = &mut app.view.display;
-    let flag = match command.id.as_str() {
-        "view.showMasterCompatibility" => &mut display.master_compatibility,
-        "edit.keepLayerSelectionInSync" => &mut display.keep_layer_selection_in_sync,
-        "edit.toggleMatchWhenEditing" => &mut display.match_when_editing,
-        other => return Err(format!("unknown command `{other}`")),
-    };
-    let on = match command.params.get("on") {
-        None | Some(Value::Null) => !*flag,
-        Some(Value::Bool(on)) => *on,
-        Some(other) => return Err(format!("{}: `on` is true or false, not {other}", command.id)),
-    };
-    *flag = on;
-    Ok(())
-}
 
 /// The commands that take `matchLayers`.
 pub const MATCHED: &[&str] = &["path.insertNode", "edit.delete", "path.makeNodeFirst", "path.reverseContours"];

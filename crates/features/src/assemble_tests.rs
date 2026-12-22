@@ -263,3 +263,39 @@ fn a_one_member_class_entry_repeats_in_a_feature() {
     let text = assembled(&font, &entries).expanded_text();
     assert!(text.contains("sub @Many by @Out e;"), "{text}");
 }
+
+/// Files of format version 2 name a stylistic set in the feature's notes (fontc's
+/// `parse_legacy_stylistic_set_name`, `glyphs-reader/src/font.rs` at 4504578, Apache-2.0, and
+/// glyphsLib's `builder/features.py`).
+#[test]
+fn a_stylistic_set_named_in_its_notes_has_the_name() {
+    let font = Font::new("Noted");
+    let named = |name: &str| format!("feature ss01 {{\nfeatureNames {{\n  name \"{name}\";\n}};\nsub a by b;\n}} ss01;\n");
+    let plain = "feature ss01 {\nsub a by b;\n} ss01;\n".to_string();
+    let block = "featureNames {\n  name \"Block g\";\n  name 3 1 0x407 \"Block\";\n};";
+    let cases: [(&str, String, String); 8] = [
+        ("a name", "Name: Alternate g".into(), named("Alternate g")),
+        ("a name above other notes", "Name: Alternate g\nfoo".into(), named("Alternate g")),
+        ("a name to escape", "Name: One \"g\" \\ two".into(), named("One \\0022g\\0022 \\005c two")),
+        ("a whole block", format!("about\n{block}\nfoo"), format!("feature ss01 {{\n{block}\nsub a by b;\n}} ss01;\n")),
+        ("an empty name", "Name: ".into(), plain.clone()),
+        ("a name further down", "foo\nName: Alternate g".into(), plain.clone()),
+        ("an open block", "featureNames { name \"x\"".into(), plain.clone()),
+        ("other notes", "foo".into(), plain),
+    ];
+    let mut wrong = Vec::new();
+    for (case, notes, want) in cases {
+        let mut entries = Features::default();
+        entries.features.push(Snippet { notes, ..snippet("ss01", "sub a by b;") });
+        let got = assembled(&font, &entries).expanded_text();
+        if got != want {
+            wrong.push(format!("{case}: {got:?}, expected {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+    // A label takes the place of the notes.
+    let mut entries = Features::default();
+    entries.features.push(Snippet { notes: "Name: Old".into(), labels: vec![label("dflt", "New")], ..snippet("ss01", "sub a by b;") });
+    assert_eq!(assembled(&font, &entries).expanded_text(), named("New"));
+}

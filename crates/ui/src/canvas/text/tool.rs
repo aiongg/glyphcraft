@@ -3,10 +3,11 @@
 //! It posts the press, drags, release and double-click as the tool bridge does (`Msg::Tool`, in the edited glyph's
 //! font units), and takes the canvas's whole plain keyboard: letters type instead of choosing tools, the deletes,
 //! arrows, Home and End edit the text. Keys with Cmd or Ctrl stay the app's shortcuts. `drain` hands the events to
-//! [`super::input`].
+//! [`super::input`]. Home and End with Cmd or Alt are claimed too: off macOS they are spacing and kerning keys, which
+//! act at the text cursor.
 
 use craft::behavior::{CancelReason, PointerButton};
-use craft::keymap::Mods;
+use craft::keymap::{Chord, Key, Mods};
 use craft::ui::canvas::{CanvasTool, ToolAction, ToolClaims, ToolContext, ToolKey, ToolPath, ToolPointer};
 use craft::ui::primitives::Draw;
 
@@ -14,6 +15,27 @@ use crate::app::Msg;
 use crate::canvas::ActiveTool;
 use crate::canvas::camera::Camera;
 use crate::canvas::tools::bridge::ToolBridge;
+
+const CMD_SHIFT: Mods = Mods { shift: true, ..Mods::CMD };
+const CMD_ALT: Mods = Mods { alt: true, ..Mods::CMD };
+const CMD_ALT_SHIFT: Mods = Mods { alt: true, shift: true, ..Mods::CMD };
+const ALT_SHIFT: Mods = Mods { shift: true, ..Mods::ALT };
+
+/// The chords beside the plain keyboard that the Text tool takes from the app's shortcuts.
+const SIDE_KEYS: &[Chord] = &[
+    Chord::new(Mods::CMD, Key::Home),
+    Chord::new(Mods::CMD, Key::End),
+    Chord::new(CMD_SHIFT, Key::Home),
+    Chord::new(CMD_SHIFT, Key::End),
+    Chord::new(CMD_ALT, Key::Home),
+    Chord::new(CMD_ALT, Key::End),
+    Chord::new(CMD_ALT_SHIFT, Key::Home),
+    Chord::new(CMD_ALT_SHIFT, Key::End),
+    Chord::new(Mods::ALT, Key::Home),
+    Chord::new(Mods::ALT, Key::End),
+    Chord::new(ALT_SHIFT, Key::Home),
+    Chord::new(ALT_SHIFT, Key::End),
+];
 
 /// The Text tool over the bridge's event translation.
 #[derive(Debug, Default)]
@@ -43,7 +65,7 @@ impl CanvasTool for TextTool {
     }
 
     fn claims(&self) -> ToolClaims {
-        ToolClaims::NONE.keyboard().deletes()
+        ToolClaims::NONE.keyboard().deletes().keys(SIDE_KEYS)
     }
 
     fn key(&mut self, key: &ToolKey, cx: &mut ToolContext<'_>) -> bool {

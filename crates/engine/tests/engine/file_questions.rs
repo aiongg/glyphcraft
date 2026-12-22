@@ -149,11 +149,42 @@ fn a_file_changed_on_disk_is_listed_and_asked_about_before_it_is_replaced() {
     assert_eq!(ids(&q[0]), ["replace", "cancel"]);
     let same = ask(&mut s, "file.saveAs", json!({"path": path}));
     assert_eq!(same[0]["kind"], "changedOnDisk", "Save As to the document's own file asks too");
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let another_name = dir.join("sub").join("..").join("Test.glyphspackage");
+    for command in ["file.save", "file.saveAs"] {
+        let q = ask(&mut s, command, json!({"path": another_name}));
+        assert_eq!(q.first().map(|q| &q["kind"]), Some(&json!("changedOnDisk")), "{command} by another name of the file: {q:?}");
+    }
     assert!(ask(&mut s, "file.saveAs", json!({"path": dir.join("Other.glyphspackage")})).is_empty());
     let replace = params_of(&q[0], "replace");
     assert!(ask(&mut s, "file.save", replace.clone()).is_empty());
     run(&mut s, "file.save", replace);
     assert_eq!(run(&mut s, "file.changedOnDisk", json!({}))["documents"], json!([]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_document_from_a_newer_file_is_asked_about_the_keys_a_save_leaves_out() {
+    let dir = glyphcraft_testkit::temp_dir("questions-newer");
+    let (path, other) = (dir.join("Newer.glyphcraft"), dir.join("Older.glyphcraft"));
+    run(&mut Session::with_document(), "file.saveAs", json!({"path": path}));
+    let text = std::fs::read_to_string(&path).unwrap();
+    let newer = text.replacen("\"version\": 3", "\"version\": 99", 1).replacen("\"font\": {", "\"font\": {\n    \"fromTheFuture\": [1],", 1);
+    assert_ne!(newer, text);
+    std::fs::write(&path, newer).unwrap();
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({"path": path}));
+    let report = run(&mut s, "file.lossReport", json!({"format": "glyphcraft"}));
+    assert!(report["losses"].as_array().unwrap().iter().any(|l| l["family"] == "native" && l["entries"] == 1), "{report}");
+    let q = ask(&mut s, "file.saveAs", json!({"path": other, "strict": false}));
+    assert_eq!((q.len(), &q[0]["kind"], &q[0]["version"], &q[0]["keys"]), (1, &json!("newerVersion"), &json!(99), &json!(1)), "{q:?}");
+    assert_eq!(ids(&q[0]), ["dropNewer", "cancel"]);
+    let answer = params_of(&q[0], "dropNewer");
+    assert!(ask(&mut s, "file.saveAs", answer.clone()).is_empty());
+    run(&mut s, "file.saveAs", answer);
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "value": 611}));
+    assert!(ask(&mut s, "file.save", json!({})).is_empty(), "accepted once for the document");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -257,6 +288,13 @@ fn the_chooser_opens_with_the_last_picks_that_still_exist() {
     let r = run(&mut s, "glyphData.glyphSets", json!({"script": "greek"}));
     assert_eq!(r["picks"], json!([{"script": "latin", "glyphSets": ["latin-kernel"]}]), "{r}");
     assert_eq!(run(&mut s, "file.newFromGlyphSets", json!({}))["sets"], json!(["latin-kernel"]));
+
+    // A script picked twice opens with the sets of both picks.
+    let twice = json!([{"script": "latin", "glyphSets": ["latin-core"]}, {"script": "latin", "glyphSets": ["latin-kernel"]}]);
+    run(&mut s, "file.newFromGlyphSets", json!({"scripts": twice}));
+    let r = run(&mut s, "glyphData.glyphSets", json!({}));
+    let sets = r["picks"][0]["glyphSets"].as_array().unwrap();
+    assert!(sets.len() == 2 && sets.contains(&json!("latin-core")) && sets.contains(&json!("latin-kernel")), "{}", r["picks"]);
 
     // Nothing stored still exists: the chooser starts as on a fresh install.
     s.settings_mut().set_reserved(Reserved::ChooserPicks, &json!([{"script": "klingon"}])).unwrap();

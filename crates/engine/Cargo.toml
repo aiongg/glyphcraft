@@ -21,6 +21,7 @@ glyphcraft-pathops.workspace = true
 glyphcraft-spacing.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-format.workspace = true
+glyphcraft-cff.workspace = true
 glyphcraft-compile.workspace = true
 glyphcraft-fea.workspace = true
 glyphcraft-features.workspace = true

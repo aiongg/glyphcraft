@@ -3,6 +3,7 @@
 //! whole.
 
 use super::layout::Scaler;
+use crate::reorder::be::kern_pairs_length;
 use crate::{Result, TablesError};
 
 pub(super) fn u16_at(b: &[u8], at: usize) -> Option<u16> {
@@ -168,9 +169,14 @@ pub(super) fn scale_kern(b: &mut [u8], s: Scaler) -> Result<usize> {
             let coverage = u16_at(b, at + 4).unwrap_or(0);
             (length, coverage & 0xFF, at + 8)
         } else {
-            let length = u16_at(b, at + 2).map(usize::from);
-            let coverage = u16_at(b, at + 4).unwrap_or(0);
-            (length, coverage >> 8, at + 6)
+            let format = u16_at(b, at + 4).unwrap_or(0) >> 8;
+            let length = u16_at(b, at + 2);
+            let length = if format == 0 {
+                length.map(|stored| kern_pairs_length(b.len(), at, stored, u16_at(b, at + 6).unwrap_or(0)))
+            } else {
+                length.map(usize::from)
+            };
+            (length, format, at + 6)
         };
         let Some(length) = length else { break };
         if format == 0 {
@@ -185,7 +191,6 @@ pub(super) fn scale_kern(b: &mut [u8], s: Scaler) -> Result<usize> {
         } else {
             skipped += 1;
         }
-        // Old fonts store a wrong length in a single format 0 subtable; nothing follows it.
         if length < 6 {
             break;
         }

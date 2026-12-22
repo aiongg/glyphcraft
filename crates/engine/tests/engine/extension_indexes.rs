@@ -472,6 +472,58 @@ fn a_macro_with_another_checksum_is_updated_unless_the_user_changed_it() {
 }
 
 #[test]
+fn an_update_with_an_address_that_is_refused_is_reported() {
+    let (mut s, _data, _shelf) = setup("sync-refused");
+    https_index(&mut s);
+    let mut net = Net::default();
+    let (one, two) = (module(ID, "1"), module(ID, "2"));
+    net.put("square-1.wasm", one.clone());
+    net.put_index(&[entry(ID, "1", "square-1.wasm", &one, None)]);
+    net.sync(&mut s);
+    extension_sync::install(&mut s, ID, None, &|url, max| net.fetch(url, max)).unwrap();
+    net.put_index(&[entry(ID, "2", "file:///srv/square-2.wasm", &two, None)]);
+    let report = net.sync(&mut s);
+    assert_eq!((report["failed"][0]["id"].as_str(), report["left"].as_u64()), (Some(ID), Some(0)), "{report}");
+    assert!(report["failed"][0]["error"].as_str().unwrap().contains("https://"), "{report}");
+    let listed = run(&mut s, "pluginManager.downloads", json!({"phase": "updates"}));
+    assert_eq!((&listed["downloads"], &listed["failed"][0]["id"]), (&json!([]), &json!(ID)), "{listed}");
+    assert_eq!(installed_version(&s).as_deref(), Some("1"));
+}
+
+#[test]
+fn a_macro_with_an_extensions_id_as_its_title_is_the_users_own() {
+    let (mut s, data, _shelf) = setup("macro-titles");
+    let mine = data.join("Macros").join("mine.fcmacro");
+    std::fs::create_dir_all(data.join("Macros")).unwrap();
+    std::fs::write(&mine, macro_file("tighten")).unwrap();
+    extensions::poll_folders(s.extensions_mut());
+    https_index(&mut s);
+    let theirs = macro_file("Tighten all");
+    let mut net = Net::default();
+    net.put("tighten.fcmacro", theirs.clone());
+    net.put_index(&[macro_entry("tighten", "1", "tighten.fcmacro", &theirs)]);
+    net.sync(&mut s);
+
+    let listed = run(&mut s, "pluginManager.list", json!({}));
+    let row = |id: &str| listed["entries"].as_array().unwrap().iter().find(|e| e["id"] == id).cloned().unwrap_or_else(|| panic!("{id}: {listed}"));
+    assert_eq!((&row("tighten")["installed"], &row("mine.fcmacro")["installed"]), (&json!(false), &json!(true)), "{listed}");
+    let e = err(&mut s, "pluginManager.remove", json!({"id": "tighten"}));
+    assert!(e.contains("mine.fcmacro") && mine.exists(), "{e}");
+    run(&mut s, "pluginManager.remove", json!({"id": "mine.fcmacro"}));
+    assert!(!mine.exists());
+}
+
+#[test]
+fn an_index_address_given_to_install_is_refused_without_its_password() {
+    let (mut s, _data, _shelf) = setup("install-address");
+    for index in ["https://u:secret@example.com/i.json", "u:secret@example.com/i.json"] {
+        let e = err(&mut s, "pluginManager.install", json!({"id": ID, "index": index}));
+        assert!(e.contains("example.com") && !e.contains("secret"), "{e}");
+    }
+    assert_no_password(&s, &[]);
+}
+
+#[test]
 fn a_sync_stops_at_the_download_cap_and_counts_what_is_left() {
     // Without folders macros are kept for the session.
     let mut s = Session::with_document();

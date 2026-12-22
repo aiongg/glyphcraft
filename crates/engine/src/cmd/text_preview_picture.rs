@@ -4,7 +4,8 @@
 //! export switches ([`crate::preview_font`]), or the font file given.
 //!
 //! A location has no compiled font, and a document may not compile: those are drawn from the model's outlines without
-//! colour, with a warning. So is a glyph the compiled font lacks, such as one that does not export.
+//! colour, with a warning. A glyph the compiled font lacks, such as one that does not export, is drawn from its outline
+//! too, without one.
 //!
 //! The picture holds the lines listed as far as they fit the renderer's limits; `nextLine` is where the next begins.
 
@@ -39,8 +40,12 @@ const SVG_IMAGE_SCALE: f64 = 2.0;
 const MAX_SVG_IMAGE_BYTES: usize = 8 << 20;
 /// Most pixel operations the colour glyphs of one picture take; the ones after them are drawn as outlines.
 const MAX_COLOR_WORK: u64 = 1 << 30;
+/// Most pixels of colour glyphs laid over one PNG picture, eight times the largest picture; the ones after them are
+/// drawn as outlines.
+const MAX_LAID_PIXELS: u64 = 1 << 27;
 /// Most outline segments one picture fills.
 const MAX_SEGMENTS: usize = 4_000_000;
+const TOO_MANY_LARGE: &str = "Some colour glyphs are drawn as outlines: the picture holds too many large ones";
 /// Most warnings one reply lists.
 const MAX_WARNINGS: usize = 64;
 
@@ -128,6 +133,18 @@ impl Warnings {
     }
 }
 
+/// The pixels that may still be laid over a PNG picture. An SVG picture places its images without laying them.
+struct LayRoom(u64);
+
+impl LayRoom {
+    /// Takes the pixels of an image, when there is room for them all.
+    fn take(&mut self, width: u32, height: u32) -> bool {
+        let left = self.0.checked_sub(u64::from(width) * u64::from(height));
+        self.0 = left.unwrap_or(self.0);
+        left.is_some()
+    }
+}
+
 /// A colour glyph where it is drawn.
 struct Colored {
     raster: Arc<GlyphRaster>,
@@ -185,6 +202,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
         ColorOptions { scale: if svg { scale * SVG_IMAGE_SCALE } else { scale }, palette: u16::try_from(para.palette).unwrap_or(0), text_color: INK };
     let mut budget = FrameBudget::new(MAX_COLOR_WORK);
     let corners = OpenCorners::of(&para.at.view);
+    let cache = s.corner_cache.clone();
     let mut outlines: HashMap<&str, BezPath> = HashMap::new();
     let mut ink = BezPath::new();
     let mut segments = 0usize;
@@ -193,6 +211,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
     // SVG: the bytes of the distinct images, and the glyphs whose image counts already.
     let mut images: HashMap<&str, bool> = HashMap::new();
     let mut image_bytes = 0usize;
+    let mut lay_room = LayRoom(MAX_LAID_PIXELS);
     for d in para.drawn.iter().filter(|d| d.line < frame.end) {
         let name = match &d.source {
             Source::Glyph(name) => &**name,
@@ -209,13 +228,17 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
         if let (true, Some(gid), Some(renderer)) = (color, gid, renderer.as_mut()) {
             match renderer.glyph(gid, &options, &mut budget) {
                 Painted::Color(raster) => {
-                    let room = !svg
-                        || *images.entry(name).or_insert_with(|| {
-                            let bytes = raster.image.pixels.len();
+                    let image = &raster.image;
+                    let room = if svg {
+                        *images.entry(name).or_insert_with(|| {
+                            let bytes = image.pixels.len();
                             let fits = image_bytes.saturating_add(bytes) <= MAX_SVG_IMAGE_BYTES;
                             image_bytes += if fits { bytes } else { 0 };
                             fits
-                        });
+                        })
+                    } else {
+                        lay_room.take(image.width, image.height)
+                    };
                     if room {
                         for why in &raster.warnings {
                             warnings.add(format!("{name}: {why}"));
@@ -223,11 +246,15 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
                         colored.push(Colored { raster, at: to_pixels * Point::new(d.x, d.y) });
                         continue;
                     }
-                    warnings.add("Some colour glyphs are drawn as outlines: their images are too large together for one SVG".into());
+                    warnings.add(if svg {
+                        "Some colour glyphs are drawn as outlines: their images are too large together for one SVG".into()
+                    } else {
+                        TOO_MANY_LARGE.into()
+                    });
                 }
                 Painted::Plain => {}
                 Painted::Refused(why) => warnings.add(format!("{name}: {why}")),
-                Painted::Deferred => warnings.add("Some colour glyphs are drawn as outlines: the picture holds too many large ones".into()),
+                Painted::Deferred => warnings.add(TOO_MANY_LARGE.into()),
             }
         }
         let outline = outlines.entry(name).or_insert_with(|| match (gid, renderer.as_ref()) {
@@ -237,7 +264,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
                 .view
                 .glyph(name)
                 .and_then(|g| g.layer(&para.at.master))
-                .map(|layer| filled(&para.at.view, &corners, &para.at.master, name, layer))
+                .map(|layer| filled(&para.at.view, &corners, &cache, name, layer))
                 .unwrap_or_default(),
         });
         segments = segments.saturating_add(outline.elements().len());
@@ -324,4 +351,23 @@ fn svg_picture(mut ink: BezPath, colored: &[Colored], to_pixels: Affine, width: 
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">{defs}<rect width=\"{width}\" height=\"{height}\" fill=\"#ffffff\"/><path d=\"{}\" fill=\"#000000\"/>{uses}</svg>",
         ink.to_svg()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn large_colour_glyphs_are_laid_up_to_a_limit() {
+        // The largest sprites the renderer makes, one for each glyph of a long text.
+        let side = 1448u32;
+        assert!(u64::from(side) * u64::from(side) <= glyphcraft_render::color::MAX_GLYPH_PIXELS);
+        let mut room = LayRoom(MAX_LAID_PIXELS);
+        let laid = (0..5_000).filter(|_| room.take(side, side)).count();
+        assert_eq!(laid, 64);
+        assert!(room.take(40, 40), "a small one still has room");
+        // Text of usual size is laid whole.
+        let mut room = LayRoom(MAX_LAID_PIXELS);
+        assert!((0..5_000).all(|_| room.take(100, 100)));
+    }
 }

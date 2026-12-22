@@ -19,6 +19,7 @@ use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -108,7 +109,7 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
     let order = if p.bool_or("canonicalOrder", false)? { TableOrder::Recommended } else { TableOrder::Keep };
     file_io::check_in_place(&file, &request)?;
     let face = super::dehint::face_index(&p, &file.bytes)?;
-    let font = glyphcraft_tables::read(&file.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
     options.filter = GlyphFilter {
         exclude: match keep {
             Some(k) => excluded(&p, k, &font)?,
@@ -118,7 +119,11 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
         goadb,
         random,
     };
-    let result = subset(&font, &options)?;
+    let mut result = subset(&font, &options)?;
+    // A `timestamp` given is already in the options.
+    if p.get("timestamp").is_none() {
+        Stamp::from_params(&p)?.apply(&font, &mut result.font);
+    }
     let sfnt = glyphcraft_tables::write(&result.font, &WriteOptions { order })?;
     let bytes = match container {
         Container::Plain => sfnt,
@@ -173,31 +178,14 @@ fn with_seed(mut out: Value, random: Option<RandomShare>) -> Value {
     out
 }
 
-/// The glyph ids `keep.excludeGlyphs` names, in the selector grammar of the other whole-file
-/// commands, with the `/CID` items of the reference converter.
+/// The glyph ids `keep.excludeGlyphs` names.
 fn excluded(p: &Params<'_>, keep: &Map<String, Value>, font: &SfntFont) -> Result<BTreeSet<u32>> {
-    let Some(selector) = keep.get("excludeGlyphs").filter(|v| !v.is_null()) else { return Ok(BTreeSet::new()) };
-    // The shared resolver reads `glyphs`; given alone it returns exactly the glyphs named.
-    let alone = json!({ "glyphs": selector });
-    let alone_params = Params::new("font.subset", &alone)?;
-    let rewritten = super::convert_file::cid_selectors(&alone_params, font).map_err(|e| renamed(p, e))?;
-    let selected = match &rewritten {
-        Some(v) => super::dehint::selection(&Params::new("font.subset", v)?, font),
-        None => super::dehint::selection(&alone_params, font),
-    }
-    .map_err(|e| renamed(p, e))?;
-    Ok(selected.unwrap_or_default().into_iter().map(u32::from).collect())
-}
-
-/// A selector error, reported against `keep.excludeGlyphs`.
-fn renamed(p: &Params<'_>, e: EngineError) -> EngineError {
-    match e {
-        EngineError::BadParams { message, .. } => {
-            let message = message.replace("`glyphs`", "`keep.excludeGlyphs`");
-            p.bad(if message.contains("keep.excludeGlyphs") { message } else { format!("`keep.excludeGlyphs`: {message}") })
-        }
-        other => other,
-    }
+    use super::glyph_selector::{Roster, Rules, pick, sfnt_names};
+    let keep = Value::Object(keep.clone());
+    let Some(list) = Params::new("font.subset", &keep)?.opt_strings("excludeGlyphs")? else { return Ok(BTreeSet::new()) };
+    let roster = Roster::of_sfnt(sfnt_names(font)?, font, &list)?;
+    let picked = pick(p, "keep.excludeGlyphs", &roster, &list, Rules::REFUSE)?;
+    Ok(picked.glyphs.into_iter().filter_map(|g| u32::try_from(g).ok()).collect())
 }
 
 /// `keep.fd` and `keep.excludeFd`: Font DICT indexes.

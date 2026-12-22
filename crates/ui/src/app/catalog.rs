@@ -2,7 +2,8 @@
 //!
 //! Engine commands come from `glyphcraft_engine::command_specs()`: label, menu path, default shortcut and `enabled`.
 //! Shell commands come from `shell::commands::MODULES`, tools from `glyphcraft_tools::TOOLS`, the shortcuts that run a
-//! command with a number from `shell::numbered_keys`. All of them reach the framework as one `AppCatalog`, so keys,
+//! command with a number from `shell::numbered_keys`, the user's shortcuts of macros and filter modules from
+//! `app::shortcuts::module_keys`. All of them reach the framework as one `AppCatalog`, so keys,
 //! menu rows and the tool rail fire them the same way.
 //!
 //! A menu row is greyed out when its engine command's `enabled` refuses or the selection gives it nothing to act on,
@@ -16,9 +17,10 @@ use craft::ui::contract::Tracked;
 use craft::ui::runtime::commands::{AppCatalog, Binding, CommandDef, CommandInput, CommandKind, CommandRef, CommandState, CommandStates, Scope};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::CommandSpec;
-use glyphcraft_engine::shortcuts::Custom;
+use glyphcraft_engine::shortcuts::{Custom, Platform, built_in};
 use serde_json::Value;
 
+use super::shortcuts::ModuleKey;
 use crate::shell::commands::{self as shell_commands, UiCommand};
 
 /// The menus of the menu bar, in order. A row whose path starts elsewhere is not shown.
@@ -63,6 +65,8 @@ pub struct Catalog {
     /// The user's own shortcuts, as the settings had them last, and as the keymap takes them.
     custom: Custom,
     overrides: Arc<Overrides>,
+    /// The shortcuts of macros and filter modules among them, each a definition of the catalog.
+    module_keys: Vec<ModuleKey>,
     /// The settings revision they were read at.
     shortcuts_at: Option<u64>,
     /// The menu bar with each row's enabled state. Its revision moves only when a rebuild changes it.
@@ -97,9 +101,9 @@ impl Catalog {
     /// The catalog of every engine command, shell command and tool, with every command enabled.
     pub fn build() -> Catalog {
         let generation = 1;
-        let (app, error) = match AppCatalog::new(definitions(), generation) {
+        let (app, error) = match app_catalog(&[], generation) {
             Ok(app) => (Some(app), None),
-            Err(e) => (None, Some(format!("command catalog: {e:?}"))),
+            Err(e) => (None, Some(e)),
         };
         let input = app.clone().map_or_else(CommandInput::new, |app| CommandInput::new().catalog(app));
         Catalog {
@@ -107,6 +111,7 @@ impl Catalog {
             input,
             custom: Custom::default(),
             overrides: Arc::default(),
+            module_keys: Vec::new(),
             shortcuts_at: None,
             menu: Tracked::new(menu(|_| true, &MenuStates::default(), &[], &[])),
             error,
@@ -176,8 +181,29 @@ impl Catalog {
             return;
         }
         self.overrides = Arc::new(super::shortcuts::overrides(&custom));
-        self.custom = custom;
         self.input = self.input.clone().overrides(Arc::clone(&self.overrides));
+        let module_keys = super::shortcuts::module_keys(&custom);
+        self.custom = custom;
+        if self.module_keys == module_keys {
+            return;
+        }
+        self.module_keys = module_keys;
+        self.generation += 1;
+        match app_catalog(&self.module_keys, self.generation) {
+            Ok(app) => {
+                self.input = self.input.clone().catalog(app.clone());
+                self.app = Some(app);
+            }
+            Err(e) => {
+                log::warn!("{e}");
+                self.error = Some(e);
+            }
+        }
+    }
+
+    /// The user's shortcuts of macros and filter modules.
+    pub fn module_keys(&self) -> &[ModuleKey] {
+        &self.module_keys
     }
 
     /// The shortcut of the command `id` now, its own or the user's; `default` is the built-in one.
@@ -277,7 +303,7 @@ pub fn kind(id: &str) -> Kind {
     if let Some(tool) = id.strip_prefix(TOOL_PREFIX).and_then(|name| glyphcraft_tools::tool::TOOLS.iter().find(|t| t.id == name)) {
         return Kind::Tool(tool.id);
     }
-    if shell_commands::find(id).is_some() { Kind::Shell } else { Kind::Engine }
+    if shell_commands::find(id).is_some() || shell_commands::own(id).is_some() { Kind::Shell } else { Kind::Engine }
 }
 
 /// The tool the tool command `command` makes current: its own tool `own`, or for [`SELECT_TOOL`] the pointer tool its
@@ -294,6 +320,13 @@ pub fn chosen_tool(own: &'static str, command: &CommandRef) -> Result<&'static s
         }),
         Some(_) => Err("`tool` must be a tool id (tool.list names them)".into()),
     }
+}
+
+/// The catalog of `module_keys` and [`definitions`]. Of two definitions with one combination the keymap runs the first,
+/// and the user's own shortcut comes before a built-in one.
+fn app_catalog(module_keys: &[ModuleKey], generation: u64) -> Result<AppCatalog, String> {
+    let defs = module_keys.iter().filter_map(ModuleKey::definition).chain(definitions()).collect();
+    AppCatalog::new(defs, generation).map_err(|e| format!("command catalog: {e:?}"))
 }
 
 /// The definitions the keymap knows: commands, numbered keys and tools.
@@ -331,7 +364,10 @@ fn engine_def(spec: &CommandSpec) -> CommandDef {
         def = def.with_path(spec.menu.iter().map(|s| s.to_string()).collect());
     }
     // A shortcut the keymap cannot read stays unbound; the command still runs from its menu row.
-    if let Some(binding) = spec.shortcut.and_then(|text| Binding::parse(text).ok()) {
+    // A key of one area is taken there, not by the keymap.
+    let shortcut = spec.shortcut.filter(|_| !shell_commands::is_scoped(spec.id));
+    let shortcut = shortcut.map(|text| built_in(spec.id, text, Platform::here()));
+    if let Some(binding) = shortcut.and_then(|text| Binding::parse(text).ok()) {
         def = def.with_default(binding);
     }
     def

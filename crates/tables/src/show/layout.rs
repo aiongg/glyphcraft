@@ -5,7 +5,7 @@ use read_fonts::tables::gsub::{Gsub, SingleSubst, SubstitutionSubtables};
 use read_fonts::tables::layout::{ChainedSequenceContext, FeatureList, LangSys, LookupFlag, ScriptList, SequenceContext};
 use read_fonts::{FontData, FontRead, ReadError};
 
-use super::{Decoded, Field, Kids, Tree, camel, hex16, join};
+use super::{Decoded, Field, Kids, MAX_LIST_ITEMS, Tree, camel, hex16, join};
 
 fn value_record(v: &ValueRecord<'_>) -> String {
     let mut parts = Vec::new();
@@ -102,7 +102,8 @@ fn lang_sys(t: &mut Tree<'_>, k: &mut Kids, name: &str, ls: std::result::Result<
                 let required = ls.required_feature_index();
                 let text = if required == 0xFFFF { "none (0xFFFF)".to_string() } else { required.to_string() };
                 k.extend(t.leaf("requiredFeatureIndex", "uint16", text));
-                k.extend(t.leaf("featureIndices", "uint16[]", join(ls.feature_indices().iter().map(|i| i.get()))));
+                let indices = t.value(|| join(ls.feature_indices().iter().map(|i| i.get())));
+                k.extend(t.leaf("featureIndices", "uint16[]", indices));
             }));
         }
         Err(e) => k.extend(t.err(name, e)),
@@ -135,7 +136,8 @@ fn feature_list(t: &mut Tree<'_>, k: &mut Kids, list: std::result::Result<Featur
                                 if f.feature_params().is_some() {
                                     k.extend(t.leaf("featureParams", "Offset16", "present"));
                                 }
-                                k.extend(t.leaf("lookupListIndices", "uint16[]", join(f.lookup_list_indices().iter().map(|i| i.get()))));
+                                let indices = t.value(|| join(f.lookup_list_indices().iter().map(|i| i.get())));
+                                k.extend(t.leaf("lookupListIndices", "uint16[]", indices));
                             }));
                         }
                         Err(e) => k.extend(t.err("feature", e)),
@@ -304,6 +306,9 @@ fn single_pos(t: &mut Tree<'_>, k: &mut Kids, st: &SinglePos<'_>) {
             let records = f.value_records();
             k.extend(t.group("values", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (gid, record) in coverage.iter().zip(records.iter()) {
                     if t.truncated {
                         break;
@@ -327,6 +332,9 @@ fn pair_pos(t: &mut Tree<'_>, k: &mut Kids, st: &PairPos<'_>) {
             let sets = f.pair_sets();
             k.extend(t.group("pairSets", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (first, set) in coverage.iter().zip(sets.iter()) {
                     if t.truncated {
                         break;
@@ -408,6 +416,9 @@ fn mark_base(t: &mut Tree<'_>, k: &mut Kids, st: &read_fonts::tables::gpos::Mark
             k.extend(t.leaf("error", "error", "the mark coverage or mark array cannot be read"));
             return;
         };
+        if !t.charge_coverage(&coverage) {
+            return;
+        }
         for (gid, record) in coverage.iter().zip(array.mark_records()) {
             if t.truncated {
                 break;
@@ -424,6 +435,9 @@ fn mark_base(t: &mut Tree<'_>, k: &mut Kids, st: &read_fonts::tables::gpos::Mark
             k.extend(t.leaf("error", "error", "the base coverage or base array cannot be read"));
             return;
         };
+        if !t.charge_coverage(&coverage) {
+            return;
+        }
         for (gid, record) in coverage.iter().zip(array.base_records().iter()) {
             if t.truncated {
                 break;
@@ -432,11 +446,13 @@ fn mark_base(t: &mut Tree<'_>, k: &mut Kids, st: &read_fonts::tables::gpos::Mark
             match record {
                 Ok(r) => {
                     let anchors = r.base_anchors(array.offset_data());
-                    let text = join(anchors.iter().map(|a| match a {
-                        None => "none".to_string(),
-                        Some(Ok(a)) => anchor(&a),
-                        Some(Err(e)) => e.to_string(),
-                    }));
+                    let text = t.value(|| {
+                        join(anchors.iter().map(|a| match a {
+                            None => "none".to_string(),
+                            Some(Ok(a)) => anchor(&a),
+                            Some(Err(e)) => e.to_string(),
+                        }))
+                    });
                     k.extend(t.leaf(label, "BaseRecord", text));
                 }
                 Err(e) => k.extend(t.err(label, e)),
@@ -543,25 +559,29 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
     match subs {
         SubstitutionSubtables::Single(s) => subtables(t, k, s.len(), s.iter(), |t, k, st| {
             k.extend(t.leaf("substFormat", "uint16", st.subst_format()));
-            let (coverage, outputs): (_, Vec<u32>) = match st {
-                SingleSubst::Format1(f) => {
-                    let delta = i32::from(f.delta_glyph_id());
-                    let coverage = f.coverage();
-                    // The specification adds the delta modulo 65536.
-                    let outputs = coverage
-                        .as_ref()
-                        .map(|c| c.iter().map(|g| (g.to_u32() as i32).wrapping_add(delta).rem_euclid(65_536) as u32).collect())
-                        .unwrap_or_default();
-                    (coverage, outputs)
-                }
-                SingleSubst::Format2(f) => (f.coverage(), f.substitute_glyph_ids().iter().map(|g| g.get().to_u32()).collect()),
+            let (coverage, delta, substitutes) = match st {
+                SingleSubst::Format1(f) => (f.coverage(), i32::from(f.delta_glyph_id()), None),
+                SingleSubst::Format2(f) => (f.coverage(), 0, Some(f.substitute_glyph_ids())),
             };
+            // A few kilobytes of coverage ranges can list billions of glyphs, so the outputs are
+            // found one by one, within the limits.
             k.extend(t.group("mapping", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
-                for (input, output) in coverage.iter().zip(outputs) {
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
+                for (i, input) in coverage.iter().enumerate() {
                     if t.truncated {
                         break;
                     }
+                    let output = match substitutes {
+                        Some(ids) => match ids.get(i) {
+                            Some(g) => g.get().to_u32(),
+                            None => break,
+                        },
+                        // The specification adds the delta modulo 65536.
+                        None => (input.to_u32() as i32).wrapping_add(delta).rem_euclid(65_536) as u32,
+                    };
                     let (from, to) = (t.glyph(input.to_u32()), t.glyph(output));
                     k.extend(t.leaf(from, "GlyphID", to));
                 }
@@ -573,6 +593,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             let sequences = st.sequences();
             k.extend(t.group("sequences", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (input, seq) in coverage.iter().zip(sequences.iter()) {
                     if t.truncated {
                         break;
@@ -580,7 +603,7 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
                     let from = t.glyph(input.to_u32());
                     match seq {
                         Ok(seq) => {
-                            let to = join(seq.substitute_glyph_ids().iter().map(|g| t.glyph(g.get().to_u32())));
+                            let to = t.value(|| join(seq.substitute_glyph_ids().iter().map(|g| t.glyph(g.get().to_u32()))));
                             k.extend(t.leaf(from, "Sequence", to));
                         }
                         Err(e) => k.extend(t.err(from, e)),
@@ -594,6 +617,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             let sets = st.alternate_sets();
             k.extend(t.group("alternateSets", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (input, set) in coverage.iter().zip(sets.iter()) {
                     if t.truncated {
                         break;
@@ -601,7 +627,7 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
                     let from = t.glyph(input.to_u32());
                     match set {
                         Ok(set) => {
-                            let to = join(set.alternate_glyph_ids().iter().map(|g| t.glyph(g.get().to_u32())));
+                            let to = t.value(|| join(set.alternate_glyph_ids().iter().map(|g| t.glyph(g.get().to_u32()))));
                             k.extend(t.leaf(from, "AlternateSet", to));
                         }
                         Err(e) => k.extend(t.err(from, e)),
@@ -615,6 +641,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             let sets = st.ligature_sets();
             k.extend(t.group("ligatureSets", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (first, set) in coverage.iter().zip(sets.iter()) {
                     if t.truncated {
                         break;
@@ -635,9 +664,15 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
                             }
                             match lig {
                                 Ok(l) => {
-                                    let mut parts = vec![label.clone()];
-                                    parts.extend(l.component_glyph_ids().iter().map(|g| t.glyph(g.get().to_u32())));
-                                    let text = format!("{} → {}", parts.join(" "), t.glyph(l.ligature_glyph().to_u32()));
+                                    let text = t.value(|| {
+                                        let components = l.component_glyph_ids();
+                                        let mut parts = vec![label.clone()];
+                                        parts.extend(components.iter().take(MAX_LIST_ITEMS).map(|g| t.glyph(g.get().to_u32())));
+                                        if components.len() > MAX_LIST_ITEMS {
+                                            parts.push("…".to_string());
+                                        }
+                                        format!("{} → {}", parts.join(" "), t.glyph(l.ligature_glyph().to_u32()))
+                                    });
                                     k.extend(t.leaf(i.to_string(), "Ligature", text));
                                 }
                                 Err(e) => k.extend(t.err(i.to_string(), e)),

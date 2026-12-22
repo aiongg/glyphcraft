@@ -1,7 +1,7 @@
 //! Features that substitute glyphs by their name suffix (M8.10; `docs/spec/12-feature-code.md`
 //! § 8).
 //!
-//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vrt2`, `cvXX`, `ssXX`, `salt`, `glyphName.chainedSuffixes`.
+//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vert`, `vrt2`, `cvXX`, `ssXX`, `salt`, `glyphName.chainedSuffixes`.
 //!
 //! Each feature writes one `sub base by base.suffix;` line per suffixed glyph whose base (the
 //! name without its last suffix) is an exporting glyph, in the glyph order of the suffixed
@@ -193,7 +193,9 @@ fn counterpart<'a>(cx: &'a AutoContext, by_code: &HashMap<u32, &'a AutoGlyph>, g
 
 /// Small or petite capitals: from lowercase letters (smcp, pcap) or from capitals (c2sc, c2pc).
 /// Suffixes of the feature's own set come first; a shared-set glyph on a base of the other case
-/// maps from that base's counterpart (`sub A by a.sc;` in c2sc).
+/// maps from that base's counterpart (`sub A by a.sc;` in c2sc). A base whose character has no
+/// case is its own counterpart, so `zero.sc` is in both features and figures follow in text set
+/// in small capitals throughout.
 struct Capitals {
     names: &'static [&'static str],
     /// Own suffixes, then the shared ones.
@@ -313,6 +315,9 @@ static QWID: Suffixes = plain(&["qwid"], &["qartwidth", "quartwidth"]);
 static RUBY: Suffixes = plain(&["ruby"], &["ruby"]);
 static TWID: Suffixes = plain(&["twid"], &["thirdwidth"]);
 static VKNA: Suffixes = Suffixes { bases: Bases::Kana, ..plain(&["vkna"], &["vert"]) };
+/// The rules of `vrt2`: HarfBuzz and the shapers ported from it apply `vert` to vertical text, never
+/// `vrt2`.
+static VERT: Suffixes = plain(&["vert"], &["vert"]);
 static VRT2: Suffixes = plain(&["vrt2"], &["vert"]);
 static CV: Numbered = Numbered { names: &CV_TAGS };
 static SS: Numbered = Numbered { names: &SS_TAGS };
@@ -321,7 +326,7 @@ static SS: Numbered = Numbered { names: &SS_TAGS };
 pub(super) fn generators() -> Vec<&'static dyn Generator> {
     vec![
         &C2SC, &SMCP, &C2PC, &PCAP, &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &CV, &SS, &SALT, &SWSH, &TITL, &INIT, &MEDI, &MED2, &FINA,
-        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VRT2,
+        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VERT, &VRT2,
     ]
 }
 
@@ -455,6 +460,25 @@ mod tests {
         assert_eq!(code(&C2SC, &context(glyphs), "c2sc").unwrap(), "sub I by i.sc;\nsub S by s.sc;\n");
     }
 
+    /// Text set in small capitals throughout may turn on either feature alone: figures and signs
+    /// follow in both. A suffix of one feature only stays out of the other.
+    #[test]
+    fn auto_feature_caseless_glyphs_are_in_both_capital_features() {
+        let mut glyphs = vec![
+            coded("A", 0x41, "Uppercase"),
+            coded("a", 0x61, "Lowercase"),
+            coded("zero", 0x30, "Decimal Digit"),
+            AutoGlyph { codepoints: vec![0x26], ..glyph("ampersand") },
+            coded("one", 0x31, "Decimal Digit"),
+        ];
+        glyphs.extend(["a.sc", "zero.sc", "ampersand.sc", "one.c2sc", "a.pc", "zero.pc", "one.c2pc"].iter().map(|n| glyph(n)));
+        let cx = context(glyphs);
+        assert_eq!(code(&SMCP, &cx, "smcp").unwrap(), "sub a by a.sc;\nsub zero by zero.sc;\nsub ampersand by ampersand.sc;\n");
+        assert_eq!(code(&C2SC, &cx, "c2sc").unwrap(), "sub A by a.sc;\nsub zero by zero.sc;\nsub ampersand by ampersand.sc;\nsub one by one.c2sc;\n");
+        assert_eq!(code(&PCAP, &cx, "pcap").unwrap(), "sub a by a.pc;\nsub zero by zero.pc;\n");
+        assert_eq!(code(&C2PC, &cx, "c2pc").unwrap(), "sub A by a.pc;\nsub zero by zero.pc;\nsub one by one.c2pc;\n");
+    }
+
     #[test]
     fn auto_feature_pcap_and_c2pc_without_code_points() {
         let cx = names(&["A", "a", "a.pc", "A.c2pc"]);
@@ -485,6 +509,7 @@ mod tests {
         ]);
         assert_eq!(code(&VKNA, &cx, "vkna").unwrap(), "sub a-hira by a-hira.vert;\n");
         assert_eq!(code(&VRT2, &cx, "vrt2").unwrap(), "sub a-hira by a-hira.vert;\nsub kanji by kanji.vert;\n");
+        assert_eq!(code(&VERT, &cx, "vert"), code(&VRT2, &cx, "vrt2"));
         assert_eq!(code(&PKNA, &cx, "pkna").unwrap(), "sub a-hira by a-hira.proportional;\n");
         assert_eq!(code(&PWID, &cx, "pwid").unwrap(), "sub a-hira by a-hira.proportional;\nsub kanji by kanji.proportional;\n");
         assert_eq!(code(&HKNA, &cx, "hkna").unwrap(), "sub a-hira by a-hira.hori;\n");

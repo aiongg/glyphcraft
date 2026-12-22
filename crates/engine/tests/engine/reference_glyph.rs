@@ -115,6 +115,26 @@ fn a_changed_file_is_read_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A designspace names its outlines' files: a change in a UFO alone counts too.
+#[test]
+fn a_changed_ufo_of_a_designspace_is_read_again() {
+    let dir = scratch("designspace");
+    let path = dir.join("reference.designspace");
+    write_reference(&path, 400.0);
+    let mut s = edited();
+    let (_, w) = found(&query(&mut s, json!({"path": path, "glyph": "a"})));
+    assert!(close(w, 400.0 * 1000.0 / 2048.0), "{w}");
+    let ufo = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|e| e == "ufo")).unwrap();
+    let glif = ufo.join("glyphs/a.glif");
+    let text = std::fs::read_to_string(&glif).unwrap();
+    let wider = text.replace("x=\"400\"", "x=\"1234\"");
+    assert_ne!(wider, text);
+    std::fs::write(&glif, wider).unwrap();
+    let (_, w) = found(&query(&mut s, json!({"path": path, "glyph": "a"})));
+    assert!(close(w, 1234.0 * 1000.0 / 2048.0), "{w}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn bad_parameters_and_paths_outside_the_roots_are_refused() {
     let dir = scratch("refused");

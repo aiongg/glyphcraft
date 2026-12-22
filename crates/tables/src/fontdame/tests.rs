@@ -143,6 +143,9 @@ fn fontdame_bad_files_fail_with_the_line_and_never_panic() {
     assert!(matches!(convert(&many, &FontDameOptions::default()), Err(TablesError::TooLarge { .. })));
     let bad = FontDameOptions { table: Some(*b"cmap"), ..FontDameOptions::default() };
     assert!(convert(&["lookup\tl\tsingle\na\tb\nlookup end\n"], &bad).is_err());
+    // Two bytes to a line make tens of times the memory of the text.
+    let dense = "a\n".repeat(crate::limits::MAX_FONTDAME_FIELDS / 2 + 1);
+    assert!(matches!(convert(&[&dense], &FontDameOptions::default()), Err(TablesError::TooLarge { .. })));
     // `# N` names a glyph by id.
     let (fea, _) = fontdame_to_fea("FontDame GSUB table\nlookup\tl\tsingle\n# 1\t# 7\nlookup end\n", &[".notdef".into(), "a".into()]).unwrap();
     assert!(fea.contains("sub a by glyph00007;"), "{fea}");

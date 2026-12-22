@@ -40,7 +40,7 @@ fn documents(table: &[u8]) -> Vec<(u16, u16, String)> {
 }
 
 /// A table holding `docs` as given: first glyph, last glyph, bytes.
-fn svg_table(docs: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {
+pub(crate) fn svg_table(docs: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {
     let mut out = vec![0, 0];
     out.extend(10u32.to_be_bytes());
     out.extend(0u32.to_be_bytes());
@@ -59,17 +59,17 @@ fn svg_table(docs: &[(u16, u16, Vec<u8>)]) -> Vec<u8> {
     out
 }
 
-fn base() -> Vec<u8> {
+pub(crate) fn base() -> Vec<u8> {
     let mut f = Font::new("Plain");
     f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));
     compile_ttf(&f, &Options::default()).unwrap().bytes
 }
 
-fn gid(font: &[u8], name: &str) -> u16 {
+pub(crate) fn gid(font: &[u8], name: &str) -> u16 {
     crate::decompile(font, None).unwrap().font.glyphs.iter().position(|g| g.name == name).unwrap() as u16
 }
 
-fn with_svg(base: &[u8], table: Vec<u8>) -> Vec<u8> {
+pub(crate) fn with_svg(base: &[u8], table: Vec<u8>) -> Vec<u8> {
     let mut b = write_fonts::FontBuilder::new();
     b.add_raw(write_fonts::types::Tag::new(b"SVG "), table);
     b.copy_missing_tables(FontRef::new(base).unwrap());
@@ -167,4 +167,34 @@ fn what_the_root_element_says_about_its_children_is_kept() {
     let path = group.first_element_child().unwrap();
     assert_eq!((path.tag_name().name(), path.tag_name().namespace()), ("path", Some("http://www.w3.org/2000/svg")));
     assert_eq!(path.attribute(("https://example.test/a&b", "kind")), Some("box"));
+}
+
+/// The XML parser recurses on nested elements, and copies an entity's text at every reference.
+#[test]
+fn documents_the_xml_parser_cannot_take_are_left_out() {
+    let font = base();
+    let (a, b, c) = (gid(&font, "A"), gid(&font, "B"), gid(&font, "C"));
+    let deep = format!("<svg xmlns=\"http://www.w3.org/2000/svg\">{}{}</svg>", "<g>".repeat(200_000), "</g>".repeat(200_000));
+    let long = "x".repeat(1_000_000);
+    let entity = format!("<!DOCTYPE svg [<!ENTITY e \"{long}\">]><svg xmlns=\"http://www.w3.org/2000/svg\">{}</svg>", "&e;".repeat(100_000));
+    let table = svg_table(&[(a, a, gzip(deep.as_bytes())), (b, b, gzip(entity.as_bytes())), (c, c, CIRCLE.as_bytes().to_vec())]);
+    let d = crate::decompile(&with_svg(&font, table), None).unwrap();
+    let text = d.warnings.join("\n");
+    assert!(text.contains("2 documents of the `SVG ` table") && text.contains("nested") && text.contains("entities expand"), "{text}");
+    assert!(svg_layer_of(&d, "A").is_none() && svg_layer_of(&d, "B").is_none() && svg_layer_of(&d, "C").is_some());
+}
+
+/// Records may point at overlapping bytes, so a small table can hold many large documents.
+#[test]
+fn the_text_of_all_documents_together_is_limited() {
+    let font = base();
+    let (a, b, c) = (gid(&font, "A"), gid(&font, "B"), gid(&font, "C"));
+    let docs = [a, b, c].map(|g| (g, g, gzip(CIRCLE.as_bytes())));
+    let bytes = with_svg(&font, svg_table(&docs));
+    let sfnt = FontRef::new(&bytes).unwrap();
+    let mut d = crate::decompile(&font, None).unwrap();
+    // Room for two documents and part of the third.
+    super::import_within(&sfnt, &mut d, CIRCLE.len() * 5 / 2);
+    assert!(svg_layer_of(&d, "A").is_some() && svg_layer_of(&d, "B").is_some() && svg_layer_of(&d, "C").is_none());
+    assert!(d.warnings.iter().any(|w| w.contains("bytes of text: the later glyphs")), "{:?}", d.warnings);
 }

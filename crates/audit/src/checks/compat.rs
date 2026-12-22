@@ -563,6 +563,7 @@ pub(crate) const SETUP_CODES: &[&str] = &[
     "virtual-master-unknown-axis",
     "axis-without-range",
     "axis-mapping-ignored",
+    "axis-mapping-falls",
     "origin-not-minimal",
     "master-not-exported",
     "unknown-disabled-master",

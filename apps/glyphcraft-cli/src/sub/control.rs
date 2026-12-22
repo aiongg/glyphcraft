@@ -1,7 +1,6 @@
 //! `glyphcraft-cli control`.
 
 use super::Subcommand;
-use crate::args;
 use crate::io::{Failure, Outcome, usage};
 use crate::user_settings::KeptSettings;
 use std::path::Path;
@@ -27,6 +26,9 @@ pub const SPELLINGS: &[&str] = &[
     "--recovery",
 ];
 
+/// Those of them that take a value ([`crate::args::own_args`]).
+pub const VALUED: &[&str] = &["--listen", "--allow", "--deny", "--automation-read-root", "--automation-write-root", "--settings-dir"];
+
 const USAGE: &str = "\
   glyphcraft-cli control [--listen PORT|ADDR] [--headless] [--automation-read-root DIR]
                         [--automation-write-root DIR] [--read-only] [--allow PATTERN]... [--deny PATTERN]...
@@ -47,7 +49,8 @@ const USAGE: &str = "\
       list those an earlier run left (app.recoverDocuments); copies of documents still unsaved
       when the server ends stay for the next start.
       While the setting sharing.enableExternalPreview is on, trusted devices of the local network
-      can watch the text of tab \"1\" (sharing.status gives the address); never with a root.
+      can watch the showing Edit View tab, else the text of tab \"1\" (sharing.status gives the
+      address); never with a root.
 ";
 
 fn control_cmd(args: &[String]) -> Outcome {
@@ -58,12 +61,7 @@ fn control_cmd(args: &[String]) -> Outcome {
     let mut recovery = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        let arg = args::spell_long(SPELLINGS, arg)?;
-        // The roots also come as `--flag=DIR`.
-        let (flag, inline) = match arg.split_once('=') {
-            Some((f, v)) if f.starts_with("--automation-") => (f, Some(v.to_string())),
-            _ => (arg.as_str(), None),
-        };
+        let flag = arg.as_str();
         match flag {
             "--listen" => listen = Some(it.next().ok_or_else(|| usage("--listen needs a port or an address such as 127.0.0.1:7985"))?.clone()),
             "--headless" => {}
@@ -73,7 +71,7 @@ fn control_cmd(args: &[String]) -> Outcome {
             }
             "--deny" => policy = policy.deny(it.next().ok_or_else(|| usage("--deny needs a pattern"))?).map_err(|e| usage(format!("--deny: {e}")))?,
             "--automation-read-root" | "--automation-write-root" => {
-                let dir = inline.or_else(|| it.next().cloned()).ok_or_else(|| usage(format!("{flag} needs a folder")))?;
+                let dir = it.next().cloned().ok_or_else(|| usage(format!("{flag} needs a folder")))?;
                 let slot = if flag == "--automation-read-root" { &mut read_root } else { &mut write_root };
                 if slot.replace(dir).is_some() {
                     return Err(usage(format!("{flag} is given twice: it takes one folder")));

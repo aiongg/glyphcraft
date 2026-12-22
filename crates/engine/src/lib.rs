@@ -29,6 +29,7 @@ pub mod cmd;
 pub mod color_drawing;
 pub mod crash_reports;
 pub mod dialog;
+pub mod edit_tabs;
 pub mod events;
 pub(crate) mod export_steps;
 pub use export_steps::filtered_master;
@@ -62,9 +63,14 @@ pub mod settings_text;
 pub mod shortcuts;
 pub mod slots;
 pub mod spacing_state;
+pub mod tabs;
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
+mod tabs_tests;
 pub mod text_session;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod versions;
+pub mod view_state;
 pub mod window_commands;
 
 use std::collections::HashMap;
@@ -420,6 +426,11 @@ impl DocState {
         !Arc::ptr_eq(&self.font, &self.saved)
     }
 
+    /// Where the tab strip and the tabs' texts are kept: a change of either makes a new one ([`DocState::set_ext`]).
+    fn kept_views(&self) -> (Option<*const edit_tabs::DocTabs>, Option<*const text_session::TextSessions>) {
+        (self.ext().map(std::ptr::from_ref), self.ext().map(std::ptr::from_ref))
+    }
+
     /// The format of the document's file, which Save writes: the one it was last saved in, else
     /// native for a document opened from a native file, else the one its font was read from. A
     /// native file can hold a font read from another format (`font.source`), which decides other
@@ -471,6 +482,13 @@ fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
     }
 }
 
+/// The format [`format_name`] calls `name`.
+#[cfg(not(target_arch = "wasm32"))]
+fn format_named(name: &str) -> Option<glyphcraft_model::SourceFormat> {
+    use glyphcraft_model::SourceFormat as F;
+    [F::Native, F::Glyphs, F::GlyphsPackage, F::Ufo, F::Ufoz, F::Designspace, F::Binary].into_iter().find(|f| format_name(*f) == name)
+}
+
 /// The format a document was last saved in, and native for one opened from a native file
 /// ([`DocState::file_format`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -492,6 +510,19 @@ pub(crate) struct NewerFile {
 /// The collection member a document was opened from ([`DocState::collection_face`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct CollectionFace(pub u32);
+
+/// The format module a document was opened through, so its file is read again the same way. Its recovery copies carry it.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OpenedThrough {
+    /// The module's id.
+    pub module: String,
+    /// Its parameters with their defaults filled in; one read from a recovery folder may hold anything.
+    #[serde(default)]
+    pub params: serde_json::Map<String, Value>,
+    /// SHA-256 of the module file, lowercase hex; empty when not known.
+    #[serde(default)]
+    pub sha256: String,
+}
 
 /// The open documents and everything commands act on.
 #[derive(Default)]
@@ -542,6 +573,12 @@ pub struct Session {
     projects: project::Projects,
     /// External Preview while the app serves it (`cmd::sharing`).
     sharing: cmd::sharing::SharingState,
+    /// The glyph paths previews have trimmed of their open corners (`cmd::preview_line::filled`).
+    corner_cache: cmd::stroke::CornerCache,
+    /// Edit View's on/off switches ([`view_state`]).
+    view_switches: view_state::ViewSwitches,
+    /// The TrueType Instructor's view state and the interpolation tool's axis ([`view_state`]).
+    tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
@@ -706,23 +743,21 @@ impl Session {
 
     /// Opens `font` as unsaved work recovered from a copy: it counts as changed, and a save over the file `path` it came
     /// from is refused until it is forced. `original` is that file as it is now, with its stamp: what another program
-    /// changes is told from it. Without one the document has no stamp, and the file is compared with nothing. `native`:
-    /// Save writes a native file.
+    /// changes is told from it. Without one the document has no stamp, and the file is compared with nothing. `format`
+    /// is the one Save writes, whatever `font` was read from.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn push_recovered(
         &mut self,
         font: Font,
         path: Option<PathBuf>,
-        native: bool,
+        format: glyphcraft_model::SourceFormat,
         original: Option<(Font, io::Stamp)>,
         title: Option<String>,
     ) {
         self.push_document(font, path);
         let Some(doc) = self.docs.last_mut() else { return };
         doc.recovered = true;
-        if native {
-            doc.set_ext(SavedAs(glyphcraft_model::SourceFormat::Native));
-        }
+        doc.set_ext(SavedAs(format));
         (doc.saved, doc.stamp) = match original {
             Some((font, stamp)) => (Arc::new(font), Some(stamp)),
             None => (Arc::new(Font::clone(&doc.font)), None),
@@ -1096,7 +1131,23 @@ impl Session {
     /// interaction runs, only queries run; editing commands wait for its commit or cancel.
     /// A top-level command that is not a read-only query goes into the event log ([`Session::events`]), with
     /// the documents it opened, saved or closed.
+    ///
+    /// The commands on the open dialog (`dialog.open`, `dialog.set`, …) run while an interaction runs, and it is what
+    /// they preview, keep or run that is logged and journaled.
     pub fn execute(&mut self, id: &str, params: &Value) -> Result<Value> {
+        if self.depth == 0
+            && let Some(run) = cmd::dialog::session_command(id)
+        {
+            return guard::catch_panic_in(id, || run(self, params)).unwrap_or_else(|panic| {
+                // Whatever was open is put away: the document has the font the dialog opened on.
+                self.depth = 0;
+                self.forget_dialog();
+                if self.interaction.is_some() {
+                    self.cancel_now()?;
+                }
+                Err(EngineError::Internal(format!("`{id}` failed unexpectedly: {panic}")))
+            });
+        }
         let spec = cmd::registry::find(id);
         let logged = self.depth == 0 && !spec.is_some_and(|c| !c.journal);
         // Each open document's font before the command, to say in its event what it changed.
@@ -1104,8 +1155,11 @@ impl Session {
         if logged {
             self.observe_events();
         }
-        let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
-            Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
+        // A view switch or a tool's view state changes no document, so it may change during a drag.
+        let edits = spec.is_some_and(|c| c.journal) && !view_state::is_view_command(id);
+        let result = if self.depth == 0 && self.interaction.is_some() && edits {
+            let why = self.dialog_in_the_way().unwrap_or_else(|| "an interaction is running: commit or cancel it first".into());
+            Err(EngineError::Disabled(id.to_string(), why))
         } else {
             self.run_command(id, params, true, |_| Ok(()))
         };
@@ -1129,12 +1183,14 @@ impl Session {
     }
 
     /// Records in the event log what changed since it last looked: documents opened, saved and closed, the active
-    /// document, the settings, the extensions and the glyph data.
+    /// document, the settings, the extensions, the glyph data and the view switches.
     fn observe_events(&mut self) {
         let marks = events::SessionMarks {
             settings: self.settings.clone(),
             extensions: (self.extensions.revision(), self.extensions.safe_mode),
             glyph_data: self.glyph_data_revision,
+            view: self.view_switches,
+            tools: self.tool_state.clone(),
         };
         self.events.observe(&self.docs, self.active);
         self.events.observe_session(marks);
@@ -1220,7 +1276,10 @@ impl Session {
         }
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
-        let snapshot = spec.journal.then(|| (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone()));
+        let snapshot = spec.journal.then(|| {
+            let view = (self.view_switches, self.tool_state.clone());
+            (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
+        });
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
@@ -1270,17 +1329,12 @@ impl Session {
                 Ok(value)
             }
             Err(e) => {
-                if let Some((docs, active, untitled, settings, projects)) = snapshot {
-                    let failed = std::mem::replace(&mut self.docs, docs);
-                    (self.active, self.untitled, self.settings, self.projects) = (active, untitled, settings, projects);
-                    // The UFOs a save wrote before it failed are on disk: the next save asks before it writes over them.
-                    for doc in failed.iter() {
-                        if let Some(ufos) = doc.ext::<WrittenUfos>()
-                            && let Some(kept) = self.docs.iter_mut().find(|d| d.id == doc.id && d.path == doc.path)
-                        {
-                            kept.set_ext(WrittenUfos(ufos.0.clone()));
-                        }
+                if let Some((mut docs, active, untitled, settings, projects, view)) = snapshot {
+                    if written.count > 0 {
+                        cmd::keep_file_notes(&self.docs, &mut docs);
                     }
+                    (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
+                    (self.view_switches, self.tool_state) = view;
                 }
                 Err(e)
             }
@@ -1324,8 +1378,20 @@ impl Session {
 
     /// Starts an interaction on the active document: a drag, or a dialog with a live preview.
     /// The font as it is now is the snapshot every [`Session::preview`] starts from. One
-    /// interaction runs at a time, outside commands and batches.
+    /// interaction runs at a time, outside commands and batches, and none begins while a dialog is open
+    /// (`dialog.open`), which holds its own.
     pub fn begin(&mut self, label: &str) -> Result<()> {
+        self.not_in_a_dialog()?;
+        self.begin_now(label)
+    }
+
+    /// Refuses while a dialog is open.
+    fn not_in_a_dialog(&self) -> Result<()> {
+        self.dialog_in_the_way().map_or(Ok(()), |why| Err(EngineError::Interaction(why)))
+    }
+
+    /// [`Session::begin`], for the open dialog too.
+    pub(crate) fn begin_now(&mut self, label: &str) -> Result<()> {
         if self.interaction.is_some() {
             return Err(EngineError::Interaction("an interaction is already running: commit or cancel it first".into()));
         }
@@ -1352,27 +1418,43 @@ impl Session {
 
     /// Runs an editing command on the interaction's snapshot, replacing the previous preview,
     /// without history or journal. A preview that fails changes nothing: the previous one stays
-    /// shown. Undo, redo and commands that open, close or switch documents cannot be previewed.
+    /// shown. Undo, redo and commands that open, close or switch documents, write files or change the settings or the
+    /// view cannot be previewed: a cancel would not take that back. An open dialog's interaction takes its previews from
+    /// `dialog.set` alone.
     pub fn preview(&mut self, id: &str, params: &Value) -> Result<Value> {
+        self.not_in_a_dialog()?;
+        self.preview_now(id, params)
+    }
+
+    /// [`Session::preview`], for the open dialog too.
+    pub(crate) fn preview_now(&mut self, id: &str, params: &Value) -> Result<Value> {
         let (doc_id, before, label) = match &self.interaction {
             Some(i) => (i.doc, i.before.clone(), i.label.clone()),
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
-        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") {
+        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::is_view_command(id) || edit_tabs::TAB_COMMANDS.contains(&id) {
             return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: only editing commands can")));
         }
+        if spec.writes_files {
+            return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it writes files")));
+        }
         let i = self.interaction_doc(doc_id)?;
+        let kept = (self.settings.clone(), self.view_switches, self.tool_state.clone());
+        let views = self.docs.get(i).map(DocState::kept_views);
         let doc = self.docs.get_mut(i).ok_or(EngineError::NoDocument)?;
         let (shown, shown_revision) = (std::mem::replace(&mut doc.font, before.clone()), doc.revision);
         let count = self.docs.len();
         // The batch state keeps `edit` from recording undo steps; it is discarded afterwards.
         self.batch = Some(Batch { label: "".into(), before: Vec::new() });
         let result = self.run_command(id, params, false, |s| {
-            if s.docs.len() == count && s.active == Some(i) {
-                Ok(())
-            } else {
+            if s.docs.len() != count || s.active != Some(i) {
                 Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it opens, closes or switches documents")))
+            } else if s.settings != kept.0 || s.view_switches != kept.1 || s.tool_state != kept.2 || s.docs.get(i).map(DocState::kept_views) != views
+            {
+                Err(EngineError::Interaction(format!("`{id}` cannot be previewed: it changes the settings or the view")))
+            } else {
+                Ok(())
             }
         });
         let renames = self.batch.take().and_then(|b| b.before.into_iter().find(|b| b.doc == doc_id)).map(|b| b.renames.pairs());
@@ -1402,8 +1484,15 @@ impl Session {
     /// interaction's label, and journals the last previewed command. Returns whether the font
     /// changed (an interaction that changed nothing leaves no undo step and no journal entry).
     ///
-    /// A commit that changed the font, or failed, goes into the event log as its last previewed command.
+    /// A commit that changed the font, or failed, goes into the event log as its last previewed command. An open
+    /// dialog's interaction is committed by `dialog.confirm` alone.
     pub fn commit(&mut self) -> Result<bool> {
+        self.not_in_a_dialog()?;
+        self.commit_now()
+    }
+
+    /// [`Session::commit`], for the open dialog too.
+    pub(crate) fn commit_now(&mut self) -> Result<bool> {
         let last = self.interaction.as_ref().and_then(|it| it.last.as_ref()).map(|(id, _)| id.clone());
         let before: Vec<(u64, Arc<Font>)> = self.interaction.as_ref().map(|it| vec![(it.doc, it.before.clone())]).unwrap_or_default();
         let ending = self.interaction.as_ref().map(|it| (it.label.clone(), it.doc));
@@ -1472,8 +1561,17 @@ impl Session {
     }
 
     /// Ends the interaction and puts the snapshot back: the document's font is the very font it
-    /// was when the interaction began.
+    /// was when the interaction began. An open dialog closes with it, also one that runs its command on OK and so
+    /// holds no interaction.
     pub fn cancel(&mut self) -> Result<()> {
+        if self.forget_dialog() && self.interaction.is_none() {
+            return Ok(());
+        }
+        self.cancel_now()
+    }
+
+    /// Ends the interaction alone.
+    pub(crate) fn cancel_now(&mut self) -> Result<()> {
         let it = self.interaction.take().ok_or_else(|| EngineError::Interaction("no interaction is running".into()))?;
         self.events.interaction("cancelled", &it.label, it.doc, serde_json::Map::new());
         if let Some(doc) = self.position_of(it.doc).and_then(|i| self.docs.get_mut(i))
@@ -1500,8 +1598,8 @@ impl Session {
     }
 
     /// A summary of the session for agents and UIs: `document.inspect` on the control channel and MCP. A document's
-    /// `id` is the `document` its events carry; `interaction` is the running one (`Session::begin`), and `projects`
-    /// lists the open projects as `project.list` does.
+    /// `id` is the `document` its events carry; `interaction` is the running one (`Session::begin`), `dialog` the open
+    /// one ([`Session::dialog_state`]), and `projects` lists the open projects as `project.list` does.
     pub fn inspect(&self) -> Value {
         let docs: Vec<Value> = self
             .docs
@@ -1541,6 +1639,7 @@ impl Session {
             "documents": docs,
             "active": self.active,
             "interaction": interaction,
+            "dialog": self.dialog_state(),
             "projects": projects,
             "activeProject": self.active_project().map(|p| p.id),
         })

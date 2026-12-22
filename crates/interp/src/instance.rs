@@ -36,6 +36,9 @@
 //!   not export keeps the layer of its heaviest source, or its origin master's layer when its
 //!   sources cannot be read, with a note ([`instance_font_with_notes`]). Only the sources with a
 //!   weight at the location have to be compatible.
+//! - [`instance_font_with_stand_ins`] draws every glyph that cannot interpolate that way, whether
+//!   it exports or not, and lists it with its error, for a caller that then finds out whether the
+//!   glyph reaches the font it writes (Export, Keep and Remove Glyphs apply after interpolation).
 //! - Manual master weights apply to the masters a glyph has: the weights of masters it lacks go
 //!   to the others in proportion, so a sparse glyph keeps its size.
 //! - Nodes with higher-order interpolation curves follow them inside their span ([`crate::hoi`],
@@ -58,7 +61,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::param_names::{by_name, catalogue_name};
+use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
@@ -100,11 +103,17 @@ pub struct InterpOptions {
     /// Nodes follow their higher-order interpolation curves ([`crate::hoi`]); off, every node
     /// moves in a straight line and keeps the curves its layer had.
     pub hoi: bool,
+    /// The model is anchored at the font's origin even where that master cannot span the axes
+    /// ([`Designspace::for_static`] picks another one): a source of a variable font must come from
+    /// the variable font's own model.
+    pub keep_origin: bool,
+    /// Interpolated kerning is rounded to whole units, as fontmake rounds an instance's.
+    pub round_kerning: bool,
 }
 
 impl Default for InterpOptions {
     fn default() -> Self {
-        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true }
+        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true, keep_origin: false, round_kerning: true }
     }
 }
 
@@ -141,7 +150,7 @@ pub fn options_for(font: &Font, instance: usize) -> Result<InterpOptions, Interp
         }
         None => None,
     };
-    Ok(InterpOptions { extrapolate: true, model, weight_y, hoi: true })
+    Ok(InterpOptions { model, weight_y, ..InterpOptions::default() })
 }
 
 /// Whether static instance `instance` sets something only interpolation applies: manual master
@@ -185,10 +194,25 @@ fn clean(mut scalars: Vec<f64>) -> Vec<f64> {
 /// The layer of `sources`' glyph at `location`, interpolated; its id and master are the origin
 /// master's.
 pub fn interpolate_layer(font: &Font, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Result<Layer, InterpError> {
-    match regions::in_sub_space(font, sources, location)? {
-        Some((ds, sources, location)) => interpolate_layer_in(font, &ds, &sources, &location, options),
-        None => interpolate_layer_in(font, &Designspace::new(font)?, sources, location, options),
-    }
+    let (designspace, declared) = static_designspace(font, sources, location)?;
+    let layer = match regions::in_sub_space(font, sources, location)? {
+        Some((_, sources, location)) => interpolate_layer_in(font, &designspace, &sources, &location, options),
+        None => interpolate_layer_in(font, &designspace, sources, location, options),
+    }?;
+    Ok(match declared {
+        Some(origin) => as_master_layer(layer, &origin),
+        None => layer,
+    })
+}
+
+/// [`Designspace::for_static`] for the glyph of `sources` (in the axes of the whole font): a glyph
+/// without a source at the master it anchors the model at, but with one at the declared origin,
+/// interpolates from the declared origin.
+fn static_designspace(font: &Font, sources: &GlyphSources, location: &Location) -> Result<(Designspace, Option<String>), InterpError> {
+    let (anchored, declared) = Designspace::for_static(font, &location.0)?;
+    let drawn_at = |id: &str| sources.main.iter().any(|s| s.is_master && s.master == id);
+    let from_declared = declared.as_deref().is_some_and(drawn_at) && !anchored.origin().is_some_and(|m| drawn_at(&m.id));
+    if from_declared { Ok((Designspace::for_discrete(font, &location.0)?, None)) } else { Ok((anchored, declared)) }
 }
 
 /// [`interpolate_layer`] in `designspace` (`sources` and `location` are in its axes): a variable
@@ -222,9 +246,10 @@ pub fn interpolate_layer_in(
 /// weights sum to 1; a source alternate layers replace there, and an empty layer the
 /// interpolation skips, have no entry.
 pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Result<Vec<(String, f64)>, InterpError> {
-    let (designspace, sources, location) = match regions::in_sub_space(font, sources, location)? {
-        Some(cut) => cut,
-        None => (Designspace::new(font)?, sources.clone(), location.clone()),
+    let (designspace, _) = static_designspace(font, sources, location)?;
+    let (sources, location) = match regions::in_sub_space(font, sources, location)? {
+        Some((_, sources, location)) => (sources, location),
+        None => (sources.clone(), location.clone()),
     };
     let sources = &sources;
     let glyph = font.glyph(&sources.glyph).ok_or_else(|| InterpError::UnknownGlyph(sources.glyph.clone()))?;
@@ -233,12 +258,58 @@ pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, 
     Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
 }
 
+/// Where the glyphs of an instance interpolate: a designspace and the instance's place in it.
+struct Space<'f> {
+    designspace: Designspace,
+    location: Location,
+    at: At,
+    /// The glyphs Local Interpolation names, and their location.
+    local: Option<(HashSet<&'f str>, Location)>,
+}
+
+impl<'f> Space<'f> {
+    fn new(
+        font: &'f Font,
+        instance: usize,
+        inst: &'f glyphcraft_model::Instance,
+        designspace: Designspace,
+        options: &InterpOptions,
+    ) -> Result<Self, InterpError> {
+        let location = designspace.instance_location(font, instance)?;
+        let at = At { x: location.clone(), y: y_location(&designspace, &location, options) };
+        let local = local_interpolation(font, &designspace, inst, &location)?;
+        Ok(Self { designspace, location, at, local })
+    }
+
+    /// Where the glyph `name` is interpolated.
+    fn at(&self, name: &str) -> At {
+        match &self.local {
+            Some((names, local_at)) if names.contains(name) => {
+                At { x: local_at.clone(), y: local_at_y(&self.designspace, local_at, &self.location, &self.at) }
+            }
+            _ => self.at.clone(),
+        }
+    }
+}
+
 /// What one glyph of an instance came to.
 struct Built {
     /// `None`: the instance leaves it out.
     glyph: Option<Arc<Glyph>>,
     notes: Vec<String>,
     issues: stroke::Issues,
+    /// Why the glyph has a stand-in layer ([`StandIn`]).
+    failed: Option<InterpError>,
+}
+
+/// A glyph of an instance font that could not be interpolated: its drawing is a layer of one source
+/// ([`instance_font_with_stand_ins`]).
+#[derive(Debug, PartialEq)]
+pub struct StandIn {
+    /// The glyph of the instance font that holds the drawing: the name after a designspace's rules
+    /// swapped glyphs.
+    pub glyph: String,
+    pub error: InterpError,
 }
 
 /// `font` reduced to one master at the location of the instance at `instance` (an index into
@@ -250,26 +321,56 @@ pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> R
 /// [`instance_font`], with what the export report should say: that the instance was
 /// extrapolated, and each glyph that could not be interpolated.
 pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>), InterpError> {
+    build_instance(font, instance, options, true).map(|(font, notes, _)| (font, notes))
+}
+
+/// [`instance_font_with_notes`] where no glyph that cannot be interpolated fails the instance: an
+/// exporting one takes the layer a glyph that does not export takes, and each is listed, in glyph
+/// order, whatever its export flag. Such a drawing is wrong at the instance, so the caller refuses
+/// the instance when the font it writes needs one. Only a glyph that does not export has a note.
+/// A limit still fails the instance.
+pub fn instance_font_with_stand_ins(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
+    build_instance(font, instance, options, false)
+}
+
+/// The instance font; with `strict`, an exporting glyph that cannot be interpolated fails it, and
+/// without, every glyph that cannot be interpolated is listed.
+fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict: bool) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
-    let designspace = Designspace::for_discrete(font, &inst.location)?;
-    let origin_info = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
-    let origin = font.master(&origin_info.id).map_err(|_| InterpError::UnknownMaster(origin_info.id.clone()))?;
+    let (designspace, declared) =
+        if options.keep_origin { (Designspace::for_discrete(font, &inst.location)?, None) } else { Designspace::for_static(font, &inst.location)? };
+    let space = Space::new(font, instance, inst, designspace, options)?;
+    let Space { designspace, location, at, .. } = &space;
+    // `anchor` is the origin of the model; `origin` the declared one, which everything that does
+    // not interpolate comes from. They differ only where the declared one cannot span the axes.
+    let anchor = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
+    let origin_id = declared.as_deref().unwrap_or(&anchor.id);
+    let origin = font.master(origin_id).map_err(|_| InterpError::UnknownMaster(origin_id.to_string()))?;
     if font.glyphs.len() > MAX_GLYPHS {
         return Err(InterpError::LimitExceeded { what: "glyphs", limit: MAX_GLYPHS });
     }
-    let location = designspace.instance_location(font, instance)?;
+    // The declared origin's own, for the glyphs the anchor does not have.
+    let declared_space = match &declared {
+        Some(_) => Some(Space::new(font, instance, inst, Designspace::for_discrete(font, &inst.location)?, options)?),
+        None => None,
+    };
     let mut notes = Vec::new();
-    if beyond_masters(&designspace, &location) {
+    if beyond_masters(designspace, location) {
         if !options.extrapolate {
             return Err(InterpError::OutsideDesignspace { what: format!("instance `{label}`") });
         }
         notes.push(format!("instance `{label}` lies outside the masters and was extrapolated"));
     }
+    if declared.is_some() {
+        notes.push(format!(
+            "no variable font can start from the origin `{}`, so instance `{label}` is interpolated from `{}`",
+            origin.name, anchor.name
+        ));
+    }
     let manual: Option<HashMap<&str, f64>> = (inst.manual_interpolation && !inst.interpolation.is_empty())
         .then(|| inst.interpolation.iter().filter(|(_, w)| w.is_finite()).map(|(id, w)| (id.as_str(), *w)).collect());
     let mut cache = ModelCache::new();
-    let at = At { x: location.clone(), y: y_location(&designspace, &location, options) };
 
     // Master-bound values.
     let weights = match &manual {
@@ -278,54 +379,59 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             MasterWeights { y: w.clone(), x: w }
         }
         None => {
-            let x = master_weights_cached(&designspace, &at.x, options, &mut cache)?;
+            let x = master_weights_cached(designspace, &at.x, options, &mut cache)?;
             let y = match &at.y {
-                Some(y) => master_weights_cached(&designspace, y, options, &mut cache)?,
+                Some(y) => master_weights_cached(designspace, y, options, &mut cache)?,
                 None => x.clone(),
             };
             MasterWeights { x, y }
         }
     };
-    let master = interpolate_master(font, origin, &weights, &inst.location, &mut notes)?;
+    let master = interpolate_master(font, origin, &weights, &inst.location, Some(inst), &mut notes)?;
 
     // Glyphs.
-    let local = local_interpolation(font, &designspace, inst, &location)?;
     let build = |cache: &mut ModelCache, _: usize, g: &Arc<Glyph>| -> Result<Built, InterpError> {
         let mut notes = Vec::new();
         let mut out = Glyph::clone(g);
-        let sources = match GlyphSources::of(font, &designspace, &g.name) {
+        let must_interpolate = strict && g.export;
+        let mut failed = None;
+        let space = declared_space.as_ref().filter(|_| g.layer(&anchor.id).is_none()).unwrap_or(&space);
+        let designspace = &space.designspace;
+        let sources = match GlyphSources::of(font, designspace, &g.name) {
             Ok(sources) => sources,
-            Err(e) if !g.export && !matches!(e, InterpError::LimitExceeded { .. }) => {
-                let Some(layer) = g.layer(&origin.id) else {
-                    notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-                    return Ok(Built { glyph: None, notes, issues: stroke::Issues::default() });
-                };
-                notes.push(format!(
-                    "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
-                    g.name
-                ));
-                out.layers = vec![as_master_layer(layer.clone(), &origin.id)];
-                return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default() });
+            Err(e) if !must_interpolate && !matches!(e, InterpError::LimitExceeded { .. }) => {
+                let layer = g.layer(&origin.id).cloned();
+                if !g.export {
+                    notes.push(match &layer {
+                        Some(_) => format!(
+                            "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
+                            g.name
+                        ),
+                        None => format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name),
+                    });
+                }
+                // A listed glyph stays in the font, where the export lists can still name it.
+                let layer = layer.or_else(|| (!strict).then(|| Layer::new(&origin.id, 0.0)));
+                let glyph = layer.map(|layer| {
+                    out.layers = vec![as_master_layer(layer, &origin.id)];
+                    Arc::new(out)
+                });
+                return Ok(Built { glyph, notes, issues: stroke::Issues::default(), failed: (!strict).then_some(e) });
             }
             Err(e) => return Err(e),
         };
         if sources.main.is_empty() {
             out.layers = g.layers.iter().filter(|l| l.master == origin.id && l.is_master_layer()).cloned().collect();
-            return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default() });
+            return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default(), failed: None });
         }
-        // As fontmake's instancer: the origin master's glyphs make the instance.
-        if !sources.main.iter().any(|s| s.is_master && s.master == origin.id) {
+        // As fontmake's instancer: the declared origin's glyphs make the instance.
+        if g.layer(&origin.id).is_none() {
             notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-            return Ok(Built { glyph: None, notes, issues: stroke::Issues::default() });
+            return Ok(Built { glyph: None, notes, issues: stroke::Issues::default(), failed: None });
         }
-        let at = match &local {
-            Some((names, local_at)) if names.contains(g.name.as_str()) => {
-                At { x: local_at.clone(), y: local_at_y(&designspace, local_at, &location, &at) }
-            }
-            _ => at.clone(),
-        };
+        let at = space.at(&g.name);
         let mut issues = stroke::Issues::default();
-        let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, cache).and_then(|(layers, locations, w)| {
+        let layer = match glyph_inputs(designspace, g, &sources, &at, manual.as_ref(), options, cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
             let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
@@ -339,29 +445,41 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             if let Some(layer) = combined.as_mut()
                 && options.hoi
             {
-                apply_hoi(&designspace, &layers, &locations, &w, layer)?;
+                apply_hoi(designspace, &layers, &locations, &w, layer)?;
             }
             Ok((combined, layers.get(heaviest).map(|l| Layer::clone(l))))
         }) {
             Ok((Some(layer), _)) => layer,
             Ok((None, fallback)) => {
-                if g.export {
+                if must_interpolate {
                     return Err(incompatible(font, &sources));
                 }
-                notes.push(format!("glyph `{}` does not export and its layers are not compatible; the instance takes its nearest layer", g.name));
+                if !strict {
+                    failed = Some(incompatible(font, &sources));
+                }
+                if !g.export {
+                    notes.push(format!("glyph `{}` does not export and its layers are not compatible; the instance takes its nearest layer", g.name));
+                }
                 fallback.ok_or_else(|| incompatible(font, &sources))?
             }
-            Err(e) if !g.export && !matches!(e, InterpError::LimitExceeded { .. }) => {
-                notes.push(format!("glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its first layer", g.name));
-                match sources.main.first().and_then(|s| g.layers.iter().find(|l| l.id == s.layer_id)) {
-                    Some(l) => l.clone(),
-                    None => return Ok(Built { glyph: None, notes, issues }),
+            Err(e) if !must_interpolate && !matches!(e, InterpError::LimitExceeded { .. }) => {
+                let first = sources.main.first().and_then(|s| g.layers.iter().find(|l| l.id == s.layer_id)).cloned();
+                if !g.export {
+                    notes.push(format!("glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its first layer", g.name));
+                }
+                match first {
+                    Some(layer) => {
+                        failed = (!strict).then_some(e);
+                        layer
+                    }
+                    None if g.export => return Err(e),
+                    None => return Ok(Built { glyph: None, notes, issues, failed: (!strict).then_some(e) }),
                 }
             }
             Err(e) => return Err(e),
         };
         out.layers = vec![as_master_layer(layer, &origin.id)];
-        Ok(Built { glyph: Some(Arc::new(out)), notes, issues })
+        Ok(Built { glyph: Some(Arc::new(out)), notes, issues, failed })
     };
     // Each glyph on its own, then what they made and noted in glyph order.
     let all: &[Arc<Glyph>] = &font.glyphs;
@@ -373,6 +491,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
         }
     })?;
     let mut glyphs = Vec::with_capacity(built.len());
+    let mut stand_ins = Vec::new();
     // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
     let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
     for (g, mut made) in all.iter().zip(built) {
@@ -383,6 +502,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             }
         }
         glyphs.extend(made.glyph);
+        stand_ins.extend(made.failed.map(|error| StandIn { glyph: g.name.clone(), error }));
     }
     for (names, what) in [
         (
@@ -416,6 +536,11 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
                 .push(format!("the designspace rule that substitutes `{new}` for `{old}` names a glyph the instance does not have and was left out"));
         }
         renamed = swapped.renamed;
+        for s in &mut stand_ins {
+            if let Some(holder) = renamed.get(&s.glyph) {
+                s.glyph.clone_from(holder);
+            }
+        }
     }
 
     let mut out = font.clone();
@@ -423,37 +548,46 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     if glyphcraft_model::is_ufo_family(font.source.format) {
         ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
     }
-    let mut kerning = interpolate_kerning(font, &weights.x, &origin.id)?;
+    let mut kerning = interpolate_kerning(font, &weights.x, &origin.id, options.round_kerning)?;
     // As fontmake's instancer: a source that states classes gives them to the instance on it.
     if let Some(categories) = source_categories(font, &inst.location) {
-        take_categories(categories, origin, &mut glyphs, &mut master);
+        // The glyphs hold the classes of the font's own origin.
+        let read_from = glyphcraft_model::axes::origin(font).unwrap_or(origin);
+        take_categories(categories, read_from, &mut glyphs, &mut master);
     }
     // The pairs are interpolated under the names the masters kern; the swaps then rename them.
     crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
     out.kerning = Arc::new(kerning);
-    // An instance compiles the default source's feature code, as fontmake's instancer keeps it.
-    master.extra.remove(glyphcraft_model::Family::Ufo, glyphcraft_model::feature_text::UFO_FEATURES);
+    // The master keeps the feature file of the origin, as fontmake's instancer takes the default
+    // source's. It has one of its own where the instance's part of the discrete axes has another
+    // default source than the font.
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
-    Ok((out, notes))
+    Ok((out, notes, stand_ins))
 }
 
 /// The `public.openTypeCategories` of the source a static instance at the design `location` takes
 /// in place of the default source's (ufo2ft's instantiator, 3.11; MIT License): the map of the
-/// master at that location, when that is not the origin and its map says something else. `None`
-/// otherwise, and for a font that is not of the UFO family.
+/// master at that location, else of the default source of the location's part of the discrete
+/// axes, when that is not the font's origin and its map says something else. `None` otherwise,
+/// and for a font that is not of the UFO family.
 pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dict> {
     if !glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
     }
-    let at = font.master_at(location)?;
+    let at = match font.master_at(location) {
+        Some(master) => master,
+        None if regions::has_discrete_axes(font) => font.master(&Designspace::for_discrete(font, location).ok()?.origin()?.id).ok()?,
+        None => return None,
+    };
     let map = ufo_classes::kept_map(&at.extra).filter(|m| !m.is_empty())?;
     let designspace = Designspace::new(font).ok()?;
     let origin = font.master(&designspace.origin()?.id).ok()?;
     (at.id != origin.id && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
 }
 
-/// Gives the instance's glyphs and its one master (a copy of `origin`) the class map of a source.
+/// Gives the instance's glyphs and its one master the class map of a source. `origin` is the master
+/// whose classes the glyphs hold.
 /// A glyph whose stored class is not what the origin's map says was classed since the file was
 /// read, and keeps it.
 fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>], master: &mut Master) {
@@ -479,9 +613,10 @@ fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>]
 /// parameters interpolated as an instance there would have them ([`instance_font_with_notes`]).
 /// The second value lists what was kept from the origin because the masters differ (zone counts).
 pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Result<(Master, Vec<String>), InterpError> {
-    let designspace = Designspace::for_discrete(font, location)?;
-    let origin_info = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
-    let origin = font.master(&origin_info.id).map_err(|_| InterpError::UnknownMaster(origin_info.id.clone()))?;
+    let (designspace, declared) = Designspace::for_static(font, location)?;
+    let anchor = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
+    let origin_id = declared.as_deref().unwrap_or(&anchor.id);
+    let origin = font.master(origin_id).map_err(|_| InterpError::UnknownMaster(origin_id.to_string()))?;
     let x_at = designspace.location_from_design(location)?;
     let at = At { y: y_location(&designspace, &x_at, options), x: x_at };
     let mut cache = ModelCache::new();
@@ -491,7 +626,7 @@ pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Resu
         None => x.clone(),
     };
     let mut notes = Vec::new();
-    let master = interpolate_master(font, origin, &MasterWeights { x, y }, location, &mut notes)?;
+    let master = interpolate_master(font, origin, &MasterWeights { x, y }, location, None, &mut notes)?;
     Ok((master, notes))
 }
 
@@ -1286,12 +1421,13 @@ fn weighted(weights: &[(String, f64)], mut value: impl FnMut(&str) -> Option<f64
 /// The instance font's master: the origin master with every value that is a number on each
 /// weighted master interpolated, at the instance's location. Alignment zones and Family
 /// Alignment Zones whose number differs between the weighted masters stay the origin master's,
-/// with a note in `notes`.
+/// with a note in `notes`. `inst`: the instance at `location`, when there is one.
 fn interpolate_master(
     font: &Font,
     origin: &Master,
     weights: &MasterWeights,
     location: &[f64],
+    inst: Option<&glyphcraft_model::Instance>,
     notes: &mut Vec<String>,
 ) -> Result<Master, InterpError> {
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
@@ -1353,9 +1489,11 @@ fn interpolate_master(
         }
     }
     out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
+    out.params.remove(STYLE_FLAGS);
     interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
-    // carries the instance's user location, read through the whole font's map.
+    // carries the instance's user location, read through the whole font's map (its own where the
+    // map leaves the instance out).
     if crate::params::axis_location(&origin.params)?.is_some() {
         let entries: Vec<crate::params::AxisLocationEntry> = font
             .axes
@@ -1363,7 +1501,10 @@ fn interpolate_master(
             .enumerate()
             .map(|(i, a)| crate::params::AxisLocationEntry {
                 axis: a.name.clone(),
-                location: glyphcraft_model::axes::mapping(font, i).to_user(glyphcraft_model::axes::design_value(location, i)),
+                location: match inst {
+                    Some(inst) => glyphcraft_model::axes::instance_axis_value(font, i, inst),
+                    None => glyphcraft_model::axes::mapping(font, i).to_user(glyphcraft_model::axes::design_value(location, i)),
+                },
             })
             .collect();
         out.params = crate::params::set_axis_location(&out.params, &entries)?;
@@ -1380,12 +1521,17 @@ const MAX_FAMILY_ZONES: usize = 64;
 
 /// A zone of a zone list: its position and size.
 fn zone_numbers(v: &Value) -> Option<(f64, f64)> {
+    // The reference's format writes a number below zero as text inside a parameter.
+    let number = |v: &Value| match v {
+        Value::String(s) => s.as_str().trim().parse::<f64>().ok(),
+        v => v.as_num().map(|n| n.as_f64()),
+    };
     let (p, s) = match v {
         Value::Array(a) => match a.items.as_slice() {
-            [p, s] => (p.as_num()?.as_f64(), s.as_num()?.as_f64()),
+            [p, s] => (number(p)?, number(s)?),
             _ => return None,
         },
-        Value::Dict(d) => (d.get("pos").or_else(|| d.get("position"))?.as_num()?.as_f64(), d.get("size")?.as_num()?.as_f64()),
+        Value::Dict(d) => (number(d.get("pos").or_else(|| d.get("position"))?)?, number(d.get("size")?)?),
         Value::String(t) => {
             let inner = t.as_str().trim().strip_prefix('{')?.strip_suffix('}')?;
             let (p, s) = inner.split_once(',')?;
@@ -1699,8 +1845,9 @@ pub(crate) fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
 /// math: the pair itself, then the second side's group, the first side's group, and both groups;
 /// otherwise zero. The order is the compiled kern lookup's (`compile.kernValueLookup`); fontMath
 /// tries the first side's group before the second. A kerning context a master lacks counts as
-/// zero there.
-fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> Result<Kerning, InterpError> {
+/// zero there. With `round`, the values are rounded half up.
+fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, round: bool) -> Result<Kerning, InterpError> {
+    let stored = |v: f64| if round { ot_round(v) } else { v };
     let weighted_masters: Vec<(&str, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).map(|(id, w)| (id.as_str(), *w)).collect();
     let table = |t: &KernTable, direction: PairDirection| -> Result<KernTable, InterpError> {
         if t.0.is_empty() {
@@ -1761,7 +1908,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
             if sum == 0.0 && !exception {
                 continue;
             }
-            let sum = ot_round(sum);
+            let sum = stored(sum);
             let i = *index.entry(first.clone()).or_insert_with(|| {
                 firsts.push(KernFirst { first: first.clone(), seconds: Vec::new() });
                 firsts.len() - 1
@@ -1781,7 +1928,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
             // A context no weighted master kerns is not in the instance.
             weighted_masters.iter().find_map(|(id, _)| value(id))?;
             let v = weighted(weights, |id| Some(value(id).unwrap_or(0.0)))?;
-            Some(KernContext { values: vec![(target.to_string(), ot_round(v))], ..c.clone() })
+            Some(KernContext { values: vec![(target.to_string(), stored(v))], ..c.clone() })
         })
         .collect();
     Ok(Kerning {
@@ -1890,10 +2037,93 @@ mod tests {
         font_with(&[("Weight", "wght")], vec![thin, bold], instances, glyphs)
     }
 
+    /// Thin Narrow (200, 60), Thin (200, 100) and Black (900, 100), where only Thin can start a
+    /// variable font, in the order of `ids`, with an instance at (650, 60).
+    fn minimal(ids: &[&str]) -> Font {
+        let at = |id: &str| match id {
+            "narrow" => ("Thin Narrow", [200.0, 60.0]),
+            "thin" => ("Thin", [200.0, 100.0]),
+            "black" => ("Black", [900.0, 100.0]),
+            _ => ("Black Narrow", [900.0, 60.0]),
+        };
+        let width = |id: &str| match id {
+            "narrow" => 60.0,
+            "thin" => 100.0,
+            "black" => 300.0,
+            _ => 170.0,
+        };
+        let masters = ids.iter().map(|id| master(id, at(id).0, &at(id).1)).collect();
+        let n = glyph("n", ids.iter().map(|id| layer(id, id, vec![rect(width(id))])).collect());
+        let narrow = Instance { name: "Narrow".into(), location: vec![650.0, 60.0], ..Instance::default() };
+        font_with(&[("Weight", "wght"), ("Width", "wdth")], masters, vec![narrow], vec![n])
+    }
+
+    #[test]
+    fn static_instances_start_from_a_master_that_spans_the_axes() {
+        let options = InterpOptions::default();
+        let (thin_first, notes) = instance_font_with_notes(&minimal(&["thin", "narrow", "black"]), 0, &options).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        let font = minimal(&["black", "narrow", "thin"]);
+        let (black_first, notes) = instance_font_with_notes(&font, 0, &options).unwrap();
+        assert_eq!(rect_width(&black_first, "n"), rect_width(&thin_first, "n"));
+        assert!(notes.iter().any(|n| n.contains("origin `Black`") && n.contains("from `Thin`")), "{notes:?}");
+        // What does not interpolate still comes from the declared origin.
+        assert_eq!(black_first.masters[0].id, "black");
+        assert_eq!(black_first.glyph("n").unwrap().layers[0].id, "black");
+
+        let sources = GlyphSources::of(&font, &Designspace::new(&font).unwrap(), "n").unwrap();
+        let single = interpolate_layer(&font, &sources, &Location(vec![650.0, 60.0]), &options).unwrap();
+        assert_eq!(single.id, "black");
+        let Some(Shape::Path(path)) = single.shapes.first() else { panic!("no path") };
+        let right = path.nodes.iter().map(|n| n.x).fold(f64::MIN, f64::max);
+        // Thin, 450 of 700 towards Black in weight, all the way to Thin Narrow in width.
+        assert!((right - (60.0 + 200.0 * 450.0 / 700.0)).abs() < 1.0, "{right}");
+    }
+
+    #[test]
+    fn the_declared_origins_glyphs_make_an_instance_that_starts_from_another_master() {
+        let options = InterpOptions::default();
+        let mut font = minimal(&["black", "narrow", "thin"]);
+        let drawn = |name: &str, at: &[(&str, f64)]| glyph(name, at.iter().map(|(id, w)| layer(id, id, vec![rect(*w)])).collect());
+        // Black declares the origin and Thin anchors the model. Thin lacks `h`, Black lacks `s`.
+        font.glyphs.push(drawn("h", &[("black", 300.0), ("narrow", 60.0)]));
+        font.glyphs.push(drawn("s", &[("narrow", 60.0), ("thin", 100.0)]));
+        let (out, notes) = instance_font_with_notes(&font, 0, &options).unwrap();
+        assert!(out.glyph("s").is_none(), "as fontmake's instancer leaves it out");
+        assert!(notes.iter().any(|n| n.contains("`s`")) && !notes.iter().any(|n| n.contains("`h`")), "{notes:?}");
+        // As the model of Black and Thin Narrow has it, from Black.
+        let from_black = Designspace::new(&font).unwrap();
+        let sources = GlyphSources::of(&font, &from_black, "h").unwrap();
+        let expected = interpolate_layer_in(&font, &from_black, &sources, &Location(vec![650.0, 60.0]), &options).unwrap();
+        assert_eq!(out.glyph("h").unwrap().layers[0].shapes, expected.shapes);
+        let single = interpolate_layer(&font, &sources, &Location(vec![650.0, 60.0]), &options).unwrap();
+        assert_eq!((single.id.as_str(), &single.shapes), ("black", &expected.shapes));
+        // `n`, which Thin has, still starts from Thin.
+        let n = rect_width(&out, "n");
+        assert!((n - (60.0 + 200.0 * 450.0 / 700.0)).abs() < 1.0, "{n}");
+    }
+
+    #[test]
+    fn an_origin_that_spans_the_axes_or_has_no_replacement_stays() {
+        let options = InterpOptions::default();
+        // With the fourth corner Black, first in the list, has a neighbour on both axes.
+        let grid = minimal(&["black", "narrow", "thin", "blacknarrow"]);
+        let (_, declared) = Designspace::for_static(&grid, &[650.0, 60.0]).unwrap();
+        assert_eq!(declared, None);
+        // Two masters apart on both axes: neither can start a variable font.
+        let diagonal = minimal(&["black", "narrow"]);
+        let (ds, declared) = Designspace::for_static(&diagonal, &[650.0, 60.0]).unwrap();
+        assert_eq!((ds.origin().unwrap().id.as_str(), declared), ("black", None));
+        let (_, notes) = instance_font_with_notes(&diagonal, 0, &options).unwrap();
+        assert!(!notes.iter().any(|n| n.contains("variable font")), "{notes:?}");
+    }
+
     #[test]
     fn instances_between_and_beyond_two_masters() {
         let mut font = two(&[400.0, 1000.0], Vec::new());
         Arc::make_mut(&mut font.kerning).ltr = KernTable::new(vec![kern("thin", &[("n", "n", -100.0)]), kern("black", &[("n", "n", -200.0)])]);
+        let context = KernContext { context: "n n n".into(), values: vec![("thin".into(), -100.0), ("black".into(), -200.0)] };
+        Arc::make_mut(&mut font.kerning).context.push(context);
         let (regular, notes) = instance_font_with_notes(&font, 0, &InterpOptions::default()).unwrap();
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(regular.masters.len(), 1);
@@ -1903,6 +2133,10 @@ mod tests {
         assert_eq!(regular.glyph("n").unwrap().layers[0].width, 575.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].id, "thin", "the origin master's layer");
         assert_eq!(regular.kerning.ltr.get("thin", "n", "n"), Some(-137.0), "rounded half up");
+        assert_eq!(regular.kerning.context[0].values, [("thin".to_string(), -137.0)]);
+        let exact = instance_font(&font, 0, &InterpOptions { round_kerning: false, ..InterpOptions::default() }).unwrap();
+        assert_eq!(exact.kerning.ltr.get("thin", "n", "n"), Some(-137.5));
+        assert_eq!(exact.kerning.context[0].values, [("thin".to_string(), -137.5)]);
         assert!(regular.resolve(&glyphcraft_model::Target::Instance(0)).is_ok(), "the instance resolves at its master");
 
         let (black, notes) = instance_font_with_notes(&font, 1, &InterpOptions::default()).unwrap();
@@ -2251,6 +2485,26 @@ mod tests {
         assert!(matches!(&refused, Err(InterpError::Incompatible { glyph, .. }) if glyph == "odd"), "{refused:?}");
     }
 
+    /// A glyph that cannot interpolate gets its nearest layer and is listed with its error, whether
+    /// it exports or not; only one that does not export has a note, and the rest interpolate.
+    #[test]
+    fn stand_ins_are_listed_and_the_other_glyphs_interpolate() {
+        let odd = |name: &str| glyph(name, vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0), rect(10.0)])]);
+        let mut hidden = odd("hidden");
+        hidden.export = false;
+        let font = two(&[800.0], vec![odd("odd"), hidden]);
+        let (out, notes, stand_ins) = instance_font_with_stand_ins(&font, 0, &InterpOptions::default()).unwrap();
+        let names: Vec<&str> = stand_ins.iter().map(|s| s.glyph.as_str()).collect();
+        assert_eq!(names, ["odd", "hidden"], "{stand_ins:?}");
+        for s in &stand_ins {
+            assert!(matches!(&s.error, InterpError::Incompatible { glyph, .. } if *glyph == s.glyph), "{stand_ins:?}");
+            assert_eq!(out.glyph(&s.glyph).unwrap().layers[0].shapes.len(), 2, "Black is the nearest");
+        }
+        assert!(notes.iter().any(|n| n.contains("`hidden`")) && !notes.iter().any(|n| n.contains("`odd`")), "{notes:?}");
+        let width = rect_width(&out, "n");
+        assert!(width > 100.0 && width < 300.0, "n is interpolated: {width}");
+    }
+
     /// A 700-high rectangle `right` wide whose bottom right node has `curve` on the weight axis.
     fn curved(right: f64, curve: Option<HoiCurve>) -> Shape {
         let mut nodes = vec![
@@ -2418,6 +2672,30 @@ mod tests {
             Value::Dict(d)
         };
         Value::Array(Array { items: zones.iter().map(dict).collect(), ..Default::default() })
+    }
+
+    /// The forms glyphsLib's `test_family_alignment_zones` and `_from_file` read
+    /// (tests/builder/custom_params_test.py at a8ceb23, Apache-2.0).
+    #[test]
+    fn a_zone_is_read_in_every_form_a_file_writes_it() {
+        let cases = [
+            ("a text pair", "(\"{709, 15}\")", Some((709.0, 15.0))),
+            ("a dictionary", "({pos = 709; size = 15;})", Some((709.0, 15.0))),
+            ("numbers below zero as text", "({pos = \"-216\"; size = \"-14\";})", Some((-216.0, -14.0))),
+            ("a named zone", "({name = \"Marks bottom\"; position = 893; size = \"-10\";})", Some((893.0, -10.0))),
+            ("a list", "((709, \"-15\"))", Some((709.0, -15.0))),
+            ("no size", "({pos = 709;})", None),
+            ("no number", "({pos = top; size = 15;})", None),
+        ];
+        let mut wrong = Vec::new();
+        for (case, text, want) in cases {
+            let value = glyphcraft_model::plist::openstep::parse(text).unwrap().root;
+            let got = zone_numbers(&value.as_array().unwrap().items[0]);
+            if got != want {
+                wrong.push(format!("{case}: {got:?}, expected {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]

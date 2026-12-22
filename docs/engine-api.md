@@ -16,9 +16,10 @@ modules, macros), the event log and the running interaction.
 | `execute(id, &params) -> Result<Value>` | runs a command by id with JSON parameters and returns its JSON result. A command that fails leaves the session exactly as it was. Commands that change a font are journaled and make one undo step; top-level commands that are not read-only queries go into the event log |
 | `query(id, &params) -> Result<Value>` | runs a read-only command without journal or event; refuses a command that changes the document. For views that read state every frame |
 | `begin(label)`, `preview(id, &params)`, `commit() -> Result<bool>`, `cancel()` | one interaction: a drag or a dialog with a live preview (see below) |
+| `dialog_state() -> Option<Value>` | the open dialog, `{session, id, title, document}` (see Dialogs below) |
 | `interaction()`, `interaction_start()` | the running interaction's label, and the font it began from |
 | `events(since) -> EventPage`, `clear_events()`, `record_error(text)`, `record_host_event(kind, data)` | the event log (see below) |
-| `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction and the open projects. `document.inspect` on the wire |
+| `inspect() -> Value` | the open documents: index, id, active, title, path, modified, revision, family name, glyph count, masters, the newest 100 undo and redo labels with their full counts, whether undo and redo are possible, view-only, format and collection face; also the running interaction, the open dialog and the open projects. `document.inspect` on the wire |
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
 | `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
 | `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |
@@ -56,12 +57,31 @@ A drag or a dialog with a live preview is one interaction:
    command.
 2. `preview(id, &params)` runs an editing command on the snapshot, replacing the previous preview, without
    history or journal. A preview that fails keeps the previous one. Undo, redo and commands that open, close or
-   switch documents cannot be previewed. While an interaction runs, `execute` refuses other editing commands;
+   switch documents, write files or change the settings or the view cannot be previewed. While an interaction runs, `execute` refuses other editing commands;
    queries still run and see the previewed font.
 3. `commit()` keeps the last preview as one undo step and one journal entry and returns whether the font changed
    (no change: no undo step). `cancel()` puts the snapshot back: the document's font is the same `Arc` as before.
 
 The interaction's document must stay the active one; closing it ends the interaction.
+
+### Dialogs
+
+A UI shows a command's dialog in one of two ways:
+
+- **It keeps the dialog.** `dialog.describe` gives the fields and opening values, `dialog.check` checks values, and
+  `dialog.params` gives the command OK runs. They keep no state; previewing is the UI's, with the interaction calls
+  above.
+- **The engine keeps it.** `dialog.open` returns the same description with a `session` number and shows the first
+  preview. `dialog.set {session, key, value}` changes one field and previews; its reply has every field's value, the
+  errors and what the preview changes. `dialog.tab {session, index}` shows another tab. `dialog.confirm {session,
+  button?}` makes one undo step of the last preview, or runs the command of a `runOnOk` dialog, and returns the
+  question the result asks as `next`, already open. `dialog.cancel {session}` puts the very font back.
+
+One dialog is open at a time. It owns its interaction: `begin`, `preview` and `commit` are refused while it is open,
+and `cancel` closes it. An error never closes it and leaves the last good preview on screen. The dialog commands are
+run with `execute` on their own; as steps of `command.batch` or a macro they are refused. A `runOnOk` dialog holds no
+interaction, so other commands run while it is open; when its document closes the dialog closes too, and while
+another document is active it can only be cancelled. Code: `crates/engine/src/dialog/session.rs`.
 
 ## Noticing change
 
@@ -93,7 +113,9 @@ The session keeps the last 1,000 events in a ring (`crates/engine/src/events.rs`
 - `document`: a document was `opened`, `saved` or `closed`, or became the active one (`activated`).
 - `interaction`: `begun`, `previewed` (with `changes`; the previews of one drag replace each other in the ring),
   `committed` or `cancelled`.
-- `settings` (the keys changed) and `session` (extensions or glyph data changed).
+- `settings` (the keys changed) and `session` (extensions, glyph data, the edit view's switches or a document's Edit View tabs
+  changed; for `view`, `switches` has the changed ones with their state (or `instructor` or `hoiAxis` the new tool state), and for `tabs`, `document` and `tab` say whose
+  and which one shows).
 - `tool` and `selection`: recorded by a host with `Session::record_host_event`, as the headless tool driver does.
 - `error`: a failure that was not a command run.
 
@@ -122,8 +144,8 @@ frames. Long work stays on that thread and is cancelled from another one through
 `glyphcraft_engine::file_access` confines the files a request may reach: `AutomationRoots::new(read, write)` and
 `confine(Some(&roots), || ...)` put a read root and a write root in force on the calling thread. While they are,
 every command's declared file parameters are checked before it runs, the files a document links to are read only
-inside the read root, and commands that open files no parameter names (macros, recent documents, URLs) are
-refused. A UI acting for the person at the computer runs without roots; a host that forwards an agent's requests
+inside the read root, and commands that open files no parameter names (macros, recent documents, URLs, copies of
+unsaved work) are refused. A UI acting for the person at the computer runs without roots; a host that forwards an agent's requests
 puts them in force around each one. Details: the module's documentation and `docs/mcp.md` § Confining file
 access.
 
@@ -139,6 +161,8 @@ code. The ones a menu or the canvas needs:
 | The Info box | `selection.describe`, `selection.getInfo`, `hint.describeSelection` |
 | The Layers palette | `layers.rows`, `layers.list` |
 | Font View cells and lists | `glyphs.cellMarks`, `fontView.queryGlyphs` |
+| Edit View tabs, with each tab's glyph, layer, master and previews | `tabs.list` |
+| View switches, Instructor state, HOI axis | `view.getDisplayOptions` |
 | Edit View text and kerning | `editView.getText`, `editView.kerningContext` |
 | The menu bar with shortcuts, Undo and Redo labels, recent files, document rows; with `window` the host's own rows and their check marks | `menus.bar {window?, switches?, platform?, ...}` |
 | The Script and Filter menus' rows | `menus.dynamicRows` |
@@ -153,8 +177,11 @@ with the queries it reads, the commands it runs and the events that should make 
 checks it against the registry and writes `docs/panels.md`. A test (`crates/engine/tests/engine/query_shapes.rs`)
 runs the panel queries and compares their replies with their params docs.
 
-Window and view state (Font View selection, open tabs, zoom, the selection in Edit View) stays in the host. The
-headless tool driver keeps its own copy for the `edit.*` methods (`crates/editing/src/driver.rs`).
+The session also keeps the edit state a second UI or an agent must see the same way
+([decision 0010](decisions/0010-hosting-the-engine.md)): each document's tabs with their text, master, shown layers
+and preview settings, the View menu's switches, and the state some tools and palettes read (`edit_tabs.rs`,
+`view_state.rs`). Camera, scroll, dock, palette placement, hover and selections stay in the host. The headless tool
+driver keeps its own selection for the `edit.*` methods (`crates/editing/src/driver.rs`).
 
 ## The same surface over a wire
 

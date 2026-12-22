@@ -85,6 +85,7 @@ mod lift;
 mod limits;
 mod output;
 mod overflow;
+mod overlap;
 mod provider;
 mod resolve;
 #[cfg(test)]
@@ -108,7 +109,7 @@ pub use glyphs::GlyphOrder;
 pub use lift::{AnonymousSpan, anonymous_block, glyph_range};
 pub use limits::{
     Limits, MAX_AXES, MAX_DELTAS, MAX_DIAGNOSTICS, MAX_FEATURE_VARIATIONS, MAX_GENERATED_LOOKUPS, MAX_GENERATED_RULES, MAX_GLYPHS, MAX_INCLUDE_DEPTH,
-    MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_PATH_BYTES, STACK_SIZE,
+    MAX_INCLUDE_FILES, MAX_LOCATIONS, MAX_NESTING_DEPTH, MAX_OVERLAID_CONDITIONS, MAX_PATH_BYTES, STACK_SIZE,
 };
 pub use output::{AnonymousBlock, Compiled, FeatureSummary, FirstPass, HeadValues, LayoutTable, MetricsValues, Os2Values, VmtxValues};
 pub use variations::{Axis, FeaVariations, Instance, Location};
@@ -139,7 +140,21 @@ pub struct CompileRequest<'a> {
     pub lookup_per_rule_type: bool,
     /// Records where each lookup came from ([`Compiled::lookup_debug`]), for the `Debg` table.
     pub debug_lookups: bool,
+    /// The feature blocks whose rules all apply wherever their conditions hold, as those behind the
+    /// reference app's `condition` statements do, though the code has them as `variation` blocks. Of
+    /// other `variation` blocks, the first that holds is the one a shaper applies.
+    pub overlaid: &'a [ConditionBlock],
     pub limits: Limits,
+}
+
+/// The condition sets of the `variation` blocks one feature block was made into, for
+/// [`CompileRequest::overlaid`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConditionBlock {
+    pub feature: Tag,
+    /// Each a list of `(axis tag, minimum, maximum)` in user coordinates. They are in order: the
+    /// first that holds has all the rules of the block that apply there.
+    pub regions: Vec<Vec<(Tag, f64, f64)>>,
 }
 
 impl<'a> CompileRequest<'a> {
@@ -155,6 +170,7 @@ impl<'a> CompileRequest<'a> {
             gpos: true,
             lookup_per_rule_type: false,
             debug_lookups: false,
+            overlaid: &[],
             limits: Limits::default(),
         }
     }

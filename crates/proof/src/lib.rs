@@ -23,8 +23,8 @@
 //! - `interp_report`: the illustrated interpolation report ([`write_interpolation_report`]), one
 //!   page per glyph with the compared layers and their halfway interpolation.
 //!
-//! [`select_glyphs`] turns a selection with ranges, exclusions and a sort order into the glyph
-//! names [`ProofOptions::glyphs`] takes; [`grid_size_for`] turns a glyphs-per-page count into a
+//! [`select_glyphs`] puts a selection in its sort order, as the glyph names
+//! [`ProofOptions::glyphs`] takes; [`grid_size_for`] turns a glyphs-per-page count into a
 //! glyph size.
 //!
 //! Limits: at most [`MAX_PAGES`] pages and [`MAX_SHEET_GLYPHS`] glyphs per sheet set; outline
@@ -48,7 +48,7 @@ mod vector;
 pub use interp_report::{InterpolationReport, MAX_REPORT_DRAWINGS, MAX_REPORT_PROBLEMS, ReportDrawing, ReportGlyph, write_interpolation_report};
 pub use layouts::{ELEMENTS, MAX_SET_FONTS, Metrics, SETTINGS, Setting, SettingValue};
 pub use page::grid_size_for;
-pub use select::{GlyphSort, Selection, known_glyphs, select_glyphs, select_glyphs_lenient};
+pub use select::{GlyphSort, Selection, known_glyphs, select_glyphs};
 pub use vector::{
     MAX_VECTOR_GLYPHS, MAX_VECTOR_MARKS, MAX_VECTOR_SEGMENTS, Mark, Segment, VECTOR_PAGE_SIDE, VectorArt, VectorFormat, VectorGlyph, VectorInk,
     VectorPage, write_vector,

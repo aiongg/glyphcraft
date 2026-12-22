@@ -42,7 +42,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve, ParamCurveExtrema, PathSeg, Point, Rect, Shape as _};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, KernGroups, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
+use glyphcraft_model::{Font, Glyph, KernGroups, KernWrite, MAX_COORDINATE, Master, MetricValue, glyph_props, metric};
 use glyphcraft_spacing::kerning::pairs::stored_pairs;
 use glyphcraft_spacing::kerning::{Direction, GroupSide, KernIndex, Position, Side, Step, Table, check_group_name, facing};
 use glyphcraft_spacing::profile::{self, Band, SideProfile};
@@ -310,14 +310,7 @@ impl Change {
 
 fn apply_changes(font: &mut Font, direction: Direction, changes: &[Change]) {
     let table = direction.table_mut(Arc::make_mut(&mut font.kerning));
-    for c in changes {
-        match c.value {
-            Some(v) => table.set(&c.master, &c.first, &c.second, v),
-            None => {
-                table.remove(&c.master, &c.first, &c.second);
-            }
-        }
-    }
+    table.apply(changes.iter().map(|c| KernWrite { master: &c.master, first: &c.first, second: &c.second, value: c.value }));
 }
 
 // ── Measuring ──────────────────────────────────────────────────────────────────────────────────
@@ -335,7 +328,7 @@ struct Outline {
 impl Outline {
     fn of(font: &Font, g: &Glyph, master: &str) -> std::result::Result<Outline, String> {
         let l = g.layers.iter().find(|l| l.id == master).ok_or("the glyph has no layer for this master")?;
-        let path = spacing::measure::measured_outline(font, l).map_err(|e| e.to_string())?;
+        let path = spacing::measure::glyph_measured_outline(font, g, l).map_err(|e| e.to_string())?;
         if path.elements().is_empty() {
             return Err("the layer is empty".into());
         }
@@ -1212,9 +1205,7 @@ fn vertical_from_horizontal(s: &mut Session, v: &Value) -> Result<Value> {
         let table = &mut Arc::make_mut(&mut font.kerning).vertical;
         for (id, pairs) in &created {
             table.0.retain(|e| e.master != *id);
-            for (top, bottom, value) in pairs {
-                table.set(id, top, bottom, *value);
-            }
+            table.apply(pairs.iter().map(|(top, bottom, value)| KernWrite { master: id, first: top, second: bottom, value: Some(*value) }));
         }
         Ok(())
     })?;

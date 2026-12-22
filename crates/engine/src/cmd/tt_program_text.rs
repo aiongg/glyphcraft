@@ -5,8 +5,8 @@
 //! `glyphcraft_hinting::tt_text`'s. The raw assembly of a glyph is `hint.tt.setAssembly`
 //! (`tt_assembly`), a different program form. Text that parses to no instruction removes the
 //! glyph's instructions; hints that are not TrueType instructions stay. Text that does not parse,
-//! fails the touched-state check, or holds a Delta for a layer outside the main master changes
-//! nothing and names the line.
+//! fails the touched-state check, or holds a Delta for a layer of a master that is not a hint
+//! master changes nothing and names the line.
 
 use glyphcraft_hinting::settings::main_master;
 use glyphcraft_hinting::tt_text::{TextEnv, format_program, parse_program};
@@ -15,7 +15,7 @@ use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
 use super::hint_tt::{Read, settings};
-use super::hint_tt_more::{column, main_master_only};
+use super::hint_tt_more::{column, hint_master_only};
 use super::{CommandSpec, cmd, has_doc};
 use crate::params::{Params, TargetKind, Targets};
 use crate::{Result, Session};
@@ -29,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set TrueType Hint Program",
             [],
             None,
-            "{glyph: name, master?: id (default the main master), program: string} replace the layer's TrueType instructions with the text program, one instruction per line: `Snap 0.3 zone \"x-height\"`, `Stem 0.3 0.5 stem \"Thin\" triple`, `Shift 0.3 0.5`, `Interpolate 0.3 0.5 0.4`, `Delta 0.3 \"Bold\" 12-14 up 16 down`; points are `path.node`, `path.node&path.node`, `lsb` or `rsb`; options `rounding up|down|none|gdiOnly|round`, `horizontal`; `;` starts a comment. Each instruction is checked against the points the ones before it touch. Text without an instruction removes them. Text that does not parse, or fails a check, changes nothing and names the line → {glyph, layer, instructions: count, program: the normalised text, changed: bool}",
+            "{glyph: name, master?: id (default the main master), program: string} replace the layer's TrueType instructions with the text program, one instruction per line: `Snap 0.3 zone \"x-height\"`, `Stem 0.3 0.5 stem \"Thin\" triple`, `Shift 0.3 0.5`, `Interpolate 0.3 0.5 0.4`, `Delta 0.3 \"Bold\" 12-14 up 16 down`; points are `path.node`, `path.node&path.node`, `lsb` or `rsb`; options `rounding up|down|none|gdiOnly|round`, `horizontal`; `;` starts a comment. Each instruction is checked against the points the ones before it touch, and a Delta needs a hint master (the main master, or with a discrete axis the one of each other value of it). Text without an instruction removes them. Text that does not parse, or fails a check, changes nothing and names the line → {glyph, layer, instructions: count, program: the normalised text, changed: bool}",
             has_doc,
             set_program_text
         )
@@ -85,7 +85,7 @@ fn set_program_text(s: &mut Session, v: &Value) -> Result<Value> {
     let env = TextEnv { layer, zones: &zones, stems: &stems, column: &column_of };
     let mut list = parse_program(text, &env).map_err(|e| p.bad(format!("`program`: {e}")))?;
     if list.iter().any(|t| matches!(t.kind, TtKind::Delta { .. })) {
-        main_master_only(&p, font, &r)?;
+        hint_master_only(&p, font, &r)?;
     }
     // An instruction that stays as it was keeps its stored value, so a round trip changes nothing.
     for (new, old) in list.iter_mut().zip(&r.list) {

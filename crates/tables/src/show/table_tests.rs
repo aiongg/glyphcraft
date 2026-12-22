@@ -351,3 +351,63 @@ fn cff2_font_dicts_and_private_dicts() {
         .0;
     fixture(b"CFF2", &cff2, &[("CFF2.topDict.CharStrings", "18", 5), ("CFF2.fdArray[0].privateDict.StdHW", "108", 40)]);
 }
+
+/// A `GSUB` with no scripts or features and one lookup of `kind` holding `subtable`.
+fn gsub_with(kind: u16, subtable: &[u8]) -> Vec<u8> {
+    let mut t = B::default().u16(&[1, 0, 10, 12, 14, 0, 0, 1, 4, kind, 0, 1, 8]).0;
+    t.extend_from_slice(subtable);
+    t
+}
+
+#[test]
+fn a_single_substitution_over_repeated_ranges_stops_at_the_limit() {
+    // Format 1, delta 1, over 65,535 coverage ranges of 65,536 glyphs each.
+    let mut st = B::default().u16(&[1, 6, 1, 2, 0xFFFF]);
+    for _ in 0..0xFFFF {
+        st = st.u16(&[0, 0xFFFF, 0]);
+    }
+    let tables = shown(b"GSUB", &gsub_with(1, &st.0));
+    assert!(tables[0].decoded && tables[0].truncated);
+    let first = find(&tables, "GSUB.lookupList.lookups[0].subtables[0].mapping").unwrap();
+    assert_eq!((first.children[0].name.as_str(), first.children[0].value.as_deref()), ("0", Some("1")));
+}
+
+#[test]
+fn a_long_ligature_shows_a_bounded_component_list() {
+    // One ligature of 2,000 components: coverage of glyph 1, one set, one ligature (glyph 2).
+    let mut st = B::default().u16(&[1, 8, 1, 14, 1, 1, 1, 1, 4, 2, 2_000]).0;
+    st.extend(B::default().u16(&vec![1; 1_999]).0);
+    let tables = shown(b"GSUB", &gsub_with(4, &st));
+    let ligature = find(&tables, "GSUB.lookupList.lookups[0].subtables[0].ligatureSets.1[0]").unwrap();
+    let text = ligature.value.clone().unwrap();
+    assert!(text.ends_with(" … → 2"), "{text}");
+    assert_eq!(text.split(' ').filter(|p| *p == "1").count(), MAX_LIST_ITEMS + 1);
+}
+
+#[test]
+fn one_broken_private_dict_named_by_every_font_dict_stops_at_the_limit() {
+    // 2,000 Font DICTs naming 200,000 bytes of operands that no operator follows.
+    const FONTS: u16 = 2_000;
+    let (size, private) = (200_000_u32, 26_023_u32);
+    let mut cff2 = B::default().u8(&[2, 0, 5]).u16(&[7]).u8(&[29]).u32(&[16]).u8(&[12, 36]).u32(&[0]).u32(&[u32::from(FONTS)]).u8(&[2]);
+    for i in 0..=FONTS {
+        cff2 = cff2.u16(&[1 + 11 * i]);
+    }
+    for _ in 0..FONTS {
+        cff2 = cff2.u8(&[29]).u32(&[size]).u8(&[29]).u32(&[private]).u8(&[18]);
+    }
+    assert_eq!(cff2.0.len(), private as usize);
+    let mut data = cff2.0;
+    data.resize(data.len() + size as usize, 139);
+    assert!(shown(b"CFF2", &data)[0].truncated);
+}
+
+/// The 16-bit length of a subtable with 10,921 pairs is 4: the next one lies after the pairs.
+#[test]
+fn a_kern_subtable_after_one_with_a_wrapped_length_is_found() {
+    let mut kern = B::default().u16(&[0, 2, 0, 4, 1, 10_921, 0, 0, 0]).0;
+    let at = kern.len() + 10_921 * 6 + 6;
+    kern.resize(at - 6, 0);
+    kern.extend(B::default().u16(&[0, 20, 1, 1, 6, 0, 0, 1, 2]).i16(&[5]).0);
+    check(b"kern", &kern, &[("kern.subtables[1].nPairs", "1", at)]);
+}

@@ -25,18 +25,12 @@ use glyphcraft_tables::subset::{RandomShare, SubsetOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, OutputRequest};
+use super::glyph_selector::{Roster, Rules, pick};
 use crate::params::Params;
 use crate::{EngineError, Result};
 
 #[path = "subset_source_fea.rs"]
 mod fea;
-
-/// Most items `keep.excludeGlyphs` may hold.
-const MAX_SELECTOR_ITEMS: usize = 1_000_000;
-
-/// Most glyphs the ranges and `*` items of `keep.excludeGlyphs` may name in all, so that a
-/// repeated range does not repeat the work without end.
-const MAX_SELECTOR_GLYPHS: usize = 4_000_000;
 
 /// Parameters that choose glyphs of a compiled font only; given (or switched on) for a source
 /// they are refused.
@@ -53,6 +47,7 @@ pub(super) struct Selection<'a> {
 /// Subsets the source at `input` and writes it in its own format.
 pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &Selection<'_>) -> Result<Value> {
     use crate::io::SaveFormat;
+    crate::cmd::stamp::Stamp::refuse(p, "a source")?;
     for key in COMPILED_ONLY {
         match p.get(key) {
             None | Some(Value::Bool(false)) => {}
@@ -190,8 +185,8 @@ fn choose(p: &Params<'_>, font: &Font, sel: &Selection<'_>) -> Result<Chosen> {
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(p.bad("`keep.exportFlags` must be true or false")),
     };
-    let exclude = match sel.keep.and_then(|k| k.get("excludeGlyphs")).filter(|v| !v.is_null()) {
-        Some(v) => excluded(p, v, font, &by_name, &cmap)?,
+    let exclude = match sel.keep {
+        Some(keep) => excluded(p, keep, font, &by_name)?,
         None => BTreeSet::new(),
     };
     if export_flags || !exclude.is_empty() || sel.goadb.is_some() || sel.random.is_some() {
@@ -221,71 +216,12 @@ fn choose(p: &Params<'_>, font: &Font, sel: &Selection<'_>) -> Result<Chosen> {
     Ok(Chosen { kept, missing_glyphs, missing_unicodes })
 }
 
-/// `keep.excludeGlyphs` on a source: glyph names, `*`, glyph indices (`12`, `gid12`), ranges of
-/// indices (`3-9`, `3..9`) and code points (`U+0041`).
-fn excluded(p: &Params<'_>, v: &Value, font: &Font, by_name: &HashMap<&str, usize>, cmap: &HashMap<u32, usize>) -> Result<BTreeSet<usize>> {
-    let items: Vec<&str> = match v {
-        Value::String(s) => s.split([',', ' ']).filter(|w| !w.is_empty()).collect(),
-        Value::Array(a) => a.iter().map(|v| v.as_str().ok_or_else(|| p.bad("`keep.excludeGlyphs` items must be strings"))).collect::<Result<_>>()?,
-        _ => return Err(p.bad("`keep.excludeGlyphs` must be a string or a list of strings")),
-    };
-    if items.len() > MAX_SELECTOR_ITEMS {
-        return Err(p.bad(format!("`keep.excludeGlyphs` lists more than {MAX_SELECTOR_ITEMS} items")));
-    }
-    let n = font.glyphs.len();
-    let gid = |text: &str| -> Option<usize> { text.strip_prefix("gid").unwrap_or(text).parse::<usize>().ok() };
-    let mut out = BTreeSet::new();
-    let mut spanned = 0usize;
-    let mut span = |count: usize| {
-        spanned = spanned.saturating_add(count);
-        if spanned > MAX_SELECTOR_GLYPHS {
-            return Err(p.bad(format!("the ranges of `keep.excludeGlyphs` name more than {MAX_SELECTOR_GLYPHS} glyphs in all")));
-        }
-        Ok(())
-    };
-    for item in items {
-        if item == "*" {
-            span(n)?;
-            out.extend(0..n);
-            continue;
-        }
-        if item.starts_with('/') {
-            return Err(EngineError::Unsupported(format!("`keep.excludeGlyphs`: `{item}` names a CID; a source has none")));
-        }
-        if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
-            let cp = u32::from_str_radix(hex, 16).map_err(|_| p.bad(format!("`keep.excludeGlyphs`: `{item}` is not a code point")))?;
-            let i = cmap.get(&cp).ok_or_else(|| p.bad(format!("`keep.excludeGlyphs`: no glyph is mapped to {item}")))?;
-            out.insert(*i);
-            continue;
-        }
-        if let Some(i) = by_name.get(item) {
-            out.insert(*i);
-            continue;
-        }
-        if let Some(g) = gid(item) {
-            if g >= n {
-                return Err(p.bad(format!("`keep.excludeGlyphs`: glyph {g} does not exist: the font has {n} glyphs")));
-            }
-            out.insert(g);
-            continue;
-        }
-        let range = item.split_once("..").or_else(|| item.split_once('-'));
-        if let Some((a, b)) = range
-            && let (Some(a), Some(b)) = (gid(a), gid(b))
-        {
-            if a > b {
-                return Err(p.bad(format!("`keep.excludeGlyphs`: the range `{item}` runs backwards")));
-            }
-            if b >= n {
-                return Err(p.bad(format!("`keep.excludeGlyphs`: glyph {b} does not exist: the font has {n} glyphs")));
-            }
-            span(b - a + 1)?;
-            out.extend(a..=b);
-            continue;
-        }
-        return Err(p.bad(format!("`keep.excludeGlyphs`: no glyph is named `{item}`")));
-    }
-    // `.notdef` stays, as on a compiled font.
+/// The glyphs `keep.excludeGlyphs` names; `.notdef` stays, as on a compiled font.
+fn excluded(p: &Params<'_>, keep: &Map<String, Value>, font: &Font, by_name: &HashMap<&str, usize>) -> Result<BTreeSet<usize>> {
+    let keep = Value::Object(keep.clone());
+    let Some(list) = Params::new("font.subset", &keep)?.opt_strings("excludeGlyphs")? else { return Ok(BTreeSet::new()) };
+    let roster = Roster::of_source(font, &list).map_err(|e| p.bad(e))?;
+    let mut out = pick(p, "keep.excludeGlyphs", &roster, &list, Rules::REFUSE)?.glyphs;
     if let Some(i) = by_name.get(".notdef") {
         out.remove(i);
     }

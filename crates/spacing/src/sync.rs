@@ -15,7 +15,7 @@ use glyphcraft_model::shown_metrics::italic_entries;
 use glyphcraft_model::{Axis, Font, FontInfo, Glyph, Layer, MAX_COMPONENT_DEPTH, Master, MetricDef, Shape};
 
 use crate::aligned::{alignment_off, derived_field, is_derived_field};
-use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, effective_key};
+use crate::eval::{Collect, Ctx, EvalError, LayerBounds, Read, centres_in_width, effective_key};
 use crate::keys::{Body, Key, Scope, parse_stored};
 use crate::{Field, LayerAt, Referenced, key_master, reference, round_half_up};
 
@@ -499,7 +499,9 @@ pub struct Slot {
 /// outline and keeps the right one (the width follows); setting the right sidebearing or the
 /// width moves the right edge. Vertically, setting the top sidebearing moves the vertical origin
 /// and keeps the bottom edge (the vertical width follows); setting the bottom sidebearing or the
-/// vertical width moves the bottom edge; setting the vertical origin moves the whole box.
+/// vertical width moves the bottom edge; setting the vertical origin moves the whole box. A key that
+/// centres the outline in a fixed width ([`centres_in_width`]) changes both sidebearings instead and
+/// leaves the width; [`order`] adds that.
 fn writers(field: Field) -> &'static [Field] {
     match field {
         Field::Left => &[Field::Left],
@@ -514,7 +516,9 @@ fn writers(field: Field) -> &'static [Field] {
 
 /// `slots` ordered so that a metric comes after the metrics in `slots` its key reads, a
 /// composite's sidebearings (its own, and the ones a key reads) come after the left sidebearings of
-/// the glyphs its components show (updating those moves their outlines, and so the composite's),
+/// the glyphs its components show and the right ones that centre (updating those moves their
+/// outlines, and so the composite's), a key that centres the outline in the width comes after the
+/// width,
 /// and a metric comes after the ones of its own layer that would change it again (the width after
 /// the left sidebearing), so that Update Metrics settles a chain in one run. Otherwise the given
 /// order is kept; slots in a cycle come last, in the given order. A slot given twice appears once.
@@ -547,6 +551,21 @@ fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool
         }
     }
     let mut after: Vec<Vec<usize>> = vec![Vec::new(); unique.len()];
+    // The slots that centre the outline in a fixed width, and per layer the ones that move its outline sideways.
+    let centres: Vec<bool> = unique
+        .iter()
+        .map(|s| {
+            let Some(g) = font.glyph(&s.glyph) else { return false };
+            g.layers.iter().find(|l| l.id == s.layer).is_some_and(|l| centres_in_width(font, g, l, s.field))
+        })
+        .collect();
+    let is_centring = |i: usize| centres.get(i).copied().unwrap_or(false);
+    let mut movers: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    for (i, s) in unique.iter().enumerate() {
+        if s.field == Field::Left || (s.field == Field::Right && is_centring(i)) {
+            movers.entry((s.glyph.as_str(), s.layer.as_str())).or_default().push(i);
+        }
+    }
     let mut waiting: Vec<usize> = vec![0; unique.len()];
     let mut shown: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
     let mut derived: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
@@ -569,8 +588,16 @@ fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool
                     wait_for(&mut after, &mut waiting, i, j);
                 }
             }
+            // Centring sets both sidebearings.
+            for side in [f, f.opposite()].into_iter().filter(|side| side.is_sidebearing()) {
+                if let Some(&j) = index.get(&(r.name.as_str(), rl.id.as_str(), side))
+                    && is_centring(j)
+                {
+                    wait_for(&mut after, &mut waiting, i, j);
+                }
+            }
             if matches!(f, Field::Left | Field::Right) {
-                let deps = shown.entry((r.name.as_str(), rl.id.as_str())).or_insert_with(|| component_slots(font, rl, &index));
+                let deps = shown.entry((r.name.as_str(), rl.id.as_str())).or_insert_with(|| component_slots(font, rl, &movers));
                 for &j in deps.iter() {
                     wait_for(&mut after, &mut waiting, i, j);
                 }
@@ -582,7 +609,7 @@ fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool
             continue;
         }
         let Some(layer) = font.glyph(&s.glyph).and_then(|g| g.layers.iter().find(|l| l.id == s.layer)) else { continue };
-        let deps = shown.entry((s.glyph.as_str(), s.layer.as_str())).or_insert_with(|| component_slots(font, layer, &index));
+        let deps = shown.entry((s.glyph.as_str(), s.layer.as_str())).or_insert_with(|| component_slots(font, layer, &movers));
         for &j in deps.iter() {
             wait_for(&mut after, &mut waiting, i, j);
         }
@@ -591,6 +618,12 @@ fn order(font: &Font, slots: &[Slot], interp: Option<&dyn LayerAt>, aligns: bool
     // alone. Two that change each other (the right sidebearing and the width) keep the given order,
     // and so does a metric the other one's key reads.
     for (i, s) in unique.iter().enumerate() {
+        // Centring waits for the width; the width does not wait for it.
+        if is_centring(i)
+            && let Some(&j) = s.field.width_field().and_then(|w| index.get(&(s.glyph.as_str(), s.layer.as_str(), w)))
+        {
+            wait_for(&mut after, &mut waiting, i, j);
+        }
         for w in writers(s.field) {
             if *w == s.field || writers(*w).contains(&s.field) {
                 continue;
@@ -674,10 +707,10 @@ fn wait_for(after: &mut [Vec<usize>], waiting: &mut [usize], i: usize, j: usize)
     }
 }
 
-/// The left-sidebearing slots in `index` of the glyphs `layer` shows through components.
-/// The walk stops at a base glyph that has such a slot (that slot waits for what lies below it)
+/// The slots of `movers`, which move the outline of their layer sideways, for the glyphs `layer` shows through
+/// components. The walk stops at a base glyph that has such a slot (that slot waits for what lies below it)
 /// and at [`MAX_COMPONENT_DEPTH`]; each base layer is visited once.
-fn component_slots(font: &Font, layer: &Layer, index: &HashMap<(&str, &str, Field), usize>) -> Vec<usize> {
+fn component_slots(font: &Font, layer: &Layer, movers: &HashMap<(&str, &str), Vec<usize>>) -> Vec<usize> {
     let mut out = Vec::new();
     let master = layer.master.as_str();
     let mut seen: HashSet<&str> = HashSet::new();
@@ -690,8 +723,8 @@ fn component_slots(font: &Font, layer: &Layer, index: &HashMap<(&str, &str, Fiel
             if !seen.insert(base.name.as_str()) {
                 continue;
             }
-            match index.get(&(base.name.as_str(), bl.id.as_str(), Field::Left)) {
-                Some(&j) => out.push(j),
+            match movers.get(&(base.name.as_str(), bl.id.as_str())) {
+                Some(list) => out.extend(list),
                 None if depth < MAX_COMPONENT_DEPTH => stack.push((bl, depth + 1)),
                 None => {}
             }

@@ -25,6 +25,9 @@ pub use glyphcraft_engine::file_access::command::INDIRECT_COMMANDS;
 /// The batch command: its steps are checked one by one.
 pub const BATCH_COMMAND: &str = "command.batch";
 
+/// The command that opens a dialog: what the dialog can run is checked before it opens.
+pub const OPEN_DIALOG_COMMAND: &str = "dialog.open";
+
 /// What the policy knows about one command, from its catalogue entry.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CommandFacts {

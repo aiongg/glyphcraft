@@ -188,6 +188,9 @@ suffix `.001`, or `.002` when that is taken, and so on; the copies become the se
 `edit.copy` / `edit.paste` in Font View transfer whole glyphs.
 
 - Name clash on paste: the incoming glyph is renamed with the first free `.001`, `.002`, … suffix.
+- Glyphs copied in a font of other units per em are scaled to the target's, in Paste Special and
+  Paste After too, unless `scale` is false (`docs/spec/07-import-export.md`, GlyphCraft's
+  clipboard).
 - Components are re-pointed by name at the target font's glyphs. A missing base leaves an
   unresolved component drawn as the *no base glyph* triangle.
 
@@ -381,6 +384,10 @@ and category; `eacute.sc` → `eacute.pc` changes nothing else). Since unset pro
 live, "updating" means: drop nothing the user overrode, and let unset properties follow the new
 name. Whether the reference also rewrites stored Unicode values on rename is an open question.
 
+Feature code follows a rename only on request: `updateFeatureCode` on `glyph.rename`,
+`edit.findAndReplace`, `glyph.updateGlyphInfo` and `font.renameGlyphsByNamelist`, off by default.
+`docs/spec/12-feature-code.md` § 2 says what is rewritten.
+
 ### 4.3 Naming rules
 
 Validity (`font.validateGlyphNames`; behaviour rows `glyphName.*`):
@@ -491,7 +498,8 @@ nice name can be exported as is, and the AGL mapping for the category fallback i
 with *Add to Font* (`glyphInfo.addToFont`). It is also the documented place to look up script
 suffixes. `glyphData.search` is the headless equivalent; its records carry the composition, anchors
 and marks, and `glyphData.characterInfo` describes one character (name, block, category, script,
-decompositions, the font's glyphs). The tutorial "Adding glyphs to your font"
+decompositions, the font's glyphs, whether the code point is assigned, a link to the Unicode web
+site). The tutorial "Adding glyphs to your font"
 gives the columns (name, Unicode value, category, subcategory, script, composition) and says the
 search matches names, Unicode values and characters, so typing `-deva` lists Devanagari.
 
@@ -773,7 +781,8 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
    properties, in the old glyph's place; references by name stay (`glyph.addGlyphs`).
 9. **Find and Replace collisions.** ▶ **Answered for M4 (ours):** a batch with a clash or an
    invalid result is refused as a whole; renames update components, kerning, the `glyphOrder`
-   parameter and metrics keys, not feature code (`edit.findAndReplace`, `glyph.rename`).
+   parameter and metrics keys, and feature code with `updateFeatureCode` (`edit.findAndReplace`,
+   `glyph.rename`).
    **Narrowed (release notes):** the reference prevents duplicate names here (build 3177) and, from
    version 4, brings up a dialog about the uses of renamed glyphs (build 3854); question 25.
 10. **Smart filter operators.** ▶ **Answered for M4 (ours):** text rules offer is, is not,
@@ -840,6 +849,6 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     Metrics Keys Invalid (3315) and Has Background Image (3328), production names as a seventh format of Copy Glyph Names (3330; code change:
     `COPY_FORMATS` in `crates/engine/src/cmd/glyph_info.rs` and the menu in
     `crates/ui/src/app/context_menu/glyph_menu.rs`), newly added glyphs shown whatever the filter
-    (3826), the dialog about uses of a renamed glyph (3854; `rename` in
-    `crates/engine/src/cmd/glyph_info.rs` renames without asking), and Find filled with the glyph
+    (3826), the dialog about uses of a renamed glyph (3854; the commands
+    rename without asking, and `dryRun` and `updateFeatureCode` are there for a dialog), and Find filled with the glyph
     names in Find and Replace (3854). Each needs a row, or a change of one, when it is built.

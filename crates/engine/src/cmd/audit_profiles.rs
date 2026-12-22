@@ -375,7 +375,7 @@ fn profile_json(def: &ProfileDef, store: Store) -> Value {
 
 fn builtin_json(p: Profile) -> Value {
     let include: &[&str] = match p {
-        Profile::Outlines | Profile::Opentype => &[],
+        Profile::Outlines | Profile::Opentype | Profile::Legibility => &[],
         Profile::Universal => &["outlines", "opentype"],
         Profile::Strict => &["universal"],
     };

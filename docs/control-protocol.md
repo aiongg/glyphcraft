@@ -61,7 +61,9 @@ requests read and write. They are the same flags as `glyphcraft-cli mcp` takes, 
   by whole folder names, ignoring case on Windows. `..` below a missing folder, a link that leads
   nowhere and Windows device names are refused.
 - Macros, recent documents and URLs (`script.run`, `file.openRecent`, `url.open`, `url.show`…) are
-  refused while a root is set: the steps they run cannot be checked first.
+  refused while a root is set: the steps they run cannot be checked first. So is
+  `app.recoverDocuments`, since the copies of unsaved work lie outside the roots; `ui.inspect`
+  gives a copy's `original` as null when it lies outside the read root.
 - Only requests are confined, together with everything they run, including the keys, pointer
   events and dialog buttons they inject, and the frames that carry their window input
   (`ui.click`, `ui.drag`, `ui.wheel`, `ui.move`), so a menu item an agent clicks is confined too.
@@ -99,8 +101,8 @@ authentication. Code: `crates/mcp/src/control.rs`.
 The session uses the app's settings folder, or the one `--settings-dir DIR` names (empty: settings stay in memory):
 its settings, glyph data, groups, snippets, extension modules and macros. A setting a request changes is on disk before
 the reply. The Modules and Macros folders are read again every 5 seconds. With `--recovery` the server copies unsaved
-documents every 30 seconds while they change, and `app.recoverDocuments` lists what an earlier run left. While
-`sharing.enableExternalPreview` is on, External Preview shows the text of tab `1` to trusted devices
+documents every 30 seconds while they change, and `app.recoverDocuments` lists what an earlier run left (refused while an automation root is set). While
+`sharing.enableExternalPreview` is on, External Preview shows the showing Edit View tab (else the text of tab `1`) to trusted devices
 (`sharing.status`, `sharing.answerDevice`); a server started with an automation root never serves it. These services
 are `crates/host`.
 
@@ -122,16 +124,35 @@ only the last value becomes an undo step.
 | Method | Params | Result |
 |---|---|---|
 | `interaction.begin` | `{label}` | starts an interaction on the active document; `label` names its undo step. One runs at a time |
-| `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents cannot be previewed |
+| `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents, write files or change the settings or the view cannot be previewed |
 | `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
 | `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
-| `interaction.state` | | `{running, label, document, revision}` |
+| `interaction.state` | | `{running, label, document, revision, dialog}` |
 
-Every reply also holds `running`, `label`, and the active document's index (`document`) and `revision`. The
+Every reply also holds `running`, `label`, the active document's index (`document`) and `revision`, and the open
+`dialog` (`{session, id, title, document}`, or null). The
 revision changes with each preview, so a client knows to redraw. The restrictions check a preview's command as they
 check `engine.execute`; a read-only server refuses every method but `interaction.state`. A connection that closes
-while an interaction it began is running, a pointer drag included, cancels it. MCP offers the same as the tools `interaction_begin`,
+while an interaction it began is running, a pointer drag included, or a dialog it opened is open, cancels it. MCP offers the same as the tools `interaction_begin`,
 `interaction_preview`, `interaction_commit` and `interaction_cancel`, headless only.
+
+### Dialogs without a window
+
+`engine.execute` runs the engine's own dialogs. `dialog.open {dialog | command | after, params?, glyphs?}` answers the
+fields, their values and a `session` number, and shows the first preview:
+
+```json
+{"id":1,"method":"engine.execute","params":{"command":"dialog.open","params":{"dialog":"dialog.transformations","glyphs":["A"]}}}
+{"id":2,"method":"engine.execute","params":{"command":"dialog.set","params":{"session":1,"key":"scaleX","value":50}}}
+{"id":3,"method":"engine.execute","params":{"command":"dialog.confirm","params":{"session":1}}}
+```
+
+`dialog.set` answers `{values, errors, preview?}`, `dialog.confirm` keeps the preview as one undo step, and
+`dialog.cancel` puts the font back. While a dialog is open `interaction.begin`, `interaction.preview` and
+`interaction.commit` are refused, and `interaction.cancel` closes it. A question that a confirmed dialog asks opens at
+once, as `next` in the reply, and belongs to the connection that confirmed. A server with `--allow` or `--deny` checks
+every command a dialog can run when it opens. In the running app `dialog.open` opens the window's dialog instead
+([Dialogs](#dialogs)).
 
 ## Methods today
 
@@ -139,7 +160,7 @@ while an interaction it began is running, a pointer drag included, cancels it. M
 |---|---|---|
 | `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result |
 | `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, alternative?, choices?, default?}]` (`alternative: true`: a call gives one of the keys the doc joins with `|` or `or`), `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?` that have no alternative, `additionalProperties` is true) |
-| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
+| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, dialog: {session, id, title, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `undo` and `redo` hold at most the newest 100 labels, `undoCount` and `redoCount` the full numbers of steps (`edit.history` lists more); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
 | `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
 | `ui.menu.invoke` | `{command, params?}` | runs a menu item as a click on it does, and returns the command's result: a command with a dialog fired without parameters opens the dialog on the selection and returns `{dialog}`; Close and Quit with unsaved work ask about it and return null; the follow-up question its result asks (a pasted outline outside the glyph, imported files without a glyph) opens as a dialog; an Option alternate (`alternateOf` in `ui.menu.list`) is invoked by its own id, as a click with Alt held; an id that is in no menu is an error |
@@ -192,7 +213,8 @@ while an interaction it began is running, a pointer drag included, cancels it. M
 
 Five read-only commands return the same state through `engine.execute`: `editView.getText` (the `editText` reply),
 `editView.getFeatures` (the Features menu), `fontView.getState`, `transform.getSettings` and `view.getDisplayOptions`
-(`display` with the showing tab, zoom, centre, `palette`, `direction` and `previewFeatures`). They change nothing.
+(every edit view switch, `metricsBeamY` and `guideOpacity`, which a session without a window answers too, with the
+window's showing tab, zoom, centre, `palette`, `direction` and `previewFeatures`). They change nothing.
 
 ### Pointer and keys
 
@@ -212,8 +234,9 @@ errors}`: `busy` is true while a gesture is unfinished (send its `up`), `overlay
 canvas draws for the tool (marquee, snapping lines, hover), `errors` the messages of commands that
 failed. Use `space: "screen"` with the Hand tool: it scrolls by the pointer's movement on screen.
 
-`ui.key` resolves a key as the keyboard does: first the Edit View keys of the tools (tool letters
-`V` Select, `Shift+V` Lasso Select, `P` Draw, `B` Pencil, `F` Primitives, `H` Hand, `Z` Zoom,
+`ui.key` resolves a key as the keyboard does: first the user's shortcuts of macros and filter modules, which run on
+the selection as their menu rows do, then the Edit View keys of the tools (tool letters
+`V` Select, `Shift+V` Lasso Select, then Select All Layers, `P` Draw, `B` Pencil, `F` Primitives, `H` Hand, `Z` Zoom,
 `E` Erase, `Shift+E` Knife, `R` Rotate, `S` Scale, `L` Measurement, `A` Annotation; a letter shared by several
 tools keeps the one in use, else picks the one used last, and `Shift` with it steps to the next; `Space` held for the Hand tool; arrows with the font's increments;
 `Return`, `Delete`, `Tab`, `Escape`), then the menu shortcuts. `key` is a character or a name:
@@ -279,23 +302,28 @@ its messages. `edit.command` runs them by id; tool keys (`Tab`, the Annotation t
 server allows `edit.command`. `engine.execute` does not know these ids. The state's `focus` lists the focused shapes
 (null when there is no focus); focus ends when the edited glyph, layer or side changes.
 
-`edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
-glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
+`edit.selection` names what is edited: the glyph, its layer (default the glyph's layer of the master), the master and
+`side` (`foreground`, `background`). While none was named, the tools edit what the showing Edit View tab edits
+(`tabs.list`), or the font's first glyph with no tab; `glyph: null` goes back to that. `selection` replaces the
 selection with the addresses the layer has (`points: [[shape, node]]`, `shapes`, `anchors`, `guides`,
 `annotations`); `clear: true` empties it. Naming another glyph, layer or side empties the selection and ends a
 gesture. Without parameters it reads the state.
 
-`options` sets the view switches the tools read, which a window keeps in its view state; the ones not named stay.
-`lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
-Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
-`horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
+`options` sets what the tools read of the view; the ones not named stay. `lockOutline`, `tunniLines`, `boundingBox`,
+`showHints`, `showImage`, `masterCompatibility` and the four of `suggest` follow the session's view switches
+(`view.lockOutline` and the rest of `view.getDisplayOptions`) until one is given here: true or false holds for these
+tools alone, and null follows the session again. `lockOutline`, `tunniLines` and `boundingBox` are off in a new session. `reference` is the
+Rotate and Scale tools' reference point, `[x, y]` in font units, or null; it is the session's, the same value as
+`transform.setOrigin`'s `point`. `ttDirection` is `vertical` or
+`horizontal`, the TrueType Instructor's direction; it and `hoiAxis` follow the session (`hint.tt.toggleDirection`,
+`hoi.selectAxis`) until one is given here, and null follows it again. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
 the start) is View › Show Master Compatibility: while it is on, the line ends of the layers beside the edited one
 can be dragged. `slide` (false at the start) makes an arrow key slide the one selected on-curve node along its
 outline with `path.slideNode`, by the font's increments (plain, Shift, Cmd): Right and Up forward, Left and Down
 back. With Alt or Ctrl, a locked node or any other selection, the arrows move as usual. `showHints` (false at the start) puts the layer's PostScript hint
-marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
-unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
+marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis while none is chosen or
+for an unknown tag), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
 `distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
 dragged points snap to the suggestions as in the window, `stems` to the stem widths the master declares for the glyph
 and `distance` to the master's `suggestDistance`. With `lockOutline` on, the tools' edits of paths, nodes and
@@ -321,9 +349,16 @@ click on a badge of the current direction selects its instruction (`Shift` toggl
 handle runs `hint.tt.moveInstruction`, and `Delete` runs `hint.tt.deleteInstructions` on the selected ones;
 `instructions` in the state lists them.
 
+The Select All Layers tool (`selectAllLayers`) is the Select tool with its edits made on every layer of the glyph that
+has the edited layer's shapes and node types. With it, `layers` in the state is `{matched: [layer id], skipped:
+[{layer, reason}]}`: the layers its edits reach, and the master and intermediate layers left alone because they are
+drawn differently. It is null with any other tool. `layer.displayAllLayers {glyph, layer, side, points}` gives the
+outlines and colours to draw and where the selected points lie on each layer.
+
 The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
-imageSelected, instructions, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
-bar after the request (Lock Outline refusing an edit), else null. `dialog` is a dialog a tool asked for, else null:
+imageSelected, instructions, layers, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
+bar after the request (Lock Outline refusing an edit, the layers Select All Layers left alone), else null. `dialog` is a dialog a tool opened or asked for, else
+null: a double-click on a guide opens Guide Properties and gives `dialog.open`'s reply, with its `session`;
 a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
 `command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
 (`defaults` are the dialog's opening values). A drag is one interaction: one undo step when it ends, and `Escape` or another
@@ -465,7 +500,7 @@ command id) that ask for opposite states are refused.
 
 ### Dialogs
 
-A dialog is a form over one command's parameters. Open it with the UI command `dialog.open`
+A dialog is a form over one command's parameters. In the running app, open it with `dialog.open`
 (`{dialog: "dialog.filterRoundCorners"}` or `{command: "filter.roundCorners"}`, with `params`
 for first values and targets). Each field's id is its parameter's key. Every change previews the
 command on the canvas inside an interaction (`ui.inspect` shows its label in `interaction`);
@@ -674,7 +709,7 @@ and a `kind`:
 | `document` | `action` (`opened`, `saved`, `closed`, `activated`), `document`, `title`, `path`, `previous?` | a document was opened, saved (also under a new path) or closed, or another document became the active one. `activated` follows the `opened` or `closed` that caused it and carries `previous`, the id of the document active before (null if none); when the last document closes, its `document`, `title` and `path` are null |
 | `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
 | `settings` | `keys`, `revision` | the user's settings changed, by a command or the host: `keys` lists the ids whose stored values were set, changed or removed, sorted, and `revision` is the settings' revision after. The recent documents are the reserved id `file.recentDocuments`, so opening and saving a file records one, and a host refreshes its Open Recent menu from it |
-| `session` | `area` (`extensions`, `glyphData`) | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`) |
+| `session` | `area` (`extensions`, `glyphData`, `view`, `tabs`), `switches?`, `instructor?`, `hoiAxis?`, `document?`, `tab?` | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`), or edit view switches were flipped (`view`: `switches` has each one that changed, by its key in `view.getDisplayOptions`, with its state now; `instructor` or `hoiAxis` instead carries the TrueType Instructor's state or the interpolation axis after a change), or the Edit View tabs of `document` changed (`tabs`: `tab` is the showing one, null for Font View; read `tabs.list` for the rest) |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
 | `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |
@@ -683,7 +718,7 @@ and a `kind`:
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
 `Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
 query, interactions (begun, previewed, committed, cancelled), and the documents found opened, saved, closed or made active, and the settings,
-extensions and glyph data found changed, before and after each of them and when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
+extensions, glyph data and view switches found changed, before and after each of them and when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
 kinds are a closed list; the headless tool driver (`crates/editing/src/driver.rs`) records them after each request. MCP's `list_events` tool reads it headless.
 
 `changes` says what a command changed in its document, so a host re-reads only that: `{areas, glyphs,

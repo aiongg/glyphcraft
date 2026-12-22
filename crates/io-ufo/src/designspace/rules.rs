@@ -561,7 +561,17 @@ const FILE_KEYS: [&str; 7] = ["fileName", "glifName", "unicodes", "unicodesRead"
 /// glyphsLib names a master layer standing in with `""` in [`ORIGINAL_LAYER_NAME`]; the copies
 /// align adds are written so too (glyphsLib gives them the master layer's name, which is empty in
 /// format version 3), so they do not come back as layers of their own.
+///
+/// A master layer with a range and its `[]` layer trade places first
+/// ([`glyphcraft_model::alternates`]), as glyphsLib and fontc read them.
 pub(crate) fn lower(font: &Font) -> Result<Lowered<'_>> {
+    let Some(plain) = glyphcraft_model::alternates::in_plain_form(font) else { return lower_plain(font) };
+    let Lowered { font, rules, any, feature_tag, boxes, named } = lower_plain(&plain)?;
+    Ok(Lowered { font: Cow::Owned(font.into_owned()), rules, any, feature_tag, boxes, named })
+}
+
+/// [`lower`] for a font whose master layers hold the normal drawings.
+fn lower_plain(font: &Font) -> Result<Lowered<'_>> {
     let masters = real_masters(font);
     let has_any = font.glyphs.iter().any(|g| g.layers.iter().any(|l| is_alternate(l, &masters)));
     if !has_any || font.axes.is_empty() {
@@ -838,7 +848,9 @@ pub(crate) struct AlternateLosses {
 
 pub(crate) fn alternate_losses(font: &Font) -> AlternateLosses {
     let mut out = AlternateLosses::default();
-    let Ok(lowered) = lower(font) else { return out };
+    let plain = glyphcraft_model::alternates::in_plain_form(font);
+    let font = plain.as_ref().unwrap_or(font);
+    let Ok(lowered) = lower_plain(font) else { return out };
     if !lowered.any {
         return out;
     }

@@ -30,20 +30,27 @@
 //!
 //! The parameters that change how the font is written rather than which glyphs it holds are read
 //! here too, each where its stage needs it: [`curve_error`], [`post_type`], [`keeps_glyph_order`],
-//! [`vertical_table`], [`fractional_coordinates`], [`Web`] and [`automatic_disabled`]. Save as
+//! [`vertical_table`], [`fractional_coordinates`], [`Web`], [`automatic_disabled`],
+//! [`without_opentype`] and [`warn_aat`]. Save as
 //! TrueType and Webfont Formats choose the files of an instance, so the engine reads them.
 //!
 //! Rows: `Export Glyphs`, `Keep Glyphs`, `Remove Glyphs`, `Rename Glyphs`, `Reencode Glyphs`,
 //! `Use Arabic Presentation Form Unicodes` (M7.9); `Post Table Type`, `Remove post names for
 //! webfonts`, `Webfont Only`, `TrueType Curve Error`, `TrueType Keep GlyphOrder`, `Export vmtx
-//! Table`, `Grid Spacing`, `DisableAllAutomaticBehaviour`, `fontInfo.grid.fractionalCff` (M2.10).
+//! Table`, `Grid Spacing`, `DisableAllAutomaticBehaviour`, `fontInfo.grid.fractionalCff` (M2.10);
+//! `Export OpenType`, `Export AAT`, `Export morx Table` (P12.files.15); `isFixedPitch`
+//! ([`fixed_pitch`], P12.files.14).
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
+use glyphcraft_features::assemble::MORX_PREFIX;
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
+use glyphcraft_model::param_names::FIXED_PITCH;
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{Family, Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -62,6 +69,11 @@ const CURVE_ERROR: &str = "TrueType Curve Error";
 const KEEP_GLYPH_ORDER: &str = "TrueType Keep GlyphOrder";
 const EXPORT_VMTX: &str = "Export vmtx Table";
 const GRID_SPACING: &str = "Grid Spacing";
+const EXPORT_OPENTYPE: &str = "Export OpenType";
+/// The number value that sets the advance of a fixed-pitch export.
+const MONOSPACE_NUMBER: &str = ".monospace";
+/// Both ask for a `morx` table, which no export builds.
+const AAT_SWITCHES: [&str; 2] = ["Export AAT", "Export morx Table"];
 /// The parameter that turns automatic export steps off ([`automatic_disabled`]).
 pub const DISABLE_AUTOMATIC: &str = "DisableAllAutomaticBehaviour";
 
@@ -70,6 +82,9 @@ pub const DISABLE_AUTOMATIC: &str = "DisableAllAutomaticBehaviour";
 const WEBFONT_DROPPED_NAMES: [u16; 8] = [0, 7, 8, 9, 11, 12, 13, 14];
 /// The `OS/2` embedding bits Webfont Only writes: restricted licence embedding.
 const WEBFONT_FS_TYPE: u16 = 0x0002;
+
+/// The kept UFO file that holds a master's kerning groups.
+const UFO_GROUPS: &str = "groups.plist";
 
 /// Glyphs Keep Glyphs never drops.
 const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
@@ -106,6 +121,12 @@ impl ExportEdits {
             return None;
         }
         Some(self.renamed.get(source).map_or(source, String::as_str))
+    }
+
+    /// These edits for a source already renamed ([`renamed_source`]): its names are the exported ones.
+    pub(crate) fn after_renaming(self) -> Self {
+        let removed = self.removed.iter().map(|name| self.renamed.get(name).unwrap_or(name).clone()).collect();
+        Self { renamed: BTreeMap::new(), removed, ..self }
     }
 
     /// The source name of the glyph exported as `exported`: the inverse of [`Self::renamed`].
@@ -209,20 +230,19 @@ pub fn apply(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<St
     Ok(edits)
 }
 
-/// The source names of the glyphs a compile of `font` at `target` exports: the export flags after
-/// Export Glyphs, Keep Glyphs and Remove Glyphs, read and applied as the compile applies them
-/// (Keep and Remove only with `options.subset`). For checks that run on the source before the
-/// compile, such as the variable font's compatibility gate. The lists' warnings are left to the
-/// compile, which reports them.
-pub fn exported_source_names(font: &Font, target: &Target, options: &crate::Options) -> Result<HashSet<String>, CompileError> {
-    let mut resolved = font.resolve(target)?;
+/// `resolved` with Export Glyphs, Keep Glyphs and Remove Glyphs read and applied as the compile
+/// applies them (Keep and Remove only with `options.subset`), and the source name of each of its
+/// glyphs. `font` answers the queries that read the source. For checks that run before the compile,
+/// such as those for incompatible glyphs. The lists' warnings are left to the compile, which
+/// reports them.
+pub(crate) fn exported_set(font: &Font, mut resolved: Resolved, options: &crate::Options) -> Result<(Vec<String>, Resolved), CompileError> {
     let mut warnings = Vec::new();
     crate::fill_glyph_data(&mut resolved, options, &mut warnings);
     crate::info::expand_tokens(Some(font), &mut resolved, &mut warnings);
     without_subset_lists(&mut resolved, options.subset);
     let sources: Vec<String> = resolved.glyphs.iter().map(|g| g.name.clone()).collect();
     apply(Some(font), &mut resolved, &mut warnings)?;
-    Ok(sources.into_iter().zip(&resolved.glyphs).filter(|(_, g)| g.export).map(|(source, _)| source).collect())
+    Ok((sources, resolved))
 }
 
 fn on(params: &Params, name: &str) -> bool {
@@ -249,6 +269,49 @@ pub(crate) fn vertical_table(params: &Params) -> Option<bool> {
 /// TrueType Curve Error: the cubic to quadratic tolerance in font units, at most one em.
 pub(crate) fn curve_error(params: &Params, units_per_em: f64) -> Option<f64> {
     params.get(CURVE_ERROR).and_then(float).filter(|v| *v > 0.0).map(|v| v.min(units_per_em))
+}
+
+/// `isFixedPitch` as a side effect gives every glyph one advance: the master's `.monospace`
+/// number value when it is positive, else the width of `space`. Outlines stay where they are.
+/// Only the parameter spelled so does this, in a source other than a UFO: a UFO, and a compiled
+/// font that was opened (which keeps `postscriptIsFixedPitch`), state their advances as they are.
+pub(crate) fn fixed_pitch(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<String>) {
+    if glyphcraft_model::is_ufo_family(resolved.format) || !on(&resolved.params, FIXED_PITCH) {
+        return;
+    }
+    let number = font.and_then(|f| {
+        let index = f.numbers.iter().position(|n| n.name == MONOSPACE_NUMBER)?;
+        f.master(&resolved.master).ok()?.number_values.get(index).copied()
+    });
+    let space = || resolved.glyphs.iter().find(|g| g.name == "space").map(|g| g.width);
+    let Some(width) = number.filter(|w| *w > 0.0).or_else(space) else {
+        warnings.push(format!("`{FIXED_PITCH}` did not change the widths: there is no `space` glyph and no `{MONOSPACE_NUMBER}` number"));
+        return;
+    };
+    for g in &mut resolved.glyphs {
+        g.width = width;
+    }
+}
+
+/// Whether Export OpenType is off, which leaves out `GSUB`, `GPOS` and `GDEF`.
+pub(crate) fn without_opentype(params: &Params) -> bool {
+    params.get(EXPORT_OPENTYPE).and_then(param_flag) == Some(false)
+}
+
+/// Warns for each AAT parameter that is on: no `morx` table is built.
+pub(crate) fn warn_aat(params: &Params, warnings: &mut Vec<String>) {
+    for name in AAT_SWITCHES.into_iter().filter(|name| on(params, name)) {
+        warnings.push(format!("`{name}` was not applied: AAT `morx` tables are not built"));
+    }
+}
+
+/// Warns when `entries` holds a `morx` prefix, which the assembly leaves out, unless Export AAT
+/// is off and so asks for that.
+pub(crate) fn warn_morx_prefix(entries: &Features, params: &Params, warnings: &mut Vec<String>) {
+    let held = entries.prefixes.iter().any(|e| !e.disabled && e.name == MORX_PREFIX && !e.code.trim().is_empty());
+    if held && params.get(AAT_SWITCHES[0]).and_then(param_flag) != Some(false) {
+        warnings.push(format!("the feature prefix `{MORX_PREFIX}` was left out: AAT `morx` tables are not built"));
+    }
 }
 
 /// Post Table Type: 2 or 3. Any other value is reported and not applied.
@@ -375,6 +438,97 @@ fn parsed<T, E: std::fmt::Display>(params: &Params, name: &str, parse: impl Fn(&
 /// [`apply`] reports.
 pub(crate) fn rename_pairs(params: &Params) -> Vec<(String, String)> {
     parsed(params, RENAME_GLYPHS, RenameList::parse, &mut Vec::new()).map(|list| list.pairs).unwrap_or_default()
+}
+
+/// `font` with the Rename Glyphs of `params` (the resolved parameters of the export) applied to the
+/// source itself, so that what is read from it by an exported glyph's name (hints, colour layers,
+/// component flags, intermediate layers) is that glyph's: every reference to a glyph follows it,
+/// while code points and production names stay with the names. A category `data` gives by the old
+/// name is stored, as the drawing keeps it. The list stays in the parameters. `None` when nothing
+/// is renamed.
+pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphData>, warnings: &mut Vec<String>) -> Option<Font> {
+    let list = parsed(params, RENAME_GLYPHS, RenameList::parse, warnings)?;
+    let mut names: Vec<ResolvedGlyph> = font
+        .glyphs
+        .iter()
+        .map(|g| ResolvedGlyph {
+            unicodes: g.unicodes.clone(),
+            production_name: g.info.production.clone(),
+            ..ResolvedGlyph::new(g.name.clone(), 0.0)
+        })
+        .collect();
+    rename(&mut names, &list, warnings);
+    let moved: Vec<(&Glyph, ResolvedGlyph)> = font.glyphs.iter().map(|g| &**g).zip(names).filter(|(old, new)| old.name != new.name).collect();
+    if moved.is_empty() {
+        return None;
+    }
+    let pairs: Vec<(String, String)> = moved.iter().map(|(old, new)| (old.name.clone(), new.name.clone())).collect();
+    let mut out = font.clone();
+    if let Err(e) = glyphcraft_model::rename_glyphs(&mut out, &pairs) {
+        warnings.push(format!("`{RENAME_GLYPHS}`: hints, colours and other data kept by glyph name were not renamed: {e}"));
+        return None;
+    }
+    rename_in_kept_groups(&mut out, &pairs.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect());
+    // A variation sequence, like a code point, stays with the name.
+    if out.info.variation_sequences != font.info.variation_sequences {
+        std::sync::Arc::make_mut(&mut out.info).variation_sequences = font.info.variation_sequences.clone();
+    }
+    let by_data = data.filter(|_| !glyphcraft_model::is_ufo_family(font.source.format));
+    for (old, new) in moved {
+        let Ok(mut g) = out.glyph_mut(&new.name) else { continue };
+        g.unicodes = new.unicodes;
+        g.info.production = new.production_name;
+        if let Some(data) = by_data {
+            let known = data.lookup(&old.name, &old.unicodes);
+            if g.info.category.as_ref().is_none_or(String::is_empty) {
+                g.info.category = known.category.map(|c| c.value.as_str().to_string());
+            }
+            if g.info.sub_category.as_ref().is_none_or(String::is_empty) {
+                g.info.sub_category = known.sub_category.map(|c| c.value.as_str().to_string());
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Renames the members of the groups each UFO master keeps from its file: a master pairs by its own
+/// groups only while they and the glyphs' agree ([`glyphcraft_interp::kern_groups`]).
+fn rename_in_kept_groups(font: &mut Font, names: &HashMap<&str, &str>) {
+    if font.masters.iter().all(|m| m.extra.get(Family::Ufo, UFO_GROUPS).is_none()) {
+        return;
+    }
+    for m in Arc::make_mut(&mut font.masters).iter_mut() {
+        let Some(Value::Dict(groups)) = m.extra.get(Family::Ufo, UFO_GROUPS) else { continue };
+        let mut groups = groups.clone();
+        for (_, members) in &mut groups.entries {
+            let Value::Array(members) = members else { continue };
+            for member in &mut members.items {
+                if let Some(new) = member.as_str().and_then(|old| names.get(old)) {
+                    *member = Value::String(Str::new(*new));
+                }
+            }
+        }
+        m.extra.insert(Family::Ufo, UFO_GROUPS, Value::Dict(groups));
+    }
+}
+
+/// [`renamed_source`] for a font of several masters built around the master `origin`, whose
+/// Rename Glyphs holds in every source; the parameter is taken out, so that no later stage swaps
+/// the names back. `None` when nothing is renamed.
+pub(crate) fn renamed_masters(font: &Font, origin: &str, options: &crate::Options, warnings: &mut Vec<String>) -> Result<Option<Font>, CompileError> {
+    let listed = |p: &Params| p.get(RENAME_GLYPHS).is_some();
+    if !listed(&font.info.params) && !font.masters.iter().any(|m| listed(&m.params)) {
+        return Ok(None);
+    }
+    let bare = Font { glyphs: Default::default(), ..font.clone() };
+    let params = bare.resolve(&Target::Master(origin.to_string()))?.params;
+    let data = crate::compile_glyph_data(options);
+    let Some(mut out) = renamed_source(font, &params, data.as_deref(), warnings) else { return Ok(None) };
+    Arc::make_mut(&mut out.info).params.remove(RENAME_GLYPHS);
+    for m in Arc::make_mut(&mut out.masters).iter_mut() {
+        m.params.remove(RENAME_GLYPHS);
+    }
+    Ok(Some(out))
 }
 
 /// Swaps names pair by pair; later pairs see the names earlier pairs gave.

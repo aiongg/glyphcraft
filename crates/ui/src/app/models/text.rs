@@ -413,7 +413,7 @@ pub fn item_outline(
 /// Each glyph's metrics labels (`spacing.metricsOverlayInTextMode`), at most [`MAX_DRAWN_GLYPHS`]. `descender` is
 /// the bottom of the box the labels hang under, above the baseline.
 fn metrics_labels(font: &Font, view: &ViewState, layout: &Layout, origin: [f64; 2], descender: f64) -> Vec<MetricsLabel> {
-    use glyphcraft_spacing::{Field, metric};
+    use glyphcraft_spacing::{Field, glyph_metric};
     let vertical = layout.direction == Direction::Vertical;
     let (a, b) = if vertical { (Field::Top, Field::Bottom) } else { (Field::Left, Field::Right) };
     let mut sides: HashMap<ItemKey<'_>, Option<(f64, f64)>> = HashMap::new();
@@ -425,8 +425,9 @@ fn metrics_labels(font: &Font, view: &ViewState, layout: &Layout, origin: [f64; 
         }
         let own = view.text.text.layer_of(i, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
-            let layer = item_layer(font, view, font.glyph(name)?, own)?;
-            match (metric(font, layer, a), metric(font, layer, b)) {
+            let glyph = font.glyph(name)?;
+            let layer = item_layer(font, view, glyph, own)?;
+            match (glyph_metric(font, glyph, layer, a), glyph_metric(font, glyph, layer, b)) {
                 (Ok(Some(a)), Ok(Some(b))) if a.is_finite() && b.is_finite() => Some((a, b)),
                 _ => None,
             }
@@ -471,8 +472,9 @@ fn measurement_line(font: &Font, view: &ViewState, layout: &Layout, origin: [f64
         }
         let own = view.text.text.layer_of(item, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
-            let layer = item_layer(font, view, font.glyph(name)?, own)?;
-            match glyphcraft_spacing::sidebearings_at_height(font, layer, height) {
+            let glyph = font.glyph(name)?;
+            let layer = item_layer(font, view, glyph, own)?;
+            match glyphcraft_spacing::glyph_sidebearings_at_height(font, glyph, layer, height) {
                 Ok(Some((l, r))) if l.is_finite() && r.is_finite() => Some((l, r)),
                 _ => None,
             }

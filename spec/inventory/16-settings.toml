@@ -1214,7 +1214,7 @@ milestone = "M13"
 summary = "The viewer shows the Edit View that is currently active, and every edit appears there immediately."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. A host without a window shows the engine's text session `1` in the first master, with the features the session is shaped with (preview.editViewLine). Documented, not yet observed."
+notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. A host without a window shows the engine's showing Edit View tab, else its text session `1`, in the master the tab draws in and with the features it is shaped with (preview.editViewLine); the Invert, Flip and Blur of the tab's Preview Area do not reach the page. Documented, not yet observed."
 guesses = [
   "The page reloads every second.",
   "The tab is drawn filled on one line, as the preview line draws it, not with nodes, metrics or line breaks.",
@@ -1324,6 +1324,20 @@ guesses = [
 ]
 
 [[setting]]
+id = "export.testInstallFromAutomation"
+label = "Test Install from Automation"
+kind = "bool"
+section = "Export"
+values = ""
+area = "compile"
+milestone = "M14"
+summary = "GlyphCraft: lets a caller confined to automation folders use Test Install, which writes to the user's font folder."
+ref = "Import & Export › Exporting Font Files › Export Destination"
+status = "inferred"
+notes = "GlyphCraft's own setting; off by default. settings.set refuses to turn it on while automation roots are in force."
+guesses = ["Automation may not write to the user's font folder unless the user allows it; the reference has no such callers."]
+
+[[setting]]
 id = "export.ttfAutohintBinary"
 label = "Trusted ttfautohint program"
 kind = "string"
@@ -1385,7 +1399,7 @@ milestone = "M13"
 summary = "Entry fields: titles and descriptions are dictionaries keyed by language code (en, …); url points at the extension's repository and path names the item inside it, e.g. a bundle (both read off the example, not explained); screenshot is an image URL."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. `pluginManager.list` returns them all, with titles and descriptions in the language asked for. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
+notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, script, format, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. `pluginManager.list` returns them all, with titles and descriptions in the language asked for. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
 
 [[behavior]]
 id = "addons.repo.optionalLists"
@@ -1680,7 +1694,7 @@ milestone = "M13"
 summary = "Installed scripts appear as actions, so a script can be given a shortcut here."
 ref = "Extensions › Scripts › Run Scripts"
 status = "handbook"
-notes = "GlyphCraft: a shortcut entry carries `params`; `settings.listShortcuts` lists each macro under Script and each filter module under Filter, and `shortcuts.resolve` answers with the command and its `params`."
+notes = "GlyphCraft: a shortcut entry carries `params`; `settings.listShortcuts` lists each macro under Script and each filter module under Filter, and `shortcuts.resolve` answers with the command and its `params`, which is also what the keys run in the egui window. The window's Keyboard Shortcuts dialog does not list macros and modules; their shortcuts are set with `settings.setShortcut {command, params, shortcut}` and shown in their menu rows."
 
 [[behavior]]
 id = "shortcuts.oneRegistry"

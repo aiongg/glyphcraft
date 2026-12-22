@@ -161,6 +161,8 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
     let font: &Font = drawn.as_ref().unwrap_or(font);
+    let renamed = crate::export_params::renamed_masters(font, &origin.id, options, &mut notes)?;
+    let font: &Font = renamed.as_ref().unwrap_or(font);
     let left_out = super::refuse_incompatible(font, &designspace, options)?;
     let mut options = master_options(options);
 
@@ -335,7 +337,7 @@ struct Shared {
 
 impl Shared {
     fn build(ctx: &Outlines<'_>, glyphs: &[ResolvedGlyph], settings: &Settings, warnings: &mut Vec<String>) -> Result<Self, CompileError> {
-        let (outlines, points, cubic) = ctx.build(glyphs, settings, false, None, None, warnings)?;
+        let (outlines, points, cubic) = ctx.build(glyphs, settings, super::Programs::default(), None, None, warnings)?;
         let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
         let mut slots = Vec::with_capacity(glyphs.len());
         let (_, own) = ctx.varying(glyphs, &index, &mut Vec::new());
@@ -547,7 +549,7 @@ fn moved(components: &[ResolvedComponent], offsets: &[(f64, f64)]) -> Vec<Resolv
         .zip(offsets)
         .map(|(c, &(x, y))| {
             let [a, b, d, e, ..] = c.transform.as_coeffs();
-            ResolvedComponent { base: c.base.clone(), transform: Affine::new([a, b, d, e, x, y]) }
+            ResolvedComponent { base: c.base.clone(), transform: Affine::new([a, b, d, e, x, y]), reversed: c.reversed }
         })
         .collect()
 }

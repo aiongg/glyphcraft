@@ -5,8 +5,8 @@
 //! and closed are found by comparing the open documents with what [`EventLog::observe`] saw last, so they are
 //! caught whichever path changed them; the session compares before and after each recorded command and when the
 //! ring is read. A change of the active document is found the same way, and so are changes to the user's settings,
-//! the extensions and the glyph data ([`EventLog::observe_session`]), whether a command or the host made them. A
-//! host records its own failures that are not command runs with
+//! the extensions, the glyph data and the view switches ([`EventLog::observe_session`]), whether a command or the host
+//! made them. A host records its own failures that are not command runs with
 //! [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window and are not seen here.
 
 use std::collections::VecDeque;
@@ -16,6 +16,8 @@ use glyphcraft_engine_core::settings::UserSettings;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use crate::edit_tabs::DocTabs;
+use crate::view_state::{ToolState, ViewSwitches};
 use crate::{DocState, EngineError, Result};
 
 /// Most entries the ring keeps; the oldest goes when a new one arrives.
@@ -40,15 +42,32 @@ struct SeenDocument {
     /// The document's saved font: every save puts a new one in its place. A weak handle keeps the address from
     /// being reused without keeping the font alive.
     saved: Weak<Font>,
+    /// Its tab strip, if it has one: every change puts a new one in its place.
+    tabs: Option<Arc<DocTabs>>,
 }
 
 impl SeenDocument {
     fn of(doc: &DocState) -> Self {
-        Self { id: doc.id, title: doc.title.clone(), path: doc.path.as_ref().map(|p| p.display().to_string()), saved: Arc::downgrade(&doc.saved) }
+        Self {
+            id: doc.id,
+            title: doc.title.clone(),
+            path: doc.path.as_ref().map(|p| p.display().to_string()),
+            saved: Arc::downgrade(&doc.saved),
+            tabs: doc.ext_arc::<DocTabs>(),
+        }
     }
 
     fn describe(&self, action: &str) -> Value {
         json!({"action": action, "document": self.id, "title": clip(&self.title), "path": self.path.as_deref().map(clip)})
+    }
+}
+
+/// Whether two looks at a document found the same tab strip.
+fn same_tabs(was: &Option<Arc<DocTabs>>, now: &Option<Arc<DocTabs>>) -> bool {
+    match (was, now) {
+        (Some(was), Some(now)) => Arc::ptr_eq(was, now) || was == now,
+        (None, Some(now)) => **now == DocTabs::default(),
+        (was, None) => was.is_none(),
     }
 }
 
@@ -61,6 +80,10 @@ pub(crate) struct SessionMarks {
     pub(crate) extensions: (u64, bool),
     /// The glyph data revision ([`crate::Session::glyph_data_revision`]).
     pub(crate) glyph_data: u64,
+    /// Edit View's on/off switches.
+    pub(crate) view: ViewSwitches,
+    /// The state tools read beside the switches.
+    pub(crate) tools: ToolState,
 }
 
 /// The ring and the documents [`EventLog::observe`] saw last.
@@ -141,7 +164,8 @@ impl EventLog {
     }
 
     /// Compares `docs` with what it saw last and records each document closed, opened and saved (a new saved font
-    /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`).
+    /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`) and the
+    /// documents whose Edit View tabs changed.
     pub(crate) fn observe(&mut self, docs: &[DocState], active: Option<usize>) {
         let now: Vec<SeenDocument> = docs.iter().map(SeenDocument::of).collect();
         let before = std::mem::replace(&mut self.documents, now);
@@ -156,6 +180,12 @@ impl EventLog {
                 Some(_) => {}
             }
         }
+        let strips: Vec<Value> = self
+            .documents
+            .iter()
+            .filter(|seen| before.iter().find(|b| b.id == seen.id).map_or(seen.tabs.is_some(), |was| !same_tabs(&was.tabs, &seen.tabs)))
+            .map(|seen| json!({"area": "tabs", "document": seen.id, "tab": seen.tabs.as_ref().and_then(|t| t.strip().active())}))
+            .collect();
         let active_id = active.and_then(|i| docs.get(i)).map(|d| d.id);
         if active_id != self.active {
             // No active document left (the last one closed) is an activation of none: `document` and `title` null.
@@ -171,10 +201,14 @@ impl EventLog {
         for event in found {
             self.push("document", event);
         }
+        for strip in strips {
+            self.push("session", strip);
+        }
     }
 
     /// Compares the session-wide state with what it saw last and records a `settings` entry with the ids whose
-    /// stored values changed, then a `session` entry for the extensions and one for the glyph data if they changed.
+    /// stored values changed, then a `session` entry for the extensions, one for the glyph data and one for the view
+    /// switches if they changed.
     pub(crate) fn observe_session(&mut self, now: SessionMarks) {
         let before = std::mem::replace(&mut self.marks, now);
         let keys = self.marks.settings.changed_keys(&before.settings);
@@ -187,6 +221,26 @@ impl EventLog {
         }
         if before.glyph_data != self.marks.glyph_data {
             self.push("session", json!({"area": "glyphData"}));
+        }
+        let switches = self.marks.view.changed_since(before.view);
+        if !switches.is_empty() {
+            self.push("session", json!({"area": "view", "switches": switches}));
+        }
+        let active = self.active;
+        if before.tools.instructor != self.marks.tools.instructor {
+            self.push("session", json!({"area": "view", "instructor": self.marks.tools.instructor.to_json(active)}));
+        }
+        if before.tools.hoi_axis != self.marks.tools.hoi_axis {
+            self.push("session", json!({"area": "view", "hoiAxis": self.marks.tools.hoi_axis}));
+        }
+        let (old, new) = (&before.tools.palette, &self.marks.tools.palette);
+        let info_box = (old.info_box_json() != new.info_box_json()).then(|| new.info_box_json());
+        let transformations = (old.transform != new.transform).then(|| new.transform.to_json());
+        if let Some(info_box) = info_box {
+            self.push("session", json!({"area": "view", "infoBox": info_box}));
+        }
+        if let Some(transformations) = transformations {
+            self.push("session", json!({"area": "view", "transformations": transformations}));
         }
     }
 

@@ -56,6 +56,10 @@ Apache-2.0) on rustls (Apache-2.0, ISC or MIT), ring (Apache-2.0 and ISC), rustl
 untrusted (ISC) and subtle (BSD-3-Clause), with Mozilla's root certificates from webpki-roots
 (CDLA-Permissive-2.0).
 
+vendor/linesweeper is the source of linesweeper 0.5.0 (https://github.com/jneem/linesweeper) by Joe
+Neeman, MIT OR Apache-2.0, changed to stop its sweep at a step limit; its licence texts are in the
+same folder, and vendor/linesweeper/VENDORED.md lists the changes.
+
 craft-atomic, the Craft suite's atomic file writer, and craft-print, its system print spooler, are
 fetched from git (https://github.com/storytold/craft-libs, at the commit pinned in Cargo.toml)
 under MIT OR Apache-2.0.
@@ -140,7 +144,11 @@ bundled, the file says so in its header and the project is listed here with its 
   formatting, empty-container forms and line wrapping of base64. The GLIF writer follows the
   output rules of its glifLib (crates/io-ufo/src/glif.rs: element and attribute order, number
   formatting, and how a note is written and read), and crates/io-ufo/src/names.rs ports its
-  user-name-to-file-name rule. crates/io-ufo/src/kerning.rs ports ufoLib's renaming of UFO 2
+  user-name-to-file-name rule. crates/io-ufo/src/valid.rs ports the value checks of ufoLib
+  (validators.py and the value tables of __init__.py), and crates/io-ufo/src/glif_validation_tests.rs,
+  fontinfo_validation_tests.rs and tests in names.rs and ufo.rs follow its tests
+  (Tests/ufoLib/GLIF1_test.py, GLIF2_test.py, glifLib_test.py, UFO2_test.py, UFO3_test.py,
+  filenames_test.py). crates/io-ufo/src/kerning.rs ports ufoLib's renaming of UFO 2
   kerning groups (converters.py), and crates/io-ufo/src/ufo1.rs its UFO 1 font-info conversion
   (__init__.py). The AFM reader and writer (crates/spacing/src/afm.rs) were
   written with its afmLib read for reference on what common readers expect: whole numbers, a
@@ -167,9 +175,10 @@ bundled, the file says so in its header and the project is listed here with its 
   The CPAL version 1 writer (crates/compile/src/color/cpal.rs, M13.65) follows the compile method of C_P_A_L_: the order of the palette type, palette label and palette entry label arrays after the colour records, and an offset of 0 for an array holding only defaults.
   crates/tables/src/variations.rs ports varLib.avar.map, the avar table's renormalizeLocation, VarStoreInstancer, _add_avar and designspaceLib's get_validated_map.
   crates/tables/src/variations/analyze.rs, reverse.rs and plot.rs (P12.cli.13) port fontTools 4.69.1 varLib.avar.analyze, reachability, reverse, roundtrip and plot (MIT License); the bounded least squares that stands in for SciPy's is our own.
-  crates/tables/src/variations/unbuild.rs (M12.76) ports varLib.avar.unbuild: mappings_from_avar, _pruneLocations and unbuild. crates/tables/src/text/unicode_data.rs (M12.76) ports the UnicodeData reading of fontTools.unicode (_makeunicodes and _UnicodeCustom).
+  crates/tables/src/variations/unbuild.rs (M12.76) and crates/decompile/src/cross_axis.rs port varLib.avar.unbuild: unbuild in the first, mappings_from_avar and _pruneLocations in the second. crates/tables/src/text/unicode_data.rs (M12.76) ports the UnicodeData reading of fontTools.unicode (_makeunicodes and _UnicodeCustom).
   crates/tables/src/variations_model.rs and variations_model/ port varLib.hvar, varLib.models' main, piecewiseLinearMap and supportScalar, varLib.plot (drawn as SVG), varLib.avar.plan, ttLib.ttGlyphSet's variable glyph drawing and designspaceLib's normalize.
   crates/geom/src/qu2cu.rs ports qu2cu (Apache License 2.0, Copyright 2023 Google Inc. and Behdad Esfahbod) with misc/bezierTools.py's splitCubicAtTC, and crates/tables/src/outlines_curves.rs follows the qu2cu command line, pens/qu2cuPen.py, pens/cu2quPen.py, pens/ttGlyphPen.py and the glyf table's draw and dropImpliedOnCurvePoints.
+  The curve conversion tests (crates/geom/src/reference_tests.rs, crates/tables/src/outlines_curves_reference_tests.rs and crates/engine/tests/engine/curve_conversion.rs, P12.tests.18) take cases from Tests/cu2qu (Apache License 2.0, Copyright 2016 Google Inc.), Tests/qu2cu (Apache License 2.0, Copyright 2023 Behdad Esfahbod), Tests/pens/cu2quPen_test.py and qu2cuPen_test.py (Apache License 2.0, Copyright 2016 Google Inc.), and Tests/pens/ttGlyphPen_test.py and Tests/misc/bezierTools_test.py (MIT License, Copyright (c) 2017 Just van Rossum), and read their data files from the corpus.
   crates/tables/src/convert.rs and convert/ (M12.30) follow cffLib.CFFToCFF2 and cffLib.CFF2ToCFF, pens/reverseContourPen.py, pens/cu2quPen.py, pens/ttGlyphPen.py (seac components) and the T2OutlineExtractor of misc/psCharStrings.py (drawing charstrings).
   crates/features/src/fea_variable.rs ports misc/fixedTools.py's nearestMultipleShortestRepr,
   which writes a user coordinate with the fewest decimals a 16.16 fixed-point number keeps.
@@ -270,6 +279,19 @@ bundled, the file says so in its header and the project is listed here with its 
   resources/testdata/glyphs3/CornerComponents.glyphs, which come from glyphsLib's corner
   component tests. The fitting beside two nodes in the same place and its test follow glyphsLib's
   tests/corner_components_test.py.
+
+  The reading rules of alternate layers with every bound empty (crates/model/src/alternates.rs,
+  P12.tests.16) are ported from fontc's glyphs-reader/src/font.rs at the same commit, and the
+  user coordinates of an axis (crates/model/src/axes.rs) from glyphsLib 6.17.2's builder/axes.py.
+  The reading cases in crates/io-glyphs/src/reader_cases_tests.rs and
+  crates/engine/tests/engine/glyphs_reader_cases.rs take their expected values from the unit tests
+  of fontc's glyphs-reader/src/font.rs and glyphs2fontir/src/source.rs and from glyphsLib's
+  tests/builder/{axes,designspace_gen,custom_params,instances,features}_test.py and
+  tests/parser_test.py (both Apache License 2.0), and crates/glyphdata/src/reader_cases_tests.rs
+  those of fontc's glyphs-reader/src/glyphdata.rs. The naming of stylistic sets in feature notes
+  (crates/model/src/feature_text.rs, noted_names) and the removal of features an instance leaves
+  out (crates/features/src/params.rs) follow glyphsLib 6.17.2's builder/features.py and
+  builder/custom_params.py.
   The generated mark attachment and GDEF table (crates/features/src/marks.rs and gdef.rs, M6.17)
   are ported from fontc at commit 4504578c3f74c2739f7e55cae133bbfe773f6d8c: the mark and cursive
   writer (fontbe/src/features/marks.rs), the anchor names (fontir/src/ir.rs), the GDEF classes
@@ -294,7 +316,7 @@ bundled, the file says so in its header and the project is listed here with its 
   (MIT License).
 
   Translated names (crates/compile/src/var/names.rs) share name IDs as fontTools'
-  _n_a_m_e.py addMultilingualName does, and crates/compile/src/var/lang.rs is its Windows
+  _n_a_m_e.py addMultilingualName does, and crates/model/src/windows_language.rs is its Windows
   language table. public.fontInfo (crates/model/src/ufo_instance.rs) overrides font information as
   ufo2ft's instantiator does (MIT License).
 
@@ -369,10 +391,13 @@ bundled, the file says so in its header and the project is listed here with its 
   The collection layout of crates/tables/src/collection.rs (M12.3) follows otf2otc.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2014, 2017 Adobe.
   The normalised dump (crates/tables/src/text/ttxn.rs and ttxn_otl.rs, M12.10) is ported from ttxn.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2014 Adobe; the abstract-font dump (text/txdump.rs) follows the output of AFDKO's tx -dump.
   The spot table listings (crates/tables/src/text/spot.rs, spot_desc.rs, spot_kern.rs, spot_base.rs, spot_gpos.rs, spot_gsub.rs, spot_tto.rs, spot_raw_lists.rs, spot_raw.rs, spot_raw_cff.rs, spot_raw_rare.rs, spot_fields.rs and spot_os2.rs; M12.10b, H.cli.7, H.cli.7b, H6.dump.1, H7.dump.1, H7.dump.2) are ported from c/spot (cmap.c, CFF_.c, EBLC.c, META.c, SING.c, feat.c, fdsc.c, TYP1.c, CID_.c, MMVR.c, hmtx.c, vmtx.c, loca.c, name.c, desc.c, tto.c, glyf.c, VORG.c, kern.c, BASE.c, GDEF.c, GPOS.c, GSUB.c, head.c, hhea.c, vhea.c, maxp.c, post.c, OS_2.c, gasp.c, LTSH.c, hdmx.c, trak.c and fvar.c), and the CFF literal view (text/cff_literal.rs) from the dcf mode of c/shared/tx_shared.cpp, in AFDKO 5.0.1, Apache License 2.0, Copyright 2014 Adobe.
+  The joining of quadratic curves and the values of a CFF2 font in the abstract-font dump (crates/tables/src/text/txdump.rs, P12.tests.14) are ported from c/shared/ttread.cpp and c/shared/cffread_abs.cpp in AFDKO, and the multiple-master blends of crates/decompile/src/type1.rs follow c/shared/t1cstr.cpp and c/shared/t1read.cpp there, Apache License 2.0, Copyright 2014 Adobe.
+  The cases of crates/tables/src/convert/tx_cases_tests.rs and crates/engine/tests/engine/tx_ufo_cases.rs are those of tests/tx_test.py in AFDKO, Apache License 2.0, Copyright 2014-2024 Adobe; the files are read from the corpus.
+  The cases of crates/engine/tests/engine/makeotf_expected.rs are those of tests/makeotf_test.py and tests/addfeatures_test.py in AFDKO, Apache License 2.0, Copyright Adobe; the files are read from the corpus. The sub-fonts of crates/compile/src/cid/fddict.rs (P12.tests.15) are ported from python/afdko/convertfonttocid.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2014 Adobe.
   The conversion from CFF to TrueType outlines in crates/tables/src/convert.rs (M12.30) follows otf2ttf.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2014 Adobe.
   The decrypted text form of Type 1 fonts read by crates/decompile/src/type1.rs (H4.io.2: `## RD { mnemonics } ND`, `callother`) follows the output of detype1 in AFDKO 5.0.1, Apache License 2.0, Copyright Adobe.
   The bare CFF reader's choice between hstem3/vstem3 and counter groups for a glyph's first counter mask (crates/decompile/src/bare_cff.rs) follows c/shared/t2cstr.cpp in AFDKO, Apache License 2.0, Copyright Adobe.
-  The componentizing of crates/tables/src/outlines_curves.rs and crates/engine/src/cmd/outlines_file.rs (M12.29) follows ttfcomponentizer.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2018 Adobe.
+  The componentizing of crates/tables/src/outlines_curves.rs and crates/engine/src/cmd/outlines_file.rs (M12.29) follows ttfcomponentizer.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2018 Adobe, as does the reading of glyph names from a GOADB with bad lines (parse_names in crates/tables/src/goadb.rs, P12.tests.20).
   The project compile of crates/compile/src/makeotf.rs (M12.40) is ported from makeotf.py in AFDKO 5.0.1, Apache License 2.0, Copyright 2014-2023 Adobe: its option words, their order of precedence, the project file and fontinfo keywords and the FontMenuNameDB made from a UFO; its glyph-name table (crates/compile/src/makeotf/names.rs) is the Adobe Glyph List (BSD 3-Clause, Copyright 2002-2019 Adobe, LICENSE-AGL.txt) as that compiler uses it.
   The single-precision placement of components in a project compile (SingleTransform in crates/compile/src/outline.rs, M12.40c) follows Transform, matMult and setPointKeyValue in c/shared/uforead.cpp of AFDKO, Apache License 2.0, Copyright 2014 Adobe; the lookup per rule type (crates/fea/src/split.rs) follows FeatCtx::prepRule in c/addfeatures/hotconv/FeatCtx.cpp.
   The project compile's metrics and outlines (crates/compile/src/makeotf/metrics.rs and the two-decimal coordinates of crates/compile/src/cff.rs, M12.40b) are ported from AFDKO 5.0.1, Apache License 2.0, Copyright 2014-2023 Adobe: c/addfeatures/hotconv/hot.cpp, OS_2.cpp, hmtx.cpp and name.cpp, c/shared/absfont/absfont_metrics.cpp and c/shared/cffwrite/cffwrite_t2cstr.cpp.
@@ -504,6 +529,12 @@ bundled, the file says so in its header and the project is listed here with its 
   fea-rs's src/util/ttx.rs (https://github.com/googlefonts/fontc, Apache License 2.0), whose file name
   rules, test lookups and list of files left out it repeats.
 
+  The tool comparison (crates/engine/tests/engine/afdko_cases.rs, P12.tests.20) takes cases of AFDKO's
+  tests/{checkoutlinesufo,makeinstancesufo,otf2ttf,rotatefont,ttfcomponentizer,ttfdecomponentizer,
+  sfntedit,sfntdiff,otc2otf,otf2otc,comparefamily,buildcff2vf,otfautohint}_test.py (commit 21f20b68,
+  https://github.com/adobe-type-tools/afdko, Apache License 2.0, Copyright Adobe) and reads their data
+  files from the corpus.
+
   booleanOperations (https://github.com/typemytype/booleanOperations), MIT License, Copyright (c)
   2013 Frederik Berlaen, and skia-pathops (https://github.com/fonttools/skia-pathops), BSD 3-Clause
   License. The tests of the boolean operations (crates/pathops/src/reference_tests.rs, P12.tests.10)
@@ -551,6 +582,10 @@ ttx/read_otdata/overflow.rs ports the `split…` functions of otTables.py.
   tests/addfeatures_data in AFDKO (https://github.com/adobe-type-tools/afdko), Apache License 2.0,
   Copyright 2014-2021 Adobe: which files must compile or be refused, and which conflicting rules and
   offset overflows are tried.
+
+crates/tables/data/east_asian.bin holds the character tables of CPython's East Asian codecs (Python Software Foundation
+License Version 2, Copyright (c) 2001 Python Software Foundation; All Rights Reserved), and
+crates/tables/src/ttx/core/east_asian.rs the additions of fontTools' `encodings/codecs.py` (MIT License) to them.
 
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.

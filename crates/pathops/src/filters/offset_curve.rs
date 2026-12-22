@@ -20,6 +20,9 @@
 //!   every handle is refitted to the new ends, so the result has the same nodes as the input and
 //!   stays compatible between masters. Nothing is merged or removed.
 //!
+//! Without a stroke, both read the filled side from nesting, as Correct Path Direction does, so a
+//! counter shrinks as the outline grows whichever way it is drawn.
+//!
 //! The pen, the curve fitting, the mitre, the arcs of round caps and the axis-aligned cut come
 //! from [`crate::stroker`], which path strokes share. Beyond [`MITER_LIMIT`] a corner is
 //! bevelled, or with Keep Compatible the mitre is shortened.
@@ -120,7 +123,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centred stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible. Components and locked paths are not changed; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), horizontal: units (-10000 to 10000), vertical?: units (-10000 to 10000, default: horizontal), makeStroke?: bool (default false), autoStroke?: bool (default false), position?: percent (0 to 100, default 50), keepCompatible?: bool (default false), capStyle?: \"flat\" | \"square\" | \"round\" | \"roundInset\" | \"aligned\" (default \"flat\")} moves the outline sideways: vertical edges by horizontal units and horizontal edges by vertical units, outward for positive values and inward for negative ones, with sharp corners; an open path moves to the right of its direction. With makeStroke every path becomes a stroke outline, horizontal and vertical units wide on each side at position 50 (0: all on the left of the path direction, 100: all on the right), with capStyle at the ends of open paths; autoStroke makes a centred stroke that keeps the layer's height. Curves gain nodes where the offset needs them and overlaps are removed, unless keepCompatible: then every node and handle moves in place and only caps add nodes, so masters stay compatible. Components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Export string: OffsetCurve; horizontal; vertical; makestroke; position (a fraction from 0 to 1, or auto for autoStroke) → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for OffsetCurve {
     fn id(&self) -> &'static str {
@@ -309,7 +312,15 @@ fn offset_exact(contours: &[Contour], rings: &[Ring], h: f64, v: f64, grid: f64)
     };
     let last = passes.len().saturating_sub(1);
     let mut budget = 0usize;
-    let mut shape: Vec<Contour> = contours.iter().filter(|c| takes_part(c)).cloned().collect();
+    let sides = fill_sides(contours, rings)?;
+    // The boolean engine reads the filled area from the directions, so a contour with the fill on its right is turned
+    // round first.
+    let mut shape: Vec<Contour> = Vec::new();
+    for ((contour, ring), side) in contours.iter().zip(rings).zip(&sides) {
+        if takes_part(contour) {
+            shape.push(if *side < 0.0 { ring.reversed().to_contour() } else { contour.clone() });
+        }
+    }
     for (i, (pen, grow)) in passes.into_iter().enumerate() {
         let mut sweep = Vec::new();
         for c in &shape {
@@ -876,6 +887,31 @@ mod tests {
         let out = offset_curve(&[outer, counter], &options(10.0, 10.0), 1.0).unwrap();
         assert_eq!(out.len(), 2);
         assert!((area(&out) - (320.0 * 320.0 - 80.0 * 80.0)).abs() < 1e-6, "{}", area(&out));
+    }
+
+    #[test]
+    fn nesting_decides_what_is_a_counter_however_the_paths_are_drawn() {
+        let outer = rect(0.0, 0.0, 300.0, 300.0);
+        let counter = rect(100.0, 100.0, 200.0, 200.0);
+        let turned = |c: &Contour| c.reversed().unwrap();
+        for (h, v) in [(10.0, 10.0), (-10.0, -10.0), (20.0, -10.0)] {
+            let want = (300.0 + 2.0 * h) * (300.0 + 2.0 * v) - (100.0 - 2.0 * h) * (100.0 - 2.0 * v);
+            for drawn in [
+                [outer.clone(), turned(&counter)],
+                [outer.clone(), counter.clone()],
+                [turned(&outer), turned(&counter)],
+                [turned(&outer), counter.clone()],
+                [counter.clone(), outer.clone()],
+            ] {
+                let out = offset_curve(&drawn, &options(h, v), 1.0).unwrap();
+                assert_eq!(out.len(), 2, "{h} {v}: {drawn:?}");
+                assert!((area(&out) - want).abs() < 1e-6, "{h} {v}: {} is not {want}", area(&out));
+            }
+        }
+        // Two paths that only overlap are both outer, whichever way each runs.
+        let other = rect(250.0, 0.0, 400.0, 300.0);
+        let out = offset_curve(&[outer, turned(&other)], &options(10.0, 10.0), 1.0).unwrap();
+        assert_eq!((out.len(), area(&out)), (1, 420.0 * 320.0));
     }
 
     #[test]

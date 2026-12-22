@@ -6,9 +6,10 @@ use glyphcraft_engine::{EngineError, Session};
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec};
-use crate::io::{Failure, Outcome, note, out, out_json, usage};
+use crate::io::{self, Failure, Outcome, note, out, out_json, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, report_errors, stem};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "dump", summary: "Dump tables as TTX, JSON, hex or text views", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -45,7 +46,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("split", "WHAT", "", "tables: one file per table beside the main file (needs -o or --output-dir)"),
     OptSpec::value("output", "PATH", "", "the file to write; - or none for standard output").short('o'),
     OptSpec::value("output-dir", "DIR", "", "the folder to write FONT.ttx (or .json, .txt) into"),
-    OptSpec::value("face", "N", "0", "the font of a collection"),
+    OptSpec::value("face", "N|NAME", "0", "the font of a collection"),
     OptSpec::value(
         "bitmap-format",
         "raw|row|bitwise|extfile",
@@ -78,41 +79,10 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("goadb", "FILE", "", "a glyph name database (final name, source name) for --names"),
 ];
 
-/// Takes every `-t X`, `--table X` and `--table=X` (or the forms of `long`) out of `args`, so the
-/// option can be repeated; the parser keeps only the last value of a list option.
-fn take_repeated(args: &[String], short: &str, long: &str) -> (Vec<String>, Vec<String>) {
-    let mut values = Vec::new();
-    let mut rest = Vec::new();
-    let mut it = args.iter();
-    let prefix = format!("{long}=");
-    while let Some(a) = it.next() {
-        if a == "--" {
-            rest.push(a.clone());
-            rest.extend(it.by_ref().cloned());
-            break;
-        }
-        if a == short || a == long {
-            match it.next() {
-                Some(v) => values.push(v.clone()),
-                None => rest.push(a.clone()),
-            }
-        } else if let Some(v) = a.strip_prefix(&prefix) {
-            values.push(v.to_string());
-        } else {
-            rest.push(a.clone());
-        }
-    }
-    (values, rest)
-}
-
 /// The `tables` items: `TAG` as a tag, `TAG=VIEW` as `{tag, view}`.
-fn tags(given: &[String], parsed: &[String]) -> Vec<Value> {
+fn tags(given: &[String]) -> Vec<Value> {
     given
         .iter()
-        .flat_map(|v| v.split(','))
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .chain(parsed.iter().map(String::as_str))
         .map(|t| match t.split_once('=') {
             Some((tag, view)) => json!({"tag": tag, "view": view}),
             None => json!(t),
@@ -121,10 +91,7 @@ fn tags(given: &[String], parsed: &[String]) -> Vec<Value> {
 }
 
 fn run(args: &[String]) -> Outcome {
-    let args = &args::spell_out(OPTIONS, args)?;
-    let (tables, rest) = take_repeated(args, "-t", "--table");
-    let (excluded, rest) = take_repeated(&rest, "-x", "--exclude-table");
-    let parsed = args::parse(OPTIONS, &rest)?;
+    let parsed = args::parse(OPTIONS, args)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
@@ -135,12 +102,10 @@ fn run(args: &[String]) -> Outcome {
     if output.is_some() && parsed.positional.len() > 1 {
         return Err(usage("-o names one file: give --output-dir to dump several fonts"));
     }
-    let face: u64 = parsed.value("face").unwrap_or("0").parse().map_err(|_| usage("--face takes a number"))?;
     let mut base = Map::new();
-    base.insert("tables".into(), Value::Array(tags(&tables, parsed.list("table"))));
-    base.insert("excludeTables".into(), Value::Array(tags(&excluded, parsed.list("exclude-table"))));
+    base.insert("tables".into(), Value::Array(tags(parsed.list("table"))));
+    base.insert("excludeTables".into(), Value::Array(tags(parsed.list("exclude-table"))));
     base.insert("format".into(), json!(parsed.value("format").unwrap_or("ttx")));
-    base.insert("face".into(), json!(face));
     base.insert("disassemble".into(), json!(parsed.switch("disassemble")));
     base.insert("bitmapFormat".into(), json!(parsed.value("bitmap-format").unwrap_or("raw")));
     base.insert("strict".into(), json!(parsed.switch("strict")));
@@ -185,26 +150,53 @@ fn run(args: &[String]) -> Outcome {
     if let Some(dir) = parsed.value("output-dir").filter(|d| !d.is_empty()) {
         base.insert("outputDir".into(), json!(dir));
     }
-    let mut session = Session::new();
-    for font in &parsed.positional {
-        let mut params = base.clone();
-        params.insert("font".into(), json!(font));
-        let result = session.execute("font.dumpTables", &Value::Object(params)).map_err(|e| match e {
-            EngineError::Io(m) => Failure::Input(m),
-            EngineError::BadParams { message, .. } => usage(message),
-            other => Failure::Failed(other.to_string()),
-        })?;
-        if let Some(text) = result.get("text").and_then(Value::as_str) {
-            out(text.strip_suffix('\n').unwrap_or(text))?;
-        } else if let Some(tree) = result.get("json") {
-            out_json(tree)?;
-        } else if let Some(paths) = result.get("paths").and_then(Value::as_array) {
-            for p in paths.iter().filter_map(Value::as_str) {
-                note(&format!("wrote {p}"));
+    let fonts = &parsed.positional;
+    if parsed.value("output-dir").is_some_and(|d| !d.is_empty()) {
+        check_stdin(&parsed, fonts, output.is_some())?;
+        distinct_outputs(&parsed, fonts, stem)?;
+    }
+    let lists = ["unicode-data", "goadb"].into_iter().filter_map(|o| parsed.value(o)).map(str::to_string);
+    let _inputs = keep_inputs(&parsed, fonts.iter().cloned().chain(lists));
+    // One font at a time: a dump can be large, and each is printed as soon as it is made.
+    let mut results: Vec<Outcome> = Vec::with_capacity(fonts.len());
+    for font in fonts {
+        // A name one font does not have says nothing about the others.
+        let face = match io::with_input(font, || io::face_number(font, parsed.value("face").unwrap_or("0"))) {
+            Ok(face) => face,
+            Err(e) => {
+                results.push(Err(e));
+                continue;
             }
-            if let Some(images) = result.get("images").and_then(Value::as_u64).filter(|n| *n > 0) {
-                note(&format!("wrote {images} bitmap image files"));
-            }
+        };
+        let result = io::with_input(font, || dump(&base, font, face));
+        if let Err(Failure::Usage(_)) = &result {
+            return result;
+        }
+        results.push(result);
+    }
+    report_errors(fonts, &results);
+    io::batch_outcome(&results)
+}
+
+/// Dumps `font` with the parameters of the line.
+fn dump(base: &Map<String, Value>, font: &str, face: u32) -> Outcome {
+    let mut params = base.clone();
+    params.insert("face".into(), json!(face));
+    params.insert("font".into(), json!(font));
+    let result = Session::new().execute("font.dumpTables", &Value::Object(params)).map_err(|e| match e {
+        EngineError::BadParams { message, .. } => usage(message),
+        other => crate::io::engine_failure(&other),
+    })?;
+    if let Some(text) = result.get("text").and_then(Value::as_str) {
+        out(text.strip_suffix('\n').unwrap_or(text))?;
+    } else if let Some(tree) = result.get("json") {
+        out_json(tree)?;
+    } else if let Some(paths) = result.get("paths").and_then(Value::as_array) {
+        for p in paths.iter().filter_map(Value::as_str) {
+            note(&format!("wrote {p}"));
+        }
+        if let Some(images) = result.get("images").and_then(Value::as_u64).filter(|n| *n > 0) {
+            note(&format!("wrote {images} bitmap image files"));
         }
     }
     Ok(())
@@ -216,14 +208,12 @@ mod tests {
 
     #[test]
     fn repeated_table_options_are_all_kept() {
-        let args: Vec<String> = ["A.ttf", "-t", "head", "--table=name", "-x", "glyf", "--table", "OS/2,cmap"].iter().map(|s| s.to_string()).collect();
-        let (tables, rest) = take_repeated(&args, "-t", "--table");
-        assert_eq!(tables, ["head", "name", "OS/2,cmap"]);
-        assert_eq!(tags(&tables, &[]), vec![json!("head"), json!("name"), json!("OS/2"), json!("cmap")]);
-        let (excluded, rest) = take_repeated(&rest, "-x", "--exclude-table");
-        assert_eq!(excluded, ["glyf"]);
-        assert_eq!(rest, ["A.ttf"]);
-        assert_eq!(tags(&["GPOS=fea,@font".to_string()], &[]), vec![json!({"tag": "GPOS", "view": "fea"}), json!("@font")]);
+        let args: Vec<String> =
+            ["A.ttf", "-t", "head", "--table=name", "-x", "glyf", "--table", "GPOS=fea,@font"].iter().map(|s| s.to_string()).collect();
+        let parsed = args::parse(OPTIONS, &args).unwrap();
+        assert_eq!(tags(parsed.list("table")), vec![json!("head"), json!("name"), json!({"tag": "GPOS", "view": "fea"}), json!("@font")]);
+        assert_eq!(tags(parsed.list("exclude-table")), vec![json!("glyf")]);
+        assert_eq!(parsed.positional, ["A.ttf"]);
         let e = run(&["missing.ttf".to_string()]).unwrap_err();
         assert_eq!(e.exit_code(), 3, "an unreadable input is exit status 3");
     }

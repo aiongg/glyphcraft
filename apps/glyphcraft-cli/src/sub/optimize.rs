@@ -1,12 +1,15 @@
 //! `glyphcraft-cli optimize` (M12.26): one `font.optimize` run per input.
 
+use std::path::Path;
+
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
-use crate::args::{self, OptSpec};
+use crate::args::{self, Aside, OptSpec};
 use crate::io::{Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, report_errors};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "optimize", summary: "Make a font smaller without changing what it does", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -16,8 +19,8 @@ const USAGE: &str = "\
       Re-encode compiled fonts more compactly without changing how they draw or shape. Without
       an optimisation named, the CFF default and nominal widths are chosen again, CFF and CFF2
       charstrings are subroutinised, gvar deltas are optimised, the GDEF variation store is
-      merged and COLR layers are shared; naming optimisations runs only those. A step that
-      would not make a table smaller is not applied. Each output is INPUT.optimized.EXT unless
+      merged and COLR layers are shared; naming optimisations runs only those, and --no-STEP
+      leaves one out (--no-subroutinize). A step that would not make a table smaller is not applied. Each output is INPUT.optimized.EXT unless
       -o, --output-dir or --in-place says otherwise; --report only measures.
       --gpos-compaction 1 to 9 splits class-kerning subtables (default 0: left alone).
       --drop-implied-oncurves runs only when named: it renumbers points, so glyphs whose
@@ -35,9 +38,10 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("max-subrs", "N", "", "at most N subroutines in one INDEX (implies --subroutinize)"),
     OptSpec::switch("desubroutinize", false, "expand every subroutine"),
     OptSpec::value("charstrings", "specialize|generalize", "", "rewrite charstrings with the compact operators, or the general ones only"),
-    OptSpec::switch("cff-widths", false, "choose defaultWidthX and nominalWidthX again (--cff-widths=exhaustive is the same: the search is exact)"),
+    OptSpec::switch("cff-widths", false, "choose defaultWidthX and nominalWidthX again (--cff-widths=exhaustive is the same: the search is exact)")
+        .or_value(),
     OptSpec::value("gpos-compaction", "N", "", "0 leaves class kerning as it is; 1 to 9 split class-kerning subtables"),
-    OptSpec::switch("varstore", false, "merge and re-pack the item variation store (--varstore=QUANTUM rounds deltas first)"),
+    OptSpec::switch("varstore", false, "merge and re-pack the item variation store (--varstore=QUANTUM rounds deltas first)").or_value(),
     OptSpec::switch("gvar-iup", false, "drop gvar deltas that interpolation reproduces (--no-gvar-iup writes every delta)"),
     OptSpec::switch("drop-implied-oncurves", false, "remove on-curve points midway between their off-curve neighbours"),
     OptSpec::switch("colr-layer-reuse", false, "share identical COLR layer sequences"),
@@ -48,32 +52,84 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "replace each input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection"),
+    super::TIMESTAMP,
     OptSpec::switch("json", false, "print one JSON result per input"),
-    OptSpec::value("jobs", "N", "1", "inputs processed at once").short('j'),
 ];
 
-fn run(args: &[String]) -> Outcome {
-    // `--cff-widths=exhaustive`, `--varstore=QUANTUM` and `--no-gvar-iup` carry more than a
-    // switch says; they are read here and handed to the parser as plain switches.
-    let mut params = Map::new();
-    let args = args::spell_out(OPTIONS, args)?;
-    let mut rest = Vec::with_capacity(args.len());
-    for a in &args {
-        if let Some(v) = a.strip_prefix("--cff-widths=") {
-            if v != "exhaustive" {
-                return Err(usage(format!("--cff-widths takes no value but `exhaustive`, got `{v}`")));
-            }
-            params.insert("cffWidths".into(), json!("exhaustive"));
-        } else if let Some(v) = a.strip_prefix("--varstore=") {
-            let quantum = v.parse::<u64>().map_err(|_| usage(format!("--varstore=QUANTUM needs a whole number, got `{v}`")))?;
-            params.insert("varstore".into(), json!({"quantum": quantum}));
-        } else if a == "--no-gvar-iup" {
-            params.insert("gvarIup".into(), json!(false));
-        } else {
+/// The steps `--no-STEP` (or `--STEP=false`) takes out of the default run, with their engine parameters.
+/// (`--no-gvar-iup` writes every delta instead.)
+const OFF: [(&str, &str); 5] = [
+    ("subroutinize", "subroutinize"),
+    ("cff-widths", "cffWidths"),
+    ("varstore", "varstore"),
+    ("gvar-iup", "gvarIup"),
+    ("colr-layer-reuse", "colrLayerReuse"),
+];
+
+/// The step of [`OFF`] that `arg` names, its engine parameter, and what `arg` says of it: `true`,
+/// `false` or a value.
+fn step_of(arg: &str) -> Option<(&'static str, &'static str, &str)> {
+    let body = arg.strip_prefix("--")?;
+    let (name, value) = match (body.split_once('='), body.strip_prefix("no-")) {
+        (Some(given), _) => given,
+        (None, Some(name)) => (name, "false"),
+        (None, None) => (body, "true"),
+    };
+    OFF.iter().find(|(step, _)| *step == name).map(|(step, key)| (*step, *key, value))
+}
+
+/// What [`take_steps`] gives.
+type Steps = (Map<String, Value>, Aside, Vec<String>);
+
+/// What the steps of [`OFF`] on a line ask of the engine, what `--save-options` writes for those
+/// with a value, and the line with each step as a plain switch, which is all the parser reads.
+fn take_steps(args: &[String]) -> Result<Steps, Failure> {
+    let (mut params, mut aside, mut rest) = (Map::new(), Aside::default(), Vec::with_capacity(args.len()));
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        if a == "--" {
             rest.push(a.clone());
+            rest.extend(it.by_ref().cloned());
+            break;
         }
+        let Some((step, key, value)) = step_of(a) else {
+            rest.push(a.clone());
+            continue;
+        };
+        // The last of --STEP, --STEP=VALUE and --no-STEP counts.
+        params.remove(key);
+        aside.saved.remove(step);
+        match (step, value) {
+            (_, "true") => {}
+            (_, "false") => {
+                params.insert(key.into(), json!(false));
+                rest.push(format!("--no-{step}"));
+                continue;
+            }
+            ("cff-widths", "exhaustive") => {
+                params.insert(key.into(), json!(value));
+                aside.saved.insert(step.into(), value.into());
+            }
+            ("cff-widths", _) => return Err(usage(format!("--cff-widths takes no value but `exhaustive`, got `{value}`"))),
+            ("varstore", _) => {
+                let quantum = value.parse::<u64>().map_err(|_| usage(format!("--varstore=QUANTUM needs a whole number, got `{value}`")))?;
+                params.insert(key.into(), json!({"quantum": quantum}));
+                aside.saved.insert(step.into(), value.into());
+            }
+            // The parser refuses it.
+            _ => {
+                rest.push(a.clone());
+                continue;
+            }
+        }
+        rest.push(format!("--{step}"));
     }
-    let parsed = args::parse(OPTIONS, &rest)?;
+    Ok((params, aside, rest))
+}
+
+fn run(args: &[String]) -> Outcome {
+    let (mut params, aside, rest) = take_steps(&args::spell_out(OPTIONS, args)?)?;
+    let parsed = args::parse_aside(OPTIONS, &rest, &aside)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
@@ -117,25 +173,32 @@ fn run(args: &[String]) -> Outcome {
     if let Some(face) = parsed.value("face") {
         params.insert("face".into(), face.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(face)));
     }
-    let jobs = parsed.value("jobs").map_or(Ok(1), str::parse::<usize>).map_err(|_| usage("--jobs needs a number"))?;
+    super::timestamp(&parsed, &mut params)?;
     let as_json = parsed.switch("json");
+    let inputs = &parsed.positional;
+    if !parsed.switch("report") {
+        check_stdin(&parsed, inputs, parsed.value("output").is_some())?;
+        distinct_outputs(&parsed, inputs, |i| Path::new(i).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())?;
+    }
 
-    let results = batch(&parsed.positional, jobs, |input| {
+    let _inputs = keep_inputs(&parsed, inputs);
+    let results = batch(inputs, parsed.jobs()?, |input| {
         let mut p = params.clone();
         p.insert("font".into(), json!(input));
-        let result = execute(&mut Session::new(), "font.optimize", &Value::Object(p)).map_err(|f| match f {
-            Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-            other => other,
-        })?;
+        let result = execute(&mut Session::new(), "font.optimize", &Value::Object(p))?;
         Ok((input.to_string(), result))
     })?;
     for r in &results {
         match r {
-            Ok((input, result)) if as_json => out_json_line(&json!({"input": input, "result": result}))?,
+            Ok((input, result)) if as_json => {
+                let outputs: Vec<&Value> = result.get("output").filter(|o| !o.is_null()).into_iter().collect();
+                out_json_line(&json!({"input": input, "outputs": outputs, "result": result}))?;
+            }
             Ok((input, result)) => out(&summary(input, result))?,
-            Err(e) => crate::io::error(e.message()),
+            Err(_) => {}
         }
     }
+    report_errors(inputs, &results);
     batch_outcome(&results)
 }
 
