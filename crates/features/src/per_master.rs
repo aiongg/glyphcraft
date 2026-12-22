@@ -44,6 +44,19 @@ pub fn master_code<'a>(font: &Font, master: &'a Master) -> MasterCode<'a> {
     MasterCode::Own(own.as_str().unwrap_or_default())
 }
 
+/// Makes `own` the file `master` keeps ([`MasterCode::Own`]) and `features` the font's code read
+/// beside it. A master without a file of its own stays without one.
+pub(crate) fn set_own(master: &mut Master, features: &Features, own: &str) {
+    let Some(Value::Array(mut pair)) = master.extra.get(Family::Ufo, UFO_FEATURES).cloned() else { return };
+    let [theirs, kept] = pair.items.as_mut_slice() else { return };
+    let text = write(features);
+    *theirs = if text.is_empty() && features.is_empty() { Value::Bool(false) } else { Value::String(text.into()) };
+    if kept.as_str().is_some() {
+        *kept = Value::String(own.into());
+    }
+    master.extra.insert(Family::Ufo, UFO_FEATURES, Value::Array(pair));
+}
+
 /// The warning for a master whose own file is [`MasterCode::Outdated`].
 pub fn outdated_warning(master: &Master) -> String {
     format!("feature code: it has changed since the designspace was read, so the features.fea of master `{}` is not used", master.name)

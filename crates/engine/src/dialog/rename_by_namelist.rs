@@ -7,6 +7,7 @@
 //! | Name List File | `namelist`, a file's path |
 //! | Name List | `text`, the lines of a name list |
 //! | Update References | `updateReferences` |
+//! | Update Feature Code | `updateFeatureCode` |
 //! | Renames | none: what OK will rename, old name, new name and the problem of a clash ([`preview`]) |
 //!
 //! Nothing changes while the dialog is open (run on OK): the Renames list is read from the font after every change
@@ -29,6 +30,7 @@ pub const SOURCE: &str = "source";
 pub const FILE: &str = "file";
 pub const TEXT: &str = "text";
 pub const UPDATE: &str = "updateReferences";
+pub const UPDATE_CODE: &str = "updateFeatureCode";
 pub const PREVIEW: &str = "preview";
 /// Longest pasted name list, in characters.
 const MAX_TEXT_CHARS: usize = 1_000_000;
@@ -61,6 +63,7 @@ fn fields(_: &Session) -> Vec<Field> {
         Field::open_file(FILE, "Name List File", &["nam", "txt"], "A name-list file: lines 0x0041 A, U+0041 A or A;0041"),
         Field::text_area(TEXT, "Name List", MAX_TEXT_CHARS, 6, "The lines of a name list, pasted: 0x0041 A, U+0041 A or A;0041"),
         Field::bool(UPDATE, "Update References", true, "Components, metrics keys, kerning, groups and the glyph order follow the new names"),
+        Field::bool(UPDATE_CODE, "Update Feature Code", false, "Prefixes, classes and features written by hand follow the new names"),
         Field::custom(
             PREVIEW,
             "Renames",
@@ -92,10 +95,12 @@ fn given(_: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, Stri
                 out.insert(SOURCE.into(), json!("text"));
                 out.insert(TEXT.into(), value.clone());
             }
-            SOURCE | FILE | UPDATE | "glyphs" => {
+            SOURCE | FILE | UPDATE | UPDATE_CODE | "glyphs" => {
                 out.insert(key.clone(), value.clone());
             }
-            other => return Err(format!("unknown parameter `{other}`: the dialog takes namelist, text, glyphs and updateReferences")),
+            other => {
+                return Err(format!("unknown parameter `{other}`: the dialog takes namelist, text, glyphs, updateReferences and updateFeatureCode"));
+            }
         }
     }
     // A null `glyphs` is every glyph: it keeps the dialog from taking the selection as its targets.
@@ -119,6 +124,7 @@ fn params(v: &Map<String, Value>) -> Map<String, Value> {
         }
     }
     out.insert(UPDATE.into(), v.get(UPDATE).cloned().unwrap_or(json!(true)));
+    out.insert(UPDATE_CODE.into(), v.get(UPDATE_CODE).cloned().unwrap_or(json!(false)));
     out
 }
 
