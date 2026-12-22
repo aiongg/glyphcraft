@@ -21,8 +21,9 @@ const USAGE: &str = "\
       Serve the control channel of docs/control-protocol.md over an engine session in this
       process, as `glyphcraft --control PORT` does for the app: one JSON request per line on
       127.0.0.1:PORT (default 7985), one JSON reply per line. Methods: engine.execute,
-      engine.commands, document.inspect, events.list, events.clear, control.cancel and
-      control.methods; the ui.* methods need the app. There is no authentication: a
+      engine.queries, engine.commands, document.inspect, events.list, events.clear,
+      events.subscribe, events.unsubscribe, interaction.* (live previews), edit.* (the
+      pointer tools), control.cancel and control.methods; the ui.* methods need the app. There is no authentication: a
       non-loopback ADDR lets anyone who can reach it edit. --headless is accepted for
       symmetry with `mcp`; this server never opens a window. The roots, --read-only,
       --allow and --deny are those of `mcp`. The session starts with a new font.
