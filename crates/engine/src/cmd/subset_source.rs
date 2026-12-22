@@ -34,6 +34,10 @@ mod fea;
 /// Most items `keep.excludeGlyphs` may hold.
 const MAX_SELECTOR_ITEMS: usize = 1_000_000;
 
+/// Most glyphs the ranges and `*` items of `keep.excludeGlyphs` may name in all, so that a
+/// repeated range does not repeat the work without end.
+const MAX_SELECTOR_GLYPHS: usize = 4_000_000;
+
 /// Parameters that choose glyphs of a compiled font only; given (or switched on) for a source
 /// they are refused.
 const COMPILED_ONLY: [&str; 4] = ["retainGids", "recommendedGlyphs", "container", "zopfli"];
@@ -70,7 +74,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
-    if format == SaveFormat::Designspace && font.source.format == SourceFormat::Designspace && !request.in_place {
+    if format == SaveFormat::Designspace && !request.in_place {
         file_io::refuse_shared_ufos(input, &output)?;
     }
 
@@ -231,8 +235,17 @@ fn excluded(p: &Params<'_>, v: &Value, font: &Font, by_name: &HashMap<&str, usiz
     let n = font.glyphs.len();
     let gid = |text: &str| -> Option<usize> { text.strip_prefix("gid").unwrap_or(text).parse::<usize>().ok() };
     let mut out = BTreeSet::new();
+    let mut spanned = 0usize;
+    let mut span = |count: usize| {
+        spanned = spanned.saturating_add(count);
+        if spanned > MAX_SELECTOR_GLYPHS {
+            return Err(p.bad(format!("the ranges of `keep.excludeGlyphs` name more than {MAX_SELECTOR_GLYPHS} glyphs in all")));
+        }
+        Ok(())
+    };
     for item in items {
         if item == "*" {
+            span(n)?;
             out.extend(0..n);
             continue;
         }
@@ -266,6 +279,7 @@ fn excluded(p: &Params<'_>, v: &Value, font: &Font, by_name: &HashMap<&str, usiz
             if b >= n {
                 return Err(p.bad(format!("`keep.excludeGlyphs`: glyph {b} does not exist: the font has {n} glyphs")));
             }
+            span(b - a + 1)?;
             out.extend(a..=b);
             continue;
         }

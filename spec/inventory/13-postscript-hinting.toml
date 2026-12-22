@@ -296,7 +296,7 @@ ref = "PostScript Hinting › Flex Hints"
 status = "handbook"
 guesses = ["Flex is added to every exported glyph that qualifies, hand-hinted glyphs included, with otfautohint's flex test (the handbook's conditions plus its length ratio); an export from the reference app of a cupped serif under 20 units, hinted by hand, would settle both points."]
 observe = ["T1: set blueShift to 6, hint n.serif by hand, export as CFF and read its charstring; note whether the 5-unit cupped serifs are written with a flex operator."]
-notes = "The charstring encoder writes all four flex forms (crates/cff/src/hints.rs). Hand-hinted glyphs get no flex until the flex test runs at export with the autohinter (M10.15)."
+notes = "The charstring encoder writes all four flex forms (crates/cff/src/hints.rs). A static CFF export with Export PostScript Hints on adds the flex of otfautohint's test to every glyph (crates/compile/src/cff_hints.rs), hand-hinted, autohinted or, with Autohint off or the glyph in Disable autohinting, unhinted. A variable CFF2 export writes none."
 
 [[behavior]]
 id = "hinting.ps.flex.conditions"

@@ -599,7 +599,7 @@ summary = "Saves the current node selection of the glyph under a name in the gly
 ref = "FontLab 8 What's new › Edit & refine › Selections panel"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. Refused, as edit.removeStoredSelection is, while another entry the file holds has more than 100000 items in a list, since writing the entries back would cut it."
+notes = "Documented, not yet observed. Kept in the glyph's user data under com.glyphcraft.storedSelections as {name, nodes: [[shape, node]], anchors, components}, so .glyphs and UFO files keep it. Commands take explicit targets, so the glyph is required; the shell fills it and the lists from the Edit View selection. At most 256 entries per glyph. This command and edit.removeStoredSelection change the entry of the given name alone: entries past the 256th, or in a form this app does not read, stay in the file as they are."
 guesses = [
   "Selected anchors and components are stored with the nodes, by anchor name and shape index; FontLab documents node selections only, and its panel on a selection with a component would settle it.",
   "Storing an empty selection is refused; FontLab's Add button with nothing selected would settle it.",
@@ -844,7 +844,7 @@ guesses = [
   "Both edges move by half the change unless one edge lies on a metric line, which stays; editing a stem number of a stem standing on the baseline in the reference app would settle it.",
 ]
 origin = "fontlab"
-notes = "The command behind autometer.editStemNumerically."
+notes = "The command behind autometer.editStemNumerically. `width` in the result is the width after the moved nodes are rounded to the grid."
 
 [[command]]
 id = "font.recalculateMeasurements"
@@ -862,7 +862,7 @@ origin = "fontlab"
 notes = "Documented, not yet observed. GlyphCraft: the measurements table is the master's metrics and stem values. Heights come from x, H, d and p, overshoots from o and O, the first vertical and horizontal stem value from the most frequent straight stem width of the lowercase samples and the second from the capitals (the handbook: the first stem values stand for the lowercase)."
 guesses = [
   "The sample glyphs (x, H, d, p, o, O, n, H, e) and taking the most frequent stem width are our choice; the reference documents neither.",
-  "Stem values the font has no stem definition for are skipped, not added.",
+  "Heights and stem values the font has no metric or stem definition for are skipped, not added.",
 ]
 
 [[command]]
@@ -1093,7 +1093,7 @@ summary = "Removes all node links from the given power guides, or from every gui
 ref = "FontLab 7 manual › Power Guides (Removing links); FontLab 8 What's new › Test & adjust"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft adds `nodes` (the Magnet tool's drag of a linked node into empty space unlinks that node only). Without `guides` or `nodes` it removes each glyph's links from its local guides and its entries from its masters' global guides."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft adds `nodes` (the Magnet tool's drag of a linked node into empty space unlinks that node only). Without `guides` or `nodes` it removes each glyph's links from the local guides of the named layers (default: the first master's) and its entries from those layers' masters' global guides, metric lines and zones."
 guesses = [
   "Unlinking with nothing to unlink fails with a message instead of adding an empty undo step.",
 ]
@@ -1112,7 +1112,7 @@ summary = "Moves a guide's knob and reshapes the outlines its links hold: linked
 ref = "FontLab 7 manual › Power Guides (Scaling with Power guides)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. Moved nodes are rounded to the font's grid. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
 guesses = [
   "Unlinked nodes beyond the outermost power guides stay where they are; the manual speaks only of nodes between power guides.",
   "Links to guides that are not parallel to the moved one play no part in the move, so nodes held by them move like unlinked nodes.",
@@ -2108,7 +2108,7 @@ summary = "Makes kerning interpolable across masters: flattens class kerning to 
 ref = "FontLab 8 What's new › Metrics & kerning › Kerning (Match Kerning)"
 status = "docs"
 origin = "fontlab"
-notes = "Moved from M9 to M13 by the M9 planning pass: a secondary-reference feature beyond the primary reference, as the M3 and M6 passes moved such rows (owner decision, docs/plans/M3.md § 7, question 3). Built in M13.21b (`crates/engine/src/cmd/kerning_audit.rs`). Kerning groups belong to glyphs in GlyphCraft's model, so every master shares the main master's classes already; the command matches every direction in one undo step. The result is the one FontLab describes (flatten, fill with zeros, rebuild classes), reached without building the flat table: each master gets the union of the pairs the masters store, and glyph–glyph exceptions where a filled pair would change a glyph pair. Documented, not yet observed."
+notes = "Moved from M9 to M13 by the M9 planning pass: a secondary-reference feature beyond the primary reference, as the M3 and M6 passes moved such rows (owner decision, docs/plans/M3.md § 7, question 3). Built in M13.21b (`crates/engine/src/cmd/kerning_audit.rs`). Kerning groups belong to glyphs in GlyphCraft's model, so every master shares the main master's classes already; the command matches every direction in one undo step. The result is the one FontLab describes (flatten, fill with zeros, rebuild classes), reached without building the flat table: each master gets the union of the pairs the masters store, and glyph–glyph exceptions where a filled pair would change a glyph pair. A match that would add more than 500,000 pairs is refused. Documented, not yet observed."
 guesses = [
   "A master that lacks a pair gets the values most of the glyph pairs it decides have there (ties to the first in glyph order), 0 when it decides none; FontLab says only that missing pairs get zero values, which is the same where nothing applied before.",
   "Class kerning is not rebuilt with Compress afterwards: Compress works one master at a time and could leave the masters with different pairs again. The union keeps every master's own classes, and only the exceptions a filled pair needs are added.",
@@ -2405,7 +2405,7 @@ summary = "Combines several open static fonts of one family into a single multi-
 ref = "FontLab 8 What's new › Families & variation › Variation (Merge Fonts to Masters)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a fontRef is an open document's title or path, anything else is read as a font file. Each font needs one master and the same units per em. A font's place is its weight class (the weightClass parameter of its master or font, else its first static instance's class, else 400) on `wght` and its width class, as a percentage, on `wdth`; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font opens as an untitled document: a copy of the first font with every font's master (metric, stem and number values matched by definition), every layer tied to that master (backgrounds and special layers included), its kerning, and one static instance at each master. The menu item opens its dialog (dialog.mergeFontsToMasters)."
+notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a fontRef is an open document's title or path, anything else is read as a font file. Each font needs one master and the same units per em. A font's place is its weight class (the weightClass parameter of its master or font, else its first static instance's class, else 400) on `wght` and its width class, as a percentage, on `wdth`; an axis is made only for a class the fonts differ in, and two fonts at the same place are refused. The new font opens as an untitled document: a copy of the first font with every font's master (metric, stem and number values matched by definition), every layer tied to that master (backgrounds and special layers included), its kerning, and one static instance at each master. The first font's Axis Mappings, Virtual Master, Local Interpolation and cross-axis mappings are left out: they speak of its own axes. The menu item opens its dialog (dialog.mergeFontsToMasters)."
 guesses = [
   "The axes come from the weight and width classes, with the weight class value and the width class percentage as design coordinates; the secondary reference's result on fonts with weight classes 300, 400 and 700 would settle it.",
   "Each font also becomes a static instance at its master, so the merged font still exports every input; the secondary reference's instance list after a merge would settle it.",
@@ -2474,7 +2474,7 @@ summary = "Changes the design coordinates of many masters and instances on one a
 ref = "FontLab 8 What's new since VI › Families & variation (Batch coordinates)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a table maps each coordinate it lists exactly, places others proportionally between its entries and along the nearest pair beyond its ends; its `to` values must rise, or fall, with `from`. Without a master or instance list the virtual masters, the intermediate layers, the alternate layers' ranges and the internal values of the axis's Axis Mappings move too, so external coordinates stay where they were. A result beyond the coordinate limit is refused and nothing changes. The menu item opens its dialog (dialog.setMasterLocations)."
+notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): a table maps each coordinate it lists exactly, places others proportionally between its entries and along the nearest pair beyond its ends; its `to` values must rise, or fall, with `from`. Without a master or instance list the virtual masters, the intermediate layers, the alternate layers' ranges, the component locations, the internal values of the axis's Axis Mappings (the font's and the variable font settings'), the cross-axis mappings and the Local Interpolation and InterpolationWeightY values move too, so external coordinates stay where they were. A result beyond the coordinate limit is refused and nothing changes. The menu item opens its dialog (dialog.setMasterLocations)."
 guesses = [
   "Coordinates between table entries are placed proportionally, and those beyond the ends follow the nearest pair; the secondary reference's result on an instance the table does not list would settle it.",
   "Moving the whole font also moves the virtual masters, the special layers and the internal side of Axis Mappings, while a list of masters or instances moves only those; the secondary reference's result on a font with intermediate layers would settle it.",
@@ -3731,14 +3731,14 @@ label = "Show Dependencies"
 menu = ["Glyph"]
 shortcut = ""
 kind = "engine"
-params = "{glyph, kind?: 'components' | 'substitutions' | 'both' = 'both', glyph: name}"
+params = "{glyph: name, kind?: 'components' | 'substitutions' | 'both' = 'both'}"
 area = "font-view"
 milestone = "M13"
 summary = "Lists the glyphs that use the given glyph as a component and the glyphs whose substitutions depend on it (for example the ligatures an i takes part in), with a way to open any of them. Read-only."
 ref = "FontForge Element menu › Show Dependencies"
 status = "docs"
 origin = "fontforge"
-notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). The component half lists the users of the glyph through other composites, nearest first, and in `attachments` the glyphs that use it as a corner, cap, segment component or brush. The substitution half compiles the font's feature code in memory at the default master and walks the GSUB single, multiple, alternate and ligature rules: a rule leads from each of its input glyphs to each of its output glyphs, so a ligature is listed from every glyph it is made of; chains give depth 2 and more, with `via` and the feature tag. Contextual and chaining lookups are counted in `skippedLookups`, not followed. At most 1000 glyphs are listed. A font that does not compile answers the component half and a note. The window that lists the result with a way to open each glyph is not built yet; the menu item reports the result like any query."
+notes = "Moved from M6 to M13 by the M6 planning pass: it comes from a secondary reference and goes beyond the primary one, as the M3 and M5 passes moved such rows (owner decision M3 § 7, question 3; M5 § 7, question 5). The component half lists the users of the glyph through other composites, nearest first, and in `attachments` the glyphs that use it as a corner, cap, segment component or brush. The substitution half compiles the font's feature code in memory at the default master and walks the GSUB single, multiple, alternate and ligature rules: a rule leads from each of its input glyphs to each of its output glyphs, so a ligature is listed from every glyph it is made of; chains give depth 2 and more, with `via` and the feature tag. Contextual and chaining lookups are counted in `skippedLookups`, not followed. At most 1000 glyphs of the substitution half are listed, with `truncated` when there are more. A font that does not compile answers the component half and a note. The window that lists the result with a way to open each glyph is not built yet; the menu item reports the result like any query."
 guesses = [
   "Glyphs that use the glyph through other composites are listed too, with their depth and the glyph they reach it through, nearest first; the reference's documentation does not say whether nested references are shown.",
 ]

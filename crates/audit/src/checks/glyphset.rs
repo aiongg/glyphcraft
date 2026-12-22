@@ -1347,23 +1347,63 @@ pub(crate) fn minimum_coverage(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
         }
     };
     let key = wanted.trim();
-    let Some(set) = sets.glyph_set(key).or_else(|| sets.glyph_sets.iter().find(|s| s.name.eq_ignore_ascii_case(key))) else {
-        sink.skip(format!("`{key}` is not the id or name of a built-in glyph set"));
-        return;
-    };
     let cmap = best_cmap(&ctx.font);
-    let mut missing: Vec<u32> = set.glyphs.iter().filter_map(|g| g.code_point).filter(|c| !cmap.contains_key(c)).collect();
-    missing.sort_unstable();
-    missing.dedup();
+    let unmapped = |codes: &mut dyn Iterator<Item = u32>| {
+        let mut missing: Vec<u32> = codes.filter(|c| !cmap.contains_key(c)).collect();
+        missing.sort_unstable();
+        missing.dedup();
+        missing
+    };
+    let (set_name, missing, missing_names, unchecked) =
+        if let Some(set) = sets.glyph_set(key).or_else(|| sets.glyph_sets.iter().find(|s| s.name.eq_ignore_ascii_case(key))) {
+            (set.name.clone(), unmapped(&mut set.glyphs.iter().filter_map(|g| g.code_point)), Vec::new(), None)
+        } else {
+            let file = match ctx.services.glyph_set_file(key) {
+                Ok(file) => file,
+                Err(e) => {
+                    sink.skip(format!("`{key}` is not the id or name of a built-in glyph set, and as a file: {}", e.reason));
+                    return;
+                }
+            };
+            if file.code_points.is_empty() && file.names.is_empty() {
+                sink.skip(format!("the glyph set file {key} lists no glyph"));
+                return;
+            }
+            let (mut missing_names, mut unchecked) = (Vec::new(), None);
+            if !file.names.is_empty() {
+                let names = Names::new(&ctx.font);
+                let count = glyph_count(&ctx.font);
+                if ctx.source.is_none() && !(0..count).any(|g| names.get(g).is_some()) {
+                    unchecked = Some(file.names.len());
+                } else {
+                    let has: std::collections::HashSet<String> = (0..count).map(|g| glyph_label(ctx, &names, g)).collect();
+                    missing_names = file.names.iter().filter(|n| !has.contains(*n)).cloned().collect();
+                }
+            }
+            (key.to_string(), unmapped(&mut file.code_points.iter().copied()), missing_names, unchecked)
+        };
     if !missing.is_empty() {
         sink.push(
             Hit::new(
                 "missing-codepoints",
-                format!("The font does not map {} characters of the glyph set {}: {}.", missing.len(), set.name, cp_list(&missing)),
+                format!("The font does not map {} characters of the glyph set {set_name}: {}.", missing.len(), cp_list(&missing)),
             )
             .data("count", missing.len() as f64)
             .place(table_place("cmap")),
         );
+    }
+    if !missing_names.is_empty() {
+        let shown = missing_names.iter().take(20).map(String::as_str).collect::<Vec<_>>().join(", ");
+        let more = if missing_names.len() > 20 { ", …" } else { "" };
+        sink.push(
+            Hit::new("missing-glyphs", format!("The font lacks {} glyphs of the glyph set {set_name}: {shown}{more}.", missing_names.len()))
+                .data("count", missing_names.len() as f64),
+        );
+    }
+    if let Some(n) = unchecked
+        && missing.is_empty()
+    {
+        sink.skip(format!("the font has no glyph names, so the {n} names of the glyph set {set_name} cannot be looked for"));
     }
 }
 

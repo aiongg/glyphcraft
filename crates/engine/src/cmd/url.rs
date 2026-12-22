@@ -327,7 +327,8 @@ fn open_file(s: &mut Session, path: &str, warnings: &mut Warnings) -> Option<(us
         return None;
     }
     // Network shares (`//server/…`, `\\server\…`) are not local files.
-    if path.starts_with("//") || path.starts_with("\\\\") {
+    // Windows reads either slash in either place.
+    if path.bytes().take_while(|b| matches!(b, b'/' | b'\\')).count() >= 2 {
         warnings.push(format!("`{}` is a network path; only local files open from a URL", quoted(path)));
         return None;
     }

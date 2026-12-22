@@ -1,7 +1,9 @@
 //! `glyphcraft-cli variations` (M12.33, M12.34). Each action runs one engine command: `map`
 //! `variations.mapCoordinates`, `build-avar` `variations.buildAvar`, `plan-avar`
 //! `variations.planAvar`, `build-hvar` `variations.buildHvar`, `model`
-//! `variations.describeModel` and `plot` `variations.plot`.
+//! `variations.describeModel` and `plot` `variations.plot`; `reachable` runs
+//! `variations.reachable`, `analyze` `variations.analyzeAvar` and `plot --avar`
+//! `variations.plotAvar`.
 
 use glyphcraft_engine::format::output;
 use serde_json::{Map, Value, json};
@@ -17,18 +19,22 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
     summary: "Variation utilities: coordinates, avar, HVAR, models",
     usage: USAGE,
     options: OPTIONS,
-    actions: &["build-avar", "plan-avar", "map", "build-hvar", "model", "plot"],
+    actions: &["build-avar", "plan-avar", "map", "reachable", "analyze", "build-hvar", "model", "plot"],
     run,
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli variations build-avar|plan-avar|map|build-hvar|model|plot INPUT [args]
+  glyphcraft-cli variations build-avar|plan-avar|map|reachable|analyze|build-hvar|model|plot INPUT [args]
   glyphcraft-cli variations build-avar FONT [DESIGNSPACE] [-o OUT]
   glyphcraft-cli variations plan-avar FONT [--weights LIST] [--widths LIST] [--slants LIST] [--sizes LIST] [--samples N] [--glyphs LIST] [--pins AXIS=FROM:TO,...] [--design-limits AXIS=MIN:DEF:MAX] [--sanitize] [--plot FILE] [-o OUT]
   glyphcraft-cli variations map FONT [AXIS=VALUE...] [--from user|normalized] [--to normalized|user] [--all-axes]
+  glyphcraft-cli variations map FONT [AXIS=VALUE...] --reverse|--roundtrip [--pin AXIS[=VALUE],...] [--vary TAGS] [--tolerance N] [--show-error]
+  glyphcraft-cli variations reachable FONT [AXIS=VALUE...] [--from user|normalized] [--tolerance N]
+  glyphcraft-cli variations analyze FONT [--contour AXIS=LEVEL --axes TAGS [--at AXIS=VALUE,...] [--samples N]]
   glyphcraft-cli variations build-hvar FONT [--no-vvar] [--replace] [-o OUT]
   glyphcraft-cli variations model (DESIGNSPACE | --locations LOC...) [--json]
   glyphcraft-cli variations plot (DESIGNSPACE | FONT | --locations LOC...) [-o OUT.svg]
+  glyphcraft-cli variations plot FONT --avar --axes TAGS [--out-axis TAG] [--at AXIS=VALUE,...] [--samples N] [--levels LIST] [-o OUT.svg]
 ";
 
 /// The options, as data (M12.33, M12.34).
@@ -44,10 +50,27 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("output-dir", "DIR", "", "build-avar, plan-avar, build-hvar: the folder the output goes into"),
     OptSpec::switch("in-place", false, "build-avar, plan-avar, build-hvar: replace the input font"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
-    OptSpec::value("from", "SPACE", "", "map: the space of the input values, user (default) or normalized"),
-    OptSpec::value("to", "SPACE", "", "map: the space printed, normalized or user (default: the space other than --from)"),
+    OptSpec::value("from", "SPACE", "", "map, reachable: the space of the input values, user (default) or normalized"),
+    OptSpec::value(
+        "to",
+        "SPACE",
+        "",
+        "map: the space printed, normalized or user (default: the space other than --from; user with --reverse or --roundtrip)",
+    ),
     OptSpec::switch("all-axes", false, "map: also print the axes that end at their default"),
-    OptSpec::value("face", "N", "", "map: the font of a collection, from 0"),
+    OptSpec::value("face", "N", "", "map, reachable, analyze, plot --avar: the font of a collection, from 0"),
+    // P12.cli.13
+    OptSpec::switch("reverse", false, "map: find the inputs that avar maps to the values given"),
+    OptSpec::switch("roundtrip", false, "map: map the values given through avar, then find inputs that map there"),
+    OptSpec::list("pin", "AXIS[=VALUE],...", "", "map --reverse: inputs fixed at a user value, or at their default without one"),
+    OptSpec::list("vary", "TAGS", "", "map --reverse: the only inputs that may move (overrides hidden flags)"),
+    OptSpec::switch("show-error", false, "map --reverse: print the normalized distance from the target"),
+    OptSpec::value("tolerance", "N", "", "map --reverse, reachable: the normalized output distance that counts as equal (default 1/16384)"),
+    OptSpec::value("contour", "AXIS=LEVEL", "", "analyze: the level set of one normalized output over the --axes inputs"),
+    OptSpec::list("at", "AXIS=VALUE,...", "", "analyze --contour, plot --avar: user values of the other inputs"),
+    OptSpec::switch("avar", false, "plot: draw the avar mapping over the --axes inputs"),
+    OptSpec::value("out-axis", "TAG", "", "plot --avar: the output drawn (default: the first of --axes)"),
+    OptSpec::list("levels", "LIST", "", "plot --avar: the normalized output levels of the curves of a two-axis plot"),
     OptSpec::switch("json", false, "print the engine command's result as JSON"),
     // M12.34
     OptSpec::switch("vvar", true, "build-hvar: also build VVAR when the font has vertical metrics (--no-vvar: never)"),
@@ -57,12 +80,17 @@ const OPTIONS: &[OptSpec] = &[
         false,
         "model, plot: the arguments are master locations, normalised: comma-separated values (axes A, B, C…) or AXIS=VALUE items (put -- before a location that starts with -)",
     ),
-    OptSpec::list("axes", "TAGS", "", "plot: the one or two axes to plot when there are more"),
+    OptSpec::list("axes", "TAGS", "", "plot: the one or two axes to plot when there are more; analyze --contour, plot --avar: the input axes"),
     OptSpec::value("weights", "LIST", "", "plan-avar: the weights to place (default: 50 to 950 in steps of 50)"),
     OptSpec::value("widths", "LIST", "", "plan-avar: the widths to place (default: 25 to 200 in steps of 12.5)"),
     OptSpec::value("slants", "LIST", "", "plan-avar: the slant angles to place (default: the angles of tangents -1 to 1 in steps of 0.05)"),
     OptSpec::value("sizes", "LIST", "", "plan-avar: the optical sizes to place (default: 5 to 288)"),
-    OptSpec::value("samples", "N", "", "plan-avar: measurements between two pins (default 8)"),
+    OptSpec::value(
+        "samples",
+        "N",
+        "",
+        "plan-avar: measurements between two pins (default 8); analyze --contour, plot --avar: grid samples along an axis (default 33)",
+    ),
     OptSpec::list("glyphs", "LIST", "", "plan-avar: the glyphs to measure, each NAME or NAME:FREQUENCY (default: every glyph once)"),
     OptSpec::list("pins", "AXIS=FROM:TO,...", "", "plan-avar: user values that map exactly to design values"),
     OptSpec::list("design-limits", "AXIS=MIN:DEF:MAX,...", "", "plan-avar: the design extent of an axis"),
@@ -73,6 +101,8 @@ const OPTIONS: &[OptSpec] = &[
 fn run(args: &[String]) -> Outcome {
     match args.first().map(String::as_str) {
         Some("map") => map(&parse(args)?),
+        Some("reachable") => reachable(&parse(args)?),
+        Some("analyze") => analyze(&parse(args)?),
         Some("build-avar") => build_avar(&parse(args)?),
         Some("build-hvar") => build_hvar(&parse(args)?),
         Some("model") => model(&parse(args)?),
@@ -100,7 +130,9 @@ fn parse(args: &[String]) -> Result<Parsed, Failure> {
 /// The options `action` reads.
 fn options_of(action: &str) -> &'static [&'static str] {
     match action {
-        "map" => &["from", "to", "all-axes", "face", "json"],
+        "map" => &["from", "to", "all-axes", "face", "json", "reverse", "roundtrip", "pin", "vary", "show-error", "tolerance"],
+        "reachable" => &["from", "face", "tolerance", "json"],
+        "analyze" => &["face", "contour", "axes", "at", "samples", "json"],
         "build-avar" => &["output", "output-dir", "in-place", "no-clobber", "json"],
         "build-hvar" => &["output", "output-dir", "in-place", "no-clobber", "json", "vvar", "replace"],
         "plan-avar" => &[
@@ -121,7 +153,7 @@ fn options_of(action: &str) -> &'static [&'static str] {
             "plot",
         ],
         "model" => &["locations", "json"],
-        "plot" => &["output", "no-clobber", "locations", "axes", "json"],
+        "plot" => &["output", "no-clobber", "locations", "axes", "json", "avar", "out-axis", "at", "samples", "levels", "face"],
         _ => &[],
     }
 }
@@ -132,13 +164,10 @@ fn execute(id: &str, params: &Value, font: Option<&str>) -> Result<Value, Failur
     io::execute(&mut session, id, params).map_err(|f| judged(font.as_slice(), f))
 }
 
-fn map(parsed: &Parsed) -> Outcome {
-    if parsed.help {
-        return out(&super::help(&SUBCOMMAND));
-    }
-    let (font, coords) = parsed.positional.split_first().ok_or_else(|| usage("variations map needs a FONT"))?;
+/// `AXIS=VALUE` arguments as an `{axis: value}` object.
+fn coordinates<'a>(items: impl IntoIterator<Item = &'a String>) -> Result<Map<String, Value>, Failure> {
     let mut location = Map::new();
-    for item in coords {
+    for item in items {
         let (tag, value) = item
             .split_once('=')
             .filter(|(t, v)| !t.is_empty() && !v.is_empty())
@@ -150,21 +179,80 @@ fn map(parsed: &Parsed) -> Outcome {
             .ok_or_else(|| usage(format!("invalid coordinate value in `{item}`: give a number after `=`")))?;
         location.insert(tag.to_string(), json!(v));
     }
+    Ok(location)
+}
+
+/// Adds the `--face` and `--tolerance` options to `params`.
+fn with_numbers(parsed: &Parsed, params: &mut Value) -> Outcome {
+    let Some(obj) = params.as_object_mut() else { return Ok(()) };
+    if let Some(face) = parsed.value("face") {
+        let face: u32 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
+        obj.insert("face".into(), json!(face));
+    }
+    if let Some(t) = parsed.value("tolerance") {
+        let t: f64 = t.parse().ok().filter(|t: &f64| t.is_finite()).ok_or_else(|| usage(format!("--tolerance takes a number, got `{t}`")))?;
+        obj.insert("tolerance".into(), json!(t));
+    }
+    Ok(())
+}
+
+fn map(parsed: &Parsed) -> Outcome {
+    if parsed.help {
+        return out(&super::help(&SUBCOMMAND));
+    }
+    let (font, coords) = parsed.positional.split_first().ok_or_else(|| usage("variations map needs a FONT"))?;
+    let location = coordinates(coords)?;
+    if parsed.switch("show-error") && !parsed.switch("reverse") && !parsed.switch("roundtrip") {
+        return Err(usage("--show-error needs --reverse or --roundtrip"));
+    }
     let mut params = json!({ "font": font, "location": location, "allAxes": parsed.switch("all-axes") });
     for (option, key) in [("from", "from"), ("to", "to")] {
         if let (Some(v), Some(obj)) = (parsed.value(option), params.as_object_mut()) {
             obj.insert(key.into(), json!(v));
         }
     }
-    if let Some(face) = parsed.value("face") {
-        let face: u32 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
-        if let Some(obj) = params.as_object_mut() {
-            obj.insert("face".into(), json!(face));
+    if let Some(obj) = params.as_object_mut() {
+        for key in ["reverse", "roundtrip"] {
+            if parsed.switch(key) {
+                obj.insert(key.into(), json!(true));
+            }
+        }
+        if !parsed.list("pin").is_empty() {
+            let mut pins = Map::new();
+            for item in parsed.list("pin") {
+                let (tag, value) = match item.split_once('=') {
+                    Some((tag, v)) => {
+                        let v: f64 = v
+                            .parse()
+                            .ok()
+                            .filter(|v: &f64| v.is_finite())
+                            .ok_or_else(|| usage(format!("invalid --pin item `{item}`: give AXIS=VALUE")))?;
+                        (tag, json!(v))
+                    }
+                    None => (item.as_str(), Value::Null),
+                };
+                if pins.insert(tag.to_string(), value).is_some() {
+                    return Err(usage(format!("--pin names the axis `{tag}` twice")));
+                }
+            }
+            obj.insert("pins".into(), Value::Object(pins));
+        }
+        if !parsed.list("vary").is_empty() {
+            obj.insert("vary".into(), json!(parsed.list("vary")));
         }
     }
+    with_numbers(parsed, &mut params)?;
     let result = execute("variations.mapCoordinates", &params, Some(font))?;
+    if result.get("complete") == Some(&json!(false)) {
+        io::note("the search stopped at its work limit: these are the nearest inputs found");
+    }
     if parsed.switch("json") {
         return io::out_json(&result);
+    }
+    if parsed.switch("show-error")
+        && let Some(error) = result.get("error").and_then(Value::as_f64)
+    {
+        io::note(&format!("normalized residual error: {}", format_g(error)));
     }
     let shown = result.get("location").and_then(Value::as_object);
     for axis in result.get("axes").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
@@ -173,6 +261,70 @@ fn map(parsed: &Parsed) -> Outcome {
         }
     }
     Ok(())
+}
+
+fn reachable(parsed: &Parsed) -> Outcome {
+    if parsed.help {
+        return out(&super::help(&SUBCOMMAND));
+    }
+    let (font, coords) = parsed.positional.split_first().ok_or_else(|| usage("variations reachable needs a FONT"))?;
+    readable(font)?;
+    let mut params = json!({ "font": font, "location": coordinates(coords)? });
+    if let (Some(v), Some(obj)) = (parsed.value("from"), params.as_object_mut()) {
+        obj.insert("from".into(), json!(v));
+    }
+    with_numbers(parsed, &mut params)?;
+    io::out_json(&execute("variations.reachable", &params, Some(font))?)
+}
+
+/// The `--at` items as an `{axis: value}` object; `None` without any.
+fn at_location(parsed: &Parsed) -> Result<Option<Value>, Failure> {
+    let items = parsed.list("at");
+    Ok(if items.is_empty() { None } else { Some(Value::Object(coordinates(items)?)) })
+}
+
+/// `--samples` as a whole number.
+fn samples(parsed: &Parsed) -> Result<Option<Value>, Failure> {
+    parsed
+        .value("samples")
+        .map(|n| n.parse::<u32>().map(|n| json!(n)).map_err(|_| usage(format!("--samples takes a whole number, got `{n}`"))))
+        .transpose()
+}
+
+fn analyze(parsed: &Parsed) -> Outcome {
+    if parsed.help {
+        return out(&super::help(&SUBCOMMAND));
+    }
+    let font = match parsed.positional.as_slice() {
+        [font] => font,
+        [] => return Err(usage("variations analyze needs a FONT")),
+        _ => return Err(usage("variations analyze takes one FONT")),
+    };
+    readable(font)?;
+    let mut params = json!({ "font": font });
+    if let Some(level) = parsed.value("contour") {
+        let items = [level.to_string()];
+        let Some((output, level)) = coordinates(&items)?.into_iter().next() else { return Err(usage("--contour takes AXIS=LEVEL")) };
+        if parsed.list("axes").is_empty() {
+            return Err(usage("--contour needs --axes"));
+        }
+        let mut contour = json!({ "output": output, "level": level, "axes": parsed.list("axes") });
+        if let Some(obj) = contour.as_object_mut() {
+            if let Some(at) = at_location(parsed)? {
+                obj.insert("at".into(), at);
+            }
+            if let Some(n) = samples(parsed)? {
+                obj.insert("samples".into(), n);
+            }
+        }
+        if let Some(obj) = params.as_object_mut() {
+            obj.insert("contour".into(), contour);
+        }
+    } else if !parsed.list("axes").is_empty() || !parsed.list("at").is_empty() || parsed.value("samples").is_some() {
+        return Err(usage("--axes, --at and --samples need --contour"));
+    }
+    with_numbers(parsed, &mut params)?;
+    io::out_json(&execute("variations.analyzeAvar", &params, Some(font))?)
 }
 
 fn build_avar(parsed: &Parsed) -> Outcome {
@@ -350,6 +502,12 @@ fn plot(parsed: &Parsed) -> Outcome {
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
+    if parsed.switch("avar") {
+        return plot_avar(parsed);
+    }
+    if !parsed.list("at").is_empty() || !parsed.list("levels").is_empty() || parsed.value("out-axis").is_some() {
+        return Err(usage("--at, --levels and --out-axis need --avar"));
+    }
     let mut params = model_source(parsed, "plot", true)?;
     if !parsed.list("axes").is_empty() {
         params.insert("axes".into(), json!(parsed.list("axes")));
@@ -364,6 +522,54 @@ fn plot(parsed: &Parsed) -> Outcome {
     }
     let font = params.get("font").and_then(Value::as_str).map(str::to_string);
     let result = execute("variations.plot", &Value::Object(params), font.as_deref())?;
+    if parsed.switch("json") {
+        return io::out_json(&result);
+    }
+    match (result.get("output").and_then(Value::as_str), result.get("svg").and_then(Value::as_str)) {
+        (Some(path), _) => out(path),
+        (None, Some(svg)) => out(svg.trim_end()),
+        _ => Ok(()),
+    }
+}
+
+fn plot_avar(parsed: &Parsed) -> Outcome {
+    let font = match parsed.positional.as_slice() {
+        [font] => font,
+        _ => return Err(usage("variations plot --avar takes one FONT")),
+    };
+    readable(font)?;
+    if parsed.list("axes").is_empty() {
+        return Err(usage("variations plot --avar needs --axes"));
+    }
+    let mut params = json!({ "font": font, "axes": parsed.list("axes") });
+    with_numbers(parsed, &mut params)?;
+    let Some(obj) = params.as_object_mut() else { return Err(usage("variations plot: bad parameters")) };
+    if let Some(tag) = parsed.value("out-axis") {
+        obj.insert("outputAxis".into(), json!(tag));
+    }
+    if let Some(at) = at_location(parsed)? {
+        obj.insert("at".into(), at);
+    }
+    if let Some(n) = samples(parsed)? {
+        obj.insert("samples".into(), n);
+    }
+    if !parsed.list("levels").is_empty() {
+        let levels = parsed
+            .list("levels")
+            .iter()
+            .map(|v| {
+                v.trim().parse::<f64>().ok().filter(|v| v.is_finite()).ok_or_else(|| usage(format!("invalid --levels value `{v}`: give numbers")))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        obj.insert("levels".into(), json!(levels));
+    }
+    // The chart goes to standard output anyway.
+    if let Some(o) = parsed.value("output").filter(|o| *o != "-") {
+        refuse_inputs_as_outputs(&[font], &[Some(o)])?;
+        obj.insert("output".into(), json!(o));
+        obj.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
+    }
+    let result = execute("variations.plotAvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
     }

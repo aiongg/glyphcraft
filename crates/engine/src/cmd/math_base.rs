@@ -273,12 +273,21 @@ fn remove_key(d: &mut Dict, key: &str) {
     }
 }
 
-/// Puts the anchor `name` at `x` (keeping its height, else at 0), or removes it.
+/// Puts the anchor `name` at `x` (keeping its height, place in the list and other data, else new
+/// at height 0), or removes it.
 fn set_anchor(anchors: &mut Vec<Anchor>, name: &str, x: Option<f64>) {
-    let y = anchors.iter().find(|a| a.name == name).map_or(0.0, |a| a.y);
-    anchors.retain(|a| a.name != name);
-    if let Some(x) = x {
-        anchors.push(Anchor::new(name, x, y));
+    let mut found = false;
+    anchors.retain_mut(|a| {
+        if a.name != name {
+            return true;
+        }
+        let Some(x) = x.filter(|_| !found) else { return false };
+        found = true;
+        a.x = x;
+        true
+    });
+    if let Some(x) = x.filter(|_| !found) {
+        anchors.push(Anchor::new(name, x, 0.0));
     }
 }
 
@@ -626,7 +635,8 @@ pub fn find_base(code: &str) -> Option<(std::ops::Range<usize>, std::result::Res
 /// `Ok(None)` when no entry has one.
 pub fn baselines(font: &Font) -> std::result::Result<Option<(String, Baselines)>, String> {
     let f = &font.features;
-    for e in f.prefixes.iter().chain(&f.classes).chain(&f.features) {
+    // A disabled entry is not compiled: its block says nothing about the font.
+    for e in f.prefixes.iter().chain(&f.classes).chain(&f.features).filter(|e| !e.disabled) {
         if let Some((_, parsed)) = find_base(&e.code) {
             return parsed.map(|b| Some((e.name.clone(), b)));
         }
@@ -636,7 +646,8 @@ pub fn baselines(font: &Font) -> std::result::Result<Option<(String, Baselines)>
 
 fn tag_param(p: &Params, what: &str, v: Option<&Value>) -> Result<String> {
     let t = v.and_then(Value::as_str).map(str::trim).ok_or_else(|| p.bad(format!("{what} must be a tag")))?;
-    if !valid_tag(t) {
+    // Punctuation the reader lets through would leave feature code that does not compile.
+    if !valid_tag(t) || !t.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err(p.bad(format!("{what} must be one to four letters or digits, got \"{t}\"")));
     }
     Ok(t.to_string())
@@ -732,7 +743,7 @@ fn set_baselines(s: &mut Session, v: &Value) -> Result<Value> {
         let f = Arc::make_mut(&mut font.features);
         if had_block {
             for list in [&mut f.prefixes, &mut f.classes, &mut f.features] {
-                let Some(e) = list.iter_mut().find(|e| find_base(&e.code).is_some()) else { continue };
+                let Some(e) = list.iter_mut().find(|e| !e.disabled && find_base(&e.code).is_some()) else { continue };
                 if let Some((range, _)) = find_base(&e.code) {
                     let before = e.code.get(..range.start).unwrap_or_default();
                     let after = e.code.get(range.end..).unwrap_or_default();
@@ -743,7 +754,7 @@ fn set_baselines(s: &mut Session, v: &Value) -> Result<Value> {
                 break;
             }
             // A prefix left empty by removing its block goes.
-            f.prefixes.retain(|e| !(e.name == entry && e.code.trim().is_empty()));
+            f.prefixes.retain(|e| e.disabled || !(e.name == entry && e.code.trim().is_empty()));
         } else if !block.is_empty() {
             f.prefixes.push(Snippet { name: BASE_ENTRY.into(), code: block.clone(), ..Default::default() });
         }

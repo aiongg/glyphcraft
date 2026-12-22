@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::{Edge, PsHint, ps_hints, set_ps_hints};
+use glyphcraft_model::guide_follow::{Reference, reference};
 use glyphcraft_model::{Font, Guide, Layer, MAX_COORDINATE, Shape, Transform};
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
@@ -57,15 +58,23 @@ impl Ctx<'_> {
         Ok((self.value(m[0] * x + m[2] * y + m[4], what)?, self.value(m[1] * x + m[3] * y + m[5], what)?))
     }
 
-    /// A guide's position and direction. A guide that follows the middle or the right sidebearing
-    /// keeps counting from there, so only the linear part applies to its offset.
-    fn guide(&self, m: [f64; 6], g: &mut Guide, what: &str) -> Result<()> {
-        let follows = g.orientation.as_deref().is_some_and(|o| o != "left");
-        let by = if follows { [m[0], m[1], m[2], m[3], 0.0, 0.0] } else { m };
-        (g.x, g.y) = self.point(by, g.x, g.y, what)?;
-        if m[1] != 0.0 || m[2] != 0.0 || m[0] < 0.0 || m[3] < 0.0 {
+    /// A guide's position and direction. The x of a guide referenced to the right counts from the
+    /// advance width, `widths` of its layer before and after the transform; a master's guide has
+    /// none, and its offset takes the linear part.
+    fn guide(&self, m: [f64; 6], g: &mut Guide, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
+        let right = reference(g) == Reference::Right;
+        (g.x, g.y) = match widths {
+            Some((before, after)) if right => {
+                let (x, y) = self.point(m, before + g.x, g.y, what)?;
+                (self.value(x - after, what)?, y)
+            }
+            None if right => self.point([m[0], m[1], m[2], m[3], 0.0, m[5]], g.x, g.y, what)?,
+            _ => self.point(m, g.x, g.y, what)?,
+        };
+        if m[1] != 0.0 || m[2] != 0.0 || m[0] < 0.0 || m[3] < 0.0 || m[0] != m[3] {
             let (sin, cos) = g.angle.to_radians().sin_cos();
-            let angle = (m[1] * cos + m[3] * sin).atan2(m[0] * cos + m[2] * sin).to_degrees();
+            // Rounded to 1e-9 degree so 90° stays 90° after cos and sin.
+            let angle = ((m[1] * cos + m[3] * sin).atan2(m[0] * cos + m[2] * sin).to_degrees() * 1e9).round() / 1e9;
             g.angle = if angle.is_finite() { angle } else { g.angle };
         }
         Ok(())
@@ -272,14 +281,26 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
                 if selected.is_none() {
                     continue;
                 }
-                for a in &mut layer.anchors {
-                    (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
+                if mine != IDENTITY {
+                    for a in &mut layer.anchors {
+                        (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
+                    }
                 }
                 hints_removed |= ctx.hints(mine, layer, &what)?;
+                let before = layer.width;
+                let mut after = advances.get(&name).copied().unwrap_or_else(|| advance(o.widths, mine, before, upem));
+                if after != before {
+                    after = ctx.value(after, &what)?;
+                }
+                if after < 0.0 {
+                    negative += 1;
+                    after = 0.0;
+                }
+                let widths = Some((before, after));
                 if mine != IDENTITY && !layer.info.is_default() {
                     let info = &mut *layer.info;
                     for g in &mut info.guides {
-                        ctx.guide(mine, g, &what)?;
+                        ctx.guide(mine, g, widths, &what)?;
                     }
                     for a in &mut info.annotations {
                         (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
@@ -289,16 +310,11 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
                             (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
                         }
                         for g in &mut bg.guides {
-                            ctx.guide(mine, g, &what)?;
+                            ctx.guide(mine, g, widths, &what)?;
                         }
                     }
                 }
-                let new = advances.get(&name).copied().unwrap_or_else(|| advance(o.widths, mine, layer.width, upem));
-                let new = ctx.value(new, &what)?;
-                if new < 0.0 {
-                    negative += 1;
-                }
-                layer.width = new.max(0.0);
+                layer.width = after;
             }
         }
         if negative > 0 {
@@ -311,7 +327,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             for master in std::sync::Arc::make_mut(&mut font.masters) {
                 let what = format!("master `{}`", master.name);
                 for g in &mut master.guides {
-                    ctx.guide(m, g, &what)?;
+                    ctx.guide(m, g, None, &what)?;
                 }
             }
         }
@@ -385,12 +401,15 @@ fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
     if !unlisted.is_empty() {
         session.execute("glyph.removeGlyph", &json!({"glyphs": unlisted, "components": "decompose", "metricsKeys": "dissolve"}))?;
     }
-    for e in entries {
-        if let (GlyphKey::Name(from), GlyphKey::Name(to)) = (&e.source, &e.output)
-            && from != to
-        {
-            session.execute("glyph.rename", &json!({"glyph": from, "newName": to, "updateInfo": false}))?;
-        }
-    }
-    Ok(session.font()?.clone())
+    let mut font = session.font()?.clone();
+    // All at once, so that glyphs can take each other's names.
+    let renames: Vec<(String, String)> = entries
+        .iter()
+        .filter_map(|e| match (&e.source, &e.output) {
+            (GlyphKey::Name(from), GlyphKey::Name(to)) if from != to => Some((from.clone(), to.clone())),
+            _ => None,
+        })
+        .collect();
+    glyphcraft_model::rename_glyphs(&mut font, &renames)?;
+    Ok(font)
 }

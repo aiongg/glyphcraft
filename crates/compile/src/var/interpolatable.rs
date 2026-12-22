@@ -36,10 +36,12 @@ use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 use write_fonts::types::Tag;
 
 use super::reduce::{Reducer, places};
+use super::strokes;
 use super::{Outlines, Source, cff2, font_at, gvar};
 use crate::components_opt::SplitGlyphs;
 use crate::cubic::CubicGlyph;
 use crate::outline::{self, Prepared, Settings};
+use crate::source_filters::OutlineFilters;
 use crate::{CompileError, Compiled, Flavour, Options, i16_of};
 
 /// The tables a sparse font keeps (ufo2ft's `SPARSE_TTF_MASTER_TABLES` and
@@ -130,10 +132,21 @@ fn masters(designspace: &Designspace) -> Vec<MasterSource> {
 /// and CFF operators and subroutines are the format's own, and a project compile and CID keying
 /// do not apply.
 pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
+    crate::parallel::with(options.threads, || master_fonts(font, flavour, options))
+}
+
+fn master_fonts(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     font.check()?;
-    let mut out = Vec::new();
+    let mut notes = Vec::new();
+    let filtered = crate::source_filters::apply(font, &mut notes)?;
+    let font: &Font = &filtered;
+    let mut out: Vec<MasterFont> = Vec::new();
     for at in glyphcraft_interp::regions::sub_space_locations(font)? {
         out.extend(compile_masters_at(font, &at, flavour, options)?);
+    }
+    if let Some(first) = out.first_mut() {
+        notes.append(&mut first.compiled.warnings);
+        first.compiled.warnings = notes;
     }
     Ok(out)
 }
@@ -164,28 +177,32 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
         glyph_sources.insert(g.name.clone(), GlyphSources::of(prepared, &designspace, &g.name)?);
     }
     super::keep_uneven_corners(prepared, &origin.id, &glyph_sources, &mut options, &mut notes);
+    options.components.contour_orders = crate::source_filters::contour_orders(prepared, &origin.id)?;
     // Whether a mixed glyph can be split is known once every source is drawn.
     let split_mixed = std::mem::take(&mut options.components.split_mixed) && flavour == Flavour::TrueType;
 
     // The sources besides the origin, masters first, as the variable compile lists them.
     let mut sources: Vec<Source> = Vec::new();
     let mut sparse: Vec<(MasterSource, Font, Resolved)> = Vec::new();
-    let mut gather = |drawn: &Font, target: &Target, master: Option<String>, location: Location| -> Result<Resolved, CompileError> {
-        let mut resolved = crate::drawing::resolve(drawn, target)?;
-        let source_font = if master.is_some() { font } else { drawn };
-        let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, &options, &mut Vec::new())?;
-        let metrics = crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics;
-        let normalized = designspace.to_normalized(&location)?.0;
-        let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
-        sources.push(Source { master, location, normalized, glyphs, index, metrics });
-        Ok(resolved)
-    };
-    for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
-        gather(prepared, &Target::Master(m.id.clone()), Some(m.id.clone()), m.location.clone())?;
-    }
+    let mut gather =
+        |drawn: &Font, target: &Target, master: Option<String>, location: Location, options: &Options| -> Result<Resolved, CompileError> {
+            let mut resolved = crate::drawing::resolve(drawn, target)?;
+            let source_font = if master.is_some() { font } else { drawn };
+            let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, options, &mut Vec::new())?;
+            let metrics = crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics;
+            let normalized = designspace.to_normalized(&location)?.0;
+            let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
+            sources.push(Source { master, location, normalized, glyphs, index, metrics });
+            Ok(resolved)
+        };
     // At each intermediate location only the glyphs with a layer there, and what they are drawn with.
     let ordered = prepared.glyphs.iter().filter_map(|g| glyph_sources.get(&g.name));
     let mut reducer = Reducer::new(prepared);
+    // The fonts the sources are drawn from: every master's first, then each location's own.
+    let mut drawn_from = vec![prepared.clone()];
+    let mut stroked: Vec<strokes::Drawn> =
+        designspace.masters().iter().map(|m| strokes::Drawn { font: 0, master: m.id.clone(), label: m.name.clone() }).collect();
+    let mut intermediates: Vec<(MasterSource, Location)> = Vec::new();
     for place in places(&designspace, ordered)? {
         crate::check_stop()?;
         if !place.inside {
@@ -194,7 +211,25 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
         }
         let at = font_at(&reducer.reduced(place.glyphs.iter().map(String::as_str))?, &designspace, &place.location, &left_out)?;
         let source = MasterSource { master: place.master, intermediate: Some(layer_name(&place.location)) };
-        let resolved = gather(&at, &at.default_target()?, None, place.location)?;
+        let Target::Master(master) = at.default_target()? else {
+            return Err(CompileError::NotYetImplemented("an intermediate source without a master"));
+        };
+        stroked.push(strokes::Drawn { font: drawn_from.len(), master, label: format!("the location {:?}", place.location.0) });
+        drawn_from.push(at);
+        intermediates.push((source, place.location));
+    }
+    let expanded = strokes::expand_strokes(&mut drawn_from, &stroked, &strokes::drawn_glyphs(prepared, &left_out), &mut notes)?;
+    // Stroke pieces cross at their corners, and a flat one has a line of no length: neither may
+    // be tidied away in one master only.
+    options.components.keep_open_corners.extend(expanded.iter().cloned());
+    options.cff.keep_closing = expanded;
+    let mut drawn_from = drawn_from.into_iter();
+    let expanded = drawn_from.next().ok_or(CompileError::NotYetImplemented("a designspace without sources"))?;
+    for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
+        gather(&expanded, &Target::Master(m.id.clone()), Some(m.id.clone()), m.location.clone(), &options)?;
+    }
+    for ((at, (source, location)), drawn) in drawn_from.zip(intermediates).zip(stroked.iter().skip(designspace.masters().len())) {
+        let resolved = gather(&at, &Target::Master(drawn.master.clone()), None, location, &options)?;
         sparse.push((source, at, resolved));
     }
 
@@ -225,7 +260,7 @@ fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Optio
     for id in std::iter::once(origin.id.as_str()).chain(others) {
         let slot = sources.iter().position(|s| s.master.as_deref() == Some(id)).map_or(0, |k| k.saturating_add(1));
         let target = Target::Master(id.to_string());
-        let resolved = crate::drawing::resolve(prepared, &target)?;
+        let resolved = crate::drawing::resolve(&expanded, &target)?;
         let mut stage = |_: &Resolved,
                          glyphs: &[ResolvedGlyph],
                          settings: &Settings,
@@ -294,6 +329,8 @@ struct Shared {
     /// Per glyph, which source each entry is: 0 the origin, k + 1 source k.
     slots: Vec<Vec<usize>>,
     models: gvar::Models,
+    /// The source's filters for final contours.
+    filters: OutlineFilters,
 }
 
 impl Shared {
@@ -317,6 +354,7 @@ impl Shared {
             cubic,
             slots,
             models: gvar::Models::default(),
+            filters: OutlineFilters::of(Some(ctx.prepared), ctx.origin, false),
         })
     }
 
@@ -330,7 +368,11 @@ impl Shared {
         warnings: &mut Vec<String>,
     ) -> Result<Vec<Prepared>, CompileError> {
         // A glyph the origin's order lacks has no other source to agree with.
-        let alone = if glyphs.iter().all(|g| self.index.contains_key(&g.name)) { Vec::new() } else { outline::prepare(glyphs, settings, warnings)? };
+        let alone = if glyphs.iter().all(|g| self.index.contains_key(&g.name)) {
+            Vec::new()
+        } else {
+            outline::prepare_filtered(glyphs, settings, &self.filters, warnings)?
+        };
         glyphs
             .iter()
             .enumerate()

@@ -95,7 +95,7 @@ fn a_glyph_keeps_at_most_256_stored_selections() {
 }
 
 /// A stored list longer than the target limit, as a hand-edited file could hold, is listed cut
-/// with a warning, and a command that would write it back cut is refused.
+/// with a warning, and stays whole when another entry is stored or removed.
 #[test]
 fn an_overlong_stored_selection_is_listed_cut_and_never_written_back_cut() {
     use glyphcraft_engine::model::plist::{Array, Dict, Number, Str, Value as PValue};
@@ -114,12 +114,50 @@ fn an_overlong_stored_selection_is_listed_cut_and_never_written_back_cut() {
     let r = run(&mut s, "edit.getStoredSelections", json!({"glyph": "A"}));
     let warnings = r["warnings"].as_array().unwrap();
     assert!(warnings.len() == 1 && warnings[0].as_str().unwrap().contains("huge"), "{r}");
-    // Writing the entries back would cut `huge`: storing or removing another entry is refused.
-    let e = refused(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "small", "points": [[0, 0]]}));
-    assert!(e.to_string().contains("huge"), "{e}");
+    run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "small", "points": [[0, 0]]}));
+    run(&mut s, "edit.removeStoredSelection", json!({"glyph": "A", "name": "small"}));
+    let kept = stored_items(&s);
+    let huge = kept[0].as_dict().unwrap().get("components").unwrap().as_array().unwrap();
+    assert_eq!((kept.len(), huge.items.len()), (1, limit + 1), "another entry changed, `huge` did not");
     let r = run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "huge", "points": [[0, 0]]}));
     assert_eq!(r["warnings"], json!([]), "a replaced entry is no longer cut: {r}");
     run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "small", "points": [[0, 0]]}));
+}
+
+/// The items glyph A keeps under the key, as they would be saved.
+fn stored_items(s: &Session) -> Vec<glyphcraft_engine::model::plist::Value> {
+    s.font().unwrap().glyph("A").unwrap().info.user_data.get(STORED_SELECTIONS).unwrap().as_array().unwrap().items.clone()
+}
+
+/// A file may hold more entries than are listed, and entries in a form this app does not read. Storing and removing
+/// one entry leaves all of them in place, and undo restores the list.
+#[test]
+fn storing_and_removing_a_selection_keep_the_entries_that_are_not_read() {
+    use glyphcraft_engine::model::plist::{Array, Dict, Str, Value as PValue};
+    let mut s = two_masters();
+    s.edit("setup", |font| {
+        let mut items = vec![PValue::String(Str::new("another form".to_string()))];
+        items.extend((0..300).map(|i| {
+            let mut entry = Dict::new();
+            entry.insert("name", PValue::String(Str::new(format!("s{i}"))));
+            PValue::Dict(entry)
+        }));
+        let list = PValue::Array(Array { items, ..Array::default() });
+        font.glyph_mut("A")?.info.user_data.0.insert(STORED_SELECTIONS, list);
+        Ok(())
+    })
+    .unwrap();
+    let before = stored_items(&s);
+    let r = run(&mut s, "edit.storeSelection", json!({"glyph": "A", "name": "s1", "points": [[0, 0]]}));
+    assert_eq!((&r["replaced"], &r["count"]), (&json!(true), &json!(256)));
+    assert_eq!(stored_items(&s).len(), 301);
+    run(&mut s, "edit.removeStoredSelection", json!({"glyph": "A", "name": "s1"}));
+    let left = stored_items(&s);
+    assert_eq!(left.len(), 300);
+    assert_eq!((&left[0], left.last()), (&before[0], before.last()), "the entry in another form and the last one stay");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(stored_items(&s), before);
 }
 
 #[test]

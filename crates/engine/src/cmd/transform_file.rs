@@ -92,7 +92,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         report.warnings.extend(c.left_behind.into_iter().map(|l| format!("left behind by the conversion: {l}")));
         converted = true;
     }
-    let bytes = glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
+    let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
     let extension = match file.kind {
         InputKind::TrueType | InputKind::Cff if !converted => None,
         _ if out.is_cff() => Some("otf"),
@@ -167,9 +167,9 @@ fn options(p: &Params<'_>) -> Result<TransformOptions> {
     let matrix = match p.opt_array("matrix")? {
         None => None,
         Some(a) => {
-            let values: Vec<f64> = a.iter().filter_map(|v| v.as_f64().filter(|f| f.is_finite())).collect();
-            let m: [f64; 6] = values.try_into().map_err(|_| p.bad("`matrix` must hold six finite numbers"))?;
-            Some(m)
+            let values: Option<Vec<f64>> = a.iter().map(|v| v.as_f64().filter(|f| f.is_finite())).collect();
+            let m: Option<[f64; 6]> = values.and_then(|v| v.try_into().ok());
+            Some(m.ok_or_else(|| p.bad("`matrix` must hold six finite numbers"))?)
         }
     };
     let finite = |key: &str| -> Result<Option<f64>> {
@@ -236,6 +236,11 @@ fn glyph_ids_by_name(sfnt: &glyphcraft_tables::SfntFont) -> Result<HashMap<Strin
     Ok(by_name)
 }
 
+/// The number of glyphs `maxp` gives.
+fn glyph_count(font: &glyphcraft_tables::SfntFont) -> usize {
+    font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)))
+}
+
 /// The glyph ids `glyphs` and `excludeGlyphs` name; `None` when neither is given.
 fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Option<BTreeSet<u16>>> {
     let include = names(p, "glyphs")?;
@@ -249,7 +254,8 @@ fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Optio
     };
     let mut set = match &include {
         Some(list) => resolve(list)?,
-        None => by_name.values().copied().collect(),
+        // By number: several glyphs may have one name.
+        None => (0..glyph_count(sfnt)).filter_map(|g| u16::try_from(g).ok()).collect(),
     };
     if let Some(list) = &exclude {
         for g in resolve(list)? {
@@ -349,8 +355,7 @@ fn keep_listed(
     report: &mut TransformReport,
 ) -> Result<glyphcraft_tables::SfntFont> {
     let listed: Vec<u32> = options.per_glyph.iter().flat_map(|t| t.keys()).map(|g| u32::from(*g)).collect();
-    let count =
-        font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)));
+    let count = glyph_count(&font);
     let mut font = font;
     if listed.len() < count {
         let options = SubsetOptions {
@@ -400,11 +405,11 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
+    if format == SaveFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, &output)?;
+    }
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
-    }
-    if format == SaveFormat::Designspace && font.source.format == glyphcraft_model::SourceFormat::Designspace && !request.in_place {
-        file_io::refuse_shared_ufos(input, &output)?;
     }
     let done = source::transform(p, font, o, table)?;
     file_io::check_write(&output)?;

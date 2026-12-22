@@ -5,6 +5,7 @@
 //!
 //! | Stage | Where | What it does |
 //! |---|---|---|
+//! | Source filters | [`source_filters::apply`] | the transformations and the dotted circle a filter list asks for |
 //! | Source preparation | [`prepare_source`] | caps, segments, brushes and corners fitted into their paths, then smart and pinned components drawn, as both reference compilers do when they load a source |
 //! | Resolve | [`drawing::resolve`] | one master, or an instance at a master (an instance elsewhere first becomes a one-master font, [`sources_at`]), as the compiler reads it: glyphs, contours, components, metrics, names; strokes expanded and masks applied |
 //! | Preflight | [`preflight`] | component cycles refused, missing components dropped, non-exported glyphs inlined and removed, code point conflicts refused |
@@ -54,6 +55,7 @@ pub mod exported;
 pub mod extras;
 pub mod gasp;
 pub mod info;
+pub mod information;
 mod kern;
 mod kern_ext;
 pub mod kern_table;
@@ -66,11 +68,13 @@ pub mod math;
 pub mod names;
 pub mod order;
 pub mod outline;
+pub mod parallel;
 pub mod plan;
 pub mod points;
 pub mod preflight;
 pub mod preview;
 pub use glyphcraft_model::ranges;
+pub mod source_filters;
 pub mod thickness;
 pub mod tt_hints;
 mod ufo_flags;
@@ -158,7 +162,7 @@ pub enum CompileError {
     Features(Vec<glyphcraft_features::EntryDiagnostic>),
     /// The designspace, the glyph sources or the compatibility check refused the font.
     #[error(transparent)]
-    Interp(#[from] glyphcraft_interp::InterpError),
+    Interp(glyphcraft_interp::InterpError),
     #[error(transparent)]
     Color(#[from] glyphcraft_color::ColorError),
     /// The colour export of this target is refused (an instance between masters with colour
@@ -175,6 +179,15 @@ pub enum CompileError {
     /// The CID-keyed data or a CMap file cannot be used ([`cid`]); the text says why.
     #[error("{0}")]
     Cid(String),
+}
+
+impl From<glyphcraft_interp::InterpError> for CompileError {
+    fn from(e: glyphcraft_interp::InterpError) -> Self {
+        match e {
+            glyphcraft_interp::InterpError::Cancelled => CompileError::Cancelled,
+            e => CompileError::Interp(e),
+        }
+    }
 }
 
 /// Options of [`compile`].
@@ -277,6 +290,10 @@ pub struct Options {
     /// its name and a feature that uses it (`compile.debugLookups`), as fontc's
     /// `--emit-lookup-debug-info` and feaLib's `-d` do. Not with the features skipped.
     pub debug_lookups: bool,
+    /// Most threads the per-glyph stages run on ([`parallel`]); 1 does everything on the calling
+    /// thread. 0 leaves the limit to [`parallel::with`] and [`parallel::set_default`]: every core
+    /// when neither gave one. The font is the same whatever the number.
+    pub threads: usize,
 }
 
 impl Options {
@@ -314,6 +331,9 @@ pub struct CffOptions {
     /// Add one warning per font listing the glyphs that draw an outline but have no stem hints
     /// ([`cff_hints::unhinted_warning`]); `CFF2` tables too.
     pub warn_unhinted: bool,
+    /// Glyphs whose contours keep their line back to the start: interpolatable masters name the
+    /// glyphs where one master's line has no length and another's does.
+    pub(crate) keep_closing: std::collections::HashSet<String>,
 }
 
 impl Default for CffOptions {
@@ -324,6 +344,7 @@ impl Default for CffOptions {
             max_subrs: glyphcraft_cff::subr::DEFAULT_MAX_SUBRS,
             optimize_widths: false,
             warn_unhinted: false,
+            keep_closing: std::collections::HashSet::new(),
         }
     }
 }
@@ -417,6 +438,7 @@ impl Default for Options {
             post_format: None,
             web_container: false,
             debug_lookups: false,
+            threads: 0,
         }
     }
 }
@@ -437,9 +459,15 @@ pub struct Compiled {
 
 /// Compiles `font` at `target` (a master, or a static instance anywhere) to a static font.
 pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
+    parallel::with(options.threads, || compile_target(font, target, flavour, options))
+}
+
+fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
     font.check()?;
     color::check_instance(font, target)?;
     let mut notes = Vec::new();
+    let filtered = source_filters::apply(font, &mut notes)?;
+    let font: &Font = &filtered;
     let (source, prepared) = sources_at(font, target, &mut notes)?;
     let resolved = drawing::resolve(&prepared, target)?;
     let options = with_instance_feature_axes(options, font, target);
@@ -454,8 +482,8 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
 /// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
-/// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
-/// pass the source as it is stored.
+/// is borrowed, not copied. Callers of [`compile_resolved_from`] run [`source_filters::apply`] first,
+/// resolve its result prepared, and pass its result.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     missing_attachment_glyphs(font, warnings);
     let (out, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
@@ -598,7 +626,7 @@ pub fn compile_resolved(resolved: Resolved, flavour: Flavour, options: &Options)
 }
 
 /// The stages after resolving, on `resolved`, which was resolved from `font` after
-/// [`prepare_source`]. `font` is the source as stored: it gives the kerning, the feature settings
+/// [`prepare_source`]. `font` is the source as [`source_filters::apply`] leaves it: it gives the kerning, the feature settings
 /// and the anchors that propagation passes on, which a smart component passes on only while it is
 /// still a component.
 pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
@@ -638,7 +666,7 @@ pub(crate) type VarStage<'a> = &'a mut dyn FnMut(
 ) -> Result<(Vec<outline::Prepared>, Extra), CompileError>;
 
 fn compile_stages(font: Option<&Font>, resolved: Resolved, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
-    let mut compiled = compile_stages_with(font, resolved, flavour, options, None, None)?;
+    let mut compiled = parallel::with(options.threads, || compile_stages_with(font, resolved, flavour, options, None, None))?;
     if let Some(finish) = &options.project {
         makeotf::finish(&mut compiled, finish)?;
     }
@@ -723,7 +751,8 @@ pub(crate) fn compile_stages_with(
             (outlines, extra, None)
         }
         None => {
-            let outlines = outline::prepare(&glyphs, &settings, &mut warnings)?;
+            let filters = source_filters::OutlineFilters::of(font, &resolved.master, false);
+            let outlines = outline::prepare_filtered(&glyphs, &settings, &filters, &mut warnings)?;
             let kern_table = font.and_then(|font| kern_table::build(font, &resolved, &glyphs, flavour, &edits, &mut warnings));
             (outlines, Extra::default(), kern_table)
         }

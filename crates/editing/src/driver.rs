@@ -491,6 +491,15 @@ impl ToolSession {
                         // The tool cannot drag without an interaction: end its gesture and skip the previews after.
                         let _ = self.toolbox.cancel();
                         self.handles.drop_drag();
+                        // Nor may one the tools began earlier stay open without a gesture to end it.
+                        if let Some(before) = self.before.take() {
+                            if session.interaction().is_some()
+                                && let Err(e) = session.cancel()
+                            {
+                                errors.push(e.to_string());
+                            }
+                            self.kept.selection = before;
+                        }
                         break;
                     }
                 }

@@ -82,3 +82,20 @@ fn an_unknown_glyph_is_refused() {
     let mut s = session();
     assert!(s.query("glyph.shapeOrderView", &json!({"glyph": "nope"})).is_err());
 }
+
+/// A file may hold a master's intermediate layer before the master's own; the view lists the master's first.
+#[test]
+fn a_masters_layer_comes_before_its_intermediate_layers() {
+    let mut s = session();
+    s.edit("brace", |f| {
+        let mut brace = layer("thin", vec![rect(0.0, 200.0)]);
+        brace.id = "brace".into();
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        f.glyph_mut("e")?.layers.insert(0, brace);
+        Ok(())
+    })
+    .unwrap();
+    let out = view(&mut s);
+    let ids: Vec<&str> = out["layers"].as_array().unwrap().iter().map(|l| l["layer"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["thin", "brace", "black"]);
+}

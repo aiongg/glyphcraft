@@ -6,7 +6,7 @@
 //! and adds the row where a target lacks it; the check box, the minus button and the language removals and renames
 //! act on the targets that hold the row. Typed text becomes a number where the editor takes one, a picked menu
 //! choice that is a whole number stays a number, and one entry of a dictionary or one language of a localized
-//! parameter rebuilds the whole value from the stored one.
+//! parameter rebuilds the whole value from the one each target stores.
 
 use glyphcraft_fontinfo::editor::{self, EditorKind};
 use glyphcraft_fontinfo::rows::{self, RowKind};
@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Edit Font Info Row",
         [],
         None,
-        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), row: {kind: 'field'|'param', key: string, occurrence?: integer (among the rows of that key, from 0)}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a Font Info row as the row's controls make it, in one undo step. value: the new value on every target, added where a target lacks the row; text becomes a number for a number editor or field (Units per Em, Version, weight and width class), a menu choice that reads as a whole number becomes one; with `language` on a field it sets that language's text, on a localized parameter it replaces that language's text in the list (adding it when missing); with `entry` on a dictionary parameter it replaces that entry, keeping a number a number. enabled: `value` is the parameter's check box. remove: removes the row from the targets that hold it. addLanguage: adds `language` with `value` (default empty) where a target lacks it. removeLanguage: removes `language` from the targets that hold the field. changeLanguage: moves the text of `language` to `to`. Which targets hold the row is read from the font. dryRun: the steps without running them → {changed: bool, steps: [{command, params}], warnings: [text]}",
+        "{scope: 'font'|'master'|'instance', targets?: [id|name|index] (required below the font), row: {kind: 'field'|'param', key: string, occurrence?: integer (among the rows of that key, from 0)}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a Font Info row as the row's controls make it, in one undo step. value: the new value on every target, added where a target lacks the row; text becomes a number for a number editor or field (Units per Em, Version, weight and width class), a menu choice that reads as a whole number becomes one; with `language` on a field it sets that language's text, on a localized parameter it replaces that language's text in the list (adding it when missing); with `entry` on a dictionary parameter it replaces that entry, keeping a number a number; either way each target keeps the rest of its own value, and a target without the row gets the first holder's. enabled: `value` is the parameter's check box. remove: removes the row from the targets that hold it. addLanguage: adds `language` with `value` (default empty) where a target lacks it. removeLanguage: removes `language` from the targets that hold the field. changeLanguage: moves the text of `language` to `to`. Which targets hold the row is read from the font. dryRun: the steps without running them → {changed: bool, steps: [{command, params}], warnings: [text]}",
         has_doc,
         edit_row
     )]
@@ -171,12 +171,15 @@ pub(super) fn steps(p: &Params, font: &Font, scope: Scope, targets: &[usize]) ->
                 },
                 RowKind::Param => {
                     let stored = stored_param(font, scope, holders.first().copied(), &row);
-                    let value = param_value(p, font, scope, &row, stored.as_ref(), edit, value)?;
-                    let mut extra = vec![("value", value)];
-                    if holders.len() < targets.len() {
-                        extra.push(("addMissing", json!(true)));
-                    }
-                    vec![("font.customParameters.set", param(targets, extra))]
+                    let first = param_value(p, font, scope, &row, stored.as_ref(), edit, value)?;
+                    let step = |ts: &[usize], value: Value| -> Step {
+                        let mut extra = vec![("value", value)];
+                        if ts.iter().any(|t| !holders.contains(t)) {
+                            extra.push(("addMissing", json!(true)));
+                        }
+                        ("font.customParameters.set", param(ts, extra))
+                    };
+                    per_target(p, font, scope, targets, &row, edit, value, first)?.into_iter().map(|(value, ts)| step(&ts, value)).collect()
                 }
             }
         }
@@ -232,6 +235,44 @@ fn holders_of(font: &Font, scope: Scope, targets: &[usize], row: &RowRef) -> Vec
 fn stored_param(font: &Font, scope: Scope, at: Option<usize>, row: &RowRef) -> Option<glyphcraft_model::plist::Value> {
     let rows = rows::rows_of(font, scope, at?);
     rows.into_iter().filter(|r| r.kind == RowKind::Param && r.key == row.key).nth(row.occurrence).map(|r| r.value)
+}
+
+/// The values a parameter edit stores, each with the targets that take it. `first` is the first holder's: a new value
+/// goes to every target, while an edit of one entry or one language keeps the rest of the value each target stores.
+#[allow(clippy::too_many_arguments)]
+fn per_target(
+    p: &Params,
+    font: &Font,
+    scope: Scope,
+    targets: &[usize],
+    row: &RowRef,
+    edit: &Map<String, Value>,
+    value: &Value,
+    first: Value,
+) -> Result<Vec<(Value, Vec<usize>)>> {
+    let entry = edit.get("entry").and_then(Value::as_str);
+    if entry.is_none() && edit.get("language").and_then(Value::as_str).is_none() {
+        return Ok(vec![(first, targets.to_vec())]);
+    }
+    let mut out: Vec<(Value, Vec<usize>)> = Vec::new();
+    for &t in targets {
+        let own = match (stored_param(font, scope, Some(t), row), entry) {
+            (None, _) => first.clone(),
+            (Some(stored), Some(entry)) => {
+                let Value::Object(mut dict) = fv::to_json(&stored) else {
+                    return Err(p.bad(format!("`{}` holds no dictionary on every target that has it", row.key)));
+                };
+                dict.insert(entry.to_string(), first.get(entry).cloned().unwrap_or(Value::Null));
+                Value::Object(dict)
+            }
+            (Some(stored), None) => param_value(p, font, scope, row, Some(&stored), edit, value)?,
+        };
+        match out.iter_mut().find(|(v, _)| *v == own) {
+            Some((_, ts)) => ts.push(t),
+            None => out.push((own, vec![t])),
+        }
+    }
+    Ok(out)
 }
 
 /// The value a parameter edit stores: one dictionary entry or one language rebuilt into the stored value, or the

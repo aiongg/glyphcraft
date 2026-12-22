@@ -355,6 +355,26 @@ pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&P
     if old_base.as_deref() == Some(new_base.as_path()) {
         return 0;
     }
+    rewrite_image_paths(font, |stored| relative_to(stored, old_base.as_deref(), &new_base))
+}
+
+/// Keeps the images of `font`, copied out of the document at `from` (`None`: never saved), naming the same files in the
+/// document at `to`: relative to its folder, or absolute when it was never saved. Not for the UFO family, whose images are
+/// named inside the UFO.
+pub(crate) fn carry_image_paths(font: &mut glyphcraft_model::Font, from: Option<&Path>, to: Option<&Path>) {
+    if let Some(to) = to {
+        rebase_image_paths(font, from, to);
+        return;
+    }
+    let Some(base) = from.and_then(|p| std::path::absolute(p).ok()).and_then(|p| p.parent().map(Path::to_path_buf)) else { return };
+    rewrite_image_paths(font, |stored| {
+        let usable = !stored.is_empty() && !stored.contains('\0');
+        usable.then(|| normalize(&base.join(stored))).flatten()?.to_str().map(str::to_string)
+    });
+}
+
+/// Gives every image path of `font` the path `rewrite` makes of it; `None` keeps it. Returns how many changed.
+fn rewrite_image_paths(font: &mut glyphcraft_model::Font, rewrite: impl Fn(&str) -> Option<String>) -> usize {
     let mut changed = 0;
     for i in 0..font.glyphs.as_arcs().len() {
         // Only glyphs with images are copied for editing.
@@ -368,7 +388,7 @@ pub fn rebase_image_paths(font: &mut glyphcraft_model::Font, old_path: Option<&P
             for image in images_mut(layer) {
                 if let Some(stored) = &image.path
                     && !in_ufo.contains_key(&(master.clone(), stored.clone()))
-                    && let Some(rebased) = relative_to(stored, old_base.as_deref(), &new_base)
+                    && let Some(rebased) = rewrite(stored)
                     && rebased != *stored
                 {
                     image.path = Some(rebased);

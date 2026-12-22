@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have and its kerning. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files) and its kerning. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Instances",
             ["File"],
             None,
-            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
+            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
             has_doc,
             generate_instances
         )
@@ -93,7 +93,10 @@ pub fn specs() -> Vec<CommandSpec> {
 // ── Shared ──────────────────────────────────────────────────────────────────────────────────────
 
 fn interp_error(p: &Params, e: glyphcraft_interp::InterpError) -> EngineError {
-    p.bad(e.to_string())
+    match e {
+        glyphcraft_interp::InterpError::Cancelled => EngineError::Cancelled,
+        other => p.bad(other.to_string()),
+    }
 }
 
 fn is_variable_setting(inst: &Instance) -> bool {
@@ -400,7 +403,14 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
         let doc_ref = obj.get("font").ok_or_else(|| p.bad(format!("`sources[{n}].font` is required")))?;
         let doc = document_index(s, &p, &format!("sources[{n}].font"), doc_ref)?;
-        let other = s.documents().get(doc).map(|d| Arc::clone(&d.font)).ok_or(EngineError::NoDocument)?;
+        let from = s.documents().get(doc).ok_or(EngineError::NoDocument)?;
+        let mut other = Arc::clone(&from.font);
+        let into = s.doc()?;
+        if ![from, into].iter().any(|d| glyphcraft_model::is_ufo_family(d.file_format())) {
+            let mut copy = Font::clone(&other);
+            crate::assets::carry_image_paths(&mut copy, from.path.as_deref(), into.path.as_deref());
+            other = Arc::new(copy);
+        }
         let master_ref = obj.get("master").ok_or_else(|| p.bad(format!("`sources[{n}].master` is required")))?;
         let r = target::parse(master_ref).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let mi = target::master(&other, &r).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
@@ -579,9 +589,19 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     #[cfg(not(target_arch = "wasm32"))]
     let format = destination.as_ref().map(|_| generated_format(&font));
     let paths = match &destination {
-        Some(dir) => save_all(&p, &font, dir, &made)?,
+        Some(dir) => target_paths(s, &p, &font, dir, &made)?,
         None => vec![None; made.len()],
     };
+    let source = s.doc()?;
+    if !glyphcraft_model::is_ufo_family(source.file_format()) {
+        for ((_, f, _), path) in made.iter_mut().zip(&paths) {
+            crate::assets::carry_image_paths(f, source.path.as_deref(), path.as_deref());
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(dir) = &destination {
+        save_all(&font, dir, &made, &paths)?;
+    }
 
     let mut documents = Vec::with_capacity(made.len());
     for ((name, f, notes), path) in made.into_iter().zip(paths) {
@@ -618,26 +638,73 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
     }
 }
 
-/// Writes every generated document into `dir` ([`generated_format`]).
+/// The file each generated document is written to in `dir` ([`generated_format`]), all of them or, when one cannot
+/// be written, none. A file an open document was opened from,
+/// or that the active document reads, is never replaced.
 #[cfg(not(target_arch = "wasm32"))]
-fn save_all(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
+fn target_paths(
+    s: &Session,
+    p: &Params,
+    source: &Font,
+    dir: &std::path::Path,
+    made: &[(String, Font, Vec<String>)],
+) -> Result<Vec<Option<std::path::PathBuf>>> {
+    use super::file_io::resolved;
+    super::file_io::undone(glyphcraft_format::rollback::atomic(|| save_each(p, source, dir, made)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_each(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }
+    let mut held: Vec<std::path::PathBuf> = s.documents().iter().filter_map(|d| d.path.as_deref()).map(resolved).collect();
+    if let Some(path) = s.doc()?.path.as_deref() {
+        crate::io::check_references(path, &mut |file| {
+            held.push(resolved(file));
+            Ok(())
+        })
+        .map_err(EngineError::Io)?;
+    }
     let format = generated_format(source);
-    glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     let mut taken = HashSet::new();
     let mut out = Vec::with_capacity(made.len());
     for (name, f, _) in made {
         let stem = file_stem(f, name, &mut taken);
         let path = dir.join(format!("{stem}.{}", format.name()));
-        crate::io::save(f, &path, format)?;
+        let at = resolved(&path);
+        if let Some(file) = held.iter().find(|h| at.starts_with(h) || h.starts_with(&at)) {
+            return Err(p.bad(format!(
+                "instance `{name}` would be written to {}, which would replace {}, a file an open document uses: give another folder",
+                path.display(),
+                file.display()
+            )));
+        }
         out.push(Some(path));
     }
     Ok(out)
 }
 
+/// Writes every generated document into `dir` at its place in `paths` ([`target_paths`]).
+#[cfg(not(target_arch = "wasm32"))]
+fn save_all(source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)], paths: &[Option<std::path::PathBuf>]) -> Result<()> {
+    let format = generated_format(source);
+    glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+    for ((_, f, _), path) in made.iter().zip(paths) {
+        if let Some(path) = path {
+            crate::io::save(f, path, format)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(target_arch = "wasm32")]
-fn save_all(_: &Params, _: &Font, _: &std::path::Path, _: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
+fn target_paths(
+    _: &Session,
+    _: &Params,
+    _: &Font,
+    _: &std::path::Path,
+    _: &[(String, Font, Vec<String>)],
+) -> Result<Vec<Option<std::path::PathBuf>>> {
     Err(EngineError::Unsupported("saving generated documents to a folder in the browser".into()))
 }

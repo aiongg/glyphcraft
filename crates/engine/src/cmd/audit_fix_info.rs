@@ -816,8 +816,10 @@ fn coordinate(location: &[f64], axis: usize) -> f64 {
 }
 
 fn same_instance(a: &Instance, b: &Instance, axes: usize) -> bool {
-    a.name == b.name
-        && a.exports == b.exports
+    // Only the location is compared with a tolerance; the id, which no two share, not at all. An
+    // instance that differs in anything else (its parameters, names or classes) makes another font.
+    let alike = Instance { location: a.location.clone(), id: a.id.clone(), ..b.clone() };
+    *a == alike
         && (0..axes.max(a.location.len()).max(b.location.len()))
             .all(|i| (coordinate(&a.location, i) - coordinate(&b.location, i)).abs() <= SAME_LOCATION)
 }

@@ -85,6 +85,8 @@ pub struct GlobalMetrics {
     pub strikeout_position: f64,
     pub underline_thickness: f64,
     pub underline_position: f64,
+    /// The position the `CFF ` Top DICT gives, where the source states another one for `post`.
+    pub cff_underline_position: f64,
     pub vhea_ascender: f64,
     pub vhea_descender: f64,
     pub vhea_line_gap: f64,
@@ -310,6 +312,27 @@ pub(crate) const NAME_PROPERTIES: &[(&str, u16, &[&str], From)] = &[
     // After postscriptFontName, which it overrides on a static instance, as glyphsLib reads it.
     ("variablePostscriptFontName", 6, &[], From::Instance),
 ];
+
+/// The custom parameters that hold the name property `key` where the property itself is empty, the
+/// first one set winning; none for a name read from the property only, and for one this font does
+/// not write. `ufo` and `instance`: the source is of the UFO family, the target a static instance.
+pub fn name_params(key: &str, ufo: bool, instance: bool) -> &'static [&'static str] {
+    match key {
+        "vendorID" => VENDOR_ID_PARAMS,
+        // Name ID 4 of a static instance, and the full name of any `CFF ` table.
+        "postscriptFullNames" => &["postscriptFullName"],
+        "styleMapFamilyNames" if ufo || instance => &["styleMapFamilyName"],
+        "styleMapStyleNames" if ufo || instance => &["styleMapStyleName"],
+        _ => NAME_PROPERTIES
+            .iter()
+            .find(|(property, _, _, from)| *property == key && writes(*from, ufo, instance))
+            .map(|(_, _, params, _)| *params)
+            .unwrap_or(&[]),
+    }
+}
+
+/// The parameters that hold the `vendorID` property.
+const VENDOR_ID_PARAMS: &[&str] = &["vendorID", "openTypeOS2VendorID"];
 
 /// Whether a name of `from` is written for a source of this family; `instance`: the target is
 /// a static instance.
@@ -631,7 +654,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     }
 
     // Vendor: spaces or nothing mean none.
-    let vendor_text = text(font, "vendorID", &["vendorID", "openTypeOS2VendorID"]);
+    let vendor_text = text(font, "vendorID", VENDOR_ID_PARAMS);
     let vendor = vendor_text
         .filter(|v| !v.trim().is_empty())
         .and_then(|v| {
@@ -1268,7 +1291,8 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
     // The model means the `.glyphs` format's defaults here for every format: a UFO without the
     // keys reads as parameters with ufo2ft's (`crates/io-ufo/src/fontinfo.rs`).
     let underline_thickness = getf(&["underlineThickness"]).unwrap_or(50.0);
-    let underline_position = getf(&["underlinePosition"]).unwrap_or(-100.0);
+    let cff_underline_position = getf(&["underlinePosition"]).unwrap_or(-100.0);
+    let underline_position = getf(&[crate::drawing::POST_UNDERLINE_POSITION]).unwrap_or(cff_underline_position);
     let (vhea_ascender, vhea_descender, vhea_line_gap) = if ufo {
         (getf(&["vheaVertAscender"]).unwrap_or(0.0), getf(&["vheaVertDescender"]).unwrap_or(0.0), getf(&["vheaVertLineGap"]).unwrap_or(0.0))
     } else {
@@ -1309,6 +1333,7 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
         })),
         underline_thickness: r(underline_thickness),
         underline_position: r(underline_position),
+        cff_underline_position: r(cff_underline_position),
         vhea_ascender: r(vhea_ascender),
         vhea_descender: r(vhea_descender),
         vhea_line_gap: r(vhea_line_gap),

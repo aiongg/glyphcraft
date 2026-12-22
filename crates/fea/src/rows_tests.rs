@@ -2029,6 +2029,7 @@ fn gid(name: &str) -> GlyphId16 {
 fn kern_lookups() -> GeneratedLookups {
     let mut g = GeneratedLookups::default();
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: String::new(),
         flags: LookupFlags::default(),
         filter_set: None,
@@ -2065,18 +2066,21 @@ fn generated_marks_and_cursive_compile() {
     let mut g = GeneratedLookups::default();
     let anchor = |x: i16, y: i16| Anchor { x: x.into(), y: y.into() };
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "top".into(),
         flags: LookupFlags::default(),
         filter_set: None,
         rules: GeneratedRules::MarkToBase { marks: vec![(gid("acute"), anchor(0, 500))], bases: vec![(gid("a"), anchor(250, 450))] },
     });
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "top".into(),
         flags: LookupFlags::default(),
         filter_set: Some(vec![gid("acute")]),
         rules: GeneratedRules::MarkToMark { marks: vec![(gid("acute"), anchor(0, 500))], bases: vec![(gid("grave"), anchor(0, 700))] },
     });
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "top".into(),
         flags: LookupFlags::default(),
         filter_set: None,
@@ -2086,6 +2090,7 @@ fn generated_marks_and_cursive_compile() {
         },
     });
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: String::new(),
         flags: LookupFlags(LookupFlags::RIGHT_TO_LEFT),
         filter_set: None,
@@ -2093,6 +2098,7 @@ fn generated_marks_and_cursive_compile() {
     });
     // An empty lookup is left out rather than built.
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "bottom".into(),
         flags: LookupFlags::default(),
         filter_set: None,
@@ -2108,6 +2114,27 @@ fn generated_marks_and_cursive_compile() {
     assert_eq!(gpos(&c), [3, 4, 5, 6]);
     assert!(c.gdef.is_some());
     assert!(!c.gdef_from_code);
+}
+
+#[test]
+fn joined_generated_entries_make_one_lookup() {
+    let anchor = |x: i16, y: i16| Anchor { x: x.into(), y: y.into() };
+    let entry = |class: &str, mark: &str, joined| GeneratedLookup {
+        joined,
+        class: class.into(),
+        flags: LookupFlags::default(),
+        filter_set: None,
+        rules: GeneratedRules::MarkToBase { marks: vec![(gid(mark), anchor(0, 500))], bases: vec![(gid("a"), anchor(250, 450))] },
+    };
+    let mut g = GeneratedLookups::default();
+    g.lookups = vec![entry("top", "acute", false), entry("bottom", "grave", true)];
+    g.features.insert(FeatureKey { feature: Tag::new(b"mark"), script: Tag::new(b"DFLT"), language: Tag::new(b"dflt") }, vec![0, 1]);
+    assert_eq!(gpos(&compile_with("", &g).unwrap()), [4]);
+    // The first entry has nothing to join.
+    g.lookups = vec![entry("top", "acute", true)];
+    g.features.values_mut().for_each(|v| v.truncate(1));
+    let d = compile_with("", &g).unwrap_err();
+    assert!(d[0].message.contains("cannot be part of the lookup before it"), "{d:?}");
 }
 
 #[test]
@@ -2298,7 +2325,7 @@ fn advice_is_placed_given_once_for_a_file_included_twice_and_kept_beside_errors(
     let found: Vec<&Diagnostic> = c.warnings.iter().filter(|d| d.message.contains("three decimal places")).collect();
     assert_eq!(found.len(), 1, "{:?}", c.warnings);
     assert_eq!(found[0].file, "rev.fea");
-    assert!(revision[found[0].span.clone()].starts_with("FontRevision"), "{:?}", found[0]);
+    assert!(revision.get(found[0].span.clone()).is_some_and(|t| t.starts_with("FontRevision")), "{:?}", found[0]);
     let d = fails("table head { FontRevision 1.5; } head; feature ss01 { sub nosuch by b; } ss01;");
     assert!(d[0].is_error(), "errors come first: {d:?}");
     assert!(d.iter().any(|d| d.message.contains("three decimal places")), "{d:?}");
@@ -2340,4 +2367,26 @@ fn rules_an_earlier_rule_covers_are_found() {
     assert_eq!(found("feature calt { sub a b' by c"), [], "code that does not parse is the compiler's to report");
     // Notes only: the compile itself does not say them.
     assert!(!warns(&ok(&block("ignore sub a b'; sub a b' by c;")), "never matches"));
+}
+
+/// Values stated in several files count in the order their includes put them, whatever the files are
+/// called: a file that includes shared values can change them behind the include, and not before it.
+#[test]
+fn lifted_values_follow_the_include_order() {
+    let table = |rise: i32, advance: i32| {
+        format!("table hhea {{ CaretSlopeRise {rise}; }} hhea;\ntable vmtx {{ VertAdvanceY a {advance}; }} vmtx;\nanon t{rise} {{\nx\n}} t{rise};\n")
+    };
+    for shared in ["a.fea", "z.fea"] {
+        let include = format!("include({shared});\n");
+        for (root, last) in [(format!("{}{include}", table(1, 100)), 2), (format!("{include}{}", table(1, 100)), 1)] {
+            let c = run_files(&with_files(&root, &[(shared, &table(2, 200))])).unwrap_or_else(|d| panic!("{d:#?}"));
+            assert_eq!(c.hhea.caret_slope_rise, Some(last), "{shared}: {root}");
+            assert_eq!(c.vmtx.advances, BTreeMap::from([(id("a"), Metric::fixed(if last == 1 { 100 } else { 200 }))]), "{shared}: {root}");
+            let tags: Vec<&str> = c.anonymous.iter().map(|b| b.tag.as_str()).collect();
+            assert_eq!(tags, if last == 1 { ["t2", "t1"] } else { ["t1", "t2"] }, "{shared}: {root}");
+        }
+    }
+    // Two files side by side, and one included twice: the last include counts.
+    let c = run_files(&with_files("include(z.fea);\ninclude(a.fea);\n", &[("a.fea", &table(1, 100)), ("z.fea", &table(2, 200))])).unwrap();
+    assert_eq!(c.hhea.caret_slope_rise, Some(1));
 }

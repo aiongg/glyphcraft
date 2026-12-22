@@ -165,6 +165,18 @@ fn instance_clean_up_is_one_undo_step_and_keeps_a_repeat_with_another_export_set
     assert_eq!(r["changed"].as_array().unwrap().len(), 2, "one removal and the new order: {r}");
     assert!(run(&mut s, "font.instance.cleanUp", json!({}))["changed"].as_array().unwrap().is_empty());
 
+    // The same name and place, but another family name: two fonts, both kept.
+    s.edit("another font", |font| {
+        let list = Arc::make_mut(&mut font.instances);
+        let mut other = list[0].clone();
+        other.params.set("fileName", glyphcraft_engine::model::plist::Value::String("Other-Light".into()));
+        list.insert(1, other);
+        Ok(())
+    })
+    .unwrap();
+    assert!(run(&mut s, "font.instance.cleanUp", json!({}))["changed"].as_array().unwrap().is_empty());
+    assert_eq!(s.font().unwrap().instances.len(), 5);
+
     // A dry run lists the same edits and keeps the very font.
     let mut s = weight_font();
     let before = s.doc().unwrap().font.clone();

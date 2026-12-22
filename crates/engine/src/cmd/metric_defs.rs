@@ -17,6 +17,8 @@ use std::sync::Arc;
 
 use glyphcraft_fontinfo::target::{self, TargetRef};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, main_master};
+use glyphcraft_hinting::{StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
 use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricValue, StemDef, metric};
 use serde_json::{Map, Value, json};
 
@@ -77,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Metric",
             [],
             None,
-            "{metric: index|name} delete a metric definition and its value in every master → {removed: {index, category, label, name?, scope?}, metrics: count}",
+            "{metric: index|name} delete a metric definition and its value in every master; TrueType instructions that named its alignment zone turn to Auto → {removed: {index, category, label, name?, scope?}, metrics: count}",
             has_doc,
             remove_metric
         ),
@@ -122,7 +124,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Stem",
             [],
             None,
-            "{stem: index|name} delete a stem definition and its width in every master → {removed: {index, name, orientation, scope?}, stems: count}",
+            "{stem: index|name} delete a stem definition and its width in every master; TrueType instructions that named it turn to Auto → {removed: {index, name, orientation, scope?}, stems: count}",
             has_doc,
             remove_stem
         ),
@@ -227,10 +229,11 @@ fn set_metric(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let out = json!({ "index": index, "metric": metric_json(index, &def) });
     s.edit("Edit Metric", |font| {
+        let hints = HintLists::of(font);
         if let Some(d) = Arc::make_mut(&mut font.metrics).get_mut(index) {
             *d = def;
         }
-        Ok(())
+        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
     })?;
     Ok(out)
 }
@@ -243,6 +246,7 @@ fn remove_metric(s: &mut Session, v: &Value) -> Result<Value> {
     let removed = metric_json(index, def);
     let count = font.metrics.len().saturating_sub(1);
     s.edit("Remove Metric", |font| {
+        let hints = HintLists::of(font);
         let metrics = Arc::make_mut(&mut font.metrics);
         if index < metrics.len() {
             metrics.remove(index);
@@ -252,7 +256,7 @@ fn remove_metric(s: &mut Session, v: &Value) -> Result<Value> {
                 m.metric_values.remove(index);
             }
         }
-        Ok(())
+        hints.follow(&p, font, &without(index), &Some::<usize>)
     })?;
     Ok(json!({ "removed": removed, "metrics": count }))
 }
@@ -284,6 +288,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
         report.push(json!({ "master": m.id, "position": new.pos, "zone": new.over }));
     }
     s.edit("Set Master Metric", |font| {
+        let hints = HintLists::of(font);
         for (i, m) in Arc::make_mut(&mut font.masters).iter_mut().enumerate() {
             if !masters.contains(&i) {
                 continue;
@@ -300,7 +305,7 @@ fn set_master_metric(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
         }
-        Ok(())
+        hints.follow(&p, font, &Some::<usize>, &Some::<usize>)
     })?;
     Ok(json!({ "metric": index, "masters": report }))
 }
@@ -507,6 +512,7 @@ fn remove_stem(s: &mut Session, v: &Value) -> Result<Value> {
     let removed = stem_json(index, def);
     let count = font.stems.len().saturating_sub(1);
     s.edit("Remove Stem", |font| {
+        let hints = HintLists::of(font);
         let stems = Arc::make_mut(&mut font.stems);
         if index < stems.len() {
             stems.remove(index);
@@ -516,7 +522,7 @@ fn remove_stem(s: &mut Session, v: &Value) -> Result<Value> {
                 m.stem_values.remove(index);
             }
         }
-        Ok(())
+        hints.follow(&p, font, &Some::<usize>, &without(index))
     })?;
     Ok(json!({ "removed": removed, "stems": count }))
 }
@@ -600,7 +606,7 @@ fn orientation(p: &Params) -> Result<Option<bool>> {
     }
 }
 
-fn stem_width(p: &Params, width: f64) -> Result<()> {
+pub(super) fn stem_width(p: &Params, width: f64) -> Result<()> {
     if STEM_RANGE.contains(&width) {
         Ok(())
     } else {
@@ -617,6 +623,130 @@ fn stem_json(index: usize, def: &StemDef) -> Value {
         o.insert("scope".into(), json!(filter));
     }
     Value::Object(o)
+}
+
+// ── TrueType instructions ───────────────────────────────────────────────────────────────────────
+
+/// Where a zone of [`HintLists`] comes from.
+#[derive(Clone, Copy, PartialEq)]
+enum ZoneSource {
+    /// A metric with a zone, by index.
+    Metric(usize),
+    /// One of the master's own zones, by index.
+    Own(usize),
+}
+
+/// The TT zones and stems of the main master where it takes them from the font's metrics and
+/// stems (`derived_tt_zones`, `derived_tt_stems`). TrueType instructions name them by their place
+/// in these lists, so an edit that adds or removes an entry re-points the instructions.
+pub(super) struct HintLists {
+    /// `None` when the master lists its zones itself (TTFZones).
+    zones: Option<Vec<ZoneSource>>,
+    /// How many stems the font defines; `None` when the master lists its stems itself (TTFStems).
+    stems: Option<usize>,
+}
+
+impl HintLists {
+    /// The lists as `font` has them: read before the edit.
+    pub(super) fn of(font: &Font) -> Self {
+        let main = main_master(font);
+        let Some(m) = font.masters.iter().find(|m| m.id == main) else { return Self { zones: None, stems: None } };
+        let zones = m.params.get(TTF_ZONES).is_none().then(|| {
+            let metrics = font.metrics.iter().zip(m.metric_values.iter()).enumerate();
+            metrics
+                .filter(|(_, (d, v))| d.kind != metric::ITALIC_ANGLE && v.over != 0.0)
+                .map(|(i, _)| ZoneSource::Metric(i))
+                .chain((0..m.zones.len()).map(ZoneSource::Own))
+                .collect()
+        });
+        Self { zones, stems: m.params.get(TTF_STEMS).is_none().then_some(font.stems.len()) }
+    }
+
+    /// Re-points the instructions of every layer after an edit of `font`. `metric` and `stem` give
+    /// the new index of a definition, `None` for a removed one, whose instructions turn to Auto.
+    pub(super) fn follow(
+        &self,
+        p: &Params,
+        font: &mut Font,
+        metric: &dyn Fn(usize) -> Option<usize>,
+        stem: &dyn Fn(usize) -> Option<usize>,
+    ) -> Result<()> {
+        let now = Self::of(font);
+        let zones: Vec<Option<usize>> = match (&self.zones, &now.zones) {
+            (Some(was), Some(now)) => was
+                .iter()
+                .map(|z| {
+                    let z = match z {
+                        ZoneSource::Metric(i) => ZoneSource::Metric(metric(*i)?),
+                        own => *own,
+                    };
+                    now.iter().position(|n| *n == z)
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let stems: Vec<Option<usize>> = match (self.stems, now.stems) {
+            (Some(count), Some(_)) => (0..count).map(stem).collect(),
+            _ => Vec::new(),
+        };
+        if zones.iter().enumerate().chain(stems.iter().enumerate()).all(|(i, to)| *to == Some(i)) {
+            return Ok(());
+        }
+        // An index past the list named nothing before either, and stays.
+        let repoint = |kind: &mut TtKind| -> bool {
+            match kind {
+                TtKind::Snap { zone } => {
+                    let ZoneRef::Index(i) = zone else { return false };
+                    let Some(to) = zones.get(*i).filter(|to| **to != Some(*i)) else { return false };
+                    *zone = to.map_or(ZoneRef::Auto, ZoneRef::Index);
+                }
+                TtKind::Stem { stem, .. } => {
+                    let StemRef::Index(i) = stem else { return false };
+                    let Some(to) = stems.get(*i).filter(|to| **to != Some(*i)) else { return false };
+                    *stem = to.map_or(StemRef::Auto, StemRef::Index);
+                }
+                _ => return false,
+            }
+            true
+        };
+        for at in 0..font.glyphs.len() {
+            crate::work::check()?;
+            let Some(glyph) = font.glyphs.as_arcs().get(at) else { continue };
+            let mut changes: Vec<(usize, Vec<TtInstruction>)> = Vec::new();
+            for (l, layer) in glyph.layers.iter().enumerate() {
+                if layer.info.hints.is_empty() {
+                    continue;
+                }
+                // Instructions that cannot be read are left alone.
+                let Ok(read) = tt_instructions(layer) else { continue };
+                let mut list: Vec<TtInstruction> = read.into_iter().map(|(_, t)| t).collect();
+                let changed = list.iter_mut().fold(false, |any, t| repoint(&mut t.kind) || any);
+                if changed {
+                    changes.push((l, list));
+                }
+            }
+            if changes.is_empty() {
+                continue;
+            }
+            let Some(mut glyph) = font.glyphs.get_mut_at(at) else { continue };
+            let name = glyph.name.clone();
+            for (l, list) in changes {
+                if let Some(layer) = glyph.layers.get_mut(l) {
+                    set_tt_instructions(layer, &list).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The index of each entry of a list after entry `gone` is removed.
+fn without(gone: usize) -> impl Fn(usize) -> Option<usize> {
+    move |i| match i.cmp(&gone) {
+        std::cmp::Ordering::Less => Some(i),
+        std::cmp::Ordering::Equal => None,
+        std::cmp::Ordering::Greater => Some(i.saturating_sub(1)),
+    }
 }
 
 // ── shared ──────────────────────────────────────────────────────────────────────────────────────

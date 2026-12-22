@@ -112,15 +112,16 @@ fn increase_and_decrease_move_to_the_next_of_the_eight_steps() {
 }
 
 #[test]
-fn increase_stops_at_the_top_of_the_range_and_decrease_at_the_bottom() {
+fn increase_never_shortens_and_decrease_never_lengthens() {
     let mut s = session(300.0 * 0.9, 300.0 * 0.9);
     run(&mut s, "fitCurve.increase", json!({"glyph": "T", "segments": [[0, 3]]}));
-    assert_eq!(percents(&mut s), (74.0, 74.0), "above the range it goes to the top step");
+    assert_eq!(percents(&mut s), (90.0, 90.0), "above the range it stays");
+    run(&mut s, "fitCurve.decrease", json!({"glyph": "T", "segments": [[0, 3]]}));
     run(&mut s, "fitCurve.increase", json!({"glyph": "T", "segments": [[0, 3]]}));
     assert_eq!(percents(&mut s), (74.0, 74.0));
     let mut s = session(30.0, 30.0);
     run(&mut s, "fitCurve.decrease", json!({"glyph": "T", "segments": [[0, 3]]}));
-    assert_eq!(percents(&mut s), (48.0, 48.0), "below the range it goes to the bottom step");
+    assert_eq!(percents(&mut s), (10.0, 10.0), "below the range it stays");
 }
 
 #[test]

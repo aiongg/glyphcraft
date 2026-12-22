@@ -945,11 +945,11 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "The font does not cover every character of a chosen reference set (`glyphSet` parameter; no set is required by default). The result lists the missing codepoints."
+summary = "The font does not cover every character of a chosen reference set (`glyphSet` parameter; no set is required by default). The result lists the missing codepoints and glyph names."
 ref = "fontbakery googlefonts/glyph_coverage; fontbakery typenetwork/glyph_coverage"
 status = "docs"
-notes = "glyphSet names a built-in glyph set by its id or its name; the best cmap is compared with the set's code points. Skips with a reason when the value is unset or names no built-in set."
-guesses = ["We read only the built-in glyph sets and skip a value that is a file path; a project that keeps its own glyph-set file would settle how files are named and read."]
+notes = "glyphSet names a built-in glyph set by its id or its name, or a file (relative to the source): a name list, whose lines may also be a `U+XXXX` code point alone. The best cmap is compared with the code points; a name with no code point of its own, from the list or the glyph data, must be a glyph of the font (`missing-glyphs`). Skips with a reason when the value is unset, the file cannot be read or lists nothing, or the font has no glyph names to look for and no character is missing."
+guesses = ["A glyph set value that is a built-in id or name means the built-in set, even when a file of that name sits beside the source; a project that needs the file can write it as `./name`."]
 
 [[check]]
 id = "check.glyphset.rendersOwnName"
@@ -1282,7 +1282,7 @@ milestone = "M12"
 summary = "A ligature (from liga, clig, dlig, hlig or rlig) is not wider than its first component, or its left and right sidebearings differ from those of the components at its left and right ends by more than `tolerance` units."
 ref = "comparefamily single-face test 22 (-tolerance)"
 status = "docs"
-notes = "Ligatures come from the ligature substitutions (type 4) of the five features; comparefamily also reads ligatures out of contextual lookups through spot's listing, which this check does not. Sidebearings are measured from the rounded exact bounds of the outline at the default location; an empty glyph has its edges at 0, as tx reports it. In a right-to-left ligature the first component stands at the right end, so the left sidebearing is compared with the last component and the right one with the first. A ligature is right-to-left when only scripts written that way use its lookup, or, when the scripts do not tell, when its first component is mapped from a character of such a script; comparefamily compares every ligature left to right."
+notes = "Ligatures come from the ligature substitutions (type 4) of the five features and of the lookups their contextual rules call, as comparefamily reads them through spot's listing. Sidebearings are measured from the rounded exact bounds of the outline at the default location; an empty glyph has its edges at 0, as tx reports it. In a right-to-left ligature the first component stands at the right end, so the left sidebearing is compared with the last component and the right one with the first. A ligature is right-to-left when only scripts written that way use its lookup, or, when the scripts do not tell, when its first component is mapped from a character of such a script; comparefamily compares every ligature left to right."
 
 [[check]]
 id = "check.metrics.accentedWidths"
@@ -1439,7 +1439,7 @@ milestone = "M12"
 summary = "The family name (ID 1, with a trailing Regular/Bold/Italic/Bold Italic removed), or for variable fonts the family name plus any combination of non-elidable STAT style names, or a named instance, is longer than 31 characters. Longer names are truncated or cause fallback fonts in Windows GDI applications."
 ref = "fontbakery name/family_and_style_max_length; fontbakery name_length_req; fontbakery instances_name_length_req; fontbakery glyphs_file/name/family_and_style_max_length"
 status = "docs"
-notes = "With fvar and STAT, the check measures the family name plus the longest non-elidable style name of each axis (Regular and Italic left out) and reports that one combination. Without STAT it measures every named instance against each platform's family name. The STAT name resolution of instances_name_length_req is not ported."
+notes = "In a variable font every named instance is measured under its own subfamily name with each platform's family name, and, with STAT, under the Windows family name plus the names of the axis values at its location, in axis order, elidable ones left out (a format 4 value goes before single ones). STAT also gives the family name plus the longest non-elidable style name of each axis (Regular and Italic left out), reported as one combination."
 
 [[check]]
 id = "check.names.menuNameLimits"
@@ -2221,7 +2221,7 @@ milestone = "M12"
 summary = "A node that is smooth in both masters turns into a visible corner halfway between them, because the handle length ratios differ. Sensitivity is set by `kinkiness` (default 0.5); deviations under 0.2% of the em are ignored."
 ref = "fontTools varLib.interpolatable kink (--kinkiness); fontbakery interpolation_issues"
 status = "docs"
-notes = "Ported from fontTools 4.66.1, with the reference's defaults (kinkiness 0.5, 0.2% of the em); the node and score equal the reference's on our test outline."
+notes = "Ported from fontTools 4.66.1, with the reference's defaults (kinkiness 0.5, 0.2% of the em); the node and score equal the reference's on our test outline. Masters are compared with their neighbours in the spanning tree, as the fontTools command does; FontBakery passes no locations, so its test compares masters in list order, which can pair two that are not neighbours."
 
 [[check]]
 id = "check.variations.underweight"
@@ -2822,7 +2822,7 @@ milestone = "M12"
 summary = "Tabular figures, or other glyphs produced by tnum, take part in kerning, which breaks column alignment. The fix removes those pairs (report-only until a command does)."
 ref = "fontbakery tabular_kerning"
 status = "docs"
-notes = "Follows FontBakery 1.1.0 tabular_kerning without shaping: pair values are read from the kern feature's pair lookups (lookups add up, the first subtable that applies decides), with the tnum single substitutions applied to the default figures. Device and variation deltas, contextual kerning, lookup flags and FontBakery's digraph exception are not read, and excluded code points are matched on the glyph itself, not on the name without its suffix. On a source, audit.fix (cleanKerning) removes, in every master, each stored left-to-right pair any lookup step finds for a reported pair, so no less specific pair takes over; a stored pair that also kerns a pair of glyphs no result reports (a group with other glyphs) is skipped with the reason."
+notes = "Follows FontBakery 1.1.0 tabular_kerning. Each pair of a figure and a mapped character is shaped with tnum on, with and without kern, at the default location and each named instance (at most 64, and 2,000,000 requests: further instances are left out), so lookup flags, contextual kerning and variation deltas count. Glyphs no character maps to, and every pair when the font cannot be shaped, are read from the kern feature's pair lookups (lookups add up, the first subtable that applies decides) with the tnum single substitutions applied to the default figures. FontBakery's digraph exception is not read, and excluded code points are matched on the glyph itself, not on the name without its suffix. On a source, audit.fix (cleanKerning) removes, in every master, each stored left-to-right pair any lookup step finds for a reported pair, so no less specific pair takes over; a stored pair that also kerns a pair of glyphs no result reports (a group with other glyphs) is skipped with the reason."
 guesses = [
   "Without a tnum feature every glyph except marks is checked against the figures; FontBakery also adds marks whose Unicode category is a number or a symbol, which a comparison on fonts with such marks would settle.",
   "The fix removes a stored pair only when every glyph pair it kerns is reported, and never splits a group or adds a zero exception; no reference tool fixes this result, so a user report of a font where that leaves kerning in place would settle it.",
@@ -3735,7 +3735,7 @@ summary = "Returns everything known about one check: description, preconditions,
 ref = "Our design; cf. fontbakery check rationale display"
 status = "inferred"
 own = true
-notes = "M3 returns no fix parameters: the registry does not hold them yet. The message codes are those the check emits, with `too-many-results` for a capped check. The preconditions say what the check reads and give each registered precondition as the reason it is skipped with."
+notes = "The fix lists the parameters to give audit.fix for the check's results, the command audit.fix runs on a source and the one it runs on a compiled font file. Preconditions say what the check reads for its scope and what must hold for it to run. The message codes are those the check emits, with `too-many-results` for a capped check. The preconditions say what the check reads and give each registered precondition as the reason it is skipped with."
 
 [[command]]
 id = "audit.results"
@@ -4630,7 +4630,8 @@ milestone = "M3"
 summary = "Outline geometry checks look at a glyph as it will be exported: components are decomposed in a temporary copy before the test. A fix that changes such a glyph writes the decomposed, repaired outline; glyphs whose test passes are left as composites."
 ref = "AFDKO checkoutlinesufo (decomposeAllComponents before testing)"
 status = "docs"
-notes = "M3 tests the decomposed outline but does not decompose when fixing: with safeOnly the layer is skipped, without it Remove Overlap merges the paths and leaves the components."
+notes = "With safeOnly the fix leaves a composite alone; with safeOnly: false a composite that reports overlaps has its components decomposed, level by level, and the outlines united."
+guesses = ["Only the reported layer is decomposed, as overlap removal changes only that layer; the other masters keep their components."]
 
 [[behavior]]
 id = "audit.outlineFixOrder"
@@ -5045,7 +5046,7 @@ kind = "engine"
 params = "{dryRun?: bool} → {changed: [{scope, target, field, old, new}], dryRun}"
 area = "font-info"
 milestone = "M12"
-summary = "Removes each static instance that repeats an earlier one (same name, location and export setting) and sorts the static instances by their weight coordinate, then their other coordinates in axis order, so a variable font's named instances come in rising weight. Other instances keep their places."
+summary = "Removes each static instance that repeats an earlier one (the same in everything but its id, the location within a small tolerance) and sorts the static instances by their weight coordinate, then their other coordinates in axis order, so a variable font's named instances come in rising weight. Other instances keep their places."
 ref = "Our design; docs/spec/21-qa.md § 5 (fix cleanInstances)"
 status = "inferred"
 own = true

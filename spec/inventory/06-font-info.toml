@@ -219,7 +219,7 @@ kind = "engine"
 params = "{scope: 'font'|'master'|'instance', targets?: [id|name|index], row: {kind: 'field'|'param', key, occurrence?}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool}"
 area = "font-info"
 milestone = "M7"
-summary = "Makes one edit of a row of the Font, Masters or Exports tab as the row's controls make it, in one undo step: a new value (added to the selected targets that lack the row), the parameter's check box, the minus button, and adding, removing or renaming one language of a localizable field. Typed text for a number becomes a number, a menu choice that reads as a whole number stays one, and one entry of a dictionary or one language of a localized parameter rebuilds the whole stored value."
+summary = "Makes one edit of a row of the Font, Masters or Exports tab as the row's controls make it, in one undo step: a new value (added to the selected targets that lack the row), the parameter's check box, the minus button, and adding, removing or renaming one language of a localizable field. Typed text for a number becomes a number, a menu choice that reads as a whole number stays one, and one entry of a dictionary or one language of a localized parameter rebuilds the whole value from the one each target stores."
 ref = "Font Info"
 status = "inferred"
 notes = "Headless form of the window's row edits (H11.info.1; `panels/font_info/rows.rs::commands` and `param_value.rs`): it picks font.info.set, font.info.removeField, font.info.setLocalizedValue, font.info.removeLocalizedValue, font.customParameters.set or font.customParameters.remove and runs them as one step; dryRun lists them. Which targets hold the row is read from the font, not from the caller."
@@ -1089,6 +1089,43 @@ ref = "Font Info"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.2."
 
+[[command]]
+id = "font.customParameters.move"
+label = "Move Custom Parameter"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', target?: id|name|index, row: integer, toIndex: integer}"
+area = "font-info"
+milestone = "M7"
+summary = "Moves one custom parameter row to another place in its list, as one undo step. Filter and PreFilter strings run in row order, and of several rows of a parameter that takes one value the first enabled one counts."
+ref = "Font Info › Font › Custom Parameters"
+status = "inferred"
+notes = "P12.files.11. `row` and `toIndex` count every row of the list from 0, as `row` in font.customParameters.list; `toIndex` is the row's place after the move. A place past the end is refused and changes nothing."
+guesses = [
+  "The reference app lets the rows of the custom-parameter list be reordered; dragging a Filter row above another one in its Exports tab settles whether it does.",
+]
+observe = [
+  "In font A (m7-one), add two Filter rows to an export and drag the second above the first: note whether the rows change places and whether the exported outlines follow the new order.",
+]
+
+[[command]]
+id = "font.customParameters.effective"
+label = "Show Effective Custom Parameters"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', target?: id|name|index}"
+area = "font-info"
+milestone = "M7"
+summary = "Returns what the custom parameters do in one export: a static instance, a variable font setting, a master, or (scope font) the variable font of the whole designspace. Each parameter has its value, the level it comes from, the rows it replaces, whether the value was interpolated between the masters, and its effect: it applies, is switched off, is repeated, is unknown, has no effect in this kind of export (with the reason), or is not supported."
+ref = "GlyphCraft addition"
+status = "inferred"
+notes = "P12.files.11. The levels are merged by the export's own code (`crates/compile/src/information.rs`, on a copy without glyphs whose rows are marked), so the answer follows fontInfo.customParameters.precedence and fontInfo.customParameters.masterInterpolation without rules of its own. Which kind of export reads each parameter of the catalogue, and from which levels, is `crates/fontinfo/src/reach.rs`; a test there holds every name of the catalogue to one entry. file.exportCheck lists the parameters without effect and the unsupported ones as warnings."
+guesses = [
+  "file.exportCheck does not warn about a parameter only the editor or saving reads, nor about one of the font or a master that the other kind of export reads.",
+]
+
 [[behavior]]
 id = "fontInfo.customParameters.precedence"
 area = "font-info"
@@ -1096,7 +1133,7 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test)."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces."
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"
@@ -1105,6 +1142,7 @@ milestone = "M9"
 summary = "A custom parameter present on every master is interpolated for instances that lie between masters; one missing from any master is not."
 ref = "Font Info › Masters › Custom Parameters"
 status = "handbook"
+notes = "Built in the instance font (`crates/interp/src/instance.rs`). font.customParameters.effective gives an instance's interpolated values."
 
 # ───────────────────────────── Masters tab ─────────────────────────────
 guesses = [
@@ -1189,7 +1227,7 @@ milestone = "M7"
 summary = "Writes properties of one or several masters in one step; with several masters each given property is set to the same value on all of them, as editing a multi-selection in the Masters tab does."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master."
+notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master. Metric and stem values have the limits of font.master.setMetric and font.master.setStem."
 guesses = [
   "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
 ]
@@ -1228,7 +1266,7 @@ milestone = "M9"
 summary = "Imports one or more masters from other open fonts. The UI lists every master of every open document and imports the chosen ones on OK; Cancel imports nothing. How glyphs missing on either side are handled is not described."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. The font is one of the open documents, named by its position, title or path."
+notes = "Documented, not yet observed. The font is one of the open documents, named by its position, title or path. Placed images in the copied layers keep naming the same files, rewritten relative to the active document."
 guesses = [
   "Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.",
   "Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.",
@@ -1591,7 +1629,7 @@ milestone = "M7"
 summary = "Deletes a metric definition and its values from every master, through the row's minus button or Cmd+Delete. Whether built-in metrics such as Baseline can be removed is not stated."
 ref = "Font Info"
 status = "inferred"
-notes = "M7 plan § 4: M7.6."
+notes = "M7 plan § 4: M7.6. TrueType instructions name a master's default zones by their place in the list: instructions on a later zone are re-pointed, those on the removed one turn to Auto, as they do when a zone's size becomes 0 (font.master.setMetric, font.master.set, font.recalculateMeasurements)."
 guesses = [
   "Every metric can be removed, Baseline and Italic Angle included, and its values go from every master; the reference app settles whether the built-in metrics can be deleted.",
 ]
@@ -1775,7 +1813,7 @@ milestone = "M7"
 summary = "Deletes a stem definition and its values in every master, through the row's minus button or Cmd+Delete."
 ref = "Font Info"
 status = "handbook"
-notes = "Documented, not yet observed. M7 plan § 4: M7.6."
+notes = "Documented, not yet observed. M7 plan § 4: M7.6. TrueType instructions on a later stem are re-pointed, those on the removed one turn to Auto."
 
 [[command]]
 id = "font.master.setStem"
@@ -3737,9 +3775,10 @@ milestone = "M8"
 summary = "Replaces the match that begins at a byte of one entry (Replace), or every match in one entry or in every entry (Replace All). One undo step."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. With `regex` the replacement expands `$1` and `${name}`. With `code` the entry's text is the editor's unsaved text and the result is stored. Replace All over every entry leaves automatic entries alone and lists them as `skipped`; naming an automatic entry is refused, as Set Feature Code refuses it. A bad pattern, no match at `start` or a result over 4 MB in one entry is refused and changes nothing. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
+notes = "Not in the handbook. With `regex`, `\\d` and `\\w` are ASCII sets and the replacement expands `$1`, `${name}` and `\\1` (one digit; `\\\\` is one backslash, and a backslash before anything else stays); a `\\N` naming a group the pattern lacks is refused. With `code` the entry's text is the editor's unsaved text and the result is stored. Replace All over every entry leaves automatic entries alone and lists them as `skipped`; naming an automatic entry is refused, as Set Feature Code refuses it. A bad pattern, no match at `start` or a result over 4 MB in one entry is refused and changes nothing. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
 guesses = [
   "Replace All across entries skips automatic entries, since Update would write their code again.",
+  "A backslash and a digit in a regular expression's replacement name a group, so a CID in the replacement is written with two backslashes.",
 ]
 observe = [
   "In F1 (Latin features), use Replace All in the feature editor's find bar with a name that also appears in an automatic feature: note whether the automatic feature's code changes.",

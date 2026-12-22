@@ -45,7 +45,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Metrics…",
             ["File", "Import"],
             None,
-            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: its direction; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. Glyphs and groups the font lacks are listed → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
+            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: its direction, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. Glyphs and groups the font lacks are listed → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
             has_doc,
             import_metrics
         ).files(const { &[FileParam::read("file")] }),
@@ -330,7 +330,7 @@ fn font_source(font: Arc<Font>) -> Source {
 
 /// A file by its content: text that does not open like a `.glyphs` file, a native file or a
 /// designspace (`{`, `<`) is AFM when it starts with `StartFontMetrics`, else kerning-text; a
-/// folder or anything else is a font source.
+/// folder or anything else is a font source. An AFM that is not UTF-8 is Latin-1, as older ones are.
 fn read_file(p: &Params, path: &str) -> Result<Source> {
     let path = std::path::Path::new(path);
     if !crate::io::is_folder(path) {
@@ -340,6 +340,8 @@ fn read_file(p: &Params, path: &str) -> Result<Source> {
             if !body.starts_with('{') && !body.starts_with('<') {
                 return parse_text(p, "file", text);
             }
+        } else if bytes.trim_ascii_start().starts_with(b"StartFontMetrics") {
+            return parse_text(p, "file", &bytes.iter().map(|&b| char::from(b)).collect::<String>());
         }
     }
     let (font, _) = crate::io::open(path, None)?;
@@ -448,7 +450,11 @@ fn in_scope(scope: Option<&HashSet<String>>, name: &str) -> bool {
 /// [`kerning_text::MAX_PAIRS`] from anything else.
 fn kerning_plan(p: &Params, source: &Source, src_master: Option<&str>) -> Result<Vec<(Direction, Vec<NewPair>)>> {
     let plan = match source {
+        // A text of metrics or groups alone says nothing about kerning: the master keeps its pairs.
+        Source::Text(doc) if doc.direction.is_none() && doc.pairs.is_empty() => Vec::new(),
         Source::Text(doc) => vec![(doc.direction.unwrap_or(Direction::Ltr), doc.pairs.clone())],
+        // Metrics alone leave the kerning as it is; an empty kerning section empties it.
+        Source::Afm(doc) if !doc.states_kerning && doc.pairs.is_empty() => Vec::new(),
         Source::Afm(doc) => {
             let pairs = doc
                 .pairs

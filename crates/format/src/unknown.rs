@@ -328,9 +328,10 @@ fn lift(v: &mut Value, create: bool) -> bool {
             let Some(Value::Array(entries)) = map.remove(EXTRA) else { return changed };
             let mut kept = Vec::new();
             for entry in entries {
-                match unfold(&entry) {
-                    Some(f) if put(map, &f.path, f.value, create) => changed = true,
-                    _ => kept.push(entry),
+                if unfold(&entry).is_some_and(|f| put(map, &f.path, f.value, create)) {
+                    changed = true;
+                } else {
+                    kept.push(entry);
                 }
             }
             if !kept.is_empty() {

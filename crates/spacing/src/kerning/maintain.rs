@@ -497,7 +497,7 @@ pub fn rename_group(
 ) -> Result<RenameReport, MaintainError> {
     let from = from.strip_prefix('@').unwrap_or(from);
     let to = to.strip_prefix('@').unwrap_or(to);
-    check_group_name(from)?;
+    // Only the new name: a file can hold a group no command would name, and renaming is how it is repaired.
     check_group_name(to)?;
     if from == to {
         return Err(MaintainError::SameName);

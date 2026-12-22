@@ -303,12 +303,17 @@ pub fn build_gvar_with(axis_count: u16, glyphs: &[SourceOutlines], options: &Gva
     if total > MAX_TOTAL_DELTAS {
         return Err(CompileError::Table { table: "gvar", message: format!("{total} deltas; a font holds at most {MAX_TOTAL_DELTAS}") });
     }
-    let mut models = Models::default();
-    let mut variations = Vec::with_capacity(glyphs.len());
-    for (gid, glyph) in glyphs.iter().enumerate() {
-        crate::check_stop()?;
+    let made = crate::parallel::per_glyph(
+        glyphs,
+        |g| g.glyph.as_str(),
+        Models::default,
+        |models, glyph, _| glyph_variations(glyph, axis_count, options, round, models),
+        &mut Vec::new(),
+    )?;
+    let mut variations = Vec::with_capacity(made.len());
+    for (gid, deltas) in made.into_iter().enumerate() {
         let gid = u32::try_from(gid).map_err(|_| CompileError::TooManyGlyphs(glyphs.len()))?;
-        variations.push(GlyphVariations::new(GlyphId::new(gid), glyph_variations(glyph, axis_count, options, round, &mut models)?));
+        variations.push(GlyphVariations::new(GlyphId::new(gid), deltas));
     }
     Gvar::new(variations, axis_count).map_err(|e| CompileError::Table { table: "gvar", message: format!("{e:?}") })
 }

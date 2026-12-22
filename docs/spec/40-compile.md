@@ -27,6 +27,16 @@ no binary output of any reference was inspected.
 Each stage consumes only earlier stages' results. Stages 3 and 5 are per-glyph and run in parallel
 (fontc's work graph does the same); stage 8 is the only one that sees every table.
 
+**Threads** (`compile.pipelineStages`, `compile.reproducibleOutput`). Outline overlap removal and
+curve conversion, static `CFF ` charstrings and their hints, the variable fonts' point conversion,
+`gvar` deltas, `CFF2` deltas and hints, the planning of interpolation curves and the glyph loop of a
+static instance run one job per glyph on up to every core (`Options::threads`, the CLI's `--jobs`;
+one thread in the browser). The font, the warnings (in glyph order) and the error (that of the first
+glyph in order) do not depend on the number of threads. Budgets that glyphs share are charged in
+glyph order: decomposition runs before the jobs, and a glyph whose curve planning does not fit what
+is left is planned again in its turn. A cancel reaches every thread, and a panic in a job is an
+error naming the glyph.
+
 ### 1.1 Preflight
 
 Input: the source model plus export options. Output: a list of errors and warnings, or a go.
@@ -68,6 +78,11 @@ Input: the source model plus export options. Output: a list of errors and warnin
   segment component or brush that cannot be fitted is left out on every layer that interpolates
   with the one it fails on, with a warning, and a smart component that cannot be interpolated is
   written as it is, with a warning.
+- Source filters (`compile.sourceFilters`), before the source preparation: the `transformations`
+  and `dottedCircle` entries of the master's ufo2ft filter list (else the font's) change the source
+  itself, every layer of the master, so that outlines, anchors, advances and interpolated instances
+  agree (`glyphcraft_compile::source_filters`). Entries of filters that are not built in are named
+  in a warning.
 - Erasing open corners (`openCorner.invisibleWhenSmall`): a path that runs past a corner, turns on
   a straight segment and comes back across itself loses the loop beyond the crossing, when the
   loop is on the outside and small next to the segments it belongs to (the shares of the two
@@ -120,6 +135,9 @@ convert curves.
    default (`compile.dropImpliedOnCurves`).
 4. **Direction** (TrueType only). Reverse contours unless told to keep them
    (`compile.reverseContourDirection`).
+
+   The source's `sortContours` and `reverseContourDirection` filters (`compile.sourceFilters`)
+   run on a glyph's own contours before step 1 when they say `pre`, else between steps 2 and 3.
 5. **Rounding.** Half-up everywhere, masters rounded before deltas (`compile.rounding`); CFF
    rounding tolerance 0.5 by default (`compile.cffRoundTolerance`).
 
@@ -770,11 +788,14 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | Axes of the references that differ in the sources of the table above | see the table of § 4 ("Variable fonts: fontc against fontmake") | GlyphCraft follows the reference named in each allow-list entry | `STAT` `ital` axis and `Black` instance, an Axis Location beyond the masters or without a value, an axis at one value (`BadIndexing`), the `Italic` word in the weight labels of an italic family, a generated `.notdef` and its `MVAR` |
 | A `decomposeComponents` entry in the ufo2ft filter list | not read: only `--decompose-components` decomposes every composite | the composites the entry names become contours, as ufo2ft (fontmake) reads it | the entry is ufo2ft's filter, and fontmake applies it. No corpus source has one |
 | The `include` and `exclude` lists of a `flattenComponents` or `decomposeTransformedComponents` entry | ignored: the filter reaches every glyph | the filter reaches only the glyphs the list allows, as in ufo2ft | the lists are part of ufo2ft's filter definition. No corpus source has one |
+| `transformations`, `dottedCircle`, `sortContours` and `reverseContourDirection` entries in the ufo2ft filter list | not read | applied (`compile.sourceFilters`), as ufo2ft (fontmake) applies them; the row's guesses list where they differ from ufo2ft | the entries are ufo2ft's filters. Only the ufo2ft suite's own test sources have one |
+| `public.openTypePostUnderlinePosition` in a UFO's lib | not read | the `post` position; `CFF ` keeps the PostScript one | ufo2ft (fontmake) reads the key (`compile.underlineDefaults`) |
 | Where the ufo2ft filter list is read for a `.glyphs` master that is not the default one | the default master's user data | the built master's user data, else the font's | GlyphCraft builds one master statically until M9, and fontmake builds each master from its own lib, where glyphsLib puts that master's user data |
 | A designspace axis whose map has points outside the axis range (range 300–700, points at 100 and 900 as well) | the points outside are written to `avar` with from-coordinates beyond −1 and 1 (−2 and nearly 2), which the format does not allow, and the masters' normalized locations come from the map's ends | the points outside are left out; the masters' locations come from the axis range. A map that is linear inside the range writes no `avar` | fontmake 3.12.1 writes the same font. Pinned by `map_points_outside_the_axis_range_are_left_out` in `crates/compile/src/var/avar.rs`. No corpus source has such a map |
 | A designspace axis whose range is wider than its map (range 100–900, map 300–700) | refused: the map must reach the axis minimum, default and maximum (fontmake 3.12.1 refuses it too) | compiled: the map is read past its ends as fontTools' `piecewiseLinearMap` reads it (the same offset as the nearest point), and the `avar` points are those fontTools' normalization gives | refusing would leave such a source with no variable font; the result is a valid table and matches what fontTools computes before its check. Pinned by `an_axis_range_wider_than_the_map_extends_the_map` |
 | Rounding of `gvar` deltas | each delta rounded on its own, so a source's coordinates can come back one unit off | region by region, each later region taken from the rounded earlier ones, as fontmake's varLib rounds them | every master and intermediate layer comes back exactly as `glyf` would store it; fontmake gives the same font (`compile.gvarIupOptimisation`) |
 | Overlap flags in a variable font | never set | `OVERLAP_SIMPLE` on every simple glyph | a variable font keeps its overlaps, and some rasterizers need the flag to draw them (`compile.overlapFlags`) |
+| Stroked glyphs in a variable font or interpolatable masters whose outlines differ between the sources | not compared | written as overlapping contours, one per segment, join, cap and fill, the same points in every source | united outlines do not share points (`stroke.variableFonts`, `docs/spec/03a-edit-view-drawing.md` § 17) |
 | Vertical phantom points of the drawn `.notdef` at an intermediate location | unchanged, as GlyphCraft; fontmake moves them by the ascender (−800), because the temporary font it builds for a sparse master has no OS/2 table | vary with the masters' metrics only | an artefact of fontmake's build: `.notdef` has no layer there (`compile.gvarPhantomPoints`) |
 | Vertical origins (VVAR) of a CFF2 font with intermediate layers | no CFF2; fontmake gives every glyph without a layer at the intermediate location that sparse master's default vertical origin | interpolated from the glyph's own sources | the default belongs to other glyphs (`VVAR`) |
 | Kerning of alternate (bracket) glyphs in a variable font, for a pair of a glyph with itself when the glyph has alternate layers | fontc 1.0.0 copies `x x` to every combination of the glyph and its alternate glyphs (`x x.BRACKET.varAlt01`, `x.BRACKET.varAlt01 x`, `x.BRACKET.varAlt01 x.BRACKET.varAlt02` at −50 in `BracketTestFontKerning`); a pair between two different glyphs is copied to every combination by all three compilers | `x x` is copied to `x.BRACKET.varAlt01 x.BRACKET.varAlt01` only, as glyphsLib copies it: (parent, x) gives (alternate, x), (x, parent) gives (x, alternate), (parent, parent) gives (alternate, alternate) | fontmake builds the same pairs as GlyphCraft (0 differences in the variable run against fontmake), and the fontc checkout in the corpus, newer than 1.0.0, has a case for equal sides that gives only the alternate's own pair; the reference app is not checked (`compile.bracketLayerGlyphs`). The variable measure against fontc lists 36 `GPOS kerning` differences of this source, allow-listed |

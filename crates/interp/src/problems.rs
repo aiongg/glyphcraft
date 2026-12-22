@@ -332,11 +332,14 @@ fn layer_name(layer: &Layer) -> &str {
     layer.info.name.as_deref().unwrap_or(&layer.id)
 }
 
+/// An intermediate layer with the box of its alternate set, when it is in one, and its location.
+type Placed<'a> = (Option<Vec<(u64, u64)>>, Location, &'a Layer);
+
 /// Intermediate layers outside an axis, or where a master layer of the glyph or an earlier
 /// intermediate layer of the same set is. A layer whose location cannot be read is left out.
 fn intermediate_layers(ds: &Designspace, g: &Glyph, out: &mut Vec<Problem>) {
     let masters: Vec<_> = ds.masters().iter().filter(|m| g.layer(&m.id).is_some()).collect();
-    let mut placed: Vec<(Option<Vec<(u64, u64)>>, Location, &Layer)> = Vec::new();
+    let mut placed: Vec<Placed<'_>> = Vec::new();
     for layer in g.layers.iter().filter(|l| !l.is_master_layer() && !l.info.attrs.coordinates.is_empty()).take(MAX_SOURCES) {
         if out.len() >= MAX_PROBLEMS {
             return;

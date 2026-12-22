@@ -110,6 +110,19 @@ fn run(font: &Font, data: &GlyphData, text: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_key_path_names_contextual_and_cursive_anchors() {
+    let (mut font, data) = (font(), data());
+    for (name, y) in [("#exit", 10.0), ("*origin", 20.0)] {
+        font.glyph_mut("a").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new(name, 5.0, y));
+    }
+    assert_eq!(run(&font, &data, "layer.anchors.#exit.y == 10"), ["a"]);
+    assert_eq!(run(&font, &data, "layer.anchors.*origin.x == 5 AND layer.anchors.*origin.y > 15"), ["a"]);
+    for text in ["#exit == 1", "name == a #comment", "layer*2 == 4"] {
+        assert!(parse(text).is_err(), "{text}");
+    }
+}
+
+#[test]
 fn the_handbooks_examples_select_their_glyphs() {
     let (font, data) = (font(), data());
     let cases: &[(&str, &[&str])] = &[
@@ -349,4 +362,34 @@ fn compatibility_dates_alignment_corners_and_glyph_data_attributes() {
     assert!(run(&font, &data, "baseString == nil").contains(&"_corner.serif".to_string()));
     assert_eq!(run(&font, &data, "glyphDataEntryString contains \"name=\\\"A\\\"\""), ["A"]);
     assert_eq!(run(&font, &data, "glyphDataEntryString beginswith \"<glyph unicode=\\\"0041\\\" name=\\\"A\\\" category=\\\"Letter\\\"\""), ["A"]);
+}
+
+#[test]
+fn digit_and_word_classes_are_ascii() {
+    let (mut font, data) = (font(), data());
+    for (name, note) in [("a", "7"), ("b", "\u{663}"), ("c", "x_9"), ("d", "\u{e9}"), ("f", "-")] {
+        font.glyph_mut(name).unwrap().info.note = note.into();
+    }
+    // In the predicate's text a backslash is written twice.
+    assert_eq!(run(&font, &data, r#"note matches "\\d""#), ["a"], "the Arabic-Indic three is no digit");
+    assert_eq!(run(&font, &data, r#"note matches "[\\d]+""#), ["a"]);
+    assert_eq!(run(&font, &data, r#"note matches "\\w+" AND note != "done""#), ["a", "c"]);
+    assert_eq!(run(&font, &data, r#"note matches "\\D""#), ["b", "d", "f"]);
+    assert_eq!(run(&font, &data, r#"note matches "\\W""#), ["b", "d", "f"]);
+    for (pattern, text, matches) in [
+        // Ignoring case adds no letter to a set outside brackets.
+        (r"\w", "\u{212a}", false),
+        (r"\w", "\u{17f}", false),
+        (r"\W", "\u{212a}", true),
+        (r"\w+", "Ab", true),
+        // An escaped backslash before a `d`, and brackets holding a `]`.
+        (r"\\d", "\\d", true),
+        (r"\\d", "7", false),
+        (r"[]\d]+", "]7", true),
+        (r"[^]\d]", "7", false),
+        (r"[^\w]", "\u{e9}", true),
+    ] {
+        assert_eq!(Pattern::new(pattern, true).unwrap().is_match(text), matches, "{pattern} on {text:?}");
+    }
+    assert_eq!(Replacement::new(r"(\d)", r"<\1>", false).unwrap().apply("a1\u{663}"), "a<1>\u{663}");
 }

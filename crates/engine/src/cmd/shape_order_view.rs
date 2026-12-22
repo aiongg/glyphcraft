@@ -45,7 +45,8 @@ fn shape_order_view(s: &mut Session, v: &Value) -> Result<Value> {
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
     let mut layers: Vec<&Layer> = Vec::new();
     for m in font.masters.iter() {
-        layers.extend(glyph.layers.iter().filter(|l| l.master == m.id && (l.is_master_layer() || is_special(l))));
+        let of = |master: bool| glyph.layers.iter().filter(move |l| l.master == m.id && l.is_master_layer() == master && (master || is_special(l)));
+        layers.extend(of(true).chain(of(false)));
     }
     let more = layers.len().saturating_sub(MAX_LAYERS);
     let mut budget = MAX_POINTS;

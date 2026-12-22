@@ -29,6 +29,9 @@ use crate::params::Params;
 
 /// Most characters of text primitives one drawing turns into outlines.
 const MAX_TEXT_OUTLINES: usize = 20_000;
+/// Most path elements the texts of one picture's drawings take, over all reporters and glyphs. A module chooses the
+/// text, so a glyph with many points could otherwise be repeated until memory runs out.
+const MAX_TEXT_ELEMENTS: usize = 500_000;
 /// The view scale (pixels per font unit) a drawing is made for without `scale`.
 const DEFAULT_SCALE: f64 = 1.0;
 /// Largest `scale` taken; as the renderer's.
@@ -128,18 +131,23 @@ pub(super) fn line_marks(
 ) -> Result<(Vec<Mark>, Vec<Mark>)> {
     let scale = scale.clamp(1e-6, MAX_VIEW_SCALE);
     let (mut back, mut front) = (Vec::new(), Vec::new());
+    let mut elements = MAX_TEXT_ELEMENTS;
     for id in ids.iter().map(String::as_str) {
+        // What this reporter drew before a glyph it fails on goes too.
+        let kept = (back.len(), front.len());
         for placed in &line.placed {
             match drawing(s, id, &Subject { font: &line.view, glyph: &placed.glyph, layer: &placed.layer, label: &placed.label }, scale, &Value::Null)
             {
                 Ok(made) => {
-                    back.extend(marks(&made.drawing.background, placed.at, &line.view, scale, warnings));
-                    front.extend(marks(&made.drawing.foreground, placed.at, &line.view, scale, warnings));
+                    back.extend(marks(&made.drawing.background, placed.at, &line.view, scale, &mut elements, warnings));
+                    front.extend(marks(&made.drawing.foreground, placed.at, &line.view, scale, &mut elements, warnings));
                 }
                 Err(Failed::Bad(message)) => return Err(p.bad(message)),
                 Err(Failed::Module(message)) => {
                     s.extensions_mut().note_module_error(id, &message);
                     warnings.push(format!("reporter {message}; it is left out of the picture"));
+                    back.truncate(kept.0);
+                    front.truncate(kept.1);
                     break;
                 }
             }
@@ -229,11 +237,11 @@ fn circle(center: [f64; 2], radius: f64) -> BezPath {
 
 /// The marks of `primitives`, moved by `at` (where the glyph stands in the picture). `font` supplies the
 /// outlines of text; `scale` is the picture's pixels per font unit, which turns a text size in pixels into font
-/// units. `warnings` collects what could not be drawn.
-pub(super) fn marks(primitives: &[Primitive], at: (f64, f64), font: &Font, scale: f64, warnings: &mut Vec<String>) -> Vec<Mark> {
+/// units. `elements` is what is left of [`MAX_TEXT_ELEMENTS`]. `warnings` collects what could not be drawn.
+fn marks(primitives: &[Primitive], at: (f64, f64), font: &Font, scale: f64, elements: &mut usize, warnings: &mut Vec<String>) -> Vec<Mark> {
     let place = Affine::translate(at);
     let mut out = Vec::new();
-    let mut text = Text { font, scale, outlines: HashMap::new(), budget: MAX_TEXT_OUTLINES, missing: 0, capped: false };
+    let mut text = Text { font, scale, outlines: HashMap::new(), by_code: None, budget: MAX_TEXT_OUTLINES, elements, missing: 0, capped: false };
     for primitive in primitives {
         match primitive {
             Primitive::Path { commands, fill, stroke: st } => {
@@ -265,7 +273,9 @@ pub(super) fn marks(primitives: &[Primitive], at: (f64, f64), font: &Font, scale
         warnings.push(format!("{} text character(s) of a reporter have no glyph in the font and are left out", text.missing));
     }
     if text.capped {
-        warnings.push(format!("a reporter's text is drawn for its first {MAX_TEXT_OUTLINES} characters only"));
+        warnings.push(format!(
+            "a reporter's text is drawn in part: at most {MAX_TEXT_OUTLINES} characters in one drawing and {MAX_TEXT_ELEMENTS} path elements in one picture"
+        ));
     }
     out
 }
@@ -275,7 +285,11 @@ struct Text<'a> {
     scale: f64,
     /// A character's outline and advance, in font units.
     outlines: HashMap<char, Option<(BezPath, f64)>>,
+    /// The first glyph of each code point, by its place in the font; made for the first character.
+    by_code: Option<HashMap<u32, usize>>,
     budget: usize,
+    /// Path elements left for the picture.
+    elements: &'a mut usize,
     missing: usize,
     capped: bool,
 }
@@ -283,10 +297,19 @@ struct Text<'a> {
 impl Text<'_> {
     fn glyph_of(&mut self, c: char) -> Option<&(BezPath, f64)> {
         let font = self.font;
+        let by_code = self.by_code.get_or_insert_with(|| {
+            let mut map = HashMap::new();
+            for (i, g) in font.glyphs.iter().enumerate() {
+                for code in &g.unicodes {
+                    map.entry(*code).or_insert(i);
+                }
+            }
+            map
+        });
         self.outlines
             .entry(c)
             .or_insert_with(|| {
-                let glyph = font.glyphs.iter().find(|g| g.unicodes.contains(&(c as u32)))?;
+                let glyph = by_code.get(&u32::from(c)).and_then(|i| font.glyphs.as_arcs().get(*i))?;
                 let layer = glyph.layers.iter().find(|l| l.is_master_layer())?;
                 let outline = glyphcraft_render::layer_outline(font, layer).ok()?;
                 Some((outline, layer.width))
@@ -312,6 +335,11 @@ impl Text<'_> {
                 x += f64::from(self.font.units_per_em) * 0.5;
                 continue;
             };
+            let Some(left) = self.elements.checked_sub(outline.elements().len()) else {
+                self.capped = true;
+                break;
+            };
+            *self.elements = left;
             let mut moved = outline;
             moved.apply_affine(Affine::translate((at.0 + x * k, at.1)) * Affine::scale(k));
             out.extend(moved.elements().iter().copied());

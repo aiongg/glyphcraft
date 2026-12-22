@@ -320,6 +320,13 @@ fn generate_instances_saves_into_a_folder_without_opening() {
     assert_eq!(path.file_name().unwrap().to_string_lossy(), "Test-Regular.glyphcraft");
     assert!(path.exists());
 
+    // A file an open document uses is never replaced.
+    let own = dir.join("Test-Light.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": own.to_string_lossy()}));
+    let before = std::fs::read(&own).unwrap();
+    refused(&mut s, "file.generateInstances", json!({"open": false, "destination": dir.to_string_lossy()}), "would replace");
+    assert_eq!(std::fs::read(&own).unwrap(), before);
+
     refused(&mut s, "file.generateInstances", json!({"open": false}), "destination");
     run(&mut s, "font.instance.addVariableFontSetting", json!({"name": "Variable"}));
     refused(&mut s, "file.generateInstances", json!({"instances": ["Variable"]}), "variable font setting");

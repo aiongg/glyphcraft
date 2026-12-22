@@ -13,7 +13,7 @@ use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, Platform, arg_key, arg_
 use crate::window_commands::{self, WINDOW_COMMANDS};
 use glyphcraft_plugins::Kind;
 
-/// Most entries whose macro or module is gone that `problems` names.
+/// Most entries whose command, macro or module is not there that `problems` names.
 const MAX_GONE_NAMED: usize = 64;
 /// Longest search text, in characters.
 const MAX_SEARCH_CHARS: usize = 128;
@@ -624,8 +624,15 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let actions = actions(s, &wanted);
     let mut custom = Custom::default();
+    let mut unknown = 0usize;
     for (id, arg, chord) in wanted.entries() {
         let known = actions.iter().find(|a| a.is(id, arg) && !a.fixed);
+        if known.is_none() {
+            unknown += 1;
+            if unknown <= MAX_GONE_NAMED {
+                problems.push(format!("there is no command `{id}` a shortcut can run; its shortcut is kept"));
+            }
+        }
         if let Some(gone) = known.filter(|a| a.gone) {
             problems.push(gone_problem(gone));
         }
@@ -660,8 +667,8 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
         for (id, arg, chord) in stored.entries() {
             let Some(arg) = arg else { continue };
             let taken = chord.is_some_and(|chord| wanted.entries().any(|(_, _, c)| c.is_some_and(|c| c.pressed() == chord.pressed())));
-            if wanted.get_for(id, Some(arg)).is_none() && !taken {
-                custom.set(id, Some(arg), chord);
+            if wanted.get_for(id, Some(arg)).is_none() && !taken && !custom.set(id, Some(arg), chord) {
+                return Err(p.bad(format!("at most {MAX_CUSTOM} commands have a shortcut of their own, those keepParams keeps included")));
             }
         }
     }

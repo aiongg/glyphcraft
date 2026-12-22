@@ -23,6 +23,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
+
 use regex::{Regex, RegexBuilder};
 
 use crate::hints::{self, HintFamily};
@@ -101,13 +102,71 @@ impl PartialEq for Pattern {
     }
 }
 
+/// `pattern` with `\d`, `\w` and their opposites `\D`, `\W` meaning the ASCII sets, as the
+/// reference documents them, where the `regex` crate takes Unicode's. Outside brackets the sets
+/// keep their case, so that ignoring case adds no letter to them; inside brackets ignoring case
+/// also matches the two letters that fold into ASCII (the long s and the Kelvin sign).
+pub fn ascii_classes(pattern: &str) -> Cow<'_, str> {
+    if !pattern.contains('\\') {
+        return Cow::Borrowed(pattern);
+    }
+    let mut out = String::with_capacity(pattern.len());
+    let mut depth = 0usize;
+    let mut chars = pattern.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' => {
+                let Some(next) = chars.next() else {
+                    out.push(c);
+                    break;
+                };
+                let set = match next {
+                    'd' => "[0-9]",
+                    'D' => "[^0-9]",
+                    'w' => "[0-9A-Za-z_]",
+                    'W' => "[^0-9A-Za-z_]",
+                    _ => {
+                        out.push(c);
+                        out.push(next);
+                        continue;
+                    }
+                };
+                if depth == 0 {
+                    out.push_str("(?-i:");
+                    out.push_str(set);
+                    out.push(')');
+                } else {
+                    out.push_str(set);
+                }
+            }
+            '[' => {
+                depth = depth.saturating_add(1);
+                out.push(c);
+                // A `]` that opens a set stands for itself.
+                if let Some(negation) = chars.next_if_eq(&'^') {
+                    out.push(negation);
+                }
+                if let Some(bracket) = chars.next_if_eq(&']') {
+                    out.push(bracket);
+                }
+            }
+            ']' => {
+                depth = depth.saturating_sub(1);
+                out.push(c);
+            }
+            _ => out.push(c),
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// Compiles `compiled`, the regular expression `source` wrapped as the caller needs, within
 /// [`MAX_PATTERN_BYTES`], [`REGEX_SIZE_LIMIT`] and [`MAX_REGEX_NESTING`]. Errors name `source`.
 pub(crate) fn limited_regex(source: &str, compiled: &str, case_insensitive: bool) -> Result<Regex, QueryError> {
     if source.len() > MAX_PATTERN_BYTES {
         return fail(format!("the regular expression is {} bytes long; at most {MAX_PATTERN_BYTES} are allowed", source.len()));
     }
-    RegexBuilder::new(compiled)
+    RegexBuilder::new(&ascii_classes(compiled))
         .case_insensitive(case_insensitive)
         .size_limit(REGEX_SIZE_LIMIT)
         .dfa_size_limit(REGEX_SIZE_LIMIT)
@@ -1314,7 +1373,8 @@ fn tokenize(text: &str) -> Result<Vec<Tok>, QueryError> {
             c if c.is_alphanumeric() || c == '_' => {
                 let mut s = String::from(c);
                 while let Some(&(_, d)) = it.peek() {
-                    if d.is_alphanumeric() || d == '_' || d == '.' || d == '-' {
+                    // `layer.anchors.#exit.x`: the names of contextual and cursive anchors start so.
+                    if d.is_alphanumeric() || matches!(d, '_' | '.' | '-') || (matches!(d, '#' | '*') && s.ends_with('.')) {
                         s.push(d);
                         it.next();
                     } else {

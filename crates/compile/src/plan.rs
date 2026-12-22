@@ -37,6 +37,8 @@ pub struct Plan {
 pub fn plan(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Plan, CompileError> {
     font.check()?;
     let mut notes = Vec::new();
+    let filtered = crate::source_filters::apply(font, &mut notes)?;
+    let font: &Font = &filtered;
     let (source, prepared) = crate::sources_at(font, target, &mut notes)?;
     let mut plan = plan_stages(Some(&source), crate::drawing::resolve(&prepared, target)?, flavour, options)?;
     notes.append(&mut plan.warnings);
@@ -50,7 +52,7 @@ pub fn plan_resolved(resolved: Resolved, flavour: Flavour, options: &Options) ->
 }
 
 /// [`plan`] on `resolved`, which was resolved from `font` after [`crate::prepare_source`]; `font`
-/// is the source as stored ([`crate::compile_resolved_from`]).
+/// is the source as [`crate::compile_resolved_from`] takes it.
 pub fn plan_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, options: &Options) -> Result<Plan, CompileError> {
     plan_stages(Some(font), resolved, flavour, options)
 }

@@ -26,6 +26,10 @@ use crate::{EngineError, Result, Session};
 /// Most items one list parameter may hold, ranges counted by their size.
 const MAX_LIST_ITEMS: usize = 1_114_112;
 
+/// Most items one tag, script or feature list, or its `add` or `remove`, may hold: they are
+/// compared with each other one by one.
+const MAX_EDIT_ITEMS: usize = 4096;
+
 /// Most Font DICTs `keep.fd` and `keep.excludeFd` may name, as CFF allows.
 const MAX_FONT_DICTS: usize = 256;
 
@@ -119,11 +123,13 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
     let bytes = match container {
         Container::Plain => sfnt,
         Container::Woff => {
-            glyphcraft_container::woff::encode(&sfnt, &extras(file.kind, &file.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?
+            glyphcraft_container::woff::encode(&sfnt, &file_io::extras(file.kind, &file.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?
         }
         Container::Woff2 => {
-            let options =
-                glyphcraft_container::woff2::Options { extras: extras(file.kind, &file.bytes), ..glyphcraft_container::woff2::Options::default() };
+            let options = glyphcraft_container::woff2::Options {
+                extras: file_io::extras(file.kind, &file.bytes),
+                ..glyphcraft_container::woff2::Options::default()
+            };
             glyphcraft_container::woff2::encode(&sfnt, &options).map_err(|e| EngineError::Io(format!("WOFF2: {e}")))?
         }
     };
@@ -269,32 +275,14 @@ fn fresh_seed() -> u64 {
     base ^ count.wrapping_mul(0x9E37_79B9_7F4A_7C15)
 }
 
-/// The version, metadata and private data of a WOFF or WOFF2 input, which a WOFF or WOFF2
-/// output keeps; none for other inputs or when they cannot be read.
-fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
-    let none = glyphcraft_container::Extras::default();
-    match kind {
-        InputKind::Woff => glyphcraft_container::woff::decode(bytes).map_or(none, |u| glyphcraft_container::Extras {
-            version: Some(u.version),
-            metadata: u.metadata,
-            private: u.private,
-        }),
-        InputKind::Woff2 => {
-            let Ok(dir) = glyphcraft_container::woff2::directory(bytes) else { return none };
-            let Ok((metadata, private)) = glyphcraft_container::woff2::extras(bytes, &dir) else { return none };
-            glyphcraft_container::Extras { version: Some(dir.version), metadata, private }
-        }
-        _ => none,
-    }
-}
-
 /// A list parameter: a list replaces `default`, `{add, remove}` edits it. Items compare as
 /// text; `None` when the parameter is absent.
 fn edited_list(p: &Params<'_>, key: &str, default: &[String]) -> Result<Option<Vec<Value>>> {
     let items = |v: Option<&Value>, what: &str| -> Result<Vec<Value>> {
         match v {
             None => Ok(Vec::new()),
-            Some(Value::Array(a)) => Ok(a.clone()),
+            Some(Value::Array(a)) if a.len() <= MAX_EDIT_ITEMS => Ok(a.clone()),
+            Some(Value::Array(_)) => Err(p.bad(format!("`{what}` lists more than {MAX_EDIT_ITEMS} items"))),
             Some(_) => Err(p.bad(format!("`{what}` must be a list"))),
         }
     };
@@ -349,6 +337,8 @@ fn id_list(p: &Params<'_>, key: &str, default: &[u16]) -> Result<Option<IdList>>
             }
             let part = |k: &str| edit.get(k).map(|v| u16_list(p, &format!("{key}.{k}"), v)).transpose().map(Option::unwrap_or_default);
             let (add, remove) = (part("add")?, part("remove")?);
+            // Sets: each side may hold every ID there is.
+            let remove: BTreeSet<u16> = remove.into_iter().collect();
             let mut list = default.to_vec();
             list.extend(add.into_iter().filter(|a| !default.contains(a)));
             list.retain(|v| !remove.contains(v));
@@ -436,6 +426,7 @@ fn layout_features(p: &Params<'_>) -> Result<Option<Vec<String>>> {
     let tags = |v: Option<&Value>, key: &str| -> Result<Vec<String>> {
         match v {
             None => Ok(Vec::new()),
+            Some(Value::Array(a)) if a.len() > MAX_EDIT_ITEMS => Err(p.bad(format!("`{key}` lists more than {MAX_EDIT_ITEMS} items"))),
             Some(Value::Array(a)) => {
                 a.iter().map(|t| t.as_str().map(str::to_string).ok_or_else(|| p.bad(format!("`{key}` items must be tags")))).collect()
             }

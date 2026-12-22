@@ -107,9 +107,11 @@ fn build_glyphs(
                 let glyph_flags = stated.get(&g.name);
                 let bases: Vec<&str> = components.iter().map(|c| c.base.as_str()).collect();
                 let flags = glyph_flags.and_then(|f| f.for_components(&bases)).unwrap_or_default();
-                // A component the source marks with `useMyMetrics` true takes the flag, and then
-                // none is chosen automatically (`compile.componentFlags`).
-                let mut metrics_from_component = flags.iter().any(|s| s.use_my_metrics == Some(true));
+                // The first component the source marks with `useMyMetrics` true takes the flag. None
+                // is chosen automatically once the source states the key, true or false, for any
+                // component (`compile.componentFlags`).
+                let marked = flags.iter().position(|s| s.use_my_metrics == Some(true));
+                let mut metrics_from_component = flags.iter().any(|s| s.use_my_metrics.is_some());
                 for (k, c) in components.iter().enumerate() {
                     let gid = gids.get(c.base.as_str()).ok_or_else(|| glyph_error(format!("the component `{}` is not in the font", c.base)))?;
                     let [a, b, cc, d, e, f] = c.transform.as_coeffs();
@@ -118,7 +120,7 @@ fn build_glyphs(
                     // not moved horizontally, scaled or turned (`compile.useMyMetrics`), unless the
                     // source states the flag for the component.
                     let use_my_metrics = match own.use_my_metrics {
-                        Some(true) => {
+                        Some(true) if marked == Some(k) => {
                             if widths.get(c.base.as_str()).is_some_and(|w| u16_of(*w) != u16_of(g.width)) {
                                 warnings.push(format!(
                                     "the glyph `{}`: its component `{}` is marked to give the glyph its metrics, but their advances differ; the flag is written as the source states it",
@@ -127,7 +129,7 @@ fn build_glyphs(
                             }
                             true
                         }
-                        Some(false) => false,
+                        Some(_) => false,
                         None => {
                             let auto = use_my_metrics
                                 && !metrics_from_component

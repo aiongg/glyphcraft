@@ -72,7 +72,7 @@ fn a_program_sets_the_instructions_and_reads_back_as_text() {
     assert_eq!(bold.iter().map(|(k, v)| (*k, *v)).collect::<Vec<_>>(), vec![(12, DeltaDir::Up), (13, DeltaDir::Up), (20, DeltaDir::Down)]);
 
     // The read form is a program that sets the same instructions: no change, no undo step.
-    let got = s.execute("hint.tt.getProgramText", &json!({"glyph": "I"})).unwrap();
+    let got = s.query("hint.tt.getProgramText", &json!({"glyph": "I"})).unwrap();
     assert_eq!(got["instructions"], json!(6));
     let text = got["program"].as_str().unwrap().to_string();
     assert!(text.contains("Delta 1.0 {700, 0, 0, 0, 0, 0} 12-13 up 20 down"), "{text}");

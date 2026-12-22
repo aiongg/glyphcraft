@@ -3,8 +3,10 @@
 //! Commands: `font.features.find`, `font.features.replace`. Rows: `spec/inventory/06-font-info.toml`.
 //!
 //! The query is plain text unless `regex` is set. Both forms compile to one regular expression of
-//! the `regex` crate, which matches in time linear in the text and never backtracks; the pattern's
-//! length and compiled size are capped, so a hostile pattern is refused rather than run. A match of
+//! the `regex` crate, which finds one match in time linear in the text and never backtracks; the
+//! pattern's length and compiled size are capped, so a hostile pattern is refused rather than run. A
+//! pattern whose every match reads to the end of a long line (`.*x|a`) takes longer with each match:
+//! the search stops between two matches when the command is cancelled. A match of
 //! no characters is skipped. Whole Word keeps a match only when no name character (a letter, a
 //! digit, `_` or `.`) touches either end. The scope is one entry when `kind` and `name` are given
 //! (in `code`, the editor's unsaved text, when that is given too), else every entry in sidebar
@@ -54,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace in Feature Code",
             [],
             None,
-            "{query: string (at most 1,000 bytes), matchCase?: bool, wholeWord?: bool, regex?: bool, replacement: string (at most 64 KB; with regex, $1 and ${name} take a group), all?: bool (default false), kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: number, code?: string, start?: number} replace the match that begins at byte `start` of the entry `kind` and `name` (Replace), or every match in that entry or, without `kind` and `name`, in every entry (Replace All). With `code` the entry's text is the editor's unsaved text, and the result is stored. One undo step. Replace All over every entry leaves automatic entries alone and lists them as skipped; naming an automatic entry is refused. Refused: no match at `start`, an invalid pattern, a result over 4 MB in one entry → {replaced: number of matches replaced, entries: [{kind, name, index, count}], skipped: [{kind, name, index}], caret?: byte offset after the replacement (Replace)}",
+            "{query: string (at most 1,000 bytes), matchCase?: bool, wholeWord?: bool, regex?: bool, replacement: string (at most 64 KB; with regex, $1, ${name} and \\1 take a group and \\\\ is one backslash), all?: bool (default false), kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: number, code?: string, start?: number} replace the match that begins at byte `start` of the entry `kind` and `name` (Replace), or every match in that entry or, without `kind` and `name`, in every entry (Replace All). With `code` the entry's text is the editor's unsaved text, and the result is stored. One undo step. Replace All over every entry leaves automatic entries alone and lists them as skipped; naming an automatic entry is refused. Refused: no match at `start`, an invalid pattern, a result over 4 MB in one entry → {replaced: number of matches replaced, entries: [{kind, name, index, count}], skipped: [{kind, name, index}], caret?: byte offset after the replacement (Replace)}",
             has_doc,
             replace
         ),
@@ -65,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
 pub(crate) struct Search {
     regex: Regex,
     whole_word: bool,
-    /// The replacement expands `$1` and `${name}`.
+    /// The replacement expands `$1`, `${name}` and `\1`.
     expands: bool,
 }
 
@@ -87,7 +89,7 @@ impl Search {
         let match_case = p.bool_or("matchCase", false)?;
         let whole_word = p.bool_or("wholeWord", false)?;
         let regex = p.bool_or("regex", false)?;
-        let pattern = if regex { query.to_string() } else { regex::escape(query) };
+        let pattern = if regex { glyphcraft_glyphquery::ascii_classes(query).into_owned() } else { regex::escape(query) };
         let compiled = RegexBuilder::new(&pattern)
             .case_insensitive(!match_case)
             .size_limit(MAX_PATTERN_SIZE)
@@ -111,19 +113,20 @@ impl Search {
     }
 
     /// The matches of `text` as byte ranges, at most `room` of them; the second value is whether more were left.
-    /// Non-overlapping, left to right, in one pass.
-    pub(crate) fn matches(&self, text: &str, room: usize) -> (Vec<(usize, usize)>, bool) {
+    /// Non-overlapping, left to right, in one pass. Fails when the command is cancelled.
+    pub(crate) fn matches(&self, text: &str, room: usize) -> Result<(Vec<(usize, usize)>, bool)> {
         let mut out = Vec::new();
         for m in self.regex.find_iter(text) {
+            crate::work::check()?;
             if !self.keeps(text, m.start(), m.end()) {
                 continue;
             }
             if out.len() >= room {
-                return (out, true);
+                return Ok((out, true));
             }
             out.push((m.start(), m.end()));
         }
-        (out, false)
+        Ok((out, false))
     }
 
     /// `text` with its matches replaced by `replacement`: every one, or only the one that begins at `only_at`. Returns
@@ -131,36 +134,49 @@ impl Search {
     /// [`MAX_ENTRY_BYTES`] is refused as soon as it grows past it.
     fn replace(&self, p: &Params, text: &str, replacement: &str, only_at: Option<usize>) -> Result<(String, usize, usize)> {
         let too_big = || p.bad(format!("the replaced code would have more than the {MAX_ENTRY_BYTES} bytes one entry may hold"));
-        let parts = if self.expands { replacement_parts(replacement) } else { vec![replacement] };
+        let parts = if self.expands { replacement_parts(replacement).len() } else { 1 };
         let mut written = 0usize;
+        // How many places of the replacement may each take as much text as a match.
+        let mut references = 0;
+        if self.expands {
+            let groups = self.regex.captures_len();
+            if let Some(missing) = numbered(replacement).find(|n| *n >= groups) {
+                return Err(
+                    p.bad(format!("`replacement` refers to group \\{missing}, which the pattern does not have (write `\\\\` for a backslash)"))
+                );
+            }
+            references = replacement.matches('$').count().saturating_add(numbered(replacement).count());
+        }
         let mut out = String::with_capacity(text.len());
         let mut last = 0;
         let mut count = 0;
         let mut caret = 0;
         for caps in self.regex.captures_iter(text) {
+            crate::work::check()?;
             let Some(m) = caps.get(0) else { continue };
             if !self.keeps(text, m.start(), m.end()) || only_at.is_some_and(|at| at != m.start()) {
                 continue;
             }
             out.push_str(text.get(last..m.start()).unwrap_or_default());
-            written = written.saturating_add(parts.len());
+            written = written.saturating_add(parts);
             if written > MAX_REPLACED_PARTS {
                 return Err(p.bad("the replacement takes too many groups for this many matches"));
             }
-            // A group can hold the whole text, so the size is checked after each one.
-            for part in &parts {
-                if self.expands {
-                    caps.expand(part, &mut out);
-                } else {
-                    out.push_str(part);
-                }
-                if out.len() > MAX_ENTRY_BYTES {
-                    return Err(too_big());
-                }
+            // A group can hold the whole match, so the size is bounded before the text is written.
+            if m.len().saturating_mul(references).saturating_add(out.len()) > MAX_ENTRY_BYTES {
+                return Err(too_big());
+            }
+            if self.expands {
+                expand(&caps, replacement, &mut out);
+            } else {
+                out.push_str(replacement);
             }
             caret = out.len();
             last = m.end();
             count += 1;
+            if out.len() > MAX_ENTRY_BYTES {
+                return Err(too_big());
+            }
             if only_at.is_some() {
                 break;
             }
@@ -170,6 +186,44 @@ impl Search {
             return Err(too_big());
         }
         Ok((out, count, caret))
+    }
+}
+
+/// The parts of a replacement between its backslashes: `\N` (one digit) is group N, `\\` one
+/// backslash, and a backslash before anything else stays, as glyph names are written with one.
+fn parts(replacement: &str) -> impl Iterator<Item = (&str, Option<usize>)> {
+    let mut rest = Some(replacement);
+    std::iter::from_fn(move || {
+        let text = rest?;
+        let Some((before, after)) = text.split_once('\\') else {
+            rest = None;
+            return Some((text, None));
+        };
+        let next = after.chars().next();
+        if let Some(digit) = next.and_then(|c| c.to_digit(10)) {
+            rest = after.get(1..);
+            return Some((before, usize::try_from(digit).ok()));
+        }
+        // The backslash that stays is the last byte of this part.
+        let kept = text.get(..before.len().saturating_add(1)).unwrap_or(before);
+        rest = if next == Some('\\') { after.get(1..) } else { Some(after) };
+        Some((kept, None))
+    })
+}
+
+/// The group numbers a replacement names as `\N`.
+fn numbered(replacement: &str) -> impl Iterator<Item = usize> {
+    parts(replacement).filter_map(|(_, group)| group)
+}
+
+/// Writes `replacement` for the match `caps`: [`parts`], with `$1` and `${name}` in the text.
+fn expand(caps: &regex::Captures<'_>, replacement: &str, out: &mut String) {
+    for (text, group) in parts(replacement) {
+        // A kept backslash ends its part, so `$` references never span two parts.
+        caps.expand(text, out);
+        if let Some(n) = group {
+            out.push_str(caps.get(n).map_or("", |m| m.as_str()));
+        }
     }
 }
 
@@ -248,7 +302,7 @@ fn find(s: &mut Session, raw: &Value) -> Result<Value> {
     for r in entries {
         let Some(e) = group(f, r.kind).get(r.index) else { continue };
         let text = if only { code.unwrap_or(&e.code) } else { &e.code };
-        let (found, more) = search.matches(text, MAX_MATCHES.saturating_sub(matches.len()));
+        let (found, more) = search.matches(text, MAX_MATCHES.saturating_sub(matches.len()))?;
         let mut line = 1usize;
         let mut counted = 0usize;
         for (start, end) in found {
@@ -356,17 +410,17 @@ mod tests {
     #[test]
     fn whole_word_skips_a_match_inside_a_glyph_name() {
         let s = search("a", false, true);
-        assert_eq!(s.matches("sub a a.sc ba by a;", 100).0, vec![(4, 5), (17, 18)]);
+        assert_eq!(s.matches("sub a a.sc ba by a;", 100).unwrap().0, vec![(4, 5), (17, 18)]);
     }
 
     #[test]
     fn a_pattern_that_matches_nothing_finds_no_empty_matches_and_large_text_stays_linear() {
         let s = search("x*", true, false);
-        assert!(s.matches("abc", 100).0.is_empty());
+        assert!(s.matches("abc", 100).unwrap().0.is_empty());
         let s = search("(a|aa)*b", true, false);
         let hostile = "a".repeat(1 << 20);
         let started = std::time::Instant::now();
-        assert!(s.matches(&hostile, 100).0.is_empty());
+        assert!(s.matches(&hostile, 100).unwrap().0.is_empty());
         assert!(started.elapsed() < std::time::Duration::from_secs(5), "took {:?}", started.elapsed());
     }
 

@@ -82,9 +82,15 @@ fn use_my_metrics_lands_on_the_component_the_source_marks() {
     let out = compile(&font(620.0, &[("c-2", USE_MY_METRICS, true)], false));
     assert_eq!(has(&flags(&out), CompositeGlyphFlags::USE_MY_METRICS), [false, true], "no automatic choice besides it");
     assert!(out.warnings.iter().all(|w| !w.contains("advances differ")), "{:?}", out.warnings);
-    // False keeps the automatic choice off that component.
-    let out = compile(&font(620.0, &[("c-1", USE_MY_METRICS, false)], false));
-    assert_eq!(has(&flags(&out), CompositeGlyphFlags::USE_MY_METRICS), [false, true]);
+    // Of two marked components, the first takes it.
+    let out = compile(&font(620.0, &[("c-1", USE_MY_METRICS, true), ("c-2", USE_MY_METRICS, true)], false));
+    assert_eq!(has(&flags(&out), CompositeGlyphFlags::USE_MY_METRICS), [true, false]);
+    // False on one component turns the automatic choice off for all of them, as in ufo2ft's
+    // `test_set_composite_flags_metrics_no_id` (tests/instructionCompiler_test.py, MIT License).
+    for id in ["c-1", "c-2"] {
+        let out = compile(&font(620.0, &[(id, USE_MY_METRICS, false)], false));
+        assert_eq!(has(&flags(&out), CompositeGlyphFlags::USE_MY_METRICS), [false, false], "{id}");
+    }
 }
 
 #[test]

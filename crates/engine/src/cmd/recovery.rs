@@ -12,7 +12,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Recover Unsaved Work",
         [],
         None,
-        "{key?: string (default: the first copy), answer?: \"recover\" | \"discard\" | \"later\"} the copies of unsaved work an earlier run left behind. With answer, answers for one as the dialog's buttons do: recover opens it as a document with unsaved changes (file.openRecovered), discard removes it, later keeps it for the next start; a copy that cannot be opened stays on disk and is not asked about again in this run. A session without a folder of copies has none → {pending: [{key, title, original, ageSeconds}], recovered?: {title, path, glyphs, document, warnings}}",
+        "{key?: string (default: the first copy), answer?: \"recover\" | \"discard\" | \"later\"} the copies of unsaved work an earlier run left behind. With answer, answers for one as the dialog's buttons do: recover opens it as a document with unsaved changes (file.openRecovered; a project's copy as a project, project.openRecovered), discard removes it, later keeps it for the next start; a copy that cannot be opened stays on disk and is not asked about again in this run. A session without a folder of copies has none → {pending: [{key, title, original, ageSeconds}], recovered?: {title, path, glyphs, document, warnings} | {project, warnings}}",
         always,
         recover
     ),

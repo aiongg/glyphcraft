@@ -126,6 +126,25 @@ fn layout_compile_features_with_errors_writes_nothing_and_names_the_places() {
     );
     assert!(s.execute("layout.compileFeatures", &json!({ "source": good, "font": good })).is_err(), "feature code is not a font");
     assert!(s.execute("layout.compileFeatures", &json!({ "source": [good, good], "font": ttf })).is_err(), "several sources are FontDame files only");
+
+    // The output and the emitted code never replace a file the compile reads.
+    let txt = dir.join("smcp.txt");
+    let source = "FontDame GSUB table\nscript table begin\nlatn\tdefault\t\t0\nscript table end\n\
+         feature table begin\n0\tsmcp\tl\nfeature table end\nlookup\tl\tsingle\nleft.k\tright.k\nlookup end\n";
+    std::fs::write(&txt, source).unwrap();
+    let before = std::fs::read(&ttf).unwrap();
+    for bad in [
+        json!({ "source": good, "font": ttf, "output": good }),
+        json!({ "source": txt, "font": ttf, "output": out, "emitFea": ttf }),
+        json!({ "source": txt, "font": ttf, "output": out, "emitFea": txt }),
+    ] {
+        assert!(s.execute("layout.compileFeatures", &bad).is_err(), "{bad}");
+        assert!(!out.exists(), "{bad}");
+    }
+    assert_eq!(std::fs::read_to_string(&good).unwrap(), CODE);
+    assert_eq!(std::fs::read_to_string(&txt).unwrap(), source);
+    assert_eq!(std::fs::read(&ttf).unwrap(), before);
+    run(&mut s, "layout.compileFeatures", json!({ "source": txt, "font": ttf, "output": out, "emitFea": dir.join("smcp.fea") }));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -258,5 +277,20 @@ fn layout_lint_features_gives_the_specification_warnings_and_unreachable_notes()
         assert_eq!((note["severity"].as_str(), note["line"].as_u64()), (Some("note"), Some(4)), "{all}");
         assert_eq!((all["errors"].as_u64(), all["notes"].as_u64()), (Some(0), Some(1)), "{glyphs}: {all}");
     }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn layout_decompile_features_reads_a_goadb_with_a_byte_order_mark_and_never_writes_over_it() {
+    let dir = temp("goadb");
+    let (mut s, ttf) = font(&dir);
+    let goadb = dir.join("GlyphOrderAndAliasDB");
+    let text = "\u{feff}left.k firstSource\nright.k secondSource\n";
+    std::fs::write(&goadb, text).unwrap();
+    let out = run(&mut s, "layout.decompileFeatures", json!({ "font": ttf, "names": "source", "goadb": goadb }));
+    let code = out["text"].as_str().unwrap();
+    assert!(code.contains("firstSource") && code.contains("secondSource"), "{code}");
+    assert!(s.execute("layout.decompileFeatures", &json!({ "font": ttf, "names": "source", "goadb": goadb, "output": goadb })).is_err());
+    assert_eq!(std::fs::read_to_string(&goadb).unwrap(), text);
     std::fs::remove_dir_all(&dir).unwrap();
 }

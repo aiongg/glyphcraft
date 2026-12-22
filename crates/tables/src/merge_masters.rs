@@ -341,7 +341,11 @@ fn add_axis_tables(out: &mut SfntFont, plan: &MergePlan<'_>) -> Result<()> {
         out.insert(*b"STAT", dump(*b"STAT", &stat)?);
     }
     let added: Vec<(u16, String)> = names.records().iter().map(|(id, text)| (id.to_u16(), text.clone())).collect();
-    let table = layout_install::add_english_names(out.get(*b"name"), &added)?;
+    let mut table = layout_install::add_english_names(out.get(*b"name"), &added)?;
+    let translated: Vec<(u16, u16, String)> = names.localized().iter().map(|(id, language, text)| (id.to_u16(), *language, text.clone())).collect();
+    if !translated.is_empty() {
+        table = layout_install::add_translated_names(&table, &translated)?;
+    }
     out.insert(*b"name", table);
     Ok(())
 }

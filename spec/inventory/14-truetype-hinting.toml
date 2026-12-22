@@ -599,7 +599,7 @@ milestone = "M10"
 summary = "Actions-menu item of the TTFStems editor: fills the master's TT stem list from its PostScript standard stems, horizontal ones as Y-direction and vertical ones as X-direction stems. Whether existing TT stems are replaced is not stated."
 ref = "TrueType Hinting › TrueType Stems"
 status = "handbook"
-notes = "M10.5: writes the master's TTFStems parameter with the stems a master without one uses; on the main master, Stem instructions keep their stem by name, else turn to Auto. Documented, not yet observed."
+notes = "M10.5: writes the master's TTFStems parameter with the stems a master without one uses; on the main master, Stem instructions keep their stem by name, else turn to Auto, as they do when the new stem's orientation does not suit them. Documented, not yet observed."
 guesses = ["Get PS stems replaces the TT stem list, keeping the stems' names; the reference app would settle replace or append."]
 observe = ["T3: on a master that already has TT stems, choose Get PS stems; note whether the existing stems are replaced or kept, and which names the new stems get."]
 
