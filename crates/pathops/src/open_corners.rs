@@ -221,8 +221,20 @@ fn corner_nodes(ring: &Ring, j: usize, grid: f64, work: &mut usize) -> Option<[(
     }
     head.pop();
     tail.remove(0);
+    // The crossing, the implied points of a spline and the off-curve nodes of both cut segments go on
+    // the grid; the node the segment after the crossing ends at stays where it is.
+    let kept = tail.len().checked_sub(1)?;
+    let on_grid = |r: &mut RNode, moves: bool| {
+        for c in &mut r.ctrl {
+            c.point = round_to_grid(c.point, grid);
+        }
+        if moves {
+            r.node.point = round_to_grid(r.node.point, grid);
+        }
+    };
+    head.iter_mut().for_each(|r| on_grid(r, true));
+    tail.iter_mut().enumerate().for_each(|(i, r)| on_grid(r, i < kept));
     if let Some(x) = head.last_mut() {
-        x.node.point = round_to_grid(x.node.point, grid);
         x.node.smooth = false;
     }
     Some([(before, head), (j, Vec::new()), (after, tail)])
@@ -452,6 +464,19 @@ mod tests {
     /// A 100 × 100 square whose top right corner is open by `ear` units on both sides.
     fn eared(ear: f64) -> BezPath {
         polygon(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0 + ear), (100.0 + ear, 100.0), (0.0, 100.0)])
+    }
+
+    #[test]
+    fn the_nodes_of_an_erased_corner_are_on_the_grid() {
+        // The right side is a curve that runs past the top right corner; the top starts beyond it.
+        let path = BezPath::from_svg("M0,0 L100,0 C103,50 97,90 100,131 L133,100 L0,100 Z").unwrap();
+        let corner = contours_from_bez(&path).remove(0);
+        let mut work = MAX_CORNER_WORK;
+        let out = erase_invisible_corners_in(&corner, 1.0, &mut work).unwrap().unwrap();
+        assert_eq!(out.nodes.len(), corner.nodes.len() - 1);
+        for n in &out.nodes {
+            assert_eq!(n.point, round_to_grid(n.point, 1.0), "{:?}", out.nodes);
+        }
     }
 
     #[test]
