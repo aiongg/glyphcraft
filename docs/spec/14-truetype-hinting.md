@@ -273,6 +273,8 @@ panel `dialog.ttPreviewAddress`, `hint.tt.renderPreview` (inferred).
   context menu. Also available in the Preview Panel window.
 - "Show Preview Address…" starts a local web server with an equivalent page and shows its address
   with a Copy button, for viewing on Windows.
+- `hint.tt.renderPreview {variable: true, location}` hints the variable font at a location (design
+  coordinates), its control values moved by `cvar`.
 
 ## 9. Export rules
 
@@ -282,7 +284,8 @@ Rows: `hinting.tt.export.*`, `hinting.tt.variable.*`, `hinting.tt.import.glyphPr
 - Static export with Remove Overlaps: an instruction on a point that disappears moves to the closest
   intersection point that the removal creates.
 - Variable export: overlaps stay; instructions on extra (intersection) nodes are dropped; Delta
-  instructions are dropped.
+  instructions are dropped, and so are the instructions of an intermediate layer that differ from
+  the main master's. `hint.tt.listInstructions` and `hint.displayItems` mark each dropped one.
 - Instance values: zones, stems and master-level TTFBlueFuzz interpolate; instance parameters
   override font parameters.
 - Imported fonts: `cvt`, `prep`, `fpgm` are kept as master parameters and written back.
