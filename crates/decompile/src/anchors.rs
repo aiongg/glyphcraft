@@ -33,7 +33,7 @@
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
 //! `GDEF` comes back too ([`read_gdef`], [`apply_gdef`]): ligature carets by position become
-//! `caret_1`, `caret_2`… anchors on the ligature, and a glyph class that the glyph data's
+//! `caret_1`, `caret_2`… anchors on the ligature (carets that vary with the axes stay feature code), and a glyph class that the glyph data's
 //! category does not give sets a category override (mark `Mark`/`Nonspacing`, ligature the
 //! subcategory `Ligature`). When the mark writer's classes from the categories and anchors equal
 //! the font's, the `GlyphClassDef` statement leaves the feature code; when the carets and classes
@@ -52,7 +52,7 @@ use skrifa::MetadataProvider;
 use skrifa::prelude::{LocationRef, Size};
 use skrifa::raw::tables::gdef::CaretValue;
 use skrifa::raw::tables::gpos::{AnchorTable, Gpos, MarkArray, PositionLookup, PositionSubtables};
-use skrifa::raw::tables::layout::CoverageTable;
+use skrifa::raw::tables::layout::{CoverageTable, DeviceOrVariationIndex};
 use skrifa::raw::types::{GlyphId16, Tag};
 use skrifa::raw::{FontRef, ReadError, TableProvider};
 
@@ -616,6 +616,7 @@ const MARK_CLASS: u16 = 3;
 pub(crate) struct GdefFound {
     /// Each classed glyph's class; `None` without a class definition or when it could not be read.
     classes: Option<HashMap<u16, u16>>,
+    has_classes: bool,
     /// Each ligature's carets by position.
     carets: Vec<(u16, Vec<i16>)>,
     /// The caret list exists and every caret could be read as a position.
@@ -641,6 +642,7 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
     let mut steps = MAX_ANCHOR_RULES;
     let mut out = GdefFound::default();
     if let Some(cd) = gdef.glyph_class_def() {
+        out.has_classes = true;
         out.classes = cd.ok().and_then(|cd| {
             let mut classes = HashMap::new();
             for (g, class) in cd.iter() {
@@ -665,6 +667,8 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
                     match caret.ok()? {
                         CaretValue::Format1(c) => carets.push(c.coordinate()),
                         CaretValue::Format2(_) => return None,
+                        // Feature code holds a caret that varies with the axes; an anchor here would not.
+                        CaretValue::Format3(c) if matches!(c.device(), Ok(DeviceOrVariationIndex::VariationIndex(_))) => return None,
                         CaretValue::Format3(c) => {
                             out.approximate += 1;
                             carets.push(c.coordinate());
@@ -683,6 +687,7 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
         .is_some();
         if !out.carets_complete {
             out.carets.clear();
+            out.approximate = 0;
         }
     }
     if let Some(Ok(list)) = gdef.attach_list() {
@@ -770,7 +775,7 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, d: &mut Decompiled) -> GdefGiven {
             g.info.sub_category = Some(sub.into());
         }
     }
-    let classes_kept = gdef.classes.is_some() && !classes_given;
+    let classes_kept = gdef.has_classes && !classes_given;
     let carets_kept = gdef.has_carets && !gdef.carets_complete;
     GdefGiven { classes: classes_given, all: !classes_kept && !carets_kept && !gdef.attach }
 }
