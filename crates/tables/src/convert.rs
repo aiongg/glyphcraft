@@ -44,6 +44,8 @@ mod prepare;
 mod prepare_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tx_cases_tests;
 
 use std::collections::HashSet;
 

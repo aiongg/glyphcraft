@@ -59,8 +59,12 @@ pub use table::{TableRewrite, rewrite_table};
 /// Deepest subroutine nesting the charstring formats allow: a glyph's own charstring is depth 0
 /// and every call adds one.
 pub const MAX_CALL_DEPTH: usize = 10;
-/// Longest charstring or subroutine accepted or written, in bytes.
+/// Longest charstring or subroutine of a `CFF ` table accepted or written, in bytes.
 pub const MAX_CHARSTRING: usize = 65_535;
+/// Longest charstring or subroutine of a `CFF2` table accepted or written, in bytes. The format
+/// states no limit, and the blends of a complex glyph pass 65,535 bytes (AFDKO's `tx` writes such
+/// a glyph with a warning); this one bounds the work.
+pub const MAX_CFF2_CHARSTRING: usize = 1 << 20;
 /// Most entries one subroutine INDEX may hold (the reach of a biased 16-bit subroutine number).
 pub const MAX_SUBRS_PER_INDEX: usize = 65_535;
 /// Default for [`SubrOptions::max_subrs`] (compreffor's limit).
@@ -102,6 +106,11 @@ pub const MAX_CANDIDATE_TOKENS: usize = 1 << 23;
 pub const MAX_CANDIDATES_PER_POSITION: usize = 64;
 /// Most rounds of price adjustment.
 pub const MAX_ROUNDS: usize = 16;
+
+/// Longest charstring or subroutine of a `CFF2` table (`cff2`) or a `CFF ` table, in bytes.
+pub const fn max_charstring(cff2: bool) -> usize {
+    if cff2 { MAX_CFF2_CHARSTRING } else { MAX_CHARSTRING }
+}
 
 /// The charstrings and subroutines of one `CFF ` or `CFF2` table.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -171,7 +180,7 @@ impl CharstringSet {
     }
 
     fn validate(&self) -> Result<(), SubrError> {
-        self.validate_within(MAX_CHARSTRING)
+        self.validate_within(max_charstring(self.cff2))
     }
 
     /// [`CharstringSet::validate`] with each charstring and subroutine held to `max_bytes`.
@@ -283,9 +292,9 @@ pub struct Expander<'a> {
 impl<'a> Expander<'a> {
     /// Checks `set` once. `max_ops` is the most operators the glyphs may run together, calls
     /// included; each glyph is also held to [`MAX_OPS_PER_GLYPH`], and each charstring, as stored
-    /// and expanded, to [`MAX_CHARSTRING`] bytes.
+    /// and expanded, to [`max_charstring`] bytes.
     pub fn new(set: &'a CharstringSet, max_ops: usize) -> Result<Self, SubrError> {
-        Self::with_limits(set, max_ops, MAX_CHARSTRING)
+        Self::with_limits(set, max_ops, max_charstring(set.cff2))
     }
 
     /// [`Expander::new`] with each charstring and subroutine, as stored and expanded, held to
