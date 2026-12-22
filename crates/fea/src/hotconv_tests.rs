@@ -130,6 +130,8 @@ const BAD: &[(&str, usize)] = &[
     ("9i-16", 9), ("9i-17", 9), ("9i-18", 10), ("9i-19", 2), ("9i-23", 7), ("9i-24", 7), ("9i-7", 6), ("9i-8", 3), ("9i-9", 3),
 ];
 
+const LANGUAGES: &str = "several languages in one statement are the reference app's; feaLib and fea-rs's later source read them";
+const MARKED: &str = "a marked rule without context, feaLib and fea-rs's later source read it";
 const REPEATED_SYSTEM: &str = "naming a script or language again adds rules to it, as feaLib and fea-rs read it";
 
 /// The mistakes that are not reported as an error on their line.
@@ -138,11 +140,14 @@ const BAD_ACCEPTED: &[(&str, &str, &str)] = &[
     ("2gi-9", "error on line 5", "members a range names and the font lacks are left out (row fea.glyphRange.missingMembers); here none is left"),
     ("4bii-10", "nothing", REPEATED_SYSTEM),
     ("4bii-11", "nothing", REPEATED_SYSTEM),
+    ("4bii-12", "nothing", LANGUAGES),
     ("4bii-8", "nothing", REPEATED_SYSTEM),
     ("4bii-9", "nothing", REPEATED_SYSTEM),
     ("4d-1", "nothing", "a lookup flag has room for 255 mark attachment classes; the limit of 15 is AFDKO's"),
     ("4e-10", "nothing", "a table holds 65,535 lookups; the limit of 8,192 is AFDKO's"),
+    ("5c-2", "nothing", MARKED),
     ("5f-3", "nothing", "a contextual rule without an action ends the lookup there, as `ignore` does; feaLib and fea-rs read it so"),
+    ("5f-8", "nothing", MARKED),
     ("8a-1", "nothing", "extension lookups are used where they are needed, whatever the keyword says"),
     ("8d-1", "warning", "the first of two name groups counts"),
     ("8d-2", "warning", "the first of two name groups counts"),

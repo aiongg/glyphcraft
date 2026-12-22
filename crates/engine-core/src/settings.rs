@@ -511,6 +511,13 @@ pub const SCREEN: &[ScreenDef] = &[
     screen("editing.leverRatio", "Lever Ratio", "How much lever dragging slows the pointer; 1 switches it off.", "Editing", "other"),
     screen("editing.powerNudge", "Power Nudge", "Nudging a node adjusts the neighbouring handles with it.", "Editing", "other"),
     screen(
+        POWER_GUIDE_KINDS,
+        "Power Guide Kinds",
+        "Which lines nodes may be linked to: local, global, metric and zone, separated by commas.",
+        "Guides",
+        "other",
+    ),
+    screen(
         "export.ttfAutohintBinary",
         "Trusted ttfautohint Program",
         "Full path of the one ttfautohint program that exports may run.",

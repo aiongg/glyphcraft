@@ -62,6 +62,11 @@ const ACCEPTED: &[(&str, &str, &str)] = &[
         "needs two masters and an axis with a range",
         "a source that cannot vary is refused as a variable font; varLib writes an axis of one value, fontc a static font",
     ),
+    (
+        "compiled BuildGvarCompositeExplicitDelta",
+        "phantom: uni0308 phantom advance",
+        "a UFO glyphsLib wrote keeps a non-spacing mark's drawn width in its originalWidth lib key, and that width is compiled (docs/spec/40-compile.md)",
+    ),
     ("merged Build", STAT_VERSIONS, STAT_1_2),
     ("merged SparseMasters", STAT_VERSIONS, STAT_1_2),
     ("merged DropOnCurves", STAT_VERSIONS, STAT_1_2),
