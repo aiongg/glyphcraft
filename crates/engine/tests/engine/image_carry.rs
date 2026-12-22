@@ -409,3 +409,15 @@ fn merged_fonts_name_the_images_of_their_ufos_on_disk() {
     let shown: Vec<_> = layers.iter().map(|l| std::fs::read(l.info.image.as_ref().unwrap().path.as_ref().unwrap()).unwrap()).collect();
     assert_eq!(shown, [picture(200), picture(50)]);
 }
+
+#[test]
+fn instances_of_a_native_document_that_was_a_designspace_are_native_files() {
+    let dir = folder("native-instances");
+    let mut s = open(&designspace(&dir));
+    std::fs::create_dir_all(dir.join("native")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("native/Font.glyphcraft"), "force": true}));
+    let made = run(&mut s, "file.generateInstances", json!({"destination": dir.join("out"), "open": false}));
+    let path = PathBuf::from(made["documents"][0]["path"].as_str().unwrap());
+    assert_eq!(path.extension().unwrap(), "glyphcraft", "the format the document is saved in");
+    assert!(open(&path).font().unwrap().glyph("a").is_some());
+}

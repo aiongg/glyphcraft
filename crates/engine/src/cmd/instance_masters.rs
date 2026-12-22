@@ -638,9 +638,9 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    let format = destination.as_ref().map(|_| generated_format(&font));
+    let format = destination.as_ref().map(|_| generated_format(s.doc().map(|d| d.file_format()).unwrap_or(SourceFormat::Native)));
     let paths = match &destination {
-        Some(dir) => target_paths(s, &p, &font, dir, &made)?,
+        Some(dir) => target_paths(s, &p, dir, &made)?,
         None => vec![None; made.len()],
     };
     let from = ImageBase::of(s.doc()?);
@@ -665,8 +665,8 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
         crate::assets::carry_image_paths(f, from, ImageBase { path: path.as_deref(), in_ufo: from.in_ufo || as_ufo });
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(dir) = &destination {
-        save_all(&font, dir, &made, &paths)?;
+    if let (Some(dir), Some(format)) = (&destination, format) {
+        save_all(format, dir, &made, &paths)?;
     }
 
     let mut documents = Vec::with_capacity(made.len());
@@ -693,11 +693,11 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"documents": documents, "warnings": warnings}))
 }
 
-/// The format generated documents of `source` are written in.
+/// The format generated documents are written in, for a document whose file has the format `document`.
 #[cfg(not(target_arch = "wasm32"))]
-fn generated_format(source: &Font) -> crate::io::SaveFormat {
+fn generated_format(document: SourceFormat) -> crate::io::SaveFormat {
     use crate::io::SaveFormat;
-    match SaveFormat::of_source(source.source.format) {
+    match SaveFormat::of_source(document) {
         Some(SaveFormat::Designspace) => SaveFormat::Ufo,
         Some(f) => f,
         None => SaveFormat::Native,
@@ -707,13 +707,7 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
 /// The file each generated document is written to in `dir` ([`generated_format`]). A file an open document was opened from,
 /// or that the active document reads, is never replaced.
 #[cfg(not(target_arch = "wasm32"))]
-fn target_paths(
-    s: &Session,
-    p: &Params,
-    source: &Font,
-    dir: &std::path::Path,
-    made: &[(String, Font, Vec<String>)],
-) -> Result<Vec<Option<std::path::PathBuf>>> {
+fn target_paths(s: &Session, p: &Params, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     use super::file_io::resolved;
     if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
@@ -726,7 +720,7 @@ fn target_paths(
         })
         .map_err(EngineError::Io)?;
     }
-    let format = generated_format(source);
+    let format = generated_format(s.doc()?.file_format());
     let mut taken = HashSet::new();
     let mut out = Vec::with_capacity(made.len());
     for (name, f, _) in made {
@@ -748,8 +742,12 @@ fn target_paths(
 /// Writes every generated document into `dir` at its place in `paths` ([`target_paths`]), or none of them when one
 /// cannot be written.
 #[cfg(not(target_arch = "wasm32"))]
-fn save_all(source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)], paths: &[Option<std::path::PathBuf>]) -> Result<()> {
-    let format = generated_format(source);
+fn save_all(
+    format: crate::io::SaveFormat,
+    dir: &std::path::Path,
+    made: &[(String, Font, Vec<String>)],
+    paths: &[Option<std::path::PathBuf>],
+) -> Result<()> {
     super::file_io::undone(glyphcraft_format::rollback::atomic(|| {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
         for ((_, f, _), path) in made.iter().zip(paths) {
@@ -762,12 +760,6 @@ fn save_all(source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<Str
 }
 
 #[cfg(target_arch = "wasm32")]
-fn target_paths(
-    _: &Session,
-    _: &Params,
-    _: &Font,
-    _: &std::path::Path,
-    _: &[(String, Font, Vec<String>)],
-) -> Result<Vec<Option<std::path::PathBuf>>> {
+fn target_paths(_: &Session, _: &Params, _: &std::path::Path, _: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     Err(EngineError::Unsupported("saving generated documents to a folder in the browser".into()))
 }
