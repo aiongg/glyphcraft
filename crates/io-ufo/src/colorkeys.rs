@@ -307,7 +307,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
                 unmeasured += 1;
             }
             let Some(Item::Paint(c)) = item else { continue };
-            paint_losses(c, &mut added, &mut other);
+            paint_losses(font, &master.id, c, &mut added, &mut other);
         }
     }
     let mut out = Vec::new();
@@ -323,14 +323,14 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     if other > 0 {
         out.push(format!(
-            "the attributes of components on full-colour layers in the colour layer list other than a fill colour or gradient, and their gradients' ellipse angles and sweep knob radii ({other})"
+            "the attributes of components on full-colour layers in the colour layer list other than a fill colour or gradient, and their gradients' ellipses, painted as circles, and sweep knob radii ({other})"
         ));
     }
     out
 }
 
-/// Counts what the list leaves out of one listed full-colour layer's component `c`.
-fn paint_losses(c: &Component, added: &mut usize, other: &mut usize) {
+/// Counts what the list leaves out of one listed full-colour layer's component `c` in `master`.
+fn paint_losses(font: &Font, master: &str, c: &Component, added: &mut usize, other: &mut usize) {
     let a = &c.info.attrs;
     let colors: Vec<Color> = match &a.gradient {
         Some(g) => g.stops.iter().map(|s| s.color).collect(),
@@ -342,7 +342,11 @@ fn paint_losses(c: &Component, added: &mut usize, other: &mut usize) {
         None => ShapeAttrs { fill_color: a.fill_color, ..Default::default() },
     };
     let geometry = a.gradient.as_ref().is_some_and(|g| match g.kind {
-        GradientKind::Radial { angle, .. } => angle != 0.0,
+        // The list's radial paints are circles; a radial gradient of the model is as wide and high as its shape's box.
+        GradientKind::Radial { start_radius, end_radius, angle, circle, .. } => {
+            let sized = start_radius != 0.0 || end_radius != 0.0;
+            angle != 0.0 || (sized && !circle && bounds(font, master, &c.glyph, &c.transform.affine().as_coeffs()).is_some_and(|b| !square(b)))
+        }
         GradientKind::Conic { control_radius, .. } => control_radius != 0.0,
         GradientKind::Linear { .. } => false,
     });
@@ -778,6 +782,12 @@ fn even_scale(m: &[f64; 6]) -> Option<(f64, f64, f64)> {
     (yx == 0.0 && xy == 0.0 && xx == yy && xx > 0.0).then_some((xx, dx, dy))
 }
 
+/// Whether a box `[x0, y0, x1, y1]` is as high as it is wide, so that an ellipse of its proportions is a circle.
+fn square([x0, y0, x1, y1]: [f64; 4]) -> bool {
+    let (w, h) = (x1 - x0, y1 - y0);
+    (w - h).abs() <= 1e-9 * w
+}
+
 /// How a component's transform maps the glyph paint's own space, where its gradient's geometry
 /// is written, to the font's, where the model's gradient is measured.
 enum Space {
@@ -962,8 +972,7 @@ fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) ->
     } else if f == format::RADIAL {
         let s = space.radius_scale()?;
         // The paint's circles are circles, whatever the box's proportions.
-        let square = (w - h).abs() <= 1e-9 * w;
-        let round = !square && (n("r0")? != 0.0 || n("r1")? != 0.0);
+        let round = !square([x0, y0, x1, y1]) && (n("r0")? != 0.0 || n("r1")? != 0.0);
         GradientKind::Radial {
             start: frac(n("x0")?, n("y0")?).into(),
             end: frac(n("x1")?, n("y1")?).into(),
