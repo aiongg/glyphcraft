@@ -9,7 +9,7 @@ use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::model::plist::Value as PValue;
 use glyphcraft_engine::model::{
-    Alignment, Component, ComponentInfo, ComponentInfoBox, Instance, Node, NodeKind, Param, Params, Path as Contour, Shape,
+    Alignment, Anchor, Component, ComponentInfo, ComponentInfoBox, Instance, Node, NodeKind, Param, Params, Path as Contour, Shape,
 };
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
@@ -465,4 +465,21 @@ fn filter_menu_plugin_filters_listed_a_module_gives_the_same_outline_from_the_me
     let (a, b) = (probe(&from_menu[0].1, 'A'), probe(&exported[0].1, 'A'));
     assert_eq!((a.x_min, a.x_max, a.points, a.curves), (b.x_min, b.x_max, b.points, b.curves));
     assert_eq!(a.x_max, 300.0);
+}
+
+#[test]
+fn a_filter_keeps_the_origin_anchor_of_a_composites_base() {
+    let mut s = font();
+    s.edit("origin", |font| {
+        font.glyph_mut("A")?.layers[0].anchors.push(Anchor::new("*origin", 30.0, 0.0));
+        Ok(())
+    })
+    .unwrap();
+    add_instance(&mut s, "Plain", vec![]);
+    add_instance(&mut s, "Moved", vec![("Filter", text("Transformations;OffsetX:20;"))]);
+    let (fonts, _) = export(&mut s, json!({"outlines": "truetype"}));
+    for c in ['A', 'B'] {
+        let (plain, moved) = (probe(instance(&fonts, "Plain"), c), probe(instance(&fonts, "Moved"), c));
+        assert_eq!((plain.x_min, moved.x_min), (70.0, 90.0), "{c}: the drawing moves left by the anchor's x, then right by the filter's");
+    }
 }
