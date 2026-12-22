@@ -1,7 +1,8 @@
 //! Warnings the feature file specification asks for that fea-rs does not give, read from its
 //! parse tree: a `languagesystem` statement after a feature, the old `excludeDFLT` and
-//! `includeDFLT` spellings, a short `FontRevision`, and class pairs an earlier subtable
-//! shadows. [`unreachable`] adds rules that can never match. Nothing here changes a table.
+//! `includeDFLT` spellings, a `FontRevision` without three decimals (in place of fea-rs's warning,
+//! which does not say how it is read), and class pairs an earlier subtable shadows. [`unreachable`]
+//! adds rules that can never match. Nothing here changes a table.
 //!
 //! Both only speak when sure: a rule with a glyph set that cannot be read from the code (a
 //! predicate, an undefined class) is left alone.
@@ -184,7 +185,9 @@ impl Walk {
         let Some(token) = node.iter_children().filter_map(NodeOrToken::as_token).find(|t| t.kind == Kind::Float) else { return };
         let text = token.text.as_str();
         let decimals = text.split_once('.').map_or(0, |(_, d)| d.len());
-        if decimals < 3
+        if decimals > 3 {
+            self.say(node.range(), format!("FontRevision {text} has {decimals} decimals: write three decimal places"));
+        } else if decimals < 3
             && let Ok(value) = text.parse::<f64>()
         {
             self.say(node.range(), format!("FontRevision {text} is read as {value:.3}: write three decimal places"));
