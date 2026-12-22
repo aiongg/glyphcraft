@@ -377,3 +377,35 @@ fn a_duplicate_keeps_the_attachments_whose_nodes_are_copied() {
     let copied = vec![at("_corner.one", 3, 1), at("_cap.round", 3, 0), at("_segment.wave", 3, 2)];
     assert_eq!(origins(&s), [before, copied].concat());
 }
+
+/// One corner beside a segment of zero length leaves the other fitted, and the layer's display,
+/// the setter's warning and Decompose of a component that uses the glyph each name it.
+#[test]
+fn one_bad_corner_is_named_and_the_other_stays_fitted() {
+    let mut s = session();
+    s.edit("fixture", |f| {
+        let host = lines(true, &[(100.0, 0.0), (400.0, 0.0), (400.0, 500.0), (400.0, 500.0), (100.0, 500.0)]);
+        f.glyph_mut("I").unwrap().layer_mut("m01").unwrap().shapes = vec![host];
+        f.glyph_mut("H").unwrap().layer_mut("m01").unwrap().shapes = vec![Shape::Component(glyphcraft_model::Component::new("I", 0.0, 0.0))];
+        Ok(())
+    })
+    .unwrap();
+    // Model node 0 (the file's last) is sound; model node 2 has no outgoing length.
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 0]], "corner": "_corner.one"}));
+    let r = run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 2]], "corner": "_corner.two"}));
+    assert!(r["warning"].as_str().unwrap().contains("_corner.two"), "{r}");
+
+    let shown = run(&mut s, "layer.display", json!({"glyph": "I"}));
+    let unfitted = shown["unfitted"].as_array().unwrap();
+    assert_eq!(unfitted.len(), 1, "{shown}");
+    assert_eq!((unfitted[0]["hint"].clone(), unfitted[0]["glyph"].clone()), (json!(1), json!("_corner.two")), "{shown}");
+    let font = s.font().unwrap();
+    assert!(font.outline("I", "m01").unwrap().elements().len() > 6, "the good corner is drawn");
+
+    let r = run(&mut s, "glyph.decomposeGlyph", json!({"glyph": "H"}));
+    let warnings = r["warnings"].to_string();
+    assert!(warnings.contains("_corner.two") && !warnings.contains("_corner.one"), "{r}");
+    let layer = s.font().unwrap().glyph("H").unwrap().layer("m01").unwrap();
+    let Shape::Path(p) = &layer.shapes[0] else { panic!("{:?}", layer.shapes) };
+    assert_eq!(p.nodes.len(), 8, "the five nodes and the three of the good corner");
+}

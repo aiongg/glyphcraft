@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Brush",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), segments?: [[shape, node]], points?: [[shape, node]], brush: name} attaches the brush glyph `brush` (its name starts with _brush.) to each listed segment, and to the segment ending at each listed node; give at least one. The brush's closed path is drawn along the segment: the part between its start and end anchors stretches and bends, the rest keeps its shape. A node that ends no segment (the first node of an open path, an off-curve node) is skipped and listed. A segment that already holds a brush gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it → {glyph, layer, brushes: [hint indices], replaced: number, skipped: [[shape, node]], warning?, selection: {glyph, layer, brushes}}",
+            "{glyph: name, layer?: id (default: the first master's layer), segments?: [[shape, node]], points?: [[shape, node]], brush: name} attaches the brush glyph `brush` (its name starts with _brush.) to each listed segment, and to the segment ending at each listed node; give at least one. The brush glyph's first closed path is drawn along the segment (further shapes are ignored): the part between its start and end anchors stretches and bends, the rest keeps its shape. A node that ends no segment (the first node of an open path, an off-curve node) is skipped and listed. A segment that already holds a brush gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it → {glyph, layer, brushes: [hint indices], replaced: number, skipped: [[shape, node]], warning?, selection: {glyph, layer, brushes}}",
             has_doc,
             brush_add
         )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Decompose Brush",
             [],
             None,
-            "{glyph: name, layer?: id, brushes?: [hint indices] (default: every brush of the layer)} adds the outline each chosen brush draws to the layer as a path and removes the brush; its host path stays. A brush that cannot be fitted (its glyph is missing or has more than one closed path, it has zero length) is an error and nothing changes → {glyph, layer, decomposed: number, selection: {glyph, layer}}",
+            "{glyph: name, layer?: id, brushes?: [hint indices] (default: every brush of the layer)} adds the outline each chosen brush draws to the layer as a path and removes the brush; its host path stays. A brush that cannot be fitted (its glyph is missing or has no closed path, it has zero length) is an error and nothing changes → {glyph, layer, decomposed: number, selection: {glyph, layer}}",
             has_doc,
             brush_decompose
         ),

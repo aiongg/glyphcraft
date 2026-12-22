@@ -520,7 +520,9 @@ cap test font (`docs/plans/M13.md` § 8) settles them:
   observe steps of `capComponent.setFit` tell it apart from the width of the drawn path and the
   advance width.
 - Outline resolution fits caps first, then moves the corner hints of the layer to the nodes they
-  sat on and fits the corners. A layer whose caps cannot be fitted is drawn with its corners only.
+  sat on and fits the corners. A cap, segment component, brush or corner that cannot be fitted is
+  left out on its own and reported; its nodes stay as they were. An export leaves it out on every
+  layer that interpolates with that layer.
 - Limits: a scale (stored, or computed by Fit) beyond ±100 (10,000 %), a stem end shorter than
   10⁻⁶ units and more than 50,000,000 node moves per layer are refused with a message.
 
@@ -629,7 +631,7 @@ and brush test fonts (`docs/plans/M13.md` § 8) settles them:
 - Outline resolution fits caps, then segment components, then brushes, then corners.
 - Limits: a glyph whose start and end lie on one point, a host segment of zero length, a glyph
   path of more than 500,000 nodes and more than 50,000,000 node moves per layer are refused with a
-  message; a brush glyph with more than one closed path is refused (a guess). The arc length is
+  message; a brush draws the glyph's first closed path and ignores further shapes. The arc length is
   sampled at most 4,096 times per host segment, 64 times per curve piece.
 - Hints store `type`, `name` and `origin` (the on-curve node that ends the host segment, in file
   order).
