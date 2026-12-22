@@ -122,7 +122,7 @@ fn autohint_ps_run_font_hints_an_otf_as_the_export_does_and_keeps_the_rest() {
     std::fs::write(&plain, export(&mut s, false)).unwrap();
     let before = std::fs::read(&plain).unwrap();
 
-    let r = run(&mut s, json!({"font": plain}));
+    let r = run(&mut s, json!({"font": plain, "timestamp": "keep"}));
     let output = dir.join("Plain.autohinted.otf");
     assert_eq!((&r["output"], &r["written"]), (&json!(output), &json!(true)), "{r}");
     let hinted: Vec<&str> = r["hinted"].as_array().unwrap().iter().map(|h| h["glyph"].as_str().unwrap()).collect();
@@ -281,7 +281,7 @@ fn autohint_ps_run_font_hints_a_cff2_font_as_the_variable_export_does() {
     let before = std::fs::read(&plain).unwrap();
     assert!(!cff2_commands(&before, 'A', 0.0).iter().any(|c| c.contains("stem")), "the input is unhinted");
 
-    let r = run(&mut s, json!({"font": plain}));
+    let r = run(&mut s, json!({"font": plain, "timestamp": "keep"}));
     let hinted: Vec<&str> = r["hinted"].as_array().unwrap().iter().map(|h| h["glyph"].as_str().unwrap()).collect();
     assert!(hinted.contains(&"A"), "{r}");
     let out = std::fs::read(dir.join("PlainVF.autohinted.otf")).unwrap();

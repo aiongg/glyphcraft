@@ -119,7 +119,7 @@ fn compile_takes_the_curve_mode_implied_points_subset_and_dsig_switches() {
     run(&mut s, "font.compile", p);
     let bytes = std::fs::read(&file).unwrap();
     let font = FontRef::new(&bytes).unwrap();
-    assert_eq!(font.table_data(Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 1]);
+    assert_eq!(font.table_data(Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 0]);
     assert!(font.glyf().is_ok());
 
     s.edit("bowl", |f| {

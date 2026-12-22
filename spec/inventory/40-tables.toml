@@ -510,7 +510,7 @@ milestone = "M12"
 summary = "Digital signature container. write-fonts can write the header and signature blocks; real signing is out of scope. makeotf adds a minimal empty one by default in release mode; fontTools drops it when encoding WOFF2 and always orders it last."
 ref = "write-fonts src/tables/dsig.rs; AFDKO python/afdko/makeotf.py (-addDSIG/-omitDSIG); fonttools ttLib/woff2.py, ttLib/ttFont.py"
 status = "docs"
-notes = "font.compile's stubDsig (CLI --dsig) adds the 8-byte empty table a project compile's release mode writes (crates/compile/src/makeotf.rs, STUB_DSIG): version 1, no signatures, flags 1. Off by default: neither fontmake nor fontc writes a DSIG."
+notes = "font.compile's stubDsig (CLI --dsig) adds the 8-byte empty table a project compile's release mode writes (crates/compile/src/makeotf.rs, STUB_DSIG): version 1, no signatures, no flags. Off by default: neither fontmake nor fontc writes a DSIG."
 guesses = ["The stub DSIG is off by default, as fontmake and fontc build fonts; settled by checking whether the reference app's export writes a DSIG table."]
 
 [[table]]
