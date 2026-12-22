@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Settings Schema",
             [],
             None,
-            "{} every preference with what a settings screen needs, and the ids other commands write → {settings: [{id, section (the id's first part: appearance, addons, …), kind: \"bool\"|\"choice\"|\"number\"|\"text\"|\"color\", choices?: [string] (a choice), min?, max? (a number), default, defaultFrom?: id (the default is the value of that other preference), value (the default while none is set), isSet}], reserved: [{id, writtenBy: [command id]}]}; settings.set refuses the reserved ids",
+            "{} every preference with what a settings screen needs, and the ids other commands write → {sections: [{id, label, built, reason? (why there is no such section)}] (in the order a screen shows them), settings: [{id, label, help, section (a sections id), group (a heading within the section), order (ascending within the screen), restart?: true (a change shows after a restart), inert?: string (why the stored value changes nothing), kind: \"bool\"|\"choice\"|\"number\"|\"text\"|\"color\", choices?: [string] (a choice), min?, max? (a number), default, defaultFrom?: id (the default is the value of that other preference), value (the default while none is set), isSet}], reserved: [{id, writtenBy: [command id]}]}; settings.set refuses the reserved ids",
             always,
             schema
         ),
@@ -74,7 +74,7 @@ fn get(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 fn schema(s: &mut Session, v: &Value) -> Result<Value> {
-    use crate::settings::{DefaultValue, Reserved, SETTINGS, UserSettings};
+    use crate::settings::{DefaultValue, Reserved, SCREEN, SECTIONS, SETTINGS, UserSettings};
     Params::new("settings.schema", v)?;
     let store = s.settings();
     // An empty store reads every preference as its default, `DefaultValue::Setting` ones as the other's default.
@@ -85,7 +85,20 @@ fn schema(s: &mut Session, v: &Value) -> Result<Value> {
             let mut entry = def.kind.describe();
             if let Value::Object(m) = &mut entry {
                 m.insert("id".into(), json!(def.id));
-                m.insert("section".into(), json!(def.id.split('.').next().unwrap_or_default()));
+                // Every live setting has a screen entry (`settings` tests it).
+                if let Some((order, at)) = SCREEN.iter().enumerate().find(|(_, x)| x.id == def.id) {
+                    m.insert("label".into(), json!(at.label));
+                    m.insert("help".into(), json!(at.help));
+                    m.insert("section".into(), json!(at.section));
+                    m.insert("group".into(), json!(at.group));
+                    m.insert("order".into(), json!(order));
+                    if at.restart {
+                        m.insert("restart".into(), json!(true));
+                    }
+                    if let Some(reason) = at.inert {
+                        m.insert("inert".into(), json!(reason));
+                    }
+                }
                 m.insert("default".into(), fresh.get(def.id).unwrap_or(Value::Null));
                 if let DefaultValue::Setting(other) = def.default {
                     m.insert("defaultFrom".into(), json!(other));
@@ -97,7 +110,14 @@ fn schema(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .collect();
     let reserved: Vec<Value> = Reserved::ALL.iter().map(|r| json!({"id": r.id(), "writtenBy": writers(*r)})).collect();
-    Ok(json!({ "settings": settings, "reserved": reserved }))
+    let sections: Vec<Value> = SECTIONS
+        .iter()
+        .map(|x| match x.unbuilt {
+            Some(reason) => json!({"id": x.id, "label": x.label, "built": false, "reason": reason}),
+            None => json!({"id": x.id, "label": x.label, "built": true}),
+        })
+        .collect();
+    Ok(json!({ "sections": sections, "settings": settings, "reserved": reserved }))
 }
 
 /// The commands that write a reserved id (`Reserved::owner` in words); the reporters' switch is a window command.
