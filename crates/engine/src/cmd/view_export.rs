@@ -587,6 +587,17 @@ fn nodes(layer: &Layer, at: impl Fn(f64, f64) -> [f64; 2], marks: &mut Marks) ->
         let ns = &path.nodes;
         let count = ns.len();
         let off = |i: usize| ns.get(i).is_some_and(|n| n.kind == NodeKind::OffCurve);
+        // The first on-curve kind at or after each node, going round the path once.
+        let mut run_ends: Vec<Option<NodeKind>> = vec![None; count];
+        let mut end = None;
+        for k in (0..count).rev().chain((0..count).rev()) {
+            if let Some(n) = ns.get(k).filter(|n| n.kind != NodeKind::OffCurve) {
+                end = Some(n.kind);
+            }
+            if let Some(slot) = run_ends.get_mut(k) {
+                *slot = end;
+            }
+        }
         for (i, n) in ns.iter().enumerate() {
             let next = if i + 1 < count {
                 Some(i + 1)
@@ -601,9 +612,7 @@ fn nodes(layer: &Layer, at: impl Fn(f64, f64) -> [f64; 2], marks: &mut Marks) ->
                 (true, false) | (false, true) => true,
                 // Two control points in a row: a handle only in a quadratic run (whose segment
                 // ends in a qcurve node, or which has no on-curve node at all).
-                (true, true) => {
-                    (1..=count).map(|k| (j + k) % count).find(|&k| !off(k)).and_then(|k| ns.get(k)).is_none_or(|e| e.kind == NodeKind::QCurve)
-                }
+                (true, true) => run_ends.get(j).copied().flatten().is_none_or(|kind| kind == NodeKind::QCurve),
                 (false, false) => false,
             };
             if handle {
@@ -663,6 +672,20 @@ mod tests {
 
     fn guide(x: f64, y: f64, angle: f64) -> Guide {
         Guide { x, y, angle, ..Default::default() }
+    }
+
+    #[test]
+    fn handles_of_a_long_contour_without_on_curve_points_take_linear_time() {
+        use glyphcraft_model::{Node, Path};
+        let nodes_in = (0..100_000i32).map(|i| Node::new(f64::from(i), 0.0, NodeKind::OffCurve)).collect();
+        let mut layer = Layer::new("m01", 600.0);
+        layer.shapes.push(Shape::Path(Path::new(true, nodes_in)));
+        let mut marks = Marks::default();
+        let start = std::time::Instant::now();
+        nodes(&layer, |x, y| [x, y], &mut marks).unwrap();
+        // A search round the contour for every point takes far longer.
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        assert_eq!(marks.0.len(), 200_000, "a handle and a node for every point");
     }
 
     #[test]
