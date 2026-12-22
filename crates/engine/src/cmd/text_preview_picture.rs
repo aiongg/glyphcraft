@@ -185,6 +185,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
         ColorOptions { scale: if svg { scale * SVG_IMAGE_SCALE } else { scale }, palette: u16::try_from(para.palette).unwrap_or(0), text_color: INK };
     let mut budget = FrameBudget::new(MAX_COLOR_WORK);
     let corners = OpenCorners::of(&para.at.view);
+    let cache = s.corner_cache.clone();
     let mut outlines: HashMap<&str, BezPath> = HashMap::new();
     let mut ink = BezPath::new();
     let mut segments = 0usize;
@@ -237,7 +238,7 @@ fn render(s: &mut Session, v: &Value) -> Result<Value> {
                 .view
                 .glyph(name)
                 .and_then(|g| g.layer(&para.at.master))
-                .map(|layer| filled(&para.at.view, &corners, &para.at.master, name, layer))
+                .map(|layer| filled(&para.at.view, &corners, &cache, name, layer))
                 .unwrap_or_default(),
         });
         segments = segments.saturating_add(outline.elements().len());
