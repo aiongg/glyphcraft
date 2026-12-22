@@ -1177,7 +1177,11 @@ milestone = "M9"
 summary = "Axis, instance and STAT label names are allocated from name id 256 upward and one record is shared by identical strings. Axis names may only reuse a record with id 256 or higher. An instance at the default location may reuse ID 2 or 17 when its name matches; STAT value labels and the elided fallback name may reuse any existing record. Registration order follows fontTools so ids match fontmake's."
 ref = "fontc fontir/src/ir/static_metadata.rs (StaticMetadata::new, set_stat), fontbe/src/fvar.rs"
 status = "docs"
-notes = "`var::names::NameAllocator` (M9.6): `id_for` (from 256, shared text), `id_for_default_instance` (2 or 17 when that static record holds the name), `id_for_any` (any static record, for STAT). The allocator learns the static records from `NameAllocator::with_static`."
+notes = "`var::names::NameAllocator` (M9.6): `id_for` (from 256, shared text), `id_for_default_instance` (2 or 17 when that static record holds the name), `id_for_any` (any static record, for STAT). The allocator learns the static records from `NameAllocator::with_static` and `add_static_translations`. An axis name (`labelname`), an instance style name (`stylename`, `variableStyleNames`) and a STAT label name with translations are one ID with a Windows record per language, shared only with a name that says the same in every language (`id_for_names`); a language without a Windows id is left out with a warning."
+guesses = [
+  "A translated name shares a name ID only when the two have the same text in exactly the same languages; fontTools' findMultilingualName also accepts an ID that has further languages.",
+  "A variableStyleName override has no translations: the instance's styleNames translate its name, not the override.",
+]
 
 # ---------------------------------------------------------------------------------------------------
 # Behaviours: OS/2, head, hhea, metrics
@@ -1573,7 +1577,19 @@ milestone = "M9"
 summary = "STAT axes default to the fvar axes with no value labels; a source can supply a longer list, including axes with no fvar counterpart (a point width axis, or an ital axis for an upright family). The elided fallback name id defaults to 2. Axis names share the fvar axis name records."
 ref = "fontc fontir/src/ir/static_metadata.rs (set_stat), fontbe/src/stat.rs"
 status = "docs"
-notes = "A table derived from the instances names Regular as its elided fallback, as fontc does for this source format; without a variable font setting the table has the variable axes and no values (crates/compile/src/var/stat.rs, M9.7)."
+notes = "A table derived from the instances names Regular as its elided fallback, as fontc does for this source format; without a variable font setting the table has the variable axes and no values (crates/compile/src/var/stat.rs, M9.7). A designspace's `elidedfallbackname`, read from the kept document, names the elided fallback."
+
+[[behavior]]
+id = "compile.publicFontInfo"
+area = "compile"
+milestone = "M9"
+summary = "The public.fontInfo lib key of a designspace, an instance or a variable font holds UFO font info that overrides the font's in that order of precedence: the instance or variable font over the names the instance states, those over the designspace's lib, that over the default source."
+ref = "ufo2ft instantiator.py (_generate_instance_info, merge_public_font_info); fontTools designspaceLib, common lib keys"
+status = "docs"
+notes = "`ufo_instance::apply_public_font_info`, applied by `compile::drawing::resolve` to static instances and by the variable compile (`var::public_names`) to variable fonts. Names, versions, style-map names and values with a parameter are applied."
+guesses = [
+  "public.fontInfo keys for unitsPerEm, the vertical metrics, the italic angle, guidelines, notes, the creation date, gasp ranges and name records are not applied; the compile warns and names them.",
+]
 
 [[behavior]]
 id = "compile.cff2VariableBuild"

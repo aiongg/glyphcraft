@@ -51,6 +51,9 @@ Input: the source model plus export options. Output: a list of errors and warnin
   fontmake's instancer does (`compile.kernGroupReconciliation`); outlines are not rounded before
   the compile, as fontmake leaves them by default. Layout values written in feature code are not
   interpolated (`compile.instanceLayoutInterpolation`).
+- `public.fontInfo` (`compile.publicFontInfo`): a static instance takes the designspace's under
+  the names the instance states, then its own over everything; a variable font takes the
+  designspace's, then its `<variable-font>`'s.
 - Variable font: keep all masters; single-point axes are removed from the variation model
   (`compile.variableOnlyTables`).
 - Apply instance glyph filters here (`compile.subsetOnExport`): Keep Glyphs and Remove Glyphs
@@ -279,6 +282,9 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
   master and each anchor position varies; when a master's rules differ from the origin's, the
   positions stay the origin's with a warning.
 - STAT (`compile.statDefaults`), also allowed in static fonts.
+- Axis, instance style and STAT label names with translations are one name ID with a record per
+  language (`compile.nameIdAllocation`); the elided fallback is the designspace's
+  `elidedfallbackname` when it states one.
 - CFF2 instead of gvar for the cubic flavour, with its companion tables
   (`compile.cff2VariableBuild`, `compile.cff2CompanionTables`).
 - cvar when the masters' TrueType control values differ (M10.19, `var/cvar.rs`): each other

@@ -18,7 +18,7 @@ use glyphcraft_model::Font;
 use write_fonts::tables::fvar::{AxisInstanceArrays, Fvar, InstanceRecord, VariationAxisRecord};
 use write_fonts::types::{Fixed, NameId};
 
-use super::names::{NameAllocator, instance_fvar_name, instance_postscript_name};
+use super::names::{NameAllocator, instance_fvar_name, instance_postscript_name, instance_translations};
 use super::{VarAxes, VarInstance};
 use crate::CompileError;
 
@@ -60,7 +60,7 @@ pub fn build_fvar(axes: &VarAxes, instances: &[VarInstance], names: &mut NameAll
         if !(min <= default && default <= max) {
             return Err(fvar_error(format!("axis `{}` has its default outside its range", axis.tag)));
         }
-        let axis_name_id = names.id_for(&axis.name)?;
+        let axis_name_id = names.id_for_names(&axis.name, &axis.translations)?;
         let flags = if axis.hidden { HIDDEN_AXIS } else { 0 };
         axis_records.push(VariationAxisRecord { axis_tag: axis.tag, min_value: min, default_value: default, max_value: max, flags, axis_name_id });
     }
@@ -78,8 +78,11 @@ pub fn build_fvar(axes: &VarAxes, instances: &[VarInstance], names: &mut NameAll
             )));
         }
         let coordinates = instance.coordinates.iter().map(|c| fixed(*c, "a coordinate of instance")).collect::<Result<Vec<_>, _>>()?;
-        let subfamily_name_id =
-            if coordinates == defaults { names.id_for_default_instance(&instance.name)? } else { names.id_for(&instance.name)? };
+        let subfamily_name_id = if coordinates == defaults {
+            names.id_for_default_names(&instance.name, &instance.translations)?
+        } else {
+            names.id_for_names(&instance.name, &instance.translations)?
+        };
         let post_script_name_id = if has_postscript_names {
             Some(match &instance.postscript_name {
                 Some(ps) => names.id_for(ps)?,
@@ -96,7 +99,7 @@ pub fn build_fvar(axes: &VarAxes, instances: &[VarInstance], names: &mut NameAll
 
 /// The named instances of the variable font of `designspace`, at their external coordinates,
 /// in the order [`Designspace::named_instances`] picks them.
-pub fn named_instances(font: &Font, designspace: &Designspace) -> Result<Vec<VarInstance>, CompileError> {
+pub fn named_instances(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<VarInstance>, CompileError> {
     let picked = designspace.named_instances(font);
     if picked.len() > MAX_NAMED_INSTANCES {
         return Err(fvar_error(format!("more than {MAX_NAMED_INSTANCES} named instances")));
@@ -105,7 +108,12 @@ pub fn named_instances(font: &Font, designspace: &Designspace) -> Result<Vec<Var
     for index in picked {
         let Some(instance) = font.instances.get(index) else { continue };
         let user = designspace.to_external(&designspace.instance_location(font, index)?)?;
-        out.push(VarInstance { name: instance_fvar_name(instance), postscript_name: instance_postscript_name(instance), coordinates: user.0 });
+        out.push(VarInstance {
+            name: instance_fvar_name(instance),
+            translations: instance_translations(instance, warnings),
+            postscript_name: instance_postscript_name(instance),
+            coordinates: user.0,
+        });
     }
     Ok(out)
 }
@@ -123,11 +131,22 @@ mod tests {
     }
 
     fn wght(min: f64, default: f64, max: f64) -> VarAxes {
-        VarAxes { axes: vec![VarAxis { tag: Tag::new(b"wght"), name: "Weight".into(), min, default, max, hidden: false, avar: Vec::new() }] }
+        VarAxes {
+            axes: vec![VarAxis {
+                tag: Tag::new(b"wght"),
+                name: "Weight".into(),
+                translations: Vec::new(),
+                min,
+                default,
+                max,
+                hidden: false,
+                avar: Vec::new(),
+            }],
+        }
     }
 
     fn instance(name: &str, ps: Option<&str>, w: f64) -> VarInstance {
-        VarInstance { name: name.into(), postscript_name: ps.map(str::to_string), coordinates: vec![w] }
+        VarInstance { name: name.into(), translations: Vec::new(), postscript_name: ps.map(str::to_string), coordinates: vec![w] }
     }
 
     fn static_names() -> NameAllocator {

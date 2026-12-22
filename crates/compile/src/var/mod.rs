@@ -38,6 +38,7 @@ pub mod gvar;
 pub mod hoi;
 pub mod hvar;
 pub mod interpolatable;
+pub mod lang;
 pub mod mvar;
 pub mod names;
 pub mod stat;
@@ -84,6 +85,8 @@ pub struct VariableOptions {
 pub struct VarAxis {
     pub tag: Tag,
     pub name: String,
+    /// The name in other languages, as Windows language ids and texts.
+    pub translations: names::Translations,
     /// Minimum, default and maximum in external (user) coordinates.
     pub min: f64,
     pub default: f64,
@@ -114,7 +117,8 @@ impl VarAxes {
                 if !(min.is_finite() && default.is_finite() && max.is_finite() && min <= default && default <= max) {
                     return Err(CompileError::Table { table: "fvar", message: format!("axis `{}` has no usable range", a.tag) });
                 }
-                Ok(VarAxis { tag, name: a.name.clone(), min, default, max, hidden: a.hidden, avar: avar::segment_map(designspace, k) })
+                let avar = avar::segment_map(designspace, k);
+                Ok(VarAxis { tag, name: a.name.clone(), translations: Vec::new(), min, default, max, hidden: a.hidden, avar })
             })
             .collect::<Result<Vec<_>, CompileError>>()?;
         Ok(VarAxes { axes })
@@ -126,6 +130,8 @@ impl VarAxes {
 pub struct VarInstance {
     /// The subfamily name.
     pub name: String,
+    /// The style name in other languages.
+    pub translations: names::Translations,
     pub postscript_name: Option<String>,
     /// External coordinates, parallel to [`VarAxes::axes`].
     pub coordinates: Vec<f64>,
@@ -219,6 +225,40 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
         }
     }
     std::borrow::Cow::Owned(out)
+}
+
+/// The `public.fontInfo` overrides of a variable font: the designspace's, then its setting's.
+pub(crate) struct PublicInfo(Vec<glyphcraft_model::plist::Value>);
+
+impl PublicInfo {
+    pub(crate) fn apply(&self, resolved: &mut glyphcraft_model::Resolved) {
+        for info in &self.0 {
+            glyphcraft_model::ufo_instance::apply_public_font_info(info, resolved, &[]);
+        }
+    }
+}
+
+/// The overrides of the variable font of `setting`, with the family and style names they state put
+/// into `vnames`.
+pub(crate) fn public_names(font: &Font, setting: Option<usize>, origin: &str, vnames: &mut names::VariableNames) -> Result<PublicInfo, CompileError> {
+    use glyphcraft_model::ufo_instance::PUBLIC_FONT_INFO;
+    let public = PublicInfo(
+        [font.info.user_data.get(PUBLIC_FONT_INFO), setting.and_then(|s| font.instances.get(s)).and_then(|i| i.user_data.get(PUBLIC_FONT_INFO))]
+            .into_iter()
+            .flatten()
+            .cloned()
+            .collect(),
+    );
+    if !public.0.is_empty() {
+        let bare = Font { glyphs: Default::default(), ..font.clone() };
+        let mut resolved = crate::drawing::resolve(&bare, &Target::Master(origin.to_string()))?;
+        resolved.family_name.clone_from(&vnames.family);
+        resolved.style_name.clone_from(&vnames.style);
+        public.apply(&mut resolved);
+        vnames.family = resolved.family_name;
+        vnames.style = resolved.style_name;
+    }
+    Ok(public)
 }
 
 /// One source of the variable font other than the origin: a master, or a location where some
@@ -516,7 +556,8 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     {
         options.glyph_data = crate::DataRef(Some(std::sync::Arc::new(data)));
     }
-    let vnames = names::variable_names(font, setting)?;
+    let mut vnames = names::variable_names(font, setting)?;
+    let public = public_names(font, setting, &origin.id, &mut vnames)?;
     options.style_name.clone_from(&vnames.style);
 
     // Alternate layers: their glyphs join the font as glyphs of their own, and their ranges
@@ -606,11 +647,13 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
 
     let mut resolved = crate::drawing::resolve(prepared, &Target::Master(origin.id.clone()))?;
     resolved.family_name.clone_from(&vnames.family);
+    public.apply(&mut resolved);
     let gvar_options = gvar::GvarOptions { optimize: var.optimize_deltas.unwrap_or_else(|| optimize_deltas(font)) };
     let static_names = static_names(&resolved, &options.style_name);
     // The axis, instance and `STAT` names take their IDs before the layout stage, so the feature
     // code's names start above them, as in fontc.
     let named = name_tables(font, &designspace, &VarAxes::from_designspace(&designspace)?, &vnames, static_names)?;
+    notes.extend(named.warnings.iter().cloned());
     let variable_layout = crate::layout::VariableLayout {
         layout: &var_layout,
         masters: sources
@@ -672,7 +715,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             ));
         }
         let advances = metric_values(&per_glyph, "HVAR", horizontal_advance)?;
-        let NameTables { fvar, stat, names, .. } = &named;
+        let NameTables { fvar, stat, names, localized, .. } = &named;
         let dump = |tag: &'static str, r: Result<Vec<u8>, write_fonts::error::Error>| {
             r.map_err(|e| CompileError::Table { table: tag, message: e.to_string() })
         };
@@ -710,6 +753,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             extra.tables.push((Tag::new(b"STAT"), dump("STAT", write_fonts::dump_table(stat))?));
         }
         extra.names.clone_from(names);
+        extra.localized_names.clone_from(localized);
         Ok((outlines, extra))
     };
     let mut compiled = crate::compile_stages_with(Some(font), resolved, flavour, &options, Some(&mut stage), Some(&variable_layout))?;
@@ -799,13 +843,13 @@ pub(crate) fn variable_designspace(font: &Font, setting: Option<usize>) -> Resul
     Ok(designspace)
 }
 
-/// The English Windows names of the static tables of `resolved`, its tokens as written: `fvar` and `STAT` reuse their IDs.
-pub(crate) fn static_names(resolved: &glyphcraft_model::Resolved, style: &str) -> Vec<(NameId, String)> {
+/// The Windows names of the static tables of `resolved` in every language, its tokens as written: `fvar` and `STAT` reuse their IDs.
+pub(crate) fn static_names(resolved: &glyphcraft_model::Resolved, style: &str) -> Vec<(NameId, u16, String)> {
     crate::info::derive(resolved, style, &mut Vec::new())
         .names
         .into_iter()
-        .filter(|r| r.platform == 3 && r.language == 0x409)
-        .map(|r| (NameId::new(r.id), r.text))
+        .filter(|r| r.platform == 3)
+        .map(|r| (NameId::new(r.id), r.language, r.text))
         .collect()
 }
 
@@ -817,6 +861,10 @@ pub(crate) struct NameTables {
     pub stat_input: Option<stat::StatInput>,
     /// The records they add to the `name` table ([`crate::info::add_names`]), with the font's own PostScript names.
     pub names: Vec<(u16, String)>,
+    /// The records of those names in other languages: ID, Windows language id, text.
+    pub localized: Vec<(u16, u16, String)>,
+    /// Translations left out.
+    pub warnings: Vec<String>,
 }
 
 pub(crate) fn name_tables(
@@ -824,12 +872,24 @@ pub(crate) fn name_tables(
     designspace: &glyphcraft_interp::Designspace,
     axes: &VarAxes,
     vnames: &names::VariableNames,
-    static_names: Vec<(NameId, String)>,
+    static_names: Vec<(NameId, u16, String)>,
 ) -> Result<NameTables, CompileError> {
-    let instances = fvar::named_instances(font, designspace)?;
-    let mut allocator = names::NameAllocator::with_static(static_names);
-    let fvar = fvar::build_fvar(axes, &instances, &mut allocator)?;
+    let mut warnings = Vec::new();
+    let mut axes = axes.clone();
+    for (axis, info) in axes.axes.iter_mut().zip(designspace.axes()) {
+        if let Some(source) = font.axes.get(info.font_axis) {
+            axis.translations = names::translations(&source.label_names, &mut warnings);
+        }
+    }
+    let instances = fvar::named_instances(font, designspace, &mut warnings)?;
+    let (english, other): (Vec<_>, Vec<_>) = static_names.into_iter().partition(|(_, language, _)| *language == names::ENGLISH);
+    let mut allocator = names::NameAllocator::with_static(english.into_iter().map(|(id, _, text)| (id, text)));
+    allocator.add_static_translations(other);
+    let fvar = fvar::build_fvar(&axes, &instances, &mut allocator)?;
     let stat_input = stat::stat_input(font, designspace)?;
+    if let Some(input) = &stat_input {
+        warnings.extend(input.warnings.iter().filter(|w| !warnings.contains(*w)).cloned().collect::<Vec<_>>());
+    }
     let stat = stat_input.as_ref().map(|input| stat::build_stat(input, &mut allocator)).transpose()?;
     let mut names: Vec<(u16, String)> = allocator.records().iter().map(|(id, text)| (id.to_u16(), text.clone())).collect();
     if let Some(ps) = &vnames.postscript_name {
@@ -838,7 +898,8 @@ pub(crate) fn name_tables(
     if let Some(prefix) = &vnames.postscript_prefix {
         names.push((25, prefix.clone()));
     }
-    Ok(NameTables { fvar, stat, instances, stat_input, names })
+    let localized = allocator.localized().iter().map(|(id, language, text)| (id.to_u16(), *language, text.clone())).collect();
+    Ok(NameTables { fvar, stat, instances, stat_input, names, localized, warnings })
 }
 
 /// The first name ID above the font-specific IDs (256 and above) of `names`, else 256; never
