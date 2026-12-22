@@ -3156,7 +3156,7 @@ summary = "Searches glyph outlines for a drawn shape and optionally replaces eve
 ref = "FontForge dialogs › Finding shapes within glyphs; FontLab 8 What's new › Edit & refine (Edit › Find Outline)"
 status = "docs"
 origin = "fontforge"
-notes = "Documented, not yet observed. Edit › Find Outline… opens the search (pattern glyph, Allow Flipped, Loose End Points, Tolerance); Find All lists the matches in a follow-up dialog whose Replace All takes a replacement glyph. Edit › Replace Outline… opens the same fields with the replacement and runs Replace All directly; its … menu copies the list of matches. Find Next and single Replace are not offered: Replace All is one undo step."
+notes = "Documented, not yet observed. Edit › Find Outline… opens the search (pattern glyph, Allow Flipped, Loose End Points, Tolerance); Find All lists the matches in a follow-up dialog whose Replace All takes a replacement glyph. Edit › Replace Outline… opens the same fields with the replacement and runs Replace All directly; its … menu copies the list of matches. The dialog offers no Find Next or single Replace; the commands give each match an id and replace chosen ones."
 guesses = [
   "The pattern and the replacement are drawn in glyphs of their own and named in the dialog, in place of the reference's two small outline editors; drawing panes inside the dialog would settle it.",
   "Restricting to selected glyphs is the selection itself: the selected glyphs, or every glyph when none is selected; an explicit checkbox would settle it.",
@@ -3168,7 +3168,7 @@ label = "Find Outline…"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{pattern: [path] | patternGlyph: name, glyph? | glyphs?, layer? | layers?, allowFlipped?: bool, endpointsLoose?: bool, tolerance?: number, allowRotated?: false, allowScaled?: false}"
+params = "{pattern: [path] | patternGlyph: name, glyph? | glyphs?, layer? | layers?, allowFlipped?: bool, endpointsLoose?: bool, tolerance?: number, allowRotated?: bool, allowScaled?: bool}"
 area = "path-ops"
 milestone = "M13"
 summary = "Returns every place where the pattern occurs in the glyphs searched, with the transform under which it matched. Matching is point for point, so on-curve points and handles must correspond."
@@ -3178,7 +3178,8 @@ origin = "fontforge"
 notes = "Documented, not yet observed. Searches the unlocked paths of every master layer by default. Closed pattern paths match whole contours; an open pattern path matches a run of nodes inside a contour, its end nodes by position and on-curve status only."
 guesses = [
   "Matching is point for point only, as FontForge documents; shapes that are equal with another point structure do not match (open question 12).",
-  "Matches are found up to translation, and with allowFlipped up to mirroring and half turns; allowRotated and allowScaled are refused until the matcher supports them, which a matcher with rotation and scale would settle.",
+  "allowRotated takes any angle and allowScaled one scale from 0.1 to 10 for both axes; the tolerance is measured in the units of the glyph searched. Observing the reference would settle the range.",
+  "A symmetric closed pattern is matched once per place, at the start that turns and scales it least; a replacement is placed by that transform. Observing a replacement on a turned square would settle it.",
   "A pattern glyph gives its paths per layer id, so each master is searched with its own pattern; the reference's single pattern pane would settle it.",
   "With endpointsLoose, an end node matches when the segment to it points the pattern's way within the tolerance at the pattern's length and is at least as long; the start end node needs the same on-curve status, the last the same kind. Observing the reference on a serif with longer stems would settle it.",
 ]
@@ -3189,14 +3190,14 @@ label = "Replace Outline…"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`)}"
+params = "{the parameters of path.findOutlinePattern, replacement: [path as in `pattern`] (at most 1,024 nodes) | replacementGlyph: name (its paths on each layer, as `patternGlyph`), matches?: [match ids]}"
 area = "path-ops"
 milestone = "M13"
-summary = "Replaces each match of the pattern with the replacement under the same transform. For an open pattern the replacement's first point takes the place of the pattern's first point, so both should span the same distance between their ends."
+summary = "Replaces every match of the pattern, or the matches named by id, with the replacement under the same transform. For an open pattern the replacement's first point takes the place of the pattern's first point, so both should span the same distance between their ends."
 ref = "FontForge dialogs › Finding shapes within glyphs (Replace, Replace All; Limitations)"
 status = "docs"
 origin = "fontforge"
-notes = "Documented, not yet observed. Replace All is one undo step; locked glyphs are skipped and listed; a pattern that mixes open and closed paths, or has several open paths, is refused."
+notes = "Documented, not yet observed. `matches` replaces only the named matches and refuses ids that are no longer found, which serves single Replace. One call is one undo step; locked glyphs are skipped and listed; a pattern that mixes open and closed paths, or has several open paths, is refused."
 guesses = [
   "For an open pattern, the replacement's first node keeps the kind and smoothness of the matched run's first node, and an end node that lands within the tolerance and a grid step of the run's end node takes its exact position so the contour stays joined; observing a replacement with slightly different ends would settle it.",
   "With endpointsLoose, the replacement's end nodes take the positions of the contour's own end nodes, so stems keep their length; the reference's documentation does not say.",

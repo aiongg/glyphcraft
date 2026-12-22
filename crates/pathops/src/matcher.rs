@@ -1,5 +1,6 @@
 //! Outline matching: where a pattern outline occurs in another outline, up to translation and,
-//! when asked, flips (M13.15; M13.28 uses it for Find and Replace Outline).
+//! when asked, flips, rotation and uniform scale (M13.15; M13.28 uses it for Find and Replace
+//! Outline).
 //!
 //! Method: a hash of each contour's point structure (node kinds and counts) finds candidates;
 //! each candidate is compared exactly after the best translation (and flip), within a tolerance.
@@ -10,6 +11,11 @@
 //!
 //! A flipped match is the pattern mirrored and drawn the other way round (or turned half a turn,
 //! which keeps the direction): the outline a mirrored component draws once decomposed.
+//!
+//! With rotation or scale, the exact translations are tried first. Then each candidate's transform
+//! comes from two far-apart pattern nodes (the second is the farthest from the first), every node
+//! is checked roughly against it, and the least-squares fit over all matched nodes decides, within
+//! the tolerance.
 //!
 //! Work is bounded: every node comparison, every start position and every target contour tried
 //! costs one unit of a budget ([`MAX_MATCH_WORK`] for [`match_outline`]), and each call pays
@@ -33,6 +39,10 @@ pub const MAX_MATCH_WORK: usize = 50_000_000;
 pub const MATCH_CALL_WORK: usize = 64;
 /// Slack added to every distance comparison, for floating-point noise.
 const EPSILON: f64 = 1e-9;
+/// The smallest scale a match may have when scaling is allowed.
+pub const MIN_MATCH_SCALE: f64 = 0.1;
+/// The largest scale a match may have when scaling is allowed.
+pub const MAX_MATCH_SCALE: f64 = 10.0;
 
 /// How to match.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,13 +52,17 @@ pub struct MatchOptions {
     pub tolerance: f64,
     /// Also try the pattern flipped horizontally, vertically and both.
     pub flips: bool,
+    /// Also find the pattern turned by any angle.
+    pub rotated: bool,
+    /// Also find the pattern scaled evenly, from [`MIN_MATCH_SCALE`] to [`MAX_MATCH_SCALE`].
+    pub scaled: bool,
     /// Stop after this many matches (at most [`MAX_MATCHES`]).
     pub max_matches: usize,
 }
 
 impl Default for MatchOptions {
     fn default() -> Self {
-        Self { tolerance: 0.5, flips: false, max_matches: MAX_MATCHES }
+        Self { tolerance: 0.5, flips: false, rotated: false, scaled: false, max_matches: MAX_MATCHES }
     }
 }
 
@@ -66,7 +80,8 @@ pub struct MatchedRun {
 pub struct Match {
     /// One run per pattern contour, in pattern order.
     pub runs: Vec<MatchedRun>,
-    /// Maps the pattern onto the target: a translation, with a flip when `flips` found it.
+    /// Maps the pattern onto the target: a translation, with the flip, rotation and scale the
+    /// options allowed.
     pub transform: Affine,
     /// The largest node distance after the transform.
     pub error: f64,
@@ -136,9 +151,10 @@ pub fn match_outline_within(pattern: &[Contour], target: &[Contour], options: &M
     let index = TargetIndex::new(target);
     let mut search =
         Search { target, index: &index, tol, used: target.iter().map(|c| vec![false; c.nodes.len()]).collect(), out: Vec::new(), max, work };
-    for (flip, reversed) in variants(options.flips) {
+    let freedom = Freedom { rotate: options.rotated, scale: options.scaled };
+    for (flip, reversed, similar) in passes(options.flips, freedom) {
         let Some(prepared) = prepare(pattern, flip, reversed) else { continue };
-        search.run(&prepared, flip);
+        search.run(&prepared, flip, similar.then_some(freedom));
         if search.out.len() >= search.max || *search.work == 0 {
             break;
         }
@@ -148,13 +164,29 @@ pub fn match_outline_within(pattern: &[Contour], target: &[Contour], options: &M
     out
 }
 
-/// The pattern variants to try: the flip applied to it, and whether its node order is reversed.
-fn variants(flips: bool) -> Vec<(Affine, bool)> {
-    let mut v = vec![(Affine::IDENTITY, false)];
+/// What a fitted transform may do besides moving the pattern.
+#[derive(Clone, Copy)]
+struct Freedom {
+    rotate: bool,
+    scale: bool,
+}
+
+/// The passes to make, exact ones first: the flip applied to the pattern, whether its node order
+/// is reversed, and whether rotation or scale is fitted.
+fn passes(flips: bool, freedom: Freedom) -> Vec<(Affine, bool, bool)> {
+    let similar = freedom.rotate || freedom.scale;
+    let mirrors = [(Affine::FLIP_X, true), (Affine::FLIP_Y, true), (Affine::FLIP_X * Affine::FLIP_Y, false)];
+    let mut v = vec![(Affine::IDENTITY, false, false)];
+    if similar {
+        v.push((Affine::IDENTITY, false, true));
+    }
     if flips {
-        v.push((Affine::FLIP_X, true));
-        v.push((Affine::FLIP_Y, true));
-        v.push((Affine::FLIP_X * Affine::FLIP_Y, false));
+        v.extend(mirrors.iter().map(|&(f, reversed)| (f, reversed, false)));
+        if similar {
+            // With rotation, one mirror stands for all of them.
+            let count = if freedom.rotate { 1 } else { mirrors.len() };
+            v.extend(mirrors.iter().take(count).map(|&(f, reversed)| (f, reversed, true)));
+        }
     }
     v
 }
@@ -238,9 +270,18 @@ impl Search<'_, '_> {
     }
 
     /// Finds the matches of one pattern variant. The pattern contour with the most nodes is
-    /// placed first; every position it fits gives the translation the other contours must share.
-    fn run(&mut self, pattern: &[Prepared], flip: Affine) {
+    /// placed first; every position it fits gives the transform the other contours must share.
+    /// `similar` fits rotation or scale as well as translation.
+    fn run(&mut self, pattern: &[Prepared], flip: Affine, similar: Option<Freedom>) {
         let Some((a, anchor)) = pattern.iter().enumerate().max_by_key(|(i, p)| (p.points.len(), std::cmp::Reverse(*i))) else { return };
+        let base = match similar {
+            // Nodes all in one place give no angle and no size.
+            Some(freedom) => match Base::new(pattern, anchor, freedom) {
+                Some(base) => Some(base),
+                None => return,
+            },
+            None => None,
+        };
         let target = self.target;
         for (ci, tc) in target.iter().enumerate() {
             if self.out.len() >= self.max || !self.charge(1) {
@@ -248,7 +289,7 @@ impl Search<'_, '_> {
             }
             let len = tc.nodes.len();
             let starts = if anchor.closed {
-                let fits = tc.closed && self.index.sigs.get(ci) == Some(&anchor.sig) && self.size_fits(anchor, ci);
+                let fits = tc.closed && self.index.sigs.get(ci) == Some(&anchor.sig) && (similar.is_some() || self.size_fits(anchor, ci));
                 if fits { len } else { 0 }
             } else if len < anchor.points.len() {
                 0
@@ -257,59 +298,88 @@ impl Search<'_, '_> {
             } else {
                 len - anchor.points.len() + 1
             };
+            // A closed contour matches once. With rotation or scale a symmetric one fits at
+            // several starts, and the one that turns and scales least is taken.
+            let mut best: Option<Candidate> = None;
             for start in 0..starts {
                 if self.out.len() >= self.max || !self.charge(1) {
-                    return;
+                    break;
                 }
-                let (Some(tp), Some(pp)) = (tc.nodes.get(start), anchor.points.first()) else { continue };
-                let t0 = tp.point - *pp;
                 let anchor_run = MatchedRun { contour: ci, start, len: anchor.points.len() };
-                let mut claimed: HashSet<(usize, usize)> = HashSet::new();
-                if !self.fits(anchor, anchor_run, t0, 2.0 * self.tol, &claimed) {
+                let Some(found) = self.try_start(pattern, a, anchor_run, base.as_ref()) else { continue };
+                if !anchor.closed {
+                    self.accept(found, flip);
                     continue;
                 }
-                claim(&mut claimed, anchor_run, len);
-                let mut runs: Vec<Option<MatchedRun>> = vec![None; pattern.len()];
-                if let Some(slot) = runs.get_mut(a) {
-                    *slot = Some(anchor_run);
+                if best.as_ref().is_none_or(|b| found.better_than(b)) {
+                    best = Some(found);
                 }
-                let mut complete = true;
-                for (j, pc) in pattern.iter().enumerate() {
-                    if j == a {
-                        continue;
-                    }
-                    match self.find_run(pc, t0, &claimed) {
-                        Some(run) => {
-                            claim(&mut claimed, run, target.get(run.contour).map_or(0, |c| c.nodes.len()));
-                            if let Some(slot) = runs.get_mut(j) {
-                                *slot = Some(run);
-                            }
-                        }
-                        None => {
-                            complete = false;
-                            break;
-                        }
-                    }
-                }
-                if !complete {
-                    continue;
-                }
-                let runs: Vec<MatchedRun> = runs.into_iter().flatten().collect();
-                let Some((t, error)) = best_translation(pattern, target, &runs) else { continue };
-                if error > self.tol + EPSILON {
-                    continue;
-                }
-                for &(c, n) in &claimed {
-                    if let Some(u) = self.used.get_mut(c).and_then(|v| v.get_mut(n)) {
-                        *u = true;
-                    }
-                }
-                self.out.push(Match { runs, transform: Affine::translate(t) * flip, error });
-                if anchor.closed {
+                if similar.is_none() {
                     break;
                 }
             }
+            if let Some(found) = best {
+                self.accept(found, flip);
+            }
         }
+    }
+
+    /// The match that puts the anchor contour (pattern contour `a`) on `anchor_run`, if every
+    /// pattern contour fits.
+    fn try_start(&mut self, pattern: &[Prepared], a: usize, anchor_run: MatchedRun, base: Option<&Base>) -> Option<Candidate> {
+        let target = self.target;
+        let anchor = pattern.get(a)?;
+        let tc = target.get(anchor_run.contour)?;
+        let len = tc.nodes.len();
+        let guess = match base {
+            None => Affine::translate(tc.nodes.get(anchor_run.start)?.point - *anchor.points.first()?),
+            Some(base) => base.guess(anchor, tc, anchor_run.start, self.tol)?,
+        };
+        // The best transform is at most the tolerance from any node's target; a guess taken from
+        // one node is twice that off, and one taken from two nodes six times.
+        let limit = self.tol * if base.is_some() { 6.0 } else { 2.0 };
+        let mut claimed: HashSet<(usize, usize)> = HashSet::new();
+        if !self.fits(anchor, anchor_run, guess, limit, &claimed) {
+            return None;
+        }
+        claim(&mut claimed, anchor_run, len);
+        // The other contours are placed by the fit over the whole anchor, whose error grows with
+        // the distance from it when it turns or scales.
+        let (place, limit) = match base {
+            Some(base) if pattern.len() > 1 => {
+                let (at, _) = similar_fit(std::slice::from_ref(anchor), target, &[anchor_run], base.freedom)?;
+                (at, limit * (1.0 + base.reach))
+            }
+            _ => (guess, limit),
+        };
+        let mut runs: Vec<Option<MatchedRun>> = vec![None; pattern.len()];
+        *runs.get_mut(a)? = Some(anchor_run);
+        for (j, pc) in pattern.iter().enumerate() {
+            if j == a {
+                continue;
+            }
+            let run = self.find_run(pc, place, limit, base.is_some(), &claimed)?;
+            claim(&mut claimed, run, target.get(run.contour).map_or(0, |c| c.nodes.len()));
+            *runs.get_mut(j)? = Some(run);
+        }
+        let runs: Vec<MatchedRun> = runs.into_iter().flatten().collect();
+        let (transform, error) = match base {
+            None => {
+                let (t, error) = best_translation(pattern, target, &runs)?;
+                (Affine::translate(t), error)
+            }
+            Some(base) => similar_fit(pattern, target, &runs, base.freedom)?,
+        };
+        (error <= self.tol + EPSILON).then_some(Candidate { runs, claimed, transform, error })
+    }
+
+    fn accept(&mut self, found: Candidate, flip: Affine) {
+        for &(c, n) in &found.claimed {
+            if let Some(u) = self.used.get_mut(c).and_then(|v| v.get_mut(n)) {
+                *u = true;
+            }
+        }
+        self.out.push(Match { runs: found.runs, transform: found.transform * flip, error: found.error });
     }
 
     /// Whether the pattern contour's box and the target contour's box have sizes a match allows.
@@ -319,13 +389,12 @@ impl Search<'_, '_> {
         (w - p.size.0).abs() <= slack && (h - p.size.1).abs() <= slack
     }
 
-    /// A free run of the target that `pc` moved by `t` lands on within twice the tolerance (the
-    /// best translation is at most the tolerance from any node's own one).
-    fn find_run(&mut self, pc: &Prepared, t: Vec2, claimed: &HashSet<(usize, usize)>) -> Option<MatchedRun> {
+    /// A free run of the target that `pc` moved by `at` lands on within `limit`. `similar` says
+    /// `at` may turn or scale, so box sizes rule nothing out.
+    fn find_run(&mut self, pc: &Prepared, at: Affine, limit: f64, similar: bool, claimed: &HashSet<(usize, usize)>) -> Option<MatchedRun> {
         let target = self.target;
         let index = self.index;
-        let limit = 2.0 * self.tol;
-        let first = *pc.points.first()? + t;
+        let first = at * *pc.points.first()?;
         let same_sig: &[usize] = if pc.closed { index.closed.get(&pc.sig).map_or(&[], Vec::as_slice) } else { &[] };
         let count = if pc.closed { same_sig.len() } else { target.len() };
         for k in 0..count {
@@ -333,7 +402,7 @@ impl Search<'_, '_> {
                 return None;
             }
             let ci = if pc.closed { *same_sig.get(k)? } else { k };
-            if pc.closed && !self.size_fits(pc, ci) {
+            if pc.closed && !similar && !self.size_fits(pc, ci) {
                 continue;
             }
             let tc = target.get(ci)?;
@@ -353,7 +422,7 @@ impl Search<'_, '_> {
                 }
                 let near = tc.nodes.get(start).is_some_and(|n| (n.point - first).hypot() <= limit + EPSILON);
                 let run = MatchedRun { contour: ci, start, len: pc.points.len() };
-                if near && self.fits(pc, run, t, limit, claimed) {
+                if near && self.fits(pc, run, at, limit, claimed) {
                     return Some(run);
                 }
             }
@@ -361,9 +430,9 @@ impl Search<'_, '_> {
         None
     }
 
-    /// Whether every node of `pc` moved by `t` is within `limit` of its node in `run`, with the
+    /// Whether every node of `pc` moved by `to` is within `limit` of its node in `run`, with the
     /// same kind, and that node is free.
-    fn fits(&mut self, pc: &Prepared, run: MatchedRun, t: Vec2, limit: f64, claimed: &HashSet<(usize, usize)>) -> bool {
+    fn fits(&mut self, pc: &Prepared, run: MatchedRun, to: Affine, limit: f64, claimed: &HashSet<(usize, usize)>) -> bool {
         let Some(tc) = self.target.get(run.contour) else { return false };
         let len = tc.nodes.len();
         let m = pc.points.len();
@@ -384,7 +453,7 @@ impl Search<'_, '_> {
             let Some(node) = tc.nodes.get(at) else { return false };
             let end = !pc.closed && (i == 0 || i + 1 == m);
             let kind_ok = if end { node.on_curve() == (*k != NodeKind::OffCurve) } else { node.kind == *k };
-            if !kind_ok || (node.point - (*p + t)).hypot() > limit + EPSILON {
+            if !kind_ok || (node.point - to * *p).hypot() > limit + EPSILON {
                 return false;
             }
         }
@@ -408,6 +477,116 @@ fn claim(claimed: &mut HashSet<(usize, usize)>, run: MatchedRun, len: usize) {
     }
 }
 
+/// A pattern contour that fits, before it is accepted.
+struct Candidate {
+    runs: Vec<MatchedRun>,
+    claimed: HashSet<(usize, usize)>,
+    /// From the flipped pattern onto the target.
+    transform: Affine,
+    error: f64,
+}
+
+impl Candidate {
+    /// How far the transform turns and scales.
+    fn change(&self) -> f64 {
+        let [a, b, ..] = self.transform.as_coeffs();
+        b.atan2(a).abs() + a.hypot(b).ln().abs()
+    }
+
+    fn better_than(&self, other: &Self) -> bool {
+        let (mine, theirs) = (self.change(), other.change());
+        mine < theirs - EPSILON || (mine <= theirs + EPSILON && self.error < other.error)
+    }
+}
+
+/// The two far-apart anchor nodes a rotated or scaled match is first placed by.
+struct Base {
+    freedom: Freedom,
+    from: usize,
+    to: usize,
+    /// The farthest any pattern node is from node `from`, in units of the two nodes' distance.
+    reach: f64,
+}
+
+impl Base {
+    fn new(pattern: &[Prepared], anchor: &Prepared, freedom: Freedom) -> Option<Self> {
+        let farthest = |from: Point| anchor.points.iter().enumerate().max_by(|a, b| a.1.distance(from).total_cmp(&b.1.distance(from)));
+        let (from, &p) = farthest(*anchor.points.first()?)?;
+        let (to, &q) = farthest(p)?;
+        let span = p.distance(q);
+        if !(span.is_finite() && span > EPSILON) {
+            return None;
+        }
+        let reach = pattern.iter().flat_map(|c| &c.points).map(|r| r.distance(p)).fold(0.0, f64::max) / span;
+        reach.is_finite().then_some(Self { freedom, from, to, reach })
+    }
+
+    /// The transform that takes the two nodes to their places in `tc` when the run starts at
+    /// `start`; `None` when their distance or direction rules the start out.
+    fn guess(&self, anchor: &Prepared, tc: &Contour, start: usize, tol: f64) -> Option<Affine> {
+        let (p, q) = (*anchor.points.get(self.from)?, *anchor.points.get(self.to)?);
+        let tp = tc.nodes.get(node_at(tc, start, self.from)?)?.point;
+        let tq = tc.nodes.get(node_at(tc, start, self.to)?)?.point;
+        let (d, e) = (q - p, tq - tp);
+        if !self.freedom.scale && (e.hypot() - d.hypot()).abs() > 2.0 * tol + EPSILON {
+            return None;
+        }
+        let (re, im) = constrain(d.dot(e) / d.hypot2(), d.cross(e) / d.hypot2(), self.freedom)?;
+        let t = tp - Point::new(re * p.x - im * p.y, im * p.x + re * p.y);
+        Some(Affine::new([re, im, -im, re, t.x, t.y]))
+    }
+}
+
+/// The rotation and scale `re + i·im` cut down to what `freedom` allows; `None` when nothing
+/// sensible is left (a half turn when rotation is not allowed, or no size).
+fn constrain(re: f64, im: f64, freedom: Freedom) -> Option<(f64, f64)> {
+    let (re, im) = if freedom.rotate { (re, im) } else { (re, 0.0) };
+    let size = re.hypot(im);
+    if !(size.is_finite() && size > EPSILON) || (!freedom.rotate && re <= 0.0) {
+        return None;
+    }
+    Some(if freedom.scale { (re, im) } else { (re / size, im / size) })
+}
+
+/// `v`, or the whole number it differs from only by floating-point noise.
+fn snap(v: f64) -> f64 {
+    let whole = v.round();
+    if (v - whole).abs() <= EPSILON { whole } else { v }
+}
+
+/// The rotation, scale and translation that bring the pattern's nodes closest to the runs' nodes
+/// (least squares, then the middle of the spread of what is left), and the largest node distance
+/// after it. `None` when the scale is out of range.
+fn similar_fit(pattern: &[Prepared], target: &[Contour], runs: &[MatchedRun], freedom: Freedom) -> Option<(Affine, f64)> {
+    let mut pairs = Vec::new();
+    for (pc, run) in pattern.iter().zip(runs) {
+        let tc = target.get(run.contour)?;
+        for (i, p) in pc.points.iter().enumerate() {
+            pairs.push((*p, tc.nodes.get(node_at(tc, run.start, i)?)?.point));
+        }
+    }
+    let n = pairs.len() as f64;
+    let (ps, qs) = pairs.iter().fold((Vec2::ZERO, Vec2::ZERO), |(a, b), (p, q)| (a + p.to_vec2(), b + q.to_vec2()));
+    let (pm, qm) = (ps / n, qs / n);
+    let (mut re, mut im, mut norm) = (0.0, 0.0, 0.0);
+    for (p, q) in &pairs {
+        let (d, e) = (p.to_vec2() - pm, q.to_vec2() - qm);
+        re += d.dot(e);
+        im += d.cross(e);
+        norm += d.hypot2();
+    }
+    let (re, im) = constrain(re / norm, im / norm, freedom)?;
+    let (re, im) = (snap(re), snap(im));
+    let size = re.hypot(im);
+    if !(MIN_MATCH_SCALE - EPSILON..=MAX_MATCH_SCALE + EPSILON).contains(&size) {
+        return None;
+    }
+    let linear = Affine::new([re, im, -im, re, 0.0, 0.0]);
+    let offsets: Vec<Vec2> = pairs.iter().map(|(p, q)| *q - linear * *p).collect();
+    let (t, error) = middle(&offsets)?;
+    Some((Affine::new([re, im, -im, re, snap(t.x), snap(t.y)]), error))
+}
+
 /// The translation that brings the runs' nodes closest to the pattern's (the middle of the
 /// spread of node offsets on each axis), and the largest node distance after it.
 fn best_translation(pattern: &[Prepared], target: &[Contour], runs: &[MatchedRun]) -> Option<(Vec2, f64)> {
@@ -419,9 +598,14 @@ fn best_translation(pattern: &[Prepared], target: &[Contour], runs: &[MatchedRun
             offsets.push(node.point - *p);
         }
     }
+    middle(&offsets)
+}
+
+/// The middle of the spread of `offsets` on each axis, and the largest distance from it.
+fn middle(offsets: &[Vec2]) -> Option<(Vec2, f64)> {
     let first = *offsets.first()?;
     let (mut x0, mut y0, mut x1, mut y1) = (first.x, first.y, first.x, first.y);
-    for d in &offsets {
+    for d in offsets {
         (x0, y0, x1, y1) = (x0.min(d.x), y0.min(d.y), x1.max(d.x), y1.max(d.y));
     }
     let t = Vec2::new((x0 + x1) / 2.0, (y0 + y1) / 2.0);
@@ -702,6 +886,105 @@ mod tests {
         let found = match_outline(&[ell()], &target, &MatchOptions { flips: true, ..MatchOptions::default() });
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].transform, Affine::translate((500.0, 0.0)) * Affine::FLIP_X);
+    }
+
+    fn turned(degrees: f64) -> Affine {
+        Affine::translate((500.0, 200.0)) * Affine::rotate(degrees.to_radians())
+    }
+
+    /// `c` moved by `a` and rounded to whole units, as a font stores it.
+    fn rounded(c: &Contour, a: Affine) -> Contour {
+        let mut c = moved(c, a);
+        for n in &mut c.nodes {
+            n.point = Point::new(n.point.x.round(), n.point.y.round());
+        }
+        c
+    }
+
+    fn close(a: Affine, b: Affine, slack: f64) -> bool {
+        a.as_coeffs().iter().zip(b.as_coeffs()).all(|(x, y)| (x - y).abs() <= slack)
+    }
+
+    #[test]
+    fn turned_and_scaled_copies_are_found_only_when_allowed() {
+        let rotated = MatchOptions { rotated: true, tolerance: 1.0, ..MatchOptions::default() };
+        let scaled = MatchOptions { scaled: true, tolerance: 1.0, ..MatchOptions::default() };
+        let both = MatchOptions { rotated: true, scaled: true, tolerance: 1.0, ..MatchOptions::default() };
+        for degrees in [90.0, 37.0, 180.0, -120.0] {
+            let target = [rounded(&ell(), turned(degrees))];
+            assert!(match_outline(&[ell()], &target, &MatchOptions::default()).is_empty(), "{degrees}");
+            assert!(match_outline(&[ell()], &target, &scaled).is_empty(), "scale alone does not turn: {degrees}");
+            let found = match_outline(&[ell()], &target, &rotated);
+            assert_eq!(found.len(), 1, "{degrees}");
+            assert!(close(found[0].transform, turned(degrees), 1.0), "{degrees}: {:?}", found[0].transform);
+        }
+        let bigger = Affine::translate((40.0, -30.0)) * Affine::scale(1.5);
+        let target = [moved(&ell(), bigger)];
+        assert!(match_outline(&[ell()], &target, &rotated).is_empty(), "rotation alone does not scale");
+        let found = match_outline(&[ell()], &target, &scaled);
+        assert_eq!(found.len(), 1);
+        assert!(close(found[0].transform, bigger, 1e-6), "{:?}", found[0].transform);
+        let target = [rounded(&ell(), turned(37.0) * Affine::scale(1.5))];
+        assert!(match_outline(&[ell()], &target, &rotated).is_empty());
+        assert!(match_outline(&[ell()], &target, &scaled).is_empty());
+        assert_eq!(match_outline(&[ell()], &target, &both).len(), 1);
+    }
+
+    #[test]
+    fn scale_stops_at_its_limits() {
+        let options = MatchOptions { scaled: true, tolerance: 0.01, ..MatchOptions::default() };
+        for (scale, count) in [(0.1, 1), (10.0, 1), (0.09, 0), (10.5, 0)] {
+            let target = [moved(&ell(), Affine::scale(scale))];
+            assert_eq!(match_outline(&[ell()], &target, &options).len(), count, "{scale}");
+        }
+    }
+
+    #[test]
+    fn a_turned_mirror_image_needs_flips() {
+        let mirrored = moved(&ell(), turned(37.0) * Affine::FLIP_X).reversed().unwrap();
+        let rotated = MatchOptions { rotated: true, ..MatchOptions::default() };
+        assert!(match_outline(&[ell()], std::slice::from_ref(&mirrored), &rotated).is_empty());
+        let found = match_outline(&[ell()], &[mirrored], &MatchOptions { flips: true, ..rotated });
+        assert_eq!(found.len(), 1);
+        assert!(close(found[0].transform, turned(37.0) * Affine::FLIP_X, 1e-6), "{:?}", found[0].transform);
+    }
+
+    #[test]
+    fn a_symmetric_pattern_matches_each_place_once_with_the_least_turn() {
+        let square = poly(&[(0.0, 0.0), (40.0, 0.0), (40.0, 40.0), (0.0, 40.0)]);
+        let target = [moved(&square, turned(37.0)), moved(&square, Affine::translate((100.0, 0.0)))];
+        let options = MatchOptions { rotated: true, scaled: true, flips: true, ..MatchOptions::default() };
+        let found = match_outline(std::slice::from_ref(&square), &target, &options);
+        assert_eq!(found.len(), 2);
+        assert!(close(found[0].transform, turned(37.0), 1e-6), "{:?}", found[0].transform);
+        assert_eq!(found[1].transform, Affine::translate((100.0, 0.0)), "an exact copy is not turned");
+    }
+
+    #[test]
+    fn the_contours_of_a_pattern_share_one_turn_and_scale() {
+        let square = poly(&[(300.0, 0.0), (340.0, 0.0), (340.0, 40.0), (300.0, 40.0)]);
+        let pattern = [ell(), square.clone()];
+        let to = turned(37.0) * Affine::scale(2.0);
+        let options = MatchOptions { rotated: true, scaled: true, tolerance: 1.0, ..MatchOptions::default() };
+        let target = [rounded(&square, to), rounded(&ell(), to)];
+        let found = match_outline(&pattern, &target, &options);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].runs[0].contour, found[0].runs[1].contour), (1, 0));
+        // The square turned with the rest but left unscaled is not part of the match.
+        let target = [rounded(&square, turned(37.0)), rounded(&ell(), to)];
+        assert!(match_outline(&pattern, &target, &options).is_empty());
+    }
+
+    #[test]
+    fn rotation_keeps_to_the_work_budget_and_needs_two_places() {
+        let options = MatchOptions { rotated: true, ..MatchOptions::default() };
+        let target: Vec<Contour> = (0..50).map(|_| moved(&ell(), turned(37.0))).collect();
+        let mut work = 1_000;
+        let found = match_outline_within(&[ell()], &target, &options, &mut work);
+        assert_eq!(work, 0);
+        assert!(!found.is_empty() && found.len() < 50, "{}", found.len());
+        let dot = poly(&[(5.0, 5.0); 3]);
+        assert!(match_outline(&[dot], &[poly(&[(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)])], &options).is_empty());
     }
 
     #[test]
