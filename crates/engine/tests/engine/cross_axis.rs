@@ -251,3 +251,88 @@ fn font_interpolate_fonts_refuses_incompatible_fonts_with_the_first_difference()
     refused(&mut s, "font.interpolateFonts", json!({"a": a, "b": b, "amount": 200_000}));
     refused(&mut s, "font.interpolateFonts", json!({"a": a, "b": "no such font", "amount": 50}));
 }
+
+/// Masters Regular (400, 100), Bold (700, 100) and Condensed (400, 75) on Weight and Width, the
+/// Weight axis mapped from user 300…700 to design 400…700, so design and user values differ.
+fn exportable_font() -> Font {
+    let mut f = variable_font();
+    let mut masters = (*f.masters).clone();
+    masters[1].name = "Bold".into();
+    masters[1].location = vec![700.0, 100.0];
+    let mut condensed = masters[0].clone();
+    condensed.id = "m03".into();
+    condensed.name = "Condensed".into();
+    condensed.location = vec![400.0, 75.0];
+    masters.push(condensed);
+    f.masters = Arc::new(masters);
+    let glyphs = f
+        .glyphs
+        .iter()
+        .map(|g| {
+            let mut g = Glyph::clone(g);
+            let mut layer = g.layers[0].clone();
+            layer.id = "m03".into();
+            layer.master = "m03".into();
+            g.layers.push(layer);
+            Arc::new(g)
+        })
+        .collect();
+    f.glyphs = GlyphTable::from_glyphs(glyphs);
+    let info = Arc::make_mut(&mut f.info);
+    info.params = glyphcraft_interp::params::set_axis_mappings(&info.params, "wght", &[(300.0, 400.0), (700.0, 700.0)]).unwrap();
+    f
+}
+
+/// Exports `s`'s font as a variable TrueType font and returns its bytes.
+fn export_variable(s: &mut Session, name: &str) -> Vec<u8> {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cross-axis-export-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let r = run(s, "file.exportVariable", json!({"destination": dir, "timestamp": 0}));
+    let path = r["fonts"][0]["files"][0]["path"].as_str().unwrap_or_else(|| panic!("{r}")).to_string();
+    let bytes = std::fs::read(path).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    bytes
+}
+
+#[test]
+fn variable_export_writes_cross_axis_mappings_as_avar_version_2() {
+    use glyphcraft_tables::variations::{Space, avar_version, map_coordinates};
+    use skrifa::raw::TableProvider;
+
+    // Without mappings the linear Weight map needs no avar table at all.
+    let mut plain = Session::new();
+    plain.add_document(exportable_font(), None).unwrap();
+    let bytes = export_variable(&mut plain, "plain");
+    assert_eq!(avar_version(&glyphcraft_tables::read(&bytes, 0).unwrap()).unwrap(), None);
+
+    let mut s = Session::new();
+    s.add_document(exportable_font(), None).unwrap();
+    run(
+        &mut s,
+        "font.setCrossAxisMappings",
+        json!({"mappings": [
+            {"input": {"wght": 700, "wdth": 100}, "output": {"wdth": 87.5}},
+            {"input": {"wght": 550}, "output": {"wght": 520, "wdth": 90}},
+        ]}),
+    );
+    let bytes = export_variable(&mut s, "mapped");
+    let sfnt = glyphcraft_tables::read(&bytes, 0).unwrap();
+    assert_eq!(avar_version(&sfnt).unwrap(), Some(2));
+    let avar = skrifa::FontRef::new(&bytes).unwrap().avar().unwrap();
+    assert!(avar.var_store().is_some(), "the mappings are a variation store");
+
+    // Locations in user coordinates: design Weight 700 is user 700, design 550 is user 500.
+    let mapped = |wght: f64, wdth: f64| {
+        let out = map_coordinates(&sfnt, &[vec![(*b"wght", wght), (*b"wdth", wdth)]], Space::User).unwrap();
+        out[0].mapped.iter().map(|(_, v)| *v).collect::<Vec<f64>>()
+    };
+    let close = |got: Vec<f64>, want: [f64; 2]| {
+        assert!(got.len() == 2 && got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-3), "{got:?} is not {want:?}");
+    };
+    // Heavy weights narrow: at the full weight the width moves halfway to its minimum.
+    close(mapped(700.0, 100.0), [1.0, -0.5]);
+    // At design 550 the weight becomes design 520 (normalized 0.4) and the width 90 (−0.4).
+    close(mapped(500.0, 100.0), [0.4, -0.4]);
+    // The default location stays put.
+    close(mapped(300.0, 100.0), [0.0, 0.0]);
+}
