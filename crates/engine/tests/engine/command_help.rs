@@ -12,9 +12,9 @@ fn every_help_text_is_of_a_command() {
 }
 
 #[test]
-fn every_command_in_a_menu_has_help() {
-    let engine = command_specs().iter().filter(|c| !c.menu.is_empty()).map(|c| c.id);
-    let window = WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty()).map(|c| c.id);
+fn every_command_but_a_query_outside_the_menus_has_help() {
+    let engine = command_specs().iter().filter(|c| !c.menu.is_empty() || c.journal).map(|c| c.id);
+    let window = WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty() || !c.query).map(|c| c.id);
     let missing: Vec<&str> = engine.chain(window).filter(|id| help::text(id).is_none()).collect();
     assert!(missing.is_empty(), "{missing:?}");
 }
@@ -36,7 +36,7 @@ fn commands_help_describes_engine_and_window_commands() {
     assert_eq!(zoom["enabled"], true);
     assert_eq!(zoom["help"], json!(help::text("view.zoomIn")));
 
-    // A command without a text yet says so.
+    // A query that is in no menu has no text.
     assert_eq!(s.query("commands.help", &json!({"id": "commands.help"})).unwrap()["help"], Value::Null);
     assert!(s.query("commands.help", &json!({"id": "no.such"})).is_err());
     assert!(s.query("commands.help", &json!({})).is_err());
