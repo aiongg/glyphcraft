@@ -1,5 +1,5 @@
 //! `glyphcraft-cli control`: the services beside the session (settings folder, recovery copies, extension folders).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;

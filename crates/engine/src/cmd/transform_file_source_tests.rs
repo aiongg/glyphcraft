@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape, Transform};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape};
 use serde_json::json;
 
 use crate::Session;

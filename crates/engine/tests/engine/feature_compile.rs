@@ -964,6 +964,7 @@ fn tokens_read_inherited_anchors_and_instances() {
             a.layers[i].width = width;
             a.layers[i].anchors.push(Anchor::new("top", x, 600.0));
         }
+        drop(a);
         let mut b = font.glyphs.get_mut("b").unwrap();
         for (i, width, _) in masters {
             b.layers[i].width = width + 20.0;
