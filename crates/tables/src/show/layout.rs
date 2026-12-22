@@ -306,6 +306,9 @@ fn single_pos(t: &mut Tree<'_>, k: &mut Kids, st: &SinglePos<'_>) {
             let records = f.value_records();
             k.extend(t.group("values", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (gid, record) in coverage.iter().zip(records.iter()) {
                     if t.truncated {
                         break;
@@ -329,6 +332,9 @@ fn pair_pos(t: &mut Tree<'_>, k: &mut Kids, st: &PairPos<'_>) {
             let sets = f.pair_sets();
             k.extend(t.group("pairSets", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (first, set) in coverage.iter().zip(sets.iter()) {
                     if t.truncated {
                         break;
@@ -410,6 +416,9 @@ fn mark_base(t: &mut Tree<'_>, k: &mut Kids, st: &read_fonts::tables::gpos::Mark
             k.extend(t.leaf("error", "error", "the mark coverage or mark array cannot be read"));
             return;
         };
+        if !t.charge_coverage(&coverage) {
+            return;
+        }
         for (gid, record) in coverage.iter().zip(array.mark_records()) {
             if t.truncated {
                 break;
@@ -426,6 +435,9 @@ fn mark_base(t: &mut Tree<'_>, k: &mut Kids, st: &read_fonts::tables::gpos::Mark
             k.extend(t.leaf("error", "error", "the base coverage or base array cannot be read"));
             return;
         };
+        if !t.charge_coverage(&coverage) {
+            return;
+        }
         for (gid, record) in coverage.iter().zip(array.base_records().iter()) {
             if t.truncated {
                 break;
@@ -555,6 +567,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             // found one by one, within the limits.
             k.extend(t.group("mapping", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (i, input) in coverage.iter().enumerate() {
                     if t.truncated {
                         break;
@@ -578,6 +593,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             let sequences = st.sequences();
             k.extend(t.group("sequences", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (input, seq) in coverage.iter().zip(sequences.iter()) {
                     if t.truncated {
                         break;
@@ -599,6 +617,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             let sets = st.alternate_sets();
             k.extend(t.group("alternateSets", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (input, set) in coverage.iter().zip(sets.iter()) {
                     if t.truncated {
                         break;
@@ -620,6 +641,9 @@ fn gsub_subtables(t: &mut Tree<'_>, k: &mut Kids, subs: SubstitutionSubtables<'_
             let sets = st.ligature_sets();
             k.extend(t.group("ligatureSets", "array", None, |t, k| {
                 let Ok(coverage) = coverage else { return };
+                if !t.charge_coverage(&coverage) {
+                    return;
+                }
                 for (first, set) in coverage.iter().zip(sets.iter()) {
                     if t.truncated {
                         break;

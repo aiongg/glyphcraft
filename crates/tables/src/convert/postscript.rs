@@ -218,7 +218,7 @@ pub(crate) fn draw(ops: &[PsOp]) -> (Vec<PathOp>, Option<SeacArgs>) {
             PsOp::Move(x, y) => path.push(PathOp::MoveTo((r2(x), r2(y)))),
             PsOp::Line(x, y) => path.push(PathOp::LineTo((r2(x), r2(y)))),
             PsOp::Curve(c) => path.push(PathOp::CurveTo((r2(c[0]), r2(c[1])), (r2(c[2]), r2(c[3])), (r2(c[4]), r2(c[5])))),
-            PsOp::Flex(c, _) => {
+            PsOp::Flex(ref c, _) => {
                 path.push(PathOp::CurveTo((r2(c[0]), r2(c[1])), (r2(c[2]), r2(c[3])), (r2(c[4]), r2(c[5]))));
                 path.push(PathOp::CurveTo((r2(c[6]), r2(c[7])), (r2(c[8]), r2(c[9])), (r2(c[10]), r2(c[11]))));
             }

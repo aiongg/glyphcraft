@@ -193,6 +193,7 @@ pub fn cff_hint_setup(font: &SfntFont) -> Result<CffHintSetup> {
                 return Err(TablesError::invalid(format!("the FDArray holds {count} Font DICTs")));
             }
             let mut out = Vec::with_capacity(count);
+            let mut private_bytes = 0;
             for i in 0..count {
                 let dict = index.get(i).ok_or_else(|| TablesError::invalid(format!("Font DICT {i} cannot be read")))?;
                 let range = entries(dict, None).take(MAX_DICT_ENTRIES).flatten().find_map(|e| match e {
@@ -200,7 +201,10 @@ pub fn cff_hint_setup(font: &SfntFont) -> Result<CffHintSetup> {
                     _ => None,
                 });
                 out.push(match range {
-                    Some(r) => read(r)?,
+                    Some(r) => {
+                        crate::limits::charge_private(&mut private_bytes, r.len())?;
+                        read(r)?
+                    }
                     None => PrivateDict::default(),
                 });
             }

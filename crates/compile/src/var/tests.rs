@@ -326,6 +326,41 @@ fn each_setting_is_a_font_and_disable_masters_narrows_it() {
 }
 
 #[test]
+fn prevent_name_id_leaves_out_the_variable_postscript_names() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = two_masters();
+    let params = &mut Arc::make_mut(&mut f.info).params.0;
+    params.push(Param::new(names::VARIABLE_POSTSCRIPT_NAME, Value::String("VarTest-VF".into())));
+    params.push(Param::new(names::VARIATIONS_POSTSCRIPT_PREFIX, Value::String("VarTest".into())));
+    let has = |f: &Font, id: u16| {
+        let bytes = build(f, None).compiled.bytes;
+        FontRef::new(&bytes).unwrap().name().unwrap().name_record().iter().any(|r| r.name_id().to_u16() == id)
+    };
+    assert!(has(&f, 6) && has(&f, 25));
+    for id in [6, 25] {
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("Prevent Name ID", Value::Number(Number::int(id))));
+    }
+    assert!(!has(&f, 6) && !has(&f, 25));
+}
+
+#[test]
+fn a_ufo_variable_font_states_the_slant_axis_default_in_post() {
+    let mut f = two_masters();
+    f.source.format = glyphcraft_model::SourceFormat::Ufo;
+    f.axes = Arc::new(vec![Axis { name: "Slant".into(), tag: "slnt".into(), ..Axis::default() }]);
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = vec![-12.0];
+    masters[1].location = vec![0.0];
+    // The intermediate layer's weight is no place on this axis.
+    f.glyph_mut("b").unwrap().layers.retain(|l| l.id != "brace");
+    let bytes = build(&f, None).compiled.bytes;
+    let font = FontRef::new(&bytes).unwrap();
+    let default = font.fvar().unwrap().axes().unwrap()[0].default_value().to_f64();
+    assert_eq!(default, -12.0, "the first master is the origin");
+    assert_eq!(font.post().unwrap().italic_angle().to_f64(), default);
+}
+
+#[test]
 fn a_variable_font_reads_long_spellings_units_per_em_and_the_italic_angle() {
     use glyphcraft_model::plist::{Number, Str, Value};
     let number = |v: i64| Value::Number(Number::int(v));

@@ -903,7 +903,7 @@ fn fill_version(template: &str, major: i64, minor: u64, warnings: &mut Vec<Strin
 const MAX_VERSION_WIDTH: usize = 10;
 
 /// The name IDs the `Prevent Name ID` parameters of every level name.
-fn prevented_ids(font: &Resolved, warnings: &mut Vec<String>) -> BTreeSet<u16> {
+pub(crate) fn prevented_ids(font: &Resolved, warnings: &mut Vec<String>) -> BTreeSet<u16> {
     let mut out = BTreeSet::new();
     for v in font.params.all("Prevent Name ID") {
         match int(v).and_then(|id| u16::try_from(id).ok()) {

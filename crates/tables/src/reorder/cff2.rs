@@ -320,11 +320,13 @@ pub(crate) fn parse(bytes: &[u8], num_glyphs: usize) -> Result<Cff2<'_>> {
     }
     let mut font_dicts = Vec::with_capacity(dicts.len());
     let mut privates = Vec::with_capacity(dicts.len());
+    let mut private_bytes = 0;
     for fd in dicts {
         let entries = dict(d, fd)?;
         let p = find(&entries, PRIVATE).ok_or_else(|| d.bad("has a Font DICT without a Private DICT"))?;
         let size = offset(d, p.before_last, PRIVATE)?;
         let at = offset(d, p.last, PRIVATE)?;
+        crate::limits::charge_private(&mut private_bytes, size)?;
         let private = dict(d, d.slice(at, size)?)?;
         let subrs = match find(&private, SUBRS) {
             Some(s) => {

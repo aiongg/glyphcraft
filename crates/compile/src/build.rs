@@ -858,7 +858,7 @@ pub fn assemble(
     } else {
         Post::new_v2(names.iter().map(String::as_str))
     };
-    post.italic_angle = Fixed::from_f64(info.italic_angle);
+    post.italic_angle = Fixed::from_f64(extra.post_italic_angle.unwrap_or(info.italic_angle));
     post.underline_position = FWord::new(i16_of(m.underline_position));
     post.underline_thickness = FWord::new(i16_of(m.underline_thickness));
     post.is_fixed_pitch = u32::from(info.fixed_pitch);

@@ -183,10 +183,15 @@ impl<'a> Flat<'a> {
             return Err(invalid("the FDSelect names a Font DICT that does not exist"));
         }
         let mut privates = Vec::with_capacity(refs.len());
+        let mut private_bytes = 0;
         for r in refs {
             privates.push(match r {
                 None => Vec::new(),
-                Some((size, at)) => parse_dict(blob(data, at, size)?, cff2)?,
+                Some((size, at)) => {
+                    let bytes = blob(data, at, size)?;
+                    crate::limits::charge_private(&mut private_bytes, bytes.len())?;
+                    parse_dict(bytes, cff2)?
+                }
             });
         }
         Ok(Flat { top, font_dicts, fd_select, privates, charstrings })
