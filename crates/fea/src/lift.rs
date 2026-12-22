@@ -52,14 +52,14 @@ use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
 use crate::alias::Rewrites;
-use crate::dialect::Systems;
+use crate::dialect::{System, Systems};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::splice::{SpliceMap, Spliced};
 use crate::variations::Info;
 use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Location, Metric, MetricsValues, Os2Values, Severity, Tag};
 
 /// Most tokens of one statement this pass looks at; a longer statement is left to fea-rs.
-const MAX_STATEMENT_TOKENS: usize = 65_536;
+pub(crate) const MAX_STATEMENT_TOKENS: usize = 65_536;
 /// Most device tables in `LigatureCaretByDev` statements: each takes one of the placeholders.
 const MAX_DEVICE_CARETS: usize = 1_024;
 /// Most sizes (pixels per em) one device table spans.
@@ -911,7 +911,7 @@ struct File<'a> {
     /// The `lookupflag` statement in force in each open block; empty for none.
     flags: Vec<Rc<str>>,
     /// The script and language the outermost open block's statements have set.
-    system: Option<(String, String)>,
+    system: Option<System>,
 }
 
 /// A glyph range in the tokens of a statement: those it takes, and what is written for it.
@@ -1164,7 +1164,7 @@ impl Lifter<'_> {
     fn block_state(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
         let text = file.text;
         let Some((first, rest)) = tokens.split_first() else { return };
-        let tag = || rest.first().map_or("", |t| word(text, *t)).trim_end().to_string();
+        let tag = || rest.first().and_then(|t| crate::dialect::tag(word(text, *t)));
         match word(text, *first) {
             "lookupflag" if !file.flags.is_empty() => {
                 let flags = self.joined(file.path, text, tokens);
@@ -1173,7 +1173,7 @@ impl Lifter<'_> {
                 }
             }
             "script" => {
-                let system = (tag(), "dflt".to_string());
+                let Some(system) = tag().map(|script| (script, Tag::new(b"dflt"))) else { return };
                 if self.system(file) != system {
                     file.flags.iter_mut().for_each(|flags| *flags = Rc::from(""));
                 }
@@ -1181,7 +1181,7 @@ impl Lifter<'_> {
             }
             "language" => {
                 let (script, _) = self.system(file);
-                file.system = Some((script, tag()));
+                file.system = tag().map(|language| (script, language)).or(file.system);
             }
             _ => {}
         }
@@ -1189,9 +1189,9 @@ impl Lifter<'_> {
 
     /// The script and language in force in the open block: until a statement sets them, those of the
     /// first language system declared before it.
-    fn system(&mut self, file: &File<'_>) -> (String, String) {
-        if let Some(system) = &file.system {
-            return system.clone();
+    fn system(&mut self, file: &File<'_>) -> System {
+        if let Some(system) = file.system {
+            return system;
         }
         let at = self.place(file.path, file.outer.unwrap_or(0));
         let (files, places) = (self.files, &self.places);

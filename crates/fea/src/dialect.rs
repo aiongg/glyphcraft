@@ -1,30 +1,39 @@
-//! Code that fea-rs 1.0.0 refuses, or compiles in another way than feaLib and fea-rs's own later
-//! source do (`corpus/fontc`, commit 4504578c), written so that 1.0.0 compiles the same. What the
-//! text alone cannot say is put right in the tables it builds (`dialect_tables.rs`).
+//! Code that fea-rs 1.0.0 refuses, or compiles in another way than feaLib does (`corpus/fonttools`,
+//! commit 9d3adb44), written so that 1.0.0 compiles the same. What the text alone cannot say is put
+//! right in the tables it builds (`dialect_tables.rs`). fea-rs's later source (`corpus/fontc`, commit
+//! 4504578c) agrees with feaLib on all of this but the rows marked with a star.
 //!
 //! | Code | What is written |
 //! |---|---|
 //! | `script X;` where X with the default language is in force already | the lookup flags in force again behind the first one, which 1.0.0 clears; `language dflt;` behind a later one, which 1.0.0 passes over without ending the lookup |
 //! | `language L;` before any `script` | the script of the first language system before it, where 1.0.0 takes `DFLT` |
-//! | `script` or `language` inside a lookup block of a feature | the block ends before the statement and another begins behind it; the last with rules has the block's name |
+//! | `script` or `language` inside a lookup block of a feature | the block ends before the statement and another begins behind it, each only when it has rules; the last has the block's name |
 //! | `language A B exclude_dflt;`, the reference app's several languages in one statement | each language alone, then a tag that stands in for all of them ([`Dialect::languages`]) |
-//! | `language L;` a second time in a feature block | a tag that stands in for it, so that it takes the default lookups there are by then |
+//! | `language L;` a second time in a feature block * | a tag that stands in for it, so that it takes the default lookups there are by then |
+//! | `language L;` with `language L exclude_dflt;` later in the block * | `exclude_dflt` for both: the later one takes the default lookups out again |
+//! | `sub a by b; language L;` where the script's default language is declared and L is not * | the same; the rules before it are found under a language system declared for that ([`Dialect::bases`]) |
 //! | `lookup L useExtension {` | without the keyword, so that `aalt` and `GDEF` see the rules ([`Dialect::extensions`]) |
 //! | `lookup mark {` and `lookup mark;` | the name with a `\` |
 //! | a second `# Automatic Code` of a feature | a comment fea-rs does not know |
 //! | `sub a by [b];` | `sub a by b;` |
 //! | `sub x a' from [b c];` | `sub x a' by .notdef .notdef b c;`, which [`Dialect::alternates`] says to turn into alternates |
 //! | `rsub a by b;` | `rsub a' by b;` |
-//! | `sub x [a b]' by c;` whose substitutions do not all fit the in-line lookup of an earlier rule | a rule for each glyph (or ligature), for 1.0.0 applies one lookup for all of them |
+//! | `sub x [a b]' by c;` where the in-line lookup of an earlier rule makes something else of `b` | `by [c c]`: 1.0.0 looks at the first glyph only when it chooses the lookup, and at every pair of two classes |
+//! | the same for a ligature and for several glyphs, and alternates in-line beside several glyphs | `subtable;` before the rule, behind which 1.0.0 begins new in-line lookups; it would put the glyphs into several lookups and apply the last of them only |
 //!
-//! The statements of a file included in a feature block are read without the state of the block.
+//! A file included in a feature or lookup block is read by itself: the statements in it that depend
+//! on the block around them, which are those of language systems and the substitutions, stay as they
+//! are, and what is in force behind the include statement counts as unknown.
+//!
+//! Everything this module writes is counted against the size the code may have, before it is written.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
 
 use crate::alias::Rewrites;
-use crate::lift::{Kind, Place, Tok, expand, include_places, next_token, split_range, word};
+use crate::lift::{Kind, MAX_STATEMENT_TOKENS, Place, Tok, glyph_range, include_places, next_token, word};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment};
 use crate::splice::written;
 use crate::{Diagnostic, GlyphOrder, Limits, Severity, Tag};
@@ -34,15 +43,53 @@ const MARKER: &str = "# Automatic Code";
 /// The names of the parts a lookup block is written as, a number behind it.
 const PART: &str = "script_part_";
 /// Most tags that stand in for languages: an `x` and three digits to the base 36.
-const MAX_LANGUAGE_GROUPS: usize = 36 * 36 * 36;
+const MAX_STAND_INS: usize = 36 * 36 * 36;
 /// Deepest nesting of named glyph classes that is followed.
 const MAX_CLASS_DEPTH: usize = 64;
+/// What one `language` statement written here takes at most.
+const STATEMENT_BYTES: usize = 48;
+/// What fea-rs keeps for one lookup listed under a language system.
+const LISTED_BYTES: usize = 16;
+
+const DFLT_SCRIPT: Tag = Tag::new(b"DFLT");
+const DFLT_LANGUAGE: Tag = Tag::new(b"dflt");
+
+/// The words that begin a statement: a language statement that runs into one lacks its semicolon.
+const STATEMENTS: [&str; 22] = [
+    "anchorDef",
+    "cvParameters",
+    "enum",
+    "enumerate",
+    "feature",
+    "featureNames",
+    "ignore",
+    "language",
+    "lookup",
+    "lookupflag",
+    "markClass",
+    "parameters",
+    "pos",
+    "position",
+    "reversesub",
+    "rsub",
+    "script",
+    "sizemenuname",
+    "sub",
+    "substitute",
+    "subtable",
+    "valueRecordDef",
+];
 
 /// What the tables fea-rs builds from the written code still need.
 #[derive(Debug, Default)]
 pub(crate) struct Dialect {
     /// The languages each stand-in tag is for.
     pub(crate) languages: HashMap<Tag, Vec<Tag>>,
+    /// Tags declared as languages, each to hold for one feature block the lookups before any `script`
+    /// or `language` statement of it.
+    pub(crate) bases: HashSet<Tag>,
+    /// What takes those lookups: the feature and script, the tag of [`Self::bases`], the language.
+    pub(crate) inherit: Vec<(Tag, Tag, Tag, Tag)>,
     /// The names of the lookup blocks with `useExtension`.
     pub(crate) extensions: HashSet<String>,
     /// The code has in-line alternates: one-to-many substitutions that begin with glyph 0 twice.
@@ -54,6 +101,7 @@ pub(crate) struct Dialect {
 /// The rewrites of `files` (reached from `root`), and what is left to do in the tables.
 pub(crate) fn settle(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Result<(Rewrites, Dialect), Vec<Diagnostic>> {
     let survey = Survey::new(root, files);
+    let size = files.values().fold(0usize, |n, text| n.saturating_add(text.len()));
     let mut pass = Pass {
         files,
         order,
@@ -62,20 +110,30 @@ pub(crate) fn settle(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
         classes: HashMap::new(),
         members: limits.class_members,
         sequences: limits.rules,
-        room: limits.text_bytes,
+        room: limits.text_bytes.saturating_sub(size),
+        file: 0,
+        blocks: Vec::new(),
+        bases: Vec::new(),
+        lookups: 0,
         next_part: 0,
-        next_language: 0,
+        next_stand_in: 0,
         errors: Vec::new(),
         out: Dialect::default(),
     };
     let mut rewrites = Vec::new();
     for (path, text) in files.iter() {
-        let edits = pass.file(path, text);
-        if !edits.is_empty() {
-            rewrites.push((path.clone(), edits));
-        }
+        pass.file = rewrites.len();
+        let edits = pass.write(path, text);
+        rewrites.push((path.clone(), edits));
     }
+    pass.declare(root, &mut rewrites);
+    rewrites.retain(|(_, edits)| !edits.is_empty());
     if pass.errors.is_empty() { Ok((rewrites, pass.out)) } else { Err(pass.errors) }
+}
+
+/// A script or language tag as the code writes it.
+pub(crate) fn tag(text: &str) -> Option<Tag> {
+    Tag::new_checked(text.as_bytes()).ok()
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -85,12 +143,14 @@ enum Event<'t> {
     /// A [`MARKER`] comment between statements, at this offset.
     Marker(usize),
     Include,
-    /// The tokens before an opening brace.
-    Open(&'t [Tok]),
-    Close,
-    /// The tokens between a closing brace and its semicolon.
-    Label(&'t [Tok]),
-    /// A statement's tokens, and the offset behind its semicolon.
+    /// The tokens before an opening brace, and its offset.
+    Open(&'t [Tok], usize),
+    /// A closing brace, at this offset.
+    Close(usize),
+    /// The tokens between a closing brace and its semicolon, and the offset behind that.
+    Label(&'t [Tok], usize),
+    /// A statement's tokens, and the offset behind its semicolon. Of a statement with more than
+    /// [`MAX_STATEMENT_TOKENS`] only the first.
     Statement(&'t [Tok], usize),
 }
 
@@ -98,6 +158,7 @@ enum Event<'t> {
 fn walk(text: &str, mut visit: impl FnMut(Event<'_>)) {
     let bytes = text.as_bytes();
     let mut tokens: Vec<Tok> = Vec::new();
+    let mut whole = true;
     let mut label = false;
     let mut pos = byte_order_mark(text);
     while let Some(tok) = next_token(bytes, pos) {
@@ -107,19 +168,22 @@ fn walk(text: &str, mut visit: impl FnMut(Event<'_>)) {
         pos = tok.end.max(pos.saturating_add(1));
         match tok.kind {
             Kind::Punct(b'{') => {
-                visit(Event::Open(&tokens));
+                visit(Event::Open(&tokens, tok.start));
                 tokens.clear();
-                label = false;
+                (label, whole) = (false, true);
             }
             Kind::Punct(b'}') => {
-                visit(Event::Close);
+                visit(Event::Close(tok.start));
                 tokens.clear();
-                label = true;
+                (label, whole) = (true, true);
             }
             Kind::Punct(b';') => {
-                visit(if label { Event::Label(&tokens) } else { Event::Statement(&tokens, tok.end) });
+                if !whole {
+                    tokens.truncate(1);
+                }
+                visit(if label { Event::Label(&tokens, tok.end) } else { Event::Statement(&tokens, tok.end) });
                 tokens.clear();
-                label = false;
+                (label, whole) = (false, true);
             }
             Kind::Word if word(text, tok) == "include" && next_token(bytes, tok.end).is_some_and(|t| t.is(b'(')) => {
                 // The path may hold any character.
@@ -127,7 +191,8 @@ fn walk(text: &str, mut visit: impl FnMut(Event<'_>)) {
                 pos = tok.end.saturating_add(len).saturating_add(1);
                 visit(Event::Include);
             }
-            _ => tokens.push(tok),
+            _ if tokens.len() < MAX_STATEMENT_TOKENS => tokens.push(tok),
+            _ => whole = false,
         }
     }
 }
@@ -146,82 +211,106 @@ fn markers(text: &str, gap: Range<usize>, visit: &mut impl FnMut(Event<'_>)) {
 }
 
 /// A language system: its script and language.
-pub(crate) type System = (String, String);
+pub(crate) type System = (Tag, Tag);
 
-/// The `languagesystem` statements of the code: where each stands, in order, with the first system
-/// by script and language up to there.
+/// Where a `languagesystem` statement stands: in the code, and its file with the offset behind it.
+struct Declaration {
+    place: Place,
+    file: Rc<str>,
+    end: usize,
+}
+
+/// The `languagesystem` statements of the code.
 #[derive(Default)]
-pub(crate) struct Systems(Vec<(Place, System)>);
+pub(crate) struct Systems {
+    /// In code order, each system that comes before all earlier ones by script and language.
+    first: Vec<(Place, System)>,
+    /// Where each system is declared first.
+    declared: HashMap<System, Declaration>,
+}
 
 impl Systems {
     /// Those of `files`, whose texts stand at `places`.
     pub(crate) fn read(files: &Loaded, places: &HashMap<String, Place>) -> Self {
-        let mut found = Vec::new();
+        let mut out = Self::default();
         for (path, text) in files.iter().filter(|(_, text)| text.contains("languagesystem")) {
+            let file: Rc<str> = Rc::from(path.as_str());
             let mut depth = 0usize;
+            let mut first: Option<System> = None;
             walk(text, |event| match event {
-                Event::Open(_) => depth = depth.saturating_add(1),
-                Event::Close => depth = depth.saturating_sub(1),
-                Event::Statement(tokens, _) if depth == 0 => {
-                    if let Some((at, system)) = language_system(text, tokens) {
-                        found.push((place(places, path, at), system));
+                Event::Open(..) => depth = depth.saturating_add(1),
+                Event::Close(_) => depth = depth.saturating_sub(1),
+                Event::Statement([keyword, script, language], end) if depth == 0 && word(text, *keyword) == "languagesystem" => {
+                    let (Some(script), Some(language)) = (tag(word(text, *script)), tag(word(text, *language))) else { return };
+                    let system = (script, language);
+                    let lowest = first.is_none_or(|first| system < first);
+                    if !lowest && out.declared.get(&system).is_some_and(|known| known.file == file) {
+                        return;
+                    }
+                    let place = place(places, path, keyword.start);
+                    if lowest {
+                        first = Some(system);
+                        out.first.push((place.clone(), system));
+                    }
+                    if out.declared.get(&system).is_none_or(|known| place < known.place) {
+                        out.declared.insert(system, Declaration { place, file: file.clone(), end });
                     }
                 }
                 _ => {}
             });
         }
-        found.sort();
-        let mut first: Option<System> = None;
-        for (_, system) in &mut found {
-            if let Some(first) = first.as_ref().filter(|first| **first < *system) {
-                system.clone_from(first);
+        out.first.sort();
+        let mut lowest: Option<System> = None;
+        out.first.retain(|(_, system)| {
+            let keep = lowest.is_none_or(|lowest| *system < lowest);
+            if keep {
+                lowest = Some(*system);
             }
-            first = Some(system.clone());
-        }
-        Self(found)
+            keep
+        });
+        out
     }
 
     /// The first language system, by script and language, that the code declares before `place`: the
     /// one a feature block starts in.
     pub(crate) fn first_before(&self, place: &Place) -> System {
-        let before = self.0.partition_point(|(at, _)| at < place);
-        let first = before.checked_sub(1).and_then(|i| self.0.get(i));
-        first.map_or_else(|| ("DFLT".to_string(), "dflt".to_string()), |(_, system)| system.clone())
+        let before = self.first.partition_point(|(at, _)| at < place);
+        before.checked_sub(1).and_then(|i| self.first.get(i)).map_or((DFLT_SCRIPT, DFLT_LANGUAGE), |(_, system)| *system)
+    }
+
+    /// Whether a feature block at `place` is registered under `system`.
+    fn declares(&self, system: System, place: &Place) -> bool {
+        match self.declared.get(&system) {
+            Some(known) => known.place < *place,
+            None => self.declared.is_empty() && system == (DFLT_SCRIPT, DFLT_LANGUAGE),
+        }
     }
 }
 
-/// The offset and the language system of a `languagesystem` statement.
-fn language_system(text: &str, tokens: &[Tok]) -> Option<(usize, System)> {
-    let [keyword, script, language] = tokens else { return None };
-    (word(text, *keyword) == "languagesystem").then(|| (keyword.start, (word(text, *script).to_string(), word(text, *language).to_string())))
-}
-
 /// Where byte `at` of the file `path` stands in the code.
-pub(crate) fn place(places: &HashMap<String, Place>, path: &str, at: usize) -> Place {
+fn place(places: &HashMap<String, Place>, path: &str, at: usize) -> Place {
     let mut place = places.get(path).cloned().unwrap_or_default();
     place.push(at);
     place
 }
 
-/// Where a named glyph class is defined: the file and the bytes of its value.
-type ClassPlace = (String, Range<usize>);
-
 /// What the rewrites of one file need to know of all of them.
-struct Survey {
+struct Survey<'a> {
     places: HashMap<String, Place>,
     systems: Systems,
     /// The markers behind the first of their feature, by file.
-    later_markers: HashMap<String, Vec<usize>>,
-    /// The named glyph classes; `None` for one defined more than once.
-    classes: HashMap<String, Option<ClassPlace>>,
+    later_markers: HashMap<&'a str, Vec<usize>>,
+    /// Where each named glyph class is defined: the file and the bytes of its value; `None` for one
+    /// defined more than once.
+    classes: HashMap<&'a str, Option<(&'a str, Range<usize>)>>,
     /// The language tags in the code.
-    tags: HashSet<String>,
+    tags: HashSet<Tag>,
     /// The numbers behind [`PART`] in the code.
     parts: HashSet<usize>,
 }
 
-impl Survey {
-    fn new(root: &str, files: &Loaded) -> Self {
+impl<'a> Survey<'a> {
+    fn new(root: &str, files: &'a Loaded) -> Self {
         let places = include_places(root, files);
         let mut survey = Self {
             systems: Systems::read(files, &places),
@@ -231,53 +320,54 @@ impl Survey {
             tags: HashSet::new(),
             parts: HashSet::new(),
         };
-        // The markers of each feature: where each stands in the code, and its file and offset.
-        let mut marked: HashMap<String, Vec<(Place, String, usize)>> = HashMap::new();
+        // The first marker of each feature so far.
+        let mut first: HashMap<&str, (Place, &str, usize)> = HashMap::new();
         for (path, text) in files.iter() {
+            let path = path.as_str();
+            let text: &'a str = text;
             let numbers = text.split(PART).skip(1);
             survey.parts.extend(numbers.filter_map(|rest| rest.get(..rest.bytes().take_while(u8::is_ascii_digit).count())?.parse::<usize>().ok()));
             let mut depth = 0usize;
             let mut feature = None;
             walk(text, |event| match event {
-                Event::Open(tokens) => {
+                Event::Open(tokens, _) => {
                     if depth == 0 {
                         feature = match tokens {
-                            [keyword, tag, ..] if word(text, *keyword) == "feature" => Some(word(text, *tag).to_string()),
+                            [keyword, name, ..] if word(text, *keyword) == "feature" => Some(word(text, *name)),
                             _ => None,
                         };
                     }
                     depth = depth.saturating_add(1);
                 }
-                Event::Close => depth = depth.saturating_sub(1),
+                Event::Close(_) => depth = depth.saturating_sub(1),
                 Event::Marker(at) => {
-                    if let Some(tag) = feature.as_ref().filter(|_| depth == 1) {
-                        marked.entry(tag.clone()).or_default().push((place(&survey.places, path, at), path.clone(), at));
-                    }
+                    let Some(feature) = feature.filter(|_| depth == 1) else { return };
+                    let found = (place(&survey.places, path, at), path, at);
+                    let later = match first.get_mut(feature) {
+                        Some(known) if found < *known => std::mem::replace(known, found),
+                        Some(_) => found,
+                        None => {
+                            first.insert(feature, found);
+                            return;
+                        }
+                    };
+                    survey.later_markers.entry(later.1).or_default().push(later.2);
                 }
                 Event::Statement(tokens, _) => survey.statement(path, text, tokens),
-                Event::Include | Event::Label(_) => {}
+                Event::Include | Event::Label(..) => {}
             });
-        }
-        for mut places in marked.into_values() {
-            places.sort();
-            for (_, path, at) in places.into_iter().skip(1) {
-                survey.later_markers.entry(path).or_default().push(at);
-            }
         }
         survey
     }
 
-    fn statement(&mut self, path: &str, text: &str, tokens: &[Tok]) {
+    fn statement(&mut self, path: &'a str, text: &'a str, tokens: &[Tok]) {
         match tokens {
             [keyword, tags @ ..] if matches!(word(text, *keyword), "language" | "languagesystem") => {
-                self.tags.extend(tags.iter().map(|t| word(text, *t).to_string()))
+                self.tags.extend(tags.iter().filter_map(|t| tag(word(text, *t))));
             }
             [name, equals, first, rest @ ..] if equals.is(b'=') && word(text, *name).starts_with('@') => {
                 let value = first.start..rest.last().map_or(first.end, |t| t.end);
-                self.classes
-                    .entry(word(text, *name).to_string())
-                    .and_modify(|known| *known = None)
-                    .or_insert_with(|| Some((path.to_string(), value)));
+                self.classes.entry(word(text, *name)).and_modify(|known| *known = None).or_insert(Some((path, value)));
             }
             _ => {}
         }
@@ -291,19 +381,35 @@ struct Pass<'a> {
     files: &'a Loaded,
     order: &'a GlyphOrder,
     limits: &'a Limits,
-    survey: &'a Survey,
+    survey: &'a Survey<'a>,
     /// The glyphs of the named classes looked up so far; `None` for one that cannot be told.
-    classes: HashMap<String, Option<Rc<Vec<String>>>>,
-    /// How many more glyphs classes may be expanded to.
+    classes: HashMap<String, Option<Rc<Vec<u16>>>>,
+    /// How many more glyphs classes may be expanded to, and how many more glyphs and sequences the
+    /// in-line substitutions may be made of. `check.rs` refuses code that needs more of either.
     members: usize,
-    /// How many more glyphs and sequences the in-line substitutions may make something of.
     sequences: usize,
     /// How many more bytes may be added.
     room: usize,
+    /// The number of the file being written.
+    file: usize,
+    /// The feature blocks with rules before any `script` or `language` statement: the feature, the file
+    /// and the offset of the closing brace.
+    blocks: Vec<(Option<Tag>, usize, usize)>,
+    bases: Vec<Base>,
+    /// How many lookups those rules make at most, in all blocks.
+    lookups: usize,
     next_part: usize,
-    next_language: usize,
+    next_stand_in: usize,
     errors: Vec<Diagnostic>,
     out: Dialect,
+}
+
+/// A language system declared to hold the first lookups of the block with this number.
+struct Base {
+    block: usize,
+    feature: Tag,
+    script: Tag,
+    stand_in: Tag,
 }
 
 /// The file being written.
@@ -314,18 +420,38 @@ struct File<'a> {
     blocks: Vec<Block>,
     /// The state of the open feature block.
     feature: Option<Feature>,
-    /// A lookup block that has just closed: the name its label is replaced by, if any.
-    closed: Option<Option<String>>,
-    /// The in-line substitutions of the contextual lookup so far: what each glyph or ligature
-    /// becomes, by the type of the substitution.
-    inline: HashMap<(Inline, String), HashSet<String>>,
+    /// What becomes of the label of a lookup block that has just closed.
+    closed: Option<Closed>,
+    /// How many `script` and `language` statements were read.
+    systems: usize,
+    /// What the in-line lookups of the contextual lookup so far make of each glyph or sequence, both
+    /// as hashes; `None` for one of which rules make different things.
+    in_line: HashMap<u64, Option<u64>>,
+    /// Whether the in-line substitutions with several glyphs are of alternates.
+    alternates: Option<bool>,
 }
 
 struct Edit {
     range: Range<usize>,
     with: String,
-    /// It goes before the other edits at the same place.
-    first: bool,
+    order: usize,
+}
+
+/// What a text put beside a `script` or `language` statement does, in the order they are written.
+#[derive(Clone, Copy)]
+enum Beside {
+    EndsPart,
+    Before,
+    After,
+    BeginsPart,
+}
+
+impl Beside {
+    /// The order of such a text among those at the same offset, beside statement `n` of the file;
+    /// all other edits come later.
+    fn order(self, n: usize) -> usize {
+        n.saturating_mul(4).saturating_add(self as usize)
+    }
 }
 
 enum Block {
@@ -337,40 +463,97 @@ enum Block {
     },
 }
 
-#[derive(Default)]
-struct Lookup {
-    label: Option<Tok>,
-    extension: bool,
-    /// Whether each part between `script` and `language` statements has rules.
-    parts: Vec<bool>,
-    breaks: Vec<Break>,
+enum Closed {
+    Keep,
+    Rename(String),
+    Remove,
 }
 
-/// A `script` or `language` statement inside a lookup block, and what goes around it.
-struct Break {
-    span: Range<usize>,
-    before: String,
-    after: String,
+struct Lookup {
+    /// `lookup`, the label and `useExtension`.
+    header: Vec<Tok>,
+    open: usize,
+    /// Whether each part between `script` and `language` statements has rules.
+    parts: Vec<bool>,
+    /// Those statements: the number of each in the file, and its bytes.
+    breaks: Vec<(usize, Range<usize>)>,
 }
 
 #[derive(Default)]
 struct Feature {
-    /// The script and language in force; `None` when an included file may have changed them.
-    system: Option<System>,
+    tag: Option<Tag>,
+    at: Place,
+    /// The script in force, and whether it is with the default language; `None` when an included
+    /// file may have changed them.
+    system: Option<(Tag, bool)>,
     /// A `script` or `language` statement has set them.
     set: bool,
     /// The `lookupflag` statement in force, empty for none; `None` when it is not known.
     flags: Option<String>,
-    /// The languages other than the default one that statements have named.
-    named: HashSet<System>,
+    /// The kind of the rules in a row that were read last.
+    run: Option<u64>,
+    /// How many lookups the rules before those statements make at most, and the rules in the default
+    /// language of each script behind them.
+    base: usize,
+    defaults: HashMap<Tag, usize>,
+    languages: Vec<LanguageStatement>,
 }
 
-/// The type of an in-line substitution.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-enum Inline {
-    Single,
-    Multiple,
-    Ligature,
+/// A `language` statement of the open feature block, written once the block is read.
+struct LanguageStatement {
+    /// Its number among those of the file, and where it starts.
+    number: usize,
+    start: usize,
+    script: Option<Tag>,
+    /// The script statement it needs before it.
+    script_statement: String,
+    words: LanguageWords,
+    /// How many default lookups it can take, and whether fea-rs leaves out those before any script.
+    defaults: usize,
+    lacks_base: bool,
+}
+
+struct LanguageWords {
+    languages: Vec<Tag>,
+    include: bool,
+    required: bool,
+    /// The bytes of the tags, and of what is behind them up to the semicolon.
+    tags: Range<usize>,
+    options: Range<usize>,
+}
+
+/// The words of a `language` statement; `None` for one that is not written as it should be.
+fn language_words(text: &str, tokens: &[Tok]) -> Option<LanguageWords> {
+    let at = |i: usize| tokens.get(i).map_or("", |t| word(text, *t));
+    let excludes = |w: &str| matches!(w, "exclude_dflt" | "excludeDFLT");
+    let includes = |w: &str| matches!(w, "include_dflt" | "includeDFLT");
+    let mut languages = Vec::new();
+    let mut seen = HashSet::new();
+    let mut i = 1usize;
+    while i < tokens.len() && !(excludes(at(i)) || includes(at(i)) || at(i) == "required" || STATEMENTS.contains(&at(i))) {
+        let language = tag(at(i))?;
+        if seen.insert(language) {
+            languages.push(language);
+        }
+        i = i.saturating_add(1);
+    }
+    let (first, last) = (tokens.get(1)?, tokens.get(i.saturating_sub(1))?);
+    let include = !excludes(at(i));
+    i = i.saturating_add(usize::from(!include || includes(at(i))));
+    let required = at(i) == "required";
+    i = i.saturating_add(usize::from(required));
+    let end = tokens.last()?.end;
+    (i == tokens.len() && !languages.is_empty()).then(|| LanguageWords {
+        languages,
+        include,
+        required,
+        tags: first.start..last.end,
+        options: last.end..end,
+    })
+}
+
+fn options(include: bool, required: bool) -> String {
+    format!("{}{}", if include { "" } else { " exclude_dflt" }, if required { " required" } else { "" })
 }
 
 /// A glyph or glyph class of a rule: its tokens and whether it is marked.
@@ -397,44 +580,106 @@ fn items(tokens: &[Tok]) -> Option<Vec<Item>> {
     Some(out)
 }
 
-/// `names` as code.
-fn joined<'n>(names: impl IntoIterator<Item = &'n String>) -> String {
-    names.into_iter().map(|name| name_text(name)).collect::<Vec<_>>().join(" ")
+/// The type of an in-line substitution.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum InLine {
+    Single,
+    Multiple,
+    Ligature,
 }
 
-fn name_text(name: &str) -> String {
-    if name == "NULL" { name.to_string() } else { written(name).trim().to_string() }
+/// What tells rules of different lookup types apart: two rules with the same are of one type.
+fn rule_kind(text: &str, tokens: &[Tok]) -> Option<u64> {
+    let first = tokens.first().map(|t| word(text, *t))?;
+    let marked = tokens.iter().any(|t| t.is(b'\''));
+    let at = |keyword: &str| tokens.iter().position(|t| word(text, *t) == keyword);
+    if first.contains("sub") {
+        let by = at("by");
+        let result = by.and_then(|by| tokens.get(by.saturating_add(1)..));
+        let deletes = result.and_then(|result| result.first()).is_none_or(|t| word(text, *t) == "NULL");
+        // Each side of the rule: one glyph or class, or several.
+        let side = |tokens: Option<&[Tok]>| tokens.and_then(items).map(|items| items.len().min(2));
+        let sides = (side(tokens.get(1..by.unwrap_or(tokens.len()))), side(result));
+        return Some(hash((first, marked, at("from").is_some(), deletes, sides)));
+    }
+    let attaches = ["base", "ligature", "mark", "cursive"].iter().position(|keyword| tokens.get(1).is_some_and(|t| word(text, *t) == *keyword));
+    // The glyphs and classes, without the numbers and what is in brackets.
+    let mut depth = 0usize;
+    let mut glyphs = 0usize;
+    for tok in tokens {
+        match tok.kind {
+            Kind::Punct(b'[' | b'<' | b'(') => {
+                glyphs = glyphs.saturating_add(usize::from(depth == 0 && tok.is(b'[')));
+                depth = depth.saturating_add(1);
+            }
+            Kind::Punct(b']' | b'>' | b')') => depth = depth.saturating_sub(1),
+            Kind::Word if depth == 0 && word(text, *tok).parse::<f64>().is_err() => glyphs = glyphs.saturating_add(1),
+            _ => {}
+        }
+    }
+    Some(hash((first, marked, attaches, glyphs)))
+}
+
+fn hash(value: impl Hash) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
 }
 
 impl File<'_> {
     fn edit(&mut self, range: Range<usize>, with: impl Into<String>) {
-        self.edits.push(Edit { range, with: with.into(), first: false });
+        self.edits.push(Edit { range, with: with.into(), order: usize::MAX });
     }
 
-    /// Writes the lookup name `label` so that fea-rs does not take it for the keyword.
-    fn escape(&mut self, label: Tok) {
-        if word(self.text, label) == "mark" {
-            self.edit(label.start..label.start, "\\");
+    /// Puts `with` at `at`, beside the file's statement `number`.
+    fn beside(&mut self, at: usize, with: String, beside: Beside, number: usize) {
+        if !with.is_empty() {
+            self.edits.push(Edit { range: at..at, with, order: beside.order(number) });
         }
     }
 
-    /// The tokens as text, without the comments between them.
-    fn source(&self, tokens: &[Tok]) -> String {
-        tokens.iter().map(|t| self.text.get(t.start..t.end).unwrap_or("")).collect::<Vec<_>>().join(" ")
+    /// The next in-line substitution goes to a new lookup.
+    fn end_in_line(&mut self) {
+        self.in_line.clear();
+        self.alternates = None;
+    }
+
+    /// Notes a rule in the blocks it is in, or without `kind` a reference to a lookup. Rules of one
+    /// kind in a row are of one lookup.
+    fn note_rule(&mut self, kind: Option<u64>) {
+        if let Some(Block::Lookup(lookup)) = self.blocks.last_mut()
+            && let Some(rules) = lookup.parts.last_mut()
+        {
+            *rules = true;
+        }
+        if let Some(feature) = &mut self.feature {
+            if kind.is_some() && feature.run == kind {
+                return;
+            }
+            feature.run = kind;
+            match feature.system {
+                _ if !feature.set => feature.base = feature.base.saturating_add(1),
+                Some((script, true)) => {
+                    let known = feature.defaults.entry(script).or_default();
+                    *known = known.saturating_add(1);
+                }
+                _ => {}
+            }
+        }
     }
 }
 
 impl Pass<'_> {
-    fn error(&mut self, file: &File<'_>, span: Range<usize>, message: impl Into<String>) {
+    fn error(&mut self, path: &str, span: Range<usize>, message: impl Into<String>) {
         if self.errors.len() < self.limits.diagnostics.max(1) {
-            self.errors.push(Diagnostic::at(file.path, span, Severity::Error, message));
+            self.errors.push(Diagnostic::at(path, span, Severity::Error, message));
         }
     }
 
-    /// Whether `bytes` more fit; an error when they do not.
-    fn takes(&mut self, file: &File<'_>, span: Range<usize>, bytes: usize) -> bool {
+    /// Whether `bytes` more fit; an error when they do not. Asked before they are written.
+    fn takes(&mut self, path: &str, span: Range<usize>, bytes: usize) -> bool {
         let Some(room) = self.room.checked_sub(bytes) else {
-            self.error(file, span, "the feature code grows too large when its language systems, lookup blocks and in-line rules are written out");
+            self.error(path, span, "the feature code grows too large when its language systems, lookup blocks and in-line rules are written out");
             return false;
         };
         self.room = room;
@@ -442,66 +687,85 @@ impl Pass<'_> {
     }
 
     /// The edits of one file, in order.
-    fn file(&mut self, path: &str, text: &str) -> Vec<(Range<usize>, String)> {
-        let mut file = File { path, text, edits: Vec::new(), blocks: Vec::new(), feature: None, closed: None, inline: HashMap::new() };
+    fn write(&mut self, path: &str, text: &str) -> Vec<(Range<usize>, String)> {
+        let mut file = File {
+            path,
+            text,
+            edits: Vec::new(),
+            blocks: Vec::new(),
+            feature: None,
+            closed: None,
+            systems: 0,
+            in_line: HashMap::new(),
+            alternates: None,
+        };
+        let unmark = |file: &mut File<'_>, at: usize| file.edit(at.saturating_add(1)..at.saturating_add(1), " ");
         for at in self.survey.later_markers.get(path).into_iter().flatten() {
-            let at = at.saturating_add(1);
-            file.edit(at..at, " ");
+            unmark(&mut file, *at);
         }
         walk(text, |event| match event {
+            // In a lookup block a marker has no meaning, which it would get if the block is taken away.
+            Event::Marker(at) if matches!(file.blocks.as_slice(), [Block::Feature, Block::Lookup(_)]) => unmark(&mut file, at),
             Event::Marker(_) => {}
             Event::Include => {
+                file.end_in_line();
+                file.note_rule(None);
                 if let Some(feature) = &mut file.feature {
-                    (feature.system, feature.flags) = (None, None);
+                    (feature.system, feature.flags, feature.set) = (None, None, true);
                 }
             }
-            Event::Open(tokens) => self.open(&mut file, tokens),
-            Event::Close => {
-                let block = file.blocks.pop();
-                file.inline.clear();
-                file.closed = match block {
-                    Some(Block::Lookup(lookup)) => Some(self.finish_lookup(&mut file, lookup)),
+            Event::Open(tokens, at) => self.open(&mut file, tokens, at),
+            Event::Close(at) => {
+                file.end_in_line();
+                if let Some(feature) = &mut file.feature {
+                    feature.run = None;
+                }
+                file.closed = match file.blocks.pop() {
+                    Some(Block::Lookup(lookup)) => Some(self.finish_lookup(&mut file, lookup, at)),
+                    Some(Block::Feature) => {
+                        if let Some(feature) = file.feature.take() {
+                            self.finish_feature(&mut file, feature, at);
+                        }
+                        None
+                    }
                     _ => None,
                 };
-                if file.blocks.is_empty() {
-                    file.feature = None;
+            }
+            Event::Label(tokens, end) => {
+                let start = tokens.first().map_or(end.saturating_sub(1), |t| t.start);
+                match (file.closed.take(), tokens.first()) {
+                    (Some(Closed::Rename(name)), Some(label)) => file.edit(label.start..label.end, name),
+                    (Some(Closed::Remove), _) => file.edit(start..end, ""),
+                    (Some(Closed::Keep), Some(label)) => escape(&mut file, *label),
+                    _ => {}
                 }
             }
-            Event::Label(tokens) => match (file.closed.take(), tokens.first()) {
-                (Some(Some(name)), Some(label)) => file.edit(label.start..label.end, name),
-                (Some(None), Some(label)) => file.escape(*label),
-                _ => {}
-            },
             Event::Statement(tokens, end) => self.statement(&mut file, tokens, end),
         });
         let mut edits = file.edits;
-        edits.sort_by_key(|e| (e.range.start, !e.first));
+        edits.sort_by_key(|e| (e.range.start, e.order));
         edits.into_iter().map(|e| (e.range, e.with)).collect()
     }
 
-    fn open(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
+    fn open(&mut self, file: &mut File<'_>, tokens: &[Tok], at: usize) {
         let text = file.text;
         let name = |i: usize| tokens.get(i).map_or("", |t| word(text, *t));
-        file.inline.clear();
+        file.end_in_line();
         let block = match (name(0), name(1)) {
             ("feature", "aalt") if file.blocks.is_empty() => Block::Other { rules: true },
             ("feature", "size") if file.blocks.is_empty() => Block::Other { rules: false },
-            ("feature", _) if file.blocks.is_empty() => {
+            ("feature", name) if file.blocks.is_empty() => {
                 let at = place(&self.survey.places, file.path, tokens.first().map_or(0, |t| t.start));
-                let first = self.survey.systems.first_before(&at);
-                file.feature = Some(Feature { system: Some(first), flags: Some(String::new()), ..Feature::default() });
+                let (script, language) = self.survey.systems.first_before(&at);
+                let system = Some((script, language == DFLT_LANGUAGE));
+                file.feature = Some(Feature { tag: tag(name), at, system, flags: Some(String::new()), ..Feature::default() });
                 Block::Feature
             }
-            ("lookup", label) => {
-                let extension = tokens.iter().skip(2).find(|t| word(text, **t) == "useExtension");
-                if let Some(keyword) = extension {
-                    file.edit(keyword.start..keyword.end, " ".repeat(keyword.end.saturating_sub(keyword.start)));
-                    self.out.extensions.insert(label.trim_start_matches('\\').to_string());
+            ("lookup", _) => {
+                if let Some(feature) = &mut file.feature {
+                    feature.run = None;
                 }
-                if let Some(label) = tokens.get(1) {
-                    file.escape(*label);
-                }
-                Block::Lookup(Lookup { label: tokens.get(1).copied(), extension: extension.is_some(), parts: vec![false], breaks: Vec::new() })
+                Block::Lookup(Lookup { header: tokens.iter().take(3).copied().collect(), open: at, parts: vec![false], breaks: Vec::new() })
             }
             _ => Block::Other { rules: false },
         };
@@ -515,30 +779,37 @@ impl Pass<'_> {
             if let [keyword, label] = pair
                 && word(text, *keyword) == "lookup"
             {
-                file.escape(*label);
+                escape(file, *label);
             }
         }
         match word(text, *first) {
             "script" if file.feature.is_some() => self.script(file, tokens, first.start..end),
             "language" if file.feature.is_some() => self.language(file, tokens, first.start..end),
             "lookupflag" => {
-                file.inline.clear();
-                let flags = file.source(tokens);
+                file.end_in_line();
                 if let Some(feature) = &mut file.feature {
-                    feature.flags = Some(flags);
+                    feature.run = None;
+                    let words = tokens.iter().map(|t| text.get(t.start..t.end).unwrap_or(""));
+                    // Of a statement too long to be read only the keyword is there.
+                    feature.flags = (tokens.len() > 1).then(|| words.collect::<Vec<_>>().join(" "));
                 }
             }
             "sub" | "substitute" | "rsub" | "reversesub" => {
-                note_rule(file);
+                file.note_rule(rule_kind(text, tokens));
                 if !matches!(file.blocks.last(), None | Some(Block::Other { rules: false })) {
-                    self.substitution(file, tokens, end);
+                    self.substitution(file, tokens);
                 }
             }
-            "ignore" => note_rule(file),
-            "pos" | "position" | "enum" | "enumerate" => {
-                note_rule(file);
-                file.inline.clear();
+            "ignore" => file.note_rule(rule_kind(text, tokens)),
+            "lookup" => {
+                file.note_rule(None);
+                file.end_in_line();
             }
+            "pos" | "position" | "enum" | "enumerate" => {
+                file.note_rule(rule_kind(text, tokens));
+                file.end_in_line();
+            }
+            "subtable" => file.end_in_line(),
             _ => {}
         }
     }
@@ -547,22 +818,22 @@ impl Pass<'_> {
 
     /// The `lookupflag` statement in force, to be stated again.
     fn flags_again(&mut self, file: &File<'_>, span: Range<usize>) -> String {
-        let flags = file.feature.as_ref().and_then(|f| f.flags.clone()).filter(|f| !f.is_empty());
+        let flags = file.feature.as_ref().and_then(|f| f.flags.as_deref()).filter(|f| !f.is_empty());
         match flags {
-            Some(flags) if self.takes(file, span, flags.len()) => format!(" {flags};"),
+            Some(flags) if self.takes(file.path, span, flags.len().saturating_add(2)) => format!(" {flags};"),
             _ => String::new(),
         }
     }
 
     fn script(&mut self, file: &mut File<'_>, tokens: &[Tok], span: Range<usize>) {
-        let script = tokens.get(1).map_or("", |t| word(file.text, *t)).to_string();
+        let script = tokens.get(1).and_then(|t| tag(word(file.text, *t)));
         let Some(feature) = &mut file.feature else { return };
-        let current = feature.system.as_ref().map(|(s, language)| *s == script && language == "dflt");
+        let current = feature.system.map(|system| Some(system) == script.map(|script| (script, true)));
         let set = feature.set;
         if current == Some(false) {
             feature.flags = Some(String::new());
         }
-        feature.system = Some((script, "dflt".to_string()));
+        feature.system = script.map(|script| (script, true));
         feature.set = true;
         let after = match current {
             Some(false) => String::new(),
@@ -570,129 +841,270 @@ impl Pass<'_> {
             // Behind an included file this changes nothing when the system is another one.
             Some(true) | None => " language dflt;".to_string(),
         };
-        self.system_statement(file, span, String::new(), after);
+        if !self.takes(file.path, span.clone(), STATEMENT_BYTES) {
+            return;
+        }
+        let number = system_statement(file, span.clone());
+        file.beside(span.end, after, Beside::After, number);
     }
 
     fn language(&mut self, file: &mut File<'_>, tokens: &[Tok], span: Range<usize>) {
-        let text = file.text;
-        let is_tag = |t: &&Tok| !matches!(word(text, **t), "exclude_dflt" | "include_dflt" | "excludeDFLT" | "includeDFLT" | "required");
-        let written: Vec<&Tok> = tokens.iter().skip(1).take_while(is_tag).collect();
-        let mut languages: Vec<&str> = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
-        languages.extend(written.iter().map(|t| word(text, **t)).filter(|l| seen.insert(*l)));
-        let (Some(from), Some(to), Some(only)) = (written.first(), written.last(), languages.first().copied()) else { return };
-        let tags = from.start..to.end;
-        if languages.len() > 1 && seen.contains("dflt") {
-            return self.error(file, span, "`dflt` stands alone in a language statement");
-        }
-        let options = file.source(tokens.get(written.len().saturating_add(1)..).unwrap_or_default());
-        let excludes = options.starts_with("exclude");
-
-        let flags = match &file.feature {
-            Some(Feature { system: Some((script, _)), set: false, .. }) if script != "DFLT" => self.flags_again(file, span.clone()),
+        let words = language_words(file.text, tokens);
+        let script_statement = match &file.feature {
+            Some(Feature { system: Some((script, _)), set: false, .. }) if *script != DFLT_SCRIPT => {
+                let script = *script;
+                format!("script {script};{} ", self.flags_again(file, span.clone()))
+            }
             _ => String::new(),
         };
-        let mut before = String::new();
-        let Some(feature) = &mut file.feature else { return };
-        let script = feature.system.as_ref().map(|(script, _)| script.clone());
-        if let Some(script) = script.as_ref().filter(|s| !feature.set && *s != "DFLT") {
-            before = format!("script {script};{flags} ");
+        if words.as_ref().is_some_and(|w| w.languages.len() > 1 && w.languages.contains(&DFLT_LANGUAGE)) {
+            return self.error(file.path, span, "`dflt` stands alone in a language statement");
         }
+        if !self.takes(file.path, span.clone(), STATEMENT_BYTES) {
+            return;
+        }
+        let number = system_statement(file, span.clone());
+        let Some(feature) = &mut file.feature else { return };
         feature.set = true;
-        let system = |language: &str| script.as_ref().map(|script| (script.clone(), language.to_string()));
-        let repeated = only != "dflt" && !excludes && system(only).is_some_and(|s| feature.named.contains(&s));
-        let mut in_force = only.to_string();
-        if languages.len() > 1 || repeated {
-            // Named alone first, a language takes the lookups that go to it because it is declared.
-            for &language in &languages {
-                if !system(language).is_some_and(|s| feature.named.contains(&s)) {
-                    before.push_str(&format!("language {language} {options}; "));
+        let script = feature.system.map(|(script, _)| script);
+        let Some(words) = words else {
+            // fea-rs says what is wrong with it.
+            feature.system = None;
+            return;
+        };
+        feature.system = script.map(|script| (script, words.languages == [DFLT_LANGUAGE]));
+        let own = script.and_then(|script| feature.defaults.get(&script)).copied().unwrap_or(0);
+        let under_script = script.is_some_and(|script| self.survey.systems.declares((script, DFLT_LANGUAGE), &feature.at));
+        let statement = LanguageStatement {
+            number,
+            start: span.start,
+            script,
+            script_statement,
+            words,
+            defaults: own.saturating_add(feature.base),
+            // fea-rs gives them to a language that is not declared once the script has rules of its own.
+            lacks_base: under_script && feature.base > 0 && own == 0,
+        };
+        feature.languages.push(statement);
+    }
+
+    /// Writes the language statements of a feature block that closes at `close`.
+    fn finish_feature(&mut self, file: &mut File<'_>, feature: Feature, close: usize) {
+        if feature.base > 0 {
+            self.blocks.push((feature.tag, self.file, close));
+            self.lookups = self.lookups.saturating_add(feature.base);
+        }
+        // Whether each statement includes the default lookups for each language in the end.
+        let mut excluded: HashSet<System> = HashSet::new();
+        let mut includes: Vec<Vec<bool>> = Vec::with_capacity(feature.languages.len());
+        for statement in feature.languages.iter().rev() {
+            let system = |language: &Tag| statement.script.map(|script| (script, *language));
+            let languages = &statement.words.languages;
+            includes.push(languages.iter().map(|l| statement.words.include && !system(l).is_some_and(|s| excluded.contains(&s))).collect());
+            if !statement.words.include {
+                excluded.extend(languages.iter().filter_map(system));
+            }
+        }
+        let mut named: HashSet<System> = HashSet::new();
+        for (statement, includes) in feature.languages.into_iter().zip(includes.into_iter().rev()) {
+            if !self.write_language(file, feature.tag, &feature.at, &statement, &includes, &mut named) {
+                return;
+            }
+        }
+    }
+
+    /// Writes one language statement; `includes` says for each language whether it takes the default
+    /// lookups, `named` holds the languages the block has named before. `false` when it cannot.
+    fn write_language(
+        &mut self,
+        file: &mut File<'_>,
+        feature: Option<Tag>,
+        at: &Place,
+        statement: &LanguageStatement,
+        includes: &[bool],
+        named: &mut HashSet<System>,
+    ) -> bool {
+        let LanguageStatement { number, start, script, script_statement, words, defaults, lacks_base } = statement;
+        let span = *start..words.options.end;
+        let system = |language: Tag| script.map(|script| (script, language));
+        let repeated: Vec<bool> = words.languages.iter().map(|l| system(*l).is_some_and(|s| named.contains(&s))).collect();
+        let every = includes.iter().all(|include| *include);
+        let stands_in = words.languages != [DFLT_LANGUAGE] && (words.languages.len() > 1 || (every && repeated.first() == Some(&true)));
+        let mut before = script_statement.clone();
+        if stands_in {
+            // Each language and the stand-ins get a list of the default lookups.
+            let lists = words.languages.len().saturating_add(2);
+            let listed = if includes.contains(&true) { defaults.saturating_mul(LISTED_BYTES) } else { 0 };
+            if !self.takes(file.path, span.clone(), lists.saturating_mul(listed.saturating_add(STATEMENT_BYTES))) {
+                return false;
+            }
+            let mut again = Vec::new();
+            for ((language, include), repeated) in words.languages.iter().zip(includes).zip(&repeated) {
+                if !repeated {
+                    // Named alone, a language takes what goes to it because it is declared.
+                    before.push_str(&format!("language {language}{}; ", options(*include, words.required)));
+                } else if *include && !every {
+                    again.push(*language);
+                }
+            }
+            if !again.is_empty() {
+                let Some(stand_in) = self.stand_in(file.path, span.clone(), again) else { return false };
+                before.push_str(&format!("language {stand_in}; "));
+            }
+            let Some(stand_in) = self.stand_in(file.path, span, words.languages.clone()) else { return false };
+            file.edit(words.tags.clone(), stand_in.to_string());
+        } else if let [language] = words.languages.as_slice() {
+            // A tag stated twice is there once.
+            if file.text.get(words.tags.clone()).is_some_and(|tags| tags.trim_end().len() > 4) {
+                file.edit(words.tags.clone(), language.to_string());
+            }
+        }
+        if every != words.include && words.languages != [DFLT_LANGUAGE] {
+            file.edit(words.options.clone(), options(every, words.required));
+        }
+        file.beside(*start, before, Beside::Before, *number);
+
+        for ((language, include), repeated) in words.languages.iter().zip(includes).zip(repeated) {
+            let Some(system) = system(*language).filter(|(_, language)| *language != DFLT_LANGUAGE) else { continue };
+            named.insert(system);
+            let declared = !repeated && self.survey.systems.declares(system, at);
+            if let (true, true, false, Some(feature)) = (*lacks_base, *include, declared, feature) {
+                let (script, language) = system;
+                // The block is the last that was read.
+                let block = self.blocks.len().saturating_sub(1);
+                let known = self.bases.iter().rev().take_while(|b| b.block == block).find(|b| b.script == script).map(|b| b.stand_in);
+                let stand_in = match known {
+                    Some(stand_in) => stand_in,
+                    None => {
+                        let Some(stand_in) = self.unused_tag(file.path, *start..words.options.end) else { return false };
+                        self.out.bases.insert(stand_in);
+                        self.bases.push(Base { block, feature, script, stand_in });
+                        stand_in
+                    }
+                };
+                self.out.inherit.push((feature, script, stand_in, language));
+            }
+        }
+        true
+    }
+
+    /// Declares the language systems of [`Dialect::bases`], each behind the one it is like, and keeps
+    /// the other blocks of the same feature out of it.
+    fn declare(&mut self, root: &str, rewrites: &mut [(String, Vec<(Range<usize>, String)>)]) {
+        let bases = std::mem::take(&mut self.bases);
+        let mut of_feature: HashMap<Tag, Vec<usize>> = HashMap::new();
+        for (i, (feature, ..)) in self.blocks.iter().enumerate() {
+            if let Some(feature) = feature {
+                of_feature.entry(*feature).or_default().push(i);
+            }
+        }
+        // Code without any has `DFLT dflt`.
+        let mut implied = self.survey.systems.declared.is_empty();
+        for Base { block, feature, script, stand_in } in &bases {
+            let known = self.survey.systems.declared.get(&(*script, DFLT_LANGUAGE));
+            let (path, at) = known.map_or((root, 0), |known| (&*known.file, known.end));
+            let others: Vec<usize> = of_feature.get(feature).into_iter().flatten().copied().filter(|i| i != block).collect();
+            // Every feature gets a list of its first lookups under the declared language.
+            let size = others.len().saturating_add(2).saturating_mul(STATEMENT_BYTES.saturating_mul(2));
+            if !self.takes(path, at..at, size.saturating_add(self.lookups.saturating_mul(LISTED_BYTES))) {
+                return;
+            }
+            if let Some((_, edits)) = rewrites.iter_mut().find(|(file, _)| file == path) {
+                let first = if implied { " languagesystem DFLT dflt;" } else { "" };
+                implied = false;
+                edits.push((at..at, format!("{first} languagesystem {script} {stand_in}; ")));
+            }
+            for other in others {
+                let Some((_, file, close)) = self.blocks.get(other) else { continue };
+                if let Some((_, edits)) = rewrites.get_mut(*file) {
+                    edits.push((*close..*close, format!(" script {script}; language {stand_in} exclude_dflt; ")));
                 }
             }
         }
-        feature.named.extend(languages.iter().filter(|l| **l != "dflt").filter_map(|l| system(*l)));
-        if languages.len() > 1 || repeated {
-            if !self.takes(file, span.clone(), before.len()) {
-                return;
-            }
-            let Some(tag) = self.stand_in(&languages) else {
-                return self.error(file, span, "the feature code has too many language statements that name a language again or several at once");
-            };
-            in_force.clone_from(&tag);
-            file.edit(tags, tag);
-        } else if written.len() > 1 {
-            file.edit(tags, only);
+        if !bases.is_empty() {
+            rewrites.iter_mut().for_each(|(_, edits)| edits.sort_by_key(|(range, _)| range.start));
         }
-        if let Some(feature) = &mut file.feature {
-            feature.system = script.map(|script| (script, in_force));
-        }
-        self.system_statement(file, span, before, String::new());
     }
 
-    /// A tag no language of the code has, to stand in for `languages`.
-    fn stand_in(&mut self, languages: &[&str]) -> Option<String> {
+    /// A stand-in tag for `languages`.
+    fn stand_in(&mut self, path: &str, span: Range<usize>, languages: Vec<Tag>) -> Option<Tag> {
+        let stand_in = self.unused_tag(path, span)?;
+        self.out.languages.insert(stand_in, languages);
+        Some(stand_in)
+    }
+
+    /// A tag no language of the code has; an error when there is none left.
+    fn unused_tag(&mut self, path: &str, span: Range<usize>) -> Option<Tag> {
         let digit = |n: usize| char::from_digit(u32::try_from(n % 36).unwrap_or(0), 36).unwrap_or('0');
-        while self.next_language < MAX_LANGUAGE_GROUPS {
-            let n = self.next_language;
-            self.next_language = n.saturating_add(1);
+        while self.next_stand_in < MAX_STAND_INS {
+            let n = self.next_stand_in;
+            self.next_stand_in = n.saturating_add(1);
             let text: String = ['x', digit(n / 1_296), digit(n / 36), digit(n)].into_iter().collect();
-            if self.survey.tags.contains(&text) {
-                continue;
+            if let Some(found) = tag(&text).filter(|found| !self.survey.tags.contains(found)) {
+                return Some(found);
             }
-            let tag = |text: &str| Tag::new_checked(text.as_bytes()).ok();
-            self.out.languages.insert(tag(&text)?, languages.iter().filter_map(|l| tag(*l)).collect());
-            return Some(text);
         }
+        self.error(path, span, "the feature code has too many language statements that name a language again or several at once");
         None
     }
 
-    /// Puts `before` and `after` around a `script` or `language` statement, which ends the part of
-    /// the lookup block it is in.
-    fn system_statement(&mut self, file: &mut File<'_>, span: Range<usize>, before: String, after: String) {
-        file.inline.clear();
-        match file.blocks.as_mut_slice() {
-            [Block::Feature, Block::Lookup(lookup)] => {
-                lookup.breaks.push(Break { span, before, after });
-                lookup.parts.push(false);
-            }
-            [Block::Feature] => {
-                if !before.is_empty() {
-                    file.edit(span.start..span.start, before);
-                }
-                if !after.is_empty() {
-                    file.edit(span.end..span.end, after);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    /// Writes a lookup block with `script` or `language` statements as one block for each part
-    /// between them. The new name for its label, when the last part does not have the block's.
-    fn finish_lookup(&mut self, file: &mut File<'_>, lookup: Lookup) -> Option<String> {
-        let label = lookup.label.filter(|_| !lookup.breaks.is_empty())?;
+    /// Writes a lookup block, which closes at `close`: its keyword and name, and with `script` or
+    /// `language` statements in it one block for each part between them that has rules.
+    fn finish_lookup(&mut self, file: &mut File<'_>, lookup: Lookup, close: usize) -> Closed {
+        let Lookup { header, open, parts, breaks } = lookup;
+        let Some(label) = header.get(1).copied() else { return Closed::Keep };
         let own = word(file.text, label).trim_start_matches('\\').to_string();
-        let last = lookup.parts.len().saturating_sub(1);
+        let extension = header.get(2).copied().filter(|t| word(file.text, *t) == "useExtension");
+        // fea-rs hands what it notes of a block without rules to the next lookup.
+        if extension.is_some() && parts.contains(&true) {
+            self.out.extensions.insert(own.clone());
+        }
+        let last = parts.len().saturating_sub(1);
         // A rule that applies the lookup by its name gets its last rules.
-        let named = lookup.parts.iter().rposition(|rules| *rules).unwrap_or(last);
-        let size = own.len().saturating_add(PART.len()).saturating_add(32);
-        if !self.takes(file, label.start..label.end, size.saturating_mul(lookup.breaks.len())) {
-            return None;
+        let named = parts.iter().rposition(|rules| *rules).unwrap_or(last);
+        let size = own.len().saturating_mul(2).saturating_add(STATEMENT_BYTES.saturating_mul(2));
+        if !self.takes(file.path, label.start..label.end, size.saturating_mul(breaks.len())) {
+            return Closed::Keep;
         }
         let own_text = if own == "mark" { format!("\\{own}") } else { own.clone() };
-        let names: Vec<String> =
-            (0..lookup.parts.len()).map(|i| if i == named { own_text.clone() } else { self.part(&own, lookup.extension) }).collect();
-        let name = |i: usize| names.get(i).map_or("", String::as_str);
-        if named != 0 {
-            file.edit(label.start..label.end, name(0));
+        let names: Vec<Option<String>> = parts
+            .iter()
+            .enumerate()
+            .map(|(i, rules)| if i == named { Some(own_text.clone()) } else { rules.then(|| self.part(&own, extension.is_some())) })
+            .collect();
+        let name = |i: usize| names.get(i).and_then(|name| name.as_deref());
+        match name(0) {
+            Some(first) => {
+                if named != 0 {
+                    file.edit(label.start..label.end, first);
+                } else {
+                    escape(file, label);
+                }
+                if let Some(keyword) = extension {
+                    file.edit(keyword.start..keyword.end, "");
+                }
+            }
+            None => {
+                header.iter().for_each(|t| file.edit(t.start..t.end, ""));
+                file.edit(open..open.saturating_add(1), "");
+            }
         }
-        for (i, Break { span, before, after }) in lookup.breaks.into_iter().enumerate() {
-            let ends = format!("}} {}; {before}", name(i));
-            let begins = format!("{after} lookup {} {{", name(i.saturating_add(1)));
-            file.edits.push(Edit { range: span.start..span.start, with: ends, first: true });
-            file.edits.push(Edit { range: span.end..span.end, with: begins, first: true });
+        for (i, (number, span)) in breaks.into_iter().enumerate() {
+            if let Some(name) = name(i) {
+                file.beside(span.start, format!("}} {name}; "), Beside::EndsPart, number);
+            }
+            if let Some(name) = name(i.saturating_add(1)) {
+                file.beside(span.end, format!(" lookup {name} {{"), Beside::BeginsPart, number);
+            }
         }
-        (named != last).then(|| name(last).to_string())
+        match name(last) {
+            _ if named == last => Closed::Keep,
+            Some(name) => Closed::Rename(name.to_string()),
+            None => {
+                file.edit(close..close.saturating_add(1), "");
+                Closed::Remove
+            }
+        }
     }
 
     /// A new name for a part of the lookup block `own`.
@@ -711,14 +1123,14 @@ impl Pass<'_> {
 
     // ---- Substitutions ----
 
-    fn substitution(&mut self, file: &mut File<'_>, tokens: &[Tok], end: usize) {
+    fn substitution(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
         let text = file.text;
         let at = |keyword: &str| tokens.iter().position(|t| word(text, *t) == keyword);
         let marked = tokens.iter().any(|t| t.is(b'\''));
         let reverse = tokens.first().is_some_and(|t| matches!(word(text, *t), "rsub" | "reversesub"));
         let by = at("by");
         if reverse || !marked {
-            file.inline.clear();
+            file.end_in_line();
         }
         if reverse && !marked {
             // fea-rs asks for the mark where the rule has no context.
@@ -727,12 +1139,23 @@ impl Pass<'_> {
                 file.edit(last.end..last.end, "'");
             }
         }
-        if marked && !reverse {
-            if let Some(from) = at("from") {
+        if marked && !reverse && at("lookup").is_none() {
+            let from = at("from");
+            let made = by.and_then(|by| tokens.get(by.saturating_add(1)..));
+            let several = tokens.iter().filter(|t| t.is(b'\'')).count() == 1
+                && made.is_some_and(|made| matches!(made, [one] if word(text, *one) == "NULL") || items(made).is_some_and(|items| items.len() > 1));
+            if from.is_some() || several {
+                // Both are one-to-many substitutions for fea-rs, but not of one lookup.
+                if file.alternates.is_some_and(|known| known != from.is_some()) {
+                    self.begin_lookups(file, tokens);
+                }
+                file.alternates = Some(from.is_some());
+            }
+            if let Some(from) = from {
                 return self.alternates(file, tokens, from);
             }
-            if let Some(by) = by.filter(|_| at("lookup").is_none())
-                && self.separate(file, tokens, by, end)
+            if let Some(by) = by
+                && self.in_line(file, tokens, by)
             {
                 return;
             }
@@ -740,6 +1163,23 @@ impl Pass<'_> {
         if let Some(by) = by {
             self.single_replacement(file, tokens, by);
         }
+    }
+
+    /// The glyph's name as code.
+    fn name(&self, glyph: u16) -> &str {
+        self.order.names().get(usize::from(glyph)).map_or("", String::as_str)
+    }
+
+    /// `glyphs` as code, when it fits.
+    fn names(&mut self, path: &str, span: Range<usize>, glyphs: &[u16]) -> Option<String> {
+        // Each with the `\` and the spaces around it.
+        let size = glyphs.iter().fold(0usize, |n, glyph| n.saturating_add(self.name(*glyph).len()).saturating_add(3));
+        if !self.takes(path, span, size) {
+            return None;
+        }
+        let mut out = String::with_capacity(size);
+        glyphs.iter().for_each(|glyph| out.push_str(&written(self.name(*glyph))));
+        Some(out)
     }
 
     /// `by [b]` as `by b`, for fea-rs replaces a glyph by a glyph only.
@@ -750,131 +1190,147 @@ impl Pass<'_> {
         if !one || !(first.is(b'[') || word(file.text, *first).starts_with('@')) {
             return;
         }
-        if let Some([glyph]) = self.members(file.text, replacement).as_deref() {
-            file.edit(first.start..last.end, format!(" {} ", name_text(glyph)));
+        let span = first.start..last.end;
+        if let Some([glyph]) = self.members(file.text, replacement).as_deref()
+            && let Some(name) = self.names(file.path, span.clone(), &[*glyph])
+        {
+            file.edit(span, name);
         }
     }
 
-    /// An in-line alternate substitution as a one-to-many one.
+    /// An in-line alternate substitution, of one glyph as feaLib has it, as a one-to-many one.
     fn alternates(&mut self, file: &mut File<'_>, tokens: &[Tok], from: usize) {
         let (Some(keyword), Some(set)) = (tokens.get(from), tokens.get(from.saturating_add(1)..)) else { return };
-        let (Some(first), Some(last), Some(notdef)) = (set.first(), set.last(), self.order.names().first()) else { return };
+        let (Some(first), Some(last)) = (set.first(), set.last()) else { return };
+        let target = tokens.iter().position(|t| t.is(b'\'')).and_then(|mark| tokens.get(mark.checked_sub(1)?));
+        if !target.is_some_and(|t| t.kind == Kind::Word && !word(file.text, *t).starts_with('@')) {
+            return;
+        }
         let Some(glyphs) = self.members(file.text, set).filter(|glyphs| !glyphs.is_empty()) else { return };
-        let notdef = name_text(notdef);
-        let with = format!("{notdef} {notdef} {}", joined(&glyphs));
-        if self.takes(file, keyword.start..last.end, with.len()) {
+        let mut written = vec![0, 0];
+        written.extend(glyphs);
+        if let Some(names) = self.names(file.path, keyword.start..last.end, &written) {
             file.edit(keyword.start..keyword.end, "by");
-            file.edit(first.start..last.end, with);
+            file.edit(first.start..last.end, names);
             self.out.alternates = true;
         }
     }
 
-    /// Writes a contextual rule with an in-line substitution as a rule for each glyph or ligature it
-    /// substitutes when one of them becomes something else in an earlier rule of the lookup: fea-rs
-    /// then puts them into several lookups and applies the last only. Whether it did.
-    fn separate(&mut self, file: &mut File<'_>, tokens: &[Tok], by: usize, end: usize) -> bool {
-        let Some((kind, substitutions)) = self.inline_substitutions(file.text, tokens, by) else { return false };
-        let differs = |(target, result): &(String, String)| {
-            file.inline.get(&(kind, target.clone())).is_some_and(|known| known.iter().any(|other| other != result))
-        };
-        let separate = substitutions.len() > 1 && substitutions.iter().any(differs);
-        for (target, result) in &substitutions {
-            file.inline.entry((kind, target.clone())).or_default().insert(result.clone());
+    /// Sees to it that fea-rs puts the in-line substitution of a contextual rule into one lookup:
+    /// where an earlier rule makes something else of one of its glyphs or ligatures, it would take
+    /// a lookup that does not fit, or several. Whether the replacement is written.
+    fn in_line(&mut self, file: &mut File<'_>, tokens: &[Tok], by: usize) -> bool {
+        let Some((kind, made, result)) = self.substituted(file.text, tokens, by) else { return false };
+        let differs = |(from, to): &(u64, u64)| file.in_line.get(from).is_some_and(|known| *known != Some(*to));
+        let clashes = made.len() > 1 && made.iter().any(differs);
+        if clashes && kind != InLine::Single {
+            let alternates = file.alternates;
+            self.begin_lookups(file, tokens);
+            file.alternates = alternates;
         }
-        if !separate {
-            return false;
+        let count = made.len();
+        for (from, to) in made {
+            let known = file.in_line.entry(from).or_insert(Some(to));
+            if *known != Some(to) {
+                *known = None;
+            }
         }
-        let marks = |t: &Tok| t.is(b'\'');
-        let first_mark = tokens.iter().position(marks).unwrap_or(0);
-        // The first marked glyph or class begins at the last bracket before its mark, or is one word.
-        let begins = match tokens.get(first_mark.saturating_sub(1)) {
-            Some(t) if t.is(b']') => tokens.get(..first_mark).and_then(|before| before.iter().rposition(|t| t.is(b'['))),
-            _ => first_mark.checked_sub(1),
-        };
-        let (Some(keyword), Some(begins), Some(last_mark), Some(by)) =
-            (tokens.first(), begins.and_then(|i| tokens.get(i)), tokens.iter().rfind(|t| marks(*t)), tokens.get(by))
-        else {
-            return false;
-        };
-        let text = file.text;
-        let before = text.get(keyword.end..begins.start).unwrap_or_default();
-        let after = text.get(last_mark.end..by.start).unwrap_or_default();
-        let context = before.len().saturating_add(after.len()).saturating_add(16);
-        let size = substitutions
-            .iter()
-            .fold(0usize, |n, (t, r)| n.saturating_add(context).saturating_add(t.len().saturating_mul(2)).saturating_add(r.len()));
-        let span = keyword.start..end;
-        if !self.takes(file, span.clone(), size) {
-            return true;
+        // Of two classes fea-rs looks at every pair.
+        let (true, InLine::Single, Some(glyph)) = (clashes, kind, result) else { return false };
+        let (Some(first), Some(last)) = (tokens.get(by.saturating_add(1)), tokens.last()) else { return false };
+        let span = first.start..last.end;
+        if let Some(names) = self.names(file.path, span.clone(), &vec![glyph; count]) {
+            file.edit(span, format!("[{names}]"));
         }
-        let rules = substitutions.iter().map(|(target, result)| {
-            let input = target.split(' ').map(|glyph| format!("{glyph}'")).collect::<Vec<_>>().join(" ");
-            format!("sub{before}{input}{after}by {result};")
-        });
-        let rules = rules.collect::<Vec<_>>().join(" ");
-        file.edit(span, rules);
         true
     }
 
-    /// What the in-line substitution of a contextual rule makes of each glyph, or of each sequence
-    /// of glyphs for a ligature; `None` when it cannot be told, or is more than fea-rs is given.
-    fn inline_substitutions(&mut self, text: &str, tokens: &[Tok], by: usize) -> Option<(Inline, Vec<(String, String)>)> {
-        let sequence = tokens.get(1..by)?;
-        let output = tokens.get(by.saturating_add(1)..)?;
-        let mut targets: Vec<Vec<String>> = Vec::new();
-        let sequence_items = items(sequence)?;
-        let (from, to) = (sequence_items.iter().position(|i| i.marked)?, sequence_items.iter().rposition(|i| i.marked)?);
-        for item in sequence_items.get(from..=to)? {
-            // fea-rs refuses an unmarked glyph between marked ones.
-            let glyphs = item.marked.then(|| sequence.get(item.tokens.clone())).flatten()?;
-            targets.push(self.members(text, glyphs)?);
+    /// Makes fea-rs begin new in-line lookups with this rule.
+    fn begin_lookups(&mut self, file: &mut File<'_>, rule: &[Tok]) {
+        const BREAK: &str = "subtable; ";
+        file.end_in_line();
+        if let Some(first) = rule.first()
+            && self.takes(file.path, first.start..first.end, BREAK.len())
+        {
+            file.edit(first.start..first.start, BREAK);
         }
-        let mut results: Vec<Vec<String>> = Vec::new();
-        for item in items(output)? {
-            results.push(self.members(text, output.get(item.tokens)?)?);
-        }
-        let sequences = targets.iter().fold(1usize, |n, glyphs| n.saturating_mul(glyphs.len()));
-        if sequences > self.limits.rule_sequences || targets.len() > self.limits.ligature_components {
+    }
+
+    /// The glyphs of each marked glyph or class of `sequence`; `None` when they cannot be told, or
+    /// stand for more sequences than `check.rs` lets a rule have.
+    fn targets(&mut self, text: &str, sequence: &[Tok]) -> Option<Vec<Vec<u16>>> {
+        let items = items(sequence)?;
+        let (from, to) = (items.iter().position(|i| i.marked)?, items.iter().rposition(|i| i.marked)?);
+        let marked = items.get(from..=to)?;
+        // fea-rs refuses an unmarked glyph between marked ones.
+        if marked.len() > self.limits.ligature_components || !marked.iter().all(|i| i.marked) {
             return None;
         }
-        self.sequences = self.sequences.checked_sub(sequences)?;
-        match (targets.as_slice(), results.as_slice()) {
-            ([], _) | (_, []) => None,
-            ([glyphs], results) => {
-                if !results.iter().all(|r| r.len() == 1 || r.len() == glyphs.len()) {
-                    return None;
-                }
-                let kind = match results {
-                    [one] if one.iter().all(|name| name != "NULL") => Inline::Single,
-                    _ => Inline::Multiple,
-                };
-                let result = |i: usize| joined(results.iter().filter_map(|r| r.get(i).or(r.first())));
-                Some((kind, glyphs.iter().enumerate().map(|(i, glyph)| (name_text(glyph), result(i))).collect()))
-            }
-            (glyphs, [result]) if result.len() == 1 => {
-                let mut ligatures = vec![String::new()];
-                for class in glyphs {
-                    let longer = ligatures.iter().flat_map(|l| class.iter().map(move |glyph| format!("{l} {}", name_text(glyph))));
-                    ligatures = longer.collect();
-                }
-                let result = joined(result);
-                Some((Inline::Ligature, ligatures.into_iter().map(|l| (l.trim_start().to_string(), result.clone())).collect()))
-            }
-            _ => None,
+        let mut targets: Vec<Vec<u16>> = Vec::new();
+        for item in marked {
+            targets.push(self.members(text, sequence.get(item.tokens.clone())?)?);
         }
+        let sequences = targets.iter().fold(1usize, |n, glyphs| n.saturating_mul(glyphs.len()));
+        self.sequences = self.sequences.checked_sub(sequences).filter(|_| sequences <= self.limits.rule_sequences)?;
+        Some(targets)
+    }
+
+    /// What the in-line substitution of a contextual rule makes of each glyph, or of each sequence of
+    /// glyphs for a ligature, both as hashes, and the one glyph it makes of all of them.
+    #[allow(clippy::type_complexity)]
+    fn substituted(&mut self, text: &str, tokens: &[Tok], by: usize) -> Option<(InLine, Vec<(u64, u64)>, Option<u16>)> {
+        let output = tokens.get(by.saturating_add(1)..)?;
+        let targets = self.targets(text, tokens.get(1..by)?)?;
+        let mut results: Vec<Vec<u16>> = Vec::new();
+        let null = matches!(output, [one] if word(text, *one) == "NULL");
+        for item in items(output)?.into_iter().filter(|_| !null) {
+            results.push(self.members(text, output.get(item.tokens)?)?);
+        }
+        let one = match results.as_slice() {
+            [result] if result.len() == 1 => result.first().copied(),
+            _ => None,
+        };
+        if let [glyphs] = targets.as_slice() {
+            if !results.iter().all(|r| r.len() == 1 || r.len() == glyphs.len()) {
+                return None;
+            }
+            let kind = if results.len() == 1 { InLine::Single } else { InLine::Multiple };
+            // A replacement too long to be read again for each glyph never equals another rule's.
+            let short = results.len().saturating_mul(glyphs.len()) <= self.limits.rule_sequences;
+            let replacement = |i: usize| results.iter().map(|r| r.get(i).or(r.first()).copied()).collect::<Vec<_>>();
+            let result = |i: usize| if short { hash((kind, replacement(i))) } else { hash((kind, by, tokens.first().map(|t| t.start), i)) };
+            let made = glyphs.iter().enumerate().map(|(i, glyph)| (hash((kind, [*glyph].as_slice())), result(i)));
+            return Some((kind, made.collect(), one));
+        }
+        let result = hash((InLine::Ligature, one?));
+        let count = targets.iter().fold(1usize, |n, glyphs| n.saturating_mul(glyphs.len()));
+        let mut made = Vec::with_capacity(count);
+        let mut sequence: Vec<u16> = Vec::with_capacity(targets.len());
+        for n in 0..count {
+            sequence.clear();
+            let mut rest = n;
+            for glyphs in &targets {
+                sequence.push(*glyphs.get(rest.checked_rem(glyphs.len())?)?);
+                rest = rest.checked_div(glyphs.len())?;
+            }
+            made.push((hash((InLine::Ligature, sequence.as_slice())), result));
+        }
+        Some((InLine::Ligature, made, one))
     }
 
     // ---- Glyph classes ----
 
     /// The glyphs a glyph, class or class name stands for, in order; `None` when it cannot be told
-    /// (a predicate, a class defined twice or not at all).
-    fn members(&mut self, text: &str, tokens: &[Tok]) -> Option<Vec<String>> {
+    /// (a predicate, a glyph the font lacks, a class defined twice or not at all).
+    fn members(&mut self, text: &str, tokens: &[Tok]) -> Option<Vec<u16>> {
         let mut out = Vec::new();
         self.collect(text, tokens, 0, &mut out)?;
         Some(out)
     }
 
-    fn collect(&mut self, text: &str, tokens: &[Tok], depth: usize, out: &mut Vec<String>) -> Option<()> {
+    fn collect(&mut self, text: &str, tokens: &[Tok], depth: usize, out: &mut Vec<u16>) -> Option<()> {
+        let order = self.order;
+        let id = |name: &str| order.id(name).map(|id| id.to_u16());
         let mut at = 0usize;
         while let Some(tok) = tokens.get(at).copied() {
             at = at.saturating_add(1);
@@ -885,40 +1341,43 @@ impl Pass<'_> {
             if name.starts_with('@') {
                 let class = self.class(name, depth)?;
                 self.members = self.members.checked_sub(class.len())?;
-                out.extend(class.iter().cloned());
+                out.extend(class.iter());
                 continue;
             }
             let bare = name.strip_prefix('\\').unwrap_or(name);
-            let cid = bare.len() < name.len() && bare.starts_with(|c: char| c.is_ascii_digit());
-            if bare.is_empty() || bare.starts_with(['-', '$']) || cid {
-                return None;
-            }
             let next = |i: usize| tokens.get(i).map_or("", |t| word(text, *t));
-            let range = match next(at) {
+            let ends = match next(at) {
                 "-" => {
-                    let range = expand(bare, next(at.saturating_add(1)).trim_start_matches('\\'));
                     at = at.saturating_add(2);
-                    range?
+                    Some((bare, next(at.saturating_sub(1)).trim_start_matches('\\')))
                 }
-                to if to.len() > 1 && to.starts_with('-') && !self.order.has_name(to) => {
+                to if to.len() > 1 && to.starts_with('-') && !order.has_name(to) => {
                     at = at.saturating_add(1);
-                    expand(bare, to.trim_start_matches('-'))?
+                    Some((bare, to.trim_start_matches('-')))
                 }
-                _ if bare.contains('-') && !self.order.has_name(bare) => split_range(self.order, bare)?,
-                _ => {
-                    self.members = self.members.checked_sub(1)?;
-                    out.push(bare.to_string());
-                    continue;
+                _ if id(bare).is_none() => {
+                    // A range between two glyphs of the font, or one it cannot be told from.
+                    let mut splits = bare.match_indices('-').filter_map(|(i, _)| Some((bare.get(..i)?, bare.get(i.saturating_add(1)..)?)));
+                    Some(splits.find(|(from, to)| order.has_name(from) && order.has_name(to))?)
                 }
+                _ => None,
             };
-            self.members = self.members.checked_sub(range.names.len())?;
-            out.extend(range.names);
+            let Some((from, to)) = ends else {
+                self.members = self.members.checked_sub(1)?;
+                out.push(id(bare)?);
+                continue;
+            };
+            let range = glyph_range(from, to)?;
+            self.members = self.members.checked_sub(range.len())?;
+            for name in range {
+                out.push(id(&name)?);
+            }
         }
         Some(())
     }
 
     /// The glyphs of the class `name`, which the code defines once.
-    fn class(&mut self, name: &str, depth: usize) -> Option<Rc<Vec<String>>> {
+    fn class(&mut self, name: &str, depth: usize) -> Option<Rc<Vec<u16>>> {
         if let Some(known) = self.classes.get(name) {
             return known.clone();
         }
@@ -927,10 +1386,10 @@ impl Pass<'_> {
         }
         let (files, survey) = (self.files, self.survey);
         let (path, value) = survey.classes.get(name)?.as_ref()?;
-        let text = files.get(path)?;
+        let text = files.get(*path)?;
         let mut tokens = Vec::new();
         let mut pos = value.start;
-        while let Some(tok) = next_token(text.as_bytes(), pos).filter(|t| t.end <= value.end) {
+        while let Some(tok) = next_token(text.as_bytes(), pos).filter(|t| t.end <= value.end && tokens.len() < MAX_STATEMENT_TOKENS) {
             pos = tok.end.max(pos.saturating_add(1));
             tokens.push(tok);
         }
@@ -941,11 +1400,25 @@ impl Pass<'_> {
     }
 }
 
-/// Notes that the part of the lookup block being read has a rule.
-fn note_rule(file: &mut File<'_>) {
-    if let Some(Block::Lookup(lookup)) = file.blocks.last_mut()
-        && let Some(rules) = lookup.parts.last_mut()
-    {
-        *rules = true;
+/// Writes the lookup name `label` so that fea-rs does not take it for the keyword.
+fn escape(file: &mut File<'_>, label: Tok) {
+    if word(file.text, label) == "mark" {
+        file.edit(label.start..label.start, "\\");
     }
+}
+
+/// Counts a `script` or `language` statement, which ends the part of the lookup block it is in. Its
+/// number.
+fn system_statement(file: &mut File<'_>, span: Range<usize>) -> usize {
+    file.end_in_line();
+    if let Some(feature) = &mut file.feature {
+        feature.run = None;
+    }
+    let number = file.systems;
+    file.systems = number.saturating_add(1);
+    if let [Block::Feature, Block::Lookup(lookup)] = file.blocks.as_mut_slice() {
+        lookup.breaks.push((number, span));
+        lookup.parts.push(false);
+    }
+    number
 }
