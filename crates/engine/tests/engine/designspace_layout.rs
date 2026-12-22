@@ -96,11 +96,11 @@ fn master_dir_takes_a_layer_source_with_its_ufo() {
     run(&mut open_font(font), "file.saveAs", json!({ "path": path }));
 
     let text = std::fs::read_to_string(&path).unwrap();
-    let end = "</source>";
-    let from = text.find("<source filename=\"Duo-Regular.ufo\" name=\"m01 {550}\"").unwrap_or_else(|| panic!("{text}"));
-    let to = from + text[from..].find(end).unwrap() + end.len();
-    let source = text[from..to].replace("\"Duo-Regular.ufo\" name=\"m01 {550}\"", "\"./Duo-Regular.ufo\" name=\"mid\"");
-    let text = format!("{}{}", &text[..from], &text[to..]).replacen("<sources>", &format!("<sources>\n    {source}"), 1);
+    let tag = "<source filename=\"Duo-Regular.ufo\" name=\"m01 {550}\"";
+    let (before, rest) = text.split_once(tag).unwrap_or_else(|| panic!("{text}"));
+    let (inside, after) = rest.split_once("</source>").unwrap();
+    let first = format!("<sources>\n    <source filename=\"./Duo-Regular.ufo\" name=\"mid\"{inside}</source>");
+    let text = format!("{before}{after}").replacen("<sources>", &first, 1);
     std::fs::write(&path, text).unwrap();
 
     let mut s = Session::new();
