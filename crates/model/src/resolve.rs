@@ -88,7 +88,7 @@ pub struct Resolved {
     /// place.
     pub properties: Properties,
     /// The font's enabled parameters, with the master's and then the instance's of the same name
-    /// in their place, each under its catalogue name ([`crate::param_names`]).
+    /// in their place, each under the name [`param_names::canonical_params`] gives it.
     pub params: Params,
     /// Some layer of the font has a vertical width or origin of its own.
     pub vertical_layers: bool,

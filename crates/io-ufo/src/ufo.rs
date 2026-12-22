@@ -1250,7 +1250,9 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
         extra: Arc::default(),
     };
     let mut warnings = r.warnings;
+    warnings.extend(crate::shapedata::read(&mut font));
     glyphkeys::read(&mut font, &master_id);
+    warnings.extend(crate::shapedata::read_images(&mut font));
     libkeys::read(&mut font, false, &master_id);
     warnings.extend(glyphkeys::read_warnings(&font));
     warnings.extend(crate::colorkeys::read(&mut font));
@@ -2028,8 +2030,15 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 format,
                 names: Some(&placed_in),
             });
-            let shaped: Cow<'_, Layer> = if keys.paths_first || keys.zero_width || !keys.anchor_ids.is_empty() {
+            let shown = crate::shapedata::shown_image(layer, format);
+            let ids = !keys.anchor_ids.is_empty() || !keys.shape_ids.is_empty();
+            let shaped: Cow<'_, Layer> = if keys.paths_first || keys.zero_width || ids || shown.is_some() {
                 let mut l = Layer::clone(layer);
+                if let Some(image) = shown {
+                    l.info.image = Some(image.clone());
+                }
+                // Before the shapes move: the identifiers go by their places.
+                crate::shapedata::identify(&mut l, &keys.shape_ids);
                 if keys.paths_first {
                     let (paths, components): (Vec<glyphcraft_model::Shape>, Vec<glyphcraft_model::Shape>) =
                         l.shapes.into_iter().partition(|s| !matches!(s, glyphcraft_model::Shape::Component(_)));
@@ -2634,8 +2643,8 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
         }
         files_prefix(font, files, master)
     };
-    let not_in_images = |i: &Option<Image>, prefix: Option<&str>| {
-        i.as_ref().and_then(|i| i.path.as_deref()).is_some_and(|p| {
+    let not_in_images = |i: Option<&Image>, prefix: Option<&str>| {
+        i.and_then(|i| i.path.as_deref()).is_some_and(|p| {
             let png = std::path::Path::new(p).extension().is_some_and(|e| e.eq_ignore_ascii_case("png"));
             !png || prefix.is_none_or(|prefix| !font.files.0.contains_key(&format!("{prefix}images/{p}")))
         })
@@ -2650,11 +2659,17 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
         }
         let i = &*l.info;
         let prefix = ufo_prefix(&l.master);
+        let among = l.shapes.iter().chain(i.background.iter().flat_map(|b| b.shapes.iter())).filter_map(|s| match s {
+            glyphcraft_model::Shape::Image(image) => Some(&**image),
+            _ => None,
+        });
         let has = [
             l.is_master_layer() && i.attrs.full_color,
             unfiled(&i.image) || bg(i, &|b| unfiled(&b.image)),
             ufo2 && (!i.guides.is_empty() || i.image.is_some() || bg(i, &|b| !b.guides.is_empty() || b.image.is_some())),
-            not_in_images(&i.image, prefix.as_deref()) || bg(i, &|b| not_in_images(&b.image, prefix.as_deref())),
+            not_in_images(i.image.as_ref(), prefix.as_deref())
+                || bg(i, &|b| not_in_images(b.image.as_ref(), prefix.as_deref()))
+                || among.into_iter().any(|image| not_in_images(Some(image), prefix.as_deref())),
         ];
         for ((_, n), on) in counts.iter_mut().zip(has) {
             *n += usize::from(on);
@@ -2714,31 +2729,39 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
         // which keeps the fills only; any attribute is counted there.
         let split = crate::colorglyphs::expands(l) || (l.is_master_layer() && l.info.attrs.full_color);
         counts[11] += usize::from(!ufo2 && identifiers_lost(l));
+        // Whether the object libs ([`crate::shapedata`]) hold this layer's data.
+        let libs = !ufo2 && l.info.user_data.get(shapekeys::OBJECT_LIBS).is_none_or(|v| v.as_dict().is_some());
         let shapes = l.shapes.iter().map(|s| (s, false)).chain(background.into_iter().flat_map(|b| b.shapes.iter().map(|s| (s, true))));
         for (s, in_background) in shapes {
+            let kept = libs && !(split && !in_background);
             match s {
                 Shape::Path(p) => {
                     let any = p.info.locked || !p.info.attrs.is_empty();
-                    counts[0] += usize::from(if split && !in_background { any } else { crate::pathkeys::lost(p) });
-                    counts[1] += p.nodes.iter().filter(|n| n.locked || !n.orientation.is_left()).count();
-                    counts[2] += p.nodes.iter().filter(|n| n.tangent).count();
-                    counts[3] += usize::from(!p.closed && p.nodes.first().is_some_and(|n| n.smooth));
-                    counts[10] += usize::from(p.extra.get(Family::Native, CONTOUR_NAME).is_some());
+                    let lost = crate::pathkeys::lost(p) && !(kept && crate::shapedata::keeps_attrs(&p.info.attrs));
+                    counts[0] += usize::from(if split && !in_background { any } else { lost });
+                    if !kept {
+                        counts[1] += p.nodes.iter().filter(|n| n.locked || !n.orientation.is_left()).count();
+                        counts[2] += p.nodes.iter().filter(|n| n.tangent).count();
+                        counts[3] += usize::from(!p.closed && p.nodes.first().is_some_and(|n| n.smooth));
+                        counts[10] += usize::from(p.extra.get(Family::Native, CONTOUR_NAME).is_some());
+                    }
                     counts[9] += usize::from(ufo2 && (p.info.identifier.is_some() || p.nodes.iter().any(|n| n.info.identifier.is_some())));
                 }
                 Shape::Component(c) => {
                     let i = &*c.info;
                     let placed = i.alignment != glyphcraft_model::Alignment::Default || i.anchor.is_some() || i.locked || !i.smart_values.is_empty();
-                    counts[4] += usize::from(in_background && placed);
-                    counts[5] += usize::from(i.master_id.is_some() || !i.orientation.is_left() || !i.attrs.is_empty() || !i.user_data.is_empty());
+                    let data = i.master_id.is_some() || !i.orientation.is_left() || !i.attrs.is_empty() || !i.user_data.is_empty();
+                    counts[4] += usize::from(!kept && in_background && placed);
+                    counts[5] += usize::from(data && !(kept && crate::shapedata::keeps_attrs(&i.attrs)));
                     counts[9] += usize::from(ufo2 && i.identifier.is_some());
                 }
-                Shape::Image(_) => counts[8] += 1,
+                // Their lib key needs no identifiers.
+                Shape::Image(_) => counts[8] += usize::from(split && !in_background),
                 Shape::Raw(_) => {}
             }
         }
         for a in l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter())) {
-            counts[6] += usize::from(a.info.locked || !a.info.orientation.is_left());
+            counts[6] += usize::from(!libs && (a.info.locked || !a.info.orientation.is_left()));
             counts[9] += usize::from(ufo2 && (a.info.identifier.is_some() || a.info.color.is_some()));
         }
         counts[7] += usize::from(shapekeys::anchor_data_lost(l, ufo2));
