@@ -268,19 +268,25 @@ the task, in order; when the server refuses some of them, the text says which.
 | URI | Contents (JSON) |
 |---|---|
 | `glyphcraft://document` | the open documents, as `inspect_document` returns them |
+| `glyphcraft://font/info` | the active font's Font Info (`font.info.get`) |
+| `glyphcraft://masters` | the masters in list order (`font.master.list`) |
+| `glyphcraft://instances` | the export entries in list order (`font.instance.list`) |
+| `glyphcraft://glyphs` | the glyphs in glyph order (`font.listGlyphs`) |
+| `glyphcraft://features` | the prefixes, classes and features in order (`font.features.list`) |
+| `glyphcraft://kerning/{master}` | the stored pairs of the master, named by its id or name (`kerning.listPairs`), at most 10,000; `truncated` is true when the master has more |
 | `glyphcraft://glyph/{name}` | the glyph's properties (`glyph.getInfo`) and, for each master (at most 64), its layer as `layer.inspect` returns it |
 | `glyphcraft://command/{id}` | the command's catalogue entry: label, menu, shortcut, parameters, `query` |
 | `glyphcraft://parameter/{name}` | the custom parameter's catalogue entry (name or another spelling, any case) |
 | `glyphcraft://feature/{tag}` | the feature's code, notes and labels (`font.features.get`) |
 
-`resources/list` lists `glyphcraft://document`; the others are templates in
+`resources/list` lists the six fixed resources; the others are templates in
 `resources/templates/list`. Names in URIs are percent-encoded. A resource that does not exist,
 or that the server's rules refuse, is error `-32002`.
 
 ### Subscriptions
 
-`resources/subscribe {uri}` asks to hear of changes of `glyphcraft://document` or of a glyph; the
-other resources cannot be subscribed to. The resource must be readable. `resources/unsubscribe
+`resources/subscribe {uri}` asks to hear of changes of a resource. Every resource can be subscribed
+to except `command/…` and `parameter/…`, which do not change. The resource must be readable. `resources/unsubscribe
 {uri}` ends it. A client has at most 64 subscriptions.
 
 `notifications/resources/updated {uri}` says that the resource reads differently than before. It
@@ -293,7 +299,7 @@ accepts a stream.
 ## Completion
 
 `completion/complete` completes the variables of the resource templates (glyph names, command
-ids, custom parameter names, feature tags) and the prompt arguments that name glyphs or masters.
+ids, custom parameter names, feature tags, master names) and the prompt arguments that name glyphs or masters.
 Matches start with the typed text, ignoring case, in font or catalogue order, at most 100. A value
 with spaces completes its last word. With no document open, or when the needed query is refused,
 the list is empty.
