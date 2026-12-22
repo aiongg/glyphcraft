@@ -108,7 +108,8 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled) {
     }
     let kerning_read = !d.font.kerning.is_empty() && !d.warnings.iter().any(|w| PARTIAL_KERNING.iter().any(|p| w.contains(p)));
     let not_written = |d: &mut Decompiled, e: FeaError| d.warnings.push(format!("the layout tables were not turned into feature code: {e}"));
-    let found = crate::anchors::read(font, names.len());
+    let mut found = crate::anchors::read(font, names.len());
+    found.limit_to_layers(d);
     let candidates = found.candidates();
     // Without feature code, the anchors are all the mark attachment the document keeps.
     let mut rebuilt = match rebuild(font, &names, kerning_read, false, &candidates) {
