@@ -41,6 +41,16 @@ fn without_a_stored_map_the_points_come_from_the_masters_and_a_new_one_goes_half
 }
 
 #[test]
+fn a_suggested_point_between_neighbouring_whole_numbers_can_be_added() {
+    let mut s = session();
+    run(&mut s, "axisMappings.addPoint", json!({"axis": "wght", "internal": 1, "external": 30}));
+    let next = run(&mut s, "axisMappings.suggestPoint", json!({"axis": "wght"}));
+    assert_eq!(next["internal"].as_f64(), Some(0.5), "between 0 and 1: {next}");
+    let added = run(&mut s, "axisMappings.addPoint", json!({"axis": "wght", "internal": next["internal"]}));
+    assert_eq!(pairs(&added["points"]), vec![(0.0, 0.0), (15.0, 0.5), (30.0, 1.0), (100.0, 100.0)]);
+}
+
+#[test]
 fn cross_axis_draft_cards_go_back_into_set_cross_axis_mappings() {
     let mut s = session();
     run(&mut s, "font.axes.add", json!({"name": "Width"}));

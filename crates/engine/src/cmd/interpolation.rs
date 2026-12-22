@@ -19,6 +19,7 @@ use glyphcraft_interp::instance::{InterpOptions, ModelKind, interpolate_layer};
 use glyphcraft_interp::mapping::{self, MappingEdit};
 use glyphcraft_interp::params::{self as iparams, AXIS_MAPPINGS};
 use glyphcraft_interp::{GlyphSources, InterpError, MAX_INSTANCES, Mismatch};
+use glyphcraft_model::plist::{Dict, Value as PValue};
 use glyphcraft_model::{Font, Layer};
 use serde_json::{Map, Value, json};
 
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Designspace",
             [],
             None,
-            "{variableFontSetting?: id|name|index} the designspace of the font, or of one variable font setting (its disabled masters left out) → {setting: {index, name}|null, axes: [{tag, name, hidden, internal: {minimum, default, maximum}, external: {minimum, default, maximum}, mapping: [{external, internal}]}], origin: {id, name}|null, masters: [{id, name, index, location, external}], virtualMasters: [{name, location}], instances: [{index, name, exports, location, external, placement: \"inside\"|\"extrapolated\"}], settings: [{index, name}], intermediateLayers: [glyph], alternateLayers: [glyph], warnings: [string], problems: [{code, message, masters: [id], instances: [index], axis: tag|null, glyph: name|null, layers: [id]}]}. `problems` are the whole font's, whatever the setting: shared locations, axes without a range, an origin a variable font cannot start from, masters every setting leaves out, extrapolated instances, instances exported twice under one name and location, intermediate layers outside the axes or where another source of the glyph is, alternate layer sets without a layer under some master; `glyph` and `layers` name those of a problem with layers",
+            "{variableFontSetting?: id|name|index} the designspace of the font, or of one variable font setting (its disabled masters left out) → {setting: {index, name}|null, axes: [{tag, name, hidden, internal: {minimum, default, maximum}, external: {minimum, default, maximum}, mapping: [{external, internal}]}], origin: {id, name}|null, masters: [{id, name, index, location, external}], virtualMasters: [{name, location}], subSpaces: [{values: {tag: number}, masters: [id]}] (each combination of the discrete axes' values; empty without discrete axes), instances: [{index, name, exports, location, external, placement: \"inside\"|\"extrapolated\"}], settings: [{index, name, axisSubset?: {tag: {minimum, default, maximum}} (its external axis ranges)}], intermediateLayers: [glyph], alternateLayers: [glyph], warnings: [string], problems: [{code, message, masters: [id], instances: [index], axis: tag|null, glyph: name|null, layers: [id]}]}. `problems` are the whole font's, whatever the setting: shared locations, axes without a range, an origin a variable font cannot start from, masters every setting leaves out, extrapolated instances, instances exported twice under one name and location, intermediate layers outside the axes or where another source of the glyph is, alternate layer sets without a layer under some master; `glyph` and `layers` name those of a problem with layers",
             has_doc,
             describe_designspace
         ),
@@ -108,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Suggest Mapping Point",
             [],
             None,
-            "{axis: tag, variableFontSetting?: id|name|index, selected?: index (default 0)} where a new point of the axis's mapping goes: halfway on the internal axis, rounded, between the selected point and the next one (the one before it, for the last point), with the external value on the current mapping line, so `axisMappings.addPoint` with `internal` alone adds it without changing the mapping. With one point, one past it; with none, 0. An index past the last point is refused → {axis, internal, external: number | null}",
+            "{axis: tag, variableFontSetting?: id|name|index, selected?: index (default 0)} where a new point of the axis's mapping goes: halfway on the internal axis, rounded when a whole number lies between them, between the selected point and the next one (the one before it, for the last point), with the external value on the current mapping line, so `axisMappings.addPoint` with `internal` alone adds it without changing the mapping. With one point, one past it; with none, 0. An index past the last point is refused → {axis, internal, external: number | null}",
             has_doc,
             suggest_point
         ),
@@ -550,7 +551,9 @@ fn mapping_base(font: &Font, setting: Option<usize>) -> Cow<'_, Font> {
 }
 
 /// Writes axis `tag`'s new points into the font's Axis Mappings, or the setting's. A setting
-/// without its own parameter starts from the font's, so the other axes keep their mappings.
+/// without its own parameter starts from the font's, so the other axes keep their mappings. A
+/// setting whose last point goes keeps an empty parameter of its own while the font has one:
+/// without it the setting would take the font's mapping again.
 fn write_points(font: &mut Font, setting: Option<usize>, tag: &str, points: &[(f64, f64)]) -> std::result::Result<(), InterpError> {
     match setting {
         None => {
@@ -560,6 +563,7 @@ fn write_points(font: &mut Font, setting: Option<usize>, tag: &str, points: &[(f
         Some(i) => {
             let inherited = font.info.params.get(AXIS_MAPPINGS).cloned();
             let inst = Arc::make_mut(&mut font.instances).get_mut(i).ok_or(InterpError::UnknownInstance(i))?;
+            let font_has = inherited.is_some();
             let mut start = inst.params.clone();
             if start.get(AXIS_MAPPINGS).is_none()
                 && let Some(value) = inherited
@@ -567,6 +571,9 @@ fn write_points(font: &mut Font, setting: Option<usize>, tag: &str, points: &[(f
                 start.set(AXIS_MAPPINGS, value);
             }
             inst.params = iparams::set_axis_mappings(&start, tag, points)?;
+            if font_has && inst.params.get(AXIS_MAPPINGS).is_none() {
+                inst.params.set(AXIS_MAPPINGS, PValue::Dict(Dict::default()));
+            }
         }
     }
     Ok(())
@@ -699,8 +706,8 @@ fn list_points(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// Where a new point goes on the internal axis: halfway between the point at `selected` and the next one (the one
-/// before it, for the last point), rounded; one past a single point; 0 without points. `points` are
-/// `(external, internal)` in external order.
+/// before it, for the last point), rounded unless that lands on one of them; one past a single point; 0 without
+/// points. `points` are `(external, internal)` in external order.
 fn new_point_internal(points: &[(f64, f64)], selected: usize) -> f64 {
     let pair = match (points.get(selected), points.get(selected.saturating_add(1))) {
         (Some(a), Some(b)) => Some((a.1, b.1)),
@@ -708,7 +715,10 @@ fn new_point_internal(points: &[(f64, f64)], selected: usize) -> f64 {
         _ => None,
     };
     match pair {
-        Some((a, b)) => ((a + b) / 2.0).round(),
+        Some((a, b)) => {
+            let halfway = (a + b) / 2.0;
+            Some(halfway.round()).filter(|r| *r != a && *r != b).unwrap_or(halfway)
+        }
         None => points.first().map_or(0.0, |p| p.1 + 1.0),
     }
 }

@@ -804,9 +804,9 @@ fn entries(v: &PValue) -> Vec<String> {
     }
 }
 
-/// Reencode Glyphs (`name=hex`, or `name=` to clear), as glyphsLib applies it: a code point
-/// another glyph has as its first is taken from that glyph with all of its code points, and
-/// becomes the first of the named glyph's.
+/// Reencode Glyphs (`name=hex` or `name=hex,hex`, or `name=` to clear), as glyphsLib applies it: a
+/// code point another glyph has as its first is taken from that glyph with all of its code points,
+/// and the entry's code points come first among the named glyph's.
 fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<String>) {
     let mut cmap: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for g in made.glyphs.as_arcs().iter() {
@@ -829,26 +829,31 @@ fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<St
             }
             continue;
         }
-        let Some(code) = u32::from_str_radix(hex, 16).ok().filter(|c| char::from_u32(*c).is_some()) else {
+        let codes: Option<Vec<u32>> =
+            hex.split(',').map(|h| u32::from_str_radix(h.trim(), 16).ok().filter(|c| char::from_u32(*c).is_some())).collect();
+        let Some(codes) = codes else {
             warnings.push(format!("instance `{label}`: Reencode Glyphs entry `{entry}` has no code point; it was skipped"));
             continue;
         };
-        if let Some(previous) = cmap.get(&code)
-            && let Some(mut g) = made.glyphs.get_mut(previous)
-        {
-            g.unicodes.clear();
+        for code in &codes {
+            if let Some(previous) = cmap.get(code)
+                && let Some(mut g) = made.glyphs.get_mut(previous)
+            {
+                g.unicodes.clear();
+            }
         }
         if let Some(mut g) = made.glyphs.get_mut(name)
-            && g.unicodes.first() != Some(&code)
+            && !g.unicodes.starts_with(&codes)
         {
-            g.unicodes.retain(|u| *u != code);
-            g.unicodes.insert(0, code);
+            let kept: Vec<u32> = g.unicodes.iter().copied().filter(|u| !codes.contains(u)).collect();
+            g.unicodes = codes;
+            g.unicodes.extend(kept);
         }
     }
 }
 
-/// Remove Overlap, Round Coordinates (and the widths and kerning, as the instantiator rounds
-/// them) and Autohint PostScript, run on `font` as a document of a session of its own.
+/// Remove Overlap, Round Coordinates (and the widths, heights and kerning, as the instantiator
+/// rounds them) and Autohint PostScript, run on `font` as a document of a session of its own.
 fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>) -> Result<Font> {
     let mut font = font;
     if steps.round {
@@ -856,6 +861,12 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
             if let Some(mut g) = font.glyphs.get_mut_at(i) {
                 for l in g.layers.iter_mut() {
                     l.width = glyphcraft_compile::ot_round(l.width);
+                    if let Some(height) = l.info.vert_width {
+                        l.info.vert_width = Some(glyphcraft_compile::ot_round(height));
+                    }
+                    if let Some(origin) = l.info.vert_origin {
+                        l.info.vert_origin = Some(glyphcraft_compile::ot_round(origin));
+                    }
                 }
             }
         }
@@ -877,6 +888,10 @@ fn run_steps(font: Font, steps: &Steps, label: &str, warnings: &mut Vec<String>)
     // alignment is off while the steps run and the source's setting is put back after.
     let alignment = font.info.settings.disables_automatic_alignment;
     std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
+    // A lock guards the source's glyph against edits; the instance is a font of its own.
+    if let Some(master) = font.masters.first().map(|m| m.id.clone()) {
+        crate::export_steps::unlock(&mut font, &master);
+    }
     let mut s = Session::new();
     s.push_document(font, None);
     let mut report = |what: &str, r: &Value| {
@@ -1930,5 +1945,52 @@ mod tests {
         });
         assert!(hinted, "glyph A carries PostScript hints");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A glyph locked in the source is rounded and hinted in its instances like any other, and
+    /// its advance height is rounded as its width is.
+    #[test]
+    fn instantiate_source_rounds_and_hints_a_locked_glyph() {
+        let (dir, ds) = source("locked");
+        let mut s = Session::new();
+        s.execute("file.open", &json!({ "path": ds })).unwrap();
+        s.edit("Lock", |font| {
+            let mut g = font.glyph_mut("A")?;
+            for (layer, height) in g.layers.iter_mut().zip([900.0, 901.0]) {
+                layer.info.vert_width = Some(height);
+            }
+            g.info.locked = true;
+            Ok(())
+        })
+        .unwrap();
+        let native = dir.join("Locked.glyphcraft");
+        s.execute("file.saveAs", &json!({ "path": native })).unwrap();
+
+        let r = s
+            .execute(
+                "font.instantiate",
+                &json!({ "input": native, "location": { "wght": 500 }, "removeOverlaps": true, "outputDir": dir.join("out") }),
+            )
+            .unwrap();
+        let out = PathBuf::from(r["results"][0]["output"].as_str().unwrap());
+        assert!(!r["warnings"].to_string().contains("is locked"), "{r}");
+        let hinted = std::fs::read_dir(out.join("glyphs")).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).any(|text| {
+            text.contains("<glyph name=\"A\"") && (text.contains("com.adobe.type.autohint.v2") || text.contains("com.schriftgestaltung.hints"))
+        });
+        assert!(hinted, "glyph A carries PostScript hints");
+        let (font, _) = crate::io::open(&out, None).unwrap();
+        assert_eq!(font.glyph("A").unwrap().layers[0].info.vert_width, Some(901.0), "900.5 rounded half up");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reencode_glyphs_gives_a_glyph_every_code_point_listed() {
+        let mut font = Font::new("Test");
+        let mut warnings = Vec::new();
+        reencode(&mut font, &["a=0061,0251".to_string(), "space=".to_string(), "b=0062,zz".to_string()], "Regular", &mut warnings);
+        assert_eq!(font.glyph("a").unwrap().unicodes, [0x61, 0x251]);
+        assert!(font.glyph("space").unwrap().unicodes.is_empty());
+        assert_eq!(font.glyph("b").unwrap().unicodes, [0x62], "an entry with a wrong code point is skipped");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 }
