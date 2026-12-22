@@ -678,6 +678,28 @@ pub fn color_stdout() -> bool {
     use_color(std::io::stdout().is_terminal())
 }
 
+/// `line` in the ANSI `style`, when `color`.
+pub fn paint(color: bool, style: &str, line: &str) -> String {
+    if color { format!("\x1b[{style}m{line}\x1b[0m") } else { line.to_string() }
+}
+
+/// One line of a unified diff in its usual colour: added green, removed red, hunk headers cyan,
+/// file headers bold.
+pub fn paint_diff_line(color: bool, line: &str) -> String {
+    let style = if line.starts_with("+++") || line.starts_with("---") {
+        "1"
+    } else if line.starts_with('+') {
+        "32"
+    } else if line.starts_with('-') {
+        "31"
+    } else if line.starts_with("@@") {
+        "36"
+    } else {
+        return line.to_string();
+    };
+    paint(color, style, line)
+}
+
 fn use_color(terminal: bool) -> bool {
     match COLOR.load(Ordering::Relaxed) {
         1 => true,
@@ -943,10 +965,26 @@ fn mismatch(extension: &str, head: &[u8; 4]) -> Option<&'static str> {
     (known.contains(&extension) && !fits.contains(&extension)).then_some(found)
 }
 
+/// The first `N` bytes of an input, a file or what was read from standard input; `None` when it
+/// cannot be read or is shorter.
+pub fn head<const N: usize>(path: &std::path::Path) -> Option<[u8; N]> {
+    let mut head = [0u8; N];
+    if let Some(bytes) = output::held(path) {
+        head.copy_from_slice(bytes.get(..N)?);
+    } else {
+        std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).ok()?;
+    }
+    Some(head)
+}
+
+/// Whether an input is there to be read as one file.
+pub fn is_input_file(path: &std::path::Path) -> bool {
+    output::held_file(path) || path.is_file()
+}
+
 /// The number of the collection member `face` names in `input`: a number as it is, else the
 /// member with that PostScript name (`cli.global.faceSelection`). A file holding one font has the
 /// member 0.
-#[allow(dead_code)] // For the subcommands whose engine command takes a number only.
 pub fn face_number(input: &str, face: &str) -> Result<u32, Failure> {
     if let Ok(n) = face.parse() {
         return Ok(n);

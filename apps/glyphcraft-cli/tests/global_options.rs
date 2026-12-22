@@ -323,3 +323,147 @@ fn a_script_line_keeps_its_switches_and_leaves_standard_output_alone() {
     assert!(ran.stderr.contains("s.txt:1") && ran.stderr.contains("give -o a file"), "{}", ran.stderr);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+// ── The conventions of the command line (P12.cli.15) ─────────────────────────────────────────────
+
+/// Seconds from 1904, where `head.modified` counts from, to 1970.
+const EPOCH_1970: i64 = 2_082_844_800;
+
+fn cli_env(dir: &Path, args: &[&str], name: &str, value: &str) -> Ran {
+    let out = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli")).args(args).current_dir(dir).env(name, value).output().unwrap();
+    Ran { code: out.status.code().unwrap_or(-1), stdout: out.stdout, stderr: String::from_utf8_lossy(&out.stderr).into_owned() }
+}
+
+fn ok(dir: &Path, args: &[&str]) -> Ran {
+    let ran = cli(dir, args);
+    assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
+    ran
+}
+
+/// `head.modified` of the plain font at `path`.
+fn modified(path: &Path) -> i64 {
+    let bytes = std::fs::read(path).unwrap();
+    let count = usize::from(u16::from_be_bytes([bytes[4], bytes[5]]));
+    let record = (0..count).map(|i| &bytes[12 + 16 * i..28 + 16 * i]).find(|r| &r[..4] == b"head").unwrap();
+    let head = u32::from_be_bytes(record[8..12].try_into().unwrap()) as usize;
+    i64::from_be_bytes(bytes[head + 28..head + 36].try_into().unwrap())
+}
+
+#[test]
+fn rewritten_fonts_take_the_timestamp_asked_for() {
+    let dir = fixture("timestamp");
+    for out in ["a.ttf", "b.ttf"] {
+        let ran = cli_env(&dir, &["transform", "Font.ttf", "--upem", "2048", "-o", out], "SOURCE_DATE_EPOCH", "0");
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+    }
+    assert_eq!(std::fs::read(dir.join("a.ttf")).unwrap(), std::fs::read(dir.join("b.ttf")).unwrap());
+    assert_eq!(modified(&dir.join("a.ttf")), EPOCH_1970);
+    ok(&dir, &["transform", "Font.ttf", "--upem", "2048", "--timestamp", "5", "-o", "five.ttf"]);
+    assert_eq!(modified(&dir.join("five.ttf")), EPOCH_1970 + 5);
+    ok(&dir, &["subset", "Font.ttf", "--glyphs=space", "--timestamp=7", "-o", "seven.ttf"]);
+    assert_eq!(modified(&dir.join("seven.ttf")), EPOCH_1970 + 7);
+    for (out, option) in [("kept.ttf", "--timestamp=keep"), ("kept2.ttf", "--no-recalc-timestamp")] {
+        ok(&dir, &["subset", "Font.ttf", "--glyphs=space", option, "-o", out]);
+        assert_eq!(modified(&dir.join(out)), EPOCH_1970, "{option}");
+    }
+    assert_eq!(cli(&dir, &["transform", "Font.ttf", "--upem", "2048", "--timestamp", "soon", "-o", "x.ttf"]).code, 2);
+}
+
+#[test]
+fn a_switch_takes_true_or_false() {
+    let dir = fixture("booleans");
+    ok(&dir, &["subset", "Font.ttf", "--glyphs=space", "--timestamp=0", "--no-hinting", "-o", "a.ttf"]);
+    ok(&dir, &["subset", "Font.ttf", "--glyphs=space", "--timestamp=0", "--hinting=false", "-o", "b.ttf"]);
+    assert_eq!(std::fs::read(dir.join("a.ttf")).unwrap(), std::fs::read(dir.join("b.ttf")).unwrap());
+    assert_ne!(cli(&dir, &["subset", "Font.ttf", "--glyphs=space", "--no-clobber=true", "-o", "a.ttf"]).code, 0);
+    ok(&dir, &["glyphs", "list", "Font.ttf", "--one-per-line=false"]);
+    assert_eq!(cli(&dir, &["glyphs", "list", "Font.ttf", "--one-per-line=maybe"]).code, 2);
+    assert_eq!(cli(&dir, &["subset", "Font.ttf", "--glyphs=space", "--no-hinting=false", "-o", "c.ttf"]).code, 2);
+}
+
+#[test]
+fn several_inputs_are_each_worked_on() {
+    let dir = fixture("batch");
+    std::fs::copy(dir.join("Font.ttf"), dir.join("Second.ttf")).unwrap();
+    let ran = ok(&dir, &["transform", "Font.ttf", "Second.ttf", "--upem", "2048", "--output-dir", "scaled"]);
+    assert_eq!(ran.text().lines().count(), 2, "{}", ran.text());
+    assert!(dir.join("scaled/Font.ttf").is_file() && dir.join("scaled/Second.ttf").is_file());
+    let text = ok(&dir, &["glyphs", "list", "Font.ttf", "Second.ttf"]).text();
+    assert!(text.contains("=== Font.ttf") && text.contains("=== Second.ttf"), "{text}");
+    ok(&dir, &["glyphs", "rename", "Font.ttf", "Second.ttf", "A=Alpha", "--output-dir", "named"]);
+    assert!(ok(&dir, &["glyphs", "list", "named/Second.renamed.ttf", "named/Font.renamed.ttf"]).text().contains("<Alpha>"));
+    assert_eq!(cli(&dir, &["glyphs", "rename", "Font.ttf", "Second.ttf", "A=Alpha", "-o", "one.ttf"]).code, 2);
+}
+
+#[test]
+fn standard_input_is_read_and_never_names_an_output() {
+    let dir = fixture("stdin");
+    let font = std::fs::read(dir.join("Font.ttf")).unwrap();
+    for args in [&["glyphs", "list", "-"][..], &["features", "list", "-"]] {
+        let ran = cli_with(&dir, args, &font);
+        assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
+    }
+    let before = contents(&dir);
+    for args in [&["glyphs", "rename", "-", "A=Alpha"][..], &["check", "-", "--fix"], &["features", "freeze", "-", "-f", "liga"]] {
+        let ran = cli_with(&dir, args, &font);
+        assert_eq!(ran.code, 2, "{args:?}: {}", ran.stderr);
+    }
+    assert_eq!(contents(&dir), before);
+}
+
+#[test]
+fn a_name_that_disagrees_with_the_content_is_warned_about() {
+    let dir = fixture("mismatch");
+    std::fs::copy(dir.join("Font.ttf"), dir.join("Font.woff")).unwrap();
+    for args in [&["info", "Font.woff"][..], &["glyphs", "list", "Font.woff"]] {
+        let ran = ok(&dir, args);
+        assert!(ran.stderr.contains("the name ends in .woff"), "{args:?}: {}", ran.stderr);
+    }
+    assert!(!ok(&dir, &["info", "Font.ttf"]).stderr.contains("the name ends in"));
+}
+
+#[test]
+fn a_face_is_chosen_by_its_name() {
+    let dir = fixture("face");
+    let mut s = Session::new();
+    s.execute("file.new", &json!({ "familyName": "Other" })).unwrap();
+    s.execute("file.exportStatic", &json!({ "destination": dir.join("Other.ttf"), "timestamp": 0 })).unwrap();
+    ok(&dir, &["collection", "pack", "Font.ttf", "Other.ttf", "-o", "Pair.ttc"]);
+    let listed = Session::new().execute("collection.list", &json!({ "file": dir.join("Pair.ttc") })).unwrap();
+    let name = listed["members"][1]["postscriptName"].as_str().unwrap().to_string();
+    for args in [&["glyphs", "list", "Pair.ttc"][..], &["dump", "Pair.ttc", "-t", "name"]] {
+        let by_name = ok(&dir, &[args, &["--face", name.as_str()]].concat()).text();
+        let by_number = ok(&dir, &[args, &["--face", "1"]].concat()).text();
+        assert_eq!(by_name, by_number, "{args:?}");
+        assert_eq!(cli(&dir, &[args, &["--face", "Nowhere"]].concat()).code, 2, "{args:?}");
+    }
+}
+
+#[test]
+fn differences_are_coloured_when_asked() {
+    let dir = fixture("color");
+    let mut s = Session::new();
+    s.execute("file.open", &json!({ "path": dir.join("Source.glyphcraft") })).unwrap();
+    s.execute("glyph.newGlyph", &json!({ "name": "A.alt" })).unwrap();
+    s.execute("file.saveAs", &json!({ "path": dir.join("Changed.glyphcraft") })).unwrap();
+    s.execute("file.exportStatic", &json!({ "destination": dir.join("Changed.ttf"), "timestamp": 0 })).unwrap();
+    for args in [&["diff", "Font.ttf", "Changed.ttf"][..], &["sources", "diff", "Source.glyphcraft", "Changed.glyphcraft"]] {
+        let coloured = cli(&dir, &[args, &["--color", "always"]].concat());
+        let plain = cli(&dir, &[args, &["--color", "never"]].concat());
+        assert_eq!((coloured.code, plain.code), (1, 1), "{args:?}: {}", coloured.stderr);
+        assert!(coloured.text().contains('\x1b'), "{args:?}: {}", coloured.text());
+        assert!(!plain.text().contains('\x1b'), "{args:?}: {}", plain.text());
+    }
+}
+
+#[test]
+fn help_has_a_screen_and_examples() {
+    let dir = fixture("help");
+    let summary = ok(&dir, &["-h"]).text();
+    assert!(summary.lines().count() < 50 && summary.contains("transform") && summary.contains("sources"), "{summary}");
+    for name in ["transform", "glyphs"] {
+        assert!(!ok(&dir, &[name, "-h"]).text().contains("EXAMPLES:"));
+        let full = ok(&dir, &[name, "--help"]).text();
+        assert!(full.contains("EXAMPLES:") && full.contains(&format!("  glyphcraft-cli {name} ")), "{full}");
+    }
+}

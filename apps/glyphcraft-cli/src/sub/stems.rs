@@ -15,6 +15,7 @@ use crate::io::{Failure, Outcome, batch, batch_outcome, execute, out, out_json_l
 
 use super::Subcommand;
 use super::autohint::{Selection, open, overlap_params, refuse_overlap_conflicts, refuse_repeats, refuse_shared_outputs};
+use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "stems", summary: "Report stem widths and alignment zones", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -45,7 +46,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("loose-overlap-mapping", false, "match the overlap-free outline to the original loosely"),
     OptSpec::list("output", "BASEPATH", "", "the base path of each input's report files, one per input; - prints the report").short('o'),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing report file"),
-    OptSpec::value("face", "N", "", "the font of a collection to read"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection to read"),
     OptSpec::switch("json", false, "print each report as one JSON line instead of writing files"),
 ];
 
@@ -78,6 +79,7 @@ fn run(raw: &[String]) -> Outcome {
         return Err(usage(format!("{} inputs and {} base paths: give one per input", parsed.positional.len(), outputs.len())));
     }
     refuse_repeats(&parsed.positional)?;
+    check_stdin(&parsed, &parsed.positional, !outputs.is_empty() || parsed.switch("json"))?;
     let base = |i: usize, input: &str| outputs.get(i).cloned().unwrap_or_else(|| input.trim_end_matches(['/', '\\']).to_string());
     let write = !parsed.switch("json");
     if write {

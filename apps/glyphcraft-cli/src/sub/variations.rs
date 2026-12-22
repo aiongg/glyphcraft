@@ -58,7 +58,7 @@ const OPTIONS: &[OptSpec] = &[
         "map: the space printed, normalized or user (default: the space other than --from; user with --reverse or --roundtrip)",
     ),
     OptSpec::switch("all-axes", false, "map: also print the axes that end at their default"),
-    OptSpec::value("face", "N", "", "map, reachable, analyze, plot --avar: the font of a collection, from 0"),
+    OptSpec::value("face", "N|NAME", "", "map, reachable, analyze, plot --avar: the font of a collection, from 0"),
     super::TIMESTAMP,
     // P12.cli.13
     OptSpec::switch("reverse", false, "map: find the inputs that avar maps to the values given"),
@@ -188,7 +188,8 @@ fn coordinates<'a>(items: impl IntoIterator<Item = &'a String>) -> Result<Map<St
 fn with_numbers(parsed: &Parsed, params: &mut Value) -> Outcome {
     let Some(obj) = params.as_object_mut() else { return Ok(()) };
     if let Some(face) = parsed.value("face") {
-        let face: u32 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
+        let font = obj.get("font").and_then(Value::as_str).unwrap_or_default();
+        let face = io::face_number(font, face)?;
         obj.insert("face".into(), json!(face));
     }
     if let Some(t) = parsed.value("tolerance") {

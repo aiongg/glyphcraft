@@ -47,6 +47,12 @@ const STDIN: &[&str] = &[
     "metrics",
     "merge",
     "diff",
+    "glyphs",
+    "autohint",
+    "stems",
+    "check",
+    "features",
+    "collection",
 ];
 
 /// Subcommands that write one font to standard output with `-o -`.
