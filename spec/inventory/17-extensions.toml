@@ -193,7 +193,7 @@ summary = "The reference downloads its repositories and extensions itself. Glyph
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
-notes = "The address with its user name and password is only in the Rust API (`extension_sync::Download::url`), never in a reply. At most 256 files are listed. An HTTPS index that names a file:// address is refused."
+notes = "The address with its user name and password is only in the Rust API (`extension_sync::Download::url`), never in a reply. At most 256 files are listed. An HTTPS index that names a file:// address is refused, and `failed` names the updates refused so."
 
 [[command]]
 id = "plugin.setEnabled"
