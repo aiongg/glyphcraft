@@ -233,6 +233,7 @@ mod table_tree;
 mod tables_file;
 mod tables_import;
 mod transform_file;
+mod variation_sequences;
 pub mod variation_tools;
 mod variations_file;
 // M13 command modules (M13.1 skeleton; each package fills its own file).
@@ -622,6 +623,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_highlight::specs,
     feature_code_edit::specs,
     numbers::specs,
+    variation_sequences::specs,
     features_compile::specs,
     features_check::specs,
     smart::specs,

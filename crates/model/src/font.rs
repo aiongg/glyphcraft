@@ -467,6 +467,10 @@ pub struct FontInfo {
     /// to be computed; `None`: both. The UFO writer leaves the others out of `fontinfo.plist`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style_map_stated: Option<StyleMapStated>,
+    /// Unicode variation sequences, ordered by selector and base character
+    /// ([`crate::effective_variation_sequences`] adds those glyph names stand for).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variation_sequences: Vec<crate::VariationSequence>,
 }
 
 impl FontInfo {

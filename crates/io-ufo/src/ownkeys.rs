@@ -190,7 +190,16 @@ fn skeleton(font: &Font, doc: Doc<'_>) -> Font {
         masters.retain(|m| m.id == id);
     }
     let per_glyph = |k: &str| k.starts_with("com.schriftgestaltung.Glyphs.glyphUserData.") || k.starts_with("com.schriftgestaltung.layerOrder");
-    let listed = |k: &str| ["public.glyphOrder", "public.skipExportGlyphs", "public.postscriptNames", "public.openTypeCategories"].contains(&k);
+    let listed = |k: &str| {
+        [
+            "public.glyphOrder",
+            "public.skipExportGlyphs",
+            "public.postscriptNames",
+            "public.openTypeCategories",
+            glyphcraft_model::VARIATION_SEQUENCES_KEY,
+        ]
+        .contains(&k)
+    };
     for m in masters {
         m.user_data.0.entries.retain(|(k, _)| !is_own(k.as_str()) && !per_glyph(k.as_str()));
         m.extra.retain(|e| e.family != Family::Ufo || !DROPPED.contains(&e.key.as_str()));

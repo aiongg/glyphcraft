@@ -61,7 +61,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | File and tool version | `.appVersion`, `.formatVersion` | `metainfo.plist` `creator`, `formatVersion`, `formatVersionMinor` | |
 | WOFF metadata | none in the schema | `woffMajorVersion`, `woffMinorVersion`, `woffMetadata*` | UFO only. |
 | Legacy fields | none | `year`, `macintoshFONDFamilyID`, `macintoshFONDName`, `postscriptUniqueID`, `postscriptWeightName`, `postscriptDefaultCharacter`, `postscriptWindowsCharacterSet`, `postscriptDefaultWidthX`, `postscriptNominalWidthX`, `postscriptSlantAngle`, `postscriptForceBold`, `openTypeOS2FamilyClass` | UFO only; carried as parameters under their UFO names. |
-| Unicode variation sequences | none in the schema | lib `public.unicodeVariationSequences` | UFO only. |
+| Unicode variation sequences | none in the schema | lib `public.unicodeVariationSequences` | .glyphs keeps the list in font `userData` under the same key, and `.uvNNN` glyph names give sequences too. |
 
 ### 2.2 Axes
 

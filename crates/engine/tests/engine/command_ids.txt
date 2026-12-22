@@ -443,6 +443,9 @@ font.numbers.list
 font.numbers.add
 font.numbers.rename
 font.numbers.remove
+font.variationSequences.list
+font.variationSequences.add
+font.variationSequences.remove
 font.master.setNumber
 font.features.compile
 font.features.listErrors

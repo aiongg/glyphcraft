@@ -254,6 +254,7 @@ fn take_font_info(root: &mut Dict) -> FontInfo {
         date: crate::take_plain_string(root, "date"),
         user_data: crate::info::take_user_data(root),
         style_map_stated: None,
+        variation_sequences: Vec::new(),
     }
 }
 
@@ -427,6 +428,7 @@ pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
     let kerning = Kerning { ltr: take_kern_table(&mut root, "kerning"), vertical: take_kern_table(&mut root, "vertKerning"), ..Default::default() };
     let mut features = take_features(&mut root, "name");
     let groups = crate::groups::take_groups(&mut features.classes, &mut font_info.user_data);
+    crate::uvs::take(&mut font_info);
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
     Ok(Font {

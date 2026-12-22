@@ -38,6 +38,7 @@ mod lenient;
 mod package;
 mod palettes;
 mod shape;
+mod uvs;
 mod v2;
 
 pub use convert::{convert, images_to_layer_images, keep_mask_modes};
@@ -404,6 +405,7 @@ fn take_font_info(d: &mut Dict) -> Result<FontInfo> {
         date: take_plain_string(d, "date"),
         user_data: info::take_user_data(d),
         style_map_stated: None,
+        variation_sequences: Vec::new(),
     })
 }
 
@@ -540,7 +542,7 @@ pub(crate) fn push_font_info_common(e: &mut Vec<(Str, Value)>, font: &Font, para
         e.push(("date".into(), string(d)));
     }
     info::push_params(e, params);
-    info::push_user_data(e, &ds_axes::user_data(font, groups::user_data(font)));
+    info::push_user_data(e, &ds_axes::user_data(font, uvs::user_data(font, groups::user_data(font))));
 }
 
 fn read_font(mut root: Dict) -> Result<Font> {
@@ -562,6 +564,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
     let mut features = take_features(&mut root, "tag");
     let groups = groups::take_groups(&mut features.classes, &mut font_info.user_data);
+    uvs::take(&mut font_info);
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
     let axes = take_typed_list(&mut root, "axes", read_axis);
