@@ -473,7 +473,7 @@ fn of_several_copies_of_the_font_data_the_default_sources_is_used() {
         let (font, warnings) = designspace::read_reporting(&out.document, &ufos).unwrap();
         assert_eq!(font.info.settings.grid_length, Some(4.0));
         assert_eq!(warnings.iter().any(|w| w.contains("`Dark`")), warned, "{warnings:?}");
-        assert_eq!(holders(&designspace::write(&font).unwrap().ufos), [regular.clone()]);
+        assert_eq!(holders(&designspace::write(&font).unwrap().ufos), std::slice::from_ref(&regular));
     }
 }
 
