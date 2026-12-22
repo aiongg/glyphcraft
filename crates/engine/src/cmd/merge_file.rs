@@ -25,6 +25,7 @@ use serde_json::{Value, json};
 
 use super::file_io::{self, OutputRequest};
 use super::glyph_selector::{Lists, Roster, Rules};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -36,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Merge Fonts",
         [],
         None,
-        "{fonts: [{path: path, face?: int|name, map?: path, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int]}], output: path, layout?: \"merge\"|\"base\"|\"drop\", duplicates?: \"first\"|\"last\"|\"error\"|\"rename\", dropTables?: [tag], importTtx?: path, cidInfo?: path, hintDictFrom?: path, psName?: string, languageGroup?: 0|1, to?: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\", noClobber?: bool} → {output, bytes, glyphCount, glyphs: [{name, font, source}], conflicts, warnings: [string]}",
+        "{fonts: [{path: path, face?: int|name, map?: path, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int]}], output: path, layout?: \"merge\"|\"base\"|\"drop\", duplicates?: \"first\"|\"last\"|\"error\"|\"rename\", dropTables?: [tag], importTtx?: path, cidInfo?: path, hintDictFrom?: path, psName?: string, languageGroup?: 0|1, to?: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\", timestamp?: \"keep\"|\"now\"|int, noClobber?: bool} → {output, bytes, glyphCount, glyphs: [{name, font, source}], conflicts, warnings: [string]}",
         always,
         merge_fonts
     )
@@ -119,7 +120,7 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
         drop_tables,
         layout,
         duplicates,
-        timestamp: Some(super::shared::default_timestamp()),
+        timestamp: Stamp::from_params(&p)?.time(),
         headers,
         cid_info,
         ps_name,

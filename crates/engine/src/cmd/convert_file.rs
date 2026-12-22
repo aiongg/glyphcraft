@@ -35,6 +35,7 @@ use glyphcraft_tables::{Flavour, SfntFont, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -266,6 +267,8 @@ struct Settings {
 
 enum Timestamp {
     Keep,
+    /// Not given: a converted font whose data changed gets the default time.
+    IfChanged,
     Now,
     At(i64),
 }
@@ -402,7 +405,7 @@ impl Settings {
             }
         }
         let timestamp = match p.get("timestamp") {
-            None => Timestamp::Keep,
+            None => Timestamp::IfChanged,
             Some(Value::String(s)) if s == "keep" => Timestamp::Keep,
             Some(Value::String(s)) if s == "now" => Timestamp::Now,
             Some(Value::Number(n)) => Timestamp::At(n.as_i64().ok_or_else(|| p.bad("`timestamp` must be keep, now or whole seconds"))?),
@@ -683,7 +686,13 @@ impl Settings {
         if self.to == "svg-font" {
             return self.svg_font(font, steps);
         }
-        let c = convert_prepared(font, &self.options(units_per_em(font))?, &steps)?;
+        let mut c = convert_prepared(font, &self.options(units_per_em(font))?, &steps)?;
+        if matches!(self.timestamp, Timestamp::IfChanged)
+            && let Some(out) = c.font.as_mut()
+        {
+            Stamp::from_params(p)?.apply(font, out);
+            c.bytes = glyphcraft_tables::write(out, &WriteOptions::default())?;
+        }
         Ok(Converted { output: Output::File(c.bytes), glyphs: c.glyphs, left_behind: c.left_behind, warnings: c.warnings })
     }
 
@@ -712,7 +721,7 @@ impl Settings {
         o.keep_bounds = self.keep_bounds;
         o.optimize_for_speed = self.optimize_for_speed;
         o.modified = match self.timestamp {
-            Timestamp::Keep => None,
+            Timestamp::Keep | Timestamp::IfChanged => None,
             Timestamp::At(unix) => Some(unix.saturating_add(EPOCH_1904)),
             Timestamp::Now => Some(now()?.saturating_add(EPOCH_1904)),
         };
