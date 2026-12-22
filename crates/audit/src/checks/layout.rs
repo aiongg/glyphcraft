@@ -906,12 +906,6 @@ pub(crate) fn size_feature(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink)
     }
 }
 
-/// `check.layout.shapingRegression`: the project's shaping test files. No test-file reader
-/// exists yet, so the check always skips.
-pub(crate) fn shaping_regression(_: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
-    sink.skip("shaping test files cannot be read yet");
-}
-
 /// `check.layout.languageShaping`: needs a database of shaping expectations per language, which
 /// GlyphCraft does not have.
 pub(crate) fn language_shaping(_: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) {

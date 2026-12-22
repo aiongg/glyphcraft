@@ -14,7 +14,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
-use glyphcraft_audit::services::{Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph};
+use glyphcraft_audit::services::{
+    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph, ShapingTestFile,
+};
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
 use glyphcraft_compile::var::VariableOptions;
 use glyphcraft_compile::{Flavour, Options};
@@ -35,6 +37,8 @@ mod outline_cleanup;
 pub struct EngineServices {
     /// The glyph data of the font examined; `None` is the built-in database.
     data: Option<Arc<GlyphData>>,
+    /// The folder a relative shaping test path starts from.
+    base: Option<std::path::PathBuf>,
 }
 
 fn unavailable(e: impl std::fmt::Display) -> Unavailable {
@@ -71,6 +75,10 @@ impl AuditServices for EngineServices {
 
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> std::result::Result<Vec<ShapedGlyph>, Unavailable> {
         shape_compiled(bytes, request)
+    }
+
+    fn shaping_tests(&self, path: &str) -> std::result::Result<Vec<ShapingTestFile>, Unavailable> {
+        shaping_test_files(self.base.as_deref(), path)
     }
 
     fn alignment(&self, font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<LayerAlignment, Unavailable> {
@@ -135,13 +143,15 @@ fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<V
         Some(s) => Some(tag_of(s).ok_or_else(|| Unavailable::new(format!("`{s}` is not a script code")))?),
     };
     let mut features = Vec::new();
-    for (tag, on) in request.features.iter().take(glyphcraft_shaping::MAX_FEATURES) {
-        features.push(FeatureSetting::global(tag_of(tag).ok_or_else(|| Unavailable::new(format!("`{tag}` is not a feature tag")))?, *on));
+    for (tag, value) in request.features.iter().take(glyphcraft_shaping::MAX_FEATURES) {
+        let tag = tag_of(tag).ok_or_else(|| Unavailable::new(format!("`{tag}` is not a feature tag")))?;
+        features.push(FeatureSetting { tag, value: *value, range: None });
     }
     let mut shape_request = glyphcraft_shaping::ShapeRequest::new(&request.text);
     shape_request.script = script;
     shape_request.language = request.language.as_deref().filter(|l| !l.is_empty());
     shape_request.features = &features;
+    shape_request.direction = direction_of(request)?;
     let shaped = glyphcraft_shaping::shape(&font, &shape_request).map_err(unavailable)?;
     Ok(shaped
         .into_iter()
@@ -157,10 +167,103 @@ fn shape_compiled(bytes: &[u8], request: &ShapeRequest) -> std::result::Result<V
         .collect())
 }
 
+/// The direction a request asks for; `auto` takes that of the run the text starts with.
+fn direction_of(request: &ShapeRequest) -> std::result::Result<glyphcraft_shaping::Direction, Unavailable> {
+    use glyphcraft_shaping::Direction;
+    Ok(match request.direction.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        None | Some("ltr") => Direction::LeftToRight,
+        Some("rtl") => Direction::RightToLeft,
+        Some("ttb") => Direction::TopToBottom,
+        Some("btt") => Direction::BottomToTop,
+        Some("auto") => glyphcraft_shaping::bidi::paragraph_runs(&request.text, None)
+            .iter()
+            .find(|r| r.range.start == 0)
+            .map_or(Direction::LeftToRight, |r| r.direction),
+        Some(other) => return Err(Unavailable::new(format!("`{other}` is not a direction (ltr, rtl, ttb, btt)"))),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn shaping_test_files(_: Option<&std::path::Path>, _: &str) -> std::result::Result<Vec<ShapingTestFile>, Unavailable> {
+    Err(Unavailable::new("shaping test files cannot be read in the browser"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn shaping_test_files(base: Option<&std::path::Path>, path: &str) -> std::result::Result<Vec<ShapingTestFile>, Unavailable> {
+    use glyphcraft_audit::services::{MAX_SHAPING_FILE_BYTES, MAX_SHAPING_FILES, MAX_SHAPING_TOTAL_BYTES};
+    use std::io::Read;
+
+    let given = std::path::Path::new(path);
+    let full = match base {
+        _ if given.is_absolute() => given.to_path_buf(),
+        Some(base) => base.join(given),
+        None => return Err(Unavailable::new("save the source first: the shaping test path is relative to it")),
+    };
+    let failed = |name: &str, why: String| ShapingTestFile { name: name.to_string(), text: Err(why) };
+    if let Err(e) = crate::file_access::check_read(&full) {
+        return Ok(vec![failed(path, e)]);
+    }
+    let mut files = Vec::new();
+    let mut out = Vec::new();
+    if full.is_dir() {
+        let entries = match std::fs::read_dir(&full) {
+            Ok(entries) => entries,
+            Err(e) => return Ok(vec![failed(path, e.to_string())]),
+        };
+        for entry in entries.flatten().map(|e| e.path()) {
+            if entry.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")) {
+                files.push(entry);
+            }
+            if files.len() > MAX_SHAPING_FILES {
+                out.push(failed(path, format!("it holds more than {MAX_SHAPING_FILES} test files")));
+                files.truncate(MAX_SHAPING_FILES);
+                break;
+            }
+        }
+        files.sort();
+    } else {
+        files.push(full);
+    }
+    let mut total = 0u64;
+    for file in files {
+        let name = file.file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+        // Each file on its own: a link in the folder may lead outside the read root. Only a
+        // regular file is opened, as a pipe or device would block or never end.
+        let text = crate::file_access::check_read(&file)
+            .and_then(|()| std::fs::metadata(&file).map_err(|e| e.to_string()))
+            .and_then(|m| if m.is_file() { Ok(()) } else { Err("it is not a file".to_string()) })
+            .and_then(|()| std::fs::File::open(&file).map_err(|e| e.to_string()))
+            .and_then(|f| {
+                let mut text = String::new();
+                f.take(MAX_SHAPING_FILE_BYTES + 1).read_to_string(&mut text).map_err(|e| e.to_string())?;
+                let size = text.len() as u64;
+                total = total.saturating_add(size);
+                if size > MAX_SHAPING_FILE_BYTES {
+                    Err(format!("it is larger than {MAX_SHAPING_FILE_BYTES} bytes"))
+                } else if total > MAX_SHAPING_TOTAL_BYTES {
+                    Err(format!("the test files together are larger than {MAX_SHAPING_TOTAL_BYTES} bytes"))
+                } else {
+                    Ok(text)
+                }
+            });
+        out.push(ShapingTestFile { name, text });
+        if total > MAX_SHAPING_TOTAL_BYTES {
+            break;
+        }
+    }
+    Ok(out)
+}
+
 impl EngineServices {
     /// The services for a font whose glyph data is `data`.
     pub fn with_glyph_data(data: Option<Arc<GlyphData>>) -> Self {
-        EngineServices { data }
+        EngineServices { data, base: None }
+    }
+
+    /// The services for a run whose first source or font is the file `path`.
+    pub fn beside(path: Option<&str>) -> Self {
+        let base = path.and_then(|p| std::path::Path::new(p).parent()).map(|p| if p.as_os_str().is_empty() { ".".into() } else { p.to_path_buf() });
+        EngineServices { data: None, base }
     }
 
     fn glyph_data(&self) -> std::result::Result<Arc<GlyphData>, Unavailable> {
@@ -1063,14 +1166,14 @@ mod tests {
         let master = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
         let compiled = glyphcraft_compile::compile(&font, &Target::Master(master), Flavour::TrueType, &Options::default()).unwrap();
         let gid = |name: &str| compiled.glyph_order.iter().position(|n| n == name).unwrap() as u32;
-        let request = |features: Vec<(String, bool)>| ShapeRequest { text: "fi".into(), features, ..ShapeRequest::default() };
+        let request = |features: Vec<(String, u32)>| ShapeRequest { text: "fi".into(), features, ..ShapeRequest::default() };
 
         let shaped = EngineServices::default().shape(&compiled.bytes, &request(vec![])).unwrap();
         assert_eq!(shaped.iter().map(|g| g.glyph_id).collect::<Vec<_>>(), [gid("a")], "liga is on by default");
-        let off = EngineServices::default().shape(&compiled.bytes, &request(vec![("liga".into(), false)])).unwrap();
+        let off = EngineServices::default().shape(&compiled.bytes, &request(vec![("liga".into(), 0)])).unwrap();
         assert_eq!(off.iter().map(|g| g.glyph_id).collect::<Vec<_>>(), [gid("f"), gid("i")]);
         assert_eq!(off.get(1).map(|g| g.cluster), Some(1));
-        assert!(EngineServices::default().shape(&compiled.bytes, &request(vec![("toolong".into(), true)])).is_err());
+        assert!(EngineServices::default().shape(&compiled.bytes, &request(vec![("toolong".into(), 1)])).is_err());
         assert!(EngineServices::default().shape(b"not a font", &request(vec![])).is_err());
     }
 

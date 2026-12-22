@@ -3,7 +3,7 @@
 
 use crate::CheckGroup::Layout;
 use crate::CheckScope::{Binary, Source};
-use crate::Precondition::Table;
+use crate::Precondition::{ProjectValue, Table};
 use crate::Profile::{Opentype, Strict, Universal};
 use crate::Severity::{Fail, Warn};
 use crate::checks::layout as l;
@@ -212,8 +212,9 @@ pub(super) const CHECKS: &[CheckSpec] = &[
         label: "Shaping regression tests",
         description: "The project's shaping tests fail: different glyphs or positions, a forbidden glyph such as .notdef, or colliding glyph pairs.",
         profile: Strict,
-        codes: &["shaping-differs", "forbidden-glyph", "collision"],
-        run: Runner::Binary(l::shaping_regression),
+        codes: &["shaping-differs", "forbidden-glyph", "collision", "shaping-test-file"],
+        preconditions: &[ProjectValue("shapingTests")],
+        run: Runner::Binary(crate::checks::shaping::shaping_regression),
         ..BASE
     },
     CheckSpec {
