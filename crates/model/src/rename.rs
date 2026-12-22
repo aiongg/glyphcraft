@@ -23,8 +23,8 @@ use crate::attach::used_glyph;
 use crate::cid::CID_MAP_KEY;
 use crate::ufo_classes::{LIB, OPENTYPE_CATEGORIES, kept_map};
 use crate::{
-    Family, Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, Master, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data,
-    side_group,
+    Family, Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, Master, MetricsKeys, ModelError, Params, Shape, UserData, check_name,
+    guide_data, side_group,
 };
 
 /// The user data of a glyph or layer that holds its `MATH` size variants and assemblies: glyph names
