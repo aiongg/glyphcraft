@@ -612,9 +612,22 @@ fn remove_point(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"axis": tag, "points": points_json(&points)}))
 }
 
+/// An axis's mapping points as the mapping commands read them.
+struct MappingPoints<'f> {
+    tag: String,
+    /// The axis's place in the font's list.
+    axis: usize,
+    /// The font as the mapping edit sees it.
+    base: Cow<'f, Font>,
+    /// `setting`, `font` or `implied`.
+    source: &'static str,
+    /// `(external, internal)` in external order.
+    points: Vec<(f64, f64)>,
+}
+
 /// The axis `axis` names, the font as the mapping edit sees it, and the axis's points with where they come from:
 /// the setting's own Axis Mappings, the font's, or the map the font implies.
-fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<(String, usize, Cow<'f, Font>, &'static str, Vec<(f64, f64)>)> {
+fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<MappingPoints<'f>> {
     let tag = p.str("axis")?.to_string();
     let axis = font.axes.iter().position(|a| a.tag == tag).ok_or_else(|| p.bad(format!("the font has no axis `{tag}`")))?;
     let setting = opt_setting(p, font)?;
@@ -625,13 +638,13 @@ fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<(String, usize, Cow<
         Some((_, points)) => (if own { "setting" } else { "font" }, points),
         None => ("implied", glyphcraft_model::axes::mapping(&base, axis).into_pairs()),
     };
-    Ok((tag, axis, base, source, points))
+    Ok(MappingPoints { tag, axis, base, source, points })
 }
 
 fn list_points(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("axisMappings.points", p)?;
-    let (tag, _, _, source, points) = mapping_points(&p, s.font()?)?;
-    Ok(json!({"axis": tag, "source": source, "points": points_json(&points)}))
+    let m = mapping_points(&p, s.font()?)?;
+    Ok(json!({"axis": m.tag, "source": m.source, "points": points_json(&m.points)}))
 }
 
 /// Where a new point goes on the internal axis: halfway between the point at `selected` and the next one (the one
@@ -654,7 +667,7 @@ fn suggest_point(s: &mut Session, p: &Value) -> Result<Value> {
     let max = i64::try_from(glyphcraft_interp::MAX_MAPPING_POINTS).unwrap_or(i64::MAX);
     let selected = p.opt_int("selected", 0, max)?.and_then(|i| usize::try_from(i).ok()).unwrap_or(0);
     let font = s.font()?;
-    let (tag, axis, base, _, points) = mapping_points(&p, font)?;
+    let MappingPoints { tag, axis, base, points, .. } = mapping_points(&p, font)?;
     if selected > 0 && selected >= points.len() {
         return Err(p.bad(format!("there is no point {selected}: the axis has {} points", points.len())));
     }
