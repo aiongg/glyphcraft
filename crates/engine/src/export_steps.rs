@@ -173,6 +173,16 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
     Ok(font)
 }
 
+/// `font` as the export builds the master `master`: its PreFilter and Filter parameters run, as for
+/// a font without instances. For harnesses that compile one master themselves (the oracle CLI).
+pub fn filtered_master(font: &Font, master: &str, warnings: &mut Vec<String>) -> Result<Font> {
+    // The filter strings of the command-backed filters (Transformations) need the command tables.
+    crate::cmd::install()?;
+    let data = crate::glyph_data::builtin()?;
+    let job = Job { label: master.to_string(), source: "master", target: Target::Master(master.to_string()) };
+    Ok(prepare(font, &job, &StepContext { data: &data }, warnings)?.into_owned())
+}
+
 /// The font the variable font of `setting` is built from: `font` with the setting's PreFilter and
 /// Filter parameters, then `extra` (filter strings), run on every master and on every
 /// intermediate and alternate layer that draws an outline
@@ -505,6 +515,7 @@ fn module_for(param: &'static str, text: &str, name: &str, modules: Option<&Modu
 /// cannot be run is skipped with a warning.
 fn run_filters(mut font: Font, master: &str, steps: &[FilterStep], warnings: &mut Vec<String>) -> Result<Font> {
     unlock(&mut font, master);
+    bake_origin(&mut font, master);
     let mut s = crate::Session::new();
     s.push_document(font, None);
     let layers = [master.to_string()];
@@ -746,6 +757,51 @@ fn filter_special_layers(
         }
     }
     Ok(font)
+}
+
+/// Moves the drawing of every master layer of `master` so that its `*origin` anchor lies at (0, 0)
+/// and drops the anchor, as the layer is drawn on export. Filter strings (Transformations) then
+/// act on the drawing as the compiler places it, and not on the anchor that places it.
+fn bake_origin(font: &mut Font, master: &str) {
+    let with_origin: Vec<(usize, f64, f64)> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .filter_map(|(i, g)| {
+            let a = g.layer(master)?.anchors.iter().find(|a| a.name == glyphcraft_model::ORIGIN_ANCHOR)?;
+            (a.x.is_finite() && a.y.is_finite() && (a.x != 0.0 || a.y != 0.0)).then_some((i, a.x, a.y))
+        })
+        .collect();
+    for (i, ox, oy) in with_origin {
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        let Some(layer) = g.layer_mut(master) else { continue };
+        layer.anchors.retain(|a| a.name != glyphcraft_model::ORIGIN_ANCHOR);
+        for a in &mut layer.anchors {
+            a.x -= ox;
+            a.y -= oy;
+        }
+        for shape in &mut layer.shapes {
+            match shape {
+                Shape::Path(p) => {
+                    for n in &mut p.nodes {
+                        n.x -= ox;
+                        n.y -= oy;
+                    }
+                }
+                Shape::Component(c) => match &mut c.transform {
+                    Transform::Decomposed { pos, .. } => {
+                        pos.0 -= ox;
+                        pos.1 -= oy;
+                    }
+                    Transform::Matrix(m) => {
+                        m[4] -= ox;
+                        m[5] -= oy;
+                    }
+                },
+                _ => {}
+            }
+        }
+    }
 }
 
 // ── decomposition before Filter ─────────────────────────────────────────────────────────────────
