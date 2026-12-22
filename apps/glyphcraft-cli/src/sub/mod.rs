@@ -137,6 +137,15 @@ pub const PLANNED: &[&str] = &[];
 /// themselves: [`run`] answers it and takes the common options out first.
 const OWN_PARSERS: &[&str] = &["compile", "control", "mcp", "oracle"];
 
+/// The option tables of the actions of `name` that its own table ([`Subcommand::options`]) leaves out.
+fn action_options(name: &str) -> &'static [&'static [OptSpec]] {
+    match name {
+        "features" => features::ACTION_OPTIONS,
+        "check" => check::ACTION_OPTIONS,
+        _ => &[],
+    }
+}
+
 /// The subcommand named `name`.
 pub fn find(name: &str) -> Option<&'static Subcommand> {
     ALL.iter().find(|s| s.name == name)

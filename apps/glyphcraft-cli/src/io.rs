@@ -446,8 +446,9 @@ pub fn report_dry_run() {
 }
 
 /// `value`, an object, with the keys every `--json` result has (`cli.global.json`): `input`,
-/// `ok`, `outputs`, `warnings` and `errors`. Keys it has stay.
-fn with_result_keys(value: &Value) -> Value {
+/// `ok`, `outputs`, `warnings` and `errors`. Keys it has stay, except that `warnings` and `errors`
+/// are always lists: a command that counts them gives its `diagnostics` of that severity.
+pub fn with_result_keys(value: &Value) -> Value {
     let Value::Object(given) = value else { return value.clone() };
     let mut map = given.clone();
     let path = |v: &Value| v.as_str().map(str::to_string).or_else(|| v.get("path").and_then(Value::as_str).map(str::to_string));
@@ -463,9 +464,34 @@ fn with_result_keys(value: &Value) -> Value {
         map.insert("input".into(), json!(input));
     }
     map.entry("ok").or_insert(json!(true));
-    map.entry("warnings").or_insert(json!([]));
-    map.entry("errors").or_insert(json!([]));
+    for (key, severity) in [("warnings", "warning"), ("errors", "error")] {
+        if matches!(given.get(key), None | Some(Value::Null | Value::Number(_))) {
+            map.insert(key.into(), json!(diagnostics_of(given, severity)));
+        }
+    }
     Value::Object(map)
+}
+
+/// The messages of `severity` among the `diagnostics` of a result, each with its place.
+fn diagnostics_of(result: &serde_json::Map<String, Value>, severity: &str) -> Vec<String> {
+    result
+        .get("diagnostics")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|d| d.get("severity").and_then(Value::as_str) == Some(severity))
+        .map(|d| format!("{}{}", diagnostic_place(d), d.get("message").and_then(Value::as_str).unwrap_or_default()))
+        .collect()
+}
+
+/// `file:line:column: ` of a diagnostic, as far as it says.
+pub fn diagnostic_place(d: &Value) -> String {
+    let number = |key: &str| d.get(key).and_then(Value::as_u64);
+    match (d.get("file").and_then(Value::as_str), number("line"), number("column")) {
+        (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}: "),
+        (Some(file), _, _) => format!("{file}: "),
+        _ => String::new(),
+    }
 }
 
 /// With `--json`, prints the result object of an input that failed.
@@ -1073,6 +1099,14 @@ pub fn batch<T: Send>(inputs: &[String], jobs: usize, work: impl Fn(&str) -> Res
         .collect())
 }
 
+/// [`batch_outcome`] of work on `inputs` that did not go through [`batch`].
+pub fn outcome_of<T>(inputs: &[String], results: &[Result<T, Failure>]) -> Outcome {
+    if let Ok(mut last) = INPUTS.lock() {
+        *last = inputs.to_vec();
+    }
+    batch_outcome(results)
+}
+
 /// The outcome of a batch: success when every input succeeded, [`Failure::Partial`] when some
 /// failed, the failure itself when all failed.
 pub fn batch_outcome<T>(results: &[Result<T, Failure>]) -> Outcome {
@@ -1108,6 +1142,22 @@ mod place_tests {
         assert_eq!(super::mismatch("otf", b"OTTO"), None);
         assert_eq!(super::mismatch("bin", b"OTTO"), None);
         assert_eq!(super::mismatch("ttf", b"abcd"), None);
+    }
+
+    #[test]
+    fn warnings_and_errors_are_lists_of_messages() {
+        let counted = json!({"errors": 1, "warnings": 2, "diagnostics": [
+            {"severity": "error", "message": "unknown glyph", "file": "a.fea", "line": 3, "column": 7},
+            {"severity": "warning", "message": "late statement", "file": "b.fea", "line": null, "column": null},
+            {"severity": "warning", "message": "no place", "file": null, "line": null, "column": null},
+            {"severity": "note", "message": "harmless", "file": null, "line": null, "column": null},
+        ]});
+        let v = super::with_result_keys(&counted);
+        assert_eq!(v["errors"], json!(["a.fea:3:7: unknown glyph"]));
+        assert_eq!(v["warnings"], json!(["b.fea: late statement", "no place"]));
+        assert_eq!(v["diagnostics"], counted["diagnostics"]);
+        let v = super::with_result_keys(&json!({"warnings": null, "errors": ["kept"]}));
+        assert_eq!((&v["warnings"], &v["errors"]), (&json!([]), &json!(["kept"])));
     }
 
     #[test]

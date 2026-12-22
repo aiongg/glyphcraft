@@ -92,7 +92,7 @@ const USAGE: &str = "\
       structures; with --format otf, CFF2 variable fonts against fontmake's -o variable-cff2.
       --instances compares each exported static instance with fontmake's (-i) by the
       static comparison. In both, a font GlyphCraft does not build yet counts as not built and
-      does not set the exit status.
+      does not set the exit status; sources that cannot be read set it to 5, or to 3 when none can.
 
       Builds:
       --mode gftools builds the reference through gftools' builder with a gftools configuration
@@ -605,7 +605,7 @@ mod varrun {
     ) -> Outcome {
         let mut reports: Vec<SourceReport> = Vec::new();
         let mut skipped: Vec<String> = Vec::new();
-        let mut unreadable = 0usize;
+        let mut unreadable: Vec<String> = Vec::new();
         // A source that cannot be read is a line of the report, or a warning beside a JSON one.
         let cannot_read = |label: &str, why: &str| {
             let line = format!("{label}  GlyphCraft cannot read the source: {why}");
@@ -621,14 +621,12 @@ mod varrun {
                 Ok(Ok((f, w))) => (super::with_names(f, settings), w),
                 Ok(Err(e)) => {
                     cannot_read(label, &e)?;
-                    unreadable += 1;
-                    skipped.push(label.clone());
+                    unreadable.push(label.clone());
                     continue;
                 }
                 Err(panic) => {
                     cannot_read(label, &format!("internal error: {panic}"))?;
-                    unreadable += 1;
-                    skipped.push(label.clone());
+                    unreadable.push(label.clone());
                     continue;
                 }
             };
@@ -670,20 +668,32 @@ mod varrun {
         let measure = variable::measure(&reports);
         let what = if instances { "instances" } else { "variable fonts" };
         let skip_why = if instances { "without an exported static instance" } else { "with one master" };
-        let doc = json!({ "sources": reports, "summary": summary, "measure": measure, "skipped": skipped });
+        let doc = json!({ "sources": reports, "summary": summary, "measure": measure, "skipped": skipped, "unreadable": unreadable });
         if as_json {
             out(&serde_json::to_string_pretty(&doc).map_err(|e| Failure::Failed(e.to_string()))?)?;
         } else {
             out("")?;
             out(glyphcraft_oracle::render_summary(&summary).trim_end())?;
             out(&variable::render_measure(what, &measure))?;
-            out(&format!("{} sources skipped ({skip_why}, or unreadable)", skipped.len()))?;
+            out(&format!("{} sources skipped ({skip_why})", skipped.len()))?;
+            if !unreadable.is_empty() {
+                out(&format!("{} sources could not be read", unreadable.len()))?;
+            }
         }
         super::write_report(files, &doc, as_json)?;
-        if unreadable == jobs.len() {
+        if unreadable.len() == jobs.len() {
             return Err(Failure::Input("no source could be read".into()));
         }
         let failing = measure.different + measure.failed;
-        if failing > 0 { Err(Failure::Found(format!("{failing} of {} {what} differ or failed", reports.len()))) } else { Ok(()) }
+        let found = (failing > 0).then(|| format!("{failing} of {} {what} differ or failed", reports.len()));
+        // A source that was not compared says more about the run than a difference, as in every batch.
+        match (unreadable.len(), found) {
+            (0, None) => Ok(()),
+            (0, Some(found)) => Err(Failure::Found(found)),
+            (n, found) => {
+                let also = found.map(|f| format!("; {f}")).unwrap_or_default();
+                Err(Failure::Partial(format!("{n} of {} sources could not be read{also}", jobs.len())))
+            }
+        }
     }
 }
