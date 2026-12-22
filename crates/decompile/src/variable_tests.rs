@@ -552,7 +552,7 @@ mod hinting {
     use skrifa::MetadataProvider;
     use skrifa::raw::ps::cff::CffFontRef;
     use skrifa::raw::types::Tag;
-    use skrifa::raw::{FontRef, TableProvider};
+    use skrifa::raw::FontRef;
 
     use super::*;
 

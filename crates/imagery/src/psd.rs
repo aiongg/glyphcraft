@@ -110,7 +110,7 @@ pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
             // against the file first keeps a tiny file from asking for a large buffer.
             let min_row = row_bytes.div_ceil(128) * 2;
             let mut total = 0usize;
-            for count in used_counts.chunks_exact(2) {
+            for count in used_counts.as_chunks::<2>().0 {
                 let n = usize::from(be16(count, 0).ok_or_else(cut)?);
                 if n < min_row {
                     return Err(ImageError::Corrupt("a PSD row is packed into fewer bytes than its width needs".into()));
@@ -120,7 +120,7 @@ pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
             if total > data.len() {
                 return Err(cut());
             }
-            Rows::Rle { counts: used_counts.chunks_exact(2), data, scratch: Vec::with_capacity(row_bytes), row_bytes }
+            Rows::Rle { counts: used_counts.as_chunks::<2>().0.iter(), data, scratch: Vec::with_capacity(row_bytes), row_bytes }
         }
         2 | 3 => return Err(ImageError::Corrupt("ZIP-compressed PSD image data is not decoded".into())),
         other => return Err(ImageError::Corrupt(format!("the PSD states an unknown compression {other}"))),
@@ -144,9 +144,9 @@ pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
     }
 
     let mut alphas = alpha.iter().flatten();
-    for px in pixels.chunks_exact_mut(4) {
+    for px in pixels.as_chunks_mut::<4>().0 {
         let a = alphas.next().copied().unwrap_or(255);
-        let [c0, c1, c2, c3] = px else { continue };
+        let [c0, c1, c2, c3] = px;
         match colour {
             1 => (*c1, *c2) = (*c0, *c0),
             // Photoshop stores CMYK inverted: a stored 255 is no ink.
@@ -165,7 +165,7 @@ pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
 /// The encoded rows of the image data, channel after channel, top to bottom.
 enum Rows<'a> {
     Raw(std::slice::ChunksExact<'a, u8>),
-    Rle { counts: std::slice::ChunksExact<'a, u8>, data: &'a [u8], scratch: Vec<u8>, row_bytes: usize },
+    Rle { counts: std::slice::Iter<'a, [u8; 2]>, data: &'a [u8], scratch: Vec<u8>, row_bytes: usize },
 }
 
 impl Rows<'_> {
