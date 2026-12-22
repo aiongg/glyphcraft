@@ -362,3 +362,22 @@ fn components_that_lead_back_are_refused() {
     let r = componentize(&font, &ComponentizeOptions::default()).unwrap();
     assert_eq!(r.result.changed, vec!["b".to_string()]);
 }
+
+#[test]
+fn a_contour_of_equal_points_is_matched_in_linear_time() {
+    // Every rotation of such a contour is the smallest one: comparing them all took 65,535 times
+    // 65,535 steps a glyph.
+    let dense = glyph(&[65_534], &vec![(5, 5, ON); 65_535]);
+    let font = font_with(vec![(".notdef", Vec::new(), 500), ("a", dense.clone(), 300), ("b", dense.clone(), 300), ("c", dense, 300)]);
+    let started = std::time::Instant::now();
+    let r = componentize(&font, &ComponentizeOptions::default()).unwrap();
+    assert!(started.elapsed().as_secs() < 30);
+    assert_eq!(r.result.changed, vec!["b".to_string(), "c".to_string()]);
+
+    // The start found is the smallest rotation's, whatever repeats.
+    for code in 0..3usize.pow(7) {
+        let k: Vec<(i64, i64, bool)> = (0..7u32).map(|i| ((code / 3usize.pow(i) % 3) as i64, 0, true)).collect();
+        let rotated = |n: usize| k.iter().cycle().skip(n).take(k.len()).copied().collect::<Vec<_>>();
+        assert_eq!(Some(rotated(least_rotation(&k))), (0..k.len()).map(rotated).min(), "{k:?}");
+    }
+}

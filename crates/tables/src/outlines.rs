@@ -15,7 +15,9 @@
 //! | Decompose | As ttfdecomponentizer: each composite becomes a simple glyph whose contours start at their first on-curve point; or only flattened one level (`nested_only`), or decomposed only when a direct component has a 2×2 transform (`transformed_only`) |
 //!
 //! A glyph whose geometry changed loses its instructions and gets its left side bearing set to
-//! its `xMin`. Afterwards the composite bounding boxes, `head` (bounds, `indexToLocFormat`,
+//! its `xMin`; with vertical metrics its top side bearing follows its `yMax`. A rewritten glyph keeps
+//! the mark that its contours may overlap, unless its overlaps were removed. A glyph with cubic
+//! curves (`glyf` version 1) fails: convert it first. Afterwards the composite bounding boxes, `head` (bounds, `indexToLocFormat`,
 //! `flags` bit 1), `maxp` and `hhea` are recalculated the way fontTools recalculates them on
 //! saving (`maxp.recalc` for `maxp` and `head`); a table whose values come out the same keeps its
 //! bytes. With nothing changed the font comes back as it was. Where fontTools cannot follow the
@@ -49,6 +51,18 @@ pub const MAX_FONT_COMPONENT_VISITS: usize = 20_000_000;
 const FONT_VISITS_MESSAGE: &str = "the font's composites refer to components more than 20,000,000 times in all";
 /// Most points in one glyph, the `glyf` format's limit.
 pub const MAX_GLYPH_POINTS: usize = 65_535;
+/// Most points held for one font, read and rewritten glyphs together. A full CJK font has about 11
+/// million; a few bytes of `glyf` can stand for 65,535 points, so the count is checked, not the
+/// table's size. A 32-bit target (wasm) gets less, and so do this crate's tests, which reach it.
+pub const MAX_FONT_POINTS: usize = if cfg!(test) {
+    1 << 20
+} else if usize::BITS >= 64 {
+    32 << 20
+} else {
+    12 << 20
+};
+/// Most components in one flattened composite, what `maxp` can record.
+pub const MAX_COMPONENTS: usize = 65_535;
 /// Composites with more components skip the pairwise overlap test and are merged whole, the
 /// glyph changing only when the merge changes something.
 pub const MAX_PAIRWISE_COMPONENTS: usize = 64;
@@ -277,6 +291,11 @@ const USE_MY_METRICS: u16 = 0x0200;
 const OVERLAP_COMPOUND: u16 = 0x0400;
 const SCALED_OFFSET: u16 = 0x0800;
 const UNSCALED_OFFSET: u16 = 0x1000;
+/// On the first point flag of a simple glyph: its contours may overlap.
+const OVERLAP_SIMPLE: u8 = 0x40;
+const ON_CURVE: u8 = 0x01;
+/// An off-curve point of a cubic curve (`head.glyphDataFormat` 1).
+const CUBIC_POINT: u8 = 0x80;
 /// Flags a rewritten record keeps; the others follow from its data.
 const KEPT_FLAGS: u16 = ROUND_XY | USE_MY_METRICS | OVERLAP_COMPOUND | SCALED_OFFSET | UNSCALED_OFFSET;
 
@@ -288,6 +307,10 @@ enum Parsed {
         instructions: Vec<u8>,
         /// Offset of the instruction length field in the glyph's bytes.
         instr_at: usize,
+        /// The glyph is marked as having contours that may overlap.
+        overlap: bool,
+        /// Some off-curve points belong to cubic curves, which `outline` does not tell.
+        cubic: bool,
     },
     Composite {
         comps: Vec<Comp>,
@@ -358,7 +381,40 @@ fn parse_simple(bytes: &[u8]) -> std::result::Result<Parsed, String> {
         start = end.saturating_add(1);
     }
     let instr_at = g.instructions_byte_range().start.saturating_sub(2);
-    Ok(Parsed::Simple { outline, instructions: g.instructions().to_vec(), instr_at })
+    let data = g.glyph_data();
+    let overlap = !points.is_empty() && data.first().is_some_and(|f| f & OVERLAP_SIMPLE != 0);
+    Ok(Parsed::Simple { outline, instructions: g.instructions().to_vec(), instr_at, overlap, cubic: has_cubic_point(data, points.len()) })
+}
+
+/// Whether any of the glyph's `n` points is an off-curve point of a cubic curve. `data` starts at
+/// the point flags.
+fn has_cubic_point(data: &[u8], n: usize) -> bool {
+    let mut bytes = data.iter().copied();
+    let mut seen = 0usize;
+    while seen < n {
+        let Some(flag) = bytes.next() else { return false };
+        if flag & (CUBIC_POINT | ON_CURVE) == CUBIC_POINT {
+            return true;
+        }
+        seen = seen.saturating_add(1);
+        if flag & 0x08 != 0 {
+            seen = seen.saturating_add(usize::from(bytes.next().unwrap_or(0)));
+        }
+    }
+    false
+}
+
+/// Marks the contours of an encoded simple glyph as possibly overlapping.
+fn mark_overlap(bytes: &mut [u8]) {
+    let contours = i16_at(bytes, 0).and_then(|n| usize::try_from(n).ok()).unwrap_or(0);
+    if contours == 0 {
+        return;
+    }
+    let at = contours.saturating_mul(2).saturating_add(10);
+    let instructions = u16_at(bytes, at).map_or(0, usize::from);
+    if let Some(flag) = bytes.get_mut(at.saturating_add(2).saturating_add(instructions)) {
+        *flag |= OVERLAP_SIMPLE;
+    }
 }
 
 fn parse_composite(b: &[u8]) -> std::result::Result<Parsed, String> {
@@ -475,8 +531,8 @@ fn encode_simple(outline: &[Vec<Pt>], instructions: &[u8]) -> std::result::Resul
     let (mut px, mut py) = (0i32, 0i32);
     for &(x, y, on) in all() {
         let mut flag = u8::from(on);
-        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs);
-        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys);
+        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs)?;
+        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys)?;
         (px, py) = (i32::from(x), i32::from(y));
         flags.push(flag);
     }
@@ -496,16 +552,19 @@ fn encode_simple(outline: &[Vec<Pt>], instructions: &[u8]) -> std::result::Resul
     Ok(out)
 }
 
-/// Writes one coordinate delta and returns its flag bits.
-fn delta(d: i32, short: u8, same_or_positive: u8, out: &mut Vec<u8>) -> u8 {
+/// Writes one coordinate delta and returns its flag bits. Two points inside the 16-bit range can
+/// still be further apart than the format's 16-bit steps reach.
+fn delta(d: i32, short: u8, same_or_positive: u8, out: &mut Vec<u8>) -> std::result::Result<u8, String> {
     if d == 0 {
-        same_or_positive
+        Ok(same_or_positive)
     } else if (-255..=255).contains(&d) {
         out.push(d.unsigned_abs() as u8);
-        short | if d > 0 { same_or_positive } else { 0 }
+        Ok(short | if d > 0 { same_or_positive } else { 0 })
     } else {
-        out.extend_from_slice(&(d as i16).to_be_bytes());
-        0
+        let step = i16::try_from(d)
+            .map_err(|_| format!("two neighbouring points are {} units apart, more than a TrueType glyph can hold (32,767)", d.unsigned_abs()))?;
+        out.extend_from_slice(&step.to_be_bytes());
+        Ok(0)
     }
 }
 
@@ -754,7 +813,14 @@ struct Work {
     bytes_changed: bool,
     /// Component references visited so far, against [`MAX_FONT_COMPONENT_VISITS`].
     font_visits: Cell<usize>,
+    /// Points of every glyph read or written so far, against [`MAX_FONT_POINTS`].
+    font_points: usize,
+    /// Drawing a glyph with cubic curves fails: an [`Outline`] cannot tell them from quadratic
+    /// ones, so reshaping it would change the drawing. Bounds and maxima need no curves.
+    refuse_cubic: bool,
 }
+
+const CUBIC_MESSAGE: &str = "the glyph has cubic curves: convert them to quadratic first";
 
 impl Work {
     fn read(font: &SfntFont) -> Result<Self> {
@@ -772,6 +838,8 @@ impl Work {
             if long { u32_at(loca, i.checked_mul(4)?).map(|v| v as usize) } else { u16_at(loca, i.checked_mul(2)?).map(|v| usize::from(v) * 2) }
         };
         let mut glyphs = Vec::with_capacity(count);
+        // `loca` may give many glyphs the same bytes, so the copies are counted.
+        let (mut total_bytes, mut font_points, mut components) = (0usize, 0usize, 0usize);
         for gid in 0..count {
             let (start, end) =
                 offset(gid).zip(offset(gid + 1)).ok_or_else(|| TablesError::invalid("the loca table is shorter than the glyph count"))?;
@@ -780,7 +848,22 @@ impl Work {
             } else {
                 glyf.get(start..end).ok_or_else(|| TablesError::invalid(format!("glyph {gid} lies outside the glyf table")))?.to_vec()
             };
+            total_bytes = total_bytes.saturating_add(bytes.len());
+            if total_bytes > crate::limits::MAX_SFNT {
+                return Err(TablesError::TooLarge { what: "the glyf table", limit: crate::limits::MAX_SFNT });
+            }
             let parsed = parse(&bytes);
+            match &parsed {
+                Parsed::Simple { outline, .. } => font_points = font_points.saturating_add(outline.iter().map(Vec::len).sum()),
+                Parsed::Composite { comps, .. } => components = components.saturating_add(comps.len()),
+                _ => {}
+            }
+            if font_points > MAX_FONT_POINTS {
+                return Err(TablesError::TooLarge { what: "the number of points in the font's glyphs", limit: MAX_FONT_POINTS });
+            }
+            if components > MAX_FONT_COMPONENT_VISITS {
+                return Err(TablesError::TooLarge { what: "the number of components in the font's glyphs", limit: MAX_FONT_COMPONENT_VISITS });
+            }
             glyphs.push(Glyph { bytes, parsed, moved: false });
         }
         let names = glyph_names(font, count);
@@ -805,7 +888,17 @@ impl Work {
             };
             metrics.push(m);
         }
-        Ok(Self { glyphs, names, metrics, number_of_h_metrics, advances_changed: false, bytes_changed: false, font_visits: Cell::new(0) })
+        Ok(Self {
+            glyphs,
+            names,
+            metrics,
+            number_of_h_metrics,
+            advances_changed: false,
+            bytes_changed: false,
+            font_visits: Cell::new(0),
+            font_points,
+            refuse_cubic: true,
+        })
     }
 
     /// The glyph ids `options` names, in glyph order.
@@ -827,18 +920,55 @@ impl Work {
         Ok(())
     }
 
-    /// Replaces a glyph by a simple glyph with `outline` and `instructions`.
-    fn set_simple(&mut self, gid: usize, outline: Outline, instructions: Vec<u8>) -> std::result::Result<(), String> {
-        let bytes = encode_simple(&outline, &instructions)?;
-        let parsed = parse(&bytes);
-        if let Parsed::Bad(why) = parsed {
-            return Err(why);
+    /// Replaces a glyph by a simple glyph with `outline` and `instructions`; with `overlap` its
+    /// contours are marked as possibly overlapping.
+    fn set_simple(&mut self, gid: usize, outline: Outline, instructions: Vec<u8>, overlap: bool) -> std::result::Result<(), String> {
+        let mut bytes = encode_simple(&outline, &instructions)?;
+        if overlap {
+            mark_overlap(&mut bytes);
         }
+        let parsed = self.parse_written(&bytes)?;
         if let Some(g) = self.glyphs.get_mut(gid) {
             *g = Glyph { bytes, parsed, moved: true };
             self.bytes_changed = true;
         }
         Ok(())
+    }
+
+    /// A rewritten glyph read back, its points counted against [`MAX_FONT_POINTS`].
+    fn parse_written(&mut self, bytes: &[u8]) -> std::result::Result<Parsed, String> {
+        let parsed = parse(bytes);
+        match &parsed {
+            Parsed::Bad(why) => return Err(why.clone()),
+            Parsed::Simple { outline, .. } => {
+                self.font_points = self.font_points.saturating_add(outline.iter().map(Vec::len).sum());
+                if self.font_points > MAX_FONT_POINTS {
+                    return Err(format!("the font's glyphs would have more than {MAX_FONT_POINTS} points in all"));
+                }
+            }
+            _ => {}
+        }
+        Ok(parsed)
+    }
+
+    /// The simple glyph's contours and whether they may overlap; `None` for any other glyph and
+    /// one without contours, and an error for a glyph with cubic curves.
+    fn simple_outline(&self, gid: usize) -> std::result::Result<Option<(Outline, bool)>, String> {
+        match self.glyphs.get(gid).map(|g| &g.parsed) {
+            Some(Parsed::Simple { cubic: true, .. }) => Err(CUBIC_MESSAGE.into()),
+            Some(Parsed::Simple { outline, overlap, .. }) if !outline.is_empty() => Ok(Some((outline.clone(), *overlap))),
+            _ => Ok(None),
+        }
+    }
+
+    /// Whether the glyph, or a glyph it draws, is marked as having overlapping contours. Only for
+    /// a glyph [`Work::draw`] could draw, which bounds the walk.
+    fn may_overlap(&self, gid: usize) -> bool {
+        match self.glyphs.get(gid).map(|g| &g.parsed) {
+            Some(Parsed::Simple { overlap, .. }) => *overlap,
+            Some(Parsed::Composite { comps, .. }) => comps.iter().any(|c| c.flags & OVERLAP_COMPOUND != 0 || self.may_overlap(usize::from(c.gid))),
+            _ => false,
+        }
     }
 
     fn set_composite(&mut self, gid: usize, comps: Vec<Comp>, instructions: Vec<u8>) -> std::result::Result<(), String> {
@@ -875,6 +1005,7 @@ impl Work {
         let g = self.glyphs.get(gid).ok_or_else(|| format!("a component refers to glyph {gid}, which the font does not have"))?;
         match &g.parsed {
             Parsed::Empty => Ok(Vec::new()),
+            Parsed::Simple { cubic: true, .. } if self.refuse_cubic => Err(CUBIC_MESSAGE.into()),
             Parsed::Simple { outline, .. } => Ok(outline.clone()),
             Parsed::Bad(why) => Err(why.clone()),
             Parsed::Composite { comps, .. } => {
@@ -1026,7 +1157,7 @@ impl Work {
             if take_part {
                 match self.merged(gid, options.min_area, options.keep_contour_order) {
                     Ok(Some(outline)) => {
-                        if let Err(why) = self.set_simple(gid, outline, Vec::new()) {
+                        if let Err(why) = self.set_simple(gid, outline, Vec::new(), false) {
                             self.fail(gid, why, options, report)?;
                         } else {
                             report.changed.insert(gid);
@@ -1096,9 +1227,13 @@ impl Work {
 
     fn correct_direction(&mut self, selected: &[usize], options: &OutlineOptions, report: &mut Report) -> Result<()> {
         for &gid in selected {
-            let outline = match self.glyphs.get(gid).map(|g| &g.parsed) {
-                Some(Parsed::Simple { outline, .. }) if !outline.is_empty() => outline.clone(),
-                _ => continue,
+            let (outline, overlap) = match self.simple_outline(gid) {
+                Ok(Some(found)) => found,
+                Ok(None) => continue,
+                Err(why) => {
+                    self.fail(gid, why, options, report)?;
+                    continue;
+                }
             };
             let result = match options.winding {
                 Winding::Reverse => Ok(outline.iter().map(|c| reversed(c)).collect()),
@@ -1106,7 +1241,7 @@ impl Work {
                 Winding::Auto | Winding::TrueType => directed(&outline, true),
             };
             match result {
-                Ok(result) if !same_ordered(&outline, &result) => match self.set_simple(gid, result, Vec::new()) {
+                Ok(result) if !same_ordered(&outline, &result) => match self.set_simple(gid, result, Vec::new(), overlap) {
                     Ok(()) => {
                         report.changed.insert(gid);
                     }
@@ -1122,9 +1257,13 @@ impl Work {
     fn add_extremes(&mut self, selected: &[usize], options: &OutlineOptions, report: &mut Report) -> Result<()> {
         let extremes = po::ExtremesOptions { force: options.min_segment == 0.0, grid: 1.0 };
         for &gid in selected {
-            let outline = match self.glyphs.get(gid).map(|g| &g.parsed) {
-                Some(Parsed::Simple { outline, .. }) if !outline.is_empty() => outline.clone(),
-                _ => continue,
+            let (outline, overlap) = match self.simple_outline(gid) {
+                Ok(Some(found)) => found,
+                Ok(None) => continue,
+                Err(why) => {
+                    self.fail(gid, why, options, report)?;
+                    continue;
+                }
             };
             let contours: Vec<po::Contour> = outline.iter().map(|c| to_po(c)).collect();
             let done = limited(move || {
@@ -1137,7 +1276,7 @@ impl Work {
                 Ok(result) if !same_ordered(&outline, &result) => {
                     let before: usize = outline.iter().map(Vec::len).sum();
                     let after: usize = result.iter().map(Vec::len).sum();
-                    match self.set_simple(gid, result, Vec::new()) {
+                    match self.set_simple(gid, result, Vec::new(), overlap) {
                         Ok(()) => {
                             report.changed.insert(gid);
                             report.points_added.insert(self.name(gid), after.saturating_sub(before));
@@ -1162,7 +1301,8 @@ impl Work {
             let mut moved = 0usize;
             let parsed = self.glyphs.get(gid).map(|g| g.parsed.clone());
             let result = match parsed {
-                Some(Parsed::Simple { outline, instructions, .. }) => {
+                Some(Parsed::Simple { cubic: true, .. }) => Err(CUBIC_MESSAGE.into()),
+                Some(Parsed::Simple { outline, instructions, overlap, .. }) => {
                     let rounded: Outline = outline
                         .iter()
                         .map(|c| {
@@ -1175,7 +1315,7 @@ impl Work {
                                 .collect()
                         })
                         .collect();
-                    if moved > 0 { self.set_simple(gid, rounded, instructions) } else { Ok(()) }
+                    if moved > 0 { self.set_simple(gid, rounded, instructions, overlap) } else { Ok(()) }
                 }
                 Some(Parsed::Composite { comps, instructions, .. }) => {
                     let rounded: Vec<Comp> = comps
@@ -1224,6 +1364,8 @@ impl Work {
             advances_changed: false,
             bytes_changed: false,
             font_visits: Cell::new(0),
+            font_points: 0,
+            refuse_cubic: true,
         };
         for &gid in selected {
             let Some(Parsed::Composite { comps, .. }) = self.glyphs.get(gid).map(|g| &g.parsed) else { continue };
@@ -1237,7 +1379,9 @@ impl Work {
                 if options.transformed_only && comps.iter().all(|c| c.m == IDENTITY) {
                     continue;
                 }
-                input.draw(gid).and_then(|outline| self.set_simple(gid, outline.iter().map(|c| from_first_on_curve(c)).collect(), Vec::new()))
+                input.draw(gid).and_then(|outline| {
+                    self.set_simple(gid, outline.iter().map(|c| from_first_on_curve(c)).collect(), Vec::new(), input.may_overlap(gid))
+                })
             };
             match result {
                 Ok(()) => {
@@ -1259,6 +1403,7 @@ impl Work {
             let inner = match self.glyphs.get(usize::from(c.gid)).map(|g| &g.parsed) {
                 Some(Parsed::Composite { comps, .. }) => self.flattened(comps, depth + 1)?,
                 _ => {
+                    self.count_flattened(out.len())?;
                     out.push(*c);
                     continue;
                 }
@@ -1274,14 +1419,21 @@ impl Work {
                     if i.flags & SCALED_OFFSET != 0 && i.flags & UNSCALED_OFFSET == 0 { (ia * ix + ic * iy, ib * ix + id * iy) } else { (ix, iy) };
                 let m = [a * ia + cc * ib, b * ia + d * ib, a * ic + cc * id, b * ic + d * id];
                 let offset = (a * inner_offset.0 + cc * inner_offset.1 + outer_offset.0, b * inner_offset.0 + d * inner_offset.1 + outer_offset.1);
-                if out.len() >= MAX_COMPONENT_VISITS {
-                    return Err("flattening gives too many components".into());
-                }
-                let flags = (c.flags & (USE_MY_METRICS | ROUND_XY)) | (i.flags & OVERLAP_COMPOUND);
+                self.count_flattened(out.len())?;
+                // The metrics are the inner component's only when both levels hand them up.
+                let flags = (c.flags & ROUND_XY) | (c.flags & i.flags & USE_MY_METRICS) | ((c.flags | i.flags) & OVERLAP_COMPOUND);
                 out.push(Comp { flags, gid: i.gid, anchor: Anchor::Offset(ot_round(offset.0), ot_round(offset.1)), m });
             }
         }
         Ok(out)
+    }
+
+    /// Counts one component added to a flattened composite of `len` components.
+    fn count_flattened(&self, len: usize) -> std::result::Result<(), String> {
+        if len >= MAX_COMPONENTS {
+            return Err(format!("flattening gives more than {MAX_COMPONENTS} components"));
+        }
+        if self.visit() { Ok(()) } else { Err(FONT_VISITS_MESSAGE.to_string()) }
     }
 
     // ── Writing ─────────────────────────────────────────────────────────────────────────────────
@@ -1291,6 +1443,7 @@ impl Work {
         if !self.bytes_changed && !self.advances_changed {
             return Ok(font.clone());
         }
+        self.refuse_cubic = false;
         // Composite bounds follow their components, as fontTools recalculates them.
         let mut bounds: Vec<Option<[i16; 4]>> = Vec::with_capacity(self.glyphs.len());
         for gid in 0..self.glyphs.len() {
@@ -1321,6 +1474,11 @@ impl Work {
             }
         }
         let mut out = font.clone();
+        if let Some(vmtx) = self.vmtx(font, &bounds) {
+            out.insert(*b"vmtx", vmtx);
+        }
+        let old_h_metrics = self.number_of_h_metrics;
+        self.number_of_h_metrics = self.h_metrics_needed();
         let (glyf, loca, long) = build_glyf(&self.glyphs)?;
         out.insert(*b"glyf", glyf);
         out.insert(*b"loca", loca);
@@ -1350,10 +1508,13 @@ impl Work {
             out.insert(*b"head", head);
         }
         if let Some(hmtx) = font.get(*b"hmtx") {
-            out.insert(*b"hmtx", self.hmtx(hmtx));
+            out.insert(*b"hmtx", self.hmtx(hmtx, old_h_metrics));
         }
         if let Some(hhea) = font.get(*b"hhea") {
             let mut hhea = hhea.to_vec();
+            if self.number_of_h_metrics != old_h_metrics {
+                put_u16(&mut hhea, 34, self.number_of_h_metrics as u16);
+            }
             let widths: Vec<(usize, i32)> = bounds
                 .iter()
                 .zip(&has_outline)
@@ -1390,7 +1551,47 @@ impl Work {
         Ok(out)
     }
 
-    fn hmtx(&self, old: &[u8]) -> Vec<u8> {
+    /// How many glyphs need an advance of their own in `hmtx`: at least as many as the font has,
+    /// more when a glyph past them no longer has the advance the last of them stands for.
+    fn h_metrics_needed(&self) -> usize {
+        let Some(&(last, _)) = self.metrics.last() else { return self.number_of_h_metrics };
+        let shared = self.metrics.iter().rev().take_while(|m| m.0 == last).count();
+        self.number_of_h_metrics.max(self.metrics.len().saturating_sub(shared).saturating_add(1))
+    }
+
+    /// `vmtx` with the top side bearing of every moved glyph following its `yMax`, so that its
+    /// vertical origin stays; `None` when nothing moves or the font has no vertical metrics.
+    fn vmtx(&self, font: &SfntFont, bounds: &[Option<[i16; 4]>]) -> Option<Vec<u8>> {
+        let mut vmtx = font.get(*b"vmtx")?.to_vec();
+        let long = usize::from(u16_at(font.get(*b"vhea")?, 34)?);
+        let (glyf, loca) = (font.get(*b"glyf")?, font.get(*b"loca")?);
+        let long_loca = i16_at(font.get(*b"head")?, 50)? == 1;
+        let start = |gid: usize| {
+            if long_loca {
+                u32_at(loca, gid.checked_mul(4)?).map(|v| v as usize)
+            } else {
+                u16_at(loca, gid.checked_mul(2)?).map(|v| usize::from(v) * 2)
+            }
+        };
+        let mut changed = false;
+        for (gid, (g, b)) in self.glyphs.iter().zip(bounds).enumerate() {
+            let (true, Some([.., top])) = (g.moved, b) else { continue };
+            let Some((from, to)) = start(gid).zip(start(gid.saturating_add(1))).filter(|(from, to)| from < to) else { continue };
+            let Some(old_top) = glyf.get(from..to).and_then(bbox_in_header).map(|b| b[3]) else { continue };
+            let at = if gid < long {
+                gid.saturating_mul(4).saturating_add(2)
+            } else {
+                long.saturating_mul(4).saturating_add((gid - long).saturating_mul(2))
+            };
+            let Some(bearing) = i16_at(&vmtx, at).filter(|_| *top != old_top) else { continue };
+            let moved = i32::from(bearing) + i32::from(old_top) - i32::from(*top);
+            put_u16(&mut vmtx, at, moved.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16 as u16);
+            changed = true;
+        }
+        changed.then_some(vmtx)
+    }
+
+    fn hmtx(&self, old: &[u8], old_h_metrics: usize) -> Vec<u8> {
         let mut out = Vec::with_capacity(old.len());
         for (gid, (advance, lsb)) in self.metrics.iter().enumerate() {
             if gid < self.number_of_h_metrics {
@@ -1399,7 +1600,8 @@ impl Work {
             out.extend_from_slice(&lsb.to_be_bytes());
         }
         // Anything after the metrics the font had stays.
-        if let Some(rest) = old.get(out.len()..) {
+        let old_len = self.metrics.len().saturating_add(old_h_metrics).saturating_mul(2);
+        if let Some(rest) = old.get(old_len..) {
             out.extend_from_slice(rest);
         }
         out
@@ -1497,25 +1699,16 @@ fn build_glyf(glyphs: &[Glyph]) -> Result<(Vec<u8>, Vec<u8>, bool)> {
 
 /// Glyph names from `post`, made unique; `glyphNNNNN` where the font has none.
 fn glyph_names(font: &SfntFont, count: usize) -> Vec<String> {
-    let post = font.get(*b"post").and_then(|b| Post::read(FontData::new(b)).ok());
-    let mut seen = BTreeSet::new();
-    let mut out = Vec::with_capacity(count);
-    for gid in 0..count {
-        let base = post
-            .as_ref()
-            .and_then(|p| p.glyph_name(GlyphId16::new(gid as u16)))
-            .filter(|n| !n.is_empty())
-            .map(str::to_string)
-            .unwrap_or_else(|| format!("glyph{gid:05}"));
-        let mut name = base.clone();
-        let mut n = 1usize;
-        while !seen.insert(name.clone()) {
-            name = format!("{base}#{n}");
-            n = n.saturating_add(1);
-        }
-        out.push(name);
-    }
-    out
+    let post = font.get(*b"post").and_then(|b| Post::read(FontData::new(b)).ok()).map(crate::normalize::PostNames::new);
+    let names = (0..count)
+        .map(|gid| {
+            post.as_ref()
+                .and_then(|p| p.name(GlyphId16::new(gid as u16)))
+                .filter(|n| !n.is_empty())
+                .map_or_else(|| format!("glyph{gid:05}"), str::to_string)
+        })
+        .collect();
+    crate::reorder::names::unique(names)
 }
 
 /// The outline with the editor's direction rules; `truetype` reverses the result.
