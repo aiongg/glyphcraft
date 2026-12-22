@@ -23,6 +23,7 @@
 pub mod cbdt;
 pub mod colr;
 pub mod cpal;
+mod crop;
 pub mod sbix;
 pub mod svg;
 pub mod variable;
