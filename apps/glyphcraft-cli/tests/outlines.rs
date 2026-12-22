@@ -149,5 +149,9 @@ fn glyph_list_files_pick_and_leave_out_glyphs() {
     assert_eq!(r["changed"], json!(["A", "C"]), "{r}");
     let (code, _, stderr) = cli(&[&args[..], &[empty.as_str()]].concat());
     assert_eq!(code, 3, "an empty list does not stand for every glyph: {stderr}");
+    let (code, stdout, stderr) = cli(&[&args[..], &[pick.as_str(), "--exclude-glyphs-file", empty.as_str()]].concat());
+    assert_eq!(code, 0, "an empty list leaves nothing out: {stderr}");
+    let r: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert!(r["changed"].as_array().unwrap().contains(&json!("B")), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }

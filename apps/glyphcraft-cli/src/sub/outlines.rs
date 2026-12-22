@@ -339,13 +339,13 @@ fn shared_params(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     Ok(params)
 }
 
-/// The items of `--{option}` and of the file `--{option}-file` names. A file without an item is
-/// refused: an empty list would stand for every glyph.
+/// The items of `--{option}` and of the file `--{option}-file` names. A `--glyphs-file`
+/// without an item is refused: an empty list would stand for every glyph.
 fn glyph_list(parsed: &Parsed, option: &str) -> Result<Vec<String>, Failure> {
     let mut glyphs = parsed.list(option).to_vec();
     if let Some(file) = parsed.value(&format!("{option}-file")).filter(|f| !f.is_empty()) {
         let listed = super::glyph_list_file(file)?;
-        if listed.is_empty() {
+        if listed.is_empty() && option == "glyphs" {
             return Err(Failure::Input(format!("{file} lists no glyph")));
         }
         glyphs.extend(listed);
