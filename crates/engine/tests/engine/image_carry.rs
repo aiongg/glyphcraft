@@ -116,6 +116,21 @@ fn a_ufos_images_go_beside_a_glyphs_file_and_back_into_a_ufo() {
     assert_eq!([image_of(&s, "a").transform, image_of(&s, "b").transform], placed);
 }
 
+/// A Save As that fails after the images were written takes them back.
+#[test]
+fn a_save_that_fails_leaves_no_images() {
+    let dir = folder("failed-save");
+    ufo(&dir.join("Pictures.ufo"), &picture(200));
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut s = open(&dir.join("Pictures.ufo"));
+    // `<name> images` still fits in the 255 bytes a name may have, `<name>.glyphcraft` does not.
+    let long = out.join(format!("{}.glyphcraft", "x".repeat(246)));
+    assert!(s.execute("file.saveAs", &json!({"path": long})).is_err());
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 0, "nothing is left behind");
+    assert_eq!(path_of(&s, "a"), "photo.png");
+}
+
 #[test]
 fn a_taken_name_beside_the_file_gets_a_number_and_the_old_file_stays() {
     let dir = folder("taken");

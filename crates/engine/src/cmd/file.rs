@@ -395,6 +395,7 @@ const MAX_KNOWN: usize = 4_096;
 
 /// The files and UFOs the document wrote, or had as its own before a save, the newest first. A master taken out, saved
 /// and brought back by undo gets its UFO back through them.
+#[derive(Clone)]
 struct KnownFiles(Vec<KnownFile>);
 
 #[derive(Clone)]
@@ -422,6 +423,23 @@ fn remember_files(doc: &mut crate::DocState, paths: &[std::path::PathBuf], expor
     doc.set_ext(KnownFiles(files));
 }
 
+/// Hands what the documents `after` a command that failed know of the files it wrote to the documents `before` it, which
+/// come back: the files stay, and the next save has to tell them from another program's.
+pub(crate) fn keep_file_notes(after: &[crate::DocState], before: &mut [crate::DocState]) {
+    for doc in before {
+        let Some(failed) = after.iter().find(|d| d.id == doc.id) else { continue };
+        if let Some(known) = failed.ext::<KnownFiles>() {
+            doc.set_ext(known.clone());
+        }
+        // Their names are relative to the document's folder.
+        if failed.path == doc.path
+            && let Some(ufos) = failed.ext::<crate::WrittenUfos>()
+        {
+            doc.set_ext(crate::WrittenUfos(ufos.0.clone()));
+        }
+    }
+}
+
 /// The remembered files nothing changed since; with `exported` only those an export wrote.
 fn unchanged_known_files(doc: &crate::DocState, exported: bool) -> Vec<std::path::PathBuf> {
     let known = doc.ext::<KnownFiles>().map_or(&[][..], |known| known.0.as_slice());
@@ -434,7 +452,16 @@ fn not_of_others(targets: &[std::path::PathBuf], own: &[std::path::PathBuf]) -> 
     targets.iter().filter(|t| !others.contains(t)).cloned().collect()
 }
 
-fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format: crate::io::SaveFormat, version: Option<u32>) -> Result<Value> {
+/// Writes the active document to `path` and makes that its file. `compress` says how a native file is stored, which the
+/// document keeps. A document whose file could not be written stays as it was.
+fn write_document(
+    s: &mut Session,
+    p: &Params,
+    path: std::path::PathBuf,
+    format: crate::io::SaveFormat,
+    version: Option<u32>,
+    compress: Option<bool>,
+) -> Result<Value> {
     use crate::io;
     let outlines = smart_outlines(p)?;
     if outlines && !format.is_ufo() {
@@ -468,6 +495,11 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         }
         None => Font::clone(&doc.font),
     };
+    if let Some(compress) = compress {
+        for font in std::iter::once(&mut font).chain(layered.as_mut()) {
+            font.source.compressed = compress;
+        }
+    }
     super::designspace_layout::apply(p, &mut font, format)?;
     // A UFO names its images by file name inside its own images folder, where `prepare` puts them.
     if !format.is_ufo() {
@@ -497,7 +529,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         // A file keeps the state it had: only a document that has none of its own is measured.
         // `compress` decides over the setting.
         let has_file = doc.path.is_some() && doc.file_format() == glyphcraft_model::SourceFormat::Native;
-        if compress_above > 0.0 && !has_file && !font.source.compressed && p.get("compress").is_none() {
+        if compress_above > 0.0 && !has_file && !font.source.compressed && compress.is_none() {
             font.source.compressed = glyphcraft_format::save(&font)?.len() as f64 > compress_above;
         }
     }
@@ -527,11 +559,12 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     let begun = not_of_others(&targets, &own);
     let version_note = keep_version(s, &path, written);
     // The images first: a document written without them would name files that are not there.
-    crate::image_carry::write(&writes)?;
+    let mut carried = io::Created::default();
     let mut ufos = save.ufos();
-    let mut saved = match save.write(&path) {
+    let mut saved = match crate::image_carry::write(&writes, &mut carried).and_then(|()| save.write(&path)) {
         Ok(saved) => saved,
         Err(e) => {
+            carried.remove();
             // A save that failed halfway may have written some of them: the next one asks before it
             // writes over them, as over the document's other files.
             let doc = s.doc_mut()?;
@@ -1049,7 +1082,7 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
             (path, format)
         }
     };
-    write_document(s, &p, path, format, None)
+    write_document(s, &p, path, format, None, None)
 }
 
 fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
@@ -1064,24 +1097,15 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
             .ok_or_else(|| p.bad("give a `format`, or a path ending in .glyphcraft, .glyphs, .glyphspackage, .ufo, .ufoz or .designspace"))?,
     };
     let version = p.opt_int("version", 2, 4)?.map(|v| v as u32);
-    if let Some(compress) = p.get("compress") {
-        let compress = compress.as_bool().ok_or_else(|| p.bad("`compress` must be true or false"))?;
-        if format != SaveFormat::Native && compress {
-            return Err(p.bad("only a .glyphcraft file can be compressed"));
-        }
-        // Not an edit: how the file is stored, kept with the document.
-        let doc = s.doc_mut()?;
-        let mut font = Font::clone(&doc.font);
-        font.source.compressed = compress;
-        let font = Arc::new(font);
-        let unchanged = !doc.modified();
-        doc.font = font.clone();
-        if unchanged {
-            doc.saved = font;
-        }
+    let compress = match p.get("compress") {
+        None => None,
+        Some(compress) => Some(compress.as_bool().ok_or_else(|| p.bad("`compress` must be true or false"))?),
+    };
+    if format != SaveFormat::Native && compress == Some(true) {
+        return Err(p.bad("only a .glyphcraft file can be compressed"));
     }
     let path = own_spelling(s, path);
-    write_document(s, &p, path, format, version)
+    write_document(s, &p, path, format, version, compress)
 }
 
 fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
@@ -1141,10 +1165,12 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
         crate::io::refuse_unread(&targets, &kept, crate::io::OR_FORCE)?;
     }
     let begun = not_of_others(&targets, &kept);
-    glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
-    let mut exported = match crate::io::export_ufos(&named, &masters, &destination, images) {
+    let mut created = crate::io::Created::default();
+    let folder = created.folder(&destination);
+    let mut exported = match folder.and_then(|()| crate::io::export_ufos(&named, &masters, &destination, images)) {
         Ok(exported) => exported,
         Err(e) => {
+            created.remove();
             remember_files(s.doc_mut()?, &begun, true);
             return Err(e);
         }
@@ -1354,6 +1380,25 @@ mod stray_handle_tests {
         let Shape::Path(kept) = &font.glyph("stray").unwrap().layer("m01").unwrap().shapes[0] else { panic!("not a path") };
         assert_eq!(kept.nodes.len(), 5);
         assert!(without_stray_handles(&out).unwrap().0.is_none());
+    }
+}
+
+#[cfg(test)]
+mod refused_save_tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    /// A step of a script or a batch runs without the rollback of the command around it, so a refused Save As itself
+    /// leaves the document as it was.
+    #[test]
+    fn a_refused_save_as_does_not_keep_compress() {
+        let missing = std::env::temp_dir().join(format!("glyphcraft-refused-save-{}", std::process::id())).join("Font.glyphcraft");
+        let mut s = Session::with_document();
+        let before = s.doc().unwrap().font.clone();
+        save_as(&mut s, &json!({ "path": missing, "compress": true })).unwrap_err();
+        let doc = s.doc().unwrap();
+        assert!(Arc::ptr_eq(&doc.font, &before) && !doc.font.source.compressed && !doc.saved.source.compressed);
+        assert!(doc.path.is_none());
     }
 }
 

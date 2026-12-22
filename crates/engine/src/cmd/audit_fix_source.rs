@@ -79,8 +79,16 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
         (font, problems) = crate::io::open(input, None)?;
     }
 
+    // Alignment would move the components of a UFO that stand elsewhere than their anchors say.
+    let alignment = font.info.settings.disables_automatic_alignment;
+    let font = super::shared::with_stated_positions(font);
+    let stated = font.info.settings.disables_automatic_alignment != alignment;
+
     let mut own = s.without_documents();
     own.push_document(font, Some(input.to_path_buf()));
+    if stated {
+        own.doc_mut()?.set_ext(super::audit::StatedPositions(alignment));
+    }
     let data = crate::glyph_data::source_files(input, &mut problems);
     if !data.is_empty() {
         let files: Vec<(&str, &[u8])> = data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
@@ -104,6 +112,9 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
             return Err(EngineError::Io(format!("{target} changed on disk while it was fixed, so nothing was written")));
         }
         let mut font = doc.font.as_ref().clone();
+        if stated {
+            std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = alignment;
+        }
         if !req.in_place && !format.is_ufo() {
             crate::assets::rebase_image_paths(&mut font, Some(input), &output);
         }
