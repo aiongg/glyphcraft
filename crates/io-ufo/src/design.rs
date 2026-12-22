@@ -15,7 +15,7 @@
 //! a key that would not be written back the same is kept as written. The two blue keys are
 //! typed or kept together, since one list of zones makes both.
 
-use glyphcraft_model::{AlignmentZone, Guide, blue_values};
+use glyphcraft_model::{AlignmentZone, Family, Guide, blue_values};
 use glyphcraft_plist::{Array, Dict, Value};
 
 use crate::fontinfo::{number, string};
@@ -27,6 +27,10 @@ pub(crate) const STEMS_V: &str = "postscriptStemSnapV";
 pub(crate) const GUIDELINES: &str = "guidelines";
 /// Every key this module types.
 pub(crate) const KEYS: [&str; 5] = [BLUES, OTHER_BLUES, STEMS_H, STEMS_V, GUIDELINES];
+
+/// The guide extra key of a guideline whose form in the file is not the writer's (all three values
+/// where one says it): the guideline as read, written back while it still means the guide.
+const SOURCE: &str = "guideline";
 
 /// The suffix glyphsLib adds to a locked guide's name.
 const LOCKED: &str = " [locked]";
@@ -72,9 +76,38 @@ pub(crate) fn read(info: &Dict, raw: &[String]) -> Design {
         d.stems_v = info.get(STEMS_V).and_then(numbers).unwrap_or_default();
     }
     if !is_raw(GUIDELINES) {
-        d.guides = info.get(GUIDELINES).and_then(Value::as_array).and_then(|a| a.items.iter().map(guide_of).collect()).unwrap_or_default();
+        d.guides = info.get(GUIDELINES).and_then(Value::as_array).and_then(|a| a.items.iter().map(kept_guide).collect()).unwrap_or_default();
     }
     d
+}
+
+/// [`guide_of`], the guide remembering a form the writer would not give it.
+fn kept_guide(v: &Value) -> Option<Guide> {
+    let mut g = guide_of(v)?;
+    if guideline(&g).as_ref() != Some(v) {
+        g.extra.push(Family::Ufo, SOURCE, v.without_spellings());
+    }
+    Some(g)
+}
+
+/// The guideline a guide was read from while it still means that guide, else [`guideline`].
+fn guideline_as_read(g: &Guide) -> Option<Value> {
+    if let Some(kept) = g.extra.get(Family::Ufo, SOURCE) {
+        let mut bare = g.clone();
+        bare.extra.remove(Family::Ufo, SOURCE);
+        if guide_of(kept).as_ref() == Some(&bare) {
+            return Some(kept.clone());
+        }
+    }
+    guideline(g)
+}
+
+/// The keys of `raw` that values set in the model since the file was read replace: a raw key gives
+/// the model none.
+pub(crate) fn replaced(d: &Design, raw: &[String]) -> Vec<&'static str> {
+    let set = |stems: &[f64]| stems.iter().any(|v| *v != 0.0);
+    let keys = [(BLUES, !d.zones.is_empty()), (OTHER_BLUES, !d.zones.is_empty()), (STEMS_H, set(&d.stems_h)), (STEMS_V, set(&d.stems_v))];
+    keys.into_iter().filter(|(k, set)| *set && raw.iter().any(|r| r == k)).map(|(k, _)| k).collect()
 }
 
 /// Writes `d` into `out`, except the keys in `skip`; what has no place goes to `lost`. `mine` is
@@ -121,7 +154,7 @@ fn write_typed(d: &Design, skip: &[String], out: &mut Vec<(String, Value)>, lost
     if !skipped(GUIDELINES) && !d.guides.is_empty() {
         let mut items = Vec::new();
         for g in &d.guides {
-            match guideline(g) {
+            match guideline_as_read(g) {
                 Some(v) => items.push(v),
                 None => lost.push("a guide: a value is not a finite number".into()),
             }
@@ -130,7 +163,7 @@ fn write_typed(d: &Design, skip: &[String], out: &mut Vec<(String, Value)>, lost
                 ("angle locks", g.angle_locked),
                 ("measurements", g.show_measurement),
                 ("sidebearing references", g.orientation.is_some()),
-                ("other data", !g.extra.is_empty()),
+                ("other data", g.extra.iter().any(|e| e.family != Family::Ufo)),
             ];
             for (what, set) in parts {
                 let line = format!("guide {what}");
@@ -376,7 +409,7 @@ mod tests {
     }
 
     #[test]
-    fn guideline_forms_that_would_change_stay_as_written() {
+    fn guidelines_keep_the_form_they_were_read_in() {
         // `y` 0 alone is a horizontal line through the origin, and is written so.
         let info = dict("<key>guidelines</key><array><dict><key>y</key><integer>0</integer></dict></array>");
         let d = read(&info, &[]);
@@ -384,7 +417,7 @@ mod tests {
         let (mut out, mut lost) = (Vec::new(), Vec::new());
         write(&d, &[], None, &mut out, &mut lost);
         assert_eq!(out.first().map(|(_, v)| v), info.get(GUIDELINES));
-        // A vertical line with all three values writes as `x` alone.
+        // The writer gives a vertical line `x` alone; one with all three values keeps them.
         let info = dict(
             "<key>guidelines</key><array><dict><key>angle</key><integer>90</integer><key>x</key><integer>5</integer>\
              <key>y</key><integer>0</integer></dict></array>",
@@ -392,7 +425,8 @@ mod tests {
         let d = read(&info, &[]);
         let (mut out, mut lost) = (Vec::new(), Vec::new());
         write(&d, &[], None, &mut out, &mut lost);
-        assert_ne!(out.first().map(|(_, v)| v), info.get(GUIDELINES));
+        assert_eq!(out.first().map(|(_, v)| v), info.get(GUIDELINES));
+        assert_eq!(guideline(&d.guides[0]), Some(Value::Dict(dict("<key>x</key><integer>5</integer>"))));
         let d = read(&info, &[GUIDELINES.to_string()]);
         assert!(d.guides.is_empty());
     }
