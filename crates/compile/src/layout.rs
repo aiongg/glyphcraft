@@ -382,7 +382,9 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     }
 
     // Step 3: what the writers read from the code.
+    let overlaid = assembly.as_ref().map(|a| a.conditions.clone()).unwrap_or_default();
     let mut request = CompileRequest::new(&files, &glyph_order);
+    request.overlaid = &overlaid;
     request.gpos = opts.gpos;
     request.debug_lookups = opts.debug_lookups;
     request.lookup_per_rule_type = opts.lookup_per_rule_type || crate::makeotf::compatibility_mode(resolved);

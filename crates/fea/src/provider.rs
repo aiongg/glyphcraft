@@ -29,6 +29,8 @@ use write_fonts_052::tables::layout::{
 use write_fonts_052::tables::variations::{RegionAxisCoordinates, VariationRegion};
 use write_fonts_052::types::F2Dot14;
 
+use crate::dialect::Dialect;
+use crate::overlap::Region;
 use crate::{Anchor, Condition, Diagnostic, GeneratedLookup, GeneratedLookups, GeneratedRules, GlyphId16, LookupFlags, Metric, Severity, Tag, Value};
 
 /// Most distinct mark filtering sets the generated lookups may use; the code's own sets and
@@ -258,10 +260,15 @@ fn record_key(set: Option<&ConditionSet>) -> Vec<(u16, i16, i16)> {
 
 /// Joins the records of the code's `variation` blocks and those of the generated feature variations,
 /// whose features are under the tags of `under`. A shaper takes the first record that holds, so
-/// where one of each holds there has to be one with the lookups of both: a record for each pair
-/// whose conditions can hold together, in the order of the code's records and then the generated
-/// ones, then each kind alone. An error when that is more than [`crate::MAX_FEATURE_VARIATIONS`].
-pub(crate) fn join_feature_variations(gsub: &mut Gsub, under: &HashMap<Tag, Tag>, generated: &GeneratedLookups) -> Result<(), String> {
+/// where one of each holds there has to be one with the lookups of both ([`with_pairs`]). The code's
+/// own records are overlaid first ([`overlay_code`]). An error when that is more than [`crate::MAX_FEATURE_VARIATIONS`].
+pub(crate) fn join_feature_variations(
+    gsub: &mut Gsub,
+    dialect: &Dialect,
+    overlaid: &HashSet<Region>,
+    generated: &GeneratedLookups,
+) -> Result<(), String> {
+    let under = &dialect.generated;
     let features = &gsub.feature_list.feature_records;
     let stand_ins: HashSet<Tag> = under.values().copied().collect();
     let is_generated = |index: u16| features.get(usize::from(index)).is_some_and(|r| stand_ins.contains(&r.feature_tag));
@@ -288,26 +295,71 @@ pub(crate) fn join_feature_variations(gsub: &mut Gsub, under: &HashMap<Tag, Tag>
         }
     }
     sort_as_generated(&mut made, generated);
-    let total = code.len().saturating_mul(made.len()).saturating_add(code.len()).saturating_add(made.len());
-    if total > crate::MAX_FEATURE_VARIATIONS {
+    overlay_code(&mut code, &gsub.feature_list, dialect, overlaid)?;
+    let conditions = code.len();
+    fv.feature_variation_records = with_pairs(code, made).ok_or_else(|| {
         let tags = under.keys().map(Tag::to_string).collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>().join("`, `");
-        return Err(format!(
-            "the generated substitutions of the feature `{tags}` under their conditions and the {} conditions of the `variation` blocks \
+        format!(
+            "the generated substitutions of the feature `{tags}` under their conditions and the {conditions} conditions of the `variation` blocks \
              need more than {} condition sets together",
-            code.len(),
             crate::MAX_FEATURE_VARIATIONS
-        ));
+        )
+    })?;
+    Ok(())
+}
+
+/// A record for each pair of `first` and `second` whose conditions can hold together, in the order
+/// of `first` and then `second`, then each kind alone; `None` when that could be more than
+/// [`crate::MAX_FEATURE_VARIATIONS`].
+fn with_pairs(first: Vec<FeatureVariationRecord>, second: Vec<FeatureVariationRecord>) -> Option<Vec<FeatureVariationRecord>> {
+    let total = first.len().saturating_mul(second.len()).saturating_add(first.len()).saturating_add(second.len());
+    if total > crate::MAX_FEATURE_VARIATIONS {
+        return None;
     }
     let mut out = Vec::new();
-    for first in &code {
-        out.extend(made.iter().filter_map(|second| both(first, second)));
+    for one in &first {
+        out.extend(second.iter().filter_map(|other| both(one, other)));
     }
-    out.extend(code);
-    out.extend(made);
+    out.extend(first);
+    out.extend(second);
     // Behind a record with the same conditions a record never applies.
     let mut seen = HashSet::new();
     out.retain(|r| seen.insert(record_key(r.condition_set.as_ref())));
-    fv.feature_variation_records = out;
+    Some(out)
+}
+
+/// Makes the records of the `overlaid` regions apply together ([`crate::overlap`]), and beside the
+/// records of other `variation` blocks, of which the first that holds stays the one applied.
+pub(crate) fn overlay_code(
+    records: &mut Vec<FeatureVariationRecord>,
+    features: &FeatureList,
+    dialect: &Dialect,
+    overlaid: &HashSet<Region>,
+) -> Result<(), String> {
+    let (ours, others): (Vec<_>, Vec<_>) =
+        std::mem::take(records).into_iter().partition(|r| overlaid.contains(&crate::overlap::region(r.condition_set.as_ref())));
+    if ours.is_empty() {
+        *records = others;
+        return Ok(());
+    }
+    let tags: BTreeSet<String> = ours
+        .iter()
+        .filter_map(|r| r.feature_table_substitution.as_ref())
+        .flat_map(|t| &t.substitutions)
+        .filter_map(|s| features.feature_records.get(usize::from(s.feature_index)))
+        .map(|r| dialect.own.get(&r.feature_tag).unwrap_or(&r.feature_tag).to_string())
+        .collect();
+    let refused = |why: String| {
+        let tags = tags.iter().cloned().collect::<Vec<_>>().join("`, `");
+        format!("the conditions of the features `{tags}` {why}")
+    };
+    let ours = crate::overlap::overlaid(ours).map_err(refused)?;
+    *records = if others.is_empty() {
+        ours
+    } else {
+        with_pairs(ours, others)
+            .ok_or_else(|| refused(format!("and those of the `variation` blocks need more than {} condition sets", crate::MAX_FEATURE_VARIATIONS)))?
+    };
     Ok(())
 }
 
