@@ -57,6 +57,28 @@ fn glyph_list_file(path: &str) -> Result<Vec<String>, Failure> {
     Ok(glyphcraft_engine::cmd::glyph_selector::file_items(&String::from_utf8_lossy(&bytes)))
 }
 
+/// `--timestamp` of the subcommands that rewrite a compiled font (`cli.global.timestamp`).
+const TIMESTAMP: OptSpec = OptSpec::value(
+    "timestamp",
+    "keep|now|EPOCH",
+    "",
+    "head.modified of a compiled font: keep it, the current time, or seconds since 1970 (default: SOURCE_DATE_EPOCH, else now, when its data changes)",
+);
+
+/// Puts `--timestamp` into the parameters of an engine command.
+fn timestamp(parsed: &args::Parsed, params: &mut serde_json::Map<String, serde_json::Value>) -> Outcome {
+    let Some(text) = parsed.value("timestamp").filter(|v| !v.is_empty()) else { return Ok(()) };
+    let value = match text {
+        "keep" | "now" => serde_json::Value::from(text),
+        other => other
+            .parse::<i64>()
+            .map(serde_json::Value::from)
+            .map_err(|_| usage(format!("--timestamp takes keep, now or seconds since 1970, not `{other}`")))?,
+    };
+    params.insert("timestamp".into(), value);
+    Ok(())
+}
+
 /// One subcommand.
 pub struct Subcommand {
     pub name: &'static str,

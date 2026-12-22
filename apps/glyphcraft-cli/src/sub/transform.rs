@@ -1,26 +1,29 @@
 //! `glyphcraft-cli transform` (M12.24): one `font.transform` run.
 
+use std::path::Path;
+
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{self, Failure, Outcome, execute, out, out_json_line, usage};
+use crate::io::{self, Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, keep_inputs, reading};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, reading, report_errors, stem};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "transform", summary: "Transform every glyph or change units per em", usage: USAGE, options: OPTIONS, actions: &[], run };
 
 const USAGE: &str = "\
-  glyphcraft-cli transform FONT [--rotate DEG] [--translate X,Y] [--scale SX[,SY]] [--slant DEG] [--matrix A,B,C,D,E,F] [--upem N] [--glyph-table FILE] [--widths auto|keep|transform|em] [--glyphs NAMES] [--exclude-glyphs NAMES] [--fd N,...] [--exclude-fd N,...] [--to ttf|otf|otf-cff2] [-o OUT]
+  glyphcraft-cli transform FONT... [--rotate DEG] [--translate X,Y] [--scale SX[,SY]] [--slant DEG] [--matrix A,B,C,D,E,F] [--upem N] [--glyph-table FILE] [--widths auto|keep|transform|em] [--glyphs NAMES] [--exclude-glyphs NAMES] [--fd N,...] [--exclude-fd N,...] [--to ttf|otf|otf-cff2] [--timestamp keep|now|EPOCH] [-o OUT]
       Apply one transformation to the glyphs of a compiled font (scale, slant, rotate
       clockwise and translate, in that order, or a matrix), or set a new units per em and
       scale the whole font to it. A source takes the same on every master and layer, except
       --fd, --exclude-fd and --to. --glyphs, --exclude-glyphs,
       --fd and --exclude-fd choose the glyphs the transformation changes (--fd: the glyphs of
       these Font DICTs of a CID-keyed CFF or a CFF2 font); the others stay as they are. The
-      output is FONT.transformed.EXT unless -o, --output-dir or --in-place says otherwise.
+      output is FONT.transformed.EXT unless -o (one FONT), --output-dir or --in-place says
+      otherwise.
 ";
 
 /// The options, as data (M12.24).
@@ -49,7 +52,8 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "replace the input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection"),
-    OptSpec::switch("json", false, "print the result as JSON"),
+    super::TIMESTAMP,
+    OptSpec::switch("json", false, "print one JSON result per FONT"),
 ];
 
 /// The numbers of a comma-separated option.
@@ -127,6 +131,7 @@ fn params(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     if let Some(face) = parsed.value("face") {
         p.insert("face".into(), face.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(face)));
     }
+    super::timestamp(parsed, &mut p)?;
     Ok(p)
 }
 
@@ -135,29 +140,48 @@ fn run(args: &[String]) -> Outcome {
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
-    let [font] = parsed.positional.as_slice() else {
+    let fonts = &parsed.positional;
+    if fonts.is_empty() {
         return Err(usage(super::help(&SUBCOMMAND)));
-    };
-    let mut p = params(&parsed)?;
-    p.insert("font".into(), json!(font));
-    check_stdin(&parsed, &parsed.positional, parsed.value("output").is_some())?;
-    let _inputs = keep_inputs(&parsed, [font.as_str()].into_iter().chain(parsed.value("glyph-table")));
-    let result = execute(&mut Session::new(), "font.transform", &Value::Object(p)).map_err(reading)?;
-    if parsed.switch("json") {
-        return io::with_input(font, || out_json_line(&result));
     }
-    for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-        io::warn(w);
+    if parsed.value("output").is_some() && fonts.len() > 1 {
+        return Err(usage("-o names one output: give one FONT, or use --output-dir"));
     }
-    out(&format!(
-        "{font} -> {}: {} glyphs changed{}",
-        result.get("output").and_then(Value::as_str).unwrap_or("?"),
-        result.get("glyphsChanged").and_then(Value::as_u64).unwrap_or(0),
-        match result.get("unitsPerEm").filter(|v| !v.is_null()) {
-            Some(u) => format!("; units per em {} -> {}", u["from"], u["to"]),
-            None => String::new(),
-        }
-    ))
+    let params = params(&parsed)?;
+    check_stdin(&parsed, fonts, parsed.value("output").is_some())?;
+    // With --to the extension is the target's, so only the stem tells two outputs apart.
+    let to = parsed.value("to").is_some();
+    distinct_outputs(&parsed, fonts, |i| {
+        if to { stem(i) } else { Path::new(i).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default() }
+    })?;
+    let _inputs = keep_inputs(&parsed, fonts.iter().map(String::as_str).chain(parsed.value("glyph-table")));
+    let results = batch(fonts, parsed.jobs()?, |font| {
+        let mut p = params.clone();
+        p.insert("font".into(), json!(font));
+        execute(&mut Session::new(), "font.transform", &Value::Object(p)).map_err(reading)
+    })?;
+    for (font, result) in fonts.iter().zip(&results) {
+        let Ok(result) = result else { continue };
+        io::with_input(font, || {
+            if parsed.switch("json") {
+                return out_json_line(result);
+            }
+            for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+                io::warn(w);
+            }
+            out(&format!(
+                "{font} -> {}: {} glyphs changed{}",
+                result.get("output").and_then(Value::as_str).unwrap_or("?"),
+                result.get("glyphsChanged").and_then(Value::as_u64).unwrap_or(0),
+                match result.get("unitsPerEm").filter(|v| !v.is_null()) {
+                    Some(u) => format!("; units per em {} -> {}", u["from"], u["to"]),
+                    None => String::new(),
+                }
+            ))
+        })?;
+    }
+    report_errors(fonts, &results);
+    batch_outcome(&results)
 }
 
 #[cfg(test)]

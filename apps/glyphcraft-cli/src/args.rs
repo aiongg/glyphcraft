@@ -5,7 +5,9 @@
 //! Each subcommand declares its options as data ([`OptSpec`]); [`parse`] reads a command line
 //! against them and [`help`] prints them. Rules:
 //!
-//! - `--x` turns a switch on and `--no-x` off.
+//! - `--x` turns a switch on and `--no-x` off; `--x=true` and `--x=false` say the same.
+//! - On Windows, whose shells leave wildcards alone, `*` and `?` in the file name of an input are
+//!   expanded ([`expand_wildcards`]) where [`behaviours::inputs`] says an argument is an input.
 //! - A value follows as `--opt=v` or `--opt v`. An option whose value is optional
 //!   ([`OptSpec::optional_value`]) takes the next argument only when it does not start with `-`
 //!   and holds no `=`; given bare, its value is empty. A list is comma-separated (`--opt=a,b`) and
@@ -175,6 +177,9 @@ pub struct Parsed {
     pub help: bool,
     /// The `--opt?` queries, in order, read by [`parse_with_queries`].
     pub queries: Vec<Query>,
+    /// The switches the line turns off (`--no-x`, `--x=false`), for those whose absence and
+    /// refusal differ.
+    pub off: Vec<&'static str>,
 }
 
 /// One `--opt?` on a command line: the option's value at that point of the line.
@@ -301,8 +306,16 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
             }
             match spec.kind {
                 Kind::Switch => {
-                    if inline.is_some() {
-                        return Err(usage(format!("--{} takes no value", spec.name)));
+                    let on = match inline.as_deref() {
+                        None => on,
+                        Some("true") if on => true,
+                        Some("false") if on => false,
+                        Some(v) if on => return Err(usage(format!("--{} takes true or false, not `{v}`", spec.name))),
+                        Some(_) => return Err(usage(format!("--no-{} takes no value", spec.name))),
+                    };
+                    parsed.off.retain(|n| *n != spec.name);
+                    if !on {
+                        parsed.off.push(spec.name);
                     }
                     parsed.values.insert(spec.name, OptValue::Switch(on));
                 }
@@ -359,6 +372,14 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
     io::set_json(parsed.switch("json"));
     if !parsed.help {
         if let Some(name) = current() {
+            if cfg!(windows) {
+                expand_inputs(name, &mut parsed.positional)?;
+            }
+            for i in behaviours::inputs(name, &parsed.positional) {
+                if let Some(input) = parsed.positional.get(i) {
+                    io::warn_mismatch(input);
+                }
+            }
             use_standard_streams(name, &mut parsed)?;
         }
         if !specs.is_empty()
@@ -368,6 +389,75 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
         }
     }
     Ok(parsed)
+}
+
+/// Replaces each input of `name` among `positional` that holds a wildcard with the files it
+/// matches.
+fn expand_inputs(name: &str, positional: &mut Vec<String>) -> Result<(), Failure> {
+    // From the back, so that the places before stay where they are.
+    for i in behaviours::inputs(name, positional).into_iter().rev() {
+        let Some(found) = positional.get(i).map(|p| expand_wildcards(p)).transpose()? else { continue };
+        positional.splice(i..=i, found);
+    }
+    Ok(())
+}
+
+/// The files `pattern` names, sorted: `*` stands for any characters and `?` for one, in the file
+/// name only, without regard to letter case, as Windows compares names. An argument without
+/// either, or that matches nothing, is answered as it is.
+pub fn expand_wildcards(pattern: &str) -> Result<Vec<String>, Failure> {
+    let as_given = || Ok(vec![pattern.to_string()]);
+    let split = pattern.rfind(['/', '\\', ':']).map_or(0, |i| i.saturating_add(1));
+    let (folder, name) = pattern.split_at(split);
+    if !name.contains(['*', '?']) || std::path::Path::new(pattern).exists() {
+        return as_given();
+    }
+    let Ok(entries) = std::fs::read_dir(if folder.is_empty() { "." } else { folder }) else { return as_given() };
+    let wanted: Vec<char> = name.to_lowercase().chars().collect();
+    let mut found: Vec<String> = Vec::new();
+    for entry in entries.flatten() {
+        let Some(file) = entry.file_name().to_str().map(str::to_string) else { continue };
+        // A hidden file is matched only by a pattern that starts with its dot.
+        if (file.starts_with('.') && !name.starts_with('.')) || !matches_wildcard(&wanted, &file.to_lowercase()) {
+            continue;
+        }
+        if found.len() >= io::MAX_BATCH_INPUTS {
+            return Err(usage(format!("{pattern} matches more than {} files", io::MAX_BATCH_INPUTS)));
+        }
+        found.push(format!("{folder}{file}"));
+    }
+    if found.is_empty() {
+        return as_given();
+    }
+    found.sort();
+    Ok(found)
+}
+
+/// Whether `name` matches `pattern`, in time proportional to the product of their lengths.
+fn matches_wildcard(pattern: &[char], name: &str) -> bool {
+    let name: Vec<char> = name.chars().collect();
+    let (mut p, mut n) = (0usize, 0usize);
+    // The last `*` passed, and how much of the name it has taken.
+    let mut star: Option<(usize, usize)> = None;
+    while let Some(c) = name.get(n) {
+        match pattern.get(p) {
+            Some('*') => {
+                star = Some((p, n));
+                p = p.saturating_add(1);
+            }
+            Some(w) if *w == '?' || w == c => {
+                p = p.saturating_add(1);
+                n = n.saturating_add(1);
+            }
+            _ => {
+                let Some((at, taken)) = star else { return false };
+                p = at.saturating_add(1);
+                n = taken.saturating_add(1);
+                star = Some((at, n));
+            }
+        }
+    }
+    pattern.get(p..).is_some_and(|rest| rest.iter().all(|c| *c == '*'))
 }
 
 /// Puts standard input and output in place of `-` for the subcommand `name`.
@@ -1144,6 +1234,25 @@ pub fn option_lines(specs: &[OptSpec]) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wildcards_match_file_names_only() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-cli-wild-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        for name in ["B.TTF", "a.ttf", "a.otf", ".hidden.ttf"] {
+            std::fs::write(dir.join(name), b"x").unwrap();
+        }
+        let at = |n: &str| format!("{}/{n}", dir.display());
+        assert_eq!(super::expand_wildcards(&at("*.ttf")).unwrap(), [at("B.TTF"), at("a.ttf")]);
+        assert_eq!(super::expand_wildcards(&at("?.otf")).unwrap(), [at("a.otf")]);
+        for unchanged in [at("*.woff"), at("a.ttf"), "re:A.*".to_string(), at("none/*.ttf")] {
+            assert_eq!(super::expand_wildcards(&unchanged).unwrap(), [unchanged.clone()]);
+        }
+        assert!(super::matches_wildcard(&['a', '*', 'b', '*', 'c'], "axxbyybzc"));
+        assert!(!super::matches_wildcard(&['a', '*', 'b'], "abc"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     use super::*;
 
     const SPECS: &[OptSpec] = &[
