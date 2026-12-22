@@ -9,6 +9,7 @@
 use std::collections::HashSet;
 
 use crate::keyed::Keyed;
+use crate::limits::MAX_FONTDAME_FIELDS;
 use crate::{Result, TablesError};
 
 /// A line of the file: its number and its fields, each trimmed.
@@ -33,21 +34,26 @@ fn err(no: usize, message: impl std::fmt::Display) -> TablesError {
 }
 
 /// The lines that carry content: empty lines and `%` comments are dropped, except the
-/// `% subtable` separator. Lines end at `\r\n`, `\r` or `\n`.
-pub(super) fn tokenize(text: &str) -> Vec<Line> {
+/// `% subtable` separator. Lines end at `\r\n`, `\r` or `\n`. Refuses more than
+/// [`MAX_FONTDAME_FIELDS`] lines and fields together, each of which takes many times the memory of
+/// its text.
+pub(super) fn tokenize(text: &str) -> Result<Vec<Line>> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut out = Vec::new();
+    let mut left = MAX_FONTDAME_FIELDS;
     for (i, raw) in text.split('\n').flat_map(|l| l.strip_suffix('\r').unwrap_or(l).split('\r')).enumerate() {
-        let mut fields: Vec<String> = raw.split('\t').map(|f| f.trim().to_string()).collect();
-        while fields.last().is_some_and(String::is_empty) {
-            fields.pop();
+        // Empty fields at the end do not count.
+        let raw = raw.trim_end();
+        let first = raw.split('\t').next().unwrap_or("").trim();
+        if first.is_empty() || (first.starts_with('%') && first != "% subtable") {
+            continue;
         }
-        let keep = fields.first().is_some_and(|f| !f.is_empty() && (!f.starts_with('%') || f == "% subtable"));
-        if keep {
-            out.push(Line { no: i + 1, fields });
-        }
+        left = left
+            .checked_sub(1 + raw.split('\t').count())
+            .ok_or(TablesError::TooLarge { what: "the lines and fields of a FontDame file", limit: MAX_FONTDAME_FIELDS })?;
+        out.push(Line { no: i + 1, fields: raw.split('\t').map(|f| f.trim().to_string()).collect() });
     }
-    out
+    Ok(out)
 }
 
 /// Reading position with mtiLib's stop words: a line whose first field, lower-cased, is a stop

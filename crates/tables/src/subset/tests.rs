@@ -311,6 +311,13 @@ fn fan_out_subroutines_over_many_glyphs_hit_the_font_budget() {
     let rebuilt = table.with_global_subrs(&items, &replace).unwrap();
     font.insert(*b"CFF ", rebuilt);
 
+    // The bounds an import or an instance works out run every glyph's calls too.
+    let cff_table = font.get(*b"CFF ").unwrap();
+    let flat = read(&out.bytes, 0).unwrap();
+    assert!(crate::ttx::read_cff::glyph_bounds_within(flat.get(*b"CFF ").unwrap(), 1 << 20).is_ok());
+    let err = crate::ttx::read_cff::glyph_bounds_within(cff_table, 1 << 20).unwrap_err();
+    assert!(matches!(err, TablesError::TooLarge { .. }), "{err}");
+
     let one = closure::plan(&font, &SubsetOptions { gids: vec![1], ..SubsetOptions::default() }).unwrap();
     assert!(one.charstring_ops_left < cs::MAX_FONT_CHARSTRING_OPS - (1 << 18), "one glyph runs every call");
     let err = closure::plan(&font, &SubsetOptions { all_glyphs: true, ..SubsetOptions::default() }).unwrap_err();

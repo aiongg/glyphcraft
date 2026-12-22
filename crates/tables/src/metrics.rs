@@ -42,6 +42,7 @@ use read_fonts::tables::loca::Loca;
 use read_fonts::types::{Fixed, GlyphId, GlyphId16, Tag as RTag};
 use read_fonts::{FontData, TableProvider};
 
+use crate::charstrings;
 use crate::limits::MAX_GLYPHS;
 use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
@@ -227,7 +228,7 @@ pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport
     let vmtx = p.vhea().ok().and(p.vmtx().ok());
     let vorg = p.vorg().ok();
 
-    let mut work = Work { left: MAX_OUTLINE_WORK };
+    let mut work = Work { left: MAX_OUTLINE_WORK, charstrings: charstrings::MAX_CHARSTRING_WORK };
     let mut glyphs = Vec::with_capacity(selected.len());
     let mut sums = FontSums::default();
     for &gid in &selected {
@@ -650,6 +651,8 @@ pub(crate) struct TtPoint {
 
 struct Work {
     left: usize,
+    /// What the CFF charstrings may still run.
+    charstrings: usize,
 }
 
 impl Work {
@@ -695,9 +698,8 @@ impl<'a> Outlines<'a> {
                 let fd = cff.subfont_index(glyph).unwrap_or(0);
                 let sub = cff.subfont(fd, &[]).map_err(|e| TablesError::invalid(format!("its font dictionary cannot be read: {e}")))?;
                 let mut sink = CffSink::default();
-                let width = cff
-                    .evaluate_charstring(&sub, glyph, &[], &mut sink)
-                    .map_err(|e| TablesError::invalid(format!("its charstring cannot be read: {e}")))?;
+                let width = charstrings::evaluate(cff, &sub, glyph, &[], &mut sink, &mut work.charstrings)
+                    .map_err(|e| e.into_error(|e| TablesError::invalid(format!("its charstring cannot be read: {e}"))))?;
                 sink.close();
                 Ok((sink.contours, width.map(fixed)))
             }
