@@ -208,6 +208,19 @@ pub(super) fn map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRang
     (with_default_point(font, i, map, range.default), range)
 }
 
+/// `range`, widened to the default source of axis `i` where that lies beyond the points of the map `m`.
+/// glyphsLib cuts the default to the map's ends, which leaves a document without a source at its default.
+fn reaching_default(font: &Font, i: usize, m: &rules::Mapping, range: AxisRange) -> AxisRange {
+    let Some(source) = rules::default_source(font) else { return range };
+    let design = rules::design_value(&source.location, i);
+    let at_source = |user: f64| (m.to_design(user) - design).abs() <= SAME_PLACE;
+    let user = m.to_user(design);
+    if at_source(range.default) || !user.is_finite() || !at_source(user) {
+        return range;
+    }
+    AxisRange { minimum: range.minimum.min(user), default: user, maximum: range.maximum.max(user) }
+}
+
 /// The `(user, design)` pairs the model gives axis `i`, and its range: the stated range with the
 /// map of the `Axis Mappings` parameter, else both derived ([`rules::mapping`]). An identity map
 /// is no map.
@@ -218,6 +231,7 @@ pub(super) fn model_map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, Ax
         None => {
             let m = rules::mapping(font, i);
             let range = AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() };
+            let range = reaching_default(font, i, &m, range);
             (m.into_pairs(), range)
         }
     };
