@@ -470,10 +470,12 @@ fn glyph_names(data: &[u8], at: f64, count: usize, cid: bool, strings: &Strings)
     let mut ids = vec![0usize];
     if at <= 2.0 {
         // Predefined charsets: ISOAdobe (0), Expert (1) and ExpertSubset (2). A glyph past the end
-        // of the charset gets a numbered name. They name no CIDs, so those are the glyph ids.
-        let charset = Charset::new(FontData::new(&[]), at as usize, count as u32);
-        let sid = |g: usize| charset.as_ref()?.string_id(GlyphId::new(g as u32)).map(|s| usize::from(s.to_u16()));
-        ids = (0..count).map(|g| if cid { g } else { sid(g).unwrap_or(usize::MAX) }).collect();
+        // of the charset has no string id and gets a numbered name. They name no CIDs, so those are
+        // the glyph ids.
+        let glyphs = u32::try_from(count).unwrap_or(u32::MAX);
+        let charset = Charset::new(FontData::new(data), at.max(0.0) as usize, glyphs);
+        let sid = |g: u32| charset.as_ref()?.string_id(GlyphId::new(g)).map(|s| usize::from(s.to_u16()));
+        ids = if cid { (0..count).collect() } else { (0..glyphs).map(|g| sid(g).unwrap_or(usize::MAX)).collect() };
     } else {
         let at = offset_in(data, at, "charset")?;
         let format = *data.get(at).ok_or_else(short)?;

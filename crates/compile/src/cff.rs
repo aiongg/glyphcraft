@@ -127,7 +127,7 @@ pub(crate) fn build(
                 }
                 _ => None,
             };
-            Ok(cff::Glyph { name: name.clone(), advance: g.width, path, hints })
+            Ok(cff::Glyph { name: name.clone(), advance: crate::charstring_advance(g.width), path, hints })
         },
         warnings,
     )?;

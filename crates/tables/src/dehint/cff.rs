@@ -12,7 +12,7 @@
 //! pyftsubset deletes.
 
 use super::DehintOptions;
-use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT, MAX_SUBR_NESTING};
+use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING_MEMORY, MAX_SFNT, MAX_SUBR_NESTING, max_charstring};
 use crate::{Result, TablesError};
 
 /// Most operators one glyph may run, subroutine calls followed.
@@ -835,10 +835,15 @@ impl<'t> Flat<'t> {
     }
 
     fn finish(&mut self) -> Result<()> {
+        if self.cff2 {
+            // Numbers after the last operator draw nothing: `tx` reads past them.
+            self.drop_operands();
+            return Ok(());
+        }
         if !self.pending.is_empty() {
             return Err(invalid("operands are left at the end of the charstring"));
         }
-        if !self.cff2 && !self.ended {
+        if !self.ended {
             return Err(invalid("the charstring has no endchar"));
         }
         Ok(())
@@ -889,8 +894,8 @@ impl<'t> Flat<'t> {
         self.out.extend_from_slice(op);
         let written = self.out.len().saturating_sub(before);
         self.memory.charge(written)?;
-        if self.out.len() > MAX_CHARSTRING {
-            return Err(TablesError::TooLarge { what: "a charstring without subroutines", limit: MAX_CHARSTRING });
+        if self.out.len() > max_charstring(self.cff2) {
+            return Err(TablesError::TooLarge { what: "a charstring without subroutines", limit: max_charstring(self.cff2) });
         }
         Ok(())
     }
