@@ -226,7 +226,7 @@ pub(super) fn meta(t: &mut Tree<'_>, k: &mut Kids, d: &[u8]) {
 
 pub(super) fn cvt(t: &mut Tree<'_>, k: &mut Kids, d: &[u8]) {
     t.array(k, "values", 0, d.len() / 2, |t, k, i| t.field(k, d, nth(0, i, 2), &i.to_string(), Ty::FWord).is_some());
-    if d.len() % 2 != 0 {
+    if !d.len().is_multiple_of(2) {
         t.cut(k, "value", d.len() - 1);
     }
 }

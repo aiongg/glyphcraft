@@ -681,7 +681,7 @@ mod tests {
         let cx = AutoContext::new(vec![glyph("a", None)], Arc::default()).unwrap();
         let entries = Features { prefixes: vec![own.clone()], ..Features::default() };
         let report = update(&entries, &cx).unwrap();
-        assert_eq!(report.features.prefixes, [own.clone()]);
+        assert_eq!(report.features.prefixes, std::slice::from_ref(&own));
         // A disabled prefix, or one that only mentions the word, declares nothing.
         for other in [Snippet { disabled: true, ..own }, prefix("Prefix", "# languagesystem DFLT dflt;\n@x = [a];")] {
             let entries = Features { prefixes: vec![other], ..Features::default() };

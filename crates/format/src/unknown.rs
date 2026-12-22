@@ -319,9 +319,19 @@ fn unfold(entry: &Value) -> Option<Folded> {
 /// Puts the folded keys back, in `v` and everything in it; false when nothing changed.
 fn lift(v: &mut Value, create: bool) -> bool {
     match v {
-        Value::Array(items) => items.iter_mut().fold(false, |changed, item| lift(item, create) || changed),
+        // Every item is visited, changed or not.
+        Value::Array(items) => {
+            let mut changed = false;
+            for item in items {
+                changed |= lift(item, create);
+            }
+            changed
+        }
         Value::Object(map) => {
-            let mut changed = map.values_mut().fold(false, |changed, item| lift(item, create) || changed);
+            let mut changed = false;
+            for item in map.values_mut() {
+                changed |= lift(item, create);
+            }
             if !matches!(map.get(EXTRA), Some(Value::Array(entries)) if entries.iter().any(|e| unfold(e).is_some())) {
                 return changed;
             }

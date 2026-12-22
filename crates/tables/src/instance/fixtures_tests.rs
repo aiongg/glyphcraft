@@ -358,8 +358,8 @@ fn stat_names(font: &SfntFont) -> Vec<u16> {
 
 /// `text` from the first `from` to the `to` after it, both included.
 fn cut<'t>(text: &'t str, from: &str, to: &str) -> &'t str {
-    let start = text.find(from).unwrap();
-    &text[start..start + text[start..].find(to).unwrap() + to.len()]
+    let rest = text.get(text.find(from).unwrap()..).unwrap();
+    rest.get(..rest.find(to).unwrap() + to.len()).unwrap()
 }
 
 #[test]

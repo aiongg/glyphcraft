@@ -72,12 +72,12 @@ pub(crate) fn colr(table: &[u8], order: &Order) -> Result<Vec<u8>> {
 fn sort_records(d: Data<'_>, at: usize, count: usize, order: &Order, out: &mut [u8]) -> Result<()> {
     let bytes = d.slice(at, count.saturating_mul(6))?;
     let mut records: Vec<(u16, &[u8])> = Vec::with_capacity(count);
-    for (i, record) in bytes.chunks_exact(6).enumerate() {
+    for (i, record) in bytes.as_chunks::<6>().0.iter().enumerate() {
         records.push((order.map(d.u16(at + 6 * i)?)?, record.get(2..).unwrap_or_default()));
     }
     records.sort_by_key(|r| r.0);
     let slot = out.get_mut(at..at + bytes.len()).ok_or_else(|| d.bad("has records past its end"))?;
-    for (to, (glyph, rest)) in slot.chunks_exact_mut(6).zip(records) {
+    for (to, (glyph, rest)) in slot.as_chunks_mut::<6>().0.iter_mut().zip(records) {
         let (id, tail) = to.split_at_mut(2);
         id.copy_from_slice(&glyph.to_be_bytes());
         tail.copy_from_slice(rest);

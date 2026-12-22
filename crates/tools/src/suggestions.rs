@@ -691,9 +691,12 @@ mod tests {
         (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6
     }
 
+    /// A pointer event: its kind, position, time and modifiers.
+    type TimedEvent = (PointerKind, (f64, f64), Option<f64>, Modifiers);
+
     /// Drags the arch's first handle with handle suggestions on and returns the shift of the move
     /// in effect after each event past the press. Events are (kind, position, time, modifiers).
-    fn timed(activation: SuggestActivation, events: &[(PointerKind, (f64, f64), Option<f64>, Modifiers)]) -> Vec<(f64, f64)> {
+    fn timed(activation: SuggestActivation, events: &[TimedEvent]) -> Vec<(f64, f64)> {
         let layer = arch((100.0, 50.0));
         let mut shown = layer.clone();
         let mut selection = Selection::new();

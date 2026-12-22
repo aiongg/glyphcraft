@@ -991,7 +991,7 @@ fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source], warnings: &
         let mut params: Vec<(&str, f64)> = Vec::new();
         let mut earlier: BTreeMap<&'static str, i64> = BTreeMap::new();
         for m in &measures {
-            let value = m.value as f64 + m.mvar.map_or(0.0, &delta);
+            let value = m.value as f64 + m.mvar.map_or(0.0, delta);
             let makes = stated(font, m.param).unwrap_or_else(|| ot_round(info::export_default(m.param, &basis, &earlier)));
             if value != makes {
                 params.push((m.param, value));
