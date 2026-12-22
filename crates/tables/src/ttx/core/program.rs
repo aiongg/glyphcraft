@@ -136,60 +136,83 @@ enum Line {
     Push(String, Vec<String>),
 }
 
-fn decode(code: &[u8]) -> Result<Vec<Line>, String> {
-    let mut out = Vec::new();
+/// The number of values the push instruction at byte `i` pushes, whether they are words, and where
+/// they start; `None` for any other instruction, an error for a push that cannot be decoded.
+fn push_at(code: &[u8], i: usize) -> Result<Option<(usize, bool, usize)>, String> {
+    let cut = || format!("the program ends inside the push instruction at byte {i}");
+    let Some(&op) = code.get(i) else { return Ok(None) };
+    let (count, words, start) = match op {
+        0x40 | 0x41 => (usize::from(*code.get(i.saturating_add(1)).ok_or_else(cut)?), op == 0x41, i.saturating_add(2)),
+        0xB0..=0xBF => (usize::from(op & 7).saturating_add(1), op >= 0xB8, i.saturating_add(1)),
+        _ => return Ok(None),
+    };
+    if count == 0 {
+        return Err(format!("the push instruction at byte {i} pushes no values"));
+    }
+    let end = start.saturating_add(if words { count.saturating_mul(2) } else { count });
+    if end > code.len() {
+        return Err(cut());
+    }
+    Ok(Some((count, words, start)))
+}
+
+/// An error when the program holds a push instruction that cannot be decoded.
+fn validate(code: &[u8]) -> Result<(), String> {
     let mut i = 0usize;
-    let cut = |at: usize| format!("the program ends inside the push instruction at byte {at}");
+    while i < code.len() {
+        i = match push_at(code, i)? {
+            Some((count, words, start)) => start.saturating_add(if words { count.saturating_mul(2) } else { count }),
+            None => i.saturating_add(1),
+        };
+    }
+    Ok(())
+}
+
+/// The lines of a program, given to `emit` one at a time until it returns false: a program can be as
+/// long as a font, and its lines take fifty times its bytes.
+fn decode(code: &[u8], emit: &mut dyn FnMut(Line) -> bool) -> Result<(), String> {
+    let mut i = 0usize;
     while let Some(&op) = code.get(i) {
         let known = OPCODES.iter().find(|(base, _, bits, _)| op >= *base && u32::from(op - base) < (1u32 << bits));
         if let Some((base, mnemonic, bits, name)) = known {
-            out.push(Line::Instr(if *bits > 0 {
+            let line = if *bits > 0 {
                 format!("{mnemonic}[{}]\t/* {name} */", num2binary(u64::from(op - base), *bits))
             } else {
                 format!("{mnemonic}[ ]\t/* {name} */")
-            }));
+            };
+            if !emit(Line::Instr(line)) {
+                break;
+            }
             i = i.saturating_add(1);
             continue;
         }
-        let (mnemonic, words) = match op {
-            0x40 => ("NPUSHB", false),
-            0x41 => ("NPUSHW", true),
-            0xB0..=0xB7 => ("PUSHB", false),
-            0xB8..=0xBF => ("PUSHW", true),
-            _ => {
-                out.push(Line::Instr(format!("INSTR{op}[ ]")));
-                i = i.saturating_add(1);
-                continue;
+        let Some((count, words, start)) = push_at(code, i)? else {
+            if !emit(Line::Instr(format!("INSTR{op}[ ]"))) {
+                break;
             }
-        };
-        let start = i;
-        let count = if op >= 0xB0 {
             i = i.saturating_add(1);
-            usize::from(op & 7).saturating_add(1)
-        } else {
-            let n = usize::from(*code.get(i.saturating_add(1)).ok_or_else(|| cut(start))?);
-            i = i.saturating_add(2);
-            n
+            continue;
         };
-        if count == 0 {
-            return Err(format!("the push instruction at byte {start} pushes no values"));
-        }
-        let mut values = Vec::with_capacity(count);
-        for _ in 0..count {
-            if words {
-                let hi = *code.get(i).ok_or_else(|| cut(start))?;
-                let lo = *code.get(i.saturating_add(1)).ok_or_else(|| cut(start))?;
-                values.push(i16::from_be_bytes([hi, lo]).to_string());
-                i = i.saturating_add(2);
-            } else {
-                values.push(code.get(i).ok_or_else(|| cut(start))?.to_string());
-                i = i.saturating_add(1);
-            }
-        }
+        let mnemonic = match (op < 0xB0, words) {
+            (true, false) => "NPUSHB",
+            (true, true) => "NPUSHW",
+            (false, false) => "PUSHB",
+            (false, true) => "PUSHW",
+        };
+        let end = start.saturating_add(if words { count.saturating_mul(2) } else { count });
+        let bytes = code.get(start..end).unwrap_or_default();
+        let values: Vec<String> = if words {
+            bytes.as_chunks::<2>().0.iter().map(|b| i16::from_be_bytes(*b).to_string()).collect()
+        } else {
+            bytes.iter().map(u8::to_string).collect()
+        };
+        i = end;
         let header = if count == 1 { format!("{mnemonic}[ ]\t/* 1 value pushed */") } else { format!("{mnemonic}[ ]\t/* {count} values pushed */") };
-        out.push(Line::Push(header, values));
+        if !emit(Line::Push(header, values)) {
+            break;
+        }
     }
-    Ok(out)
+    Ok(())
 }
 
 /// Writes a program as `<assembly>` (or `<bytecode>`); an empty program writes nothing.
@@ -203,20 +226,23 @@ pub(crate) fn write(code: &[u8], w: &mut XmlWriter) {
         w.close("bytecode");
         return;
     }
-    let lines = match decode(code) {
-        Ok(lines) => lines,
-        Err(message) => {
-            w.open("bytecode", &[]);
-            w.comment(&format!("An exception occurred during the decompilation of glyph program:\n\n{message}"));
-            w.hex(code);
-            w.close("bytecode");
-            return;
-        }
-    };
+    if let Err(message) = validate(code) {
+        w.open("bytecode", &[]);
+        w.comment(&format!("An exception occurred during the decompilation of glyph program:\n\n{message}"));
+        w.hex(code);
+        w.close("bytecode");
+        return;
+    }
     w.open("assembly", &[]);
     let mut indent: i64 = 0;
-    for line in &lines {
-        let head = match line {
+    // `validate` has passed, so there is no error left to report.
+    let _ = decode(code, &mut |line| {
+        // Past the budget nothing is written, and an unclosed `IF` indents every line after it: the
+        // lines of a program of nothing else would still be built, each longer than the last.
+        if w.check().is_err() {
+            return false;
+        }
+        let head = match &line {
             Line::Instr(s) | Line::Push(s, _) => s.as_str(),
         };
         if head.starts_with("ELSE") || head.starts_with("ENDF") || head.starts_with("EIF[ ]\t") {
@@ -224,7 +250,7 @@ pub(crate) fn write(code: &[u8], w: &mut XmlWriter) {
         }
         let pad = "  ".repeat(usize::try_from(indent).unwrap_or(0));
         w.text(&format!("{pad}{head}"));
-        if let Line::Push(_, values) = line {
+        if let Line::Push(_, values) = &line {
             for chunk in values.chunks(25) {
                 w.text(&format!("{pad}{}", chunk.join(" ")));
             }
@@ -232,6 +258,7 @@ pub(crate) fn write(code: &[u8], w: &mut XmlWriter) {
         if head.starts_with("FDEF") || head.starts_with("IDEF") || head.starts_with("IF") || head.starts_with("ELSE[ ]\t") {
             indent += 1;
         }
-    }
+        true
+    });
     w.close("assembly");
 }

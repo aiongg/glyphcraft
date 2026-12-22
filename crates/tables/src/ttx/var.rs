@@ -52,6 +52,8 @@ const PHANTOM_POINTS: usize = 4;
 struct TupleVariation {
     axes: Vec<Option<(i16, i16, i16)>>,
     deltas: BTreeMap<usize, (i32, i32)>,
+    /// How many point numbers it lists, with those past the glyph's points.
+    listed: usize,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -177,21 +179,24 @@ fn gvar(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
             continue;
         }
         let points = glyph_points(glyf, &offsets, gid)?;
+        // The points of a composite are its components, which overlapping glyphs share.
+        w.work(points)?;
         if glyph.len() < 4 {
             continue;
         }
         let count = u16_at(glyph, 0)?;
         let first_data = usize::from(u16_at(glyph, 2)?);
-        let tuples = tuple_store(Store::Gvar, axis_count, count, points, Some(&shared), glyph, 4, first_data)?;
-        if tuples.is_empty() {
-            continue;
-        }
-        w.open("glyphVariations", &[("glyph", name)]);
-        for t in &tuples {
+        let mut open = false;
+        tuple_store(Store::Gvar, axis_count, count, points, Some(&shared), glyph, 4, first_data, w, &mut |t, w| {
+            if !open {
+                w.open("glyphVariations", &[("glyph", name)]);
+                open = true;
+            }
             write_tuple(Store::Gvar, t, &axes, w);
+        })?;
+        if open {
+            w.close("glyphVariations");
         }
-        w.close("glyphVariations");
-        w.check()?;
     }
     Ok(())
 }
@@ -209,13 +214,8 @@ fn cvar(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
     if major != 1 {
         return Err(TablesError::invalid(format!("unknown 'cvar' major version {major}")));
     }
-    let tuples = tuple_store(Store::Cvar, axes.len(), count, cvt.len() / 2, None, data, 8, first_data)?;
     w.simple("version", &[("major", &major.to_string()), ("minor", &minor.to_string())]);
-    for t in &tuples {
-        write_tuple(Store::Cvar, t, &axes, w);
-        w.check()?;
-    }
-    Ok(())
+    tuple_store(Store::Cvar, axes.len(), count, cvt.len() / 2, None, data, 8, first_data, w, &mut |t, w| write_tuple(Store::Cvar, t, &axes, w))
 }
 
 fn write_tuple(store: Store, t: &TupleVariation, axes: &[String], w: &mut XmlWriter) {
@@ -246,7 +246,8 @@ fn coord(data: &[u8], pos: usize, axis_count: usize) -> Result<Vec<i16>> {
 }
 
 /// fontTools' `decompileTupleVariationStore`: `count` tuple headers from `pos`, their point
-/// and delta data from `data_pos`.
+/// and delta data from `data_pos`. Each tuple is given to `write` as it is decoded, never two at
+/// once: 2 KB of packed zeros stand for the deltas of 65,535 points.
 #[allow(clippy::too_many_arguments)]
 fn tuple_store(
     store: Store,
@@ -257,17 +258,19 @@ fn tuple_store(
     data: &[u8],
     pos: usize,
     data_pos: usize,
-) -> Result<Vec<TupleVariation>> {
+    w: &mut XmlWriter,
+    write: &mut dyn FnMut(&TupleVariation, &mut XmlWriter),
+) -> Result<()> {
     let mut pos = pos;
     let mut data_pos = data_pos;
     let shared_points = if count & TUPLES_SHARE_POINT_NUMBERS != 0 {
         let (points, next) = decode_points(data, data_pos)?;
         data_pos = next;
+        w.work(points.as_ref().map_or(0, Vec::len))?;
         points
     } else {
         Some(Vec::new())
     };
-    let mut out = Vec::new();
     for _ in 0..count & TUPLE_COUNT_MASK {
         let size = usize::from(u16_at(data, pos)?);
         let flags = u16_at(data, pos.saturating_add(2))?;
@@ -280,11 +283,14 @@ fn tuple_store(
         }
         let header = slice(data, pos, pos.saturating_add(header_size));
         let deltas = slice(data, data_pos, data_pos.saturating_add(size));
-        out.push(tuple_variation(store, axis_count, point_count, shared, &shared_points, header, deltas)?);
+        let tuple = tuple_variation(store, axis_count, point_count, shared, &shared_points, header, deltas)?;
+        w.work(tuple.listed.saturating_add(axis_count))?;
+        write(&tuple, w);
+        w.check()?;
         pos = pos.saturating_add(header_size);
         data_pos = data_pos.saturating_add(size);
     }
-    Ok(out)
+    Ok(())
 }
 
 fn tuple_variation(
@@ -345,7 +351,7 @@ fn tuple_variation(
             deltas.insert(*p, (*x, ys.get(i).copied().unwrap_or(0)));
         }
     }
-    Ok(TupleVariation { axes, deltas })
+    Ok(TupleVariation { axes, deltas, listed: points.len() })
 }
 
 /// Packed point numbers at `pos`: `None` for "every point", else the absolute point numbers.
@@ -526,6 +532,7 @@ fn var_data(data: &[u8], at: usize, index: usize, w: &mut XmlWriter) -> Result<(
     let words = usize::from(num_shorts & 0x7FFF);
     let (n1, n2) = (region_count.min(words), region_count.max(words));
     for item in 0..item_count {
+        w.work(n2)?;
         let mut values = Vec::with_capacity(n2);
         for v in 0..n2 {
             let big = v < n1;
