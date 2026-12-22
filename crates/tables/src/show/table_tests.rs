@@ -351,3 +351,35 @@ fn cff2_font_dicts_and_private_dicts() {
         .0;
     fixture(b"CFF2", &cff2, &[("CFF2.topDict.CharStrings", "18", 5), ("CFF2.fdArray[0].privateDict.StdHW", "108", 40)]);
 }
+
+/// A `GSUB` with no scripts or features and one lookup of `kind` holding `subtable`.
+fn gsub_with(kind: u16, subtable: &[u8]) -> Vec<u8> {
+    let mut t = B::default().u16(&[1, 0, 10, 12, 14, 0, 0, 1, 4, kind, 0, 1, 8]).0;
+    t.extend_from_slice(subtable);
+    t
+}
+
+#[test]
+fn a_single_substitution_over_repeated_ranges_stops_at_the_limit() {
+    // Format 1, delta 1, over 65,535 coverage ranges of 65,536 glyphs each.
+    let mut st = B::default().u16(&[1, 6, 1, 2, 0xFFFF]);
+    for _ in 0..0xFFFF {
+        st = st.u16(&[0, 0xFFFF, 0]);
+    }
+    let tables = shown(b"GSUB", &gsub_with(1, &st.0));
+    assert!(tables[0].decoded && tables[0].truncated);
+    let first = find(&tables, "GSUB.lookupList.lookups[0].subtables[0].mapping").unwrap();
+    assert_eq!((first.children[0].name.as_str(), first.children[0].value.as_deref()), ("0", Some("1")));
+}
+
+#[test]
+fn a_long_ligature_shows_a_bounded_component_list() {
+    // One ligature of 2,000 components: coverage of glyph 1, one set, one ligature (glyph 2).
+    let mut st = B::default().u16(&[1, 8, 1, 14, 1, 1, 1, 1, 4, 2, 2_000]).0;
+    st.extend(B::default().u16(&vec![1; 1_999]).0);
+    let tables = shown(b"GSUB", &gsub_with(4, &st));
+    let ligature = find(&tables, "GSUB.lookupList.lookups[0].subtables[0].ligatureSets.1[0]").unwrap();
+    let text = ligature.value.clone().unwrap();
+    assert!(text.ends_with(" … → 2"), "{text}");
+    assert_eq!(text.split(' ').filter(|p| *p == "1").count(), MAX_LIST_ITEMS + 1);
+}

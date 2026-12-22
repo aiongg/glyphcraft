@@ -125,7 +125,10 @@ pub(super) fn name(t: &mut Tree<'_>, k: &mut Kids, fd: FontData<'_>) -> Decoded 
             k.extend(t.group(i.to_string(), "NameRecord", None, |t, k| {
                 fields!(t, k, r, [platform_id, encoding_id, language_id, name_id]);
                 match r.string(strings) {
-                    Ok(s) => k.extend(t.leaf("string", "string", s.chars().collect::<String>())),
+                    Ok(s) => {
+                        let text = t.value(|| s.chars().collect());
+                        k.extend(t.leaf("string", "string", text));
+                    }
                     Err(e) => k.extend(t.err("string", e)),
                 }
             }));
@@ -368,7 +371,7 @@ pub(super) fn fvar(t: &mut Tree<'_>, k: &mut Kids, fd: FontData<'_>) -> Decoded 
                 Ok(inst) => k.extend(t.group(i.to_string(), "InstanceRecord", None, |t, k| {
                     k.extend(t.leaf("subfamilyNameID", "uint16", inst.subfamily_name_id.to_u16()));
                     k.extend(t.leaf("flags", "uint16", hex16(inst.flags)));
-                    let coordinates = join(axes.iter().zip(inst.coordinates).map(|(a, c)| format!("{} {}", a.axis_tag(), c.get())));
+                    let coordinates = t.value(|| join(axes.iter().zip(inst.coordinates).map(|(a, c)| format!("{} {}", a.axis_tag(), c.get()))));
                     k.extend(t.leaf("coordinates", "UserTuple", coordinates));
                     if let Some(id) = inst.post_script_name_id {
                         k.extend(t.leaf("postScriptNameID", "uint16", id.to_u16()));
