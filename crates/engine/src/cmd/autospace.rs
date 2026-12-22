@@ -62,8 +62,11 @@ const AREA_DEPTH_SHARE: f64 = 0.10;
 pub const MAX_REFERENCES: usize = 256;
 /// Largest weight calibration gives the depth inside a profile.
 pub const MAX_WEIGHT: f64 = 2.0;
-/// Sidebearing of method `custom` by default, in percent of the em.
-const DEFAULT_PERCENT: f64 = 5.0;
+/// The setting that names the method of a call without `method`.
+const METHOD_SETTING: &str = "spacing.autoSpaceMethod";
+/// The setting with the sidebearing of method `custom`, in percent of the em, of a call without
+/// `percentOfUpm`.
+const PERCENT_SETTING: &str = "spacing.autoSpacePercent";
 /// The control glyphs that calibrate each group, lowercase first: a straight, a round and a
 /// diagonal side.
 const CONTROLS: [[&str; 3]; 2] = [["n", "o", "v"], ["H", "O", "V"]];
@@ -76,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Auto Space",
             ["Glyph"],
             None,
-            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' (default) | 'tight' | 'custom', model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbours in units, twice `area` (give one of the two), percentOfUpm?: both sidebearings in percent of the em (custom, default 5), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
+            "{glyphs?: [names] (default: every exported letter and figure), masters?: [master ids] (default: every master), method?: 'optical' | 'tight' | 'custom' (default: the setting spacing.autoSpaceMethod, optical unless set), model?: 'classes' (default) | 'area' (optical), references?: [names] of glyphs that are spaced already, to take spacing from besides n, o and v (capitals and figures: H, O and V; model classes, at most 256), step?: units between profile samples (optical, default 5, at least 1), depth?: units the profile is clipped to inward from its extreme (optical, default 15% of the x-height, 10% with model area), area?: the white beside a straight side in units (optical, default what the font's n, or H for capitals and figures, has; with model area calibrated with the depth weight on n, o and v, or H, O and V), separation?: white between two straight neighbours in units, twice `area` (give one of the two), percentOfUpm?: both sidebearings in percent of the em (custom; default: the setting spacing.autoSpacePercent, 5 unless set), min?: smallest sidebearing, max?: largest sidebearing, beam?: height to measure at (tight and custom)} set the left and right sidebearings of each glyph's master layers from their shapes. Optical measures the side profiles over the band from the baseline to the x-height (cap height for capitals and figures), overshoots included. Model classes gives each side the spacing of the control side of the most similar shape, corrected for the difference; n, o and v (H, O and V) and the references keep their spacing. Without any of them in the master it uses model area, which needs `area`. Model area makes each side's white equal to the area: the distance from the advance edge to the side's extreme plus the weight times the mean depth of its profile clipped to `depth`. Tight sets both sidebearings to 0, custom to a share of the em. Sidebearings are whole units. A side with a metrics key keeps its value; layers with a width key, under automatic alignment, empty, or without ink in the band are skipped, as are locked glyphs and masters that take their widths from another → {method: the method used, glyphs: [names changed], values: {glyph: {master id: {left, right}}}, models: {master id: 'classes' | 'area'}, areas: {master id: {lowercase, capitals}} (the white beside a straight side), weights: {master id: {lowercase, capitals}} (model area), classes: {glyph: {master id: {left, right}}} (model classes: the control side taken, as `n left`; a side with a metrics key has none), skipped: [{glyph?, layer, reason}]}",
             has_doc,
             auto_space
         )
@@ -147,6 +150,31 @@ enum Method {
     Custom,
 }
 
+impl Method {
+    fn from_name(name: &str) -> Option<Method> {
+        match name {
+            "optical" => Some(Method::Optical),
+            "tight" => Some(Method::Tight),
+            "custom" => Some(Method::Custom),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Method::Optical => "optical",
+            Method::Tight => "tight",
+            Method::Custom => "custom",
+        }
+    }
+}
+
+/// What the user's settings give a call that does not say.
+struct Defaults {
+    method: Method,
+    percent: f64,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Model {
     Classes,
@@ -175,20 +203,21 @@ struct Options {
     beam: Option<f64>,
 }
 
-fn options(p: &Params, font: &Font) -> Result<Options> {
-    let method = match p.opt_str("method")? {
-        None | Some("optical") => Method::Optical,
-        Some("tight") => Method::Tight,
-        Some("custom") => Method::Custom,
-        Some(other) => return Err(p.bad(format!("`method` must be optical, tight or custom, got `{other}`"))),
+fn options(p: &Params, font: &Font, defaults: &Defaults) -> Result<Options> {
+    let given = p.opt_str("method")?;
+    let method = match given {
+        None => defaults.method,
+        Some(name) => Method::from_name(name).ok_or_else(|| p.bad(format!("`method` must be optical, tight or custom, got `{name}`")))?,
     };
+    // A refusal below must say so when the method is not one the call named.
+    let from_setting = if given.is_none() { format!(" (the method is {}, from {METHOD_SETTING})", method.name()) } else { String::new() };
     let model = match p.opt_str("model")? {
         None | Some("classes") => Model::Classes,
         Some("area") => Model::Area,
         Some(other) => return Err(p.bad(format!("`model` must be classes or area, got `{other}`"))),
     };
     if method != Method::Optical && p.get("model").is_some() {
-        return Err(p.bad("`model` applies to method optical"));
+        return Err(p.bad(format!("`model` applies to method optical{from_setting}")));
     }
     if let Some(Value::Array(a)) = p.get("references")
         && a.len() > MAX_REFERENCES
@@ -197,7 +226,7 @@ fn options(p: &Params, font: &Font) -> Result<Options> {
     }
     let references = p.opt_glyphs("references", font)?.unwrap_or_default();
     if !references.is_empty() && (method != Method::Optical || model != Model::Classes) {
-        return Err(p.bad("`references` applies to method optical with model classes"));
+        return Err(p.bad(format!("`references` applies to method optical with model classes{from_setting}")));
     }
     let step = opt_in(p, "step", profile::MIN_PROFILE_STEP..=MAX_COORDINATE)?.unwrap_or(DEFAULT_STEP);
     let depth = opt_in(p, "depth", 0.0..=MAX_COORDINATE)?;
@@ -208,7 +237,7 @@ fn options(p: &Params, font: &Font) -> Result<Options> {
         (Some(a), None) => Some(a),
         (None, s) => s.map(|s| s / 2.0),
     };
-    let percent = opt_in(p, "percentOfUpm", -100.0..=100.0)?.unwrap_or(DEFAULT_PERCENT);
+    let percent = opt_in(p, "percentOfUpm", -100.0..=100.0)?.unwrap_or(defaults.percent);
     let min = opt_in(p, "min", SIDEBEARING_RANGE)?;
     let max = opt_in(p, "max", SIDEBEARING_RANGE)?;
     if let (Some(lo), Some(hi)) = (min, max)
@@ -218,7 +247,7 @@ fn options(p: &Params, font: &Font) -> Result<Options> {
     }
     let beam = opt_in(p, "beam", -MAX_COORDINATE..=MAX_COORDINATE)?;
     if beam.is_some() && method == Method::Optical {
-        return Err(p.bad("`beam` applies to methods tight and custom; optical measures the whole band"));
+        return Err(p.bad(format!("`beam` applies to methods tight and custom; optical measures the whole band{from_setting}")));
     }
     Ok(Options { method, model, references, step, depth, area, percent, min, max, beam })
 }
@@ -566,8 +595,13 @@ fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpaci
 fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.autoSpace", v)?;
     let data = s.glyph_data()?;
+    // A settings file drops values that fail their setting's check, so these always read.
+    let defaults = Defaults {
+        method: s.settings().get(METHOD_SETTING).ok().and_then(|v| v.as_str().and_then(Method::from_name)).unwrap_or(Method::Optical),
+        percent: s.settings().get(PERCENT_SETTING).ok().and_then(|v| v.as_f64()).unwrap_or(5.0),
+    };
     let font = s.font()?;
-    let opts = options(&p, font)?;
+    let opts = options(&p, font, &defaults)?;
     let names = match p.opt_glyphs("glyphs", font)? {
         Some(n) if n.is_empty() => return Err(p.bad("`glyphs` is empty")),
         Some(n) => n,
@@ -653,7 +687,9 @@ fn auto_space(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    Ok(json!({"glyphs": changed, "values": values, "models": models, "areas": areas, "weights": weights, "classes": classes, "skipped": skipped}))
+    Ok(
+        json!({"method": opts.method.name(), "glyphs": changed, "values": values, "models": models, "areas": areas, "weights": weights, "classes": classes, "skipped": skipped}),
+    )
 }
 
 // ── Center in Width ────────────────────────────────────────────────────────────────────────────

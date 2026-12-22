@@ -342,3 +342,40 @@ fn spacing_set_sidebearings_measure_at_the_beam() {
         refused(&mut s, id, p);
     }
 }
+
+#[test]
+fn spacing_auto_space_takes_the_method_and_percentage_of_the_settings() {
+    let mut s = Session::with_document();
+    draw(&mut s, "I", rect(20.0, 0.0, 120.0, 700.0), 300.0);
+    let upm = f64::from(s.font().unwrap().units_per_em);
+    let call = json!({"glyphs": ["I"]});
+
+    let out = run(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "method": "custom", "percentOfUpm": 1}));
+    assert_eq!(out["method"], "custom");
+
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
+    assert_eq!(run(&mut s, "spacing.autoSpace", call.clone())["method"], "tight");
+    assert_eq!(lrw(&s, "I"), (0.0, 0.0, 100.0));
+    // Optical-only parameters are judged against the stored method, and the message says where it is from.
+    let e = refused(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "model": "area"}));
+    assert!(e.contains("spacing.autoSpaceMethod"), "{e}");
+
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "custom"}));
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpacePercent", "value": 3}));
+    let share = (upm * 0.03).round();
+    assert_eq!(run(&mut s, "spacing.autoSpace", call.clone())["method"], "custom");
+    assert_eq!(lrw(&s, "I"), (share, share, 100.0 + 2.0 * share));
+
+    // The call wins over the setting; an explicit custom without a percentage uses the stored one.
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "percentOfUpm": 1}));
+    let one = (upm * 0.01).round();
+    assert_eq!(lrw(&s, "I"), (one, one, 100.0 + 2.0 * one));
+    run(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "tight"}));
+    run(&mut s, "spacing.autoSpace", json!({"glyphs": ["I"], "method": "custom"}));
+    assert_eq!(lrw(&s, "I"), (share, share, 100.0 + 2.0 * share));
+
+    // A value that is not a method, or a percentage out of range, is refused and the stored one stays.
+    refused(&mut s, "settings.set", json!({"id": "spacing.autoSpaceMethod", "value": "loose"}));
+    refused(&mut s, "settings.set", json!({"id": "spacing.autoSpacePercent", "value": 101}));
+    assert_eq!(run(&mut s, "spacing.autoSpace", call)["method"], "tight");
+}
