@@ -122,7 +122,27 @@ fn compile_takes_the_curve_mode_implied_points_subset_and_dsig_switches() {
     assert_eq!(font.table_data(Tag::new(b"DSIG")).unwrap().as_bytes(), [0, 0, 0, 1, 0, 0, 0, 1]);
     assert!(font.glyf().is_ok());
 
-    for (curves, wanted) in [("mixed", "glyf"), ("keep-cubic", "glyf"), ("quad", "keep-quad")] {
+    s.edit("bowl", |f| {
+        use glyphcraft_engine::model::{Node, NodeKind, Path, Shape};
+        let n = Node::new;
+        let nodes = vec![
+            n(0.0, 0.0, NodeKind::Line),
+            n(0.0, 400.0, NodeKind::OffCurve),
+            n(100.0, 700.0, NodeKind::OffCurve),
+            n(500.0, 700.0, NodeKind::Curve),
+            n(500.0, 0.0, NodeKind::Line),
+        ];
+        f.glyph_mut("D")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(Path::new(true, nodes))];
+        Ok(())
+    })
+    .unwrap();
+    for (curves, format) in [("cu2qu", 0), ("mixed", 1), ("keep-cubic", 1)] {
+        let r = run(&mut s, "font.compile", json!({"destination": file, "timestamp": 0, "outlines": {"curves": curves}}));
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(FontRef::new(&bytes).unwrap().head().unwrap().glyph_data_format(), format, "{curves}");
+        assert_eq!(r.to_string().contains("few programs read"), format == 1, "{curves}: {r}");
+    }
+    for (curves, wanted) in [("keep-quad", "cubic"), ("quad", "keep-cubic")] {
         let e = s.execute("font.compile", &json!({"outlines": {"curves": curves}})).unwrap_err().to_string();
         assert!(e.contains(wanted), "{curves}: {e}");
     }

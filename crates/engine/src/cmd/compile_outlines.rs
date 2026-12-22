@@ -5,12 +5,13 @@
 //!
 //! Three kinds of step, in build order:
 //! - Compile options ([`OutputRequest::read`] sets them): open corners, the CFF rounding tolerance, operators,
-//!   subroutine cap and widths, the report of glyphs without stem hints, `USE_MY_METRICS`, the
-//!   autohint switch.
-//! - A copy of the font before the build ([`OutputRequest::font`]): the glyph subset (every other
+//!   subroutine cap and widths, the report of glyphs without stem hints, `USE_MY_METRICS`, mixed
+//!   glyphs split instead of decomposed, the autohint switch.
+//! - A copy of the font before the build ([`OutputRequest::font`]): lines made curves where other
+//!   masters have curves (`checkCompatibility: "fix"`), the glyph subset (every other
 //!   glyph stops exporting, so the feature code is compiled against the reduced set, as the
 //!   assembly leaves non-exporting glyphs out), a replaced `.notdef`, the production-name
-//!   parameter and the bumped version.
+//!   parameter, the TrueType autohinter's options and the bumped version.
 //! - A rewrite of each static font's bytes ([`OutputRequest::rewrite`]): the `post` format, the
 //!   tables left out, and the raw table files taken from the result.
 //!
@@ -33,6 +34,7 @@ use serde_json::{Map, Value};
 use glyphcraft_compile::{DataRef, Options};
 use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
 use glyphcraft_container::sfnt;
+use glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS;
 use glyphcraft_model::glyphdata::{GlyphData, xml};
 use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, Shape, plist};
 use glyphcraft_tables::Tag;
@@ -75,6 +77,8 @@ const REQUIRED_TABLES: [&[u8; 4]; 8] = [b"head", b"maxp", b"hhea", b"hmtx", b"gl
 const VARIABLE_TABLES: [&[u8; 4]; 2] = [b"fvar", b"gvar"];
 /// Most components followed from one glyph when the glyph subset is closed.
 const MAX_CLOSURE_STEPS: usize = 1_000_000;
+/// Most lines-to-curves repairs a build reports one by one.
+const MAX_REPAIR_NOTES: usize = 1_000;
 /// The step `--bump-version` takes without a value, in thousandths.
 const DEFAULT_BUMP: u32 = 5;
 
@@ -118,6 +122,10 @@ pub(super) struct OutputRequest {
     tables: Vec<Tag>,
     /// `checkCompatibility: false`.
     no_compatibility_check: bool,
+    /// `checkCompatibility: "fix"`.
+    fix_compatibility: bool,
+    /// The options `autohint` gives the TrueType autohinter, in place of the source's.
+    autohint_options: Option<String>,
     /// `warnings: "none"`.
     quiet: bool,
     /// `outlines.filters`: filter strings run before the outlines are built.
@@ -129,8 +137,9 @@ pub(super) struct OutputRequest {
 }
 
 impl OutputRequest {
-    /// Reads the options of `p` and sets the compile options they decide.
-    pub(super) fn read(p: &Params, s: &Session, options: &mut Options) -> Result<Self> {
+    /// Reads the options of `p` and sets the compile options they decide. `cff`: a font with CFF
+    /// or CFF2 outlines is among the formats.
+    pub(super) fn read(p: &Params, s: &Session, options: &mut Options, cff: bool) -> Result<Self> {
         for (key, reason) in REFUSED {
             if p.get(key).is_some_and(|v| !v.is_null()) {
                 return Err(EngineError::Unsupported(format!("`{key}`: {reason}")));
@@ -173,20 +182,23 @@ impl OutputRequest {
         match p.get("checkCompatibility") {
             None | Some(Value::Null | Value::Bool(true)) => {}
             Some(Value::Bool(false)) => out.no_compatibility_check = true,
-            Some(Value::String(s)) if s == "fix" => {
-                return Err(EngineError::Unsupported(
-                    "`checkCompatibility: \"fix\"`: no step repairs incompatible curves; font.checkCompatibility lists them".into(),
-                ));
-            }
+            Some(Value::String(s)) if s == "fix" => out.fix_compatibility = true,
             Some(_) => return Err(p.bad("`checkCompatibility` is true, false or \"fix\"")),
         }
         match p.get("autohint") {
             None | Some(Value::Null) => {}
             Some(Value::Bool(on)) => options.hinting.autohint = *on,
-            Some(Value::String(_)) => {
-                return Err(EngineError::Unsupported("autohinter options in `autohint`: give true or false".into()));
+            Some(Value::String(text)) => {
+                options.hinting.autohint = true;
+                if !text.trim().is_empty() {
+                    glyphcraft_hinting::TtAutohintOptions::parse(text).map_err(|e| p.bad(format!("`autohint`: {e}")))?;
+                    out.autohint_options = Some(text.clone());
+                    if cff {
+                        out.notes.push("`autohint`: the options are for the TrueType autohinter; the CFF fonts are autohinted without them".into());
+                    }
+                }
             }
-            Some(_) => return Err(p.bad("`autohint` is true or false")),
+            Some(_) => return Err(p.bad("`autohint` is true, false or the TrueType autohinter's options as text")),
         }
         out.quiet = match p.opt_str("warnings")? {
             None | Some("default" | "all") => false,
@@ -244,15 +256,27 @@ impl OutputRequest {
         self.quiet
     }
 
-    /// `font` with the glyph subset, the `.notdef`, the production-name setting and the version
-    /// applied; `None` when the request changes none of them.
+    /// `font` with the repaired lines, the glyph subset, the `.notdef`, the production-name
+    /// setting, the autohinter's options and the version applied; `None` when the request changes
+    /// none of them.
     pub(super) fn font(&self, p: &Params, font: &Font, warnings: &mut Vec<String>) -> Result<Option<Font>> {
         warnings.extend(self.notes.iter().cloned());
         let filters = !self.filters.is_empty() || self.propagate_anchors.is_some();
-        if self.glyphs.is_none() && self.notdef == Notdef::Auto && self.production_names.is_none() && self.bump.is_none() && !filters {
+        let changes = self.fix_compatibility || self.autohint_options.is_some();
+        if self.glyphs.is_none() && self.notdef == Notdef::Auto && self.production_names.is_none() && self.bump.is_none() && !filters && !changes {
             return Ok(None);
         }
-        let mut out = font.clone();
+        let mut out = if self.fix_compatibility { with_lines_repaired(font, warnings)? } else { font.clone() };
+        if let Some(text) = &self.autohint_options {
+            // Those of a master or an instance would win over the font's.
+            for master in Arc::make_mut(&mut out.masters).iter_mut() {
+                master.params.remove(TTF_AUTOHINT_OPTIONS);
+            }
+            for instance in Arc::make_mut(&mut out.instances).iter_mut() {
+                instance.params.remove(TTF_AUTOHINT_OPTIONS);
+            }
+            Arc::make_mut(&mut out.info).params.set(TTF_AUTOHINT_OPTIONS, plist::Value::String(plist::Str::new(text.as_str())));
+        }
         if let Some(on) = self.propagate_anchors {
             let ufo = matches!(
                 font.source.format,
@@ -348,6 +372,24 @@ impl OutputRequest {
     }
 }
 
+/// `font` with the lines that are curves in other masters made curves
+/// ([`glyphcraft_interp::repair`]), each repair reported in `warnings`, and the hints of the changed
+/// layers on the nodes they were on. A font whose designspace cannot be read comes back as it is:
+/// the build says what is wrong with it.
+fn with_lines_repaired(font: &Font, warnings: &mut Vec<String>) -> Result<Font> {
+    let Ok(designspace) = glyphcraft_interp::Designspace::new(font) else { return Ok(font.clone()) };
+    let Some((repaired, repairs)) = glyphcraft_interp::repair::lines_to_curves(font, &designspace) else { return Ok(font.clone()) };
+    warnings.extend(repairs.iter().take(MAX_REPAIR_NOTES).map(|r| r.describe(font)));
+    if repairs.len() > MAX_REPAIR_NOTES {
+        warnings.push(format!("lines of {} more shapes became curves, as other layers have them", repairs.len() - MAX_REPAIR_NOTES));
+    }
+    let (repaired, hints) =
+        glyphcraft_hinting::remap_after_edit(font, repaired, glyphcraft_hinting::RemapMode::Edit, &glyphcraft_hinting::Renumbered::default())
+            .map_err(|e| EngineError::Internal(format!("moving the hints of the repaired glyphs: {e}")))?;
+    warnings.extend(hints.removed);
+    Ok(repaired)
+}
+
 /// The text of `tag`, without its padding spaces (`CFF `, `cvt `).
 pub(super) fn tag_text(tag: &Tag) -> String {
     String::from_utf8_lossy(tag).trim_end().to_string()
@@ -384,11 +426,7 @@ fn group_flag(p: &Params, group: &Map<String, Value>, name: &str, key: &str) -> 
 /// The new keys of the `outlines` group.
 fn read_outlines(p: &Params, options: &mut Options, out: &mut OutputRequest) -> Result<()> {
     let Some(group) = p.opt_object("outlines")? else { return Ok(()) };
-    if group_flag(p, group, "outlines", "preferSimpleGlyphs")? == Some(false) {
-        return Err(EngineError::Unsupported(
-            "`outlines.preferSimpleGlyphs: false` (a glyph's contours moved into a new glyph used as a component): a glyph with contours and components is always written as contours".into(),
-        ));
-    }
+    options.components.split_mixed = group_flag(p, group, "outlines", "preferSimpleGlyphs")? == Some(false);
     options.components.erase_open_corners = group_flag(p, group, "outlines", "eraseOpenCorners")?;
     out.propagate_anchors = group_flag(p, group, "outlines", "propagateAnchors")?;
     if let Some(list) = group.get("filters").filter(|v| !v.is_null()) {
@@ -610,6 +648,48 @@ mod tests {
         for bad in ["", "0", "1.2345", "x.1", "1.", "-3"] {
             assert_eq!(parse_bump(bad), None, "{bad}");
         }
+    }
+
+    /// Nodes 2 and 3 of Thin's path move on by two when the line before them becomes a curve.
+    #[test]
+    #[allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    fn a_repaired_layer_keeps_its_hints_on_their_nodes() {
+        use glyphcraft_hinting::{Edge, NodeRef, PsHint, PsHintKind, ps_hints, set_ps_hints};
+        use glyphcraft_model::{Axis, Glyph, GlyphTable, Layer, Master, Node, NodeKind, Path, Shape};
+        let layer = |master: &str, nodes: &[(f64, f64, NodeKind)]| {
+            let mut l = Layer::new(master, 500.0);
+            l.shapes.push(Shape::Path(Path::new(true, nodes.iter().map(|&(x, y, kind)| Node::new(x, y, kind)).collect())));
+            l
+        };
+        let line = |x: f64, y: f64| (x, y, NodeKind::Line);
+        let off = |x: f64, y: f64| (x, y, NodeKind::OffCurve);
+        let mut thin = layer("thin", &[line(0.0, 0.0), line(300.0, 0.0), line(300.0, 700.0), line(0.0, 650.0)]);
+        let stem = PsHint {
+            horizontal: false,
+            kind: PsHintKind::Stem,
+            origin: Edge::Node(NodeRef { path: 0, node: 3 }),
+            other: Some(Edge::Node(NodeRef { path: 0, node: 2 })),
+            source: None,
+        };
+        set_ps_hints(&mut thin, &[stem]).unwrap();
+        let black = layer(
+            "black",
+            &[line(0.0, 0.0), off(100.0, -20.0), off(200.0, -20.0), (400.0, 0.0, NodeKind::Curve), line(400.0, 700.0), line(0.0, 650.0)],
+        );
+        let mut font = Font::new("Fix");
+        font.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        let master = |id: &str, at: f64| Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        font.masters = Arc::new(vec![master("thin", 100.0), master("black", 900.0)]);
+        let mut a = Glyph::new("a");
+        a.layers = vec![thin, black];
+        font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(a)]);
+
+        let mut warnings = Vec::new();
+        let fixed = with_lines_repaired(&font, &mut warnings).unwrap();
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        let hints = ps_hints(&fixed.glyph("a").unwrap().layers[0]).unwrap();
+        let (origin, other) = (hints[0].1.origin, hints[0].1.other);
+        assert_eq!((origin, other), (Edge::Node(NodeRef { path: 0, node: 5 }), Some(Edge::Node(NodeRef { path: 0, node: 4 }))));
     }
 
     #[test]
