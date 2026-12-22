@@ -231,3 +231,53 @@ fn a_variable_font_opens_with_each_masters_anchor_positions() {
     assert_eq!(at("acutecomb", "_top"), [(0.0, 500.0), (0.0, 500.0)]);
     assert!(!d.warnings.iter().any(|w| w.contains("anchor")), "{:?}", d.warnings);
 }
+
+/// `FIRST` attaches the acute to `a`, `SECOND` the acute and the grave to `b`: the grave must not
+/// come to attach to `a`, which one anchor name for both would do.
+#[test]
+fn lookups_that_share_only_some_marks_keep_their_attachments_apart() {
+    let mut f = Font::new("Some Marks");
+    for name in ["acutecomb", "gravecomb"] {
+        f.add_glyph(name, vec![], 0.0).unwrap();
+    }
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(entry(
+        "classes",
+        "markClass acutecomb <anchor 0 500> @ONE;\nmarkClass acutecomb <anchor 0 500> @TWO;\nmarkClass gravecomb <anchor 10 500> @TWO;",
+    ));
+    features.features.push(entry(
+        "mark",
+        "lookup FIRST { pos base a <anchor 250 500> mark @ONE; } FIRST;\nlookup SECOND { pos base b <anchor 300 520> mark @TWO; } SECOND;",
+    ));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+    assert_eq!(anchors_of(&d, "a").len(), 1);
+    assert_ne!(anchors_of(&d, "a")[0].0, anchors_of(&d, "b")[0].0, "two names");
+
+    // (mark, base) pairs that attach, whatever the lookups' order.
+    let attached = |bytes: &[u8]| -> Vec<(String, String)> {
+        let font = FontRef::new(bytes).unwrap();
+        let names: Vec<String> = crate::decompile(bytes, None).unwrap().font.glyphs.iter().map(|g| g.name.clone()).collect();
+        let list = font.gpos().unwrap().lookup_list().unwrap();
+        let mut out = Vec::new();
+        for lookup in list.lookups().iter() {
+            let PositionSubtables::MarkToBase(subtables) = lookup.unwrap().subtables().unwrap() else { continue };
+            for st in subtables.iter() {
+                let st = st.unwrap();
+                let bases = st.base_array().unwrap();
+                for (mark, rec) in st.mark_coverage().unwrap().iter().zip(st.mark_array().unwrap().mark_records()) {
+                    for (base, row) in st.base_coverage().unwrap().iter().zip(bases.base_records().iter()) {
+                        if row.unwrap().base_anchors(bases.offset_data()).get(usize::from(rec.mark_class())).is_some() {
+                            out.push((names[usize::from(mark.to_u16())].clone(), names[usize::from(base.to_u16())].clone()));
+                        }
+                    }
+                }
+            }
+        }
+        out.sort();
+        out
+    };
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(attached(&bytes).len(), 3);
+    assert_eq!(attached(&again), attached(&bytes));
+}
