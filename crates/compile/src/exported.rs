@@ -94,6 +94,11 @@ impl<'a> ExportedNames<'a> {
         Self { font, reduced }
     }
 
+    /// The font whose exports are described.
+    pub fn font(&self) -> &'a Font {
+        self.font
+    }
+
     /// The `name` table block the feature code of `source` writes, when its code can write one. The code is
     /// compiled against the names of the exported glyphs, with no kerning or mark positioning added. Its own
     /// name IDs start at `first_name_id` or above the source's names, whichever is higher.
@@ -214,7 +219,8 @@ impl<'a> ExportedNames<'a> {
         if options.version_stamp {
             info::stamp_version(&mut info, &resolved);
         }
-        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, options, info.fs_type) {
+        let hinted = var::setting_options(font, Some(setting), options, &mut warnings);
+        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, &hinted, info.fs_type) {
             crate::tt_hints::add_version_suffix(&mut info, &suffix);
         }
         if has_color_layers(self.font) {

@@ -217,7 +217,7 @@ impl Designspace {
 
     /// The designspace of the variable font setting at `setting` (an index into
     /// `Font::instances` whose kind is `variable`): the masters its Disable Masters parameter
-    /// names are removed, and when any is, axes on which the remaining masters and the virtual
+    /// names, by name or id, are removed, and when any is, axes on which the remaining masters and the virtual
     /// masters all sit at one value are dropped. The setting's Axis Mappings, when it has one,
     /// replaces the font's.
     pub fn for_setting(font: &Font, setting: usize) -> Result<Designspace, InterpError> {
@@ -228,10 +228,11 @@ impl Designspace {
         let disabled = params::disabled_masters(instance);
         let mut warnings: Vec<String> = disabled
             .iter()
-            .filter(|n| !font.masters.iter().any(|m| &m.name == *n))
+            .filter(|n| !font.masters.iter().any(|m| params::names_master(n, m)))
             .map(|n| format!("{} names `{n}`, which is not a master", params::DISABLE_MASTERS))
             .collect();
-        let keep: Vec<usize> = font.masters.iter().enumerate().filter(|(_, m)| !disabled.contains(&m.name)).map(|(i, _)| i).collect();
+        let is_disabled = |m: &Master| disabled.iter().any(|n| params::names_master(n, m));
+        let keep: Vec<usize> = font.masters.iter().enumerate().filter(|(_, m)| !is_disabled(m)).map(|(i, _)| i).collect();
         if keep.is_empty() && !font.masters.is_empty() {
             return Err(InterpError::BadMasterSetup(format!("{} leaves no master", params::DISABLE_MASTERS)));
         }
@@ -823,6 +824,15 @@ pub(crate) mod tests {
         assert_eq!(Designspace::for_setting(&f, 9), Err(InterpError::UnknownInstance(9)));
         assert!(matches!(Designspace::for_setting(&f, 2), Err(InterpError::BadMasterSetup(_))));
         assert_eq!(Designspace::for_setting(&f, 3).unwrap().warnings().len(), 1, "Light is not a master");
+
+        // An id names its master as the name does; the ids here differ from the names.
+        let id = f.masters[2].id.clone();
+        assert_ne!(id, f.masters[2].name);
+        f.instances = Arc::new(vec![setting(&id)]);
+        let ds = Designspace::for_setting(&f, 0).unwrap();
+        assert_eq!(ds.masters().iter().map(|m| m.index).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(ds.axes().iter().map(|a| a.tag.as_str()).collect::<Vec<_>>(), ["wght"]);
+        assert!(ds.warnings().is_empty(), "{:?}", ds.warnings());
 
         // Virtual masters keep their axis.
         let mut g = intermediate_layer_font();

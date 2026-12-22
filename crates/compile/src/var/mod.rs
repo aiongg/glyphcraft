@@ -221,6 +221,20 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
     std::borrow::Cow::Owned(out)
 }
 
+/// `options` for the variable font of `setting`: the setting's Autohint stands in for the export
+/// option, as an instance's does in a static font. A value that is not on or off is reported.
+pub(crate) fn setting_options(font: &Font, setting: Option<usize>, options: &Options, warnings: &mut Vec<String>) -> Options {
+    let mut options = options.clone();
+    let name = glyphcraft_hinting::settings::AUTOHINT;
+    if let Some(value) = setting.and_then(|s| font.instances.get(s)).and_then(|inst| inst.params.get(name)) {
+        match glyphcraft_model::param_flag(value) {
+            Some(on) => options.hinting.autohint = on,
+            None => warnings.push(format!("the {name} parameter was not used: its value is not on or off")),
+        }
+    }
+    options
+}
+
 /// One source of the variable font other than the origin: a master, or a location where some
 /// glyph has an intermediate layer.
 struct Source {
@@ -506,7 +520,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
 
     let left_out = refuse_incompatible(font, &designspace, options)?;
 
-    let mut options = options.clone();
+    let mut options = setting_options(font, setting, options, &mut notes);
     options.remove_overlap = false;
     // A composite's advance can differ from its component's at another source, and the flag
     // would make glyf and gvar give the component's (`compile.useMyMetrics`).

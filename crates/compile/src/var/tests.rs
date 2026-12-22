@@ -966,7 +966,22 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     glyphs.push(glyph("s", 0x73, vec![layer("thin", 400.0, bars(140.0)), layer("black", 500.0, bars(300.0))]));
     f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
     let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
-    let v = compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap();
+    let cff2 = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
+    let v = compile_variable(&f, None, &options, &cff2).unwrap();
+    // `Autohint`: a setting's value stands in for the option, on as well as off.
+    let setting = |on: bool| {
+        let mut inst = Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() };
+        inst.params.set("Autohint", glyphcraft_model::plist::Value::Bool(on));
+        inst
+    };
+    let mut with = f.clone();
+    with.instances = Arc::new(vec![setting(true), setting(false)]);
+    let plain = Options { subroutinize: Some(false), ..Options::default() };
+    let on = compile_variable(&with, Some(0), &plain, &cff2).unwrap();
+    assert_eq!(cff2_stems(&on, "s", 900.0), cff2_stems(&v, "s", 900.0));
+    let off = compile_variable(&with, Some(1), &options, &cff2).unwrap();
+    assert_eq!(cff2_stems(&off, "s", 100.0), (Vec::new(), Vec::new(), 0));
+
     assert!(!v.compiled.warnings.iter().any(|w| w.contains("without hints") || w.contains("autohinted together")), "{:?}", v.compiled.warnings);
     let (thin_h, thin_v, thin_masks) = cff2_stems(&v, "s", 100.0);
     let (black_h, black_v, black_masks) = cff2_stems(&v, "s", 900.0);

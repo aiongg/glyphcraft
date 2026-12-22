@@ -300,3 +300,29 @@ fn an_alternate_layer_of_the_main_master_brings_its_own_instructions() {
     assert!(!program(out, "H").is_empty(), "{:?}", out.warnings);
     assert!(!program(out, &alternate).is_empty(), "the main master's alternate layer is the alternate glyph's main-master layer: {:?}", out.warnings);
 }
+
+/// `Autohint`: the value on a variable font setting stands in for the export option, both ways; one that is not on or
+/// off is reported and the option stays.
+#[test]
+fn a_settings_autohint_stands_in_for_the_export_option() {
+    use glyphcraft_model::plist::{Str, Value};
+    let mut f = two_masters(720.0);
+    // Manual instructions would write programs of their own.
+    f.glyph_mut("H").unwrap().layers.iter_mut().for_each(|l| l.info.hints.clear());
+    let setting = |value: Value| {
+        let mut inst = glyphcraft_model::Instance { name: "VF".into(), kind: Some("variable".into()), ..Default::default() };
+        inst.params.set("Autohint", value);
+        inst
+    };
+    f.instances = std::sync::Arc::new(vec![setting(Value::Bool(true)), setting(Value::Bool(false)), setting(Value::String(Str::new("maybe")))]);
+    let build = |index: usize, autohint: bool| {
+        let options = Options { hinting: crate::HintingOptions { autohint, ..Default::default() }, ..Options::default() };
+        compile_variable(&f, Some(index), &options, &VariableOptions::default()).unwrap().compiled
+    };
+    let has_fpgm = |c: &crate::Compiled| FontRef::new(&c.bytes).unwrap().table_data(skrifa::Tag::new(b"fpgm")).is_some();
+    assert!(has_fpgm(&build(0, false)), "on, against the option");
+    assert!(!has_fpgm(&build(1, true)), "off, against the option");
+    let (unread_on, unread_off) = (build(2, true), build(2, false));
+    assert!(has_fpgm(&unread_on) && !has_fpgm(&unread_off), "a value that does not read leaves the option");
+    assert_eq!(unread_on.warnings.iter().filter(|w| w.contains("Autohint")).count(), 1, "{:?}", unread_on.warnings);
+}

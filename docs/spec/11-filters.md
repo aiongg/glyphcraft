@@ -397,7 +397,7 @@ Two custom parameters on an instance carry filter strings:
 | Parameter | When it runs | Limits |
 |---|---|---|
 | `Filter` | after composites are decomposed | none stated |
-| `PreFilter` | before decomposition | static fonts only |
+| `PreFilter` | before decomposition | static fonts only (GlyphCraft also runs it on a variable font setting) |
 
 ### String syntax
 
