@@ -240,6 +240,8 @@ fn variable_font_settings_of_a_project_export_as_the_fonts_own_do() {
         let stem = json!({"customParameters": [{"action": "add", "name": "fileName", "value": format!("{name}VF")}]});
         run(&mut s, "project.editInstance", json!({"instance": name, "changes": stem}));
     }
+    let folder = json!({"customParameters": [{"action": "add", "name": "Export Folder", "value": "Sub"}]});
+    run(&mut s, "project.editInstance", json!({"instance": "Trial", "changes": folder}));
     run(&mut s, "project.editInstance", json!({"instance": "Off", "changes": {"active": false}}));
     run(&mut s, "project.setExportDestination", json!({"folder": out.to_string_lossy()}));
     run(&mut s, "project.save", json!({"path": dir.join("p.glyphcraftproject").to_string_lossy()}));
@@ -253,9 +255,12 @@ fn variable_font_settings_of_a_project_export_as_the_fonts_own_do() {
         let at = run(&mut s, "font.instance.addVariableFontSetting", json!({"name": name}))["index"].clone();
         let stem = json!({"scope": "instance", "targets": [at], "name": "fileName", "value": format!("{name}VF")});
         run(&mut s, "font.customParameters.add", stem);
+        if name == "Trial" {
+            run(&mut s, "font.customParameters.add", json!({"scope": "instance", "targets": [at], "name": "Export Folder", "value": "Sub"}));
+        }
     }
     run(&mut s, "file.exportVariable", json!({"destination": own.to_string_lossy(), "timestamp": 0}));
-    for name in ["RetailVF.ttf", "TrialVF.ttf"] {
+    for name in ["RetailVF.ttf", "Sub/TrialVF.ttf"] {
         assert_eq!(std::fs::read(out.join(name)).unwrap(), std::fs::read(own.join(name)).unwrap(), "{name}");
     }
     assert!(!out.join("OffVF.ttf").exists());

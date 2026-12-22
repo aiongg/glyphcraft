@@ -130,7 +130,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export",
             [],
             None,
-            "{project?: id|path|title, outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], removeOverlap?: bool, timestamp?: number|\"now\", versionStamp?: bool} build every active static instance and every active variable font setting of the project from the linked font file, read from disk (it need not be open), into the export destination, through the same builds as File › Export; a variable font has glyf and gvar for truetype and CFF2 for cff; an instance's Export Folder parameter puts its files in that sub-folder. Needs a saved project without unsaved changes, a font link that resolves and a destination. Default outlines truetype, container plain; with both outline formats the files go into ttf and otf subfolders. Instances between masters are skipped and listed. A failing export writes nothing → {destination, written, fonts: [{instance, source (instance or variable), format, outlines, fileName? (variable fonts), glyphs, warnings, files}], skipped: [{instance, source, reason}], warnings}",
+            "{project?: id|path|title, outlines?: [\"truetype\"|\"cff\"], containers?: [\"plain\"|\"woff\"|\"woff2\"], removeOverlap?: bool, timestamp?: number|\"now\", versionStamp?: bool} build every active static instance and every active variable font setting of the project from the linked font file, read from disk (it need not be open), into the export destination, through the same builds as File › Export; a variable font has glyf and gvar for truetype and CFF2 for cff; the Export Folder parameter of an instance or variable font setting puts its files in that sub-folder. Needs a saved project without unsaved changes, a font link that resolves and a destination. Default outlines truetype, container plain; with both outline formats the files go into ttf and otf subfolders. Instances between masters are skipped and listed. A failing export writes nothing → {destination, written, fonts: [{instance, source (instance or variable), format, outlines, fileName? (variable fonts), glyphs, warnings, files}], skipped: [{instance, source, reason}], warnings}",
             has_project,
             export
         ).writes_files(),
@@ -706,7 +706,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         path: Some(&font_path),
         font: &font,
         data: data.clone(),
-        build: if jobs.is_empty() { Build::Variable { settings: &picked } } else { Build::Static { jobs: &jobs, req: &req } },
+        build: if jobs.is_empty() { Build::Variable { settings: &picked, dest: &req.dest } } else { Build::Static { jobs: &jobs, req: &req } },
         outside: s.export_outside(),
     };
     let subjects = [subject];
@@ -731,7 +731,7 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
             path: Some(&font_path),
             font: &font,
             data: data.clone(),
-            build: Build::Variable { settings: &picked },
+            build: Build::Variable { settings: &picked, dest: &req.dest },
             outside: s.export_outside(),
         }];
         compile_select::build_variable(&linked, &settings, &flavours, &req, &build, &mut sink, &mut report, &mut variable, &mut Vec::new())
