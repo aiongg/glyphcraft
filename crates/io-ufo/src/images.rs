@@ -61,17 +61,18 @@ pub fn to_png(font: &Font, files: FilesFrom, convert: &dyn Fn(&[u8]) -> Option<V
         }
     }
     let mut made: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    let mut taken: HashSet<String> = HashSet::new();
+    let mut taken: HashSet<String> = font.files.0.keys().map(|k| k.to_lowercase()).collect();
     for (key, (p, path, new)) in &mut plan {
         let Some(bytes) = font.files.0.get(key.as_str()) else { continue };
         let Some(png) = convert(bytes) else { continue };
         let stem = std::path::Path::new(path.as_str()).with_extension("");
         let stem = stem.to_string_lossy();
-        let free = |name: &str| !font.files.0.contains_key(&format!("{p}images/{name}")) && !taken.contains(&format!("{p}images/{name}"));
+        // Compared without case, as file systems that ignore it need.
+        let free = |name: &str| !taken.contains(&format!("{p}images/{name}").to_lowercase());
         let Some(name) = std::iter::once(format!("{stem}.png")).chain((1..=MAX_SUFFIX).map(|n| format!("{stem}_{n}.png"))).find(|n| free(n)) else {
             continue;
         };
-        taken.insert(format!("{p}images/{name}"));
+        taken.insert(format!("{p}images/{name}").to_lowercase());
         made.insert(format!("{p}images/{name}"), png);
         *new = Some(name);
     }

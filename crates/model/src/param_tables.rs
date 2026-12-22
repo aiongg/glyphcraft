@@ -101,7 +101,7 @@ pub const UNICODE_RANGES: [&str; 123] = [
     "Hangul Syllables",
     "Non-Plane 0",
     "Phoenician",
-    "CJK Radicals Supplement",
+    "CJK Unified Ideographs",
     "Private Use Area (plane 0)",
     "CJK Strokes",
     "Alphabetic Presentation Forms",

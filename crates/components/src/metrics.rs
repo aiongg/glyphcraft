@@ -18,10 +18,12 @@
 //!   for a missing glyph or layer, or whose work passes a limit, is skipped the same way and
 //!   keeps its stored positions, so one unusual glyph never blocks edits to its bases.
 //! - Only the masters whose layers changed are re-aligned. On the other masters, a layer is
-//!   re-aligned when it holds a component pinned (`ComponentInfo::master_id`) to a re-aligned
-//!   master of an affected base, or a component whose base layer was re-aligned that way; the
-//!   other layers of those masters keep their stored positions. A change of masters, of the
-//!   alignment setting or of Propagate Anchors re-aligns every master.
+//!   re-aligned when a component of it reads ([`base_read`]) a layer of an affected base that is
+//!   on a re-aligned master or was itself re-aligned that way: a component pinned
+//!   (`ComponentInfo::master_id`) to such a master, or one on an intermediate layer, which may
+//!   read the base's layers of every master. The other layers of those masters keep their stored
+//!   positions. A change of masters, of the alignment setting or of Propagate Anchors re-aligns
+//!   every master.
 //! - Locked glyphs are skipped: a lock keeps the glyph's drawing as it is.
 //! - The dependency order is worked out for the affected glyphs only, from an index of each base
 //!   glyph's users. The index of the last glyph tables seen is kept per thread and brought up to
@@ -38,7 +40,7 @@ use glyphcraft_model::{Component, Font, Glyph, GlyphTable, Layer, Shape, Transfo
 
 use crate::ComponentsError;
 use crate::align::{align_layer_cached, alignment_off, find_layer, plan_layer};
-use crate::propagate::{AnchorCache, propagate_anchors_enabled};
+use crate::propagate::{AnchorCache, BaseRead, base_read, propagate_anchors_enabled};
 
 /// The width and sidebearings automatic alignment gives a layer.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -133,8 +135,8 @@ fn layer_outline(font: &Font, glyph: &Glyph, layer_id: &str) -> Result<BezPath, 
     }
     // The model resolves master layers only: lend this layer the master's id.
     let mut lent = Glyph::new(glyph.name.clone());
-    let mut copy = Layer::new(layer.master.clone(), layer.width);
-    copy.shapes = layer.shapes.clone();
+    let mut copy = layer.clone();
+    copy.id.clone_from(&layer.master);
     lent.layers = vec![copy];
     Ok(font.outline_of(&lent, &layer.master)?)
 }
@@ -191,8 +193,8 @@ fn realign_on(font: Font, changed: &[String], masters: Option<&HashSet<String>>)
     }
     let order = affected_order(&font, changed);
     let affected: HashSet<usize> = order.iter().copied().collect();
-    // Glyph position → masters outside `masters` on which a layer of it is re-aligned because it
-    // reads a re-aligned base layer. Bases come first in `order`, so one pass fills it.
+    // Glyph position → the ids of its layers outside `masters` that are re-aligned because they
+    // read a re-aligned base layer. Bases come first in `order`, so one pass fills it.
     let mut followed: HashMap<usize, HashSet<String>> = HashMap::new();
     let mut cache = take_anchor_cache();
     let out = realign_in_order(font, order, &affected, masters, &mut followed, &mut cache);
@@ -225,7 +227,7 @@ fn realign_in_order(
                 Some(m) => {
                     let follows = reads_realigned(&font, layer, affected, m, followed);
                     if follows {
-                        followed.entry(i).or_default().insert(layer.master.clone());
+                        followed.entry(i).or_default().insert(layer.id.clone());
                     }
                     follows
                 }
@@ -262,8 +264,9 @@ fn realign_in_order(
 }
 
 /// Whether a component of `layer` reads a base layer this pass re-aligns or that changed: the
-/// base is affected and the master the component reads is in `masters`, or that base layer was
-/// re-aligned on its master because it follows a pinned component (`followed`).
+/// base is affected, and a layer the component reads is on one of `masters` or is itself listed in
+/// `followed`. A base interpolated at an intermediate layer's location is read from its master and
+/// intermediate layers.
 fn reads_realigned(
     font: &Font,
     layer: &Layer,
@@ -274,9 +277,13 @@ fn reads_realigned(
     layer.shapes.iter().any(|s| {
         let Shape::Component(c) = s else { return false };
         let Some(base) = font.glyphs.position(&c.glyph).filter(|b| affected.contains(b)) else { return false };
-        let pinned = font.glyphs.as_arcs().get(base).and_then(|g| c.pinned_layer(g));
-        let read = pinned.map_or(layer.master.as_str(), |l| l.master.as_str());
-        masters.contains(read) || followed.get(&base).is_some_and(|m| m.contains(read))
+        let Some(glyph) = font.glyphs.as_arcs().get(base) else { return false };
+        let moves = |l: &Layer| masters.contains(&l.master) || followed.get(&base).is_some_and(|ids| ids.contains(&l.id));
+        match base_read(font, glyph, layer, c) {
+            Some(BaseRead::Layer(l)) => moves(l),
+            Some(BaseRead::Located { .. }) => glyph.layers.iter().any(moves),
+            None => false,
+        }
     })
 }
 

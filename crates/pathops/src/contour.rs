@@ -605,24 +605,49 @@ pub(crate) fn unit_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
     roots
 }
 
-/// The nodes that replace node `j` of `ring` when its segment is cut at `cuts` (piece index and
-/// parameter, sorted): one new on-curve node per cut, each with the off-curve nodes before it,
-/// then node `j` itself with the off-curve nodes of the last piece. A quadratic spline that is cut
-/// has each of its implied on-curve points made a node. `None` when node `j` ends no segment.
-pub(crate) fn split_segment(ring: &Ring, j: usize, cuts: &[(usize, f64)]) -> Option<Vec<RNode>> {
+/// A cut this close, in curve parameter, to the point where two pieces of a spline meet is at that
+/// point.
+pub(crate) const PIECE_END: f64 = 1e-9;
+
+/// A segment cut by [`split_segment`].
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct SplitSegment {
+    /// The nodes that replace the segment's end node: the new ones in path order, then the end
+    /// node itself, each with the off-curve nodes before it.
+    pub nodes: Vec<RNode>,
+    /// For each cut, the index in `nodes` of the node at it; `None` for a cut that made none (at
+    /// the segment's own ends).
+    pub at: Vec<Option<usize>>,
+}
+
+/// The segment that ends at node `j` of `ring`, cut at `cuts` (piece index and parameter, sorted).
+/// A quadratic spline that is cut has each of its implied on-curve points made a node, so it can
+/// get more new nodes than there are cuts; a cut at an implied point is at that point's node.
+/// `None` when node `j` ends no segment.
+pub(crate) fn split_segment(ring: &Ring, j: usize, cuts: &[(usize, f64)]) -> Option<SplitSegment> {
     let seg = ring.seg(j)?;
     let end = ring.nodes.get(j)?;
     if cuts.is_empty() {
-        return Some(vec![end.clone()]);
+        return Some(SplitSegment { nodes: vec![end.clone()], at: Vec::new() });
     }
     let pieces = seg.pieces();
     let mut subs: Vec<Piece> = Vec::new();
+    let mut at: Vec<Option<usize>> = vec![None; cuts.len()];
     for (i, piece) in pieces.iter().enumerate() {
         let mut t0 = 0.0;
-        for &(_, t) in cuts.iter().filter(|(p, _)| *p == i) {
-            if t > t0 && t < 1.0 {
+        for (&(_, t), slot) in cuts.iter().zip(at.iter_mut()).filter(|((p, _), _)| *p == i) {
+            if i > 0 && t <= PIECE_END {
+                // The node the piece before this one ends at.
+                *slot = subs.len().checked_sub(1);
+            } else if i + 1 < pieces.len() && t >= 1.0 - PIECE_END {
+                // The node this piece ends at, added below.
+                *slot = Some(subs.len());
+            } else if t > t0 && t < 1.0 {
+                *slot = Some(subs.len());
                 subs.push(piece.subsegment(t0, t));
                 t0 = t;
+            } else if t0 > 0.0 && t == t0 {
+                *slot = subs.len().checked_sub(1);
             }
         }
         subs.push(piece.subsegment(t0, 1.0));
@@ -638,7 +663,7 @@ pub(crate) fn split_segment(ring: &Ring, j: usize, cuts: &[(usize, f64)]) -> Opt
             out.push(RNode::new(node, sub.ctrl()));
         }
     }
-    Some(out)
+    Some(SplitSegment { nodes: out, at })
 }
 
 #[cfg(test)]
@@ -706,9 +731,13 @@ mod tests {
     fn a_cut_quadratic_spline_keeps_its_shape() {
         let c = Contour::new(false, vec![on(0.0, 0.0, NodeKind::Line), off(0.0, 100.0), off(100.0, 100.0), on(100.0, 0.0, NodeKind::QCurve)]);
         let ring = Ring::from_contour(&c).unwrap();
-        let nodes = split_segment(&ring, 1, &[(0, 0.5), (1, 0.25)]).unwrap();
+        let SplitSegment { nodes, at } = split_segment(&ring, 1, &[(0, 0.5), (1, 0.25)]).unwrap();
         // Two cuts and the implied point between the pieces become nodes.
         assert_eq!(nodes.len(), 4);
+        assert_eq!(at, vec![Some(0), Some(2)]);
+        // A cut at the implied point, from either side, is that point's node.
+        let implied = split_segment(&ring, 1, &[(0, 1.0), (1, 0.0)]).unwrap();
+        assert_eq!((implied.nodes.len(), implied.at), (2, vec![Some(0), Some(0)]));
         let mut split = ring.clone();
         split.nodes.truncate(1);
         split.nodes.extend(nodes);

@@ -798,7 +798,8 @@ fn move_components(s: &mut Session, v: &Value) -> Result<Value> {
 // ── Attachment anchor ───────────────────────────────────────────────────────────────────────────
 
 /// Why the component cannot attach by the anchor `name`; `None` when it can: the name of one of its own underscore
-/// anchors without the underscore, or that name with a suffix.
+/// anchors without the underscore, or that name with a suffix. A flipped component's anchors have the names its flips
+/// give them.
 fn anchor_refusal(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, c: &Component, name: &str) -> Result<Option<String>> {
     // The base layer the component draws and attaches by, as propagation picks it.
     let Some(base) = font.glyph(&c.glyph) else { return Ok(Some(format!("the component's glyph `{}` does not exist", c.glyph))) };
@@ -806,7 +807,8 @@ fn anchor_refusal(p: &Params, font: &Font, data: &GlyphData, layer: &Layer, c: &
         return Ok(Some(format!("glyph `{}` has no layer for master `{}`", c.glyph, layer.master)));
     };
     let own = effective_anchors_with(font, Some(data), &c.glyph, &from.id).map_err(|e| components_error(p, e))?;
-    let plain: Vec<&str> = own.iter().filter_map(|a| a.name.strip_prefix('_')).filter(|n| !n.is_empty()).collect();
+    let own: Vec<String> = own.iter().map(|a| align::placed_anchor_name(c, &a.name)).collect();
+    let plain: Vec<&str> = own.iter().filter_map(|n| n.strip_prefix('_')).filter(|n| !n.is_empty()).collect();
     let fits = plain.iter().any(|base| name == *base || name.strip_prefix(base).is_some_and(|rest| rest.len() > 1 && rest.starts_with('_')));
     Ok(match (fits, plain.is_empty()) {
         (true, _) => None,

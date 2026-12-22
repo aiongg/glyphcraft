@@ -410,12 +410,20 @@ fn row_from_plist(item: &Value) -> Result<Row, RowsError> {
     Ok(Row { scope: Scope::Font, kind: RowKind::Field, key, value, enabled: true })
 }
 
-/// Reads either form: JSON when the text starts with `{"`, else a property list.
+/// Reads either form: JSON when the text starts with `{"` or is a JSON object spread over lines,
+/// else a property list.
 pub fn from_text(text: &str) -> Result<Vec<Row>, RowsError> {
     if text.len() > crate::MAX_ROWS_BYTES {
         return Err(RowsError::LimitExceeded { what: "bytes of rows", limit: crate::MAX_ROWS_BYTES });
     }
-    if text.trim_start().starts_with("{\"") { from_json(text) } else { from_plist_text(text) }
+    if text.trim_start().starts_with("{\"") {
+        return from_json(text);
+    }
+    // A property list's dictionary starts with a brace too, but is no JSON.
+    match serde_json::from_str::<Json>(text) {
+        Ok(json @ Json::Object(_)) => from_json_value(&json),
+        _ => from_plist_text(text),
+    }
 }
 
 #[cfg(test)]
@@ -456,6 +464,9 @@ mod tests {
             Row { scope: Scope::Font, kind: RowKind::Field, key: "unitsPerEm".into(), value: Value::Number(Number::int(2048)), enabled: true },
         ];
         assert_eq!(from_text(&to_json(&rows)).unwrap(), rows);
+        let pretty = serde_json::to_string_pretty(&serde_json::from_str::<Json>(&to_json(&rows)).unwrap()).unwrap();
+        assert_eq!(from_text(&pretty).unwrap(), rows, "JSON spread over lines");
+        assert_eq!(from_text("{\n  key = vendorID;\n  value = ABCD;\n}").unwrap().len(), 1, "one property-list row");
         assert!(from_json(r#"{"glyphcraftRows": 9, "rows": []}"#).is_err());
         assert!(from_json(r#"{"glyphcraftRows": 1, "rows": [{"kind": "field", "key": "", "value": "x"}]}"#).is_err());
     }

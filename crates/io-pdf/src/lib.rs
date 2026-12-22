@@ -228,8 +228,8 @@ pub struct PdfOutlines {
     /// marked smooth where the curve runs through them without a corner. Coordinates and stroke
     /// widths are rounded to 0.001 units.
     pub paths: Vec<Path>,
-    /// The first page's crop box, else its media box, as `[llx, lly, urx, ury]` in points, before
-    /// the page's rotation.
+    /// The first page's crop box, else its media box, as `[llx, lly, urx, ury]` in points (the page's
+    /// `UserUnit` applied), before the page's rotation.
     pub page_box: Option<[f64; 4]>,
     /// What was left out because it is not outline geometry.
     pub dropped: Dropped,

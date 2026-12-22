@@ -46,8 +46,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, MetricDef,
-    MetricValue, Param, Source, SourceFormat, StemDef, UserData, metric,
+    Anchor, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning,
+    MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric,
 };
 use glyphcraft_plist::xml::{self, Node as XNode};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value, xmlplist};
@@ -78,7 +78,11 @@ const DEFAULT_DIR: &str = "glyphs";
 const KERN1: &str = "public.kern1.";
 const KERN2: &str = "public.kern2.";
 /// `lib.plist` keys that are model fields of their own rather than user data.
-const TYPED_LIB: [&str; 5] = ["public.glyphOrder", "public.skipExportGlyphs", POSTSCRIPT_NAMES, OPENTYPE_CATEGORIES, STYLE_MAP_STYLE_LIB];
+const TYPED_LIB: [&str; 5] = [GLYPH_ORDER, SKIP_EXPORT, POSTSCRIPT_NAMES, OPENTYPE_CATEGORIES, STYLE_MAP_STYLE_LIB];
+/// The font lib's glyph order.
+const GLYPH_ORDER: &str = "public.glyphOrder";
+/// The font lib's list of glyphs that are not exported.
+const SKIP_EXPORT: &str = "public.skipExportGlyphs";
 const STYLE_MAP_STYLE: &str = "styleMapStyleName";
 /// The four style-map styles a UFO's `fontinfo.plist` may state; ufoLib and fontc refuse a file
 /// with any other.
@@ -136,6 +140,21 @@ impl Plists<'_> {
         Ok(Some(doc.root))
     }
 
+    /// The dictionary of `path` without the entries that hold a number that is not finite, which
+    /// a property list cannot be read with here but fontTools reads; `left_out` gets their keys.
+    fn finite_dict(&mut self, path: &str, left_out: &mut Vec<String>) -> Result<Option<Dict>> {
+        let finite = match text(self.files, path)? {
+            Some(t) if xmlplist::parse(t).is_err() => finite_plist(t, left_out),
+            _ => None,
+        };
+        let Some(finite) = finite else { return self.dict(path) };
+        let files = Files::from([(path.to_string(), finite.into_bytes())]);
+        let mut one = Plists { files: &files, style: self.style.clone(), styles: Dict::new() };
+        let d = one.dict(path)?;
+        self.styles.entries.append(&mut one.styles.entries);
+        Ok(d)
+    }
+
     fn dict(&mut self, path: &str) -> Result<Option<Dict>> {
         match self.value(path)? {
             None => Ok(None),
@@ -143,6 +162,46 @@ impl Plists<'_> {
             Some(_) => Err(bad(path, "the file does not hold a dictionary")),
         }
     }
+}
+
+/// The property list `text` without the entries of its dictionary that hold a `<real>` that is not
+/// a finite number, whose keys go to `left_out`. `None` when there is none, or the text is not a
+/// property list of a dictionary.
+fn finite_plist(text: &str, left_out: &mut Vec<String>) -> Option<String> {
+    let mut doc = xml::parse(text).ok()?;
+    let dict = doc.root.elements_mut().next().filter(|d| d.name() == "dict")?;
+    let mut children: Vec<XNode> = Vec::with_capacity(dict.children.len());
+    // Where the last key starts, the whitespace before it included.
+    let mut key: Option<(usize, String)> = None;
+    let mut found = false;
+    for node in std::mem::take(&mut dict.children) {
+        if let XNode::Element(e) = &node {
+            match key.take() {
+                None if e.name() == "key" => {
+                    let spaced = matches!(children.last(), Some(XNode::Text(t)) if t.is_whitespace());
+                    key = Some((children.len().saturating_sub(usize::from(spaced)), e.text()));
+                }
+                Some((start, name)) if has_infinite(e, 0) => {
+                    children.truncate(start);
+                    left_out.push(name);
+                    found = true;
+                    continue;
+                }
+                _ => {}
+            }
+        }
+        children.push(node);
+    }
+    dict.children = children;
+    found.then(|| doc.write())
+}
+
+/// Whether a property-list value holds a `<real>` that reads as a number that is not finite.
+fn has_infinite(el: &xml::Element, depth: usize) -> bool {
+    if el.name() == "real" {
+        return el.text().trim().parse::<f64>().is_ok_and(|f| !f.is_finite());
+    }
+    depth < glyphcraft_plist::MAX_DEPTH && el.elements().any(|e| has_infinite(e, depth.saturating_add(1)))
 }
 
 /// How a UFO's property lists are laid out, as written around the value.
@@ -285,8 +344,8 @@ pub(crate) struct ReadUfo {
     /// The `fontinfo.plist` values that are font-wide in the model.
     pub family_name: Option<String>,
     pub units_per_em: Option<f64>,
-    pub version_major: Option<i64>,
-    pub version_minor: Option<i64>,
+    pub version_major: u16,
+    pub version_minor: u16,
     pub note: Option<String>,
     /// The other font information (see [`crate::fontinfo`]), without the design values.
     pub info: Info,
@@ -320,8 +379,8 @@ const MAX_LISTED: usize = 10;
 const MAX_WARNINGS: usize = 100;
 
 /// `names` as a warning lists them.
-fn listed(names: &[String]) -> String {
-    let mut out = names.iter().take(MAX_LISTED).cloned().collect::<Vec<_>>().join(", ");
+pub(crate) fn listed<S: AsRef<str>>(names: &[S]) -> String {
+    let mut out = names.iter().take(MAX_LISTED).map(AsRef::as_ref).collect::<Vec<&str>>().join(", ");
     if names.len() > MAX_LISTED {
         out.push_str(&format!(" and {} more", names.len() - MAX_LISTED));
     }
@@ -406,14 +465,18 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     let mut warnings: Vec<String> = Vec::new();
 
     // fontinfo.plist; a UFO 1's lib holds some of its values.
-    let mut info = plists.dict(FONTINFO)?;
+    let mut infinite = Vec::new();
+    let mut info = plists.finite_dict(FONTINFO, &mut infinite)?;
+    if !infinite.is_empty() {
+        warnings.push(format!("{FONTINFO} has values that are not finite numbers, which were left out: {}", listed(&infinite)));
+    }
     let mut ufo1_lib = None;
     let mut ufo1_features = None;
     if upconvert {
-        let mut converted = ufo1::info(info.as_ref().unwrap_or(&Dict::new()));
+        let mut converted = ufo1::info(info.as_ref().unwrap_or(&Dict::new()), &mut warnings);
         let mut lib = plists.dict(LIB).ok().flatten();
         if let Some(lib) = &mut lib {
-            ufo1_features = ufo1::take_lib_data(lib, &mut converted);
+            ufo1_features = ufo1::take_lib_data(lib, &mut converted, &mut warnings);
         }
         info = (info.is_some() || !converted.is_empty()).then_some(converted);
         ufo1_lib = Some(lib);
@@ -438,8 +501,7 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     let family_name = get("familyName").and_then(Value::as_str).map(str::to_string);
     master.name = get("styleName").and_then(Value::as_str).unwrap_or("").to_string();
     let units_per_em = get("unitsPerEm").and_then(as_f64);
-    let version_major = get("versionMajor").and_then(Value::as_num).and_then(int_of);
-    let version_minor = get("versionMinor").and_then(Value::as_num).and_then(int_of);
+    let (version_major, version_minor) = (read_version(get("versionMajor")), read_version(get("versionMinor")));
     let note = get("note").and_then(Value::as_str).map(str::to_string);
     let mut metrics = Vec::new();
     for (key, kind) in METRICS {
@@ -459,8 +521,8 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     }
 
     // lib.plist
-    let order = strings(lib.as_ref().and_then(|d| d.get("public.glyphOrder")));
-    let skip: HashSet<String> = strings(lib.as_ref().and_then(|d| d.get("public.skipExportGlyphs"))).into_iter().collect();
+    let order = strings(lib.as_ref().and_then(|d| d.get(GLYPH_ORDER)));
+    let skip: HashSet<String> = strings(lib.as_ref().and_then(|d| d.get(SKIP_EXPORT))).into_iter().collect();
     let glyph_map = |key: &str| lib.as_ref().and_then(|d| d.get(key)).and_then(Value::as_dict).cloned();
     let (ps_names, ot_categories) = (glyph_map(POSTSCRIPT_NAMES), glyph_map(OPENTYPE_CATEGORIES));
     if let Some(lib) = &lib {
@@ -511,7 +573,10 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     let mut index: HashMap<String, usize> = HashMap::new();
     let mut glif_style: Option<Style> = None;
     let mut consumed: HashSet<String> = HashSet::new();
-    for (layer_name, dir) in &layer_list {
+    // The default layer first, wherever the list has it: a glyph's file name in another layer is
+    // told apart from its own there.
+    let (default_layer, other_layers): (Vec<_>, Vec<_>) = layer_list.iter().partition(|(_, d)| d == DEFAULT_DIR);
+    for (layer_name, dir) in default_layer.into_iter().chain(other_layers) {
         let is_default = dir == DEFAULT_DIR;
         if !is_plain_dir(dir) {
             return Err(bad(LAYERCONTENTS, format!("`{dir}` is not a directory name")));
@@ -685,8 +750,9 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     }
     ordered.extend(slots.into_iter().flatten());
     // Production names and OpenType categories.
+    let (ps_names, ot_categories) = (name_map(ps_names.as_ref()), name_map(ot_categories.as_ref()));
     for g in &mut ordered {
-        let says = |map: &Option<Dict>| map.as_ref().and_then(|m| m.get(&g.name)).and_then(Value::as_str).map(str::to_string);
+        let says = |map: &HashMap<&str, &str>| map.get(g.name.as_str()).map(|v| (*v).to_string());
         let (production, category) = (says(&ps_names), says(&ot_categories));
         if production.is_some() {
             g.info.production = production;
@@ -708,32 +774,23 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     };
     let mut other_groups = Vec::new();
     if let Some(groups) = &groups {
-        let by_name: HashMap<String, usize> = ordered.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
-        for (group, members) in &groups.entries {
-            // A UFO 2 group used on both sides is a kerning group of each.
-            let names = [renames.new_name(true, group.as_str()), renames.new_name(false, group.as_str())];
-            let names: Vec<&str> = if names.iter().any(Option::is_some) { names.into_iter().flatten().collect() } else { vec![group.as_str()] };
-            for name in names {
-                let (side_right, short) = match (name.strip_prefix(KERN1), name.strip_prefix(KERN2)) {
-                    (Some(s), _) => (true, s),
-                    (_, Some(s)) => (false, s),
-                    _ => {
-                        if kerning::is_name_list(members) {
-                            other_groups.push(Group { name: name.to_string(), members: strings(Some(members)) });
-                        }
-                        continue;
-                    }
-                };
-                for m in strings(Some(members)) {
-                    if let Some(g) = by_name.get(&m).and_then(|&i| ordered.get_mut(i)) {
-                        let slot = if side_right { &mut g.kern_groups.right } else { &mut g.kern_groups.left };
-                        if slot.is_none() {
-                            *slot = Some(short.to_string());
-                        }
-                    }
-                }
+        let read = kern_sides(groups, &renames);
+        let mut doubled = Vec::new();
+        for g in &mut ordered {
+            let Some(sides) = read.sides.get(g.name.as_str()) else { continue };
+            g.kern_groups.right = sides.right.clone();
+            g.kern_groups.left = sides.left.clone();
+            if sides.doubled {
+                doubled.push(g.name.clone());
             }
         }
+        if !doubled.is_empty() {
+            warnings.push(format!(
+                "{GROUPS} puts glyphs in more than one kerning group of a side; each was read in the first alone, and saving takes it out of the others: {}",
+                listed(&doubled)
+            ));
+        }
+        other_groups = read.others;
     }
     if let Some(groups) = groups {
         master.extra.push(Family::Ufo, GROUPS, Value::Dict(groups));
@@ -756,8 +813,10 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     let file_features = match files.get(FEATURES) {
         Some(bytes) => match std::str::from_utf8(bytes) {
             Ok(t) => Some(t.to_string()),
-            // Not text: kept as a file.
-            Err(_) => None,
+            Err(_) => {
+                warnings.push(format!("{FEATURES} is not UTF-8 text and was not read; it is kept, and replaced when the font gets feature code"));
+                None
+            }
         },
         None => None,
     };
@@ -970,6 +1029,12 @@ fn int_of(n: Num) -> Option<i64> {
     }
 }
 
+/// A version number as the model holds it: 0 for one it has no place for, which the writer keeps
+/// as the file has it.
+fn read_version(v: Option<&Value>) -> u16 {
+    v.and_then(Value::as_num).and_then(int_of).and_then(|v| u16::try_from(v).ok()).unwrap_or(0)
+}
+
 fn is_plain_file(name: &str) -> bool {
     !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\0'])
 }
@@ -1087,8 +1152,8 @@ pub fn read_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
         source: Source { format: SourceFormat::Ufo, ufo_version: Some(r.format_version), ..Default::default() },
         family_name: r.family_name.unwrap_or_default(),
         units_per_em,
-        version_major: r.version_major.and_then(|v| u16::try_from(v).ok()).unwrap_or(0),
-        version_minor: r.version_minor.and_then(|v| u16::try_from(v).ok()).unwrap_or(0),
+        version_major: r.version_major,
+        version_minor: r.version_minor,
         axes: Arc::default(),
         metrics: Arc::new(metrics),
         stems: Arc::new(stem_defs(stems)),
@@ -1112,6 +1177,7 @@ pub fn read_reporting(files: &Files) -> Result<(Font, Vec<String>)> {
     let mut warnings = r.warnings;
     glyphkeys::read(&mut font, &master_id);
     libkeys::read(&mut font, false, &master_id);
+    warnings.extend(glyphkeys::read_warnings(&font));
     warnings.extend(crate::colorkeys::read(&mut font));
     warnings.extend(crate::ttkeys::read_warnings(&font));
     crate::gdef::strip_derived(&mut font, &master_id);
@@ -1157,25 +1223,153 @@ pub(crate) fn patch(d: &mut Dict, key: &str, new: Option<Value>) {
     }
 }
 
+/// The entries of a dictionary of strings by key, the first of a key that repeats.
+fn name_map(d: Option<&Dict>) -> HashMap<&str, &str> {
+    let mut out = HashMap::new();
+    for (k, v) in d.into_iter().flat_map(|d| &d.entries) {
+        if let Some(v) = v.as_str() {
+            out.entry(k.as_str()).or_insert(v);
+        }
+    }
+    out
+}
+
+/// Which glyphs the font-wide lists of a master's UFO (`public.glyphOrder`, the export list, the
+/// name maps, `groups.plist`) speak for. A UFO that was read speaks for the glyphs it has files
+/// for: a glyph only another source has is not missing from its lists, and a name it lists
+/// without a file is its own business. A new UFO speaks for every glyph.
+struct Scope<'a> {
+    font: &'a Font,
+    from_ufo: bool,
+    /// The ids of the masters this UFO holds: its own, and those stored as its layers.
+    ids: Vec<&'a str>,
+    /// The glyphs the UFO had files for when read.
+    read: HashSet<&'a str>,
+}
+
+impl<'a> Scope<'a> {
+    fn new(font: &'a Font, master: &'a Master) -> Self {
+        fn file(m: &Master) -> Option<&str> {
+            m.extra.get(Family::Designspace, "filename").and_then(Value::as_str)
+        }
+        let in_layer = |m: &&'a Master| m.extra.get(Family::Designspace, "layer").is_some() && file(m).is_some() && file(m) == file(master);
+        let dirs = |key: &str| ufo_get(&master.extra, key).and_then(Value::as_dict).into_iter().flat_map(|d| &d.entries);
+        let mut read: HashSet<&'a str> = HashSet::new();
+        for (dir, contents) in ufo_get(&master.extra, "contents").and_then(Value::as_dict).into_iter().flat_map(|d| &d.entries) {
+            let skipped: HashSet<&str> = dirs(SKIPPED)
+                .filter(|(d, _)| d.as_str() == dir.as_str())
+                .flat_map(|(_, s)| s.as_dict().into_iter().flat_map(|s| &s.entries))
+                .map(|(n, _)| n.as_str())
+                .collect();
+            let names = contents.as_dict().into_iter().flat_map(|c| &c.entries).map(|(n, _)| n.as_str());
+            read.extend(names.filter(|n| !skipped.contains(n)));
+        }
+        Scope {
+            font,
+            from_ufo: read_from_ufo(master),
+            ids: std::iter::once(master).chain(font.masters.iter().filter(in_layer)).map(|m| m.id.as_str()).collect(),
+            read,
+        }
+    }
+
+    /// Whether the UFO speaks for `g`.
+    fn holds(&self, g: &Glyph) -> bool {
+        !self.from_ufo || g.layers.iter().any(|l| self.ids.contains(&l.master.as_str()))
+    }
+
+    /// Whether `name`, which a list of the UFO has, is none of the model's business: no glyph
+    /// this UFO has a file for, nor one it had when it was read.
+    fn foreign(&self, name: &str) -> bool {
+        match self.font.glyph(name) {
+            Some(g) => !self.holds(g),
+            None => !self.read.contains(name),
+        }
+    }
+}
+
+/// The [`Scope`]s one master's font-wide lists are written with.
+struct Scopes<'a> {
+    own: Scope<'a>,
+    /// The default master's.
+    default: Scope<'a>,
+    /// Whether the master may keep lists of its own: one that was read from a UFO and is not the
+    /// default. It keeps a list while the model still holds what the default master's says, and
+    /// what this one says of the glyphs in `first`.
+    keeps_own: bool,
+    /// The glyphs whose font-wide values were read from this master's UFO: it is the first that
+    /// has them, the default having none.
+    first: HashSet<&'a str>,
+}
+
+impl<'a> Scopes<'a> {
+    fn new(font: &'a Font, master: &'a Master, default: &'a Master) -> Self {
+        let own = Scope::new(font, master);
+        let default_scope = Scope::new(font, default);
+        let keeps_own = !std::ptr::eq(master, default) && own.from_ufo;
+        let mut first = HashSet::new();
+        if keeps_own {
+            let not_default: Vec<&Glyph> = font.glyphs.iter().map(|g| &**g).filter(|g| own.holds(g) && !default_scope.holds(g)).collect();
+            let before: Vec<Scope<'a>> = if not_default.is_empty() {
+                Vec::new()
+            } else {
+                let is_layer = |m: &Master| m.extra.get(Family::Designspace, "layer").is_some();
+                font.masters
+                    .iter()
+                    .take_while(|m| m.id != master.id)
+                    .filter(|m| !is_layer(m) && read_from_ufo(m))
+                    .map(|m| Scope::new(font, m))
+                    .collect()
+            };
+            first.extend(not_default.into_iter().filter(|g| !before.iter().any(|s| s.holds(g))).map(|g| g.name.as_str()));
+        }
+        Scopes { own, default: default_scope, keeps_own, first }
+    }
+
+    /// Whether a list of this master stays as read. `default_agrees` and `own_agrees` say whether
+    /// the default master's list and this one's say of a glyph what the model says.
+    fn stays(&self, default_agrees: impl Fn(&Glyph) -> bool, own_agrees: impl Fn(&Glyph) -> bool) -> bool {
+        let glyphs = || self.own.font.glyphs.iter();
+        self.keeps_own
+            && glyphs().filter(|g| self.default.holds(g)).all(|g| default_agrees(g))
+            && (self.first.is_empty() || glyphs().filter(|g| self.first.contains(g.name.as_str())).all(|g| own_agrees(g)))
+            || glyphs().filter(|g| self.own.holds(g)).all(|g| own_agrees(g))
+    }
+}
+
+/// `model`, with the names of `kept` that `stays` picks, each after the name it followed.
+fn with_foreign_names(model: &[String], kept: &[String], stays: impl Fn(&str) -> bool) -> Vec<String> {
+    let placed: HashSet<&str> = model.iter().map(String::as_str).collect();
+    let (mut after, mut seen): (HashMap<Option<&str>, Vec<&str>>, HashSet<&str>) = (HashMap::new(), HashSet::new());
+    let mut last = None;
+    for n in kept.iter().map(String::as_str) {
+        if placed.contains(n) {
+            last = Some(n);
+        } else if stays(n) && seen.insert(n) {
+            after.entry(last).or_default().push(n);
+        }
+    }
+    let first = after.remove(&None).unwrap_or_default();
+    let rest = model.iter().map(String::as_str).flat_map(|n| std::iter::once(n).chain(after.get(&Some(n)).into_iter().flatten().copied()));
+    first.into_iter().chain(rest).map(str::to_string).collect()
+}
+
 /// Sets a font lib dictionary that maps glyph names to one glyph field (`public.postscriptNames`,
 /// `public.openTypeCategories`). The kept dictionary stays while it says what the model says for
-/// every glyph of the font (entries for other glyphs are its own business), and in a master that
-/// read a dictionary of its own while the default master's still agrees. Otherwise it is made
-/// again: its entries for glyphs the font does not have, and the model's, sorted by name.
-fn patch_glyph_map(lib: &mut Dict, key: &str, font: &Font, is_default: bool, default_lib: &Dict, field: impl Fn(&Glyph) -> Option<&str>) {
+/// every glyph the UFO speaks for ([`Scope`]), and in a master that read a dictionary of its own
+/// while the default master's still agrees ([`Scopes::stays`]). Otherwise it is made again: its
+/// entries for other names, and the model's, sorted by name.
+fn patch_glyph_map(lib: &mut Dict, key: &str, scopes: &Scopes<'_>, default_lib: &Dict, field: impl Fn(&Glyph) -> Option<&str>) {
     let kept = lib.get(key).and_then(Value::as_dict).cloned();
-    let default_kept = default_lib.get(key).and_then(Value::as_dict);
-    let says = |d: Option<&Dict>, g: &Glyph| d.and_then(|d| d.get(&g.name)).and_then(Value::as_str).map(str::to_string);
-    let agrees = |d: Option<&Dict>| font.glyphs.iter().all(|g| says(d, g).as_deref() == field(g));
-    if !is_default && agrees(default_kept) && font.glyphs.iter().any(|g| says(kept.as_ref(), g) != says(default_kept, g)) {
-        return;
-    }
-    if agrees(kept.as_ref()) {
-        return;
+    {
+        let (mine, theirs) = (name_map(kept.as_ref()), name_map(default_lib.get(key).and_then(Value::as_dict)));
+        let agrees = |m: &HashMap<&str, &str>, g: &Glyph| m.get(g.name.as_str()).copied() == field(g);
+        if scopes.stays(|g| agrees(&theirs, g), |g| agrees(&mine, g)) {
+            return;
+        }
     }
     let mut entries: Vec<(Str, Value)> =
-        kept.map(|d| d.entries.into_iter().filter(|(k, _)| font.glyph(k.as_str()).is_none()).collect()).unwrap_or_default();
-    for g in font.glyphs.iter() {
+        kept.map(|d| d.entries.into_iter().filter(|(k, _)| scopes.own.foreign(k.as_str())).collect()).unwrap_or_default();
+    for g in scopes.own.font.glyphs.iter().filter(|g| scopes.own.holds(g)) {
         if let Some(v) = field(g) {
             entries.push((g.name.as_str().into(), str_value(v)));
         }
@@ -1235,18 +1429,6 @@ pub(crate) struct Target<'a> {
     pub designspace: bool,
 }
 
-/// The value of a font-wide setting for a master: the model's, except that a master whose own
-/// value differed from the default master's when read keeps its own while the default master's
-/// is still what the model holds.
-fn per_master<T: PartialEq>(is_default: bool, model: T, default_read: T, mine_read: T) -> T {
-    if !is_default && default_read == model && mine_read != default_read { mine_read } else { model }
-}
-
-fn sorted(mut v: Vec<String>) -> Vec<String> {
-    v.sort_unstable();
-    v
-}
-
 /// The files of one master's UFO.
 pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // Full-colour layers of paths are written as layer glyphs of their own.
@@ -1286,33 +1468,32 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let (mut info, had_info) = kept_dict(master, FONTINFO);
     let (default_info, _) = kept_dict(default, FONTINFO);
     let is_default = std::ptr::eq(master, default);
-    let font_wide = |key: &str, model: Option<Value>| -> Option<Value> {
-        if !is_default {
-            let (mine, theirs) = (info.get(key), default_info.get(key));
-            if theirs == model.as_ref() && mine != theirs {
-                return mine.cloned();
-            }
-        }
-        model
+    // A value the reader took in another form (a version number out of the model's range) stays
+    // while the model holds what it was read as, which `same` tells.
+    let font_wide = |key: &str, model: Option<Value>, same: &dyn Fn(&Value) -> bool| -> Option<Value> {
+        let (mine, theirs) = (info.get(key), default_info.get(key));
+        let unchanged = |v: Option<&Value>| v.map_or(model.is_none(), same);
+        if unchanged(mine) || !is_default && from_ufo && unchanged(theirs) { mine.cloned() } else { model }
+    };
+    let same_text = |text: &str| {
+        let text = text.to_string();
+        move |v: &Value| v.as_str().unwrap_or("") == text
     };
     // Whether the model has a value is judged by the default master's file; `font_wide` then
     // keeps this master's own where it differed.
-    let family =
-        font_wide("familyName", (!font.family_name.is_empty() || default_info.get("familyName").is_some()).then(|| str_value(&font.family_name)));
+    let family = (!font.family_name.is_empty() || default_info.get("familyName").is_some()).then(|| str_value(&font.family_name));
+    let family = font_wide("familyName", family, &same_text(&font.family_name));
     let style_name = (!master.name.is_empty() || info.get("styleName").is_some()).then(|| str_value(&master.name));
     // A UFO without unitsPerEm reads as 1000; it is not added on saving.
     let upm = (!from_ufo || font.units_per_em != 1000 || default_info.get("unitsPerEm").is_some()).then(|| num_value(f64::from(font.units_per_em)));
-    let upm = font_wide("unitsPerEm", upm);
-    // A fractional unitsPerEm (read rounded) stays while the model keeps its rounded value.
-    let upm = match (upm, info.get("unitsPerEm")) {
-        (Some(new), Some(old)) if as_f64(old).map(f64::round) == as_f64(&new) => Some(old.clone()),
-        (new, _) => new,
-    };
-    let major =
-        font_wide("versionMajor", (font.version_major != 0 || default_info.get("versionMajor").is_some()).then(|| int_value(font.version_major)));
-    let minor =
-        font_wide("versionMinor", (font.version_minor != 0 || default_info.get("versionMinor").is_some()).then(|| int_value(font.version_minor)));
-    let note = font_wide("note", (!font.note.is_empty() || default_info.get("note").is_some()).then(|| str_value(&font.note)));
+    // Read rounded.
+    let upm = font_wide("unitsPerEm", upm, &|v| as_f64(v).unwrap_or(1000.0).round() == f64::from(font.units_per_em));
+    let major = (font.version_major != 0 || default_info.get("versionMajor").is_some()).then(|| int_value(font.version_major));
+    let major = font_wide("versionMajor", major, &|v| read_version(Some(v)) == font.version_major);
+    let minor = (font.version_minor != 0 || default_info.get("versionMinor").is_some()).then(|| int_value(font.version_minor));
+    let minor = font_wide("versionMinor", minor, &|v| read_version(Some(v)) == font.version_minor);
+    let note = (!font.note.is_empty() || default_info.get("note").is_some()).then(|| str_value(&font.note));
+    let note = font_wide("note", note, &same_text(&font.note));
     patch(&mut info, "familyName", family);
     patch(&mut info, "styleName", style_name);
     patch(&mut info, "unitsPerEm", upm);
@@ -1338,6 +1519,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         let mut value = mine_now.get(key).cloned();
         // A master's design values are its own, never the font's.
         if !is_default
+            && from_ufo
             && !design::KEYS.contains(&key)
             && value.as_ref() == default_now.get(key)
             && default_info.get(key) == default_now.get(key)
@@ -1371,11 +1553,18 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     }
 
     // groups.plist
+    let scopes = Scopes::new(font, master, default);
     let groups = {
         let (mine, _) = kept_dict(master, GROUPS);
-        let (default_read, _) = kept_dict(default, GROUPS);
-        let default_now = write_groups(font, default, version);
-        if !is_default && default_now == default_read && mine != default_read { mine } else { write_groups(font, master, version) }
+        let own_stays = scopes.keeps_own && write_groups(font, default, version, &scopes.default) == kept_dict(default, GROUPS).0 && {
+            let read = kern_sides(&mine, &kept_renames(font, master, version));
+            font.glyphs.iter().filter(|g| scopes.first.contains(g.name.as_str())).all(|g| {
+                let sides = read.sides.get(g.name.as_str());
+                (sides.and_then(|s| s.right.as_ref()), sides.and_then(|s| s.left.as_ref()))
+                    == (g.kern_groups.right.as_ref(), g.kern_groups.left.as_ref())
+            })
+        };
+        if own_stays { mine } else { write_groups(font, master, version, &scopes.own) }
     };
     // An empty file is written back where there was one.
     if !groups.is_empty() || ufo_get(&master.extra, GROUPS).is_some() {
@@ -1411,8 +1600,15 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let plan = layer_plan(font, target);
     let mut used: Vec<String> = vec![default_name.clone()];
     used.extend(plan.iter().map(|(n, _)| n.clone()));
+    let kept_contents = ufo_get(&master.extra, "contents").and_then(Value::as_dict);
+    let listed_empty = |d: &str| kept_contents.and_then(|c| c.get(d)).and_then(Value::as_dict).is_some_and(Dict::is_empty);
     for (n, d) in &kept_layers {
-        if used.contains(n) || d == DEFAULT_DIR || missing.contains(&d.as_str()) || skipped_glifs.is_some_and(|s| s.get(d).is_some()) {
+        if used.contains(n)
+            || d == DEFAULT_DIR
+            || listed_empty(d)
+            || missing.contains(&d.as_str())
+            || skipped_glifs.is_some_and(|s| s.get(d).is_some())
+        {
             layers.push((n.clone(), d.clone()));
         }
     }
@@ -1427,7 +1623,6 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             layers.push((n.clone(), dir));
         }
     }
-    // Kept layers that no glyph uses any more are still listed when the file listed them empty.
     let layer_value = Value::Array(Array {
         items: layers.iter().map(|(n, d)| Value::Array(Array { items: vec![str_value(n), str_value(d)], ..Default::default() })).collect(),
         ..Default::default()
@@ -1442,8 +1637,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         layers.retain(|(_, d)| d == DEFAULT_DIR);
     }
     // lib.plist: the master's user data, glyphsLib's keys for what `fontinfo.plist` cannot hold
-    // ([`crate::libkeys`]; a key the user data has is written as the user data says), and the
-    // typed keys below.
+    // ([`crate::libkeys`]; a key the user data has is written as the user data says, unless the
+    // model was edited since it was read), and the typed keys below.
     let (mut lib, _) = kept_dict(master, LIB);
     let (default_lib, _) = kept_dict(default, LIB);
     let glyphs_keys = libkeys::entries(&libkeys::Ctx {
@@ -1462,6 +1657,16 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     let layer_names: Vec<String> = layers.iter().map(|(n, _)| n.clone()).collect();
     let read_lib = lib.clone();
     let in_layer = |k: &str| glyphkeys::in_layer_lib(k, &layer_names, &read_lib);
+    let record = ufo_get(&master.extra, glyphkeys::READ_AS).and_then(Value::as_dict);
+    let edited: HashSet<String> = master
+        .user_data
+        .0
+        .entries
+        .iter()
+        .map(|(k, u)| (k.as_str(), u))
+        .filter(|(k, u)| glyphs_keys.get(*k).is_some_and(|now| glyphkeys::edited(k, read_lib.get(k), u, record, now)))
+        .map(|(k, _)| k.to_string())
+        .collect();
     // The font-wide colour layer list, from the listed layers and the entries the user data keeps.
     let writes_list = crate::colorkeys::writes_list(font, master);
     let stale: Vec<String> = lib
@@ -1484,13 +1689,14 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         if !TYPED_LIB.contains(&k.as_str())
             && !in_layer(k.as_str())
             && !(k.as_str() == crate::colorkeys::COLOR_LAYERS && writes_list)
+            && !edited.contains(k.as_str())
             && !crate::ttkeys::folded_master_key(k.as_str(), &glyphs_keys)
         {
             patch(&mut lib, k.as_str(), Some(v.without_spellings()));
         }
     }
     for (k, v) in glyphs_keys {
-        if master.user_data.get(&k).is_none() {
+        if (master.user_data.get(&k).is_none() || edited.contains(&k)) && !lib.get(&k).is_some_and(|old| libkeys::writes_back(&k, &v, old)) {
             patch(&mut lib, &k, Some(v));
         }
     }
@@ -1509,40 +1715,42 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // The kept list stays while it names the same glyphs, in whatever order, and in a master that
     // read a list of its own (often none) while the default master's is unchanged. A glyph whose
     // file in this UFO says `…Glyphs.Export` (glyphsLib's per-glyph key) says it there, not here.
-    let kept_skip = sorted(strings(lib.get("public.skipExportGlyphs")));
-    let by_key = |g: &Glyph| {
-        from_ufo
-            && !kept_skip.contains(&g.name)
-            && g.layer(&master.id).and_then(|l| ufo_get(&l.extra, "lib")).and_then(Value::as_dict).is_some_and(|d| d.get(glyphkeys::EXPORT).is_some())
+    let by_key = |m: &Master, g: &Glyph| {
+        read_from_ufo(m)
+            && g.layer(&m.id).and_then(|l| ufo_get(&l.extra, "lib")).and_then(Value::as_dict).is_some_and(|d| d.get(glyphkeys::EXPORT).is_some())
     };
-    let skip: Vec<&str> = font.glyphs.iter().filter(|g| !g.export && !by_key(g)).map(|g| g.name.as_str()).collect();
-    let model_skip = sorted(skip.iter().map(|s| s.to_string()).collect());
-    let default_skip = sorted(strings(kept_dict(default, LIB).0.get("public.skipExportGlyphs")));
-    let wanted = per_master(is_default, model_skip.clone(), default_skip, kept_skip.clone());
-    if kept_skip != wanted {
+    let kept_skip = strings(lib.get(SKIP_EXPORT));
+    let default_skip = strings(default_lib.get(SKIP_EXPORT));
+    let (skip_names, default_skip_names): (HashSet<&str>, HashSet<&str>) =
+        (kept_skip.iter().map(String::as_str).collect(), default_skip.iter().map(String::as_str).collect());
+    let lists = |m: &Master, names: &HashSet<&str>, g: &Glyph| !g.export && (names.contains(g.name.as_str()) || !by_key(m, g));
+    let agrees = |m: &Master, names: &HashSet<&str>, g: &Glyph| lists(m, names, g) == names.contains(g.name.as_str());
+    if !scopes.stays(|g| agrees(default, &default_skip_names, g), |g| agrees(master, &skip_names, g)) {
+        let mut skip: Vec<&str> =
+            font.glyphs.iter().filter(|g| scopes.own.holds(g) && lists(master, &skip_names, g)).map(|g| g.name.as_str()).collect();
+        skip.extend(kept_skip.iter().map(String::as_str).filter(|n| scopes.own.foreign(n)));
         let skip_value = (!skip.is_empty()).then(|| Value::Array(Array { items: skip.iter().map(|s| str_value(s)).collect(), ..Default::default() }));
-        patch(&mut lib, "public.skipExportGlyphs", skip_value);
+        patch(&mut lib, SKIP_EXPORT, skip_value);
     }
     // The glyph order. Reading puts the glyphs the kept list names first, in its order (it may
     // name glyphs the font lacks and leave some out, as the specification allows), so the list
     // agrees with the model while those glyphs still lead the model's order. A disagreeing list is
-    // rewritten from the model; a UFO that had none gets none; a master whose file had its own
-    // list keeps it while the default master's still agrees.
+    // rewritten from the model, names of glyphs the UFO never had staying in their places; a UFO
+    // that had none gets none; a master whose file had its own list keeps it while the default
+    // master's still agrees.
     // The glyphs a designspace makes of alternate layers stay out of a new list, as glyphsLib
     // leaves them out.
     // So do the layer glyphs of full-colour layers, which are not in the model's order at all.
     let made = |g: &Glyph| g.extra.get(Family::Designspace, crate::designspace::BRACKET_GLYPH).is_some() || crate::colorglyphs::is_generated(g);
-    let order: Vec<String> = font.glyphs.iter().filter(|g| !crate::colorglyphs::is_generated(g)).map(|g| g.name.clone()).collect();
-    let listed: Vec<String> = font.glyphs.iter().filter(|g| !made(g)).map(|g| g.name.clone()).collect();
+    let order = font.glyphs.iter().filter(|g| !crate::colorglyphs::is_generated(g) && scopes.default.holds(g));
+    let place: HashMap<&str, usize> = order.enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
     let agrees = |kept: &[String]| {
-        let named: Vec<&String> = order.iter().filter(|n| kept.contains(n)).collect();
-        let listed: Vec<&String> = kept.iter().filter(|n| order.contains(n)).collect();
-        let mut seen = std::collections::HashSet::new();
-        let listed: Vec<&String> = listed.into_iter().filter(|n| seen.insert(*n)).collect();
-        named.len() == listed.len() && order.iter().take(named.len()).eq(listed.iter().copied())
+        let mut seen = HashSet::new();
+        let listed = kept.iter().filter_map(|n| place.get(n.as_str()).copied()).filter(|i| seen.insert(*i));
+        listed.enumerate().all(|(at, i)| at == i)
     };
-    let kept_order = lib.get("public.glyphOrder").map(|v| strings(Some(v)));
-    let default_order = kept_dict(default, LIB).0.get("public.glyphOrder").map(|v| strings(Some(v)));
+    let kept_order = lib.get(GLYPH_ORDER).map(|v| strings(Some(v)));
+    let default_order = default_lib.get(GLYPH_ORDER).map(|v| strings(Some(v)));
     let keep = if is_default {
         match &kept_order {
             Some(k) => agrees(k),
@@ -1552,27 +1760,28 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         default_order.as_deref().is_none_or(agrees) && from_ufo
     };
     if !keep {
-        let value = Value::Array(Array { items: listed.iter().map(|n| str_value(n)).collect(), ..Default::default() });
-        patch(&mut lib, "public.glyphOrder", Some(value));
+        let model: Vec<String> = font.glyphs.iter().filter(|g| !made(g)).map(|g| g.name.clone()).collect();
+        let kept = kept_order.unwrap_or_default();
+        let names = with_foreign_names(&model, &kept, |n| font.glyph(n).is_none() && scopes.own.foreign(n));
+        let value = Value::Array(Array { items: names.iter().map(|n| str_value(n)).collect(), ..Default::default() });
+        patch(&mut lib, GLYPH_ORDER, Some(value));
     }
-    patch_glyph_map(&mut lib, POSTSCRIPT_NAMES, font, is_default, &default_lib, |g| g.info.production.as_deref());
+    patch_glyph_map(&mut lib, POSTSCRIPT_NAMES, &scopes, &default_lib, |g| g.info.production.as_deref());
     // A font from another format gets classes from the glyphs' categories and anchors. A UFO's
     // own map is written as read: its entries that equal those classes are not stored on the
     // glyphs (`gdef::strip_derived`) and come back here.
     let derived = crate::gdef::derived(font, &master.id);
     let from_other = !glyphcraft_model::is_ufo_family(font.source.format);
-    let kept_classes = |d: &Dict, g: &Glyph| {
-        d.get(OPENTYPE_CATEGORIES).and_then(Value::as_dict).and_then(|m| m.get(&g.name)).and_then(Value::as_str).map(str::to_string)
-    };
-    let (own_lib, default_lib_classes) = (lib.clone(), default_lib.clone());
-    patch_glyph_map(&mut lib, OPENTYPE_CATEGORIES, font, is_default, &default_lib, |g| {
+    let own_classes = lib.get(OPENTYPE_CATEGORIES).and_then(Value::as_dict).cloned();
+    let (own_classes, default_classes) = (name_map(own_classes.as_ref()), name_map(default_lib.get(OPENTYPE_CATEGORIES).and_then(Value::as_dict)));
+    patch_glyph_map(&mut lib, OPENTYPE_CATEGORIES, &scopes, &default_lib, |g| {
         if crate::colorglyphs::is_generated(g) {
             return None;
         }
         g.info.opentype_category.as_deref().or_else(|| {
             let class = derived.get(&g.name).copied()?;
-            let kept = |d: &Dict| kept_classes(d, g).as_deref() == Some(class);
-            (from_other || kept(&own_lib) || kept(&default_lib_classes)).then_some(class)
+            let kept = |m: &HashMap<&str, &str>| m.get(g.name.as_str()).copied() == Some(class);
+            (from_other || kept(&own_classes) || kept(&default_classes)).then_some(class)
         })
     });
     if !lib.is_empty() {
@@ -1591,8 +1800,16 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         out.insert(FEATURES.into(), fea.into_bytes());
     }
 
+    // The UFO layer each palette layer goes to, for the colour layer mappings.
+    let given: glyphkeys::LayerNames<'_> = plan
+        .iter()
+        .flat_map(|(name, items)| items.iter().map(move |(_, part)| (name.as_str(), part)))
+        .filter_map(|(name, part)| match part {
+            Part::Layer(l) if l.info.attrs.color_palette.is_some() => Some((glyphkeys::layer_address(l), name)),
+            _ => None,
+        })
+        .collect();
     let layerinfo = ufo_get(&master.extra, "layerinfo").and_then(Value::as_dict);
-    let kept_contents = ufo_get(&master.extra, "contents").and_then(Value::as_dict);
     let text_of = |l: &Layer, key: &str| ufo_get(&l.extra, key).and_then(Value::as_str).map(str::to_string);
 
     let frame = model_frame(font, master);
@@ -1717,7 +1934,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             // glyphsLib's lib keys, and the outline as they want it.
             let new_file = !from_ufo || !kept_names.contains(name.as_str());
             let primary = is_default && doc_default && !*is_background;
-            let keys = glyphkeys::entries(&glyphkeys::Glif { font, glyph: g, layer, background: *is_background, primary, new: new_file, format });
+            let source = glyphkeys::Glif { font, glyph: g, layer, background: *is_background, primary, new: new_file, format, given: Some(&given) };
+            let keys = glyphkeys::entries(&source);
             let shaped: Cow<'_, Layer> = if keys.paths_first || keys.zero_width || !keys.anchor_ids.is_empty() {
                 let mut l = Layer::clone(layer);
                 if keys.paths_first {
@@ -1739,8 +1957,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 Cow::Borrowed(&**layer)
             };
             let head = glif::Head { name: glif_name, unicodes: &unicodes, note: &note, mark_color, vertical_origin, height, lib_keys: &keys.map };
-            let text = glif::write(head, &shaped, format, &style)?;
-            out.insert(format!("{dir}/{file}"), text.into_bytes());
+            let text = glif::write(head, &shaped, format, &style)?.into_bytes();
+            // Two glyphs may share a file while they hold the same; one that changed gets its own.
+            if out.get(&format!("{dir}/{file}")).is_some_and(|other| *other != text) {
+                *file = glyph_file_name(name, &files_taken).ok_or_else(|| bad(name, "no free file name for the glyph"))?;
+                files_taken.insert(file.to_lowercase());
+            }
+            out.insert(format!("{dir}/{file}"), text);
         }
         // The kept contents, for its order and spellings; then the model's glyphs.
         if let Some(kept) = kept_contents {
@@ -1755,7 +1978,8 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         }
         let mut listed: HashMap<String, usize> = HashMap::with_capacity(contents.entries.len());
         for (i, (k, _)) in contents.entries.iter().enumerate() {
-            listed.entry(k.as_str().to_string()).or_insert(i);
+            // The last entry of a repeated name counts, as in reading.
+            listed.insert(k.as_str().to_string(), i);
         }
         let (known, new): (Vec<_>, Vec<_>) = entries.iter().partition(|(name, ..)| listed.contains_key(name));
         for (name, file, _, _, _) in known {
@@ -1765,8 +1989,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
                 *old = str_value(file);
             }
         }
-        for (name, file, _, _, _) in new {
-            patch(&mut contents, name, Some(str_value(file)));
+        if contents.is_empty() {
+            contents.entries.extend(new.iter().map(|(name, file, ..)| (Str::new(name.as_str()), str_value(file))));
+            contents.entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
+        } else {
+            for (name, file, ..) in new {
+                patch(&mut contents, name, Some(str_value(file)));
+            }
         }
         if entries.is_empty() && missing.contains(&dir.as_str()) {
             continue;
@@ -1940,6 +2169,174 @@ fn ufo2_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     out
 }
 
+/// Whether `t` has a character XML cannot hold.
+fn unwritable(t: &str) -> bool {
+    !t.chars().all(xml::is_xml_char)
+}
+
+/// Counts the texts with a character XML cannot hold.
+#[derive(Default)]
+struct Unwritable(usize);
+
+impl Unwritable {
+    fn text(&mut self, t: &str) {
+        self.0 = self.0.saturating_add(usize::from(unwritable(t)));
+    }
+
+    fn texts<'a>(&mut self, texts: impl IntoIterator<Item = &'a Option<String>>) {
+        for t in texts.into_iter().flatten() {
+            self.text(t);
+        }
+    }
+
+    fn value(&mut self, v: &Value) {
+        v.visit(&mut |v: &Value| match v {
+            Value::String(s) | Value::Date(s) => self.text(s.as_str()),
+            Value::Dict(d) => {
+                for (k, _) in &d.entries {
+                    self.text(k.as_str());
+                }
+            }
+            _ => {}
+        });
+    }
+
+    fn user_data(&mut self, d: &UserData) {
+        for (k, v) in &d.0.entries {
+            self.text(k.as_str());
+            self.value(v);
+        }
+    }
+
+    fn info(&mut self, properties: &glyphcraft_model::Properties, params: &glyphcraft_model::Params) {
+        for p in &properties.0 {
+            match &p.value {
+                PropertyValue::Single(t) => self.text(t),
+                PropertyValue::Localized(all) => {
+                    for l in all {
+                        self.text(&l.value);
+                    }
+                }
+            }
+        }
+        for p in params.0.iter().filter(|p| !p.disabled) {
+            self.text(&p.name);
+            self.value(&p.value);
+        }
+    }
+
+    fn guides(&mut self, guides: &[glyphcraft_model::Guide]) {
+        for g in guides {
+            self.texts([&g.name, &g.color, &g.identifier]);
+        }
+    }
+
+    fn shapes(&mut self, shapes: &[glyphcraft_model::Shape], anchors: &[Anchor]) {
+        for s in shapes {
+            match s {
+                glyphcraft_model::Shape::Path(p) => {
+                    self.texts([&p.info.identifier]);
+                    for n in &p.nodes {
+                        self.texts([&n.info.name, &n.info.identifier]);
+                        self.user_data(&n.info.user_data);
+                    }
+                }
+                glyphcraft_model::Shape::Component(c) => {
+                    self.text(&c.glyph);
+                    self.texts([&c.info.anchor, &c.info.identifier]);
+                    for v in &c.info.smart_values {
+                        self.text(&v.property);
+                    }
+                }
+                glyphcraft_model::Shape::Image(_) | glyphcraft_model::Shape::Raw(_) => {}
+            }
+        }
+        for a in anchors {
+            self.text(&a.name);
+            self.texts([&a.info.color, &a.info.identifier]);
+            self.user_data(&a.info.user_data);
+        }
+    }
+
+    fn glyph(&mut self, g: &Glyph) {
+        let i = &*g.info;
+        self.texts([&i.production, &i.category, &i.sub_category, &i.script, &i.opentype_category, &g.kern_groups.left, &g.kern_groups.right]);
+        self.texts([&i.metrics_keys.left, &i.metrics_keys.right, &i.metrics_keys.width]);
+        for p in &i.parts {
+            self.text(&p.name);
+            self.texts([&p.bottom_name, &p.top_name]);
+        }
+        self.user_data(&i.user_data);
+        for l in &g.layers {
+            let i = &*l.info;
+            self.texts([&i.name, &i.metrics_keys.left, &i.metrics_keys.right, &i.metrics_keys.width]);
+            self.guides(&i.guides);
+            for h in &i.hints {
+                self.value(&h.value);
+            }
+            for a in &i.annotations {
+                self.text(&a.kind);
+                self.texts([&a.text]);
+            }
+            self.texts(i.image.iter().map(|x| &x.path));
+            self.user_data(&i.user_data);
+            self.shapes(&l.shapes, &l.anchors);
+            if let Some(b) = &i.background {
+                self.shapes(&b.shapes, &b.anchors);
+                self.guides(&b.guides);
+                self.texts(b.image.iter().map(|x| &x.path));
+            }
+        }
+    }
+}
+
+/// How many texts other than notes that go to a UFO's XML files (and to the designspace document,
+/// with `designspace`) have a character XML cannot hold. Feature code is not XML, and the names of
+/// glyphs have none.
+fn unwritable_strings(font: &Font, designspace: bool) -> usize {
+    let mut n = Unwritable::default();
+    n.text(&font.family_name);
+    n.texts([&font.source.app_version]);
+    n.info(&font.info.properties, &font.info.params);
+    n.user_data(&font.info.user_data);
+    for t in font.display_strings.iter() {
+        n.text(t);
+    }
+    for g in font.groups.iter() {
+        n.text(&g.name);
+        for m in &g.members {
+            n.text(m);
+        }
+    }
+    for f in font.kerning.ltr.0.iter().flat_map(|m| m.firsts.iter()) {
+        n.text(&f.first);
+        for (second, _) in &f.seconds {
+            n.text(second);
+        }
+    }
+    for m in font.masters.iter() {
+        n.text(&m.name);
+        n.texts([&m.icon, &m.name_parts.weight, &m.name_parts.width, &m.name_parts.custom]);
+        n.info(&m.properties, &m.params);
+        n.user_data(&m.user_data);
+        n.guides(&m.guides);
+    }
+    for g in font.glyphs.iter() {
+        n.glyph(g);
+    }
+    if designspace {
+        for a in font.axes.iter() {
+            n.text(&a.name);
+        }
+        for i in font.instances.iter() {
+            n.text(&i.name);
+            n.info(&i.properties, &i.params);
+            n.user_data(&i.user_data);
+        }
+    }
+    n.0
+}
+
 /// What the UFOs of `font` (the sources of a designspace, or one UFO) leave out of the font's and
 /// the masters' information, one line each.
 pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
@@ -1964,6 +2361,16 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     if font.source.ufo_version == Some(2) {
         out.extend(ufo2_losses(font, files));
     }
+    let texts = std::iter::once(&font.note).chain(font.glyphs.iter().map(|g| &g.info.note)).filter(|t| unwritable(t)).count();
+    if texts > 0 {
+        out.push(format!("control characters in notes, which XML has no place for ({texts})"));
+    }
+    let others = unwritable_strings(font, designspace);
+    if others > 0 {
+        out.push(format!(
+            "control characters in names, user data and other texts than notes, which XML has no place for; U+FFFD stands for each ({others})"
+        ));
+    }
     out.extend(glyph_losses(font));
     out.extend(layer_losses(font, files));
     out.extend(crate::colorkeys::losses(font));
@@ -1972,6 +2379,7 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     out.extend(crate::features::losses(&font.features));
     out.extend(kerning::losses(font));
     out.extend(libkeys::losses(font, designspace));
+    out.extend(glyphkeys::conflict_losses(font, &libkeys::default_id(font)));
     // Stems travel as unnamed stem snaps, the horizontal ones first.
     let named = font.stems.iter().filter(|d| !d.name.is_empty() || d.filter.is_some() || !d.extra.is_empty()).count();
     if named > 0 {
@@ -2508,10 +2916,10 @@ fn kept_renames(font: &Font, master: &Master, version: u32) -> kerning::Renames 
     kerning::ufo2_renames(&groups, Some(&kept_kerning), &names)
 }
 
-/// A kerning group's name in the file: in a UFO 2 its old name, or `@MMK_L_`/`@MMK_R_` and its
-/// name for a new group.
-fn file_group_name(name: &str, version: u32, renames: &kerning::Renames) -> String {
-    if version != 2 {
+/// A kerning group's name in the file, whose groups as read are `kept`: in a UFO 2 its old name, or
+/// `@MMK_L_`/`@MMK_R_` and its name for a new group.
+fn file_group_name(name: &str, version: u32, renames: &kerning::Renames, kept: &Dict) -> String {
+    if version != 2 || kept.get(name).is_some() {
         return name.to_string();
     }
     if let Some(old) = renames.old_name(name) {
@@ -2524,41 +2932,92 @@ fn file_group_name(name: &str, version: u32, renames: &kerning::Renames) -> Stri
     }
 }
 
-/// `groups.plist`: the kept groups, with kerning groups made from the glyphs' kerning groups and
-/// the other groups from the font's groups. A kept group that is not a list of names stays.
-fn write_groups(font: &Font, master: &Master, version: u32) -> Dict {
+/// The kerning groups a glyph is in.
+#[derive(Default)]
+struct Sides {
+    /// The first-side group (`public.kern1.`), at the glyph's right.
+    right: Option<String>,
+    left: Option<String>,
+    /// Another group of a side has the glyph too, which the specification rules out.
+    doubled: bool,
+}
+
+/// What a `groups.plist` says: each glyph's kerning groups, the first of a side when it is in
+/// several, and the other groups that are lists of names.
+struct ReadGroups<'a> {
+    sides: HashMap<&'a str, Sides>,
+    others: Vec<Group>,
+}
+
+fn kern_sides<'a>(groups: &'a Dict, renames: &kerning::Renames) -> ReadGroups<'a> {
+    let mut out = ReadGroups { sides: HashMap::new(), others: Vec::new() };
+    for (group, members) in &groups.entries {
+        // A UFO 2 group used on both sides is a kerning group of each.
+        let names = [renames.new_name(true, group.as_str()), renames.new_name(false, group.as_str())];
+        let names: Vec<&str> = if names.iter().any(Option::is_some) { names.into_iter().flatten().collect() } else { vec![group.as_str()] };
+        for name in names {
+            let (right, short) = match (name.strip_prefix(KERN1), name.strip_prefix(KERN2)) {
+                (Some(s), _) => (true, s),
+                (_, Some(s)) => (false, s),
+                _ => {
+                    if kerning::is_name_list(members) {
+                        out.others.push(Group { name: name.to_string(), members: strings(Some(members)) });
+                    }
+                    continue;
+                }
+            };
+            for m in members.as_array().into_iter().flat_map(|a| &a.items).filter_map(Value::as_str) {
+                let sides = out.sides.entry(m).or_default();
+                let slot = if right { &mut sides.right } else { &mut sides.left };
+                match slot {
+                    None => *slot = Some(short.to_string()),
+                    Some(first) => sides.doubled |= first.as_str() != short,
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `groups.plist`: the kept groups, with kerning groups made from the kerning groups of the
+/// glyphs the UFO speaks for and the other groups from the font's groups. A kept group that is
+/// not a list of names stays.
+fn write_groups(font: &Font, master: &Master, version: u32, scope: &Scope<'_>) -> Dict {
     let (mut groups, _) = kept_dict(master, GROUPS);
     let renames = kept_renames(font, master, version);
     let mut made: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-    for g in font.glyphs.iter() {
+    for g in font.glyphs.iter().filter(|g| scope.holds(g)) {
         if let Some(r) = &g.kern_groups.right {
-            made.entry(file_group_name(&format!("{KERN1}{r}"), version, &renames)).or_default().push(&g.name);
+            made.entry(file_group_name(&format!("{KERN1}{r}"), version, &renames, &groups)).or_default().push(&g.name);
         }
         if let Some(l) = &g.kern_groups.left {
-            made.entry(file_group_name(&format!("{KERN2}{l}"), version, &renames)).or_default().push(&g.name);
+            made.entry(file_group_name(&format!("{KERN2}{l}"), version, &renames, &groups)).or_default().push(&g.name);
         }
     }
-    // Kerning groups that no glyph is in any more go, unless they were empty already; other groups
-    // go when the font no longer has them.
+    // Kerning groups that no glyph is in any more go, unless they were empty already or name glyphs
+    // the UFO does not have; other groups go when the font no longer has them.
+    let is_kern = |k: &str| k.starts_with(KERN1) || k.starts_with(KERN2) || renames.is_old(k);
+    for (k, v) in groups.entries.iter().filter(|(k, _)| is_kern(k.as_str())) {
+        if strings(Some(v)).iter().any(|m| scope.foreign(m)) {
+            made.entry(k.as_str().to_string()).or_default();
+        }
+    }
+    let others: HashSet<&str> = font.groups.iter().map(|g| g.name.as_str()).collect();
     groups.entries.retain(|(k, v)| {
         let k = k.as_str();
-        let kern = k.starts_with(KERN1) || k.starts_with(KERN2) || renames.is_old(k);
-        if kern { made.contains_key(k) || strings(Some(v)).is_empty() } else { !kerning::is_name_list(v) || font.groups.iter().any(|g| g.name == k) }
+        if is_kern(k) { made.contains_key(k) || strings(Some(v)).is_empty() } else { !kerning::is_name_list(v) || others.contains(k) }
     });
     for g in font.groups.iter() {
         let value = Value::Array(Array { items: g.members.iter().map(|m| str_value(m)).collect(), ..Default::default() });
         patch(&mut groups, &g.name, Some(value));
     }
     for (name, members) in made {
-        let kept = groups.get(&name);
-        let kept_members = strings(kept);
+        let kept_members = strings(groups.get(&name));
         // Kept order for the members that stay; new members after them, in glyph order.
-        let mut ordered: Vec<&str> = kept_members.iter().map(String::as_str).filter(|m| members.contains(m) || font.glyph(m).is_none()).collect();
-        for m in &members {
-            if !ordered.contains(m) {
-                ordered.push(m);
-            }
-        }
+        let now: HashSet<&str> = members.iter().copied().collect();
+        let mut ordered: Vec<&str> = kept_members.iter().map(String::as_str).filter(|m| now.contains(m) || scope.foreign(m)).collect();
+        let mut placed: HashSet<&str> = ordered.iter().copied().collect();
+        ordered.extend(members.iter().copied().filter(|m| placed.insert(m)));
         let value = Value::Array(Array { items: ordered.iter().map(|m| str_value(m)).collect(), ..Default::default() });
         patch(&mut groups, &name, Some(value));
     }
@@ -2578,18 +3037,25 @@ fn write_kerning(font: &Font, master: &Master, version: u32) -> Dict {
     // groups' old names back.
     let from_ufo = ufo_get(&master.extra, METAINFO).is_some();
     let renames = kept_renames(font, master, version);
+    let (kept_groups, _) = kept_dict(master, GROUPS);
     let side = |s: &str| {
         let s = if from_ufo { Cow::Borrowed(s) } else { glyphcraft_model::ufo_side(s) };
-        if (s.starts_with(KERN1) || s.starts_with(KERN2)) && version == 2 { file_group_name(&s, version, &renames) } else { s.into_owned() }
+        if (s.starts_with(KERN1) || s.starts_with(KERN2)) && version == 2 {
+            file_group_name(&s, version, &renames, &kept_groups)
+        } else {
+            s.into_owned()
+        }
     };
+    let kept_firsts: HashMap<&str, &Dict> = kept.entries.iter().rev().filter_map(|(k, v)| Some((k.as_str(), v.as_dict()?))).collect();
     for f in &mk.firsts {
         let first = side(&f.first);
-        let kept_first = kept.get(&first).and_then(Value::as_dict);
+        let kept_first: HashMap<&str, &Value> =
+            kept_firsts.get(first.as_str()).into_iter().flat_map(|d| d.entries.iter().rev()).map(|(k, v)| (k.as_str(), v)).collect();
         let mut seconds = Dict::new();
         for (second, v) in &f.seconds {
             let second = side(second);
-            let value = match kept_first.and_then(|d| d.get(&second)) {
-                Some(old) if as_f64(old) == Some(*v) => old.clone(),
+            let value = match kept_first.get(second.as_str()) {
+                Some(old) if as_f64(old) == Some(*v) => (*old).clone(),
                 _ => num_value(*v),
             };
             seconds.entries.push((Str::new(second.as_str()), value));
@@ -2681,6 +3147,38 @@ mod tests {
         sketch.info.name = Some("sketch".into());
         font.glyph_mut("Alpha").unwrap().layers.push(sketch);
         write(&font).unwrap()
+    }
+
+    #[test]
+    fn a_font_info_value_that_is_not_finite_is_left_out() {
+        let mut files = write(&Font::new("Finite")).unwrap();
+        let info = "  <dict>\n    <key>familyName</key>\n    <string>Finite</string>\n    <key>postscriptBlueValues</key>\n    <array>\n      <real>nan</real>\n      <integer>0</integer>\n    </array>\n    <key>postscriptSlantAngle</key>\n    <real>-inf</real>\n    <key>unitsPerEm</key>\n    <integer>2000</integer>\n  </dict>\n";
+        files.insert(FONTINFO.into(), format!("{PLIST_HEAD}{info}</plist>\n").into_bytes());
+        let (font, warnings) = read_reporting(&files).unwrap();
+        assert_eq!((font.family_name.as_str(), font.units_per_em), ("Finite", 2000));
+        assert!(
+            warnings.iter().any(|w| w.starts_with(FONTINFO) && w.ends_with("postscriptBlueValues, postscriptSlantAngle")),
+            "the keys are named: {warnings:?}"
+        );
+        // Any other damage still refuses the file.
+        files.insert(FONTINFO.into(), format!("{PLIST_HEAD}{}</plist>\n", info.replace("<integer>2000", "<integer>two")).into_bytes());
+        assert!(read(&files).is_err());
+    }
+
+    #[test]
+    fn control_characters_outside_notes_are_reported() {
+        let count = |font: &Font| {
+            info_losses(font).iter().find(|l| l.starts_with("control characters in names")).and_then(|l| l.rsplit('(').next().map(str::to_string))
+        };
+        let mut font = Font::new("Controls");
+        assert_eq!(count(&font), None);
+        font.family_name = "Con\u{1}trols".into();
+        Arc::make_mut(&mut font.masters)[0]
+            .user_data
+            .0
+            .insert("org.example", Value::Array(Array { items: vec![str_value("a\u{b}b")], ..Default::default() }));
+        font.glyph_mut("A").unwrap().layers[0].info.user_data.0.insert("org.example\u{2}", str_value("tab\tand line\nbreak"));
+        assert_eq!(count(&font).as_deref(), Some("3)"));
     }
 
     /// The warnings of reading `files`, which must come back unchanged when written.
@@ -2803,6 +3301,137 @@ mod tests {
         assert_eq!(font.glyph("Alpha").unwrap().layers[0].width, 510.0);
         let out = write(&font).unwrap();
         assert_eq!((&out["glyphs/A_lpha.glif"], &out["glyphs/A_two.glif"]), (&files["glyphs/A_lpha.glif"], &files["glyphs/A_two.glif"]));
+    }
+
+    /// Edits the dictionary of a property list of `files` (an empty one when it is not there).
+    fn edit_plist(files: &mut Files, path: &str, edit: impl FnOnce(&mut Dict)) {
+        let mut d = match files.get(path).map(|b| xmlplist::parse(s(b)).unwrap().root) {
+            Some(Value::Dict(d)) => d,
+            Some(_) => panic!("{path} holds no dictionary"),
+            None => Dict::new(),
+        };
+        edit(&mut d);
+        files.insert(path.into(), PlistStyle::fonttools().write(&Value::Dict(d)));
+    }
+
+    fn names(list: &[&str]) -> Value {
+        Value::Array(Array { items: list.iter().map(|n| str_value(n)).collect(), ..Default::default() })
+    }
+
+    /// Rewrites the layer list of `files`.
+    fn edit_layers(files: &mut Files, edit: impl FnOnce(&mut Vec<Value>)) {
+        let Value::Array(mut list) = xmlplist::parse(s(&files[LAYERCONTENTS])).unwrap().root else { panic!("no list") };
+        edit(&mut list.items);
+        files.insert(LAYERCONTENTS.into(), PlistStyle::fonttools().write(&Value::Array(list)));
+    }
+
+    #[test]
+    fn a_layer_listed_empty_stays() {
+        let mut files = lenient_ufo();
+        edit_layers(&mut files, |l| l.push(names(&["ideas", "glyphs.ideas"])));
+        edit_plist(&mut files, "glyphs.ideas/contents.plist", |_| {});
+        edit_plist(&mut files, "glyphs.ideas/layerinfo.plist", |d| d.insert("color", str_value("1,0,0,1")));
+        assert!(unchanged(&files).1.is_empty());
+    }
+
+    #[test]
+    fn a_default_layer_listed_last_keeps_the_file_names_of_both_layers() {
+        let mut files = lenient_ufo();
+        edit_layers(&mut files, |l| l.reverse());
+        let glif = files.remove("glyphs/A_lpha.glif").unwrap();
+        files.insert("glyphs/first.glif".into(), glif);
+        edit_plist(&mut files, "glyphs/contents.plist", |d| d.insert("Alpha", str_value("first.glif")));
+        assert!(unchanged(&files).1.is_empty());
+    }
+
+    #[test]
+    fn names_of_glyphs_the_ufo_does_not_have_stay_in_its_lists() {
+        let mut files = lenient_ufo();
+        edit_plist(&mut files, LIB, |d| {
+            let Some(Value::Array(order)) = d.get_mut(GLYPH_ORDER) else { panic!("no glyph order") };
+            let at = order.items.iter().position(|n| n.as_str() == Some("A")).unwrap();
+            order.items.insert(at + 1, str_value("ghost"));
+            patch(d, SKIP_EXPORT, Some(names(&["C", "ghost"])));
+        });
+        edit_plist(&mut files, GROUPS, |d| {
+            d.insert("public.kern1.A", names(&["ghost", "A"]));
+            d.insert("public.kern1.ghosts", names(&["ghost"]));
+        });
+        let (mut font, warnings) = unchanged(&files);
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        // Edits keep them; a glyph the UFO had, and its group, go.
+        let mut glyphs = font.glyphs.as_arcs().to_vec();
+        glyphs.reverse();
+        glyphs.retain(|g| g.name != "A");
+        font.glyphs = GlyphTable::from_glyphs(glyphs);
+        font.glyph_mut("C").unwrap().export = true;
+        font.glyph_mut("D").unwrap().export = false;
+        font.glyph_mut("B").unwrap().kern_groups.right = Some("ghosts".into());
+        let out = write(&font).unwrap();
+        let Value::Dict(lib) = xmlplist::parse(s(&out[LIB])).unwrap().root else { panic!("no dictionary") };
+        assert_eq!(strings(lib.get(SKIP_EXPORT)), ["D", "ghost"]);
+        let order = strings(lib.get(GLYPH_ORDER));
+        assert!(order.contains(&"ghost".to_string()) && !order.contains(&"A".to_string()), "{order:?}");
+        let Value::Dict(groups) = xmlplist::parse(s(&out[GROUPS])).unwrap().root else { panic!("no dictionary") };
+        assert_eq!(strings(groups.get("public.kern1.ghosts")), ["ghost", "B"]);
+        assert_eq!(strings(groups.get("public.kern1.A")), ["ghost"], "what is left of it names no glyph of the UFO");
+    }
+
+    #[test]
+    fn a_name_without_a_glyph_keeps_its_place_in_a_new_order() {
+        let list = |v: &[&str]| v.iter().map(|n| (*n).to_string()).collect::<Vec<_>>();
+        let got = with_foreign_names(&list(&["c", "a", "b"]), &list(&["x", "a", "y", "gone", "z", "b"]), |n| n != "gone");
+        assert_eq!(got, ["x", "c", "a", "y", "z", "b"]);
+    }
+
+    #[test]
+    fn version_numbers_the_model_cannot_hold_stay_until_changed() {
+        let mut files = lenient_ufo();
+        edit_plist(&mut files, FONTINFO, |d| {
+            patch(d, "versionMajor", Some(Value::Number(Number::int(-1))));
+            patch(d, "versionMinor", Some(Value::Number(Number::int(100_000))));
+        });
+        let (mut font, _) = unchanged(&files);
+        font.version_minor = 5;
+        let out = write(&font).unwrap();
+        let info = s(&out[FONTINFO]);
+        assert!(info.contains("<integer>-1</integer>") && info.contains("<key>versionMinor</key>\n    <integer>5</integer>"), "{info}");
+    }
+
+    #[test]
+    fn what_the_model_cannot_take_from_groups_and_features_is_named() {
+        let mut files = lenient_ufo();
+        files.insert(FEATURES.into(), b"# caf\xe9\n".to_vec());
+        let (_, warnings) = unchanged(&files);
+        one(&warnings, "features.fea is not UTF-8 text");
+        files.remove(FEATURES);
+        edit_plist(&mut files, GROUPS, |d| {
+            d.insert("public.kern1.A", names(&["A", "B"]));
+            d.insert("public.kern1.B", names(&["B", "C"]));
+        });
+        let (font, warnings) = read_reporting(&files).unwrap();
+        one(&warnings, "more than one kerning group of a side");
+        assert_eq!(font.glyph("B").unwrap().kern_groups.right.as_deref(), Some("A"));
+    }
+
+    #[test]
+    fn a_copy_of_a_glyph_gets_files_of_its_own_in_every_layer() {
+        let mut files = lenient_ufo();
+        let dir = files.keys().find(|k| k.contains("sketch") && k.ends_with(CONTENTS)).unwrap().rsplit_once('/').unwrap().0.to_string();
+        let glif = files.remove(&format!("{dir}/A_lpha.glif")).unwrap();
+        files.insert(format!("{dir}/odd.glif"), glif);
+        edit_plist(&mut files, &format!("{dir}/{CONTENTS}"), |d| d.insert("Alpha", str_value("odd.glif")));
+        let (mut font, _) = unchanged(&files);
+        let mut copy = Glyph::clone(font.glyph("Alpha").unwrap());
+        copy.name = "Alpha.001".into();
+        copy.unicodes.clear();
+        copy.file_name = None;
+        copy.layers.iter_mut().for_each(|l| l.width = 77.0);
+        font.glyphs.push(copy);
+        let back = read(&write(&font).unwrap()).unwrap();
+        let widths = |name: &str| back.glyph(name).unwrap().layers.iter().map(|l| l.width).collect::<Vec<_>>();
+        assert_eq!((widths("Alpha"), widths("Alpha.001")), (vec![500.0, 400.0], vec![77.0, 77.0]));
     }
 
     #[test]
@@ -3219,6 +3848,68 @@ mod tests {
         assert_eq!(raw, ["postscriptBlueValues", "postscriptOtherBlues"]);
         assert!(m.metric_values.iter().all(|v| v.over == 0.0) && m.zones.is_empty());
         assert_eq!(s(&write(&font).unwrap()["fontinfo.plist"]), odd);
+        // Zones set since are written, in place of both keys, and the replacing is named.
+        let mut font = font;
+        let zone = glyphcraft_model::AlignmentZone { pos: 650.0, size: 12.0 };
+        Arc::make_mut(&mut font.masters)[0].zones.push(zone);
+        let back = read(&write(&font).unwrap()).unwrap();
+        assert_eq!(back.default_master().unwrap().zones, [zone]);
+        assert!(info_losses(&font).iter().any(|l| l.contains("`postscriptOtherBlues` as the file had it")), "{:?}", info_losses(&font));
+    }
+
+    #[test]
+    fn a_guideline_in_another_form_is_a_guide_and_keeps_its_form() {
+        use glyphcraft_model::Guide;
+        let mut files = lenient_ufo();
+        let guide = |x: i64, y: i64, angle: i64| {
+            let mut d = Dict::new();
+            for (k, v) in [("x", x), ("y", y), ("angle", angle)] {
+                d.insert(k, Value::Number(Number::int(v)));
+            }
+            Value::Dict(d)
+        };
+        let list = Value::Array(Array { items: vec![guide(0, 500, 0), guide(5, 0, 90)], ..Default::default() });
+        edit_plist(&mut files, FONTINFO, |d| patch(d, "guidelines", Some(list)));
+        let (mut font, _) = unchanged(&files);
+        let at = |font: &Font| font.default_master().unwrap().guides.iter().map(|g| (g.x, g.y, g.angle)).collect::<Vec<_>>();
+        assert_eq!(at(&font), [(0.0, 500.0, 0.0), (5.0, 0.0, 90.0)]);
+        let guides = &mut Arc::make_mut(&mut font.masters)[0].guides;
+        guides[0].y = 510.0;
+        guides.push(Guide { x: 1.0, y: 2.0, angle: 30.0, ..Default::default() });
+        let back = read(&write(&font).unwrap()).unwrap();
+        assert_eq!(at(&back), [(0.0, 510.0, 0.0), (5.0, 0.0, 90.0), (1.0, 2.0, 30.0)]);
+    }
+
+    #[test]
+    fn a_palette_colour_between_8_bit_steps_stays_as_written() {
+        let mut files = lenient_ufo();
+        edit_plist(&mut files, LIB, |d| {
+            let array = |items: Vec<Value>| Value::Array(Array { items, ..Default::default() });
+            let color = array(vec![num_value(1.0), num_value(0.0), num_value(0.0), num_value(0.5)]);
+            patch(d, crate::colorkeys::COLOR_PALETTES, Some(array(vec![array(vec![color])])));
+        });
+        unchanged(&files);
+    }
+
+    #[test]
+    fn a_renamed_glyph_keeps_the_class_its_ufo_states() {
+        let mut font = Font::new("Classes");
+        font.add_glyph("acutecomb", vec![0x301], 0.0).unwrap();
+        font.glyph_mut("acutecomb").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new("_top", 0.0, 500.0));
+        let mut back = read(&write(&font).unwrap()).unwrap();
+        assert_eq!(back.glyph("acutecomb").unwrap().info.opentype_category, None, "the rules give it");
+        glyphcraft_model::rename_glyphs(&mut back, &[("acutecomb".into(), "acutecomb.x".into())]).unwrap();
+        let out = write(&back).unwrap();
+        let lib = s(&out[LIB]);
+        assert!(lib.contains("<key>acutecomb.x</key>\n      <string>mark</string>") && !lib.contains("<key>acutecomb</key>"), "{lib}");
+    }
+
+    #[test]
+    fn ufo2_groups_that_would_get_one_new_name_stay_apart() {
+        let groups = format!("    <key>@MMK_L_round</key>\n{}    <key>round</key>\n{}", list(&["O"]), list(&["C"]));
+        let side = |name: &str, v: i32| format!("    <key>{name}</key>\n    <dict>\n      <key>A</key>\n      <integer>{v}</integer>\n    </dict>\n");
+        let files = ufo_with(&groups, &format!("{}{}", side("@MMK_L_round", -10), side("round", -20)), 2);
+        assert_eq!(write(&read(&files).unwrap()).unwrap(), files);
     }
 
     #[test]

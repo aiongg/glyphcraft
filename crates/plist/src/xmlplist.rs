@@ -98,6 +98,7 @@ pub fn parse(text: &str) -> Result<Document, Error> {
                 write_text(&mut s, t);
                 if value.is_none() { before.push_str(&s) } else { after.push_str(&s) }
             }
+            Node::Comment(_) | Node::Pi(_) => xml::write_node(if value.is_none() { &mut before } else { &mut after }, n),
             _ => return Err(err("`<plist>` holds something other than one value")),
         }
     }
@@ -110,10 +111,19 @@ pub fn parse(text: &str) -> Result<Document, Error> {
     Ok(Document { bom: doc.bom, prolog: doc.prolog, plist: shell, before, after, root, epilog: doc.epilog, indent, level, irregular })
 }
 
+/// Longest indentation unit taken from a file. Every level writes it once more, so a longer one
+/// would make a small file take gigabytes.
+const MAX_INDENT: usize = 64;
+
 /// The indentation unit and the value's level, from the indentation of the value's line and of
-/// its first child's.
+/// its first child's; two spaces where that is longer than [`MAX_INDENT`].
 fn indentation(before: &str, value: &Element) -> (String, usize) {
-    let outer = before.rsplit('\n').next().unwrap_or("");
+    let (unit, level) = stated_indentation(before, value);
+    if unit.len() > MAX_INDENT { ("  ".to_string(), level.min(1)) } else { (unit, level) }
+}
+
+fn stated_indentation(before: &str, value: &Element) -> (String, usize) {
+    let outer = before.rsplit('\n').next().filter(|l| l.chars().all(char::is_whitespace)).unwrap_or("");
     let inner = value.children.iter().find_map(|n| match n {
         Node::Text(t) if t.as_str().contains('\n') => t.as_str().rsplit('\n').next(),
         _ => None,
@@ -245,9 +255,10 @@ fn with_spelling(v: Value, spelling: String) -> Value {
     }
 }
 
-/// The text of a scalar element, which may hold only text and CDATA.
+/// The text of a scalar element, which may hold only text, CDATA and comments (which are no part
+/// of the text).
 fn scalar_text(el: &Element) -> Result<String, Error> {
-    if el.children.iter().any(|n| !matches!(n, Node::Text(_) | Node::CData(_))) {
+    if el.children.iter().any(|n| !matches!(n, Node::Text(_) | Node::CData(_) | Node::Comment(_))) {
         return Err(Error { line: 1, column: 1, message: format!("`<{}>` holds markup", el.name()) });
     }
     Ok(el.text())
@@ -659,6 +670,44 @@ mod tests {
         assert_eq!(base64_encode(b"Man"), "TWFu");
         assert_eq!(base64_encode(b"Ma"), "TWE=");
         assert!(base64_decode("TW=E").is_none());
+    }
+
+    #[test]
+    fn comments_stay_where_they_are() {
+        let text = "<plist version=\"1.0\">\n  <!-- file -->\n  <dict>\n    <!-- note -->\n    <key>b</key>\n    <string>one<!-- in --> two</string>\n  </dict>\n  <!-- end -->\n</plist>\n";
+        let mut doc = parse(text).unwrap();
+        assert_eq!(write(&doc), text);
+        let Value::Dict(d) = &mut doc.root else { panic!("no dictionary") };
+        assert_eq!(d.get("b").and_then(Value::as_str), Some("one two"));
+        d.insert_at(0, "a", Value::Number(Number::int(1)));
+        d.insert("c", Value::Number(Number::int(2)));
+        let edited = text
+            .replace("    <!-- note", "    <key>a</key>\n    <integer>1</integer>\n    <!-- note")
+            .replace("</string>\n", "</string>\n    <key>c</key>\n    <integer>2</integer>\n");
+        assert_eq!(write(&doc), edited);
+        // A dictionary with nothing but a comment.
+        let mut empty = parse("<plist version=\"1.0\">\n<dict>\n  <!-- none -->\n</dict>\n</plist>").unwrap();
+        let Value::Dict(d) = &mut empty.root else { panic!("no dictionary") };
+        d.insert("a", Value::Bool(true));
+        assert_eq!(write(&empty), "<plist version=\"1.0\">\n<dict>\n  <!-- none -->\n  <key>a</key>\n  <true/>\n</dict>\n</plist>");
+    }
+
+    #[test]
+    fn a_long_indentation_is_not_multiplied() {
+        let text = format!("<plist version=\"1.0\">\n{0}<array> <array> <string>a</string> </array> </array>\n</plist>", " ".repeat(100_000));
+        let doc = parse(&text).unwrap();
+        assert_eq!(doc.indent, "  ");
+        assert_eq!(write(&doc), text);
+    }
+
+    #[test]
+    fn characters_xml_cannot_hold_are_replaced() {
+        let doc = Document::new(Value::String(Str::new("a\u{b}b\u{ffff}\tc")));
+        assert!(write(&doc).contains("<string>a\u{fffd}b\u{fffd}\tc</string>"));
+        let el = Element::new("a").with_attr("n", "\u{3}");
+        let mut out = String::new();
+        el.write(&mut out);
+        assert_eq!(out, "<a n=\"\u{fffd}\"/>");
     }
 
     #[test]

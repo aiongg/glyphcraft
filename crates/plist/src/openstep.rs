@@ -65,7 +65,9 @@ pub fn parse(text: &str) -> Result<Document, Error> {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    let crlf = text.contains("\r\n");
+    // A file of CR LF lines; in one with other line breaks a CR LF is text of a string.
+    let pairs = text.matches("\r\n").count();
+    let crlf = pairs > 0 && pairs == text.matches('\n').count();
     let text: Cow<'_, str> = if crlf { Cow::Owned(text.replace("\r\n", "\n")) } else { Cow::Borrowed(text) };
     let mut p = Parser { text: &text, bytes: text.as_bytes(), pos: 0 };
     let start = p.pos;
@@ -81,9 +83,24 @@ pub fn parse(text: &str) -> Result<Document, Error> {
     Ok(Document { root, bom, crlf, leading, trailing })
 }
 
-/// Parses a single value, for tests and for values embedded in other text.
+/// Parses a single value read as a file is (see [`parse_fragment`] for text [`write_value`] wrote).
 pub fn parse_value(text: &str) -> Result<Value, Error> {
     parse(text).map(|d| d.root)
+}
+
+/// Reads one value written by [`write_value`] and kept inside other text. Line breaks are read as they
+/// are: a `\r\n` in a string is part of the string, not the line end of a file.
+pub fn parse_fragment(text: &str) -> Result<Value, Error> {
+    if text.len() > MAX_INPUT {
+        return Err(Error { line: 1, column: 1, message: format!("input is larger than {MAX_INPUT} bytes") });
+    }
+    let mut p = Parser { text, bytes: text.as_bytes(), pos: 0 };
+    let value = p.value(0)?;
+    p.skip_ws()?;
+    if p.pos < p.bytes.len() {
+        return Err(p.err("unexpected text after the end of the value"));
+    }
+    Ok(value)
 }
 
 /// Reads one token (bare or quoted) as a string, keeping its spelling when it is not the
@@ -718,6 +735,25 @@ mod tests {
         assert!(matches!(&doc.root, Value::Data(d) if d.bytes() == [0x0a, 0xff]));
         assert_eq!(write(&doc, Dialect::Glyphs3), "<0a ff>");
         assert_eq!(canonical_data(&[0x0a, 0xff]), "<0aff>");
+    }
+
+    #[test]
+    fn a_fragment_keeps_the_line_breaks_of_its_strings() {
+        let value = Value::Array(Array { items: vec![Value::String("a\r\nb".into()), Value::String("c\nd".into())], ..Default::default() });
+        let mut text = String::new();
+        write_value(&mut text, &value, Dialect::Glyphs3);
+        assert_eq!(parse_fragment(&text).unwrap(), value);
+        assert!(parse_fragment("1 2").is_err());
+        assert!(parse_fragment("").is_err());
+    }
+
+    #[test]
+    fn a_crlf_inside_a_string_of_an_lf_file_stays() {
+        let text = "{\ncode = \"a\r\nb\";\nz = 1;\n}\n";
+        let doc = parse(text).unwrap();
+        assert!(!doc.crlf);
+        assert_eq!(doc.root.as_dict().and_then(|d| d.get("code")).and_then(Value::as_str), Some("a\r\nb"));
+        assert_eq!(write(&doc), text);
     }
 
     #[test]

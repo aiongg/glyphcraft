@@ -2,7 +2,8 @@
 //! (rows `textPreview.shaping`, `textPreview.unicodeBidi`, `textPreview.lineBreaking`).
 //!
 //! [`lay_out`] makes one item per character (characters the font lacks stay as
-//! [`Item::Missing`]), orders mixed directions by UAX #9, and breaks lines at UAX #14
+//! [`Item::Missing`]; the carriage return of a `\r\n` stays one too and takes no room, so the two
+//! characters break one line), orders mixed directions by UAX #9, and breaks lines at UAX #14
 //! opportunities on the widths [`crate::measure`] shapes when a preview font is given. The lines
 //! are then shaped one at a time ([`crate::shape_line_with`]); [`drawn`] lists what a range of
 //! lines draws, from the shaped line where there is one: glyphs of the font, and characters the
@@ -54,7 +55,11 @@ pub fn base_is_rtl(text: &str, rtl: Option<bool>) -> bool {
 /// `what.line_width` at UAX #14 opportunities, mixed directions ordered by UAX #9 within each line.
 pub fn lay_out(font: &Font, master: &str, what: &PreviewText<'_>) -> Result<(Text, Layout), String> {
     let map = Charmap::new(font);
-    let items: Vec<Item> = what.text.chars().map(|c| map.item(c)).collect();
+    let mut chars = what.text.chars().peekable();
+    let mut items: Vec<Item> = Vec::new();
+    while let Some(c) = chars.next() {
+        items.push(if c == '\r' && chars.peek() == Some(&'\n') { Item::Missing(c) } else { map.item(c) });
+    }
     let mut text = Text::with_limit(MAX_PREVIEW_ITEMS).map_err(|e| e.to_string())?;
     text.insert(0, items).map_err(|e| e.to_string())?;
     let direction = match (what.vertical, base_is_rtl(what.text, what.rtl)) {

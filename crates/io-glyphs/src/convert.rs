@@ -6,9 +6,41 @@
 //! [`convert`] rewrites them for the version written. Raw shapes keep the syntax of the version
 //! they were read from, so they are left out when that syntax differs (into or out of version 2,
 //! and version 4's shape groups and node types going to an older version).
+//!
+//! An instance's weight and width classes are names in version 2 (`weightClass = Bold`) and numbers
+//! from version 3 on (`700`); [`convert`] rewrites those the format documents name.
 
-use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape};
-use glyphcraft_plist::{Array, Dict, Number, Value};
+use std::sync::Arc;
+
+use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape, StyleClass};
+use glyphcraft_plist::{Array, Dict, Number, Str, Value};
+
+/// Version 2's weight classes with the numbers of later versions (`GlyphsFileFormatv2.md`; the
+/// numbers are glyphsLib's `WEIGHT_CODES`, Apache-2.0). The first name of a number is written.
+const WEIGHTS: [(&str, f64); 9] = [
+    ("Thin", 100.0),
+    ("ExtraLight", 200.0),
+    ("Light", 300.0),
+    ("Regular", 400.0),
+    ("Medium", 500.0),
+    ("SemiBold", 600.0),
+    ("Bold", 700.0),
+    ("ExtraBold", 800.0),
+    ("Black", 900.0),
+];
+/// Version 2's width classes, as [`WEIGHTS`].
+const WIDTHS: [(&str, f64); 10] = [
+    ("Ultra Condensed", 1.0),
+    ("Extra Condensed", 2.0),
+    ("Condensed", 3.0),
+    ("SemiCondensed", 4.0),
+    ("Medium (normal)", 5.0),
+    ("Medium", 5.0),
+    ("Semi Expanded", 6.0),
+    ("Expanded", 7.0),
+    ("Extra Expanded", 8.0),
+    ("Ultra Expanded", 9.0),
+];
 
 /// Prepares `font`, read from a file of format version `from`, for writing in the version its
 /// `source.glyphs_version` names (3 when it names none). Returns one line per kind of value left
@@ -17,6 +49,10 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
     let to = font.source.glyphs_version.unwrap_or(3);
     if from == to {
         return Vec::new();
+    }
+    let mut out = Vec::new();
+    if (from == 2) != (to == 2) {
+        out.extend(convert_classes(font, to));
     }
     let rule = Rule { hints: (from == 2) != (to == 2), raw: from == 2 || to == 2 || from > to, to };
     let (mut hints, mut shapes) = (0usize, 0usize);
@@ -31,7 +67,6 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
             shapes += s;
         }
     }
-    let mut out = Vec::new();
     if hints > 0 {
         out.push(format!("hints that version {to} has no form for, kept from the version {from} file ({hints})"));
     }
@@ -39,6 +74,32 @@ pub fn convert(font: &mut Font, from: u32) -> Vec<String> {
         out.push(format!("shapes kept as the version {from} file wrote them, which version {to} cannot read ({shapes})"));
     }
     out
+}
+
+/// Rewrites the instances' weight and width classes for version `to`. A class without a form
+/// there stays as it is; one line for each such number in version 2, which has only names.
+fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
+    let mut lost = Vec::new();
+    for i in Arc::make_mut(&mut font.instances) {
+        for (class, table, what) in [(&mut i.weight_class, WEIGHTS.as_slice(), "weight"), (&mut i.width_class, WIDTHS.as_slice(), "width")] {
+            let converted = match class.as_ref() {
+                Some(StyleClass::Number(n)) if to == 2 => match table.iter().find(|(_, v)| v == n) {
+                    Some((name, _)) => StyleClass::Name((*name).to_string()),
+                    None => {
+                        lost.push(format!("instance `{}`: {what} class {n}, which version 2 has no name for (written as the number)", i.name));
+                        continue;
+                    }
+                },
+                Some(StyleClass::Name(name)) if to != 2 => match table.iter().find(|(k, _)| k == name) {
+                    Some((_, v)) => StyleClass::Number(*v),
+                    None => continue,
+                },
+                _ => continue,
+            };
+            *class = Some(converted);
+        }
+    }
+    lost
 }
 
 /// Makes the layer image of each image among a layer's shapes (a version 4 `.glyphs` holds
@@ -136,13 +197,30 @@ impl Rule {
         (hints, shapes)
     }
 
+    /// A hint in the version's form. Its `settings`, a dictionary in every version, stay as they are.
+    fn hint(&self, v: &Value) -> Option<Value> {
+        let mut d = v.as_dict()?.clone();
+        let settings = d.entries.iter().position(|(k, _)| k.as_str() == "settings").and_then(|at| d.remove_at(at));
+        let mut out = crate::layer::hint_from_ufo(&neutral(&d)?, self.to)?;
+        if let Value::Dict(h) = &mut out {
+            if self.to == 2 {
+                brace_sides(h);
+            }
+            if let Some((key, value)) = settings {
+                let at = h.entries.iter().position(|(k, _)| k.as_str() > key.as_str()).unwrap_or(h.entries.len());
+                h.insert_at(at, key, value);
+            }
+        }
+        Some(out)
+    }
+
     fn hints_in(&self, hints: &mut Vec<Hint>) -> usize {
         let before = hints.len();
         hints.retain_mut(|h| {
             if h.family != Family::Glyphs {
                 return true;
             }
-            match neutral(&h.value).and_then(|v| crate::layer::hint_from_ufo(&v, self.to)) {
+            match self.hint(&h.value) {
                 Some(v) => {
                     h.value = v;
                     true
@@ -160,18 +238,22 @@ fn is_raw(s: &Shape) -> bool {
 
 /// A `.glyphs` hint of any version in the form glyphsLib gives it in a UFO, which
 /// [`crate::layer::hint_from_ufo`] writes in each version's form: `horizontal` a boolean, points
-/// and node index paths lists, a side bearing (`origin = lsb`) a list of its one name.
-fn neutral(v: &Value) -> Option<Value> {
-    let d = v.as_dict()?;
+/// and node index paths lists, a side bearing (`origin = lsb`, in version 2 `"{lsb}"`) a list of
+/// its one name.
+fn neutral(d: &Dict) -> Option<Value> {
     let mut out = Dict::new();
     for (k, x) in &d.entries {
         let key = k.as_str();
         let item = match (key, x) {
             ("horizontal", Value::Number(n)) => Value::Bool(n.value().as_f64() != 0.0),
+            ("horizontal", Value::String(_)) if crate::is_one(x) || crate::is_zero(x) => Value::Bool(crate::is_one(x)),
             ("target", Value::String(t)) if matches!(t.as_str(), "up" | "down") => x.clone(),
             ("origin" | "other1" | "other2" | "target" | "place" | "scale", Value::String(t)) => match braced(t.as_str()) {
                 Some(list) => list,
-                None if key != "place" && key != "scale" => Value::Array(Array { items: vec![x.clone()], ..Default::default() }),
+                None if key != "place" && key != "scale" => {
+                    let side = SIDES.iter().find(|(_, braced)| *braced == t.as_str()).map_or(t.as_str(), |(side, _)| *side);
+                    Value::Array(Array { items: vec![Value::String(Str::new(side))], ..Default::default() })
+                }
                 None => return None,
             },
             _ => x.clone(),
@@ -179,6 +261,19 @@ fn neutral(v: &Value) -> Option<Value> {
         out.entries.push((k.clone(), item));
     }
     Some(Value::Dict(out))
+}
+
+/// The side bearings a hint may name, with version 2's spelling (`GlyphsFileFormatv2.md`).
+static SIDES: [(&str, &str); 2] = [("lsb", "{lsb}"), ("rsb", "{rsb}")];
+
+/// Spells the side bearings a hint names as version 2 does.
+fn brace_sides(hint: &mut Dict) {
+    for (_, v) in hint.entries.iter_mut().filter(|(k, _)| matches!(k.as_str(), "origin" | "other1" | "other2" | "target")) {
+        let braced = v.as_str().and_then(|s| SIDES.iter().find(|(side, _)| *side == s)).map(|(_, braced)| *braced);
+        if let Some(braced) = braced {
+            *v = Value::String(Str::new(braced));
+        }
+    }
 }
 
 /// `"{0, 3}"` as a list of its numbers.

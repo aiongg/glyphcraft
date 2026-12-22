@@ -20,15 +20,15 @@ const CENTRAL: u32 = 0x0201_4b50;
 const LOCAL: u32 = 0x0403_4b50;
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(at..at + 2)?.try_into().ok()?))
+    Some(u16::from_le_bytes(b.get(at..at.checked_add(2)?)?.try_into().ok()?))
 }
 
 fn u32_at(b: &[u8], at: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    Some(u32::from_le_bytes(b.get(at..at.checked_add(4)?)?.try_into().ok()?))
 }
 
 fn u64_at(b: &[u8], at: usize) -> Option<u64> {
-    Some(u64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
+    Some(u64::from_le_bytes(b.get(at..at.checked_add(8)?)?.try_into().ok()?))
 }
 
 fn broken(what: &str) -> UfoError {
@@ -82,6 +82,7 @@ pub fn read_archive(zip: &[u8]) -> Result<Files> {
         let field = |off: usize| u16_at(zip, at + off).ok_or_else(|| broken("a short directory entry"));
         let flags = field(8)?;
         let method = field(10)?;
+        let crc = u32_at(zip, at + 16).ok_or_else(|| broken("a short directory entry"))?;
         let mut csize = u64::from(u32_at(zip, at + 20).ok_or_else(|| broken("a short directory entry"))?);
         let mut usize_ = u64::from(u32_at(zip, at + 24).ok_or_else(|| broken("a short directory entry"))?);
         let name_len = usize::from(field(28)?);
@@ -110,6 +111,9 @@ pub fn read_archive(zip: &[u8]) -> Result<Files> {
         if name.ends_with('/') {
             continue;
         }
+        if name.starts_with('/') || name.split('/').any(|part| part == "..") {
+            return Err(broken(&format!("`{name}` is not a path inside it")));
+        }
         if flags & 1 != 0 {
             return Err(UfoError::Unsupported("encrypted UFOZ archives".into()));
         }
@@ -133,14 +137,19 @@ pub fn read_archive(zip: &[u8]) -> Result<Files> {
         if bytes.len() != size {
             return Err(broken(&format!("`{name}` is not the size its directory entry says")));
         }
+        if crc32(&bytes) != crc {
+            return Err(broken(&format!("`{name}` is damaged: its checksum is not the one the archive states")));
+        }
         out.insert(name, bytes);
     }
     Ok(out)
 }
 
-/// The UFO inside a UFOZ: the files under its single root folder.
+/// The UFO inside a UFOZ: the files under its single root folder. What the macOS Finder adds to an
+/// archive beside that folder is left out.
 pub fn read_ufoz(zip: &[u8]) -> Result<Files> {
-    let all = read_archive(zip)?;
+    let mut all = read_archive(zip)?;
+    all.retain(|k, _| !k.starts_with("__MACOSX/") && k != ".DS_Store");
     let mut roots = all.keys().filter_map(|k| k.split_once('/').map(|(r, _)| r)).collect::<Vec<_>>();
     roots.dedup();
     let [root] = roots.as_slice() else { return Err(broken("it must hold exactly one folder at its top")) };
@@ -242,7 +251,8 @@ mod tests {
             h.extend(LOCAL.to_le_bytes());
             h.extend([20, 0, 0, 0]);
             h.extend(method.to_le_bytes());
-            h.extend([0; 8]);
+            h.extend([0; 4]);
+            h.extend(crc32(data).to_le_bytes());
             h.extend((body.len() as u32).to_le_bytes());
             h.extend((data.len() as u32).to_le_bytes());
             h.extend((name.len() as u16).to_le_bytes());
@@ -254,7 +264,8 @@ mod tests {
             c.extend(CENTRAL.to_le_bytes());
             c.extend([20, 0, 20, 0, 0, 0]);
             c.extend(method.to_le_bytes());
-            c.extend([0; 8]);
+            c.extend([0; 4]);
+            c.extend(crc32(data).to_le_bytes());
             c.extend((body.len() as u32).to_le_bytes());
             c.extend((data.len() as u32).to_le_bytes());
             c.extend((name.len() as u16).to_le_bytes());
@@ -313,6 +324,18 @@ mod tests {
         let mut huge = good;
         huge.splice(cd + 24..cd + 28, u32::MAX.to_le_bytes());
         assert!(read_archive(&huge).is_err());
+    }
+
+    #[test]
+    fn finder_archives_open_and_damaged_or_escaping_entries_do_not() {
+        let finder =
+            zip(&[("Font.ufo/metainfo.plist", b"meta", true), ("__MACOSX/Font.ufo/._metainfo.plist", b"x", false), (".DS_Store", b"y", false)]);
+        assert_eq!(read_ufoz(&finder).unwrap().into_keys().collect::<Vec<_>>(), ["metainfo.plist"]);
+        let mut damaged = zip(&[("A.ufo/a", b"hello", false)]);
+        let at = damaged.windows(5).position(|w| w == b"hello").unwrap();
+        damaged[at] = b'j';
+        assert!(read_archive(&damaged).unwrap_err().to_string().contains("damaged"));
+        assert!(read_archive(&zip(&[("A.ufo/../../a", b"x", false)])).is_err());
     }
 
     #[test]

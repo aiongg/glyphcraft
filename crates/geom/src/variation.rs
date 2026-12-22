@@ -142,6 +142,11 @@ impl VariationModel {
     /// A model of masters at `locations` (normalized; one value per axis, all the same length,
     /// one of them all zeros). With `extrapolate`, locations beyond the masters extrapolate.
     pub fn new(locations: &[Vec<f64>], extrapolate: bool) -> Result<Self, VariationError> {
+        Self::with_ranges(locations, extrapolate, None)
+    }
+
+    /// [`Self::new`] with the axis ranges to extrapolate beyond; `None`: those of `locations`.
+    fn with_ranges(locations: &[Vec<f64>], extrapolate: bool, given: Option<&[(f64, f64)]>) -> Result<Self, VariationError> {
         let axis_count = locations.first().map_or(0, Vec::len);
         if locations.is_empty() || locations.len() > MAX_MASTERS || axis_count > MAX_AXES {
             return Err(VariationError::Size);
@@ -163,6 +168,11 @@ impl VariationModel {
         for l in &locations {
             for (r, &v) in ranges.iter_mut().zip(l) {
                 *r = (r.0.min(v), r.1.max(v));
+            }
+        }
+        if let Some(given) = given {
+            for (r, g) in ranges.iter_mut().zip(given) {
+                *r = *g;
             }
         }
         // Without extrapolation the regions reach to −1 and 1 on every axis a master uses.
@@ -290,12 +300,12 @@ impl VariationModel {
     }
 
     /// The model of a subset of this model's masters, given by their normalized locations (each
-    /// one of the locations this model was built from), with the same extrapolation setting.
+    /// one of the locations this model was built from), with the same extrapolation setting and
+    /// axis ranges.
     /// Glyphs with intermediate layers or missing masters interpolate through such a model
     /// (fontTools' `VariationModel.getSubModel`); callers cache it by the set of locations.
     pub fn sub_model(&self, locations: &[Vec<f64>]) -> Result<VariationModel, VariationError> {
-        // M9.4: compare with getSubModel (extrapolation ranges of the full model or the subset).
-        VariationModel::new(locations, self.ranges.is_some())
+        VariationModel::with_ranges(locations, self.ranges.is_some(), self.ranges.as_deref())
     }
 
     /// The region of each master's delta, in the model's order (the order of [`Self::deltas`]):
@@ -487,6 +497,15 @@ mod tests {
         assert!((at(0.5, 0.5) - 77.5).abs() < 1e-12);
         assert!((at(2.0, 0.0) - 20.0).abs() < 1e-12);
         assert!((at(-1.0, 0.0) + 10.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_sub_model_extrapolates_beyond_the_full_models_range() {
+        // Without the master at 1 the one at 0.5 has the region 0, 0.5, 1 as in the full model, so
+        // 0.75 is inside it (fontTools' getSubModel passes the full model's axis ranges on).
+        let full = VariationModel::new(&[vec![0.0], vec![0.5], vec![1.0]], true).unwrap();
+        let sub = full.sub_model(&[vec![0.0], vec![0.5]]).unwrap();
+        assert_eq!(sub.interpolate(&[0.75], &[vec![0.0], vec![10.0]]).unwrap(), vec![5.0]);
     }
 
     #[test]
