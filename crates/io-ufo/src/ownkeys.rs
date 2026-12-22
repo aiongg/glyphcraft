@@ -26,7 +26,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, design_value};
+use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME, ORIGIN_READ, design_value, named_origin};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
     Property, StemDef, metric, side_group, ufo_side,
@@ -92,6 +92,9 @@ const LIB_KEYS: [&str; 20] = [
     VERTICAL,
 ];
 
+/// The keys of the font's own data, which one source of a designspace holds.
+const FONT_KEYS: [&str; 8] = [SETTINGS, FONT_PARAMS, FONT_PROPERTIES, DATE, FONT_EXTRA, FEATURES, CONTEXTUAL, FLIPPED];
+
 /// The font's record (UFO family) of the entries a file has in another form than this version
 /// stores: owner → key → `{"now": what this version stores, "file": what the file has}`, either
 /// left out for none.
@@ -112,6 +115,12 @@ pub(crate) enum Doc<'a> {
 }
 
 impl Doc<'_> {
+    /// The font parameters whose value the document states whatever ours is. (It states the origin too, but
+    /// by a master of its own naming: [`with_origins`].)
+    fn elsewhere_in_font(self) -> &'static [&'static str] {
+        if self == Doc::Designspace { &[AXIS_MAPPINGS] } else { &[] }
+    }
+
     /// The parameters whose values another part of the files holds.
     fn elsewhere(self) -> &'static [&'static str] {
         if self == Doc::Designspace { &IN_DOCUMENT } else { &[] }
@@ -271,24 +280,26 @@ fn params_record(ours: &[Param], back: &[Param], doc: Doc<'_>) -> Option<Value> 
 fn font_params_record(font: &Font, back: &[Param], doc: Doc<'_>) -> Option<Value> {
     let ours: &[Param] = &font.info.params.0;
     let back = comparable(ours, back, doc);
-    if same_list(ours, &back, doc.elsewhere()) { None } else { list_value(ours, &with_older_origin(font, &back, doc), doc.elsewhere()) }
+    let elsewhere = doc.elsewhere_in_font();
+    if same_list(ours, &back, elsewhere) { None } else { list_value(ours, &with_origins(font, &back, doc), elsewhere) }
 }
 
-/// The font parameters `params` a file gives, with the older origin parameter a designspace's
-/// default source stands for. An entry of ours that names this master has no value, so it follows the
-/// default source where another tool moves or renames it.
-fn with_older_origin<'a>(font: &Font, params: &'a [Param], doc: Doc<'_>) -> Cow<'a, [Param]> {
+/// The font parameters `params` a file gives, with the origin parameters a designspace's default
+/// source stands for, whether or not the reader names it. An entry of ours that names this master
+/// has no value, so it follows the default source where another tool moves or renames it.
+fn with_origins<'a>(font: &Font, params: &'a [Param], doc: Doc<'_>) -> Cow<'a, [Param]> {
     if doc != Doc::Designspace {
         return Cow::Borrowed(params);
     }
     let id = libkeys::default_id(font);
     let Some(default) = font.masters.iter().find(|m| m.id == id) else { return Cow::Borrowed(params) };
-    // The parameter means the first master of its name.
-    if font.masters.iter().find(|m| m.name == default.name).is_some_and(|m| m.id != id) {
-        return Cow::Borrowed(params);
+    let mut out: Vec<Param> = params.iter().filter(|p| p.name != ORIGIN && p.name != ORIGIN_BY_NAME).cloned().collect();
+    out.push(Param::new(ORIGIN, text(&id)));
+    // The older parameter means the first master of its name.
+    if font.masters.iter().find(|m| m.name == default.name).is_some_and(|m| m.id == id) {
+        out.push(Param::new(ORIGIN_BY_NAME, text(&default.name)));
     }
-    let made = Param::new(ORIGIN_BY_NAME, text(&default.name));
-    Cow::Owned(params.iter().filter(|p| p.name != ORIGIN_BY_NAME).cloned().chain(std::iter::once(made)).collect())
+    Cow::Owned(out)
 }
 
 fn properties_record(ours: &[Property], back: &[Property]) -> Option<Value> {
@@ -713,19 +724,80 @@ fn settled(font: &Font, owner: &str, key: &str, now: Option<Value>, kept: Option
     with_rest(now, kept)
 }
 
+/// Those of `libs`, places of masters, whose UFO is the one of the master at `i`.
+fn same_ufo(font: &Font, libs: &[usize], i: usize) -> Vec<usize> {
+    let file = |i: usize| font.masters.get(i).and_then(|m| m.extra.get(Family::Designspace, "filename")).and_then(Value::as_str);
+    libs.iter().copied().filter(|k| *k == i || file(i).is_some() && file(*k) == file(i)).collect()
+}
+
+/// Puts the font's own data ([`FONT_KEYS`]) in the lib of a designspace's default source and takes
+/// it out of the other sources' libs, so that the document has one copy. The default source's is
+/// the font's; where it has none, another tool made it the default, and the first source with any
+/// has the font's. One source gives all of it: a key it lacks says that the files hold that part.
+/// Returns a warning when a copy that is left out says something else.
+fn gather(font: &mut Font, doc: Doc<'_>) -> Option<String> {
+    if doc != Doc::Designspace {
+        return None;
+    }
+    let default = default_lib(font, doc)?;
+    let all = libs(font, doc);
+    let held = |i: usize| -> Vec<(&'static str, Value)> {
+        let Some(m) = font.masters.get(i) else { return Vec::new() };
+        FONT_KEYS.into_iter().filter_map(|k| Some((k, m.user_data.get(k)?.without_spellings()))).collect()
+    };
+    let from = std::iter::once(default).chain(all.iter().copied()).find(|i| !held(*i).is_empty())?;
+    let homes = same_ufo(font, &all, default);
+    let copies: Vec<usize> = all.iter().copied().filter(|i| !homes.contains(i) && !held(*i).is_empty()).collect();
+    if copies.is_empty() {
+        return None;
+    }
+    let data = held(from);
+    let name = |i: usize| font.masters.get(i).map(|m| m.name.clone()).unwrap_or_default();
+    let other: Vec<String> = copies.iter().filter(|i| held(**i) != data).map(|i| format!("`{}`", name(*i))).take(MAX_NAMED).collect();
+    let warning = (!other.is_empty()).then(|| {
+        format!(
+            "several sources hold font data in lib keys of GlyphCraft: that of `{}` is used, and what {} say otherwise is left out",
+            name(from),
+            other.join(", ")
+        )
+    });
+    let masters = Arc::make_mut(&mut font.masters);
+    for i in copies {
+        if let Some(m) = masters.get_mut(i) {
+            m.user_data.0.entries.retain(|(k, _)| !FONT_KEYS.contains(&k.as_str()));
+        }
+    }
+    if from != default {
+        for i in homes {
+            let Some(m) = masters.get_mut(i) else { continue };
+            for (k, v) in &data {
+                set_entry(&mut m.user_data.0, k, Some(v.clone()));
+            }
+        }
+    }
+    warning
+}
+
 /// `font` with its data that the files of `doc` have no place for in lib keys (the masters', the
 /// instances' and the glyphs' user data) and its right-to-left kerning where a UFO has it.
 pub(crate) fn stow(font: &Font, doc: Doc<'_>) -> Font {
+    // What was not understood in the font's data goes with it when the default source changes.
+    let mut gathered = font.clone();
+    gather(&mut gathered, doc);
+    let font = &gathered;
     let mut out = font.clone();
     let found = all_records(&mut out, doc);
+    let all = libs(font, doc);
+    let homes = default_lib(font, doc).map(|i| same_ufo(font, &all, i)).unwrap_or_default();
     let mut set: Vec<(usize, &'static str, Option<Value>)> = Vec::new();
-    for i in libs(font, doc) {
+    for i in all {
         let Some(m) = font.masters.get(i) else { continue };
         let owner = master_owner(m);
         for key in LIB_KEYS {
             let now = found.masters.get(&i).and_then(|r| r.get(key)).cloned();
             let kept = m.user_data.get(key);
-            let v = settled(font, &owner, key, now, kept);
+            let elsewhere = FONT_KEYS.contains(&key) && !homes.contains(&i);
+            let v = if elsewhere { None } else { settled(font, &owner, key, now, kept) };
             if v.as_ref() != kept {
                 set.push((i, key, v));
             }
@@ -814,7 +886,8 @@ fn set_master_field(m: &mut Master, key: &str, v: &Value) -> bool {
 type Defs<T> = (Vec<T>, Vec<(usize, Vec<<T as Def>::Value>)>);
 
 /// The definitions of the font and every master's values, from the entries `key`: the font's
-/// definitions are the default source's. A master without an entry keeps the values the file gives
+/// definitions are the default source's, or, where it has no entry (another tool made it the
+/// default), those of the first source with one. A master without an entry keeps the values the file gives
 /// (`values_of`) for the definitions the file has (`plain`).
 fn claim_defs<T: Def>(
     font: &mut Font,
@@ -825,6 +898,8 @@ fn claim_defs<T: Def>(
     values_of: fn(&Master) -> &Vec<T::Value>,
 ) -> Option<Defs<T>> {
     let default = default_lib(font, doc)?;
+    let has = |i: &usize| font.masters.get(*i).is_some_and(|m| m.user_data.get(key).is_some());
+    let default = std::iter::once(default).chain(libs(font, doc)).find(has)?;
     let read = |_: &Font, v: &Value| defs_of::<T>(v);
     let Some((defs, own)) = claim(font, default, key, bad, read) else {
         // Values without the font's definitions say nothing.
@@ -844,17 +919,31 @@ fn claim_defs<T: Def>(
     Some((defs, values))
 }
 
+/// Names the default source of the file, `stated`, in the origin parameter where the font's own
+/// parameters name another master, or none and the reader named it.
+fn keep_default_source(font: &mut Font, stated: &str) {
+    let named = named_origin(font).map(|m| m.id.as_str());
+    let unnamed = font.info.params.get(ORIGIN).is_none() && font.extra.get(Family::Designspace, ORIGIN_READ).is_some();
+    if named != Some(stated) && (named.is_some() || unnamed) {
+        Arc::make_mut(&mut font.info).params.set(ORIGIN, text(stated));
+    }
+}
+
 /// Puts the entries of the masters' and instances' user data back into the fields of `font`, which
 /// was read from the files of `doc`. Damaged ones stay and are named in `bad`.
 fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     let Some(default) = default_lib(font, doc) else { return };
     let read = font.clone();
     claim_parts(font, default, SETTINGS, bad, |f, k, v| set_setting(&mut Arc::make_mut(&mut f.info).settings, k, v));
-    if let Some(p) = claim(font, default, FONT_PARAMS, bad, |f, v| list_of::<Param>(v, &with_older_origin(f, &f.info.params.0, doc))) {
+    if let Some(p) = claim(font, default, FONT_PARAMS, bad, |f, v| list_of::<Param>(v, &with_origins(f, &f.info.params.0, doc))) {
+        let stated = libkeys::default_id(font);
         let info = Arc::make_mut(&mut font.info);
         // The document's own parameters stay.
-        let made = info.params.0.iter().filter(|q| doc.elsewhere().contains(&q.name.as_str()) && !p.iter().any(|p| p.name == q.name));
+        let made = info.params.0.iter().filter(|q| doc.elsewhere_in_font().contains(&q.name.as_str()) && !p.iter().any(|p| p.name == q.name));
         info.params.0 = p.iter().chain(made).cloned().collect();
+        if doc == Doc::Designspace {
+            keep_default_source(font, &stated);
+        }
     }
     if let Some(p) = claim(font, default, FONT_PROPERTIES, bad, |f, v| list_of::<Property>(v, &f.info.properties.0)) {
         Arc::make_mut(&mut font.info).properties.0 = p;
@@ -1250,12 +1339,12 @@ fn restore_text(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
 /// Puts the data of our lib keys back into `font`, just read from the files of `doc`, and returns
 /// what could not be read, as warnings.
 pub(crate) fn unstow(font: &mut Font, doc: Doc<'_>) -> Vec<String> {
+    let mut warnings: Vec<String> = gather(font, doc).into_iter().collect();
     let read = font.clone();
     let mut bad: Vec<String> = Vec::new();
     let in_libs =
         libs(font, doc).into_iter().any(|i| font.masters.get(i).is_some_and(|m| m.user_data.0.entries.iter().any(|(k, _)| is_own(k.as_str()))));
     let in_instances = doc == Doc::Designspace && font.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some());
-    let mut warnings = Vec::new();
     if in_libs || in_instances {
         restore(font, doc, &mut bad);
         match visible(font, doc) {

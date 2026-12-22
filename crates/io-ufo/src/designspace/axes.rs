@@ -181,7 +181,7 @@ pub(super) fn extents<'a>(locations: impl Iterator<Item = &'a [f64]>, axes: usiz
 pub(super) fn map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRange) {
     let Some(axis) = font.axes.get(i) else { return (Vec::new(), AxisRange { minimum: 0.0, default: 0.0, maximum: 0.0 }) };
     let (map, range) = match axis.range {
-        Some(r) => (rules::mapping_parameter(font, &axis.tag).unwrap_or_default(), r),
+        Some(_) => (rules::mapping_parameter(font, &axis.tag).unwrap_or_default(), glyphcraft_model::axes::range(font, i)),
         None => {
             let m = rules::mapping(font, i);
             let range = AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() };
