@@ -146,7 +146,6 @@ fn options_without_a_counterpart_are_refused_with_a_reason() {
         (json!({ "masterFinder": "{stem}.ttf" }), "compiled master"),
         (json!({ "emitDebug": true }), "intermediate"),
         (json!({ "cff": { "optimize": 1 }, "subroutinize": true }), "subroutines"),
-        (json!({ "checkCompatibility": "fix" }), "repairs"),
     ] {
         let e = s.execute("font.compile", &params).unwrap_err().to_string();
         assert!(e.contains(word), "{params}: {e}");
@@ -233,6 +232,100 @@ fn filters_run_inside_a_compile() {
     assert_eq!(x_max(&moved), x_max(&plain) + 2000);
     assert!(s.execute("font.compile", &json!({ "outlines": { "filters": [3] } })).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A line in Regular where Bold has a curve keeps the font from interpolating; `fix` repairs it in
+/// what is built, reports it, and leaves the document alone.
+#[test]
+fn check_compatibility_fix_makes_the_line_of_one_master_a_curve() {
+    let dir = temp("fix");
+    let curved = "(80,0,l),\n(300,-40,o),\n(400,-40,o),\n(620,0,c)";
+    let text = crate::export::TWO_MASTERS.replacen("(80,0,l),\n(620,0,l)", curved, 1);
+    assert_ne!(text, crate::export::TWO_MASTERS);
+    let open = |name: &str, text: &str| {
+        let path = dir.join(name);
+        std::fs::write(&path, text).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        s
+    };
+    let mut s = open("TestSans.glyphs", &text);
+    for request in [
+        json!({ "formats": ["variable"], "timestamp": 0 }),
+        json!({ "formats": ["variable-cff2"], "timestamp": 0 }),
+        json!({ "formats": ["ttf-interpolatable"], "timestamp": 0 }),
+        json!({ "formats": ["ttf"], "instances": ["Medium"], "timestamp": 0 }),
+    ] {
+        let mut fixed = request.clone();
+        fixed["checkCompatibility"] = json!("fix");
+        assert!(s.execute("font.compile", &request).is_err(), "{request}");
+        let r = run(&mut s, "font.compile", fixed);
+        let repairs: Vec<String> = all_warnings(&r).into_iter().filter(|w| w.contains("became curves")).collect();
+        assert_eq!(repairs, ["glyph `A`, layer Regular: 1 line of shape 0 became curves, as other layers have them"], "{r}");
+        assert!(s.execute("font.compile", &request).is_err(), "the document is not repaired: {request}");
+    }
+    // Another difference is still refused.
+    let mut s = open("Other.glyphs", &text.replacen("(620,0,c)", "(620,0,c),\n(620,300,l)", 1));
+    let e = s.execute("font.compile", &json!({ "formats": ["variable"], "checkCompatibility": "fix" })).unwrap_err().to_string();
+    assert!(e.contains("not compatible"), "{e}");
+    // A font of one master has nothing to repair.
+    let r = run(&mut composites(), "font.compile", json!({ "formats": ["ttf"], "checkCompatibility": "fix" }));
+    assert!(!all_warnings(&r).iter().any(|w| w.contains("became curves")), "{r}");
+    assert!(s.execute("font.compile", &json!({ "checkCompatibility": "repair" })).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The options given with `autohint` stand in for the source's on every level.
+#[test]
+fn autohint_options_replace_the_sources() {
+    use glyphcraft_engine::model::plist::Value as Plist;
+    let dir = temp("autohint");
+    let mut s = Session::with_document();
+    s.edit("fixture", |f| {
+        f.glyph_mut("H")?.layer_mut("m01").unwrap().shapes = vec![Shape::Path(model::Path::rect(100.0, 0.0, 500.0, 700.0))];
+        let set = |params: &mut model::Params| params.set("TTFAutohint options", Plist::String("--dehint".into()));
+        set(&mut std::sync::Arc::make_mut(&mut f.info).params);
+        std::sync::Arc::make_mut(&mut f.masters).iter_mut().for_each(|m| set(&mut m.params));
+        std::sync::Arc::make_mut(&mut f.instances).iter_mut().for_each(|i| set(&mut i.params));
+        Ok(())
+    })
+    .unwrap();
+    let hinted = |bytes: &[u8]| {
+        let font = skrifa::FontRef::new(bytes).unwrap();
+        let version = skrifa::MetadataProvider::localized_strings(&font, skrifa::string::StringId::VERSION_STRING).next().unwrap().to_string();
+        (font.table_data(Tag::new(b"fpgm")).is_some(), version.contains("autohinter ("))
+    };
+    let out = dir.join("Hinted.ttf");
+    assert_eq!(hinted(&build(&mut s, &out, json!({ "autohint": true }))), (false, false), "the source's options dehint");
+    assert_eq!(hinted(&build(&mut s, &out, json!({ "autohint": "" }))), (false, false), "no options: the source's stay");
+    assert_eq!(hinted(&build(&mut s, &out, json!({ "autohint": "--detailed-info" }))), (true, true));
+
+    let about_cff = |r: &Value| all_warnings(r).iter().filter(|w| w.contains("`autohint`") && w.contains("CFF")).count();
+    let r = run(&mut s, "font.compile", json!({ "formats": ["ttf", "otf"], "autohint": "--detailed-info" }));
+    assert_eq!(about_cff(&r), 1, "{r}");
+    let r = run(&mut s, "font.compile", json!({ "formats": ["ttf"], "autohint": "--detailed-info" }));
+    assert_eq!(about_cff(&r), 0, "{r}");
+    for bad in [json!("--no-such-option"), json!("file.ttf"), json!(3)] {
+        let e = s.execute("font.compile", &json!({ "autohint": bad })).unwrap_err().to_string();
+        assert!(e.contains("`autohint`"), "{bad}: {e}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn prefer_simple_glyphs_false_splits_the_contours_off() {
+    let mut s = composites();
+    let nodes = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 560, "y": 700}, {"x": 60, "y": 700}]);
+    run(&mut s, "path.addPath", json!({ "glyph": "Aacute", "nodes": nodes }));
+    for (formats, prefer, glyphs) in [("ttf", json!(null), 5), ("ttf", json!(true), 5), ("ttf", json!(false), 6), ("otf", json!(false), 5)] {
+        let p = json!({ "formats": [formats], "outlines": { "preferSimpleGlyphs": prefer } });
+        let r = run(&mut s, "font.compile", p.clone());
+        assert_eq!(r["fonts"][0]["glyphs"], glyphs, "{p}: {r}");
+        let plan = run(&mut s, "font.compilePlan", p);
+        assert_eq!(plan["outputs"][0]["glyphs"], glyphs, "{plan}");
+        assert_eq!(plan["glyphOrder"].as_array().unwrap().contains(&json!("Aacute.0")), glyphs == 6, "{plan}");
+    }
+    assert!(s.execute("font.compile", &json!({ "outlines": { "preferSimpleGlyphs": "no" } })).is_err());
 }
 
 /// Every warning of a compile result: the run's and each font's.

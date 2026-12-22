@@ -12,6 +12,7 @@
 //! | [`params`] | M9.2 | reading and writing Axis Location, Axis Mappings, Virtual Master, Disable Masters |
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
+//! | [`repair`] | P12.cli.9 | lines made curves where the other sources of a glyph have curves |
 //! | [`compat_view`] | H3.q.2 | the Master Compatibility view as data: placed layers, segment states, joining lines |
 //! | [`rules`] | M9.3, M9.4 | alternate range sets, inclusive bounds |
 //! | [`instance`] | M9.4 | interpolated layers, static instance fonts, master weights, a model cache |
@@ -40,6 +41,7 @@ pub mod mapping;
 pub mod overlay;
 pub mod params;
 pub mod problems;
+pub mod repair;
 pub mod rules;
 pub mod sources;
 

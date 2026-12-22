@@ -10,8 +10,13 @@
 //! composites stay composites, as the oracles write them (`docs/plans/M9.md` § 7 question 4,
 //! decided).
 
+use std::collections::{HashMap, HashSet};
+
 use glyphcraft_interp::{Designspace, GlyphSources};
 use glyphcraft_model::{Font, ResolvedGlyph, Shape, param_flag};
+
+use crate::components_opt::is_mixed;
+use crate::outline::overflows;
 
 /// The font parameter that decomposes every composite of a variable font.
 pub const DECOMPOSE_COMPONENTS: &str = "Decompose Components in Variable Font";
@@ -79,4 +84,29 @@ pub fn inconsistent_transform(sources: &[&ResolvedGlyph]) -> Option<DecomposeRea
         }
     }
     None
+}
+
+/// The glyphs with contours and components whose components a variable font cannot keep, so that
+/// their contours are not split off ([`crate::components_opt::split_mixed`]): for a
+/// [`DecomposeReason`], or because a source holds a transform `glyf` cannot store. `origin` is the
+/// origin's glyphs.
+pub(super) fn unsplit_mixed(
+    font: &Font,
+    designspace: &Designspace,
+    glyph_sources: &HashMap<String, GlyphSources>,
+    origin: &[ResolvedGlyph],
+    sources: &[super::Source],
+) -> HashSet<String> {
+    let mut out = HashSet::new();
+    for g in origin {
+        let drawn: Vec<&ResolvedGlyph> = std::iter::once(g).chain(sources.iter().filter_map(|s| s.glyph(&g.name).map(|(_, r)| r))).collect();
+        if !drawn.iter().any(|r| is_mixed(r)) {
+            continue;
+        }
+        let model_reason = glyph_sources.get(&g.name).and_then(|gs| decompose_reason(font, designspace, gs));
+        if model_reason.is_some() || inconsistent_transform(&drawn).is_some() || drawn.iter().any(|r| r.components.iter().any(overflows)) {
+            out.insert(g.name.clone());
+        }
+    }
+    out
 }

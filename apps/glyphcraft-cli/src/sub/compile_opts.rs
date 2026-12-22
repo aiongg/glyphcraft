@@ -101,7 +101,7 @@ pub const OPTIONS: &[CompileOpt] = &[
     row(&["--keep-overlaps"], "outlines.removeOverlaps", Kind::Flag(false), ""),
     row(&["--remove-overlaps"], "outlines.removeOverlaps", Kind::Flag(true), ""),
     row(&["--keep-direction"], "outlines.keepDirection", Kind::Flag(true), ""),
-    row(&["--ttf-curves"], "outlines.curves", Kind::Text, "cu2qu|keep-quad"),
+    row(&["--ttf-curves"], "outlines.curves", Kind::Text, "cu2qu|mixed|keep-quad|keep-cubic"),
     row(&["--drop-implied-oncurves"], "outlines.dropImpliedOnCurves", Kind::Flag(true), ""),
     row(&["--keep-implied-oncurves"], "outlines.dropImpliedOnCurves", Kind::Flag(false), ""),
     row(&["--conversion-error"], "outlines.conversionError", Kind::Number, "EM"),
@@ -616,6 +616,9 @@ mod tests {
         assert_eq!(sources, ["F.glyphs"]);
         assert_eq!((&p["bumpVersion"], &p["checkCompatibility"], &p["emitDebug"]), (&json!("1.250"), &json!(true), &json!(true)));
         assert!(!is_project(p.as_object().unwrap()));
+        let (_, p) = parsed(&["--autohint=-w g -x 14", "--ttf-curves", "keep-cubic", "--check-compatibility=fix", "--no-prefer-simple-glyphs"]);
+        assert_eq!((&p["autohint"], &p["checkCompatibility"]), (&json!("-w g -x 14"), &json!("fix")));
+        assert_eq!((&p["outlines"]["curves"], &p["outlines"]["preferSimpleGlyphs"]), (&json!("keep-cubic"), &json!(false)));
     }
 
     #[test]

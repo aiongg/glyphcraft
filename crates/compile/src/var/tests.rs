@@ -1583,3 +1583,100 @@ fn composites_take_the_intermediate_layers_of_what_they_inline_or_decompose() {
         assert_eq!(phantom_advance(&v, name, 700.0), 520.0, "{name}");
     }
 }
+
+/// [`two_masters`] with `m`, a rectangle and the component `a` that moves by 40; `n`, whose
+/// component is scaled in Black only; and `p`, a composite of `m`.
+fn with_mixed() -> Font {
+    let mut f = two_masters();
+    let part = |dx: f64| Shape::Component(Component::new("a", dx, 0.0));
+    let mut brace = layer("thin", 700.0, vec![Shape::Path(Path::rect(400.0, 0.0, 480.0, 100.0)), part(0.0)]);
+    brace.id = "m-brace".into();
+    brace.info.attrs.coordinates = vec![Some(300.0)];
+    let own = |x: f64| Shape::Path(Path::rect(400.0, 0.0, x, 100.0));
+    let composite = || Shape::Component(Component::new("m", 0.0, 0.0));
+    let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+    glyphs.extend([
+        glyph("m", 0x6D, vec![layer("thin", 500.0, vec![own(450.0), part(0.0)]), layer("black", 900.0, vec![own(650.0), part(40.0)]), brace]),
+        glyph("n", 0x6E, vec![layer("thin", 500.0, vec![own(450.0), scaled("a", 1.0)]), layer("black", 900.0, vec![own(650.0), scaled("a", 1.5)])]),
+        glyph("p", 0x70, vec![layer("thin", 500.0, vec![composite()]), layer("black", 900.0, vec![composite()])]),
+    ]);
+    f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+    f
+}
+
+fn split_options() -> Options {
+    Options { components: crate::components_opt::ComponentOptions { split_mixed: true, ..Default::default() }, ..Options::default() }
+}
+
+#[test]
+fn a_split_mixed_glyph_varies_as_the_whole_one() {
+    let f = with_mixed();
+    let plain = build(&f, None);
+    let split = compile_variable(&f, None, &split_options(), &VariableOptions::default()).unwrap();
+    assert!(!plain.compiled.glyph_order.iter().any(|g| g == "m.0"));
+    let made: Vec<&String> = split.compiled.glyph_order.iter().filter(|g| g.contains('.') && *g != ".notdef").collect();
+    assert_eq!(made, ["m.0"], "`n` is decomposed, so its contours stay in it");
+    let font = FontRef::new(&split.compiled.bytes).unwrap();
+    let gid = |name: &str| GlyphId::new(split.compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let glyf = font.glyf().unwrap();
+    let is_composite =
+        |name: &str| matches!(font.loca(None).unwrap().get_glyf(gid(name), &glyf).unwrap(), Some(skrifa::raw::tables::glyf::Glyph::Composite(_)));
+    assert!(is_composite("m") && is_composite("p") && !is_composite("m.0") && !is_composite("n"));
+    for wght in [100.0, 300.0, 600.0, 900.0] {
+        for name in ["m", "n", "p"] {
+            assert_eq!(at(&split, name, &[("wght", wght)]), at(&plain, name, &[("wght", wght)]), "{name} at {wght}");
+        }
+    }
+    // The contours follow the intermediate layer too.
+    assert_eq!(at(&split, "m.0", &[("wght", 300.0)]), ((400.0, 0.0, 480.0, 100.0), 700.0));
+    // A CFF2 font holds no components: the option changes nothing there.
+    let cff2 = VariableOptions { flavour: VarFlavour::Cff2, ..Default::default() };
+    let cff2 = compile_variable(&f, None, &split_options(), &cff2).unwrap();
+    assert!(!cff2.compiled.glyph_order.iter().any(|g| g == "m.0"));
+}
+
+#[test]
+fn interpolatable_masters_split_the_same_glyphs() {
+    let mut f = with_mixed();
+    // Without its intermediate layer, so the fonts are the two masters and the one of `b`.
+    f.glyph_mut("m").unwrap().layers.retain(|l| l.id != "m-brace");
+    let fonts = crate::var::interpolatable::compile_masters(&f, Flavour::TrueType, &split_options()).unwrap();
+    let orders: Vec<&Vec<String>> = fonts.iter().take(2).map(|m| &m.compiled.glyph_order).collect();
+    assert_eq!(orders[0], orders[1]);
+    assert_eq!(orders[0].iter().filter(|g| g.starts_with("m.") || g.starts_with("n.")).collect::<Vec<_>>(), ["m.0"]);
+}
+
+/// Cubic curves in `glyf`: the deltas number the cubic points, so each master's handles come back.
+#[test]
+fn keep_cubic_varies_the_handles() {
+    let options = |curves| Options { curves, keep_direction: true, ..Options::default() };
+    let build =
+        |curves| compile_variable(&two_masters(), None, &options(curves), &VariableOptions { optimize_deltas: Some(false), ..Default::default() });
+    let v = build(crate::outline::CurveMode::KeepCubic).unwrap();
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    assert_eq!(font.head().unwrap().glyph_data_format(), 1);
+    assert_eq!(v.compiled.warnings.iter().filter(|w| w.contains("glyphDataFormat 1")).count(), 1, "{:?}", v.compiled.warnings);
+    let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == "o").unwrap() as u32);
+    let Some(skrifa::raw::tables::glyf::Glyph::Simple(o)) = font.loca(None).unwrap().get_glyf(gid, &font.glyf().unwrap()).unwrap() else {
+        panic!("a simple glyph")
+    };
+    let thin: Vec<(i32, i32)> = o.points().map(|p| (i32::from(p.x), i32::from(p.y))).collect();
+    let nodes = |w: f64| -> Vec<(i32, i32)> {
+        let Shape::Path(p) = bowl(w) else { panic!("a path") };
+        p.nodes.iter().map(|n| (n.x as i32, n.y as i32)).collect()
+    };
+    assert_eq!(thin, nodes(200.0), "the source's nodes, handles included");
+    let data = font.gvar().unwrap().glyph_variation_data(gid).unwrap().unwrap();
+    let tuple = data.tuples().next().unwrap();
+    let mut black = thin.clone();
+    for d in tuple.deltas() {
+        if let Some(p) = black.get_mut(usize::from(d.position)) {
+            *p = (p.0 + d.x_delta, p.1 + d.y_delta);
+        }
+    }
+    assert_eq!(black, nodes(600.0));
+    let converted = build(crate::outline::CurveMode::Cu2Qu).unwrap();
+    assert_eq!(FontRef::new(&converted.compiled.bytes).unwrap().head().unwrap().glyph_data_format(), 0);
+    let refused = build(crate::outline::CurveMode::KeepQuad).unwrap_err().to_string();
+    assert!(refused.contains("`o`") && refused.contains("cubic"), "{refused}");
+}

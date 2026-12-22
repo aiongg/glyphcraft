@@ -47,7 +47,7 @@ use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse, uses_font_programs
 use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
-use crate::components_opt::ComponentOptions;
+use crate::components_opt::{ComponentOptions, SplitGlyphs};
 use crate::outline::{Flavour, Prepared};
 use crate::points::exported;
 use crate::{CompileError, Options};
@@ -302,11 +302,18 @@ pub fn tt_hinting(
         return Ok(None);
     }
 
+    // The contours of a split mixed glyph are a glyph of their own, which gets its instructions.
+    let split = SplitGlyphs::of(source, order);
+    let split_from: HashSet<&str> = order.iter().filter(|g| split.contains(&g.name)).map(|g| split.source(&g.name)).collect();
+
     // The glyphs whose main-master layer has instructions, with them.
     let mut instructed: Vec<(usize, Vec<glyphcraft_hinting::TtInstruction>)> = Vec::new();
     let mut unreadable = Vec::new();
     for (gid, g) in order.iter().enumerate() {
-        let Some(layer) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.main_master)) else { continue };
+        if split_from.contains(g.name.as_str()) {
+            continue;
+        }
+        let Some(layer) = source.glyph(split.source(&g.name)).and_then(|sg| sg.layer(&settings.main_master)) else { continue };
         match tt_instructions(layer) {
             Ok(list) if !list.is_empty() => instructed.push((gid, list.into_iter().map(|(_, t)| t).collect::<Vec<_>>())),
             Ok(_) => {}
@@ -450,29 +457,39 @@ pub fn tt_hinting(
     let mut limits = programs.limits;
     let mut glyphs = Vec::new();
     let mut deltas_dropped = false;
+    let mut cubic = Vec::new();
     for (gid, instructions) in &instructed {
         crate::check_stop()?;
         let (Some(g), Some(prepared)) = (order.get(*gid), outlines.get(*gid)) else { continue };
         if matches!(prepared, Prepared::Empty | Prepared::Composite(_)) {
             continue;
         }
-        let Some(mut built) = source.glyph(&g.name).and_then(|sg| sg.layer(&settings.master)) else { continue };
+        if matches!(prepared, Prepared::Cubic(_)) {
+            cubic.push(g.name.clone());
+            continue;
+        }
+        let source_name = split.source(&g.name);
+        let Some(mut built) = source.glyph(source_name).and_then(|sg| sg.layer(&settings.master)) else { continue };
         let decomposed;
-        if auto.is_some() && built.shapes.iter().any(|s| !matches!(s, glyphcraft_model::Shape::Path(_))) {
+        if auto.is_some() && split.contains(&g.name) {
+            decomposed =
+                Layer { shapes: built.shapes.iter().filter(|s| matches!(s, glyphcraft_model::Shape::Path(_))).cloned().collect(), ..built.clone() };
+            built = &decomposed;
+        } else if auto.is_some() && built.shapes.iter().any(|s| !matches!(s, glyphcraft_model::Shape::Path(_))) {
             // A layer with components is hinted as the outline the export writes.
             let Some(glyph) = source.glyph(&g.name) else { continue };
             let Ok(outline) = source.outline_of(glyph, &settings.master) else { continue };
             decomposed = outline_layer(built, &outline);
             built = &decomposed;
         }
-        let mut zones = settings.tt_zones_for(source, &g.name);
+        let mut zones = settings.tt_zones_for(source, source_name);
         let mut group = 0;
         if let Some(auto) = &auto {
-            let glyphcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, &g.name, &auto.options) else { continue };
+            let glyphcraft_hinting::GlyphStyle::Group(own) = measured.styles.of(source, source_name, &auto.options) else { continue };
             group = own;
             zones = measured.styles.zones_of(group, &zones);
         }
-        let mut stems = settings.tt_stems_for(source, &g.name);
+        let mut stems = settings.tt_stems_for(source, source_name);
         if auto.is_some() {
             stems = measured.styles.stems_of(group, &settings, stems);
         }
@@ -575,6 +592,10 @@ pub fn tt_hinting(
             Err(err) => warnings
                 .push(format!("glyph `{}`: there was a problem compiling its TrueType instructions ({err}); it was exported without them", g.name)),
         }
+    }
+    if !cubic.is_empty() {
+        warnings
+            .push(format!("a program numbers quadratic points, so these glyphs with cubic curves have no TrueType instructions: {}", names(&cubic)));
     }
     if deltas_dropped {
         warnings.push("Delta instructions are not written into a variable font".to_string());
@@ -900,10 +921,14 @@ fn imported_glyph_programs(
             continue;
         }
         match outlines.get(gid) {
+            // The program of a mixed glyph numbers points of contours the composite does not hold.
+            Some(Prepared::Composite(_)) if layer.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Path(_))) => {
+                unwritable.push(format!("{} (its contours are a glyph of their own)", g.name));
+            }
             Some(Prepared::Composite(_)) => out.composites.push((gid, bytes)),
             // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has
             // one), so an empty outline is written from the layer's points too.
-            Some(prepared @ (Prepared::Simple(_) | Prepared::Points(_) | Prepared::Empty)) => match layer_points(layer) {
+            Some(prepared @ (Prepared::Simple(_) | Prepared::Points(_) | Prepared::Cubic(_) | Prepared::Empty)) => match layer_points(layer) {
                 Some(mut glyph) => {
                     glyph.instructions = bytes;
                     out.glyphs.push((gid, glyph));

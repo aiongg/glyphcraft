@@ -98,6 +98,9 @@ convert curves.
      transformed components (`compile.decomposeTransformedComponents`), flatten nesting
      (`compile.flattenNestedComponents`). When both of the last two are on, transformed components
      go first.
+   - Optional: keep the components of a mixed glyph and move its contours into a new glyph
+     (`preferSimpleGlyphs: false`), before flattening. Glyphs the other rules decompose are not
+     split.
 2. **Overlaps.** Removed for static output by default, kept for variable output
    (`compile.removeOverlapsStatic`); variable TrueType glyphs get the overlap flags
    (`compile.overlapFlags`, our choice: simple glyphs only). Before this step, a layer with strokes or masks is
@@ -105,9 +108,9 @@ convert curves.
    expanded, masks applied in shape order. Details in § 3.8.
 3. **Curves** (TrueType only). Cubic to quadratic at 0.001 em tolerance (`compile.cu2quTolerance`),
    all masters converted together segment by segment (`compile.cu2quAcrossMasters`). The
-   `keep-quad` mode converts nothing and refuses a glyph with a cubic curve; `mixed` and
-   `keep-cubic` write cubic curves into `glyf` and wait for that format to be final
-   (`compile.ttfCurveModes`). On-curve points halfway between two off-curve points are left out,
+   `keep-quad` mode converts nothing and refuses a glyph with a cubic curve; `mixed` (cubic only
+   where one quadratic curve is not enough) and `keep-cubic` write cubic curves into `glyf`, with
+   `head.glyphDataFormat` 1 (`compile.ttfCurveModes`). On-curve points halfway between two off-curve points are left out,
    as fontc writes them; the option to keep every on-curve node writes glyphs as fontmake does by
    default (`compile.dropImpliedOnCurves`).
 4. **Direction** (TrueType only). Reverse contours unless told to keep them
@@ -642,10 +645,10 @@ all five.
 | Overlap removal | on for static, off for variable; two backends | never | not part of makeotf | on for static, off for variable; off in a project compile |
 | Overlap flag bits | never set | never set | n/a | `OVERLAP_SIMPLE` on variable TTF glyphs, `OVERLAP_COMPOUND` never |
 | cu2qu tolerance | 0.001 em, `-e` to change | upm/1000, fixed | n/a | 0.001 em, option |
-| Curve modes | cu2qu, mixed, keep-quad, keep-cubic | cu2qu only | n/a | cu2qu, keep-quad |
+| Curve modes | cu2qu, mixed, keep-quad, keep-cubic | cu2qu only | n/a | cu2qu; the other three as options |
 | Contour direction | reversed for TTF | reversed for TTF | source direction | reversed for TTF |
 | Implied on-curve points (an on-curve point exactly between two off-curve points) | kept unless `--drop-implied-oncurves` | left out | n/a | left out, as fontc; the oracle harness passes the flag to fontmake |
-| Mixed contour+component glyph | decomposed | decomposed, or contours split off when preference is off | all decomposed (CFF) | decomposed |
+| Mixed contour+component glyph | decomposed | decomposed, or contours split off when preference is off | all decomposed (CFF) | decomposed; contours split off as fontc does with `preferSimpleGlyphs: false` |
 | Flatten nested components | off, `-f` | source setting, flag overrides | n/a | off |
 | USE_MY_METRICS | static only, switchable | static only, no switch | n/a | static only |
 | IUP on gvar | on, `--no-optimize-gvar` | on, no switch, tolerance 0.5 | n/a | on, option |
