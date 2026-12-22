@@ -708,11 +708,12 @@ fn info(s: &mut Session, v: &Value) -> Result<Value> {
     let man = m.plugin.manifest();
     let params: Vec<Value> = man.params.iter().map(|(name, spec)| param_json(name, spec)).collect();
     let scope = (man.kind == Kind::Check).then_some(man.scope);
+    let modes: Vec<Mode> = [Mode::Open, Mode::Export].into_iter().filter(|m| man.supports(*m)).collect();
     Ok(json!({
         "id": man.id, "name": man.name, "version": man.version, "kind": man.kind.name(), "author": man.author,
         "description": man.description, "capabilities": man.capabilities, "params": params, "defaults": man.defaults(),
         "scope": scope, "checks": man.checks, "tables": man.tables, "commands": man.commands, "extensions": man.extensions,
-        "modes": [Mode::Open, Mode::Export].into_iter().filter(|m| man.supports(*m)).collect::<Vec<_>>(),
+        "modes": modes,
         "paramsDoc": man.params_doc(), "size": m.plugin.size(), "sha256": m.sha256, "enabled": m.enabled, "new": m.new,
         "file": m.file, "runs": ext.runnable(id, man.kind).is_ok(), "lastError": ext.module_errors.get(id),
     }))

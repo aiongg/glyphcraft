@@ -351,8 +351,8 @@ fn the_aots_and_graphite_fonts_dump_compile_reorder_subset_and_list() {
             }
         };
         let prefix = format!("{}.ttx.", file.trim_end_matches(".otf"));
-        for expected in names.iter().filter(|n| n.starts_with(&prefix)) {
-            let Some(tag) = tag_of(&expected[prefix.len()..]) else { continue };
+        for expected in &names {
+            let Some(tag) = expected.strip_prefix(&prefix).and_then(tag_of) else { continue };
             dumps += 1;
             let ttx = std::fs::read_to_string(aots.join(expected)).unwrap();
             expected_dump(&mut report, file, &font, tag, &ttx);
