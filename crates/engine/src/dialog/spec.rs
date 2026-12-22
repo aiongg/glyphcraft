@@ -18,6 +18,9 @@ pub struct DialogSpec {
     pub title: &'static str,
     /// The command OK runs.
     pub command: &'static str,
+    /// The command `dialog.params` names instead of `command`, one that works out the run from the field values
+    /// (`kerning.batchPlan`); empty for none.
+    pub through: &'static str,
     pub fields: Fields,
     pub mode: Mode,
     /// Asked only after another command ([`After`]): never the dialog of its own command's menu item or of
@@ -48,6 +51,7 @@ impl DialogSpec {
             id,
             title,
             command,
+            through: "",
             fields,
             mode: Mode::Preview,
             follow_up: false,
@@ -60,6 +64,11 @@ impl DialogSpec {
             locks: &[],
             validate: None,
         }
+    }
+
+    /// The dialog gives `through`'s parameters, which plan the run of its command ([`DialogSpec::through`]).
+    pub const fn through(self, through: &'static str) -> Self {
+        DialogSpec { through, ..self }
     }
 
     /// Nothing runs while the dialog is open; OK runs the command once ([`Mode::RunOnOk`]).
@@ -183,6 +192,19 @@ pub type Shape = fn(&Map<String, Value>) -> Map<String, Value>;
 /// Field values from the parameters the dialog was given, read with the session (see [`Shaped::given`]).
 pub type Given = fn(&Session, &Map<String, Value>) -> Result<Map<String, Value>, String>;
 
+/// A dialog that is put together when it opens: its fields, and what one spec cannot say ahead.
+#[derive(Clone, Debug, Default)]
+pub struct Made {
+    /// The title, when the spec's is not it (a module's or a macro's name).
+    pub title: Option<String>,
+    pub fields: Vec<Field>,
+    /// The fields that must be given a value: OK is refused while one is null.
+    pub required: Vec<String>,
+}
+
+/// Puts a [`Fields::Made`] dialog together from the session and what the dialog is given.
+pub type MadeFields = fn(&mut Session, &Map<String, Value>) -> Result<Made, String>;
+
 /// Where a dialog's fields come from.
 #[derive(Clone, Copy, Debug)]
 pub enum Fields {
@@ -197,6 +219,8 @@ pub enum Fields {
     Shaped(Shaped),
     /// Fields that depend on what the command acts on and are shaped into its parameters ([`Shaped::params`]).
     TargetedShaped(TargetedFields, Shape),
+    /// As [`Fields::TargetedShaped`], with a title and required fields of its own.
+    Made(MadeFields, Shape),
     /// One dialog per tab; the dialog opens on the first.
     Tabs(&'static [Tab]),
 }

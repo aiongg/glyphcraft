@@ -111,6 +111,7 @@ mod designspace_five;
 mod designspace_instances;
 mod detect;
 mod determinism;
+mod dialog_registry;
 mod dialogs;
 mod display_aids;
 mod display_strings;

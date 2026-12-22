@@ -341,6 +341,21 @@ guesses = [
   "One top-level macro run executes at most 1,000,000 steps, the steps of the macros it runs included, and reads at most 256 MiB of macro files; past either it fails as a whole. Our own limit; no source describes one for scripts in the reference.",
 ]
 
+[[panel]]
+id = "dialog.macroArguments"
+label = "Macro Arguments"
+location = "dialog"
+controls = ["one control per declared argument", "Run", "Cancel"]
+area = "extensions"
+milestone = "M13"
+summary = "A macro's declared arguments as a form over script.run, read through dialog.describe: a number, whole number, checkbox, pop-up or text field by the argument's type, opening on its default. An argument without a default is required."
+ref = "Our design"
+status = "inferred"
+own = true
+guesses = [
+  "Every argument without a default is required before the form runs the macro, even one no step uses.",
+]
+
 [[command]]
 id = "script.runText"
 label = "(macro text)"

@@ -329,6 +329,11 @@ Maintenance (actions menu, `kerningWindow.actionsMenu`):
   (`apply: false`) of Auto Kern, Kern to Distance and Remove Pairs list their changes as
   `rows: [{left, right, master, gap, now, new, classValue}]`.
 
+**Dialogs without a window.** `dialog.describe`, `dialog.check` and `dialog.params` answer for the kerning dialogs.
+Auto Kern, Kern to Distance, Remove Pairs and Vertical Kerning from Horizontal give the parameters of
+`kerning.batchPlan` (`through`), whose reply is the run to preview with `apply: false`. Rename Kerning Group and
+Paste Kerning answer their two ways with a third button.
+
 ### 3.9 Kerning in feature code
 
 - Pair kerning is compiled as an implicit `kern` feature that is not shown in
