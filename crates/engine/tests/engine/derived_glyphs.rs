@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_model::Shape;
+use glyphcraft_model::{Component, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -140,4 +140,23 @@ fn derived_glyph_commands_refuse_bad_parameters_and_change_nothing() {
         assert!(s.execute(id, &p).is_err(), "{id} {p} should fail");
     }
     assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before);
+}
+
+/// `i.sc` and `dotlessi.sc` both come from `I`; an accented small capital is built on `I`'s own one.
+#[test]
+fn a_component_points_at_the_small_cap_of_its_own_base() {
+    let mut s = fixture();
+    add_polygon(&mut s, "I", &[(0, 0), (80, 0), (80, 700), (0, 700)]);
+    s.edit("accented", |f| {
+        f.add_glyph("dotlessi", vec![0x131], 300.0)?;
+        f.add_glyph("Iacute", vec![0xCD], 300.0)?;
+        f.glyph_mut("Iacute")?.layers[0].shapes.push(Shape::Component(Component::new("I", 0.0, 0.0)));
+        Ok(())
+    })
+    .unwrap();
+    let out = run(&mut s, "glyph.addSmallCaps", json!({"glyphs": ["I", "i", "dotlessi", "Iacute"]}));
+    assert_eq!(out["glyphs"], json!(["i.sc", "dotlessi.sc", "iacute.sc"]), "{out}");
+    let font = s.font().unwrap();
+    let shapes = &font.glyph("iacute.sc").unwrap().layer(&font.masters[0].id).unwrap().shapes;
+    assert!(matches!(shapes.as_slice(), [Shape::Component(c)] if c.glyph == "i.sc"), "{shapes:?}");
 }

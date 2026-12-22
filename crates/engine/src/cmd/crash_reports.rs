@@ -58,13 +58,15 @@ fn reports(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("app.crashReports", v)?;
     let key = p.opt_str("key")?;
     let discard = p.bool_or("discard", false)?;
+    let missing = || p.bad("there is no such crash report");
     let Some(dir) = s.crash_folder().map(std::path::Path::to_path_buf) else {
-        return Ok(json!({"reports": []}));
+        return if key.is_some() { Err(missing()) } else { Ok(json!({"reports": []})) };
     };
+    let one = key.map(|key| crate::crash::read(&dir, key).ok_or_else(missing)).transpose()?;
     let io = |e: std::io::Error| EngineError::Io(format!("the crash reports could not be removed: {e}"));
     if discard {
-        let keys: Vec<String> = match key {
-            Some(k) => vec![k.to_string()],
+        let keys: Vec<String> = match one {
+            Some(report) => vec![report.key],
             None => crate::crash::list(&dir).into_iter().map(|r| r.key).collect(),
         };
         for k in &keys {
@@ -74,8 +76,7 @@ fn reports(s: &mut Session, v: &Value) -> Result<Value> {
         let left: Vec<Value> = crate::crash::list(&dir).iter().map(|r| summary(s, r)).collect();
         return Ok(json!({"reports": left, "discarded": keys.len()}));
     }
-    if let Some(key) = key {
-        let report = crate::crash::read(&dir, key).ok_or_else(|| p.bad("there is no such crash report"))?;
+    if let Some(report) = one {
         let mut shown = summary(s, &report);
         if let Some(map) = shown.as_object_mut() {
             map.insert("backtrace".into(), json!(report.backtrace));

@@ -47,6 +47,7 @@ fn a_caught_panic_leaves_a_report_the_next_run_is_offered() {
     assert!(next.execute("app.crashReports", &json!({"key": "nothing"})).is_err());
     next.execute("app.crashReports", &json!({"key": key, "discard": true})).unwrap();
     assert!(reports(&mut next).iter().all(|r| r["key"] != key.as_str()));
+    assert!(next.execute("app.crashReports", &json!({"key": key, "discard": true})).is_err(), "it is gone: nothing is discarded");
 
     next.crash_start(None);
     assert!(reports(&mut next).is_empty());

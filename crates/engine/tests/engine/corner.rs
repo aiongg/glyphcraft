@@ -377,3 +377,21 @@ fn a_duplicate_keeps_the_attachments_whose_nodes_are_copied() {
     let copied = vec![at("_corner.one", 3, 1), at("_cap.round", 3, 0), at("_segment.wave", 3, 2)];
     assert_eq!(origins(&s), [before, copied].concat());
 }
+
+/// A file may store the two segments of a crossing in either order: it is one extra node.
+#[test]
+fn a_corner_on_a_crossing_stored_the_other_way_round_is_replaced() {
+    let mut s = session();
+    let mut stored = CornerHint::new("_corner.one", 0, 0);
+    stored.target = CornerTarget::Intersection { shape: 1, node: 3, other_shape: 0, other_node: 0 };
+    s.edit("stored", |f| {
+        let mut g = f.glyph_mut("T")?;
+        g.layer_mut("m01").unwrap().info.hints = vec![stored.to_hint()];
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "cornerComponent.add", json!({"glyph": "T", "extraNodes": [[200, 400]], "corner": "_corner.two"}));
+    assert_eq!((r["added"].as_u64(), r["replaced"].as_u64()), (Some(0), Some(1)), "{r}");
+    let found = corners(&s, "T");
+    assert_eq!(found.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["_corner.two"]);
+}

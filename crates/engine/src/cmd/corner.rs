@@ -258,7 +258,7 @@ fn extra_target(p: &Params, layer: &Layer, segments: &mut PathSegments, at: Poin
 /// hints. `targets` mirrors the hints' corner targets. Returns the hint index and whether a
 /// corner was replaced.
 fn put(p: &Params, hints: &mut Vec<Hint>, targets: &mut Vec<Option<CornerTarget>>, corner: &CornerHint) -> Result<(usize, bool)> {
-    if let Some(i) = targets.iter().position(|t| *t == Some(corner.target))
+    if let Some(i) = targets.iter().position(|t| t.is_some_and(|t| same_place(t, corner.target)))
         && let Some(slot) = hints.get_mut(i)
     {
         *slot = corner.to_hint();
@@ -270,6 +270,18 @@ fn put(p: &Params, hints: &mut Vec<Hint>, targets: &mut Vec<Option<CornerTarget>
     hints.push(corner.to_hint());
     targets.push(Some(corner.target));
     Ok((hints.len() - 1, false))
+}
+
+/// Whether two targets are one node or one crossing: a stored crossing may name its two segments in
+/// either order.
+fn same_place(a: CornerTarget, b: CornerTarget) -> bool {
+    let ordered = |t: CornerTarget| match t {
+        CornerTarget::Intersection { shape, node, other_shape, other_node } if (other_shape, other_node) < (shape, node) => {
+            CornerTarget::Intersection { shape: other_shape, node: other_node, other_shape: shape, other_node: node }
+        }
+        t => t,
+    };
+    ordered(a) == ordered(b)
 }
 
 /// The corner target of each hint, `None` for other hints and for corners that cannot be read.
@@ -325,7 +337,8 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
     check_corner_glyph(&p, s.font()?, &name, &t.glyph)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
-    let plan = Plan::of(s.font()?, &p, &t)?;
+    // Extra nodes are not matched: without `points` no other layer changes.
+    let plan = Plan::of(s.font()?, &p, &t)?.filter(|_| !points.is_empty());
     let (corners, added, replaced) = s.edit("Add Corner Component", |font| {
         let out = t.edit_layer(font, |l| add_corners(&p, l, &name, &points, &extra))?;
         if let Some(plan) = &plan {

@@ -22,6 +22,7 @@ use glyphcraft_model::param_tables::{
 };
 use serde_json::{Map, Value, json};
 
+use super::custom_params::same;
 use super::font_fields::{scope_of, target_of};
 use super::*;
 use crate::params::Params;
@@ -57,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Custom Parameter Editor",
             [],
             None,
-            "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer} the editor of the parameter `name` over `value`, or over the stored value of the `index`th row called `name` (from 0) of the font, master or export `scope` and `target` name, or over no value. bits (fsType, codePageRanges, unicodeRanges): {kind, entries: [{value, label, checked, bit?}], kept: [values no box shows], exclusive?: [values of which one at most is checked]}; code pages are listed by page with their bit. panose: {kind, digits: [{label, value, choices: [{value, label}]}]}, the names following the family kind. records (gasp Table, meta Table, Name Table Entry): {kind, table: gasp|meta|nameEntry, columns: [{key, label, kind: number|text|flag|menu, choices?}], rows: [object by column key], blank: row, single: bool (one record, no adding or removing)}; a gasp row also holds `bits`, every flag bit, and a meta row `kept`, its other entries. choice (a catalogue parameter with values): {kind, entries: [{value, label, checked}]}. plain: {kind, value} → the editor",
+            "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer} the editor of the parameter `name` over `value`, or over the stored value of the `index`th row called `name` (from 0, in any spelling of it, as font.customParameters.list counts) of the font, master or export `scope` and `target` name, or over no value. bits (fsType, codePageRanges, unicodeRanges): {kind, entries: [{value, label, checked, bit?}], kept: [values no box shows], exclusive?: [values of which one at most is checked]}; code pages are listed by page with their bit. panose: {kind, digits: [{label, value, choices: [{value, label}]}]}, the names following the family kind. records (gasp Table, meta Table, Name Table Entry): {kind, table: gasp|meta|nameEntry, columns: [{key, label, kind: number|text|flag|menu, choices?}], rows: [object by column key], blank: row, single: bool (one record, no adding or removing)}; a gasp row also holds `bits`, every flag bit, and a meta row `kept`, its other entries. choice (a catalogue parameter with values): {kind, entries: [{value, label, checked}]}. plain: {kind, value} → the editor",
             always,
             editor_query
         ),
@@ -87,8 +88,9 @@ enum Kind {
     Plain,
 }
 
+/// The editor of `name`, in any spelling the catalogue knows.
 fn kind_of(name: &str) -> Kind {
-    match name {
+    match catalog::canonical(name).unwrap_or(name) {
         "fsType" => Kind::FsType,
         "codePageRanges" => Kind::CodePages,
         "unicodeRanges" => Kind::UnicodeRanges,
@@ -110,7 +112,12 @@ fn editor_query(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let value = value.unwrap_or(Value::Null);
     Ok(match kind_of(name) {
-        kind @ (Kind::FsType | Kind::CodePages | Kind::UnicodeRanges) => bits_editor(kind, &value),
+        kind @ (Kind::FsType | Kind::CodePages | Kind::UnicodeRanges) => {
+            if let Some(why) = too_many("value", &value) {
+                return Err(p.bad(why));
+            }
+            bits_editor(kind, &value)
+        }
         Kind::Panose => panose_editor(&value),
         kind @ (Kind::Gasp | Kind::Meta | Kind::NameEntry) => records_editor(&p, kind, &value)?,
         Kind::Choice(choices) => {
@@ -127,14 +134,14 @@ fn editor_query(s: &mut Session, v: &Value) -> Result<Value> {
     })
 }
 
-/// The stored value of the `index`th row called `name` of the target `p` names, as JSON.
+/// The stored value of the `index`th row called `name` (any spelling) of the target `p` names, as JSON.
 fn stored(s: &Session, p: &Params, name: &str) -> Result<Option<Value>> {
     let font = s.font()?;
     let scope = scope_of(p)?;
     let target = target_of(p, font, scope)?;
     let index = p.opt_int("index", 0, i64::try_from(glyphcraft_fontinfo::MAX_PARAMS_PER_SCOPE).unwrap_or(i64::MAX))?.unwrap_or(0);
     let index = usize::try_from(index).unwrap_or(0);
-    let found = rows::rows_of(font, scope, target).into_iter().filter(|r| r.kind == RowKind::Param && r.key == name).nth(index);
+    let found = rows::rows_of(font, scope, target).into_iter().filter(|r| r.kind == RowKind::Param && same(&r.key, name)).nth(index);
     Ok(found.map(|r| fv::to_json(&r.value)))
 }
 
@@ -156,6 +163,12 @@ fn numbers(value: &Value) -> Vec<i64> {
         (n.fract() == 0.0 && n.abs() < MAX_NUMBER).then_some(n as i64)
     };
     items.iter().take(MAX_VALUES).filter_map(read).collect()
+}
+
+/// Why the list `key` of a bit editor is refused: [`numbers`] would leave out what is past the limit.
+fn too_many(key: &str, value: &Value) -> Option<String> {
+    let n = value.as_array().map_or(0, Vec::len);
+    (n > MAX_VALUES).then(|| format!("`{key}` holds {n} numbers; at most {MAX_VALUES} are allowed"))
 }
 
 /// The boxes of a bit parameter: the value each stores, its label and, for a code page, its bit.
@@ -209,9 +222,12 @@ fn toggle(kind: Kind, values: &mut BTreeSet<i64>, value: i64, on: bool) {
 
 /// The value of a bit editor's state, or why it cannot be stored.
 fn encode_bits(p: &Params, kind: Kind) -> Result<std::result::Result<(Value, Vec<i64>), String>> {
+    if let Some(why) = ["entries", "checked", "kept"].iter().find_map(|key| too_many(key, p.get(key)?)) {
+        return Ok(Err(why));
+    }
     let mut checked: BTreeSet<i64> = BTreeSet::new();
     if let Some(entries) = p.opt_array("entries")? {
-        for entry in entries.iter().take(MAX_VALUES.saturating_mul(2)) {
+        for entry in entries {
             if entry.get("checked").and_then(Value::as_bool) == Some(true)
                 && let Some(n) = entry.get("value").map(numbers).and_then(|n| n.first().copied())
             {

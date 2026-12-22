@@ -97,6 +97,7 @@ mod dehint;
 mod dependencies;
 mod derived_glyphs;
 mod designspace_instances;
+mod designspace_layout;
 mod detect;
 mod determinism;
 mod dialogs;
