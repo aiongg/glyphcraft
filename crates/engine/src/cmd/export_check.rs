@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Check Export",
         [],
         None,
-        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write (otf)}",
+        "{document?: title or path, tab?: \"otf\" (default)|\"variable\", params?: {…}} what would stop an export of the document (default: the active one) or keep one of its fonts from being written, all at once and without writing anything. tab and params name the export: the parameters of file.exportStatic (otf) or file.exportVariable (variable). Checked: the names of the exported glyphs, code points given to two glyphs, layers that are not compatible, the feature code of each font (of a variable font as its export compiles it, and at each master), and everything else that decides a font's glyphs and tables; outlines are not prepared. At most 64 fonts are checked; a warning says when there are more. A failing export lists the errors of its first 8 fonts the same way in its message → {tab, document, ok, errors: [{kind: \"glyphName\"|\"codepoint\"|\"incompatible\"|\"features\"|\"glyph\"|\"font\", message, glyph?, layer?, character?, position? (from 1), codepoint?, glyphs?, entry?: {kind, name, index?}, line?, column?, instances?: [name], masters?: [name] (variable: the masters whose feature code meets the error, when not every master), document? and documentId? (of an export of several documents)}], more?: errors not listed, skipped: [{instance, source, reason, glyphs?: [{glyph, layer?, message}]}], warnings: [text], files: how many font files it would write for the fonts checked (otf)}",
         has_doc,
         export_check
     )]
@@ -321,6 +321,11 @@ pub(super) struct Subject<'a> {
     pub outside: bool,
 }
 
+/// The warning of a check that looked at `checked` of an export's `all` fonts.
+fn not_all_checked(checked: usize, all: usize) -> String {
+    format!("only the first {checked} of the export's {all} fonts were checked")
+}
+
 /// What a check of one font found besides its problems.
 #[derive(Default)]
 struct Checked {
@@ -339,6 +344,7 @@ impl Subject<'_> {
             Build::Static { jobs, req } => {
                 let mut report = Report::default();
                 let sink = Sink::new(&req.dest, false, self.outside)?;
+                let all = jobs.len();
                 let jobs = jobs.get(..limit).unwrap_or(jobs);
                 compile::check(self.font, self.title, self.path, &self.data, jobs, req, sink, &mut report, found)?;
                 // A font refused for its glyphs never reached its feature code.
@@ -349,6 +355,9 @@ impl Subject<'_> {
                 // Each job reports what preparing the font reports.
                 let mut seen = BTreeSet::new();
                 report.warnings.retain(|w| seen.insert(w.clone()));
+                if jobs.len() < all {
+                    report.warnings.push(not_all_checked(jobs.len(), all));
+                }
                 Ok(Checked { skipped: report.skipped, warnings: report.warnings, files: report.planned })
             }
             Build::Variable { settings, dest } => {
@@ -375,6 +384,9 @@ impl Subject<'_> {
                 }
                 codepoints(font, found);
                 self.variable_feature_code(font, found)?;
+                if limit < settings.len() {
+                    warnings.push(not_all_checked(limit, settings.len()));
+                }
                 Ok(Checked { skipped, warnings, files })
             }
         }
@@ -518,7 +530,10 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
         "otf" => {
             let p = Params::new("file.exportStatic", &given)?;
             let plan = super::compile_export::static_plan(s, &p, &doc.font)?;
-            subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?
+            let mut checked = subject(s, doc, Build::Static { jobs: &plan.jobs, req: &plan.req })?.check(&mut found, MAX_JOBS)?;
+            // The instances the export leaves out before it builds.
+            checked.skipped.splice(0..0, plan.skipped);
+            checked
         }
         "variable" => {
             let p = Params::new("file.exportVariable", &given)?;

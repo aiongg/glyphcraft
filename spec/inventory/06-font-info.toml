@@ -1069,7 +1069,7 @@ ref = "Font Info › Font › Custom Parameters"
 status = "inferred"
 notes = "`enabled` is the row's checkbox (customParameters.enableCheckbox); the value is checked against the catalogue's kind for the name. `index` picks one of several rows of the same name. M7 plan § 4: M7.2. M7.21: the value lists, syntaxes and ranges of `crates/fontinfo/src/syntax.rs` apply as for add, and a refused value changes nothing; a value naming a missing master or palette is kept and listed under `warnings`. M7.31: `addMissing` adds the row to the targets that lack it."
 guesses = [
-  "A value is checked against the catalogue's kind before it is stored, and an unknown name is refused rather than stored as is; editing a row in the running app's Font Info would settle it.",
+  "A value is checked against the catalogue's kind before it is stored, and the value of an unknown name only against the size limits; editing a row in the running app's Font Info would settle it.",
 ]
 observe = [
   "In font A (m7-one), set Get Hints From Master to a name no master has: note whether the value is refused, kept, or kept with a warning, and where the message shows.",

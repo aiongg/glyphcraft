@@ -164,3 +164,23 @@ fn a_glyph_the_file_no_longer_has_leaves_the_text_tabs() {
     assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!(["A", "A"]));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn bitmap_strikes_another_program_added_are_listed_and_taken() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-external-strikes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Test.glyphcraft");
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({}));
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+    other_program(&path, &[("bitmap.setStrikes", json!({ "add": [{ "ppem": 12 }], "rasterize": false }))]);
+
+    let r = run(&mut s, "file.reviewExternalChanges", json!({}));
+    assert!(r["parts"].as_array().unwrap().contains(&json!({ "part": "bitmapStrikes", "conflict": false })), "{r}");
+    run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!(s.font().unwrap().bitmap_strikes.len(), 1);
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.font().unwrap().bitmap_strikes.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}

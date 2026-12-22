@@ -1,10 +1,12 @@
 //! How `file.saveAs` lays out a designspace on disk: the folders of the master and instance UFOs,
 //! the family name and the canonical form (`convert --to designspace`, M12.101).
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_fontinfo::target::instance_name;
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Family, Font};
+use glyphcraft_model::{Family, FileStore, Font, Instance};
 
 use super::*;
 use crate::io::SaveFormat;
@@ -12,6 +14,9 @@ use crate::params::Params;
 
 /// The parameter an instance names its UFO file with.
 const UFO_FILENAME: &str = "UFO Filename";
+/// The other parameters that name it: a full file name, and one without its extension.
+const FULL_FILENAME: &str = "com.schriftgestaltung.Glyphs.fullFilename";
+const FILE_NAME: &str = "fileName";
 /// Longest folder or family name, in bytes.
 const MAX_NAME: usize = 255;
 /// The keys only a designspace takes.
@@ -35,6 +40,64 @@ fn folder<'a>(p: &Params<'_>, key: &str, value: &'a str) -> Result<&'a str> {
 
 fn base_name(path: &str) -> &str {
     path.rsplit('/').next().unwrap_or(path)
+}
+
+/// The file names given out in one folder, each once.
+#[derive(Default)]
+struct Names {
+    taken: HashSet<String>,
+    /// The number the next repeat of a name gets.
+    next: HashMap<String, usize>,
+}
+
+impl Names {
+    /// `name`, or with `-2`, `-3`… before its extension while it is taken.
+    fn free(&mut self, name: String) -> String {
+        if self.taken.insert(name.clone()) {
+            return name;
+        }
+        let (stem, extension) = name.rsplit_once('.').unwrap_or((name.as_str(), "ufo"));
+        let n = self.next.entry(name.clone()).or_insert(2);
+        loop {
+            let new = format!("{stem}-{n}.{extension}");
+            *n = n.saturating_add(1);
+            if self.taken.insert(new.clone()) {
+                return new;
+            }
+        }
+    }
+}
+
+/// The UFO file name of an instance without its folder: the one a parameter states, else made of
+/// its family (`family` when it has none of its own) and its style.
+fn instance_file(inst: &Instance, family: &str) -> String {
+    let text = |key: &str| inst.params.get(key).and_then(Value::as_str);
+    if let Some(stated) = text(UFO_FILENAME).or_else(|| text(FULL_FILENAME)) {
+        return base_name(stated).to_string();
+    }
+    if let Some(stated) = text(FILE_NAME) {
+        return format!("{}.ufo", base_name(stated));
+    }
+    let clean = |name: &str| name.replace(' ', "").replace(['/', '\\'], "-");
+    let family = inst.properties.value("familyNames").or_else(|| text("familyName")).unwrap_or(family);
+    format!("{}-{}.ufo", clean(family), clean(instance_name(inst)))
+}
+
+/// Moves the files of each renamed UFO (`renamed`: old and new file name) to its new name: a
+/// designspace's [`Font::files`] are kept under the file name of the UFO they belong to.
+fn move_files(font: &mut Font, renamed: &[(String, String)]) {
+    if font.files.is_empty() || renamed.iter().all(|(from, to)| from == to) {
+        return;
+    }
+    let files = std::mem::take(Arc::make_mut(&mut font.files));
+    let moved = files.0.into_iter().map(|(path, bytes)| {
+        let new = renamed.iter().find_map(|(from, to)| {
+            let rest = path.strip_prefix(from.as_str())?.strip_prefix('/')?;
+            Some(format!("{to}/{rest}"))
+        });
+        (new.unwrap_or(path), bytes)
+    });
+    font.files = Arc::new(FileStore(moved.collect()));
 }
 
 /// Applies `masterDir`, `instanceDir`, `familyName` and `normalize` of `p` to `font`, the copy a
@@ -61,6 +124,7 @@ pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Resu
     }
     if normalize || master_dir.is_some() {
         let mut taken: Vec<String> = Vec::new();
+        let mut names = Names::default();
         let mut assigned: Vec<(String, String)> = Vec::new();
         let masters: Vec<_> = font.masters.iter().cloned().collect();
         let mut named: Vec<Option<String>> = Vec::with_capacity(masters.len());
@@ -75,14 +139,14 @@ pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Resu
                     continue;
                 }
                 (None, Some(o)) if !normalize => {
-                    let base = base_name(o).to_string();
+                    let base = names.free(base_name(o).to_string());
                     match master_dir {
                         Some(dir) => format!("{dir}/{base}"),
                         None => o.clone(),
                     }
                 }
                 (None, _) => {
-                    let base = glyphcraft_io_ufo::designspace::ufo_file_name(font, m, &taken);
+                    let base = names.free(glyphcraft_io_ufo::designspace::ufo_file_name(font, m, &taken));
                     match master_dir {
                         Some(dir) => format!("{dir}/{base}"),
                         None => base,
@@ -95,6 +159,7 @@ pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Resu
             }
             named.push(Some(new));
         }
+        move_files(font, &assigned);
         let list = Arc::make_mut(&mut font.masters);
         for (m, new) in list.iter_mut().zip(named) {
             if let Some(new) = new {
@@ -103,11 +168,11 @@ pub(super) fn apply(p: &Params<'_>, font: &mut Font, format: SaveFormat) -> Resu
         }
     }
     if let Some(dir) = instance_dir {
-        let family = font.family_name.replace(' ', "");
+        let family = font.family_name.clone();
+        let mut names = Names::default();
         let list = Arc::make_mut(&mut font.instances);
         for inst in list.iter_mut() {
-            let named = inst.params.get(UFO_FILENAME).and_then(Value::as_str).map(base_name).map(str::to_string);
-            let base = named.unwrap_or_else(|| format!("{family}-{}.ufo", inst.name.replace(' ', "")));
+            let base = names.free(instance_file(inst, &family));
             inst.params.set(UFO_FILENAME, Value::String(format!("{dir}/{base}").into()));
         }
     }

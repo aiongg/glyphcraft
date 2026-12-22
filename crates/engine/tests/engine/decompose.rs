@@ -424,3 +424,33 @@ fn nested_components_that_draw_nothing_still_count_and_are_refused_quickly() {
     assert!(e.contains("visits more than"), "{e}");
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
+
+/// Fitting a corner adds nodes to its path: a stem hint on nodes after it stays on them.
+#[test]
+fn decompose_corner_keeps_stem_hints_on_their_nodes() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    let mut s = corner_session();
+    let node = |n| Edge::Node(NodeRef::new(0, n));
+    s.edit("stem", |f| {
+        let mut g = f.glyph_mut("L")?;
+        // The corner sits on node 1 of the triangle.
+        set_ps_hints(g.layer_mut("m01").unwrap(), &[PsHint::stem(true, node(2), node(0))]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "cornerComponent.decompose", json!({"glyph": "L"}));
+    let l = layer(s.font().unwrap(), "L", "m01");
+    let ps: Vec<PsHint> = ps_hints(l).unwrap().into_iter().map(|(_, h)| h).collect();
+    assert_eq!(ps.len(), 1, "{ps:?}");
+    assert_ne!(ps[0].origin, node(2), "nodes were added before it");
+    assert_eq!(ps[0].edges(l).unwrap(), (100.0, 300.0), "{ps:?}");
+    assert!(matches!((ps[0].origin, ps[0].other), (Edge::Node(_), Some(Edge::Node(_)))), "{ps:?}");
+}
+
+#[test]
+fn decompose_glyph_refuses_the_background() {
+    let mut s = composites();
+    let before = s.doc().unwrap().font.clone();
+    assert!(s.execute("glyph.decomposeGlyph", &json!({"glyph": "Aacute.alt", "side": "background"})).is_err());
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}

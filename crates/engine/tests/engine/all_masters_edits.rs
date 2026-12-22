@@ -160,3 +160,23 @@ fn match_layers_puts_a_corner_on_every_compatible_master() {
     assert_eq!(hints("m02"), hints(&first), "the same corner on the same node");
     assert!(hints("m03").is_empty());
 }
+
+/// Extra nodes stay on the edited layer, so a call with nothing else reports no matched layer.
+#[test]
+fn match_layers_reports_no_layer_for_a_corner_on_an_extra_node() {
+    let mut s = session();
+    run(&mut s, "glyph.newGlyph", json!({"name": "_corner.one"}));
+    s.edit("bar", |f| {
+        let mut g = f.glyph_mut("A")?;
+        for l in &mut g.layers {
+            l.shapes.push(Shape::Path(Path::rect(0.0, 300.0, 600.0, 400.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "cornerComponent.add", json!({"glyph": "A", "extraNodes": [[100, 300]], "corner": "_corner.one", "matchLayers": true}));
+    assert_eq!(r["added"], 1, "{r}");
+    assert!(r["matched"].as_array().is_none_or(Vec::is_empty), "{r}");
+    let g = s.font().unwrap().glyph("A").unwrap();
+    assert_eq!(g.layers.iter().map(|l| l.info.hints.len()).collect::<Vec<_>>(), [1, 0]);
+}

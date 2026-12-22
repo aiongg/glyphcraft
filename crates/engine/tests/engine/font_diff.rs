@@ -69,6 +69,13 @@ fn font_diff_reports_tables_by_presence_bytes_and_text() {
     assert!(std::fs::read_to_string(texts.join("A.glyf.txt")).unwrap().contains("x=\"500\""));
     assert!(std::fs::read_to_string(texts.join("B.glyf.txt")).unwrap().contains("x=\"600\""));
 
+    // A text that cannot be written leaves the others in the folder as they were.
+    std::fs::write(texts.join("A.glyf.txt"), "earlier").unwrap();
+    std::fs::remove_file(texts.join("B.glyf.txt")).unwrap();
+    std::fs::create_dir(texts.join("B.glyf.txt")).unwrap();
+    assert!(s.execute("font.diff", &json!({"a": narrow, "b": wide, "tables": ["glyf"], "outputDir": texts})).is_err());
+    assert_eq!(std::fs::read_to_string(texts.join("A.glyf.txt")).unwrap(), "earlier");
+
     // Refusals write nothing.
     let refused = dir.join("refused");
     for bad in [

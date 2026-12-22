@@ -688,3 +688,29 @@ fn composite_recovery_on_inter() {
     }
     let _ = std::fs::remove_dir_all(&out);
 }
+
+/// A corner component draws more than its path's nodes: neither a base with one nor a path with one
+/// is another glyph's outline.
+#[test]
+fn paths_with_corner_components_are_not_replaced_and_are_no_bases() {
+    use glyphcraft_engine::model::corner::CornerHint;
+    let attach = |glyph: &'static str| {
+        let mut s = flattened();
+        s.edit("corner", |f| {
+            f.glyph_mut(glyph)?.layers[0].info.hints = vec![CornerHint::new("_corner.x", 0, 0).to_hint()];
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let mut s = attach("acutecomb");
+    let r = run(&mut s, "font.detectComposites", json!({"glyphs": ["Aacute"]}));
+    assert_eq!(r["components"], json!(1), "only the A: {r}");
+    assert!(s.execute("path.detectComponent", &json!({"glyph": "B", "shapes": [0]})).is_err());
+
+    let mut s = attach("B");
+    let e = s.execute("path.detectComponent", &json!({"glyph": "B", "shapes": [0]})).unwrap_err().to_string();
+    assert!(e.contains("attachments"), "{e}");
+    let r = run(&mut s, "font.detectComposites", json!({"glyphs": ["B"]}));
+    assert_eq!(r["glyphs"], json!([]), "{r}");
+}
