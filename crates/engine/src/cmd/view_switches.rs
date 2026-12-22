@@ -379,6 +379,8 @@ fn display_options(s: &mut Session, v: &Value) -> Result<Value> {
     let tools = s.tool_state();
     out.insert("instructor".into(), tools.instructor.to_json(s.active().map(|d| d.id)));
     out.insert("hoiAxis".into(), json!(tools.hoi_axis));
+    out.insert("infoBox".into(), tools.palette.info_box_json());
+    out.insert("fitCurveRange".into(), json!(super::fit_curve::session_range(s)));
     out.insert("guideOpacity".into(), Value::Object(s.settings().guide_opacities()));
     Ok(Value::Object(out))
 }

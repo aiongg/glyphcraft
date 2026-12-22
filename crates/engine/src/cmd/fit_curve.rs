@@ -31,6 +31,15 @@ pub fn specs() -> Vec<CommandSpec> {
     const TARGETS: &[K] = &[K::Layer, K::Points, K::Segments];
     vec![
         cmd!(
+            "fitCurve.setRange",
+            "Set Fit Curve Range",
+            [],
+            None,
+            "{min?: percent, max?: percent} the Fit Curve range fields, each held to 1..100; step 1 applies min, step 8 max. In a font with the parameter `Fit Curve Panel Settings` it is written there, as one undo step → {min, max}",
+            has_doc,
+            set_range
+        ),
+        cmd!(
             "fitCurve.applyStep",
             "Fit Curve",
             [],
@@ -198,6 +207,44 @@ fn range(p: &Params, font: &Font) -> Result<(f64, f64)> {
     let min = p.opt_f64("min")?.map_or(dmin, percent_value);
     let max = p.opt_f64("max")?.map_or(dmax, percent_value);
     Ok(if min <= max { (min, max) } else { (max, min) })
+}
+
+/// The range the Fit Curve fields show for the active document: the font parameter's, else the one set in the
+/// session, else the default; none without a document.
+pub(super) fn session_range(s: &Session) -> Option<[f64; 2]> {
+    let doc = s.active()?;
+    if let Some((min, max)) = font_range(&doc.font) {
+        return Some([min, max]);
+    }
+    let set = s.tool_state().palette.fit_curve_range.filter(|(of, _)| *of == doc.id).map(|(_, range)| range);
+    Some(set.unwrap_or([DEFAULT_RANGE.0, DEFAULT_RANGE.1]))
+}
+
+fn set_range(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fitCurve.setRange", v)?;
+    let (min, max) = (p.opt_f64("min")?, p.opt_f64("max")?);
+    if min.is_none() && max.is_none() {
+        return Err(p.bad("give `min`, `max` or both"));
+    }
+    if [min, max].iter().flatten().any(|n| !n.is_finite()) {
+        return Err(p.bad("`min` and `max` must be numbers"));
+    }
+    let [old_min, old_max] = session_range(s).ok_or_else(|| p.bad("no document open"))?;
+    let hold = |n: f64| n.clamp(1.0, 100.0);
+    let (min, max) = (hold(min.unwrap_or(old_min)), hold(max.unwrap_or(old_max)));
+    let doc = s.active().ok_or_else(|| p.bad("no document open"))?;
+    let (id, stored) = (doc.id, doc.font.info.params.get(RANGE_PARAMETER).is_some());
+    if stored {
+        s.edit("Set Fit Curve Range", |font| {
+            let text = format!("{min}, {max}");
+            std::sync::Arc::make_mut(&mut font.info).params.set(RANGE_PARAMETER, glyphcraft_model::plist::Value::String(text.into()));
+            Ok(())
+        })?;
+        s.tool_state.palette.fit_curve_range = None;
+    } else {
+        s.tool_state.palette.fit_curve_range = Some((id, [min, max]));
+    }
+    Ok(json!({"min": min, "max": max}))
 }
 
 /// The range the font's `Fit Curve Panel Settings` parameter sets, held to 1..100 and ordered;

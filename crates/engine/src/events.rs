@@ -233,6 +233,15 @@ impl EventLog {
         if before.tools.hoi_axis != self.marks.tools.hoi_axis {
             self.push("session", json!({"area": "view", "hoiAxis": self.marks.tools.hoi_axis}));
         }
+        let (old, new) = (&before.tools.palette, &self.marks.tools.palette);
+        let info_box = (old.info_box_json() != new.info_box_json()).then(|| new.info_box_json());
+        let transformations = (old.transform != new.transform).then(|| new.transform.to_json());
+        if let Some(info_box) = info_box {
+            self.push("session", json!({"area": "view", "infoBox": info_box}));
+        }
+        if let Some(transformations) = transformations {
+            self.push("session", json!({"area": "view", "transformations": transformations}));
+        }
     }
 
     /// Takes `docs` and the active one (a position in `docs`) as seen without recording anything.
