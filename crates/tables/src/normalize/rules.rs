@@ -4,7 +4,7 @@
 //! Ported from fontc's `otl-normalizer` (MIT OR Apache-2.0).
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 
 use read_fonts::tables::layout::{FeatureList, LookupFlag, ScriptList};
@@ -163,7 +163,7 @@ impl GlyphSet {
     }
 
     /// Removes `glyphs`; the set can end up empty, which the caller handles.
-    pub(super) fn remove_glyphs(&mut self, glyphs: &[GlyphId16]) {
+    pub(super) fn remove_glyphs(&mut self, glyphs: &HashSet<GlyphId16>) {
         match self {
             GlyphSet::Multiple(set) => set.retain(|gid| !glyphs.contains(gid)),
             GlyphSet::Single(gid) if glyphs.contains(gid) => *self = GlyphSet::Multiple(BTreeSet::new()),

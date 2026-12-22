@@ -27,6 +27,9 @@ pub const MAX_RULES: usize = 2_000_000;
 /// Most (feature, lookup) references one font's features may make.
 pub const MAX_FEATURE_LOOKUPS: usize = 1_000_000;
 
+/// Most glyph names those rules may hold together: many rules can point at one long sequence.
+pub const MAX_RULE_GLYPHS: usize = 10_000_000;
+
 /// Rules per glyph name; each rule is one line of text.
 pub type Rules = BTreeMap<String, BTreeSet<String>>;
 
@@ -127,6 +130,12 @@ pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> R
     // per feature tag.
     let mut seen: BTreeSet<([u8; 4], u16)> = BTreeSet::new();
     let mut steps = 0usize;
+    let mut left = MAX_RULE_GLYPHS;
+    // Charges the glyphs of one rule, or 1 for a subtable, before its names are copied.
+    let mut charge = |glyphs: usize| -> Result<()> {
+        left = left.checked_sub(glyphs).ok_or(TablesError::TooLarge { what: "the glyphs of a font's substitution rules", limit: MAX_RULE_GLYPHS })?;
+        Ok(())
+    };
     for record in features.feature_records() {
         let tag = record.feature_tag().into_bytes();
         let feature = record.feature(features.offset_data()).map_err(|e| bad("feature", e))?;
@@ -144,6 +153,7 @@ pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> R
             match lookup.subtables().map_err(|e| bad("lookup", e))? {
                 SubstitutionSubtables::Single(subs) => {
                     for st in subs.iter() {
+                        charge(1)?;
                         let st = st.map_err(|e| bad("subtable", e))?;
                         let pairs: Vec<(u32, u32)> = match &st {
                             SingleSubst::Format1(f) => {
@@ -156,6 +166,7 @@ pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> R
                                 coverage.iter().zip(f.substitute_glyph_ids()).map(|(g, s)| (g.to_u32(), s.get().to_u32())).collect()
                             }
                         };
+                        charge(pairs.len().saturating_mul(2))?;
                         for (from, to) in pairs {
                             visit(SubstRule { feature: feat.clone(), kind: SubstKind::Single, input: vec![name(from)], output: vec![name(to)] })?;
                         }
@@ -163,10 +174,12 @@ pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> R
                 }
                 SubstitutionSubtables::Multiple(subs) => {
                     for st in subs.iter() {
+                        charge(1)?;
                         let st = st.map_err(|e| bad("subtable", e))?;
                         let coverage = st.coverage().map_err(|e| bad("coverage", e))?;
                         for (from, seq) in coverage.iter().zip(st.sequences().iter()) {
                             let seq = seq.map_err(|e| bad("sequence", e))?;
+                            charge(1 + seq.substitute_glyph_ids().len())?;
                             let to: Vec<String> = seq.substitute_glyph_ids().iter().map(|g| name(g.get().to_u32())).collect();
                             visit(SubstRule { feature: feat.clone(), kind: SubstKind::Multiple, input: vec![name(from.to_u32())], output: to })?;
                         }
@@ -174,10 +187,12 @@ pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> R
                 }
                 SubstitutionSubtables::Alternate(subs) => {
                     for st in subs.iter() {
+                        charge(1)?;
                         let st = st.map_err(|e| bad("subtable", e))?;
                         let coverage = st.coverage().map_err(|e| bad("coverage", e))?;
                         for (from, set) in coverage.iter().zip(st.alternate_sets().iter()) {
                             let set = set.map_err(|e| bad("alternate set", e))?;
+                            charge(1 + set.alternate_glyph_ids().len())?;
                             let to: Vec<String> = set.alternate_glyph_ids().iter().map(|g| name(g.get().to_u32())).collect();
                             visit(SubstRule { feature: feat.clone(), kind: SubstKind::Alternate, input: vec![name(from.to_u32())], output: to })?;
                         }
@@ -185,12 +200,15 @@ pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> R
                 }
                 SubstitutionSubtables::Ligature(subs) => {
                     for st in subs.iter() {
+                        charge(1)?;
                         let st = st.map_err(|e| bad("subtable", e))?;
                         let coverage = st.coverage().map_err(|e| bad("coverage", e))?;
                         for (first, set) in coverage.iter().zip(st.ligature_sets().iter()) {
+                            charge(1)?;
                             let set = set.map_err(|e| bad("ligature set", e))?;
                             for lig in set.ligatures().iter() {
                                 let lig = lig.map_err(|e| bad("ligature", e))?;
+                                charge(2 + lig.component_glyph_ids().len())?;
                                 let mut parts = vec![name(first.to_u32())];
                                 parts.extend(lig.component_glyph_ids().iter().map(|g| name(g.get().to_u32())));
                                 visit(SubstRule {
@@ -263,5 +281,27 @@ mod tests {
         assert_eq!(a, ["kern: A -80 V", "mark: A @(x: 300, y: 700) |  @(x: 100, y: 500) acutecomb"]);
         assert_eq!(rules["T"].len(), 1);
         assert!(!rules.contains_key("#"));
+    }
+
+    #[test]
+    fn rules_that_share_one_long_sequence_are_refused() {
+        use write_fonts::tables::gsub::{Gsub, MultipleSubstFormat1, Sequence, SubstitutionLookup};
+        use write_fonts::tables::layout::{
+            CoverageTable, Feature, FeatureList, FeatureRecord, LangSys, Lookup, LookupFlag, LookupList, Script, ScriptList, ScriptRecord,
+        };
+        use write_fonts::types::{GlyphId16, Tag as WTag};
+
+        // 3,000 glyphs each become the same 5,000 glyphs: 15 million names from 20 KB.
+        let coverage = CoverageTable::format_1((1..=3_000).map(GlyphId16::new).collect());
+        let long = Sequence::new(vec![GlyphId16::new(1); 5_000]);
+        let multiple = MultipleSubstFormat1::new(coverage, vec![long; 3_000]);
+        let lookups = LookupList::new(vec![SubstitutionLookup::Multiple(Lookup::new(LookupFlag::empty(), vec![multiple]))]);
+        let features = FeatureList::new(vec![FeatureRecord::new(WTag::new(b"ccmp"), Feature::new(None, vec![0]))]);
+        let scripts = ScriptList::new(vec![ScriptRecord::new(WTag::new(b"DFLT"), Script::new(Some(LangSys::new(vec![0])), vec![]))]);
+        let mut font = SfntFont::new(crate::sfnt::Flavour::TrueType);
+        font.insert(*b"maxp", write_fonts::dump_table(&write_fonts::tables::maxp::Maxp::new(3_001)).unwrap());
+        font.insert(*b"GSUB", write_fonts::dump_table(&Gsub::new(scripts, features, lookups)).unwrap());
+        let result = layout_rules(&font, true, false);
+        assert!(matches!(result, Err(TablesError::TooLarge { limit: MAX_RULE_GLYPHS, .. })), "{:?}", result.map(|r| r.skipped));
     }
 }

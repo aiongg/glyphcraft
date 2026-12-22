@@ -54,6 +54,14 @@ impl ResolvedValue {
         resolve(default, device, resolver, budget)
     }
 
+    /// How many values at master locations this holds.
+    pub(super) fn master_values(&self) -> usize {
+        match &self.device_or_deltas {
+            Some(DeviceOrDeltas::Deltas(values)) => values.len(),
+            _ => 0,
+        }
+    }
+
     pub(super) fn is_zero(&self) -> bool {
         self.default == 0 && self.device_or_deltas.is_none()
     }
