@@ -228,7 +228,8 @@ pub fn origin_without_parameter(font: &Font) -> Option<&Master> {
 }
 
 /// fontTools' `piecewiseLinearMap`: `v` through the `(input, output)` points, interpolated
-/// between them and shifted by the nearest end's offset outside them.
+/// between them and shifted by the nearest end's offset outside them. So the result rises with `v`
+/// beyond the points even where the points fall.
 pub fn piecewise_linear_map(v: f64, pairs: &[(f64, f64)]) -> f64 {
     if let Some((_, out)) = pairs.iter().find(|(k, _)| *k == v) {
         return *out;
@@ -747,6 +748,8 @@ mod tests {
         assert_eq!(piecewise_linear_map(50.0, &m), -40.0);
         assert_eq!(piecewise_linear_map(250.0, &m), 80.0);
         assert_eq!(piecewise_linear_map(7.0, &[]), 7.0);
+        let falls = [(300.0, 100.0), (700.0, 50.0)];
+        assert_eq!([200.0, 500.0, 800.0].map(|v| piecewise_linear_map(v, &falls)), [0.0, 75.0, 150.0]);
     }
 
     #[test]

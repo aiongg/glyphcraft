@@ -17,7 +17,9 @@
 //!   the masters' Axis Location parameters, else identity (`glyphcraft_model::axes::mapping`
 //!   derives it as the oracles do); with both present the oracles' precedence applies. A
 //!   variable font setting's own Axis Mappings replaces the font's for that setting. A map that
-//!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]).
+//!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]);
+//!   one that falls throughout is used, with a warning: beyond its ends internal values rise
+//!   again with the external ones, as in fontTools (`glyphcraft_model::axes::piecewise_linear_map`).
 //! - The origin is the first master unless the Variable Font Origin parameter (or its older name)
 //!   names another (`docs/plans/M9.md` § 7 question 3, decided: the handbook's rule). The
 //!   difference from the oracles is recorded in `docs/spec/40-compile.md` § 4a.
@@ -95,6 +97,18 @@ impl AxisInfo {
     /// fall as its external ones rise, `internal.minimum` is the highest.
     pub fn internal_span(&self) -> (f64, f64) {
         (self.internal.minimum.min(self.internal.maximum), self.internal.minimum.max(self.internal.maximum))
+    }
+
+    /// What [`Designspace::warnings`] says when the axis's map falls; `None` when it rises or is
+    /// flat.
+    pub(crate) fn falling_map_warning(&self) -> Option<String> {
+        let (first, last) = (self.map.pairs().first()?, self.map.pairs().last()?);
+        (last.1 < first.1).then(|| {
+            format!(
+                "the mapping of axis {} falls from {} to {} as the external value rises from {} to {}; beyond those ends the internal value rises with the external one",
+                self.name, first.1, last.1, first.0, last.0
+            )
+        })
     }
 
     /// +1 when internal values rise with external ones, −1 when they fall.
@@ -340,7 +354,8 @@ impl Designspace {
     }
 
     /// What building the designspace ignored: a mapping that neither rises nor falls, a virtual
-    /// master that cannot be read, a disabled master name that is not a master. For the export report.
+    /// master that cannot be read, a disabled master name that is not a master; and each mapping
+    /// that falls throughout, which is used. For the export report.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
@@ -553,6 +568,7 @@ fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Design
         let designs: Vec<f64> =
             masters.iter().map(|m| &m.location).chain(virtual_masters.iter().map(|v| &v.location)).filter_map(|l| l.0.get(i).copied()).collect();
         let info = axis_info(font, i, &tag, default_at(i), &designs, &mut warnings)?;
+        warnings.extend(info.falling_map_warning());
         axis_infos.push(info);
     }
     Ok(Designspace { axes: axis_infos, masters, virtual_masters, origin, setting: None, pinned: Vec::new(), narrowed: Vec::new(), warnings })
@@ -923,6 +939,19 @@ pub(crate) mod tests {
         assert_eq!(ds.classify(&Location(vec![60.0])), Placement::Inside);
         assert_eq!(ds.classify(&Location(vec![40.0])), Placement::Outside);
         assert_eq!(ds.avar_map(0), None);
+        // Beyond the ends the internal value rises with the external one, which the warning says.
+        let map = &ds.axes()[0].map;
+        assert_eq!([200.0, 300.0, 700.0, 800.0].map(|user| map.to_design(user)), [0.0, 100.0, 50.0, 150.0]);
+        let [warning] = ds.warnings() else { panic!("{:?}", ds.warnings()) };
+        assert!(warning.contains("Weight falls from 100 to 50") && warning.contains("from 300 to 700"), "{warning}");
+
+        // The same points rising, and an axis every master sits at one value of, warn of nothing.
+        for at in [[50.0, 100.0], [100.0, 100.0]] {
+            let mut f = font(&[("Weight", "wght")], &[("Light", &at[..1]), ("Bold", &at[1..])]);
+            let (low, high) = if at[0] < at[1] { (50.0, 100.0) } else { (100.0, 50.0) };
+            edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", &[(300.0, low), (700.0, high)]).unwrap());
+            assert!(Designspace::new(&f).unwrap().warnings().is_empty(), "{at:?}");
+        }
     }
 
     #[test]
