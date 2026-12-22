@@ -31,7 +31,7 @@
 //! value for it; the others stay user data, written as they are. A font-wide key in a master
 //! other than the default one is not user data while it says what the font says.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME};
@@ -355,10 +355,10 @@ pub(crate) struct Ctx<'a> {
     pub designspace: bool,
     /// The UFO was not read from disk: written for a document from elsewhere.
     pub new: bool,
-    /// This master's `lib.plist` as read (empty for a new UFO).
-    pub kept: &'a Dict,
-    /// The default master's `lib.plist` as read.
-    pub default_kept: &'a Dict,
+    /// This master's `lib.plist` as read, by key (empty for a new UFO).
+    pub kept: &'a HashMap<&'a str, &'a Value>,
+    /// The default master's `lib.plist` as read, by key.
+    pub default_kept: &'a HashMap<&'a str, &'a Value>,
     /// This master's `fontinfo.plist` as read.
     pub info: &'a Dict,
 }
@@ -390,7 +390,7 @@ impl Ctx<'_> {
     /// A key of this master: its value, else the default where glyphsLib writes it (`always`) or
     /// the file had the key.
     fn key(&self, out: &mut Entries, key: &str, value: Option<Value>, default: Option<Value>, always: bool, what: &str) {
-        let has = self.kept.get(key).is_some();
+        let has = self.kept.contains_key(key);
         if let Some(v) = value.or_else(|| default.filter(|_| has || always && self.writes_defaults())) {
             out.put(key, v, what);
         }
@@ -399,7 +399,7 @@ impl Ctx<'_> {
     /// A key of the font, in every master's UFO. A master other than the default one whose file
     /// lacked a key the default master's had keeps lacking it.
     fn font_key(&self, out: &mut Entries, key: &str, value: Option<Value>, default: Option<Value>, always: bool, what: &str) {
-        if !self.new && !self.is_default && self.kept.get(key).is_none() && self.default_kept.get(key).is_some() {
+        if !self.new && !self.is_default && !self.kept.contains_key(key) && self.default_kept.contains_key(key) {
             return;
         }
         self.key(out, key, value, default, always, what);
@@ -495,7 +495,7 @@ pub(crate) fn entries(c: &Ctx<'_>) -> Entries {
     // master parameters.
     if crate::ttkeys::writes_font_key(m, c.kept, MASTER_PARAM) {
         c.params(&mut out, &crate::ttkeys::without_folded(&m.params), false);
-        if let Some(v) = crate::ttkeys::font_to_ufo(m, c.kept.get(crate::ttkeys::INSTRUCTIONS)) {
+        if let Some(v) = crate::ttkeys::font_to_ufo(m, c.kept.get(crate::ttkeys::INSTRUCTIONS).copied()) {
             out.map.insert(crate::ttkeys::INSTRUCTIONS.to_string(), v);
         }
     } else {
@@ -525,7 +525,8 @@ pub(crate) fn read(font: &mut Font, designspace: bool, default_id: &str) {
         let mut f = font.clone();
         let typed = apply(&mut f, designspace, default_id, &excluded);
         let written = written_by_master(&f, designspace, default_id);
-        let said = |at: &At| -> Option<&Value> { f.masters.iter().find(|m| m.id == at.0).and_then(|m| m.user_data.get(&at.1)) };
+        let user: HashMap<&str, HashMap<&str, &Value>> = f.masters.iter().map(|m| (m.id.as_str(), m.user_data.0.lookup())).collect();
+        let said = |at: &At| -> Option<&Value> { user.get(at.0.as_str())?.get(at.1.as_str()).copied() };
         let bad: Vec<At> = typed
             .into_iter()
             .filter(|at| match (written.get(&at.0).and_then(|w| w.get(&at.1)), said(at)) {
@@ -571,6 +572,7 @@ fn written_by_master(f: &Font, designspace: bool, default_id: &str) -> BTreeMap<
     let lib_of = |m: &Master| m.extra.get(Family::Ufo, "lib.plist").and_then(Value::as_dict).cloned().unwrap_or_default();
     let info_of = |m: &Master| m.extra.get(Family::Ufo, "fontinfo.plist").and_then(Value::as_dict).cloned().unwrap_or_default();
     let default_kept = f.masters.iter().find(|m| m.id == default_id).map(lib_of).unwrap_or_default();
+    let default_kept = default_kept.lookup();
     let mut out = BTreeMap::new();
     for m in f.masters.iter() {
         if m.extra.get(Family::Ufo, "lib.plist").is_none() {
@@ -585,7 +587,7 @@ fn written_by_master(f: &Font, designspace: bool, default_id: &str) -> BTreeMap<
             is_default: m.id == default_id,
             designspace,
             new: false,
-            kept: &kept,
+            kept: &kept.lookup(),
             default_kept: &default_kept,
             info: &info,
         };
@@ -783,7 +785,8 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
         }
         let empty = Dict::new();
         let info = m.extra.get(Family::Ufo, "fontinfo.plist").and_then(Value::as_dict).unwrap_or(&empty);
-        let ctx = Ctx { font, master: m, index, is_default: m.id == default_id, designspace, new: true, kept: &empty, default_kept: &empty, info };
+        let none = HashMap::new();
+        let ctx = Ctx { font, master: m, index, is_default: m.id == default_id, designspace, new: true, kept: &none, default_kept: &none, info };
         // Colours a colour layer list adds to the palettes come back as part of them, so that a
         // palette parameter comes back from them alone.
         let palettes = |l: &str| l.starts_with("parameter `Color Palettes`") && crate::colorkeys::writes_list(font, m);
@@ -797,7 +800,7 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
         if m.user_data.0.entries.iter().any(|(k, _)| typable(k.as_str())) {
             let default_kept = font.masters.iter().find(|m| m.id == default_id).map(lib_of).unwrap_or_default();
             let kept = lib_of(m);
-            let ctx = Ctx { new: false, kept: &kept, default_kept: &default_kept, ..ctx };
+            let ctx = Ctx { new: false, kept: &kept.lookup(), default_kept: &default_kept.lookup(), ..ctx };
             let record = m.extra.get(Family::Ufo, glyphkeys::READ_AS).and_then(Value::as_dict);
             conflicts.count(&entries(&ctx).map, Some(&kept), &m.user_data, record);
         }

@@ -66,7 +66,7 @@ use glyphcraft_model::{
     Color, ColorStop, Component, ComponentInfo, Extend, Family, Font, Glyph, Gradient, GradientKind, Layer, MAX_COORDINATE, MAX_GRADIENT_STOPS,
     Master, PaletteEntry, Shape, ShapeAttrs, Transform, add_range_stops, drop_range_stops,
 };
-use glyphcraft_plist::{Dict, Num, Number, Value};
+use glyphcraft_plist::{Dict, Num, Number, Str, Value};
 
 use crate::glyphkeys::{array, coordinate, dict, int, number, string, synthetic_id};
 
@@ -259,14 +259,17 @@ pub(crate) fn value(font: &Font, master: &Master, base: usize) -> Option<(Value,
         Some(_) => return None,
     };
     let mut added = Vec::new();
-    let mut any = false;
+    let mut of_glyphs: Vec<(Str, Value)> = Vec::new();
     for g in font.glyphs.iter() {
         if let Some(v) = glyph_value(font, g, &master.id, base, &mut added) {
-            d.insert(g.name.as_str(), v);
-            any = true;
+            of_glyphs.push((Str::from(g.name.as_str()), v));
         }
     }
-    any.then_some((Value::Dict(d), added))
+    if of_glyphs.is_empty() {
+        return None;
+    }
+    d.extend(of_glyphs);
+    Some((Value::Dict(d), added))
 }
 
 /// The length of the first palette of a `colorPalettes` value; 0 without one.
@@ -299,7 +302,10 @@ fn close_at(a: &Value, b: &Value, depth: usize) -> bool {
     }
     match (a, b) {
         (Value::Dict(x), Value::Dict(y)) => {
-            x.entries.len() == y.entries.len() && x.entries.iter().all(|(k, v)| y.get(k.as_str()).is_some_and(|w| close_at(v, w, depth + 1)))
+            // A paint has a few keys, the list one for each glyph.
+            let many = (y.entries.len() > 16).then(|| y.lookup());
+            let find = |k: &str| many.as_ref().map_or_else(|| y.get(k), |m| m.get(k).copied());
+            x.entries.len() == y.entries.len() && x.entries.iter().all(|(k, v)| find(k.as_str()).is_some_and(|w| close_at(v, w, depth + 1)))
         }
         (Value::Array(x), Value::Array(y)) => x.items.len() == y.items.len() && x.items.iter().zip(&y.items).all(|(v, w)| close_at(v, w, depth + 1)),
         (Value::Number(x), Value::Number(y)) => {
@@ -398,14 +404,13 @@ pub(crate) fn gradients(font: &Font, master: &Master) -> Option<Value> {
         Some(Value::Dict(d)) => d,
         _ => Dict::new(),
     };
-    let mut any = false;
-    for g in font.glyphs.iter() {
-        if let Some(v) = glyph_gradients(font, g, &master.id) {
-            d.insert(g.name.as_str(), v);
-            any = true;
-        }
+    let of_glyphs: Vec<(Str, Value)> =
+        font.glyphs.iter().filter_map(|g| Some((Str::from(g.name.as_str()), glyph_gradients(font, g, &master.id)?))).collect();
+    if of_glyphs.is_empty() {
+        return None;
     }
-    any.then_some(Value::Dict(d))
+    d.extend(of_glyphs);
+    Some(Value::Dict(d))
 }
 
 /// Gives the gradients of the layers just read from the lists the geometry [`GRADIENTS`] keeps.

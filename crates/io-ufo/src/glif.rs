@@ -73,7 +73,7 @@ use glyphcraft_model::{
     Rare, RawShape, Shape, Transform, UserData, guide_follow,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode};
-use glyphcraft_plist::{Array, Dict, Layout, Number, Value, xmlplist};
+use glyphcraft_plist::{Array, Dict, Layout, Number, Str, Value, xmlplist};
 
 use crate::{Result, UfoError, bad, valid};
 
@@ -715,6 +715,7 @@ fn read_image(el: &Element, style: &Style, checks: &mut Checks) -> Option<Image>
 /// of [`TYPED_LIB`] are left to their fields. `record` says what the model gave for the keys that
 /// stayed user data when the lib was read ([`crate::glyphkeys::READ_AS`]).
 fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Value>, record: Option<&Dict>) {
+    let (as_read, user_data, record) = (lib.lookup(), user.0.lookup(), record.map(Dict::lookup));
     // The keys whose model data was edited since.
     let edited: HashSet<&str> = user
         .0
@@ -722,31 +723,19 @@ fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Valu
         .iter()
         .filter_map(|(k, u)| {
             let k = k.as_str();
-            keys.get(k).filter(|now| crate::glyphkeys::edited(k, lib.get(k), u, record, now)).map(|_| k)
+            keys.get(k).filter(|now| crate::glyphkeys::edited(k, as_read.get(k).copied(), u, record.as_ref(), now)).map(|_| k)
         })
         .collect();
     let folded = |k: &str| k == crate::pskeys::RECORD_KEY || crate::ttkeys::folded_glyph_key(k, keys);
-    let stale: Vec<String> = lib
-        .entries
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .filter(|k| !TYPED_LIB.contains(k) && (user.get(k).is_none() || folded(k)) && !keys.contains_key(*k))
-        .map(str::to_string)
-        .collect();
-    for k in stale {
-        crate::ufo::patch(lib, &k, None);
-    }
-    for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()) && !folded(k.as_str())) {
-        if !edited.contains(k.as_str()) {
-            crate::ufo::patch(lib, k.as_str(), Some(v.without_spellings()));
-        }
-    }
+    lib.retain(|k, _| TYPED_LIB.contains(&k) || user_data.contains_key(k) && !folded(k) || keys.contains_key(k));
+    let from_user = user.0.entries.iter().map(|(k, v)| (k.as_str(), v)).filter(|(k, _)| !TYPED_LIB.contains(k) && !folded(k) && !edited.contains(k));
+    crate::ufo::patch_all(lib, from_user.map(|(k, v)| (k.to_string(), Some(v.without_spellings()))));
     // glyphsLib's keys, where the user data does not say otherwise.
-    for (k, v) in keys {
-        if user.get(k).is_none() || edited.contains(k.as_str()) || crate::shapekeys::MERGED.contains(&k.as_str()) {
-            crate::ufo::patch(lib, k, Some(v.clone()));
-        }
-    }
+    let from_model = keys.iter().filter(|(k, _)| {
+        let k = k.as_str();
+        !user_data.contains_key(k) || edited.contains(k) || crate::shapekeys::MERGED.contains(&k)
+    });
+    crate::ufo::patch_all(lib, from_model.map(|(k, v)| (k.clone(), Some(v.clone()))));
 }
 
 fn unicode_el(u: u32) -> Element {
@@ -984,10 +973,8 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
                             if d.get(MARK_COLOR).is_some_and(|c| c.as_str().and_then(mark_color).is_none()) {
                                 checks.problems.insert(Problem::Color);
                             }
-                            let mut user = Dict::new();
-                            for (k, v) in d.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str())) {
-                                user.insert(k.as_str(), v.without_spellings());
-                            }
+                            let untyped = d.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()));
+                            let user: Dict = untyped.map(|(k, v)| (Str::from(k.as_str()), v.without_spellings())).collect();
                             if !user.is_empty() {
                                 layer.info.user_data = UserData(user);
                             }

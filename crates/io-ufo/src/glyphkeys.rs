@@ -110,11 +110,7 @@ pub(crate) fn array(items: Vec<Value>) -> Value {
 
 /// A dictionary of these entries, sorted by key as fontTools writes it.
 pub(crate) fn dict(entries: Vec<(&str, Value)>) -> Value {
-    let mut d = Dict::new();
-    for (k, v) in entries {
-        d.insert(k, v);
-    }
-    sorted_keys(Value::Dict(d))
+    sorted_keys(Value::Dict(entries.into_iter().map(|(k, v)| (Str::from(k), v)).collect()))
 }
 
 /// A finite number within the model's coordinate limit.
@@ -631,9 +627,9 @@ pub(crate) fn default_layer_name(m: &Master) -> String {
 
 /// Whether the master's user data key `key` goes to a UFO layer's lib rather than to
 /// `lib.plist`: a layer lib of a layer the UFO has (`names`), not read from `lib.plist`.
-pub(crate) fn in_layer_lib(key: &str, names: &[String], kept_lib: &Dict) -> bool {
+pub(crate) fn in_layer_lib(key: &str, names: &[String], kept_lib: &HashMap<&str, &Value>) -> bool {
     let Some(name) = key.strip_prefix(LAYER_LIB) else { return false };
-    kept_lib.get(key).is_none() && (name == DEFAULT_LAYER || names.iter().any(|n| n == name))
+    !kept_lib.contains_key(key) && (name == DEFAULT_LAYER || names.iter().any(|n| n == name))
 }
 
 /// One UFO layer of a master's UFO, as [`layerinfo`] needs it.
@@ -792,17 +788,11 @@ pub(crate) fn layerinfo(
             want.insert(k.as_str().to_string(), v.without_spellings());
         }
     }
-    let stale: Vec<String> =
-        lib.entries.iter().map(|(k, _)| k.as_str()).filter(|k| !reserved(k) && typed_user && !want.contains_key(*k)).map(str::to_string).collect();
-    for k in stale {
-        crate::ufo::patch(&mut lib, &k, None);
-    }
+    lib.retain(|k, _| reserved(k) || !typed_user || want.contains_key(k));
     if lib.is_empty() {
         lib.entries.extend(want.into_iter().map(|(k, v)| (k.into(), v)));
     } else {
-        for (k, v) in want {
-            crate::ufo::patch(&mut lib, &k, Some(v));
-        }
+        crate::ufo::patch_all(&mut lib, want.into_iter().map(|(k, v)| (k, Some(v))));
     }
     if !lib.is_empty() || had_lib {
         crate::ufo::patch(&mut info, "lib", Some(Value::Dict(lib)));
@@ -928,10 +918,10 @@ fn same(a: Option<&Value>, b: Option<&Value>) -> bool {
 
 /// Whether the writer's value `now` goes into a lib although the user data has the value `user`
 /// for the same key: the user data still says what the file said (`kept`), and the model has
-/// changed since the file was read. `record` is the lib's [`READ_AS`] entry; without one, the
-/// user data did not come from this lib, or it is not known what the model held.
-pub(crate) fn edited(key: &str, kept: Option<&Value>, user: &Value, record: Option<&Dict>, now: &Value) -> bool {
-    record.is_some_and(|r| same(kept, Some(user)) && !same(r.get(key), Some(now)))
+/// changed since the file was read. `record` is the lib's [`READ_AS`] entry, by key; without one,
+/// the user data did not come from this lib, or it is not known what the model held.
+pub(crate) fn edited(key: &str, kept: Option<&Value>, user: &Value, record: Option<&HashMap<&str, &Value>>, now: &Value) -> bool {
+    record.is_some_and(|r| same(kept, Some(user)) && !same(r.get(key).copied(), Some(now)))
 }
 
 /// How many lib keys the user data and the model state differently: `hidden` are written as the
@@ -946,12 +936,16 @@ impl Conflicts {
     /// Counts the keys of `written`, what the writer gives for one lib, that `user` has too. What
     /// the model said when the file was read is no conflict.
     pub(crate) fn count(&mut self, written: &BTreeMap<String, Value>, kept: Option<&Dict>, user: &UserData, record: Option<&Dict>) {
+        if written.is_empty() || user.is_empty() {
+            return;
+        }
+        let (kept, record) = (kept.map(Dict::lookup).unwrap_or_default(), record.map(Dict::lookup));
         for (k, u) in &user.0.entries {
             let k = k.as_str();
             let Some(now) = written.get(k).filter(|now| !shapekeys::MERGED.contains(&k) && !same(Some(*now), Some(u))) else { continue };
-            if edited(k, kept.and_then(|d| d.get(k)), u, record, now) {
+            if edited(k, kept.get(k).copied(), u, record.as_ref(), now) {
                 self.replaced = self.replaced.saturating_add(1);
-            } else if !record.is_some_and(|r| same(r.get(k), Some(now))) {
+            } else if !record.as_ref().is_some_and(|r| same(r.get(k).copied(), Some(now))) {
                 self.hidden = self.hidden.saturating_add(1);
             }
         }
@@ -1285,10 +1279,8 @@ fn read_layer_infos(font: &mut Font) {
             }
             for (name, is_default) in names {
                 let lib = infos.get(&name).and_then(Value::as_dict).and_then(|d| d.get("lib")).and_then(Value::as_dict);
-                let mut user = Dict::new();
-                for (k, v) in lib.into_iter().flat_map(|d| d.entries.iter()).filter(|(k, _)| !reserved(k.as_str())) {
-                    user.insert(k.as_str(), v.without_spellings());
-                }
+                let untyped = lib.into_iter().flat_map(|d| d.entries.iter()).filter(|(k, _)| !reserved(k.as_str()));
+                let mut user: Dict = untyped.map(|(k, v)| (Str::from(k.as_str()), v.without_spellings())).collect();
                 if is_default && name != DEFAULT_LAYER {
                     user.insert(LAYER_NAME, string(&name));
                 }
@@ -1425,11 +1417,8 @@ pub(crate) fn image_lost(i: &glyphcraft_model::Image) -> bool {
 
 /// The user data dictionary of a layer without the keys `typed` says are not user data.
 pub(crate) fn untyped_user_data(lib: &Dict, typed: impl Fn(&str) -> bool) -> UserData {
-    let mut user = Dict::new();
-    for (k, v) in lib.entries.iter().filter(|(k, _)| !crate::glif::TYPED_LIB.contains(&k.as_str()) && !typed(k.as_str())) {
-        user.insert(k.as_str(), v.without_spellings());
-    }
-    UserData(user)
+    let untyped = lib.entries.iter().filter(|(k, _)| !crate::glif::TYPED_LIB.contains(&k.as_str()) && !typed(k.as_str()));
+    UserData(untyped.map(|(k, v)| (Str::from(k.as_str()), v.without_spellings())).collect())
 }
 
 #[cfg(test)]
