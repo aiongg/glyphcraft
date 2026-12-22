@@ -771,7 +771,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     }
     if shared_with_layers > 0 {
         d.warnings.push(format!(
-            "metrics, kerning or feature code may vary at {shared_with_layers} locations where only some glyphs have a layer; they keep their values at the masters"
+            "metrics, kerning or anchors may vary at {shared_with_layers} locations where only some glyphs have a layer; they keep their values at the masters"
         ));
     }
     if sfnt.avar().is_ok_and(|a| a.var_store().is_some()) {
