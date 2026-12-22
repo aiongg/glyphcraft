@@ -570,11 +570,8 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     let glyph_map = |key: &str| lib.as_ref().and_then(|d| d.get(key)).and_then(Value::as_dict).cloned();
     let (ps_names, ot_categories) = (glyph_map(POSTSCRIPT_NAMES), glyph_map(OPENTYPE_CATEGORIES));
     if let Some(lib) = &lib {
-        let mut data = Dict::new();
-        for (k, v) in lib.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str())) {
-            data.insert(k.as_str(), v.without_spellings());
-        }
-        master.user_data = UserData(data);
+        let untyped = lib.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()));
+        master.user_data = UserData(untyped.map(|(k, v)| (Str::from(k.as_str()), v.without_spellings())).collect());
     }
     if let Some(lib) = lib {
         master.extra.push(Family::Ufo, LIB, Value::Dict(lib));
@@ -1302,6 +1299,35 @@ pub(crate) fn patch(d: &mut Dict, key: &str, new: Option<Value>) {
     }
 }
 
+/// [`patch`] for each of many keys, in one pass over the dictionary and the removals first. The last
+/// change of a key counts, and `None` removes every entry of a key that repeats.
+pub(crate) fn patch_all(d: &mut Dict, changes: impl IntoIterator<Item = (String, Option<Value>)>) {
+    let mut changes: BTreeMap<String, Option<Value>> = changes.into_iter().collect();
+    if changes.is_empty() {
+        return;
+    }
+    d.retain(|k, _| !matches!(changes.get(k), Some(None)));
+    changes.retain(|_, v| v.is_some());
+    for (k, old) in &mut d.entries {
+        if let Some(Some(v)) = changes.remove(k.as_str())
+            && *old != v
+        {
+            *old = v;
+        }
+    }
+    // A new key goes before the first greater one, also where the entries are not sorted: that is
+    // the first place where the greatest key so far is greater.
+    let mut greatest = "";
+    let mut so_far: Vec<&str> = Vec::with_capacity(d.entries.len());
+    for (k, _) in &d.entries {
+        greatest = greatest.max(k.as_str());
+        so_far.push(greatest);
+    }
+    let new: Vec<(usize, Str, Value)> =
+        changes.into_iter().filter_map(|(k, v)| Some((so_far.partition_point(|g| *g <= k.as_str()), Str::from(k), v?))).collect();
+    d.insert_all(new);
+}
+
 /// The entries of a dictionary of strings by key, the first of a key that repeats.
 fn name_map(d: Option<&Dict>) -> HashMap<&str, &str> {
     let mut out = HashMap::new();
@@ -1744,61 +1770,56 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         is_default,
         designspace: target.designspace,
         new: !from_ufo,
-        kept: &lib,
-        default_kept: &default_lib,
+        kept: &lib.lookup(),
+        default_kept: &default_lib.lookup(),
         info: &read_info,
     })
     .map;
     // The master's layer libs go to the layers' `layerinfo.plist` ([`glyphkeys::layerinfo`]).
     let layer_names: Vec<String> = layers.iter().map(|(n, _)| n.clone()).collect();
     let read_lib = lib.clone();
-    let in_layer = |k: &str| glyphkeys::in_layer_lib(k, &layer_names, &read_lib);
-    let record = ufo_get(&master.extra, glyphkeys::READ_AS).and_then(Value::as_dict);
+    let (as_read, user_data) = (read_lib.lookup(), master.user_data.0.lookup());
+    let in_layer = |k: &str| glyphkeys::in_layer_lib(k, &layer_names, &as_read);
+    let record = ufo_get(&master.extra, glyphkeys::READ_AS).and_then(Value::as_dict).map(Dict::lookup);
     let edited: HashSet<String> = master
         .user_data
         .0
         .entries
         .iter()
         .map(|(k, u)| (k.as_str(), u))
-        .filter(|(k, u)| glyphs_keys.get(*k).is_some_and(|now| glyphkeys::edited(k, read_lib.get(k), u, record, now)))
+        .filter(|(k, u)| glyphs_keys.get(*k).is_some_and(|now| glyphkeys::edited(k, as_read.get(k).copied(), u, record.as_ref(), now)))
         .map(|(k, _)| k.to_string())
         .collect();
     // The font-wide colour layer list, from the listed layers and the entries the user data keeps.
     let writes_list = crate::colorkeys::writes_list(font, master);
     let gradients = if writes_list { crate::colorkeys::gradients(font, master) } else { None };
     let from_layers = |k: &str| (k == crate::colorkeys::COLOR_LAYERS && writes_list) || (k == crate::colorkeys::GRADIENTS && gradients.is_some());
-    let stale: Vec<String> = lib
+    let stale: Vec<(String, Option<Value>)> = lib
         .entries
         .iter()
         .map(|(k, _)| k.as_str())
         .filter(|k| {
             !TYPED_LIB.contains(k)
                 && *k != glyphcraft_model::VARIATION_SEQUENCES_KEY
-                && (master.user_data.get(k).is_none() || in_layer(k))
+                && (!user_data.contains_key(*k) || in_layer(k))
                 && !glyphs_keys.contains_key(*k)
                 && !from_layers(k)
         })
-        .map(str::to_string)
+        .map(|k| (k.to_string(), None))
         .collect();
-    for k in stale {
-        patch(&mut lib, &k, None);
-    }
+    patch_all(&mut lib, stale);
     patch(&mut lib, STYLE_MAP_STYLE_LIB, off_list);
-    for (k, v) in &master.user_data.0.entries {
-        if !TYPED_LIB.contains(&k.as_str())
-            && !in_layer(k.as_str())
-            && !from_layers(k.as_str())
-            && !edited.contains(k.as_str())
-            && !crate::ttkeys::folded_master_key(k.as_str(), &glyphs_keys)
-        {
-            patch(&mut lib, k.as_str(), Some(v.without_spellings()));
-        }
-    }
-    for (k, v) in glyphs_keys {
-        if (master.user_data.get(&k).is_none() || edited.contains(&k)) && !lib.get(&k).is_some_and(|old| libkeys::writes_back(&k, &v, old)) {
-            patch(&mut lib, &k, Some(v));
-        }
-    }
+    let from_user = master.user_data.0.entries.iter().map(|(k, v)| (k.as_str(), v)).filter(|(k, _)| {
+        !TYPED_LIB.contains(k) && !in_layer(k) && !from_layers(k) && !edited.contains(*k) && !crate::ttkeys::folded_master_key(k, &glyphs_keys)
+    });
+    patch_all(&mut lib, from_user.map(|(k, v)| (k.to_string(), Some(v.without_spellings()))));
+    let from_model: Vec<(String, Option<Value>)> = {
+        let now = lib.lookup();
+        let writes =
+            |k: &str, v: &Value| (!user_data.contains_key(k) || edited.contains(k)) && !now.get(k).is_some_and(|old| libkeys::writes_back(k, v, old));
+        glyphs_keys.into_iter().filter(|(k, v)| writes(k, v)).map(|(k, v)| (k, Some(v))).collect()
+    };
+    patch_all(&mut lib, from_model);
     // The list as read stays while it says the same, in its own key order. Colours of the list
     // that are not palette entries go to the end of each palette.
     let palette_base = crate::colorkeys::palette_len(lib.get(crate::colorkeys::COLOR_PALETTES));
@@ -2104,9 +2125,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             contents.entries.extend(new.iter().map(|(name, file, ..)| (Str::new(name.as_str()), str_value(file))));
             contents.entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
         } else {
-            for (name, file, ..) in new {
-                patch(&mut contents, name, Some(str_value(file)));
-            }
+            patch_all(&mut contents, new.iter().map(|(name, file, ..)| (name.clone(), Some(str_value(file)))));
         }
         if entries.is_empty() && missing.contains(&dir.as_str()) {
             continue;
@@ -3020,8 +3039,8 @@ fn kept_renames(font: &Font, master: &Master, version: u32) -> kerning::Renames 
 
 /// A kerning group's name in the file, whose groups as read are `kept`: in a UFO 2 its old name, or
 /// `@MMK_L_`/`@MMK_R_` and its name for a new group.
-fn file_group_name(name: &str, version: u32, renames: &kerning::Renames, kept: &Dict) -> String {
-    if version != 2 || kept.get(name).is_some() {
+fn file_group_name(name: &str, version: u32, renames: &kerning::Renames, kept: &HashMap<&str, &Value>) -> String {
+    if version != 2 || kept.contains_key(name) {
         return name.to_string();
     }
     if let Some(old) = renames.old_name(name) {
@@ -3081,6 +3100,10 @@ fn kern_sides<'a>(groups: &'a Dict, renames: &kerning::Renames) -> ReadGroups<'a
     out
 }
 
+fn name_list<'a>(names: impl Iterator<Item = &'a str>) -> Value {
+    Value::Array(Array { items: names.map(str_value).collect(), ..Default::default() })
+}
+
 /// `groups.plist`: the kept groups, with kerning groups made from the kerning groups of the
 /// glyphs the UFO speaks for and the other groups from the font's groups. A kept group that is
 /// not a list of names stays.
@@ -3088,12 +3111,13 @@ fn write_groups(font: &Font, master: &Master, version: u32, scope: &Scope<'_>) -
     let (mut groups, _) = kept_dict(master, GROUPS);
     let renames = kept_renames(font, master, version);
     let mut made: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    let as_read = groups.lookup();
     for g in font.glyphs.iter().filter(|g| scope.holds(g)) {
         if let Some(r) = &g.kern_groups.right {
-            made.entry(file_group_name(&format!("{KERN1}{r}"), version, &renames, &groups)).or_default().push(&g.name);
+            made.entry(file_group_name(&format!("{KERN1}{r}"), version, &renames, &as_read)).or_default().push(&g.name);
         }
         if let Some(l) = &g.kern_groups.left {
-            made.entry(file_group_name(&format!("{KERN2}{l}"), version, &renames, &groups)).or_default().push(&g.name);
+            made.entry(file_group_name(&format!("{KERN2}{l}"), version, &renames, &as_read)).or_default().push(&g.name);
         }
     }
     // Kerning groups that no glyph is in any more go, unless they were empty already or name glyphs
@@ -3105,24 +3129,24 @@ fn write_groups(font: &Font, master: &Master, version: u32, scope: &Scope<'_>) -
         }
     }
     let others: HashSet<&str> = font.groups.iter().map(|g| g.name.as_str()).collect();
-    groups.entries.retain(|(k, v)| {
-        let k = k.as_str();
-        if is_kern(k) { made.contains_key(k) || strings(Some(v)).is_empty() } else { !kerning::is_name_list(v) || others.contains(k) }
-    });
-    for g in font.groups.iter() {
-        let value = Value::Array(Array { items: g.members.iter().map(|m| str_value(m)).collect(), ..Default::default() });
-        patch(&mut groups, &g.name, Some(value));
-    }
+    groups.retain(
+        |k, v| {
+            if is_kern(k) { made.contains_key(k) || strings(Some(v)).is_empty() } else { !kerning::is_name_list(v) || others.contains(k) }
+        },
+    );
+    patch_all(&mut groups, font.groups.iter().map(|g| (g.name.clone(), Some(name_list(g.members.iter().map(String::as_str))))));
+    let kept = groups.lookup();
+    let mut kerning_groups: Vec<(String, Option<Value>)> = Vec::with_capacity(made.len());
     for (name, members) in made {
-        let kept_members = strings(groups.get(&name));
+        let kept_members = strings(kept.get(name.as_str()).copied());
         // Kept order for the members that stay; new members after them, in glyph order.
         let now: HashSet<&str> = members.iter().copied().collect();
         let mut ordered: Vec<&str> = kept_members.iter().map(String::as_str).filter(|m| now.contains(m) || scope.foreign(m)).collect();
         let mut placed: HashSet<&str> = ordered.iter().copied().collect();
         ordered.extend(members.iter().copied().filter(|m| placed.insert(m)));
-        let value = Value::Array(Array { items: ordered.iter().map(|m| str_value(m)).collect(), ..Default::default() });
-        patch(&mut groups, &name, Some(value));
+        kerning_groups.push((name, Some(name_list(ordered.into_iter()))));
     }
+    patch_all(&mut groups, kerning_groups);
     groups
 }
 
@@ -3140,6 +3164,7 @@ fn write_kerning(font: &Font, master: &Master, version: u32) -> Dict {
     let from_ufo = ufo_get(&master.extra, METAINFO).is_some();
     let renames = kept_renames(font, master, version);
     let (kept_groups, _) = kept_dict(master, GROUPS);
+    let kept_groups = kept_groups.lookup();
     let side = |s: &str| {
         let s = if from_ufo { Cow::Borrowed(s) } else { glyphcraft_model::ufo_side(s) };
         if (s.starts_with(KERN1) || s.starts_with(KERN2)) && version == 2 {
@@ -3165,12 +3190,17 @@ fn write_kerning(font: &Font, master: &Master, version: u32) -> Dict {
         out.entries.push((Str::new(first.as_str()), Value::Dict(seconds)));
     }
     // Unchanged pairs, in whatever order: the kept file, with its whitespace.
-    let same = |a: &Dict, b: &Dict| a.len() == b.len() && a.entries.iter().all(|(k, v)| b.get(k.as_str()) == Some(v));
-    let unchanged = out.len() == kept.len()
-        && out.entries.iter().all(|(k, v)| match (v.as_dict(), kept.get(k.as_str()).and_then(Value::as_dict)) {
+    let same = |a: &Dict, b: &Dict| {
+        let of_b = b.lookup();
+        a.len() == b.len() && a.entries.iter().all(|(k, v)| of_b.get(k.as_str()).copied() == Some(v))
+    };
+    let unchanged = out.len() == kept.len() && {
+        let kept = kept.lookup();
+        out.entries.iter().all(|(k, v)| match (v.as_dict(), kept.get(k.as_str()).and_then(|v| v.as_dict())) {
             (Some(x), Some(y)) => same(x, y),
             _ => false,
-        });
+        })
+    };
     if unchanged { kept } else { out }
 }
 
@@ -3271,6 +3301,74 @@ mod tests {
         sketch.info.name = Some("sketch".into());
         font.glyph_mut("Alpha").unwrap().layers.push(sketch);
         write(&font).unwrap()
+    }
+
+    #[test]
+    fn many_keys_are_patched_as_one_after_another() {
+        let number = |n: i64| Value::Number(Number::int(n));
+        // Unsorted, as a file may be.
+        let start: Dict = ["d", "b", "f", "a", "h"].into_iter().zip(0..).map(|(k, n)| (Str::from(k), number(n))).collect();
+        let keys = ["", "a", "aa", "b", "c", "e", "f", "g", "i", "j"];
+        // Each key is left alone, removed or set, in every way three neighbours can be.
+        for turn in 0..27usize {
+            let changes = || {
+                keys.iter().enumerate().filter_map(move |(i, k)| match turn / [1, 3, 9][i % 3] % 3 {
+                    0 => None,
+                    1 => Some((k.to_string(), None)),
+                    _ => Some((k.to_string(), Some(Value::Number(Number::int(9))))),
+                })
+            };
+            let (mut at_once, mut in_turn) = (start.clone(), start.clone());
+            patch_all(&mut at_once, changes());
+            let (removed, set): (Vec<_>, Vec<_>) = changes().partition(|(_, v)| v.is_none());
+            removed.into_iter().chain(set).for_each(|(k, v)| patch(&mut in_turn, &k, v));
+            assert_eq!(at_once, in_turn, "{turn}");
+        }
+    }
+
+    #[test]
+    fn a_large_lib_and_many_kerning_groups_come_back() {
+        // Searching the lib or the groups once for each entry takes minutes at this size.
+        const MANY: usize = 60_000;
+        let groups: String = (0..MANY).map(|i| format!("    <key>@MMK_L_{i:06}</key>\n{}", list(&[]))).collect();
+        let kerning: String = (0..MANY)
+            .map(|i| format!("    <key>@MMK_L_{i:06}</key>\n    <dict>\n      <key>A</key>\n      <integer>-10</integer>\n    </dict>\n"))
+            .collect();
+        let mut files = ufo_with(&groups, &kerning, 2);
+        let lib: String = (0..MANY).map(|i| format!("    <key>org.example.{i:06}</key>\n    <integer>{i}</integer>\n")).collect();
+        files.insert(LIB.into(), format!("{PLIST_HEAD}  <dict>\n{lib}  </dict>\n</plist>\n").into_bytes());
+        let mut font = read(&files).unwrap();
+        let same = |out: &Files, path: &str| out.get(path) == files.get(path);
+        let out = write(&font).unwrap();
+        assert!(same(&out, GROUPS) && same(&out, KERNING) && same(&out, LIB));
+        // The user data in new places: half of it goes and as much comes.
+        let data = &mut Arc::make_mut(&mut font.masters)[0].user_data.0;
+        let mut at = 0..MANY;
+        data.retain(|_, _| at.next().is_some_and(|i| i % 2 == 0));
+        data.extend((0..MANY / 2).map(|i| (Str::from(format!("org.example.{:06}b", i * 2)), Value::Bool(true))));
+        let out = write(&font).unwrap();
+        let written = read_plist(&out, LIB).unwrap().unwrap().root;
+        let keys: Vec<&str> = written.as_dict().unwrap().entries.iter().map(|(k, _)| k.as_str()).collect();
+        assert_eq!(keys.len(), MANY);
+        assert!(keys.is_sorted(), "new keys are in their sorted places");
+    }
+
+    #[test]
+    fn user_data_of_many_glyphs_comes_back() {
+        const MANY: usize = 20_000;
+        let mut font = Font::new("Many");
+        let master = font.masters[0].id.clone();
+        for i in 0..MANY {
+            let mut g = Glyph::new(format!("g{i:06}"));
+            g.layers.push(Layer::new(&master, 500.0));
+            g.info.user_data.0.insert("org.example", str_value(&i.to_string()));
+            font.glyphs.push(g);
+        }
+        let files = write(&font).unwrap();
+        let back = read(&files).unwrap();
+        assert_eq!(back.glyph("g000007").unwrap().info.user_data, font.glyph("g000007").unwrap().info.user_data);
+        assert_eq!(back.glyphs.iter().filter(|g| !g.info.user_data.is_empty()).count(), MANY);
+        assert_eq!(write(&back).unwrap().get(LIB), files.get(LIB));
     }
 
     #[test]

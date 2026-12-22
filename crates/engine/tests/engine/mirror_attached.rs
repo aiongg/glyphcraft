@@ -3,9 +3,12 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::sync::Arc;
+
 use glyphcraft_engine::Session;
 use glyphcraft_model::attach::{cap_hint, fit_layer};
 use glyphcraft_model::corner::{CornerAlignment, CornerHint, corner_hint};
+use glyphcraft_model::guide_data::Link;
 use glyphcraft_model::{Font, Layer, Node, NodeKind, Path, Shape, guide_data};
 use serde_json::{Value, json};
 
@@ -124,6 +127,37 @@ fn mirroring_twice_restores_the_attachments_and_the_references() {
         run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "I"}));
         assert_eq!((layer(&s, "I").shapes.clone(), corners(&s, "I"), linked(&s), stem(&mut s)), before, "at once: {at_once}");
     }
+}
+
+/// The links of a master are read once for all glyphs: 100,000 links read again for each would take minutes.
+#[test]
+fn mirroring_many_glyphs_moves_the_links_of_each() {
+    let mut s = session();
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.odd"}));
+    run(&mut s, "guide.addGlobal", json!({"x": 200, "angle": 90}));
+    let names: Vec<String> = (0..1_000).map(|i| format!("g{i}")).collect();
+    let stem = layer(&s, "I").clone();
+    s.edit("setup", |font| {
+        for name in &names {
+            font.add_glyph(name, Vec::new(), 600.0)?;
+            *font.glyph_mut(name)?.layer_mut("m01").unwrap() = stem.clone();
+        }
+        let mut links: Vec<Link> = names.iter().map(|n| Link::global(n, 0, 1)).collect();
+        links.extend((links.len()..guide_data::MAX_POWER_LINKS).map(|i| Link::global("H", 0, i)));
+        guide_data::set_links(&mut Arc::make_mut(&mut font.masters)[0].guides[0], &links).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let nodes = |s: &Session| {
+        let links = guide_data::links(&s.font().unwrap().masters[0].guides[0]);
+        assert_eq!(links.len(), guide_data::MAX_POWER_LINKS);
+        links.iter().filter(|l| l.glyph.as_deref() != Some("H")).map(|l| l.node).collect::<Vec<_>>()
+    };
+    run(&mut s, "transform.mirrorHorizontal", json!({"glyphs": names}));
+    assert_eq!(nodes(&s), vec![3; names.len()]);
+    // The exact inverse puts the layers back by another way.
+    run(&mut s, "transform.mirrorHorizontal", json!({"glyphs": names}));
+    assert_eq!(nodes(&s), vec![1; names.len()]);
 }
 
 /// A cap on a path that is reversed for its corners stays on its stem end; what may not be the mirror image is listed.
