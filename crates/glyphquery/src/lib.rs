@@ -30,8 +30,8 @@ use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, 
 
 pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
 pub use filters::{
-    Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, remove_filter,
-    rename_filter, replace_filter, validate_filters,
+    Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, name_list_characters,
+    remove_filter, rename_filter, replace_filter, validate_filters,
 };
 pub use predicate::{Attr, Expr, LayerAttr, Literal, Op, Pattern, Test, parse_predicate};
 pub use replace::Replacement;

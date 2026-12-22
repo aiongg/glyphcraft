@@ -254,3 +254,111 @@ fn info_for_selection_opens_smart_glyph_settings_or_the_panel() {
     let r = s.execute("selection.infoCommand", &json!({"front": "fontView"})).unwrap();
     assert_eq!(r["panel"], "selectionInfo");
 }
+
+#[test]
+fn glyph_order_headers_come_back_as_sections_and_a_section_without_a_shown_glyph_is_left_out() {
+    let mut f = font(vec![glyph("a", Some(300.0), None), glyph("b", None, None), glyph("c", None, None), glyph("d", None, None)]);
+    let order = "**First**\nc\na\n**Second**\nb\n**Gone**\nzz\n**Last**";
+    Arc::make_mut(&mut f.info)
+        .params
+        .set("glyphOrder", glyphcraft_engine::model::plist::Value::String(glyphcraft_engine::model::plist::Str::new(order)));
+    let mut s = session(f);
+    let all = json!([{"title": "First", "at": 0}, {"title": "Second", "at": 2}, {"title": "Last", "at": 3}]);
+    let r = s.execute("fontView.queryGlyphs", &json!({})).unwrap();
+    assert_eq!(r["glyphs"], json!(["c", "a", "b", "d"]));
+    assert_eq!(r["sections"], all);
+    assert_eq!(s.execute("fontView.visibleGlyphs", &json!({})).unwrap()["sections"], all);
+    // Searching empties First; the others move up.
+    let r = s.execute("fontView.visibleGlyphs", &json!({"query": {"search": "b"}})).unwrap();
+    assert_eq!(r["sections"], json!([{"title": "Second", "at": 0}]));
+    // A sort or a list filter decides the order, so there are no sections.
+    let r = s.execute("fontView.visibleGlyphs", &json!({"sort": {"column": "name"}})).unwrap();
+    assert!(r.get("sections").is_none(), "{r}");
+    s.execute("fontView.addListFilter", &json!({"name": "L", "glyphs": ["b", "c"]})).unwrap();
+    let r = s.execute("fontView.queryGlyphs", &json!({"entries": ["filters/L"]})).unwrap();
+    assert_eq!(r["glyphs"], json!(["b", "c"]));
+    assert!(r.get("sections").is_none(), "{r}");
+}
+
+#[test]
+fn a_character_typed_into_a_list_filter_becomes_its_glyph_name() {
+    // The font's own glyph named `1` keeps that word; `2` names none and becomes `two`.
+    let mut s = session(font(vec![glyph("1", None, None)]));
+    s.execute("fontView.addListFilter", &json!({"name": "C", "glyphs": "A é beh-ar 字 1 2 eacute"})).unwrap();
+    let missing = |s: &mut Session| s.execute("fontView.listMissingGlyphs", &json!({"entry": "filters/C"})).unwrap()["missing"].clone();
+    assert_eq!(missing(&mut s), json!(["A", "eacute", "beh-ar", "uni5B57", "two"]));
+    s.execute("fontView.editFilter", &json!({"filter": "C", "glyphs": ["ü"]})).unwrap();
+    assert_eq!(missing(&mut s), json!(["udieresis"]));
+}
+
+#[test]
+fn cjk_blocks_under_han_count_and_list_missing_glyphs_by_name_or_code_point() {
+    // 20 glyphs of the main block, one of them encoded under another name, and 10 of Extension A known by name only.
+    let mut glyphs: Vec<Glyph> = (0x4E00..0x4E13).map(|c| glyph(&format!("uni{c:04X}"), None, Some(c))).collect();
+    glyphs.push(glyph("zi", None, Some(0x4E20)));
+    glyphs.extend((0x3400..0x340A).map(|c| glyph(&format!("uni{c:04X}"), None, None)));
+    let mut s = session(font(glyphs));
+    let r = s.execute("fontView.queryGlyphs", &json!({"sidebar": true})).unwrap();
+    let block = |id: &str| {
+        let languages = r["sidebar"].as_array().unwrap().iter().find(|i| i["path"] == json!(["languages"])).unwrap();
+        let han = languages["children"].as_array().unwrap().iter().find(|i| i["path"] == json!(["languages", "han"])).unwrap();
+        let item = han["children"].as_array().unwrap().iter().find(|i| i["path"] == json!(["languages", "han", id])).unwrap();
+        (item["count"].as_u64().unwrap(), item["present"].as_u64().unwrap(), item["expected"].as_u64().unwrap())
+    };
+    assert_eq!(block("cjk-unified"), (20, 20, 20_992));
+    assert_eq!(block("cjk-ext-a"), (10, 10, 6_592));
+    assert_eq!(block("cjk-ext-b"), (0, 0, 42_720));
+
+    let r = s.execute("fontView.queryGlyphs", &json!({"entries": ["languages/han/cjk-ext-a"]})).unwrap();
+    assert_eq!(r["count"], 10);
+    let r = s.execute("fontView.listMissingGlyphs", &json!({"entry": "languages/han/cjk-unified"})).unwrap();
+    assert_eq!((r["present"].clone(), r["expected"].clone()), (json!(20), json!(20_992)));
+    let missing = r["missing"].as_array().unwrap();
+    assert_eq!(missing.len(), 20_972);
+    assert_eq!(missing[0], "uni4E13");
+    assert!(!missing.contains(&json!("uni4E20")), "the code point is there as `zi`");
+
+    let r = s.execute("fontView.generateMissingGlyphs", &json!({"entry": "languages/han/cjk-ext-a", "glyphs": ["uni340A", "uni340A"]})).unwrap();
+    assert_eq!(r["added"], json!(["uni340A"]));
+    assert_eq!(s.font().unwrap().glyph("uni340A").unwrap().unicodes, [0x340A]);
+    assert!(s.execute("fontView.generateMissingGlyphs", &json!({"entry": "languages/han/cjk-ext-a", "glyphs": ["uni3400"]})).is_err());
+    assert!(s.query("fontView.queryGlyphs", &json!({"entries": ["languages/han/cjk-nope"]})).is_err());
+}
+
+#[test]
+fn vertical_columns_edit_three_glyphs_take_keys_and_refuse_a_bad_value() {
+    let mut s = Session::with_document();
+    for (name, top) in [("n", 500.0), ("o", 520.0), ("H", 700.0)] {
+        s.execute("path.addPath", &json!({"glyph": name, "nodes": glyphcraft_testkit::rect(50.0, 0.0, 430.0, top)})).unwrap();
+    }
+    let three = json!(["n", "o", "H"]);
+    let set = |s: &mut Session, glyphs: &Value, column: &str, text: &str| {
+        s.execute("fontView.setCell", &json!({"glyphs": glyphs, "column": column, "text": text}))
+    };
+    let cells = |s: &mut Session, column: &str| -> Vec<String> {
+        let r = s.execute("fontView.listRows", &json!({"glyphs": ["n", "o", "H"], "columns": [column]})).unwrap();
+        r["rows"].as_array().unwrap().iter().map(|r| r["cells"][0].as_str().unwrap().to_string()).collect()
+    };
+    for (column, text) in [("tsb", "100"), ("bsb", "40"), ("vertWidth", "900"), ("vertOrigin", "30"), ("topGroup", "t"), ("bottomGroup", "u")] {
+        let kind = s.execute("fontView.cellEditor", &json!({"glyphs": three, "column": column})).unwrap()["kind"].clone();
+        assert_eq!(kind, "text", "{column}");
+        let steps = s.doc().unwrap().history.undo.len();
+        set(&mut s, &three, column, text).unwrap();
+        assert_eq!(s.doc().unwrap().history.undo.len(), steps + 1, "{column} is one undo step");
+        assert_eq!(cells(&mut s, column), [text, text, text], "{column}");
+    }
+    // Moving the vertical origin moved every top sidebearing; a key then copies one glyph's to another.
+    let h = cells(&mut s, "tsb")[2].clone();
+    set(&mut s, &json!(["o"]), "tsb", "70").unwrap();
+    set(&mut s, &json!(["n"]), "tsb", "=o").unwrap();
+    assert_eq!(cells(&mut s, "tsb"), ["70".to_string(), "70".to_string(), h]);
+
+    let before = s.doc().unwrap().font.clone();
+    assert!(set(&mut s, &three, "vertWidth", "=|o").is_err());
+    assert!(Arc::ptr_eq(&before, &s.doc().unwrap().font), "a refused value changes nothing");
+
+    let next = s.execute("fontView.nextCell", &json!({"column": "tsb", "glyph": "n", "direction": "tab", "columns": ["tsb", "bsb"]})).unwrap();
+    assert_eq!(next, json!({"glyph": "n", "column": "bsb"}));
+    let r = s.execute("fontView.listRows", &json!({"glyphs": ["n"]})).unwrap();
+    assert!(!r["columns"].as_array().unwrap().iter().any(|c| c["id"] == "tsb"), "vertical columns only when asked");
+}
