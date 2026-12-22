@@ -179,6 +179,38 @@ fn a_variation_block_applies_where_its_conditions_hold() {
     same(&kern, 700.0, "feature kern { pos a b -10; } kern;\nfeature kern { pos a c -40; } kern;");
 }
 
+/// The rules of a `variation` block are written for fea-rs as those of a feature block are.
+#[test]
+fn a_variation_block_compiles_as_a_feature_block_does() {
+    let bodies = [
+        // In-line rules that clash: one glyph, a ligature, several glyphs, alternates.
+        "sub x a' by b; sub y [d a]' by c;",
+        "sub x a' b' by c; sub y a' [b d]' by x;",
+        "sub x a' by b c; sub y [d a]' by c b;",
+        "sub x a' from [b c];",
+        "sub x a' from [b c]; sub y [d a]' by c b;",
+        "@B = [b]; sub a by [b]; sub c by @B; rsub a by b;",
+        // The flags and the script in force, a lookup block of two parts, the word `mark`.
+        "lookupflag IgnoreMarks; script latn; sub a by b;",
+        "lookupflag IgnoreMarks; script cyrl; sub a by b;",
+        "lookupflag IgnoreMarks; language DEU exclude_dflt; sub a by b;",
+        "lookup L useExtension { sub a by b; script latn; sub c by d; } L;",
+        "lookup mark { sub a by b; } mark; sub c by d;",
+    ];
+    for body in bodies {
+        let code = |open: &str| format!("languagesystem latn dflt;\n{HEAVY}{open} {{ {body} }} ss01;");
+        same(&code("variation ss01 heavy"), 700.0, &format!("languagesystem latn dflt; feature ss01 {{ {body} }} ss01;"));
+        good(variable(&code("variation ss01 heavy")));
+    }
+    // An included file is part of the block here too.
+    let mut files = VirtualFiles::new("features.fea", &format!("{HEAVY}variation ss01 heavy {{ sub x a' by b; include(rule.fea); }} ss01;")).unwrap();
+    files.insert("rule.fea", "sub y [d a]' by c;").unwrap();
+    let (order, variations) = (order(), Wght::new());
+    let c = good(compile(&CompileRequest { variations: Some(&variations), ..CompileRequest::new(&files, &order) }));
+    let written = good(variable(&format!("{HEAVY}variation ss01 heavy {{ sub x a' by b; sub y [d a]' by c; }} ss01;")));
+    assert_eq!(c.gsub, written.gsub);
+}
+
 #[test]
 fn the_first_condition_set_that_holds_is_the_one_applied() {
     // As a shaper reads the variable font's records, in the order the code uses the sets.
