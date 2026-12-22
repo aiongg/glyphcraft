@@ -751,7 +751,8 @@ fn cff2_sources_without_an_outline_each_are_refused() {
         layers: Vec::new(),
         samples: 0,
     };
-    let err = cff2::cff2_font(1, &[glyph], &[master(0.0), master(1.0)], 1000, None, None, &mut Vec::new()).unwrap_err();
+    let masters = [master(0.0), master(1.0)];
+    let err = cff2::cff2_font(1, &[glyph], &masters, 1000, None, None, cff2::Cff2Rounding::Whole, &mut Vec::new()).unwrap_err();
     assert!(matches!(&err, CompileError::Glyph { glyph, .. } if glyph == "a"), "{err}");
 }
 
@@ -1631,4 +1632,75 @@ fn composites_take_the_intermediate_layers_of_what_they_inline_or_decompose() {
         assert_eq!(at(&v, name, &[("wght", 700.0)]).1, 520.0, "{name}");
         assert_eq!(phantom_advance(&v, name, 700.0), 520.0, "{name}");
     }
+}
+
+/// The x of every point a `CFF2` charstring draws, at full precision.
+#[derive(Default)]
+struct PointSink(Vec<f64>);
+
+impl skrifa::raw::ps::cs::CommandSink for PointSink {
+    fn move_to(&mut self, x: skrifa::raw::types::Fixed, _: skrifa::raw::types::Fixed) {
+        self.0.push(x.to_f64());
+    }
+    fn line_to(&mut self, x: skrifa::raw::types::Fixed, _: skrifa::raw::types::Fixed) {
+        self.0.push(x.to_f64());
+    }
+    fn curve_to(
+        &mut self,
+        _: skrifa::raw::types::Fixed,
+        _: skrifa::raw::types::Fixed,
+        _: skrifa::raw::types::Fixed,
+        _: skrifa::raw::types::Fixed,
+        x: skrifa::raw::types::Fixed,
+        _: skrifa::raw::types::Fixed,
+    ) {
+        self.0.push(x.to_f64());
+    }
+    fn close(&mut self) {}
+}
+
+#[test]
+fn cff2_keeps_hundredths_at_every_source_on_a_grid_finer_than_a_unit() {
+    // The left edge of `a` in Thin, the intermediate layer and Black.
+    let font = |xs: [f64; 3], subdivision: Option<f64>| {
+        let mut f = two_masters();
+        let boxed = |x: f64| vec![Shape::Path(Path::rect(x, 0.0, x + 200.0, 700.0))];
+        let mut brace = layer("thin", 450.0, boxed(xs[1]));
+        brace.id = "brace".into();
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        let a = glyph("a", 0x61, vec![layer("thin", 300.0, boxed(xs[0])), layer("black", 500.0, boxed(xs[2])), brace]);
+        f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(a)]);
+        Arc::make_mut(&mut f.info).settings.grid_sub_division = subdivision;
+        f
+    };
+    let left = |v: &VariableFont, wght: f32| {
+        let font = FontRef::new(&v.compiled.bytes).unwrap();
+        let table = font.table_data(skrifa::raw::types::Tag::new(b"CFF2")).unwrap();
+        let cff = skrifa::raw::ps::cff::CffFontRef::new_cff2(table.as_bytes(), None).unwrap();
+        let location = font.axes().location([("wght", wght)]);
+        let coords = location.coords();
+        let subfont = cff.subfont(0, coords).unwrap();
+        let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == "a").unwrap() as u32);
+        let mut sink = PointSink::default();
+        cff.evaluate_charstring(&subfont, gid, coords, &mut sink).unwrap();
+        sink.0.into_iter().fold(f64::MAX, f64::min)
+    };
+    let fine = [10.25, 40.13, 20.77];
+    let v = build_cff2(&font(fine, Some(10.0)), None);
+    for (wght, want) in [(100.0, 10.25), (500.0, 40.13), (900.0, 20.77)] {
+        let got = left(&v, wght);
+        assert!((got - want).abs() < 0.01, "at {wght}: {got}, not {want}");
+    }
+    // The default grid writes what whole-unit sources write, and so does the compile's own
+    // tolerance on a fine grid.
+    let table = |v: &VariableFont| {
+        let font = FontRef::new(&v.compiled.bytes).unwrap();
+        font.table_data(skrifa::raw::types::Tag::new(b"CFF2")).unwrap().as_bytes().to_vec()
+    };
+    let whole = table(&build_cff2(&font([10.0, 40.0, 21.0], None), None));
+    assert_eq!(table(&build_cff2(&font(fine, None), None)), whole);
+    let options = Options { cff: crate::CffOptions { round_tolerance: Some(0.5), ..Default::default() }, ..Options::default() };
+    let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
+    let asked = compile_variable(&font(fine, Some(10.0)), None, &options, &var).unwrap();
+    assert!((left(&asked, 100.0) - 10.0).abs() < 0.01 && (left(&asked, 900.0) - 21.0).abs() < 0.01);
 }
