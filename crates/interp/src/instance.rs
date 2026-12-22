@@ -286,7 +286,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             MasterWeights { x, y }
         }
     };
-    let master = interpolate_master(font, origin, &weights, &inst.location, &mut notes)?;
+    let master = interpolate_master(font, origin, &weights, &inst.location, Some(inst), &mut notes)?;
 
     // Glyphs.
     let local = local_interpolation(font, &designspace, inst, &location)?;
@@ -491,7 +491,7 @@ pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Resu
         None => x.clone(),
     };
     let mut notes = Vec::new();
-    let master = interpolate_master(font, origin, &MasterWeights { x, y }, location, &mut notes)?;
+    let master = interpolate_master(font, origin, &MasterWeights { x, y }, location, None, &mut notes)?;
     Ok((master, notes))
 }
 
@@ -1286,12 +1286,13 @@ fn weighted(weights: &[(String, f64)], mut value: impl FnMut(&str) -> Option<f64
 /// The instance font's master: the origin master with every value that is a number on each
 /// weighted master interpolated, at the instance's location. Alignment zones and Family
 /// Alignment Zones whose number differs between the weighted masters stay the origin master's,
-/// with a note in `notes`.
+/// with a note in `notes`. `inst`: the instance at `location`, when there is one.
 fn interpolate_master(
     font: &Font,
     origin: &Master,
     weights: &MasterWeights,
     location: &[f64],
+    inst: Option<&glyphcraft_model::Instance>,
     notes: &mut Vec<String>,
 ) -> Result<Master, InterpError> {
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
@@ -1355,7 +1356,8 @@ fn interpolate_master(
     out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
     interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
-    // carries the instance's user location, read through the whole font's map.
+    // carries the instance's user location, read through the whole font's map (its own where the
+    // map leaves the instance out).
     if crate::params::axis_location(&origin.params)?.is_some() {
         let entries: Vec<crate::params::AxisLocationEntry> = font
             .axes
@@ -1363,7 +1365,10 @@ fn interpolate_master(
             .enumerate()
             .map(|(i, a)| crate::params::AxisLocationEntry {
                 axis: a.name.clone(),
-                location: glyphcraft_model::axes::mapping(font, i).to_user(glyphcraft_model::axes::design_value(location, i)),
+                location: match inst {
+                    Some(inst) => glyphcraft_model::axes::instance_axis_value(font, i, inst),
+                    None => glyphcraft_model::axes::mapping(font, i).to_user(glyphcraft_model::axes::design_value(location, i)),
+                },
             })
             .collect();
         out.params = crate::params::set_axis_location(&out.params, &entries)?;

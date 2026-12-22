@@ -145,6 +145,14 @@ pub(crate) fn number(v: &Value) -> Option<f64> {
     v.as_num().map(Num::as_f64).filter(|f| in_range(*f))
 }
 
+/// [`number`], also of a number written as text (`"60.5"`), as some files have layer attributes.
+fn number_or_text(v: &Value) -> Option<f64> {
+    match v {
+        Value::String(s) => s.as_str().trim().parse::<f64>().ok().filter(|f| in_range(*f)),
+        v => number(v),
+    }
+}
+
 fn in_range(f: f64) -> bool {
     f.is_finite() && f.abs() <= MAX_COORDINATE
 }
@@ -175,7 +183,7 @@ fn read_rule(v: &Value) -> Option<AxisRule> {
         return None;
     }
     let end = |k: &str| match d.get(k) {
-        Some(v) => number(v).map(Some),
+        Some(v) => number_or_text(v).map(Some),
         None => Some(None),
     };
     Some(AxisRule { min: end("min")?, max: end("max")? })
@@ -203,8 +211,10 @@ fn read_attrs(v: &Value, version: u32) -> Option<LayerAttrs> {
         if items.is_empty() || items.len() > MAX_AXIS_VALUES {
             return None;
         }
-        a.coordinates =
-            items.iter().map(|i| if version >= 4 && i.as_str() == Some("-") { Some(None) } else { number(i).map(Some) }).collect::<Option<_>>()?;
+        a.coordinates = items
+            .iter()
+            .map(|i| if version >= 4 && i.as_str() == Some("-") { Some(None) } else { number_or_text(i).map(Some) })
+            .collect::<Option<_>>()?;
     }
     if let Some(r) = take(&mut d, "axisRules") {
         let items = &r.as_array()?.items;

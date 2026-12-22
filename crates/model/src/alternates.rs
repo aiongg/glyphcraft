@@ -1,0 +1,172 @@
+//! The reversed arrangement of alternate layers: a master layer that carries the range itself and
+//! a layer under the same master with every bound empty (`[]`), which holds the master's normal
+//! drawing. Row: `alternateLayer.onMasterLayer`.
+//!
+//! What counts as such a pair follows fontc's `resolve_reverse_bracket_layers`
+//! (`glyphs-reader/src/font.rs` at 4504578, Apache-2.0, see `NOTICE`): the master layer has a
+//! bound and exactly one layer under the master is a `[]` layer. Any other `[]` layer is an
+//! ordinary layer that no font is made from.
+
+use std::sync::Arc;
+
+use crate::pinned::is_outline_layer;
+use crate::{Font, Glyph, GlyphTable, Layer};
+
+/// Whether `layer` has a range with at least one bound.
+pub fn has_range(layer: &Layer) -> bool {
+    layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
+}
+
+/// Whether `layer` is a `[]` layer: an alternate layer with every bound empty and no other role.
+pub fn is_blank_alternate(layer: &Layer) -> bool {
+    let a = &layer.info.attrs;
+    !layer.is_master_layer() && !a.axis_rules.is_empty() && !has_range(layer) && a.coordinates.is_empty() && is_outline_layer(layer)
+}
+
+/// The `[]` layer that holds the normal drawing of `glyph` at `master`, when the master layer
+/// carries a range and there is exactly one such layer.
+pub fn partner<'a>(glyph: &'a Glyph, master: &str) -> Option<&'a Layer> {
+    glyph.layer(master).filter(|l| has_range(l))?;
+    let mut blank = glyph.layers.iter().filter(|l| l.master == master && is_blank_alternate(l));
+    let found = blank.next()?;
+    blank.next().is_none().then_some(found)
+}
+
+/// The layer with the normal drawing of `glyph` at `master`: the master layer, or its [`partner`].
+pub fn normal_layer<'a>(glyph: &'a Glyph, master: &str) -> Option<&'a Layer> {
+    partner(glyph, master).or_else(|| glyph.layer(master))
+}
+
+/// `font` with the pairs turned round, so that each master layer holds the normal drawing and an
+/// ordinary alternate layer the ranged one, and with every other `[]` layer made an ordinary
+/// layer. `None` when the font has no `[]` layer.
+///
+/// The two layers of a pair trade places and ids; each keeps its own name.
+pub fn in_plain_form(font: &Font) -> Option<Font> {
+    if !font.glyphs.iter().any(|g| g.layers.iter().any(is_blank_alternate)) {
+        return None;
+    }
+    let glyphs = font
+        .glyphs
+        .iter()
+        .map(|g| {
+            if !g.layers.iter().any(is_blank_alternate) {
+                return Arc::clone(g);
+            }
+            let masters: Vec<String> = g.layers.iter().filter(|l| l.is_master_layer()).map(|l| l.id.clone()).collect();
+            let pairs: Vec<(String, String)> =
+                masters.into_iter().filter_map(|m| partner(g, &m).map(|l| l.id.clone()).map(|blank| (m, blank))).collect();
+            let mut out = Glyph::clone(g);
+            for layer in out.layers.iter_mut().filter(|l| is_blank_alternate(l)) {
+                layer.info.attrs.axis_rules.clear();
+            }
+            for (master, blank) in pairs {
+                let place = |id: &str| out.layers.iter().position(|l| l.id == id && l.master == master);
+                let (Some(ranged), Some(normal)) = (place(&master), place(&blank)) else { continue };
+                if let Some(l) = out.layers.get_mut(ranged) {
+                    l.id.clone_from(&blank);
+                }
+                if let Some(l) = out.layers.get_mut(normal) {
+                    l.id = master;
+                }
+                out.layers.swap(ranged, normal);
+            }
+            Arc::new(out)
+        })
+        .collect();
+    let mut out = font.clone();
+    out.glyphs = GlyphTable::from_glyphs(glyphs);
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::AxisRule;
+
+    /// (layer id, master, bounds of each axis); the width tells the drawings apart.
+    type Row<'a> = (&'a str, &'a str, &'a [(Option<f64>, Option<f64>)]);
+
+    fn glyph(rows: &[Row<'_>]) -> Glyph {
+        let mut g = Glyph::new("A");
+        g.layers = rows
+            .iter()
+            .zip([100.0, 200.0, 300.0, 400.0, 500.0])
+            .map(|((id, master, rules), width)| {
+                let mut l = Layer::new(*master, width);
+                l.id = (*id).into();
+                l.info.attrs.axis_rules = rules.iter().map(|&(min, max)| AxisRule { min, max }).collect();
+                l
+            })
+            .collect();
+        g
+    }
+
+    fn plain(g: Glyph) -> Vec<(String, String, f64, usize)> {
+        let mut font = Font::new("Alternates");
+        font.glyphs = GlyphTable::from_glyphs(vec![Arc::new(g)]);
+        let out = in_plain_form(&font).unwrap_or(font);
+        out.glyph("A").unwrap().layers.iter().map(|l| (l.id.clone(), l.master.clone(), l.width, l.info.attrs.axis_rules.len())).collect()
+    }
+
+    /// The cases of fontc's `resolve_reverse_bracket_layers_*` tests (`glyphs-reader/src/font.rs`
+    /// at 4504578, Apache-2.0).
+    #[test]
+    fn pairs_are_turned_round_as_fontc_turns_them() {
+        const MIN: &[(Option<f64>, Option<f64>)] = &[(Some(100.0), None)];
+        const MAX: &[(Option<f64>, Option<f64>)] = &[(None, Some(50.0))];
+        const BLANK: &[(Option<f64>, Option<f64>)] = &[(None, None)];
+        // The rows, then each layer after: id, master, the drawing's width, rules.
+        type Case<'a> = (&'a str, &'a [Row<'a>], &'a [(&'a str, &'a str, f64, usize)]);
+        let cases: &[Case<'_>] = &[
+            (
+                "a pair under every master",
+                &[("M1", "M1", MIN), ("B1", "M1", BLANK), ("X1", "M1", MAX), ("M2", "M2", MIN), ("B2", "M2", BLANK)],
+                &[("M1", "M1", 200.0, 0), ("B1", "M1", 100.0, 1), ("X1", "M1", 300.0, 1), ("M2", "M2", 500.0, 0), ("B2", "M2", 400.0, 1)],
+            ),
+            (
+                "two axes",
+                &[("M1", "M1", &[(Some(100.0), None), (None, None)]), ("B1", "M1", &[(None, None), (None, None)])],
+                &[("M1", "M1", 200.0, 0), ("B1", "M1", 100.0, 2)],
+            ),
+            ("a master without a range", &[("M1", "M1", &[]), ("B1", "M1", BLANK)], &[("M1", "M1", 100.0, 0), ("B1", "M1", 200.0, 0)]),
+            (
+                "a master with empty bounds, the other layer first",
+                &[("B1", "M1", BLANK), ("M1", "M1", BLANK)],
+                &[("B1", "M1", 100.0, 0), ("M1", "M1", 200.0, 1)],
+            ),
+            (
+                "two layers with empty bounds",
+                &[("M1", "M1", MIN), ("B1", "M1", BLANK), ("B2", "M1", BLANK), ("X1", "M1", MAX)],
+                &[("M1", "M1", 100.0, 1), ("B1", "M1", 200.0, 0), ("B2", "M1", 300.0, 0), ("X1", "M1", 400.0, 1)],
+            ),
+            ("no layer with empty bounds", &[("M1", "M1", MIN), ("X1", "M1", MAX)], &[("M1", "M1", 100.0, 1), ("X1", "M1", 200.0, 1)]),
+            ("a backup layer", &[("M1", "M1", MIN), ("X1", "M1", &[])], &[("M1", "M1", 100.0, 1), ("X1", "M1", 200.0, 0)]),
+        ];
+        let mut wrong = Vec::new();
+        for (name, rows, want) in cases {
+            let got = plain(glyph(rows));
+            let want: Vec<_> = want.iter().map(|(id, m, w, n)| ((*id).to_string(), (*m).to_string(), *w, *n)).collect();
+            if got != want {
+                wrong.push(format!("{name}: {got:?} against {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_layer_with_another_role_is_no_partner() {
+        let pair = || glyph(&[("M1", "M1", &[(Some(100.0), None)]), ("B1", "M1", &[(None, None)])]);
+        assert_eq!(normal_layer(&pair(), "M1").map(|l| l.width), Some(200.0));
+        let mut brace = pair();
+        brace.layers[1].info.attrs.coordinates = vec![Some(75.0)];
+        let mut color = pair();
+        color.layers[1].info.attrs.full_color = true;
+        let mut second_axis = pair();
+        second_axis.layers[1].info.attrs.axis_rules.push(AxisRule { min: Some(1.0), max: None });
+        for (name, g) in [("intermediate", brace), ("colour", color), ("bounded second axis", second_axis)] {
+            assert!(partner(&g, "M1").is_none(), "{name}");
+            assert_eq!(normal_layer(&g, "M1").map(|l| l.width), Some(100.0), "{name}");
+        }
+    }
+}
