@@ -1,5 +1,5 @@
 //! GlyphCraft engine core (L5): the parts of the engine that need no session. The engine error
-//! type, command parameters ([`params`]), the user's settings ([`settings`]), the clock edits
+//! type, command parameters ([`params`]), the parser of their docs ([`params_doc`]), the user's settings ([`settings`]), the clock edits
 //! are stamped with ([`clock`]), the panic guard every command runs under ([`guard`]) and the progress
 //! and cancellation of a request ([`work`]).
 //! `glyphcraft-engine` re-exports each of them at the same path.
@@ -9,6 +9,7 @@ pub mod clock;
 pub mod crash;
 pub mod guard;
 pub mod params;
+pub mod params_doc;
 pub mod sample_strings;
 pub mod settings;
 pub mod work;
