@@ -1,6 +1,6 @@
 //! `sbix` (M11.8): version 1, flags with bit 0 set and the draw-outlines bit clear, one strike
-//! per iColor size at 72 pixels per inch. PNG and JPEG data stored as read (`png `, `jpg `),
-//! TIFF converted to PNG. Serialised here and added raw, because write-fonts' strikes hold only
+//! per iColor size at 72 pixels per inch. PNG and JPEG data stored as read (`png `, `jpg `)
+//! unless cropped, TIFF converted to PNG. Serialised here and added raw, because write-fonts' strikes hold only
 //! offsets.
 //!
 //! Rows: `sbix`, `color.sbix.bitmapFormats`, `color.export.sbixAutomatic`,
@@ -14,7 +14,8 @@
 //! The origin offsets place the bottom-left corner of the image's box on the layer, measured in
 //! the strike's pixels from the glyph origin. The image is drawn at one pixel per
 //! `units_per_em ÷ ppem` units, which is how an iColor layer shows it; an image scaled, rotated
-//! or flipped on its layer is exported unscaled, with a warning.
+//! or flipped on its layer is exported unscaled, with a warning. A cropped image is exported as
+//! a PNG of the pixels the crop shows, placed where the layer shows them.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use glyphcraft_color::{AssetStore, MAX_STRIKES};
 use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
 
 use super::GlyphOrder;
+use super::crop::{Sheets, shown};
 use crate::CompileError;
 
 /// Largest `sbix` table written. Its offsets are 32-bit; this keeps a font that holds it well
@@ -57,14 +59,22 @@ pub fn build(
         return Err(table_error("the font has 0 units per em".into()));
     }
     let num_glyphs = order.glyphs.len();
-    let mut sizes: HashMap<String, (u32, u32)> = HashMap::new();
+    // The exported pixel size of each image, by glyph and layer.
+    let mut sizes: HashMap<(&str, &str), (u32, u32)> = HashMap::new();
+    let mut sheets = Sheets::default();
+    let mut bytes = 0usize;
     let mut strikes: Vec<(u16, Vec<Record>)> = Vec::new();
     for s in plan.strikes.iter().take(MAX_STRIKES) {
         let mut records = Vec::new();
         for g in &s.glyphs {
             let Some(gid) = order.gid(&g.glyph) else { continue };
-            if let Some((record, size)) = record(g, gid, s.ppem, units_per_em, assets, warnings) {
-                sizes.insert(g.image.clone(), size);
+            if let Some((record, size)) = record(g, gid, s.ppem, units_per_em, assets, &mut sheets, warnings) {
+                // Cropped images are new data each: stop before they pile up past the table.
+                bytes = bytes.saturating_add(record.data.len());
+                if bytes > MAX_TABLE_BYTES {
+                    return Err(table_error(format!("the images take more than {MAX_TABLE_BYTES} bytes")));
+                }
+                sizes.insert((g.glyph.as_str(), g.layer.as_str()), size);
                 records.push(record);
             }
         }
@@ -74,7 +84,7 @@ pub fn build(
             strikes.push((s.ppem, records));
         }
     }
-    for p in strike::aspect_problems(&plan.strikes, &|path| sizes.get(path).copied()) {
+    for p in strike::aspect_problems(&plan.strikes, &|g| sizes.get(&(g.glyph.as_str(), g.layer.as_str())).copied()) {
         warnings.push(match &p.glyph {
             Some(glyph) => format!("glyph `{glyph}`: {}", p.message),
             None => p.message,
@@ -86,7 +96,7 @@ pub fn build(
     write(&strikes, num_glyphs)
 }
 
-/// The record of `g` in the `ppem` strike and the image's pixel size, or `None` with a warning
+/// The record of `g` in the `ppem` strike and its exported pixel size, or `None` with a warning
 /// when the image cannot be used.
 fn record(
     g: &StrikeGlyph,
@@ -94,6 +104,7 @@ fn record(
     ppem: u16,
     units_per_em: u16,
     assets: &dyn AssetStore,
+    sheets: &mut Sheets,
     warnings: &mut Vec<String>,
 ) -> Option<(Record, (u32, u32))> {
     let mut left_out = |why: String| {
@@ -108,7 +119,15 @@ fn record(
         Ok(i) => i,
         Err(e) => return left_out(format!("the image `{}` cannot be used: {e}", g.image)),
     };
+    let Some(area) = shown(g.crop, info.width, info.height) else {
+        return left_out(format!("the crop of the image `{}` shows nothing of it", g.image));
+    };
+    let cropped = (area.width, area.height) != (info.width, info.height);
     let (tag, data) = match info.format {
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff if cropped => match sheets.crop(&g.image, &bytes, area) {
+            Ok(png) => (*b"png ", Arc::from(png)),
+            Err(e) => return left_out(format!("the image `{}` cannot be cropped: {e}", g.image)),
+        },
         ImageFormat::Png => (*b"png ", bytes),
         ImageFormat::Jpeg => (*b"jpg ", bytes),
         // Renderers do not draw `tiff` graphics reliably, so TIFF goes in as PNG.
@@ -120,9 +139,10 @@ fn record(
             return left_out(format!("`{}` is {}; sbix takes PNG, JPEG and TIFF images", g.image, format_name(other)));
         }
     };
-    let (w, h) = (f64::from(info.width), f64::from(info.height));
+    let (left, bottom) = (f64::from(area.x), f64::from(area.y));
+    let (right, top) = (left + f64::from(area.width), bottom + f64::from(area.height));
     let [a, b, c, d, e, f] = g.placement.affine().as_coeffs();
-    let corners = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+    let corners = [(left, bottom), (right, bottom), (left, top), (right, top)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
     let min_x = corners.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
     let min_y = corners.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     let pixels = f64::from(ppem) / f64::from(units_per_em);
@@ -137,7 +157,7 @@ fn record(
             g.glyph
         ));
     }
-    Some((Record { gid, x, y, tag, data }, (info.width, info.height)))
+    Some((Record { gid, x, y, tag, data }, (area.width, area.height)))
 }
 
 /// `v` rounded, when it is finite and fits an `i16`.
@@ -351,6 +371,7 @@ pub(crate) mod tests {
             layer: "l".into(),
             image: "far.png".into(),
             placement: Transform::Decomposed { pos: (1.0e9, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) },
+            crop: None,
         };
         let plan = SbixPlan { strikes: vec![glyphcraft_color::Strike { ppem: 1000, glyphs: vec![far] }] };
 
