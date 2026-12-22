@@ -47,6 +47,7 @@ pub mod noderef;
 pub mod point_map;
 pub mod ps;
 pub mod remap;
+mod remap_guides;
 pub mod replay;
 pub mod settings;
 pub mod stem_choice;

@@ -255,3 +255,115 @@ fn a_locked_guide_refuses_a_move_until_it_is_unlocked() {
     run(&mut s, "guide.movePowerGuide", json!({"glyph": "A", "guide": global, "x": 320}));
     assert_eq!(xs(&s, "A"), vec![90.0, 90.0, 205.0, 320.0, 320.0, 205.0]);
 }
+
+/// The places of the foreground nodes that `guide` links in `glyph`: its local links, or for a
+/// global guide those naming the glyph. A link that resolves to no node fails the test.
+fn linked(s: &Session, glyph: &str, guide: &Guide) -> Vec<(f64, f64)> {
+    let font = s.font().unwrap();
+    let id = font.default_master().unwrap().id.clone();
+    let shapes = &font.glyph(glyph).unwrap().layer(&id).unwrap().shapes;
+    let mut out: Vec<(f64, f64)> = guide_data::links(guide)
+        .iter()
+        .filter(|l| l.glyph.as_deref().is_none_or(|g| g == glyph))
+        .map(|l| match &shapes[l.shape] {
+            Shape::Path(p) => (p.nodes[l.node].x, p.nodes[l.node].y),
+            other => panic!("not a path: {other:?}"),
+        })
+        .collect();
+    out.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+    out
+}
+
+/// A square away from [`BAR`], and one that overlaps its right half.
+const APART: [(f64, f64); 4] = [(500.0, 0.0), (500.0, 100.0), (600.0, 100.0), (600.0, 0.0)];
+const OVERLAPPING: [(f64, f64); 4] = [(250.0, 50.0), (250.0, 200.0), (400.0, 200.0), (400.0, 50.0)];
+
+/// `A` with `other` as shape 0 and [`BAR`] as shape 1, and a local guide linking three bar nodes.
+fn session_with_links(other: &[(f64, f64)]) -> Session {
+    let mut s = Session::with_document();
+    add_path(&mut s, "A", other);
+    add_path(&mut s, "A", &BAR);
+    let g = vertical(&mut s, "A", 100.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[1, 1], [1, 3], [1, 4]]}));
+    s
+}
+
+const LINKED: [(f64, f64); 3] = [(100.0, 100.0), (300.0, 0.0), (300.0, 100.0)];
+
+#[test]
+fn local_links_stay_on_their_nodes_through_every_node_changing_command() {
+    let cases = [
+        ("path.insertNode", json!({"glyph": "A", "segment": [1, 1]})),
+        ("path.makeNodeFirst", json!({"glyph": "A", "point": [1, 3]})),
+        ("path.reverseContours", json!({"glyph": "A", "shapes": [1]})),
+        ("glyph.setShapeOrder", json!({"glyph": "A", "order": [1, 0]})),
+        ("edit.delete", json!({"glyph": "A", "shapes": [0]})),
+    ];
+    for (id, p) in cases {
+        let mut s = session_with_links(&APART);
+        assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED, "before {id}");
+        one_step(&mut s, id, p);
+        assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED, "{id}");
+    }
+    // Remove Overlap joins the bar with the square over its right half; the linked corners are
+    // outside the square but for (300, 100), which it covers.
+    let mut s = session_with_links(&OVERLAPPING);
+    let out = one_step(&mut s, "path.removeOverlap", json!({"glyph": "A"}));
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED[..2], "{out}");
+    assert!(out["hintUpkeep"]["removed"][0].as_str().unwrap().contains("1 link of power guide 0"), "{out}");
+    // Pasting outlines adds a path and leaves the links where they are.
+    let mut s = session_with_links(&APART);
+    let copied = run(&mut s, "edit.copy", json!({"glyph": "A", "shapes": [0]}))["json"].clone();
+    one_step(&mut s, "edit.paste", json!({"glyph": "A", "json": copied}));
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED);
+}
+
+#[test]
+fn a_link_whose_node_is_deleted_is_dropped_and_counted() {
+    let mut s = session_with_links(&APART);
+    let out = one_step(&mut s, "edit.delete", json!({"glyph": "A", "points": [[1, 1]]}));
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), LINKED[1..], "{out}");
+    let message = out["hintUpkeep"]["removed"][0].as_str().unwrap();
+    assert!(message.contains("glyph `A`") && message.contains("1 link of power guide 0"), "{message}");
+}
+
+#[test]
+fn links_travel_with_their_guides_to_the_background() {
+    let mut s = session_with_bar();
+    let g = vertical(&mut s, "A", 100.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[0, 1]]}));
+    run(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    // Other outlines and another guide with the same link indices.
+    add_path(&mut s, "A", &APART);
+    let g = vertical(&mut s, "A", 500.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[0, 1]]}));
+    one_step(&mut s, "path.swapWithBackground", json!({"glyph": "A"}));
+    assert_eq!(guide_data::links(&local_guide(&s, "A", 0)), vec![Link::local(0, 1)]);
+    assert_eq!(linked(&s, "A", &local_guide(&s, "A", 0)), [(100.0, 100.0)]);
+}
+
+#[test]
+fn global_links_follow_the_edited_glyph_a_rename_and_a_removal() {
+    let mut s = Session::with_document();
+    for glyph in ["A", "B"] {
+        add_path(&mut s, glyph, &BAR);
+    }
+    let g = run(&mut s, "guide.addGlobal", json!({"x": 300, "angle": 90}))["guide"].clone();
+    for glyph in ["A", "B"] {
+        run(&mut s, "guide.makePowerGuide", json!({"glyph": glyph, "guides": [g]}));
+    }
+    let places = [(300.0, 0.0), (300.0, 100.0)];
+    // Only B is edited: its links move with its nodes, A's stay.
+    one_step(&mut s, "path.makeNodeFirst", json!({"glyph": "B", "point": [0, 3]}));
+    for glyph in ["A", "B"] {
+        assert_eq!(linked(&s, glyph, &global_guide(&s, 0)), places, "{glyph}");
+    }
+    run(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "B.alt"}));
+    assert_eq!(linked(&s, "B.alt", &global_guide(&s, 0)), places);
+    let out = one_step(&mut s, "glyph.removeGlyph", json!({"glyphs": ["B.alt"]}));
+    let links = guide_data::links(&global_guide(&s, 0));
+    assert_eq!(links.len(), 2, "{links:?}");
+    assert!(links.iter().all(|l| l.glyph.as_deref() == Some("A")), "{links:?}");
+    let message = out["hintUpkeep"]["removed"][0].as_str().unwrap();
+    assert!(message.contains("`B.alt`") && message.contains("2 links"), "{message}");
+}

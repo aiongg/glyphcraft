@@ -1024,10 +1024,10 @@ summary = "Links the given nodes (or all nodes lying on the guide) to a guide, t
 ref = "FontLab 7 manual › Power Guides; FontLab 8 What's new › Test & adjust › Power guides"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft keeps the links in the guide's `.glyphs` user data (`com.glyphcraft.powerGuideLinks`): `[shape, node]` for a local guide, `[glyph, shape, node]` for a global one, whose links are to master layers' foregrounds. Moving is `guide.movePowerGuide`; the canvas marks a power guide with a rhombus at its knob and a dashed line from each linked node."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft keeps the links in the guide's `.glyphs` user data (`com.glyphcraft.powerGuideLinks`): `[shape, node]` for a local guide, `[glyph, shape, node]` for a global one, whose links are to master layers' foregrounds. An edit that renumbers or reorders nodes keeps each link on its node, matched as hint references are; a link whose node or glyph is removed is dropped and listed under `hintUpkeep.removed` (a removed node's message counts its links). Renaming a glyph rewrites its name in global links. Moving is `guide.movePowerGuide`; the canvas marks a power guide with a rhombus at its knob and a dashed line from each linked node."
 guesses = [
   "Without `nodes`, every on-curve node of an unlocked path within 0.5 units of the guide is linked; off-curve nodes are not linked and move with the on-curve node before them, else after them.",
-  "Links name nodes by index, so an edit that renumbers nodes leaves a link on another node; a link that no longer resolves is ignored.",
+  "A locked guide's links follow their nodes too.",
   "Moving a power guide is one undo step for every glyph it reshapes, and locked glyphs keep their outline while the rest move, with a warning naming them (open question 3).",
 ]
 
@@ -1083,7 +1083,7 @@ summary = "Moves a guide's knob and reshapes the outlines its links hold: linked
 ref = "FontLab 7 manual › Power Guides (Scaling with Power guides)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. The Select tool's guide drag does not call it yet."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
 guesses = [
   "Unlinked nodes beyond the outermost power guides stay where they are; the manual speaks only of nodes between power guides.",
   "Links to guides that are not parallel to the moved one play no part in the move, so nodes held by them move like unlinked nodes.",
@@ -1098,7 +1098,7 @@ summary = "A power guide may be a glyph guide, a font-level guide, a metric line
 ref = "FontLab 7 manual › Power Guides (Cautions; View › Show › Node Links)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, partly built. GlyphCraft: local (glyph) and global (font-level) guides take links; moving a global power guide reshapes every glyph it links in one undo step, and locked glyphs keep their outline and are named in the result. Metric lines and alignment zones take no links yet, so there is no setting limiting the kinds. Links are always drawn while guides show; a View switch for them is not built."
+notes = "Documented in the secondary reference's manual, partly built. GlyphCraft: local (glyph) and global (font-level) guides take links; moving a global power guide reshapes every glyph it links in one undo step, and locked glyphs keep their outline and are named in the result. Links follow node edits, glyph renames and glyph removal. Metric lines and alignment zones take no links yet, so there is no setting limiting the kinds. Links are always drawn while guides show; a View switch for them is not built."
 
 
 [[command]]
