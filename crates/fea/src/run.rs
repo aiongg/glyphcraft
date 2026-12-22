@@ -340,7 +340,7 @@ impl Job<'_> {
             Mode::Build => {}
         }
         let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups || self.dialect.extends());
-        let provider = self.generated.map(|generated| Provider { generated });
+        let provider = self.generated.map(|generated| Provider { generated, under: &self.dialect.generated });
         // One variation store for the code's variable values and the generated deltas.
         match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, provider.as_ref(), opts) {
             Ok((compilation, warnings)) => {
@@ -377,6 +377,12 @@ impl Job<'_> {
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
         }
+        let varied = self.generated.filter(|g| !g.feature_variations.is_empty());
+        let joined = !self.dialect.generated.is_empty();
+        // While the features of the generated records can still be told from the code's.
+        if let (Some(generated), Some(gsub), true) = (varied, c.gsub.as_mut(), joined) {
+            crate::provider::join_feature_variations(gsub, &self.dialect.generated, generated).map_err(|why| not_written("GSUB", why))?;
+        }
         // Before the conditions go: a language system without lookups at the location stays one.
         self.dialect.finish_gsub(&mut c.gsub).map_err(|why| not_written("GSUB", why))?;
         self.dialect.finish_gpos(&mut c.gpos).map_err(|why| not_written("GPOS", why))?;
@@ -395,7 +401,7 @@ impl Job<'_> {
         }
         let recorded = self.dialect.recorded(&c, &self.files).ok_or_else(|| vec![crate::debug::unreadable()])?;
         self.dialect.extend(&mut c, &recorded);
-        if let (Some(generated), Some(gsub)) = (self.generated.filter(|g| !g.feature_variations.is_empty()), c.gsub.as_mut()) {
+        if let (Some(generated), Some(gsub), false) = (varied, c.gsub.as_mut(), joined) {
             crate::provider::order_feature_variations(gsub, generated);
         }
         let mut errors = Vec::new();

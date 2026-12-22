@@ -438,18 +438,14 @@ fn a_condition_covers_the_rules_after_a_standalone_lookup_too() {
 }
 
 #[test]
-fn languages_written_out_keep_their_rules_out_of_a_condition() {
+fn languages_written_out_repeat_the_rules_of_a_condition() {
     let written = "feature locl { language A B; sub a by b; condition 600 < wght; sub c by d; } locl;";
-    // The variable font's conditional rules have no language: they are written once.
-    assert_eq!(
-        lower(written, true).unwrap().0,
-        "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; \ncondition 600 < wght;} locl;"
-    );
-    // A static font keeps or drops them where they stand, for each language.
-    assert_eq!(
-        lower(written, false).unwrap().0,
-        "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; condition 600 < wght; sub c by d; \ncondition 600 < wght;} locl;"
-    );
+    for variable in [false, true] {
+        assert_eq!(
+            lower(written, variable).unwrap().0,
+            "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; condition 600 < wght; sub c by d; \ncondition 600 < wght;} locl;"
+        );
+    }
 }
 
 /// The flags of the lookups `ccmp` has for a language, sorted: a repeat lists a named lookup before its
@@ -510,11 +506,11 @@ fn a_repeat_restores_the_flags_under_the_conditions_they_were_set_under() {
             "condition 600 < wght; lookupflag 1; condition; language A B; lookupflag 2; sub a by b;",
             "condition 600 < wght; lookupflag 1; condition; language A; lookupflag 2; sub a by b; \ncondition;\nlookupflag 0;\ncondition 600 < wght;\nlookupflag 1;\ncondition;\nlanguage B; lookupflag 2; sub a by b; ",
         ),
-        // In a variable font they are a block of their own, and nothing of their flags is left behind it.
+        // The variable font's code is the same: `fea_variable.rs` says what its blocks cannot.
         (
             true,
             "lookupflag 1; language A B; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f;",
-            "lookupflag 1; language A; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f; \ncondition;\nlanguage B; sub a by b;  sub e by f; \ncondition;",
+            "lookupflag 1; language A; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f; \ncondition;\nlanguage B; lookupflag 1; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f; \ncondition;",
         ),
         // The same flags at both ends need no statement.
         (
