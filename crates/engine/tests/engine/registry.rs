@@ -84,3 +84,64 @@ fn every_commands_input_schema_is_an_object_schema_naming_its_required_keys() {
         }
     }
 }
+
+fn search(s: &mut glyphcraft_engine::Session, params: serde_json::Value) -> Vec<serde_json::Value> {
+    let out = s.execute("commands.search", &params).unwrap();
+    out["results"].as_array().unwrap().clone()
+}
+
+#[test]
+fn commands_search_matches_word_prefixes_of_label_menu_and_id() {
+    let mut s = glyphcraft_engine::Session::with_document();
+    let found = search(&mut s, serde_json::json!({"text": "remove ov"}));
+    assert_eq!(found.first().and_then(|r| r["id"].as_str()), Some("path.removeOverlap"));
+    assert_eq!(found.first().map(|r| r["label"].clone()), Some(serde_json::json!("Remove Overlap")));
+    // Every word must start a word: "ov remove" finds the same, "overlap zzz" nothing.
+    let swapped = search(&mut s, serde_json::json!({"text": "OV  Remove"}));
+    assert_eq!(swapped.first().and_then(|r| r["id"].as_str()), Some("path.removeOverlap"));
+    assert!(search(&mut s, serde_json::json!({"text": "overlap zzz"})).is_empty());
+    // The id splits at capital letters, the menu path counts too.
+    let by_id = search(&mut s, serde_json::json!({"text": "path overlap", "limit": 1000}));
+    assert!(by_id.iter().any(|r| r["id"] == "path.removeOverlap"));
+    // limit and includeDisabled.
+    assert_eq!(search(&mut s, serde_json::json!({"text": "a", "limit": 3})).len(), 3);
+    assert!(search(&mut s, serde_json::json!({"text": "undo", "includeDisabled": false})).iter().all(|r| r["enabled"] == true));
+}
+
+#[test]
+fn commands_search_reports_whether_a_command_can_run() {
+    let mut s = glyphcraft_engine::Session::with_document();
+    let found = search(&mut s, serde_json::json!({"text": "undo"}));
+    let undo = found.iter().find(|r| r["id"] == "edit.undo").unwrap();
+    assert_eq!(undo["enabled"], false);
+    assert!(undo["reason"].as_str().is_some_and(|r| !r.is_empty()));
+    assert_eq!(undo["shortcut"], "Cmd+Z");
+    assert_eq!(undo["menu"], serde_json::json!(["Edit"]));
+}
+
+#[test]
+fn commands_search_without_text_lists_the_commands_run_last() {
+    let mut s = glyphcraft_engine::Session::with_document();
+    assert!(search(&mut s, serde_json::json!({})).is_empty());
+    let square = serde_json::json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 100, "y": 100}, {"x": 0, "y": 100}]);
+    s.execute("path.addPath", &serde_json::json!({"glyph": "A", "nodes": square, "closed": true})).unwrap();
+    s.execute("path.removeOverlap", &serde_json::json!({"glyph": "A"})).ok();
+    s.execute("edit.undo", &serde_json::json!({})).unwrap();
+    let recent = search(&mut s, serde_json::json!({}));
+    let ids: Vec<&str> = recent.iter().filter_map(|r| r["id"].as_str()).collect();
+    assert_eq!(ids.first(), Some(&"edit.undo"));
+    assert!(ids.contains(&"path.addPath"));
+    // A command run lately also ranks above an otherwise equal one.
+    let add = search(&mut s, serde_json::json!({"text": "add path"}));
+    assert_eq!(add.first().and_then(|r| r["id"].as_str()), Some("path.addPath"));
+}
+
+#[test]
+fn commands_search_refuses_a_huge_text_and_bad_limits() {
+    let mut s = glyphcraft_engine::Session::new();
+    assert!(s.execute("commands.search", &serde_json::json!({"text": "a".repeat(10 * 1024)})).is_err());
+    assert!(s.execute("commands.search", &serde_json::json!({"text": "undo", "limit": 0})).is_err());
+    assert!(s.execute("commands.search", &serde_json::json!({"text": 5})).is_err());
+    // Many words are cut, not refused.
+    assert!(s.execute("commands.search", &serde_json::json!({"text": "a ".repeat(500)})).is_ok());
+}
