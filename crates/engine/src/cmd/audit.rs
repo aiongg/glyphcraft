@@ -197,7 +197,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Run Audit",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document; several files or a folder of compiled fonts are also one family), profile?: id (default the document's default profile, else the application's, else universal), checks?: [id | prefix*], exclude?: [id | prefix*], groups?: [group], scope?: [\"source\" | \"binary\" | \"family\"], glyphs?: [names, indexes, first-last ranges, /CID] (entries that match nothing are warned about), glyphFile?: path (the same entries in a file), configFile?: path (a configuration file of the reference checker, TOML or YAML: explicit_checks and exclude_checks, used when the call gives no checks or exclude; overrides of severities; thresholds in tables named by check id; shaping.test_directory; skip_network; other keys are warned about), masters?: [ids] (only layers and results of those masters), layers?: [ids], minSeverity?: \"info\" | \"warn\" | \"fail\", config?: {checkId: {threshold: number}}, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…), maxResults?: count = 100, includePassed?: bool = false, includeIgnored?: bool = false, network?: bool = false, all?: bool = false} runs the checks of every scope and changes nothing: layer checks on every layer of the selected glyphs except backup layers (or the layers in `layers`), glyph and source checks on the source, binary checks on each compiled font (a source's exporting instances and variable font are compiled in memory and their findings name the source field behind a compiled value), family checks on two or more fonts. Turned-on check modules (none in safe mode) run next to the built-in checks of their scope (layers, the source, each compiled font, or the family), under any profile that has checks of that scope unless the profile excludes them; a profile's checks, exclude and overrides may name them. Their results have the check id check.plugin.<module>.<name>, group plugin and no fix, and a module that fails is listed once in checks with status error and a message. On a compiled font the outline checks read the decoded file and checks that need source data are skipped. A check whose preconditions do not hold is skipped with the reason. A reference checker id, current or old, stands for the checks that carry out what it checks, and like there a part of one selects every id that holds it. A pattern that matches no check is an error. A capped check with more than maxResults results in one font, those minSeverity, masters and the ignore list leave, gives one info result with the count instead, whatever minSeverity is. Results on the source's ignore list are counted in summary.ignored and listed only with includeIgnored. A run on the open document is kept for audit.results and audit.fix, and the last run on one path (of the eight last audited) for audit.results with that target; the next run on the open document reuses the layer-check results of each glyph that has not changed since, when the glyphs its components reach, the rest of the font, the layer checks and their settings have not changed either (all: true examines every glyph again). A result's fix gives the audit.fix call that carries it out: {results: [id]} on the open document, {target, profile, checks, glyphs, layers} on a source file, {target, profile, checks} on one compiled font file or, for a result about several of them, on all the compiled files of the run. Every run has a new runId, which audit.results, audit.fix and audit.export take to make sure the kept run is still that one → {schema, tool, runId, target: {kind, path, fonts: [{id, name, path, instance, format}]}, document?: {title, revision}, profile, config, summary: {fail, warn, info, passed, skipped, ignored, errors, truncated}, checks: [{id, status, results, reason?, message?}], results: [{id, check, code, severity, message, location: {font, glyph, master, layer, shapes?, points?, segments?, point?, bounds?, table?, field?, sourceField?, instance?, fonts?, masters?}, data, fix: {available, id?, safe?, description?, command?, params?, via?}, ignored, stale}], warnings?: [text]}",
+            "{target?: \"document\" | path | [paths] (default the open document; several files or a folder of compiled fonts are also one family), profile?: id (default the document's default profile, else the application's, else universal), checks?: [id | prefix*], exclude?: [id | prefix*], groups?: [group], scope?: [\"source\" | \"binary\" | \"family\"], glyphs?: [names, indexes, first-last ranges, /CID] (entries that match nothing are warned about), glyphFile?: path (the same entries in a file), configFile?: path (a configuration file of the reference checker, TOML or YAML: explicit_checks and exclude_checks, used when the call gives no checks or exclude; overrides of severities; thresholds in tables named by check id; shaping.test_directory; skip_network; other keys are warned about), masters?: [ids] (only layers and results of those masters), layers?: [ids], minSeverity?: \"info\" | \"warn\" | \"fail\", config?: {checkId: {threshold: number}}, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…), maxResults?: count = 100, includePassed?: bool = false, includeIgnored?: bool = false, network?: bool = false, all?: bool = false} runs the checks of every scope and changes nothing: layer checks on every layer of the selected glyphs except backup layers (or the layers in `layers`), glyph and source checks on the source, binary checks on each compiled font (a source's exporting instances and variable font are compiled in memory as TrueType, and the static instances also as CFF when a selected check needs CFF outlines; their findings name the source field behind a compiled value), family checks on two or more fonts. Turned-on check modules (none in safe mode) run next to the built-in checks of their scope (layers, the source, each compiled font, or the family), under any profile that has checks of that scope unless the profile excludes them; a profile's checks, exclude and overrides may name them. Their results have the check id check.plugin.<module>.<name>, group plugin and no fix, and a module that fails is listed once in checks with status error and a message. On a compiled font the outline checks read the decoded file and checks that need source data are skipped. A check whose preconditions do not hold, or that had nothing to read, is skipped with the reason. A reference checker id, current or old, stands for the checks that carry out what it checks, and like there a part of one selects every id that holds it. A pattern that matches no check is an error. A capped check with more than maxResults results in one font, those minSeverity, masters and the ignore list leave, gives one info result with the count instead, whatever minSeverity is. Results on the source's ignore list are counted in summary.ignored and listed only with includeIgnored. A run on the open document is kept for audit.results and audit.fix, and the last run on one path (of the eight last audited) for audit.results with that target; the next run on the open document reuses the layer-check results of each glyph that has not changed since, when the glyphs its components reach, the rest of the font, the layer checks and their settings have not changed either (all: true examines every glyph again). A result's fix gives the audit.fix call that carries it out: {results: [id]} on the open document, {target, profile, checks, glyphs, layers} on a source file, {target, profile, checks} on one compiled font file or, for a result about several of them, on all the compiled files of the run. Every run has a new runId, which audit.results, audit.fix and audit.export take to make sure the kept run is still that one → {schema, tool, runId, target: {kind, path, fonts: [{id, name, path, instance, format}]}, document?: {title, revision}, profile, config, summary: {fail, warn, info, passed, skipped, ignored, errors, truncated}, checks: [{id, status, results, reason?, message?}], results: [{id, check, code, severity, message, location: {font, glyph, master, layer, shapes?, points?, segments?, point?, bounds?, table?, field?, sourceField?, instance?, fonts?, masters?}, data, fix: {available, id?, safe?, description?, command?, params?, via?}, ignored, stale}], warnings?: [text]}",
             always,
             run
         )
@@ -235,7 +235,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Fix Issues",
             [],
             None,
-            "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path (as for audit.run), safeOnly?: bool = true, fixes?: [fix id] (compiled font files, refused on the open document: a result takes the first of its fixes, its first fix or its alternatives, that the list names, and results with none of them are skipped; default: each result's first fix), dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} repairs what the selected results report. On a source file (target a path to one) it opens the source, makes the fixes of the open document on it and writes the result to output (default FONT.fixed.EXT; a format by its extension) or over the input with inPlace, each file atomically; when no fix changed it, a named output or outputDir still gets a copy and otherwise nothing is written; and a designspace, whose copy would name the same UFOs, takes inPlace or an output in another format → {output, applied, backups, skipped, planned? (dryRun), losses?: what the output's format leaves out, remaining: the result document of the same checks on the output}. On a compiled font file (target a path) it runs the checks on the file and then, on a copy, the table repairs in this order, each call reading the previous one's output: tables.delete, tables.regenerateKern, tables.recompileCff, tables.recompileLayout, tables.rebuildCmap, tables.cleanNameRecords, tables.cleanInstances, tables.dropAxis (one call per axis), variations.buildHvar, outlines.removeOverlaps (the reported glyphs) and tables.recalculate (the reported table fields); the copy replaces output (default FONT.fixed.EXT, or the input with inPlace) only when every call succeeded, and fixes that edit a source are skipped; with no call to make, only a named output or outputDir is written, as an unchanged copy → {output, applied: [{fix, command, params, checks, result}], skipped, planned? (dryRun), remaining: the result document of the same checks on the output}. On the files of a family (target a list of paths; outputDir or inPlace, not output) each file gets its own table repairs, and syncFamilyValues gives the fonts a result compares the widest vertical metrics and the compared font's underline values through tables.recalculate values; every output replaces its file only when every call on every file succeeded; with outputDir a file with nothing to fix is copied there → {outputs, applied, skipped, planned?, remaining}. On the open document: First each selected Font Info fix runs once, whatever the scope of its findings: font.info.syncVerticalMetrics, font.info.syncVersion, font.instance.syncStyleLinking, font.info.syncFamilyValues, font.info.sortZones, font.info.clearGeneratedFields, font.info.cleanNames and font.instance.cleanUp, in that order (with filters, their checks run on the source and its compiled instances). Then each selected layer (a result of a compiled instance on every master layer of its source glyph), by running edit.delete (empty glyphs), component.flatten, edit.delete (repeated components), component.decompose, component.enableAutomaticAlignment, path.closeOpenPaths, edit.delete (duplicate contours), path.eraseOpenCorners, path.tidyUpPaths, path.removeOverlap, edit.delete (tiny contours), path.correctPathDirection, path.addExtremes, path.addInflections, path.convertToCubic or path.convertToQuadratic, path.toggleNodeType, selection.setPosition (kinked smooth nodes), path.harmonizeNodes, selection.setPosition (almost orthogonal handles), selection.move (points near a metric line), path.makeNodeFirst (start points, then start points that differ between masters), path.roundCoordinates, anchor.remove and anchor.add (repeated anchor names), glyph.setAnchors, spacing.setWidth and glyph.updateMetrics (widths from keys or the compared glyph) and spacing.setWidth (mark widths), in that order, on what the checks report then. The unfixed layer is first copied to a backup layer of its master unless keepOriginal is \"none\". All of it is one undo step. safeOnly skips fixes that change the design and the outline fixes of layers with components; with safeOnly: false a composite that reports overlaps is decomposed and then united. Locked components are not flattened, decomposed or realigned: each is listed in skipped, and the others are repaired. Results on the ignore list are left alone unless `results` names them. A locked glyph, a stale result, a fix audit.fix cannot carry out yet and a step that fails are skipped and left as they were → {applied: [{fix, glyph?, layer?, master?, command, params, checks?, changed?}], backups: [{glyph, layer, backup}], skipped: [{glyph?, layer?, check?, fix?, reason}], planned?: [{fix, glyph?, layer?, master?, command, params, results?, checks?, changed?}] (dryRun), remaining: the result document of the selected checks on the glyphs involved, and of the Font Info fixes' checks on the whole font}",
+            "{results?: [result id] (from the last audit.run; not with the other filters), runId?: id (refused unless that run is still kept for the target), profile?, checks?: [id | prefix*], exclude?, groups?, glyphs?: [names], masters?: [ids], layers?: [ids], minSeverity?, config?, configFile?: path (as for audit.run), safeOnly?: bool = true, fixes?: [fix id] (compiled font files, refused on the open document: a result takes the first of its fixes, its first fix or its alternatives, that the list names, and results with none of them are skipped; default: each result's first fix), dryRun?: bool = false, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", maxResults?: count = 100, target?: \"document\" | path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} repairs what the selected results report. On a source file (target a path to one) it opens the source, makes the fixes of the open document on it and writes the result to output (default FONT.fixed.EXT; a format by its extension) or over the input with inPlace, each file atomically; when no fix changed it, a named output or outputDir still gets a copy and otherwise nothing is written; and a designspace, whose copy would name the same UFOs, takes inPlace or an output in another format → {output, applied, backups, skipped, planned? (dryRun), losses?: what the output's format leaves out, remaining: the result document of the same checks on the output}. On a compiled font file (target a path) it runs the checks on the file and then, on a copy, the table repairs in this order, each call reading the previous one's output: tables.delete, tables.regenerateKern, tables.recompileCff, tables.recompileLayout, tables.rebuildCmap, tables.cleanNameRecords, tables.cleanInstances, tables.dropAxis (one call per axis), variations.buildHvar, outlines.removeOverlaps (the reported glyphs) and tables.recalculate (the reported table fields); the copy replaces output (default FONT.fixed.EXT, or the input with inPlace) only when every call succeeded, and fixes that edit a source are skipped; with no call to make, only a named output or outputDir is written, as an unchanged copy → {output, applied: [{fix, command, params, checks, result}], skipped, planned? (dryRun), remaining: the result document of the same checks on the output}. On the files of a family (target a list of paths; outputDir or inPlace, not output) each file gets its own table repairs, and syncFamilyValues gives the fonts a result compares the widest vertical metrics and the compared font's underline values through tables.recalculate values; every output replaces its file only when every call on every file succeeded; with outputDir a file with nothing to fix is copied there → {outputs, applied, skipped, planned?, remaining}. On the open document: First each selected Font Info fix runs once, whatever the scope of its findings: font.info.syncVerticalMetrics, font.info.syncVersion, font.instance.syncStyleLinking, font.info.syncFamilyValues, font.info.sortZones, font.info.clearGeneratedFields, font.info.cleanNames and font.instance.cleanUp, in that order (with filters, their checks run on the source and its compiled instances). Then each selected layer (a result of a compiled instance on every master layer of its source glyph), by running edit.delete (empty glyphs), component.flatten, edit.delete (repeated components), component.decompose, component.enableAutomaticAlignment, path.closeOpenPaths, edit.delete (duplicate contours), path.eraseOpenCorners, path.tidyUpPaths, path.removeOverlap, edit.delete (tiny contours), path.correctPathDirection, path.addExtremes, path.addInflections, path.convertToCubic or path.convertToQuadratic, path.toggleNodeType, selection.setPosition (kinked smooth nodes), path.harmonizeNodes, selection.setPosition (almost orthogonal handles), selection.move (points near a metric line), path.makeNodeFirst (start points, then start points that differ between masters), path.roundCoordinates, anchor.remove and anchor.add (repeated anchor names), glyph.setAnchors, spacing.setWidth and glyph.updateMetrics (widths from keys or the compared glyph) and spacing.setWidth (mark widths), in that order, on what the checks report then. The unfixed layer is first copied to a backup layer of its master unless keepOriginal is \"none\". All of it is one undo step. safeOnly skips fixes that change the design and the outline fixes of layers with components; with safeOnly: false a composite that reports overlaps is decomposed and then united. Locked components are not flattened, decomposed or realigned: each is listed in skipped, and the others are repaired. Results on the ignore list are left alone unless `results` names them. A locked glyph, a stale result, a fix audit.fix cannot carry out yet and a step that fails are skipped and left as they were → {applied: [{fix, glyph?, layer?, master?, command, params, checks?, changed?}], backups: [{glyph, layer, backup}], skipped: [{glyph?, layer?, check?, fix?, reason}], planned?: [{fix, glyph?, layer?, master?, command, params, results?, checks?, changed?}] (dryRun), remaining: the result document of the selected checks on the glyphs involved, and of the Font Info fixes' checks on the whole font, with each selected check that was not run again as skipped}",
             always,
             fix
         )
@@ -743,8 +743,23 @@ fn examine_rest(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex
     raw.extend(ex.tally.findings.drain(..).map(|f| (fi, f)));
 }
 
-/// Runs the binary checks on each compiled font and the family checks on all of them, with the
-/// target source's project values.
+/// The audit context of the compiled font `b`, called `id`, with the target source's project values.
+fn binary_ctx<'a>(
+    b: &'a Bin,
+    id: &'a str,
+    values: &'a BTreeMap<String, prof::ProjectValue>,
+    services: &'a EngineServices,
+) -> std::result::Result<audit::BinaryCtx<'a>, String> {
+    let mut ctx = audit::BinaryCtx::new(id, &b.bytes, b.face, services)?.with_values(values);
+    ctx.source = b.map.as_ref();
+    Ok(match &b.path {
+        Some(path) => ctx.with_file(path.clone(), b.size),
+        None => ctx,
+    })
+}
+
+/// Runs the binary checks on each compiled font that has the outlines they need and the family
+/// checks on all such fonts, with the target source's project values.
 #[allow(clippy::too_many_arguments)]
 fn examine_binaries(
     bins: &[Bin],
@@ -757,36 +772,50 @@ fn examine_binaries(
     beside: Option<&str>,
 ) {
     let services = EngineServices::beside(beside);
+    let id_of = |b: &Bin| ids.get(b.font).map_or("", String::as_str);
     let mut ctxs = Vec::with_capacity(bins.len());
     let mut at = Vec::with_capacity(bins.len());
     for b in bins {
-        let id = ids.get(b.font).map_or("", String::as_str);
-        match audit::BinaryCtx::new(id, &b.bytes, b.face, &services) {
+        let id = id_of(b);
+        match binary_ctx(b, id, values, &services) {
             Ok(ctx) => {
-                let mut ctx = ctx.with_values(values);
-                ctx.source = b.map.as_ref();
-                if let Some(path) = &b.path {
-                    ctx = ctx.with_file(path.clone(), b.size);
-                }
                 ctxs.push(ctx);
-                at.push(b.font);
+                at.push(b);
             }
             Err(e) => {
                 ex.tally.notes.push(format!("{id}: {e}"));
-                for c in run.checks.iter().filter(|c| c.scope == CheckScope::Binary) {
+                for c in b.reads.select(&run.checks).into_iter().filter(|c| c.scope == CheckScope::Binary) {
                     ex.tally.skip(c.id, e.clone());
                 }
             }
         }
     }
-    for (ctx, &fi) in ctxs.iter().zip(&at) {
-        audit::run::run_binary(ctx, &run.checks, &run.config, facts, &mut ex.tally);
-        raw.extend(ex.tally.findings.drain(..).map(|f| (fi, f)));
+    for (ctx, b) in ctxs.iter().zip(&at) {
+        audit::run::run_binary(ctx, &b.reads.select(&run.checks), &run.config, facts, &mut ex.tally);
+        raw.extend(ex.tally.findings.drain(..).map(|f| (b.font, f)));
     }
-    audit::run::run_family(&ctxs, &services, &run.checks, &run.config, facts, &mut ex.tally);
+    if at.iter().all(|b| b.reads == Reads::Every) {
+        audit::run::run_family(&ctxs, &services, &run.checks, &run.config, facts, &mut ex.tally);
+    } else {
+        // An instance compiled twice is one member of the family, in the format the check reads.
+        for reads in [Reads::TrueType, Reads::Cff] {
+            let checks: Vec<&'static CheckSpec> = reads.select(&run.checks).into_iter().filter(|c| c.scope == CheckScope::Family).collect();
+            if checks.is_empty() {
+                continue;
+            }
+            let members: Vec<audit::BinaryCtx<'_>> = at
+                .iter()
+                .filter(|b| b.reads == Reads::Every || b.reads == reads)
+                .filter_map(|&b| binary_ctx(b, id_of(b), values, &services).ok())
+                .collect();
+            audit::run::run_family(&members, &services, &checks, &run.config, facts, &mut ex.tally);
+        }
+    }
     raw.extend(ex.tally.findings.drain(..).map(|f| (usize::MAX, f)));
+    // A check module reads each instance once, as TrueType.
     let fonts: Vec<crate::extensions::ModuleFont<'_>> = bins
         .iter()
+        .filter(|b| b.reads != Reads::Cff)
         .map(|b| crate::extensions::ModuleFont { font: b.font, id: ids.get(b.font).map_or("", String::as_str), bytes: &b.bytes, face: b.face })
         .collect();
     run.modules.run_fonts(&fonts, &mut ex.modules, raw);
@@ -907,6 +936,31 @@ struct Bin {
     path: Option<String>,
     size: u64,
     map: Option<audit::SourceMap>,
+    reads: Reads,
+}
+
+/// Which checks read a compiled font of the target. An instance of a source is there once per
+/// outline format the selected checks need, and each check reads one of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reads {
+    /// Every check: a file.
+    Every,
+    /// The checks that do not need CFF outlines: an instance compiled as TrueType.
+    TrueType,
+    /// The checks that need CFF outlines: an instance compiled as CFF.
+    Cff,
+}
+
+impl Reads {
+    /// The checks of `checks` that read such a font.
+    fn select(self, checks: &[&'static CheckSpec]) -> Vec<&'static CheckSpec> {
+        let reads = |c: &CheckSpec| match self {
+            Reads::Every => true,
+            Reads::TrueType => !audit::run::needs_cff(c),
+            Reads::Cff => audit::run::needs_cff(c),
+        };
+        checks.iter().copied().filter(|c| reads(c)).collect()
+    }
 }
 
 /// A font the layer, glyph and source checks read: a source, or a compiled font decoded.
@@ -1127,7 +1181,7 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
                     let glyf = skrifa::FontRef::from_index(&sfnt, face).is_ok_and(|f| f.table_data(skrifa::raw::types::Tag::new(b"glyf")).is_some());
                     t.srcs.push(Src { font: i, model: Arc::new(model), source: false, glyf });
                 }
-                t.bins.push(Bin { font: i, bytes: Arc::clone(&sfnt), face, path: Some(text.clone()), size, map: None });
+                t.bins.push(Bin { font: i, bytes: Arc::clone(&sfnt), face, path: Some(text.clone()), size, map: None, reads: Reads::Every });
             }
             return Ok(());
         }
@@ -1185,21 +1239,31 @@ fn file_stem(path: &std::path::Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
-/// Compiles each source of the target in memory for the binary and family checks.
+/// Compiles each source of the target in memory for the binary and family checks: as TrueType, and
+/// as CFF for the checks that need it. A format no selected check reads is not compiled.
 fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
-    let wanted =
-        run.modules.reads_fonts() || audit::run::any_of(&run.checks, CheckScope::Binary) || audit::run::any_of(&run.checks, CheckScope::Family);
-    if !wanted {
+    use glyphcraft_compile::Flavour;
+    let cff = run.checks.iter().any(|c| audit::run::needs_cff(c));
+    let truetype = run.modules.reads_fonts()
+        || run.checks.iter().any(|c| matches!(c.scope, CheckScope::Binary | CheckScope::Family) && !audit::run::needs_cff(c));
+    let flavours: Vec<Flavour> =
+        [(truetype, Flavour::TrueType), (cff, Flavour::Cff)].into_iter().filter(|(wanted, _)| *wanted).map(|(_, flavour)| flavour).collect();
+    if flavours.is_empty() {
         return;
     }
     let sources: Vec<Arc<Font>> = t.srcs.iter().filter(|s| s.source).map(|s| s.model.clone()).collect();
     for font in sources {
-        let (instances, notes) = EngineServices::default().compile_all(&font);
+        let (instances, notes) = EngineServices::default().compile_all(&font, &flavours);
         t.notes.extend(notes);
-        if instances.is_empty() {
-            let reason = "no instance of the source could be compiled".to_string();
-            for c in run.checks.iter().filter(|c| c.scope == CheckScope::Binary) {
-                ex.tally.skip(c.id, reason.clone());
+        for flavour in &flavours {
+            let (reads, reason) = match flavour {
+                Flavour::TrueType => (Reads::TrueType, "no instance of the source could be compiled"),
+                Flavour::Cff => (Reads::Cff, "no instance of the source could be compiled as CFF"),
+            };
+            if !instances.iter().any(|i| reads_of(i.format) == reads) {
+                for c in reads.select(&run.checks).into_iter().filter(|c| c.scope == CheckScope::Binary) {
+                    ex.tally.skip(c.id, reason);
+                }
             }
         }
         for inst in instances {
@@ -1210,9 +1274,15 @@ fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
             let instance = inst.map.instance.clone();
             let i = t.add_font(&inst.name, None, Some(instance.as_deref().unwrap_or(&inst.name)), inst.format);
             let size = inst.bytes.len() as u64;
-            t.bins.push(Bin { font: i, bytes: inst.bytes.into(), face: 0, path: None, size, map: Some(inst.map) });
+            let reads = reads_of(inst.format);
+            t.bins.push(Bin { font: i, bytes: inst.bytes.into(), face: 0, path: None, size, map: Some(inst.map), reads });
         }
     }
+}
+
+/// Which checks read an instance compiled in memory in `format`.
+fn reads_of(format: &str) -> Reads {
+    if format == super::audit_services::CFF_FORMAT { Reads::Cff } else { Reads::TrueType }
 }
 
 /// Runs every check of `run` on `t`, with the result cap when `cap` is set. It stops early when the
@@ -1407,6 +1477,12 @@ fn result_json(hit: &Hit, id: &str, ids: &[String], how: FixParams, profile: &st
     }))
 }
 
+/// Why a check did not run when nothing recorded a reason: the selection left it no layer, glyph or
+/// font.
+const NOTHING_TO_READ: &str = "the run had nothing for this check to read";
+/// Why a check is not in the re-run after `audit.fix`.
+const NOT_RUN_AGAIN: &str = "not run again: the call had no fix to make for this check";
+
 /// The id a result gets: its place in the sorted list.
 fn result_id(i: usize) -> String {
     format!("r{}", i.saturating_add(1))
@@ -1414,7 +1490,8 @@ fn result_id(i: usize) -> String {
 
 /// Builds the result document of `docs/spec/21-qa.md` § 4. Ignored results are counted in
 /// `summary.ignored`, never in the other counts or a check's status, and listed only with
-/// `includeIgnored` (or `all_results`, for the kept run).
+/// `includeIgnored` (or `all_results`, for the kept run). A check that never ran is `skipped`,
+/// with a reason, also when nothing recorded why.
 fn document(t: &Target, run: &Run, ex: &Examined, how: FixParams, all_results: bool) -> Result<Value> {
     let ids = t.ids();
     let mut results = Vec::with_capacity(ex.hits.len());
@@ -1449,9 +1526,9 @@ fn document(t: &Target, run: &Run, ex: &Examined, how: FixParams, all_results: b
                 m.insert("results".into(), json!(n));
                 worst.as_str()
             }
-            (None, Some((_, reason))) if ran == 0 => {
+            (None, _) if ran == 0 => {
                 m.insert("results".into(), json!(0));
-                m.insert("reason".into(), json!(reason));
+                m.insert("reason".into(), json!(skip.map_or(NOTHING_TO_READ, |(_, reason)| reason.as_str())));
                 skipped += 1;
                 "skipped"
             }
@@ -2092,7 +2169,8 @@ fn fix(s: &mut Session, v: &Value) -> Result<Value> {
     let mut target = document_target_of(doc);
     let used_outside: Vec<&'static CheckSpec> =
         run.checks.iter().copied().filter(|c| c.scope != CheckScope::Layer && groups.iter().any(|g| g.checks.contains(c.id))).collect();
-    let ex = if info.is_empty() && used_outside.is_empty() && steps.fixes.is_empty() {
+    let selected = run.checks.clone();
+    let mut ex = if info.is_empty() && used_outside.is_empty() && steps.fixes.is_empty() {
         examine(&doc.font, &run, true)
     } else {
         let mut checks: Vec<&'static CheckSpec> = run.checks.iter().copied().filter(|c| c.scope == CheckScope::Layer).collect();
@@ -2105,6 +2183,13 @@ fn fix(s: &mut Session, v: &Value) -> Result<Value> {
         examine_target(&mut target, &run, true)
     };
     work::check()?;
+    // The document lists every selected check; one left out of the re-run did not pass.
+    run.checks = CHECKS.iter().filter(|c| run.checks.iter().chain(&selected).any(|k| k.id == c.id)).collect();
+    for c in &run.checks {
+        if !ex.tally.ran.contains_key(c.id) && !ex.tally.skipped.contains_key(c.id) {
+            ex.tally.skip(c.id, NOT_RUN_AGAIN);
+        }
+    }
     let remaining = document(&target, &run, &ex, FixParams::BySelection, false)?;
     let mut out = json!({
         "applied": report.applied,
