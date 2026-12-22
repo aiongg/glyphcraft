@@ -257,6 +257,13 @@ fn tokens<'a>(code: &'a [u8], mut blends: Option<Blends<'_>>) -> Result<Vec<Tok<
     Ok(out)
 }
 
+/// The most operands an expanded charstring has on the stack before an operator. 0 for one that
+/// [`tokens`] does not read without its regions: such charstrings are copied, not rewritten.
+pub(crate) fn deepest_stack(code: &[u8]) -> usize {
+    let Ok(toks) = tokens(code, None) else { return 0 };
+    toks.iter().map(|t| if let Tok::Op(_, _, depth) = t { *depth } else { 0 }).max().unwrap_or(0)
+}
+
 /// Whether `op` clears the stack first in a charstring, and so may carry the width, and how
 /// many operands it takes without one (`None`: any even number).
 fn width_carrier(op: u16) -> Option<Option<usize>> {

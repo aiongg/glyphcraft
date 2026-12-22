@@ -285,13 +285,13 @@ pub fn analyse(program: &[u8], functions: &FunctionTable) -> Result<ProgramLimit
 }
 
 /// Does a glyph program reach state that `fpgm`, `prep` and `cvt ` set up: a function call
-/// (CALL, LOOPCALL), the control values (RCVT, WCVTP, WCVTF, MIAP, MIRP, DELTAC1–3) or storage
-/// (RS)? A program that cannot be decoded, or whose analysis cannot follow it, counts as one.
+/// (CALL, LOOPCALL), the control values (RCVT, WCVTP, WCVTF, MIAP, MIRP, DELTAC1–3), storage
+/// (RS) or the twilight zone, whose points `prep` may have placed? A program that cannot be decoded, or whose analysis cannot follow it, counts as one.
 /// Such a program only works with the font programs it was written for.
 pub fn uses_font_programs(program: &[u8]) -> bool {
     let Ok(list) = decode(program) else { return true };
     list.iter().any(|i| matches!(i.opcode, 0x2A | 0x2B | 0x3E | 0x3F | 0x43 | 0x44 | 0x45 | 0x70 | 0x73..=0x75 | 0xE0..=0xFF))
-        || analyse(program, &FunctionTable::default()).map_or(true, |l| l.uncertain)
+        || analyse(program, &FunctionTable::default()).map_or(true, |l| l.uncertain || l.max_zones > 1)
 }
 
 #[cfg(test)]
@@ -307,6 +307,16 @@ mod tests {
             Err(AsmError::Syntax { line, .. }) => line,
             other => panic!("{text:?} should be refused with a line, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn programs_that_reach_the_font_programs_state_are_told_apart() {
+        for text in ["PUSHB[000] 0\nCALL[ ]", "PUSHB[001] 1 2\nMIAP[1]", "PUSHB[000] 3\nRS[ ]\nPOP[ ]"] {
+            assert!(uses_font_programs(&asm(text)), "{text}");
+        }
+        // Point 3 of the glyph measured from twilight point 0, which only `prep` can have placed.
+        assert!(uses_font_programs(&asm("PUSHB[000] 0\nSZP0[ ]\nPUSHB[001] 3 0\nSRP0[ ]\nMDRP[00000]")));
+        assert!(!uses_font_programs(&asm("PUSHB[000] 1\nSZP0[ ]\nPUSHB[001] 3 0\nSRP0[ ]\nMDRP[00000]")), "the glyph zone is its own");
     }
 
     #[test]

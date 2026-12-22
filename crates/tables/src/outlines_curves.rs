@@ -444,8 +444,8 @@ fn encode_points(g: &Points) -> std::result::Result<Vec<u8>, String> {
     let (mut px, mut py) = (0i32, 0i32);
     for (&(x, y), &f) in xy.iter().zip(&g.flags) {
         let mut flag = f & (ON | CUBIC);
-        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs);
-        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys);
+        flag |= delta(i32::from(x) - px, 0x02, 0x10, &mut xs)?;
+        flag |= delta(i32::from(y) - py, 0x04, 0x20, &mut ys)?;
         (px, py) = (i32::from(x), i32::from(y));
         flags.push(flag);
     }
