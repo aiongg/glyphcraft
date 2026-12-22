@@ -12,6 +12,7 @@ mod all_masters;
 mod anchor;
 mod anchor_context;
 mod annotation;
+mod appearance;
 mod attributes;
 pub(crate) mod audit;
 mod autohint;
@@ -126,6 +127,7 @@ mod layer;
 mod layers;
 pub mod layers_menu;
 pub mod layers_rows;
+mod licences;
 mod loss_report;
 mod master_refs;
 pub mod masters;
@@ -533,6 +535,8 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     crash_reports::specs,
     file_versions::specs,
     settings::specs,
+    appearance::specs,
+    licences::specs,
     shortcuts::specs,
     sharing::specs,
     glyph_info::specs,
