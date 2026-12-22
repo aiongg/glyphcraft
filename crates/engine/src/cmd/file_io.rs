@@ -595,6 +595,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&tmp);
     }
 
+    /// Two spellings of one existing folder that differ only in case are one place, whichever is asked about.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_place_has_the_case_it_is_stored_in() {
+        let tmp = std::env::temp_dir().join(format!("glyphcraft-stored-case-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let stored = tmp.join("Test-Bold.ufo");
+        std::fs::create_dir_all(&stored).unwrap();
+        let other = tmp.join("TEST-bold.ufo");
+        // A disk can also tell the two apart.
+        if other.exists() {
+            assert_eq!(resolved(&other), resolved(&stored));
+            assert!(resolved(&other).ends_with("Test-Bold.ufo"));
+            assert!(resolved(&other.join("new/A.glif")).ends_with("Test-Bold.ufo/new/A.glif"));
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     #[test]
     fn kinds_come_from_content() {
         assert_eq!(detect(b"OTTO\0\0"), InputKind::Cff);

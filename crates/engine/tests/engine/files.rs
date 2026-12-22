@@ -1430,3 +1430,34 @@ fn a_new_native_file_over_the_set_size_is_compressed() {
     assert!(!compressed(&path), "`compress` decides over the setting");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// A master renamed only in case keeps its UFO where the disk takes both names for one: the save is not stopped by the
+/// UFO the document wrote itself, under either spelling.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_master_renamed_only_in_case_saves_into_its_own_ufo() {
+    let dir = temp("case");
+    let ds = dir.join("Duo.designspace");
+    let mut s = duo(&dir);
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let bold = dir.join("TestSans-Bold.ufo");
+    assert!(bold.is_dir());
+    if !dir.join("TestSans-BOLD.ufo").exists() {
+        // A disk that tells the two apart.
+        std::fs::remove_dir_all(&dir).unwrap();
+        return;
+    }
+    run(&mut s, "font.master.set", json!({ "masters": ["m02"], "name": "BOLD" }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 715, "layer": "m02" }));
+    run(&mut s, "file.save", json!({}));
+    let text = std::fs::read_to_string(&ds).unwrap();
+    assert!(text.contains("\"TestSans-BOLD.ufo\""), "the save goes by the new name: {text}");
+    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"715\""));
+    let ufos = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "ufo")).count();
+    assert_eq!(ufos, 2);
+    // Opened again, the two masters are still two.
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    assert_eq!(s.font().unwrap().masters.len(), 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
