@@ -219,6 +219,9 @@ A macro runs a filter module with a `plugin.runFilter` step, and names the modul
 }
 ```
 
+A `script.run {"module": id}` step runs a script module. The user has to have allowed the module
+its commands before the macro runs; a macro cannot allow them.
+
 ## Renamed commands
 
 When a command id or parameter name changes, the old name keeps working in macros: the run

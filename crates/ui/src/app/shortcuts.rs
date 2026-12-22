@@ -12,7 +12,7 @@
 use craft::keymap::MAX_KEY;
 use craft::keymap::keymap::Overrides;
 use craft::ui::runtime::commands::{Binding, CommandDef, CommandRef, Scope};
-use glyphcraft_engine::shortcuts::{Chord, Custom, Place, WindowCommand, arg_params, resolve};
+use glyphcraft_engine::shortcuts::{Chord, Custom, Place, WindowCommand, arg_name, arg_params, resolve};
 use glyphcraft_tools::{Key, KeyEvent, Modifiers};
 
 use super::GlyphCraftApp;
@@ -93,7 +93,7 @@ pub fn module_keys(custom: &Custom) -> Vec<ModuleKey> {
         // such a macro has a short id, which runs it but shows no keys in its row.
         let key = command.key();
         let id = if key.len() <= MAX_KEY { key } else { format!("{}#{at}", command.id) };
-        Some(ModuleKey { command, id, label: arg.to_string(), chord })
+        Some(ModuleKey { command, id, label: arg_name(arg).to_string(), chord })
     });
     keys.collect()
 }
@@ -320,22 +320,26 @@ mod tests {
         assert!(!ran(&mut t));
     }
 
-    /// A macro whose path makes a longer key than the keymap takes still gets a definition.
+    /// A macro whose path makes a longer key than the keymap takes still gets a definition, and a script module goes
+    /// by its id.
     #[test]
-    fn a_macro_with_a_long_path_has_a_definition() {
+    fn every_macro_and_module_shortcut_has_a_definition() {
         let long = format!("{}/{}.fcmacro", "a".repeat(200), "b".repeat(200));
         let stored = json!([
             {"command": "script.run", "params": {"macro": long}, "shortcut": "Cmd+Alt+Shift+F9"},
             {"command": "plugin.runFilter", "params": {"id": "org.test.flt"}, "shortcut": "Cmd+Alt+Shift+F10"},
+            {"command": "script.run", "params": {"module": "org.test.script"}, "shortcut": "Cmd+Alt+Shift+F11"},
             {"command": "edit.undo", "shortcut": "Cmd+Alt+U"},
         ]);
         let keys = super::module_keys(&super::Custom::read(&stored));
-        assert_eq!(keys.len(), 2);
+        assert_eq!(keys.len(), 3);
         for key in &keys {
             let def = key.definition().expect("a definition");
             assert!(def.command.key().len() <= super::MAX_KEY && key.is(&def.command.id), "{}", def.command.id);
         }
         assert!(keys.iter().any(|key| key.command.params == json!({"macro": long})));
+        let script = keys.iter().find(|key| key.command.params == json!({"module": "org.test.script"})).expect("the script module's");
+        assert_eq!(script.label, "org.test.script");
     }
 
     #[test]
