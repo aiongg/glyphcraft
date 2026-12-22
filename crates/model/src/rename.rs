@@ -20,8 +20,10 @@ use glyphcraft_plist::{Str, Value};
 use serde::Serialize;
 
 use crate::cid::CID_MAP_KEY;
+use crate::ufo_classes::{LIB, OPENTYPE_CATEGORIES, kept_map};
 use crate::{
-    Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data, side_group,
+    Family, Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, Master, MetricsKeys, ModelError, Params, Shape, UserData, check_name, guide_data,
+    side_group,
 };
 
 /// The user data of a glyph or layer that holds its `MATH` size variants and assemblies: glyph names
@@ -57,6 +59,29 @@ pub struct RenameReport {
 /// Old name → new name.
 type Names<'a> = HashMap<&'a str, &'a str>;
 
+/// Renames glyphs in the class maps the masters keep of their UFOs, where a glyph whose class the
+/// rules give too states it ([`crate::ufo_classes::stated`]).
+fn rename_kept_classes(font: &mut Font, map: &Names) {
+    let names_one = |m: &Master| kept_map(&m.extra).is_some_and(|d| d.entries.iter().any(|(k, _)| map.contains_key(k.as_str())));
+    if !font.masters.iter().any(names_one) {
+        return;
+    }
+    let new: HashSet<&str> = map.values().copied().collect();
+    for m in Arc::make_mut(&mut font.masters).iter_mut() {
+        let Some(Value::Dict(lib)) = m.extra.get(Family::Ufo, LIB) else { continue };
+        let mut lib = lib.clone();
+        if let Some(Value::Dict(classes)) = lib.get_mut(OPENTYPE_CATEGORIES) {
+            classes.entries.retain(|(k, _)| map.contains_key(k.as_str()) || !new.contains(k.as_str()));
+            for (k, _) in &mut classes.entries {
+                if let Some(to) = map.get(k.as_str()) {
+                    *k = Str::new(*to);
+                }
+            }
+            m.extra.insert(Family::Ufo, LIB, Value::Dict(lib));
+        }
+    }
+}
+
 /// Renames glyphs (`(old, new)` pairs) and every reference to them the model holds by name.
 /// Pairs whose names are equal are ignored. Fails, changing nothing, when an old name is not a
 /// glyph or is given twice, a new name is not usable ([`crate::Font::check`]'s name rule), or a
@@ -87,6 +112,7 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
         }
     }
 
+    rename_kept_classes(font, &map);
     let mut report =
         RenameReport { renamed: pairs.iter().map(|(a, b)| Renamed { from: a.to_string(), to: b.to_string() }).collect(), ..RenameReport::default() };
     let mut glyphs = Vec::with_capacity(font.glyphs.len());

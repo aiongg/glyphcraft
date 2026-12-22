@@ -530,7 +530,7 @@ pub(crate) fn read(font: &mut Font, designspace: bool, default_id: &str) {
 /// Palette colours compare as the 8-bit components the model and `CPAL` hold: a colour written
 /// with fewer decimals (`0.502` for 128, as a decompiled version 4 dictionary has it) is the
 /// same colour.
-fn writes_back(key: &str, written: &Value, read: &Value) -> bool {
+pub(crate) fn writes_back(key: &str, written: &Value, read: &Value) -> bool {
     if written == read {
         return true;
     }
