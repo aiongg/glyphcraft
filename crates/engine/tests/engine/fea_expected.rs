@@ -57,15 +57,17 @@ const ACCEPTED: &[(&str, &str, &str, &str)] = &[
         "does not compile: ElidedFallbackNameID 3 must name a record",
         "the code is compiled without the font's own names, which feaLib's test has",
     ),
-    (FEA_RS, "contextual_ligature_class_conflict", "GSUB/LookupList/Lookup[0]/ChainContextSubst[", ONE_RULE_EACH),
-    (FEA_RS, "contextual_single_sub_class_conflict", "GSUB/LookupList/Lookup[0]/ChainContextSubst[", ONE_RULE_EACH),
+    (
+        FEA_RS,
+        "contextual_ligature_class_conflict",
+        r#"GSUB/LookupList/Lookup[0]/ChainContextSubst[0]: expected index="0" Format="3", found index="0" Format="1""#,
+        "the rules stand in two subtables with the same meaning, so that each has in-line lookups of its own, and the first fits a smaller format",
+    ),
     (FEALIB, "bug1196", "name: missing nameID=0 platformID=1 platEncID=1 langID=0xb", MAC_JAPANESE),
     (FEALIB, "bug1196", "name: missing nameID=9 platformID=1 platEncID=1 langID=0xb", MAC_JAPANESE),
     (FEALIB, "spec8c", "name: missing nameID=256 platformID=1 platEncID=1 langID=0xc", MAC_JAPANESE),
 ];
 const LOOKUP_ORDER: &str = "fea-rs lists a feature's lookups in order, which changes nothing: lookups apply in lookup order";
-const ONE_RULE_EACH: &str = "a class whose glyphs do not all fit an earlier rule's in-line lookup is written as a rule for each glyph or ligature, each with \
-    the lookup it fits (row fea.gsub6.inlineSingle)";
 const MAC_JAPANESE: &str = "fea-rs writes Macintosh names in the Roman encoding only";
 
 /// feaLib's files that fea-rs's run over its copies leaves out, for syntax it lacks or
