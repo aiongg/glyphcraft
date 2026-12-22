@@ -3034,6 +3034,13 @@ milestone = "M3"
 summary = "While a node selection is dragged, temporary red lines appear whenever it lines up with other nodes or with a vertical metric. Holding Ctrl switches these magnetic guides off for the duration."
 ref = "Edit View › Magnetic Guides"
 status = "handbook"
+guesses = [
+  "The dragged on-curve nodes, 2,000 at most, and the corners and centre of the selection box are compared per axis; the grabbed point's own snap wins and the others fill only an axis it leaves free.",
+  "Targets are the on-curve nodes that stay, those of components, the metric lines and the sidebearings; guides and the background give no magnetic lines.",
+  "Every match at the final place draws a line, 64 at most.",
+  "In a drag from a segment or from inside a shape, the pointer lining up with a node does not count.",
+]
+notes = "Documented, not yet observed. GlyphCraft: `glyphcraft_tools::magnetic`, used by the Select tool's drags."
 
 [[behavior]]
 id = "snapping.toNodesAndHandles"

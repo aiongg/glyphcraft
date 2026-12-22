@@ -23,6 +23,8 @@ pub struct ComponentGeom {
     /// automatically in both directions (`components.autoAlignedCannotMove`). A component aligned
     /// only horizontally can be dragged; `selection.move` keeps its x.
     pub locked: bool,
+    /// The component is aligned horizontally: a drag moves it up and down only.
+    pub x_fixed: bool,
     /// On-curve points of the outline (snap targets).
     pub nodes: Vec<Point>,
     /// Off-curve points of the outline (snap targets).
@@ -93,6 +95,9 @@ pub struct Scene<'a> {
     pub tt_badges: Vec<crate::handles::TtBadge>,
     components: Vec<ComponentGeom>,
     component_points: usize,
+    /// The on-curve and off-curve points of the background's components.
+    background_nodes: Vec<Point>,
+    background_handles: Vec<Point>,
     /// The document's font; `None` for a bare layer.
     font: Option<&'a Font>,
 }
@@ -125,6 +130,8 @@ impl<'a> Scene<'a> {
             compat_ends: Vec::new(),
             tt_badges: Vec::new(),
             component_points: 0,
+            background_nodes: Vec::new(),
+            background_handles: Vec::new(),
             font: None,
         }
     }
@@ -168,14 +175,31 @@ impl<'a> Scene<'a> {
             let outline = font.component_outline(c, &layer.master).ok().filter(|o| !o.elements().is_empty());
             let drawn = outline.ok_or_else(|| placeholder_box(font, c, &layer.master));
             // Alignment reads the foreground layer; background components are not aligned.
-            let aligned = side == LayerSide::Foreground && component_alignment(font, layer, i) == Some(AlignMode::Full);
-            components.push((i, drawn, c.info.locked || aligned));
+            let aligned = (side == LayerSide::Foreground).then(|| component_alignment(font, layer, i)).flatten();
+            components.push((i, drawn, c.info.locked || aligned == Some(AlignMode::Full), aligned == Some(AlignMode::Horizontal)));
         }
-        for (i, drawn, locked) in components {
+        for (i, drawn, locked, x_fixed) in components {
             match drawn {
                 Ok(outline) => scene.add_component(i, &outline, locked),
                 Err(corners) => scene.add_placeholder(i, corners, locked),
             }
+            if let Some(c) = scene.components.iter_mut().find(|c| c.shape == i) {
+                c.x_fixed = x_fixed;
+            }
+        }
+        let background: Vec<BezPath> = scene
+            .layer
+            .info
+            .background
+            .iter()
+            .flat_map(|b| &b.shapes)
+            .filter_map(|s| match s {
+                Shape::Component(c) => font.component_outline(c, &layer.master).ok(),
+                _ => None,
+            })
+            .collect();
+        for outline in &background {
+            scene.add_background_component(outline);
         }
         Some(scene)
     }
@@ -189,7 +213,7 @@ impl<'a> Scene<'a> {
     /// Outlines with unusable coordinates are left out; past [`MAX_COMPONENT_POINTS`] sampled
     /// points in all, the rest of the outlines are cut off.
     pub fn add_component(&mut self, shape: usize, outline: &BezPath, locked: bool) {
-        let mut geom = ComponentGeom { shape, locked, nodes: Vec::new(), handles: Vec::new(), polygons: Vec::new(), bounds: None };
+        let mut geom = ComponentGeom { shape, locked, x_fixed: false, nodes: Vec::new(), handles: Vec::new(), polygons: Vec::new(), bounds: None };
         let mut poly: Vec<Point> = Vec::new();
         let mut last = Point::ZERO;
         let mut budget = MAX_COMPONENT_POINTS.saturating_sub(self.component_points);
@@ -259,7 +283,48 @@ impl<'a> Scene<'a> {
         }
         let bounds = bounds(corners);
         self.components.retain(|c| c.shape != shape);
-        self.components.push(ComponentGeom { shape, locked, nodes: Vec::new(), handles: Vec::new(), polygons: vec![corners.to_vec()], bounds });
+        self.components.push(ComponentGeom {
+            shape,
+            locked,
+            x_fixed: false,
+            nodes: Vec::new(),
+            handles: Vec::new(),
+            polygons: vec![corners.to_vec()],
+            bounds,
+        });
+    }
+
+    /// Adds the outline of a component of the background, already placed, as snap targets.
+    /// Unusable coordinates are left out, and all components share [`MAX_COMPONENT_POINTS`].
+    pub fn add_background_component(&mut self, outline: &BezPath) {
+        for el in outline.elements() {
+            let (handles, node) = match *el {
+                PathEl::MoveTo(p) | PathEl::LineTo(p) => ([None, None], p),
+                PathEl::QuadTo(c, p) => ([Some(c), None], p),
+                PathEl::CurveTo(a, b, p) => ([Some(a), Some(b)], p),
+                PathEl::ClosePath => continue,
+            };
+            if self.component_points >= MAX_COMPONENT_POINTS {
+                return;
+            }
+            self.component_points = self.component_points.saturating_add(1);
+            self.background_nodes.extend(Some(node).filter(|p| usable(*p)));
+            self.background_handles.extend(handles.into_iter().flatten().filter(|p| usable(*p)));
+        }
+    }
+
+    /// The background's on-curve points (of paths and components) and anchors, or with
+    /// `on_curve` false its off-curve points: snap targets while the background shows.
+    pub fn background_points(&self, on_curve: bool) -> impl Iterator<Item = Point> + '_ {
+        let background = self.layer.info.background.as_ref();
+        let paths = background.into_iter().flat_map(|b| &b.shapes).filter_map(|s| match s {
+            Shape::Path(p) => Some(p),
+            _ => None,
+        });
+        let nodes = paths.flat_map(|p| p.nodes.iter()).filter(move |n| n.on_curve() == on_curve).map(Node::point);
+        let anchors = background.into_iter().filter(move |_| on_curve).flat_map(|b| &b.anchors).map(|a| Point::new(a.x, a.y));
+        let components = if on_curve { &self.background_nodes } else { &self.background_handles };
+        nodes.chain(anchors).chain(components.iter().copied())
     }
 
     /// The command target of the edited layer: `glyph`, `layer`, and `side` when it is the

@@ -2,8 +2,9 @@
 //!
 //! Priority (`docs/spec/03a` question 28): nodes, then handles, then the background's points,
 //! then guides ([`crate::snap_guides`]), then metric lines.
-//! A point that finds none of them can still line up on one axis with another node (the magnetic
-//! alignment lines). Points that move with the drag are never targets. The snap distance is in
+//! A point that finds none of them can still line up on one axis with another node, of a path or
+//! a component; [`crate::magnetic`] does the same for the rest of what a drag moves. Points that
+//! move with the drag are never targets. The snap distance is in
 //! screen points; the shell passes its token value. `Ctrl` suspends snapping: the tools then do
 //! not call [`snap`]. A drag that `Shift` holds to an axis snaps along it only ([`snap_along`]).
 
@@ -45,11 +46,14 @@ pub struct Snap {
     pub marker: Option<Point>,
     /// Alignment and metric lines to draw.
     pub lines: Vec<(Point, Point)>,
+    /// Whether x and y are taken: the magnetic guides move neither a taken axis.
+    #[serde(skip)]
+    pub held: [bool; 2],
 }
 
 impl Snap {
-    fn none(p: Point) -> Self {
-        Self { point: p, kind: None, node: None, marker: None, lines: Vec::new() }
+    pub(crate) fn none(p: Point) -> Self {
+        Self { point: p, kind: None, node: None, marker: None, lines: Vec::new(), held: [false; 2] }
     }
 }
 
@@ -132,7 +136,7 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
         }
         if let Some((_, q, node)) = best {
             let kind = if want_on_curve { SnapKind::Node } else { SnapKind::Handle };
-            return Snap { point: q, kind: Some(kind), node, marker: Some(q), lines: Vec::new() };
+            return Snap { point: q, kind: Some(kind), node, marker: Some(q), lines: Vec::new(), held: [true; 2] };
         }
     }
 
@@ -161,26 +165,14 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
     }
     let mut align_x: Option<(f64, Point)> = None;
     let mut align_y: Option<(f64, Point)> = None;
-    for (shape, path) in scene.layer.shapes.iter().enumerate().filter_map(|(i, s)| match s {
-        glyphcraft_model::Shape::Path(path) => Some((i, path)),
-        _ => None,
-    }) {
-        for (n, node) in path.nodes.iter().enumerate() {
-            if !node.on_curve() || moving.points.contains(&(shape, n)) {
-                continue;
-            }
-            let q = node.point();
-            if !finite(q) {
-                continue;
-            }
-            let dx = (q.x - p.x).abs();
-            if !x_snapped && dx <= tol && align_x.is_none_or(|b| dx < b.0) {
-                align_x = Some((dx, q));
-            }
-            let dy = (q.y - p.y).abs();
-            if !y_snapped && dy <= tol && align_y.is_none_or(|b| dy < b.0) {
-                align_y = Some((dy, q));
-            }
+    for q in still_nodes(scene, moving) {
+        let dx = (q.x - p.x).abs();
+        if !x_snapped && dx <= tol && align_x.is_none_or(|b| dx < b.0) {
+            align_x = Some((dx, q));
+        }
+        let dy = (q.y - p.y).abs();
+        if !y_snapped && dy <= tol && align_y.is_none_or(|b| dy < b.0) {
+            align_y = Some((dy, q));
         }
     }
     if let Some((_, q)) = align_x {
@@ -197,7 +189,21 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
     if let Some((_, q)) = align_y {
         out.lines.push((q, Point::new(out.point.x, q.y)));
     }
+    out.held = [x_snapped || align_x.is_some(), y_snapped || align_y.is_some()];
     out
+}
+
+/// The on-curve points that stay during a drag, of paths and of components.
+fn still_nodes<'s>(scene: &'s Scene, moving: &'s Moving) -> impl Iterator<Item = Point> + 's {
+    let paths = scene.layer.shapes.iter().enumerate().filter_map(|(i, s)| match s {
+        glyphcraft_model::Shape::Path(path) => Some((i, path)),
+        _ => None,
+    });
+    let nodes = paths.flat_map(move |(shape, path)| {
+        path.nodes.iter().enumerate().filter(move |(n, node)| node.on_curve() && !moving.points.contains(&(shape, *n))).map(|(_, node)| node.point())
+    });
+    let components = scene.components().iter().filter(|c| !moving.shapes.contains(&c.shape)).flat_map(|c| c.nodes.iter().copied());
+    nodes.chain(components).filter(|&q| finite(q))
 }
 
 /// The axis a drag held with `Shift` moves along.
@@ -252,7 +258,6 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             _ => None,
         })
     };
-    let background = scene.layer.info.background.as_ref().filter(|_| scene.background_shown);
     for want_on_curve in [true, false] {
         let mut best: Option<(f64, f64, Option<NodeRef>)> = None;
         let mut consider = |q: Point, node: Option<NodeRef>| {
@@ -275,15 +280,14 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
                 consider(*q, None);
             }
         }
-        for shape in background.iter().flat_map(|b| b.shapes.iter()) {
-            let glyphcraft_model::Shape::Path(path) = shape else { continue };
-            for node in path.nodes.iter().filter(|n| n.on_curve() == want_on_curve) {
-                consider(node.point(), None);
+        if scene.background_shown {
+            for q in scene.background_points(want_on_curve) {
+                consider(q, None);
             }
         }
         if let Some((_, u, node)) = best {
             let kind = if want_on_curve { SnapKind::Node } else { SnapKind::Handle };
-            return Snap { point: at(u), kind: Some(kind), node, marker: Some(at(u)), lines: Vec::new() };
+            return Snap { point: at(u), kind: Some(kind), node, marker: Some(at(u)), lines: Vec::new(), held: [true; 2] };
         }
     }
     if scene.guides_shown {
@@ -297,7 +301,7 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             }
         }
         if let Some((_, u)) = best {
-            return Snap { point: at(u), kind: Some(SnapKind::Guide), node: None, marker: Some(at(u)), lines: Vec::new() };
+            return Snap { point: at(u), kind: Some(SnapKind::Guide), node: None, marker: Some(at(u)), lines: Vec::new(), held: [true; 2] };
         }
     }
     let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
@@ -310,22 +314,19 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             HoldAxis::Horizontal => Vec::new(),
             HoldAxis::Vertical => vec![(Point::new(p.x.min(0.0), u), Point::new(p.x.max(width), u))],
         };
-        return Snap { point: at(u), kind: Some(SnapKind::Metric), node: None, marker: None, lines };
+        return Snap { point: at(u), kind: Some(SnapKind::Metric), node: None, marker: None, lines, held: [true; 2] };
     }
     let mut aligned: Option<(f64, Point)> = None;
-    for (shape, path) in paths() {
-        for (n, node) in path.nodes.iter().enumerate() {
-            let q = node.point();
-            let d = (axis.split(q).0 - along).abs();
-            if node.on_curve() && !moving.points.contains(&(shape, n)) && finite(q) && d <= tol && aligned.is_none_or(|b| d < b.0) {
-                aligned = Some((d, q));
-            }
+    for q in still_nodes(scene, moving) {
+        let d = (axis.split(q).0 - along).abs();
+        if d <= tol && aligned.is_none_or(|b| d < b.0) {
+            aligned = Some((d, q));
         }
     }
     match aligned {
         Some((_, q)) => {
             let to = at(axis.split(q).0);
-            Snap { point: to, kind: Some(SnapKind::Align), node: None, marker: None, lines: vec![(q, to)] }
+            Snap { point: to, kind: Some(SnapKind::Align), node: None, marker: None, lines: vec![(q, to)], held: [true; 2] }
         }
         None => Snap::none(p),
     }
