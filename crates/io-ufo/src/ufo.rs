@@ -2356,7 +2356,11 @@ impl Unwritable {
     fn glyph(&mut self, g: &Glyph) {
         let i = &*g.info;
         self.texts([&i.production, &i.category, &i.sub_category, &i.script, &i.opentype_category, &g.kern_groups.left, &g.kern_groups.right]);
-        self.texts([&i.metrics_keys.left, &i.metrics_keys.right, &i.metrics_keys.width]);
+        self.texts(i.metrics_keys.all().map(|(_, v)| v));
+        self.texts([&i.case, &i.direction, &i.sort_name, &i.sort_name_keep, &g.kern_groups.top, &g.kern_groups.bottom]);
+        for t in &i.tags {
+            self.text(t);
+        }
         for p in &i.parts {
             self.text(&p.name);
             self.texts([&p.bottom_name, &p.top_name]);
@@ -2364,7 +2368,8 @@ impl Unwritable {
         self.user_data(&i.user_data);
         for l in &g.layers {
             let i = &*l.info;
-            self.texts([&i.name, &i.metrics_keys.left, &i.metrics_keys.right, &i.metrics_keys.width]);
+            self.texts([&i.name]);
+            self.texts(i.metrics_keys.all().map(|(_, v)| v));
             self.guides(&i.guides);
             for h in &i.hints {
                 self.value(&h.value);
@@ -2450,8 +2455,7 @@ pub(crate) fn font_losses(font: &Font, files: FilesFrom, carried: Carried) -> Ve
         let font_info = Info { params: font.info.params.clone(), ..Default::default() };
         let own = Info { params: m.params.clone(), ..Default::default() };
         let name = if m.name.is_empty() { &m.id } else { &m.name };
-        // Of the guides no key of ours keeps what a guideline has no place for.
-        let lost = |l: &String| !carried.info || l.starts_with("guide ") || l.starts_with("a guide");
+        let lost = |l: &String| if l.starts_with("guide ") || l.starts_with("a guide") { !carried.design } else { !carried.info };
         for line in info_entries(font, m, &read).1.into_iter().chain(fontinfo::replaced(&font_info, &own, name)).filter(lost) {
             let param = line.split(" (").next().unwrap_or(&line);
             if !out.iter().any(|l| l == &line || (line.contains("replaces it with") && l.split(" (").next() == Some(param))) {
@@ -2605,41 +2609,21 @@ fn document_data(text: &str, rules_raised: bool) -> Vec<String> {
     out
 }
 
-/// The glyph metadata a UFO has no place for, not even in glyphsLib's lib keys
-/// ([`crate::glyphkeys`]), one line per kind with the number of glyphs that have it.
+/// The glyphs a UFO has no place for: their data has none without a file.
 pub(crate) fn glyph_losses(font: &Font) -> Vec<String> {
-    use glyphcraft_model::GlyphInfo;
-    type Has = fn(&Font, &Glyph, &GlyphInfo) -> bool;
-    let kinds: [(&str, Has); 10] = [
-        (GLYPH_LOSSES[0], |_, _, i| i.case.is_some() || i.direction.is_some()),
-        (GLYPH_LOSSES[1], |_, _, i| i.metrics_keys.all().iter().skip(3).any(|(_, v)| v.is_some())),
-        (GLYPH_LOSSES[2], |_, _, i| !i.tags.is_empty()),
-        (GLYPH_LOSSES[3], |_, _, i| i.locked),
-        (GLYPH_LOSSES[4], |f, g, _| glyphkeys::last_change_lost(f, g)),
-        (GLYPH_LOSSES[5], |_, _, i| i.sort_name.is_some() || i.sort_name_keep.is_some()),
-        (GLYPH_LOSSES[6], |_, g, _| glyphkeys::parts_lost(g)),
-        (GLYPH_LOSSES[7], |_, _, i| i.color.as_ref().is_some_and(|c| glif::mark_color_text(c).is_none())),
-        (GLYPH_LOSSES[8], |_, _, i| !glif::note_survives(&i.note)),
-        (GLYPH_LOSSES[9], |_, g, _| g.layers.is_empty()),
-    ];
-    kinds
-        .iter()
-        .filter_map(|(what, has)| {
-            let n = font.glyphs.iter().filter(|g| has(font, g, &g.info)).count();
-            (n > 0).then(|| format!("{what} ({n})"))
-        })
-        .collect()
+    let n = font.glyphs.iter().filter(|g| g.layers.is_empty()).count();
+    if n > 0 { vec![format!("{GLYPHS_LOST} ({n})")] } else { Vec::new() }
 }
 
-/// The layer data a UFO has no place for, not even in glyphsLib's lib keys, one line per kind
-/// with the number of layers that have it. Layers a UFO cannot hold at all ([`layers_left_out`])
-/// are not counted here. A designspace (`designspace`) also holds alternate layers, as glyphs of
-/// their own, and intermediate layers' coordinates, as sparse sources.
+/// The layer data a UFO has no place for, not even in a lib key, one line per kind with the number
+/// of layers that have it. Layers a UFO cannot hold at all ([`layers_left_out`]) are not counted
+/// here.
 pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
     // Colour layers in the list are measured once for the whole walk.
     let _boxes = crate::colorkeys::Scope::enter();
     let designspace = files == FilesFrom::Designspace;
     use glyphcraft_model::{Background, Image, LayerInfo};
+    let layer_master = |id: &str| font.masters.iter().any(|m| m.id == id && m.extra.get(Family::Designspace, "layer").is_some());
     let unfiled = |i: &Option<Image>| i.as_ref().is_some_and(|i| i.path.is_none());
     // A GLIF image names a PNG file in the UFO's `images/` folder. Only a UFO source's files
     // travel, from where the writer finds them ([`FilesFrom`]); other formats are not converted.
@@ -2656,90 +2640,57 @@ pub(crate) fn layer_losses(font: &Font, files: FilesFrom) -> Vec<String> {
             !png || prefix.is_none_or(|prefix| !font.files.0.contains_key(&format!("{prefix}images/{p}")))
         })
     };
-    let guide_extras = |guides: &[glyphcraft_model::Guide]| {
-        guides.iter().any(|g| g.filter.is_some() || g.angle_locked || g.show_measurement || g.orientation.is_some())
-    };
     let bg = |i: &LayerInfo, f: &dyn Fn(&Background) -> bool| i.background.as_ref().is_some_and(f);
     let ufo2 = font.source.ufo_version == Some(2);
     let mut counts: Vec<(&str, usize)> = LAYER_LOSSES.iter().map(|w| (*w, 0)).collect();
-    let layer_master = |id: &str| font.masters.iter().any(|m| m.id == id && m.extra.get(Family::Designspace, "layer").is_some());
-    let mut seen: HashSet<(&str, &str, String)> = HashSet::new();
-    // Whether every layer of a UFO layer has one id, which its lib then holds.
-    let mut ids: HashMap<(&str, String), Option<&str>> = HashMap::new();
-    for l in font.glyphs.iter().flat_map(|g| g.layers.iter()).filter(|l| !l.is_master_layer()) {
-        if let Some(n) = ufo_layer_name(font, l) {
-            let slot = ids.entry((l.master.as_str(), n)).or_insert(Some(l.id.as_str()));
-            if *slot != Some(l.id.as_str()) {
-                *slot = None;
-            }
-        }
-    }
-    let read_back = if designspace { crate::designspace::alternate_ids(font) } else { Vec::new() };
-    for (g, l) in font.glyphs.iter().flat_map(|g| g.layers.iter().map(move |l| (g, l))) {
+    for l in font.glyphs.iter().flat_map(|g| g.layers.iter()) {
         let alternate = designspace && crate::designspace::alternate_comes_back(font, l);
-        let written = if l.is_master_layer() {
-            None
-        } else if alternate {
-            // An alternate layer's name comes back from its bracket glyph's lib; one without a
-            // name gets one.
-            Some(l.info.name.clone().unwrap_or_default())
-        } else {
-            ufo_layer_name(font, l)
-        };
-        if !l.is_master_layer() && (written.is_none() || layer_master(&l.master)) {
+        if !l.is_master_layer() && !alternate && (layer_master(&l.master) || in_color_list(font, l)) {
             continue;
         }
-        // A second layer of one name in a glyph goes to `<name> #<n>`.
-        let renamed = !alternate && written.as_ref().is_some_and(|n| !seen.insert((g.name.as_str(), l.master.as_str(), n.clone())));
         let i = &*l.info;
-        let mut other_attrs = glyphcraft_model::LayerAttrs { color_palette: None, ..i.attrs.clone() };
-        if designspace && crate::designspace::intermediate_comes_back(font, l) {
-            other_attrs.coordinates.clear();
-        }
-        if alternate {
-            other_attrs.axis_rules.clear();
-        }
-        let id_lost = if alternate {
-            !read_back.iter().any(|(gn, id, back)| *gn == g.name && *id == l.id && *back == l.id)
-        } else {
-            written.as_deref().is_some_and(|n| {
-                l.id != glyphkeys::synthetic_id(&l.master, n)
-                    && (renamed || ids.get(&(l.master.as_str(), n.to_string())).copied().flatten() != Some(l.id.as_str()))
-            })
-        };
+        let prefix = ufo_prefix(&l.master);
         let has = [
-            // A master layer's name, an intermediate or colour layer's, which its UFO layer's
-            // name replaces (or gives one without a name), and a second one of a name in a glyph.
-            if alternate {
-                i.name.as_deref().is_none_or(str::is_empty)
-            } else if l.is_master_layer() {
-                i.name.is_some()
-            } else {
-                written != i.name || renamed
-            },
-            !other_attrs.is_empty(),
-            i.vert_width == Some(0.0),
-            i.vert_origin.is_some() && font.masters.iter().find(|m| m.id == l.master).is_none_or(|m| model_frame(font, m).0.is_none()),
-            i.metrics_keys.all().iter().skip(3).any(|(_, v)| v.is_some()),
-            i.color.is_some(),
-            i.visible,
-            glyphkeys::hints_lost(l),
-            glyphkeys::annotations_lost(l),
-            i.image.as_ref().is_some_and(glyphkeys::image_lost) || bg(i, &|b| b.image.as_ref().is_some_and(glyphkeys::image_lost)),
+            l.is_master_layer() && i.attrs.full_color,
             unfiled(&i.image) || bg(i, &|b| unfiled(&b.image)),
-            guide_extras(&i.guides) || bg(i, &|b| guide_extras(&b.guides)),
             ufo2 && (!i.guides.is_empty() || i.image.is_some() || bg(i, &|b| !b.guides.is_empty() || b.image.is_some())),
-            !l.is_master_layer() && id_lost,
-            {
-                let prefix = ufo_prefix(&l.master);
-                not_in_images(&i.image, prefix.as_deref()) || bg(i, &|b| not_in_images(&b.image, prefix.as_deref()))
-            },
+            not_in_images(&i.image, prefix.as_deref()) || bg(i, &|b| not_in_images(&b.image, prefix.as_deref())),
         ];
         for ((_, n), on) in counts.iter_mut().zip(has) {
             *n += usize::from(on);
         }
     }
     counts.into_iter().filter(|(_, n)| *n > 0).map(|(what, n)| format!("{what} ({n})")).collect()
+}
+
+/// Whether the lib's font-wide colour layer list holds `l`, which then has no UFO layer.
+pub(crate) fn in_color_list(font: &Font, l: &Layer) -> bool {
+    crate::colorkeys::listed(font, l).is_some() || crate::colorglyphs::expands(l)
+}
+
+/// The UFO layer each layer of `master` other than its master layers goes to in its UFO.
+pub(crate) fn layer_names(font: &Font, master: &Master) -> Vec<(*const Layer, String)> {
+    let target = Target { master, default: master, layer_masters: Vec::new(), prefix: String::new(), designspace: false };
+    let mut out = Vec::new();
+    for (name, items) in layer_plan(font, &target) {
+        for (_, part) in items {
+            if let Part::Layer(l) = part {
+                out.push((std::ptr::from_ref(l), name.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// Whether a vertical origin of `master` cannot be measured: it has no ascender.
+pub(crate) fn has_no_ascender(font: &Font, master: &Master) -> bool {
+    model_frame(font, master).0.is_none()
+}
+
+/// Whether the UFO of `master` states vertical metrics, so that a GLIF without a height has
+/// height 0.
+pub(crate) fn states_vhea(font: &Font, master: &Master) -> bool {
+    VHEA_PARAMS.iter().all(|n| master.params.get(n).or_else(|| font.info.params.get(n)).is_some())
 }
 
 /// The shape data a GLIF file has no place for, not even in glyphsLib's lib keys
@@ -2828,37 +2779,15 @@ pub const SHAPE_LOSSES: [&str; 12] = [
 ];
 
 /// The kinds of layer data [`layer_losses`] reports, as its lines begin.
-pub const LAYER_LOSSES: [&str; 15] = [
-    "the layers' names",
-    "the layers' attributes other than colour palette entries",
-    "the layers' vertical widths of 0",
-    "the layers' vertical origins, without an ascender to measure them from",
-    "the layers' top, bottom and vertical metrics keys",
-    "the layers' colours",
-    "the layers' visibility",
-    "the backgrounds' hints, and hint settings and keys glyphsLib's form has no place for",
-    "the backgrounds' annotations, and annotation keys glyphsLib's form has no place for",
-    "the layers' image crops and opacity stated as their default",
+pub const LAYER_LOSSES: [&str; 4] = [
+    "the master layers' full-colour mark, which the colour layer list does not hold",
     "the layers' images without a file",
-    "the layers' guide filters, angle locks, measurements and sidebearing references",
     "the layers' guides and images, which UFO 2 has no place for",
-    "the ids of layers other than master layers",
     "the layers' image files, which are not PNG files in the UFO's images folder",
 ];
 
-/// The kinds of glyph metadata [`glyph_losses`] reports, as its lines begin.
-pub const GLYPH_LOSSES: [&str; 10] = [
-    "the glyphs' case and writing direction",
-    "the glyphs' top, bottom and vertical metrics keys",
-    "the glyphs' tags",
-    "the glyphs' locks",
-    "the glyphs' last-change dates in a time zone other than UTC, or switched off",
-    "the glyphs' sort names",
-    "the glyphs' smart-glyph properties with keys a UFO has no place for, or end names stated empty",
-    "the glyphs' colour labels that have no UFO mark colour",
-    "the glyphs' notes, with spaces at line ends and blank lines left out",
-    "glyphs without layers, which a UFO has no file for",
-];
+/// The line [`glyph_losses`] reports, as it begins.
+pub const GLYPHS_LOST: &str = "glyphs without layers, which a UFO has no file for";
 
 /// What one glyph puts into a UFO layer: a layer, or a layer's background with the layer's width.
 enum Part<'a> {
@@ -2942,8 +2871,8 @@ fn plan_add<'a>(plan: &mut Plan<'a>, name: String, g: &'a Glyph, part: Part<'a>,
 /// colour palette layer to `color.<index>` (65535 for the text colour), an intermediate layer
 /// of a version 3 or 4 document to its coordinates in braces (`{550, 100}`; version 2's name
 /// already says them), any other to its name. `None` for an alternate layer (glyphsLib makes
-/// those separate glyphs with designspace rules), for a layer without a name, which a UFO
-/// cannot hold, and for a colour layer the lib's font-wide list holds ([`crate::colorkeys`]).
+/// those separate glyphs with designspace rules) and a layer without a name, which
+/// [`crate::ownkeys`] gives one where a UFO is to hold them, and for a colour layer the lib's font-wide list holds ([`crate::colorkeys`]).
 pub fn ufo_layer_name(font: &Font, l: &Layer) -> Option<String> {
     use glyphcraft_model::PaletteEntry;
     let a = &l.info.attrs;
@@ -3003,10 +2932,8 @@ pub(crate) fn braced_coordinates(name: &str) -> Option<Vec<f64>> {
     (v.len() <= glyphcraft_model::MAX_AXIS_VALUES).then_some(v)
 }
 
-/// How many layers other than master layers the files cannot hold: layers without a name, the
-/// other layers of masters stored as a layer of another source's UFO, and alternate layers. A
-/// designspace (`designspace`) holds alternate layers, as glyphs of their own and rules, in a
-/// font with axes.
+/// How many layers other than master layers the files cannot hold: the other layers of masters
+/// stored as a layer of another source's UFO.
 pub fn layers_left_out(font: &Font, designspace: bool) -> usize {
     layers_left_out_by_glyph(font, designspace).iter().map(|(_, n)| n).sum()
 }
@@ -3025,7 +2952,7 @@ pub fn layers_left_out_by_glyph(font: &Font, designspace: bool) -> Vec<(String, 
     let layer_master = |id: &str| font.masters.iter().any(|m| m.id == id && m.extra.get(Family::Designspace, "layer").is_some());
     let left_out = |l: &Layer| {
         !l.is_master_layer()
-            && (ufo_layer_name(font, l).is_none() || layer_master(&l.master))
+            && layer_master(&l.master)
             && !(designspace && crate::designspace::alternate_comes_back(font, l))
             && crate::colorkeys::listed(font, l).is_none()
     };
@@ -4305,22 +4232,17 @@ mod tests {
         let files = write(&font).unwrap();
         let lc = s(&files["layercontents.plist"]);
         let names: Vec<&str> = lc.lines().filter_map(|l| l.trim().strip_prefix("<string>")?.strip_suffix("</string>")).step_by(2).collect();
-        assert_eq!(names, ["public.default", "public.background", "Backup", "Backup #1", "Backup #1.background", "{550}", "color.65535"]);
+        assert_eq!(
+            names,
+            ["public.default", "public.background", "Backup", "Backup #1", "Backup #1.background", "{550}", "color.65535", "Alt", "unnamed"]
+        );
         assert!(s(&files["glyphs/A_.glif"]).contains("<image fileName=\"a.png\" xOffset=\"5\"/>"));
         assert!(s(&files["glyphs/A_.glif"]).contains("<guideline x=\"10\"/>"));
         assert!(s(&files["glyphs/A_.glif"]).contains("<key>org.example</key>"));
         assert!(s(&files["glyphs.public.background/A_.glif"]).contains("<contour>"));
         assert!(s(&files["glyphs.B_ackup/A_.glif"]).contains("<unicode hex=\"0041\"/>"), "glyphsLib gives every layer the code points");
-        assert_eq!(layers_left_out(&font, false), 2, "the alternate and the unnamed layer");
-        let losses = info_losses(&font);
-        // The colour layer's palette entry travels in the colour layer mapping; it gets a name.
-        for line in [
-            "the layers' names (3)",
-            "the layers' attributes other than colour palette entries (1)",
-            "the ids of layers other than master layers (2)",
-        ] {
-            assert!(losses.iter().any(|l| l == line), "{line} in {losses:?}");
-        }
+        assert_eq!(layers_left_out(&font, false), 0);
+        assert!(info_losses(&font).iter().all(|l| l.starts_with(LAYER_LOSSES[3])), "{:?}", info_losses(&font));
 
         // Read back: the backgrounds are backgrounds again, the rest named layers.
         let back = read(&files).unwrap();
@@ -4401,7 +4323,7 @@ mod tests {
         assert_eq!((info("A").vert_width, info("A").vert_origin), (Some(900.0), None), "the defaults read as none");
         assert_eq!((info("B").vert_width, info("B").vert_origin), (None, Some(-20.0)));
         assert_eq!(write(&back).unwrap(), files, "the defaults are written back where they were");
-        // Without an ascender the origin cannot be placed, and the loss report says so.
+        // Without an ascender the origin cannot be placed.
         let mut flat = Font::new("Flat");
         let i = flat.metrics.iter().position(|d| d.kind == metric::ASCENDER).unwrap();
         Arc::make_mut(&mut flat.metrics).remove(i);
@@ -4409,7 +4331,7 @@ mod tests {
             m.metric_values.remove(i);
         }
         flat.glyph_mut("A").unwrap().layer_mut("m01").unwrap().info.vert_origin = Some(5.0);
-        assert!(info_losses(&flat).iter().any(|l| l.starts_with("the layers' vertical origins, without an ascender")), "{:?}", info_losses(&flat));
+        assert!(info_losses(&flat).is_empty(), "GlyphCraft's own key holds it: {:?}", info_losses(&flat));
     }
 
     #[test]

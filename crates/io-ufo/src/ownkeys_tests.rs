@@ -446,3 +446,174 @@ fn an_instance_changed_by_another_tool_keeps_what_the_document_cannot_say() {
     let again = designspace::write(&back).unwrap();
     assert_eq!((again.document, again.ufos), (document, ufos));
 }
+
+/// A font whose glyph `A` has data of every kind a GLIF and glyphsLib's keys do not hold, on the
+/// glyph, its master layer, its background and further layers.
+fn drawn() -> Font {
+    use glyphcraft_model::{Annotation, AxisRule, Background, ColorLabel, Guide, Hint, Image, Layer, PartProperty, Path, Shape, SmartPole};
+    let mut f = Font::new("Layers");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    Arc::make_mut(&mut f.masters)[0].location = vec![400.0];
+    let mut future = glyphcraft_model::Extra::new();
+    future.push(Family::Glyphs, "future", plist("(1, two)"));
+    let guide = |x: f64| Guide { x, angle: 90.0, ..Default::default() };
+    let right = Guide { orientation: Some("right".into()), filter: Some("case == 3".into()), show_measurement: true, ..guide(-74.0) };
+    let locked = Guide { angle_locked: true, extra: future.clone(), ..guide(20.0) };
+    Arc::make_mut(&mut f.masters)[0].guides = vec![guide(5.0), right.clone()];
+    let hint = Hint { family: Family::Glyphs, value: plist("{origin = (0, 1); settings = {a = 1;}; type = Corner; name = _corner.x;}") };
+    let note = |width: f64| Annotation { kind: "Text".into(), x: 3.0, y: 4.5, angle: 0.0, text: Some("look".into()), width, extra: future.clone() };
+    let rect = |w: f64| Shape::Path(Path::rect(0.0, 0.0, w, 100.0));
+    let mut a = f.glyph_mut("A").unwrap();
+    {
+        let i = &mut *a.info;
+        i.case = Some("upper".into());
+        i.direction = Some("RTL".into());
+        i.tags = vec!["one".into(), "two".into()];
+        i.locked = true;
+        i.last_change = Some("2026-10-08 12:00:00 +0200".into());
+        i.sort_name = Some("a01".into());
+        i.sort_name_keep = Some("a02".into());
+        i.color = Some(ColorLabel::Index(77));
+        i.note = "  indented\n\nlast ".into();
+        i.metrics_keys.top = Some("=H".into());
+        i.metrics_keys.vert_width = Some("=B+4".into());
+        i.parts = vec![PartProperty {
+            name: "Height".into(),
+            bottom_value: 0.0,
+            top_value: 100.5,
+            bottom_name: Some(String::new()),
+            top_name: Some("Tall".into()),
+            extra: future.clone(),
+        }];
+    }
+    a.extra = future.clone();
+    {
+        let l = a.layer_mut("m01").unwrap();
+        l.extra = future.clone();
+        l.shapes.push(rect(300.0));
+        let i = &mut *l.info;
+        i.name = Some("Main".into());
+        i.color = Some(ColorLabel::Rgba([0.5, 0.25, 0.0, 1.0]));
+        i.visible = true;
+        i.vert_width = Some(0.0);
+        i.metrics_keys.vert_origin = Some("=A".into());
+        i.guides = vec![guide(10.0), right.clone(), locked.clone()];
+        i.hints = vec![hint.clone()];
+        i.annotations = vec![note(100.0), note(0.0)];
+        i.attrs.smart_poles = vec![SmartPole { property: "Height".into(), top: true }];
+        i.image = Some(Image { path: Some("a.png".into()), alpha: Some(50.0), crop: Some([0.0; 4]), extra: future.clone(), ..Default::default() });
+        i.background = Some(Background {
+            shapes: vec![rect(50.0)],
+            guides: vec![right, locked],
+            hints: vec![hint],
+            annotations: vec![note(12.0)],
+            ..Default::default()
+        });
+    }
+    let other = |id: &str, name: Option<&str>, w: f64| {
+        let mut l = Layer::new("m01", 600.0);
+        l.id = id.into();
+        l.info.name = name.map(str::to_string);
+        l.shapes.push(rect(w));
+        l
+    };
+    let mut brace = other("L3", Some("Apr 1 24"), 3.0);
+    brace.info.attrs.coordinates = vec![Some(550.0)];
+    let mut bracket = other("L4", Some("Backup"), 4.0);
+    bracket.info.attrs.axis_rules = vec![AxisRule { min: Some(500.0), max: None }];
+    let mut picture = other("L6", Some("Picture"), 6.0);
+    picture.info.attrs.svg = true;
+    picture.info.attrs.sbix_size = Some(128);
+    a.layers.extend([other("L1", Some("Backup"), 1.0), other("L2", Some("Backup"), 2.0), brace, bracket, other("L5", None, 5.0), picture]);
+    drop(a);
+    f
+}
+
+/// What the two glyphs hold, without what the reader keeps of the files.
+#[track_caller]
+fn assert_same_glyph(back: &Glyph, glyph: &Glyph) {
+    fn bare(g: &Glyph) -> Vec<glyphcraft_model::Layer> {
+        let file = |x: &mut glyphcraft_model::Extra| x.retain(|e| e.family == Family::Glyphs);
+        let mut layers = g.layers.clone();
+        for l in &mut layers {
+            file(&mut l.extra);
+            l.shapes.clear();
+            l.info.hints.iter_mut().for_each(|h| h.value = codec::canon(&h.value));
+            l.info.image.iter_mut().for_each(|i| file(&mut i.extra));
+            l.info.guides.iter_mut().for_each(|g| file(&mut g.extra));
+            if let Some(b) = &mut l.info.background {
+                file(&mut b.extra);
+                b.shapes.clear();
+                b.hints.iter_mut().for_each(|h| h.value = codec::canon(&h.value));
+                b.guides.iter_mut().for_each(|g| file(&mut g.extra));
+            }
+        }
+        layers
+    }
+    assert_eq!(back.info, glyph.info);
+    assert_eq!(codec::extra_value(&back.extra), codec::extra_value(&glyph.extra));
+    let (b, g) = (bare(back), bare(glyph));
+    assert_eq!(b.iter().map(|l| &l.id).collect::<Vec<_>>(), g.iter().map(|l| &l.id).collect::<Vec<_>>());
+    for (b, g) in b.iter().zip(&g) {
+        assert_eq!(b, g, "layer `{}`", g.id);
+    }
+}
+
+#[test]
+fn glyph_and_layer_data_come_back_from_a_ufo() {
+    let font = drawn();
+    let files = ufo::write(&font).unwrap();
+    let (back, warnings) = ufo::read_reporting(&files).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    assert_same_glyph(back.glyph("A").unwrap(), font.glyph("A").unwrap());
+    let (g, w) = (&back.masters[0].guides[1], &font.masters[0].guides[1]);
+    assert_eq!((g.x, &g.orientation, &g.filter, g.show_measurement), (w.x, &w.orientation, &w.filter, true));
+    assert_eq!(ufo::write(&back).unwrap(), files, "saved again unedited, it is the same");
+    assert_eq!(ufo::layers_left_out(&font, false), 0);
+    let losses = ufo::info_losses(&font);
+    assert!(losses.iter().all(|l| l.starts_with(ufo::LAYER_LOSSES[3])), "only the image file, which the font does not hold: {losses:?}");
+    // A glyph without such data gets no key.
+    assert!(!s(&files, "glyphs/B_.glif").contains("com.glyphcraft"));
+}
+
+#[test]
+fn an_edit_of_a_glif_wins_over_the_stored_data() {
+    let files = ufo::write(&drawn()).unwrap();
+    let glif = "glyphs/A_.glif";
+    let edited = replaced(&files, glif, "indented", "changed");
+    // The guide that counts from the right edge, at 600 - 74.
+    let edited = replaced(&edited, glif, "<guideline x=\"526\"/>", "<guideline x=\"500\"/>");
+    // glyphsLib's key comes after ours, so the last text is the last annotation's there.
+    let text = s(&edited, glif);
+    let (before, after) = text.rsplit_once("<string>look</string>").unwrap();
+    let mut edited = edited.clone();
+    edited.insert(glif.into(), format!("{before}<string>seen</string>{after}").into_bytes());
+    let back = ufo::read(&edited).unwrap();
+    let a = back.glyph("A").unwrap();
+    let l = a.layer("m01").unwrap();
+    assert_eq!((a.info.note.as_str(), a.info.locked), ("changed\nlast", true));
+    assert_eq!((l.info.guides[1].x, l.info.guides[1].orientation.as_deref()), (-100.0, Some("right")));
+    assert_eq!(l.info.annotations[1].text.as_deref(), Some("seen"));
+    assert!(l.info.annotations[0].extra.is_empty() && l.info.visible);
+    assert_eq!(ufo::write(&back).unwrap()["glyphs/B_.glif"], edited["glyphs/B_.glif"]);
+}
+
+#[test]
+fn damaged_layer_entries_are_reported_and_the_sound_parts_read() {
+    let files = ufo::write(&drawn()).unwrap();
+    let glif = "glyphs/A_.glif";
+    let damaged = replaced(&files, glif, "<key>vertWidth</key>\n        <integer>0</integer>", "<key>vertWidth</key>\n        <string>x</string>");
+    let damaged = replaced(&damaged, glif, "<key>sortName</key>", "<key>sortNameOfTheFuture</key>");
+    let (back, warnings) = ufo::read_reporting(&damaged).unwrap();
+    let said = warnings.join("\n");
+    assert!(said.contains("`com.glyphcraft.layer` › `vertWidth` of glyph `A`") && said.contains("› `sortNameOfTheFuture`"), "{said}");
+    let a = back.glyph("A").unwrap();
+    assert_eq!((a.info.sort_name_keep.as_deref(), a.layer("m01").unwrap().info.visible), (Some("a02"), true));
+    // A master's id, or another layer's, is not taken.
+    let backup = files.iter().find(|(_, v)| String::from_utf8_lossy(v).contains("<key>nameInFile</key>\n        <string>Backup #1</string>"));
+    let backup = backup.map(|(k, _)| k.clone()).unwrap();
+    let clash = replaced(&files, &backup, "<key>name</key>", "<key>id</key>\n        <string>m01</string>\n        <key>name</key>");
+    let (back, warnings) = ufo::read_reporting(&clash).unwrap();
+    assert!(warnings.join("\n").contains("`com.glyphcraft.layer` › `id`"), "{warnings:?}");
+    assert_eq!(back.glyph("A").unwrap().layers.iter().filter(|l| l.id == "m01").count(), 1);
+}

@@ -38,7 +38,7 @@ pub(super) fn list(items: Vec<Value>) -> Value {
     Value::Array(Array { items, ..Default::default() })
 }
 
-fn numbers(values: impl IntoIterator<Item = f64>) -> Value {
+pub(super) fn numbers(values: impl IntoIterator<Item = f64>) -> Value {
     list(values.into_iter().map(number).collect())
 }
 
@@ -79,19 +79,19 @@ pub(super) fn num(v: &Value) -> Option<f64> {
 
 /// The value of `key` read by `read`: `Some(None)` when the dictionary does not have it, `None` when
 /// it is not a value `read` takes.
-fn field<T>(d: &Dict, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<Option<T>> {
+pub(super) fn field<T>(d: &Dict, key: &str, read: impl Fn(&Value) -> Option<T>) -> Option<Option<T>> {
     match d.get(key) {
         None => Some(None),
         Some(v) => read(v).map(Some),
     }
 }
 
-fn flag(d: &Dict, key: &str) -> Option<bool> {
+pub(super) fn flag(d: &Dict, key: &str) -> Option<bool> {
     field(d, key, Value::as_bool).map(Option::unwrap_or_default)
 }
 
 /// `v` as a dictionary that has no key twice and none but `known`.
-fn dict_of<'a>(v: &'a Value, known: &[&str]) -> Option<&'a Dict> {
+pub(super) fn dict_of<'a>(v: &'a Value, known: &[&str]) -> Option<&'a Dict> {
     let d = v.as_dict()?;
     let mut seen = HashSet::new();
     d.entries.iter().all(|(k, _)| known.contains(&k.as_str()) && seen.insert(k.as_str())).then_some(d)
@@ -157,7 +157,7 @@ pub(super) fn extra_of(v: &Value) -> Option<Extra> {
     Some(out)
 }
 
-fn extra_field(d: &Dict) -> Option<Extra> {
+pub(super) fn extra_field(d: &Dict) -> Option<Extra> {
     field(d, "extra", extra_of).map(Option::unwrap_or_default)
 }
 
