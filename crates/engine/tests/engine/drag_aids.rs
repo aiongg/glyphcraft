@@ -141,6 +141,7 @@ fn slide_node_moves_a_node_along_its_curve_and_extends_an_open_end() {
     // 10 units forward: the node lands 10 units further along the same curve, and both
     // segments still trace it.
     let r = run(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 3], "distance": 10}));
+    assert_eq!(r["selection"]["points"], json!([[0, 3]]), "the reply keeps the slid node selected");
     assert_eq!(r["moved"], json!(5));
     let p = path_points(&s);
     let top = p[3];

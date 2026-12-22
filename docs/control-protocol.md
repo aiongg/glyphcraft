@@ -291,7 +291,9 @@ Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDir
 `horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
 off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
 the start) is View › Show Master Compatibility: while it is on, the line ends of the layers beside the edited one
-can be dragged. `showHints` (false at the start) puts the layer's PostScript hint
+can be dragged. `slide` (false at the start) makes an arrow key slide the one selected on-curve node along its
+outline with `path.slideNode`, by the font's increments (plain, Shift, Cmd): Right and Up forward, Left and Down
+back. With Alt or Ctrl, a locked node or any other selection, the arrows move as usual. `showHints` (false at the start) puts the layer's PostScript hint
 marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
 unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
 `distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
