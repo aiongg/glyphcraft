@@ -61,7 +61,8 @@ impl Ctx<'_> {
     /// A guide's position and direction. The x of a guide referenced to the right counts from the
     /// advance width, `widths` of its layer before and after the transform. A master's guide has
     /// none: transformed widths move the right edge by the matrix's whole x offset and the middle,
-    /// which one referenced to both counts from, by half of it, so its own x takes the rest.
+    /// which one referenced to both counts from, by half of it, so its own x takes the rest. Where the
+    /// widths do not follow the matrix, `(0, 0)` gives it the whole offset.
     fn guide(&self, m: [f64; 6], g: &mut Guide, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
         let to = reference(g);
         let right = to == Reference::Right;
@@ -327,10 +328,12 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             warnings.push(format!("{left} images or shapes the editor cannot read are left as they were"));
         }
         if whole && m != IDENTITY {
+            let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
+            let widths = (!follow).then_some((0.0, 0.0));
             for master in std::sync::Arc::make_mut(&mut font.masters) {
                 let what = format!("master `{}`", master.name);
                 for g in &mut master.guides {
-                    ctx.guide(m, g, None, &what)?;
+                    ctx.guide(m, g, widths, &what)?;
                 }
             }
         }

@@ -1776,11 +1776,11 @@ location = "dialog"
 controls = [
   "Remove",
   "Cancel",
-  "Decompose (only when a glyph is used as a component)",
+  "Decompose (only when a glyph is used as a component, corner, cap, segment component or brush)",
 ]
 area = "font-view"
 milestone = "M4"
-summary = "Confirmation shown before glyphs are deleted. When other glyphs reference them, Remove also deletes those components while Decompose first turns them into outlines."
+summary = "Confirmation shown before glyphs are deleted. When other glyphs reference them, Remove also deletes those components, corners, caps, segment components and brushes, while Decompose first turns them into outlines."
 ref = "Font View › Deleting Glyphs"
 status = "handbook"
 notes = "Cmd+Delete and Glyph › Remove Glyph open it on the selected glyphs. It asks glyph.removeGlyph with `confirm: false` for the answers the command needs. With `components` needed, a line names the glyphs that use a removed glyph, the default button Decompose (Return) runs the command with `components: \"decompose\"` and Remove with `components: \"remove\"`; with nothing to ask, Remove is the default. With `metricsKeys` needed, a pop-up menu asks the question of dialog.removeGlyphMetricsKeys. Each button runs the command once; Cancel changes nothing. Documented, not yet observed."

@@ -155,3 +155,29 @@ fn a_negative_scale_flips_and_a_part_of_a_path_does_not() {
     run(&mut s, "transform.scale", json!({"glyph": "I", "points": named, "x": -100, "y": 100}));
     assert_eq!(drawn(&s, "I"), mirrored(&before, true));
 }
+
+/// A counter without corners is reversed with the outer path that has them: a mirror turns the direction of both, and with
+/// the outer path alone turned back the counter would be filled.
+#[test]
+fn a_counter_stays_opposite_to_an_outer_path_with_corners() {
+    let area = |shape: &Shape| {
+        let Shape::Path(p) = shape else { panic!("not a path") };
+        p.nodes.iter().zip(p.nodes.iter().cycle().skip(1)).map(|(a, b)| a.x * b.y - b.x * a.y).sum::<f64>() / 2.0
+    };
+    for (id, horizontal) in MIRRORS {
+        let mut s = session();
+        s.edit("counter", |f| {
+            let counter = lines(true, &[(50.0, 60.0), (50.0, 600.0), (120.0, 600.0), (120.0, 60.0)]);
+            f.glyph_mut("I")?.layer_mut("m01").unwrap().shapes.push(counter);
+            Ok(())
+        })
+        .unwrap();
+        run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 1]], "corner": "_corner.odd"}));
+        let before = drawn(&s, "I");
+        let areas = |s: &Session| layer(s, "I").shapes.iter().map(area).collect::<Vec<_>>();
+        assert_eq!(areas(&s), [140_000.0, -37_800.0]);
+        run(&mut s, id, json!({"glyph": "I"}));
+        assert_eq!(areas(&s), [140_000.0, -37_800.0], "{id}");
+        assert_eq!(drawn(&s, "I"), mirrored(&before, horizontal), "{id}");
+    }
+}
