@@ -258,6 +258,11 @@ fn note_el(note: &str) -> Element {
     Element::new("note").with_text(format!("\n{}\n", note.trim()))
 }
 
+/// The note a file written with `note` reads as.
+pub(crate) fn note_as_read(note: &str) -> String {
+    if note.is_empty() { String::new() } else { read_note(&note_el(note).text()).unwrap_or_default() }
+}
+
 /// Whether writing `note` and reading it back gives the same note.
 pub fn note_survives(note: &str) -> bool {
     note.is_empty() || read_note(&note_el(note).text()).as_deref() == Some(note)
