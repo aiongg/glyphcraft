@@ -993,7 +993,7 @@ milestone = "M9"
 summary = "Static instances receive the `#ifndef VARIABLE` branches, interpolated token values and single-number positions; the variable font receives the `#ifdef VARIABLE` branches, feature variations and variable values."
 ref = "Feature Code › Conditional Feature Code; Feature Code › Variable GPOS"
 status = "handbook"
-notes = "Documented, not yet observed. M9.11 lowers the text for both: a static export (a master, or an instance through its interpolated font) compiles with the positions resolved at its location; the variable font compiles its text with fea-rs, condition sets as feature variations and variable values and number tokens per master location (M9.12)."
+notes = "Documented, not yet observed. M9.11 lowers the text for both: a static export (a master, or an instance through its interpolated font) compiles with the positions resolved at its location; the variable font compiles its text with fea-rs, condition sets as feature variations and variable values and number tokens per master location (M9.12). Code in the standard variable syntax (`fea.var.*`), which an opened variable font has, gives a static export the values and `variation` blocks that hold at its location (P12.layout.1)."
 
 # ----------------------------------------------------------------------------
 # Behaviours: Automatic classes

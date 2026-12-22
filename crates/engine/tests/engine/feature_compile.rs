@@ -812,6 +812,34 @@ fn equal_targets_compile_once() {
     assert_eq!((r["ok"].clone(), r["targetErrors"].clone()), (json!(true), json!(0)), "{r}");
 }
 
+/// P12.layout.1: the standard variable syntax compiles for every target, each static one at its own location; code
+/// that is wrong at one location is reported for the targets there.
+#[test]
+fn variable_syntax_is_checked_at_each_static_target() {
+    let mut s = two_masters();
+    // The instance's weight class is its location, so the axis keeps the masters' range.
+    s.edit("weight class", |font| {
+        Arc::make_mut(&mut font.instances)[0].weight_class = Some(glyphcraft_engine::model::StyleClass::Number(550.0));
+        Ok(())
+    })
+    .unwrap();
+    let set = "conditionset heavy {\n  wght 600 700;\n} heavy;\n";
+    run(&mut s, "font.features.addPrefix", json!({"name": "sets", "code": format!("{set}variation rvrn heavy {{\n  sub a by b;\n}} rvrn;")}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "cpsp", "code": "pos a (<0 0 10 0> wght=700:<0 0 30 0>);"}));
+    let r = run(&mut s, "font.features.compile", json!({"targets": "all"}));
+    assert_eq!((r["ok"].clone(), r["targetErrors"].clone()), (json!(true), json!(0)), "{r}");
+    let r = run(&mut s, "font.features.check", json!({"kind": "feature", "name": "cpsp", "code": "pos a (10 wght=700:40);"}));
+    assert_eq!(r["ok"], true, "{r}");
+
+    // Negative at Bold only.
+    run(&mut s, "font.features.addPrefix", json!({"name": "metrics", "code": "table OS/2 {\n  winAscent (700 wght=700:-1000);\n} OS/2;"}));
+    run(&mut s, "font.features.compile", json!({"targets": "all"}));
+    let found = by_target(&mut s);
+    let negative = found.iter().find(|(message, _)| message.contains("cannot be negative")).unwrap_or_else(|| panic!("{found:?}"));
+    assert!(negative.1.iter().any(|t| t == "master Bold"), "{found:?}");
+    assert!(!negative.1.iter().any(|t| t == "master Regular"), "{found:?}");
+}
+
 /// The check of every target goes with the names of the number values, which variable code may use.
 #[test]
 fn a_renamed_number_drops_the_check_of_every_target() {

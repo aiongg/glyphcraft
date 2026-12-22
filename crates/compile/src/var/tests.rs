@@ -1409,6 +1409,55 @@ fn variable_values_in_table_blocks_vary_and_static_fonts_read_them() {
     }
 }
 
+/// P12.layout.1: the standard variable syntax in rules, in static fonts: a master and an instance
+/// get what the variable font has at their location.
+#[test]
+fn static_fonts_get_variable_rules_at_their_location() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::types::Tag;
+    let mut f = two_masters();
+    let snippet = |name: &str, code: &str| glyphcraft_model::Snippet { name: name.into(), code: code.into(), ..Default::default() };
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(snippet(
+        "Conditions",
+        "conditionset heavy { wght 600 900; } heavy;\nvariation rvrn heavy { sub a by b; } rvrn;\nvariation ss01 heavy { sub c by d; } ss01;",
+    ));
+    features.features.push(snippet("kern", "pos a o (-40 wght=900:-80);\npos a b (<0 0 10 0> wght=900:<0 0 -30 0>);"));
+    features.features.push(snippet("ss01", "sub o by b;"));
+    let instance = |name: &str, wght: f64| Instance {
+        name: name.into(),
+        location: vec![wght],
+        weight_class: Some(glyphcraft_model::StyleClass::Number(wght)),
+        ..Instance::default()
+    };
+    Arc::make_mut(&mut f.instances).extend([instance("Medium", 500.0), instance("Bold", 700.0)]);
+
+    for (target, pairs, features) in [
+        (Target::Master("thin".into()), [-40, 10], &[("ss01", 1)][..]),
+        (Target::Instance(0), [-60, -10], &[("ss01", 1)][..]),
+        (Target::Instance(1), [-70, -20], &[("rvrn", 1), ("ss01", 2)][..]),
+        (Target::Master("black".into()), [-80, -30], &[("rvrn", 1), ("ss01", 2)][..]),
+    ] {
+        let compiled = crate::compile(&f, &target, Flavour::TrueType, &Options::default()).unwrap_or_else(|e| panic!("{target:?}: {e:?}"));
+        let gid = |n: &str| compiled.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        let eval = PairEvaluator::new(&compiled.bytes).unwrap();
+        let value = |second: &str| eval.value(Tag::new(b"DFLT"), gid("a"), gid(second));
+        assert_eq!([value("o"), value("b")], pairs, "{target:?}");
+        let font = FontRef::new(&compiled.bytes).unwrap();
+        let gsub = font.gsub().unwrap();
+        assert!(gsub.feature_variations().is_none(), "{target:?}");
+        let list = gsub.feature_list().unwrap();
+        let mut found: Vec<(String, u16)> = list
+            .feature_records()
+            .iter()
+            .map(|r| (r.feature_tag().to_string(), r.feature(list.offset_data()).unwrap().lookup_index_count()))
+            .collect();
+        found.sort();
+        let want: Vec<(String, u16)> = features.iter().map(|(tag, n)| (tag.to_string(), *n)).collect();
+        assert_eq!(found, want, "{target:?}");
+    }
+}
+
 /// `a` with a ligature caret per master: the caret x values of each master.
 fn with_carets(thin: &[f64], black: &[f64]) -> Font {
     let mut f = two_masters();

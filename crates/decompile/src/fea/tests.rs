@@ -1,6 +1,6 @@
 use glyphcraft_compile::var::compile_variable;
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, Shape, Snippet};
+use glyphcraft_model::{Axis, Font, Glyph, GlyphTable, Layer, Localized, Master, Path, Shape, Snippet, Target};
 
 use super::*;
 
@@ -374,4 +374,32 @@ fn variable_values_in_feature_code_open_as_variable_values_at_the_masters() {
     let again = compile_variable(&d.font, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
     let reopened = crate::decompile(&again, None).unwrap();
     assert_eq!(reopened.font.features, d.font.features);
+}
+
+/// P12.layout.1: a variable font opened with variable values in its feature code exports as a
+/// static font at a master and at an instance between them.
+#[test]
+fn an_opened_variable_font_with_variable_feature_code_exports_static_fonts() {
+    let mut source = variable_source();
+    Arc::make_mut(&mut source.features).features.retain(|f| f.name != "mark");
+    let bytes = compile_variable(&source, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
+    let mut font = crate::decompile(&bytes, None).unwrap().font;
+    assert!(code(&font.features.features, "cpsp").contains("wght=1n:80"), "{:#?}", font.features);
+    let middle = font.masters[0].location.iter().zip(&font.masters[1].location).map(|(a, b)| (a + b) / 2.0).collect::<Vec<f64>>();
+    font.instances = Arc::new(vec![glyphcraft_model::Instance {
+        name: "Medium".into(),
+        weight_class: Some(glyphcraft_model::StyleClass::Number(500.0)),
+        location: middle,
+        ..Default::default()
+    }]);
+    let master = |i: usize| Target::Master(font.masters[i].id.clone());
+    // The advance `a` gets alone, and the one it gets before `b`.
+    for (target, numbers) in [(master(0), ["50", "10"]), (Target::Instance(0), ["65", "25"]), (master(1), ["80", "40"])] {
+        let made = glyphcraft_compile::compile(&font, &target, glyphcraft_compile::Flavour::TrueType, &Options::default());
+        let made = made.unwrap_or_else(|e| panic!("{target:?}: {e:?}"));
+        let opened = crate::decompile(&made.bytes, None).unwrap().font;
+        let text = code(&opened.features.features, "cpsp");
+        let words: Vec<&str> = text.split(|c: char| !c.is_ascii_alphanumeric()).collect();
+        assert!(numbers.iter().all(|n| words.contains(n)) && !text.contains("wght"), "{target:?}: {text}");
+    }
 }
