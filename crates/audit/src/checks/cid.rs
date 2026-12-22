@@ -1,7 +1,7 @@
 //! The CID check (M13.50): `check.cid.definedTwiceOrMissing` on a CID-keyed source
 //! (`glyphcraft_model::cid`).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use glyphcraft_model::cid::CidFont;
 
@@ -41,12 +41,24 @@ pub(crate) fn defined_twice_or_missing(ctx: &SourceCtx<'_>, _: &Params<'_>, sink
         let place = Location { glyph: names.first().map(|n| n.to_string()).unwrap_or_default(), ..Location::default() };
         sink.push(Hit::new("defined-twice", message).data("cid", f64::from(*c)).place(place));
     }
+    // Glyph → the sub-fonts that list it, by index. A sub-font that lists it twice counts once.
+    let mut holders_of: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, s) in cid.subfonts.iter().enumerate() {
+        for name in &s.glyphs {
+            let holders = holders_of.entry(name.as_str()).or_default();
+            if holders.last() != Some(&i) {
+                holders.push(i);
+            }
+        }
+    }
+    let cids = cid.cid_map();
     for g in font.glyphs.iter().filter(|g| seen.contains(g.name.as_str())) {
-        let holders: Vec<&str> = cid.subfonts.iter().filter(|s| s.glyphs.iter().any(|n| *n == g.name)).map(|s| s.name.as_str()).collect();
+        let holders: Vec<&str> =
+            holders_of.get(g.name.as_str()).into_iter().flatten().filter_map(|i| cid.subfonts.get(*i)).map(|s| s.name.as_str()).collect();
         let place = Location { glyph: g.name.clone(), ..Location::default() };
         match holders.len() {
             0 => {
-                let c = cid.cid_of(&g.name).unwrap_or_default();
+                let c = cids.get(g.name.as_str()).copied().unwrap_or_default();
                 let message = format!("Glyph {} has CID {c} but is in no sub-font.", g.name);
                 sink.push(Hit::new("no-subfont", message).data("cid", f64::from(c)).place(place));
             }
