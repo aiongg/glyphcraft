@@ -10,7 +10,7 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::events::ListQuery;
 use glyphcraft_engine::format::output;
 use glyphcraft_engine::recovery::{self, Copies};
-use glyphcraft_engine::settings_file::{Place, SettingsFolder};
+use glyphcraft_engine::settings_file::{Place, SettingsFolder, system_info_dir};
 use glyphcraft_mcp::{Backend, Headless};
 use serde_json::Value;
 
@@ -18,7 +18,7 @@ use crate::io;
 
 /// Opens the settings folder `given` names, or the default one, and reads it into `session`.
 pub fn open(session: &mut Session, given: Option<&str>) -> SettingsFolder {
-    let mut folder = SettingsFolder::new(Place::locate(given.map(OsStr::new)));
+    let mut folder = SettingsFolder::new(Place::locate(given.map(OsStr::new))).with_system_info(system_info_dir());
     if output::dry_run() {
         folder = folder.without_writes();
     }

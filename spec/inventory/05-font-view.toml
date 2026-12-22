@@ -1512,6 +1512,7 @@ controls = [
   "Categories section with expandable subcategories",
   "Languages section with expandable scripts and a plus button",
   "Filters section: smart filters (gear icon), list filters (list icon), folders",
+  "one read-only section per CustomFilter file beside the source",
   "count, grey current/total badge or checkmark per entry",
 ]
 area = "font-view"
@@ -1519,8 +1520,12 @@ milestone = "M4"
 summary = "Left column of Font View that restricts which glyphs are shown. Entries can be combined by Cmd-clicking, and entries with a known full glyph set offer the missing glyphs for creation."
 ref = "Font View › Filtering Font View"
 status = "handbook"
-notes = "Entries, counts and badges come from fontView.queryGlyphs with sidebar: true. The actions menu at the sidebar's foot holds Add Smart Filter, Add List Filter, Add Folder, Edit Filter, Remove Filter and Edit Languages List; an entry's context menu offers Show Missing Glyphs, and for filters Edit Filter and Remove Filter. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option hides the counts beside the sidebar's items (4.0, build 3852), and CJK Unicode blocks are listed (build 3845)."
+notes = "Entries, counts and badges come from fontView.queryGlyphs with sidebar: true. The actions menu at the sidebar's foot holds Add Smart Filter, Add List Filter, Add Folder, Edit Filter, Remove Filter and Edit Languages List; an entry's context menu offers Show Missing Glyphs, and for filters Edit Filter and Remove Filter. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option hides the counts beside the sidebar's items (4.0, build 3852), and CJK Unicode blocks are listed (build 3845). A CustomFilter <title>.plist beside a source lists filters for that font (tutorial \"Custom sidebar entries in Font View\", glyphsapp.com/learn): the query lists each file as a section fileFilters/<title>."
 guesses = [
+  "Each filter file is a section of its own after Filters, titled by what follows CustomFilter in the file name (CustomFilter for a bare CustomFilter.plist). The tutorial shows the entries under Filters with that title; settled by a screenshot.",
+  "Entries of a filter file narrow the result as the Filters section's do, the file's title stands for the union of its entries, and a second entry of one name is left out. Settled by observation.",
+  "An entry of a filter file that cannot be read stays listed and matches nothing; folders in these files are not read. Settled by observation.",
+  "A predicate compares a yes-or-no property with 0 or 1 as well as true or false.",
   "The CJK Unicode blocks are entries under the Han script (languages/han/<block>): the two radical blocks and the ideograph and compatibility ideograph blocks, by code point, listed when the Han script is. A block expects its assigned code points.",
   "The sections start open; categories, scripts, folders and groups start closed. Settled by opening a new document in the reference.",
   "The actions menu sits at the foot of the sidebar, below the entries. Settled by a screenshot of the reference's Font View.",
@@ -2851,13 +2856,14 @@ milestone = "M4"
 summary = "A user-supplied GlyphData.xml changes glyph properties for all files on the machine and can teach the app custom names, so that Unicode values and categories are still assigned automatically for them. Per-file overrides on individual glyphs remain possible on top."
 ref = "Font View › Names & Unicode › Glyph Info Database; Naming Glyphs"
 status = "handbook"
-notes = "crates/glyphdata reads custom files (GlyphData::with_custom): files later in the list win per record. The session merges the user's files (GlyphData*.xml in the Info folder of the settings folder, read once at launch by Session::load_user_info, in the window and in glyphcraft-cli run and mcp --headless (crates/engine/src/settings_file.rs)) and the files beside the document's source (read by file.open); a malformed file is skipped and reported, the others still apply (crates/engine/src/glyph_data.rs). A custom file whose XML is broken is ignored (tutorial \"Roll your own glyph data\", glyphsapp.com/learn, updated 2022-08-08). Glyph data, groups and filters also load from the Info folder of the system-wide Application Support folder (4.0 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html), build 3837)."
+notes = "crates/glyphdata reads custom files (GlyphData::with_custom): files later in the list win per record. The session merges the user's files (GlyphData*.xml in the Info folder of the settings folder, read once at launch by Session::load_info together with those of the system-wide Info folder, which give way to the user's, in the window and in glyphcraft-cli run and mcp --headless (crates/engine/src/settings_file.rs)) and the files beside the document's source (read by file.open); a malformed file is skipped and reported, the others still apply (crates/engine/src/glyph_data.rs). A custom file whose XML is broken is ignored (tutorial \"Roll your own glyph data\", glyphsapp.com/learn, updated 2022-08-08). Glyph data, groups and filters also load from the Info folder of the system-wide Application Support folder (4.0 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html), build 3837)."
 guesses = [
   "A custom record replaces the built-in record of the same name as a whole: fields it leaves out are empty, not taken from the built-in record. Settled by observation.",
   "A file over a limit (16 MB, 200,000 records, 1,024 bytes per attribute value, two levels of elements) or with an entity declaration is rejected as a whole, as a file with broken XML is (note); attributes the format does not define are skipped with a warning.",
-  "The user's files are read once, when the window opens; a changed file applies at the next launch. GlyphCraft reads no system-wide folder.",
+  "The user's files are read once, when the window opens; a changed file applies at the next launch.",
+  "The system-wide folder is /Library/Application Support/GlyphCraft/Info on macOS, %ProgramData%\\GlyphCraft\\Info on Windows and /usr/local/share/glyphcraft/Info elsewhere. A user's record or group entry replaces the system's of the same name. It is not read when the settings are kept in memory, and no CustomFilter file is read from it.",
   "The command-line hosts (run, mcp --headless) read the app's settings folder by default, as the window does, so custom glyph data applies the same way headless; --settings-dir names another folder and an empty one reads none.",
-  "Beside a source file and in the Info folder beside it, every file named GlyphData*.xml is read, in name order, those beside the file first; at most 32 files of the user's and 32 of a document's. The reference also reads the user's Info folder and, from 4.0 build 3837, a system-wide one; the order between several files is not documented.",
+  "Beside a source file and in the Info folder beside it, every file named GlyphData*.xml is read, in name order, those beside the file first; at most 32 files of the user's and system's together (system ones are left out first) and 32 of a document's. The reference also reads the user's Info folder and, from 4.0 build 3837, a system-wide one; the order between several files is not documented.",
 ]
 observe = [
   "Give a custom record for A with only name and category, restart, and read A's Unicode value, script and production name.",
