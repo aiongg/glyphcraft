@@ -10,7 +10,8 @@
 //!
 //! A compiled composite refers to its base glyph at the same place of the design space, so it
 //! cannot hold such a component. [`draw_pinned_components`] writes it as the paths it draws,
-//! nested components included. The other layers of the glyph get the paths of their components
+//! nested components included, reversed for each of the components they are in that is
+//! ([`Component::is_reversed`]). The other layers of the glyph get the paths of their components
 //! of the same base glyph, so the glyph still interpolates when only some masters are pinned.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,6 +63,21 @@ impl Component {
             data.insert(fc_keys::COMPONENT_LOCATION, Value::Dict(d));
         } else if let Some(i) = data.entries.iter().position(|(k, _)| k.as_str() == fc_keys::COMPONENT_LOCATION) {
             data.remove_at(i);
+        }
+    }
+
+    /// Whether the paths it draws are reversed when it is decomposed and exported (its
+    /// `reversePaths` attribute).
+    pub fn is_reversed(&self) -> bool {
+        self.info.attrs.reverse_paths
+    }
+
+    /// Takes on the reversal of `outer`, the component whose glyph it is taken out of: two
+    /// reversals cancel.
+    pub fn reverse_within(&mut self, outer: &Component) {
+        if outer.is_reversed() {
+            self.info.attrs.reverse_paths = !self.info.attrs.reverse_paths;
+            self.info.tidy();
         }
     }
 }
@@ -204,7 +220,8 @@ impl Drawing<'_> {
         }
         let font = self.font;
         let base = font.glyph(&c.glyph).ok_or_else(|| format!("the component's glyph `{}` does not exist", c.glyph))?;
-        // Each smart component drawn counts as a visit.
+        let start = out.len();
+        // Each smart component drawn counts as a visit. What it draws is reversed already.
         if let Ok(Some(drawn)) = crate::smart::component_shapes(font, c, master, &mut self.visits_left) {
             for shape in &drawn {
                 self.shape(shape, Affine::IDENTITY, master, depth, out)?;
@@ -215,10 +232,13 @@ impl Drawing<'_> {
             for path in self.located(base, &location, master, depth)? {
                 self.shape(&Shape::Path(path), c.affine(), master, depth, out)?;
             }
-            return Ok(());
+        } else if let Some(layer) = c.pinned_layer(base).or_else(|| base.layer(master)) {
+            self.layer(layer, c.affine(), depth, out)?;
         }
-        let Some(layer) = c.pinned_layer(base).or_else(|| base.layer(master)) else { return Ok(()) };
-        self.layer(layer, c.affine(), depth, out)
+        if c.is_reversed() {
+            out.iter_mut().skip(start).for_each(Path::reverse);
+        }
+        Ok(())
     }
 
     /// The paths of `base` at `location`, interpolated from what its sources draw.

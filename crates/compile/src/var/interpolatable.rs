@@ -547,7 +547,7 @@ fn moved(components: &[ResolvedComponent], offsets: &[(f64, f64)]) -> Vec<Resolv
         .zip(offsets)
         .map(|(c, &(x, y))| {
             let [a, b, d, e, ..] = c.transform.as_coeffs();
-            ResolvedComponent { base: c.base.clone(), transform: Affine::new([a, b, d, e, x, y]) }
+            ResolvedComponent { base: c.base.clone(), transform: Affine::new([a, b, d, e, x, y]), reversed: c.reversed }
         })
         .collect()
 }
