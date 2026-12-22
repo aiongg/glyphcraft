@@ -107,6 +107,12 @@ pub fn read_input(path: &Path) -> Result<Input> {
     Ok(input)
 }
 
+/// [`read_input`] for a command that takes compiled fonts and sources: `None` when `path` is a
+/// folder, which only a source (a UFO, a Glyphs package) can be.
+pub fn read_unless_folder(path: &Path) -> Result<Option<Input>> {
+    if crate::io::is_folder(path) { Ok(None) } else { read_input(path).map(Some) }
+}
+
 /// Reads at most `limit` + 1 bytes of a regular file (`limit` capped at [`MAX_INPUT`]), so the
 /// caller can refuse a file over its own, smaller limit without reading all of it.
 pub fn read_input_up_to(path: &Path, limit: usize) -> Result<Input> {
