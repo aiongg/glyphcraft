@@ -376,6 +376,8 @@ fn set_value(s: &mut Session, v: &Value) -> Result<Value> {
     let master = master(&p, font)?;
     let name = p.str("glyph")?;
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("the font has no glyph `{}`", name.chars().take(64).collect::<String>())))?;
+    // A glyph named on its own is refused, where `spacing.*` would skip it in silence.
+    crate::check_unlocked(glyph)?;
     let row_id = p.str("row")?;
     let row = Row::of_id(row_id)
         .ok_or_else(|| p.bad(format!("`row` must be width, left or right, got `{}`", row_id.chars().take(32).collect::<String>())))?;

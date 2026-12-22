@@ -21,14 +21,14 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
 use super::common::{report_locked, skip_locked};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
-use compare::{Change, Options, Part, What};
+use compare::{Change, Options, Part, Place, What};
 
 /// Most changes one source diff lists.
 pub const MAX_SOURCE_CHANGES: usize = 1_000_000;
@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Changes from File",
             [],
             None,
-            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font or that changes a locked glyph; then the document is unchanged. Nothing is written to disk → {applied: [id]}",
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is and listed (with masters or axes among the changes, the merge is refused instead). Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}]}",
             has_doc,
             merge_from_file
         ).files(const { &[FileParam::read("path")] }),
@@ -198,11 +198,12 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let base = s.font()?;
     let opts = options(&p, &[base, &other])?;
     let d = compare::diff(base, &other, &opts)?;
-    let chosen = chosen(
+    let mut chosen = chosen(
         &d,
         &take,
         "is not among the changes from the document to the file as they are now (one of them changed since it was listed, or the parts or glyphs differ): the document is unchanged",
     )?;
+    let skipped = leave_locked(base, &other, &mut chosen);
     let merged = apply::apply(base, &other, &d, &chosen)?;
     merged
         .check()
@@ -214,7 +215,41 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         *renames = renamed;
         Ok(())
     })?;
-    Ok(json!({ "applied": applied }))
+    let mut reply = json!({ "applied": applied });
+    report_locked(&mut reply, skipped);
+    Ok(reply)
+}
+
+/// Takes the changes that would alter the drawing of a locked glyph of `base` out of `chosen`,
+/// every change of that glyph's layers and fields with them, and returns the glyphs' `skipped`
+/// entries. A new set of masters or axes needs every glyph, so with either chosen nothing is
+/// taken out, and a locked glyph the file changes refuses the whole merge.
+#[cfg(not(target_arch = "wasm32"))]
+fn leave_locked(base: &Font, other: &Font, chosen: &mut Vec<&Change>) -> Vec<Value> {
+    if chosen.iter().any(|c| matches!(c.part, Part::Masters | Part::Axes)) {
+        return Vec::new();
+    }
+    let (mine, theirs) = (base.glyphs.as_arcs(), other.glyphs.as_arcs());
+    let mut held = BTreeSet::new();
+    for c in chosen.iter() {
+        let (a, draws) = match &c.place {
+            Place::Layer { a, .. } => (*a, true),
+            Place::GlyphField { a, field: "otherLayers", .. } => (*a, true),
+            Place::GlyphField { a, b, field: "info" } => {
+                let keys = |list: &[Arc<Glyph>], i: usize| list.get(i).map(|g| g.info.metrics_keys.clone());
+                (*a, keys(mine, *a) != keys(theirs, *b))
+            }
+            _ => continue,
+        };
+        if draws && mine.get(a).is_some_and(|g| g.info.locked) {
+            held.insert(a);
+        }
+    }
+    chosen.retain(|c| match &c.place {
+        Place::Layer { a, .. } | Place::GlyphField { a, .. } => !held.contains(a),
+        _ => true,
+    });
+    held.iter().filter_map(|&a| mine.get(a)).map(|g| super::common::locked_entry(&g.name)).collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

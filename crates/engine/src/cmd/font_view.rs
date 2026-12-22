@@ -16,6 +16,7 @@ use glyphcraft_glyphquery::{self as gq, Catalog, Env, Expected, Filter, FilterFi
 use glyphcraft_model::{Font, Glyph, LayerSide, MAX_GLYPHS, data_props, insert_by_sort_key};
 use serde_json::{Map, Value, json};
 
+use super::common::{report_locked, skip_locked};
 use super::font_view_rows::{self as rows, COLOR_LABEL_NAMES, Cell, Column, Lister, Props};
 use super::status;
 use super::*;
@@ -878,9 +879,14 @@ fn set_cell(s: &mut Session, v: &Value) -> Result<Value> {
     if text.chars().count() > MAX_CELL_CHARS {
         return Err(p.bad(format!("`text` is longer than {MAX_CELL_CHARS} characters")));
     }
+    // Components runs one command per `glyph`, which would refuse the whole cell for a locked one.
+    let mut glyphs = glyphs.to_vec();
+    let locked = if matches!(column, Column::Components) { skip_locked(&font, &mut glyphs) } else { Vec::new() };
     let calls = cell_commands(&p, column, &glyphs, &master, text.trim())?;
     let Some(&(command, _)) = calls.first() else {
-        return Ok(json!({"column": column.id(), "command": null, "changed": false, "result": null}));
+        let mut reply = json!({"column": column.id(), "command": null, "changed": false, "result": null});
+        report_locked(&mut reply, locked);
+        return Ok(reply);
     };
     let before = s.doc()?.font.clone();
     let run = |s: &mut Session| calls.iter().map(|(id, params)| s.execute(id, params)).collect::<Result<Vec<Value>>>();
@@ -896,7 +902,12 @@ fn set_cell(s: &mut Session, v: &Value) -> Result<Value> {
         1 => results.pop().unwrap_or(Value::Null),
         _ => json!(results),
     };
-    Ok(json!({"column": column.id(), "command": command, "changed": changed, "result": result}))
+    // What the command skipped is listed beside `result` too, where notices read it.
+    let mut skipped = locked;
+    skipped.extend(result.get("skipped").and_then(Value::as_array).into_iter().flatten().cloned());
+    let mut reply = json!({"column": column.id(), "command": command, "changed": changed, "result": result});
+    report_locked(&mut reply, skipped);
+    Ok(reply)
 }
 
 fn next_cell(s: &mut Session, v: &Value) -> Result<Value> {

@@ -264,12 +264,13 @@ fn toggle_visibility(s: &mut Session, p: &Value) -> Result<Value> {
     let mut glyphs = glyph_list(&p, font)?;
     let id = p.str("layer")?.to_string();
     let current = |name: &str| font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == id)).map(|l| l.info.visible);
-    let first = glyphs.first().map(String::as_str).unwrap_or_default();
-    let visible = match p.get("visible") {
-        Some(_) => p.bool_or("visible", true)?,
-        None => !current(first).ok_or_else(|| no_layer(&p, first, &id))?,
-    };
+    // The default flips the first glyph the run can change.
     let skipped = skip_locked(font, &mut glyphs);
+    let visible = match (p.get("visible"), glyphs.first()) {
+        (Some(_), _) => p.bool_or("visible", true)?,
+        (None, Some(first)) => !current(first).ok_or_else(|| no_layer(&p, first, &id))?,
+        (None, None) => false,
+    };
     s.edit("Show / Hide Layer", |font| {
         for name in &glyphs {
             let mut g = font.glyph_mut(name)?;

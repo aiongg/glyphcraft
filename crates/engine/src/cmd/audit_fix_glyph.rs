@@ -20,7 +20,7 @@ use glyphcraft_model::{Alignment, Component, Font, Glyph, Layer, LayerSide, MAX_
 use glyphcraft_pathops::{OpenCorner, find_open_corners};
 use serde_json::{Value, json};
 
-use super::common::grid;
+use super::common::{components_by_lock, grid};
 use super::shared::{MAX_LAYER_SHAPES, renumber_hints};
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, kind};
@@ -367,6 +367,8 @@ fn flatten_components(s: &mut Session, v: &Value) -> Result<Value> {
 pub(super) struct StepCalls {
     pub calls: Vec<(&'static str, Value)>,
     pub skipped: Vec<(&'static str, String)>,
+    /// The locked components left out of the calls, listed once the fixes are done.
+    pub held: Vec<super::audit::Held>,
 }
 
 /// The `audit.fix` calls of the layer steps this module adds (`docs/spec/21-qa.md` § 5 "Fix
@@ -410,10 +412,17 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
             // The commands refuse a locked component named by its index, and a refused call would undo the whole run.
             let locked = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
             let (held, free): (Vec<usize>, Vec<usize>) = components().into_iter().partition(locked);
+            let (_, locked_ones) = components_by_lock(layer);
+            // `fix` is one of the three names of this arm.
+            let name = match fix {
+                "flattenComponents" => "flattenComponents",
+                "decomposeComponents" => "decomposeComponents",
+                _ => "realignComponents",
+            };
             for i in held {
                 let finding = findings.iter().find(|f| f.location.components.contains(&i) || f.location.shapes.contains(&i));
-                if let Some(f) = finding {
-                    out.skipped.push((f.check, format!("component {i} is locked: unlock it to {what} it")));
+                if let (Some(f), Some(place)) = (finding, locked_ones.iter().position(|x| *x == i)) {
+                    out.held.push((Some(f.check), name, what, place));
                 }
             }
             if !free.is_empty() {

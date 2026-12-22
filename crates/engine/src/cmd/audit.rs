@@ -2253,6 +2253,7 @@ fn calls_for(
     findings: &[Finding],
     main_curve: Option<CurveType>,
     report: &mut FixReport,
+    held: &mut BTreeSet<Held>,
 ) -> Vec<(&'static str, Value)> {
     let (g, l) = (glyph.name.as_str(), layer.id.as_str());
     let whole = || vec![(command, json!({"glyph": g, "layer": l}))];
@@ -2330,6 +2331,7 @@ fn calls_for(
                 for (check, reason) in step.skipped {
                     report.skip(Some(g), Some(l), Some(check), Some(fix), reason);
                 }
+                held.extend(step.held);
                 step.calls
             }
             None => Vec::new(),
@@ -2346,11 +2348,18 @@ fn has_free_components(font: &Font, glyph: &str, layer: &str) -> bool {
     find_layer(font, glyph, layer).is_some_and(|(_, layer)| !components_by_lock(layer).0.is_empty())
 }
 
-/// Lists the locked components of a layer that `fix` would decompose.
-fn skip_locked_components(font: &Font, glyph: &str, layer: &str, fix: &str, report: &mut FixReport) {
+/// A locked component a fix would have changed: the check, the fix, what it would have done, and
+/// the component's place among the layer's locked ones, which no fix changes.
+pub(super) type Held = (Option<&'static str>, &'static str, &'static str, usize);
+
+/// Lists `held` under the index each component has on the layer as the fixes left it.
+fn report_held(font: &Font, glyph: &str, layer: &str, held: &BTreeSet<Held>, report: &mut FixReport) {
     let Some((_, found)) = find_layer(font, glyph, layer) else { return };
-    for i in components_by_lock(found).1 {
-        report.skip(Some(glyph), Some(layer), None, Some(fix), format!("component {i} is locked: unlock it to decompose it"));
+    let locked = components_by_lock(found).1;
+    for &(check, fix, what, place) in held {
+        if let Some(i) = locked.get(place) {
+            report.skip(Some(glyph), Some(layer), check, Some(fix), format!("component {i} is locked: unlock it to {what} it"));
+        }
     }
 }
 
@@ -2396,6 +2405,7 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
         return Ok(());
     }
     let mut told_components = false;
+    let mut held = BTreeSet::new();
     let before = s.doc()?.font.clone();
     let mut steps = Vec::new();
     let mut made_backup = None;
@@ -2419,7 +2429,8 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
                     })
                 };
                 if overlapping_composite {
-                    skip_locked_components(s.font()?, g, l, fix, report);
+                    let count = find_layer(s.font()?, g, l).map_or(0, |(_, layer)| components_by_lock(layer).1.len());
+                    held.extend((0..count).map(|place| (None, *fix, "decompose", place)));
                 }
                 if overlapping_composite && has_free_components(s.font()?, g, l) {
                     let params = json!({"glyph": g, "layer": l});
@@ -2466,7 +2477,7 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
                 if found.is_empty() {
                     continue;
                 }
-                let calls = calls_for(fix, command, font, glyph, layer, &found, facts.1, report);
+                let calls = calls_for(fix, command, font, glyph, layer, &found, facts.1, report, &mut held);
                 if dry {
                     for (command, params) in &calls {
                         report.planned.push(json!({"fix": fix, "glyph": g, "layer": l, "master": group.master, "command": command, "params": params, "results": found.len()}));
@@ -2495,6 +2506,7 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
         if matches!(e, EngineError::Cancelled) {
             return Err(e);
         }
+        report_held(s.font()?, g, l, &held, report);
         report.skip(Some(g), Some(l), None, None, format!("the fix failed and the layer was left as it was: {e}"));
         return Ok(());
     }
@@ -2505,6 +2517,9 @@ fn fix_layer(s: &mut Session, run: &Run, group: &Group, how: &How, report: &mut 
     if unchanged {
         // Nothing changed but perhaps a backup was made: drop it too.
         s.doc_mut()?.font = before;
+    }
+    report_held(s.font()?, g, l, &held, report);
+    if unchanged {
         return Ok(());
     }
     report.applied.extend(steps);
