@@ -282,10 +282,27 @@ fn strip_glyf(font: &SfntFont, glyf: &[u8], options: &DehintOptions) -> Result<O
         return Ok(None);
     }
 
-    let align = if long { 4 } else { 2 };
-    let mut out = Vec::with_capacity(glyf.len());
-    let mut new_offsets = Vec::with_capacity(count + 1);
-    for piece in &pieces {
+    let (out, loca_out, use_long) = join_glyphs(&pieces, long)?;
+    let head_out = if use_long && !long {
+        let mut h = head.to_vec();
+        put_u16(&mut h, 50, 1).ok_or_else(|| TablesError::invalid("the head table is cut short"))?;
+        Some(h)
+    } else {
+        None
+    };
+    Ok(Some(StrippedGlyf { glyf: out, loca: loca_out, head: head_out, glyphs_changed }))
+}
+
+/// `glyf` and `loca` of the glyphs `pieces`, and whether `loca` has long offsets: when `long`, or
+/// when short ones cannot reach the end. Glyphs are padded to four bytes with long offsets, else
+/// to two, so writing the result again gives the same bytes.
+pub(crate) fn join_glyphs(pieces: &[std::borrow::Cow<'_, [u8]>], long: bool) -> Result<(Vec<u8>, Vec<u8>, bool)> {
+    let padded = |align: usize| pieces.iter().fold(0usize, |sum, p| sum.saturating_add(p.len().next_multiple_of(align)));
+    let use_long = long || padded(2) / 2 > usize::from(u16::MAX);
+    let align = if use_long { 4 } else { 2 };
+    let mut out = Vec::with_capacity(padded(align));
+    let mut new_offsets = Vec::with_capacity(pieces.len() + 1);
+    for piece in pieces {
         new_offsets.push(out.len());
         out.extend_from_slice(piece);
         while out.len() % align != 0 {
@@ -293,9 +310,6 @@ fn strip_glyf(font: &SfntFont, glyf: &[u8], options: &DehintOptions) -> Result<O
         }
     }
     new_offsets.push(out.len());
-
-    let fits_short = new_offsets.iter().all(|o| o % 2 == 0 && o / 2 <= usize::from(u16::MAX));
-    let use_long = long || !fits_short;
     let mut loca_out = Vec::with_capacity(new_offsets.len() * if use_long { 4 } else { 2 });
     for o in &new_offsets {
         if use_long {
@@ -306,14 +320,7 @@ fn strip_glyf(font: &SfntFont, glyf: &[u8], options: &DehintOptions) -> Result<O
             loca_out.extend_from_slice(&v.to_be_bytes());
         }
     }
-    let head_out = if use_long && !long {
-        let mut h = head.to_vec();
-        put_u16(&mut h, 50, 1).ok_or_else(|| TablesError::invalid("the head table is cut short"))?;
-        Some(h)
-    } else {
-        None
-    };
-    Ok(Some(StrippedGlyf { glyf: out, loca: loca_out, head: head_out, glyphs_changed }))
+    Ok((out, loca_out, use_long))
 }
 
 /// The `count + 1` byte offsets of `loca`.
@@ -340,7 +347,7 @@ const WE_HAVE_A_TWO_BY_TWO: u16 = 0x0080;
 const WE_HAVE_INSTRUCTIONS: u16 = 0x0100;
 
 /// One glyph's data without its instructions; `None` when it has none.
-fn strip_glyph(data: &[u8], gid: usize) -> Result<Option<Vec<u8>>> {
+pub(crate) fn strip_glyph(data: &[u8], gid: usize) -> Result<Option<Vec<u8>>> {
     if data.is_empty() {
         return Ok(None);
     }
@@ -416,7 +423,7 @@ const Y_SAME_OR_POSITIVE: u8 = 0x20;
 /// Where a simple glyph's coordinates end, given where its flags start and its point count
 /// (at most 65,536: the contour end points are 16-bit). `None` when the flags or coordinates
 /// run past the data, or a repeated flag covers more points than the glyph has.
-fn simple_data_end(data: &[u8], flags_at: usize, points: usize) -> Option<usize> {
+pub(crate) fn simple_data_end(data: &[u8], flags_at: usize, points: usize) -> Option<usize> {
     let mut at = flags_at;
     let mut seen = 0usize;
     let mut coordinate_bytes = 0usize;

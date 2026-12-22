@@ -170,6 +170,15 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     Ok(d)
 }
 
+/// Reads the glyphs, names and metrics of the static font `sfnt` (one font, not in WOFF), without
+/// its layout, colour, bitmap and `MATH` tables: glyph `i` of the result is glyph `i` of the font,
+/// and the nodes of a TrueType glyph's paths are its points, in order. For tools that work on a
+/// compiled font's own outlines and write it back; [`decompile`] opens a font for editing.
+pub fn decompile_glyphs(sfnt: &[u8]) -> Result<Decompiled, DecompileError> {
+    let font = FontRef::new(sfnt).map_err(|e| DecompileError::Unreadable(e.to_string()))?;
+    read(&font)
+}
+
 fn english(font: &FontRef, ids: &[StringId]) -> Option<String> {
     ids.iter().find_map(|id| {
         let mut strings = font.localized_strings(*id);

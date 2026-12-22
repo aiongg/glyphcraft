@@ -35,6 +35,7 @@ mod autohint_ps;
 mod autohint_reference;
 mod autohint_reports;
 mod autohint_tt;
+mod autohint_tt_font;
 mod autokern;
 mod automation_roots;
 mod autospace;

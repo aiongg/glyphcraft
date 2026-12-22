@@ -68,12 +68,10 @@ fn autohint_writes_a_hinted_copy_and_never_changes_the_input() {
     assert!(stdout.lines().any(|l| l.starts_with("l ")), "{stdout}");
     assert!(!elsewhere.exists());
 
-    // A compiled font can be analysed, not hinted in place of its source.
-    let (code, _, stderr) = cli(&["autohint", &ttf]);
-    assert_eq!(code, 3, "{stderr}");
-    assert!(stderr.contains("--report-only"), "{stderr}");
-    let (code, _, stderr) = cli(&["autohint", &ttf, "--report-only"]);
-    assert_eq!(code, 0, "{stderr}");
+    // A compiled TrueType font after a source would get the PostScript autohinter: it is refused.
+    let (code, _, stderr) = cli(&["autohint", &source, &ttf, "--output-dir", &dir.join("mixed").to_string_lossy()]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("TrueType outlines"), "{stderr}");
 
     // Unknown glyphs in the selection are warnings, as in the reference tool.
     let (code, _, stderr) = cli(&["autohint", &source, "--report-only", "--glyphs", "l,nope"]);
@@ -321,4 +319,44 @@ fn autohint_hints_the_charstrings_of_a_compiled_cff_font() {
     let (code, _, stderr) = cli(&["autohint", &otf, "--overlap-glyphs", "l", "-o", &listed.to_string_lossy()]);
     assert_eq!(code, 0, "{stderr}");
     assert!(listed.exists());
+}
+
+#[test]
+fn autohint_hints_the_glyphs_of_a_compiled_truetype_font() {
+    let dir = scratch("ttf");
+    let (_, ttf) = fixtures(&dir);
+    let before = std::fs::read(&ttf).unwrap();
+
+    let (code, stdout, stderr) = cli(&["autohint", &ttf, "--json", "--tt-options", "--hinting-limit=100 --adjust-subglyphs"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let output = dir.join("Src.autohinted.ttf");
+    assert_eq!((&line["output"], &line["written"], &line["hinter"]), (&json!(output.to_string_lossy()), &json!(true), &json!("truetype")), "{line}");
+    let l = line["result"]["hinted"].as_array().unwrap().iter().find(|h| h["glyph"] == "l").unwrap();
+    assert!(l["instructions"].as_u64() > Some(0), "{line}");
+    assert_eq!(line["result"]["ignoredOptions"], json!(["adjust-subglyphs"]));
+    assert_eq!(std::fs::read(&ttf).unwrap(), before, "the input is left as it was");
+    assert_ne!(std::fs::read(&output).unwrap(), before);
+
+    // --report-only writes nothing; selectors work as for a source.
+    let elsewhere = dir.join("Other.ttf");
+    let (code, stdout, stderr) = cli(&["autohint", &ttf, "--report-only", "-o", &elsewhere.to_string_lossy(), "--glyphs", "l"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(stdout.lines().any(|l| l == "l"), "{stdout}");
+    assert!(!elsewhere.exists());
+
+    // Options that cannot be read refuse the run.
+    let (code, _, stderr) = cli(&["autohint", &ttf, "-o", &elsewhere.to_string_lossy(), "--tt-options", "--frobnicate"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("frobnicate"), "{stderr}");
+    assert!(!elsewhere.exists());
+
+    // The TrueType autohinter does not take a CFF font.
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": dir.join("Src.glyphcraft")})).unwrap();
+    let otf = dir.join("Src.otf");
+    s.execute("file.exportStatic", &json!({"destination": otf, "outlines": "cff", "autohint": false, "timestamp": 0})).unwrap();
+    let (code, _, stderr) = cli(&["autohint", &otf.to_string_lossy(), "--tt-options", "--hinting-limit=100"]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("PostScript outlines"), "{stderr}");
 }
