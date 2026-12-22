@@ -299,8 +299,9 @@ its messages. `edit.command` runs them by id; tool keys (`Tab`, the Annotation t
 server allows `edit.command`. `engine.execute` does not know these ids. The state's `focus` lists the focused shapes
 (null when there is no focus); focus ends when the edited glyph, layer or side changes.
 
-`edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
-glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
+`edit.selection` names what is edited: the glyph, its layer (default the glyph's layer of the master), the master and
+`side` (`foreground`, `background`). While none was named, the tools edit what the showing Edit View tab edits
+(`tabs.list`), or the font's first glyph with no tab; `glyph: null` goes back to that. `selection` replaces the
 selection with the addresses the layer has (`points: [[shape, node]]`, `shapes`, `anchors`, `guides`,
 `annotations`); `clear: true` empties it. Naming another glyph, layer or side empties the selection and ends a
 gesture. Without parameters it reads the state.
@@ -703,7 +704,7 @@ and a `kind`:
 | `document` | `action` (`opened`, `saved`, `closed`, `activated`), `document`, `title`, `path`, `previous?` | a document was opened, saved (also under a new path) or closed, or another document became the active one. `activated` follows the `opened` or `closed` that caused it and carries `previous`, the id of the document active before (null if none); when the last document closes, its `document`, `title` and `path` are null |
 | `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
 | `settings` | `keys`, `revision` | the user's settings changed, by a command or the host: `keys` lists the ids whose stored values were set, changed or removed, sorted, and `revision` is the settings' revision after. The recent documents are the reserved id `file.recentDocuments`, so opening and saving a file records one, and a host refreshes its Open Recent menu from it |
-| `session` | `area` (`extensions`, `glyphData`, `view`), `switches?` | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`), or edit view switches were flipped (`view`: `switches` has each one that changed, by its key in `view.getDisplayOptions`, with its state now) |
+| `session` | `area` (`extensions`, `glyphData`, `view`, `tabs`), `switches?`, `document?`, `tab?` | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`), or edit view switches were flipped (`view`: `switches` has each one that changed, by its key in `view.getDisplayOptions`, with its state now), or the Edit View tabs of `document` changed (`tabs`: `tab` is the showing one, null for Font View; read `tabs.list` for the rest) |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
 | `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |

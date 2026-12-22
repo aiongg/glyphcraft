@@ -16,6 +16,7 @@ use glyphcraft_engine_core::settings::UserSettings;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use crate::edit_tabs::DocTabs;
 use crate::view_state::ViewSwitches;
 use crate::{DocState, EngineError, Result};
 
@@ -41,15 +42,32 @@ struct SeenDocument {
     /// The document's saved font: every save puts a new one in its place. A weak handle keeps the address from
     /// being reused without keeping the font alive.
     saved: Weak<Font>,
+    /// Its tab strip, if it has one: every change puts a new one in its place.
+    tabs: Option<Arc<DocTabs>>,
 }
 
 impl SeenDocument {
     fn of(doc: &DocState) -> Self {
-        Self { id: doc.id, title: doc.title.clone(), path: doc.path.as_ref().map(|p| p.display().to_string()), saved: Arc::downgrade(&doc.saved) }
+        Self {
+            id: doc.id,
+            title: doc.title.clone(),
+            path: doc.path.as_ref().map(|p| p.display().to_string()),
+            saved: Arc::downgrade(&doc.saved),
+            tabs: doc.ext_arc::<DocTabs>(),
+        }
     }
 
     fn describe(&self, action: &str) -> Value {
         json!({"action": action, "document": self.id, "title": clip(&self.title), "path": self.path.as_deref().map(clip)})
+    }
+}
+
+/// Whether two looks at a document found the same tab strip.
+fn same_tabs(was: &Option<Arc<DocTabs>>, now: &Option<Arc<DocTabs>>) -> bool {
+    match (was, now) {
+        (Some(was), Some(now)) => Arc::ptr_eq(was, now) || was == now,
+        (None, Some(now)) => **now == DocTabs::default(),
+        (was, None) => was.is_none(),
     }
 }
 
@@ -144,7 +162,8 @@ impl EventLog {
     }
 
     /// Compares `docs` with what it saw last and records each document closed, opened and saved (a new saved font
-    /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`).
+    /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`) and the
+    /// documents whose Edit View tabs changed.
     pub(crate) fn observe(&mut self, docs: &[DocState], active: Option<usize>) {
         let now: Vec<SeenDocument> = docs.iter().map(SeenDocument::of).collect();
         let before = std::mem::replace(&mut self.documents, now);
@@ -159,6 +178,12 @@ impl EventLog {
                 Some(_) => {}
             }
         }
+        let strips: Vec<Value> = self
+            .documents
+            .iter()
+            .filter(|seen| before.iter().find(|b| b.id == seen.id).map_or(seen.tabs.is_some(), |was| !same_tabs(&was.tabs, &seen.tabs)))
+            .map(|seen| json!({"area": "tabs", "document": seen.id, "tab": seen.tabs.as_ref().and_then(|t| t.strip().active())}))
+            .collect();
         let active_id = active.and_then(|i| docs.get(i)).map(|d| d.id);
         if active_id != self.active {
             // No active document left (the last one closed) is an activation of none: `document` and `title` null.
@@ -173,6 +198,9 @@ impl EventLog {
         }
         for event in found {
             self.push("document", event);
+        }
+        for strip in strips {
+            self.push("session", strip);
         }
     }
 

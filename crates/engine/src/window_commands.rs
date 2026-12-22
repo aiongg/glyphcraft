@@ -1,6 +1,6 @@
-//! The commands every GlyphCraft window has and the engine cannot run: view and window state (zoom, tabs, the
-//! panels and dialogs that are windows of their own). The View menu's switches are the engine's
-//! ([`crate::view_state`]). A UI builds its menus, command search and
+//! The commands every GlyphCraft window has and the engine cannot run: view and window state (zoom, the
+//! panels and dialogs that are windows of their own). The View menu's switches and the Edit View tabs are the engine's
+//! ([`crate::view_state`], [`crate::edit_tabs`]). A UI builds its menus, command search and
 //! shortcut list from these rows and the engine's together, and runs a row of this table itself.
 //!
 //! Each row is what a [`crate::cmd::CommandSpec`] says for people, without `enabled` and `run`: label, menu path,
@@ -36,7 +36,7 @@ pub struct WindowSpec {
     pub alternate: Option<&'static str>,
     /// The menu row flips a switch and shows a check mark while it is on.
     pub switch: Option<Switch>,
-    /// Its key belongs to one area or is the first of [`numbered_keys`], and cannot be changed. The user can still give
+    /// Its key belongs to one area and cannot be changed. The user can still give
     /// the command a shortcut besides it.
     pub fixed: bool,
     /// Only reports view state.
@@ -154,7 +154,7 @@ const MASTER_KEYS: u64 = 9;
 /// The tab positions with a shortcut, Cmd+Alt+2 to Cmd+Alt+9; Cmd+Alt+1 is Show Font View.
 const TAB_KEYS: std::ops::RangeInclusive<u64> = 2..=9;
 
-/// A shortcut that runs a window command with a number.
+/// A shortcut that runs a command with a number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NumberedKey {
     pub command: &'static str,

@@ -75,6 +75,23 @@ Our decisions for the tab commands (M3.2):
   left. The last 32 closed tabs can be reopened, each at its old position.
 - A glyph that is removed leaves every tab; a tab left with no glyph closes.
 
+The engine session keeps a tab strip per document (`crates/engine/src/edit_tabs.rs`), so every host of a session sees the
+same tabs through `tabs.list`:
+
+- A tab holds its text, current master, the layers picked for single glyphs, the edited side, and the settings of its
+  two previews. Camera, scroll position and selection belong to the host.
+- A tab's `id` is the `tab` of its text in the `editView` commands, which work on the showing tab when they name none.
+- A picked layer that is deleted gives way to the layer of its master; undo brings it back. Choosing a master drops the
+  picked layers.
+- While Font View shows, `view.selectMaster`, `layers.select`, `path.editBackground` and the `preview` settings change
+  the tab shown last. With no tab, only the master can be chosen: Font View's.
+- None of this is an undo step or marks the document modified. A change reaches hosts as a `session` event with
+  `area: "tabs"`. Closing the document drops its tabs.
+- `preview.line`, `preview.render`, `preview.editViewLine` and `editView.layout` take what a call leaves out from the
+  showing tab; the headless pointer tools edit what it edits.
+- `file.open` opens no tabs by itself: `editView.openDisplayStrings` opens those the file stores, and `url.show` does it
+  for the files it opens.
+
 Edit View has two modes (`editView.textModeAndEditMode`, `editView.enteringEditMode`):
 
 - **Text mode**: active while the Text tool (`T`) is chosen. Typing inserts glyphs; spacing and

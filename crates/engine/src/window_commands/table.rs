@@ -69,33 +69,11 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
     ),
     window(
-        "path.editBackground",
-        "Edit Background",
-        &["Path"],
-        Some("Cmd+B"),
-        "{on?: bool} edit the background of the layer instead of its foreground (omitted: switch sides)",
-    )
-    .switch("editBackground", false),
-    window(
-        "fontView.show",
-        "Show Font View",
-        &["View"],
-        Some("Cmd+Alt+1"),
-        "{} show Font View, the first tab",
-    ),
-    window(
         "fontView.setSelection",
         "Set Glyph Selection",
         &[],
         None,
         "{glyphs: [names], mode?: \"replace\" | \"add\" | \"remove\" (default replace), reveal?: bool} select these glyphs in Font View (unknown names are an error; reveal: scroll to the first of them); commands fired without targets while Font View shows act on this selection",
-    ),
-    window(
-        "view.editSelectedGlyphs",
-        "Edit Selected Glyphs",
-        &[],
-        Some("Cmd+Down"),
-        "{glyphs?: [names]} open the glyphs (default: the Font View selection) in Edit View: the tab that holds exactly them, else a new tab",
     ),
     window(
         "fontView.setViewMode",
@@ -145,57 +123,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{strike?: {ppem: number, depth?: 1 | 2 | 4 | 8}, magnification?: whole number 1 to 16 (default 1)} make the grid cells draw the bitmaps of one of the font's strikes (without `depth`, the strike of that size with the fewest bits per pixel), each pixel at most `magnification` points (less when the bitmap would not fit its cell); a glyph without a bitmap in the strike shows an empty cell with its name. Without `strike` the cells draw the outlines. The View menu's Font View Strike submenu lists the font's strikes",
-    ),
-    window(
-        "view.newTab",
-        "New Tab",
-        &["View"],
-        Some("Cmd+T"),
-        "{glyphs?: [names], text?: string} open a new Edit View tab with these glyphs (default: the glyph the showing tab edits, or Font View's selection while Font View shows); `text` names them by their characters or as /name",
-    ),
-    window(
-        "view.showTab",
-        "Show Tab",
-        &[],
-        Some("Cmd+Alt+2"),
-        "{index: integer} show the tab at this position (1 is Font View)",
-    )
-    .fixed(),
-    window(
-        "view.showNextTab",
-        "Show Next Tab",
-        &["View", "Navigation"],
-        Some("Ctrl+Tab"),
-        "{} show the tab to the right (after the last: Font View)",
-    ),
-    window(
-        "view.showPreviousTab",
-        "Show Previous Tab",
-        &["View", "Navigation"],
-        Some("Ctrl+Shift+Tab"),
-        "{} show the tab to the left (before Font View: the last tab)",
-    ),
-    window(
-        "view.closeTab",
-        "Close Tab",
-        &["View"],
-        Some("Cmd+Shift+W"),
-        "{index?: integer} close the tab at this position (default: the showing tab; Font View cannot be closed)",
-    )
-    .alternate("view.reopenLastClosedTab"),
-    window(
-        "view.closeOtherTabs",
-        "Close Other Tabs",
-        &[],
-        None,
-        "{keep?: integer} close every Edit View tab but the one at this position (default: the showing tab)",
-    ),
-    window(
-        "view.reopenLastClosedTab",
-        "Reopen Last Closed Tab",
-        &["View"],
-        Some("Cmd+Alt+Shift+W"),
-        "{} bring back the most recently closed tab where it was, with its view and selection",
     ),
     window(
         "font.info",
@@ -465,21 +392,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         None,
         "{name: string, glyph?: name, layer?: id (both must name the edited glyph and layer)} replace the selection with the stored selection `name` of the edited glyph, mapped onto the edited layer: the nodes with the same indexes, the components at the same indexes, the anchors with the same names. What does not resolve there is left out; when nothing resolves the command is refused",
     ),
-    window(
-        "layers.select",
-        "Select Layer",
-        &[],
-        None,
-        "{glyphs?: [names] (default: the glyphs the Layers panel lists: the text selection's, else the shown glyph), layer: id, extend?: \"range\" | \"toggle\"} show these glyphs in the layer; for the shown glyph it becomes the active layer, which the canvas draws and edits. A master layer switches only these glyphs to that master. Without `glyphs` the layer is a row of the Layers panel, and each further glyph takes the layer that row stands for; with Font View in front it only becomes the selected row. `extend` changes the Layers panel's row selection instead, as Shift+click (range from the active layer) and Cmd+click (add or remove one row) do",
-    ),
-    window(
-        "view.selectMaster",
-        "Select Master",
-        &[],
-        Some("Cmd+1"),
-        "{master: index (0 is the first master) | id | name} draw every glyph in this master; layers picked for single glyphs and the row selection are dropped. A text item with its own layer keeps it, except the edited one, which shows this master",
-    )
-    .fixed(),
     window(
         "layers.onlyShowLayersFromCurrentMaster",
         "Only Show Layers from Current Master",
@@ -969,13 +881,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named. ui.inspect reports it as settings.shortcutsOpen",
-    ),
-    window(
-        "url.show",
-        "Show Glyphs in New Tab",
-        &[],
-        None,
-        "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} open a glyphcraft://show/ URL as url.open does (files that are already open are not opened again) and show each file's document with the first glyph it lists; the last file's document ends up in front. Warnings go to the status line",
     ),
     window(
         "tableViewer.openFont",
@@ -1610,55 +1515,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{on?: bool} show or hide the Preview Panel, which previews the edit view's text with its own settings (omitted: toggle)",
     )
     .switch("previewPanel", false),
-    window(
-        "preview.invert",
-        "Invert",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} light text on a dark ground instead of dark on light (omitted: toggle)",
-    ),
-    window(
-        "preview.flip",
-        "Flip",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} draw the preview upside down (omitted: toggle)",
-    ),
-    window(
-        "preview.setBlur",
-        "Blur",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), amount: points} blur the preview by `amount` screen points, held to 0..10; 0 is sharp",
-    ),
-    window(
-        "preview.alwaysCenterActiveGlyph",
-        "Always Center Active Glyph",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} on: the edited glyph stays in the middle of the preview; off: the text keeps flush with the left edge (right edge for right-to-left text) where it fits, and fills the width where it does not (omitted: toggle)",
-    ),
-    window(
-        "preview.setOffset",
-        "Scroll Preview",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), x?: points, dx?: points} shift the preview line sideways to `x` screen points from where it would sit, or by `dx` more",
-    ),
-    window(
-        "preview.setInstance",
-        "Preview Instance",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), instance: name | index | \"master\" | \"all\" | \"location\"} choose what the preview draws: a static instance (by name, `#n` or index from 0), interpolated as its static instance would be; \"master\" (the dash) for the current master, following each master switch; \"all\" for the edited glyph once per visible instance; \"location\" for the location view.setLocation sets. An instance of one of these names is given by index",
-    ),
-    window(
-        "preview.showAllInstances",
-        "Show All Instances",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area)} draw the edited glyph once for every static instance whose eye is on (preview.toggleInstanceVisibility), side by side, instead of the text",
-    ),
     window(
         "view.animateAxis",
         "Animate Axis",
