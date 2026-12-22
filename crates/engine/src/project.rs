@@ -241,21 +241,31 @@ impl Session {
         path: &Path,
         warnings: &mut Vec<String>,
     ) -> Result<Arc<glyphcraft_model::glyphdata::GlyphData>> {
-        let base = || self.user_glyph_data.merged.clone().map_or_else(crate::glyph_data::builtin, Ok);
-        if crate::glyph_data::ignores_source_files(font) {
-            return base();
-        }
-        let files = crate::glyph_data::source_files(path, warnings);
-        if files.is_empty() {
-            return base();
-        }
-        let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
-        let user = self.user_glyph_data.files.clone();
-        let own = Arc::new(crate::glyph_data::parse_files(&refs, warnings));
-        match crate::glyph_data::merge(&[&user, &own], warnings) {
-            Some(merged) => Ok(merged),
-            None => base(),
-        }
+        glyph_data_for(&self.user_glyph_data, font, path, warnings)
+    }
+}
+
+/// [`Session::glyph_data_beside`] with the user's files `user_data`.
+pub(crate) fn glyph_data_for(
+    user_data: &crate::glyph_data::CustomData,
+    font: &Font,
+    path: &Path,
+    warnings: &mut Vec<String>,
+) -> Result<Arc<glyphcraft_model::glyphdata::GlyphData>> {
+    let base = || user_data.merged.clone().map_or_else(crate::glyph_data::builtin, Ok);
+    if crate::glyph_data::ignores_source_files(font) {
+        return base();
+    }
+    let files = crate::glyph_data::source_files(path, warnings);
+    if files.is_empty() {
+        return base();
+    }
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let user = user_data.files.clone();
+    let own = Arc::new(crate::glyph_data::parse_files(&refs, warnings));
+    match crate::glyph_data::merge(&[&user, &own], warnings) {
+        Some(merged) => Ok(merged),
+        None => base(),
     }
 }
 

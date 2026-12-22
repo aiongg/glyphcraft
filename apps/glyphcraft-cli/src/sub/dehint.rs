@@ -1,13 +1,16 @@
 //! `glyphcraft-cli dehint` (M12.27, M10.36): one `hints.remove` run per input, compiled font or
 //! source.
 
+use std::path::PathBuf;
+
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, note, out, out_json_line, usage, warn};
+use crate::io::{Outcome, batch, batch_outcome, execute, note, out, out_json_line, usage, warn};
 
 use super::Subcommand;
+use super::autohint::{derived_output, judged, one_of, refuse_shared_outputs, refuse_unnamed_output};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "dehint", summary: "Remove hints and instructions", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -58,6 +61,17 @@ fn run(args: &[String]) -> Outcome {
     if parsed.value("output").is_some() && parsed.positional.len() > 1 {
         return Err(usage("-o names one output: give one input, or use --output-dir"));
     }
+    let (output, dir, in_place) = (parsed.value("output"), parsed.value("output-dir"), parsed.switch("in-place"));
+    if usize::from(output.is_some()) + usize::from(dir.is_some()) + usize::from(in_place) > 1 {
+        return Err(usage("give one of -o, --output-dir and --in-place"));
+    }
+    one_of(&parsed, "gasp", &["keep", "smooth", "remove"])?;
+    refuse_unnamed_output(&parsed)?;
+    if output.is_none() {
+        let face = parsed.value("face");
+        let written = |i: &String| if in_place { PathBuf::from(i) } else { derived_output(i, face, dir, ".dehinted") };
+        refuse_shared_outputs(&parsed.positional, &parsed.positional.iter().map(written).collect::<Vec<_>>())?;
+    }
     let mut params = Map::new();
     for (key, name) in [("glyphs", "glyphs"), ("excludeGlyphs", "exclude-glyphs")] {
         if !parsed.list(name).is_empty() {
@@ -85,10 +99,7 @@ fn run(args: &[String]) -> Outcome {
     let results = batch(&parsed.positional, jobs, |input| {
         let mut p = params.clone();
         p.insert("input".into(), json!(input));
-        let result = execute(&mut Session::new(), "hints.remove", &Value::Object(p)).map_err(|f| match f {
-            Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-            other => other,
-        })?;
+        let result = execute(&mut Session::new(), "hints.remove", &Value::Object(p)).map_err(|f| judged(&[input], f))?;
         Ok((input.to_string(), result))
     })?;
     for r in &results {
@@ -98,7 +109,12 @@ fn run(args: &[String]) -> Outcome {
             }
         }
         match r {
-            Ok((input, result)) if as_json => out_json_line(&json!({"input": input, "result": result}))?,
+            Ok((input, result)) if as_json => out_json_line(&json!({
+                "input": input,
+                "output": result.get("output"),
+                "warnings": result.get("warnings").cloned().unwrap_or(json!([])),
+                "result": result,
+            }))?,
             Ok((input, result)) => {
                 let locked = result.get("locked").and_then(Value::as_array).map_or(0, Vec::len);
                 if locked > 0 {

@@ -99,3 +99,32 @@ fn features_freeze_takes_the_reference_freezers_options() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn features_never_write_over_what_they_read() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-features-outputs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ttf = dir.join("Font.ttf");
+    Session::with_document().execute("file.exportStatic", &json!({ "destination": ttf, "timestamp": 0 })).unwrap();
+    let fea = dir.join("smcp.fea");
+    std::fs::write(&fea, "feature smcp {\n  sub a by b;\n} smcp;\n").unwrap();
+    let (font, code_file) = (ttf.to_str().unwrap(), fea.to_str().unwrap());
+    let before = (std::fs::read(&ttf).unwrap(), std::fs::read(&fea).unwrap());
+    for line in [
+        &["normalize", font, "-o", font][..],
+        &["compile", code_file, "--font", font, "-o", code_file],
+        &["compile", code_file, "--font", font, "--emit-fea", font],
+    ] {
+        assert_eq!(cli(&[&["features"][..], line].concat()).0, 2, "{line:?}");
+    }
+    assert_eq!((std::fs::read(&ttf).unwrap(), std::fs::read(&fea).unwrap()), before);
+
+    // An output that cannot be written is not an input that cannot be read.
+    let text = dir.join("text.fea");
+    std::fs::write(&text, "").unwrap();
+    assert_eq!(cli(&["features", "decompile", font, "-o", text.to_str().unwrap(), "--no-clobber"]).0, 4);
+    assert_eq!(cli(&["features", "compile", code_file, "--font", font, "-o", text.to_str().unwrap(), "--no-clobber"]).0, 4);
+    assert_eq!(cli(&["features", "compile", code_file, "--font", dir.join("missing.ttf").to_str().unwrap()]).0, 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}

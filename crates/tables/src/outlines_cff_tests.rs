@@ -244,3 +244,13 @@ fn removing_overlaps_on_cff_keeps_the_contour_order() {
     assert_eq!(order_view(&rotated).points.len(), 4, "the closing point is not counted twice");
     assert_eq!(rotated.segs.last(), Some(&Seg::Line((0.0, 0.0))), "still closed explicitly");
 }
+
+#[test]
+fn the_outline_check_repairs_reach_cff_glyphs() {
+    let input = font();
+    let action = OutlineAction::Clean { overlaps: true, basic: true, keep_order: true };
+    let report = repair(&input, &with(action, &["A", "B", "D"]));
+    assert_eq!(report.result.changed, vec!["A"]);
+    assert_eq!(drawn(&report.result.font, 1).len(), 1, "the squares are merged");
+    assert_eq!(charstrings(&input)[2], charstrings(&report.result.font)[2], "a clean glyph keeps its hints");
+}

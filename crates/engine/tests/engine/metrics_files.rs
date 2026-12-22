@@ -195,7 +195,7 @@ fn import_metrics_file_refuses_hostile_files_and_changes_nothing() {
 
 /// A Type 1 font with glyphs `.notdef`, `A` (600 wide) and `V`, written in the plain-text form the
 /// reader takes after `eexec`, so no encryption is needed here.
-fn type1_text() -> String {
+pub(crate) fn type1_text() -> String {
     let glyph = |name: &str, width: u32| {
         format!("/{name} ## RD {{ 0 {width} hsbw 50 0 rmoveto 500 0 rlineto 0 700 rlineto -500 0 rlineto closepath endchar }} ND\n")
     };

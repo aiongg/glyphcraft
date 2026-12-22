@@ -324,3 +324,31 @@ fn glyphs_list_rename_and_reorder_keep_the_font_consistent() {
     assert_eq!(cli(&["glyphs", "list", dir.join("missing.ttf").to_str().unwrap()]).0, 3);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn metrics_prints_a_json_line_per_font_and_never_writes_over_one() {
+    let dir = temp("metrics-lines");
+    let font = dir.join("Font.ttf");
+    export(&font, 450.0);
+    let font_s = font.to_str().unwrap();
+    let before = std::fs::read(&font).unwrap();
+    let missing = dir.join("missing.ttf");
+    let missing_s = missing.to_str().unwrap();
+
+    let (code, stdout, stderr) = cli(&["metrics", font_s, missing_s, "--json", "--glyphs", "A"]);
+    assert_eq!(code, 5, "{stderr}");
+    let lines: Vec<Value> = stdout.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.iter().map(|l| l["input"].as_str().unwrap()).collect::<Vec<_>>(), [font_s, missing_s]);
+    assert_eq!(lines[1]["ok"], false);
+    let (_, stdout, _) = cli(&["metrics", font_s, "--format", "json", "--glyphs", "A"]);
+    assert_eq!(serde_json::from_str::<Value>(&stdout).unwrap()["input"], font_s);
+
+    for refused in [&["-o", font_s][..], &["--format", "xml"], &["--precision", "exact"], &["--font-only"]] {
+        assert_eq!(cli(&[&["metrics", font_s][..], refused].concat()).0, 2, "{refused:?}");
+    }
+    assert_eq!(std::fs::read(&font).unwrap(), before);
+    let (code, stdout, _) = cli(&["metrics", font_s, "--glyphs", "A", "-o", "-"]);
+    assert_eq!(code, 0);
+    assert!(stdout.contains('A'), "-o - prints the report: {stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
