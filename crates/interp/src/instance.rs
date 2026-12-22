@@ -52,11 +52,12 @@
 //!   and groups. An instance on a source other than the origin takes that source's OpenType
 //!   class map ([`source_categories`]).
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::param_names::catalogue_name;
+use glyphcraft_model::param_names::{catalogue_name, by_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
@@ -1463,17 +1464,22 @@ const NOT_INTERPOLATED: [&str; 6] =
 /// source has one master and the instance sits at it, the names of one style go
 /// ([`glyphcraft_model::strip_instance_info`]).
 fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], out: &mut Font, master: &mut Master) {
-    let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
+    let weighted_masters = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| m.id == *id));
+    let lists: HashMap<&str, HashMap<Cow<'_, str>, &Param>> = weighted_masters.map(|m| (m.id.as_str(), by_name(&m.params))).collect();
+    let of = |id: &str, name: &str| lists.get(id).and_then(|l| l.get(name)).and_then(|p| p.value.as_num());
+    let own_names = by_name(&font.info.params);
+    // What the master states, by catalogue name.
+    let mut stated: HashSet<String> = by_name(&master.params).into_keys().map(Cow::into_owned).collect();
     for p in font.info.params.0.iter().filter(|p| !p.disabled && !NOT_INTERPOLATED.contains(&p.name.as_str())) {
         let Value::Number(own) = &p.value else { continue };
         let name = catalogue_name(&p.name);
         // The font's short name wins over another spelling beside it.
-        if master.params.get_spelled(&name).is_some() || (p.name != name && font.info.params.get(&name).is_some()) {
+        if stated.contains(&*name) || (p.name != name && own_names.get(&name).is_some_and(|q| q.name == name)) {
             continue;
         }
         let mut whole = true;
         let sum = weighted(weights, |id| {
-            let n = masters.get(id).and_then(|m| m.params.get_spelled(&name)).and_then(Value::as_num).unwrap_or_else(|| own.value());
+            let n = of(id, &name).unwrap_or_else(|| own.value());
             whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
             Some(n.as_f64())
         });
@@ -1482,28 +1488,31 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let number = if whole { Some(Number::int(ot_round(sum) as i64)) } else { Number::float(sum) };
         if let Some(n) = number.filter(|n| n.value().as_f64() != own.value().as_f64()) {
             master.params.0.push(Param::new(p.name.clone(), Value::Number(n)));
+            stated.insert(name.into_owned());
         }
     }
     // A number the font does not set and only some masters do: fontMath counts it as 0 where
     // a master lacks it, so the instance has it wherever a weighted master sets it.
-    let mut names: Vec<String> = Vec::new();
+    let mut names: Vec<Cow<'_, str>> = Vec::new();
+    let mut listed: HashSet<Cow<'_, str>> = HashSet::new();
     for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
-        let Some(m) = masters.get(id.as_str()) else { continue };
+        let Some(m) = font.masters.iter().find(|m| m.id == *id) else { continue };
         for p in m.params.0.iter().filter(|p| !p.disabled && matches!(p.value, Value::Number(_))) {
             let name = catalogue_name(&p.name);
-            if !names.iter().any(|n| *n == name) {
-                names.push(name.into_owned());
+            if listed.insert(name.clone()) {
+                names.push(name);
             }
         }
     }
-    for name in names.iter().map(String::as_str) {
-        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || font.info.params.get_spelled(name).is_some() {
+    let mut replaced: HashSet<&str> = HashSet::new();
+    let mut interpolated: Vec<Param> = Vec::new();
+    for name in names.iter().map(|n| &**n) {
+        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || own_names.contains_key(name) {
             continue;
         }
-        let of = |id: &str| masters.get(id).and_then(|m| m.params.get_spelled(name)).and_then(Value::as_num);
         let mut whole = true;
         let sum = weighted(weights, |id| {
-            Some(of(id).map_or(0.0, |n| {
+            Some(of(id, name).map_or(0.0, |n| {
                 whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
                 n.as_f64()
             }))
@@ -1511,13 +1520,15 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let Some(sum) = sum else { continue };
         #[allow(clippy::cast_possible_truncation)]
         let number = if whole { Some(Number::int(ot_round(sum) as i64)) } else { Number::float(sum) };
-        master.params.0.retain(|p| catalogue_name(&p.name) != name);
+        replaced.insert(name);
         // A class of 0 is not a class: the instance has none, as ufoLib2 refuses it.
         let class = matches!(name, "weightClass" | "widthClass" | "openTypeOS2WeightClass" | "openTypeOS2WidthClass");
         if let Some(n) = number.filter(|n| !(class && n.value().as_f64() < 1.0)) {
-            master.params.0.push(Param::new(name.to_string(), Value::Number(n)));
+            interpolated.push(Param::new(name.to_string(), Value::Number(n)));
         }
     }
+    master.params.0.retain(|p| !replaced.contains(&*catalogue_name(&p.name)));
+    master.params.0.append(&mut interpolated);
     if font.masters.len() == 1 && font.master_at(location).is_some() {
         return;
     }
@@ -1537,7 +1548,9 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
 /// weighted master interpolated; the rest as they are. Parameters linking to another master are
 /// dropped.
 fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl Fn(&str) -> Option<&'a Params>) -> Params {
-    let find = |id: &str, name: &str| of(id).and_then(|p| p.get_spelled(&catalogue_name(name)));
+    let lists: HashMap<&str, HashMap<Cow<'_, str>, &Param>> =
+        weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| Some((id.as_str(), by_name(of(id)?)))).collect();
+    let find = |id: &str, name: &str| lists.get(id).and_then(|l| l.get(&*catalogue_name(name))).map(|p| &p.value);
     let mut out = params.clone();
     out.0.retain(|p| !MASTER_LINKS.contains(&p.name.as_str()));
     for p in out.0.iter_mut().filter(|p| !p.disabled) {
