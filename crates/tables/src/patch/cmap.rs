@@ -142,7 +142,6 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
     let mut conflicts: Vec<Option<CmapConflict>> = Vec::new();
     let mut slot: HashMap<u32, usize> = HashMap::new();
     let mut variations: Option<Vec<u8>> = None;
-    let mut has_mapping = false;
     let mut read = 0usize;
     let mut any_unicode = false;
     for (platform, encoding, offset) in records {
@@ -157,7 +156,6 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
             variations.get_or_insert_with(|| bytes.to_vec());
             continue;
         }
-        has_mapping = true;
         any_unicode = true;
         let sub = read_fonts::tables::cmap::CmapSubtable::read(FontData::new(data.get(at..).ok_or_else(|| invalid("an offset is past the end"))?))
             .map_err(invalid)?;
@@ -184,9 +182,6 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
         return Err(TablesError::Unsupported(
             "rebuilding the cmap of a font without a Unicode subtable: there is no mapping to rebuild it from".into(),
         ));
-    }
-    if !has_mapping {
-        return Err(TablesError::Unsupported("the cmap has no Unicode subtable to rebuild it from (a symbol or Macintosh font)".into()));
     }
     Ok(Unicode { map, conflicts: conflicts.into_iter().flatten().collect(), variations })
 }
