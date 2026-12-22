@@ -898,7 +898,7 @@ pub fn cff2_from_compiled(
             0 | 1 => None,
             _ => Some(models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?),
         };
-        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o)).collect();
+        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o, Cff2Rounding::Whole)).collect();
         let (vsindex, default, rest) = match model {
             Some(m) => {
                 let mut deltas = m.deltas_with(&values, round_tolerant).map_err(|e| bad(&g.glyph, e.to_string()))?.into_iter();
