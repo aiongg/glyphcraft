@@ -2070,10 +2070,15 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A project-supplied shaping test suite does not pass: the shaped output differs from the expected glyph sequence and positions, a forbidden glyph such as .notdef appears, or listed glyph pairs collide. Runs only when the project names test files."
-ref = "fontbakery shaping/regression; fontbakery shaping/forbidden; fontbakery shaping/collides"
+summary = "A project-supplied shaping test suite does not pass: the shaped output differs from the expected glyph sequence and positions, a forbidden glyph such as .notdef appears, or glyph pairs the file's rules select collide. Runs only when the project value shapingTests names test files."
+ref = "fontbakery shaping/regression; fontbakery shaping/forbidden; fontbakery shaping/collides; collidoscope (pair selection)"
 status = "docs"
-notes = "Skipped with a reason until M8 brings the shaping engine and a reader for shaping test files."
+notes = "shapingTests is a JSON test file or a folder of them, relative to the source (else to the first font file): at most 256 files of 4 MiB, 16 MiB together, 10 000 tests per font. A file or test with a mistake is a shaping-test-file result and the rest still run. configuration.collidoscope takes bases, marks, faraway, adjacent_clusters, cursive, area and configuration.direction; allowedcollisions lists glyph1/glyph2 pairs. input_type \"pattern\" is reported as unsupported."
+guesses = [
+  "A font compiled from a source is known to only, exclude and per-font expectations as PostScriptName.ttf, or Family[tags].ttf when variable.",
+  "A test with no expectation for the font's file name and no default is reported as a mistake in the test file.",
+  "A test without a direction takes that of its text; a glyph joins cursively when GPOS gives it an entry or exit anchor, wherever the anchor lies.",
+]
 
 [[check]]
 id = "check.layout.languageShaping"
