@@ -114,6 +114,10 @@ pub(crate) struct Dialect {
     /// The features that tags stand in for in their `variation` blocks. Outside the conditions such a
     /// tag has lookups that are never to be applied, other ones for each language system.
     pub(crate) own: HashMap<Tag, Tag>,
+    /// Where the code may have `variation` blocks: the tag each feature of the generated feature
+    /// variations gets them under, so that fea-rs does not replace the blocks' lookups with them. Each
+    /// is in [`Self::own`] too.
+    pub(crate) generated: HashMap<Tag, Tag>,
     /// The feature, language and script of each `required` in a `variation` block.
     pub(crate) required: BTreeSet<(Tag, Tag, Tag)>,
     /// How the names of the lookups that are never applied begin.
@@ -136,7 +140,8 @@ pub(crate) fn settle(
     generated: impl IntoIterator<Item = Tag>,
 ) -> Result<(Rewrites, Dialect), Vec<Diagnostic>> {
     let mut survey = Survey::new(root, files);
-    survey.tags.extend(generated);
+    let generated: BTreeSet<Tag> = generated.into_iter().collect();
+    survey.tags.extend(generated.iter().copied());
     let size = files.values().fold(0usize, |n, text| n.saturating_add(text.len()));
     let mut pass = Pass {
         order,
@@ -166,6 +171,14 @@ pub(crate) fn settle(
     let bases: Vec<System> = pass.bases.iter().map(|base| (base.script, base.stand_in)).collect();
     pass.declare(root, &mut rewrites);
     pass.keep_apart(root, &mut rewrites, bases);
+    // More than the blocks there are: a comment with the word only makes the tags stand in for nothing.
+    if files.values().any(|text| text.contains("variation")) {
+        for feature in generated {
+            let Some(stand_in) = pass.unused_tag(root, 0..0) else { break };
+            pass.out.generated.insert(feature, stand_in);
+            pass.out.own.insert(stand_in, feature);
+        }
+    }
     rewrites.retain(|(_, edits)| !edits.is_empty());
     if pass.errors.is_empty() { Ok((rewrites, pass.out)) } else { Err(pass.errors) }
 }
@@ -1260,7 +1273,7 @@ impl Pass<'_> {
         let size = lookups
             .saturating_mul(block)
             .saturating_add(systems.saturating_mul(listed.saturating_add(STATEMENT_BYTES)))
-            .saturating_add(variations.len().saturating_mul(STATEMENT_BYTES))
+            .saturating_add(variations.len().saturating_mul(STATEMENT_BYTES.saturating_mul(2)))
             .saturating_add(edits.saturating_mul(LISTED_BYTES));
         if !self.takes(&path, span.clone(), size) {
             return;
@@ -1305,6 +1318,13 @@ impl Pass<'_> {
                 out.push('\n');
             }
             out.push_str(&format!("}} {stand_in};\n"));
+            // A stylistic set or character variant has its names in records under its own tag, and
+            // there may be no rule outside the conditions to make one. The lookup is taken out again.
+            let name_of = feature.to_string();
+            if digits > 0 && (name_of.starts_with("ss") || name_of.starts_with("cv")) {
+                let table = if found.substitutes { 's' } else { 'p' };
+                out.push_str(&format!("feature {feature} {{ lookup {name}{table}0; }} {feature};\n"));
+            }
             for (file, range) in &found.tags {
                 if let Some((_, edits)) = rewrites.get_mut(*file) {
                     edits.push((range.clone(), stand_in.to_string()));
