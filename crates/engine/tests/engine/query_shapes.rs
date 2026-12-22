@@ -94,7 +94,10 @@ const QUERIES: &[&str] = &[
     "spacing.getMetrics",
     "tables.list",
     "tables.show",
+    "textPreview.fontFiles",
     "textPreview.layout",
+    "textPreview.render",
+    "textPreview.waterfall",
     "variations.describeModel",
     "view.showSourceInfluence",
 ];
@@ -151,6 +154,8 @@ const PARAMS: &[(&str, &str)] = &[
     ("tables.list", r#"{"font": "$TTF"}"#),
     ("tables.show", r#"{"font": "$TTF", "tables": ["head"]}"#),
     ("textPreview.layout", r#"{"text": "AVTo"}"#),
+    ("textPreview.render", r#"{"text": "AVTo"}"#),
+    ("textPreview.waterfall", r#"{"text": "AVTo", "sizes": [24, 12]}"#),
     ("variations.describeModel", r#"{"locations": [[0], [1]]}"#),
     ("view.showSourceInfluence", r#"{"glyph": "A", "location": {"wght": 550}}"#),
 ];

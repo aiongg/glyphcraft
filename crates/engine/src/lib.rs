@@ -47,6 +47,7 @@ pub mod log;
 pub mod macros;
 pub mod menu_tables;
 mod module_input;
+pub mod preview_font;
 pub mod preview_shapers;
 pub mod project;
 pub mod recovery;
@@ -1168,6 +1169,9 @@ impl Session {
         });
         if record {
             self.extensions.after_command(id, params, spec.journal, &result);
+        }
+        if let Ok(reply) = &result {
+            cmd::note_export(self, reply, &written.files);
         }
         match result {
             Ok(value) => {

@@ -3,11 +3,16 @@
 //! opportunities on the widths shaped through the full preview font, then each line asked for shaped through the same
 //! font. A master shapes with the master's preview font (the one `font.features.compile` and the window share), a
 //! static instance with a font compiled as the instance, so its kerning, marks and feature parameters apply. A
-//! location has no compiled font: it is laid out by code point with the kerning interpolated there.
+//! location has no compiled font: it is laid out by code point with the kerning interpolated there. With `font`, a
+//! compiled font file takes the document's place: its own cmap, metrics and layout tables
+//! ([`super::text_preview_fonts`]).
+//!
+//! [`paragraph`] lays the text out for the query and for `textPreview.render`, which draws it.
 //!
 //! Rows `textPreview.layout`, `textPreview.shaping`, `textPreview.unicodeBidi`, `textPreview.lineBreaking`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_color::layers::{ColorLayerKind, color_layers};
@@ -19,6 +24,7 @@ use glyphcraft_textlayout::{Charmap, Direction, Embedding, LENGTH_RANGE, Layout,
 use serde_json::{Map, Value, json};
 
 use super::preview_line::{Place, place};
+use super::text_preview_fonts::{self, FileFont};
 use super::*;
 use crate::interp_cache::MAX_VIEW_GLYPHS;
 use crate::params::Params;
@@ -26,9 +32,9 @@ use crate::prelude::*;
 use crate::preview_shapers::{PreviewPlace, full_shaper};
 
 /// Font sizes, in points.
-const SIZE_RANGE: std::ops::RangeInclusive<f64> = 4.0..=1_000.0;
+pub(super) const SIZE_RANGE: std::ops::RangeInclusive<f64> = 4.0..=1_000.0;
 /// The font size when none is given, as a new Text Preview has.
-const DEFAULT_SIZE: f64 = 36.0;
+pub(super) const DEFAULT_SIZE: f64 = 36.0;
 /// The line length, in points, when none is given: the window's before it reports its own.
 const DEFAULT_SPAN_POINTS: f64 = 600.0;
 /// Most glyphs and fallback characters one answer lists; the lines after the one that would pass it are left for a
@@ -45,19 +51,42 @@ pub fn specs() -> Vec<CommandSpec> {
         "Text Preview Layout",
         [],
         None,
-        "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} (one of them; default: the first master), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the full preview font of the master or instance, each line listed shaped through that font. A location is laid out by code point with the kerning interpolated there. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centred at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's colour layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, centre?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}}",
-        has_doc,
+        "{text: string (at most 1,000,000 characters), master?: id or name | instance?: name or index | location?: {axis tag: value} | font?: path of a compiled font file (one of them; default: the first master), face?: index (with `font`: a member of a collection, default 0), size?: points (4 to 1000, default 36), lineLength?: number (default: 600 points at `size`), lineUnit?: \"units\" | \"em\" (thousandths of an em) | \"points\" (at `size`) (default \"units\"), direction?: \"default\" | \"ltr\" | \"rtl\" (default: the first letter's), orientation?: \"horizontal\" | \"vertical\", runs?: [{start, end, direction: \"ltr\" | \"rtl\"}] (character ranges with their own direction), features?: [tag, or -tag to switch a default off], color?: bool, palette?: index (with `color`), firstLine?: number (default 0), lineCount?: number (default: as many as fit)} the text laid out as Text Preview lays it out: one item per character, mixed directions in UAX #9 order, lines broken at UAX #14 opportunities on widths shaped through the full preview font of the master or instance, each line listed shaped through that font. A location is laid out by code point with the kerning interpolated there. A font file (`textPreview.fontFiles` lists them) is laid out from its own cmap, metrics and layout tables, and nothing of the open document applies; none needs to be open. Each line lists its glyphs in text order with their origin (font units, y up; a right-to-left line ends at x = 0, a column runs down from y = 0), advance and item (character index); `source` is \"font\", or \"fallback\" for a character the font lacks, drawn in the interface font centred at `centre`. At most 5,000 glyphs and 1,000 lines are listed; `nextLine` is where the next call starts. With `color`, `colors` gives each listed glyph's colour layers in the shown master → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?: {path, face, family, style} (with `font`), shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items: [start, end], end: \"mandatory\" | \"allowed\" | \"forced\" | \"end\", shaped, runs: [{start, end, level, rtl}], glyphs: [{name | char, source, item, x, y, advance, centre?}]}], colors?: {glyph: [{layer, kind, entry?, color?}]}}",
+        always,
         layout
-    )]
+    )
+    .files(const { &[FileParam::read("font")] })]
 }
 
 /// Where the text is laid out: the font holding its glyphs, the master in it, and the shaper.
-struct At {
-    view: Arc<Font>,
-    master: String,
-    shaper: Option<Arc<PreviewShaper>>,
+pub(super) struct At {
+    pub view: Arc<Font>,
+    pub master: String,
+    pub shaper: Option<Arc<PreviewShaper>>,
     /// Why the text is not shaped.
-    message: Option<String>,
+    pub message: Option<String>,
+}
+
+/// What a text is laid out in: a place of the open document, or a compiled font file.
+pub(super) enum Shown {
+    Place(Place),
+    File(Arc<FileFont>),
+}
+
+/// `font` with `face`, else the document's place.
+fn shown(s: &mut Session, p: &Params) -> Result<Shown> {
+    let face = p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|v| u32::try_from(v).ok());
+    let Some(path) = p.opt_str("font")? else {
+        if face.is_some() {
+            return Err(p.bad("`face` needs `font`"));
+        }
+        let font = Arc::clone(&s.doc()?.font);
+        return Ok(Shown::Place(place(p, &font)?));
+    };
+    if ["master", "instance", "location"].iter().any(|key| p.get(key).is_some()) {
+        return Err(p.bad("`font` is a font of its own: give it without `master`, `instance` and `location`"));
+    }
+    text_preview_fonts::open(s, p, Path::new(path), face.unwrap_or(0)).map(Shown::File)
 }
 
 fn direction_of(p: &Params) -> Result<Option<bool>> {
@@ -157,7 +186,7 @@ fn encoded(p: &Params, font: &Font, text: &str) -> Result<Vec<String>> {
 }
 
 /// The font, master and shaper of `place`, holding the glyphs `names` (an instance's or a location's view).
-fn at(s: &mut Session, p: &Params, place: &Place, names: &[String], color: bool) -> Result<At> {
+pub(super) fn at(s: &mut Session, p: &Params, place: &Place, names: &[String], color: bool) -> Result<At> {
     let (view, master) = super::preview_line::view_at(s, p, place, names, color)?;
     let (shaper, message) = match place {
         Place::Master(m) => split(full_shaper(s, &PreviewPlace::Master(m.clone()))?),
@@ -175,11 +204,57 @@ fn split(made: std::result::Result<Arc<PreviewShaper>, String>) -> (Option<Arc<P
 }
 
 /// The text laid out, the lines to list and those lines shaped.
-struct Laid {
-    text: Text,
-    layout: Layout,
-    lines: std::ops::Range<usize>,
-    shaped: HashMap<usize, Arc<ShapedLine>>,
+pub(super) struct Laid {
+    pub text: Text,
+    pub layout: Layout,
+    pub lines: std::ops::Range<usize>,
+    pub shaped: HashMap<usize, Arc<ShapedLine>>,
+}
+
+/// The glyphs of `drawn` that `view` lacks and `font` has: what an interpolated view still has to hold.
+pub(super) fn missing_glyphs(drawn: &[Drawn], view: &Font, font: &Font) -> Vec<String> {
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for d in drawn {
+        if let Source::Glyph(name) = &d.source
+            && seen.insert(&**name)
+            && view.glyph(name).is_none()
+            && font.glyph(name).is_some()
+        {
+            out.push(name.to_string());
+        }
+    }
+    out
+}
+
+/// A drawn glyph or character as a reply lists it.
+pub(super) fn drawn_entry(d: &Drawn, direction: Direction, upm: f64) -> Value {
+    let mut entry = Map::new();
+    match &d.source {
+        Source::Glyph(name) => {
+            entry.insert("name".into(), json!(name));
+            entry.insert("source".into(), json!("font"));
+        }
+        Source::Fallback(c) => {
+            entry.insert("char".into(), json!(c.to_string()));
+            entry.insert("source".into(), json!("fallback"));
+            let (x, y) = d.centre(direction, upm);
+            entry.insert("centre".into(), json!([x, y]));
+        }
+    }
+    entry.insert("item".into(), json!(d.item));
+    entry.insert("x".into(), json!(d.x));
+    entry.insert("y".into(), json!(d.y));
+    entry.insert("advance".into(), json!(d.advance));
+    Value::Object(entry)
+}
+
+pub(super) fn direction_name(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Ltr => "ltr",
+        Direction::Rtl => "rtl",
+        Direction::Vertical => "vertical",
+    }
 }
 
 fn lay(p: &Params, at: &At, what: &PreviewText<'_>, extra: &[FeatureSetting], first: usize, count: usize) -> Result<Laid> {
@@ -217,8 +292,49 @@ fn listed_lines(layout: &Layout, first: usize, count: usize) -> std::ops::Range<
     first..end
 }
 
-fn layout(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("textPreview.layout", v)?;
+/// A text laid out as the layout parameters ask, and what its listed lines draw.
+pub(super) struct Paragraph {
+    /// Points per em.
+    pub size: f64,
+    pub units_per_em: f64,
+    line_width: f64,
+    /// The font the text is of: the document's, or the file's.
+    pub font: Arc<Font>,
+    pub shown: Shown,
+    pub at: At,
+    pub laid: Laid,
+    /// The lines listed.
+    pub lines: std::ops::Range<usize>,
+    pub drawn: Vec<Drawn>,
+    pub palette: usize,
+}
+
+impl Paragraph {
+    /// Why the text, or some of the listed lines, is not shaped.
+    pub fn message(&self) -> Option<String> {
+        let line_error = || self.lines.clone().find_map(|l| self.laid.shaped.get(&l).and_then(|s| s.error.clone()));
+        self.at.message.clone().or_else(line_error).or_else(|| self.laid.layout.shaping_error.clone())
+    }
+
+    /// The reply's `master` and `instance`: the one shown, the other null; both null for a location and a file.
+    pub fn names(&self) -> (Value, Value) {
+        match &self.shown {
+            Shown::Place(Place::Master(m)) => (json!(m), Value::Null),
+            Shown::Place(Place::Instance(i)) => (Value::Null, json!(self.font.instances.get(*i).map(target::instance_name).unwrap_or_default())),
+            Shown::Place(Place::Location(_)) | Shown::File(_) => (Value::Null, Value::Null),
+        }
+    }
+
+    /// The length of line `l`, as shaped where it is.
+    pub fn length(&self, l: usize) -> f64 {
+        let laid = self.laid.layout.lines.get(l).map_or(0.0, |line| line.length);
+        self.laid.shaped.get(&l).map_or(laid, |s| s.length)
+    }
+}
+
+/// Lays out what the parameters shared by `textPreview.layout` and `textPreview.render` ask for. `color`: whether colour
+/// is asked for, which `palette` needs; `layers`: whether the view holds the glyphs' colour layers.
+pub(super) fn paragraph(s: &mut Session, p: &Params, color: bool, layers: bool) -> Result<Paragraph> {
     let text = p.str("text")?;
     let length = text.chars().count();
     if length > glyphcraft_textlayout::MAX_PREVIEW_ITEMS {
@@ -228,48 +344,50 @@ fn layout(s: &mut Session, v: &Value) -> Result<Value> {
     if !SIZE_RANGE.contains(&size) {
         return Err(p.bad("`size` must lie from 4 to 1000 points"));
     }
-    let font = Arc::clone(&s.doc()?.font);
-    let upm = f64::from(font.units_per_em.max(1));
-    let line_width = line_length(&p, size, upm)?;
-    let rtl = direction_of(&p)?;
-    let vertical = vertical_of(&p)?;
-    let runs = runs_of(&p, length)?;
-    let extra = features_of(&p)?;
-    let color = p.bool_or("color", false)?;
+    let rtl = direction_of(p)?;
+    let vertical = vertical_of(p)?;
+    let runs = runs_of(p, length)?;
+    let extra = features_of(p)?;
     if p.get("palette").is_some() && !color {
         return Err(p.bad("`palette` needs `color`"));
     }
     let palette = p.opt_int("palette", 0, i64::from(u16::MAX))?.and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
     let first = p.opt_int("firstLine", 0, i64::MAX)?.and_then(|v| usize::try_from(v).ok()).unwrap_or(0);
     let count = p.opt_int("lineCount", 1, i64::MAX)?.and_then(|v| usize::try_from(v).ok()).unwrap_or(usize::MAX);
-    let place = place(&p, &font)?;
+    let shown = shown(s, p)?;
+    let font = match &shown {
+        Shown::File(file) => Arc::clone(&file.font),
+        Shown::Place(_) => Arc::clone(&s.doc()?.font),
+    };
+    let upm = f64::from(font.units_per_em.max(1));
+    let line_width = line_length(p, size, upm)?;
 
     // An instance's or a location's view holds the glyphs of the text, then the ones shaping gives them.
-    let mut names = if matches!(place, Place::Master(_)) { Vec::new() } else { encoded(&p, &font, text)? };
-    let index = match place {
-        Place::Master(_) => Some(s.kern_index()?),
-        Place::Instance(_) | Place::Location(_) => None,
+    let mut names = match &shown {
+        Shown::Place(Place::Instance(_) | Place::Location(_)) => encoded(p, &font, text)?,
+        Shown::Place(Place::Master(_)) | Shown::File(_) => Vec::new(),
     };
-    let mut at = at(s, &p, &place, &names, color)?;
+    let index = match &shown {
+        Shown::Place(Place::Master(_)) => Some(s.kern_index()?),
+        Shown::Place(Place::Instance(_) | Place::Location(_)) | Shown::File(_) => None,
+    };
+    let mut at = match &shown {
+        Shown::Place(place) => at(s, p, place, &names, layers)?,
+        Shown::File(file) => {
+            let (shaper, message) = split(file.shaper.clone());
+            At { view: Arc::clone(&file.font), master: file.master.clone(), shaper, message }
+        }
+    };
     let what = PreviewText { text, vertical, rtl, runs: &runs, line_width, index: index.as_deref(), measure: None };
-    let mut laid = lay(&p, &at, &what, &extra, first, count)?;
-    if !matches!(place, Place::Master(_)) {
+    let mut laid = lay(p, &at, &what, &extra, first, count)?;
+    if let Shown::Place(place @ (Place::Instance(_) | Place::Location(_))) = &shown {
         let mut drawn = Vec::new();
         preview::drawn(&laid.text, &laid.layout, &laid.shaped, laid.lines.clone(), usize::MAX, &mut drawn);
-        let mut more: Vec<String> = Vec::new();
-        for d in &drawn {
-            if let Source::Glyph(name) = &d.source
-                && at.view.glyph(name).is_none()
-                && !more.iter().any(|m| **m == **name)
-                && font.glyph(name).is_some()
-            {
-                more.push(name.to_string());
-            }
-        }
+        let more = missing_glyphs(&drawn, &at.view, &font);
         if !more.is_empty() && names.len().saturating_add(more.len()) <= MAX_VIEW_GLYPHS {
             names.extend(more);
-            at = self::at(s, &p, &place, &names, color)?;
-            laid = lay(&p, &at, &what, &extra, first, count)?;
+            at = self::at(s, p, place, &names, layers)?;
+            laid = lay(p, &at, &what, &extra, first, count)?;
         }
     }
     let mut lines = laid.lines.clone();
@@ -281,34 +399,25 @@ fn layout(s: &mut Session, v: &Value) -> Result<Value> {
         lines.end = if line > lines.start { line } else { lines.start + 1 };
         drawn.retain(|d| d.line < lines.end);
     }
-    let layout = &laid.layout;
-    let ends = preview::line_ends(text, layout);
+    Ok(Paragraph { size, units_per_em: upm, line_width, font, shown, at, laid, lines, drawn, palette })
+}
+
+fn layout(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("textPreview.layout", v)?;
+    let color = p.bool_or("color", false)?;
+    let para = paragraph(s, &p, color, color)?;
+    let layout = &para.laid.layout;
+    let upm = para.units_per_em;
+    let ends = preview::line_ends(p.str("text")?, layout);
     let mut by_line: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
-    for d in &drawn {
-        let mut entry = Map::new();
-        match &d.source {
-            Source::Glyph(name) => {
-                entry.insert("name".into(), json!(name));
-                entry.insert("source".into(), json!("font"));
-            }
-            Source::Fallback(c) => {
-                entry.insert("char".into(), json!(c.to_string()));
-                entry.insert("source".into(), json!("fallback"));
-                let (x, y) = d.centre(layout.direction, upm);
-                entry.insert("centre".into(), json!([x, y]));
-            }
-        }
-        entry.insert("item".into(), json!(d.item));
-        entry.insert("x".into(), json!(d.x));
-        entry.insert("y".into(), json!(d.y));
-        entry.insert("advance".into(), json!(d.advance));
-        by_line.entry(d.line).or_default().push(Value::Object(entry));
+    for d in &para.drawn {
+        by_line.entry(d.line).or_default().push(drawn_entry(d, layout.direction, upm));
     }
-    let listed: Vec<Value> = lines
+    let listed: Vec<Value> = para
+        .lines
         .clone()
         .filter_map(|l| {
             let info = layout.lines.get(l)?;
-            let shaped = laid.shaped.get(&l);
             let runs: Vec<Value> = preview::runs(layout, l)
                 .into_iter()
                 .map(|(r, level)| json!({"start": r.start, "end": r.end, "level": level, "rtl": level % 2 == 1}))
@@ -316,53 +425,45 @@ fn layout(s: &mut Session, v: &Value) -> Result<Value> {
             Some(json!({
                 "index": l,
                 "baseline": info.baseline,
-                "length": shaped.map_or(info.length, |s| s.length),
+                "length": para.length(l),
                 "items": [info.items.start, info.items.end],
                 "end": ends.get(l).map_or("end", |e| e.name()),
-                "shaped": shaped.is_some(),
+                "shaped": para.laid.shaped.contains_key(&l),
                 "runs": runs,
                 "glyphs": by_line.remove(&l).unwrap_or_default(),
             }))
         })
         .collect();
-    let next = (lines.end < layout.lines.len()).then_some(lines.end);
-
-    let message = at
-        .message
-        .clone()
-        .or_else(|| lines.clone().find_map(|l| laid.shaped.get(&l).and_then(|s| s.error.clone())))
-        .or_else(|| layout.shaping_error.clone());
-    let instance = match &place {
-        Place::Instance(i) => json!(font.instances.get(*i).map(target::instance_name).unwrap_or_default()),
-        _ => Value::Null,
-    };
-    let master = match &place {
-        Place::Master(m) => json!(m),
-        _ => Value::Null,
-    };
+    let next = (para.lines.end < layout.lines.len()).then_some(para.lines.end);
+    let (master, instance) = para.names();
     let mut out = json!({
-        "direction": match layout.direction { Direction::Ltr => "ltr", Direction::Rtl => "rtl", Direction::Vertical => "vertical" },
+        "direction": direction_name(layout.direction),
         "unitsPerEm": upm,
-        "scale": size / upm,
+        "scale": para.size / upm,
         "lineHeight": layout.line_height,
         "ascender": layout.ascender,
-        "lineLength": line_width,
+        "lineLength": para.line_width,
         "master": master,
         "instance": instance,
-        "shaped": at.shaper.is_some(),
+        "shaped": para.at.shaper.is_some(),
         "features": p.opt_strings("features")?.unwrap_or_default(),
-        "message": message,
+        "message": para.message(),
         "lineTotal": layout.lines.len(),
-        "firstLine": lines.start,
+        "firstLine": para.lines.start,
         "nextLine": next,
         "lines": listed,
     });
+    if let (Shown::File(file), Some(map)) = (&para.shown, out.as_object_mut()) {
+        map.insert("file".into(), file.json());
+    }
     if color {
-        let home = match &place {
-            Place::Master(m) => m.clone(),
-            _ => font.masters.first().map(|m| m.id.clone()).unwrap_or_default(),
+        let font = &para.font;
+        let home = match &para.shown {
+            Shown::Place(Place::Master(m)) => m.clone(),
+            Shown::File(file) => file.master.clone(),
+            Shown::Place(_) => font.masters.first().map(|m| m.id.clone()).unwrap_or_default(),
         };
-        let colors = colors_of(&p, &at, &font, &home, palette, &drawn)?;
+        let colors = colors_of(&p, &para.at, font, &home, para.palette, &para.drawn)?;
         if let Some(map) = out.as_object_mut() {
             map.insert("colors".into(), colors);
         }
