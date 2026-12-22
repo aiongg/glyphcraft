@@ -138,7 +138,7 @@ fn hint_layers(p: &Params, font: &Font, glyphs: &[String], master: &str, setting
     out.warnings.extend(measured.warnings.iter().cloned());
     let settings = &prepared;
     let column = font.master(master).ok().map(|m| delta_column_key(&m.location));
-    let per_glyph = control.by_glyph();
+    let per_glyph = control.by_glyph(font, &mut out.warnings);
     let no_control = ControlInstructions::default();
     crate::work::plan(glyphs.len());
     for name in glyphs {
