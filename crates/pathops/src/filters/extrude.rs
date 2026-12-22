@@ -67,7 +67,7 @@ const PARAMS: &[Param] = &[
     },
 ];
 
-const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), offset: units (0 to 1000000), angle: degrees (-360 to 360, counterclockwise, 0 pointing right), dontSubtract?: bool (default false)} sweeps the closed paths `offset` units in the direction `angle` and replaces them with the swept shape minus the original, which leaves the shadow only; with dontSubtract the original area stays part of the result. An offset of 0 changes nothing. Open paths, components and locked paths are not changed; new points are rounded to the grid. Extrude has no export string form: filter.apply runs it only with args as an object of parameters → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
+const DOC: &str = "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), offset: units (0 to 1000000), angle: degrees (-360 to 360, counterclockwise, 0 pointing right), dontSubtract?: bool (default false)} sweeps the closed paths `offset` units in the direction `angle` and replaces them with the swept shape minus the original, which leaves the shadow only; with dontSubtract the original area stays part of the result. An offset of 0 changes nothing. Open paths and components are not changed; locked paths are, and keep their lock; new points are rounded to the grid. Extrude has no export string form: filter.apply runs it only with args as an object of parameters → {glyphs: [names], skipped: [{glyph, layer?, reason}]}";
 
 impl Filter for Extrude {
     fn id(&self) -> &'static str {

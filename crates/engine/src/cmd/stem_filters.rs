@@ -2,9 +2,9 @@
 //! `filter.changeWeight`, `filter.condenseExtend`, `filter.changeXHeight`
 //! (`glyphcraft_pathops::stem_filters` has what each one moves).
 //!
-//! Like the other filters they change the unlocked paths of whole layers: one `glyph` or a
-//! `glyphs` list, the first master's layer unless `layer` or `layers` names others. With
-//! `glyphs`, a locked glyph, a missing layer or a layer the filter leaves as it is goes to
+//! Like the other filters they change the paths of whole layers, locked ones included: one
+//! `glyph` or a `glyphs` list, the first master's layer unless `layer` or `layers` names others.
+//! With `glyphs`, a locked glyph, a missing layer or a layer the filter leaves as it is goes to
 //! `skipped`; with one `glyph`, a locked glyph or a missing layer is an error.
 //!
 //! Condense/Extend, Change x-Height and Change Weight also carry what sits beside the outline
@@ -202,7 +202,7 @@ fn place(layer: &mut Layer, carried: &Carried) {
     }
 }
 
-/// Runs `op` on the unlocked paths of every layer the parameters name, as one edit. `op` returns
+/// Runs `op` on the paths of every layer the parameters name, as one edit. `op` returns
 /// `None` when it leaves a layer as it is. All layers share one work budget, which `op` draws
 /// from; when it runs out the command fails, naming where it stopped, and changes nothing.
 fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, &[Contour], &mut usize) -> Result<Option<Change>>) -> Result<Value> {
@@ -234,7 +234,7 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 && !layer.shapes.iter().any(|s| matches!(s, Shape::Path(_)))
                 && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
             if contours.is_empty() && !composite {
-                return Ok(Some("the layer has no unlocked paths".into()));
+                return Ok(Some("the layer has no paths".into()));
             }
             let mut layer_metrics = metrics.get(&layer.master).copied().unwrap_or(fallback);
             if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
@@ -285,15 +285,12 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
     Ok(v)
 }
 
-/// The unlocked paths of `layer` as contours, the shape index of each, and the (shape, node)
+/// The paths of `layer` as contours, the shape index of each, and the (shape, node)
 /// address of every node; a node's tag is its index in that list.
 fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
     let (mut contours, mut slots, mut sources) = (Vec::new(), Vec::new(), Vec::new());
     for (si, shape) in layer.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
-        if path.info.locked {
-            continue;
-        }
         let nodes = path
             .nodes
             .iter()
@@ -310,8 +307,8 @@ fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize
 }
 
 /// Writes `change` into `layer`: node by node, or, for rebuilt contours, as new paths in place of
-/// the old ones (each keeping the attributes of the path its first surviving node came from, and
-/// surviving nodes their names and user data).
+/// the old ones (each keeping the attributes and lock of the path its first surviving node came
+/// from, and surviving nodes their names and user data).
 fn write(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize, usize)], change: &Change, both: BothGuides) -> Result<()> {
     let width = layer.width + change.width_change;
     if !(in_range(width) && width >= 0.0) {
@@ -353,6 +350,9 @@ fn write(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize, usiz
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(|s| old(&layer.shapes, s)) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
+        }
+        if super::filter::stays_locked(&layer.shapes, slots, first) {
+            path.info.locked = true;
         }
         for n in &c.nodes {
             let source = n.tag.and_then(|t| sources.get(t)).and_then(|&(s, i)| match layer.shapes.get(s) {
