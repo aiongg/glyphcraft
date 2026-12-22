@@ -86,3 +86,19 @@ fn dump_lists_glyf_as_spot_does_and_still_refuses_what_is_not_built() {
     assert_ne!(code, 0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn dump_lists_the_cff_font_information_as_spot_does() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-dump-cff-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    let otf = dir.join("Font.otf");
+    s.execute("file.exportStatic", &json!({ "destination": otf, "outlines": "cff", "timestamp": 0 })).unwrap();
+    let (code, stdout, stderr) = cli(&["dump", otf.to_str().unwrap(), "-t", "CFF", "--format", "text"]);
+    assert_eq!(code, 0, "CFF is built for the raw listing: {stderr}");
+    assert!(stdout.starts_with("### [CFF_] ("), "{stdout}");
+    assert!(stdout.contains("\nunitsPerEm  =1000\n"), "{stdout}");
+    assert!(stdout.contains("\nnGlyphs     ="), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
