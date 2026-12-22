@@ -317,7 +317,8 @@ fn a_waiting_device_is_not_trusted_under_roots_but_may_be_refused() {
 fn macro_text_does_not_run_and_a_macro_file_outside_the_read_root_is_not_read_under_roots() {
     let (base, roots) = folders("macro-text");
     let text = format!("file.saveAs {}", json!({"path": base.join("outside/Leak.glyphs")}));
-    let file = json!({"format": "glyphcraft.macro", "version": 1, "title": "Make", "steps": [{"command": "glyph.newGlyph", "params": {"name": "made"}}]});
+    let file =
+        json!({"format": "glyphcraft.macro", "version": 1, "title": "Make", "steps": [{"command": "glyph.newGlyph", "params": {"name": "made"}}]});
     for d in ["in", "outside"] {
         std::fs::write(base.join(d).join("Make.fcmacro"), file.to_string()).unwrap();
     }
