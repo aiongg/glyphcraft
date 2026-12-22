@@ -367,3 +367,50 @@ fn settings_extensions_and_glyph_data_changes_are_events() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `document.inspect` gives each document the id its events carry and what a UI needs to show it (H8.ctl.3).
+#[test]
+fn inspect_gives_document_ids_and_what_a_ui_needs() {
+    let dir = folder("inspect");
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Ins"}));
+    let opened = s.events(0).events.into_iter().find(|e| e["kind"] == "document" && e["action"] == "opened").unwrap();
+    let r = s.inspect();
+    let doc = &r["documents"][0];
+    assert_eq!(doc["id"], opened["document"], "{r}");
+    assert_eq!((doc["viewOnly"].as_bool(), doc["format"].as_str()), (Some(false), Some("glyphcraft")), "{r}");
+    assert_eq!((doc["canUndo"].as_bool(), doc["canRedo"].as_bool()), (Some(false), Some(false)), "{r}");
+    assert!(doc["face"].is_null() && r["interaction"].is_null(), "{r}");
+    assert_eq!(r["projects"], json!([]));
+    assert!(r["activeProject"].is_null());
+
+    run(&mut s, "glyph.newGlyph", json!({"name": "one"}));
+    assert_eq!(s.inspect()["documents"][0]["canUndo"], true);
+    run(&mut s, "edit.undo", json!({}));
+    let r = s.inspect();
+    assert_eq!((r["documents"][0]["canUndo"].as_bool(), r["documents"][0]["canRedo"].as_bool()), (Some(false), Some(true)), "{r}");
+
+    // A running interaction names its label and document.
+    s.begin("Drag").unwrap();
+    let r = s.inspect();
+    assert_eq!(r["interaction"], json!({"label": "Drag", "document": opened["document"]}), "{r}");
+    s.cancel().unwrap();
+    assert!(s.inspect()["interaction"].is_null());
+
+    // A project is listed as project.list lists it.
+    run(&mut s, "file.newProject", json!({}));
+    let r = s.inspect();
+    let listed = run(&mut s, "project.list", json!({}));
+    assert_eq!(r["projects"], listed["projects"]);
+    assert_eq!(r["activeProject"], listed["active"]);
+
+    // A compiled font opens view-only.
+    let ttf = dir.join("Ins.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "timestamp": 0}));
+    run(&mut s, "file.open", json!({"path": ttf}));
+    let r = s.inspect();
+    let compiled = r["documents"].as_array().unwrap().iter().find(|d| d["active"] == true).unwrap();
+    assert_eq!((compiled["viewOnly"].as_bool(), compiled["format"].as_str()), (Some(true), Some("binary")), "{r}");
+    assert_ne!(compiled["id"], opened["document"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
