@@ -370,6 +370,13 @@ fn a_marquee_over_two_nodes_records_one_selection_event() {
     let selection = tools.selection().clone();
     tools.set_selection(&mut s, selection);
     assert!(host_events(&mut s, since, "selection").is_empty());
+    // Another glyph and its selection in one request: one event, with the selection at the end of it.
+    run(&mut s, "path.addRectangle", json!({"glyph": "I", "x": 0, "y": 0, "width": 100, "height": 100}));
+    let since = s.events(0).last;
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "I", "selection": {"points": [[0, 0]]}}));
+    let found = host_events(&mut s, since, "selection");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((&found[0]["glyph"], &found[0]["nodes"]), (&json!("I"), &json!(1)), "{found:?}");
 }
 
 #[test]
