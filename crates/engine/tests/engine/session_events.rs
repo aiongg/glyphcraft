@@ -27,6 +27,7 @@ fn summary(events: &[Value]) -> Vec<String> {
         .map(|e| match e["kind"].as_str().unwrap() {
             "command" => format!("command {} {}", e["command"].as_str().unwrap(), e["ok"]),
             "document" => format!("document {} {}", e["action"].as_str().unwrap(), e["title"].as_str().unwrap()),
+            "interaction" => format!("interaction {}", e["action"].as_str().unwrap()),
             other => format!("{other} {}", e["message"].as_str().unwrap_or_default()),
         })
         .collect()
@@ -131,8 +132,11 @@ fn documents_opened_outside_commands_and_committed_interactions_are_seen() {
     assert!(s.commit().unwrap());
 
     let events = s.events(0).events;
-    assert_eq!(summary(&events), ["document opened Untitled", "command glyph.newGlyph true"]);
-    assert_eq!(events[1]["revision"], json!(s.doc().unwrap().revision));
+    assert_eq!(
+        summary(&events),
+        ["document opened Untitled", "interaction begun", "interaction previewed", "command glyph.newGlyph true", "interaction committed"]
+    );
+    assert_eq!(events[3]["revision"], json!(s.doc().unwrap().revision));
 
     // Steps a command runs are its own business: a batch is one event.
     let before = s.events(0).last;
