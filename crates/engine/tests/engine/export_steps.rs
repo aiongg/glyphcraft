@@ -332,11 +332,15 @@ fn export_folder_places_each_instance_and_refuses_an_absolute_path() {
 
     let plan = run(&mut s, "font.compilePlan", json!({"destination": dest, "sections": ["outputs"]}));
     let planned: Vec<&str> = plan["outputs"].as_array().unwrap().iter().map(|o| o["files"][0]["name"].as_str().unwrap()).collect();
-    assert_eq!(planned, ["../Trial Versions/Untitled-Regular.ttf", "web/fonts/Untitled-Web.ttf", "Untitled-Plain.ttf"]);
+    assert_eq!(planned, ["web/fonts/Untitled-Web.ttf", "Untitled-Plain.ttf"]);
 
     // Outside the desktop app, a font whose Export Folder climbs out of the destination is skipped.
     let out = run(&mut s, "file.exportStatic", json!({"destination": dest, "timestamp": 0}));
     assert_eq!(names(&dir), ["out/Untitled-Plain.ttf", "out/web/fonts/Untitled-Web.ttf"]);
+    assert_eq!(plan["skipped"], out["skipped"], "the plan skips what the export skips");
+    // Fonts built in memory are written nowhere.
+    let plan = run(&mut s, "font.compilePlan", json!({"sections": ["outputs"]}));
+    assert_eq!(plan["outputs"][0]["files"][0]["name"], "../Trial Versions/Untitled-Regular.ttf", "{plan}");
     let skipped = out["skipped"].as_array().unwrap();
     assert_eq!(skipped.len(), 2, "{out}");
     assert_eq!(skipped[0]["instance"], "Regular");
@@ -351,6 +355,8 @@ fn export_folder_places_each_instance_and_refuses_an_absolute_path() {
 
     std::fs::remove_dir_all(&dir).unwrap();
     s.set_export_outside(true);
+    let plan = run(&mut s, "font.compilePlan", json!({"destination": dest, "sections": ["outputs"]}));
+    assert_eq!((plan["outputs"].as_array().unwrap().len(), plan["skipped"].as_array().unwrap().len()), (3, 1), "{plan}");
     let out = run(&mut s, "file.exportStatic", json!({"destination": dest, "timestamp": 0}));
     assert_eq!(names(&dir), ["Trial Versions/Untitled-Regular.ttf", "out/Untitled-Plain.ttf", "out/web/fonts/Untitled-Web.ttf"]);
     let skipped = out["skipped"].as_array().unwrap();
@@ -757,8 +763,8 @@ fn export_folder_places_each_variable_font() {
 
     let plan = run(&mut s, "font.compilePlan", json!({"formats": ["variable"], "destination": dest, "sections": ["outputs"]}));
     let planned: Vec<&str> = plan["outputs"].as_array().unwrap().iter().map(|o| o["files"][0]["name"].as_str().unwrap()).collect();
-    assert_eq!(planned, ["Sub/VF/Deep.ttf", "../x/Up.ttf", "Plain.ttf"]);
-    assert_eq!(skipped(&plan), ["Bad variable"]);
+    assert_eq!(planned, ["Sub/VF/Deep.ttf", "Plain.ttf"]);
+    assert_eq!(skipped(&plan), ["Up variable", "Bad variable"]);
 
     // Outside the desktop app, a font whose Export Folder climbs out of the destination is skipped.
     let check = run(&mut s, "file.exportCheck", json!({"tab": "variable", "params": {"destination": dest}}));
@@ -790,6 +796,8 @@ fn export_folder_places_each_variable_font() {
     // The font's folder is for the settings without one; the app may write outside, with a warning.
     add_param(&mut s, false, "Export Folder", text("all"));
     s.set_export_outside(true);
+    let plan = run(&mut s, "font.compilePlan", json!({"formats": ["variable"], "destination": dest, "sections": ["outputs"]}));
+    assert_eq!(skipped(&plan), ["Bad variable"]);
     let out = run(&mut s, "file.exportVariable", json!({"destination": dest, "timestamp": 0}));
     assert_eq!(names(&dir), ["out/Sub/VF/Deep.ttf", "out/all/Plain.ttf", "x/Up.ttf"]);
     assert_eq!((skipped(&out), warned(&out, "outside the export destination")), (vec!["Bad variable".to_string()], 1), "{out}");

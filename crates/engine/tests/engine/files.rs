@@ -870,7 +870,7 @@ fn a_ufo_that_could_not_be_written_whole_does_not_stop_the_next_try() {
 /// every file as it was, once they differ.
 #[test]
 fn two_spellings_of_one_ufo_with_different_data_are_refused() {
-    let mut spellings = vec!["sub/../TestSans-Bold.ufo"];
+    let mut spellings = vec!["sub/../TestSans-Bold.ufo", "./TestSans-Bold.ufo", "sub/.././TestSans-Bold.ufo"];
     if cfg!(unix) {
         spellings.push("Linked.ufo");
     }
@@ -899,6 +899,53 @@ fn two_spellings_of_one_ufo_with_different_data_are_refused() {
         assert!(s.doc().unwrap().modified(), "{spelling}: the edit is still there");
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// A source named `./A.ufo` is saved into `A.ufo` and keeps its spelling, and a new master is not given that UFO.
+#[test]
+fn a_source_named_with_a_dot_folder_saves_and_keeps_its_spelling() {
+    let dir = temp("dot-folder");
+    let ds = dir.join("Duo.designspace");
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+    std::fs::create_dir_all(dir.join("masters")).unwrap();
+    std::fs::rename(dir.join("TestSans-Bold.ufo"), dir.join("TestSans-Black.ufo")).unwrap();
+    std::fs::rename(dir.join("TestSans-Regular.ufo"), dir.join("masters/Regular.ufo")).unwrap();
+    let text = std::fs::read_to_string(&ds).unwrap();
+    let text = text.replace("\"TestSans-Bold.ufo\"", "\"./TestSans-Black.ufo\"").replace("\"TestSans-Regular.ufo\"", "\"masters/./Regular.ufo\"");
+    std::fs::write(&ds, &text).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    for (layer, value) in [("m01", 611), ("m02", 622)] {
+        run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": value, "layer": layer }));
+    }
+    run(&mut s, "file.save", json!({}));
+    let saved = std::fs::read_to_string(&ds).unwrap();
+    assert!(saved.contains("\"./TestSans-Black.ufo\"") && saved.contains("\"masters/./Regular.ufo\""), "{saved}");
+    let width =
+        |ufo: &str, value: u32| std::fs::read_to_string(dir.join(ufo).join("glyphs/A_.glif")).unwrap().contains(&format!("width=\"{value}\""));
+    assert!(width("masters/Regular.ufo", 611) && width("TestSans-Black.ufo", 622));
+    assert!(!dir.join("TestSans-Regular.ufo").exists() && !dir.join("TestSans-Bold.ufo").exists());
+
+    run(&mut s, "font.master.add", json!({ "name": "Black" }));
+    run(&mut s, "file.save", json!({}));
+    assert!(dir.join("TestSans-Black-2.ufo/metainfo.plist").is_file());
+    assert!(width("TestSans-Black.ufo", 622), "the UFO the file names is as it was");
+
+    // A name that is no UFO in a folder is refused.
+    for bad in [".", "masters/.", "masters//Regular.ufo"] {
+        s.edit("name", |font| {
+            use glyphcraft_engine::model::{Family, plist::Value};
+            let master = std::sync::Arc::make_mut(&mut font.masters).last_mut().unwrap();
+            master.extra.insert(Family::Designspace, "filename", Value::String(bad.into()));
+            Ok(())
+        })
+        .unwrap();
+        let before = tree(&dir);
+        let e = s.execute("file.save", &json!({ "force": true })).unwrap_err().to_string();
+        assert!(e.contains("not a relative path"), "{bad}: {e}");
+        assert_eq!(tree(&dir), before, "{bad}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// Two masters exported into a folder where the names of both lead to one UFO are refused.
