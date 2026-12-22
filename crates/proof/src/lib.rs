@@ -127,6 +127,17 @@ pub struct Panel {
     pub settings: Vec<(String, SettingValue)>,
 }
 
+/// The note of one glyph on the digi layout.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GlyphNote {
+    /// The glyph's name in the compiled font.
+    pub glyph: String,
+    /// Lines of words printed under the glyph.
+    pub lines: Vec<String>,
+    /// Points in font units marked on the drawing.
+    pub points: Vec<[f64; 2]>,
+}
+
 /// One run of the text sheet: text with its own size, features and language. Runs follow each
 /// other on a line and wrap together; a line feed in a run starts a new line.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -182,6 +193,12 @@ pub struct ProofOptions {
     pub margins: Option<[f64; 4]>,
     /// Stretches every glyph's drawing and advance by `[x, y]`.
     pub scale: Option<[f64; 2]>,
+    /// The `cmap` sheet lists each subtable on its own, under a heading.
+    pub cmap_subtables: bool,
+    /// The `cmap` sheet prints code points in decimal instead of hexadecimal.
+    pub decimal_codes: bool,
+    /// Notes of the digi layout, printed with the glyph each names.
+    pub glyph_notes: Vec<GlyphNote>,
     /// Prints metrics, coordinates and labels in this many units per em instead of the font's.
     pub units: Option<f64>,
     /// The font-unit rectangle `[left, bottom, right, top]` each page of the outline sheet shows.
@@ -228,6 +245,9 @@ impl Default for ProofOptions {
             header: true,
             margins: None,
             scale: None,
+            cmap_subtables: false,
+            decimal_codes: false,
+            glyph_notes: Vec::new(),
             units: None,
             fit_bbox: None,
             vertical: false,
@@ -290,6 +310,8 @@ pub fn proof_set(fonts: &[&[u8]], face: u32, options: &ProofOptions) -> Result<P
             }
             face.scale = scale;
         }
+        face.sfnt = &l.sfnt;
+        face.user_location = options.location.clone();
         faces.push(face);
     }
     let (Some(first), Some(face)) = (loaded.first(), faces.first()) else {
