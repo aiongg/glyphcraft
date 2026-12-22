@@ -96,7 +96,7 @@ fn a_failed_export_leaves_the_old_copy() {
     let name = files(&fonts).remove(0);
     let before = std::fs::read(fonts.join(&name)).unwrap();
     assert!(s.execute("file.exportStatic", &json!({"testInstall": true, "instances": ["nothere"]})).is_err());
-    assert_eq!(files(&fonts), [name.clone()]);
+    assert_eq!(files(&fonts), std::slice::from_ref(&name));
     assert_eq!(std::fs::read(fonts.join(&name)).unwrap(), before);
 }
 
