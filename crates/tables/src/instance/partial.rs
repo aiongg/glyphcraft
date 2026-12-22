@@ -784,7 +784,12 @@ fn tuple_size(deltas: &[GlyphDelta]) -> usize {
 // cvar
 
 fn partial_cvar(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Result<()> {
-    let (Some(data), Some(cvt)) = (out.get(*b"cvar"), out.get(*b"cvt ")) else { return Ok(()) };
+    let Some(data) = out.get(*b"cvar") else { return Ok(()) };
+    let Some(cvt) = out.get(*b"cvt ") else {
+        // Nothing to vary, and its tuples still count the axes that go.
+        out.remove(*b"cvar");
+        return Ok(());
+    };
     let count = cvt.len() / 2;
     let axis_count = limits.axes.len();
     let cvar = ReadCvar::read(FontData::new(data)).map_err(|e| bad(format!("the cvar table cannot be read: {e}")))?;
