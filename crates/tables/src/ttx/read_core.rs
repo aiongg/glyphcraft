@@ -429,9 +429,14 @@ fn encode_with(text: &str, enc: Option<Encoding>) -> Result<Vec<u8>> {
                 })
                 .collect()
         }
-        Some(Encoding::Ascii | Encoding::AsciiCompatible) | None => {
-            text.chars().map(|c| if c.is_ascii() { Ok(c as u8) } else { Err(refuse(c)) }).collect()
+        Some(Encoding::EastAsian(e)) => {
+            let mut out = Vec::with_capacity(text.len());
+            for c in text.chars() {
+                out.extend(e.encode(c).ok_or_else(|| refuse(c))?);
+            }
+            Ok(out)
         }
+        Some(Encoding::Ascii) | None => text.chars().map(|c| if c.is_ascii() { Ok(c as u8) } else { Err(refuse(c)) }).collect(),
     }
 }
 

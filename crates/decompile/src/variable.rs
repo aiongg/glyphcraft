@@ -65,7 +65,7 @@ use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
 
 use crate::cff_hints::{self, Cff2Hints};
-use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern, info, tt_hints, vertical};
+use crate::{CubicPen, DecompileError, Decompiled, MASTER, charstrings, clean_name, gpos_kern, info, tt_hints, vertical};
 
 /// Most named instances read from `fvar` (its 16-bit count).
 pub const MAX_NAMED_INSTANCES: usize = 65_535;
@@ -816,6 +816,8 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut default_hints: Vec<Vec<Hint>> = Vec::new();
     let (mut hint_count, mut unhinted) = (0usize, 0usize);
     let locations: Vec<&[F2Dot14]> = sources.iter().map(|s| s.coords.as_slice()).collect();
+    // The static reader checked the default location.
+    charstrings::check(sfnt, locations.get(1..).unwrap_or_default(), charstrings::MAX_CHARSTRING_WORK.saturating_mul(2))?;
     let names: Vec<String> = d.font.glyphs.iter().map(|g| g.name.clone()).collect();
     // A copy whose lifetime the locations below can meet.
     let short: FontRef<'_> = sfnt.clone();

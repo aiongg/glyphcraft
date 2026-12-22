@@ -33,6 +33,8 @@ pub mod bare_cff;
 mod bitmap;
 mod cbdt;
 pub mod cff_hints;
+pub mod charstrings;
+pub mod cid;
 pub mod color;
 mod composite;
 pub mod fea;
@@ -284,6 +286,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     // Shapers use the legacy table only when GPOS has no `kern` feature, whatever that feature holds.
     let legacy_kern = !gpos_kern::has_feature(font) && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
+    charstrings::check(font, &[&[]], charstrings::MAX_CHARSTRING_WORK)?;
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
     let mut skipped_anchored = 0usize;

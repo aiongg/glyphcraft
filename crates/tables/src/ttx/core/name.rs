@@ -5,6 +5,7 @@ use crate::Result;
 
 use super::super::{XmlWriter, py_hex};
 use super::Rd;
+use super::east_asian::{self, EastAsian};
 
 /// The legacy Macintosh Roman characters for bytes 0x80 to 0xFF, as Python's `mac_roman` codec
 /// maps them.
@@ -41,8 +42,7 @@ pub(crate) enum Encoding {
     Latin1,
     /// A single-byte Macintosh encoding: ASCII, then these 128 characters.
     Mac(&'static str),
-    /// A legacy East Asian encoding, decoded here only when every byte is ASCII.
-    AsciiCompatible,
+    EastAsian(EastAsian),
 }
 
 /// fontTools' `getEncoding` for a record; `None` where it knows no encoding.
@@ -63,12 +63,19 @@ pub(crate) fn encoding(platform: u16, encoding: u16, language: u16) -> Option<En
         (1, 29) => Some(Mac(MAC_LATIN2_HIGH)),
         (1, 35) => Some(Mac(MAC_TURKISH_HIGH)),
         (1, 37) => Some(Mac(MAC_ICELAND_HIGH)),
-        (1, 1 | 2 | 3 | 25) => Some(AsciiCompatible),
+        (1, 1) => Some(EastAsian(east_asian::MAC_JAPANESE)),
+        (1, 2) => Some(EastAsian(east_asian::MAC_TRADITIONAL_CHINESE)),
+        (1, 3) => Some(EastAsian(east_asian::MAC_KOREAN)),
+        (1, 25) => Some(EastAsian(east_asian::MAC_SIMPLIFIED_CHINESE)),
         (2, 0) => Some(Ascii),
         (2, 1) => Some(Utf16),
         (2, 2) => Some(Latin1),
         (3, 0 | 1 | 10) => Some(Utf16),
-        (3, 2..=6) => Some(AsciiCompatible),
+        (3, 2) => Some(EastAsian(east_asian::SHIFT_JIS)),
+        (3, 3) => Some(EastAsian(east_asian::GB2312)),
+        (3, 4) => Some(EastAsian(east_asian::BIG5)),
+        (3, 5) => Some(EastAsian(east_asian::EUC_KR)),
+        (3, 6) => Some(EastAsian(east_asian::JOHAB)),
         _ => None,
     }
 }
@@ -102,7 +109,8 @@ pub(crate) fn decode(bytes: &[u8], enc: Option<Encoding>) -> Option<String> {
         Encoding::Mac(high) => {
             bytes.iter().map(|&b| if b < 0x80 { Some(b as char) } else { high.chars().nth(usize::from(b - 0x80)) }).collect::<Option<String>>()?
         }
-        Encoding::Ascii | Encoding::AsciiCompatible => {
+        Encoding::EastAsian(e) => e.decode(&bytes)?,
+        Encoding::Ascii => {
             if !bytes.is_ascii() {
                 return None;
             }

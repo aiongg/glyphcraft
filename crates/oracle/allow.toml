@@ -344,6 +344,28 @@ reason = "glyphsLib gives a master's UFO no weight class, so ufo2ft writes its d
 
 [[allow]]
 table = "OS/2"
+key = "OS/2.usWeightClass"
+oracle = "fontmake"
+sources = ["/LinkMetricsWithMasterByName.glyphs", "/number_value.glyphs"]
+theirs = "400"
+reason = "The instances state no weight class, so glyphsLib puts each of them at 400 on the weight axis and the last one's location is the only point of its map (it warns that the mapping is redefined); GlyphCraft makes no map of instances that contradict each other and writes the location (§ 4a, `axes::mapping`)."
+
+[[allow]]
+table = "COLR"
+key = "table"
+keys = ["bytes"]
+sources = ["/color-and-bracket-glyph-order"]
+reason = "The 11 shapes of B's colour layers have a fill and no nodes. Both references write an empty layer glyph for each; GlyphCraft writes a colour glyph only for shapes that draw something, so the glyph looks the same (§ 4a)."
+
+[[allow]]
+table = "CPAL"
+key = "table"
+keys = ["bytes"]
+sources = ["/color-and-bracket-glyph-order"]
+reason = "The colours of the empty layer glyphs (see COLR above)."
+
+[[allow]]
+table = "OS/2"
 key = "OS/2.usWidthClass"
 oracle = "fontmake"
 sources = [".glyphs"]

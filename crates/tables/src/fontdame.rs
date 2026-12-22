@@ -89,7 +89,7 @@ pub fn convert(texts: &[&str], options: &FontDameOptions) -> Result<(String, Vec
         if text.len() > MAX_FEATURE_SOURCE {
             return Err(TablesError::TooLarge { what: "a FontDame file", limit: MAX_FEATURE_SOURCE });
         }
-        let mut lines = parse::tokenize(text);
+        let mut lines = parse::tokenize(text)?;
         let tag = match parse::header_tag(&lines) {
             Some(named) => {
                 lines.remove(0);
@@ -171,7 +171,7 @@ pub fn convert(texts: &[&str], options: &FontDameOptions) -> Result<(String, Vec
 /// Whether the text reads as FontDame layout text: its first line names a FontDame table or
 /// starts one of the format's blocks.
 pub fn looks_like_fontdame(text: &str) -> bool {
-    let lines = parse::tokenize(text.get(..text.len().min(1 << 16)).unwrap_or(text));
+    let Ok(lines) = parse::tokenize(text.get(..text.len().min(1 << 16)).unwrap_or(text)) else { return false };
     if parse::header_tag(&lines).is_some() {
         return true;
     }

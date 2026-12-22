@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 use read_fonts::ps::string::STANDARD_STRINGS;
 use read_fonts::types::Fixed;
 
+use crate::charstrings;
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
@@ -1546,6 +1547,11 @@ impl read_fonts::ps::cs::CommandSink for BoundsSink {
 /// The bounds of every glyph of a `CFF ` or `CFF2` table, in glyph order; `None` for glyphs
 /// without outlines.
 pub(crate) fn glyph_bounds(data: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
+    glyph_bounds_within(data, charstrings::MAX_CHARSTRING_WORK)
+}
+
+/// [`glyph_bounds`] with `work` as the budget of all charstrings together.
+pub(crate) fn glyph_bounds_within(data: &[u8], mut work: usize) -> Result<Vec<Option<[f64; 4]>>> {
     use read_fonts::ps::cff::CffFontRef;
     use read_fonts::types::GlyphId;
     let cant = |e: read_fonts::ps::error::Error| TablesError::invalid(format!("the CFF charstrings could not be evaluated: {e}"));
@@ -1556,7 +1562,7 @@ pub(crate) fn glyph_bounds(data: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
         let index = font.subfont_index(gid).unwrap_or(0);
         let subfont = font.subfont(index, &[]).map_err(cant)?;
         let mut sink = BoundsSink::default();
-        font.evaluate_charstring(&subfont, gid, &[], &mut sink).map_err(cant)?;
+        charstrings::evaluate(&font, &subfont, gid, &[], &mut sink, &mut work).map_err(|e| charstrings::error(e, cant))?;
         out.push(sink.bounds);
     }
     Ok(out)
