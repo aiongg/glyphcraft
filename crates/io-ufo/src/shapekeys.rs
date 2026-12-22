@@ -37,8 +37,9 @@ const COMPONENTS_SMART: &str = "com.schriftgestaltung.componentsSmartComponentVa
 const NODE_USER_DATA: &str = "com.schriftgestaltung.Glyphs.nodeUserData.";
 pub(crate) const OBJECT_LIBS: &str = "public.objectLibs";
 /// The keys the GLIF lib writer takes from these entries even where the user data has the key:
-/// the user data keeps only the object libs of objects other than anchors.
-pub(crate) const MERGED: [&str; 1] = [OBJECT_LIBS];
+/// the user data keeps only the object libs of objects other than anchors, and an instruction
+/// dictionary there is one the reader could not use, which a program set since replaces.
+pub(crate) const MERGED: [&str; 2] = [OBJECT_LIBS, crate::ttkeys::INSTRUCTIONS];
 
 /// A key of a background's lib this module types.
 pub(crate) fn is_background_key(k: &str) -> bool {

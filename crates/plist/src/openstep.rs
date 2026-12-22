@@ -65,7 +65,9 @@ pub fn parse(text: &str) -> Result<Document, Error> {
         Some(rest) => (true, rest),
         None => (false, text),
     };
-    let crlf = text.contains("\r\n");
+    // A file of CR LF lines; in one with other line breaks a CR LF is text of a string.
+    let pairs = text.matches("\r\n").count();
+    let crlf = pairs > 0 && pairs == text.matches('\n').count();
     let text: Cow<'_, str> = if crlf { Cow::Owned(text.replace("\r\n", "\n")) } else { Cow::Borrowed(text) };
     let mut p = Parser { text: &text, bytes: text.as_bytes(), pos: 0 };
     let start = p.pos;
@@ -743,6 +745,15 @@ mod tests {
         assert_eq!(parse_fragment(&text).unwrap(), value);
         assert!(parse_fragment("1 2").is_err());
         assert!(parse_fragment("").is_err());
+    }
+
+    #[test]
+    fn a_crlf_inside_a_string_of_an_lf_file_stays() {
+        let text = "{\ncode = \"a\r\nb\";\nz = 1;\n}\n";
+        let doc = parse(text).unwrap();
+        assert!(!doc.crlf);
+        assert_eq!(doc.root.as_dict().and_then(|d| d.get("code")).and_then(Value::as_str), Some("a\r\nb"));
+        assert_eq!(write(&doc), text);
     }
 
     #[test]

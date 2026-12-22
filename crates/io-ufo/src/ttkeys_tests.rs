@@ -151,6 +151,48 @@ fn a_program_whose_id_names_another_outline_stays_user_data_with_a_warning() {
 }
 
 #[test]
+fn hinting_set_beside_a_dictionary_that_cannot_be_used_is_saved() {
+    let mut files = hinted();
+    edit(&mut files, "glyphs/H_.glif", H_ID, "w1|");
+    edit(&mut files, "lib.plist", "<key>maxStorage</key>", "<key>maxNonsense</key>");
+    let (mut font, warnings) = unchanged(&files);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    set_imported_program(&mut font.glyph_mut("H").unwrap().layers[0], HC_PROGRAM.into());
+    Arc::make_mut(&mut font.masters)[0].params.set(CVT_TABLE, string("7"));
+    let (back, _) = read_reporting(&write(&font).unwrap()).unwrap();
+    assert_eq!(program(&back, "H"), ImportedProgram::Current(HC_PROGRAM));
+    assert_eq!(back.masters[0].params.get(CVT_TABLE).and_then(Value::as_str), Some("7"));
+}
+
+#[test]
+fn control_values_beside_a_program_that_does_not_assemble_are_read_back() {
+    let (mut font, _) = read_reporting(&hinted()).unwrap();
+    Arc::make_mut(&mut font.masters)[0].params.set(PREP_TABLE_ASSEMBLY, string("NOSUCH[ ]"));
+    let (back, _) = read_reporting(&write(&font).unwrap()).unwrap();
+    let params = &back.masters[0].params;
+    assert_eq!(params.get(CVT_TABLE).and_then(Value::as_str), Some("5, 0, -20"));
+    assert_eq!(params.get(PREP_TABLE_ASSEMBLY).and_then(Value::as_str), Some("NOSUCH[ ]"));
+}
+
+#[test]
+fn a_marks_program_names_the_advance_its_file_states() {
+    let mut font = Font::new("Mark");
+    fresh(&mut font, "H", 600.0);
+    {
+        let mut h = font.glyph_mut("H").unwrap();
+        h.info.category = Some("Mark".into());
+        h.info.sub_category = Some("Nonspacing".into());
+        h.layers[0].shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 150.0, 700.0))];
+        set_imported_program(&mut h.layers[0], H_PROGRAM.into());
+    }
+    let files = write(&font).unwrap();
+    assert!(s(&files["glyphs/H_.glif"]).contains(&H_ID.replace("w600", "w0")), "{}", s(&files["glyphs/H_.glif"]));
+    let (back, warnings) = unchanged(&files);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!((program(&back, "H"), back.glyph("H").unwrap().layers[0].width), (ImportedProgram::Current(H_PROGRAM), 600.0));
+}
+
+#[test]
 fn hostile_assembly_is_refused_with_a_message_and_kept_as_it_was() {
     let mut files = hinted();
     edit(&mut files, "glyphs/H_.glif", "MDAP[1]", "FOO[ ] 1 2");
