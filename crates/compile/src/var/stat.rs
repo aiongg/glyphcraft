@@ -168,6 +168,13 @@ fn axis_values(font: &Font, designspace: &Designspace, setting: Option<&Instance
         font.instances.iter().take(MAX_INSTANCES).map(|inst| stat_instance(inst, axes)).collect()
     };
     let Some(mut stat_axes) = derive_stat_axes(&instances, axes) else {
+        // Location labels have a value on every axis of the font, so the table lists them all, as
+        // fontTools' does.
+        if !font.info.location_labels.is_empty() {
+            let mut input = from_axis_labels(font, axes);
+            input.elided_fallback_name = document_elided_fallback(font);
+            return Ok(input);
+        }
         // Nothing to derive from: the variable axes without values.
         let mut warnings = Vec::new();
         let axes = designspace
@@ -952,6 +959,28 @@ mod tests {
         assert!(regular.flags().contains(AxisValueTableFlags::ELIDABLE_AXIS_VALUE_NAME));
         assert_eq!((bold.range_min_value().to_f64(), bold.range_max_value().to_f64()), (650.0, 750.0));
         assert_eq!((roman.axis_index(), name(roman.value_name_id())), (1, "Roman".to_string()));
+    }
+
+    // An axis the variable font does not vary along is a design axis all the same when a location
+    // label has a value on it: the label's axis indexes count it.
+    #[test]
+    fn location_labels_bring_the_pinned_axes_into_the_table() {
+        let mut font = source(false);
+        font.source.format = SourceFormat::Designspace;
+        Arc::make_mut(&mut font.axes).insert(0, Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Axis::default() });
+        for m in Arc::make_mut(&mut font.masters) {
+            m.location.insert(0, 0.0);
+        }
+        font.instances = Arc::new(Vec::new());
+        let tags = |input: &StatInput| input.axes.iter().map(|a| a.tag.to_string()).collect::<Vec<_>>();
+        let ds = Designspace::for_discrete(&font, &[]).unwrap();
+        assert_eq!(tags(&stat_input(&font, &ds).unwrap().unwrap()), ["wght"]);
+
+        let label = LocationLabel { name: "Poster".into(), location: vec![("wght".into(), 700.0)], ..LocationLabel::default() };
+        Arc::make_mut(&mut font.info).location_labels = vec![label];
+        let input = stat_input(&font, &ds).unwrap().unwrap();
+        assert_eq!(tags(&input), ["ital", "wght"]);
+        assert_eq!(input.locations[0].values, [(0, 0.0), (1, 700.0)]);
     }
 
     // A designspace's location labels become format 4 values before the axes' own; an axis a
