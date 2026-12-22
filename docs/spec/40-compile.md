@@ -63,7 +63,9 @@ Input: the source model plus export options. Output: a list of errors and warnin
   interpolated (`compile.instanceLayoutInterpolation`).
 - `public.fontInfo` (`compile.publicFontInfo`): a static instance takes the designspace's under
   the names the instance states, then its own over everything; a variable font takes the
-  designspace's, then its `<variable-font>`'s.
+  designspace's, then its `<variable-font>`'s. They replace a variable font's default values only:
+  `MVAR` and the vertical metrics vary as they do between the masters (ufo2ft's `InfoCompiler`,
+  which runs after the merge).
 - Variable font: keep all masters; single-point axes are removed from the variation model
   (`compile.variableOnlyTables`).
 - Apply instance glyph filters here (`compile.subsetOnExport`): Keep Glyphs and Remove Glyphs
@@ -768,6 +770,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | `USE_MY_METRICS` in a multi-master source | never set: the reference is a variable font | set, as in fontc's own static builds | GlyphCraft builds one master statically until M9; the harness does not compare the flag against a variable reference |
 | Composites whose components differ between masters; curves | decomposed; converted across all masters | kept; converted per master | static build of one master until M9 |
 | Names and panose of the variable font's export settings | merged into the font's | not used | they belong to the variable font (M9) and instances (M2.5) |
+| A `.glyphs` metric parameter with a fraction (`typoAscender = 751.4`) | ignored, the default is written | rounded | fontmake rounds it; Scale to UPM on a grid finer than a unit leaves such values |
 | `openTypeNameRecords` of a UFO | written as English records whatever their language | each in its own language | the records state their language |
 | *Use Custom Naming* (`disablesNiceNames`) | ignored: production names are written | the source names are written | the handbook gives it the effect of *Don't use Production Names*; glyphsLib also ignores it (allow-listed for `CornerComponents.glyphs`) |
 | The export parameters *Post Table Type*, *Remove post names for webfonts*, *Webfont Only*, *TrueType Curve Error*, *TrueType Keep GlyphOrder*, *Export vmtx Table* and *DisableAllAutomaticBehaviour* | not read (nor by glyphsLib 6.15, which has a comment where the last would keep mark widths) | applied as the handbook describes them, with the rows' guesses. Without *TrueType Curve Error* the tolerance stays 0.001 em, the oracles' value, and not the handbook's 0.6 units | the handbook gives them these effects. No corpus source sets one, so this row has no allow-list entry |

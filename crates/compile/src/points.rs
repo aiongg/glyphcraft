@@ -23,7 +23,7 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_hinting::{NodeRef, OutlinePoint, PointMap, TtInstruction, TtPoint};
-use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, ResolvedGlyph, Shape, Target};
+use glyphcraft_model::{Font, Layer, MAX_COMPONENT_DEPTH, NodeKind, ResolvedGlyph, Shape, Target};
 use read_fonts::tables::glyf::CurvePoint;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 
@@ -370,6 +370,75 @@ pub(crate) fn kept_nodes(font: &Font, glyph: &str, master: &str) -> Vec<Point> {
     let instructed = g.layer(&main).and_then(|l| glyphcraft_hinting::tt_instructions(l).ok()).is_some_and(|t| !t.is_empty());
     let Some(layer) = g.layer(master).filter(|_| instructed) else { return Vec::new() };
     source_nodes(layer).into_iter().flatten().filter(|n| n.1).map(|n| n.0).collect()
+}
+
+/// Where the nodes of a closed quadratic path are among the points of its contour.
+pub(crate) struct NodeOrder {
+    /// Per node, its place in [`path_points`] of [`glyphcraft_model::Path::to_contour`].
+    places: Vec<usize>,
+    /// How many points that list has, the implied ones between off-curve nodes included.
+    count: usize,
+}
+
+/// The [`NodeOrder`] of each path of `layer`; `None` when it holds anything but closed quadratic
+/// paths with an on-curve node and no stray handles.
+pub(crate) fn node_orders(layer: &Layer) -> Option<Vec<NodeOrder>> {
+    layer.shapes.iter().map(|s| if let Shape::Path(p) = s { node_order(p) } else { None }).collect()
+}
+
+fn node_order(path: &glyphcraft_model::Path) -> Option<NodeOrder> {
+    let nodes = &path.nodes;
+    let first = nodes.iter().position(|n| n.on_curve()).filter(|_| path.closed)?;
+    let mut places = vec![0usize; nodes.len()];
+    let mut at = 1usize;
+    let mut pending: Vec<usize> = Vec::new();
+    for step in 1..=nodes.len() {
+        let i = (first + step) % nodes.len();
+        match nodes.get(i)?.kind {
+            NodeKind::OffCurve => {
+                pending.push(i);
+                continue;
+            }
+            NodeKind::Line if pending.is_empty() => {}
+            NodeKind::QCurve if !pending.is_empty() => {
+                for (k, j) in pending.drain(..).enumerate() {
+                    // An implied point stands between two off-curve nodes.
+                    at += usize::from(k > 0);
+                    *places.get_mut(j)? = at;
+                    at += 1;
+                }
+            }
+            _ => return None,
+        }
+        // The last step comes back to the start, whose point is the first.
+        if i != first {
+            *places.get_mut(i)? = at;
+            at += 1;
+        }
+    }
+    Some(NodeOrder { places, count: at })
+}
+
+/// The glyph of `contours`, which the paths of `orders` were drawn as, with the paths' nodes as
+/// its points, in their order; `None` when the contours are not theirs.
+pub(crate) fn in_node_order(contours: &[BezPath], orders: &[NodeOrder]) -> Option<SimpleGlyph> {
+    if contours.len() != orders.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(contours.len());
+    for (contour, order) in contours.iter().zip(orders) {
+        let list = path_points(contour)?;
+        let [points] = list.as_slice() else { return None };
+        if points.len() != order.count {
+            return None;
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let point = |&(p, on): &(Point, bool)| CurvePoint::new(round(p.x) as i16, round(p.y) as i16, on);
+        out.push(Contour::from(order.places.iter().map(|&k| points.get(k).map(point)).collect::<Option<Vec<_>>>()?));
+    }
+    let mut glyph = SimpleGlyph { contours: out, ..SimpleGlyph::default() };
+    glyph.recompute_bounding_box();
+    Some(glyph)
 }
 
 /// Places whose on-curve points are written even where they could be implied.
