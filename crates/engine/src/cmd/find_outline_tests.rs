@@ -214,8 +214,8 @@ fn bad_requests_change_nothing() {
     let before = s.font().unwrap().clone();
     let refused = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} should refuse {p}")).to_string();
 
-    let e = refused(&mut s, FIND, json!({"pattern": open(&SERIF), "allowRotated": true}));
-    assert!(e.contains("not supported"), "{e}");
+    let e = refused(&mut s, FIND, json!({"pattern": open(&SERIF), "allowRotated": 1}));
+    assert!(e.contains("true or false"), "{e}");
     let e = refused(&mut s, FIND, json!({"pattern": open(&SERIF), "patternGlyph": "I"}));
     assert!(e.contains("not both"), "{e}");
     let e = refused(&mut s, REPLACE, json!({"pattern": open(&SERIF), "replacement": [{"nodes": nodes(&WEDGE)}]}));
@@ -269,4 +269,75 @@ fn replace_outline_keeps_stem_hints_on_their_paths_past_a_component() {
     let unlinked = ps.iter().find(|(_, h)| matches!(h.origin, Edge::Value(_))).map(|(_, h)| h).unwrap();
     assert_eq!(unlinked.edges(l).unwrap(), square, "the square's stem keeps its place as numbers");
     assert_eq!(r["hintUpkeep"]["unlinked"], json!(2), "{r}");
+}
+
+/// The serif of [`SERIF`] turned and scaled about the origin, moved to the right and rounded.
+fn turned_serif(points: &[Pt], degrees: f64, scale: f64) -> Vec<Pt> {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    moved(points, |(x, y)| ((scale * (cos * x - sin * y) + 1000.0).round(), (scale * (sin * x + cos * y)).round()), false)
+}
+
+#[test]
+fn turned_and_scaled_serifs_are_found_and_replaced() {
+    let mut s = Session::with_document();
+    add(&mut s, "a", nodes(&turned_serif(&I, 90.0, 1.0)));
+    add(&mut s, "b", nodes(&turned_serif(&I, 37.0, 1.0)));
+    add(&mut s, "c", nodes(&turned_serif(&I, 0.0, 1.5)));
+    let find = |s: &mut Session, rotated: bool, scaled: bool| {
+        run(s, FIND, json!({"pattern": open(&SERIF), "tolerance": 1, "allowRotated": rotated, "allowScaled": scaled}))
+    };
+    assert_eq!(find(&mut s, false, false)["count"], 0);
+    assert_eq!(find(&mut s, true, false)["glyphs"], json!(["a", "b"]));
+    assert_eq!(find(&mut s, false, true)["glyphs"], json!(["c"]));
+    let all = find(&mut s, true, true);
+    assert_eq!(all["glyphs"], json!(["a", "b", "c"]), "{all}");
+    let text = all["text"].as_str().unwrap();
+    assert!(text.contains("turned 90°") && text.contains("scaled 1.5"), "{text}");
+
+    run(&mut s, REPLACE, json!({"pattern": open(&SERIF), "replacement": open(&WEDGE), "tolerance": 1, "allowRotated": true, "allowScaled": true}));
+    for (glyph, degrees, scale) in [("a", 90.0, 1.0), ("b", 37.0, 1.0), ("c", 0.0, 1.5)] {
+        let got = xy(&paths(&s, glyph)[0]);
+        let want = turned_serif(&WEDGE, degrees, scale);
+        assert_eq!(got.len(), want.len() + 2, "{glyph}: {got:?}");
+        for (g, w) in got.iter().zip(&want) {
+            assert!((g.0 - w.0).abs() <= 2.0 && (g.1 - w.1).abs() <= 2.0, "{glyph}: {got:?} {want:?}");
+        }
+    }
+}
+
+#[test]
+fn replace_takes_chosen_matches_and_refuses_stale_ids() {
+    // Three squares in one glyph, so a replacement moves the path indices of the others, and two
+    // serifs in one contour, so it moves their node indices.
+    let mut s = Session::with_document();
+    let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+    for dx in [0.0, 100.0, 200.0] {
+        add(&mut s, "b", nodes(&moved(&square, |(x, y)| (x + dx, y), false)));
+    }
+    let pattern = json!([{"nodes": nodes(&square)}]);
+    let pair = json!([{"nodes": nodes(&[(0.0, 0.0), (5.0, 0.0), (0.0, 5.0)])}, {"nodes": nodes(&[(5.0, 5.0), (9.0, 5.0), (5.0, 9.0)])}]);
+    let ids = |r: &Value| r["matches"].as_array().unwrap().iter().map(|m| m["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let found = ids(&run(&mut s, FIND, json!({"pattern": pattern})));
+    assert_eq!(found.len(), 3);
+
+    let r = run(&mut s, REPLACE, json!({"pattern": pattern, "replacement": pair, "matches": [found[0]]}));
+    assert_eq!(r["replaced"], 1, "{r}");
+    assert_eq!(paths(&s, "b").len(), 4);
+    assert_eq!(ids(&run(&mut s, FIND, json!({"pattern": pattern}))), found[1..], "the others keep their ids");
+
+    let before = s.font().unwrap().clone();
+    let e = s.execute(REPLACE, &json!({"pattern": pattern, "replacement": pair, "matches": [found[1], found[0]]})).unwrap_err().to_string();
+    assert!(e.contains(&found[0]), "{e}");
+    assert!(s.execute(REPLACE, &json!({"pattern": pattern, "replacement": pair, "matches": []})).is_err());
+    assert!(s.font().unwrap().same_as(&before), "a stale id changes nothing");
+    let r = run(&mut s, REPLACE, json!({"pattern": pattern, "replacement": pair, "matches": [found[2]]}));
+    assert_eq!(r["replaced"], 1, "{r}");
+
+    let mut two = I.to_vec();
+    two.extend(moved(&I, |(x, y)| (x + 300.0, y), false));
+    add(&mut s, "H", nodes(&two));
+    let serifs = ids(&run(&mut s, FIND, json!({"pattern": open(&SERIF)})));
+    assert_eq!(serifs.len(), 2);
+    run(&mut s, REPLACE, json!({"pattern": open(&SERIF), "replacement": open(&WEDGE), "matches": [serifs[0]]}));
+    assert_eq!(ids(&run(&mut s, FIND, json!({"pattern": open(&SERIF)}))), serifs[1..]);
 }

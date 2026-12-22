@@ -427,3 +427,4 @@ to a paid licence and EULA, not read) are recalled or deduced.
 12. **Find outline matching.** FontForge matches point for point; decide whether ours should also match
     geometrically equal shapes with different point structure.
     **M13 pass (ours):** point for point only, as FontForge documents (`path.findOutlinePattern` guess).
+    Turned, scaled and mirrored copies of the same point structure are found when asked for.
