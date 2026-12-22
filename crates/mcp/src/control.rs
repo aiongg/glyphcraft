@@ -1058,8 +1058,9 @@ mod tests {
         let rest = &doc[start + 1..];
         let section = rest.find("\n## ").map_or(rest, |end| &rest[..end]);
         let is_name = |w: &str| {
-            let w = w.strip_suffix(".*").unwrap_or(w);
-            w.contains('.') && w.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
+            let family = w.strip_suffix(".*");
+            let name = family.unwrap_or(w);
+            (family.is_some() || name.contains('.')) && name.split('.').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_alphabetic()))
         };
         let mut names: Vec<String> = section
             .split('`')
