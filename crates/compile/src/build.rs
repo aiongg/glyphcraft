@@ -203,6 +203,8 @@ fn reach(built: &[Built], composite: &CompositeGlyph, affine: Affine, depth: usi
         return None;
     }
     for c in composite.components() {
+        // Charged for itself: a tree of composites of empty glyphs has no points to charge for.
+        *budget = budget.checked_sub(1)?;
         let affine = affine * written_affine(c);
         match &built.get(usize::from(c.glyph.to_u16()))?.glyph {
             TtGlyph::Empty => {}
