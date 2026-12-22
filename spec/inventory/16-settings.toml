@@ -1103,7 +1103,7 @@ milestone = "M13"
 summary = "Lets a companion viewer app on a device in the same local network connect and mirror the active Edit View. Default not stated."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "GlyphCraft: while on, the desktop app serves External Preview on a free port of every IPv4 interface, under a random path (apps/glyphcraft/src/external_preview.rs); turning it off closes the port and forgets the address, the waiting and the refused devices. Turning it on is refused while automation roots are in force. Headless nothing is served."
+notes = "GlyphCraft: while on, a host serves External Preview on a free port of every IPv4 interface, under a random path (crates/host/src/external_preview.rs); turning it off closes the port and forgets the address, the waiting and the refused devices. Turning it on is refused while automation roots are in force. The desktop app and glyphcraft-cli control are such hosts; control serves nothing when it was started with an automation root, and run and mcp never do."
 guesses = [
   "Off by default; the handbook does not say.",
   "The port and the random path are new each time the preview is turned on.",
@@ -1184,7 +1184,7 @@ milestone = "M13"
 summary = "The viewer shows the Edit View that is currently active, and every edit appears there immediately."
 ref = "Settings › Sharing"
 status = "handbook"
-notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. Documented, not yet observed."
+notes = "GlyphCraft: the page shows the active tab's glyphs filled, on one line, in the tab's master, shaped with the tab's features and in colour while Edit View draws in colour, drawn by `preview.render` as SVG at most 4 times a second, and reloads itself every second with a meta refresh, with no script. It follows tab switches. With Font View showing, the page says so. A host without a window shows the engine's text session `1` in the first master, with the features the session is shaped with (preview.editViewLine). Documented, not yet observed."
 guesses = [
   "The page reloads every second.",
   "The tab is drawn filled on one line, as the preview line draws it, not with nodes, metrics or line breaks.",
@@ -1218,7 +1218,7 @@ milestone = "M13"
 summary = "GlyphCraft has no companion app; any browser on the network opens a read-only page of the active Edit View after the device is confirmed on the computer."
 ref = "Settings › Sharing"
 status = "inferred"
-notes = "apps/glyphcraft/src/external_preview.rs, on the HTTP server of apps/glyphcraft/src/preview_server.rs (one request per connection, capped headers, connections and request rate)."
+notes = "crates/host/src/external_preview.rs, on the HTTP server of crates/host/src/server.rs (one request per connection, capped headers, connections and request rate)."
 
 # --- Addons ---
 

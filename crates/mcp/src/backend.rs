@@ -1,5 +1,8 @@
 //! Where the tools run: in this process, or in a running app.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use glyphcraft_editing::ToolSession;
 use glyphcraft_engine::events::ListQuery;
 use glyphcraft_engine::{Session, work};
@@ -8,6 +11,9 @@ use serde_json::{Value, json};
 /// The app's default control port. The sibling Crafting Apps default to 7979; GlyphCraft uses its
 /// own so agents driving two apps at once do not reach the wrong one.
 pub const DEFAULT_ADDR: &str = "127.0.0.1:7985";
+
+/// Wakes the thread that owns the session, from any other thread.
+pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 pub trait Backend {
     /// Runs a command; `Err` is the message shown to the agent.
@@ -59,6 +65,14 @@ pub trait Backend {
     /// Records a failure that was not a command run in the event log. A running app keeps its own
     /// log of what reaches it, so only the in-process session records here.
     fn record_error(&mut self, _message: &str) {}
+    /// Work beside the requests (recovery copies, folder polling). [`crate::control::serve`] calls it before it waits
+    /// for a request, and again once the time it returned has passed or the [`Wake`] was called. `None`: nothing
+    /// waits. The stdio and HTTP transports never call it.
+    fn idle(&mut self) -> Option<Duration> {
+        None
+    }
+    /// Takes what calls for an [`idle`](Self::idle) from another thread; given once, before the first request.
+    fn on_wake(&mut self, _wake: Wake) {}
 }
 
 /// Why a window tool fails without the app; it follows the tool's or method's name.

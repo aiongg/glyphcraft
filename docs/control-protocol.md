@@ -96,6 +96,14 @@ it. `--read-only`, `--allow`, `--deny` and the two root flags are those of
 `control.cancel` on another connection stops a running command, as for the window. There is no
 authentication. Code: `crates/mcp/src/control.rs`.
 
+The session uses the app's settings folder, or the one `--settings-dir DIR` names (empty: settings stay in memory):
+its settings, glyph data, groups, snippets, extension modules and macros. A setting a request changes is on disk before
+the reply. The Modules and Macros folders are read again every 5 seconds. With `--recovery` the server copies unsaved
+documents every 30 seconds while they change, and `app.recoverDocuments` lists what an earlier run left. While
+`sharing.enableExternalPreview` is on, External Preview shows the text of tab `1` to trusted devices
+(`sharing.status`, `sharing.answerDevice`); a server started with an automation root never serves it. These services
+are `crates/host`.
+
 `engine.queries {queries: [{command, params?}]}` runs up to 64 read-only queries in one request, from one state, so
 a panel reads everything it shows in one round trip: `{revision, document, results: [{ok: true, result} | {ok:
 false, error}]}`, one result per query in order; `document` is the active document's index and `revision` its

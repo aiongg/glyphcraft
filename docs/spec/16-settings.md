@@ -148,7 +148,8 @@ mirror the active Edit View.
 
 GlyphCraft has no companion app. While `sharing.enableExternalPreview` is on (off by default), the
 desktop app serves a page that any browser on the local network can open
-(`apps/glyphcraft/src/external_preview.rs`).
+(`crates/host/src/external_preview.rs`). `glyphcraft-cli control` serves it too, unless it was started
+with an automation root; its page shows the text session `1` in the first master.
 
 | Step | What happens |
 |---|---|
@@ -161,7 +162,7 @@ desktop app serves a page that any browser on the local network can open
 
 Limits: 64 trusted devices (the oldest go first), 8 waiting at once, 64 refused. The page is drawn
 at most 4 times a second, and only while a device is trusted. The HTTP server is the hinting
-preview's (`apps/glyphcraft/src/preview_server.rs`): `GET` and `HEAD` only, one request per
+preview's (`crates/host/src/server.rs`): `GET` and `HEAD` only, one request per
 connection, 4 connections, 64 KB of headers, 50 requests a second.
 
 While automation roots are in force, turning the preview on and trusting a device are refused, so a

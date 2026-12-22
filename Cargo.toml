@@ -32,6 +32,7 @@ glyphcraft-engine-core = { path = "crates/engine-core" }
 glyphcraft-engine = { path = "crates/engine" }
 glyphcraft-editing = { path = "crates/editing" }
 glyphcraft-mcp = { path = "crates/mcp" }
+glyphcraft-host = { path = "crates/host" }
 glyphcraft-ui = { path = "crates/ui" }
 glyphcraft-craft-ext = { path = "crates/craft-ext" }
 glyphcraft-tools = { path = "crates/tools" }
