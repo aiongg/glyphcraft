@@ -533,13 +533,13 @@ menu = []
 context = ["layers.row"]
 shortcut = ""
 kind = "engine"
-params = "{glyphs: [names], layer: id, name?: string} → {glyphs: [names], backup: id}"
+params = "{glyphs: [names], layer: id, name?: string} → {glyphs: [names], backup: id|null}"
 area = "layers"
 milestone = "M3"
 summary = "Restores a backup layer: its content becomes the master layer's content, the previous master content is saved to a newly created backup layer, and the restored backup is removed. Dragging a backup row onto a master row does the same."
 ref = "Palette › Layers › Backup Layers"
 status = "handbook"
-notes = "Dropping a backup row on its own master's row runs this command (M3.40). The master layer keeps its name, its visibility and its layer attributes: in a smart glyph, the ends of the properties it draws. The new backup has none of these attributes."
+notes = "Dropping a backup row on its own master's row runs this command (M3.40). The master layer keeps its name, its visibility and its layer attributes: in a smart glyph, the ends of the properties it draws. The new backup has none of these attributes. A glyph without a master layer for that master gets the backup as one and no new backup; `backup` is null when that holds for every glyph."
 guesses = [
   "Use as Master takes backup layers only (Palette question 4).",
 ]
@@ -1205,7 +1205,7 @@ kind = "engine"
 params = "{glyph: name | glyphs: [names], layer: row id, above?: row id, below?: row id, over?: row id, name?: string, utcOffset?: minutes} → {action, toIndex, steps, results}"
 area = "layers"
 milestone = "M3"
-summary = "Drops a dragged Layers row, given by the rows it lands between and the row under the pointer rather than by pixels. Between rows of its own master it moves there with layers.reorder (the index counts every non-master layer of the master, filtered rows included); onto its own master's row a backup becomes the master layer with layers.useAsMaster and another layer moves to the top; dropped where it is, nothing happens. A master layer, or a drop among another master's rows, is refused."
+summary = "Drops a dragged Layers row, given by the rows it lands between and the row under the pointer rather than by pixels. Between rows of its own master it moves there with layers.reorder (the index counts every non-master layer of the master in the glyph, filtered rows included; with several glyphs each has its own, so the row lands next to the same row in every glyph); onto its own master's row a backup becomes the master layer with layers.useAsMaster and another layer moves to the top; dropped where it is, nothing happens. A master layer, or a drop among another master's rows, is refused."
 ref = "Palette › Layers"
 status = "inferred"
 guesses = [
