@@ -521,6 +521,30 @@ fn a_locked_component_is_not_offered_automatic_alignment() {
     assert!(item(&out, "component.enableAutomaticAlignment").is_none(), "{out}");
 }
 
+#[test]
+fn decompose_is_greyed_out_with_its_refusal_while_a_selected_component_is_locked() {
+    let mut s = session();
+    s.edit("components", |f| {
+        let mut g = f.glyph_mut("T")?;
+        for x in [10.0, 300.0] {
+            g.layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new("A", x, 20.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("component.lock", &json!({"glyph": "T", "components": [3]})).unwrap();
+    let mut decompose = |components: Value| {
+        let out = menu(&mut s, json!({"selection": {"components": components}}));
+        item(&out, "component.decompose").unwrap_or_else(|| panic!("{out}")).clone()
+    };
+    assert_eq!(decompose(json!([2]))["enabled"], true);
+    let refused = decompose(json!([2, 3]));
+    assert_eq!(refused["enabled"], false, "{refused}");
+    let command = s.execute("component.decompose", &refused["params"]).unwrap_err().to_string();
+    let reason = refused["reason"].as_str().unwrap();
+    assert!(reason.contains("component 3 is locked") && command.contains(reason), "{reason} / {command}");
+}
+
 /// A selection kept past an edit may name shapes that are gone, and in text mode it names shapes of one glyph: neither
 /// reaches an item's parameters.
 #[test]

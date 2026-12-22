@@ -575,7 +575,7 @@ impl Menu<'_> {
 
     /// The refusals of `spec`'s command that depend on what `params` name: objects of the background for a command that
     /// edits the foreground only (it would change the foreground's objects at the same indices), a locked glyph, a
-    /// locked guide.
+    /// locked guide, a locked component that would be decomposed.
     fn targets_ready(&self, spec: &CommandSpec, params: &Value) -> std::result::Result<(), String> {
         let id = spec.id;
         if self.scene.side == LayerSide::Background && !takes_param(spec, "side?") && SIDE_OBJECTS.iter().any(|key| params.get(key).is_some()) {
@@ -596,6 +596,13 @@ impl Menu<'_> {
             && let Some(g) = guides.iter().find(|g| guide_drag::guide(&self.scene, **g).is_some_and(|guide| guide.locked))
         {
             return Err(format!("{} guide {} is locked: unlock it first (guide.unlock)", g.scope.as_str(), g.index));
+        }
+        if id == "component.decompose" {
+            let locked = |i: &usize| matches!(self.scene.layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
+            let named = ["components", "shapes"].iter().filter_map(|key| params.get(key)?.as_array()).flatten();
+            if let Some(i) = named.filter_map(Value::as_u64).filter_map(|i| usize::try_from(i).ok()).find(locked) {
+                return Err(format!("component {i} is locked: unlock it to decompose it"));
+            }
         }
         Ok(())
     }
