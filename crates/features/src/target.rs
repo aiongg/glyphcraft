@@ -4,11 +4,13 @@
 //! `fontInfo.numbers.tokensInterpolate` (masters).
 //!
 //! [`MasterValues`] reads the master layer of each glyph: its width, its sidebearings as the
-//! spacing crate measures them (slanted back in an italic master), its anchors. The exported
+//! spacing crate measures them (slanted back in an italic master), its anchors (those passed on
+//! from components when the caller gives an [`AnchorSource`]). The exported
 //! glyphs are those whose export flag is on, in the font's order.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use glyphcraft_glyphquery::ClassResolver;
 use glyphcraft_glyphquery::predicate::Predicate;
@@ -78,6 +80,18 @@ pub trait TargetValues {
     /// The position of anchor `anchor` of `glyph` for the target (after propagation), or `None`.
     fn anchor(&self, glyph: &str, anchor: &str) -> Option<(f64, f64)>;
 
+    /// [`TargetValues::glyph_metric`] on the master at `master`, parallel to
+    /// [`FeatureAxes::masters`]: what a property token of the variable font reads there.
+    fn master_glyph_metric(&self, _master: usize, glyph: &str, metric: GlyphMetric) -> Option<f64> {
+        self.glyph_metric(glyph, metric)
+    }
+
+    /// [`TargetValues::anchor`] on the master at `master`, as for
+    /// [`TargetValues::master_glyph_metric`].
+    fn master_anchor(&self, _master: usize, glyph: &str, anchor: &str) -> Option<(f64, f64)> {
+        self.anchor(glyph, anchor)
+    }
+
     /// The glyphs the target exports, in the font's order.
     fn glyphs(&self) -> &[String];
 
@@ -98,10 +112,13 @@ pub trait TargetValues {
     }
 }
 
-/// Where [`MasterValues`] reads anchor positions from: `(glyph, anchor)` to the position on the
-/// master. The compiler passes propagated anchors this way, since this crate does not depend on
-/// `glyphcraft-components`.
-pub type AnchorSource<'a> = Box<dyn Fn(&str, &str) -> Option<(f64, f64)> + 'a>;
+/// The anchors of the glyphs of one master, by glyph name: `(name, x, y)`.
+pub type AnchorMap = HashMap<String, Vec<(String, f64, f64)>>;
+
+/// Where [`MasterValues`] reads anchors from: a master id to that master's anchors. A glyph the
+/// map leaves out reads its layer's stored anchors. The compiler passes propagated anchors this
+/// way, since this crate does not depend on `glyphcraft-components`.
+pub type AnchorSource<'a> = Box<dyn Fn(&str) -> AnchorMap + 'a>;
 
 /// [`TargetValues`] for one master: its number values, its layers' metrics through the spacing
 /// crate's sidebearings, and its anchors: those of an [`AnchorSource`] when one is given
@@ -113,6 +130,8 @@ pub struct MasterValues<'a> {
     master: &'a Master,
     glyphs: Vec<String>,
     anchors: Option<AnchorSource<'a>>,
+    /// What `anchors` gave, by master id: each master is asked once.
+    loaded: RefCell<HashMap<String, Rc<AnchorMap>>>,
     /// The feature classes `class(…)` reads, resolved once for every predicate token, with
     /// one work cap for all of them.
     classes: RefCell<ClassResolver<'a>>,
@@ -128,7 +147,17 @@ impl<'a> MasterValues<'a> {
         };
         let glyphs = font.glyphs.as_arcs().iter().filter(|g| g.export).map(|g| g.name.clone()).collect();
         let classes = RefCell::new(ClassResolver::new(font, data, Some(found.id.as_str())));
-        Ok(Self { target: Target::Master(master.to_string()), font, data, master: found, glyphs, anchors: None, classes, feature_axes: None })
+        Ok(Self {
+            target: Target::Master(master.to_string()),
+            font,
+            data,
+            master: found,
+            glyphs,
+            anchors: None,
+            loaded: RefCell::default(),
+            classes,
+            feature_axes: None,
+        })
     }
 
     /// The values of the variable font whose origin is this master: the variable feature syntax
@@ -139,7 +168,7 @@ impl<'a> MasterValues<'a> {
         self
     }
 
-    /// Reads anchors from `source` (propagated anchors) instead of the layers' stored ones.
+    /// Reads anchors from `source` (propagated anchors) before the layers' stored ones.
     pub fn with_anchors(mut self, source: AnchorSource<'a>) -> Self {
         self.anchors = Some(source);
         self
@@ -161,9 +190,43 @@ impl<'a> MasterValues<'a> {
         self.data
     }
 
-    /// The master layer of `glyph`.
-    fn layer(&self, glyph: &str) -> Option<&'a Layer> {
-        self.font.glyph(glyph)?.layer(&self.master.id)
+    /// The layer of `glyph` for `master`.
+    fn layer(&self, glyph: &str, master: &Master) -> Option<&'a Layer> {
+        self.font.glyph(glyph)?.layer(&master.id)
+    }
+
+    /// The anchors the source gives for `master`; `None` without a source.
+    fn anchors_of(&self, master: &Master) -> Option<Rc<AnchorMap>> {
+        let source = self.anchors.as_ref()?;
+        if let Some(found) = self.loaded.borrow().get(&master.id) {
+            return Some(Rc::clone(found));
+        }
+        let made = Rc::new(source(&master.id));
+        self.loaded.borrow_mut().insert(master.id.clone(), Rc::clone(&made));
+        Some(made)
+    }
+
+    fn metric_on(&self, master: &Master, glyph: &str, metric: GlyphMetric) -> Option<f64> {
+        let layer = self.layer(glyph, master)?;
+        let field = match metric {
+            GlyphMetric::Width => Field::Width,
+            GlyphMetric::Lsb => Field::Left,
+            GlyphMetric::Rsb => Field::Right,
+            GlyphMetric::Tsb => Field::Top,
+            GlyphMetric::Bsb => Field::Bottom,
+        };
+        glyphcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|v| v.is_finite())
+    }
+
+    fn anchor_on(&self, master: &Master, glyph: &str, anchor: &str) -> Option<(f64, f64)> {
+        let layer = self.layer(glyph, master)?;
+        let passed = self.anchors_of(master);
+        // A name stored twice reads its last position, as the mark writer does.
+        let (x, y) = match passed.as_ref().and_then(|map| map.get(glyph)) {
+            Some(list) => list.iter().rev().find(|(n, ..)| n == anchor).map(|&(_, x, y)| (x, y))?,
+            None => layer.anchors.iter().rev().find(|a| a.name == anchor).map(|a| (a.x, a.y))?,
+        };
+        (x.is_finite() && y.is_finite()).then_some((x, y))
     }
 }
 
@@ -180,24 +243,19 @@ impl TargetValues for MasterValues<'_> {
     }
 
     fn glyph_metric(&self, glyph: &str, metric: GlyphMetric) -> Option<f64> {
-        let layer = self.layer(glyph)?;
-        let field = match metric {
-            GlyphMetric::Width => Field::Width,
-            GlyphMetric::Lsb => Field::Left,
-            GlyphMetric::Rsb => Field::Right,
-            GlyphMetric::Tsb => Field::Top,
-            GlyphMetric::Bsb => Field::Bottom,
-        };
-        glyphcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|v| v.is_finite())
+        self.metric_on(self.master, glyph, metric)
     }
 
     fn anchor(&self, glyph: &str, anchor: &str) -> Option<(f64, f64)> {
-        if let Some(source) = &self.anchors {
-            return source(glyph, anchor).filter(|(x, y)| x.is_finite() && y.is_finite());
-        }
-        // A name stored twice reads its last position, as the mark writer does.
-        let a = self.layer(glyph)?.anchors.iter().rev().find(|a| a.name == anchor)?;
-        (a.x.is_finite() && a.y.is_finite()).then_some((a.x, a.y))
+        self.anchor_on(self.master, glyph, anchor)
+    }
+
+    fn master_glyph_metric(&self, master: usize, glyph: &str, metric: GlyphMetric) -> Option<f64> {
+        self.metric_on(self.font.masters.get(master)?, glyph, metric)
+    }
+
+    fn master_anchor(&self, master: usize, glyph: &str, anchor: &str) -> Option<(f64, f64)> {
+        self.anchor_on(self.font.masters.get(master)?, glyph, anchor)
     }
 
     fn glyphs(&self) -> &[String] {
@@ -216,10 +274,13 @@ impl TargetValues for MasterValues<'_> {
         // The compatibility check is worked out only for a predicate that reads it.
         let incompatible =
             if predicate.reads(&glyphcraft_glyphquery::predicate::Attr::MasterCompatible) { incompatible_glyphs(self.font) } else { HashSet::new() };
-        let env = glyphcraft_glyphquery::Env::new(self.font, self.data, master)
-            .map_err(|e| e.to_string())?
-            .with_classes(classes)
-            .with_incompatible(&incompatible);
+        // Anchors are passed on only for a predicate that reads them.
+        let anchors = if predicate.reads_anchors() { self.anchors_of(self.master) } else { None };
+        let mut env = glyphcraft_glyphquery::Env::new(self.font, self.data, master).map_err(|e| e.to_string())?;
+        if let Some(anchors) = &anchors {
+            env = env.with_anchors(anchors);
+        }
+        let env = env.with_classes(classes).with_incompatible(&incompatible);
         let names = glyphcraft_glyphquery::predicate::evaluate(predicate, &env).map_err(|e| e.to_string())?;
         Ok(names.into_iter().filter(|n| self.font.glyph(n).is_some_and(|g| g.export)).collect())
     }

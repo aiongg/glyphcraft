@@ -83,7 +83,7 @@ pub fn check_font(font: &Font, cx: &CheckContext, raw: &Value) -> Result<Value> 
     }
     let entry = entry_param(&p, &font.features, true)?.ok_or_else(|| p.bad("`kind` is required"))?;
     let master = master_id(&p, font, p.opt_str("master")?)?;
-    let values = MasterValues::new(font, &cx.glyph_data, &master).map_err(|e| feature_error(&p, e))?;
+    let values = glyphcraft_compile::token_values(font, &cx.glyph_data, &master).map_err(|e| feature_error(&p, e))?;
     let mut features = font.features.as_ref().clone();
     let Some(snippet) = group_mut(&mut features, entry.kind).get_mut(entry.index) else {
         return Err(p.bad("the entry is gone"));
@@ -174,7 +174,7 @@ pub fn compile_instance(font: &Font, cx: &CheckContext, raw: &Value) -> Result<V
     let at = target::parse(raw).and_then(|r| target::instance(font, &r)).map_err(|e| p.bad(format!("`instance`: {e}")))?;
     let instance = font.instances.get(at).ok_or_else(|| p.bad("the instance is gone"))?;
     let master = master_id(p, font, p.opt_str("master")?)?;
-    let values = MasterValues::new(font, &cx.glyph_data, &master).map_err(|e| feature_error(p, e))?;
+    let values = glyphcraft_compile::token_values(font, &cx.glyph_data, &master).map_err(|e| feature_error(p, e))?;
     let mut features = font.features.as_ref().clone();
     let mut refused = Vec::new();
     let mut seen: BTreeMap<&str, usize> = BTreeMap::new();

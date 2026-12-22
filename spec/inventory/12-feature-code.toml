@@ -427,11 +427,10 @@ milestone = "M9"
 summary = "For a variable font a number token becomes a value that varies with the master locations instead of a single number; fea-rs resolves the token to a per-location map for this purpose."
 ref = "fea-rs src/compile/glyphsapp_syntax_ext.rs; Feature Code › Number Value Tokens"
 status = "docs"
-notes = "GlyphCraft (M9.12): in a `pos` rule, a `markClass`, `anchorDef` or `valueRecordDef` statement, a token that gives different values at the masters varies. A bare `$name` stays in the code for fea-rs, which asks for the number values at every master location, as fontc does. A `${…}` expression is evaluated at each master by GlyphCraft's own evaluator and written as a variable value in user coordinates: fea-rs 1.0 swaps the operands of `-` and `/` when a literal comes first and reads no parentheses. Anywhere else (a `table` block, for one) the token takes its value at the origin master, since fea-rs reads no variable value there. fontmake cannot build such a source (glyphsLib expands the token per master and ufo2ft then compiles each master's features on its own, which fails on variable syntax)."
+notes = "GlyphCraft (M9.12): in a `pos` rule, a `markClass`, `anchorDef` or `valueRecordDef` statement, a number or glyph property token that gives different values at the masters varies. A bare `$name` stays in the code for fea-rs, which asks for the number values at every master location, as fontc does. A `${…}` expression is evaluated at each master by GlyphCraft's own evaluator and written as a variable value in user coordinates: fea-rs 1.0 swaps the operands of `-` and `/` when a literal comes first and reads no parentheses. A token that stands for a whole value of a table field that can vary (the `hhea`, `vhea` and `OS/2` fields with an `MVAR` tag, `LigatureCaretByPos`, `BASE` coordinates, `vmtx` values) is written as a variable value too. Anywhere else the token takes its value at the origin master. A property token reads the master layers only, not intermediate layers."
 guesses = [
-  "A number token outside a metric statement (in a `table` block) takes its value at the origin master in the variable font; a variable export from the reference app with a token in `table hhea` would settle it.",
-  "A number token with the same value at every master is expanded to that number rather than left to the compiler; a variable export from the reference app with such a token would show whether it writes a variation there.",
-  "A glyph property token (`${a:width}`) in the variable font reads the origin master instead of varying; a variable export from the reference app with a property token in a `pos` rule would settle it.",
+  "A number or property token in a table field that cannot vary (`hhea LineGap`), or inside a variable value already written in parentheses, takes its value at the origin master; a variable export from the reference app with such a token would settle it.",
+  "A token with the same value at every master is expanded to that number rather than left to the compiler; a variable export from the reference app with such a token would show whether it writes a variation there.",
 ]
 
 [[behavior]]
@@ -486,7 +485,10 @@ milestone = "M8"
 summary = "Anchor coordinates are read as anchors.<name>.x and anchors.<name>.y, for example `${h:anchors.top_tall.x}` inside an `<anchor ...>`."
 ref = "Feature Code › Glyph Property Tokens"
 status = "handbook"
-notes = "Documented, not yet observed."
+notes = "Documented, not yet observed. Exports, checks and previews read anchors after propagation from components, with the switch of the mark writer: a UFO source passes them on only where its filter list has `propagateAnchors`, other sources unless automatic behaviour is off."
+guesses = [
+  "A token reads an anchor a composite inherits from its components; `${adieresis:anchors.top.x}` on a composite without its own anchors in the reference app would settle it.",
+]
 
 [[behavior]]
 id = "token.glyphProperty.arithmetic"
@@ -504,7 +506,7 @@ milestone = "M8"
 summary = "The value comes from the glyph's layer for the master or interpolated instance being compiled. Assumed by analogy with number values; other key paths than metrics and anchors are not documented."
 ref = "Feature Code › Glyph Property Tokens"
 status = "inferred"
-notes = "glyphsLib reads the glyph's layer of the master being built and any layer attribute by name; an unknown property or a missing anchor stops the build (`builder/tokens.py`). fea-rs has no glyph property tokens."
+notes = "glyphsLib reads the glyph's layer of the master being built and any layer attribute by name; an unknown property or a missing anchor stops the build (`builder/tokens.py`). fea-rs has no glyph property tokens. An instance between the masters reads its interpolated layer; the variable font reads every master (`token.numberValue.variable`)."
 guesses = [
   "Only the documented properties (width, LSB, RSB, TSB, BSB, anchors.<name>.x and .y) are accepted and any other is an error naming it; Option-clicking a token with another layer property in the reference app would show what else exists.",
 ]
@@ -631,7 +633,7 @@ milestone = "M8"
 summary = "Nested data is reached with dotted paths: `layer.anchors.center.y > 250`, `layer.maxX > 520`."
 ref = "Feature Code › Glyph Predicate Tokens"
 status = "handbook"
-notes = "Documented, not yet observed. Layer paths read the target's master (Font View: the shown master): layer.width, layer.minX, layer.maxX, layer.minY, layer.maxY (the outline with components resolved and curve extremes included; none for an empty layer), layer.LSB, layer.RSB, layer.isAligned, layer.colorIndex, layer.hasAnnotations, layer.countOfPaths, layer.countOfComponents, layer.countOfAnchors, layer.anchors.<name>.x and .y. Glyph attributes besides the handbook's: productionName (also production), unicode (upper-case hexadecimal), string, sortName, description, the four kerning groups, the six metrics keys, countOfTags, countOfPartsSettings. Any other path is an error naming it."
+notes = "Documented, not yet observed. Layer paths read the target's master (Font View: the shown master): layer.width, layer.minX, layer.maxX, layer.minY, layer.maxY (the outline with components resolved and curve extremes included; none for an empty layer), layer.LSB, layer.RSB, layer.isAligned, layer.colorIndex, layer.hasAnnotations, layer.countOfPaths, layer.countOfComponents, layer.countOfAnchors, layer.anchors.<name>.x and .y (the anchor paths, layer.hasAnchors and layer.countOfAnchors count anchors passed on from components, as glyph property tokens do). Glyph attributes besides the handbook's: productionName (also production), unicode (upper-case hexadecimal), string, sortName, description, the four kerning groups, the six metrics keys, countOfTags, countOfPartsSettings. Any other path is an error naming it."
 
 [[behavior]]
 id = "token.predicate.tags"
@@ -2143,7 +2145,7 @@ milestone = "M7"
 summary = "In a master context the token may be the name of a number value."
 ref = "Appendix › Text Tokens"
 status = "handbook"
-notes = "Documented, not yet observed. The token reads the master's value of the font's number value of that name. In a master context only number values (and the tokens of every context) resolve; an instance context reads no number values until instances interpolate them (M9). M7 plan § 4: M7.13."
+notes = "Documented, not yet observed. The token reads the value of the font's number value of that name on the context's master: in an export of an instance, or `font.expandTextTokens` with `instance`, the master it lies on or its interpolated value. In a master context only number values (and the tokens of every context) resolve. M7 plan § 4: M7.13."
 guesses = [
   "A master that stores no value for a defined number value reads 0, as a missing metric value does; the reference app with a number value added after the master settles it.",
 ]
@@ -2159,7 +2161,7 @@ status = "handbook"
 # ----------------------------------------------------------------------------
 # Behaviours: Regular expressions
 # ----------------------------------------------------------------------------
-notes = "Documented, not yet observed. M7 plan § 4: M7.13; the same property names as M8's glyph property tokens in feature code (layout__tokens), of which M7 implements width, LSB, RSB, anchors.<name>.x and .y, and the bounds as bounds.origin.x, bounds.origin.y, bounds.size.width and bounds.size.height. TSB and BSB stay as written until M8."
+notes = "Documented, not yet observed. M7 plan § 4: M7.13; the same property names as M8's glyph property tokens in feature code (layout__tokens), of which M7 implements width, LSB, RSB, anchors.<name>.x and .y, TSB and BSB (as feature-code tokens measure them), and the bounds as bounds.origin.x, bounds.origin.y, bounds.size.width and bounds.size.height. An instance reads its interpolated layer; anchors are the layer's own."
 guesses = [
   "In a font or instance context the token reads the first master's layer (an instance does not interpolate the value yet); the reference app with `{{{H:width}}}` in an instance's name settles it.",
   "LSB and RSB of an empty layer name nothing and stay as written; the reference app with `{{{space:LSB}}}` settles it.",

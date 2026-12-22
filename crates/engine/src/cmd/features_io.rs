@@ -29,7 +29,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use glyphcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, MasterValues, Target, assemble};
+use glyphcraft_features::{MAX_ENTRIES, MAX_ENTRY_BYTES, Target, assemble};
 use glyphcraft_io_ufo::features as ufo_features;
 use glyphcraft_model::{Features, Font, Snippet};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing, group_list, pairs};
@@ -907,7 +907,7 @@ fn export_features(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out = json!({"master": master, "format": format.name()});
     let text = match format {
         Format::Fea => {
-            let values = MasterValues::new(font, &data, &master).map_err(|e| p.bad(e.to_string()))?;
+            let values = glyphcraft_compile::token_values(font, &data, &master).map_err(|e| p.bad(e.to_string()))?;
             let assembly = assemble(font, &font.features, &Target::Master(master.clone()), &values).map_err(|e| p.bad(e.to_string()))?;
             let entries = [&font.features.prefixes, &font.features.classes, &font.features.features]
                 .iter()

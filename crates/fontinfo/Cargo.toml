@@ -14,5 +14,6 @@ workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-model.workspace = true
 glyphcraft-plist.workspace = true
+glyphcraft-spacing.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

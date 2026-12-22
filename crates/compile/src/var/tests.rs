@@ -1342,6 +1342,49 @@ fn a_curve_fades_along_the_other_axes_as_in_instances() {
     }
 }
 
+/// P12.layout.3: property tokens vary with the masters in rules and table fields, and read the
+/// anchors a composite inherits from its base.
+#[test]
+fn property_tokens_vary_and_read_inherited_anchors() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::tables::variations::DeltaSetIndex;
+    use skrifa::raw::types::F2Dot14;
+
+    let mut f = two_masters();
+    for (master, x) in [("thin", 100.0), ("black", 200.0)] {
+        let mut a = f.glyph_mut("a").unwrap();
+        a.layer_mut(master).unwrap().anchors.push(glyphcraft_model::Anchor::new("top", x, 600.0));
+    }
+    // `d` is `a` moved by 0 and by 50, so its inherited `top` is at x 100 and 250.
+    let code = "table OS/2 { XHeight ${a:width}; } OS/2;\ntable hhea { CaretOffset ${d:anchors.top.x}; } hhea;";
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(glyphcraft_model::Snippet { name: "Blocks".into(), code: code.into(), ..Default::default() });
+    features.features.push(glyphcraft_model::Snippet { name: "kern".into(), code: "pos e e ${a:width};".into(), ..Default::default() });
+
+    let v = build(&f, None);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let location = font.axes().location([("wght", 500.0)]);
+    assert_eq!(font.metrics(Size::unscaled(), &location).x_height, Some(400.0));
+    assert_eq!(font.hhea().unwrap().caret_offset(), 100);
+    let mvar = font.mvar().unwrap();
+    let store = mvar.item_variation_store().unwrap().unwrap();
+    let record = mvar.value_records().iter().find(|r| r.value_tag() == "hcof").unwrap();
+    let hcof = DeltaSetIndex { outer: record.delta_set_outer_index(), inner: record.delta_set_inner_index() };
+    assert_eq!(store.compute_delta(hcof, &[F2Dot14::from_f32(0.5)]).unwrap().to_f64().round(), 75.0);
+    let dflt = skrifa::raw::types::Tag::new(b"DFLT");
+    let pair = |bytes: &[u8], order: &[String]| {
+        let e = order.iter().position(|g| g == "e").unwrap() as u16;
+        PairEvaluator::new(bytes).unwrap().value(dflt, e, e)
+    };
+    assert_eq!(pair(&v.compiled.bytes, &v.compiled.glyph_order), 300);
+
+    let black = crate::compile(&f, &Target::Master("black".into()), Flavour::TrueType, &Options::default()).unwrap();
+    let font = FontRef::new(&black.bytes).unwrap();
+    assert_eq!(font.os2().unwrap().sx_height(), Some(500));
+    assert_eq!(font.hhea().unwrap().caret_offset(), 250);
+    assert_eq!(pair(&black.bytes, &black.glyph_order), 500);
+}
+
 /// Variable values in the feature code's table blocks (H.fea.1): `MVAR`, the `GDEF` carets and
 /// the `BASE` coordinates vary with the masters; a static master or instance gets the values at
 /// its location.
