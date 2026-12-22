@@ -2202,6 +2202,10 @@ Replaces contours of TrueType glyphs with component references. With a reference
 glyphcraft-cli outlines componentize FONT.ttf [--reference UFO | --detect] [-o OUT]
 ```
 
+Of a GOADB, given or found, only the two name columns are read. A line without two names, and one that gives a
+source or final name again, is left out with a warning, as ttfcomponentizer does; the other commands that take a
+GOADB refuse such a file.
+
 Engine command: `outlines.componentize`.
 
 | Reference tool | Reference option | Ours | Note |
