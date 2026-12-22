@@ -14,13 +14,21 @@
 //!   updating it: the version string equal to `Version M.mmm` (a trailing `;GlyphCraft x.y` stamp
 //!   is not part of the comparison), the PostScript name equal to the family and style joined,
 //!   and the unique ID equal to version, vendor and PostScript name.
-//! - Names 1, 2, 16 and 17 stay as the reader gives them (family and style). A record in a Windows
-//!   language with no OpenType tag is not read and the warning says how many languages; a
-//!   Macintosh record in another language and a record on any other platform are not read.
-//! - `OS/2`, `head`, `hhea` and `post` values become the parameters the export reads, the vendor
-//!   ID the `vendorID` property and the `head` created time the font's date. A value equal to what
-//!   the export computes from the opened ascender, descender, units per em and code points is left
-//!   unset; a table that does not read (a truncated `OS/2`) gives no values.
+//! - The English names 1, 2, 16 and 17 stay as the reader gives them (family and style); the
+//!   other languages' become Name Table Entry parameters (2 and 17 only in a static font, whose
+//!   instances would all take them). The WWS names (21, 22) and the variations PostScript name
+//!   prefix (25) are properties. English names 1, 2 and 4 that the export would write differently,
+//!   and names below 256 that no property holds, are named in a warning; from 256 on, names
+//!   belong to the tables that refer to them.
+//! - A record in a Windows language with no OpenType tag is not read and the warning says how many
+//!   languages; a Macintosh record in another language and a record on any other platform are not
+//!   read. Macintosh English records turn Export Mac Name Table Entries on.
+//! - `OS/2`, `head`, `hhea`, `vhea` and `post` values become the parameters the export reads, the
+//!   vendor ID the `vendorID` property and the `head` created time the font's date. A value equal
+//!   to what the export computes from the opened metrics, units per em and code points is left
+//!   unset; a table that does not read (a truncated `OS/2`) gives no values. Style flags
+//!   (`fsSelection`) other than the ones the style name and italic angle give are named in a
+//!   warning.
 //! - Limits: at most [`MAX_NAME_RECORDS`] records of the table are looked at and a value is cut at
 //!   [`MAX_NAME_TEXT`] characters (the compiler's own write limits, so a font this reader opens
 //!   writes back whole); both cuts are reported in the warnings.
@@ -28,8 +36,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use glyphcraft_model::plist::{Array, Number, Value};
-use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, FontInfo, LANGUAGES, Localized, Params, Property, PropertyValue, ranges};
+use glyphcraft_model::plist::{Array, Number, Str, Value};
+use glyphcraft_model::{DEFAULT_LANGUAGE, Extra, FontInfo, LANGUAGES, Localized, Param, Params, Property, PropertyValue, ranges};
 use skrifa::MetadataProvider;
 use skrifa::raw::tables::name::{Name, NameRecord};
 use skrifa::raw::{FontRef, TableProvider};
@@ -71,7 +79,19 @@ const PROPERTIES: &[(&str, u16, Kind)] = &[
     ("licenseURL", 14, Kind::Url),
     ("compatibleFullNames", 18, Kind::Localized),
     ("sampleTexts", 19, Kind::Localized),
+    ("WWSFamilyName", 21, Kind::Url),
+    ("WWSSubfamilyName", 22, Kind::Url),
+    ("variationsPostScriptNamePrefix", 25, Kind::Single),
 ];
+
+/// The names the export makes from the family and style.
+const FAMILY_NAMES: [u16; 4] = [1, 2, 16, 17];
+/// The parameter that states one name record: `id platform encoding language; text`.
+const NAME_TABLE_ENTRY: &str = "Name Table Entry";
+/// The parameter that writes Macintosh records beside the Windows ones.
+const MAC_NAMES: &str = "Export Mac Name Table Entries";
+/// The first name ID that belongs to the table that refers to it.
+const FIRST_FONT_NAME_ID: u16 = 256;
 
 /// The strings of one name id: the English one (with the rank of the record it came from) and the
 /// others by language tag, in table order.
@@ -105,6 +125,22 @@ fn decode(name: &Name, record: &NameRecord, cut: &mut usize) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// The strings of name `id` in Windows languages other than English, the first of each language.
+pub(crate) fn other_languages(font: &FontRef, id: u16) -> Vec<Localized> {
+    let Ok(name) = font.name() else { return Vec::new() };
+    let mut out: Vec<Localized> = Vec::new();
+    for record in name.name_record().iter().take(MAX_NAME_RECORDS) {
+        if record.name_id().to_u16() != id || record.platform_id() != 3 || record.language_id() == 0x409 {
+            continue;
+        }
+        let Some(tag) = tag_of(record.language_id()).filter(|tag| !out.iter().any(|l| l.language == *tag)) else { continue };
+        if let Some(value) = decode(&name, record, &mut 0) {
+            out.push(Localized { language: tag.into(), value, extra: Extra::new() });
+        }
+    }
+    out
+}
+
 /// The PostScript name the compiler makes from a family and a style.
 pub(crate) fn default_postscript_name(family: &str, style: &str) -> String {
     let mut ps = family.replace(' ', "");
@@ -131,37 +167,134 @@ pub(crate) fn vendor_text(font: &FontRef) -> String {
 }
 
 /// What the reader already took from the font, which the values left unset at their defaults are
-/// compared with: the names the document got, its version, the ascender and descender it uses
-/// (the typographic ones, else the line metrics) and its units per em.
+/// compared with: the names the document got, its version and its metrics.
 pub(crate) struct Basics<'a> {
     pub family: &'a str,
     pub style: &'a str,
     pub major: u16,
     pub minor: u16,
+    pub measures: Basis,
+}
+
+/// The metrics of a master the export's defaults are worked out from: the typographic ascender
+/// and descender (else the line metrics) and `post`'s italic angle among them.
+#[derive(Clone, Copy)]
+pub(crate) struct Basis {
+    pub units_per_em: f64,
     pub ascender: f64,
     pub descender: f64,
-    pub units_per_em: u16,
+    pub x_height: f64,
+    pub italic_angle: f64,
+}
+
+/// A metric of `OS/2`, `hhea`, `vhea` or `post`: the parameter it becomes, the `MVAR` tag that varies
+/// it and its value.
+pub(crate) struct Measure {
+    pub param: &'static str,
+    pub mvar: Option<&'static [u8; 4]>,
+    pub value: i64,
+}
+
+/// The metrics `font` states, each after the ones its default follows from.
+pub(crate) fn measures(font: &FontRef) -> Vec<Measure> {
+    let mut out = Vec::new();
+    let mut add = |param: &'static str, mvar: Option<&'static [u8; 4]>, value: i64| out.push(Measure { param, mvar, value });
+    if let Ok(post) = font.post() {
+        add("underlinePosition", Some(b"undo"), i64::from(post.underline_position().to_i16()));
+        add("underlineThickness", Some(b"unds"), i64::from(post.underline_thickness().to_i16()));
+    }
+    if let Ok(os2) = font.os2() {
+        add("typoLineGap", Some(b"hlgp"), i64::from(os2.s_typo_line_gap()));
+        add("winAscent", Some(b"hcla"), i64::from(os2.us_win_ascent()));
+        add("winDescent", Some(b"hcld"), i64::from(os2.us_win_descent()));
+        add("subscriptXSize", Some(b"sbxs"), i64::from(os2.y_subscript_x_size()));
+        add("subscriptYSize", Some(b"sbys"), i64::from(os2.y_subscript_y_size()));
+        add("subscriptYOffset", Some(b"sbyo"), i64::from(os2.y_subscript_y_offset()));
+        add("subscriptXOffset", Some(b"sbxo"), i64::from(os2.y_subscript_x_offset()));
+        add("superscriptXSize", Some(b"spxs"), i64::from(os2.y_superscript_x_size()));
+        add("superscriptYSize", Some(b"spys"), i64::from(os2.y_superscript_y_size()));
+        add("superscriptYOffset", Some(b"spyo"), i64::from(os2.y_superscript_y_offset()));
+        add("superscriptXOffset", Some(b"spxo"), i64::from(os2.y_superscript_x_offset()));
+        add("strikeoutSize", Some(b"strs"), i64::from(os2.y_strikeout_size()));
+        add("strikeoutPosition", Some(b"stro"), i64::from(os2.y_strikeout_position()));
+    }
+    if let Ok(hhea) = font.hhea() {
+        add("hheaAscender", None, i64::from(hhea.ascender().to_i16()));
+        add("hheaDescender", None, i64::from(hhea.descender().to_i16()));
+        add("hheaLineGap", None, i64::from(hhea.line_gap().to_i16()));
+        add("openTypeHheaCaretSlopeRise", Some(b"hcrs"), i64::from(hhea.caret_slope_rise()));
+        add("openTypeHheaCaretSlopeRun", Some(b"hcrn"), i64::from(hhea.caret_slope_run()));
+        add("openTypeHheaCaretOffset", Some(b"hcof"), i64::from(hhea.caret_offset()));
+    }
+    if let Ok(vhea) = font.vhea() {
+        add("openTypeVheaCaretSlopeRise", Some(b"vcrs"), i64::from(vhea.caret_slope_rise()));
+        add("openTypeVheaCaretSlopeRun", Some(b"vcrn"), i64::from(vhea.caret_slope_run()));
+        add("openTypeVheaCaretOffset", Some(b"vcof"), i64::from(vhea.caret_offset()));
+    }
+    out
+}
+
+/// What the export writes for `param` when it is not stated, before rounding
+/// (`glyphcraft_compile::info`): from `basis` and the values of the parameters before it.
+pub(crate) fn export_default(param: &str, basis: &Basis, earlier: &BTreeMap<&'static str, i64>) -> f64 {
+    let Basis { units_per_em: upm, ascender, descender, x_height, italic_angle } = *basis;
+    let of = |name: &str, or: f64| earlier.get(name).map_or(or, |v| *v as f64);
+    // The offset a slant of the font's angle gives.
+    let slanted = |offset: f64| if italic_angle.abs() >= f64::EPSILON { offset * (-italic_angle).to_radians().tan() } else { 0.0 };
+    let gap = (upm * 1.2 + descender - ascender).max(0.0);
+    match param {
+        "underlinePosition" => -100.0,
+        "underlineThickness" => 50.0,
+        "typoLineGap" => gap,
+        "winAscent" | "hheaAscender" => ascender + of("typoLineGap", gap),
+        "winDescent" => descender.abs(),
+        "hheaDescender" => descender,
+        "openTypeHheaCaretSlopeRise" => upm,
+        "openTypeHheaCaretSlopeRun" => slanted(upm),
+        "subscriptXSize" => upm * 0.65,
+        "subscriptYSize" => upm * 0.6,
+        "subscriptYOffset" => upm * 0.075,
+        "subscriptXOffset" => slanted(-of("subscriptYOffset", upm * 0.075)),
+        "superscriptXSize" => of("subscriptXSize", upm * 0.65),
+        "superscriptYSize" => of("subscriptYSize", upm * 0.6),
+        "superscriptYOffset" => upm * 0.35,
+        "superscriptXOffset" => slanted(of("superscriptYOffset", upm * 0.35)),
+        "strikeoutSize" => of("underlineThickness", 50.0),
+        "strikeoutPosition" if x_height != 0.0 => x_height * 0.6,
+        "strikeoutPosition" => upm * 0.22,
+        "openTypeVheaCaretSlopeRun" => 1.0,
+        _ => 0.0,
+    }
 }
 
 /// The font information of `font`: the properties of its `name` table, and the parameters, date
 /// and vendor the `OS/2`, `head`, `hhea` and `post` tables give.
 pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<String>) -> Arc<FontInfo> {
     let Basics { family, style, major, minor, .. } = *basics;
+    let variable = font.fvar().is_ok();
     let mut info = FontInfo::default();
-    read_tables(font, basics, &mut info);
+    read_tables(font, &basics.measures, &mut info);
+    check_style_flags(font, basics, warnings);
     let Ok(name) = font.name() else { return Arc::new(info) };
     let records = name.name_record();
     if records.len() > MAX_NAME_RECORDS {
         warnings.push(format!("the name table has {} records; only the first {MAX_NAME_RECORDS} were read", records.len()));
     }
-    let wanted: BTreeSet<u16> = PROPERTIES.iter().map(|(_, id, _)| *id).collect();
+    let known: BTreeSet<u16> = PROPERTIES.iter().map(|(_, id, _)| *id).chain(FAMILY_NAMES).chain([4]).collect();
     let mut by_id: BTreeMap<u16, Strings> = BTreeMap::new();
     let (mut cut, mut untagged) = (0usize, BTreeSet::new());
+    // Names the export leaves out or writes differently.
+    let mut lost: BTreeSet<u16> = BTreeSet::new();
+    let mut mac = false;
     for record in records.iter().take(MAX_NAME_RECORDS) {
         let id = record.name_id().to_u16();
-        if !wanted.contains(&id) {
+        if !known.contains(&id) {
+            if id < FIRST_FONT_NAME_ID {
+                lost.insert(id);
+            }
             continue;
         }
+        mac |= record.platform_id() == 1 && record.language_id() == 0;
         // The default value comes from Windows English first, then Macintosh English, then the
         // Unicode platform.
         let (rank, tag) = match (record.platform_id(), record.language_id()) {
@@ -197,6 +330,30 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
     }
 
     let english = |id: u16| by_id.get(&id).and_then(|s| s.default.as_ref()).map(|(_, t)| t.as_str());
+    let made = [(1, legacy_family(family, style)), (2, ribbi_name(style_bits(basics)).to_string()), (4, full_name(family, style))];
+    lost.extend(made.iter().filter(|(id, text)| english(*id).is_some_and(|t| t.trim() != text)).map(|(id, _)| *id));
+    for id in FAMILY_NAMES.into_iter().chain([4]) {
+        let others: &[(&'static str, String)] = by_id.get(&id).map_or(&[], |s| s.others.as_slice());
+        // An instance has another style, so its style and full name would be wrong.
+        if variable && matches!(id, 2 | 4 | 17) {
+            if !others.is_empty() {
+                lost.insert(id);
+            }
+            continue;
+        }
+        for (tag, text) in others {
+            let Some((_, language)) = LANGUAGES.iter().find(|(t, _)| t == tag) else { continue };
+            let encoding = if text.chars().all(|c| u32::from(c) < 0xFFFF) { 1 } else { 10 };
+            info.params.0.push(Param::new(NAME_TABLE_ENTRY, Value::String(Str::new(format!("{id} 3 {encoding} 0x{language:x}; {text}")))));
+        }
+    }
+    if mac {
+        info.params.set(MAC_NAMES, int(1));
+    }
+    if !lost.is_empty() {
+        let ids: Vec<String> = lost.iter().map(u16::to_string).collect();
+        warnings.push(format!("names an export leaves out or writes from the family and style instead: name IDs {}", ids.join(", ")));
+    }
     // The stamp the compiler adds to a version string it made up is not part of the value.
     let version = english(5).map(|v| v.split(STAMP).next().unwrap_or(v).to_string());
     let default_version = format!("Version {major}.{minor:0>3}");
@@ -220,7 +377,7 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
                 Some((_, u)) if *u != default_unique => PropertyValue::Single(u.clone()),
                 _ => continue,
             },
-            (_, Kind::Url) if strings.others.is_empty() => match &strings.default {
+            (_, k) if *k == Kind::Single || (*k == Kind::Url && strings.others.is_empty()) => match &strings.default {
                 Some((_, v)) => PropertyValue::Single(v.clone()),
                 None => continue,
             },
@@ -241,6 +398,78 @@ pub(crate) fn read(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<Strin
         info.properties.0.push(Property { key: (*key).into(), value, extra: Extra::new() });
     }
     Arc::new(info)
+}
+
+const REGULAR: u16 = 1 << 6;
+const BOLD: u16 = 1 << 5;
+const ITALIC: u16 = 1;
+
+/// The style bits of `fsSelection` the export sets for the opened master.
+fn style_bits(basics: &Basics<'_>) -> u16 {
+    let mut bits = match basics.style.to_ascii_lowercase().as_str() {
+        "italic" => ITALIC,
+        "bold" => BOLD,
+        "bold italic" => BOLD | ITALIC,
+        _ => 0,
+    };
+    if basics.measures.italic_angle != 0.0 {
+        bits |= ITALIC;
+    }
+    if bits == 0 { REGULAR } else { bits }
+}
+
+fn ribbi_name(bits: u16) -> &'static str {
+    match (bits & BOLD != 0, bits & ITALIC != 0) {
+        (true, true) => "Bold Italic",
+        (true, false) => "Bold",
+        (false, true) => "Italic",
+        (false, false) => "Regular",
+    }
+}
+
+/// Name ID 4 as the export makes it.
+fn full_name(family: &str, style: &str) -> String {
+    std::iter::once(family).chain(style.split_ascii_whitespace()).collect::<Vec<_>>().join(" ")
+}
+
+/// Name ID 1 as the export makes it: the family with the style's words before the last Regular,
+/// Bold and Italic ones.
+fn legacy_family(family: &str, style: &str) -> String {
+    let mut words: Vec<&str> = std::iter::once(family).chain(style.split_ascii_whitespace()).collect();
+    while words.last().is_some_and(|w| matches!(*w, "Regular" | "Bold" | "Italic")) {
+        words.pop();
+    }
+    words.join(" ")
+}
+
+/// Names the style flags of `OS/2` that the export will set differently.
+fn check_style_flags(font: &FontRef, basics: &Basics<'_>, warnings: &mut Vec<String>) {
+    // USE_TYPO_METRICS (7) and WWS (8) are parameters.
+    const KEPT: u16 = (1 << 7) | (1 << 8);
+    const NAMES: [(u16, &str); 8] = [
+        (ITALIC, "italic"),
+        (1 << 1, "underscore"),
+        (1 << 2, "negative"),
+        (1 << 3, "outlined"),
+        (1 << 4, "strikeout"),
+        (BOLD, "bold"),
+        (REGULAR, "regular"),
+        (1 << 9, "oblique"),
+    ];
+    let Ok(os2) = font.os2() else { return };
+    let (has, makes) = (os2.fs_selection().bits() & !KEPT, style_bits(basics));
+    if has == makes {
+        return;
+    }
+    let words = |bits: u16| {
+        let list: Vec<&str> = NAMES.iter().filter(|(b, _)| bits & b != 0).map(|(_, w)| *w).collect();
+        if list.is_empty() { "none".to_string() } else { list.join(", ") }
+    };
+    warnings.push(format!(
+        "the style flags of the OS/2 table ({}) differ from the ones an export sets from the style name and italic angle ({})",
+        words(has),
+        words(makes)
+    ));
 }
 
 fn int(v: i64) -> Value {
@@ -291,24 +520,23 @@ fn head_date(seconds: i64) -> Option<String> {
     Some(format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} +0000", t / 3_600, t % 3_600 / 60, t % 60))
 }
 
-/// The values of `OS/2`, `head`, `hhea` and `post` that the export would not give by itself, under
-/// the parameter names `glyphcraft_compile::info` reads. A value equal to the export's default is
-/// left unset, so a later edit of the metrics keeps moving it.
-fn read_tables(font: &FontRef, basics: &Basics<'_>, info: &mut FontInfo) {
-    let upm = f64::from(basics.units_per_em);
-    let (ascender, descender) = (basics.ascender, basics.descender);
+/// The values of `OS/2`, `head`, `hhea`, `vhea` and `post` that the export would not give by itself,
+/// under the parameter names `glyphcraft_compile::info` reads. A value equal to the export's default
+/// is left unset, so a later edit of the metrics keeps moving it.
+fn read_tables(font: &FontRef, basis: &Basis, info: &mut FontInfo) {
     let params = &mut info.params;
-
-    // The line gap the export derives from the em, and so the defaults that follow it.
-    let default_gap = (upm * 1.2 + descender - ascender).max(0.0);
-    let mut typo_gap = round(default_gap);
+    let mut earlier: BTreeMap<&'static str, i64> = BTreeMap::new();
+    for m in measures(font) {
+        set_int(params, m.param, m.value, round(export_default(m.param, basis, &earlier)));
+        earlier.insert(m.param, m.value);
+    }
     if let Ok(os2) = font.os2() {
-        typo_gap = i64::from(os2.s_typo_line_gap());
-        set_int(params, "typoLineGap", typo_gap, round(default_gap));
-        set_int(params, "winAscent", i64::from(os2.us_win_ascent()), round(ascender + typo_gap as f64));
-        set_int(params, "winDescent", i64::from(os2.us_win_descent()), round(descender.abs()));
         set_int(params, "weightClass", i64::from(os2.us_weight_class()), 400);
         set_int(params, "widthClass", i64::from(os2.us_width_class()), 5);
+        let [class, subclass] = os2.s_family_class().to_be_bytes();
+        if (class, subclass) != (0, 0) {
+            params.set("openTypeOS2FamilyClass", bit_list([u32::from(class), u32::from(subclass)]));
+        }
         let fs_type = u32::from(os2.fs_type());
         if fs_type != 1 << 3 {
             params.set("fsType", bit_list(set_bits(&[fs_type])));
@@ -340,17 +568,8 @@ fn read_tables(font: &FontRef, basics: &Basics<'_>, info: &mut FontInfo) {
             }
         }
     }
-    if let Ok(hhea) = font.hhea() {
-        set_int(params, "hheaAscender", i64::from(hhea.ascender().to_i16()), round(ascender + typo_gap as f64));
-        set_int(params, "hheaDescender", i64::from(hhea.descender().to_i16()), round(descender));
-        set_int(params, "hheaLineGap", i64::from(hhea.line_gap().to_i16()), 0);
-    }
-    if let Ok(post) = font.post() {
-        set_int(params, "underlinePosition", i64::from(post.underline_position().to_i16()), -100);
-        set_int(params, "underlineThickness", i64::from(post.underline_thickness().to_i16()), 50);
-        if post.is_fixed_pitch() != 0 {
-            params.set("isFixedPitch", int(1));
-        }
+    if font.post().is_ok_and(|post| post.is_fixed_pitch() != 0) {
+        params.set("isFixedPitch", int(1));
     }
     if let Ok(head) = font.head() {
         set_int(params, "openTypeHeadLowestRecPPEM", i64::from(head.lowest_rec_ppem()), 6);
