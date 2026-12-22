@@ -57,6 +57,9 @@ pub struct Assembly {
     pub map: SourceMap,
     /// Rules the lowering left out because they can never apply, placed in their entries.
     pub warnings: Vec<EntryDiagnostic>,
+    /// The condition sets of the variable font's `condition` statements
+    /// ([`glyphcraft_fea::CompileRequest::overlaid`]).
+    pub conditions: Vec<Vec<(glyphcraft_fea::Tag, f64, f64)>>,
 }
 
 impl Assembly {
@@ -208,7 +211,7 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
         files.insert(&path, &text).map_err(unusable)?;
         map.add(path, entry, offsets);
     }
-    Ok(Assembly { files, map, warnings })
+    Ok(Assembly { files, map, warnings, conditions: syntax.conditions() })
 }
 
 /// An entry's text after the passes, the map back to its stored code, and its warnings, each
