@@ -2294,8 +2294,10 @@ const MAX_NESTING_NODES: usize = 8;
 
 /// `paths` and the paths Remove Overlap has to merge with them for the glyph to keep its drawing:
 /// those inside one of them that run the other way, and so on inwards. Without the counter
-/// between them, a stroke inside a counter would melt into the contour around it. Every closed
-/// path when finding them takes too long: the union of all of them keeps the drawing too.
+/// between them, a stroke inside a counter would melt into the contour around it. A path that
+/// crosses itself can run both ways, so the direction around the inner path counts, not that of
+/// the whole outer one. Every closed path when finding them takes too long: the union of all of
+/// them keeps the drawing too.
 fn with_nested(layer: &Layer, paths: Vec<usize>) -> Vec<usize> {
     use glyphcraft_geom::{BezPath, Point, Rect, Shape as _};
     struct Contour {
@@ -2323,15 +2325,14 @@ fn with_nested(layer: &Layer, paths: Vec<usize>) -> Vec<usize> {
         for (i, c) in contours.iter().enumerate() {
             work = work.saturating_add(1);
             let boxed = o.bounds.x0 <= c.bounds.x0 && o.bounds.y0 <= c.bounds.y0 && o.bounds.x1 >= c.bounds.x1 && o.bounds.y1 >= c.bounds.y1;
-            if c.taken || !boxed || o.area * c.area >= 0.0 {
+            if c.taken || !boxed {
                 continue;
             }
             work = work.saturating_add(o.path.elements().len().saturating_mul(c.nodes.len()));
             if work > MAX_NESTING_WORK {
                 break;
             }
-            // Nodes on the outer path count as neither.
-            if c.nodes.iter().filter(|n| o.path.winding(**n) != 0).count() * 2 > c.nodes.len() {
+            if c.nodes.iter().filter(|n| f64::from(o.path.winding(**n)) * c.area < 0.0).count() * 2 > c.nodes.len() {
                 found.push(i);
             }
         }
