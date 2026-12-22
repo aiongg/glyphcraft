@@ -139,7 +139,7 @@ fn split_subtable(pair: &Element) -> Result<Option<(Element, Element)>> {
     let coverage = pair.children.iter().rev().find(|c| c.name == "Coverage");
     let covering = |pick: &dyn Fn(usize, &Element) -> bool| -> Vec<Element> {
         let Some(coverage) = coverage else { return Vec::new() };
-        let glyphs = coverage.children.iter().enumerate().filter(|(i, g)| pick(*i, *g)).map(|(_, g)| g.clone()).collect();
+        let glyphs = coverage.children.iter().enumerate().filter(|(i, g)| pick(*i, g)).map(|(_, g)| g.clone()).collect();
         vec![Element { name: coverage.name.clone(), attributes: coverage.attributes.clone(), children: glyphs, text: String::new() }]
     };
     let Some((first_items, second_items)) = items.split_at_checked(keep) else { return Ok(None) };

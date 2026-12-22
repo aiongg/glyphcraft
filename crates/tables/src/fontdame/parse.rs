@@ -678,7 +678,7 @@ impl Reader<'_> {
                 let start = self.cur.peek().map_or(0, |l| l.no);
                 let (mut marks, mut bases) = (Vec::new(), Vec::new());
                 let mut mark_names: HashSet<String> = HashSet::new();
-                let mut base_keys: HashSet<(String, u16, Option<(u16, u16)>)> = HashSet::new();
+                let mut base_keys = HashSet::new();
                 let base_word = if kind == Kind::MarkLigature { "ligature" } else { "base" };
                 while let Some(line) = self.cur.next_in_block() {
                     let typ = line.first();

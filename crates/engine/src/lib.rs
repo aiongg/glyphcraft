@@ -1012,7 +1012,7 @@ impl Session {
 
     /// [`Session::events`] narrowed by `query`: the kinds and document it names, at most its `limit` entries.
     pub fn events_filtered(&mut self, query: &events::ListQuery) -> events::EventPage {
-        self.events.observe(&self.docs);
+        self.observe_events();
         self.events.after_filtered(query)
     }
 

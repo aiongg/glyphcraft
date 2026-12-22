@@ -380,10 +380,13 @@ fn check_name_edits(options: &FreezeOptions) -> Result<()> {
     Ok(())
 }
 
-/// Code point → (glyph, whether a format 0 subtable gave it) from the Unicode subtables (the
+/// Code point → (glyph, whether a format 0 subtable gave it).
+type UnicodeMap = BTreeMap<u32, (u16, bool)>;
+
+/// The mappings of the Unicode subtables (the
 /// first subtable that maps a code point wins; variation sequences are left out), and whether
 /// any subtable, Unicode or not, is format 0.
-fn unicode_mappings(font: &SfntFont) -> Result<(BTreeMap<u32, (u16, bool)>, bool)> {
+fn unicode_mappings(font: &SfntFont) -> Result<(UnicodeMap, bool)> {
     let mut out = BTreeMap::new();
     let Some(bytes) = font.get(*b"cmap") else { return Ok((out, false)) };
     let cmap = Cmap::read(FontData::new(bytes)).map_err(|e| TablesError::invalid(format!("the 'cmap' table cannot be read: {e}")))?;
