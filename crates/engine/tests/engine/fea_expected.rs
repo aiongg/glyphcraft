@@ -101,12 +101,14 @@ fn provider() -> GeneratedLookups {
         flags: LookupFlags::default(),
         filter_set: None,
         rules: GeneratedRules::Pair { glyph_pairs: vec![pair], class_pairs: Vec::new() },
+        joined: false,
     };
     let mark = GeneratedLookup {
         class: "derp".into(),
         flags: LookupFlags(LookupFlags::IGNORE_MARKS),
         filter_set: None,
         rules: GeneratedRules::MarkToBase { marks: vec![(glyph(116), anchor(101, 102))], bases: vec![(glyph(36), anchor(11, 13))] },
+        joined: false,
     };
     // None of the files that use it declares a language system.
     let key = |feature: &[u8; 4]| FeatureKey {

@@ -428,7 +428,7 @@ fn the_compare_query_reads_masters_by_name_and_pages_the_rows() {
     let mut bold = other.masters[0].clone();
     bold.id = "bold".into();
     bold.name = "Bold".into();
-    other.masters.push(bold);
+    std::sync::Arc::make_mut(&mut other.masters).push(bold);
     {
         let mut a = other.glyph_mut("A").unwrap();
         let mut layer = Layer::new("bold", 700.0);
