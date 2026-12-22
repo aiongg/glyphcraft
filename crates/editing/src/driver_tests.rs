@@ -251,6 +251,19 @@ fn the_instructors_direction_is_the_sessions_until_given_here() {
 }
 
 #[test]
+fn the_reference_point_is_one_value_with_the_sessions() {
+    let (mut s, mut tools) = session();
+    let read = |tools: &mut ToolSession, s: &mut Session, params: Value| call(tools, s, "edit.selection", params)["options"]["reference"].clone();
+    run(&mut s, "transform.setOrigin", json!({"point": [5, 6]}));
+    assert_eq!(read(&mut tools, &mut s, json!({})), json!([5.0, 6.0]));
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"reference": [10, 20]}})), json!([10.0, 20.0]));
+    let settings = |s: &mut Session| s.query("transform.getSettings", &json!({})).unwrap()["origin"]["point"].clone();
+    assert_eq!(settings(&mut s), json!([10.0, 20.0]));
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"reference": null}})), Value::Null);
+    assert_eq!(settings(&mut s), Value::Null);
+}
+
+#[test]
 fn options_are_checked_whole_and_read_back() {
     let (mut s, mut tools) = session();
     let reply =

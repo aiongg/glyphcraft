@@ -37,13 +37,6 @@ const COMMANDS: &[UiCommand] = &[
         params: "{} → {showing, mode, cellSize, master, sort, columns, hidden, sidebarEntries, search, selected: [names], visible: [names in display order], counts: {selected, visible, total}, error}; visible and the counts are empty while Font View does not show",
     },
     UiCommand {
-        id: "transform.getSettings",
-        label: "Get Transformation Settings",
-        menu: &[],
-        shortcut: None,
-        params: "{} the Transformations panel's settings → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
-    },
-    UiCommand {
         id: "tool.list",
         label: "List Tools",
         menu: &[],
@@ -65,7 +58,7 @@ pub fn find(id: &str) -> Option<Getter> {
 }
 
 /// A getter fired from a key or the command palette shows nothing: its reply is for agents.
-fn run(_: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(_: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     find(&command.id).map(|_| ()).ok_or_else(|| format!("no getter `{}`", command.id))
 }
 

@@ -318,13 +318,14 @@ id = "fitCurve.setRange"
 label = "Set Fit Curve Range"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{min?: percent, max?: percent}"
 area = "drawing"
 milestone = "M3"
 summary = "Sets the two percentage fields that define what the first and the last of the eight buttons apply. A per-font custom parameter can supply these two values instead."
 ref = "Palette › Fit Curve"
 status = "handbook"
+notes = "The command and its state are the engine's; the window keeps its own copy."
 
 [[command]]
 id = "fitCurve.balanceHandles"
@@ -690,14 +691,14 @@ id = "transform.setOrigin"
 label = "Set Transformation Origin"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{mode?: 'box'|'reference'|'metrics'|'layer', boxPoint?: 'topLeft'|'top'|'topRight'|'left'|'center'|'right'|'bottomLeft'|'bottom'|'bottomRight', metric?: 'baseline'|'halfXHeight'|'xHeight'|'halfCapHeight'|'capHeight', point?: [x, y] | null}"
 area = "drawing"
 milestone = "M3"
 summary = "Chooses the fixed point for Palette transformations: a point of the selection bounding box, the reference point set with the Scale or Rotate tool, a vertical metric of the master, or (for CJK glyphs) the centre of the layer. Alignment ignores this setting, except through Path > Align Selection."
 ref = "Palette › Transformations › Transformation Origin"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07: the Transformations section shows the 3×3 box picker, a reference-point crosshair and a metrics-origin picker. Choosing an origin is not shown. Built in M3.5: `point` without `mode` places the reference point and keeps the mode (what a click with the Rotate or Scale tool sends); `boxPoint` and `metric` are kept for their modes; mode `reference` needs a placed point. `point: null` takes the reference point away; choosing a box point in the Palette sends it, and so does pressing Reference Point while it is on."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07: the Transformations section shows the 3×3 box picker, a reference-point crosshair and a metrics-origin picker. Choosing an origin is not shown. Built in M3.5: `point` without `mode` places the reference point and keeps the mode (what a click with the Rotate or Scale tool sends); `boxPoint` and `metric` are kept for their modes; mode `reference` needs a placed point. `point: null` takes the reference point away; choosing a box point in the Palette sends it, and so does pressing Reference Point while it is on. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The metrics-point origin sits at half the advance width for every operation, not only mirroring (Palette question 5).",
 ]
@@ -761,14 +762,14 @@ id = "transform.setScaleLock"
 label = "Lock Scale Proportions"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{locked?: bool}"
 area = "drawing"
 milestone = "M3"
 summary = "Toggles the lock between the two scale fields. Locked, the top (horizontal) field drives both axes; unlocked, the horizontal and vertical factors are independent."
 ref = "Palette › Transformations › Scaling"
 status = "handbook"
-notes = "Built in M3.5 as a shell command; the lock starts closed."
+notes = "Built in M3.5 as a shell command; the lock starts closed. The command and its state are the engine's; the window keeps its own copy."
 
 [[command]]
 id = "transform.rotateClockwise"
@@ -994,14 +995,14 @@ id = "transform.getSettings"
 label = "Get Transformation Settings"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{}"
 area = "drawing"
 milestone = "M3"
 summary = "Query returning the Transformations section's state: origin mode and point, scale percentages and lock, rotate angle and slant angle."
 ref = "Palette › Transformations"
 status = "inferred"
-notes = "Built in M3.5: {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}."
+notes = "Built in M3.5: {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The starting values are ours: the box centre, 110 % with the lock closed, 90° and 10°.",
 ]
@@ -1012,14 +1013,14 @@ id = "transform.setSettings"
 label = "Set Transformation Values"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{scaleX?: percent, scaleY?: percent, rotate?: degrees, slant?: degrees}"
 area = "drawing"
 milestone = "M3"
 summary = "Sets the values of the Transformations fields: horizontal and vertical scale, rotation angle and slant angle. The buttons beside each field apply them."
 ref = "Palette › Transformations"
 status = "inferred"
-notes = "The result is the settings, as transform.getSettings returns them. The values live in the same state as transform.setOrigin and transform.setScaleLock."
+notes = "The result is the settings, as transform.getSettings returns them. The values live in the same state as transform.setOrigin and transform.setScaleLock. The command and its state are the engine's; the window keeps its own copy."
 guesses = [
   "The defaults, scale 110 % with the lock closed, rotation 90° and slant 10°, are ours; the tutorial video named in palette.transformations shows the second scale field greyed, which suggests a closed lock.",
   "The limits are ours: a scale is non-zero and within ±1000000 %, a rotation within ±3600°, a slant strictly between -90° and 90°.",

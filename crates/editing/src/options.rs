@@ -40,6 +40,8 @@ pub struct Options {
     pub master_compatibility: bool,
     /// Arrow keys slide the one selected node along its outline (`path.slideNode`; off at the start).
     pub slide: bool,
+    /// A caller placed or removed [`Options::reference`] since the last sync: it goes to the session.
+    pub(crate) placed_reference: bool,
     /// The switches a caller set.
     own: Own,
 }
@@ -69,6 +71,9 @@ impl Options {
                 Direction::Vertical => TtDirection::Vertical,
                 Direction::Horizontal => TtDirection::Horizontal,
             };
+        }
+        if !self.placed_reference {
+            self.reference = session.palette.transform.point.map(|[x, y]| Point::new(x, y));
         }
         if !self.own.hoi_axis {
             self.hoi_axis.clone_from(&session.hoi_axis);
@@ -144,6 +149,7 @@ impl Options {
             Some(Value::Bool(on)) => next.slide = *on,
             Some(_) => return Err("`options.slide` must be true or false".into()),
         }
+        next.placed_reference |= object.contains_key("reference");
         match object.get("reference") {
             None => {}
             Some(Value::Null) => next.reference = None,

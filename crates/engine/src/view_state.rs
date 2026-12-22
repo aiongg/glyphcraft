@@ -8,7 +8,9 @@
 //!
 //! The same holds for the state some tools read ([`ToolState`]): the TrueType Instructor's direction, pixel size, point
 //! numbers, previews, rendering intent and selected instructions, and the Higher-Order Interpolation axis. Its commands
-//! are `cmd/hint_view.rs`; a change is reported under `instructor` or `hoiAxis` in a `view` event.
+//! are `cmd/hint_view.rs`; a change is reported under `instructor` or `hoiAxis` in a `view` event. [`ToolState`] also
+//! holds the settings of the Info box, Transformations and Fit Curve sections ([`PaletteSettings`], set by
+//! `cmd/palette_settings.rs` and `fitCurve.setRange`), reported under `infoBox` and `transformations`.
 
 use std::collections::BTreeSet;
 
@@ -282,6 +284,11 @@ pub const TOOL_STATE_COMMANDS: &[&str] = &[
     "hint.tt.setPixelSize",
     "hint.tt.setRenderingIntent",
     "hoi.selectAxis",
+    "infoBox.setReferencePoint",
+    "infoBox.setSizeLock",
+    "transform.setOrigin",
+    "transform.setScaleLock",
+    "transform.setSettings",
 ];
 
 /// Whether the command `id` changes view state alone: a switch or the state of a tool.
@@ -331,12 +338,108 @@ impl Default for Instructor {
     }
 }
 
-/// The state of a session that tools read, beside the switches.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Which fixed point the Transformations buttons use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OriginMode {
+    /// One of the nine points of the selection's box.
+    #[default]
+    Box,
+    /// The point placed with the Rotate or Scale tool.
+    Reference,
+    /// A metric height of the master, at half the advance width.
+    Metrics,
+    /// The centre of the layer.
+    Layer,
+}
+
+impl OriginMode {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            OriginMode::Box => "box",
+            OriginMode::Reference => "reference",
+            OriginMode::Metrics => "metrics",
+            OriginMode::Layer => "layer",
+        }
+    }
+}
+
+/// The Transformations section's settings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransformSettings {
+    pub mode: OriginMode,
+    /// The box point of the box mode, by its parameter name.
+    pub box_point: String,
+    /// The metric of the metrics mode, by its parameter name.
+    pub metric: String,
+    /// The reference point, in font units; none until one is placed. The Rotate and Scale tools turn about it.
+    pub point: Option<[f64; 2]>,
+    /// The horizontal and vertical scale fields, in percent.
+    pub scale: [f64; 2],
+    /// Locked: the horizontal field drives both axes.
+    pub scale_locked: bool,
+    pub rotate_angle: f64,
+    pub slant_angle: f64,
+}
+
+impl Default for TransformSettings {
+    fn default() -> Self {
+        TransformSettings {
+            mode: OriginMode::Box,
+            box_point: "center".into(),
+            metric: "baseline".into(),
+            point: None,
+            scale: [110.0, 110.0],
+            scale_locked: true,
+            rotate_angle: 90.0,
+            slant_angle: 10.0,
+        }
+    }
+}
+
+impl TransformSettings {
+    /// The settings as `transform.getSettings` gives them.
+    pub fn to_json(&self) -> Value {
+        let [x, y] = self.scale;
+        json!({
+            "origin": {"mode": self.mode.name(), "boxPoint": self.box_point, "metric": self.metric, "point": self.point},
+            "scale": {"x": x, "y": y, "locked": self.scale_locked},
+            "rotateAngle": self.rotate_angle,
+            "slantAngle": self.slant_angle,
+        })
+    }
+}
+
+/// The settings of the Info box and of the Transformations and Fit Curve sections.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PaletteSettings {
+    /// The point of the selection's box the Info box reports and edits.
+    pub reference_point: String,
+    /// Editing the Info box width or height scales both.
+    pub size_locked: bool,
+    pub transform: TransformSettings,
+    /// The Fit Curve range set in a document whose font has no parameter for it.
+    pub fit_curve_range: Option<(u64, [f64; 2])>,
+}
+
+impl Default for PaletteSettings {
+    fn default() -> Self {
+        PaletteSettings { reference_point: "bottomLeft".into(), size_locked: false, transform: TransformSettings::default(), fit_curve_range: None }
+    }
+}
+
+impl PaletteSettings {
+    pub(crate) fn info_box_json(&self) -> Value {
+        json!({"referencePoint": self.reference_point, "sizeLocked": self.size_locked})
+    }
+}
+
+/// The state of a session that tools and palette sections read, beside the switches.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ToolState {
     pub instructor: Instructor,
     /// The axis tag the Higher-Order Interpolation tool works along; none, or a tag the font has no axis of: the first.
     pub hoi_axis: Option<String>,
+    pub palette: PaletteSettings,
 }
 
 /// The name commands use for a hinting direction.
