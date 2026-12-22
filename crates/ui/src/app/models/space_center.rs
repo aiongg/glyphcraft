@@ -263,7 +263,7 @@ fn lines(font: &Font, master: &str, resolved: &Resolved, layout: &Layout, beam_y
                     let beam = match (&p.glyph, beam_y) {
                         (Some(name), Some(y)) => *measured.entry(name.clone()).or_insert_with(|| {
                             let layer = drawn_layer(font, master, resolved, name)?;
-                            glyphcraft_spacing::sidebearings_at_height(font, layer, y).ok().flatten()
+                            glyphcraft_spacing::glyph_sidebearings_at_height(font, font.glyph(name)?, layer, y).ok().flatten()
                         }),
                         _ => None,
                     };

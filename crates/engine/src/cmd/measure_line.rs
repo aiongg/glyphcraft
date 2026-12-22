@@ -1,5 +1,5 @@
 //! The numbers of the text-mode measurement line: `measure.sidebearingsAtHeight` measures each
-//! glyph's sidebearings on one horizontal line (`glyphcraft_spacing::sidebearings_at_height`), so
+//! glyph's sidebearings on one horizontal line (`glyphcraft_spacing::glyph_sidebearings_at_height`), so
 //! the shell's line and this query print the same values.
 
 use glyphcraft_model::MAX_COORDINATE;
@@ -37,11 +37,11 @@ fn sidebearings_at_height(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let mut out = Vec::with_capacity(glyphs.len());
     for name in &glyphs {
-        let Some(layer) = font.glyph(name).and_then(|g| g.layer(&master.id)) else {
+        let Some((g, layer)) = font.glyph(name).and_then(|g| Some((g, g.layer(&master.id)?))) else {
             out.push(json!({"glyph": name, "layer": null, "width": null, "left": null, "right": null}));
             continue;
         };
-        let sides = glyphcraft_spacing::sidebearings_at_height(font, layer, y).map_err(|e| p.bad(format!("`{name}`: {e}")))?;
+        let sides = glyphcraft_spacing::glyph_sidebearings_at_height(font, g, layer, y).map_err(|e| p.bad(format!("`{name}`: {e}")))?;
         let (left, right) = match sides {
             Some((l, r)) if l.is_finite() && r.is_finite() => (json!(l), json!(r)),
             _ => (Value::Null, Value::Null),

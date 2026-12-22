@@ -401,8 +401,9 @@ impl MasterSpacing {
     fn control_sides(&self, font: &Font, m: &Master, group: usize, name: &str, step: f64) -> std::result::Result<Vec<ControlSide>, String> {
         let mut sides = Vec::new();
         let Some(band) = self.bands.get(group) else { return Ok(sides) };
-        let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == m.id)) else { return Ok(sides) };
-        let Ok(outline) = spacing::measure::measured_outline(font, l) else { return Ok(sides) };
+        let Some(g) = font.glyph(name) else { return Ok(sides) };
+        let Some(l) = g.layers.iter().find(|l| l.id == m.id) else { return Ok(sides) };
+        let Ok(outline) = spacing::measure::glyph_measured_outline(font, g, l) else { return Ok(sides) };
         let (left, right) = profile::profiles(&outline, *band, step).map_err(|e| format!("master `{}`: {e}", m.name))?;
         let bounds = glyphcraft_geom::Shape::bounding_box(&outline);
         for p in [left, right] {
@@ -544,7 +545,7 @@ fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpaci
     if keep_left && keep_right {
         return Err("both sidebearings have metrics keys".into());
     }
-    let outline = spacing::measure::measured_outline(font, l).map_err(|e| e.to_string())?;
+    let outline = spacing::measure::glyph_measured_outline(font, g, l).map_err(|e| e.to_string())?;
     if outline.elements().is_empty() {
         return Err("the layer is empty".into());
     }
@@ -571,7 +572,9 @@ fn plan_layer(font: &Font, g: &Glyph, l: &Layer, capital: bool, ms: &MasterSpaci
         Method::Tight | Method::Custom => {
             let v = if opts.method == Method::Tight { 0.0 } else { opts.percent / 100.0 * f64::from(font.units_per_em) };
             let current = match opts.beam {
-                Some(y) => spacing::sidebearings_at_height(font, l, y).map_err(|e| e.to_string())?.ok_or("the outline does not reach the beam")?,
+                Some(y) => {
+                    spacing::glyph_sidebearings_at_height(font, g, l, y).map_err(|e| e.to_string())?.ok_or("the outline does not reach the beam")?
+                }
                 None => (b.x0, l.width - b.x1),
             };
             (current, (v, v))
@@ -751,7 +754,7 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
             }
             let mut moved = false;
             for id in &scope.layers {
-                let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else {
+                let Some((g, l)) = font.glyph(name).and_then(|g| Some((g, g.layers.iter().find(|l| l.id == *id)?))) else {
                     if scope.single {
                         return Err(p.bad(format!("glyph `{name}` has no layer `{id}`")));
                     }
@@ -762,8 +765,8 @@ fn center_in_width(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
                     continue;
                 }
-                let lsb = spacing::metric(font, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
-                let rsb = spacing::metric(font, l, Field::Right).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let lsb = spacing::glyph_metric(font, g, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let rsb = spacing::glyph_metric(font, g, l, Field::Right).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 let (Some(lsb), Some(rsb)) = (lsb, rsb) else {
                     skip(&mut skipped, Some(name), Some(id), "the layer is empty");
                     continue;
@@ -902,7 +905,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         let mut list = Vec::new();
         for w in &what {
             let value = match w.field() {
-                Some(field) => spacing::metric(font, l, field)
+                Some(field) => spacing::glyph_metric(font, source, l, field)
                     .map_err(|e| p.bad(format!("glyph `{from}`: {e}")))?
                     .ok_or_else(|| p.bad(format!("glyph `{from}` draws nothing on layer `{id}`, so it has no sidebearings")))?,
                 None => vertical_advance(font, l),
@@ -933,7 +936,7 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
             }
             let mut touched = false;
             for (id, list) in &copied {
-                let Some(l) = font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)) else {
+                let Some((g, l)) = font.glyph(name).and_then(|g| Some((g, g.layers.iter().find(|l| l.id == *id)?))) else {
                     skip(&mut skipped, Some(name), Some(id), "the glyph has no such layer");
                     continue;
                 };
@@ -941,14 +944,17 @@ fn copy_metrics(s: &mut Session, v: &Value) -> Result<Value> {
                     skip(&mut skipped, Some(name), Some(id), "automatic alignment sets its metrics");
                     continue;
                 }
-                if sides && spacing::metric(font, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.is_none() {
+                if sides && spacing::glyph_metric(font, g, l, Field::Left).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.is_none() {
                     skip(&mut skipped, Some(name), Some(id), "the layer is empty");
                     continue;
                 }
                 for (w, value) in list {
                     // Each step measures the layer as the previous one left it.
                     let current = match w.field() {
-                        Some(field) => font.glyph(name).and_then(|g| g.layers.iter().find(|l| l.id == *id)).map(|l| spacing::metric(font, l, field)),
+                        Some(field) => font
+                            .glyph(name)
+                            .and_then(|g| Some((g, g.layers.iter().find(|l| l.id == *id)?)))
+                            .map(|(g, l)| spacing::glyph_metric(font, g, l, field)),
                         None => None,
                     };
                     let current = match current {

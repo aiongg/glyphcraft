@@ -335,7 +335,7 @@ struct Outline {
 impl Outline {
     fn of(font: &Font, g: &Glyph, master: &str) -> std::result::Result<Outline, String> {
         let l = g.layers.iter().find(|l| l.id == master).ok_or("the glyph has no layer for this master")?;
-        let path = spacing::measure::measured_outline(font, l).map_err(|e| e.to_string())?;
+        let path = spacing::measure::glyph_measured_outline(font, g, l).map_err(|e| e.to_string())?;
         if path.elements().is_empty() {
             return Err("the layer is empty".into());
         }
