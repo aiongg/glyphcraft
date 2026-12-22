@@ -307,6 +307,38 @@ fn variable_paints_turned_gradients_and_colour_glyph_paints_read_and_write_back(
 }
 
 #[test]
+fn a_layer_glyph_that_feature_code_names_stays_in_the_font() {
+    let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+    let m = font.masters[0].id.clone();
+    let p = |index: u16| fill(Color::Palette { index, alpha: 1.0 });
+    let shapes = vec![rect(100.0, 0.0, 300.0, 700.0, p(0)), rect(300.0, 0.0, 500.0, 700.0, p(1))];
+    font.glyph_mut("A").unwrap().layers.push(full_color(&m, "L1", shapes));
+    let files = crate::ufo::write(&font).unwrap();
+    for (code, kept) in [
+        ("feature ss01 {\n    sub A by A.color0;\n} ss01;\n", [true, false]),
+        ("@parts = [A.color0 - A.color1];\n", [true, true]),
+        ("feature ss01 {\n    sub A by B;\n} ss01;\n", [false, false]),
+    ] {
+        let mut files = files.clone();
+        files.insert("features.fea".into(), code.as_bytes().to_vec());
+        let font = crate::ufo::read(&files).unwrap();
+        assert_eq!(["A.color0", "A.color1"].map(|n| font.glyph(n).is_some()), kept, "{code}");
+    }
+}
+
+#[test]
+fn feature_code_names_glyphs_and_ranges() {
+    let mut named = Named::default();
+    named.add("sub a.sc' lookup x b-dash; [f.color0-f.color9] [g.color00 - g.color12] # h.color1");
+    for name in ["a.sc", "b-dash", "f.color0", "f.color5", "f.color9", "g.color07", "h.color1"] {
+        assert!(named.has(name), "{name}");
+    }
+    for name in ["a", "f.color100", "h.color2.alt", "color0"] {
+        assert!(!named.has(name), "{name}");
+    }
+}
+
+#[test]
 fn folding_many_layer_glyphs_looks_at_each_glyph_a_bounded_number_of_times() {
     const BASES: usize = 1000;
     let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();

@@ -1,0 +1,137 @@
+use glyphcraft_model::{Anchor, Component, Dimension, Path, ShapeAttrs};
+
+use super::*;
+use crate::colorkeys::COLOR_LAYERS;
+
+fn palette_layer(master: &str, index: u16, shape: Shape, listed: bool) -> Layer {
+    let mut l = Layer::new(master, 600.0);
+    l.info.attrs.color_palette = Some(PaletteEntry::Index(index));
+    l.shapes = vec![shape];
+    if listed {
+        l.extra.insert(Family::Ufo, MARK, Value::Bool(true));
+    }
+    l
+}
+
+fn full_layer(master: &str, shape: Shape) -> Layer {
+    let mut l = Layer::new(master, 600.0);
+    l.info.name = Some("Color".into());
+    l.info.attrs.full_color = true;
+    l.shapes = vec![shape];
+    l
+}
+
+fn component(glyph: &str) -> Shape {
+    Shape::Component(Component::new(glyph, 0.0, 0.0))
+}
+
+fn rect(attrs: ShapeAttrs) -> Shape {
+    let mut p = Path::rect(0.0, 0.0, 100.0, 100.0);
+    p.info.attrs = attrs;
+    Shape::Path(p)
+}
+
+/// A font whose glyphs have these layers beside their master layers.
+fn font_with(layers: impl Fn(&str) -> Vec<(&'static str, Layer)>) -> Font {
+    let mut font = Font::new("Settled");
+    let master = font.masters[0].id.clone();
+    for (n, (glyph, mut l)) in layers(&master).into_iter().enumerate() {
+        l.id = format!("L{n}");
+        font.glyph_mut(glyph).unwrap().layers.push(l);
+    }
+    font
+}
+
+fn reopened(font: &Font) -> Font {
+    crate::ufo::read(&crate::ufo::write(font).unwrap()).unwrap()
+}
+
+fn other_layers<'a>(font: &'a Font, glyph: &str) -> Vec<&'a Layer> {
+    font.glyph(glyph).unwrap().layers.iter().filter(|l| !l.is_master_layer()).collect()
+}
+
+fn list(font: &Font) -> Option<&Value> {
+    font.masters[0].user_data.get(COLOR_LAYERS)
+}
+
+fn has_loss(font: &Font, part: &str) -> bool {
+    crate::ufo::info_losses(font).iter().any(|l| l.contains(part))
+}
+
+#[test]
+fn drawing_over_one_layer_of_a_colour_list_keeps_every_palette_layer() {
+    // Two layers of one colour, as many lists have them.
+    let font = font_with(|m| {
+        [("B", 0), ("C", 1), ("D", 1)].map(|(name, index)| ("A", palette_layer(m, index, component(name), true))).into_iter().collect()
+    });
+    let mut font = reopened(&font);
+    assert_eq!(other_layers(&font, "A").len(), 3);
+    assert!(list(&font).is_none() && !has_loss(&font, "colour palette layers"), "{:?}", crate::ufo::info_losses(&font));
+    font.glyph_mut("A").unwrap().layers.last_mut().unwrap().shapes = vec![rect(ShapeAttrs::default())];
+    assert!(has_loss(&font, "written as UFO layers, because the list cannot hold every palette layer of their glyph (3)"));
+
+    let back = reopened(&font);
+    let layers = other_layers(&back, "A");
+    let entries: Vec<_> = layers.iter().map(|l| l.info.attrs.color_palette).collect();
+    assert_eq!(entries, [0, 1, 1].map(|i| Some(PaletteEntry::Index(i))));
+    assert!(matches!(layers[0].shapes.as_slice(), [Shape::Component(c)] if c.glyph == "B"));
+    assert!(matches!(layers[2].shapes.as_slice(), [Shape::Path(_)]));
+    assert!(list(&back).is_none());
+}
+
+#[test]
+fn palette_layers_beside_a_full_colour_layer_come_back_from_the_list() {
+    let blue = Color::Palette { index: 0, alpha: 0.5 };
+    let painted = ShapeAttrs { fill_color: Some(blue), ..Default::default() };
+    let font = font_with(|m| vec![("A", palette_layer(m, 1, rect(ShapeAttrs::default()), false)), ("A", full_layer(m, rect(painted.clone())))]);
+    let back = reopened(&font);
+    assert!(list(&back).is_none(), "{:?}", list(&back));
+    let fills: Vec<_> = other_layers(&back, "A")
+        .iter()
+        .map(|l| match l.shapes.as_slice() {
+            [Shape::Path(p)] if l.info.attrs.full_color => p.info.attrs.fill_color,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(fills, [Some(Color::Palette { index: 1, alpha: 1.0 }), Some(blue)]);
+}
+
+#[test]
+fn a_palette_layer_the_list_cannot_hold_leaves_the_full_colour_layers_in_it() {
+    let font = font_with(|m| {
+        let mut anchored = palette_layer(m, 1, component("B"), false);
+        anchored.anchors.push(Anchor::new("top", 10.0, 20.0));
+        vec![("A", anchored), ("A", full_layer(m, component("C")))]
+    });
+    assert!(has_loss(&font, "beside full-colour layers that the colour layer list cannot hold"));
+    let back = reopened(&font);
+    assert!(list(&back).is_none());
+    let layers = other_layers(&back, "A");
+    assert_eq!(layers.iter().filter(|l| l.info.attrs.full_color).count(), 1);
+    let plain = layers.iter().find(|l| l.info.name.as_deref() == Some("color.1")).unwrap();
+    assert_eq!((plain.info.attrs.color_palette, plain.anchors.len()), (None, 1));
+}
+
+#[test]
+fn a_colour_glyph_paint_names_only_glyphs_in_the_list() {
+    // `B`'s colour layer has a stroke, which the list cannot hold; `C` and `D` use each other;
+    // `E` paints `F`, which the list holds.
+    let font = font_with(|m| {
+        let stroke = ShapeAttrs { stroke_width: Some(Dimension::Number(10.0)), ..Default::default() };
+        let filled = ShapeAttrs { fill_color: Some(Color::Palette { index: 0, alpha: 1.0 }), ..Default::default() };
+        vec![
+            ("A", full_layer(m, component("B"))),
+            ("B", full_layer(m, rect(stroke))),
+            ("C", full_layer(m, component("D"))),
+            ("D", full_layer(m, component("C"))),
+            ("E", full_layer(m, component("F"))),
+            ("F", full_layer(m, rect(filled))),
+        ]
+    });
+    assert!(has_loss(&font, "glyphs that use each other (3)"), "{:?}", crate::ufo::info_losses(&font));
+    let back = reopened(&font);
+    assert!(list(&back).is_none(), "every entry can be read back: {:?}", list(&back));
+    let coloured = |g: &str| other_layers(&back, g).iter().filter(|l| l.info.attrs.full_color).count();
+    assert_eq!(["A", "B", "C", "D", "E", "F"].map(coloured), [0, 0, 0, 0, 1, 1]);
+    assert_eq!(["A", "C", "D"].map(|g| other_layers(&back, g).len()), [1, 1, 1], "the layers stay");
+}
