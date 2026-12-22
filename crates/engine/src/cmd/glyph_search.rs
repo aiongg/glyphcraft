@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Search Glyphs",
         [],
         None,
-        "{query: string, mode?: \"name\" | \"unicode\" | \"all\" (default name), limit?: 1..1000 (default 1000)} the glyphs of the font the Find Glyphs pop-up lists: the query is split at spaces and a glyph must match every term. name: the glyph name contains the term, ignoring case; unicode: a code point in hexadecimal contains it (U+ may lead); all: either. A term of one character also finds the glyph encoded with it. Exact matches come first, then the font's glyph order; an empty query finds nothing. The query is at most 256 bytes → {results: [{name, unicodes: [hex]}], count, total}",
+        "{query: string, mode?: \"name\" | \"unicode\" | \"all\" (default name), limit?: 1..1000 (default 1000), prefix?: string (only glyphs whose name starts with it and goes on, e.g. `_corner.`, `_cap.`, `_segment.`, `_brush.`; the terms then match the name only, whatever the mode), startsFirst?: bool (default false; for a query of one term, names that start with the term come before the others) } the glyphs of the font the Find Glyphs pop-up lists: the query is split at spaces and a glyph must match every term. name: the glyph name contains the term, ignoring case; unicode: a code point in hexadecimal contains it (U+ may lead); all: either. A term of one character also finds the glyph encoded with it. Exact matches come first, then the font's glyph order; an empty query finds nothing. The query is at most 256 bytes → {results: [{name, unicodes: [hex]}], count, total}",
         has_doc,
         search
     )]
@@ -113,7 +113,7 @@ fn hex(cp: u32) -> String {
 
 /// The glyphs that match `query` in `mode`, closest first (see [`Term::rank`]), and how many
 /// matched in all; at most `limit` of them.
-fn find<'f>(font: &'f Font, query: &str, mode: Mode, limit: usize) -> (Vec<&'f Glyph>, usize) {
+fn find<'f>(font: &'f Font, query: &str, mode: Mode, limit: usize, prefix: Option<&str>, starts_first: bool) -> (Vec<&'f Glyph>, usize) {
     let terms: Vec<Term> = query.split_whitespace().map(Term::new).collect();
     let one = match terms.as_slice() {
         [] => return (Vec::new(), 0),
@@ -121,13 +121,23 @@ fn find<'f>(font: &'f Font, query: &str, mode: Mode, limit: usize) -> (Vec<&'f G
         _ => None,
     };
     let whole = query.trim();
-    let mut ranked: [Vec<&Glyph>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut ranked: [Vec<&Glyph>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
     for g in font.glyphs.iter() {
-        let lower = g.name.to_lowercase();
-        if !terms.iter().all(|t| t.matches(g, &lower, mode)) {
+        if prefix.is_some_and(|p| !g.name.starts_with(p) || g.name.len() <= p.len()) {
             continue;
         }
-        let rank = one.map_or(2, |t| t.rank(g, mode, whole));
+        let lower = g.name.to_lowercase();
+        let hit = if prefix.is_some() { terms.iter().all(|t| lower.contains(&t.lower)) } else { terms.iter().all(|t| t.matches(g, &lower, mode)) };
+        if !hit {
+            continue;
+        }
+        let mut rank = one.map_or(2, |t| t.rank(g, mode, whole));
+        if prefix.is_some() {
+            rank = 2;
+        }
+        if starts_first && rank == 2 && one.is_some_and(|t| !lower.starts_with(&t.lower)) {
+            rank = 3;
+        }
         if let Some(list) = ranked.get_mut(usize::from(rank)) {
             list.push(g);
         }
@@ -153,8 +163,14 @@ fn search(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let max = i64::try_from(MAX_SEARCH_RESULTS).unwrap_or(i64::MAX);
     let limit = p.opt_int("limit", 1, max)?.and_then(|n| usize::try_from(n).ok()).unwrap_or(MAX_SEARCH_RESULTS);
+    let prefix = p.opt_str("prefix")?.filter(|x| !x.is_empty());
+    let starts_first = match p.get("startsFirst") {
+        None => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(p.bad("`startsFirst` must be true or false")),
+    };
     let font = s.font()?;
-    let (found, total) = find(font, query, mode, limit);
+    let (found, total) = find(font, query, mode, limit, prefix, starts_first);
     let results: Vec<Value> =
         found.iter().map(|g| json!({ "name": g.name, "unicodes": g.unicodes.iter().map(|u| hex(*u)).collect::<Vec<_>>() })).collect();
     Ok(json!({ "count": results.len(), "total": total, "results": results }))

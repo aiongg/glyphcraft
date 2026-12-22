@@ -24,7 +24,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Smart Property",
             [],
             None,
-            "{glyph: name, name: string (1 to 255 bytes, no control characters, not taken by another property of the glyph), min?: number (default 0), max?: number (default 100)} add a property to the glyph, making it a smart glyph. `min` must be below `max`; negative numbers are allowed. A range from 0 to 1 is an on/off switch → {glyph, property: {name, min, max, toggle}, index}",
+            "{glyph: name, name?: string (1 to 255 bytes, no control characters, not taken by another property of the glyph; default: the first free of `Property`, `Property 2`, `Property 3`…), min?: number (default 0), max?: number (default 100)} add a property to the glyph, making it a smart glyph. `min` must be below `max`; negative numbers are allowed. A range from 0 to 1 is an on/off switch → {glyph, property: {name, min, max, toggle}, index}",
             has_doc,
             add_property
         )
@@ -57,6 +57,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, layer: id | name, property: name, pole: \"min\" | \"max\" | \"none\"} say whether the layer draws the property's minimum, its maximum, or is unrelated to it. A layer is found by id, else by its name (a master layer's name is its master's); a name that several layers share is refused. One master may have at most 64 layers with poles → {glyph, layer: id, property, pole}",
             has_doc,
             set_layer_pole
+        )
+        .targets(&[TargetKind::Layer]),
+        cmd!(
+            "smartGlyph.togglePole",
+            "Toggle Layer Pole",
+            [],
+            None,
+            "{glyph: name, layer: id | name, property: name, top: bool} what a click on a layer's Minimum (`top` false) or Maximum (`top` true) checkbox does: sets that end when the layer does not hold it, clears the pole when it already holds it; otherwise as smartGlyph.setLayerPole → {glyph, layer: id, property, pole: \"min\" | \"max\" | \"none\"}",
+            has_doc,
+            toggle_pole
         )
         .targets(&[TargetKind::Layer]),
         cmd!(
@@ -146,6 +156,20 @@ fn layer_name(font: &Font, l: &Layer) -> Option<String> {
     }
 }
 
+/// The name a new property gets: the first of `Property`, `Property 2`, `Property 3`… that no property of `g` has.
+pub fn new_property_name(g: &Glyph) -> String {
+    const BASE: &str = "Property";
+    let taken = |name: &str| g.info.parts.iter().any(|p| p.name == name);
+    if !taken(BASE) {
+        return BASE.to_string();
+    }
+    // A glyph has at most MAX_PART_PROPERTIES properties, so one of these is free.
+    (2..=MAX_PART_PROPERTIES.saturating_add(2))
+        .map(|n| format!("{BASE} {n}"))
+        .find(|n| !taken(n))
+        .unwrap_or_else(|| format!("{BASE} {}", g.info.parts.len().saturating_add(2)))
+}
+
 fn pole_str(top: bool) -> &'static str {
     if top { "max" } else { "min" }
 }
@@ -155,7 +179,10 @@ fn pole_str(top: bool) -> &'static str {
 fn add_property(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("smartGlyph.addProperty", p)?;
     let glyph = p.str("glyph")?.to_string();
-    let name = property_name(&p, "name")?.ok_or_else(|| p.bad("`name` is required"))?.to_string();
+    let name = match property_name(&p, "name")? {
+        Some(name) => name.to_string(),
+        None => s.font()?.glyph(&glyph).map(new_property_name).ok_or_else(|| no_glyph(&p, &glyph))?,
+    };
     let min = p.opt_f64("min")?.unwrap_or(DEFAULT_MIN);
     let max = p.opt_f64("max")?.unwrap_or(DEFAULT_MAX);
     check_range(min, max).map_err(|e| p.bad(e))?;
@@ -395,6 +422,28 @@ fn set_layer_pole(s: &mut Session, p: &Value) -> Result<Value> {
         Ok(layer.id.clone())
     })?;
     Ok(json!({"glyph": glyph, "layer": id, "property": property, "pole": pole.map_or("none", pole_str)}))
+}
+
+fn toggle_pole(s: &mut Session, p: &Value) -> Result<Value> {
+    let q = Params::new("smartGlyph.togglePole", p)?;
+    let glyph = q.str("glyph")?.to_string();
+    let key = q.str("layer")?.to_string();
+    let property = q.str("property")?.to_string();
+    let top = match q.get("top") {
+        Some(Value::Bool(b)) => *b,
+        _ => return Err(q.bad("`top` must be true or false")),
+    };
+    let current = {
+        let font = s.font()?;
+        let g = font.glyph(&glyph).ok_or_else(|| no_glyph(&q, &glyph))?;
+        if !g.info.parts.iter().any(|x| x.name == property) {
+            return Err(no_property(&q, g, &property));
+        }
+        let i = find_layer(&q, font, g, &key)?;
+        g.layers.get(i).and_then(|l| l.info.attrs.smart_poles.iter().find(|x| x.property == property)).map(|x| x.top)
+    };
+    let pole = if current == Some(top) { "none" } else { pole_str(top) };
+    set_layer_pole(s, &json!({"glyph": glyph, "layer": key, "property": property, "pole": pole}))
 }
 
 fn list_properties(s: &mut Session, p: &Value) -> Result<Value> {
