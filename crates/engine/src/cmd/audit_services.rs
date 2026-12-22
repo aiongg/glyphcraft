@@ -770,7 +770,7 @@ fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &Outl
         let bytes = glyphcraft_tables::write(&repaired.result.font, &glyphcraft_tables::WriteOptions::default())?;
         file_io::write_output(&output, &bytes, request)?;
     }
-    let result = json!({"output": write.then(|| &output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
+    let result = json!({"output": write.then_some(&output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
     Ok((result, (write && !dry && !dry_process).then_some(output)))
 }
 

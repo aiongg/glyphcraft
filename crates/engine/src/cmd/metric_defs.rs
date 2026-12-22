@@ -720,7 +720,10 @@ impl HintLists {
                 // Instructions that cannot be read are left alone.
                 let Ok(read) = tt_instructions(layer) else { continue };
                 let mut list: Vec<TtInstruction> = read.into_iter().map(|(_, t)| t).collect();
-                let changed = list.iter_mut().fold(false, |any, t| repoint(&mut t.kind) || any);
+                let mut changed = false;
+                for t in &mut list {
+                    changed |= repoint(&mut t.kind);
+                }
                 if changed {
                     changes.push((l, list));
                 }

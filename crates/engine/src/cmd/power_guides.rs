@@ -896,8 +896,9 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     let mut done: Vec<String> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
     let mut moved_nodes = 0usize;
-    // Metric lines and zones that hold nodes of these glyphs: (glyph, height, nodes).
-    let mut lines_held: Vec<(String, f64, Vec<(usize, usize)>)> = Vec::new();
+    // A metric line or zone that holds nodes of these glyphs: glyph, height, nodes.
+    type HeldLine = (String, f64, Vec<(usize, usize)>);
+    let mut lines_held: Vec<HeldLine> = Vec::new();
     if let Ok(m) = font.master(&master) {
         for (name, ..) in &layers {
             lines_held.extend(line_anchors(font, m, name).into_iter().map(|(_, y, nodes)| (name.clone(), y, nodes)));
