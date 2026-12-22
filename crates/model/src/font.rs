@@ -749,6 +749,17 @@ impl<'de> Deserialize<'de> for GlyphTable {
 }
 
 impl Font {
+    /// The name of `master`, one of the font's: a master whose name a `.glyphs` source leaves out
+    /// is `Regular`, or `Italic` with an italic angle (glyphsLib's `GSFontMaster.name`). A UFO
+    /// without a style name has none.
+    pub fn master_name<'a>(&self, master: &'a Master) -> &'a str {
+        if !master.name.is_empty() || crate::is_ufo_family(self.source.format) {
+            return &master.name;
+        }
+        let angle = self.metrics.iter().position(|d| d.is_plain(metric::ITALIC_ANGLE)).and_then(|i| master.metric_values.get(i));
+        if angle.is_some_and(|v| v.pos != 0.0) { "Italic" } else { "Regular" }
+    }
+
     /// A new family with one Regular master and the starting glyph set: `.notdef`, `space` and
     /// the basic Latin letters (empty, encoded, ready to draw).
     pub fn new(family_name: impl Into<String>) -> Self {

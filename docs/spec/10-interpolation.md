@@ -662,6 +662,12 @@ the check in the reference app that would settle it.
    coordinate (glyphsLib `get_user_loc`, the model's `axes::instance_user_value`), which feeds
    the map only when the masters set no mapping of their own. Built as the oracles do; M9.4
    confirms it on fontc's `AxisLocation*` and `InstanceMapping*` test sources.
+   A map from instances that does not reach every master is drawn out along its end segments, or
+   left out when that gives no usable value (a weight outside 1 to 1000, a width of 0 or less, one
+   point, a flat segment); a map from instances or Axis Locations stops at the outermost masters.
+   Only Axis Mappings reaches beyond them. An instance the map leaves out keeps its own weight and
+   width class (glyphsLib 6.17.2 `builder/axes.py`, fontc after 1.0.0; fontmake with glyphsLib
+   6.15.0 and fontc 1.0.0 do not do this yet).
 5. `File › Generate Instances`: one new document per instance, or one document with all
    instances as masters; whether special layers, kerning and features are carried along.
    **Guess:** one document per instance (the Several Fonts section says a file per instance), with
