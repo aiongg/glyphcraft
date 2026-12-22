@@ -778,7 +778,7 @@ fn node_string(n: &Node) -> String {
     s
 }
 
-fn read_path(v: Value) -> Option<Shape> {
+pub(crate) fn read_path(v: Value) -> Option<Shape> {
     let Value::Dict(mut d) = v else { return None };
     let closed = crate::as_bool01(&take(&mut d, "closed")?, "closed").ok()?;
     let mut nodes = as_items(take(&mut d, "nodes")?, "nodes").ok()?.iter().map(read_node).collect::<Option<Vec<_>>>()?;
