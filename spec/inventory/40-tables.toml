@@ -715,6 +715,19 @@ guesses = [
 ]
 
 [[behavior]]
+id = "compile.instancePublicFontInfo"
+area = "compile"
+milestone = "M9"
+summary = "public.fontInfo of a designspace's lib and of an instance's lib holds fontinfo.plist keys laid over a static instance: the designspace's over the interpolated values and under the instance's names, the instance's over everything, the OS/2 classes of its location included. Unknown keys are warned about and left out."
+ref = "designspaceLib common lib keys; ufo2ft instantiator (MIT)"
+status = "docs"
+guesses = [
+  "Values of a wrong type, and master design values (blue values, stem snaps, guidelines), are left out with a warning; ufo2ft sets whatever it is given.",
+  "The designspace's styleName and style-map names never replace an instance's: an instance here always has a style name of its own.",
+  "openTypeOS2Selection does not turn off Use Typo Metrics or Has WWS Names when the sources turn them on.",
+]
+
+[[behavior]]
 id = "compile.instanceLayoutInterpolation"
 area = "compile"
 milestone = "M9"
