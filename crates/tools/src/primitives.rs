@@ -148,10 +148,16 @@ impl Tool for PrimitiveTool {
                 let Some(press) = &self.press else { return Output::default() };
                 let mut out = Output::handled();
                 if press.dragging {
-                    if let Some(a) = self.preview(cx, ev.pos, ev.mods) {
-                        out.push(a);
+                    let to = Self::snapped(cx, ev.pos, ev.mods, press.shape);
+                    if shape_params(press.start, to, ev.mods).is_none() {
+                        // Back on a line with the press: no box, so the last one shown is not kept either.
+                        out.push(Action::Cancel);
+                    } else {
+                        if let Some(a) = self.preview(cx, ev.pos, ev.mods) {
+                            out.push(a);
+                        }
+                        out.push(Action::Commit);
                     }
-                    out.push(Action::Commit);
                 } else {
                     let shape = if self.ellipse { "ellipse" } else { "rectangle" };
                     let p = params(&press.base, json!({"x": press.start.x, "y": press.start.y, "shape": shape}));

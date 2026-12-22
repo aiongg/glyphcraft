@@ -567,8 +567,8 @@ impl HintDrag {
     }
 
     /// The `Shift` drag's command for the pointer at `pos`: every hint of the group moved by the
-    /// distance from the press, rounded to whole units. Back at distance 0 the hint's own values
-    /// are set again, since a move by 0 is refused and the previous preview would stay.
+    /// distance from the press, rounded to whole units. Back at distance 0 the pressed hint's
+    /// values at the press are set again, since a move by 0 is refused and the previous preview would stay.
     fn update_group(&mut self, cx: &Context<'_>, pos: Point) -> Option<Invocation> {
         self.over = None;
         let by = (if self.horizontal { pos.y - self.down.y } else { pos.x - self.down.x }).round();
@@ -577,9 +577,10 @@ impl HintDrag {
         }
         self.last_sent = Some(Sent::Value(by));
         if by == 0.0 {
-            let h = cx.scene.ps_hints.get(*self.group.first()?)?;
+            // Where the pressed hint was: the scene already shows it moved.
+            let h = cx.scene.ps_hints.get(self.index)?;
             let mut params = hint_target(cx.scene, h.index);
-            params.insert("origin".into(), json!(h.origin?));
+            params.insert("origin".into(), json!(self.origin));
             if let Some(size) = h.size.filter(|_| !h.kind.is_ghost()) {
                 params.insert("size".into(), json!(size));
             }
@@ -814,10 +815,13 @@ mod tests {
         let at = shell.marker(2, End::Origin);
         shell.pointer(&mut tool, Down, at, SHIFT);
         shell.pointer(&mut tool, Drag, Point::new(at.x, at.y - 20.0), SHIFT);
+        // The scene shows what the preview did.
+        shell.marks.hints[2].origin = Some(320.0);
         shell.pointer(&mut tool, Drag, at, SHIFT);
         let runs = shell.runs();
-        // The preview at 0 sets the first hint's own values again; a move by 0 would be refused.
+        // The preview at 0 sets the pressed hint's own values again; a move by 0 would be refused.
         assert_eq!(runs.last().map(|r| r.0.as_str()), Some("hint.ps.setHintValues"), "{runs:?}");
+        assert_eq!(runs.last().map(|r| (r.1["hint"].clone(), r.1["origin"].as_f64())), Some((json!(2), Some(300.0))));
         shell.pointer(&mut tool, Up, at, SHIFT);
         assert!(shell.actions.iter().any(|a| matches!(a, Action::Cancel)), "no undo step");
         assert!(!shell.actions.iter().any(|a| matches!(a, Action::Commit)));

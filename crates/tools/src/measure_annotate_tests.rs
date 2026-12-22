@@ -347,3 +347,20 @@ fn off_the_mac_ctrl_alt_holds_nothing_and_ctrl_alt_shift_holds_the_measurement_t
     shell.run(|cx| tools.modifiers(cx, NONE));
     assert_eq!(tools.active_id(), "measurement");
 }
+
+#[test]
+fn an_annotation_drag_ends_at_the_release_and_a_lost_release_cancels_it() {
+    let mut shell = Shell::new(layer());
+    let mut tool = AnnotateTool::new("annotationSelect").unwrap();
+    shell.pointer(&mut tool, Down, 301.0, 301.0, NONE);
+    shell.pointer(&mut tool, Drag, 331.0, 321.0, NONE);
+    let out = shell.pointer(&mut tool, Up, 351.0, 331.0, NONE);
+    let preview = shell.last_preview().unwrap();
+    assert_eq!((preview.params["dx"].as_f64(), preview.params["dy"].as_f64()), (Some(50.0), Some(30.0)), "the release is past the last drag event");
+    assert_eq!(out.actions.last(), Some(&Action::Commit));
+
+    shell.pointer(&mut tool, Down, 301.0, 301.0, NONE);
+    shell.pointer(&mut tool, Drag, 331.0, 321.0, NONE);
+    let out = shell.pointer(&mut tool, Down, 500.0, 500.0, NONE);
+    assert_eq!(out.actions.first(), Some(&Action::Cancel));
+}
