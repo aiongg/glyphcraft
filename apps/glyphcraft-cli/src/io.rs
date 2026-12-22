@@ -999,7 +999,7 @@ pub fn face_number(input: &str, face: &str) -> Result<u32, Failure> {
     }
     let listed = Session::new()
         .execute("collection.list", &json!({ "file": input }))
-        .map_err(|e| usage(format!("--face {face}: the fonts of {input} cannot be listed, give a number: {e}")))?;
+        .map_err(|e| Failure::Input(format!("--face {face}: the fonts of {input} cannot be listed: {e}")))?;
     let members = listed.get("members").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let named = members.iter().find(|m| m.get("postscriptName").and_then(Value::as_str) == Some(face));
     if let Some(n) = named.and_then(|m| m.get("index")).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()) {
