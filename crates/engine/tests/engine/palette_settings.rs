@@ -76,4 +76,10 @@ fn the_fit_curve_range_is_written_to_the_font_only_when_it_has_the_parameter() {
     assert_eq!(options(&mut s)["fitCurveRange"], json!([40.0, 70.0]));
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(options(&mut s)["fitCurveRange"], json!([40.0, 60.0]));
+
+    // Both fields changed one after the other, the first past the second's old value.
+    run(&mut s, "fitCurve.setRange", json!({"min": 80}));
+    assert_eq!(options(&mut s)["fitCurveRange"], json!([80.0, 60.0]));
+    run(&mut s, "fitCurve.setRange", json!({"max": 90}));
+    assert_eq!(options(&mut s)["fitCurveRange"], json!([80.0, 90.0]));
 }

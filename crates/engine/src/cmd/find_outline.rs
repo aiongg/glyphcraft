@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use glyphcraft_geom::{Affine, round_point};
 use glyphcraft_hinting::Renumbered;
 use glyphcraft_model::{Font, Glyph, Layer, LayerSide, MAX_COORDINATE, MAX_OUTLINE_ELEMENTS, Node, NodeKind, Path, Shape};
-use glyphcraft_pathops::matcher::{MAX_MATCHES, MAX_PATTERN_NODES, MatchOptions, MatchedRun, match_outline_within};
+use glyphcraft_pathops::matcher::{MAX_MATCHES, MAX_PATTERN_NODES, MatchOptions, MatchedRun, match_outline_where, match_outline_within};
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
@@ -436,15 +436,21 @@ fn search(prep: &Prepared, outline: &Outline, opts: &MatchOptions, max: usize, w
     let inner: Vec<PNode> = full.nodes.iter().skip(1).take(inner_len).copied().collect();
     let inner = [Contour::new(false, inner)];
     let mut taken: HashSet<(usize, usize)> = HashSet::new();
-    match_outline_within(&inner, &outline.contours, &opts, work)
+    // The end nodes decide while the matcher runs: inner nodes that fit in the wrong place must not
+    // keep the right ones from being found. With rotation and scale, two inner nodes fit anywhere.
+    let mut grown: HashMap<(usize, usize), MatchedRun> = HashMap::new();
+    let found = match_outline_where(&inner, &outline.contours, &opts, work, &mut |m| {
+        let Some(run) = m.runs.first() else { return false };
+        let Some(ext) = loosen(full, *run, m.transform, opts.tolerance, outline, &mut taken) else { return false };
+        grown.insert((run.contour, run.start), ext);
+        true
+    });
+    found
         .into_iter()
         .filter_map(|m| {
-            let run = *m.runs.first()?;
-            loosen(full, run, m.transform, opts.tolerance, outline, &mut taken).map(|ext| Found {
-                runs: vec![ext],
-                transform: m.transform,
-                error: m.error,
-            })
+            let run = m.runs.first()?;
+            let ext = *grown.get(&(run.contour, run.start))?;
+            Some(Found { runs: vec![ext], transform: m.transform, error: m.error })
         })
         .collect()
 }

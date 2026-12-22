@@ -4,7 +4,8 @@
 //!
 //! A reference font is an untrusted file opened read-only through [`crate::io::open`], with its size
 //! and model limits. It never joins the session, and it is never written. The session keeps the last
-//! [`MAX_KEPT`] fonts read, each for as long as its file's size and modification time stay the same.
+//! [`MAX_KEPT`] fonts read, each for as long as the size and modification time of its files stay the same: a
+//! folder's files, and for a designspace also those of the UFOs it names.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -16,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::layer_display::resolved;
 use super::*;
-use crate::io::Stamp;
+use crate::io::{Stamp, document_stamp};
 use crate::params::Params;
 
 /// Most reference fonts the session keeps read.
@@ -42,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
 /// A reference font as read.
 struct Reference {
     path: PathBuf,
-    /// The file as it was before it was read.
+    /// The files as they were when they were read ([`document_stamp`]).
     stamp: Option<Stamp>,
     font: Font,
     by_code: BTreeMap<u32, String>,
@@ -83,18 +84,19 @@ impl Reference {
 
 /// The font at `path`: the kept one while the file is unchanged, else read again.
 fn read(s: &mut Session, path: &Path) -> Result<Arc<Reference>> {
-    let stamp = crate::io::stamp(path);
     let kept = &mut s.slot_mut::<Kept>().0;
     if let Some(i) = kept.iter().position(|r| r.path == path) {
         let found = kept.remove(i);
-        if stamp.is_some() && stamp == found.stamp {
+        if found.stamp == document_stamp(path, &found.font, found.font.source.format) {
             kept.push(Arc::clone(&found));
             return Ok(found);
         }
     }
+    let before = crate::io::stamp(path);
     let (font, _) = crate::io::open(path, None)?;
-    // A file without a stamp cannot be told apart from a later one, so it is not kept.
-    let keep = stamp.is_some();
+    let stamp = document_stamp(path, &font, font.source.format);
+    // A file that changed while it was read, or has no stamp, cannot be told apart from a later one: not kept.
+    let keep = stamp.is_some() && before == crate::io::stamp(path);
     let read = Arc::new(Reference::new(path, stamp, font));
     if keep {
         let kept = &mut s.slot_mut::<Kept>().0;

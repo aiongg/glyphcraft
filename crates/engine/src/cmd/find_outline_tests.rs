@@ -363,3 +363,19 @@ fn a_replacement_that_would_overfill_a_layer_changes_nothing() {
     assert!(e.contains("more than 500000 nodes"), "{e}");
     assert!(s.font().unwrap().same_as(&before));
 }
+
+/// With loose ends only the inner nodes are matched. Two of them, turned and scaled, fit on every
+/// segment, so the end nodes have to choose the place.
+#[test]
+fn loose_end_points_choose_the_place_of_a_turned_and_scaled_match() {
+    let mut s = Session::with_document();
+    let hook = [(0.0, 0.0), (100.0, 0.0), (100.0, 50.0), (160.0, 90.0)];
+    // Nodes 2 to 5 are the hook turned a quarter and doubled; its inner nodes are 3 and 4.
+    let mut outline = vec![(1500.0, -300.0), (1200.0, -300.0)];
+    outline.extend(hook.map(|(x, y)| (1000.0 - 2.0 * y, 2.0 * x)));
+    outline.push((1500.0, 700.0));
+    add(&mut s, "a", nodes(&outline));
+    let r = run(&mut s, FIND, json!({"pattern": open(&hook), "endpointsLoose": true, "allowRotated": true, "allowScaled": true}));
+    assert_eq!(r["count"], 1, "{r}");
+    assert_eq!(find_match(&r, "a")["paths"], json!([{"shape": 0, "start": 2, "nodes": 4}]), "{r}");
+}

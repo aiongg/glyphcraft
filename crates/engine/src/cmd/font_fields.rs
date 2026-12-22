@@ -1235,9 +1235,12 @@ fn settings_set(s: &mut Session, raw: &Value) -> Result<Value> {
         Some(other) => return Err(p.bad(format!("`fontType` is default or variable, got `{other}`"))),
     };
     s.edit("Set Font Settings", |font| {
+        let from = font.source.glyphs_version.unwrap_or(3);
         if let Some(v) = version
-            && font.source.glyphs_version.unwrap_or(3) != v
+            && from != v
         {
+            // A mask's value reads differently in version 4.
+            glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
             font.source.glyphs_version = Some(v);
         }
         let st = &mut Arc::make_mut(&mut font.info).settings;
