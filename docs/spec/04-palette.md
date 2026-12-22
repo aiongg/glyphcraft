@@ -266,7 +266,8 @@ the command takes every path; in Font View they pass the selected glyphs.
    when the field values exceed the range from the custom parameter.
    **Answered for M3 (our decision, 2026-10-09):** the eight steps spread evenly between the lower
    and upper percentage. A handle's percentage is its length over the distance from its node to the
-   intersection of the two handles; parallel handles use the chord. The range comes from the `Fit
+   intersection of the two handles; parallel handles, and handles that meet more than 3 chords from
+   either node, use the chord. The range comes from the `Fit
    Curve Panel Settings` parameter, else 48 and 74 (the handbook's example).
    Plus and minus move to the next or previous step; balance sets both handles of a segment to
    their mean percentage; values beyond the range are clamped to it.

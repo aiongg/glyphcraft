@@ -2,7 +2,8 @@
 //! of curve segments as percentages.
 //!
 //! A handle's percentage is its length over the distance from its node to the point where the
-//! two handles' lines cross; when they do not cross ahead of both nodes (parallel handles), over
+//! two handles' lines cross; when they do not cross ahead of both nodes (parallel handles), or
+//! cross more than [`MAX_CROSSING_CHORDS`] chords from one of them (nearly parallel ones), over
 //! the chord. A segment counts as named when one of its handles is among the points, when both
 //! its end nodes are, or when it is in `segments`; both handles change together. Only cubic
 //! segments have handles to fit. The eight steps spread evenly between the lower and upper
@@ -26,6 +27,8 @@ pub const DEFAULT_RANGE: (f64, f64) = (48.0, 74.0);
 const RANGE_PARAMETER: &str = "Fit Curve Panel Settings";
 /// How far a percentage may be from a step and still count as on it, for plus and minus.
 const STEP_TOLERANCE: f64 = 0.5;
+/// The farthest from either node, in chords, that the handles' lines may cross for the crossing to count as 100 %.
+const MAX_CROSSING_CHORDS: f64 = 3.0;
 
 pub fn specs() -> Vec<CommandSpec> {
     const TARGETS: &[K] = &[K::Layer, K::Points, K::Segments];
@@ -131,7 +134,9 @@ impl Frame {
         let u2 = unit(h2 - p3).or_else(|| unit(-chord))?;
         let cross = u1.cross(u2);
         let (s, r) = if cross.abs() > 1e-9 { (chord.cross(u2) / cross, -u1.cross(chord) / cross) } else { (-1.0, -1.0) };
-        let (full1, full2) = if s > EPS && r > EPS && s.is_finite() && r.is_finite() { (s, r) } else { (chord.hypot(), chord.hypot()) };
+        let len = chord.hypot();
+        let reach = EPS..=len * MAX_CROSSING_CHORDS;
+        let (full1, full2) = if reach.contains(&s) && reach.contains(&r) { (s, r) } else { (len, len) };
         (full1 > EPS && full2 > EPS).then_some(Frame { p0, p3, u1, u2, full1, full2, h1, h2 })
     }
 

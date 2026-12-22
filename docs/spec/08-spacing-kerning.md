@@ -106,7 +106,7 @@ Documented forms and their meaning (F = the field holding the key: LSB, RSB or w
 | `=name op number` | `=h+8`, `=hyphen/2`, `=c*1.1`, `=ka-deva/1.4` | metric F of the glyph, then the operation (`metricsKey.calculationSyntax`, `metricsKey.operators`, `metricsKey.decimalOperands`) |
 | `=number` | `=64` | the constant (`metricsKey.constant`) |
 | `=|name` | `=|n` | the opposite sidebearing of the glyph: in an RSB field, n's LSB; in an LSB field, n's RSB (`metricsKey.mirrored`) |
-| `=|` | `=|` | the opposite sidebearing of this same glyph; centres the outline (`metricsKey.selfMirrorCentres`) |
+| `=|` | `=|` | the opposite sidebearing of this same glyph; centres the outline (`metricsKey.selfMirrorCentres`). Beside a width key: half the sum of both sidebearings, so the outline is centred in the width the key gives (our guess) |
 | `==…` | `==u`, `==endash+12` | same body, but stored on this layer and valid for this master only (`metricsKey.localPrefix`) |
 | `…@number` | `=H@0`, `=H@150` | the glyph's sidebearing measured on the horizontal line that many units above the baseline, instead of at the bounding box (`metricsKey.baselineOffset`) |
 | `=±number` | `=+18`, `=-12` | on an automatically aligned glyph only: the derived value plus or minus the amount, alignment kept (`metricsKey.autoAlignedOffset`) |

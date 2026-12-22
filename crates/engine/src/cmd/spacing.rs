@@ -202,11 +202,13 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                 Field::Left | Field::Right | Field::Width | Field::VertOrigin => None,
             };
             let shown = spacing::effective_key(glyph, l, field).map(|(scope, _)| scope);
+            let centres = key.is_some_and(|k| spacing::key_centres_in_width(glyph, l, field, k));
             let both = BothGuides::of(font);
             let mut gm = font.glyph_mut(name)?;
             let g: &mut Glyph = &mut gm;
             let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
-            apply(l, field, target - current, vertical, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            let done = if centres { move_in_width(l, field, target - current, both) } else { apply(l, field, target - current, vertical, both) };
+            done.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             match key {
                 // A number replaces the key the field shows, wherever it is stored.
                 None => match shown {
@@ -353,6 +355,19 @@ fn apply(layer: &mut Layer, field: Field, delta: f64, vertical: Option<f64>, bot
             layer.info.vert_width = Some(vw);
             Ok(())
         }
+    }
+}
+
+/// Changes a sidebearing of `layer` by `delta` by moving the outline inside the width, or for the top and bottom ones
+/// inside the vertical width, which stays; the opposite sidebearing changes by as much the other way.
+pub(super) fn move_in_width(layer: &mut Layer, field: Field, delta: f64, both: BothGuides) -> std::result::Result<(), String> {
+    let origin = layer.info.vert_origin.unwrap_or(0.0);
+    match field {
+        Field::Left => shift_layer(layer, delta, both),
+        Field::Right => shift_layer(layer, -delta, both),
+        Field::Top => set_vert_origin(layer, origin - delta),
+        Field::Bottom => set_vert_origin(layer, origin + delta),
+        Field::Width | Field::VertWidth | Field::VertOrigin => Err("only a sidebearing is centred in the width".into()),
     }
 }
 
