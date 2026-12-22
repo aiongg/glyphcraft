@@ -9,12 +9,12 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, GlyphTable, KernFirst, KernTable, MasterKerning, Renamed, Shape};
+use glyphcraft_model::{Font, Glyph, GlyphTable, KernWrite, Renamed, Shape};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use super::compare::{Change, Diff, List, Place, glyph_at, map_glyph, mapped_context, to_json};
+use super::compare::{Change, Diff, Dir, List, Place, glyph_at, map_glyph, mapped_context, to_json};
 use crate::{EngineError, Result};
 
 fn stale(c: &Change) -> EngineError {
@@ -330,38 +330,8 @@ fn glyphs(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<
     Ok(())
 }
 
-/// Sets (or with `None` removes) one kerning pair, creating and dropping entries as needed.
-fn set_pair(t: &mut KernTable, master: &str, first: &str, second: &str, value: Option<f64>) {
-    let mk = match t.0.iter_mut().position(|m| m.master == master) {
-        Some(i) => t.0.get_mut(i),
-        None if value.is_some() => {
-            t.0.push(MasterKerning { master: master.to_string(), firsts: Vec::new() });
-            t.0.last_mut()
-        }
-        None => None,
-    };
-    let Some(mk) = mk else { return };
-    let kf = match mk.firsts.iter().position(|f| f.first == first) {
-        Some(i) => mk.firsts.get_mut(i),
-        None if value.is_some() => {
-            mk.firsts.push(KernFirst { first: first.to_string(), seconds: Vec::new() });
-            mk.firsts.last_mut()
-        }
-        None => None,
-    };
-    let Some(kf) = kf else { return };
-    match value {
-        Some(v) => match kf.seconds.iter_mut().find(|(s, _)| s == second) {
-            Some(pair) => pair.1 = v,
-            None => kf.seconds.push((second.to_string(), v)),
-        },
-        None => kf.seconds.retain(|(s, _)| s != second),
-    }
-    mk.firsts.retain(|f| !f.seconds.is_empty());
-    t.0.retain(|m| !m.firsts.is_empty());
-}
-
 fn kerning(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result<()> {
+    let mut writes: Vec<(Dir, KernWrite<'_>)> = Vec::new();
     for c in chosen {
         match &c.place {
             Place::KernPair { dir, master, first, second } => {
@@ -369,10 +339,16 @@ fn kerning(font: &mut Font, b: &Font, diff: &Diff, chosen: &[&Change]) -> Result
                     Some(v) => Some(v.as_f64().ok_or_else(|| stale(c))?),
                     None => None,
                 };
-                set_pair(dir.table_mut(Arc::make_mut(&mut font.kerning)), master, first, second, value);
+                writes.push((*dir, KernWrite { master, first, second, value }));
             }
             Place::KernContext => Arc::make_mut(&mut font.kerning).context = mapped_context(&b.kerning, &diff.masters),
             _ => {}
+        }
+    }
+    if !writes.is_empty() {
+        let kerning = Arc::make_mut(&mut font.kerning);
+        for dir in Dir::ALL {
+            dir.table_mut(kerning).apply(writes.iter().filter(|(d, _)| *d == dir).map(|(_, w)| *w));
         }
     }
     Ok(())
