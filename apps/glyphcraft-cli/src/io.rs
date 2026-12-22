@@ -617,9 +617,25 @@ pub fn log(level: Level, message: &str) {
     }
 }
 
+/// The errors shown, for [`said`].
+static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Most of them kept.
+const MAX_SAID: usize = 1_000;
+
 /// An error; always shown.
 pub fn error(message: &str) {
+    if let Ok(mut said) = SAID.lock()
+        && said.len() < MAX_SAID
+    {
+        said.push(message.to_string());
+    }
     log(Level::Error, message);
+}
+
+/// Whether [`error`] has shown `message`, by itself or after the name of its input: a batch whose
+/// inputs all failed ends with the failure of the first.
+pub fn said(message: &str) -> bool {
+    SAID.lock().is_ok_and(|said| said.iter().any(|s| s.strip_suffix(message).is_some_and(|head| head.is_empty() || head.ends_with(": "))))
 }
 
 /// A warning; hidden by `-q`.

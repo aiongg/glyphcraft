@@ -266,6 +266,8 @@ fn a_failed_input_names_its_place_in_json() {
     let line = ran.text().lines().find(|l| l.contains("\"ok\":false")).map(str::to_string).unwrap_or_default();
     let v: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {}", ran.text()));
     assert_eq!(v["file"], json!("Bad.ttf"));
+    let reason = v["errors"][0].as_str().unwrap();
+    assert_eq!(ran.stderr.matches(reason).count(), 1, "the error is shown once: {}", ran.stderr);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

@@ -132,7 +132,7 @@ fn main() -> ExitCode {
         Err(failure) => {
             // An empty message: the subcommand has already said everything (`check --quiet`).
             io::report_failure(None, &failure);
-            if !failure.message().is_empty() {
+            if !failure.message().is_empty() && !io::said(failure.message()) {
                 io::error(failure.message());
             }
             ExitCode::from(failure.exit_code())
