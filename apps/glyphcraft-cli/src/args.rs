@@ -530,8 +530,8 @@ pub fn common_shape(key: &str) -> Option<Shape> {
 
 /// Refuses `--options` where the subcommand that runs has no options a file could fill.
 pub fn check_options_file() -> Result<(), Failure> {
-    match current().filter(|name| behaviours::refuses(name, "options")) {
-        Some(name) => Err(usage(format!("--options does not apply to `{name}`"))),
+    match current().filter(|(name, _)| behaviours::refuses(name, "options")) {
+        Some((name, _)) => Err(usage(format!("--options does not apply to `{name}`"))),
         None => Ok(()),
     }
 }
@@ -612,7 +612,7 @@ fn apply_globals(parsed: &Parsed, globals: &[OptSpec], levels: Levels) -> Result
         glyphcraft_engine::parallel::set_default(io::jobs(Some(jobs))?);
         io::set_jobs(jobs);
     }
-    if let Some(name) = current() {
+    if let Some((name, _)) = current() {
         for option in ["dry-run", "no-clobber", "options", "save-options", "layer", "write-layer"] {
             let given = global(option) && (switch(option) || value(option).is_some());
             if given && behaviours::refuses(name, option) {

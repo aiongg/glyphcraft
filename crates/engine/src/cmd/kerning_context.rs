@@ -113,7 +113,7 @@ fn kerning_context(s: &mut Session, v: &Value) -> Result<Value> {
     let kerned = |a: usize, b: usize| mixed.as_ref().is_none_or(|l| l.same_run(a, b));
     let (earlier, later) = (at.checked_sub(1), at.checked_add(1));
     let before = item_pair(s, &font, &tab, direction, &home, earlier.filter(|i| kerned(*i, at)));
-    let after = item_pair(s, &font, &tab, direction, &home, Some(at).filter(|_| later.is_some_and(|i| kerned(at, i))));
+    let after = item_pair(s, &font, &tab, direction, &home, later.is_some_and(|i| kerned(at, i)).then_some(at));
     // The items drawn on the two edges; a mixed line has other neighbours than the text where a run ends.
     let (first, second) = match (&mixed, direction) {
         (Some(layout), _) => beside(layout, at),

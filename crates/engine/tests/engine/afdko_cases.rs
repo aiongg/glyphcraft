@@ -755,8 +755,8 @@ fn glyph_table(tests: &Path, scratch: &Path) -> Found {
     let records = |font: &SfntFont| -> Result<BTreeMap<String, Vec<String>>, String> {
         let mut all = glyph_records(font)?;
         all.remove(".notdef");
-        for record in without_advance.iter().filter_map(|n| all.get_mut(n)) {
-            if !record.is_empty() {
+        for name in &without_advance {
+            if let Some(record) = all.get_mut(name).filter(|r| !r.is_empty()) {
                 record.remove(0);
             }
         }
