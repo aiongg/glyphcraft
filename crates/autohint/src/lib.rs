@@ -56,7 +56,8 @@
 //!   dimension, [`hinter::DimState`], and a short-lived view [`hinter::DimHinter`] that pairs it
 //!   with the glyph data; the methods of `dimensionHinter` are `impl DimHinter` blocks spread over
 //!   the package modules. `glyphHinter` is [`hinter::GlyphHinter`].
-//! - Python numbers are `f64`. Logging becomes warnings collected in [`GlyphHints::warnings`].
+//! - Python numbers are `f64`. Logging becomes warnings collected in [`GlyphHints::warnings`],
+//!   and the info-level near-miss reports [`GlyphHints::info`].
 //!
 //! Limits are named in [`error`]; nothing panics on any input.
 #![forbid(unsafe_code)]
@@ -81,7 +82,7 @@ pub mod stems;
 
 pub use driver::hint_glyph;
 pub use error::{
-    AutohintError, MAX_COUNTER_GLYPHS, MAX_ELEMENTS, MAX_FONTINFO_BYTES, MAX_MASTERS, MAX_OVERRIDE_SETS, MAX_SEGMENTS, MAX_STEMS, MAX_ZONES,
+    AutohintError, MAX_COUNTER_GLYPHS, MAX_ELEMENTS, MAX_FONTINFO_BYTES, MAX_INFO, MAX_MASTERS, MAX_OVERRIDE_SETS, MAX_SEGMENTS, MAX_STEMS, MAX_ZONES,
 };
 pub use fddict::{BlueValue, FdDict, StemSet, Zone, ZoneSet};
 pub use glyph::{Dim, Stem};
@@ -142,6 +143,10 @@ pub struct GlyphHints {
     pub flex: Vec<ElementPos>,
     /// What otfautohint would log at warning level: skipped directions, zones a glyph misses…
     pub warnings: Vec<String>,
+    /// Near misses, which otfautohint logs at info level (its verbose output): stems a unit or
+    /// two off a dominant width, edges just outside a zone, almost-equal counters, curve pairs
+    /// that almost qualify for flex. Each message appears once.
+    pub info: Vec<String>,
 }
 
 impl GlyphHints {

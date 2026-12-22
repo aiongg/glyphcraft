@@ -825,7 +825,7 @@ label = "Autohint PostScript"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [names], excludeGlyphs?: [names], masters?: [id], flex?: bool, hintSubstitution?: bool, maxSegments?: number, hintAll?: bool, fontinfo?: text, overlap?: \"auto\"|\"all\"|\"none\", overlapGlyphs?: [names], looseOverlapMapping?: bool, allowChanges?: bool, keepConflicts?: bool, decimal?: bool}"
+params = "{glyphs?: [names], excludeGlyphs?: [names], masters?: [id], flex?: bool, hintSubstitution?: bool, maxSegments?: number, hintAll?: bool, fontinfo?: text, overlap?: \"auto\"|\"all\"|\"none\", overlapGlyphs?: [names], looseOverlapMapping?: bool, allowChanges?: bool, keepConflicts?: bool, decimal?: bool, verbose?: bool}"
 area = "hinting-ps"
 milestone = "M10"
 summary = "Runs the PostScript autohinter on a source or a compiled CFF/CFF2 font and writes stem hints, hint masks, counter hints and flex for the chosen glyphs, using each glyph's zone and stem set. Defaults match otfautohint: all glyphs, flex and hint substitution on, integer coordinates, conflicts removed, outlines untouched, maxSegments 100. This is the engine behind the export option and the Edit View Autohint item."
@@ -846,7 +846,7 @@ label = "Autohint PostScript Font File"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{font: path, face?: number|name, glyphs?: [names], excludeGlyphs?: [names], hintAll?: bool, flex?: bool, hintSubstitution?: bool, maxSegments?: number, allowChanges?: bool, overlap?: \"auto\"|\"all\"|\"none\", overlapGlyphs?: [names], looseOverlapMapping?: bool, decimal?: bool, fontinfo?: text, dryRun?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+params = "{font: path, face?: number|name, glyphs?: [names], excludeGlyphs?: [names], hintAll?: bool, flex?: bool, hintSubstitution?: bool, maxSegments?: number, allowChanges?: bool, overlap?: \"auto\"|\"all\"|\"none\", overlapGlyphs?: [names], looseOverlapMapping?: bool, decimal?: bool, fontinfo?: text, dryRun?: bool, verbose?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
 area = "hinting-ps"
 milestone = "M10"
 summary = "Runs the PostScript autohinter on the charstrings of a compiled OpenType CFF or CFF2 font, otfautohint's main use: each glyph is hinted on the outline its charstring draws, against the zones and stems of its own Private DICT, and the font is written again with the hinted charstrings and every other table unchanged. In a variable CFF2 font the masters of each glyph are hinted together and the stems written as blends."
@@ -961,7 +961,7 @@ label = "Autohint PostScript Against a Reference Font"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{reference: path, fonts: [path], referenceOutput?: path, outputs?: [path] (one per font), outputDir?: path, inPlace?: bool, noClobber?: bool, glyphs?: [names] (default: every exporting glyph of the reference), excludeGlyphs?: [names], hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false: such a glyph is left as it is in every font), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (default and at most 100), allowChanges?: bool, keepConflicts?: bool, decimal?: bool, overlap?: \"auto\"|\"all\"|\"none\" (default auto: hinted on the outline with overlaps removed), overlapGlyphs?: [names], looseOverlapMapping?: bool, fontinfo?: text (override sets read against the reference), dryRun?: bool, layer?: string (the UFO layer every font is read from: a layer name, default or processed), writeLayer?: string (a UFO layer name, or processed: write the hints on that layer of each UFO and leave its default layer as it is)}"
+params = "{reference: path, fonts: [path], referenceOutput?: path, outputs?: [path] (one per font), outputDir?: path, inPlace?: bool, noClobber?: bool, glyphs?: [names] (default: every exporting glyph of the reference), excludeGlyphs?: [names], hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false: such a glyph is left as it is in every font), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (default and at most 100), allowChanges?: bool, keepConflicts?: bool, decimal?: bool, overlap?: \"auto\"|\"all\"|\"none\" (default auto: hinted on the outline with overlaps removed), overlapGlyphs?: [names], looseOverlapMapping?: bool, fontinfo?: text (override sets read against the reference), dryRun?: bool, layer?: string (the UFO layer every font is read from: a layer name, default or processed), writeLayer?: string (a UFO layer name, or processed: write the hints on that layer of each UFO and leave its default layer as it is), verbose?: bool}"
 area = "hinting-ps"
 milestone = "M10"
 summary = "For a set of compatible masters, -r names a reference font whose hint structure is computed first and then imposed on the other inputs so that all end up with matching hint lists; -b gives an output path for the hinted reference. The reference font may not also appear among the inputs."
@@ -1187,6 +1187,11 @@ milestone = "M10"
 summary = "Messages go to the console or to a file given with --log; -v and -vv raise the detail. In verbose mode the hinter reports near misses, where an edge just fails to reach a zone or a stem just fails to match a stem width, which often reveals drawing errors such as a glyph missing its zone by a unit."
 ref = "AFDKO otfautohint --help; docs/AFDKO-Overview.md"
 status = "docs"
+notes = "H10.ps.1: autohint.ps.run, autohint.ps.runFont and autohint.ps.referenceFont take verbose and then return nearMisses, one {glyph, master?, message} per report; glyphcraft-cli autohint -v prints them. The reports are otfautohint's info-level messages, in its words, from the same places: a stem pair or a chosen stem within two units of a dominant width but not on it (stemMiss, checkVals), an edge within NearFuzz (6) units outside a zone (checkNearBands), three counters almost equal (tryCounterHinting, DeltaDiffReport 3), and a curve pair that fails flex only on its last four tests (tryFlex). Other info-level messages (trimming, clearing existing hints, falling back to point locations) are not reported."
+guesses = [
+  "Each glyph keeps at most 256 reports and a run returns at most 10,000; otfautohint logs every one.",
+  "A message repeated while a glyph is hinted again (with its overlaps, or per master) is kept once; otfautohint logs each repeat.",
+]
 
 [[behavior]]
 id = "autohint.ps.notPorted"

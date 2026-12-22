@@ -50,6 +50,9 @@ const MAX_LAYERS_PER_RUN: usize = 1 << 20;
 /// How far a node may lie from a stem edge and still carry it, in font units (charstring
 /// coordinates are whole units).
 const EDGE_TOLERANCE: f64 = 0.5;
+/// Most near-miss reports one run returns (`verbose`); the autohinter keeps at most
+/// `glyphcraft_autohint::MAX_INFO` per glyph.
+pub(super) const MAX_NEAR_MISSES: usize = 10_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -58,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint PostScript",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], masters?: [id] (default: every master), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted unless glyphs are named; default and at most 100), hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false), fontinfo?: text (override sets: FDDict and GlyphSet blocks; once a set is defined, glyphs no set takes are hinted without alignment zones), overlap?: \"auto\"|\"all\"|\"none\" (hint on the outline with overlaps removed: auto for the glyphs in overlapGlyphs and glyphs hinted in several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), allowChanges?: bool (let the autohinter reorder contours and treat nearly straight curves as lines while it works; the outlines stored are not changed), keepConflicts?: bool (keep a stem whose order against another changes between masters), decimal?: bool (keep fractional coordinates instead of rounding them before hinting)} run the PostScript autohinter on the glyphs in each master and store its stems as PostScript hints on the master layers, the masters of one glyph hinted together so their hints match; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings}",
+            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], masters?: [id] (default: every master), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted unless glyphs are named; default and at most 100), hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false), fontinfo?: text (override sets: FDDict and GlyphSet blocks; once a set is defined, glyphs no set takes are hinted without alignment zones), overlap?: \"auto\"|\"all\"|\"none\" (hint on the outline with overlaps removed: auto for the glyphs in overlapGlyphs and glyphs hinted in several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), allowChanges?: bool (let the autohinter reorder contours and treat nearly straight curves as lines while it works; the outlines stored are not changed), keepConflicts?: bool (keep a stem whose order against another changes between masters), decimal?: bool (keep fractional coordinates instead of rounding them before hinting), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex; default false)} run the PostScript autohinter on the glyphs in each master and store its stems as PostScript hints on the master layers, the masters of one glyph hinted together so their hints match; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings, nearMisses?: [{glyph, master, message}] (with verbose)}",
             has_doc,
             run
         ),
@@ -91,6 +94,25 @@ pub(super) struct Outcome {
     pub(super) hinted: Vec<Hinted>,
     pub(super) skipped: Vec<Value>,
     pub(super) warnings: Vec<String>,
+    /// The autohinter's near-miss reports, `{glyph, master?, message}`, at most
+    /// [`MAX_NEAR_MISSES`].
+    pub(super) near_misses: Vec<Value>,
+    /// Report [`Outcome::near_misses`] (`verbose`).
+    pub(super) verbose: bool,
+}
+
+/// Adds `glyph`'s near-miss reports to `out`, up to [`MAX_NEAR_MISSES`]. `master` is left out
+/// where each font has one.
+pub(super) fn note_near_misses(out: &mut Vec<Value>, glyph: &str, master: Option<&str>, info: &[String]) {
+    for message in info {
+        if out.len() >= MAX_NEAR_MISSES {
+            return;
+        }
+        out.push(match master {
+            Some(m) => json!({"glyph": glyph, "master": m, "message": message}),
+            None => json!({"glyph": glyph, "message": message}),
+        });
+    }
 }
 
 fn run(s: &mut Session, v: &Value) -> Result<Value> {
@@ -128,8 +150,9 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
     };
     let hint_all = p.bool_or("hintAll", false)?;
     let fontinfo = p.opt_str("fontinfo")?;
+    let verbose = p.bool_or("verbose", false)?;
     let outcome = hint_layers(&p, font, &glyphs, &masters, &options, hint_all, fontinfo)?;
-    store(s, "Autohint PostScript", outcome)
+    store(s, "Autohint PostScript", Outcome { verbose, ..outcome })
 }
 
 fn autohint_glyph(s: &mut Session, v: &Value) -> Result<Value> {
@@ -253,12 +276,17 @@ fn hint_layers(
             .collect();
         // Masters of one glyph are hinted together; outlines that do not match are hinted one by one.
         let together = if inputs.len() > 1 { hint_masters(&inputs).ok() } else { None };
+        // Masters hinted together share one report list: it goes with the first.
+        let joint = together.is_some();
         let results: Vec<std::result::Result<GlyphHints, String>> = match together {
             Some(list) => list.into_iter().map(Ok).collect(),
             None => inputs.iter().map(|i| hint_glyph(i).map_err(|e| e.to_string())).collect(),
         };
-        for ((m, _, _, _), result) in layers.iter().zip(results) {
+        for (k, ((m, _, _, _), result)) in layers.iter().zip(results).enumerate() {
             let Some(layer) = glyph.layer(m) else { continue };
+            if let (Ok(h), true) = (&result, k == 0 || !joint) {
+                note_near_misses(&mut out.near_misses, name, Some(*m), &h.info);
+            }
             match result {
                 Ok(h) if !h.is_empty() => {
                     out.warnings.extend(h.warnings.iter().map(|w| format!("glyph `{name}`, master `{m}`: {w}")));
@@ -423,7 +451,7 @@ fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
 
 /// Stores what `outcome` hinted as one undo step and reports it.
 pub(super) fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Value> {
-    let Outcome { hinted, skipped, warnings } = outcome;
+    let Outcome { hinted, skipped, warnings, near_misses, verbose } = outcome;
     s.edit(label, |font| {
         for h in &hinted {
             let mut glyph = font.glyph_mut(&h.glyph)?;
@@ -447,5 +475,9 @@ pub(super) fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Va
             row
         })
         .collect();
-    Ok(json!({"hinted": list, "skipped": skipped, "warnings": warnings}))
+    let mut out = json!({"hinted": list, "skipped": skipped, "warnings": warnings});
+    if let (true, Some(o)) = (verbose, out.as_object_mut()) {
+        o.insert("nearMisses".into(), Value::Array(near_misses));
+    }
+    Ok(out)
 }
