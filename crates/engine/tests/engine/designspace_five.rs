@@ -239,3 +239,23 @@ fn instances_and_checks_stay_inside_a_sub_space() {
     let refused = glyphcraft_interp::instance::instance_font(&half, italic, &options).unwrap_err().to_string();
     assert!(refused.contains("0.5") && refused.contains("0, 1"), "{refused}");
 }
+
+/// An axis the font got after its designspace was read is in every variable font, as it is once the
+/// document is saved, which adds it to the subsets.
+#[test]
+fn an_added_axis_is_not_pinned_by_the_documents_subsets() {
+    let weight = variable_font("Weight", "<axis-subset name=\"Weight\"/>");
+    let mut font = read(&format!("<variable-fonts>{weight}</variable-fonts>"));
+    let index = setting(&font, "Weight");
+    std::sync::Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
+    for m in std::sync::Arc::make_mut(&mut font.masters) {
+        // Regular becomes the light master at another grade.
+        let graded = m.location == [500.0, 75.0, 0.0];
+        m.location = if graded { vec![300.0, 75.0, 0.0, 20.0] } else { m.location.iter().copied().chain([0.0]).collect() };
+    }
+    let ds = Designspace::for_setting(&font, index).unwrap();
+    let tags: Vec<&str> = ds.axes().iter().map(|a| a.tag.as_str()).collect();
+    assert_eq!(tags, ["wght", "GRAD"]);
+    let saved = designspace::write(&font).unwrap().document;
+    assert!(saved.contains("<axis-subset name=\"Grade\""), "{saved}");
+}
