@@ -2188,7 +2188,9 @@ glyphcraft-cli stems INPUT... [--zones] [--all-stems] [--glyphs LIST] [-o BASEPA
 Each report lists a value (a stem width, or a y coordinate), the number of glyphs in which it occurs and
 the glyph names, sorted by count. `--json` returns the same as `{horizontal: [...], vertical: [...]}` or
 `{top: [...], bottom: [...]}`. The measurement runs with flex off and does not need zones or stems to
-exist already.
+exist already. Glyphs are measured with their overlaps unless `--force-overlap`, `--overlap-glyphs` or
+`--overlaps-file` selects them; a glyph whose overlaps cannot be removed is measured as drawn, with a
+warning.
 
 Engine commands: `autohint.ps.reportStems`, `autohint.ps.reportZones` (with `--zones`).
 

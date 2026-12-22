@@ -194,7 +194,9 @@ Rows: `hinting.ps.masters.mainMasterOnly`, `.transferByNodeLink`, `.fallbackToOt
     or if in any master the gap between them is below the overlap margin.
   - Checking masters is enough, provided the design space is interpolation only.
   - Overlapping contours stay in variable fonts; the hinter analyses the overlap-removed shape and
-    maps results back to the original segments.
+    maps results back to the original segments. GlyphCraft does this in the variable CFF2 export
+    and when it hints a compiled CFF2 font: each master's stems come from its own merged shape. A
+    glyph whose overlaps cannot be removed in every master is hinted as drawn, with a warning.
 
 ## 9. Testing
 
@@ -213,7 +215,7 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | otfautohint option | Row | Default | Effect |
 |---|---|---|---|
 | `-g`, `--glyphs-file`, `-x`, `--exclude-glyphs-file` | `autohint.ps.glyphSelection` | all glyphs | Include or exclude list; names, indexes, `/CID`, ranges; mutually exclusive |
-| `-m`, `--overlaps-file`, `--force-overlap`, `--force-no-overlap` | `autohint.ps.overlapCorrection` | on for variable / reference runs, off for static | Hint overlapped glyphs as if overlap were removed |
+| `-m`, `--overlaps-file`, `--force-overlap`, `--force-no-overlap` | `autohint.ps.overlapCorrection` | on for variable / reference runs, off for static | Hint overlapped glyphs as if overlap were removed; the stem and zone reports take the same options, off by default |
 | `--loose-overlap-mapping` | `autohint.ps.looseOverlapMapping` | off | Looser segment matching after overlap removal |
 | `-o` | `autohint.ps.output` | in place | Write to new files, one per input |
 | `-r`, `-b` | `autohint.ps.referenceFont` | none | Hint the inputs compatibly with a reference source; the reference is hinted and written too |

@@ -314,6 +314,34 @@ pub fn overlap_free(contours: &[BezPath]) -> Result<Option<Vec<BezPath>>, String
     Ok(changed.then_some(free))
 }
 
+/// The outlines without overlaps ([`overlap_free`]) of the masters of glyph `name` that are hinted
+/// together, one entry per master, `None` where the outline has no overlap. The masters share one
+/// set of stems, so when the overlaps of one cannot be removed every entry is `None`, with a
+/// warning: all of them are hinted as drawn.
+pub fn overlap_free_masters(name: &str, masters: &[&[BezPath]], warnings: &mut Vec<String>) -> Vec<Option<Vec<BezPath>>> {
+    in_every_master(name, masters, overlap_free, warnings)
+}
+
+/// [`overlap_free_masters`], with `remove` taking the overlaps out of one master's contours.
+fn in_every_master(
+    name: &str,
+    masters: &[&[BezPath]],
+    remove: impl Fn(&[BezPath]) -> Result<Option<Vec<BezPath>>, String>,
+    warnings: &mut Vec<String>,
+) -> Vec<Option<Vec<BezPath>>> {
+    let mut out = Vec::with_capacity(masters.len());
+    for (i, contours) in masters.iter().enumerate() {
+        match remove(contours) {
+            Ok(free) => out.push(free),
+            Err(e) => {
+                warnings.push(format!("glyph `{name}`: hinted with its overlaps, which could not be removed in master {i}: {e}"));
+                return vec![None; masters.len()];
+            }
+        }
+    }
+    out
+}
+
 /// The closed contours `path` draws, as the autohinter reads a charstring, and the index in
 /// `path` of each contour's moveto. A moveto with nothing drawn after it starts no contour.
 pub fn contours(path: &[PathOp]) -> (Vec<BezPath>, Vec<usize>) {
@@ -594,6 +622,23 @@ mod tests {
         assert_eq!(masks(&ghosts, &[], &path), vec![(0, Mask { h: vec![true, false], v: vec![] })]);
         // Without an overlap: no masks.
         assert!(masks(&h[..1], &v, &path).is_empty());
+    }
+
+    #[test]
+    fn overlaps_are_removed_in_every_master_or_in_none() {
+        let bars = |x: f64| contours(&[rect(100.0, 0.0, 180.0, 700.0), rect(x, 0.0, x + 80.0, 700.0)].concat()).0;
+        let (narrow, wide, apart) = (bars(140.0), bars(160.0), bars(300.0));
+        let mut warnings = Vec::new();
+        let free = overlap_free_masters("n", &[&narrow, &wide, &apart], &mut warnings);
+        let counts: Vec<Option<usize>> = free.iter().map(|f| f.as_ref().map(Vec::len)).collect();
+        assert_eq!(counts, vec![Some(1), Some(1), None], "the bars that lie apart have no overlap");
+        assert!(warnings.is_empty(), "{warnings:?}");
+
+        // The second master's overlaps cannot be removed: the first is hinted as drawn too.
+        let remove = |c: &[BezPath]| if c == wide.as_slice() { Err("too slow".to_string()) } else { overlap_free(c) };
+        let free = in_every_master("n", &[&narrow, &wide, &apart], remove, &mut warnings);
+        assert_eq!(free, vec![None, None, None]);
+        assert_eq!(warnings, vec!["glyph `n`: hinted with its overlaps, which could not be removed in master 1: too slow".to_string()]);
     }
 
     #[test]

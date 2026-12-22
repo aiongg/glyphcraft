@@ -301,3 +301,63 @@ fn autohint_ps_run_font_hints_a_cff2_font_as_the_variable_export_does() {
     assert_eq!(tables_except(&out, b"CFF2"), tables_except(&before, b"CFF2"), "every other table keeps its bytes");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn autohint_ps_run_font_hints_a_cff2_font_on_its_overlap_free_outlines() {
+    let dir = scratch("cff2-overlap");
+    let mut s = variable_session(&dir);
+    // `A` as two overlapping strokes: 100 to 220 once merged in Regular, 100 to 240 in Bold.
+    s.edit("overlap", |font| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        let stroke = |x: f64| Shape::Path(ModelPath::new(true, vec![n(x, 0.0), n(x + 80.0, 0.0), n(x + 80.0, 500.0), n(x, 500.0)]));
+        let mut a = font.glyph_mut("A")?;
+        a.layer_mut("m01").unwrap().shapes = vec![stroke(100.0), stroke(140.0)];
+        a.layer_mut("m02").unwrap().shapes = vec![stroke(100.0), stroke(160.0)];
+        Ok(())
+    })
+    .unwrap();
+    let plain = dir.join("PlainVF.otf");
+    std::fs::write(&plain, variable_export(&s, false)).unwrap();
+    let before = std::fs::read(&plain).unwrap();
+    let exported = variable_export(&s, true);
+    let mut hint = |name: &str, options: Value| {
+        let output = dir.join(name);
+        let mut p = json!({"font": plain, "output": output});
+        p.as_object_mut().unwrap().extend(options.as_object().unwrap().clone());
+        let r = run(&mut s, p);
+        assert!(r["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "A"), "{r}");
+        assert!(!r["warnings"].to_string().contains("hinted with its overlaps"), "{r}");
+        std::fs::read(&output).unwrap()
+    };
+    let vertical =
+        |bytes: &[u8], wght: f64| -> Vec<String> { cff2_commands(bytes, 'A', wght).into_iter().filter(|c| c.starts_with("vstem")).collect() };
+
+    // By default, as with every way of asking for it, both masters get the merged stem.
+    let auto = hint("Auto.otf", json!({}));
+    for (name, options) in
+        [("All.otf", json!({"overlap": "all"})), ("Listed.otf", json!({"overlapGlyphs": ["A"]})), ("Loose.otf", json!({"looseOverlapMapping": true}))]
+    {
+        let out = hint(name, options);
+        for wght in [0.0, 1.0] {
+            assert_eq!(cff2_commands(&out, 'A', wght), cff2_commands(&auto, 'A', wght), "{name} at {wght}");
+        }
+    }
+    let as_drawn = hint("None.otf", json!({"overlap": "none", "overlapGlyphs": ["A"]}));
+    for (wght, merged) in [(0.0, "vstem 100 220"), (1.0, "vstem 100 240")] {
+        assert_eq!(vertical(&auto, wght), [merged], "at {wght}");
+        assert_eq!(cff2_commands(&auto, 'A', wght), cff2_commands(&exported, 'A', wght), "as the variable export hints it, at {wght}");
+        assert_ne!(vertical(&as_drawn, wght), [merged], "at {wght}");
+    }
+    // The outline keeps both contours, at the masters and between them.
+    for wght in [0.0, 0.5, 1.0] {
+        let kept = outline(&cff2_commands(&before, 'A', wght));
+        assert_eq!(kept.iter().filter(|c| c.starts_with("M ")).count(), 2);
+        for out in [&auto, &as_drawn] {
+            assert_eq!(outline(&cff2_commands(out, 'A', wght)), kept, "at {wght}");
+        }
+    }
+    let refused = dir.join("Refused.otf");
+    assert!(s.execute("autohint.ps.runFont", &json!({"font": plain, "output": refused, "overlap": "some"})).is_err());
+    assert!(!refused.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
