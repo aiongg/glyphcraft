@@ -1313,7 +1313,10 @@ pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), cr
             let stub = stub_cmap4(&font, &mut compiled.warnings).map_err(table_error)?;
             table = if table.is_empty() { stub } else { keep_other_subtables(&table, &stub).map_err(table_error)? };
         }
-        builder.add_raw(cmap, table);
+        // A font without a cmap that gets no stub stays without one.
+        if !table.is_empty() {
+            builder.add_raw(cmap, table);
+        }
     }
     if f.stub_dsig {
         builder.add_raw(dsig, STUB_DSIG.to_vec());

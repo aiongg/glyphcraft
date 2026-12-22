@@ -283,8 +283,8 @@ pub(crate) fn apply(info: &mut Info, source: &Source, order: &[ResolvedGlyph], b
         m.caret_slope_rise = 1.0;
         m.caret_slope_run = 0.0;
     } else {
-        m.subscript_x_offset = (m.subscript_y_offset * -tangent).trunc();
-        m.superscript_x_offset = (m.superscript_y_offset * tangent).trunc();
+        m.subscript_x_offset = (m.subscript_y_offset * -tangent).round();
+        m.superscript_x_offset = (m.superscript_y_offset * tangent).round();
         m.caret_slope_rise = 1000.0;
         m.caret_slope_run = (tangent * 1000.0).round();
     }
