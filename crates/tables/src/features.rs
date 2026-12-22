@@ -351,7 +351,7 @@ fn cmap_names(p: &Provider, names: &mut [Option<String>], budget: &mut Budget) -
             continue;
         }
         let Ok(subtable) = record.subtable(data) else { continue };
-        for (cp, gid) in subtable.iter() {
+        for (cp, gid) in subtable.iter().take_while(crate::limits::in_unicode) {
             budget.charge(1)?;
             let low = lowest.entry(gid.to_u32()).or_insert(cp);
             *low = (*low).min(cp);

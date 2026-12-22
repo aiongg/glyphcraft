@@ -459,5 +459,12 @@ bundled, the file says so in its header and the project is listed here with its 
   replacement, version info, removing glyph names) and remapping cmap through single and alternate
   substitutions.
 
+Test cases ported from fontTools' (https://github.com/fonttools/fonttools, MIT License) `Tests/merge`,
+`Tests/ttLib/scaleUpem_test.py` and the `_h_h_e_a`, `_v_h_e_a`, `_g_l_y_f`, `_h_m_t_x` and `_c_m_a_p` tests are in
+crates/tables (reference_cases_tests.rs, merge/tests.rs, ttx/core/tests.rs, subset/varc_tests.rs), with those of
+`misc/arrayTools.quantizeRect` in crates/compile/src/color/colr.rs. The `VARC` scaling of crates/tables/src/subset/varc.rs
+ports ttLib/scaleUpem.py and `OnlineMultiVarStoreBuilder` of varLib/multiVarStore.py, and the subtable splitting of
+ttx/read_otdata/overflow.rs ports the `split…` functions of otTables.py.
+
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.

@@ -69,7 +69,7 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
         }
         let sub = read_fonts::tables::cmap::CmapSubtable::read(FontData::new(data.get(at..).ok_or_else(|| invalid("an offset is past the end"))?))
             .map_err(invalid)?;
-        for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
+        for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
             read = read.saturating_add(1);
             if read > MAX_TTX_CMAP_ENTRIES {
                 return Err(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_TTX_CMAP_ENTRIES });

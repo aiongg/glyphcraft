@@ -46,6 +46,16 @@ pub const MAX_LIST_LINE: usize = 1_024;
 pub const MAX_SUBSET_TEXT: usize = 16 << 20;
 /// Most code points in one selection (every Unicode scalar value and surrogate).
 pub const MAX_CODE_POINTS: usize = 1_114_112;
+/// The last code point of Unicode.
+pub const LAST_CODE_POINT: u32 = 0x10_FFFF;
+
+/// Whether a `cmap` mapping is of a Unicode code point. A format 12 or 13 group may claim any
+/// 32-bit range, which the reader walks in full; its code points come in rising order, so
+/// `take_while` with this ends the walk.
+pub(crate) fn in_unicode<G>(mapping: &(u32, G)) -> bool {
+    mapping.0 <= LAST_CODE_POINT
+}
+
 /// Deepest nesting of contextual lookups followed by the layout closure.
 pub const MAX_LOOKUP_NESTING: usize = 64;
 /// Most records, offsets and glyphs a `GSUB`, `GPOS` or `GDEF` table may expand to when a tool

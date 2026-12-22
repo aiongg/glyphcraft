@@ -922,6 +922,16 @@ mod tests {
 
     use super::*;
 
+    /// fontTools' `quantizeRect` (`misc/arrayTools.py`, MIT License), whose examples these are.
+    #[test]
+    fn clip_boxes_widen_to_multiples_of_the_quantum_on_both_sides_of_zero() {
+        let bounds = Rect::new(72.3, -218.4, 1201.3, 919.1);
+        for (quantum, [x0, y0, x1, y1]) in [(1.0, [72, -219, 1202, 920]), (10.0, [70, -220, 1210, 920]), (100.0, [0, -300, 1300, 1000])] {
+            let expected = ClipBox::format_1(FWord::new(x0), FWord::new(y0), FWord::new(x1), FWord::new(y1));
+            assert_eq!(quantize(bounds, quantum), expected, "{quantum}");
+        }
+    }
+
     #[test]
     fn variation_index_runs_are_shared_as_fonttools_shares_them() {
         let mut store = VarStore::new(1);

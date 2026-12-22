@@ -403,7 +403,7 @@ fn unicode_mappings(font: &SfntFont) -> Result<(UnicodeMap, bool)> {
         if matches!(sub, CmapSubtable::Format14(_)) {
             continue;
         }
-        for (cp, gid) in sub.iter() {
+        for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode) {
             budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CMAP_MAPPINGS })?;
             let Ok(g) = u16::try_from(gid.to_u32()) else { continue };
             if g != 0 {

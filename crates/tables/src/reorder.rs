@@ -158,7 +158,7 @@ pub fn glyph_code_points(font: &SfntFont) -> Result<Vec<Vec<u32>>> {
             continue;
         }
         let Ok(sub) = record.subtable(cmap.offset_data()) else { continue };
-        for (cp, gid) in sub.iter().take(crate::limits::MAX_CODE_POINTS) {
+        for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(crate::limits::MAX_CODE_POINTS) {
             if let Some(list) = out.get_mut(gid.to_u32() as usize)
                 && gid.to_u32() != 0
             {
