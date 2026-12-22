@@ -12,7 +12,8 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape, StyleClass};
+use crate::shape::MASK_MODE;
+use glyphcraft_model::{Family, Font, Hint, Image, Layer, Shape, ShapeAttrs, StyleClass};
 use glyphcraft_plist::{Array, Dict, Number, Str, Value};
 
 /// Version 2's weight classes with the numbers of later versions (`GlyphsFileFormatv2.md`; the
@@ -100,6 +101,73 @@ fn convert_classes(font: &mut Font, to: u32) -> Vec<String> {
         }
     }
     lost
+}
+
+/// Keeps what each mask does when a document of version `from` is written as version `to`.
+/// `mask` 2 intersects in version 4 and subtracts before it, so an intersecting mask going below
+/// version 4 gets the native mode entry ([`MASK_MODE`]), which [`crate::info_losses`] reports and
+/// which keeps the mask intersecting in the document; going to version 4, `mask` is set to the
+/// value that says what the mask does.
+pub fn keep_mask_modes(font: &mut Font, from: u32, to: u32) {
+    for i in 0..font.glyphs.len() {
+        let changes = |l: &Layer| {
+            let bg = l.info.background.as_ref();
+            l.shapes.iter().chain(bg.into_iter().flat_map(|b| b.shapes.iter())).any(|s| mask_change(s, from, to).is_some())
+        };
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(changes)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        for l in g.layers.iter_mut() {
+            let bg = l.info.background.iter_mut().flat_map(|b| b.shapes.iter_mut());
+            for s in l.shapes.iter_mut().chain(bg) {
+                let Some(change) = mask_change(s, from, to) else { continue };
+                match s {
+                    Shape::Path(p) => change.apply(&mut p.info.attrs),
+                    Shape::Component(c) => change.apply(&mut c.info.attrs),
+                    Shape::Image(_) | Shape::Raw(_) => {}
+                }
+            }
+        }
+    }
+}
+
+/// What [`keep_mask_modes`] does to one mask.
+#[derive(Clone, Copy)]
+enum MaskChange {
+    /// Below version 4: add the native mode entry.
+    Name,
+    /// Version 4: store this `mask` value.
+    Store(u8),
+}
+
+impl MaskChange {
+    fn apply(self, attrs: &mut ShapeAttrs) {
+        match self {
+            MaskChange::Name => attrs.extra.insert(Family::Native, MASK_MODE, Value::String(Str::new("intersect"))),
+            MaskChange::Store(code) => attrs.mask = Some(code),
+        }
+    }
+}
+
+fn mask_change(s: &Shape, from: u32, to: u32) -> Option<MaskChange> {
+    let a = match s {
+        Shape::Path(p) => &p.info.attrs,
+        Shape::Component(c) => &c.info.attrs,
+        Shape::Image(_) | Shape::Raw(_) => return None,
+    };
+    let code = a.mask.filter(|m| *m != 0)?;
+    let named = a.extra.get(Family::Native, MASK_MODE).and_then(Value::as_str);
+    let intersects = match named {
+        Some("intersect") => true,
+        Some("subtract") => false,
+        _ => code == 2 && from >= 4,
+    };
+    if to >= 4 {
+        (intersects != (code == 2)).then_some(MaskChange::Store(if intersects { 2 } else { 1 }))
+    } else {
+        (intersects && named != Some("intersect")).then_some(MaskChange::Name)
+    }
 }
 
 /// Makes the layer image of each image among a layer's shapes (a version 4 `.glyphs` holds

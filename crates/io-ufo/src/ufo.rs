@@ -45,6 +45,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{
     Anchor, Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Group, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning,
     MetricDef, MetricValue, Param, PropertyValue, Source, SourceFormat, StemDef, UserData, metric,
@@ -2681,6 +2682,7 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
                     counts[1] += p.nodes.iter().filter(|n| n.locked || !n.orientation.is_left()).count();
                     counts[2] += p.nodes.iter().filter(|n| n.tangent).count();
                     counts[3] += usize::from(!p.closed && p.nodes.first().is_some_and(|n| n.smooth));
+                    counts[10] += usize::from(p.extra.get(Family::Native, CONTOUR_NAME).is_some());
                     counts[9] += usize::from(ufo2 && (p.info.identifier.is_some() || p.nodes.iter().any(|n| n.info.identifier.is_some())));
                 }
                 Shape::Component(c) => {
@@ -2704,7 +2706,7 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
 }
 
 /// The kinds of shape data [`shape_losses`] reports, as its lines begin.
-pub const SHAPE_LOSSES: [&str; 10] = [
+pub const SHAPE_LOSSES: [&str; 11] = [
     "the paths' locks and drawing attributes, where neither the path attributes key nor the colour layer list holds them",
     "the nodes' locks and orientations",
     "tangent nodes, written as smooth",
@@ -2715,6 +2717,7 @@ pub const SHAPE_LOSSES: [&str; 10] = [
     "the anchors' user data, without an identifier to keep it under",
     "images among the shapes",
     "shape identifiers and anchor colours, which UFO 2 has no place for",
+    "the paths' contour names",
 ];
 
 /// The kinds of layer data [`layer_losses`] reports, as its lines begin.

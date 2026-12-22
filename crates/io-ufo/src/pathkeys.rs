@@ -354,6 +354,24 @@ mod tests {
     }
 
     #[test]
+    fn contour_names_are_reported_lost() {
+        let mut font = stroked_font();
+        assert!(!ufo::shape_losses(&font, false).iter().any(|x| x.contains("contour names")));
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            let l = a.layers.get_mut(0).unwrap();
+            let background = l.info.background.iter_mut().flat_map(|b| b.shapes.iter_mut());
+            for s in l.shapes.iter_mut().take(2).chain(background) {
+                if let Shape::Path(p) = s {
+                    p.extra.insert(Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME, string("stem"));
+                }
+            }
+        }
+        let lost = ufo::shape_losses(&font, false);
+        assert!(lost.iter().any(|x| x == "the paths' contour names (3)"), "{lost:?}");
+    }
+
+    #[test]
     fn a_value_that_does_not_fit_stays_user_data_and_unkept_attributes_are_reported() {
         let mut font = stroked_font();
         {
