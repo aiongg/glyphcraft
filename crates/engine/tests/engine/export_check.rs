@@ -96,6 +96,25 @@ fn an_incompatible_instance_stops_a_static_export() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An incompatible glyph that Remove Glyphs leaves out is in no list of exported glyphs: the check
+/// still says what the export does.
+#[test]
+fn the_check_and_the_export_agree_about_a_removed_incompatible_glyph() {
+    use glyphcraft_engine::model::plist::openstep::parse_value;
+    let dir = temp("removed");
+    let mut s = two_masters(&dir, true);
+    s.edit("Remove Glyphs", |font| {
+        let value = parse_value("(A)").unwrap();
+        std::sync::Arc::make_mut(&mut font.info).params.0.push(glyphcraft_engine::model::Param::new("Remove Glyphs", value));
+        Ok(())
+    })
+    .unwrap();
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    let export = s.execute("file.exportStatic", &json!({ "destination": dir.join("out"), "timestamp": 0 }));
+    assert_eq!(check["ok"], json!(export.is_ok()), "{check} {export:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// With `strict: false` an instance that cannot be interpolated is skipped with its reason and the
 /// glyph that keeps it from being; the fonts at the masters are written, and the check says so
 /// before.
