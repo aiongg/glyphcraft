@@ -103,6 +103,7 @@ kerning.makeGroupException
 kerning.pairsPreview
 kerning.groupsEditor
 kerning.reviewRows
+kerning.nextGroupMember
 file.exportMetrics
 file.importMetrics
 metrics.importKerning
