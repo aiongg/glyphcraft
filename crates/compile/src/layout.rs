@@ -258,6 +258,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;
+                crate::info::expand_feature_labels(font, resolved, &mut entries, warnings);
                 glyphcraft_features::optical::add_missing(&mut entries, optical);
                 let mut values = MasterValues::new(font, data, &resolved.master).map_err(|e| request_error(e.to_string()))?;
                 if let Some((axes, location)) = input.feature_axes {
