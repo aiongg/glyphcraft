@@ -157,7 +157,7 @@ fn tools() -> Value {
         },
         {
             "name": "inspect_document",
-            "description": "Summarise the open fonts: title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, and the undo and redo steps.",
+            "description": "Summarise the open fonts: id (the `document` events carry), title, file path, unsaved changes, revision number (it grows with every change), family name, glyph count, masters, the undo and redo steps, whether undo and redo are possible, whether the font is view-only, its file format and collection face; also the running interaction and the open projects.",
             "inputSchema": {"type": "object", "properties": {}}
         },
         {
