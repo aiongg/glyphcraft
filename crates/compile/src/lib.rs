@@ -537,14 +537,17 @@ pub fn sources_at<'a>(font: &'a Font, target: &Target, warnings: &mut Vec<String
 
 /// The static instance `target` names when the compile must interpolate it: it lies away from
 /// every master, it sets manual weights, InterpolationWeightY or Local Interpolation, it lies
-/// at a master where some glyph's alternate layer applies, a designspace rule holds there, or a
-/// glyph has a source left out of interpolation.
+/// at a master where some glyph's alternate layer applies, a designspace rule holds there, a
+/// glyph has a source left out of interpolation, the instance has `public.fontInfo` overrides,
+/// or it takes its source's OpenType class map.
 pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     let Target::Instance(index) = *target else { return None };
     let inst = font.instances.get(index).filter(|i| i.kind.is_none())?;
     if font.master_at(&inst.location).is_none()
         || glyphcraft_interp::instance::adjusts_interpolation(font, index)
         || glyphcraft_interp::sources::has_inactive(font)
+        || glyphcraft_io_ufo::public_info::stated(font, index)
+        || glyphcraft_interp::instance::source_categories(font, &inst.location).is_some()
     {
         return Some(index);
     }
@@ -599,6 +602,7 @@ pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<Stri
     warnings.extend(tt_hints::tt_count_note(font, index, &options));
     let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
+    glyphcraft_io_ufo::public_info::apply(font, index, &mut out, Some(index), warnings);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
     tt_hints::finish_instance(font, index, &mut out, warnings);
     Ok(out)

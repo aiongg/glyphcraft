@@ -48,14 +48,18 @@
 //! - A UFO or designspace source's instance also gets the font information fontmake's instancer
 //!   gives it ([`ufo_instance_info`]): every number of the font information interpolated, as
 //!   fontMath's `MathInfo` does, and the names of one style left out.
+//! - A designspace rule that holds swaps two glyphs' drawings and renames them in kerning pairs
+//!   and groups. An instance on a source other than the origin takes that source's OpenType
+//!   class map ([`source_categories`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::plist::{Array, Number, Value};
+use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
+    ufo_classes,
 };
 
 use crate::InterpError;
@@ -107,6 +111,7 @@ const LOCAL_INTERPOLATION: &str = "Local Interpolation";
 /// Master parameters that name another master; the instance font has one master.
 const MASTER_LINKS: [&str; 2] = ["Link Metrics With Master", "Link Metrics With First Master"];
 const UFO_GROUPS: &str = "groups.plist";
+const UFO_LIB: &str = "lib.plist";
 
 /// A parameter value read as a number: a number, or text that is one.
 fn param_number(value: &Value) -> Option<f64> {
@@ -364,6 +369,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     }
 
     // A designspace's own rules swap glyphs in a static instance, as fontmake's instancer does.
+    let mut renamed = HashMap::new();
     if glyphcraft_model::is_ufo_family(font.source.format)
         && let Some(rules) = crate::doc_rules::document_rules(font)
     {
@@ -372,10 +378,12 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
         }
         let names: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
         let swaps = crate::doc_rules::swaps_at(&rules, &inst.location, |n| names.contains(n));
-        for (old, new) in crate::doc_rules::apply_swaps(&mut glyphs, &swaps) {
+        let swapped = crate::doc_rules::apply_swaps(&mut glyphs, &swaps);
+        for (old, new) in swapped.failed {
             notes
                 .push(format!("the designspace rule that substitutes `{new}` for `{old}` names a glyph the instance does not have and was left out"));
         }
+        renamed = swapped.renamed;
     }
 
     let mut out = font.clone();
@@ -383,10 +391,53 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     if glyphcraft_model::is_ufo_family(font.source.format) {
         ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
     }
-    out.kerning = Arc::new(interpolate_kerning(font, &weights.x, &origin.id)?);
+    let mut kerning = interpolate_kerning(font, &weights.x, &origin.id)?;
+    // As fontmake's instancer: a source that states classes gives them to the instance on it.
+    if let Some(categories) = source_categories(font, &inst.location) {
+        take_categories(categories, origin, &mut glyphs, &mut master);
+    }
+    // The pairs are interpolated under the names the masters kern; the swaps then rename them.
+    crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
+    out.kerning = Arc::new(kerning);
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     Ok((out, notes))
+}
+
+/// The `public.openTypeCategories` of the source a static instance at the design `location` takes
+/// in place of the default source's (ufo2ft's instantiator, 3.11; MIT License): the map of the
+/// master at that location, when that is not the origin and its map says something else. `None`
+/// otherwise, and for a font that is not of the UFO family.
+pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dict> {
+    if !glyphcraft_model::is_ufo_family(font.source.format) {
+        return None;
+    }
+    let at = font.master_at(location)?;
+    let map = ufo_classes::kept_map(&at.extra).filter(|m| !m.is_empty())?;
+    let designspace = Designspace::new(font).ok()?;
+    let origin = font.master(&designspace.origin()?.id).ok()?;
+    (at.id != origin.id && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
+}
+
+/// Gives the instance's glyphs and its one master (a copy of `origin`) the class map of a source.
+/// A glyph whose stored class is not what the origin's map says was classed since the file was
+/// read, and keeps it.
+fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>], master: &mut Master) {
+    let read = ufo_classes::kept_map(&origin.extra);
+    for g in glyphs.iter_mut() {
+        let own = g.info.opentype_category.as_deref();
+        if own.is_some_and(|c| read.and_then(|m| m.get(&g.name)).and_then(Value::as_str) != Some(c)) {
+            continue;
+        }
+        let new = categories.get(&g.name).and_then(Value::as_str);
+        if new != own {
+            let new = new.map(str::to_string);
+            Arc::make_mut(g).info.opentype_category = new;
+        }
+    }
+    let mut lib = master.extra.get(Family::Ufo, UFO_LIB).and_then(Value::as_dict).cloned().unwrap_or_default();
+    lib.insert(ufo_classes::OPENTYPE_CATEGORIES, Value::Dict(categories.clone()));
+    master.extra.insert(Family::Ufo, UFO_LIB, Value::Dict(lib));
 }
 
 /// The master-bound values of `font` at the design coordinates `location` (one per font axis): the

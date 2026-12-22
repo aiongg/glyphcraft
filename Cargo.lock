@@ -3038,6 +3038,7 @@ dependencies = [
  "glyphcraft-hinting",
  "glyphcraft-imagery",
  "glyphcraft-interp",
+ "glyphcraft-io-ufo",
  "glyphcraft-model",
  "glyphcraft-pathops",
  "glyphcraft-spacing",
