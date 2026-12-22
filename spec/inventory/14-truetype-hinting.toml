@@ -1163,14 +1163,15 @@ label = "Render Hinted Preview"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{instance?: name (default: the first master), glyphs?: [names], text?: string, ppem: number or [numbers], intent?: 'grayscale'|'cleartype'|'directwrite', output?: 'outline'|'bitmap', autohint?: bool}"
+params = "{instance?: name (default: the first master), variable?: bool, location?: {axis tag: design coordinate}, glyphs?: [names], text?: string, ppem: number or [numbers], intent?: 'grayscale'|'cleartype'|'directwrite', output?: 'outline'|'bitmap', autohint?: bool}"
 area = "hinting-tt"
 milestone = "M10"
 summary = "Read-only query that compiles the instance's instructions in memory, runs them at the listed pixel sizes for the given rendering intent, and returns either bitmaps or the grid-fitted point coordinates. Headless counterpart of the red outline and the Hinting Preview, for agents and regression tests."
 ref = "TrueType Hinting › Hinting Outlines; Hinting Preview"
 status = "inferred"
 own = true
-notes = "The instance is built through the export path, so the preview shows the font an export writes. A glyph whose program fails or runs past skrifa's budget of 1,000,000 instructions is drawn unhinted with a message; so is every glyph at a size where `fpgm` or `prep` fails. Each glyph says whether it has a glyph program (`instructed`), which the red outline needs."
+notes = "The instance is built through the export path, so the preview shows the font an export writes. A glyph whose program fails or runs past skrifa's budget of 1,000,000 instructions is drawn unhinted with a message; so is every glyph at a size where `fpgm` or `prep` fails. Each glyph says whether it has a glyph program (`instructed`), which the red outline needs. With `variable` the variable font of the first variable font setting is built as File › Export writes a TrueType one, and hinted at `location` (design coordinates), at the place of `instance`, or at the origin master; `cvar` moves the control values there. An axis value outside the font's range stands at the nearest end, with a warning."
+guesses = ["With more than one variable font setting, the variable preview shows the first; the reference app would settle which font its preview shows."]
 
 # ---------------------------------------------------------------------------------------------
 # Instructions: general
@@ -1269,10 +1270,10 @@ kind = "engine"
 params = "{glyph: name, layer?: id}"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Read-only query returning the layer's instruction list in execution order: type, direction, the nodes involved (origin, target, references), zone or stem reference, rounding mode, triple-hint membership and delta cells. Our design, for agents and tests."
+summary = "Read-only query returning the layer's instruction list in execution order: type, direction, the nodes involved (origin, target, references), zone or stem reference, rounding mode, triple-hint membership and delta cells, and why a variable export drops an instruction. Our design, for agents and tests."
 ref = "TrueType Hinting › Instructions"
 status = "inferred"
-notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: returns each instruction with index, type, direction, target, origin or references, rounding, zone or stem by name (or auto, none), triple group and delta cells with the instances and masters at each column's location, plus the instructions whose needs are not met."
+notes = "M10.7, crates/engine/src/cmd/hint_tt_more.rs: returns each instruction with index, type, direction, target, origin or references, rounding, zone or stem by name (or auto, none), triple group and delta cells with the instances and masters at each column's location, plus the instructions whose needs are not met. `variableDrop` marks an instruction a variable export leaves out: `extraNode`, `delta`, or `intermediateLayer` for every instruction of an intermediate layer whose instructions differ from the main master's (`compile::tt_hints`, the rule the export follows). `hint.displayItems` marks the same."
 own = true
 
 [[command]]
@@ -1656,7 +1657,7 @@ milestone = "M10"
 summary = "Variable fonts keep their overlaps, so intersection (extra) nodes do not exist in the output; an instruction placed on an extra node is dropped from a variable export. Glyphs meant for variable export must be instructed on regular nodes only; the UI should flag instructions on extra nodes."
 ref = "TrueType Hinting › Points in Overlapping Intersections"
 status = "handbook"
-notes = "M10.35, crates/compile/src/tt_hints.rs: a variable export compiles each glyph's instructions without those that name an extra node, and warns once per glyph with how many were left out. Flagging such instructions in the Instructor is not done yet. Documented, not yet observed."
+notes = "M10.35, crates/compile/src/tt_hints.rs: a variable export compiles each glyph's instructions without those that name an extra node, and warns once per glyph with how many were left out. `hint.tt.listInstructions` and `hint.displayItems` mark them `variableDrop: \"extraNode\"`; drawing the mark in the Instructor is not done yet. Documented, not yet observed."
 guesses = ["A variable export drops the instructions on extra nodes with one warning per glyph, the other instructions of the glyph kept; a variable export from the reference app would show whether it warns and whether instructions that depend on the dropped ones change."]
 observe = ["T4: instruct X on a node at the crossing and on a normal node, export a variable TTF and read X's glyph program; note whether the instruction on the crossing node is dropped."]
 
@@ -1667,7 +1668,7 @@ milestone = "M10"
 summary = "Delta instructions are not written into variable fonts. The handbook says this for glyph-level Delta instructions; whether zone and stem deltas are also dropped in variable exports is not stated."
 ref = "TrueType Hinting › Delta (E)"
 status = "handbook"
-notes = "M10.19 (crates/compile/src/tt_hints.rs): a variable export compiles each glyph's instructions without its Delta instructions and warns once that they were left out; `prep` applies the zone and stem deltas of the default master's column. Glyph-level deltas documented, not yet observed."
+notes = "M10.19 (crates/compile/src/tt_hints.rs): a variable export compiles each glyph's instructions without its Delta instructions and warns once that they were left out; `prep` applies the zone and stem deltas of the default master's column. `hint.tt.listInstructions` and `hint.displayItems` mark each Delta instruction `variableDrop: \"delta\"`. Glyph-level deltas documented, not yet observed."
 guesses = ["Zone and stem deltas reach a variable font only for the default master's column; per-instance Delta instructions are dropped as the handbook says; a variable export from the reference app would settle the zone and stem part."]
 observe = ["T3: give a TT zone a delta and export a variable TTF; note whether the delta survives anywhere in prep or the glyph programs."]
 
@@ -1678,7 +1679,7 @@ milestone = "M10"
 summary = "In a variable TrueType export the glyph programs come once from the main master, and the control values derived from zones and stems (cvt) are those of the default master, with each other master's differences written to the cvar table so that zone positions and stem widths follow the design space. The handbook does not describe this; it follows from per-master zones and stems being the mechanism that replicates hints across masters."
 ref = "TrueType Hinting › Font-level Hints; OpenType spec › cvar"
 status = "inferred"
-notes = "M10.19: a variable TrueType export with instructions uses the default master's cvt, fpgm and prep and the main master's instructions without Delta instructions. Its glyphs with instructions keep every on-curve point their nodes give, in all sources, so the instructions find them. M10.19b (crates/compile/src/var/cvar.rs): each other master's zone positions and stem widths, laid out on the main master's zone and stem lists, go into cvar as deltas from the default master's; prep then fits the varied positions at each size. Identical values write no cvar; values that do not line up write none, with a warning. A master with Dehint on adds no region and the others still vary the values, as fontTools treats a master without cvt as sparse. A master at a location another master already has adds no region, with a warning when its values differ (fontTools refuses the duplicate location)."
+notes = "M10.19: a variable TrueType export with instructions uses the default master's cvt, fpgm and prep and the main master's instructions without Delta instructions. Its glyphs with instructions keep every on-curve point their nodes give, in all sources, so the instructions find them. M10.19b (crates/compile/src/var/cvar.rs): each other master's zone positions and stem widths, laid out on the main master's zone and stem lists, go into cvar as deltas from the default master's; prep then fits the varied positions at each size. Identical values write no cvar; values that do not line up write none, with a warning. A master with Dehint on adds no region and the others still vary the values, as fontTools treats a master without cvt as sparse. A master at a location another master already has adds no region, with a warning when its values differ (fontTools refuses the duplicate location). `hint.tt.renderPreview {variable: true, location}` shows the hinted result at a location."
 guesses = ["Per-master zones and stems reach a variable font as cvt values of the default master plus cvar deltas; a variable export from the reference app would settle it."]
 observe = ["T3: give a TT zone a delta and export a variable TTF; note whether a cvar table is written and which cvt entries it varies."]
 
