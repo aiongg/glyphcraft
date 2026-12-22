@@ -14,7 +14,10 @@ Source: Glyphs 4 Handbook, chapter "Settings". Inventory: `spec/inventory/16-set
   package fills; a body changes settings only through `settings.set` or its own commands.
 - Preferences persist across installing a newer or older version (`settings.surviveVersionChange`).
 - Headless access is our addition: `settings.get {id?}` and `settings.set {id, value}` address any
-  `[[setting]]` row by id. Button actions have their own commands.
+  `[[setting]]` row by id. Button actions have their own commands. `settings.schema` describes the
+  whole screen: the sections above in order, then Other for preferences the reference's window has no
+  section for, and each preference's label, help line, group and order. It marks the preference that
+  takes a restart and the ones stored without effect.
 
 ## Updates
 
@@ -74,6 +77,9 @@ a setting of its own: `appearance.guideOpacity.metricLines`, `.zones`, `.localGu
 settings file holding only the shared value gives five equal values; `null` returns it to the
 shared value. `view.getDisplayOptions` reports the five under `guideOpacity`. The canvas still
 paints by the shared value alone.
+
+`appearance.resolve {view, dark?, master?}` gives the colours, canvas, handle size and guide
+opacities a view is drawn with, by the rules below and the master's background parameters.
 
 Which appearance is in use (`crates/ui/src/app/appearance.rs`):
 
