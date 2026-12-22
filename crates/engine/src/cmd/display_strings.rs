@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::text::tab_id;
 use super::*;
+use crate::EngineError;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::text_session::{MAX_TEXT_SESSIONS, TextSession};
