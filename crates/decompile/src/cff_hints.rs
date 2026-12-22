@@ -13,7 +13,7 @@
 //! | the stems a glyph's charstring declares (`hstem`, `vstem`, their `hm` forms, the stems a `hintmask` implies), whether or not a hint mask selects them | the glyph's distinct stems as numeric hints on its layer, in declaration order, at most [`MAX_IMPORTED_STEMS`]; a width of −20 or −21 as a top or bottom ghost hint. Hint replacement and counter hints are not kept: export builds the masks again |
 //! | BlueValues | the first zone that holds the baseline as the baseline's overshoot; a zone starting at the ascender, cap height or x-height as that metric's overshoot; any other as an alignment zone of the master |
 //! | OtherBlues | a zone ending at the descender as its overshoot; any other as an alignment zone |
-//! | StemSnapH, StemSnapV (else StdHW, StdVW) | the font's stems, `hStem0`… and `vStem0`…, with the master's widths |
+//! | StdHW, StdVW, then the rest of StemSnapH, StemSnapV | the font's stems, `hStem0`… and `vStem0`…, with the master's widths |
 //! | BlueScale, BlueShift, BlueFuzz | the blueScale, blueShift and blueFuzz parameters of the master, when the dict sets them |
 //! | FamilyBlues, FamilyOtherBlues | the font's Family Alignment Zones parameter: a zone from each FamilyBlues pair (position its lower edge) and from each FamilyOtherBlues pair (position its upper edge, size negative), so an export writes the same lists |
 //!
@@ -33,7 +33,7 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::settings::FAMILY_ALIGNMENT_ZONES;
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
-use glyphcraft_model::{AlignmentZone, Font, Hint, MAX_COORDINATE, StemDef, metric};
+use glyphcraft_model::{AlignmentZone, Font, Hint, MAX_COORDINATE, Params, StemDef, metric};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cff::blend::BlendState;
 use skrifa::raw::ps::cff::dict::{self, Entry};
@@ -94,8 +94,51 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
     Ok(())
 }
 
-fn usable(v: f64) -> bool {
+pub(crate) fn usable(v: f64) -> bool {
     v.is_finite() && v.abs() <= MAX_COORDINATE
+}
+
+/// The stem widths of one direction, the standard width first: that is the stem an export writes
+/// as StdHW or StdVW, beside the sorted list.
+pub(crate) fn stem_widths(snaps: &[f64], standard: Option<f64>) -> Vec<f64> {
+    let mut widths: Vec<f64> = snaps.iter().copied().filter(|w| usable(*w)).collect();
+    if let Some(standard) = standard.filter(|w| usable(*w)) {
+        // A blended width can differ from its entry in the list by a fraction.
+        let same = |tolerance: f64| widths.iter().position(|w| (w - standard).abs() <= tolerance);
+        if let Some(at) = same(0.0).or_else(|| same(0.5)) {
+            widths.remove(at);
+        }
+        widths.insert(0, standard);
+    }
+    widths
+}
+
+/// What of the Private dict becomes a font parameter: the family zones and ForceBold.
+pub(crate) fn private_params(p: &PrivateDict, params: &mut Params) {
+    // The compiler writes FamilyBlues and FamilyOtherBlues from this parameter by the master zones'
+    // rule: a top zone and the baseline from FamilyBlues, a bottom zone from FamilyOtherBlues.
+    let family: Vec<Value> = pairs(&p.family_blues)
+        .into_iter()
+        .map(|(lo, hi)| (lo, hi - lo))
+        .chain(pairs(&p.family_other_blues).into_iter().map(|(lo, hi)| (hi, lo - hi)))
+        .map(|(pos, size)| {
+            let mut zone = Dict::new();
+            zone.insert("pos", number(pos));
+            zone.insert("size", number(size));
+            Value::Dict(zone)
+        })
+        .collect();
+    if !family.is_empty() {
+        params.set(FAMILY_ALIGNMENT_ZONES, Value::Array(Array { items: family, ..Default::default() }));
+    }
+    if p.force_bold == Some(true) {
+        params.set("postscriptForceBold", Value::Number(Number::int(1)));
+    }
+}
+
+/// The (lower, upper) edges of a list of blue values.
+pub(crate) fn pairs(v: &[f64]) -> Vec<(f64, f64)> {
+    v.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b)).filter(|(a, b)| usable(*a) && usable(*b)).collect()
 }
 
 pub(crate) fn number(v: f64) -> Value {
@@ -117,8 +160,7 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
     let mut stems = Vec::new();
     let mut widths = Vec::new();
     for (horizontal, snaps, std) in [(true, &p.stem_snap_h, p.std_hw), (false, &p.stem_snap_v, p.std_vw)] {
-        let list: Vec<f64> = if snaps.is_empty() { std.into_iter().collect() } else { snaps.clone() };
-        for (i, w) in list.into_iter().filter(|w| usable(*w)).enumerate() {
+        for (i, w) in stem_widths(snaps, std).into_iter().enumerate() {
             stems.push(StemDef { name: format!("{}Stem{i}", if horizontal { 'h' } else { 'v' }), horizontal, ..Default::default() });
             widths.push(w);
         }
@@ -126,8 +168,6 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
 
     let masters = Arc::make_mut(&mut font.masters);
     let Some(master) = masters.get_mut(index) else { return };
-    let pairs =
-        |v: &[f64]| -> Vec<(f64, f64)> { v.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b)).filter(|(a, b)| usable(*a) && usable(*b)).collect() };
     let mut zones = Vec::new();
     let mut baseline_taken = false;
     for (lo, hi) in pairs(&p.blue_values) {
@@ -169,22 +209,9 @@ fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut V
             master.params.set(key, number(v));
         }
     }
-    // The compiler writes FamilyBlues and FamilyOtherBlues from this parameter by the master zones'
-    // rule: a top zone and the baseline from FamilyBlues, a bottom zone from FamilyOtherBlues.
-    let family: Vec<Value> = pairs(&p.family_blues)
-        .into_iter()
-        .map(|(lo, hi)| (lo, hi - lo))
-        .chain(pairs(&p.family_other_blues).into_iter().map(|(lo, hi)| (hi, lo - hi)))
-        .map(|(pos, size)| {
-            let mut zone = Dict::new();
-            zone.insert("pos", number(pos));
-            zone.insert("size", number(size));
-            Value::Dict(zone)
-        })
-        .collect();
-    // The parameter is the font's, so the default master's zones are the ones kept.
-    if index == 0 && !family.is_empty() {
-        Arc::make_mut(&mut font.info).params.set(FAMILY_ALIGNMENT_ZONES, Value::Array(Array { items: family, ..Default::default() }));
+    // The parameters are the font's, so the default master's values are the ones kept.
+    if index == 0 {
+        private_params(p, &mut Arc::make_mut(&mut font.info).params);
     }
 }
 
@@ -388,6 +415,27 @@ mod tests {
         let stems: Vec<(bool, f64)> = f.stems.iter().zip(&m.stem_values).map(|(s, w)| (s.horizontal, *w)).collect();
         assert_eq!(stems, vec![(true, 40.0), (false, 80.0)]);
         assert!(!d.warnings.iter().any(|w| w.contains("hints were not kept")), "{:?}", d.warnings);
+    }
+
+    #[test]
+    fn the_standard_stems_and_force_bold_come_back_as_they_were_exported() {
+        let mut source = hinted();
+        let stem = |name: &str, horizontal: bool| StemDef { name: name.into(), horizontal, ..Default::default() };
+        source.stems = Arc::new(vec![stem("bar", true), stem("thin", true), stem("stem", false), stem("hairline", false)]);
+        Arc::make_mut(&mut source.masters)[0].stem_values = vec![50.0, 40.0, 80.0, 30.0];
+        Arc::make_mut(&mut source.info).params.set("postscriptForceBold", Value::Number(Number::int(1)));
+        let private = |font: &Font| {
+            let out = compile(font, &Target::Master("m01".into()), Flavour::Cff, &Options::default()).unwrap();
+            let sfnt = FontRef::new(&out.bytes).unwrap();
+            let table = sfnt.table_data(Tag::new(b"CFF ")).unwrap();
+            let p = crate::bare_cff::read_cff(table.as_bytes(), &mut Vec::new()).unwrap().private;
+            (out.bytes, p)
+        };
+        let (bytes, first) = private(&source);
+        assert_eq!((first.std_hw, first.std_vw, first.force_bold), (Some(50.0), Some(80.0), Some(true)));
+        let back = crate::decompile(&bytes, None).unwrap().font;
+        assert_eq!(back.default_master().unwrap().stem_values, [50.0, 40.0, 80.0, 30.0]);
+        assert_eq!(private(&back).1, first);
     }
 
     #[test]

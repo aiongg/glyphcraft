@@ -18,10 +18,14 @@ use crate::{Result, TablesError};
 /// Most pairs, glyphs and records the listing visits.
 const MAX_GPOS_STEPS: usize = 1 << 24;
 
+/// Most bytes of temporary-file lines the listing holds: each line carries two glyph names.
+const MAX_GPOS_LINE_BYTES: usize = 1 << 28;
+
 const W: &str = "GPOS";
 
 struct Lines {
     steps: usize,
+    bytes: usize,
     lines: Vec<String>,
     last: Option<([u8; 4], [u8; 4])>,
 }
@@ -30,6 +34,15 @@ impl Lines {
     fn spend(&mut self, n: usize) -> Result<()> {
         self.steps =
             self.steps.checked_sub(n).ok_or(TablesError::TooLarge { what: "the pairs of the 'GPOS' kerning listing", limit: MAX_GPOS_STEPS })?;
+        Ok(())
+    }
+
+    fn push(&mut self, line: String) -> Result<()> {
+        self.bytes = self.bytes.saturating_add(line.len());
+        if self.bytes > MAX_GPOS_LINE_BYTES {
+            return Err(TablesError::TooLarge { what: "the lines of the 'GPOS' kerning listing", limit: MAX_GPOS_LINE_BYTES });
+        }
+        self.lines.push(line);
         Ok(())
     }
 }
@@ -44,7 +57,7 @@ fn tag_text(t: [u8; 4]) -> String {
 
 /// spot `-t GPOS=6`.
 pub(super) fn kern_pairs(d: &[u8], names: &Names, out: &mut Out) -> Result<()> {
-    let mut l = Lines { steps: MAX_GPOS_STEPS, lines: Vec::new(), last: None };
+    let mut l = Lines { steps: MAX_GPOS_STEPS, bytes: 0, lines: Vec::new(), last: None };
     let scripts = usize::from(u16_at(d, 4, W)?);
     let features = usize::from(u16_at(d, 6, W)?);
     let lookups = usize::from(u16_at(d, 8, W)?);
@@ -109,7 +122,7 @@ fn lookup(d: &[u8], at: usize, tags: Tags, names: &Names, l: &mut Lines) -> Resu
 fn subtable(d: &[u8], kind: u16, at: usize, tags: Tags, names: &Names, l: &mut Lines, nested: bool) -> Result<()> {
     let (feature, script, lang) = tags;
     if l.last != Some((script, lang)) {
-        l.lines.push(format!("Script {} Language {}", tag_text(script), tag_text(lang)));
+        l.push(format!("Script {} Language {}", tag_text(script), tag_text(lang)))?;
         l.last = Some((script, lang));
     }
     let vertical = &feature == b"vkrn";
@@ -250,7 +263,7 @@ fn single(d: &[u8], at: usize, vertical: bool, names: &Names, l: &mut Lines) -> 
             2 => Value::read(d, at + 8 + i * value_size(vf), vf)?,
             _ => return Ok(()),
         };
-        l.lines.push(format!("{prefix} {} GC_ALL_GLYPHS {} 1", names.get(u32::from(*g)), value.print(bit)));
+        l.push(format!("{prefix} {} GC_ALL_GLYPHS {} 1", names.get(u32::from(*g)), value.print(bit)))?;
     }
     Ok(())
 }
@@ -271,7 +284,7 @@ fn pair(d: &[u8], at: usize, vertical: bool, names: &Names, l: &mut Lines) -> Re
                 let r = set + 2 + j * record;
                 let second = names.get(u32::from(u16_at(d, r, W)?));
                 let v1 = Value::read(d, r + 2, vf1)?;
-                l.lines.push(format!("{prefix} {first} {second} {} 0", v1.print(vf1)));
+                l.push(format!("{prefix} {first} {second} {} 0", v1.print(vf1)))?;
             }
         }
         return Ok(());
@@ -281,10 +294,12 @@ fn pair(d: &[u8], at: usize, vertical: bool, names: &Names, l: &mut Lines) -> Re
     }
     let n1 = usize::from(u16_at(d, at + 12, W)?);
     let n2 = usize::from(u16_at(d, at + 14, W)?);
+    // Each subtable holds a list per class, however few glyphs it names.
+    l.spend(n1.saturating_add(n2))?;
     let class1 = classes(d, at, u16_at(d, at + 8, W)?, n1, l)?;
     let class2 = classes(d, at, u16_at(d, at + 10, W)?, n2, l)?;
     let cell = |c1: usize, c2: usize| -> Result<(Value, Value)> {
-        let r = at + 16 + (c1 * n2 + c2) * (record - 2);
+        let r = c1.saturating_mul(n2).saturating_add(c2).saturating_mul(record - 2).saturating_add(at.saturating_add(16));
         Ok((Value::read(d, r, vf1)?, Value::read(d, r + value_size(vf1), vf2)?))
     };
     // Left class 0: the covered glyphs no other left class holds, in glyph order.
@@ -302,7 +317,8 @@ fn pair(d: &[u8], at: usize, vertical: bool, names: &Names, l: &mut Lines) -> Re
         let first = names.get(u32::from(g1));
         for (c2, glyphs) in class2.iter().enumerate() {
             let (v1, v2) = cell(c1, c2)?;
-            l.spend(glyphs.len())?;
+            // A cell of an empty class costs a step too: there can be 65,535 squared of them.
+            l.spend(glyphs.len().max(1))?;
             let (xadv, yadv, xpla, ypla) = (v1.get(2), v1.get(3), v2.get(0), v2.get(1));
             let (prefix, numbers) = if xadv != 0 {
                 ("KPX", xadv.to_string())
@@ -318,7 +334,7 @@ fn pair(d: &[u8], at: usize, vertical: bool, names: &Names, l: &mut Lines) -> Re
                 continue;
             };
             for g2 in glyphs {
-                l.lines.push(format!("{prefix} {first} {} {numbers} 1", names.get(u32::from(*g2))));
+                l.push(format!("{prefix} {first} {} {numbers} 1", names.get(u32::from(*g2))))?;
             }
         }
     }

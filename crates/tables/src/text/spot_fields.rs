@@ -325,21 +325,21 @@ fn post(d: &[u8], font: &SfntFont, offset: u32, out: &mut Out) -> Result<()> {
             out.push("\n")?;
             // The name table fills the rest of the table; names stop at the first empty one.
             let names = d.get(r.at..).ok_or_else(|| cut("post"))?;
-            let mut found = Vec::new();
+            let mut i = 0usize;
             let mut at = 0usize;
             while let Some(&len) = names.get(at) {
                 if len == 0 {
                     break;
                 }
                 let end = (at + 1 + usize::from(len)).min(names.len());
-                found.push((len, names.get(at + 1..end).unwrap_or_default()));
+                if i == 0 {
+                    out.line("--- names[index]={len,<name>}")?;
+                }
+                out.push(&format!("[{i}]={{{len},<{}>}} ", c_str(names.get(at + 1..end).unwrap_or_default())))?;
+                i += 1;
                 at += 1 + usize::from(len);
             }
-            if !found.is_empty() {
-                out.line("--- names[index]={len,<name>}")?;
-                for (i, (len, name)) in found.iter().enumerate() {
-                    out.push(&format!("[{i}]={{{len},<{}>}} ", c_str(name)))?;
-                }
+            if i > 0 {
                 out.push("\n")?;
             }
         }
