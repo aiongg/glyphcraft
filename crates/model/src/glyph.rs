@@ -438,7 +438,40 @@ impl Path {
         Self::new(true, vec![n(x0, y0), n(x1, y0), n(x1, y1), n(x0, y1)])
     }
 
-    /// The contour as Bézier segments, or what is wrong with its node list.
+    /// The indices of the stray handles: off-curve nodes before a line node, which no segment
+    /// uses. Outlines are drawn without them; the path keeps them for editing.
+    pub fn stray_handles(&self) -> Vec<usize> {
+        let len = self.nodes.len();
+        let mut out = Vec::new();
+        for (i, n) in self.nodes.iter().enumerate() {
+            if n.kind != NodeKind::Line {
+                continue;
+            }
+            let start = out.len();
+            let mut anchored = false;
+            for back in 1..len {
+                if !self.closed && back > i {
+                    break;
+                }
+                let j = (i + len - back) % len;
+                if self.nodes.get(j).is_some_and(Node::on_curve) {
+                    anchored = true;
+                    break;
+                }
+                out.push(j);
+            }
+            // A closed path's only on-curve node is its own predecessor. Off-curve nodes that
+            // start an open path are a different fault.
+            if !anchored && !self.closed {
+                out.truncate(start);
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
+    /// The contour as Bézier segments, without its stray handles ([`Path::stray_handles`]), or
+    /// what is wrong with its node list.
     pub fn to_bez(&self) -> Result<BezPath, String> {
         self.bez_segments(false)
     }
@@ -479,9 +512,8 @@ impl Path {
             match node.kind {
                 NodeKind::OffCurve => pending.push(node.point()),
                 NodeKind::Line => {
-                    if !pending.is_empty() {
-                        return Err("a line node follows off-curve nodes".into());
-                    }
+                    // Stray handles.
+                    pending.clear();
                     // The closing line back to the start is implied by `close_path`.
                     if closing_line || !(self.closed && step == steps) {
                         out.line_to(node.point());

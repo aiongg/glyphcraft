@@ -129,7 +129,9 @@ bundled, the file says so in its header and the project is listed here with its 
   layer locations, the normalisation of component values, nested components first, the
   component matrix and contour reversal) are ported from its smart-component and component
   builders (crates/model/src/smart.rs, from builder/smart_components.py and components.py), with
-  the reversal of its path class (GSPath.reverse).
+  the reversal of its path class (GSPath.reverse). The pole-end defaults and their test cases
+  follow tests/smart_components_test.py; leaving out off-curve nodes before a line node follows
+  builder/paths.py and its tests.
   The text written around feature-code entries and the reading of the Replace Feature and Replace Prefix values follow its feature builder (crates/features/src/assemble.rs and params.rs, from builder/features.py and custom_params.py).
 
   fontTools (https://github.com/fonttools/fonttools), MIT License. The XML property-list writer
@@ -257,7 +259,8 @@ bundled, the file says so in its header and the project is listed here with its 
   4504578c3f74c2739f7e55cae133bbfe773f6d8c, which is based on glyphsLib's
   filters/cornerComponents.py (Apache License 2.0). Its tests rebuild the cases of fontc's
   resources/testdata/glyphs3/CornerComponents.glyphs, which come from glyphsLib's corner
-  component tests.
+  component tests. The fitting beside two nodes in the same place and its test follow glyphsLib's
+  tests/corner_components_test.py.
   The generated mark attachment and GDEF table (crates/features/src/marks.rs and gdef.rs, M6.17)
   are ported from fontc at commit 4504578c3f74c2739f7e55cae133bbfe773f6d8c: the mark and cursive
   writer (fontbe/src/features/marks.rs), the anchor names (fontir/src/ir.rs), the GDEF classes

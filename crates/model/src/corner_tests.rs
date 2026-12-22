@@ -412,8 +412,7 @@ fn decomposing_a_corner_keeps_an_extra_node_on_its_segments() {
     assert!(decompose_corners(&font, layer, &[1]).is_err());
 }
 
-/// Hostile corners fail with a message and never panic: a scale of 10^9, a corner next to a
-/// zero-length segment, a path index past the shapes, a corner glyph whose path has one node.
+/// Hostile corners fail with a message and never panic: a scale of 10^9, a path index past the shapes, a corner glyph whose path has one node.
 /// The outline is then drawn without the corners, and composites using the glyph still resolve.
 #[test]
 fn bad_corners_fail_with_a_message() {
@@ -426,7 +425,7 @@ fn bad_corners_fail_with_a_message() {
     let plain = font.outline("I", "m01").unwrap();
     let mut huge = CornerHint::new("_corner.one", 0, 2);
     huge.scale = Vec2::new(1e9, 1.0);
-    for hint in [huge, CornerHint::new("_corner.one", 0, 1), CornerHint::new("_corner.one", 7, 0), CornerHint::new("_corner.dot", 0, 3)] {
+    for hint in [huge, CornerHint::new("_corner.one", 7, 0), CornerHint::new("_corner.dot", 0, 3)] {
         set_hints(&mut font, "I", vec![hint.to_hint()]);
         let layer = font.glyph("I").unwrap().layer("m01").unwrap();
         assert!(insert_corners(&font, layer).is_err(), "{hint:?}");
@@ -755,4 +754,60 @@ fn one_bad_corner_leaves_the_others_fitted() {
         assert_eq!(failed.iter().map(|f| f.hint).collect::<Vec<_>>(), [0], "{bad:?}");
         assert!(insert_corners(&font, layer).is_err());
     }
+}
+
+/// The model's on-curve nodes of the first path, from the node at (100, 100).
+fn on_curves_from_origin(shapes: &[Shape]) -> Vec<(f64, f64)> {
+    let Some(Shape::Path(p)) = shapes.first() else { panic!("no path") };
+    let mut out: Vec<(f64, f64)> = p.nodes.iter().filter(|n| n.on_curve()).map(|n| (n.x, n.y)).collect();
+    let start = out.iter().position(|&p| p == (100.0, 100.0)).unwrap();
+    out.rotate_left(start);
+    out
+}
+
+/// A corner on either of two nodes in the same place keeps the other node and reads the stroke
+/// between them as running straight up (the reference's outline for this case).
+#[test]
+fn a_corner_next_to_a_node_in_the_same_place() {
+    let cases: [(usize, [(f64, f64); 5]); 2] = [
+        (1, [(500.0, 100.0), (440.0, 100.0), (440.0, 30.0), (500.0, 30.0), (500.0, 130.0)]),
+        (0, [(440.0, 100.0), (440.0, 30.0), (500.0, 30.0), (500.0, 130.0), (500.0, 100.0)]),
+    ];
+    for (node, expected) in cases {
+        let mut font = Font::new("Twice");
+        add_glyph(&mut font, "_corner.test", &[], &["o:(0,60,l),(-70,60,l),(-70,0,l),(30,0,l)"]);
+        add_glyph(&mut font, "I", &[], &["c:(500,100,l),(500,100,l),(500,500,l),(100,500,l),(100,100,l)"]);
+        set_hints(&mut font, "I", vec![CornerHint::new("_corner.test", 0, node).to_hint()]);
+        let points = on_curves_from_origin(&fitted(&font, "I"));
+        assert_eq!(points.get(1..6), Some(&expected[..]), "node {node}: {points:?}");
+    }
+}
+
+#[test]
+fn a_corner_on_an_off_curve_node_is_refused() {
+    let mut font = Font::new("Off");
+    add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+    add_glyph(&mut font, "I", &[], &["c:(450,550,l),(150,550,l),(150,400,o),(150,250,o),(150,120,c),(450,120,l)"]);
+    set_hints(&mut font, "I", vec![CornerHint::new("_corner.one", 0, 2).to_hint()]);
+    let layer = font.glyph("I").unwrap().layer("m01").unwrap();
+    let error = insert_corners(&font, layer).unwrap_err();
+    assert!(error.message.contains("off-curve"), "{}", error.message);
+}
+
+/// A stray handle on either side of the node does not bend the stroke the corner is fitted on.
+#[test]
+fn a_corner_reads_past_stray_handles() {
+    let outline = |host: &str| {
+        let mut font = Font::new("Stray");
+        add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+        add_glyph(&mut font, "I", &[], &[host]);
+        let node = if host.contains(",o)") { 2 } else { 1 };
+        set_hints(&mut font, "I", vec![CornerHint::new("_corner.one", 0, node).to_hint()]);
+        fitted(&font, "I");
+        font.outline("I", "m01").unwrap()
+    };
+    let clean = outline("c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)");
+    // One handle before the corner's node and one after it, far off the strokes.
+    let stray = outline("c:(100,0,l),(250,90,o),(400,0,l),(480,250,o),(400,500,l),(100,500,l)");
+    assert_eq!(stray, clean);
 }

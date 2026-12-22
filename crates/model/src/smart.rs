@@ -2,10 +2,12 @@
 //!
 //! Behaviour ported from glyphsLib `builder/smart_components.py` and `builder/components.py`
 //! (Apache-2.0; see `NOTICE`). A smart glyph has properties (`GlyphInfo::parts`) and, per master,
-//! pole layers that each draw one end of every property's range. A component of it with values
+//! pole layers that each draw one end of a property's range. A component of it with values
 //! for those properties is drawn by interpolating the pole layers' nodes with a variation model
 //! ([`glyphcraft_geom::variation`]): the first pole layer of the component's master (its master
-//! layer when that is a pole layer) is the default location, the others sit at −1 or 1 on each property where their end differs from the
+//! layer when the master has pole layers, mapped itself or not) is the default location, the
+//! others sit at −1 or 1 on each property where their end differs from the default's. An end the
+//! default layer does not name is the top one, and one another layer does not name is the
 //! default's. Smart components inside pole layers are drawn first. The component's transform is
 //! applied, and contours are reversed when it flips them.
 //!
@@ -82,8 +84,8 @@ pub fn draw_smart_components(font: &Font) -> (Font, SmartOutlines) {
 /// The shapes the smart component `c` draws in master `master` (or in the master it is pinned
 /// to), its transform applied: paths,
 /// and the plain components of its pole layers with the transform combined. `Ok(None)` when its
-/// glyph is not a smart glyph or has one pole layer for the master (it is drawn as a plain
-/// component). Each smart component drawn, nested ones included, takes one from `draws_left`.
+/// glyph is not a smart glyph, maps no layer to a pole, or has one pole layer for the master
+/// (it is drawn as a plain component). Each smart component drawn, nested ones included, takes one from `draws_left`.
 pub fn component_shapes(font: &Font, c: &Component, master: &str, draws_left: &mut usize) -> Result<Option<Vec<Shape>>, String> {
     let Some(base) = font.glyphs.get(&c.glyph).filter(|g| !g.info.parts.is_empty()) else { return Ok(None) };
     let mut ctx = Ctx { font, chain: Vec::new(), nodes_left: MAX_OUTLINE_ELEMENTS, draws_left: *draws_left, notes: Vec::new() };
@@ -220,9 +222,14 @@ impl<'a> Ctx<'a> {
 }
 
 /// The pole layers of the smart glyph `base` for `master` (every master when it is empty), in
-/// the glyph's layer order.
+/// the glyph's layer order: the layers mapped to a pole, and the master layer of a master that
+/// has one, which draws the top of every property its mapping does not name.
 pub fn pole_layers<'a, 'm>(base: &'a Glyph, master: &'m str) -> impl Iterator<Item = &'a Layer> + use<'a, 'm> {
-    base.layers.iter().filter(move |l| !l.info.attrs.smart_poles.is_empty() && (master.is_empty() || l.master == master))
+    let mapped = |l: &Layer| !l.info.attrs.smart_poles.is_empty();
+    base.layers.iter().filter(move |l| {
+        (master.is_empty() || l.master == master)
+            && (mapped(l) || (l.is_master_layer() && base.layers.iter().any(|o| o.master == l.master && mapped(o))))
+    })
 }
 
 /// An upper bound on the steps [`interpolate_anchors`] takes for the component `c` of `base` in
@@ -250,12 +257,17 @@ struct Interpolation<'a> {
 }
 
 /// The interpolation of the smart component `c` of `base` in master `master`; `None` when the
-/// glyph has one pole layer there.
+/// glyph maps no layer to a pole, or has one pole layer there.
 fn interpolation<'a>(base: &'a Glyph, c: &Component, master: &str) -> Result<Option<Interpolation<'a>>, String> {
     // glyphsLib lists a glyph's master layers before its other layers.
     let mut poles: Vec<&'a Layer> = pole_layers(base, master).collect();
     poles.sort_by_key(|l| !l.is_master_layer());
     let Some(&default) = poles.first() else {
+        // Properties without a single mapped layer give nothing to interpolate. A master
+        // without pole layers while others have them would leave the masters incompatible.
+        if pole_layers(base, "").next().is_none() {
+            return Ok(None);
+        }
         return Err("the smart glyph has no pole layers for this master".into());
     };
     if poles.len() == 1 {
@@ -266,14 +278,14 @@ fn interpolation<'a>(base: &'a Glyph, c: &Component, master: &str) -> Result<Opt
     }
     let parts = &base.info.parts;
     let pole = |l: &Layer, name: &str| l.info.attrs.smart_poles.iter().find(|p| p.property == name).map(|p| p.top);
-    let default_pole = |name: &str| pole(default, name).ok_or_else(|| format!("the first pole layer does not say which end of `{name}` it draws"));
+    let default_pole = |name: &str| pole(default, name).unwrap_or(true);
     // Each pole layer's location: 0 where it draws the same end as the default, else −1 or 1.
     let mut locations = Vec::with_capacity(poles.len());
     for l in &poles {
         let mut loc = vec![0.0; parts.len()];
         for (slot, part) in loc.iter_mut().zip(parts.iter()) {
             let Some(top) = pole(l, &part.name) else { continue };
-            *slot = match (default_pole(&part.name)?, top) {
+            *slot = match (default_pole(&part.name), top) {
                 (a, b) if a == b => 0.0,
                 (false, true) => 1.0,
                 _ => -1.0,
@@ -285,7 +297,7 @@ fn interpolation<'a>(base: &'a Glyph, c: &Component, master: &str) -> Result<Opt
     let mut at = vec![0.0; parts.len()];
     for (slot, part) in at.iter_mut().zip(parts.iter()) {
         let Some(v) = c.info.smart_values.iter().find(|v| v.property == part.name) else { continue };
-        let default_value = if default_pole(&part.name)? { part.top_value } else { part.bottom_value };
+        let default_value = if default_pole(&part.name) { part.top_value } else { part.bottom_value };
         *slot = normalize_value(v.value, part.bottom_value, default_value, part.top_value, true)
             .filter(|v| v.is_finite())
             .ok_or_else(|| format!("the range of `{}` runs from {} down to {}", part.name, part.bottom_value, part.top_value))?;
@@ -298,8 +310,8 @@ fn interpolation<'a>(base: &'a Glyph, c: &Component, master: &str) -> Result<Opt
 /// is, so a value outside a property's range extrapolates. The component's transform is not
 /// applied.
 ///
-/// `Ok(None)` when the glyph is not a smart glyph or has one pole layer for the master (its
-/// layer's width applies). An error when the pole layers cannot be interpolated or the width
+/// `Ok(None)` when the glyph is not a smart glyph, maps no layer to a pole, or has one pole
+/// layer for the master (its layer's width applies). An error when the pole layers cannot be interpolated or the width
 /// lies beyond the coordinate limit.
 pub fn component_width(font: &Font, c: &Component, master: &str) -> Result<Option<f64>, String> {
     let Some(base) = font.glyphs.get(&c.glyph).filter(|g| !g.info.parts.is_empty()) else { return Ok(None) };
@@ -317,8 +329,8 @@ pub fn component_width(font: &Font, c: &Component, master: &str) -> Result<Optio
 /// positions are in the smart glyph's coordinates; the component's transform is not applied.
 /// The pole layers' own anchors are read; [`interpolate_anchors`] reads others.
 ///
-/// `Ok(None)` when the glyph is not a smart glyph or has one pole layer for the master (its
-/// layer's anchors apply unchanged). An error when the pole layers cannot be interpolated, when
+/// `Ok(None)` when the glyph is not a smart glyph, maps no layer to a pole, or has one pole
+/// layer for the master (its layer's anchors apply unchanged). An error when the pole layers cannot be interpolated, when
 /// a pole layer lacks an anchor the first one has, or when a pole layer has more than
 /// [`MAX_SMART_ANCHORS`] anchors.
 pub fn component_anchors(font: &Font, c: &Component, master: &str) -> Result<Option<Vec<Anchor>>, String> {
