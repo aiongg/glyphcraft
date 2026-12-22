@@ -614,7 +614,6 @@ pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
 /// used. `None` when the layer's outline does not fit in the budget.
 fn layer_coordinates(
     font: &Font,
-    master: &Master,
     angle: f64,
     layer: &Layer,
     parts: LayerParts,
@@ -675,7 +674,7 @@ fn coordinates(s: &mut Session, p: &Value) -> Result<Value> {
     let mut spent = Spent::default();
     // With placements the target is measured as one of them, if it is placed at all.
     let mut out = match &placed {
-        None => layer_coordinates(font, r.master, angle, r.layer, r.parts, &mut budget, &mut spent)?.ok_or_else(|| too_large(&p))?,
+        None => layer_coordinates(font, angle, r.layer, r.parts, &mut budget, &mut spent)?.ok_or_else(|| too_large(&p))?,
         Some(_) => {
             let mut m = Map::new();
             m.insert("italicAngle".into(), json!(angle));
@@ -687,8 +686,7 @@ fn coordinates(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(list) = placed {
         let mut each = Vec::with_capacity(list.len());
         for pl in &list {
-            let Some(mut one) =
-                layer_coordinates(font, pl.master, italic_angle(font, pl.master, pl.glyph, &data), pl.layer, pl.parts, &mut budget, &mut spent)?
+            let Some(mut one) = layer_coordinates(font, italic_angle(font, pl.master, pl.glyph, &data), pl.layer, pl.parts, &mut budget, &mut spent)?
             else {
                 out.insert("truncated".into(), json!(true));
                 break;

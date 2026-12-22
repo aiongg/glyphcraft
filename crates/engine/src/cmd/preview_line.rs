@@ -1033,7 +1033,7 @@ fn all_line(s: &mut Session, p: &Params, font: &Arc<Font>) -> Result<Value> {
                 one.insert("palette".into(), palette.clone());
             }
             let one = Value::Object(one);
-            let drawn_one = line(s, &Params::new("preview.line", &one)?, dark, &mut warnings)?;
+            let drawn_one = line(s, &Params::new("preview.line", &one)?, dark, false, &mut warnings)?;
             Keys::default().add(&mut item, &glyph, drawn_one.arts.first().and_then(|a| a.as_deref()));
         }
         items.push(item);

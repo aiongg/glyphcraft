@@ -20,6 +20,7 @@
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_fontinfo::target;
