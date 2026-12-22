@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Font, Shape};
 use glyphcraft_testkit::oval;
 use serde_json::{Value, json};
 
@@ -217,4 +218,115 @@ fn a_stem_filter_over_many_heavy_glyphs_stops_at_one_budget_and_changes_nothing(
     assert!(start.elapsed() < std::time::Duration::from_secs(120), "{:?}", start.elapsed());
     assert!(err.contains("work limit"), "{err}");
     assert_eq!(font(&s), before);
+}
+
+/// The master layer of `glyph`, edited.
+fn edit_layer(s: &mut Session, glyph: &str, f: impl FnOnce(&mut glyphcraft_engine::model::Layer)) {
+    s.edit("setup", |font: &mut Font| {
+        f(font.glyph_mut(glyph)?.layer_mut("m01").unwrap());
+        Ok(())
+    })
+    .unwrap();
+}
+
+fn anchors(s: &Session, glyph: &str) -> Vec<(String, f64, f64)> {
+    let layer = s.font().unwrap().glyph(glyph).unwrap().layer("m01").unwrap();
+    layer.anchors.iter().map(|a| (a.name.clone(), a.x, a.y)).collect()
+}
+
+fn offsets(s: &Session, glyph: &str) -> Vec<(f64, f64)> {
+    let layer = s.font().unwrap().glyph(glyph).unwrap().layer("m01").unwrap();
+    layer
+        .shapes
+        .iter()
+        .filter_map(|shape| match shape {
+            Shape::Component(c) => Some(c.affine().translation()).map(|t| (t.x, t.y)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// `n`: 80-unit stems at 50 and 470, sidebearings 50, width 600, x-height 500, with `top` at its middle, a locked
+/// anchor, and a `dot` component that alignment leaves alone.
+fn anchored() -> Session {
+    let mut s = Session::with_document();
+    let n = [(50, 0), (130, 0), (130, 430), (470, 430), (470, 0), (550, 0), (550, 500), (50, 500)];
+    let nodes: Vec<Value> = n.iter().map(|(x, y)| json!({"x": x, "y": y})).collect();
+    run(&mut s, "path.addPath", json!({"glyph": "n", "nodes": nodes}));
+    run(&mut s, "path.addPath", json!({"glyph": "o", "nodes": oval(0.0, 0.0, 40.0, 40.0)}));
+    edit_layer(&mut s, "n", |l| {
+        l.width = 600.0;
+        let mut held = Anchor::new("held", 300.0, 500.0);
+        held.info.locked = true;
+        l.anchors = vec![Anchor::new("top", 300.0, 500.0), held];
+        let mut dot = Component::new("o", 300.0, 600.0);
+        dot.info.alignment = Alignment::Disabled;
+        l.shapes.push(Shape::Component(dot));
+    });
+    s
+}
+
+#[test]
+fn condense_carries_unlocked_anchors_and_unaligned_components_across() {
+    let mut s = anchored();
+    run(&mut s, "filter.condenseExtend", json!({"glyph": "n", "counters": {"scale": 50}}));
+    // The counter 340 becomes 170, so the glyph is 430 wide and its middle 215.
+    assert_eq!(width(&mut s, "n"), 430.0);
+    assert_eq!(anchors(&s, "n"), vec![("top".into(), 215.0, 500.0), ("held".into(), 300.0, 500.0)]);
+    // The offset moves by what the map does to it relative to the origin: 215 - 25, the origin going to 25.
+    assert_eq!(offsets(&s, "n"), vec![(190.0, 600.0)]);
+}
+
+#[test]
+fn change_x_height_lifts_anchors_and_component_offsets() {
+    let mut s = anchored();
+    run(&mut s, "filter.changeXHeight", json!({"glyph": "n", "from": 500, "to": 550}));
+    assert_eq!(anchors(&s, "n"), vec![("top".into(), 300.0, 550.0), ("held".into(), 300.0, 500.0)]);
+    // 600 lies between the x-height and the ascender, which stays.
+    let y = offsets(&s, "n")[0].1;
+    assert!(y > 600.0 && y < 650.0, "{y}");
+}
+
+#[test]
+fn change_weight_moves_anchors_with_the_stems_only_when_counters_are_kept() {
+    let mut s = anchored();
+    run(&mut s, "filter.changeWeight", json!({"glyph": "n", "amount": 40, "counters": "squish"}));
+    assert_eq!(anchors(&s, "n")[0], ("top".into(), 300.0, 500.0));
+    let mut s = anchored();
+    run(&mut s, "filter.changeWeight", json!({"glyph": "n", "amount": 40, "counters": "retain"}));
+    // The second stem moves right by 40, the middle of the counter by half of it; heights stay.
+    assert_eq!(anchors(&s, "n"), vec![("top".into(), 320.0, 500.0), ("held".into(), 300.0, 500.0)]);
+}
+
+#[test]
+fn a_layer_of_components_alone_is_handled_and_an_aligned_composite_still_fits() {
+    let mut s = anchored();
+    edit_layer(&mut s, "n", |l| {
+        l.shapes.retain(|shape| matches!(shape, Shape::Path(_)));
+        l.anchors.truncate(1);
+    });
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb"}));
+    run(&mut s, "path.addPath", json!({"glyph": "acutecomb", "nodes": [{"x": -40, "y": 550}, {"x": 40, "y": 550}, {"x": 40, "y": 650}]}));
+    edit_layer(&mut s, "acutecomb", |l| l.anchors = vec![Anchor::new("_top", 0.0, 500.0)]);
+    run(&mut s, "glyph.newGlyph", json!({"name": "nacute"}));
+    edit_layer(&mut s, "nacute", |l| {
+        l.shapes = vec![Shape::Component(Component::new("n", 0.0, 0.0)), Shape::Component(Component::new("acutecomb", 300.0, 0.0))];
+    });
+    // A composite whose components are placed by hand.
+    run(&mut s, "glyph.newGlyph", json!({"name": "loose"}));
+    edit_layer(&mut s, "loose", |l| {
+        l.width = 600.0;
+        let mut c = Component::new("n", 0.0, 0.0);
+        c.info.alignment = Alignment::Disabled;
+        l.shapes = vec![Shape::Component(c)];
+    });
+
+    let out = run(&mut s, "filter.condenseExtend", json!({"glyphs": ["n", "nacute", "loose"], "counters": {"scale": 50}}));
+    assert_eq!(anchors(&s, "n")[0].1, 215.0);
+    // The mark's `_top` (at its origin) sits on the condensed `top`.
+    assert_eq!(offsets(&s, "nacute"), vec![(0.0, 0.0), (215.0, 0.0)]);
+    assert_eq!(width(&mut s, "nacute"), 430.0);
+    // The hand-placed composite gets its own width from what it draws; its component stays at the origin.
+    assert_eq!(width(&mut s, "loose"), 430.0, "{out}");
+    assert_eq!(offsets(&s, "loose"), vec![(0.0, 0.0)]);
 }

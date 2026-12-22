@@ -145,6 +145,55 @@ pub struct Reshaped {
     pub width_change: f64,
     /// Remove Overlap ran: the node lists differ from the input's.
     pub rebuilt: bool,
+    /// Where the filter put the positions beside the outline.
+    pub map: PositionMap,
+}
+
+/// How a filter moved positions, for what sits beside the outline (anchors, component offsets).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum PositionMap {
+    /// Nothing moves.
+    #[default]
+    Stay,
+    /// x through the piecewise-linear map of `points` (old, new), with `slope` beyond both ends, on the outline
+    /// unslanted by `slant` (the tangent of the italic angle); y stays.
+    Columns { points: Vec<(f64, f64)>, slope: f64, slant: f64 },
+    /// y as Change x-Height maps it; x stays.
+    XHeight(ChangeXHeight),
+}
+
+impl PositionMap {
+    /// Where the position `p` of the input goes.
+    pub fn apply(&self, p: Point) -> Point {
+        match self {
+            Self::Stay => p,
+            Self::Columns { points, slope, slant } => Point::new(piecewise(points, *slope, p.x - p.y * slant) + p.y * slant, p.y),
+            Self::XHeight(o) => Point::new(p.x, o.map_y(p.y)),
+        }
+    }
+}
+
+impl ChangeXHeight {
+    /// Where the height `y` goes (see the module table).
+    fn map_y(&self, y: f64) -> f64 {
+        let (s, a) = (self.serif_height, self.ascender);
+        let k = (self.to - 2.0 * s) / (self.from - 2.0 * s);
+        let shift = self.to - self.from;
+        let keeps_ascender = a > self.from + s && a > self.to + s;
+        if y <= s {
+            y
+        } else if y < self.from - s {
+            s + (y - s) * k
+        } else if y <= self.from + s {
+            y + shift
+        } else if keeps_ascender && y < a {
+            (self.to + s) + (y - (self.from + s)) * (a - (self.to + s)) / (a - (self.from + s))
+        } else if keeps_ascender {
+            y
+        } else {
+            y + shift
+        }
+    }
 }
 
 // ── Shared ──────────────────────────────────────────────────────────────────────────────────────
@@ -541,6 +590,7 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
     let spread_map: Vec<(f64, f64)> = spread.iter().map(|&(x, d)| (x, x + d)).collect();
     // Beyond the first and last stems the slope is 1: everything there moves with that stem.
     let horizontal = |x: f64| -> f64 { if spread_map.is_empty() { 0.0 } else { piecewise(&spread_map, 1.0, x) - x } };
+    let map = if spread_map.is_empty() { PositionMap::Stay } else { PositionMap::Columns { points: spread_map.clone(), slope: 1.0, slant: 0.0 } };
     let mut out = offset;
     for (moved, original) in out.iter_mut().zip(contours) {
         for (node, before) in moved.nodes.iter_mut().zip(&original.nodes) {
@@ -550,9 +600,9 @@ pub fn change_weight_within(contours: &[Contour], options: &ChangeWeight, work: 
     }
     if o.cleanup {
         let cleaned = remove_overlap(&out, OverlapOptions { grid: o.grid.max(0.0), open_paths: OpenPaths::Keep })?;
-        return Ok(Reshaped { contours: cleaned, width_change, rebuilt: true });
+        return Ok(Reshaped { contours: cleaned, width_change, rebuilt: true, map });
     }
-    Ok(Reshaped { contours: out, width_change, rebuilt: false })
+    Ok(Reshaped { contours: out, width_change, rebuilt: false, map })
 }
 
 /// Whether the ink lies left of the direction of travel of ring `ci`: tested beside a few of its
@@ -619,7 +669,7 @@ pub fn condense_extend_within(contours: &[Contour], options: &CondenseExtend, wo
         bounds = Some(bounds.map_or(b, |r| r.union(b)));
     }
     let Some(bounds) = bounds else {
-        return Ok(Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false });
+        return Ok(Reshaped { contours: contours.to_vec(), width_change: 0.0, rebuilt: false, map: PositionMap::Stay });
     };
     let (xmin, xmax) = (bounds.x0, bounds.x1);
     let found = stems::find_within(
@@ -644,12 +694,9 @@ pub fn condense_extend_within(contours: &[Contour], options: &CondenseExtend, wo
     let tail = points.last().map_or(0.0, |p| p.1) + (xmax - at) * o.counter_scale;
     points.push((xmax, tail));
     let new_width = tail + rsb * o.sidebearing_scale + o.sidebearing_add;
-    let mapped = map_points(&upright, 0.0, |p| {
-        let x = piecewise(&points, o.counter_scale, p.x);
-        Point::new(x + p.y * slant, p.y)
-    });
-    let out = map_points(&mapped, o.grid, |p| p);
-    Ok(Reshaped { contours: out, width_change: new_width - o.width, rebuilt: false })
+    let map = PositionMap::Columns { points, slope: o.counter_scale, slant };
+    let out = map_points(contours, o.grid, |p| map.apply(p));
+    Ok(Reshaped { contours: out, width_change: new_width - o.width, rebuilt: false, map })
 }
 
 // ── Change x-Height ─────────────────────────────────────────────────────────────────────────────
@@ -665,30 +712,11 @@ pub fn change_x_height(contours: &[Contour], options: &ChangeXHeight) -> Result<
     if o.from - 2.0 * s <= 0.0 || o.to - 2.0 * s <= 0.0 {
         return Err(PathOpError::Invalid(format!("both x-heights must be more than twice the serif height ({s}): from {} to {}", o.from, o.to)));
     }
-    let k = (o.to - 2.0 * s) / (o.from - 2.0 * s);
-    let shift = o.to - o.from;
-    let a = o.ascender;
-    let keeps_ascender = a > o.from + s && a > o.to + s;
-    let map = |y: f64| -> f64 {
-        if y <= s {
-            y
-        } else if y < o.from - s {
-            s + (y - s) * k
-        } else if y <= o.from + s {
-            y + shift
-        } else if keeps_ascender && y < a {
-            (o.to + s) + (y - (o.from + s)) * (a - (o.to + s)) / (a - (o.from + s))
-        } else if keeps_ascender {
-            y
-        } else {
-            y + shift
-        }
-    };
     let total: usize = contours.iter().map(|c| c.nodes.len()).sum();
     if total > MAX_NODES {
         return Err(PathOpError::TooManyNodes(total));
     }
-    Ok(map_points(contours, o.grid, |p| Point::new(p.x, map(p.y))))
+    Ok(map_points(contours, o.grid, |p| Point::new(p.x, o.map_y(p.y))))
 }
 
 #[cfg(test)]

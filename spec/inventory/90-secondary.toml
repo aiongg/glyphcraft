@@ -3337,6 +3337,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Implemented from the public dialog description only: each closed contour is offset outwards by half the amount (nodes along the bisector of their normals, handles with their nodes), then lcg shifts nodes back so the zones keep their heights, with nodes within the serif height of a zone shifted rigidly. The secondary reference cannot be observed in the trial."
 guesses = [
+  "With counters retain, unlocked anchors and the offsets of unlocked, unaligned components move across with the stems (not outward with the offset); anchor heights stay, as lcg keeps the letter heights. The dialog documentation does not mention anchors or components; the secondary reference on a glyph with a top anchor would settle it.",
   "The offset moves nodes and handles without adding nodes, so curves are only approximately parallel to the original; an outline comparison against the secondary reference would settle how close it must be.",
   "Method auto picks cjk for CJK ideographs, Hangul and kana and lcg for everything else; the secondary reference's documentation on auto would settle it.",
   "Default zones: bottom at the baseline, top at the x-height for lowercase glyphs (by code point, else by the first letter of the name) and the cap height for the rest, serif height 0; the secondary reference's dialog defaults would settle them.",
@@ -3361,6 +3362,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Implemented from the public dialog description only: vertical stems (straight and round) keep their widths, the spaces between and beside them scale, and the advance width follows. The secondary reference cannot be observed in the trial."
 guesses = [
+  "Unlocked anchors and the offsets of unlocked, unaligned components move by the same piecewise map as the outline; an offset moves by the map's effect on it relative to the origin, so a component at the origin stays. A layer of components alone is measured by the outline they draw, and takes the new width unless a component is aligned. The dialog documentation does not mention anchors or components.",
   "The counter add applies only to counters between two stems; the parts of the outline left of the first stem and right of the last (arms, serifs) only scale. The secondary reference on a T would settle it.",
   "A glyph with no vertical stem scales as one piece by the counter scale.",
   "Counters scaled below zero width become zero width.",
@@ -3382,6 +3384,7 @@ status = "docs"
 origin = "fontforge"
 notes = "Implemented from the public dialog description only. `from` defaults to the master's x-height. The secondary reference cannot be observed in the trial."
 guesses = [
+  "Unlocked anchors and the offsets of unlocked components that are not fully aligned move up as the outline does, an offset being mapped like a height. The dialog documentation does not mention anchors or components.",
   "Above the x-height band the outline stretches so the master's ascender stays where it is, and nothing above the ascender moves; the secondary reference on b or h would settle whether ascenders move instead.",
   "Below the serif height nothing moves (descenders included) and the band within the serif height of the x-height shifts rigidly.",
   "The master's x-height metric is not changed; the command changes outlines only.",

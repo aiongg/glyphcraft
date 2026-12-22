@@ -5,22 +5,34 @@
 //! Like the other filters they change the unlocked paths of whole layers: one `glyph` or a
 //! `glyphs` list, the first master's layer unless `layer` or `layers` names others. With
 //! `glyphs`, a locked glyph, a missing layer or a layer the filter leaves as it is goes to
-//! `skipped`; with one `glyph`, a locked glyph or a missing layer is an error. Components stay.
+//! `skipped`; with one `glyph`, a locked glyph or a missing layer is an error.
+//!
+//! Condense/Extend, Change x-Height and Change Weight also carry what sits beside the outline
+//! along the same map (`PositionMap`): unlocked anchors, and the offsets of unlocked components
+//! that are not aligned (of a horizontally aligned one, only the height moves). An offset moves by
+//! what the map does to it relative to the origin, so a component at the origin stays there.
+//! Aligned components are left to realignment. A layer of components alone is measured by the
+//! outline they draw. Adjust Stems moves paths only.
 //! A run over many glyphs is one undo step, and moved points land on the font's grid.
 //!
 //! The metrics a filter reads (zones, x-height, ascender, italic angle) are those of the layer's
 //! master.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use glyphcraft_components::align::{self, AlignMode};
 use glyphcraft_geom::Point;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Layer, Metrics, Node, NodeKind, Path, Shape};
-use glyphcraft_pathops::stem_filters::{self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, StemRule, WeightMethod};
-use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
+use glyphcraft_model::{Font, Layer, Metrics, Node, NodeKind, Path, Shape, Transform};
+use glyphcraft_pathops::stem_filters::{
+    self as sf, AdjustStems, ChangeWeight, ChangeXHeight, CondenseExtend, CounterMode, PositionMap, StemRule, WeightMethod,
+};
+use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind, contours_from_bez, round_to_grid};
 use serde_json::{Map, json};
 
 use super::common::{each_layer, grid, in_range, master_metrics, scope};
+use super::layer_display::resolved;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -48,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change Weight…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), counters?: \"auto\" (default: retain with lcg, squish with cjk) | \"squish\" (counters shrink, the width stays) | \"retain\" (counters keep their widths, the glyph gets wider), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], amount: units (how much thicker every stem gets; negative thins, within ±1000), method?: \"auto\" (default: cjk for CJK, Hangul and kana characters, else lcg) | \"lcg\" (keep the zones: letter heights stay) | \"cjk\" (only expand) | \"custom\" (lcg with the given zones), zones?: {bottom: y, top: y, serifHeight?: units} (default: the baseline, the x-height for lowercase and the cap height for the rest, serif height 0), counters?: \"auto\" (default: retain with lcg, squish with cjk) | \"squish\" (counters shrink, the width stays) | \"retain\" (counters keep their widths, the glyph gets wider), cleanup?: bool (remove overlaps after, default false)} thickens or thins the outline; with counters retain, unlocked anchors and unaligned components move across with the stems, and heights stay → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             change_weight
         )
@@ -58,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Condense / Extend…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. A slanted master is unslanted by its italic angle first and reslanted after. Scales above 0% and at most 1000% → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], counters?: {scale?: percent (default 100), add?: units (default 0)}, sidebearings?: {scale?: percent, add?: units}} narrows or widens the outline while the vertical stems keep their widths: the spaces between and beside the stems scale, each counter between two stems also takes `add`, and both sidebearings scale and take their own `add`; the advance width follows. A slanted master is unslanted by its italic angle first and reslanted after. Unlocked anchors and unaligned components move across as the outline does; aligned components are left to realignment. Scales above 0% and at most 1000% → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             condense_extend
         )
@@ -68,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Change x-Height…",
             ["Filter"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], from?: y (default: the master's x-height), to: y, serifHeight?: units (default 0)} moves the x-height from `from` to `to` by stretching the outline between the baseline and the x-height. Within the serif height of the baseline nothing moves; within it of the x-height the outline shifts rigidly; between the x-height and the master's ascender the outline stretches so the ascender stays → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], from?: y (default: the master's x-height), to: y, serifHeight?: units (default 0)} moves the x-height from `from` to `to` by stretching the outline between the baseline and the x-height. Within the serif height of the baseline nothing moves; within it of the x-height the outline shifts rigidly; between the x-height and the master's ascender the outline stretches so the ascender stays. Unlocked anchors and unaligned components move up or down as the outline does → {glyphs: [changed], skipped: [{glyph, layer?, reason}]}",
             has_doc,
             change_x_height
         )
@@ -85,6 +97,8 @@ struct Cx<'a> {
     unicode: Option<u32>,
     width: f64,
     grid: f64,
+    /// The layer has components and no paths: the contours are what the components draw.
+    composite: bool,
 }
 
 /// What a stem filter made of a layer's paths.
@@ -94,11 +108,97 @@ struct Change {
     /// The node lists differ from the input's (overlaps were removed).
     rebuilt: bool,
     stems: usize,
+    /// Where anchors and component offsets go.
+    map: PositionMap,
 }
 
 impl Change {
     fn moved(contours: Vec<Contour>) -> Self {
-        Self { contours, width_change: 0.0, rebuilt: false, stems: 0 }
+        Self { contours, width_change: 0.0, rebuilt: false, stems: 0, map: PositionMap::Stay }
+    }
+}
+
+/// The new places of a layer's anchors (index, x, y) and component offsets (shape index, x, y).
+#[derive(Default)]
+struct Carried {
+    anchors: Vec<(usize, f64, f64)>,
+    offsets: Vec<(usize, f64, f64)>,
+}
+
+impl Carried {
+    fn is_empty(&self) -> bool {
+        self.anchors.is_empty() && self.offsets.is_empty()
+    }
+}
+
+/// `to` rounded to `grid` where it differs from `from`, each coordinate on its own; `None` when neither moves.
+fn moved_to(from: Point, to: Point, grid: f64) -> Option<(f64, f64)> {
+    let rounded = round_to_grid(to, grid);
+    let pick = |a: f64, b: f64, r: f64| if (b - a).abs() > 1e-9 { r } else { a };
+    let (x, y) = (pick(from.x, to.x, rounded.x), pick(from.y, to.y, rounded.y));
+    (x != from.x || y != from.y).then_some((x, y))
+}
+
+/// Where `map` takes the unlocked anchors and the unaligned, unlocked components of `layer`.
+fn carry(p: &Params, font: &Font, layer: &Layer, map: &PositionMap, grid: f64) -> Result<Carried> {
+    let mut out = Carried::default();
+    if *map == PositionMap::Stay {
+        return Ok(out);
+    }
+    let checked = |x: f64, y: f64| -> Result<()> {
+        if in_range(x) && in_range(y) { Ok(()) } else { Err(p.bad(format!("the result has a point ({x}, {y}) outside the coordinate range"))) }
+    };
+    for (i, a) in layer.anchors.iter().enumerate() {
+        if a.info.locked {
+            continue;
+        }
+        let from = Point::new(a.x, a.y);
+        if let Some((x, y)) = moved_to(from, map.apply(from), grid) {
+            checked(x, y)?;
+            out.anchors.push((i, x, y));
+        }
+    }
+    let origin = map.apply(Point::ZERO);
+    for (i, shape) in layer.shapes.iter().enumerate() {
+        let Shape::Component(c) = shape else { continue };
+        if c.info.locked {
+            continue;
+        }
+        let aligned = align::component_alignment(font, layer, i);
+        if aligned == Some(AlignMode::Full) {
+            continue;
+        }
+        let from = match c.transform {
+            Transform::Matrix([.., x, y]) => Point::new(x, y),
+            Transform::Decomposed { pos, .. } => Point::new(pos.0, pos.1),
+        };
+        let mapped = map.apply(from);
+        let mut to = Point::new(mapped.x - origin.x, mapped.y - origin.y);
+        if aligned == Some(AlignMode::Horizontal) {
+            to.x = from.x;
+        }
+        if let Some((x, y)) = moved_to(from, to, grid) {
+            checked(x, y)?;
+            out.offsets.push((i, x, y));
+        }
+    }
+    Ok(out)
+}
+
+fn place(layer: &mut Layer, carried: &Carried) {
+    for &(i, x, y) in &carried.anchors {
+        if let Some(a) = layer.anchors.get_mut(i) {
+            a.x = x;
+            a.y = y;
+        }
+    }
+    for &(i, x, y) in &carried.offsets {
+        if let Some(Shape::Component(c)) = layer.shapes.get_mut(i) {
+            match &mut c.transform {
+                Transform::Matrix([.., dx, dy]) => (*dx, *dy) = (x, y),
+                Transform::Decomposed { pos, .. } => *pos = (x, y),
+            }
+        }
     }
 }
 
@@ -114,6 +214,9 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
         scope.glyphs.iter().map(|g| (g.clone(), font.glyph(g).and_then(|g| g.unicodes.first().copied()))).collect();
     let step = grid(font);
     let both = BothGuides::of(font);
+    // Components are measured and their alignment read as the font was before the run.
+    let before = Arc::clone(&s.doc()?.font);
+    let carries = p.command() != "filter.adjustStems";
     let mut stems = 0usize;
     let mut work = MAX_STEM_FILTER_WORK;
     let (mut done, mut current) = (0usize, String::new());
@@ -125,28 +228,44 @@ fn run_layers(s: &mut Session, p: &Params, label: &str, mut op: impl FnMut(&Cx, 
                 }
                 name.clone_into(&mut current);
             }
+            let (contours, slots, sources) = layer_contours(layer);
+            let composite = carries
+                && !layer.shapes.iter().any(|s| matches!(s, Shape::Path(_)))
+                && layer.shapes.iter().any(|s| matches!(s, Shape::Component(_)));
+            if contours.is_empty() && !composite {
+                return Ok(Some("the layer has no unlocked paths".into()));
+            }
             let cx = Cx {
                 glyph: name,
                 metrics: metrics.get(&layer.master).copied().unwrap_or(fallback),
                 unicode: unicodes.get(name).copied().flatten(),
                 width: layer.width,
                 grid: step,
+                composite,
             };
-            let (contours, slots, sources) = layer_contours(layer);
-            if contours.is_empty() {
-                return Ok(Some("the layer has no unlocked paths".into()));
-            }
-            let change = op(&cx, &contours, &mut work)?;
+            let drawn = composite.then(|| contours_from_bez(&resolved(&before, &layer.shapes, &layer.master)));
+            let change = op(&cx, drawn.as_deref().unwrap_or(&contours), &mut work)?;
             if work == 0 {
                 return Err(p.bad(format!(
                     "the filter reached its work limit at glyph `{name}` (layer `{}`) after {done} whole glyphs; nothing was changed: run it on fewer glyphs at a time",
                     layer.id
                 )));
             }
-            let Some(change) = change else { return Ok(Some("no stem matched".into())) };
-            if change.contours == contours && change.width_change == 0.0 {
+            let Some(mut change) = change else { return Ok(Some("no stem matched".into())) };
+            if composite {
+                change.contours.clear();
+                change.rebuilt = false;
+                // An aligned composite takes its width from realignment.
+                if !align::aligned_components(&before, layer).is_empty() {
+                    change.width_change = 0.0;
+                }
+            }
+            let carried = carry(p, &before, layer, &change.map, step)?;
+            if (composite || change.contours == contours) && change.width_change == 0.0 && carried.is_empty() {
                 return Ok(Some("nothing changed".into()));
             }
+            // Before `write`, which may replace paths and so renumber the shapes.
+            place(layer, &carried);
             write(p, layer, &slots, &sources, &change, both)?;
             stems += change.stems;
             Ok(None)
@@ -388,13 +507,20 @@ fn change_weight(s: &mut Session, v: &Value) -> Result<Value> {
             ("squish", _) | ("auto", WeightMethod::Cjk) => CounterMode::Squish,
             _ => CounterMode::Retain,
         };
-        ChangeWeight { amount, method, bottom, top, serif_height, counters, cleanup, grid: cx.grid }
+        ChangeWeight { amount, method, bottom, top, serif_height, counters, cleanup: cleanup && !cx.composite, grid: cx.grid }
     };
-    let first = Cx { glyph: "", metrics: Metrics { x_height: 500.0, cap_height: 700.0, ..Metrics::default() }, unicode: None, width: 0.0, grid: 0.0 };
+    let first = Cx {
+        glyph: "",
+        metrics: Metrics { x_height: 500.0, cap_height: 700.0, ..Metrics::default() },
+        unicode: None,
+        width: 0.0,
+        grid: 0.0,
+        composite: false,
+    };
     validate(&p, sf::change_weight(&[], &options(&first)))?;
     run_layers(s, &p, "Change Weight", |cx, contours, work| {
         let out = sf::change_weight_within(contours, &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0 }))
+        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map }))
     })
 }
 
@@ -426,11 +552,11 @@ fn condense_extend(s: &mut Session, v: &Value) -> Result<Value> {
         width: cx.width,
         grid: cx.grid,
     };
-    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0 };
+    let first = Cx { glyph: "", metrics: Metrics::default(), unicode: None, width: 0.0, grid: 0.0, composite: false };
     validate(&p, sf::condense_extend(&[], &options(&first)))?;
     run_layers(s, &p, "Condense / Extend", |cx, contours, work| {
         let out = sf::condense_extend_within(contours, &options(cx), work).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0 }))
+        Ok(Some(Change { contours: out.contours, width_change: out.width_change, rebuilt: out.rebuilt, stems: 0, map: out.map }))
     })
 }
 
@@ -445,10 +571,11 @@ fn change_x_height(s: &mut Session, v: &Value) -> Result<Value> {
         |cx: &Cx| ChangeXHeight { from: from.unwrap_or(cx.metrics.x_height), to, serif_height, ascender: cx.metrics.ascender, grid: cx.grid };
     let font = s.font()?;
     let metrics = font.masters.first().map(|m| master_metrics(font, m)).unwrap_or_default();
-    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0 };
+    let first = Cx { glyph: "", metrics, unicode: None, width: 0.0, grid: 0.0, composite: false };
     validate(&p, sf::change_x_height(&[], &options(&first)))?;
     run_layers(s, &p, "Change x-Height", |cx, contours, _| {
-        let out = sf::change_x_height(contours, &options(cx)).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
-        Ok(Some(Change::moved(out)))
+        let o = options(cx);
+        let out = sf::change_x_height(contours, &o).map_err(|e| p.bad(format!("glyph `{}`: {e}", cx.glyph)))?;
+        Ok(Some(Change { map: PositionMap::XHeight(o), ..Change::moved(out) }))
     })
 }
