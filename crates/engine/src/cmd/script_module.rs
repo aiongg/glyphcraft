@@ -289,7 +289,7 @@ fn run_steps(s: &mut Session, title: &str, steps: &[Step]) -> Result<(Vec<Value>
         s.extensions_mut().macro_run = MacroRun::default();
     }
     let ran = super::session::one_step_naming_files(s, title, "script.run", |s| {
-        crate::guard::catch_panic(|| super::script::run_steps(s, steps, None))
+        crate::guard::catch_panic(|| super::script::run_steps(s, steps, &[], None))
             .map_err(|panic| EngineError::Internal(format!("the script `{title}` failed unexpectedly: {panic}")))
             .and_then(|r| r)
     });

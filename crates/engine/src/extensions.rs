@@ -44,7 +44,8 @@ use serde_json::{Value, json};
 use crate::extension_index::{SOURCES_SETTING, redact_lines};
 use crate::log::CommandLog;
 use crate::macros::{
-    FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_RESOLVED_VALUES, Macro, Recording, file_stem, natural_cmp,
+    FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_REFERENCED_BYTES, MAX_RESOLVED_VALUES, Macro, Recording, file_stem,
+    natural_cmp,
 };
 
 /// Most files listed from one extension folder (subfolders included).
@@ -126,6 +127,8 @@ pub struct MacroRun {
     pub values_left: usize,
     /// Bytes of macro files it may still read.
     pub bytes_left: usize,
+    /// Bytes of step results it may still copy into later steps.
+    pub result_bytes_left: usize,
     /// The macros read so far: by the name a step gave (`name:` and the name) and by their path
     /// in the Macros folder (`folder:` and the path).
     pub loaded: HashMap<String, LoadedMacro>,
@@ -133,7 +136,13 @@ pub struct MacroRun {
 
 impl Default for MacroRun {
     fn default() -> Self {
-        Self { steps_left: MAX_MACRO_RUN_STEPS, values_left: MAX_RESOLVED_VALUES, bytes_left: MAX_MACRO_RUN_BYTES, loaded: HashMap::new() }
+        Self {
+            steps_left: MAX_MACRO_RUN_STEPS,
+            values_left: MAX_RESOLVED_VALUES,
+            bytes_left: MAX_MACRO_RUN_BYTES,
+            result_bytes_left: MAX_REFERENCED_BYTES,
+            loaded: HashMap::new(),
+        }
     }
 }
 

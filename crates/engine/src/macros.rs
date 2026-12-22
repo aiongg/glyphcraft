@@ -2,11 +2,13 @@
 //! Plan: `docs/plans/M13.md` § 3 (decision D8, running and recording), § 4 › M13.7.
 //!
 //! Format (JSON, at most [`MAX_MACRO_BYTES`]):
-//! `{"format": "glyphcraft.macro", "version": 1, "title", "description", "args": {name: spec},
+//! `{"format": "glyphcraft.macro", "version": 1 | 2, "title", "description", "args": {name: spec},
 //! "requires": [module ids], "steps": [{"command", "params"}]}`. A value `{"$arg": "name"}`
 //! anywhere in a step's params is replaced by the argument; `glyphs` and `layers` are built-in
-//! arguments the shell fills from the selection. No conditionals or loops. A reader refuses a
-//! newer `version`.
+//! arguments the shell fills from the selection. In version 2 a value
+//! `{"$step": n, "pointer": "/json/pointer"}` takes what step `n`, an earlier one, returned
+//! ([`StepRef`]); in version 1 it is an ordinary object. No conditionals or loops. A reader refuses
+//! a newer `version`, and a macro that uses no step result is written as version 1.
 //!
 //! Running (`script.run`, in `cmd/script.rs`): [`Macro::resolve`] resolves every step's command
 //! id (renamed ids through their aliases, decision 0004 item 8) and every placeholder first, so
@@ -45,7 +47,9 @@ use crate::extensions::{ExtensionState, FileStamp, FolderStamps, MAX_FOLDER_FILE
 /// The `format` value of a macro file.
 pub const MACRO_FORMAT: &str = "glyphcraft.macro";
 /// The newest macro format version this build reads and the one it writes.
-pub const MACRO_FORMAT_VERSION: u32 = 1;
+pub const MACRO_FORMAT_VERSION: u32 = 2;
+/// Most bytes (as JSON) of step results one top-level macro run copies into later steps.
+pub const MAX_REFERENCED_BYTES: usize = 64 << 20;
 /// The file name extension of macros (without the dot).
 pub const MACRO_EXTENSION: &str = "fcmacro";
 /// Largest macro file, in bytes.
@@ -122,6 +126,8 @@ pub enum MacroError {
     UnknownCommand { step: usize, command: String },
     #[error("step {step}: unknown argument `{arg}`")]
     UnknownArg { step: usize, arg: String },
+    #[error("step {step}: {why}")]
+    BadReference { step: usize, why: String },
     #[error("argument `{0}`: {1}")]
     BadArg(String, String),
     #[error("macros nested more than {MAX_MACRO_NESTING} deep")]
@@ -167,6 +173,26 @@ pub struct Macro {
     /// fails with a message naming it.
     pub requires: Vec<String>,
     pub steps: Vec<Step>,
+    /// The steps use earlier steps' results (format version 2): `{"$step": …}` is a reference.
+    pub step_results: bool,
+}
+
+/// One `{"$step": n, "pointer": "…"}` of a step's params.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StepRef {
+    /// Where in the params it stands, outermost first; empty: it is the params.
+    pub path: Vec<PathPart>,
+    /// The step whose result it takes, counted from 1.
+    pub step: usize,
+    /// The JSON pointer (RFC 6901) into that result; empty: the whole result.
+    pub pointer: String,
+}
+
+/// One part of a [`StepRef::path`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum PathPart {
+    Key(String),
+    Index(usize),
 }
 
 #[derive(Deserialize)]
@@ -208,7 +234,8 @@ impl Macro {
         if file.requires.len() > MAX_MACRO_REQUIRES {
             return Err(MacroError::Limit(format!("required modules ({}; at most {MAX_MACRO_REQUIRES})", file.requires.len())));
         }
-        Ok(Macro { title: file.title, description: file.description, args: file.args, requires: file.requires, steps: file.steps })
+        let step_results = file.version >= 2 && uses_step_results(&file.steps);
+        Ok(Macro { title: file.title, description: file.description, args: file.args, requires: file.requires, steps: file.steps, step_results })
     }
 
     /// A macro given as a JSON object, as `script.run` and `script.saveActionSet` take one inline:
@@ -224,11 +251,11 @@ impl Macro {
         Macro::parse(&bytes)
     }
 
-    /// The macro as file JSON, with the current format and version.
+    /// The macro as file JSON, with the current format and the lowest version that holds it.
     pub fn to_json(&self) -> Value {
         json!({
             "format": MACRO_FORMAT,
-            "version": MACRO_FORMAT_VERSION,
+            "version": if self.step_results { MACRO_FORMAT_VERSION } else { 1 },
             "title": self.title,
             "description": self.description,
             "args": self.args,
@@ -252,14 +279,47 @@ impl Macro {
         self.resolve_with(args, COMMAND_ALIASES, PARAM_ALIASES, left)
     }
 
+    /// The step references of each step, in step order; empty when the macro uses none. A
+    /// reference to the same or a later step, or one that is not well formed, is refused. Paths are
+    /// those of the params [`Macro::resolve`] gives.
+    pub fn references(&self) -> Result<Vec<Vec<StepRef>>, MacroError> {
+        if !self.step_results {
+            return Ok(Vec::new());
+        }
+        self.steps
+            .iter()
+            .enumerate()
+            .map(|(i, step)| {
+                let command = step_command(&step.command, i + 1, COMMAND_ALIASES)?;
+                let mut refs = step_references(command, &step.params, i + 1)?;
+                for (cmd, old, new) in PARAM_ALIASES {
+                    if *cmd == command && step.params.get(*new).is_none() {
+                        for r in &mut refs {
+                            if let Some(PathPart::Key(k)) = r.path.first_mut()
+                                && k.as_str() == *old
+                            {
+                                *k = (*new).to_string();
+                            }
+                        }
+                    }
+                }
+                Ok(refs)
+            })
+            .collect()
+    }
+
     /// Checks what can be checked without arguments: every command id resolves and may be a
-    /// step, and every placeholder names a declared or built-in argument.
+    /// step, every placeholder names a declared or built-in argument and every step reference an
+    /// earlier step.
     pub fn check(&self) -> Result<(), MacroError> {
         self.check_limits()?;
         for (i, step) in self.steps.iter().enumerate() {
             let n = i + 1;
-            step_command(&step.command, n, COMMAND_ALIASES)?;
+            let command = step_command(&step.command, n, COMMAND_ALIASES)?;
             check_placeholders(&step.params, &self.args, n, 0)?;
+            if self.step_results {
+                step_references(command, &step.params, n)?;
+            }
         }
         Ok(())
     }
@@ -289,6 +349,9 @@ impl Macro {
         for (i, step) in self.steps.iter().enumerate() {
             let n = i + 1;
             let command = step_command(&step.command, n, commands)?;
+            if self.step_results {
+                step_references(command, &step.params, n)?;
+            }
             let mut params = match &step.params {
                 Value::Null => Value::Object(Map::new()),
                 p => fill(p, &values, &self.args, n, 0, &mut budget)?,
@@ -498,6 +561,123 @@ fn check_placeholders(value: &Value, declared: &Map<String, Value>, step: usize,
         Value::Array(items) => items.iter().try_for_each(|v| check_placeholders(v, declared, step, depth + 1)),
         _ => Ok(()),
     }
+}
+
+/// Whether any step holds a `$step` key.
+pub(crate) fn uses_step_results(steps: &[Step]) -> bool {
+    let mut stack: Vec<&Value> = steps.iter().map(|s| &s.params).collect();
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Object(map) if map.contains_key("$step") => return true,
+            Value::Object(map) => stack.extend(map.values()),
+            Value::Array(items) => stack.extend(items.iter()),
+            _ => {}
+        }
+    }
+    false
+}
+
+/// The step references in the params of step `n` (counted from 1), which runs `command`. The
+/// references inside a macro or action set given to the step belong to that macro, and are left to
+/// its own run.
+pub(crate) fn step_references(command: &str, params: &Value, n: usize) -> Result<Vec<StepRef>, MacroError> {
+    let mut out = Vec::new();
+    collect_references(command, params, n, &mut Vec::new(), &mut out)?;
+    Ok(out)
+}
+
+/// Whether the member `key` of `command`'s params is a macro's own steps.
+fn holds_macro(command: &str, key: &str, value: &Value) -> bool {
+    let inline = value.get("$step").is_none() && value.get("$arg").is_none();
+    inline
+        && match (command, key) {
+            ("script.run", "macro") => value.get("steps").is_some(),
+            ("script.runActionSet", "set") => value.is_array() || value.get("steps").is_some(),
+            ("script.saveActionSet", "steps") => value.is_array(),
+            _ => false,
+        }
+}
+
+fn collect_references(command: &str, value: &Value, n: usize, path: &mut Vec<PathPart>, out: &mut Vec<StepRef>) -> Result<(), MacroError> {
+    if path.len() > MAX_PLACEHOLDER_DEPTH {
+        return Err(MacroError::Limit(format!("levels of nesting in step {n}'s params (at most {MAX_PLACEHOLDER_DEPTH})")));
+    }
+    let bad = |why: String| MacroError::BadReference { step: n, why };
+    match value {
+        Value::Object(map) if map.contains_key("$step") => {
+            if map.keys().any(|k| k != "$step" && k != "pointer") {
+                return Err(bad("a step reference holds only `$step` and `pointer`".into()));
+            }
+            let step = map
+                .get("$step")
+                .and_then(Value::as_u64)
+                .and_then(|s| usize::try_from(s).ok())
+                .filter(|s| (1..n).contains(s))
+                .ok_or_else(|| bad("`$step` is the number of an earlier step, counted from 1".into()))?;
+            let pointer = match map.get("pointer") {
+                None => "",
+                Some(p) => p.as_str().ok_or_else(|| bad("`pointer` is a JSON pointer in a string".into()))?,
+            };
+            if pointer.len() > MAX_MACRO_TEXT || !(pointer.is_empty() || pointer.starts_with('/')) {
+                return Err(bad(format!("`pointer` is empty or starts with `/`, in at most {MAX_MACRO_TEXT} bytes")));
+            }
+            out.push(StepRef { path: path.clone(), step, pointer: pointer.to_string() });
+        }
+        // An argument's value is data: nothing in it is a reference.
+        Value::Object(map) if placeholder(map).is_some() => {}
+        Value::Object(map) => {
+            for (k, v) in map {
+                // `command.batch` carries other commands' params: their inline macros count too.
+                let inner = map.get("command").and_then(Value::as_str).filter(|_| k == "params").and_then(resolve_command);
+                if holds_macro(command, k, v) {
+                    continue;
+                }
+                path.push(PathPart::Key(k.clone()));
+                collect_references(inner.unwrap_or(command), v, n, path, out)?;
+                path.pop();
+            }
+        }
+        Value::Array(items) => {
+            for (i, v) in items.iter().enumerate() {
+                path.push(PathPart::Index(i));
+                collect_references(command, v, n, path, out)?;
+                path.pop();
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The params of step `i` with each of `refs` replaced by what it points at in `results`, the
+/// earlier steps' results. `values_left` and `bytes_left` are what the run may still copy.
+pub(crate) fn fill_references(
+    params: &Value,
+    refs: &[StepRef],
+    results: &[Value],
+    values_left: &mut usize,
+    bytes_left: &mut usize,
+) -> Result<Value, String> {
+    let mut out = params.clone();
+    for r in refs {
+        let result = r.step.checked_sub(1).and_then(|i| results.get(i));
+        let value = result.and_then(|v| v.pointer(&r.pointer)).ok_or_else(|| format!("step {}'s result has nothing at {:?}", r.step, r.pointer))?;
+        *values_left = values_left
+            .checked_sub(count_values(value, MAX_RESOLVED_VALUES))
+            .ok_or_else(|| format!("the steps hold more than {MAX_RESOLVED_VALUES} values once step results are filled in"))?;
+        *bytes_left = bytes_left
+            .checked_sub(json_size(value))
+            .ok_or_else(|| format!("the macro copies more than {} MiB of step results", MAX_REFERENCED_BYTES >> 20))?;
+        let mut at = Some(&mut out);
+        for part in &r.path {
+            at = at.and_then(|v| match part {
+                PathPart::Key(k) => v.get_mut(k.as_str()),
+                PathPart::Index(i) => v.get_mut(*i),
+            });
+        }
+        *at.ok_or_else(|| "a step reference has no place in the params".to_string())? = value.clone();
+    }
+    Ok(out)
 }
 
 /// A macro being recorded.
@@ -717,7 +897,7 @@ mod tests {
         let m = Macro::parse(br#"{"format": "glyphcraft.macro", "version": 1}"#).unwrap();
         assert!(m.steps.is_empty());
         assert_eq!(Macro::parse(m.to_json().to_string().as_bytes()).unwrap(), m);
-        assert!(matches!(Macro::parse(br#"{"format": "glyphcraft.macro", "version": 2}"#), Err(MacroError::NewerVersion(2))));
+        assert!(matches!(Macro::parse(br#"{"format": "glyphcraft.macro", "version": 3}"#), Err(MacroError::NewerVersion(3))));
     }
 
     #[test]
@@ -733,6 +913,43 @@ mod tests {
         assert_eq!(Macro::from_value(&m.to_json()).unwrap(), m);
         assert!(matches!(Macro::parse(br#"{"format": "something.else", "version": 1}"#), Err(MacroError::Format(_))));
         assert!(matches!(Macro::parse(&vec![b' '; MAX_MACRO_BYTES + 1]), Err(MacroError::TooLarge(_))));
+    }
+
+    #[test]
+    fn step_references_are_version_2_and_name_earlier_steps() {
+        crate::cmd::install().unwrap();
+        let with = |version: u32, second: Value| {
+            let file = json!({"format": MACRO_FORMAT, "version": version,
+                "steps": [{"command": "glyph.newGlyph"}, {"command": "spacing.setWidth", "params": second}]});
+            Macro::parse(file.to_string().as_bytes()).unwrap()
+        };
+        let params = json!({"glyphs": [{"$step": 1, "pointer": "/name"}], "value": 5});
+        let m = with(2, params.clone());
+        assert!(m.check().is_ok());
+        let path = vec![PathPart::Key("glyphs".into()), PathPart::Index(0)];
+        assert_eq!(m.references().unwrap(), [vec![], vec![StepRef { path, step: 1, pointer: "/name".into() }]]);
+        assert_eq!(m.to_json()["version"], json!(2));
+        assert_eq!(Macro::parse(m.to_json().to_string().as_bytes()).unwrap(), m);
+
+        // Version 1 reads as before: the object is data.
+        let old = with(1, params);
+        assert!(old.references().unwrap().is_empty() && old.check().is_ok());
+        assert_eq!(old.to_json()["version"], json!(1));
+        assert_eq!(with(2, json!({"value": 5})).to_json()["version"], json!(1));
+
+        for bad in [
+            json!({"$step": 2}),
+            json!({"$step": 0}),
+            json!({"$step": 3}),
+            json!({"$step": "1"}),
+            json!({"$step": 1, "pointer": "name"}),
+            json!({"$step": 1, "pointer": 4}),
+            json!({"$step": 1, "pointr": "/name"}),
+        ] {
+            let m = with(2, json!({"value": bad}));
+            assert!(matches!(m.check(), Err(MacroError::BadReference { step: 2, .. })), "{bad}");
+            assert!(matches!(m.resolve(&Value::Null), Err(MacroError::BadReference { step: 2, .. })), "{bad}");
+        }
     }
 
     #[test]

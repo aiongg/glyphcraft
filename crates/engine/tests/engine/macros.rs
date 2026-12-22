@@ -303,3 +303,53 @@ fn open_scripts_folder_creates_the_folder_or_is_refused_without_one() {
     assert!(s.execute("script.openScriptsFolder", &json!({})).is_err());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "not a folder");
 }
+
+#[test]
+fn a_step_takes_what_an_earlier_step_returned() {
+    let mut s = Session::with_document();
+    let before = s.font().unwrap().clone();
+    let step_name = json!({"$step": 1, "pointer": "/name"});
+    let steps = json!([
+        {"command": "glyph.newGlyph"},
+        {"command": "spacing.setWidth", "params": {"glyphs": [step_name.clone()], "value": 321}}
+    ]);
+    let dry = run(&mut s, "script.run", json!({"macro": {"steps": steps.clone()}, "dryRun": true}));
+    assert_eq!(dry["steps"][1]["params"]["glyphs"], json!([step_name.clone()]));
+
+    let out = run(&mut s, "script.run", json!({"macro": {"steps": steps}}));
+    let name = out["results"][0]["name"].as_str().unwrap().to_string();
+    assert_eq!(s.font().unwrap().glyph(&name).unwrap().layers[0].width, 321.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.font().unwrap(), &before);
+
+    // The same as lines of macro text, where the number counts the steps run.
+    let text = "glyph.newGlyph {\"name\": \"x.alt\"}\n\nspacing.setWidth {\"glyphs\": [{\"$step\": 1, \"pointer\": \"/name\"}], \"value\": 77}";
+    run(&mut s, "script.runText", json!({"text": text}));
+    assert_eq!(s.font().unwrap().glyph("x.alt").unwrap().layers[0].width, 77.0);
+}
+
+#[test]
+fn a_reference_that_cannot_be_filled_changes_nothing() {
+    let mut s = Session::with_document();
+    let before = s.font().unwrap().clone();
+    let widen = |glyph: Value| {
+        json!({"args": {"name": {}}, "steps": [
+            {"command": "glyph.newGlyph", "params": {"name": "x.alt"}},
+            {"command": "spacing.setWidth", "params": {"glyphs": [glyph], "value": 1}},
+            // A real reference, so the macro is one that reads them.
+            {"command": "spacing.setWidth", "params": {"glyphs": [{"$step": 1, "pointer": "/name"}], "value": 2}}
+        ]})
+    };
+    let nothing = "step 2 (`spacing.setWidth`) failed: step 1's result has nothing at \"/missing\"";
+    for (glyph, args, why) in [
+        (json!({"$step": 1, "pointer": "/missing"}), json!({}), nothing),
+        (json!({"$step": 2}), json!({}), "earlier step"),
+        // An argument's value is data: a reference in it is not followed.
+        (json!({"$arg": "name"}), json!({"name": {"$step": 1, "pointer": "/name"}}), "step 2 (`spacing.setWidth`) failed"),
+    ] {
+        let p = json!({"macro": widen(glyph), "args": args});
+        let e = s.execute("script.run", &p).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+        assert_eq!(s.font().unwrap(), &before);
+    }
+}
