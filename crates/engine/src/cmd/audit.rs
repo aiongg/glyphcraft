@@ -2287,6 +2287,69 @@ fn paths_of(layer: &Layer, findings: &[Finding], keep: impl Fn(&Path) -> bool) -
     set.into_iter().filter(|&i| matches!(layer.shapes.get(i), Some(Shape::Path(p)) if keep(p))).collect()
 }
 
+/// Most steps [`with_nested`] takes: box tests, and path elements looked at for each node tested.
+const MAX_NESTING_WORK: usize = 50_000_000;
+/// Most nodes of a path [`with_nested`] tests.
+const MAX_NESTING_NODES: usize = 8;
+
+/// `paths` and the paths Remove Overlap has to merge with them for the glyph to keep its drawing:
+/// those inside one of them that run the other way, and so on inwards. Without the counter
+/// between them, a stroke inside a counter would melt into the contour around it. Every closed
+/// path when finding them takes too long: the union of all of them keeps the drawing too.
+fn with_nested(layer: &Layer, paths: Vec<usize>) -> Vec<usize> {
+    use glyphcraft_geom::{BezPath, Point, Rect, Shape as _};
+    struct Contour {
+        index: usize,
+        path: BezPath,
+        area: f64,
+        bounds: Rect,
+        nodes: Vec<Point>,
+        taken: bool,
+    }
+    let mut taken: BTreeSet<usize> = paths.into_iter().collect();
+    let mut contours: Vec<Contour> = Vec::new();
+    for (index, shape) in layer.shapes.iter().enumerate() {
+        let Shape::Path(p) = shape else { continue };
+        let Some(path) = p.closed.then(|| p.to_bez().ok()).flatten().filter(|b| !b.elements().is_empty()) else { continue };
+        let on: Vec<Point> = p.nodes.iter().filter(|n| n.on_curve()).map(|n| Point::new(n.x, n.y)).collect();
+        let nodes = on.iter().copied().step_by(on.len().div_ceil(MAX_NESTING_NODES).max(1)).collect();
+        contours.push(Contour { index, area: path.area(), bounds: path.bounding_box(), path, nodes, taken: taken.contains(&index) });
+    }
+    let mut todo: Vec<usize> = contours.iter().enumerate().filter(|(_, c)| c.taken).map(|(i, _)| i).collect();
+    let mut work = 0usize;
+    while let Some(outer) = todo.pop() {
+        let Some(o) = contours.get(outer) else { continue };
+        let mut found = Vec::new();
+        for (i, c) in contours.iter().enumerate() {
+            work = work.saturating_add(1);
+            let boxed = o.bounds.x0 <= c.bounds.x0 && o.bounds.y0 <= c.bounds.y0 && o.bounds.x1 >= c.bounds.x1 && o.bounds.y1 >= c.bounds.y1;
+            if c.taken || !boxed || o.area * c.area >= 0.0 {
+                continue;
+            }
+            work = work.saturating_add(o.path.elements().len().saturating_mul(c.nodes.len()));
+            if work > MAX_NESTING_WORK {
+                break;
+            }
+            // Nodes on the outer path count as neither.
+            if c.nodes.iter().filter(|n| o.path.winding(**n) != 0).count() * 2 > c.nodes.len() {
+                found.push(i);
+            }
+        }
+        if work > MAX_NESTING_WORK {
+            taken.extend(contours.iter().map(|c| c.index));
+            break;
+        }
+        for i in found {
+            if let Some(c) = contours.get_mut(i) {
+                c.taken = true;
+                taken.insert(c.index);
+            }
+            todo.push(i);
+        }
+    }
+    taken.into_iter().collect()
+}
+
 /// The lowest, then leftmost, on-curve node of a path.
 fn lowest_leftmost(path: &Path) -> Option<usize> {
     let mut best: Option<(usize, f64, f64)> = None;
@@ -2340,7 +2403,7 @@ fn calls_for(
             some(paths_of(layer, findings, |_| true), (straighten > 0.0).then(|| ("straighten", json!(straighten + STRAIGHTEN_MARGIN))))
         }
         "addExtremes" | "addInflections" => some(paths_of(layer, findings, |_| true), None),
-        "removeOverlap" => some(paths_of(layer, findings, |_| true), Some(("keepOpenPaths", json!(true)))),
+        "removeOverlap" => some(with_nested(layer, paths_of(layer, findings, |_| true)), Some(("keepOpenPaths", json!(true)))),
         "correctPathDirection" | "roundCoordinates" => whole(),
         // Each finding names the first path and its copy; the copies go.
         "removeDuplicateContours" => delete(findings.iter().flat_map(|f| f.location.shapes.iter().skip(1).copied()).collect()),
