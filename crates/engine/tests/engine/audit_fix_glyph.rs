@@ -755,8 +755,10 @@ fn an_overlapping_composite_keeps_its_locked_component() {
     let fixed = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": ["check.outlines.overlap"], "glyphs": ["b"], "safeOnly": false}));
     let commands: Vec<&str> = fixed["applied"].as_array().unwrap().iter().map(|a| a["command"].as_str().unwrap()).collect();
     assert_eq!(commands, ["component.decompose", "component.decompose", "path.removeOverlap"], "{fixed}");
-    assert!(fixed["skipped"].to_string().contains("component 2 is locked"), "{fixed}");
     let shapes = &s.font().unwrap().glyph("b").unwrap().layers[0].shapes;
+    // The index is the one on the layer as the fix left it, after the outlines were united.
+    let at = shapes.iter().position(|x| matches!(x, Shape::Component(_))).unwrap();
+    assert!(fixed["skipped"].to_string().contains(&format!("component {at} is locked")), "{fixed}");
     assert_eq!(shapes.iter().filter(|x| matches!(x, Shape::Path(_))).count(), 1, "one united contour: {shapes:?}");
     assert_eq!(locked(&s, "b"), [true]);
 }

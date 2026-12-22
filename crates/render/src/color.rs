@@ -1835,6 +1835,13 @@ impl Bitmap {
         Ok(Bitmap { width: image.width, height: image.height, pixels: image.pixels, mask: false })
     }
 
+    /// [`Bitmap::decode`] without turning the image: renderers draw the pixels of an `sbix` record
+    /// as they are stored, whatever its Exif orientation says.
+    fn decode_stored(data: &[u8], max_pixels: u64) -> Result<Self, String> {
+        let image = glyphcraft_imagery::decode_rgba_as_stored(data, max_pixels).map_err(|e| e.to_string())?;
+        Ok(Bitmap { width: image.width, height: image.height, pixels: image.pixels, mask: false })
+    }
+
     fn pixel_count(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
     }
@@ -2513,7 +2520,7 @@ fn prepare_sbix(font: &FontRef, gid: u16, ppem: f64) -> (Result<Source, String>,
     if tag != Tag::new(b"png ") && tag != Tag::new(b"jpg ") {
         return (Err(format!("sbix images of type `{tag}` are not drawn")), 0);
     }
-    let bitmap = match Bitmap::decode(data, MAX_BITMAP_PIXELS) {
+    let bitmap = match Bitmap::decode_stored(data, MAX_BITMAP_PIXELS) {
         Ok(b) => b,
         Err(e) => return (Err(format!("the sbix image cannot be read: {e}")), data.len() as u64),
     };

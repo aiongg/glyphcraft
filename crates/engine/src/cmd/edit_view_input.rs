@@ -245,7 +245,8 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
 /// The session after a Text tool event, as `editView.pointer` and `editView.key` answer.
 fn reply(session: &TextSession, handled: bool, leave: bool, command: Option<Value>) -> Value {
     let selection = session.text.selection();
-    json!({
+    let skipped = command.as_ref().and_then(|c| c.pointer("/result/skipped")).cloned();
+    let mut out = json!({
         "handled": handled,
         "cursor": session.text.cursor(),
         "selection": [selection.start, selection.end],
@@ -253,7 +254,12 @@ fn reply(session: &TextSession, handled: bool, leave: bool, command: Option<Valu
         "mode": leave.then_some("edit"),
         "measurementHeight": session.measurement_height,
         "command": command,
-    })
+    });
+    // What the key's command skipped is listed at the top, where notices read it.
+    if let (Some(skipped), Some(o)) = (skipped, out.as_object_mut()) {
+        o.insert("skipped".into(), skipped);
+    }
+    out
 }
 
 /// `c` as Shift types it: its upper-case letter, or `c` itself when that takes more than one character (`ß`).

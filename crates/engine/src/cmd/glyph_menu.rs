@@ -164,15 +164,19 @@ fn statuses(font: &Font, glyphs: &[String]) -> Option<Value> {
 }
 
 /// The Hinting submenu: each hint command on the glyphs, with its enabled rule. They run on the main master's layer,
-/// where an export reads the hints; Clear Hints takes no layer and clears them all.
+/// where an export reads the hints; Clear Hints takes no layer and clears them all, and the TrueType commands take none
+/// where a discrete axis gives several hint masters.
 fn hinting(s: &Session, font: &Font, glyphs: &[String]) -> Vec<Value> {
     let main = crate::hinting::settings::main_master(font);
+    // Without a `layer` the TrueType commands run on every hint master.
+    let several = crate::hinting::settings::hint_masters(font).len() > 1;
     HINTING
         .iter()
         .filter_map(|id| find_command(id))
         .map(|spec| {
             let mut params = json!({"glyphs": glyphs});
             if spec.id != "hint.ps.clearGlyphHints"
+                && !(several && spec.id.starts_with("hint.tt."))
                 && !main.is_empty()
                 && let Some(m) = params.as_object_mut()
             {

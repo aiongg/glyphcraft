@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_compile::tt_hints::{VariableDrop, intermediate_instructions_differ, variable_drop, variable_hint_layer};
-use glyphcraft_hinting::settings::{hint_master, is_hint_master, main_master};
+use glyphcraft_hinting::settings::{hint_master, hint_masters, is_hint_master, main_master};
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
     DeltaDir, Deltas, Direction, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, Rounding, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef,
@@ -113,7 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Hints",
             ["Glyph", "TrueType Hinting"],
             None,
-            "{glyphs: [name] (or glyph: name), layer?: id (default: the main master's layer)} delete every TrueType instruction of that layer of each glyph, in both directions; PostScript hints stay; a locked glyph that has instructions is refused when it is given as `glyph` and skipped in a `glyphs` list → {glyphs: [name], removed: count, skipped: [{glyph, reason}]}; `glyphs` lists the glyphs that lost instructions",
+            "{glyphs: [name] (or glyph: name), layer?: id (default: the main master's layer and, with a discrete axis, the layer of each other value's hint master)} delete every TrueType instruction of each glyph's layers, in both directions; PostScript hints stay; a locked glyph that has instructions is refused when it is given as `glyph` and skipped in a `glyphs` list → {glyphs: [name], removed: count, skipped: [{glyph, reason}]}; `glyphs` lists the glyphs that lost instructions",
             has_doc,
             remove_hints
         )
@@ -469,38 +469,48 @@ fn remove_hints(s: &mut Session, v: &Value) -> Result<Value> {
         (None, Some(name)) => (vec![name.to_string()], true),
         (None, None) => return Err(p.bad("`glyphs` is required")),
     };
-    let layer = match p.opt_str("layer")? {
-        Some(id) => id.to_string(),
-        None => main_master(font),
+    let layers = match p.opt_str("layer")? {
+        Some(id) => vec![id.to_string()],
+        None => hint_masters(font),
     };
     let mut targets = Vec::new();
+    let mut glyphs: Vec<String> = Vec::new();
     let mut skipped = Vec::new();
     let mut removed = 0usize;
     crate::work::plan(names.len());
     for name in names {
         crate::work::check()?;
         crate::work::advance(1, &name);
-        let target = Targets::new(p.command(), name.clone(), Some(layer.clone()));
-        let r = target.resolve(font)?;
-        let count = glyphcraft_hinting::tt_instructions(r.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
-        if count > 0 {
-            if r.glyph.info.locked && !single {
-                skipped.push(super::common::locked_entry(&name));
+        for (i, layer) in layers.iter().enumerate() {
+            // A glyph need not have a layer of every hint master.
+            if i > 0 && font.glyph(&name).is_some_and(|g| g.layer(layer).is_none()) {
                 continue;
             }
+            let target = Targets::new(p.command(), name.clone(), Some(layer.clone()));
+            let r = target.resolve(font)?;
+            let count = glyphcraft_hinting::tt_instructions(r.layer).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?.len();
+            if count == 0 {
+                continue;
+            }
+            if r.glyph.info.locked && !single {
+                skipped.push(super::common::locked_entry(&name));
+                break;
+            }
             removed = removed.saturating_add(count);
-            targets.push((name, target));
+            if !glyphs.contains(&name) {
+                glyphs.push(name.clone());
+            }
+            targets.push(target);
         }
     }
     if !targets.is_empty() {
         s.edit("Remove Hints", |font| {
-            for (_, target) in &targets {
+            for target in &targets {
                 target.edit_layer(font, |l| set_tt_instructions(l, &[]).map_err(|e| p.bad(e.to_string())))?;
             }
             Ok(())
         })?;
     }
-    let glyphs: Vec<&str> = targets.iter().map(|(n, _)| n.as_str()).collect();
     Ok(json!({"glyphs": glyphs, "removed": removed, "skipped": skipped}))
 }
 

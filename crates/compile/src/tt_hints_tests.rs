@@ -1040,6 +1040,20 @@ fn naming_an_italic_master_as_the_main_one_leaves_the_roman_its_own_instructions
 
 /// Instructions name zones by their place in the main master's list, so an italic instance has
 /// its zones in that order, not in that of the master it is interpolated from.
+/// Only an alternate or intermediate layer's instructions are meant for paths that differ.
+#[test]
+fn a_backup_layer_does_not_silence_the_unfit_warning() {
+    let mut f = roman_and_italic();
+    {
+        let mut g = f.glyph_mut("I").unwrap();
+        let mut backup = g.layers[0].clone();
+        (backup.id, backup.master) = ("backup".into(), "m03".into());
+        g.layers.push(backup);
+    }
+    let italic = compile(&f, &Target::Instance(2), crate::Flavour::TrueType, &Options::default()).unwrap();
+    assert!(italic.warnings.iter().any(|w| w.contains("do not fit their outlines") && w.contains("`I`")), "{:?}", italic.warnings);
+}
+
 #[test]
 fn an_italic_instance_lists_its_zones_as_the_main_master_does() {
     let zone = |(name, position): (&str, i64)| {

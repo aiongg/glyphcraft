@@ -2298,8 +2298,9 @@ CFF2 variable font can be hinted directly; stems whose order changes between mas
 
 **TrueType.** With `--tt-options` or `--tt-control`, or when the first input is a compiled TrueType
 font, the TrueType autohinter runs: `autohint.tt.run` on a source, `autohint.tt.runFont` on a compiled
-font. The options of the PostScript autohinter are refused then. On a source, a glyph whose main master has
-TrueType instructions is skipped unless `--all`. A compiled static font is hinted on
+font. The options of the PostScript autohinter are refused then. On a source, every hint master is hinted (the main
+master and, with a discrete axis, one of each other value), and a layer that has TrueType
+instructions is skipped unless `--all`. A compiled static font is hinted on
 its own points and keeps its other tables; every glyph selected is hinted again, whatever `--all` says.
 A variable TrueType font is refused, except with `--report-only`.
 

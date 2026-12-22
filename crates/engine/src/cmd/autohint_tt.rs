@@ -5,8 +5,8 @@
 //! Rows: `autohint.tt.run`, `hint.tt.autohintGlyph`.
 //!
 //! Each glyph is hinted on the layer its instructions live on, with the TT zones and stems that
-//! apply to it there: the main master's, unless a layer is named, or an instance at another value
-//! of a discrete axis, which has a hint master of its own. `hint.tt.autohintGlyph` also takes a
+//! apply to it there: every hint master (the main master and, with a discrete axis, one for each
+//! other value), unless a layer or an instance is named. `hint.tt.autohintGlyph` also takes a
 //! layer that is not a master layer (a brace, bracket or backup layer, named by its id): a brace
 //! layer is hinted with the TT zones and stems of the masters interpolated at its location, any
 //! other layer with its master's, and the instructions land on that layer. Control instructions
@@ -20,7 +20,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use glyphcraft_compile::Options;
 use glyphcraft_compile::points::point_indexes;
 use glyphcraft_hinting::control::{self, ControlInstructions};
-use glyphcraft_hinting::settings::{hint_master_at, main_master};
+use glyphcraft_hinting::settings::{hint_master_at, hint_masters};
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
     AutoGlyph, GlyphStyle, HintSettings, MeasuredZones, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings_with,
@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint TrueType",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph; locked glyphs are skipped), excludeGlyphs?: [names], instance?: name (read its TTFAutohint options and control instructions; at another value of a discrete axis the glyphs are hinted on the hint master of that value), options?: string (TTFAutohint options as long command-line options; replaces the instance's), controlInstructions?: string (replaces the instance's), hintAll?: bool (also glyphs whose layer already has TrueType instructions; default true, false skips them)} run the TrueType autohinter on each glyph's main-master layer (or that hint master's) and store its Snap and Stem instructions there, replacing the layer's instructions; one undo step → {hinted: [{glyph, instructions}], skipped: [{glyph, reason}], ignoredOptions: [names], warnings}",
+            "{glyphs?: [names] (default: every exporting glyph; locked glyphs are skipped), excludeGlyphs?: [names], instance?: name (read its TTFAutohint options and control instructions; at another value of a discrete axis the glyphs are hinted on the hint master of that value), options?: string (TTFAutohint options as long command-line options; replaces the instance's), controlInstructions?: string (replaces the instance's), hintAll?: bool (also glyphs whose layer already has TrueType instructions; default true, false skips them)} run the TrueType autohinter on each glyph's main-master layer and, with a discrete axis, the layer of each other value's hint master (with an instance, only on the layer of its hint master) and store its Snap and Stem instructions there, replacing the layer's instructions; one undo step → {hinted: [{glyph, layer?, instructions}], skipped: [{glyph, layer?, reason}], ignoredOptions: [names], warnings}",
             has_doc,
             run
         ),
@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint",
             ["Glyph", "TrueType Hinting"],
             Some("Cmd+Ctrl+Alt+Shift+I"),
-            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the main master)} generate Snap and Stem instructions for each glyph's layer as a starting point, replacing the instructions it has; a brace layer is hinted with the TT zones and stems of the masters interpolated at its location, any other special layer with those of its master; a locked glyph is skipped; one undo step → {hinted: [{glyph, layer?, instructions}], skipped: [{glyph, layer?, reason}], ignoredOptions: [names], warnings}",
+            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the main master and, with a discrete axis, the hint master of each other value)} generate Snap and Stem instructions for each glyph's layer as a starting point, replacing the instructions it has; a brace layer is hinted with the TT zones and stems of the masters interpolated at its location, any other special layer with those of its master; a locked glyph is skipped; one undo step → {hinted: [{glyph, layer?, instructions}], skipped: [{glyph, layer?, reason}], ignoredOptions: [names], warnings}",
             has_doc,
             autohint_glyph_cmd
         )
@@ -95,27 +95,27 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => None,
     };
-    let master = instance.and_then(|i| font.instances.get(i)).map_or_else(|| main_master(font), |i| hint_master_at(font, &i.location));
-    let mut settings = match instance {
-        Some(i) => HintSettings::for_instance(font, i, &master),
-        None => HintSettings::for_master(font, &master),
+    // An instance's run is on the hint master its export reads; a run without one is on every
+    // hint master.
+    let at = instance.and_then(|i| font.instances.get(i)).map(|i| hint_master_at(font, &i.location));
+    let masters = at.map_or_else(|| hint_masters(font), |m| vec![m]);
+    let mut runs = Vec::new();
+    for master in masters {
+        let mut settings = match instance {
+            Some(i) => HintSettings::for_instance(font, i, &master),
+            None => HintSettings::for_master(font, &master),
+        }
+        .map_err(|e| p.bad(format!("the hinting parameters cannot be read: {e}")))?;
+        if let Some(text) = p.opt_str("options")? {
+            settings.tt_autohint_options = Some(text.to_string());
+        }
+        if let Some(text) = p.opt_str("controlInstructions")? {
+            settings.tt_autohint_control = Some(text.to_string());
+        }
+        runs.push((master, settings));
     }
-    .map_err(|e| p.bad(format!("the hinting parameters cannot be read: {e}")))?;
-    if let Some(text) = p.opt_str("options")? {
-        settings.tt_autohint_options = Some(text.to_string());
-    }
-    if let Some(text) = p.opt_str("controlInstructions")? {
-        settings.tt_autohint_control = Some(text.to_string());
-    }
-    let hint_all = p.bool_or("hintAll", true)?;
-    let has_hints = |name: &String| {
-        // Instructions that cannot be read are not replaced either.
-        !hint_all && font.glyph(name).and_then(|g| g.layer(&master)).is_some_and(|l| tt_instructions(l).map_or(true, |list| !list.is_empty()))
-    };
-    let (kept, glyphs): (Vec<String>, Vec<String>) = glyphs.into_iter().partition(has_hints);
-    let mut outcome = hint_layers(&p, font, &glyphs, &master, &settings)?;
-    outcome.skipped.extend(kept.iter().map(|name| json!({"glyph": name, "reason": "the layer already has TrueType instructions"})));
-    store(s, "Autohint TrueType", Some(&master), outcome)
+    let outcome = hint_masters_layers(&p, font, &glyphs, &runs, p.bool_or("hintAll", true)?)?;
+    store(s, "Autohint TrueType", runs.first().map(|(m, _)| m.as_str()), outcome)
 }
 
 fn autohint_glyph_cmd(s: &mut Session, v: &Value) -> Result<Value> {
@@ -131,13 +131,53 @@ fn autohint_glyph_cmd(s: &mut Session, v: &Value) -> Result<Value> {
         let outcome = hint_special_layers(&p, font, &glyphs, id)?;
         return store(s, "Autohint", None, outcome);
     }
-    let master = match p.opt_str("layer")? {
-        Some(id) => font.master(id).map_err(|_| p.bad(format!("`layer`: there is no master `{id}`")))?.id.clone(),
-        None => main_master(font),
+    let masters = match p.opt_str("layer")? {
+        Some(id) => vec![font.master(id).map_err(|_| p.bad(format!("`layer`: there is no master `{id}`")))?.id.clone()],
+        None => hint_masters(font),
     };
-    let settings = HintSettings::for_master(font, &master).map_err(|e| p.bad(format!("the hinting parameters cannot be read: {e}")))?;
-    let outcome = hint_layers(&p, font, &glyphs, &master, &settings)?;
-    store(s, "Autohint", Some(&master), outcome)
+    let mut runs = Vec::new();
+    for master in masters {
+        let settings = HintSettings::for_master(font, &master).map_err(|e| p.bad(format!("the hinting parameters cannot be read: {e}")))?;
+        runs.push((master, settings));
+    }
+    let outcome = hint_masters_layers(&p, font, &glyphs, &runs, true)?;
+    store(s, "Autohint", runs.first().map(|(m, _)| m.as_str()), outcome)
+}
+
+/// Hints `glyphs` on the layer of each master of `runs`, with that master's settings, without
+/// changing the font. With `hint_all` false a layer that has instructions is left. The rows of
+/// every master but the first name their layer.
+fn hint_masters_layers(p: &Params, font: &Font, glyphs: &[String], runs: &[(String, HintSettings)], hint_all: bool) -> Result<Outcome> {
+    let mut all = Outcome::default();
+    for (i, (master, settings)) in runs.iter().enumerate() {
+        let has_hints = |name: &String| {
+            // Instructions that cannot be read are not replaced either.
+            !hint_all && font.glyph(name).and_then(|g| g.layer(master)).is_some_and(|l| tt_instructions(l).map_or(true, |list| !list.is_empty()))
+        };
+        let (kept, todo): (Vec<String>, Vec<String>) = glyphs.iter().cloned().partition(has_hints);
+        let mut out = hint_layers(p, font, &todo, master, settings)?;
+        out.skipped.extend(kept.iter().map(|name| json!({"glyph": name, "reason": "the layer already has TrueType instructions"})));
+        if i > 0 {
+            // A locked glyph is listed once.
+            out.skipped.retain(|row| row.get("glyph").and_then(Value::as_str).and_then(|n| font.glyph(n)).is_none_or(|g| !g.info.locked));
+            for h in &mut out.hinted {
+                h.layer = Some(master.clone());
+            }
+            for row in out.skipped.iter_mut().filter_map(Value::as_object_mut) {
+                row.insert("layer".into(), json!(master));
+            }
+        }
+        all.hinted.append(&mut out.hinted);
+        all.skipped.append(&mut out.skipped);
+        for (to, from) in [(&mut all.ignored, out.ignored), (&mut all.warnings, out.warnings)] {
+            for line in from {
+                if !to.contains(&line) {
+                    to.push(line);
+                }
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// What a run needs to hint glyphs with one set of hint settings.
