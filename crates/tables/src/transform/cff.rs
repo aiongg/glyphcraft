@@ -15,9 +15,9 @@
 //! - `CFF ` Top DICT: `UnderlinePosition`, `UnderlineThickness` and `StrokeWidth` scaled, their
 //!   defaults (-100, 50, 0) when missing, and written when the result differs from the default;
 //!   `FontBBox` worked out again from the scaled outlines, as fontTools does when it saves.
-//! - An explicit `FontMatrix` is divided by the factor and left out when that gives the default.
-//!   A missing one stays missing: scaleUpem divides the shared default, which then equals the
-//!   value and is not written.
+//! - `FontMatrix` follows the em ([`scale_font_matrix`]): an explicit one is divided by the factor,
+//!   a missing one becomes 1 / units per em, as fontTools 4.69 writes it, and one that is the
+//!   default is left out.
 //! - The arithmetic and storage operators of `CFF ` charstrings are refused.
 
 use super::glyf::ot_round;
@@ -48,13 +48,13 @@ pub(super) struct Scaled {
 }
 
 /// The `CFF ` (or, with `cff2`, `CFF2`) table `data` with every value in font units multiplied
-/// by `factor`.
-pub(super) fn scale_upem(data: &[u8], cff2: bool, factor: f64) -> Result<Scaled> {
-    scale_upem_within(data, cff2, factor, MAX_SFNT.min(MAX_CHARSTRING_MEMORY))
+/// by `factor`, for a font of `upem` units per em afterwards.
+pub(super) fn scale_upem(data: &[u8], cff2: bool, factor: f64, upem: u16) -> Result<Scaled> {
+    scale_upem_within(data, cff2, factor, upem, MAX_SFNT.min(MAX_CHARSTRING_MEMORY))
 }
 
 /// [`scale_upem`] with the memory the expanded and the written charstrings may take together.
-pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, max_bytes: usize) -> Result<Scaled> {
+pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, upem: u16, max_bytes: usize) -> Result<Scaled> {
     if !factor.is_finite() || factor <= 0.0 {
         return Err(TablesError::BadOptions(format!("{factor} is not a scale factor")));
     }
@@ -116,27 +116,7 @@ pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, max_bytes:
             set_entry(&mut table.top, op, (scaled != default).then_some(vec![scaled]))?;
         }
     }
-    if let Some(e) = table.top.iter().find(|e| e.op == OP_FONT_MATRIX)
-        && let Some(m) = numbers(&e.raw)?
-        && m.len() == 6
-    {
-        let m: Vec<f64> = m.iter().map(|v| v / factor).collect();
-        let default = m.iter().zip(DEFAULT_MATRIX).all(|(v, d)| (v - d).abs() <= 1e-12);
-        if default {
-            set_entry(&mut table.top, OP_FONT_MATRIX, None)?;
-        } else {
-            // fontTools divides each value, so all six are written as reals, zeros too.
-            let mut raw = Vec::new();
-            for v in &m {
-                raw.extend(dict_real(*v)?);
-            }
-            let entry = Entry { op: OP_FONT_MATRIX, raw, ints: vec![None; m.len()] };
-            match table.top.iter_mut().find(|e| e.op == OP_FONT_MATRIX) {
-                Some(e) => *e = entry,
-                None => table.top.push(entry),
-            }
-        }
-    }
+    scale_font_matrix(&mut table, factor, upem)?;
 
     let first = table.write(&charstrings, &privates)?;
     let bounds = glyph_bounds(&first)?;
@@ -149,6 +129,45 @@ pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, max_bytes:
         table.write(&charstrings, &privates)?
     };
     Ok(Scaled { table, bounds, warnings })
+}
+
+/// The `FontMatrix` of a table whose font goes to `upem` units per em, `factor` times what it had.
+/// The matrix a glyph takes is the Top DICT's times its Font DICT's, so one of the two changes:
+/// the Top DICT's when it has one, else every Font DICT's when one of them does, else the Top
+/// DICT gets 1 / `upem`.
+pub(super) fn scale_font_matrix(table: &mut Table<'_>, factor: f64, upem: u16) -> Result<()> {
+    let has = |entries: &[Entry]| entries.iter().any(|e| e.op == OP_FONT_MATRIX);
+    let em = 1.0 / f64::from(upem.max(1));
+    let missing = [em, 0.0, 0.0, em, 0.0, 0.0];
+    let in_font_dicts = table.font_dicts.as_ref().is_some_and(|fds| fds.iter().any(|fd| has(fd)));
+    // Beside a Font DICT's matrix, a Top DICT without one means the identity, not the default.
+    let change = |entries: &mut Vec<Entry>, may_drop: bool| -> Result<()> {
+        let m: Vec<f64> = match entries.iter().find(|e| e.op == OP_FONT_MATRIX) {
+            None => missing.to_vec(),
+            Some(e) => match numbers(&e.raw)? {
+                Some(m) if m.len() == 6 => m.iter().map(|v| v / factor).collect(),
+                _ => return Ok(()),
+            },
+        };
+        if may_drop && m.iter().zip(DEFAULT_MATRIX).all(|(v, d)| (v - d).abs() <= 1e-12) {
+            return set_entry(entries, OP_FONT_MATRIX, None);
+        }
+        // fontTools divides each value, so all six are written as reals, zeros too.
+        let mut raw = Vec::new();
+        for v in &m {
+            raw.extend(dict_real(*v)?);
+        }
+        let entry = Entry { op: OP_FONT_MATRIX, raw, ints: vec![None; m.len()] };
+        match entries.iter_mut().find(|e| e.op == OP_FONT_MATRIX) {
+            Some(e) => *e = entry,
+            None => entries.push(entry),
+        }
+        Ok(())
+    };
+    match table.font_dicts.as_mut() {
+        Some(fds) if in_font_dicts && !has(&table.top) => fds.iter_mut().try_for_each(|fd| change(fd, false)),
+        _ => change(&mut table.top, !in_font_dicts),
+    }
 }
 
 pub(super) fn invalid(what: impl Into<String>) -> TablesError {

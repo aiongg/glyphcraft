@@ -271,6 +271,29 @@ fn cff_to_cff2_and_back_draws_the_same_outlines() {
     assert!(converted.left_behind.iter().any(|l| l.contains("CID-keyed")));
 }
 
+/// A bare CFF table has no `head`: its FontMatrix states the em, so reading it back gives the
+/// units per em of the TrueType font it came from.
+#[test]
+fn a_cff_table_made_from_truetype_states_its_units_per_em() {
+    let mut font = truetype_font();
+    let mut head = font.get(*b"head").unwrap().to_vec();
+    head[18..20].copy_from_slice(&be16(2048));
+    font.insert(*b"head", head);
+    let bare = convert(&font, ConvertTarget::BareCff).unwrap();
+    let back = read_postscript(&bare).unwrap().font;
+    assert_eq!(units_per_em(&back).unwrap(), 2048);
+    let same = convert(&truetype_font(), ConvertTarget::BareCff).unwrap();
+    assert_eq!(units_per_em(&read_postscript(&same).unwrap().font).unwrap(), 1000);
+}
+
+/// Sixty thousand glyphs of one name get their numbers without searching from 1 each time.
+#[test]
+fn a_name_every_glyph_shares_is_numbered() {
+    let names = unique_names(vec!["x".to_string(); 60_000]);
+    assert_eq!(names.first().map(String::as_str), Some(".notdef"));
+    assert_eq!([&names[1], &names[2], &names[59_999]], ["x", "x#1", "x#59998"]);
+}
+
 #[test]
 fn bare_tables_and_refusals() {
     let bare = convert_with(&truetype_font(), &ConvertOptions::new(ConvertTarget::BareCff)).unwrap();

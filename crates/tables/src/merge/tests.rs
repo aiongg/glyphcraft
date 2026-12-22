@@ -199,6 +199,24 @@ fn glyph_merge_takes_only_mapped_glyphs_under_their_new_names() {
     assert!(e.to_string().contains("layout"), "{e}");
 }
 
+/// Two CFF fonts with the same `.notdef`, `space` and `A` whose Private DICTs state the widths
+/// differently share those glyphs; a different `A` is refused.
+#[test]
+fn identical_cff_glyphs_are_shared_whatever_width_values_their_fonts_use() {
+    let font = |glyphs: &[(&str, u32, f64)]| built(&source("Same Sans", glyphs, false), CompileFlavour::Cff);
+    let one = font(&[("A", 0x41, 600.0), ("B", 0x42, 610.0), ("C", 0x43, 620.0)]);
+    let two = font(&[("A", 0x41, 600.0), ("X", 0x58, 900.0), ("Y", 0x59, 910.0), ("Z", 0x5A, 910.0)]);
+    let widths = |f: &SfntFont| cff_table(f).widths(0);
+    assert_ne!(widths(&one), widths(&two), "the fonts must state their widths differently");
+    let options = MergeOptions { duplicates: Some(Duplicates::Error), layout: Some(LayoutMode::Drop), ..MergeOptions::default() };
+    let result = merge_with_report(&[one.clone(), two], &options).unwrap();
+    assert_eq!(result.glyphs.len(), glyph_names(&one).unwrap().len() + 3);
+
+    let wider = font(&[("A", 0x41, 640.0)]);
+    let e = merge(&[one, wider], &options).unwrap_err();
+    assert!(e.to_string().contains("`A`"), "{e}");
+}
+
 #[test]
 fn a_composite_needs_its_components_in_the_map() {
     let mut f = source("Comp Sans", &[("A", 0x41, 600.0), ("acute", 0xB4, 300.0)], false);
