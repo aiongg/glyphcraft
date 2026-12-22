@@ -207,6 +207,38 @@ fn check_holds_every_limit() {
     assert_eq!(ok.check(), Ok(()));
 }
 
+/// A number JSON cannot hold would be saved as `null`, and the file could not be opened again.
+#[test]
+fn check_refuses_numbers_that_are_not_finite_anywhere_in_the_font() {
+    let ok = Font::new("Test");
+    let nan = f64::NAN;
+    let refused = |what: &str, edit: &dyn Fn(&mut Font)| {
+        let mut f = ok.clone();
+        edit(&mut f);
+        assert!(matches!(f.check(), Err(ModelError::NotFinite(_))), "{what}");
+        assert!(matches!(f.check_changed(&ok), Err(ModelError::NotFinite(_))), "{what} after an edit");
+    };
+    let master = |f: &mut Font, edit: &dyn Fn(&mut Master)| edit(&mut Arc::make_mut(&mut f.masters)[0]);
+    refused("master location", &|f| master(f, &|m| m.location = vec![f64::INFINITY]));
+    refused("stem value", &|f| master(f, &|m| m.stem_values = vec![nan]));
+    refused("number value", &|f| master(f, &|m| m.number_values = vec![nan]));
+    refused("zone", &|f| master(f, &|m| m.zones = vec![AlignmentZone { pos: 0.0, size: nan }]));
+    refused("global guide", &|f| master(f, &|m| m.guides = vec![Guide { angle: nan, ..Default::default() }]));
+    let axis = |a: Axis| move |f: &mut Font| f.axes = Arc::new(vec![a.clone()]);
+    refused("axis range", &axis(Axis { range: Some(AxisRange { minimum: 0.0, default: 0.0, maximum: nan }), ..Default::default() }));
+    refused("axis value", &axis(Axis { values: vec![nan], ..Default::default() }));
+    refused("axis label", &axis(Axis { labels: vec![AxisLabel { user_maximum: Some(nan), ..Default::default() }], ..Default::default() }));
+    let instance = |i: Instance| move |f: &mut Font| f.instances = Arc::new(vec![i.clone()]);
+    refused("instance location", &instance(Instance { location: vec![nan], ..Default::default() }));
+    refused("master weight", &instance(Instance { interpolation: vec![("m01".into(), nan)], ..Default::default() }));
+    refused("width class", &instance(Instance { width_class: Some(StyleClass::Number(nan)), ..Default::default() }));
+    refused("grid", &|f| Arc::make_mut(&mut f.info).settings.grid_length = Some(nan));
+    refused("kerning", &|f| Arc::make_mut(&mut f.kerning).vertical.set("m01", "A", "V", nan));
+    refused("kerning context", &|f| {
+        Arc::make_mut(&mut f.kerning).context.push(KernContext { context: "A V".into(), values: vec![("m01".into(), nan)] });
+    });
+}
+
 #[test]
 fn layer_data_is_rare() {
     let mut l = Layer::new("m01", 600.0);
@@ -286,6 +318,15 @@ fn component_fan_out_and_far_transforms_are_bounded() {
     let start = std::time::Instant::now();
     assert!(matches!(f.outline("g24", "m01"), Err(ModelError::OutlineTooLarge(_))));
     assert!(start.elapsed().as_secs() < 5, "the budget must stop the work early");
+    // The same with nothing to draw at the bottom: the outline stays empty, the visits do not end.
+    f.glyph_mut("g0").unwrap().layers[0].shapes.clear();
+    for k in 25..=31 {
+        f.add_glyph(&format!("g{k}"), vec![], 500.0).unwrap();
+        let next = Shape::Component(Component::new(format!("g{}", k - 1), 0.0, 0.0));
+        f.glyph_mut(&format!("g{k}")).unwrap().layers[0].shapes = vec![next.clone(), next];
+    }
+    assert!(f.outline("g5", "m01").unwrap().elements().is_empty());
+    assert!(matches!(f.outline("g31", "m01"), Err(ModelError::OutlineTooLarge(_))));
 
     let mut f = Font::new("Test");
     f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0)));
