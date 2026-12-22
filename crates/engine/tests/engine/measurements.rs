@@ -152,6 +152,41 @@ fn autometer_quick_measure_across_and_along_an_axis() {
 }
 
 #[test]
+fn autometer_quick_measure_from_guides_metric_lines_and_anchors() {
+    // `n`: one stem from 0 to 80 wide, its top 50 units under the x-height (500).
+    let mut s = Session::with_document();
+    rect(&mut s, "n", 0, 0, 80, 450);
+
+    // On the x-height line, the stem's top lies 50 units below; nothing above.
+    let on_line = run(&mut s, "autometer.quickMeasure", json!({"glyph": "n", "metric": "x-height", "at": [40, 503]}));
+    assert_eq!(on_line["at"], json!([40.0, 500.0]));
+    assert_eq!(on_line["right"]["distance"], 50.0);
+    assert_eq!(on_line["right"]["to"], json!([40.0, 450.0]));
+    assert!(on_line.get("left").is_none(), "{on_line}");
+
+    // A horizontal guide through the stem: the distances up to its top and down to its foot.
+    run(&mut s, "guide.add", json!({"glyph": "n", "y": 200}));
+    let g = run(&mut s, "autometer.quickMeasure", json!({"glyph": "n", "guide": {"scope": "local", "index": 0}, "at": [40, 200]}));
+    assert_eq!((g["left"]["distance"].as_f64(), g["right"]["distance"].as_f64()), (Some(250.0), Some(200.0)));
+
+    // An anchor: its height above the baseline, above the x-height, and its sidebearings.
+    run(&mut s, "anchor.add", json!({"glyph": "n", "name": "top", "x": 40, "y": 520}));
+    let a = run(&mut s, "autometer.quickMeasure", json!({"glyph": "n", "anchor": "top"}));
+    let width = run(&mut s, "layer.inspect", json!({"glyph": "n"}))["width"].as_f64().unwrap();
+    assert_eq!(a["lsb"], 40.0);
+    assert_eq!(a["rsb"].as_f64(), Some(width - 40.0));
+    let distance = |kind: &str| a["metrics"].as_array().unwrap().iter().find(|m| m["kind"] == kind).map(|m| m["distance"].as_f64().unwrap());
+    assert_eq!(distance("baseline"), Some(520.0));
+    assert_eq!(distance("x-height"), Some(20.0));
+
+    // Refusals: an unknown line or anchor, two sources at once, a line with nothing on either side.
+    assert!(s.execute("autometer.quickMeasure", &json!({"glyph": "n", "metric": "no such line", "at": [0, 0]})).is_err());
+    assert!(s.execute("autometer.quickMeasure", &json!({"glyph": "n", "anchor": "bottom"})).is_err());
+    assert!(s.execute("autometer.quickMeasure", &json!({"glyph": "n", "anchor": "top", "metric": "x-height"})).is_err());
+    assert!(s.execute("autometer.quickMeasure", &json!({"glyph": "n", "metric": "x-height", "at": [300, 500]})).is_err());
+}
+
+#[test]
 fn font_recalculate_measurements_of_a_synthetic_master() {
     let mut s = Session::with_document();
     rect(&mut s, "x", 0, 0, 400, 480);

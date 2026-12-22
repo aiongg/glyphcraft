@@ -731,9 +731,11 @@ summary = "While on, hovering between two opposite segments shows the distance b
 ref = "FontLab 8 What's new › Consistency & precision › Quick measurement"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. GlyphCraft: while on, hovering over the edited layer shows the distance from the nearest segment through the pointer to the segment opposite (autometer.quickMeasure); Shift measures horizontally or vertically, whichever is closer to that direction. Distances from guides, metric lines and anchors are not built."
+notes = "Documented, not yet observed. GlyphCraft: while on, hovering over the edited layer shows the distance from the nearest segment through the pointer to the segment opposite (autometer.quickMeasure); Shift measures horizontally or vertically, whichever is closer to that direction. With a guide or a metric line named (`guide`, `metric`), the query gives the distances from the pointer's point on the line, square to it, to the nearest segment on each side; with an anchor (`anchor`), its distances to each metric line the glyph shows and to both sidebearings. Telling which guide, line or anchor the pointer hovers is left to the window."
 guesses = [
   "With Shift, the axis is the one closer to the unrestricted measurement's direction.",
+  "Distances from a guide or metric line are measured square to the line from the pointer's point on it, one on each side.",
+  "An anchor reports its distance to every metric line the glyph shows (lines scoped to some glyphs left out) and to both sidebearings, measured horizontally even in an italic master.",
 ]
 
 [[panel]]
