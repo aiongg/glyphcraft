@@ -65,8 +65,11 @@ tab text and start editing it). Offset edits do nothing while the component is a
   is selected; the glyph part is M5.
 - The reference point starts at bottom left. The lock between width and height
   (`infoBox.setSizeLock`) starts open.
-- Width and height edits run `transform.scale` about the reference point. A handle's dX, dY and
-  length place the handle relative to its node through `selection.setPosition`.
+- Width and height edits run `selection.setBoxSize`, which scales about the reference point with
+  `transform.scale`; with the lock closed the other side follows. A handle's dX, dY and length run
+  `selection.setHandleVector`, which places the handle relative to its node through
+  `selection.setPosition`; a length keeps the handle's direction. A side of size 0, or a length on
+  a handle that lies on its node, is refused.
 - Every number field of the Palette, the Info box and the bottom bar follows the rules above.
   Clicking a field selects its text. Up and Down commit at once. A field left with its text
   unchanged commits nothing, so tabbing through fields adds no undo step.

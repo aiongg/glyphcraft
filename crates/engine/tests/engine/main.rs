@@ -241,6 +241,7 @@ mod resolve_targets;
 mod result_notice;
 mod sample_strings;
 mod selection_describe;
+mod selection_edits;
 mod selections;
 mod session_events;
 mod settings;
