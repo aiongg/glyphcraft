@@ -5,7 +5,9 @@
 //! - Out of a UFO ([`out_of_ufo`]): the files of `images/` that layers name are written into
 //!   `<name> images/` beside the new file, and the layers name them there.
 //! - Into a UFO ([`into_ufo`]): the image files layers name are read, turned into PNG files and put
-//!   in the `images/` store under the UFO's writer, and the layers name them there.
+//!   in the `images/` store under the UFO's writer, and the layers name them there. In a document
+//!   opened from a UFO a bare file name is a file of `images/`, there or missing; the path of a
+//!   file on disk always names a folder ([`disk_path`]), and only those are read.
 //!
 //! A file with other content is never replaced: the new one takes a numbered name. A file with the
 //! same content is used as it is.
@@ -57,6 +59,18 @@ pub(crate) fn stored(font: &Font, glyph: &Glyph) -> BTreeMap<(String, String), S
         }
     }
     out
+}
+
+/// Whether an image path in a UFO's document names a file on disk, not one of its `images/`
+/// folder: it names a folder.
+pub(crate) fn on_disk(path: &str) -> bool {
+    path.contains(['/', '\\'])
+}
+
+/// `path`, of a file on disk, as a UFO's document stores it: with a folder ([`on_disk`]), `./` for
+/// a file beside the UFO.
+pub(crate) fn disk_path(path: String) -> String {
+    if on_disk(&path) { path } else { format!("./{path}") }
 }
 
 /// Points the images of glyph `i` that `renames` names, by (layer's master, stored path), at their
@@ -244,12 +258,15 @@ pub(crate) struct IntoUfo<'a> {
     pub folder: &'a dyn Fn(&str) -> Option<PathBuf>,
     /// Whether to decode the images; without, only their headers are read and the files are empty.
     pub decode: bool,
+    /// The font names the files of its own UFO, so only a path that names a folder is a file on
+    /// disk ([`on_disk`]).
+    pub in_ufo: bool,
 }
 
 /// Reads the image files `font`'s layers name, other than those already in the UFO's `images/`
 /// folder, and names each as a PNG file there. Returns the new files by their path in
-/// [`Font::files`], which the caller adds. An image that cannot be read or decoded stays as it is,
-/// and the loss report names it. A UFO 2 has no images.
+/// [`Font::files`], which the caller adds. An image that cannot be read or decoded keeps naming its
+/// file on disk ([`disk_path`]), and the loss report names it. A UFO 2 has no images.
 pub(crate) fn into_ufo(font: &mut Font, to: &IntoUfo<'_>, assets: &dyn AssetStore) -> BTreeMap<String, Arc<[u8]>> {
     let mut made: BTreeMap<String, Arc<[u8]>> = BTreeMap::new();
     if font.source.ufo_version == Some(2) {
@@ -267,7 +284,7 @@ pub(crate) fn into_ufo(font: &mut Font, to: &IntoUfo<'_>, assets: &dyn AssetStor
         let mut renames = HashMap::new();
         for layer in glyph.layers.iter().filter(|l| to.only.is_none_or(|only| l.master == only)) {
             for path in crate::assets::images_of(layer).into_iter().filter_map(|im| im.path.as_deref()) {
-                if images::stored_key(font, to.files, &layer.master, path).is_some() {
+                if (to.in_ufo && !on_disk(path)) || images::stored_key(font, to.files, &layer.master, path).is_some() {
                     continue;
                 }
                 if !read.contains_key(path) {
@@ -278,7 +295,12 @@ pub(crate) fn into_ufo(font: &mut Font, to: &IntoUfo<'_>, assets: &dyn AssetStor
                     total = total.saturating_add(png.as_ref().map_or(0, |p| p.len()));
                     read.insert(path.to_string(), png);
                 }
-                let Some(png) = read.get(path).cloned().flatten() else { continue };
+                let Some(png) = read.get(path).cloned().flatten() else {
+                    if !on_disk(path) {
+                        renames.insert((layer.master.clone(), path.to_string()), disk_path(path.to_string()));
+                    }
+                    continue;
+                };
                 let prefix = if to.files == FilesFrom::Designspace {
                     glyphcraft_io_ufo::designspace::keep_ufo_name(font, &layer.master)
                 } else {

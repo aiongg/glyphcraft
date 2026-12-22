@@ -2529,7 +2529,7 @@ milestone = "M11"
 summary = "The document records only the image's path relative to the font file. If the file has moved or the path no longer resolves, the canvas shows a missing-image symbol in its place."
 ref = "Edit View › Images › Adding Images"
 status = "handbook"
-notes = "Documented, not yet observed. Every save into another folder, the first save included, rewrites the image paths relative to the new file; undo and redo afterwards give the steps they restore paths relative to the new file too. Edit View draws a stored path that does not resolve, or a file that cannot be decoded, as a square with a cross at the image's position; a format kept as a reference but not decoded (SVG) as the square with the format's name."
+notes = "Documented, not yet observed. Every save into another folder, the first save included, rewrites the image paths relative to the new file (a UFO takes the files into its `images/` folder instead, `image-png`); undo and redo afterwards give the steps they restore paths relative to the new file too. Edit View draws a stored path that does not resolve, or a file that cannot be decoded, as a square with a cross at the image's position; a format kept as a reference but not decoded (SVG) as the square with the format's name."
 guesses = [
   "A file outside the document's folder is stored with a path that climbs out of it (`../scans/A.png`), as the handbook says only a relative path is stored. Settled by adding an image from another folder in the reference and reading the saved path.",
   "An image added to a document that has never been saved keeps its absolute path until the first save, which rewrites it relative to the new file. Settled by adding an image to an untitled document in the reference and saving it.",
