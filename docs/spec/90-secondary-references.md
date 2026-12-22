@@ -91,7 +91,7 @@ manual page for the same feature.
 | Colour helpers | `font.overlayFonts`, `color.generateDarkPalette` | Chromatic families into one colour font; dark-mode palette |
 | Export profiles | panel `dialog.exportProfiles`, `file.exportWithProfiles`, `file.saveExportProfile` | Named, reusable export settings; many fonts through many profiles in one run |
 | Vector output of views and glyphs | `file.exportWindowContents`, `glyph.exportArtwork` | Proofs and artwork exchange |
-| Encoding files, cross-font table | `view.filterByEncodingFile`, `font.compareInTable` | Legacy code-page views; compare a property across a family |
+| Encoding files, cross-font table | `view.filterByEncodingFile` (`fontView.addEncodingFilter`, `font.encodingSlots`), `font.compareInTable` (`font.compareTable`) | Legacy code-page views; compare a property across a family |
 | Waterfall preview, important note | `view.previewWaterfall`, `fontInfo.importantNote` | Proofing; hand-over notes |
 
 ### 3.2 What we do not take

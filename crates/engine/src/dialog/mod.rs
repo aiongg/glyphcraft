@@ -30,6 +30,7 @@ pub mod rename_by_namelist;
 mod shape_order;
 mod sidebar_filters;
 pub(crate) use sidebar_filters::MISSING as MISSING_GLYPHS;
+pub(crate) use sidebar_filters::unique_name as unique_filter_name_among;
 pub mod spec;
 pub mod status_definitions;
 pub mod strike_properties;
