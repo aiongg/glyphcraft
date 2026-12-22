@@ -80,6 +80,7 @@ several operations on one kind of object (`tables`, `glyphs`, `outlines`, `check
 | `features lint` | `layout.lintFeatures` | features | M12 | addfeatures, makeotf |
 | `features convert` | `layout.convertSyntax` | features | M12 | voltLib.voltToFea, mtiLib |
 | `features normalize` | `layout.normalize` | features | M12 | otl-normalizer |
+| `features freeze` | `font.freezeFeatures` | features | M12 | pyftfeatfreeze |
 | `variations` | (shell) | cli-tools | M12 | varLib.avar.unbuild |
 | `variations build-avar` | `variations.buildAvar` | cli-tools | M12 | varLib.avar |
 | `variations plan-avar` | `variations.planAvar` | cli-tools | M12 | varLib.avar.plan |
@@ -2524,10 +2525,10 @@ Engine command: `font.proof`.
 
 ### `features`
 
-Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; and print layout rules in a normalised form for comparison. Without an action it lists.
+Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; print layout rules in a normalised form for comparison; and freeze features into the character map. Without an action it lists.
 
 ```
-glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]
+glyphcraft-cli features list|compile|decompile|lint|convert|normalize|freeze INPUT [args]
 ```
 
 | Reference tool | Reference option | Ours | Note |
@@ -2686,6 +2687,49 @@ Engine command: `layout.normalize`.
 | otl-normalizer | `-o / --out` | -o |  |
 | otl-normalizer | `-t / --table` | --table |  |
 | otl-normalizer | `-i / --index` | --face |  |
+
+#### `features freeze`
+
+Maps each character of a compiled font to the glyph the chosen GSUB features substitute for it, so
+applications without OpenType feature support show, say, small capitals or old-style figures by
+default. Only `cmap` changes, plus `name` and `post` when asked, so TrueType, CFF and variable fonts
+are handled alike.
+
+```
+glyphcraft-cli features freeze FONT [OUT] -f TAG,... [-s SCRIPT] [-l LANG] [-S [-U SUFFIX]] [-R SEARCH/REPLACE,...] [-i] [-z] [-r] [-n] [--face N|NAME] [--json]
+```
+
+- The features are read from one language system: `-s` (default `latn`, else `DFLT`) and `-l`
+  (default: the script's default system). A script, language or feature the font lacks is refused,
+  naming the ones it has.
+- The lookups of the chosen features run in lookup-list order, as a shaper runs them. Single
+  substitutions and the first glyph of alternate substitutions apply; the first subtable that
+  covers a glyph wins; a glyph one lookup gives is the input of the next. Other lookup types are
+  reported and left out. Lookup flags and `FeatureVariations` are not read.
+- `-S` adds a suffix to the family names (the feature tags, or `-U`'s text): appended to name IDs
+  1, 16 and 21, placed after the family in IDs 4 and 18, and, without spaces, in IDs 3 and 6.
+  `-R` replaces text in every name record first. `-i` appends the frozen features to name IDs 3
+  and 5. `-z` writes `post` version 3.
+- `-r` prints the characters that would be remapped (`U+0061 a -> a.sc`) and writes nothing; `-n`
+  prints them while writing.
+
+Engine command: `font.freezeFeatures`.
+
+| Reference tool | Reference option | Ours | Note |
+|---|---|---|---|
+| pyftfeatfreeze | inpath [outpath] | features freeze FONT [OUT] |  |
+| pyftfeatfreeze | `-f / --features` | -f |  |
+| pyftfeatfreeze | `-s / --script` | -s |  |
+| pyftfeatfreeze | `-l / --lang` | -l |  |
+| pyftfeatfreeze | `-z / --zapnames` | -z |  |
+| pyftfeatfreeze | `-S / --suffix` | -S |  |
+| pyftfeatfreeze | `-U / --usesuffix` | -U |  |
+| pyftfeatfreeze | `-R / --replacenames` | -R |  |
+| pyftfeatfreeze | `-i / --info` | -i |  |
+| pyftfeatfreeze | `-r / --report` | features list (scripts, languages and features) | `-r` here prints the remapped characters without writing |
+| pyftfeatfreeze | `-n / --names` | -n |  |
+| pyftfeatfreeze | `-v / --verbose` | -v |  |
+| pyftfeatfreeze | `-V / --version` | --version |  |
 
 ### `variations`
 

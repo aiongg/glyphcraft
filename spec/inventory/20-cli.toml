@@ -1985,9 +1985,9 @@ guesses = [
 
 [[cli]]
 id = "features"
-usage = "glyphcraft-cli features list|compile|decompile|lint|convert|normalize INPUT [args]"
+usage = "glyphcraft-cli features list|compile|decompile|lint|convert|normalize|freeze INPUT [args]"
 options = [
-  "ACTION: list (default) | compile | decompile | lint | convert | normalize",
+  "ACTION: list (default) | compile | decompile | lint | convert | normalize | freeze",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = ""
@@ -1996,7 +1996,7 @@ equivalents = [
 ]
 area = "features"
 milestone = "M12"
-summary = "Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; and print layout rules in a normalised form for comparison. Without an action it lists."
+summary = "Group of actions on OpenType layout: list scripts, languages and features; compile feature code into a font; turn a font's layout tables back into feature code; check feature code without building; convert other layout source syntaxes; print layout rules in a normalised form for comparison; and freeze features into the character map. Without an action it lists."
 ref = "fontTools feaLib __main__, mtiLib, voltLib; AFDKO addfeatures, spot (GSUB/GPOS views), ttxn; fontc otl-normalizer"
 status = "docs"
 
@@ -2150,6 +2150,33 @@ summary = "Prints the effective layout rules of a font in a canonical text form 
 ref = "fontc otl-normalizer README, args.rs and source"
 status = "docs"
 notes = "Ported from otl-normalizer 1.0.0 (MIT OR Apache-2.0) with its text format kept byte for byte: rules grouped by feature and by the language systems with the same lookups; within a lookup the first subtable that covers a pair or glyph wins; kerning values of one pair add up across the lookups of a feature, later mark and cursive rules replace earlier ones; variable values print as the default plus the value at each master location ({…}). otl-normalizer 1.0.0 prints nothing for GSUB (its GSUB printer is a stub), so neither do we. Glyph names come from post, else the AGLFN name of the lowest code point of the Unicode-platform cmap subtables, else uniXXXX/uXXXXX, else glyph.NNNNN, as otl-normalizer names them. Where otl-normalizer panics on damaged data we report an error; a pair or rule count past the work limit is refused. --location is ours (otl-normalizer has no location option): user coordinates normalised through fvar and avar, each value printed once. -o writes the file even when the text is empty, where otl-normalizer creates no file. Unconfirmed until the corpus measure: text identical to otl-normalizer on every corpus font with GPOS and on fontc's builds."
+
+[[cli]]
+id = "features freeze"
+usage = "glyphcraft-cli features freeze FONT [OUT] -f TAG,... [-s SCRIPT] [-l LANG] [-S [-U SUFFIX]] [-R SEARCH/REPLACE,...] [-i] [-z] [-r] [-n] [--face N|NAME] [--json]"
+options = [
+  "-f/--features TAG,...: the features to freeze",
+  "-s/--script TAG: the script whose features are read; default latn, else DFLT",
+  "-l/--lang TAG: the language system under the script; default the script's default",
+  "-S/--suffix: add a suffix to the family names (the feature tags, or --use-suffix)",
+  "-U/--use-suffix TEXT: the suffix --suffix adds",
+  "-R/--replace-names SEARCH/REPLACE,...: replace text in every name record",
+  "-i/--info: add the frozen features to the version string and unique ID",
+  "-z/--zap-names: remove the glyph names (post version 3)",
+  "-r/--report: print the characters that would be remapped and write nothing",
+  "-n/--names: also print the remapped characters when writing",
+  "[global options]: -o/--output, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
+]
+command = "font.freezeFeatures"
+equivalents = [
+  "pyftfeatfreeze: inpath [outpath]; -f; -s; -l; -z; -S; -U; -R; -i; -n (-r is features list)",
+]
+area = "features"
+milestone = "M12"
+summary = "Maps each character of a compiled font to the glyph the chosen GSUB features substitute for it, with the reference feature freezer's options and short forms."
+ref = "fonttools-opentype-feature-freezer README"
+status = "docs"
+notes = "H10.cli.1. Behaviour in the font.freezeFeatures row. -r prints the remapped characters without writing, where the reference tool's -r lists scripts, languages and features (features list here)."
 
 [[cli]]
 id = "variations"
@@ -3040,6 +3067,32 @@ summary = "Strips PostScript hints or TrueType instructions from the glyphs of a
 ref = "docs/spec/20-cli.md › dehint"
 status = "docs"
 notes = "Returns {output, bytes, glyphsChanged, tablesRemoved, tablesChanged}. Also takes outputDir and noClobber (file plumbing). The command reads compiled fonts only and refuses a source; the dehint subcommand clears a source's stored hints with hint.ps.clearGlyphHints and hint.tt.removeHints instead. Glyph selectors here take names, glyph ids (12, gid12), id ranges (3..9), U+XXXX and *; /CID and re: patterns are not read yet."
+
+[[command]]
+id = "font.freezeFeatures"
+label = "Freeze Features"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, face?: int|name, features: [tag]|\"tag,tag\", script?: tag, lang?: tag, suffix?: bool, useSuffix?: string, replaceNames?: [\"search/replace\"], info?: bool, zapNames?: bool, reportOnly?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}"
+area = "features"
+milestone = "M12"
+summary = "Maps each character of a compiled font to the glyph the chosen GSUB features substitute for it, so apps without OpenType feature support show those glyphs; optionally renames the family, edits the names, records the frozen features in the version string and removes the glyph names. Returns the characters remapped."
+ref = "docs/spec/20-cli.md › features freeze"
+status = "docs"
+notes = "H10.cli.1, after the fonttools-opentype-feature-freezer README (pyftfeatfreeze). Returns {output, script, language, lookups, remapped: [{codepoint, from, to}], skipped, namesChanged}; reportOnly writes nothing and answers output null. Script defaults to latn, else DFLT; lang to the script's default language system; a script, language or feature the GSUB table lacks is refused with the ones it has. The lookups of the chosen features run in lookup-list order: single substitutions, and the first glyph of an alternate substitution, with the first subtable that covers a glyph winning; a glyph one lookup gives is the next lookup's input. Other lookup types are listed in skipped. Every cmap subtable is rewritten (a format 0 entry whose new glyph id does not fit in a byte keeps its glyph); GSUB and every other table keep their bytes. The suffix goes after the family in name IDs 1, 16 and 21 (appended), 4 and 18 (after the family text, else appended), and 6 and 3 (spaces and PostScript-unsafe characters removed, after the family text; ID 6 without it gets the suffix before its first hyphen). replaceNames runs before the suffix, on every record. info appends '; frozen features: TAGS (SCRIPT)' to name IDs 3 and 5. zapNames writes post version 3. The CLI is `features freeze FONT [OUT]` with the reference tool's short options (-f -s -l -z -S -U -R -i -r -n)."
+guesses = [
+    "With no script given, latn is read, else DFLT; the reference tool defaults to latn and its behaviour for a font without latn is not documented.",
+    "A requested feature tag the language system lacks is refused rather than skipped.",
+    "Lookups are applied in lookup-list order with each lookup's output feeding the next, as a shaper applies them; the reference tool's chaining order is not documented.",
+    "Lookup flags (ignore marks, mark filtering sets) and FeatureVariations are not read: every substitution of the chosen lookups applies.",
+    "The default suffix is the feature tags joined by spaces; the reference README says only that it is built from the tags.",
+    "The suffix is placed after the family name text in the full, unique and PostScript names, and the CFF table's own names are left alone; the README does not say which records the reference tool changes.",
+    "useSuffix given without suffix still adds the suffix; the reference tool uses it only with --suffix.",
+    "The report option lists the characters that would be remapped and writes nothing; the reference tool's -r lists scripts, languages and features, which `features list` does here.",
+    "info appends '; frozen features: TAGS (SCRIPT)' to name IDs 5 and 3; the reference tool's version-string wording is not documented.",
+    "Format 14 variation sequences that map to a substituted glyph are remapped too.",
+]
 
 [[command]]
 id = "font.proof"
