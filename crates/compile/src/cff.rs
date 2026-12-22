@@ -101,7 +101,9 @@ pub(crate) fn build(
             Prepared::Empty => Vec::new(),
             // The reference's converter also keeps each contour's line back to its start.
             Prepared::Simple(path) if two_decimals => path_ops(path, false).into_iter().map(two_decimal_op).collect(),
-            Prepared::Simple(path) => rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef))),
+            Prepared::Simple(path) => {
+                rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef) && !cff_options.keep_closing.contains(&g.name)))
+            }
             Prepared::Composite(_) | Prepared::Points(_) => {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
             }

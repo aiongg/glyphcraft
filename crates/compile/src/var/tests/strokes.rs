@@ -1,0 +1,249 @@
+//! Stroked glyphs in variable and interpolatable exports (`stroke.variableFonts`).
+
+use glyphcraft_geom::{BezPath, ParamCurve, Point};
+use glyphcraft_model::Dimension;
+
+use super::*;
+
+/// What a stroke is drawn with besides its path.
+#[derive(Clone, Copy, Default)]
+struct Pen {
+    width: Option<f64>,
+    join: u8,
+    cap: u8,
+    fill: bool,
+    reverse: bool,
+    mask: bool,
+}
+
+fn pen(width: f64) -> Pen {
+    Pen { width: Some(width), ..Pen::default() }
+}
+
+fn stroked(closed: bool, nodes: Vec<Node>, pen: Pen) -> Shape {
+    let mut path = Path::new(closed, nodes);
+    path.info.attrs.stroke_width = pen.width.map(Dimension::Number);
+    path.info.attrs.line_join = Some(pen.join);
+    path.info.attrs.line_cap_start = Some(pen.cap);
+    path.info.attrs.line_cap_end = Some(pen.cap);
+    path.info.attrs.fill = pen.fill;
+    path.info.attrs.reverse_paths = pen.reverse;
+    path.info.attrs.mask = pen.mask.then_some(1);
+    Shape::Path(path)
+}
+
+fn n(x: f64, y: f64, kind: NodeKind) -> Node {
+    Node::new(x, y, kind)
+}
+
+fn curve() -> Vec<Node> {
+    vec![n(100.0, 100.0, NodeKind::Line), n(100.0, 450.0, NodeKind::OffCurve), n(350.0, 650.0, NodeKind::OffCurve), n(700.0, 600.0, NodeKind::Curve)]
+}
+
+fn corner(middle: (f64, f64), end: (f64, f64)) -> Vec<Node> {
+    vec![n(100.0, 100.0, NodeKind::Line), n(middle.0, middle.1, NodeKind::Line), n(end.0, end.1, NodeKind::Line)]
+}
+
+fn triangle() -> Vec<Node> {
+    vec![n(100.0, 100.0, NodeKind::Line), n(600.0, 150.0, NodeKind::Line), n(300.0, 600.0, NodeKind::Line)]
+}
+
+/// [`two_masters`] with a glyph `s` of these shapes in Thin and Black.
+fn with_s(thin: Vec<Shape>, black: Vec<Shape>) -> Font {
+    let mut f = two_masters();
+    f.glyphs.push(glyph("s", 0x73, vec![layer("thin", 800.0, thin), layer("black", 800.0, black)]));
+    f
+}
+
+/// `s` as one path stroked 20 wide in Thin and 80 wide in Black.
+fn light_and_heavy(closed: bool, nodes: Vec<Node>, shared: Pen) -> Font {
+    let at = |width| stroked(closed, nodes.clone(), Pen { width: Some(width), ..shared });
+    with_s(vec![at(20.0)], vec![at(80.0)])
+}
+
+#[derive(Default)]
+struct Drawing(BezPath);
+
+impl OutlinePen for Drawing {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.0.move_to((f64::from(x), f64::from(y)));
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.0.line_to((f64::from(x), f64::from(y)));
+    }
+    fn quad_to(&mut self, a: f32, b: f32, x: f32, y: f32) {
+        self.0.quad_to((f64::from(a), f64::from(b)), (f64::from(x), f64::from(y)));
+    }
+    fn curve_to(&mut self, a: f32, b: f32, c: f32, d: f32, x: f32, y: f32) {
+        self.0.curve_to((f64::from(a), f64::from(b)), (f64::from(c), f64::from(d)), (f64::from(x), f64::from(y)));
+    }
+    fn close(&mut self) {
+        self.0.close_path();
+    }
+}
+
+fn outline(v: &VariableFont, name: &str, wght: f32) -> BezPath {
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let gid = GlyphId::new(v.compiled.glyph_order.iter().position(|g| g == name).unwrap() as u32);
+    let location = font.axes().location([("wght", wght)].iter().copied());
+    let mut pen = Drawing::default();
+    font.outline_glyphs().get(gid).unwrap().draw(DrawSettings::unhinted(Size::unscaled(), &location), &mut pen).unwrap();
+    pen.0
+}
+
+/// The outline of the static instance of `name` at `wght`.
+fn static_outline(font: &Font, name: &str, wght: f64) -> BezPath {
+    let mut probe = font.clone();
+    std::sync::Arc::make_mut(&mut probe.instances).push(Instance { name: "at".into(), location: vec![wght], ..Instance::default() });
+    let index = probe.instances.len() - 1;
+    let options = glyphcraft_interp::instance::options_for(&probe, index).unwrap();
+    let at = glyphcraft_interp::instance::instance_font(&probe, index, &options).unwrap();
+    let Target::Master(master) = at.default_target().unwrap() else { panic!("no master") };
+    let contours = crate::drawing::layer_outline(&at, at.glyph(name).unwrap().layer(&master).unwrap()).unwrap();
+    let mut out = BezPath::new();
+    contours.into_iter().for_each(|c| out.extend(c));
+    out
+}
+
+/// The area `path` fills under the nonzero rule, by lines one unit apart.
+fn area(path: &BezPath) -> f64 {
+    let mut edges: Vec<(Point, Point)> = Vec::new();
+    for segment in path.segments() {
+        for k in 0..32 {
+            edges.push((segment.eval(f64::from(k) / 32.0), segment.eval(f64::from(k + 1) / 32.0)));
+        }
+    }
+    let low = edges.iter().map(|e| e.0.y).fold(f64::INFINITY, f64::min).floor();
+    let high = edges.iter().map(|e| e.0.y).fold(f64::NEG_INFINITY, f64::max);
+    let mut total = 0.0;
+    let mut y = low + 0.5;
+    while y < high {
+        let mut crossings: Vec<(f64, i32)> = edges
+            .iter()
+            .filter(|(a, b)| (a.y <= y) != (b.y <= y))
+            .map(|(a, b)| (a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y), if b.y > a.y { 1 } else { -1 }))
+            .collect();
+        crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let (mut winding, mut from) = (0, 0.0);
+        for (x, direction) in crossings {
+            if winding != 0 {
+                total += x - from;
+            }
+            winding += direction;
+            from = x;
+        }
+        y += 1.0;
+    }
+    total
+}
+
+#[track_caller]
+fn covers(v: &VariableFont, font: &Font, name: &str, wght: f32, within: f64) {
+    let (got, want) = (area(&outline(v, name, wght)), area(&static_outline(font, name, f64::from(wght))));
+    assert!(want > 1000.0 && (got - want).abs() <= want * within, "{name} at {wght}: {got} against {want}");
+}
+
+fn contours(v: &VariableFont, name: &str) -> usize {
+    outline(v, name, 100.0).elements().iter().filter(|e| matches!(e, glyphcraft_geom::PathEl::MoveTo(_))).count()
+}
+
+fn refusal(font: &Font) -> String {
+    let e = compile_variable(font, None, &Options::default(), &VariableOptions::default()).unwrap_err();
+    assert!(matches!(&e, CompileError::Glyph { glyph, .. } if glyph == "s"), "{e}");
+    e.to_string()
+}
+
+#[test]
+fn a_curved_stroke_covers_the_static_instances_at_the_masters_and_between() {
+    let font = light_and_heavy(false, curve(), pen(0.0));
+    for flavour in [VarFlavour::TrueType, VarFlavour::Cff2] {
+        let v = compile_variable(&font, None, &Options::default(), &VariableOptions { flavour, ..VariableOptions::default() }).unwrap();
+        for wght in [100.0, 500.0, 900.0] {
+            covers(&v, &font, "s", wght, 0.005);
+        }
+    }
+}
+
+#[test]
+fn every_join_and_cap_and_a_reversed_path_build_and_cover_their_instances() {
+    let mut nodes = curve();
+    nodes.push(n(650.0, 200.0, NodeKind::Line));
+    let pens = (0..4).map(|join| Pen { join, ..Pen::default() }).chain((0..5).map(|cap| Pen { cap, ..Pen::default() })).chain([Pen {
+        cap: 1,
+        reverse: true,
+        ..Pen::default()
+    }]);
+    for shared in pens {
+        let font = light_and_heavy(false, nodes.clone(), shared);
+        let v = build(&font, None);
+        for wght in [100.0, 500.0, 900.0] {
+            covers(&v, &font, "s", wght, 0.01);
+        }
+    }
+}
+
+#[test]
+fn a_corner_that_turns_the_other_way_and_a_filled_closed_path_vary() {
+    let flips = with_s(
+        vec![stroked(false, corner((400.0, 500.0), (700.0, 300.0)), pen(20.0))],
+        vec![stroked(false, corner((400.0, 100.0), (700.0, 500.0)), pen(80.0))],
+    );
+    let v = build(&flips, None);
+    covers(&v, &flips, "s", 100.0, 0.01);
+    covers(&v, &flips, "s", 900.0, 0.01);
+    for fill in [false, true] {
+        let font = light_and_heavy(true, triangle(), Pen { fill, ..Pen::default() });
+        let v = build(&font, None);
+        for wght in [100.0, 500.0, 900.0] {
+            covers(&v, &font, "s", wght, 0.01);
+        }
+    }
+}
+
+#[test]
+fn a_stroke_that_is_the_same_in_every_master_keeps_its_united_outline() {
+    let nodes = corner((400.0, 500.0), (700.0, 300.0));
+    let same = with_s(vec![stroked(false, nodes.clone(), pen(40.0))], vec![stroked(false, nodes.clone(), pen(40.0))]);
+    assert_eq!(contours(&build(&same, None), "s"), 1);
+    assert!(contours(&build(&light_and_heavy(false, nodes, pen(0.0)), None), "s") > 1, "pieces that are not united");
+}
+
+#[test]
+fn an_intermediate_layer_and_a_composite_of_a_stroked_glyph_vary() {
+    let mut font = light_and_heavy(false, curve(), pen(0.0));
+    {
+        let mut g = font.glyph_mut("s").unwrap();
+        let mut brace = layer("thin", 800.0, vec![stroked(false, curve(), pen(30.0))]);
+        brace.id = "brace".into();
+        brace.info.attrs.coordinates = vec![Some(500.0)];
+        g.layers.push(brace);
+    }
+    let moved = || vec![Shape::Component(Component::new("s", 50.0, 0.0))];
+    font.glyphs.push(glyph("t", 0x74, vec![layer("thin", 800.0, moved()), layer("black", 800.0, moved())]));
+    let v = build(&font, None);
+    covers(&v, &font, "s", 500.0, 0.005);
+    covers(&v, &font, "s", 900.0, 0.005);
+    let (s, t) = (area(&outline(&v, "s", 500.0)), area(&outline(&v, "t", 500.0)));
+    assert!((s - t).abs() <= s * 0.001, "{s} {t}");
+}
+
+#[test]
+fn strokes_that_cannot_be_built_together_are_refused_with_the_reason() {
+    let line = |shared: Pen| stroked(false, corner((400.0, 500.0), (700.0, 300.0)), shared);
+    let joins = with_s(vec![line(Pen { join: 1, ..pen(20.0) })], vec![line(Pen { join: 2, ..pen(80.0) })]);
+    let e = refusal(&joins);
+    assert!(e.contains("joins differ"), "{e}");
+
+    let one = with_s(vec![line(pen(20.0))], vec![line(Pen::default())]);
+    let e = refusal(&one);
+    assert!(e.contains("with a stroke: Thin; without: Black"), "{e}");
+
+    // The mask is a hole in Thin and a notch in Black.
+    let square = || Shape::Path(Path::rect(0.0, 0.0, 600.0, 600.0));
+    let cut = |from: f64, width| {
+        stroked(false, vec![n(from, 300.0, NodeKind::Line), n(300.0, 300.0, NodeKind::Line)], Pen { mask: true, cap: 1, ..pen(width) })
+    };
+    let masked = with_s(vec![square(), cut(200.0, 20.0)], vec![square(), cut(-100.0, 80.0)]);
+    let e = refusal(&masked);
+    assert!(e.contains("the mask (shape 1)"), "{e}");
+}
