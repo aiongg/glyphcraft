@@ -125,7 +125,9 @@ fn export_report(s: &mut Session, v: &Value) -> Result<Value> {
 /// Refuses a report at `path` when that is a file the result document `doc` says it examined.
 pub(super) fn refuse_audited(doc: &Value, path: &Path) -> Result<()> {
     let fonts = doc.pointer("/target/fonts").and_then(Value::as_array).into_iter().flatten().take(MAX_FAMILY_FONTS);
-    let audited = fonts.filter_map(|f| f.get("path")).chain(doc.pointer("/target/path")).filter_map(Value::as_str);
+    // Files joined as the masters of one design (`audit.checkInterpolation`).
+    let masters = doc.pointer("/target/masters").and_then(Value::as_array).into_iter().flatten().take(MAX_FAMILY_FONTS);
+    let audited = fonts.filter_map(|f| f.get("path")).chain(doc.pointer("/target/path")).chain(masters).filter_map(Value::as_str);
     let output = file_io::resolved(path);
     let files: BTreeSet<&str> = audited.collect();
     if files.into_iter().any(|f| file_io::resolved(Path::new(f)) == output) {

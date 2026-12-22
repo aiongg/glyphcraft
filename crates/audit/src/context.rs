@@ -131,6 +131,8 @@ pub struct BinaryCtx<'a> {
     pub services: &'a dyn AuditServices,
     /// The CFF glyphs' hints, read by the first hinting check that needs them.
     cff_hints: OnceCell<Result<CffGlyphs, String>>,
+    /// The face of a collection as a font of its own ([`BinaryCtx::shaper_bytes`]).
+    single: OnceCell<Vec<u8>>,
     /// The work units one run of each glyph's charstring takes; empty for a font without CFF outlines.
     charstring_work: OnceCell<Vec<usize>>,
     /// The work budgets of the checks that go over every glyph.
@@ -151,9 +153,19 @@ impl<'a> BinaryCtx<'a> {
             values: None,
             services,
             cff_hints: OnceCell::new(),
+            single: OnceCell::new(),
             charstring_work: OnceCell::new(),
             limits: WorkLimits::default(),
         })
+    }
+
+    /// The font for [`AuditServices::shape`], which reads one font and no collection: the file's
+    /// bytes, or for a face of a collection that face as a file of its own.
+    pub(crate) fn shaper_bytes(&self) -> &[u8] {
+        if !self.bytes.starts_with(b"ttcf") {
+            return self.bytes;
+        }
+        self.single.get_or_init(|| single_font(&self.font, self.bytes.len()))
     }
 
     pub(crate) fn cff_hints(&self) -> &Result<CffGlyphs, String> {
@@ -183,6 +195,34 @@ impl<'a> BinaryCtx<'a> {
     pub fn value(&self, name: &str) -> Option<&'a ProjectValue> {
         self.values?.get(name)
     }
+}
+
+/// `font` as a file of its own. Empty when its tables take more than `limit` bytes together: the
+/// tables of a sound face do not overlap, so they fit in the collection's size. The search fields
+/// and checksums stay 0, since shaping reads neither.
+fn single_font(font: &FontRef<'_>, limit: usize) -> Vec<u8> {
+    let records = font.table_directory.table_records();
+    let mut out = Vec::new();
+    out.extend(font.table_directory.sfnt_version().to_be_bytes());
+    out.extend(font.table_directory.num_tables().to_be_bytes());
+    out.extend([0u8; 6]);
+    let mut at = 12usize.saturating_add(records.len().saturating_mul(16));
+    let mut body: Vec<u8> = Vec::new();
+    for record in records {
+        let data = font.table_data(record.tag()).map(|d| d.as_bytes()).unwrap_or_default();
+        if body.len().saturating_add(data.len()) > limit {
+            return Vec::new();
+        }
+        out.extend(record.tag().to_be_bytes());
+        out.extend(0u32.to_be_bytes());
+        out.extend(u32::try_from(at).unwrap_or(u32::MAX).to_be_bytes());
+        out.extend(u32::try_from(data.len()).unwrap_or(u32::MAX).to_be_bytes());
+        body.extend(data);
+        body.resize(body.len().next_multiple_of(4), 0);
+        at = 12usize.saturating_add(records.len().saturating_mul(16)).saturating_add(body.len());
+    }
+    out.extend(body);
+    out
 }
 
 /// Two or more compiled fonts of one family (at most `MAX_FAMILY_FONTS` of `glyphcraft-tables`,

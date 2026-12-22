@@ -669,3 +669,38 @@ fn tables_rebuild_cmap_refuses_a_symbol_font_and_name_changes_count_records() {
     assert_eq!((r["removed"].clone(), r["changed"].clone()), (json!(0), json!(1)), "one record changed, twice: {r}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Without names in `post` the checks call glyph 36 `gid36` and the outline commands `glyph00036`.
+#[test]
+fn outline_repairs_reach_the_glyphs_of_a_font_without_names() {
+    let dir = scratch("nameless");
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(200.0, 200.0, 500.0, 500.0)}));
+    let ttf = dir.join("Nameless.ttf");
+    run(&mut s, "file.exportStatic", json!({"destination": ttf, "removeOverlap": false, "timestamp": 0}));
+    let mut font = read(&ttf);
+    let mut post = font.get(*b"post").unwrap().to_vec();
+    post.truncate(32);
+    post[..4].copy_from_slice(&[0, 3, 0, 0]);
+    font.insert(*b"post", post);
+    save(&ttf, &font);
+
+    let overlaps = |r: &Value| -> Vec<String> {
+        let list = r["results"].as_array().unwrap().iter().filter(|x| x["check"] == "check.outlines.overlap");
+        list.map(|x| x["location"]["glyph"].as_str().unwrap().to_string()).collect()
+    };
+    let checks = json!(["check.outlines.overlap"]);
+    let found = overlaps(&run(&mut s, "audit.run", json!({"target": ttf, "checks": checks})));
+    assert_eq!(found.len(), 1, "{found:?}");
+
+    let fixed = dir.join("Fixed.ttf");
+    let r = run(&mut s, "audit.fix", json!({"target": ttf, "checks": checks, "safeOnly": false, "output": fixed}));
+    assert!(fixed.exists() && overlaps(&r["remaining"]).is_empty(), "{r}");
+
+    let cleaned = dir.join("Cleaned.ttf");
+    let r = run(&mut s, "audit.checkOutlines", json!({"target": ttf, "fix": true, "output": cleaned}));
+    assert_eq!(r["fix"]["changed"], json!(found), "the glyph has the name its finding gives");
+    assert!(cleaned.exists() && overlaps(&r["remaining"]).is_empty(), "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

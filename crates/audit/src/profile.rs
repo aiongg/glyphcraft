@@ -261,6 +261,9 @@ impl ProfileDef {
         for o in &self.overrides {
             if o.check.starts_with(MODULE_CHECK_PREFIX) {
                 check_name("`overrides`: `check`", &o.check)?;
+                if o.check.ends_with('*') {
+                    return Err(format!("`overrides`: `check` is one id, not the pattern `{}`", clip(&o.check)));
+                }
                 if o.code.as_deref().is_some_and(|c| c != "module") {
                     return Err("`overrides`: the only message code of a module check is `module`".into());
                 }
@@ -1323,5 +1326,8 @@ mod module_rule_tests {
         assert_eq!(quiet.module_severity("check.plugin.m.two"), Some(Severity::Info));
         assert_eq!(quiet.module_severity("check.plugin.m.one"), None);
         assert!(def("bad", &[], &["check.nothing.*"], &[]).check().is_err());
+        let mut pattern = def("pattern", &["universal"], &[], &[]);
+        pattern.overrides.push(SeverityOverride { check: "check.plugin.m.*".into(), code: None, severity: Severity::Info });
+        assert!(pattern.check().is_err(), "an override names one check");
     }
 }

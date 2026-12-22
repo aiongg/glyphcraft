@@ -302,8 +302,7 @@ fn merge_layout(out: &mut SfntFont, masters: &[&Master], axis_count: u16, which:
         return Ok(());
     }
     let layouts: Vec<variable::Layout<'_>> = masters.iter().map(|m| variable::Layout { font: &m.font, location: &m.location }).collect();
-    let tag = if which.gpos { *b"GPOS" } else { *b"GDEF" };
-    let merged = variable::merge(&layouts, axis_count, which).map_err(|e| match e {
+    let merged = variable::merge(&layouts, axis_count, which).map_err(|(tag, e)| match e {
         TablesError::Invalid(what) => {
             let having: Vec<String> =
                 masters.iter().filter(|m| m.font.get(tag).is_some()).enumerate().map(|(i, m)| format!("{i} is `{}`", m.name)).collect();
