@@ -407,7 +407,7 @@ fn a_glyphs_sub_font_and_cid_are_differences() {
     check(|f| f.font_dicts[1].private.std_vw = Some(Number::Int(80)), d("CFF font 1 Private StdVW", "80", "absent"));
     check(|f| f.font_dicts[1].name = "Oracle-Three".into(), d("CFF font 1 FontName", "Oracle-Three", "Oracle-Two"));
     check(|f| f.ros.supplement = 3, d("CFF Top ROS", "Adobe Identity 3", "Adobe Identity 0"));
-    let last = glyphs_of(&plain).len() - 1;
+    let last = glyphs_of(self::plain()).len() - 1;
     let (diffs, _) = compared(b"CFF ", cid(|f| f.glyphs.last_mut().unwrap().cid = 5_000), plain.clone());
     assert_eq!((diffs.len(), diffs[0].ours.as_str(), diffs[0].theirs.clone()), (1, "5000", last.to_string()), "{diffs:?}");
     assert!(diffs[0].key.ends_with(" CID"), "{diffs:?}");
