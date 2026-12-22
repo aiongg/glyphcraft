@@ -474,3 +474,37 @@ fn to_quadratic_converts_master_ufos_together() {
     assert_eq!((light[0].1, bold[0].1), (100.0, 900.0), "each file keeps its own outline");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn check_outlines_judges_its_options_and_each_input() {
+    let dir = scratch("outline-lines");
+    let ufo = ufo_fixture(&dir);
+    let fixed = dir.join("Fixed.ufo");
+    let missing = dir.join("missing.ufo").to_string_lossy().into_owned();
+    let run = |more: &[&str]| cli(&[&["check", "outlines", ufo.as_str(), "-g", "A,C"][..], more].concat());
+
+    for refused in [&["-o", fixed.to_str().unwrap()][..], &["--in-place"], &["--write-layer", "processed"]] {
+        assert_eq!(run(refused).0, 2, "{refused:?} does nothing without --fix");
+    }
+    assert!(!fixed.exists());
+
+    // An input with findings and one that cannot be read: some inputs failed.
+    let (code, stdout, stderr) = run(&["--fail-on", "info", "--json", missing.as_str()]);
+    assert_eq!(code, 5, "{stderr}");
+    let docs: Vec<Value> = serde_json::Deserializer::from_str(&stdout).into_iter::<Value>().map(Result::unwrap).collect();
+    assert_eq!(
+        docs.iter().map(|d| (d["input"].clone(), d["ok"].clone())).collect::<Vec<_>>(),
+        [(json!(ufo), json!(true)), (json!(missing), json!(false))]
+    );
+
+    let hashes = std::path::Path::new(&ufo).join("data/com.adobe.type.processedHashMap");
+    assert!(hashes.exists());
+    assert_eq!(cli(&["check", "outlines", "--clear-cache", &ufo, "--dry-run"]).0, 0);
+    assert!(hashes.exists(), "a dry run deletes nothing");
+    assert_eq!(cli(&["check", "outlines", "--clear-cache"]).0, 2, "no UFO is named");
+
+    // A report that cannot be written is not an input that cannot be read.
+    let report = dir.join("no/such/folder/report.json");
+    assert_eq!(run(&["--report", report.to_str().unwrap()]).0, 4);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -130,7 +130,7 @@ Which of the behaviours every subcommand should share each one gives (`apps/glyp
 | `control` | yes |  |  |  |  |  | yes | yes |  | yes |  |  | yes |  |
 | `oracle` |  |  |  |  | yes |  |  |  | yes |  |  |  | yes |  |
 | `dump` | yes | yes |  |  |  |  | yes | yes | yes | yes | yes | yes | yes |  |
-| `metrics` | yes | yes |  | yes |  |  | yes | yes |  | yes |  |  | yes |  |
+| `metrics` | yes | yes |  | yes | yes |  | yes | yes |  | yes |  |  | yes |  |
 | `subset` | yes | yes | yes | yes | yes |  | yes | yes | yes | yes | yes | yes | yes |  |
 | `instance` | yes | yes | yes |  | yes |  | yes | yes | yes | yes | yes | yes | yes |  |
 | `merge` | yes | yes |  |  | yes |  | yes | yes |  | yes |  | yes | yes |  |
@@ -140,7 +140,7 @@ Which of the behaviours every subcommand should share each one gives (`apps/glyp
 | `woff` | yes |  |  | yes | yes |  | yes | yes | yes | yes | yes | yes | yes |  |
 | `extensions` | yes |  |  |  | yes |  | yes | yes |  | yes |  |  | yes |  |
 | `diff` | yes |  |  |  | yes |  | yes | yes | yes | yes |  |  | yes |  |
-| `outlines` | yes | yes | yes | yes |  |  | yes | yes | yes | yes | yes | yes | yes |  |
+| `outlines` | yes | yes | yes | yes | yes |  | yes | yes | yes | yes | yes | yes | yes |  |
 | `autohint` | yes | yes | yes | yes | yes | yes | yes | yes | yes | yes |  |  | yes | yes |
 | `stems` | yes | yes |  | yes | yes | yes | yes | yes |  | yes |  | yes | yes |  |
 | `dehint` | yes | yes | yes | yes | yes |  | yes | yes | yes | yes | yes | yes | yes |  |
