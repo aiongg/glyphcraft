@@ -1,9 +1,10 @@
 //! What the tables fea-rs builds from the code `dialect.rs` wrote still need: the languages behind
-//! the stand-in tags, in-line alternates, and extension lookups.
+//! the stand-in tags, the lookups languages take over, in-line alternates, and extension lookups.
 //!
 //! The order in which features are numbered and the extension subtables follow fea-rs's
 //! `src/compile/lookups.rs` (MIT OR Apache-2.0).
 
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use fea_rs::compile::Compilation;
@@ -25,20 +26,39 @@ const NO_FEATURE: u16 = u16::MAX;
 /// A feature of a language system as fea-rs orders them: feature, language, script.
 type Key = (Tag, Tag, Tag);
 
-/// What a [`Key`] has.
+/// The most lookups listed for the language systems that share a statement: each list is written out
+/// for each of them.
+const MAX_LISTED: usize = 1 << 24;
+
+/// What a [`Key`] has: lists of lookups, in any order and with repeats until all are there.
 #[derive(Default)]
 struct Registered {
     lookups: Vec<u16>,
     required: bool,
     /// The records of the feature list it was made from.
-    from: BTreeSet<u16>,
+    from: Vec<u16>,
+    added: bool,
 }
 
 impl Registered {
-    fn add(&mut self, other: &Registered) {
-        self.lookups = union(self.lookups.iter().chain(&other.lookups));
+    fn add(&mut self, other: &Registered, room: &mut usize) -> Result<(), String> {
+        let size = other.lookups.len().saturating_add(other.from.len());
+        *room = room.checked_sub(size).ok_or("its language systems share too many lookups")?;
+        self.lookups.extend(&other.lookups);
         self.required |= other.required;
         self.from.extend(&other.from);
+        self.added = true;
+        Ok(())
+    }
+
+    /// Puts what was added in order, each once.
+    fn settle(&mut self) {
+        if self.added {
+            for list in [&mut self.lookups, &mut self.from] {
+                list.sort_unstable();
+                list.dedup();
+            }
+        }
     }
 }
 
@@ -59,11 +79,17 @@ impl Dialect {
         self.name_languages(&mut gpos.script_list, &mut gpos.feature_list, gpos.feature_variations.as_mut())
     }
 
+    /// Whether `language` is a tag that stands in for others.
+    pub(crate) fn is_stand_in(&self, language: Tag) -> bool {
+        self.languages.contains_key(&language) || self.bases.contains(&language)
+    }
+
     /// Gives the lookups of each stand-in tag to its languages, beside those they have.
     fn name_languages(&self, scripts: &mut ScriptList, features: &mut FeatureList, variations: Option<&mut FeatureVariations>) -> Result<(), String> {
-        if self.languages.is_empty() {
+        if self.languages.is_empty() && self.bases.is_empty() {
             return Ok(());
         }
+        let mut room = MAX_LISTED;
         let dflt = Tag::new(b"dflt");
         let before = std::mem::take(&mut features.feature_records);
         let mut keys: BTreeMap<Key, Registered> = BTreeMap::new();
@@ -74,18 +100,31 @@ impl Dialect {
                 let required = Some(system.required_feature_index).filter(|i| *i != NO_FEATURE);
                 for (index, required) in required.map(|i| (i, true)).into_iter().chain(system.feature_indices.iter().map(|i| (*i, false))) {
                     let Some(feature) = before.get(usize::from(index)) else { continue };
-                    let found = Registered { lookups: feature.feature.lookup_list_indices.clone(), required, from: BTreeSet::from([index]) };
-                    keys.entry((feature.feature_tag, language, record.script_tag)).and_modify(|known| known.add(&found)).or_insert(found);
+                    let found = Registered { lookups: feature.feature.lookup_list_indices.clone(), required, from: vec![index], added: false };
+                    match keys.entry((feature.feature_tag, language, record.script_tag)) {
+                        Entry::Vacant(entry) => {
+                            entry.insert(found);
+                        }
+                        Entry::Occupied(mut entry) => entry.get_mut().add(&found, &mut room)?,
+                    }
                 }
             }
         }
+        let stand_in_tags: BTreeSet<Tag> = self.languages.keys().chain(&self.bases).copied().collect();
         let (stand_ins, mut keys): (BTreeMap<Key, Registered>, BTreeMap<Key, Registered>) =
-            keys.into_iter().partition(|((_, language, _), _)| self.languages.contains_key(language));
+            keys.into_iter().partition(|((_, language, _), _)| stand_in_tags.contains(language));
         for ((feature, tag, script), found) in &stand_ins {
             for language in self.languages.get(tag).into_iter().flatten() {
-                keys.entry((*feature, *language, *script)).or_default().add(found);
+                keys.entry((*feature, *language, *script)).or_default().add(found, &mut room)?;
             }
         }
+        // Each once, though the language may be named again and again.
+        for (feature, script, stand_in, language) in self.inherit.iter().collect::<BTreeSet<_>>() {
+            if let Some(base) = stand_ins.get(&(*feature, *stand_in, *script)) {
+                keys.entry((*feature, *language, *script)).or_default().add(base, &mut room)?;
+            }
+        }
+        keys.values_mut().for_each(Registered::settle);
 
         // A record for each feature and list of lookups, numbered as the keys come to them.
         let mut numbers: HashMap<(Tag, Vec<u16>), u16> = HashMap::new();
@@ -110,7 +149,7 @@ impl Dialect {
             if let Some(from) = made_from.get_mut(usize::from(number)) {
                 from.extend(&found.from);
             }
-            let system = systems.entry(script).or_default().entry(language).or_default();
+            let system: &mut LangSys = systems.entry(script).or_default().entry(language).or_default();
             if found.required {
                 system.required_feature_index = number;
             } else {

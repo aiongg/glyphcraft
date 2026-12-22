@@ -540,7 +540,7 @@ fn first_pass(
     for statement in tree.typed_root().statements() {
         if let Some(system) = typed::LanguageSystem::cast(statement) {
             let system = (system.script().to_raw(), system.language().to_raw());
-            if !language_systems.contains(&system) {
+            if !language_systems.contains(&system) && !job.dialect.is_stand_in(system.1) {
                 language_systems.push(system);
             }
         } else if let Some(feature) = typed::Feature::cast(statement) {

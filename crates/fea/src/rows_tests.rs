@@ -2425,18 +2425,57 @@ fn a_language_statement_names_several_languages() {
     assert_eq!(count(c.gsub.as_deref().unwrap(), b"DEU "), 1);
     assert_eq!(count(c.gsub.as_deref().unwrap(), b"FRA "), 1);
     assert_eq!(feature(&c, b"locl").unwrap().lookups, 1);
-    // Beside the script's default lookups; those before any script are for the declared language.
+    // Beside the script's default lookups, those before any script statement included, declared or not.
     let two = |body: &str| -> Vec<String> {
         let c = ok(&format!("languagesystem latn dflt; languagesystem latn DEU; feature ss01 {{ {body} language DEU FRA; sub c by d; }} ss01;"));
         c.features.iter().filter(|f| f.lookups == 2).flat_map(|f| f.language_systems.iter().map(|(_, l)| l.to_string())).collect()
     };
     assert_eq!(two("script latn; sub a by b;"), ["DEU ", "FRA "]);
-    assert_eq!(two("sub a by b; script latn;"), ["DEU "]);
+    assert_eq!(two("sub a by b; script latn;"), ["DEU ", "FRA "]);
     // A language named again has the default lookups added in between.
     let c = ok("feature ss01 { script latn; language TRK; sub a by b; script latn; sub c by d; language TRK; sub e by f; } ss01;");
     let turkish = c.features.iter().find(|f| f.language_systems.iter().any(|(_, l)| l.to_string() == "TRK ")).unwrap();
     assert_eq!(turkish.lookups, 3);
     fails_with("feature ss01 { language DEU dflt; sub a by b; } ss01;", "stands alone");
+    // A statement that runs into the next one lacks its semicolon.
+    fails_with("feature ss01 { language DEU sub a by b; } ss01;", "';'");
+}
+
+/// Which default lookups a language takes, as feaLib has it (checked with its commit 9d3adb44).
+#[test]
+fn a_language_takes_the_default_lookups_of_its_script() {
+    // How many lookups `ss01` lists for a language.
+    let listed = |systems: &str, body: &str, language: &str| {
+        let c = ok(&format!("{systems} feature ss01 {{ {body} }} ss01;"));
+        let has = |f: &&FeatureSummary| f.language_systems.iter().any(|(_, l)| l.to_string().trim_end() == language);
+        c.features.iter().find(has).map_or(0, |f| f.lookups)
+    };
+    let (latin, both) = ("languagesystem latn dflt;", "languagesystem latn dflt; languagesystem latn DEU;");
+    // The rules before it, whether the language is declared or not and without a script statement too.
+    for systems in ["", latin, both] {
+        assert_eq!(listed(systems, "sub a by b; language DEU; sub c by d;", "DEU"), 2, "{systems}");
+        assert_eq!(listed(systems, "sub a by b; language DEU; sub c by d;", "dflt"), 1, "{systems}");
+    }
+    assert_eq!(listed(latin, "sub a by b; script latn; language DEU;", "DEU"), 1);
+    // Not those of a default language that is not declared, nor what is left out.
+    assert_eq!(listed("languagesystem DFLT dflt;", "sub a by b; script latn; language DEU; sub c by d;", "DEU"), 1);
+    assert_eq!(listed(latin, "sub a by b; language DEU exclude_dflt; sub c by d;", "DEU"), 1);
+    // `exclude_dflt` takes out what an earlier statement took; a later statement takes it again.
+    assert_eq!(listed(both, "sub a by b; script latn; sub b by c; language DEU; sub c by d; language DEU exclude_dflt; sub d by e;", "DEU"), 2);
+    assert_eq!(listed(both, "sub a by b; language DEU; sub c by d; language DEU exclude_dflt; sub d by e;", "DEU"), 2);
+    assert_eq!(listed(latin, "sub a by b; language DEU exclude_dflt; sub c by d; language DEU; sub d by e;", "DEU"), 3);
+    // Of several blocks of a feature, those before it in its own.
+    let blocks = ok(&format!(
+        "{latin} feature ss01 {{ sub a by b; }} ss01; feature ss01 {{ sub b by c; language DEU; sub c by d; }} ss01; feature ss01 {{ sub d by e; }} ss01;"
+    ));
+    let mut lists: Vec<_> = blocks.features.iter().map(|f| (f.language_systems.clone(), f.lookups)).collect();
+    lists.sort();
+    let latn = |language: &[u8; 4]| vec![(Tag::new(b"latn"), Tag::new(language))];
+    assert_eq!(lists, [(latn(b"DEU "), 2), (latn(b"dflt"), 3)]);
+    // The language system declared for it is not the font's.
+    let first =
+        first_pass(&CompileRequest::new(&files(&format!("{latin} feature ss01 {{ sub a by b; language DEU; sub c by d; }} ss01;")), &order()));
+    assert_eq!(first.unwrap().language_systems, [(Tag::new(b"latn"), Tag::new(b"dflt"))]);
 }
 
 #[test]
@@ -2454,6 +2493,14 @@ fn a_lookup_block_goes_on_behind_a_script_statement() {
         assert_eq!(gsub(&c), [101], "{body}");
         assert!(feature(&c, b"ss02").is_some(), "{body}");
     }
+    // The rule behind such a block is not taken for one of it.
+    let f = files(
+        "feature ss01 { lookup L useExtension { sub a by b; script cyrl; } L; sub c by d; lookup K useExtension { } K; sub e from [a b]; } ss01;",
+    );
+    let c = compile(&CompileRequest { debug_lookups: true, ..CompileRequest::new(&f, &order()) }).unwrap();
+    assert_eq!(gsub(&c), [101, 1, 3]);
+    let names: Vec<_> = c.lookup_debug.unwrap().gsub.into_iter().take(2).map(|origin| origin.name).collect();
+    assert_eq!(names, [Some("L".to_string()), None]);
 }
 
 #[test]
@@ -2474,18 +2521,64 @@ fn in_line_substitutions_are_the_rules_own() {
     // The second rule's `a b` cannot share a lookup with the first rule's.
     let c = ok("feature liga { sub x a' b' by c; sub a' [b d]' by e; } liga;");
     assert_eq!(gsub(&c), [6, 4, 4]);
-    let each = ok("feature liga { sub x a' b' by c; sub a' b' by e; sub a' d' by e; } liga;");
-    assert_eq!(c.gsub, each.gsub);
-    let c = ok("@T = [f a h]; lookup L { sub b a' by c; sub x @T' d by e; } L; feature calt { lookup L; } calt;");
+    let c = ok("@T = [f a h]; lookup L { sub b a' by c; sub x @T' d by e; sub y h' by e; } L; feature calt { lookup L; } calt;");
     assert_eq!(gsub(&c), [6, 1, 1]);
+    assert_eq!(gsub(&ok("feature calt { sub x a' by b c; sub y [a d]' by e f; } calt;")), [6, 2, 2]);
+    // Without a clash they share it.
+    assert_eq!(gsub(&ok("feature calt { sub x a' by b c; sub y [d e]' by e f; } calt;")), [6, 2]);
     // Without a conflict one rule and one lookup do.
     assert_eq!(gsub(&ok("feature calt { sub b a' by e; sub x [f a h]' d by e; } calt;")), [6, 1]);
     // Alternates and reverse substitutions without context.
     assert_eq!(gsub(&ok("feature calt { sub x a' from [a.alt a.alt2]; sub b' x from [c d]; } calt;")), [6, 3]);
-    fails_with("feature calt { sub x a' from [a.alt a.alt2]; sub x b' by c d; } calt;", "put them into two lookups");
+    assert_eq!(gsub(&ok("feature calt { sub x a' from [a.alt a.alt2]; sub x b' by c d; } calt;")), [6, 3, 2]);
+    fails("feature calt { sub x [a b]' from [c d]; } calt;");
     assert_eq!(gsub(&ok("feature ss01 { rsub a by b; } ss01;")), [8]);
     // A class of one glyph replaces a glyph.
     assert_eq!(ok("@B = [b]; feature ss01 { sub a by @B; sub c by [d]; } ss01;").gsub, ok("feature ss01 { sub a by b; sub c by d; } ss01;").gsub);
+}
+
+#[test]
+fn rotating_alternates_of_large_classes_stay_one_rule_each() {
+    // Eight rules that each turn a class of 500 glyphs into another, between four classes: 24,000
+    // glyphs in all. A rule for each glyph would read the classes around it 500 times.
+    let glyph = |set: usize, i: usize| format!("s{set}.{i}");
+    let names = std::iter::once(".notdef".to_string()).chain((0..9).flat_map(|set| (0..500).map(move |i| glyph(set, i))));
+    let order = GlyphOrder::new(names.collect()).unwrap();
+    let class = |set: usize| format!("@S{set} = [{}];", (0..500).map(|i| glyph(set, i)).collect::<Vec<_>>().join(" "));
+    let rule = |set: usize| format!("sub @S{set} @S1 @S0' @S2 @S3 by @S{set};");
+    let code =
+        format!("{} feature calt {{ {} }} calt;", (0..9).map(class).collect::<Vec<_>>().join("\n"), (1..9).map(rule).collect::<Vec<_>>().join("\n"));
+    let request = CompileRequest { limits: Limits { class_members: 40_000, ..Limits::WASM }, ..CompileRequest::new(&files(&code), &order) };
+    let c = compile(&request).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!(gsub(&c), [6, 1, 1, 1, 1, 1, 1, 1, 1]);
+}
+
+#[test]
+fn what_is_written_for_the_compiler_counts_against_the_size_of_the_code() {
+    let cases = [
+        // A class as long as its target, alternates, one glyph for a class of one.
+        ("feature calt { sub b a' by c; sub x [f a h]' d by e; } calt;", 10),
+        ("feature calt { sub x a' from [b c d]; } calt;", 10),
+        ("feature ss01 { sub a by [b]; } ss01;", 2),
+        // New in-line lookups.
+        ("feature liga { sub x a' b' by c; sub a' [b d]' by e; } liga;", 5),
+        // Each language of a statement, and lists of the lookups they take.
+        ("feature locl { script latn; language DEU FRA TRK; sub a by b; } locl;", 150),
+        ("feature locl { script latn; sub a by b; sub c d by e; sub f by g h; language DEU FRA TRK; sub a by b; } locl;", 450),
+        // A script statement, the flags in force, the parts of a lookup block, a declared system.
+        ("languagesystem latn dflt; feature ss01 { lookupflag IgnoreMarks; language DEU; sub a by b; } ss01;", 20),
+        ("feature ss01 { lookup L { sub a by b; script cyrl; sub c by d; } L; } ss01;", 60),
+        ("languagesystem latn dflt; feature ss01 { sub a by b; language DEU; sub c by d; } ss01;", 60),
+    ];
+    for (code, room) in cases {
+        let limited = |room: usize| {
+            let limits = Limits { text_bytes: code.len() + room, ..Limits::default() };
+            compile(&CompileRequest { limits, ..CompileRequest::new(&files(code), &order()) })
+        };
+        let d = limited(room).expect_err(code);
+        assert!(d.iter().any(|d| d.message.contains("grows too large")), "{code}: {d:#?}");
+        limited(10_000).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+    }
 }
 
 #[test]

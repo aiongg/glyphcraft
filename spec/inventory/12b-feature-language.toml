@@ -468,7 +468,7 @@ milestone = "M8"
 summary = "`language TAG;` switches the current language within the current script; following rules are registered only there. By default the language also inherits the default lookups collected so far. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.b.ii"
 status = "docs"
-notes = "Several languages in one statement (`language DEU FRA;`, an extension of the reference app) get the same rules; `dflt` stands alone. A language named again takes the default lookups there are by then. Without a script statement the script is that of the first languagesystem by tag."
+notes = "Several languages in one statement (`language DEU FRA;`, an extension of the reference app) get the same rules; `dflt` stands alone. A language takes the default lookups there are by then, those before any script or language statement too when the script's default language is declared, and again when it is named again; `exclude_dflt` also takes out what an earlier statement of the block took. Without a script statement the script is that of the first languagesystem by tag. All as feaLib has it."
 
 [[behavior]]
 id = "fea.language.defaultInheritance"
@@ -735,7 +735,7 @@ milestone = "M8"
 summary = "`sub [a e n] d' by d.alt;` with exactly one marked glyph or class creates the single substitution lookup implicitly. fea-rs: yes (parse or compile tests cover it)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §5.f.i examples 2-3"
 status = "docs"
-notes = "A class whose glyphs do not all fit the in-line lookup of an earlier rule is written as one rule for each glyph (or ligature), each with the lookup it fits; fea-rs 1.0.0 applies one lookup for all. `sub x a' from [b c];` makes an in-line alternate lookup, as in feaLib; `aalt` does not collect its glyphs."
+notes = "A rule for a class or several ligatures of which an earlier in-line rule of the lookup makes something else gets an in-line lookup of its own, as in feaLib; fea-rs 1.0.0 would apply one that does not fit (crates/fea/src/dialect.rs). `sub x a' from [b c];` makes an in-line alternate lookup, as in feaLib; `aalt` does not collect its glyphs."
 
 [[behavior]]
 id = "fea.gsub6.inlineLigature"
