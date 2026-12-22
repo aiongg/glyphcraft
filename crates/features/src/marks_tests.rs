@@ -6,7 +6,7 @@ use write_fonts::tables::layout::CoverageTable;
 
 use super::*;
 
-fn glyph(name: &str, cps: &[u32], category: Option<&str>, sub: Option<&str>, anchors: &[(&str, f64, f64)]) -> MarkGlyph {
+pub(super) fn glyph(name: &str, cps: &[u32], category: Option<&str>, sub: Option<&str>, anchors: &[(&str, f64, f64)]) -> MarkGlyph {
     MarkGlyph {
         name: name.into(),
         codepoints: cps.to_vec(),
@@ -20,7 +20,7 @@ fn glyph(name: &str, cps: &[u32], category: Option<&str>, sub: Option<&str>, anc
     }
 }
 
-fn write(input: &MarkInput, tags: MarkTags) -> MarkFeatures {
+pub(super) fn write(input: &MarkInput, tags: MarkTags) -> MarkFeatures {
     mark_features(&MarkRequest { input, master: "m01", tags, limits: MarkLimits::default(), gsub: None }).unwrap()
 }
 
@@ -45,7 +45,7 @@ fn probe() -> MarkInput {
     }
 }
 
-fn names(input: &MarkInput) -> Vec<String> {
+pub(super) fn names(input: &MarkInput) -> Vec<String> {
     input.glyphs.iter().map(|g| g.name.clone()).collect()
 }
 
@@ -67,7 +67,7 @@ fn marks(names: &[String], coverage: &CoverageTable, array: &MarkArray) -> Strin
 }
 
 /// One line per lookup subtable: index, type, flags, filter set, then the attachments.
-fn describe(gpos: &Gpos, names: &[String]) -> Vec<String> {
+pub(super) fn describe(gpos: &Gpos, names: &[String]) -> Vec<String> {
     let name = |g: GlyphId16| names[usize::from(g.to_u16())].clone();
     let mut out = Vec::new();
     for (i, lookup) in gpos.lookup_list.lookups.iter().enumerate() {
@@ -381,10 +381,12 @@ fn anchor_names_follow_the_reference_compilers() {
     assert_eq!(anchor_kind("caret_2"), Ok(AnchorKind::Caret(2)));
     assert_eq!(anchor_kind("caret_left"), Ok(AnchorKind::Caret(1)));
     assert_eq!(anchor_kind("vcaret_1"), Ok(AnchorKind::VCaret(1)));
-    assert_eq!(anchor_kind("entry"), Ok(AnchorKind::CursiveEntry));
-    assert_eq!(anchor_kind("exit"), Ok(AnchorKind::CursiveExit));
-    // Numbered cursive anchors are not cursive for the reference compilers.
-    assert_eq!(anchor_kind("entry.1"), Ok(AnchorKind::Base("entry.1".into())));
+    assert_eq!(anchor_kind("entry"), Ok(AnchorKind::CursiveEntry(String::new())));
+    assert_eq!(anchor_kind("exit"), Ok(AnchorKind::CursiveExit(String::new())));
+    assert_eq!(anchor_kind("entry.1"), Ok(AnchorKind::CursiveEntry(".1".into())));
+    assert_eq!(anchor_kind("exit.a.RTL"), Ok(AnchorKind::CursiveExit(".a.RTL".into())));
+    assert_eq!(anchor_kind("entryway"), Ok(AnchorKind::Base("entryway".into())));
+    assert_eq!(anchor_kind("exit_2"), Ok(AnchorKind::Ligature { group: "exit".into(), index: 2 }));
     for refused in ["_", "_top_1", "caret_0", "top_0", "_0"] {
         assert!(anchor_kind(refused).is_err(), "{refused}");
     }
@@ -434,4 +436,57 @@ fn the_mark_writers_quantization_leaves_cursive_anchors_alone() {
     let lines = describe(out.gpos.as_ref().unwrap(), &names(&input)).join("\n");
     assert!(lines.contains("beh-ar 603,100"), "{lines}");
     assert!(lines.contains("A@300,700"), "{lines}");
+}
+
+/// The cases of ufo2ft's `markFeatureWriter_test.py` and `gdefFeatureWriter_test.py`
+/// (https://github.com/googlefonts/ufo2ft, MIT License, commit
+/// 541fd0e8a1739f48f334ad95af1d74b6aaaffb56) on two anchors a mark can use, `NULL` ligature
+/// components and fractional or unnumbered carets.
+#[test]
+fn a_glyph_that_offers_a_mark_two_anchors_is_warned_about() {
+    let letter = Some("Letter");
+    let mark = |name: &str, cp: u32| glyph(name, &[cp], Some("Mark"), Some("Nonspacing"), &[("_top", 100.0, 200.0), ("_topOther", 150.0, 250.0)]);
+    let mut input = MarkInput {
+        glyphs: vec![
+            glyph(".notdef", &[], None, None, &[]),
+            glyph("a", &[0x61], letter, None, &[("top", 100.0, 500.0), ("topOther", 150.0, 550.0)]),
+            mark("acutecomb", 0x301),
+        ],
+        ..Default::default()
+    };
+    let out = write(&input, MarkTags::default());
+    assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
+    assert!(out.warnings[0].starts_with("1 glyphs") && out.warnings[0].contains("`a` with `acutecomb` (`top` and `topOther`)"));
+    // Both lookups are still written, in name order.
+    assert_eq!(out.generated.lookups.iter().filter(|l| l.feature == MARK).map(|l| l.class.as_str()).collect::<Vec<_>>(), ["top", "topOther"]);
+
+    // A ligature offering the two on different components has one anchor on each.
+    input.glyphs[1] = glyph("f_i", &[], letter, Some("Ligature"), &[("top_1", 100.0, 500.0), ("topOther_2", 600.0, 500.0)]);
+    let out = write(&input, MarkTags::default());
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+}
+
+#[test]
+fn ligature_components_without_anchors_and_fractional_carets_are_written() {
+    let input = MarkInput {
+        glyphs: vec![
+            glyph(".notdef", &[], None, None, &[]),
+            glyph(
+                "f_f_i",
+                &[],
+                Some("Letter"),
+                Some("Ligature"),
+                &[("top_1", 250.0, 600.0), ("top_2", 500.0, 600.0), ("_3", 0.0, 0.0), ("caret_1", 499.9876, 0.0), ("vcaret_1", 0.0, 200.1111)],
+            ),
+            glyph("vli", &[], Some("Letter"), Some("Ligature"), &[("vcaret_", 0.0, 100.0)]),
+            glyph("acutecomb", &[0x301], Some("Mark"), Some("Nonspacing"), &[("_top", 100.0, 500.0)]),
+        ],
+        ..Default::default()
+    };
+    let names = names(&input);
+    let out = write(&input, MarkTags { abvm: false, ..MarkTags::default() });
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert_eq!(describe(out.gpos.as_ref().unwrap(), &names), ["0 lig 0 - acutecomb@100,500 <- f_f_i@250,600|500,600|-"]);
+    let carets: Vec<(u16, Vec<i16>)> = out.generated.carets.iter().map(|(g, c)| (g.to_u16(), c.clone())).collect();
+    assert_eq!(carets, [(1, vec![200, 500]), (2, vec![100])]);
 }

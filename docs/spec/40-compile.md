@@ -704,6 +704,7 @@ all five.
 | CFF subroutinisation | on by default (level 2) | n/a | off unless `-S` or `-r` | static CFF: on unless Disable Subroutines or `subroutinize: false`; a table past the subroutiniser's limits is written without, with a warning. Variable CFF2: the same rule (M12.25c). The draft preset (M12.40) is to turn it off |
 | Feature compiler | feaLib; MTI optional | fea-rs | addfeatures (own parser) | fea-rs |
 | Generated kern/mark | ufo2ft writers, modes skip/append, quantisation option | same modes, no quantisation | none; kerning is written in the feature file | fontc rule, quantisation optional |
+| Suffixed cursive anchors (`entry.1`/`exit.1`, `entry.RTL`/`exit.RTL`) | a `curs` lookup per suffix and direction; `.LTR` and `.RTL` set the direction | only `entry` and `exit` attach | n/a | as fontmake: fontc's way loses the attachment silently |
 | Contextual anchors (`*top` with a context in `GPOS_Context`) | ufo2ft's mark writer adds chained lookups that call the contextual anchors' attachments | ignored | n/a | as fontmake (M8.21) |
 | First class 0 in class kerning | the largest first class | the largest first class | the first class the code names, also with `-skco` | the largest first class |
 | GDEF classes | generated block unless `--no-generate-GDEF` | FEA block wins, else source categories | from feature file | fontc rule |

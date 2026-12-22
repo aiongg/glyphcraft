@@ -593,3 +593,132 @@ fn kern_writer_ignore_marks_off_writes_one_set_of_lookups_that_skip_nothing() {
     assert_eq!(flags(KernTags::ALL), vec![ignore, 0], "bases skip marks; the pair with a mark has a lookup of its own");
     assert_eq!(flags(KernTags { ignore_marks: false, ..KernTags::ALL }), vec![0], "one lookup, nothing skipped");
 }
+
+/// The kerning of only the glyphs named in `keep`, numbered in that order, under
+/// `language_systems`: the file holding the `GPOS`, `None` when no rule is left, and the warnings.
+fn build_only(f: &Font, keep: &[&str], language_systems: &[(Tag, Tag)]) -> (Option<Vec<u8>>, Vec<String>) {
+    let index = KernIndex::new(f);
+    let glyphs: Vec<KernGlyph> = keep
+        .iter()
+        .map(|name| f.glyphs.iter().find(|g| g.name == *name).unwrap())
+        .map(|g| KernGlyph { name: &g.name, codepoints: &g.unicodes, mark: None })
+        .collect();
+    let out = kern_feature(&KernRequest {
+        font: f,
+        index: &index,
+        master: "m01",
+        glyphs: &glyphs,
+        tags: KernTags::ALL,
+        limits: KernLimits::default(),
+        language_systems,
+        gsub: None,
+        variable: None,
+    })
+    .unwrap();
+    (out.gpos.map(|gpos| FontBuilder::new().add_table(&gpos).unwrap().build()), out.warnings)
+}
+
+// The next four tests port cases of ufo2ft's `kernFeatureWriter_test.py`
+// (https://github.com/googlefonts/ufo2ft, MIT License, commit
+// 541fd0e8a1739f48f334ad95af1d74b6aaaffb56), comparing values and registration.
+
+#[test]
+fn hiragana_and_katakana_kern_each_other_and_common_glyphs_once() {
+    let keep = ["a-hira", "a-kana", "period"];
+    let mut f = font(&[("a-hira", Some(0x3042)), ("a-kana", Some(0x30A2)), ("period", Some(0x2E))]);
+    let mut value = 0;
+    for a in keep {
+        for b in keep {
+            value += 1;
+            set(&mut f, Direction::Ltr, a, b, f64::from(value));
+        }
+    }
+    let bytes = build_only(&f, &keep, &[]).0.unwrap();
+    let eval = PairEvaluator::new(&bytes).unwrap();
+    let kana = Tag::new(b"kana");
+    assert_eq!(eval.scripts(), [DFLT, kana]);
+    for (i, a) in (0u16..).zip(0..3) {
+        for (j, b) in (0u16..).zip(0..3) {
+            assert_eq!((eval.value(DFLT, i, j), eval.value(kana, i, j)), (a * 3 + b + 1, a * 3 + b + 1), "{i} {j}");
+        }
+    }
+}
+
+#[test]
+fn arabic_numerals_kern_left_to_right_in_the_scripts_the_font_has() {
+    let mut f = font(&[("four-ar", Some(0x664)), ("seven-ar", Some(0x667)), ("alef-ar", Some(0x627))]);
+    set(&mut f, Direction::Ltr, "four-ar", "seven-ar", -30.0);
+    let (arab, thaa) = (Tag::new(b"arab"), Tag::new(b"thaa"));
+    let declared = [(DFLT, Tag::new(b"dflt")), (thaa, Tag::new(b"dflt"))];
+    let cases: [(&[&str], &[(Tag, Tag)], &[Tag]); 4] = [
+        (&["four-ar", "seven-ar"], &[], &[DFLT]),
+        (&["four-ar", "seven-ar", "alef-ar"], &[], &[DFLT, arab]),
+        (&["four-ar", "seven-ar", "alef-ar"], &declared, &[DFLT, arab, thaa]),
+        (&["four-ar", "seven-ar"], &declared, &[DFLT, thaa]),
+    ];
+    for (keep, systems, scripts) in cases {
+        let bytes = build_only(&f, keep, systems).0.unwrap();
+        let eval = PairEvaluator::new(&bytes).unwrap();
+        assert_eq!(eval.scripts(), scripts, "{keep:?} {systems:?}");
+        for script in scripts {
+            assert_eq!(eval.value(*script, 0, 1), -30, "{script}");
+        }
+        // A left-to-right record: the advance alone, no placement.
+        let gpos = FontRef::new(&bytes).unwrap().gpos().unwrap();
+        let Ok(PositionSubtables::Pair(subtables)) = gpos.lookup_list().unwrap().lookups().get(0).unwrap().subtables() else {
+            panic!("a pair lookup")
+        };
+        for s in subtables.iter() {
+            let format = match s.unwrap() {
+                PairPos::Format1(t) => t.value_format1(),
+                PairPos::Format2(t) => t.value_format1(),
+            };
+            assert!(!format.contains(read_fonts::tables::gpos::ValueFormat::X_PLACEMENT), "{format:?}");
+        }
+    }
+}
+
+#[test]
+fn pairs_of_ambiguous_direction_are_left_out() {
+    let mut f = font(&[("one", Some(0x31)), ("yod-hb", Some(0x5D9)), ("reh-ar", Some(0x631)), ("one-ar", Some(0x661)), ("bar", Some(0x101))]);
+    f.glyph_mut("bar").unwrap().unicodes.push(0x627);
+    for (a, b) in [("bar", "bar"), ("bar", "A"), ("reh-ar", "A"), ("reh-ar", "one-ar"), ("yod-hb", "one")] {
+        set(&mut f, Direction::Ltr, a, b, 5.0);
+    }
+    let (bytes, warnings) = build_only(&f, &["A", "one", "yod-hb", "reh-ar", "one-ar", "bar"], &[]);
+    assert!(bytes.is_none(), "{warnings:?}");
+    assert!(!warnings.is_empty());
+}
+
+#[test]
+fn every_language_of_a_script_gets_the_kerning() {
+    let mut f = font(&[("comma", Some(0x2C))]);
+    set(&mut f, Direction::Ltr, "a", "a", 1.0);
+    set(&mut f, Direction::Ltr, "comma", "comma", 2.0);
+    let tag = |t: &[u8; 4]| Tag::new(t);
+    let systems = [(DFLT, tag(b"dflt")), (DFLT, tag(b"ZND ")), (LATN, tag(b"dflt")), (LATN, tag(b"ANG "))];
+    let bytes = build_only(&f, &["a", "comma"], &systems).0.unwrap();
+    let gpos = FontRef::new(&bytes).unwrap().gpos().unwrap();
+    let scripts = gpos.script_list().unwrap();
+    let features = gpos.feature_list().unwrap();
+    let lookups = |indices: &[read_fonts::types::BigEndian<u16>]| -> Vec<u16> {
+        indices
+            .iter()
+            .flat_map(|i| {
+                let feature = features.feature_records()[usize::from(i.get())].feature(features.offset_data()).unwrap();
+                feature.lookup_list_indices().iter().map(|l| l.get()).collect::<Vec<_>>()
+            })
+            .collect()
+    };
+    let mut seen = Vec::new();
+    for record in scripts.script_records() {
+        let script = record.script(scripts.offset_data()).unwrap();
+        let default = lookups(script.default_lang_sys().unwrap().unwrap().feature_indices());
+        assert_eq!(default, [0, 1], "{}", record.script_tag());
+        for lang in script.lang_sys_records() {
+            assert_eq!(lookups(lang.lang_sys(script.offset_data()).unwrap().feature_indices()), default);
+            seen.push((record.script_tag(), lang.lang_sys_tag()));
+        }
+    }
+    assert_eq!(seen, [(DFLT, tag(b"ZND ")), (LATN, tag(b"ANG "))]);
+}
