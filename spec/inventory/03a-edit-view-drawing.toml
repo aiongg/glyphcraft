@@ -1354,7 +1354,7 @@ milestone = "M3"
 summary = "Points that look redundant in one master can be required for point-compatibility with other masters, so tidying a single layer can make a glyph stop interpolating."
 ref = "Edit View › Converting Nodes and Segments"
 status = "handbook"
-notes = "The handbook gives the warning; what the reference app shows after such a run is not documented. GlyphCraft: path.tidyUpPaths and path.tidyUpPathsForAllMasters return `incompatible`, the glyphs whose layers passed the compatibility check (interpolation.checkCompatibility, within its scope of masters) before the run and fail it after. The window is to show them in a status message; that part of the window is not built yet. path.roundCoordinates returns the same key from the same check, and `collapsed`, the handles rounded onto their node."
+notes = "The handbook gives the warning; what the reference app shows after such a run is not documented. GlyphCraft: path.tidyUpPaths and path.tidyUpPathsForAllMasters return `incompatible`, the glyphs whose layers passed the compatibility check (interpolation.checkCompatibility, within its scope of masters) before the run and fail it after. The window names them in a status message. path.roundCoordinates returns the same key from the same check, and `collapsed`, the handles rounded onto their node."
 guesses = [
   "A glyph counts as made incompatible when Tidy up Paths changes its node counts or segment types so that the compatibility check fails where it passed before; smooth flags do not count.",
   "The window reports such glyphs in a status message; the reference app may show nothing beyond its usual compatibility indicators.",
@@ -2989,7 +2989,7 @@ milestone = "M6"
 summary = "Anchors named exit and entry, placed at the end and the beginning of the connecting strokes of initial, medial and final forms, define cursive attachment: each glyph's entry anchor is placed on the exit anchor of its predecessor. With right-to-left typesetting switched on, Edit View previews the attachment live."
 ref = "Edit View › Cursive Attachment"
 status = "handbook"
-notes = "Moved from M8 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 2 (b)): package M6.17 ports fontc's mark writer (`fontbe/src/features/marks.rs`) and GDEF rules to write cursive attachment at export from the propagated anchors. Contextual anchors, the zero advance width of marks and hand-written mark features stay in M8. The live preview in Edit View waits for shaping (M8). Documented, not yet observed. Built in M6.17 with the generated mark writer (`compile.markFeatureWriter`)."
+notes = "Moved from M8 by the M6 plan, which the owner accepted (docs/plans/M6.md § 7 question 2 (b)): package M6.17 ports fontc's mark writer (`fontbe/src/features/marks.rs`) and GDEF rules to write cursive attachment at export from the propagated anchors. Contextual anchors, the zero advance width of marks and hand-written mark features stay in M8. Edit View's shaped text attaches cursive glyphs too. Documented, not yet observed. Built in M6.17 with the generated mark writer (`compile.markFeatureWriter`)."
 
 [[behavior]]
 id = "anchors.ligatureCarets"
@@ -3181,7 +3181,7 @@ milestone = "M3"
 summary = "A local guide belongs to one glyph layer, is drawn blue and shows only on that layer. A global guide belongs to a master, is drawn red and shows on every glyph of that master unless its scope is restricted."
 ref = "Edit View › Local & Global Guides"
 status = "handbook"
-notes = "Drawn in M3.9 in the theme's blue and red; a guide's own colour wins. Showing a global guide only on the glyphs of its filter waits for M4."
+notes = "Drawn in M3.9 in the theme's blue and red; a guide's own colour wins. A global guide with a filter shows only in the glyphs the filter matches, and in every glyph when the filter does not read as a predicate."
 
 [[behavior]]
 id = "guides.knobAndSelection"

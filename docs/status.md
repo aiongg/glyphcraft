@@ -1127,7 +1127,8 @@ _Updated: 2026-12-22: plan36 rounds 1 and 2 landed (352 branches and the fixes t
   sets plus number tokens. Static exports resolve values and conditional rules at their
   location, instances between masters included. A number token varies only in metric statements
   and takes the origin value elsewhere; two masters at one location with different token values
-  are an error. Variable values in table blocks (`fea.var.tableValues`) are not built.
+  are an error. Variable values in table blocks (`fea.var.tableValues`) vary through `MVAR`, `VVAR` and the
+  `GDEF` and `BASE` variation stores.
 - CFF2 variable fonts (M9.13; `glyphcraft-cli compile --variable --format otf`, or `--format
   variable-cff2`, and `file.exportVariable {outlines: "cff2"}`; the Export dialog writes
   TrueType): blended charstrings, specialised and subroutinised when that makes them smaller
@@ -1171,12 +1172,12 @@ _Updated: 2026-12-22: plan36 rounds 1 and 2 landed (352 branches and the fixes t
   `fpgm Table Assembly` parameters, `maxp` covering the analysed needs, and the `head` and
   `gasp` flags. Static instances interpolate zones and stems by name and take the main master's
   hints (TrueType and PostScript) at matching nodes. A glyph that fails to compile exports
-  unhinted with a warning. Variable fonts take the default master's programs, without deltas
-  or `cvar`; an instructed source built without glyph programs writes plain points.
+  unhinted with a warning. Variable fonts take the default master's programs, without deltas,
+  and `cvar` from the masters' control values; an instructed source built without glyph programs writes plain points.
   `hint.tt.getPointIndexes` is live. skrifa runs every exported glyph of the instructed corpus
   samples at 8 to 72 PPM in three intents with 0 errors; fontTools reads them without
   warnings. Oracle baselines are unchanged (static against fontmake: 2,360 compared, 2,202 the
-  same; variable against fontc: 101/37/20). Left: `cvar` and special layers' own instructions.
+  same; variable against fontc: 101/37/20). Left: an intermediate layer's own instructions in a variable export.
 - Atomic file writes (X.suite1) go through the Craft suite's `craft-atomic` library, taken from
   craft-libs and pinned by git commit; `glyphcraft_format::write_atomic` keeps its signature.
   Native builds only: the browser build refuses to write. Saving over a read-only file is
@@ -1280,8 +1281,7 @@ linked file is checked against it, and a linked file outside the read root reads
    shared control-port authentication (`craft-control`); adopt it for the control channel once it exists. Pin
    each crate to a git commit; bumping a pin is its own commit with the full gate.
 8. **Smaller follow-ups:** an intermediate layer's own TrueType instructions and the variation of composites with
-   intermediate layers (M10.19, M10.19b); variable values in table blocks (`fea.var.tableValues`: `BASE`, `GDEF`
-   carets, `hhea`, `OS/2`, `vmtx`; fea-rs rejects them); the layout of InterpolateLayout3 (two `.notdef`
+   intermediate layers (M10.19, M10.19b); the layout of InterpolateLayout3 (two `.notdef`
    glyphs), fontc's combinatorial bracket kerning and decreasing-axis tables, and brace sources for composites of
    non-exported brace glyphs (with M9.39); subsetting sources (M12.74).
 9. **The measures not yet run:** ttxn and tx for the normalised dump, sfntdiff, cu2qu, ttfcomponentizer,
@@ -1351,7 +1351,7 @@ Requests the integrations left for the builder packages:
 | M9.14 | kerning and mark variations are not read from variable fonts |
 | M9.4, M9.5 | vertical phantom points and `VVAR`; `OVERLAP_COMPOUND`; the avar version 2 build (M12.33) |
 | M10.2 | the Alignment Zones master parameter is not read |
-| M10.19 | the hinted-preview measures of the M10 plan (§ 5) can run against instructed exports; they have not been run. Left in M10.19: `cvar` and deltas for variable fonts, `showPointIndexes` drawing, special layers' own instructions |
+| M10.19 | the hinted-preview measures of the M10 plan (§ 5) can run against instructed exports; they have not been run. Left in M10.19: instruction deltas for variable fonts, `showPointIndexes` drawing, special layers' own instructions |
 | X.suite2, X.suite3 | `craft-quit` is adopted with M14.3 (native macOS quit and window-close handling; the save prompts are ours); `craft-settings` (`config.toml` with backup and recovery, one-time import of the JSON settings file; pairs with the settings window), after the builder packages above (decision 0008) |
 | craft-control | watch the suite's open proposal for shared control-port authentication; adopt it for the control channel once it exists (decision 0008) |
 | M12.36 | the PDF proof prints through the suite's `craft-print` (decision 0008) |
