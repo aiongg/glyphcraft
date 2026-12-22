@@ -104,13 +104,13 @@ fn reverse_cmap<'a>(font: &impl TableProvider<'a>) -> HashMap<GlyphId16, u32> {
 }
 
 /// The names of a `post` table, with the version 2 strings read once.
-struct PostNames<'a> {
+pub(crate) struct PostNames<'a> {
     post: Post<'a>,
     strings: Vec<Option<&'a str>>,
 }
 
 impl<'a> PostNames<'a> {
-    fn new(post: Post<'a>) -> Self {
+    pub(crate) fn new(post: Post<'a>) -> Self {
         let mut strings = Vec::new();
         if post.version() == Version16Dot16::VERSION_2_0 {
             let bytes = post.offset_data().as_bytes().get(post.string_data_byte_range()).unwrap_or_default();
@@ -129,7 +129,7 @@ impl<'a> PostNames<'a> {
         PostNames { post, strings }
     }
 
-    fn name(&self, gid: GlyphId16) -> Option<&'a str> {
+    pub(crate) fn name(&self, gid: GlyphId16) -> Option<&'a str> {
         let version = self.post.version();
         if version == Version16Dot16::VERSION_1_0 {
             return self.post.glyph_name(gid);
