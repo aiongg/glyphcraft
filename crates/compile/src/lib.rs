@@ -605,8 +605,9 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
 /// The instance font of the static instance at `index`, its notes added to `warnings`.
 pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
-    let staged = tt_hints::with_tt_values(font);
-    warnings.extend(tt_hints::tt_count_note(font, index, &options));
+    let differing = tt_hints::tt_count_note(font, index, &options);
+    let staged = if differing.is_none() { tt_hints::with_tt_values(font) } else { None };
+    warnings.extend(differing);
     let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
     warnings.extend(notes);
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, Some(index), warnings);

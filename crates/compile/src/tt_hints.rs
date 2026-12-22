@@ -36,13 +36,13 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::control::ControlInstructions;
 use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
-use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, main_master};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, family_tt_zones, main_master};
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
     AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, tt_instructions,
 };
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
-use glyphcraft_model::{Font, Layer, Param, Resolved, ResolvedGlyph};
+use glyphcraft_model::{Font, Layer, Master, Param, Resolved, ResolvedGlyph};
 pub use glyphcraft_ttasm::uses_font_programs;
 use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse};
 use read_fonts::tables::glyf::CurvePoint;
@@ -1147,7 +1147,9 @@ fn name_list(glyphs: &[String]) -> String {
 
 /// A warning for static instance `instance` when the masters that weigh in it state different
 /// numbers of TTFZones or TTFStems: their values then do not interpolate, and the instance keeps
-/// the origin master's (`hinting.tt.export.instanceValues`).
+/// the origin master's (`hinting.tt.export.instanceValues`). The numbers are those of each
+/// master's own lists; [`HintSettings`] lays every master's out on the main master's. A master
+/// without the parameter states no number.
 pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_interp::InterpOptions) -> Option<String> {
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
@@ -1155,18 +1157,24 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
     let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
     let location = designspace.instance_location(font, instance).ok()?;
     let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
-    let mut counts: Vec<(&str, usize, usize)> = Vec::new();
-    for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
-        let m = font.masters.iter().find(|m| &m.id == id)?;
-        let s = HintSettings::for_master(font, id).ok()?;
-        counts.push((m.name.as_str(), s.tt_zones.len(), s.tt_stems.len()));
-    }
-    let &(_, zones, stems) = counts.first()?;
-    if counts.iter().all(|&(_, z, s)| z == zones && s == stems) {
+    let weighted: Vec<&Master> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| &m.id == id)).collect();
+    let stated = |m: &Master, name: &str| m.params.get(name).and_then(Value::as_array).map(|a| a.items.len());
+    let differ = |name: &str| {
+        let mut numbers = weighted.iter().filter_map(|m| stated(m, name));
+        numbers.next().is_some_and(|first| numbers.any(|n| n != first))
+    };
+    if !differ(TTF_ZONES) && !differ(TTF_STEMS) {
         return None;
     }
     let count = |n: usize, word: &str| if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") };
-    let list: Vec<String> = counts.iter().map(|&(n, z, s)| format!("`{n}` has {} and {}", count(z, "zone"), count(s, "stem"))).collect();
+    let list: Vec<String> = weighted
+        .iter()
+        .map(|m| {
+            let zones = stated(m, TTF_ZONES).unwrap_or_else(|| derived_tt_zones(font, m).len());
+            let stems = stated(m, TTF_STEMS).unwrap_or_else(|| derived_tt_stems(font, m).len());
+            format!("`{}` has {} and {}", m.name, count(zones, "zone"), count(stems, "stem"))
+        })
+        .collect();
     Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))
 }
 
