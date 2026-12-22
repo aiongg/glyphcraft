@@ -16,7 +16,8 @@ use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
 use glyphcraft_audit::services::{
-    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_BATCH_GLYPHS, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph, ShapingTestFile, UndefinedFeatureGlyph, GlyphSetFile,
+    Attachment, CompiledInstance, DesignspaceProblem, GlyphSetFile, LayerAlignment, MAX_BATCH_GLYPHS, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph,
+    ShapingTestFile, UndefinedFeatureGlyph,
 };
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
 use glyphcraft_compile::var::VariableOptions;
