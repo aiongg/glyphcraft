@@ -53,7 +53,7 @@ fn macro_examples_in_the_docs_are_valid_macros() {
             examples += 1;
         }
     }
-    assert_eq!(examples, 4, "the three examples of macros.md and the one of porting.md");
+    assert_eq!(examples, 5, "the four examples of macros.md and the one of porting.md");
 }
 
 #[test]
