@@ -564,3 +564,47 @@ fn paste_special_refuses_more_components_than_an_outline_may_have() {
     assert!(e.to_string().contains("components"), "{e}");
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
 }
+
+/// The fonts of a paste that would make a glyph a component of itself: `B` is built on `A`.
+#[test]
+fn paste_special_leaves_out_a_glyph_whose_components_would_refer_back_to_it() {
+    let mut source = Session::with_document();
+    source
+        .edit("B on A", |f| {
+            f.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(Component::new("A", 0.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+    let text = run(&mut source, "edit.copy", json!({"glyphs": ["B"]}))["json"].as_str().unwrap().to_string();
+    let bases = |s: &Session, name: &str| -> Vec<String> {
+        let g = glyph(s, name);
+        g.layers[0].shapes.iter().filter_map(|sh| if let Shape::Component(c) = sh { Some(c.glyph.clone()) } else { None }).collect()
+    };
+    for parts in [json!(null), json!(["activeLayer"])] {
+        let mut p = json!({"mode": "selected", "targets": ["A"], "json": text});
+        if !parts.is_null() {
+            p["parts"] = parts;
+        }
+        let mut s = Session::with_document();
+        let r = run(&mut s, "edit.pasteSpecial", p.clone());
+        assert_eq!((strings(&r["glyphs"]), r["skipped"][0]["glyph"].as_str()), (Vec::new(), Some("A")), "{r}");
+        assert!(bases(&s, "A").is_empty());
+        // Another target takes it.
+        p["targets"] = json!(["C"]);
+        assert_eq!(strings(&run(&mut s, "edit.pasteSpecial", p)["glyphs"]), ["C"]);
+        assert_eq!(bases(&s, "C"), ["A"]);
+    }
+
+    // Same names: `A` on `B` here, `B` on `A` there. With `A` copied too, plain, the two fit.
+    let both = run(&mut source, "edit.copy", json!({"glyphs": ["A", "B"]}))["json"].as_str().unwrap().to_string();
+    for (json, pasted) in [(text, vec![]), (both, vec!["A".to_string(), "B".to_string()])] {
+        let mut s = Session::with_document();
+        s.edit("A on B", |f| {
+            f.glyph_mut("A")?.layers[0].shapes.push(Shape::Component(Component::new("B", 0.0, 0.0)));
+            Ok(())
+        })
+        .unwrap();
+        let r = run(&mut s, "edit.pasteSpecial", json!({"mode": "sameName", "json": json}));
+        assert_eq!(strings(&r["glyphs"]), pasted, "{r}");
+    }
+}

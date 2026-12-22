@@ -158,6 +158,13 @@ fn compare_fonts_use_left_refuses_a_value_the_giving_side_lacks_and_changes_noth
 }
 
 #[test]
+fn compare_fonts_refuses_a_side_with_an_unknown_key() {
+    let mut s = two_documents();
+    let e = s.execute("compareFonts.diff", &json!({"left": {"document": 0, "mastr": "Bold"}, "right": {"document": 1}})).unwrap_err().to_string();
+    assert!(e.contains("mastr"), "{e}");
+}
+
+#[test]
 fn compare_fonts_compares_two_masters_of_one_document() {
     let mut f = Font::new("Two");
     Arc::make_mut(&mut f.masters).push(Master { id: "m02".into(), name: "Bold".into(), ..Default::default() });
