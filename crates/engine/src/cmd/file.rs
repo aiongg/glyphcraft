@@ -7,8 +7,8 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Shape};
 use glyphcraft_io_ufo::ufo::FilesFrom;
+use glyphcraft_model::{Font, Shape};
 use serde_json::{Value, json};
 
 use super::*;

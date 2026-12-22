@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_color::AssetStore;
+use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{Family, FileStore, Font, Shape, SourceFormat};
 use serde_json::{Value, json};
 

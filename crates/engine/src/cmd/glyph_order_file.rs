@@ -22,7 +22,7 @@ use glyphcraft_features::glyph_refs::{Form, Renamer};
 use glyphcraft_model::{Features, GlyphReference};
 use glyphcraft_tables::goadb::{self, Goadb};
 use glyphcraft_tables::patch::set_code_points;
-use glyphcraft_tables::rename::{RenameOptions, rename_glyphs, new_names};
+use glyphcraft_tables::rename::{RenameOptions, new_names, rename_glyphs};
 use glyphcraft_tables::reorder::{self, ReorderOptions, SortKey};
 use glyphcraft_tables::sfnt::{SfntFont, WriteOptions};
 
