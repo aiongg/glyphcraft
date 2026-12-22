@@ -1,7 +1,7 @@
 //! Features that substitute glyphs by their name suffix (M8.10; `docs/spec/12-feature-code.md`
 //! § 8).
 //!
-//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vrt2`, `cvXX`, `ssXX`, `salt`, `glyphName.chainedSuffixes`.
+//! Rows: `autoFeature.smcp`, `c2sc`, `pcap`, `c2pc`, `sups`, `subs`, `sinf`, `numr`, `dnom`, `case`, `hist`, `swsh`, `titl`, `init`, `medi`, `med2`, `fina`, `fin2`, `fin3`, `fwid`, `hwid`, `pwid`, `qwid`, `twid`, `hkna`, `vkna`, `pkna`, `hojo`, `ital`, `ruby`, `vert`, `vrt2`, `cvXX`, `ssXX`, `salt`, `glyphName.chainedSuffixes`.
 //!
 //! Each feature writes one `sub base by base.suffix;` line per suffixed glyph whose base (the
 //! name without its last suffix) is an exporting glyph, in the glyph order of the suffixed
@@ -313,6 +313,9 @@ static QWID: Suffixes = plain(&["qwid"], &["qartwidth", "quartwidth"]);
 static RUBY: Suffixes = plain(&["ruby"], &["ruby"]);
 static TWID: Suffixes = plain(&["twid"], &["thirdwidth"]);
 static VKNA: Suffixes = Suffixes { bases: Bases::Kana, ..plain(&["vkna"], &["vert"]) };
+/// The rules of `vrt2`: HarfBuzz and the shapers ported from it apply `vert` to vertical text, never
+/// `vrt2`.
+static VERT: Suffixes = plain(&["vert"], &["vert"]);
 static VRT2: Suffixes = plain(&["vrt2"], &["vert"]);
 static CV: Numbered = Numbered { names: &CV_TAGS };
 static SS: Numbered = Numbered { names: &SS_TAGS };
@@ -321,7 +324,7 @@ static SS: Numbered = Numbered { names: &SS_TAGS };
 pub(super) fn generators() -> Vec<&'static dyn Generator> {
     vec![
         &C2SC, &SMCP, &C2PC, &PCAP, &SUPS, &SUBS, &SINF, &DNOM, &NUMR, &HIST, &CASE, &CV, &SS, &SALT, &SWSH, &TITL, &INIT, &MEDI, &MED2, &FINA,
-        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VRT2,
+        &FIN2, &FIN3, &FWID, &HKNA, &HOJO, &HWID, &ITAL, &PKNA, &PWID, &QWID, &RUBY, &TWID, &VKNA, &VERT, &VRT2,
     ]
 }
 
@@ -485,6 +488,7 @@ mod tests {
         ]);
         assert_eq!(code(&VKNA, &cx, "vkna").unwrap(), "sub a-hira by a-hira.vert;\n");
         assert_eq!(code(&VRT2, &cx, "vrt2").unwrap(), "sub a-hira by a-hira.vert;\nsub kanji by kanji.vert;\n");
+        assert_eq!(code(&VERT, &cx, "vert"), code(&VRT2, &cx, "vrt2"));
         assert_eq!(code(&PKNA, &cx, "pkna").unwrap(), "sub a-hira by a-hira.proportional;\n");
         assert_eq!(code(&PWID, &cx, "pwid").unwrap(), "sub a-hira by a-hira.proportional;\nsub kanji by kanji.proportional;\n");
         assert_eq!(code(&HKNA, &cx, "hkna").unwrap(), "sub a-hira by a-hira.hori;\n");

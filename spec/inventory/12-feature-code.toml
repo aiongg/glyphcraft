@@ -1778,6 +1778,20 @@ observe = [
 ]
 
 [[behavior]]
+id = "autoFeature.vert"
+area = "features"
+milestone = "M8"
+summary = "vert (Vertical Alternates). Trigger: Glyphs ending in `.vert`. Generated: the same single substitutions as vrt2, from the base glyph to the `.vert` form."
+ref = "Appendix › Automatic Feature Generation (vrt2)"
+status = "inferred"
+guesses = [
+  "Update writes vert beside vrt2 with the same rules, in front of it, though the handbook's table lists only vrt2: HarfBuzz-based shapers apply vert to vertical text and never vrt2. Update in the reference app on a font with `.vert` glyphs would show whether it writes vert.",
+]
+observe = [
+  "In F4 (widths and kana), press Update in Font Info › Features: note whether a vert entry is created beside vrt2 and copy its code.",
+]
+
+[[behavior]]
 id = "autoFeature.vrt2"
 area = "features"
 milestone = "M8"
