@@ -9,6 +9,10 @@
 //! glyph gets). A final or source name given twice is an error, as is a code point that is not
 //! a Unicode scalar value. The same parser reads the two-column rename maps of `glyphs rename
 //! --map` (new name, then old name).
+//!
+//! [`parse_names`] reads the two names of each line only and leaves bad lines out with a warning,
+//! as AFDKO's ttfcomponentizer does (`process_goadb`; Apache License 2.0, Copyright 2018 Adobe):
+//! the files that sit beside a source may carry a header line or stale entries.
 
 use std::collections::HashSet;
 
@@ -88,6 +92,55 @@ pub fn parse(text: &str) -> Result<Goadb> {
     Ok(Goadb { entries })
 }
 
+/// Most bad lines [`parse_names`] describes one by one.
+const MAX_LINE_WARNINGS: usize = 100;
+
+/// The two names of each line of GOADB text, and a warning for each line left out: one without a
+/// second name, and one whose source or final name an earlier line gave. Further fields are not
+/// read, so every entry's `code_points` is empty. The limits are [`parse`]'s; only passing one is
+/// an error.
+pub fn parse_names(text: &str) -> Result<(Goadb, Vec<String>)> {
+    let mut entries: Vec<GoadbEntry> = Vec::new();
+    let mut finals = HashSet::new();
+    let mut sources = HashSet::new();
+    let mut warnings = Vec::new();
+    let mut unlisted = 0usize;
+    for (index, raw) in text.strip_prefix('\u{feff}').unwrap_or(text).lines().enumerate() {
+        let line_no = index + 1;
+        if raw.len() > MAX_LIST_LINE {
+            return Err(TablesError::BadOptions(format!("line {line_no} is longer than {MAX_LIST_LINE} bytes")));
+        }
+        let mut fields = raw.split('#').next().unwrap_or_default().split_whitespace();
+        let Some(final_name) = fields.next() else { continue };
+        let source_name = fields.next();
+        let bad = match source_name {
+            None => Some(format!("`{final_name}` has no second name")),
+            Some(source) if sources.contains(source) => Some(format!("the source name `{source}` is given twice")),
+            Some(_) if finals.contains(final_name) => Some(format!("the final name `{final_name}` is given twice")),
+            Some(_) => None,
+        };
+        if let Some(why) = bad {
+            if warnings.len() < MAX_LINE_WARNINGS {
+                warnings.push(format!("line {line_no} is left out: {why}"));
+            } else {
+                unlisted = unlisted.saturating_add(1);
+            }
+            continue;
+        }
+        let Some(source_name) = source_name else { continue };
+        if entries.len() >= MAX_GLYPHS {
+            return Err(TablesError::TooLarge { what: "the glyph list", limit: MAX_GLYPHS });
+        }
+        finals.insert(final_name);
+        sources.insert(source_name);
+        entries.push(GoadbEntry { final_name: final_name.to_string(), source_name: source_name.to_string(), code_points: Vec::new() });
+    }
+    if unlisted > 0 {
+        warnings.push(format!("{unlisted} more lines are left out"));
+    }
+    Ok((Goadb { entries }, warnings))
+}
+
 /// `uni0041,u1F600`: comma-separated code points in the two GOADB spellings.
 fn parse_code_points(field: &str) -> std::result::Result<Vec<u32>, String> {
     let mut out = Vec::new();
@@ -129,6 +182,28 @@ mod tests {
         assert_eq!(g.final_name("dev.smile"), Some("smiley"));
         assert_eq!(g.pairs(false)[1], ("a_dev".to_string(), "A".to_string()));
         assert_eq!(g.pairs(true)[1], ("A".to_string(), "a_dev".to_string()));
+    }
+
+    #[test]
+    fn names_are_read_past_a_header_and_bad_lines() {
+        // The kinds of lines the test file of AFDKO's ttfcomponentizer has.
+        let text = "\u{feff}final source codes\nalone\n# comment\n\nuni0301 acutecmb\nother acutecmb\nuni0301 grave\nuni0300 grave uni0300 x\n";
+        assert!(parse(text).is_err());
+        let (g, warnings) = parse_names(text).unwrap();
+        let names: Vec<(&str, &str)> = g.entries.iter().map(|e| (e.final_name.as_str(), e.source_name.as_str())).collect();
+        assert_eq!(names, [("final", "source"), ("uni0301", "acutecmb"), ("uni0300", "grave")]);
+        assert_eq!(
+            warnings,
+            [
+                "line 2 is left out: `alone` has no second name",
+                "line 6 is left out: the source name `acutecmb` is given twice",
+                "line 7 is left out: the final name `uni0301` is given twice",
+            ]
+        );
+        let (none, warnings) = parse_names(&"alone\n".repeat(250)).unwrap();
+        assert!(none.entries.is_empty());
+        assert_eq!((warnings.len(), warnings.last().map(String::as_str)), (101, Some("150 more lines are left out")));
+        assert!(parse_names(&format!("a {}", "b".repeat(MAX_LIST_LINE))).is_err());
     }
 
     #[test]

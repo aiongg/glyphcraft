@@ -93,7 +93,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Componentize Glyphs",
             [],
             None,
-            "{font: path, reference?: path (a source; default the first .ufo in the font's folder), goadb?: path (source names to the font's names; default the source's production names, else a GlyphOrderAndAliasDB beside the source or up to 3 folders above), detect?: bool (find glyphs made of other glyphs moved by whole units instead), allowTransforms?: bool (reference only: also scaled, rotated or flipped components), face?: int, glyphs?: [names], excludeGlyphs?: [names], output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: each glyph the reference builds only from components (only shifted, unless allowTransforms) becomes that composite when the components give its contours; the first component supplies the metrics when the advances agree; the composite has no instructions. Without output the result goes beside the input, named with .components before the extension → {input, output, kind, changed: [names], skipped: [{glyph, reason}], reference?: path}",
+            "{font: path, reference?: path (a source; default the first .ufo in the font's folder), goadb?: path (source names to the font's names; default the source's production names, else a GlyphOrderAndAliasDB beside the source or up to 3 folders above; only its two name columns are read, and a line without two names or with a name given before is left out with a warning), detect?: bool (find glyphs made of other glyphs moved by whole units instead), allowTransforms?: bool (reference only: also scaled, rotated or flipped components), face?: int, glyphs?: [names], excludeGlyphs?: [names], output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: each glyph the reference builds only from components (only shifted, unless allowTransforms) becomes that composite when the components give its contours; the first component supplies the metrics when the advances agree; the composite has no instructions. Without output the result goes beside the input, named with .components before the extension → {input, output, kind, changed: [names], skipped: [{glyph, reason}], reference?: path, warnings?: [text]}",
             always,
             componentize
         ).files(const { &[FileParam::read("font"), FileParam::read("reference"), FileParam::read("goadb"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -905,13 +905,14 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
         ..ComponentizeOptions::default()
     };
     let mut reference_path = None;
+    let mut warnings = Vec::new();
     if !detect {
         let path = match p.opt_str("reference")? {
             Some(path) => PathBuf::from(path),
             None => source_beside(input)?,
         };
         let goadb = p.opt_str("goadb")?.map(Path::new);
-        options.reference = Some(reference_glyphs(&path, goadb)?);
+        options.reference = Some(reference_glyphs(&path, goadb, &mut warnings)?);
         reference_path = Some(path);
     }
     let report = curves::componentize_report(&font, &options)?;
@@ -921,6 +922,9 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
     let mut summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "skipped": skipped});
     if let (Some(path), Some(map)) = (&reference_path, summary.as_object_mut()) {
         map.insert("reference".into(), json!(path.display().to_string()));
+        if !warnings.is_empty() {
+            map.insert("warnings".into(), json!(warnings));
+        }
     }
     let done = Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary };
     done.write()
@@ -974,9 +978,14 @@ fn goadb_near(source: &Path) -> Option<PathBuf> {
 }
 
 /// How the reference source builds its composites, by the compiled font's glyph names: the
-/// default master's layer of each glyph that has components.
+/// default master's layer of each glyph that has components. Lines the GOADB is read without are
+/// named in `warnings`.
 #[cfg(not(target_arch = "wasm32"))]
-fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
+fn reference_glyphs(
+    path: &Path,
+    goadb: Option<&Path>,
+    warnings: &mut Vec<String>,
+) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
     use glyphcraft_model::Shape;
     use glyphcraft_tables::curves::{ReferenceComponent, ReferenceGlyph};
     let (font, _) = crate::io::open(path, None)?;
@@ -992,7 +1001,9 @@ fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collection
         Some(g) => {
             let read = file_io::read_input(g)?;
             let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", g.display())))?;
-            Some(glyphcraft_tables::goadb::parse(&text)?)
+            let (names, left_out) = glyphcraft_tables::goadb::parse_names(&text)?;
+            warnings.extend(left_out.into_iter().map(|w| format!("{}: {w}", g.display())));
+            Some(names)
         }
         None => None,
     };
@@ -1029,7 +1040,11 @@ fn reference_glyphs(path: &Path, goadb: Option<&Path>) -> Result<std::collection
 }
 
 #[cfg(target_arch = "wasm32")]
-fn reference_glyphs(_: &Path, _: Option<&Path>) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
+fn reference_glyphs(
+    _: &Path,
+    _: Option<&Path>,
+    _: &mut Vec<String>,
+) -> Result<std::collections::BTreeMap<String, glyphcraft_tables::curves::ReferenceGlyph>> {
     Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 
