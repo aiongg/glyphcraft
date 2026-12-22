@@ -100,11 +100,15 @@ pub struct InterpOptions {
     /// Nodes follow their higher-order interpolation curves ([`crate::hoi`]); off, every node
     /// moves in a straight line and keeps the curves its layer had.
     pub hoi: bool,
+    /// The model is anchored at the font's origin even where that master cannot span the axes
+    /// ([`Designspace::for_static`] picks another one): a source of a variable font must come from
+    /// the variable font's own model.
+    pub keep_origin: bool,
 }
 
 impl Default for InterpOptions {
     fn default() -> Self {
-        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true }
+        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true, keep_origin: false }
     }
 }
 
@@ -141,7 +145,7 @@ pub fn options_for(font: &Font, instance: usize) -> Result<InterpOptions, Interp
         }
         None => None,
     };
-    Ok(InterpOptions { extrapolate: true, model, weight_y, hoi: true })
+    Ok(InterpOptions { model, weight_y, ..InterpOptions::default() })
 }
 
 /// Whether static instance `instance` sets something only interpolation applies: manual master
@@ -258,7 +262,8 @@ pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> R
 pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
-    let (designspace, declared) = Designspace::for_static(font, &inst.location)?;
+    let (designspace, declared) =
+        if options.keep_origin { (Designspace::for_discrete(font, &inst.location)?, None) } else { Designspace::for_static(font, &inst.location)? };
     // `anchor` is the origin of the model; `origin` the declared one, which everything that does
     // not interpolate comes from. They differ only where the declared one cannot span the axes.
     let anchor = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
