@@ -303,6 +303,7 @@ mod space_center;
 mod spacing_set;
 mod spacing_shared;
 mod special_layers;
+mod stat_labels;
 mod status;
 mod stem_filters;
 mod stroke;

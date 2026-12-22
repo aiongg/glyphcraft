@@ -45,11 +45,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use glyphcraft_compile::var::lang::windows_tag;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
 use glyphcraft_model::{
-    Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning,
-    Node, NodeKind, Path, Shape, Transform, fc_keys, metric,
+    Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, LangName, Layer, LayerAttrs, LayerInfo, LayerInfoBox, LocationLabel,
+    MAX_AXIS_VALUES, MAX_LOCATION_LABELS, Master, MasterKerning, Node, NodeKind, Path, Shape, Transform, fc_keys, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
@@ -167,6 +168,23 @@ impl<'a> Names<'a> {
             let text: String = LocalizedString::new(name, record).chars().take(MAX_DECODED_CHARS).collect();
             (!text.trim().is_empty()).then_some(text)
         })
+    }
+
+    /// What the Windows records of `id` say in languages other than English, one per language.
+    fn translations(&self, id: StringId) -> Vec<LangName> {
+        let Some(name) = self.name.as_ref() else { return Vec::new() };
+        let mut out: Vec<LangName> = Vec::new();
+        for record in name.name_record().iter().take(crate::info::MAX_NAME_RECORDS) {
+            if record.name_id() != id || record.platform_id() != 3 || record.language_id() == 0x409 {
+                continue;
+            }
+            let Some(language) = windows_tag(record.language_id()).filter(|t| !out.iter().any(|n| n.language == *t)) else { continue };
+            let text: String = LocalizedString::new(name, record).chars().take(MAX_DECODED_CHARS).collect();
+            if !text.trim().is_empty() {
+                out.push(LangName { language: language.to_string(), name: clean_name(&text) });
+            }
+        }
+        out
     }
 }
 
@@ -427,25 +445,49 @@ fn read_instances(sfnt: &FontRef, axes: &[VarAxis], names: &Names) -> Vec<NamedI
     out
 }
 
-/// STAT's design-axis order and labels (formats 1 to 3) on the axes they name.
-fn read_stat(sfnt: &FontRef, axes: &mut [Axis], warnings: &mut Vec<String>, names: &Names) {
-    let Ok(stat) = sfnt.stat() else { return };
-    let Ok(design) = stat.design_axes() else { return };
+/// STAT's design-axis order, its labels on the axes they name (formats 1 to 3) and its labels for
+/// combinations of axes (format 4), which are returned.
+fn read_stat(sfnt: &FontRef, axes: &mut [Axis], warnings: &mut Vec<String>, names: &Names) -> Vec<LocationLabel> {
+    let mut locations = Vec::new();
+    let Ok(stat) = sfnt.stat() else { return locations };
+    let Ok(design) = stat.design_axes() else { return locations };
     for rec in design {
         let tag = rec.axis_tag().to_string();
         if let Some(a) = axes.iter_mut().find(|a| a.tag == tag) {
             a.ordering = Some(u32::from(rec.axis_ordering()));
         }
     }
-    let Some(Ok(values)) = stat.offset_to_axis_values() else { return };
+    let Some(Ok(values)) = stat.offset_to_axis_values() else { return locations };
     let mut combined = 0usize;
     // Axes STAT describes the family with and the font does not vary along.
     let mut fixed: BTreeSet<String> = BTreeSet::new();
     for v in values.axis_values().iter().flatten() {
-        let (Some(index), Some(value)) = (v.axis_index(), v.value()) else {
-            combined += 1;
+        if let AxisValue::Format4(f) = &v {
+            // Every axis the label names must be one the font varies along.
+            let location: Option<Vec<(String, f64)>> = f
+                .axis_values()
+                .iter()
+                .map(|r| {
+                    let tag = design.get(usize::from(r.axis_index()))?.axis_tag().to_string();
+                    axes.iter().any(|a| a.tag == tag).then(|| (tag, r.value().to_f64()))
+                })
+                .collect();
+            match location {
+                Some(location) if locations.len() < MAX_LOCATION_LABELS => {
+                    let flags = f.flags().bits();
+                    locations.push(LocationLabel {
+                        name: names.english(&[f.value_name_id()]).map(|s| clean_name(&s)).unwrap_or_default(),
+                        location,
+                        elidable: flags & 0x0002 != 0,
+                        older_sibling: flags & 0x0001 != 0,
+                        names: names.translations(f.value_name_id()),
+                    });
+                }
+                _ => combined += 1,
+            }
             continue;
-        };
+        }
+        let (Some(index), Some(value)) = (v.axis_index(), v.value()) else { continue };
         let Some(tag) = design.get(usize::from(index)).map(|r| r.axis_tag().to_string()) else { continue };
         let Some(axis) = axes.iter_mut().find(|a| a.tag == tag) else {
             fixed.insert(tag);
@@ -473,6 +515,7 @@ fn read_stat(sfnt: &FontRef, axes: &mut [Axis], warnings: &mut Vec<String>, name
         let tags: Vec<&str> = fixed.iter().map(String::as_str).collect();
         warnings.push(format!("STAT labels on axes the font does not vary along were left out: {}", tags.join(", ")));
     }
+    locations
 }
 
 /// A master's name: the named instance at its location, else its non-default coordinates.
@@ -967,12 +1010,13 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             ..Default::default()
         })
         .collect();
-    read_stat(sfnt, &mut model_axes, &mut d.warnings, &name_table);
+    let location_labels = read_stat(sfnt, &mut model_axes, &mut d.warnings, &name_table);
     font.axes = Arc::new(model_axes);
     font.masters = Arc::new(masters);
     font.instances = Arc::new(instances.into_iter().map(|i| Instance { name: i.name, location: i.design, ..Default::default() }).collect());
     let info = Arc::make_mut(&mut font.info);
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
+    info.location_labels = location_labels;
     info.params.set(ORIGIN, Value::String(Str::new(MASTER)));
     if let Some(mappings) = cross_axis {
         info.user_data.0.insert(fc_keys::CROSS_AXIS_MAPPINGS, mappings);
