@@ -1058,8 +1058,11 @@ glyphs is refused, and nothing is written.
 Reports glyph metrics computed from the outlines: per glyph the identity, advance width and exact bounding box, optionally side bearings, the font-wide bounding box with the glyphs that set each edge, the kerning pair list, and shape statistics (area, centre of mass, slant). It can also write an AFM file.
 
 ```
-glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR]
+glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR] [--json]
 ```
+
+`--format json` prints an indented document per font, `--json` one line per font; both hold exact values
+whatever `--precision` says.
 
 Bounding boxes are computed from the curves themselves, not from control points, so they are exact; the
 values stored in `head`, `hhea` or the CFF Top DICT are not consulted (comparing the two is a `check`).
@@ -2053,8 +2056,10 @@ then removes the subroutines nothing calls any more, as fontTools does, unless
 refused: CFF outlines have no components. Every other table, `head`, `hhea` and `hmtx` included,
 keeps its bytes.
 
-Several inputs of `direction`, `extremes` and `round` are worked on at once, `-j` workers, and their
-results are printed in the order the inputs were given.
+Several inputs are worked on at once, `-j` workers, and their results are printed in the order the
+inputs were given; one that fails does not stop the others (exit status 5). Two runs are done whole or
+not at all: `to-quadratic --interpolatable`, and `decompose` with a folder. An option of another action
+is refused. `--min-area` is for compiled fonts and refused on a source.
 
 | Action | Engine command | Editor counterpart |
 |---|---|---|
@@ -2237,8 +2242,9 @@ observed (open question 5).
 explicitly. `-o` takes as many paths as there are inputs. `--report-only` cannot be combined with
 `--allow-changes`.
 
-**Global data.** Results depend on the font's alignment zones and standard stems. Without them the run
-stops unless `--no-zones-stems`. `stems` produces the reports from which to choose them.
+**Global data.** Results depend on the font's alignment zones and standard stems. A font without them is
+hinted all the same, with a warning, so `--no-zones-stems` changes nothing. `stems` produces the reports
+from which to choose them.
 
 **fontinfo overrides.** A file with `begin FDDict NAME … end FDDict NAME` blocks (zone pairs such as
 `BaselineYCoord`/`BaselineOvershoot`, `CapHeight`/`CapOvershoot`, `LcHeight`/`LcOvershoot`, the stem
@@ -2256,9 +2262,14 @@ CFF2 variable font can be hinted directly; stems whose order changes between mas
 
 **TrueType.** With `--tt-options` or `--tt-control`, or when the first input is a compiled TrueType
 font, the TrueType autohinter runs: `autohint.tt.run` on a source, `autohint.tt.runFont` on a compiled
-font. The options of the PostScript autohinter are refused then. A compiled static font is hinted on
+font. The options of the PostScript autohinter are refused then. On a source, a glyph whose main master has
+TrueType instructions is skipped unless `--all`. A compiled static font is hinted on
 its own points and keeps its other tables; every glyph selected is hinted again, whatever `--all` says.
 A variable TrueType font is refused, except with `--report-only`.
+
+`--layer` and `--write-layer` name layers of a UFO and are refused when an input is a compiled font.
+Two inputs whose outputs would be one file, and an output that is another input, are refused before
+anything is written; so they are in `stems`, `dehint`, `outlines` and `check outlines --fix`.
 
 Engine commands: `autohint.ps.run`, `autohint.ps.runFont`, `autohint.ps.listFdDicts`, `autohint.tt.run`,
 `autohint.tt.runFont` (defined with the hinting inventories).
@@ -2479,7 +2490,7 @@ Engine commands: `audit.compareFamily`, and for the four reports `audit.report.m
 | comparefamily | `-rp` | --panose |  |
 | comparefamily | `-rf` | --layout |  |
 | comparefamily | `-nohints` | --no-hints |  |
-| comparefamily | `-l` | --log-file |  |
+| comparefamily | `-l` | -l / --log-output |  |
 | comparefamily | `-st` | --single |  |
 | comparefamily | `-ft` | --family |  |
 | comparefamily | `-u / -h` | -h / --help |  |
@@ -2514,7 +2525,7 @@ Engine command: `audit.checkInterpolation`.
 | varLib.interpolatable | `--tolerance` | --tolerance |  |
 | varLib.interpolatable | `--kinkiness` | --kinkiness |  |
 | varLib.interpolatable | `--json` | --json |  |
-| varLib.interpolatable | `--pdf / --html` | --report PATH | findings as a report; the illustrated side-by-side pages of the reference are not designed yet |
+| varLib.interpolatable | `--pdf / --html` | --pdf / --html | each glyph with problems drawn on both masters and halfway between |
 | varLib.interpolatable | `--quiet` | -q (exit status only) |  |
 | varLib.interpolatable | `--output` | -o |  |
 | varLib.interpolatable | `--ignore-missing` | --ignore-missing |  |
