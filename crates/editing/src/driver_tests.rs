@@ -195,7 +195,7 @@ fn options_are_checked_whole_and_read_back() {
     assert_eq!(
         reply["options"],
         json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null,
-            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true})
+            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true, "masterCompatibility": false})
     );
     for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();

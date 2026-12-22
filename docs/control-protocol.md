@@ -270,7 +270,9 @@ gesture. Without parameters it reads the state.
 `lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
 Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
 `horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
-off, a placed image takes presses only on a side with no paths and no components. `showHints` (false at the start) puts the layer's PostScript hint
+off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
+the start) is View › Show Master Compatibility: while it is on, the line ends of the layers beside the edited one
+can be dragged. `showHints` (false at the start) puts the layer's PostScript hint
 marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
 unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
 `distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
@@ -291,10 +293,15 @@ Before the tool, the pointer reaches the edited side's placed image and the grad
 paths, as in the window: a Select-tool press on a knob drags it (`attributes.setGradientPosition`); a press on the
 image where no other object lies selects it alone and a drag moves it; with Show Bounding Box on, its knobs scale it
 and `Ctrl+Alt` on a knob crops it; the Rotate and Scale tools turn and scale a selected image; arrows and `Delete`
-move and remove it (`image: true`). `imageSelected` in the state says the image is selected.
+move and remove it (`image: true`). `imageSelected` in the state says the image is selected. With
+`masterCompatibility` on and the Select tool, a line end dragged onto another shape's end of the same layer (within
+3 end radii, 3.5 points each) runs `glyph.swapShapes` there; `Escape` ends the drag. With the TrueType Instructor, a
+click on a badge of the current direction selects its instruction (`Shift` toggles), a badge dropped on a node or
+handle runs `hint.tt.moveInstruction`, and `Delete` runs `hint.tt.deleteInstructions` on the selected ones;
+`instructions` in the state lists them.
 
 The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
-imageSelected, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
+imageSelected, instructions, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
 bar after the request (Lock Outline refusing an edit), else null. `dialog` is a dialog a tool asked for, else null:
 a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
 `command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
