@@ -2034,6 +2034,24 @@ observe = [
 ]
 
 [[command]]
+id = "font.instance.duplicate"
+label = "Duplicate Export"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{instances: [id|name|index], to?: integer}"
+area = "font-info"
+milestone = "M7"
+summary = "Our addition to Font Info › Exports, after the project command: copies instances as one undo step, each copy after its original or all at one position. A copy keeps its original's settings, has no id and gets a name no entry has."
+ref = "Import & Export › Projects › Setting up a Project (the project's copies)"
+status = "inferred"
+own = true
+guesses = [
+  "A copy is named after its original with ` copy`, then ` copy 2`; where the style name is a property, its default language is renamed and other languages stay.",
+  "A copy keeps its original's PostScript name and file name, with a warning.",
+]
+
+[[command]]
 id = "font.instance.addForEachMaster"
 label = "Add Instance for Each Master"
 menu = []

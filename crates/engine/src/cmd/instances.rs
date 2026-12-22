@@ -1,8 +1,8 @@
-//! Export entry commands: the ten `font.instance.*` commands of M7, addressed through
+//! Export entry commands: the `font.instance.*` commands of the Exports tab, addressed through
 //! `glyphcraft_fontinfo::target`, classes within `glyphcraft_fontinfo::WEIGHT_CLASS_RANGE` and
 //! `WIDTH_CLASS_RANGE`.
 //!
-//! Rows: `font.instance.list`, `get`, `set`, `add`, `remove`, `reorder`, `setActive`,
+//! Rows: `font.instance.list`, `get`, `set`, `add`, `duplicate`, `remove`, `reorder`, `setActive`,
 //! `setStyleLinking`, `setWeightClass`, `setWidthClass`; `fontInfo.exports.orderIsCosmetic`,
 //! `fontInfo.styleName.limits`, `fontInfo.weightClass.range`, `fontInfo.styleLinking.sameFamily`,
 //! `instances.weightWidthClassIndependent`.
@@ -12,6 +12,8 @@
 //! return those of the fields they set, and the queries give every entry's, by field. The weight
 //! and width classes are stored apart from the axis coordinates: no command here derives one from
 //! the other.
+
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, WEIGHT_CLASS_RANGE, WIDTH_CLASS_RANGE, target, value, warnings as warn};
 use glyphcraft_model::axes::design_value;
@@ -65,6 +67,15 @@ pub fn specs() -> Vec<CommandSpec> {
             "{styleName?: string, axes?: {tag: number}, weightClass?: 1–1000, widthClass?: 1–9} add an active static instance at the end of the list, named Regular unless a name is given, at the first master's coordinates unless axes are given; the classes are 400 and 5 unless given; warns about an unsafe or long style name and a weight class outside the standard steps → {index, name, warnings: [string]}",
             has_doc,
             add
+        ),
+        cmd!(
+            "font.instance.duplicate",
+            "Duplicate Export",
+            [],
+            None,
+            "{instances: [id|name|index], to?: integer} copy the named instances or variable font settings as one undo step: each copy goes right after its original, or, with to, the copies go together at position to (from 0) of the list as it was. A copy keeps its original's settings, has no id of its own and is named after it with ` copy` (then ` copy 2`…); warns when it also keeps a PostScript name or file name → {instances: [index of each copy], names: [string], warnings: [string]}",
+            has_doc,
+            duplicate
         ),
         cmd!(
             "font.instance.remove",
@@ -501,6 +512,91 @@ fn add(s: &mut Session, v: &Value) -> Result<Value> {
         std::sync::Arc::make_mut(&mut font.instances).push(inst);
         Ok(out)
     })
+}
+
+fn duplicate(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("font.instance.duplicate", v)?;
+    let font = s.font()?;
+    let mut originals = many_targets(&p, font, "instances")?;
+    originals.sort_unstable();
+    let count = i64::try_from(font.instances.len()).unwrap_or(i64::MAX);
+    let to = p.opt_int("to", 0, count)?.and_then(|n| usize::try_from(n).ok());
+    s.edit("Duplicate Export", |font| {
+        if font.instances.len().saturating_add(originals.len()) > MAX_INSTANCES {
+            return Err(p.bad(format!("a font holds at most {MAX_INSTANCES} export entries")));
+        }
+        let mut taken: HashSet<String> = font.instances.iter().map(|i| target::instance_name(i).to_string()).collect();
+        let mut numbers: HashMap<String, usize> = HashMap::new();
+        let mut copies = Vec::with_capacity(originals.len());
+        let mut warnings = Vec::new();
+        for &k in &originals {
+            let mut copy = font.instances.get(k).cloned().ok_or_else(|| p.bad(format!("there is no instance #{k}")))?;
+            // An id names one entry.
+            copy.id = None;
+            let name = copy_name(target::instance_name(&copy), &mut taken, &mut numbers);
+            if copy.properties.get("postscriptFontName").is_some() || copy.params.get("fileName").is_some() {
+                warnings.push(format!("`{name}` keeps the PostScript name or file name of its original: change one before exporting both"));
+            }
+            set_copy_name(&mut copy, name);
+            warnings.extend(warn::style_name(font, &copy));
+            copies.push((k, copy));
+        }
+        let names: Vec<String> = copies.iter().map(|(_, c)| target::instance_name(c).to_string()).collect();
+        let mut list = Vec::with_capacity(font.instances.len().saturating_add(copies.len()));
+        let mut indexes = Vec::with_capacity(copies.len());
+        match to {
+            Some(to) => {
+                list.extend(font.instances.iter().cloned());
+                let at = to.min(list.len());
+                indexes.extend(at..at.saturating_add(copies.len()));
+                list.splice(at..at, copies.into_iter().map(|(_, c)| c));
+            }
+            None => {
+                let mut copies = copies.into_iter().peekable();
+                for (k, inst) in font.instances.iter().enumerate() {
+                    list.push(inst.clone());
+                    if let Some((_, copy)) = copies.next_if(|(original, _)| *original == k) {
+                        indexes.push(list.len());
+                        list.push(copy);
+                    }
+                }
+            }
+        }
+        font.instances = std::sync::Arc::new(list);
+        Ok(json!({ "instances": indexes, "names": names, "warnings": warnings }))
+    })
+}
+
+/// The first of `name copy`, `name copy 2`… that no entry has; `numbers` holds where to go on for
+/// a name already copied.
+fn copy_name(name: &str, taken: &mut HashSet<String>, numbers: &mut HashMap<String, usize>) -> String {
+    let name = if name.is_empty() { DEFAULT_STYLE_NAME } else { name };
+    // Room for the suffix within the field limit.
+    let mut end = name.len().min(MAX_FIELD_BYTES.saturating_sub(32));
+    while !name.is_char_boundary(end) {
+        end = end.saturating_sub(1);
+    }
+    let base = name.get(..end).unwrap_or(name);
+    let number = numbers.entry(base.to_string()).or_insert(1);
+    loop {
+        let candidate = if *number == 1 { format!("{base} copy") } else { format!("{base} copy {number}") };
+        *number = number.saturating_add(1);
+        if taken.insert(candidate.clone()) {
+            return candidate;
+        }
+    }
+}
+
+/// Names a copy where its original's name is read from: the `styleNames` property when it has
+/// one (its default language), and the name field when that is in use.
+fn set_copy_name(inst: &mut Instance, name: String) {
+    let listed = inst.properties.get("styleNames").is_some();
+    if listed {
+        inst.properties.set("styleNames", &name, true);
+    }
+    if !listed || !inst.name.is_empty() {
+        inst.name = name;
+    }
 }
 
 fn remove(s: &mut Session, v: &Value) -> Result<Value> {

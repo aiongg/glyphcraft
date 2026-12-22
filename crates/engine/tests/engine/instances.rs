@@ -234,6 +234,47 @@ fn font_instance_queries_carry_the_edit_warnings() {
     assert_eq!(out["warnings"], json!([]));
 }
 
+#[test]
+fn font_instance_duplicate_names_each_copy_and_undoes_in_one_step() {
+    let mut bold = instance("Bold");
+    bold.id = Some("i-bold".into());
+    bold.location = vec![700.0];
+    bold.is_bold = true;
+    // Its name is taken, so the copy of Bold is the second.
+    let mut s = font(vec![instance("Regular"), bold, instance("Bold copy")]);
+    let out = run(&mut s, "font.instance.duplicate", json!({"instances": ["i-bold", "Regular"]}));
+    assert_eq!((&out["instances"], &out["names"]), (&json!([1, 3]), &json!(["Regular copy", "Bold copy 2"])));
+    assert_eq!(names(&mut s), ["Regular", "Regular copy", "Bold", "Bold copy 2", "Bold copy"]);
+    let items = list(&mut s);
+    assert_eq!((&items[2]["id"], &items[3]["id"]), (&json!("i-bold"), &Value::Null));
+    assert_eq!((&items[3]["axes"], &items[3]["isBold"]), (&items[2]["axes"], &json!(true)));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(names(&mut s), ["Regular", "Bold", "Bold copy"]);
+
+    let out = run(&mut s, "font.instance.duplicate", json!({"instances": ["Bold", "Regular"], "to": 3}));
+    assert_eq!(out["instances"], json!([3, 4]));
+    assert_eq!(names(&mut s), ["Regular", "Bold", "Bold copy", "Regular copy", "Bold copy 2"]);
+
+    for bad in [json!({}), json!({"instances": []}), json!({"instances": ["Thin"]}), json!({"instances": ["Bold"], "to": 6})] {
+        refused(&mut s, "font.instance.duplicate", bad);
+    }
+    assert_eq!(names(&mut s).len(), 5);
+}
+
+#[test]
+fn font_instance_duplicate_renames_the_style_names_property_and_warns_of_shared_file_names() {
+    let mut light = instance("");
+    light.properties.set("styleNames", "Light", true);
+    light.properties.set("postscriptFontName", "TestSans-Light", false);
+    let mut s = font(vec![light]);
+    let out = run(&mut s, "font.instance.duplicate", json!({"instances": [0]}));
+    assert_eq!(out["names"], json!(["Light copy"]));
+    assert!(out["warnings"][0].as_str().unwrap().contains("PostScript name"), "{out}");
+    let copy = run(&mut s, "font.instance.get", json!({"instance": "Light copy"}));
+    assert_eq!(copy["instance"]["properties"]["styleNames"], json!({"dflt": "Light copy"}));
+    assert_eq!(run(&mut s, "font.instance.get", json!({"instance": "Light"}))["instance"]["index"], 0);
+}
+
 /// Several entries move together in list order, as one undo step; a move that leaves every entry where it is makes none.
 #[test]
 fn font_instance_reorder_moves_several_entries_together() {
