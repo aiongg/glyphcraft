@@ -282,16 +282,18 @@ impl Place {
 }
 
 /// Whether the shortcut of a command whose `when` (`CommandSpec::when`) is `when` works in `place` with the tool `tool`
-/// current. `fontView` works only in Font View; `editView`, `textMode` and `tool:<id>` (that tool current) only in the
-/// edit view. A command with no `when`, or one that names a panel or a dialog, works everywhere: the panel or dialog
-/// that has the keyboard keeps its own keys. The window keeps its own copy (`shortcut_works` in the UI's catalog) until
-/// it is replaced.
+/// current. `fontView` works only in Font View, `editView` in the edit view with or without text mode, `textMode` only
+/// in text mode, and `tool:<id>` in the edit view with that tool. A command with no `when` works everywhere; one that
+/// names a panel or a dialog works in none of these places, because its keys are pressed in that panel or dialog. The
+/// window keeps its own rule (`shortcut_works` in the UI's catalog), which does not tell text mode apart and leaves
+/// panels to the widgets, until it is replaced.
 pub fn works_in(when: Option<&str>, place: Place, tool: &str) -> bool {
     let edit = place != Place::FontView;
     match when {
         Some("fontView") => !edit,
-        Some("editView" | "textMode") => edit,
-        Some(when) => when.strip_prefix("tool:").is_none_or(|own| edit && own == tool),
+        Some("editView") => edit,
+        Some("textMode") => place == Place::TextMode,
+        Some(when) => when.strip_prefix("tool:").is_some_and(|own| edit && own == tool),
         None => true,
     }
 }
