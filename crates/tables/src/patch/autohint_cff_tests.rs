@@ -122,7 +122,7 @@ fn run(font: &SfntFont, hint_all: bool) -> CffAutohint {
     let dict = autohint_dict(&setup.privates[0], "Test", &mut Vec::new()).unwrap();
     let options = CffAutohintOptions { hint_all, round_stems: true };
     autohint_cff(font, &setup, &options, &|name| name != "skipme", &mut |g| {
-        Ok(autohinted(g.name, g.path, &dict, &Default::default(), &mut Vec::new()))
+        Ok(autohinted(g.name, g.path, &dict, &Default::default(), &mut Vec::new()).map(Into::into))
     })
     .unwrap()
 }
