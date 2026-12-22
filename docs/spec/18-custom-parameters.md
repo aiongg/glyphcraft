@@ -15,6 +15,9 @@ keys and are spelled exactly as in the reference; GlyphCraft must read and write
   `openTypeNameDescription`, `blueScale` and `postscriptBlueScale`
   (`customParameters.shortAndLongNames`). At export a more specific level wins in either spelling;
   within one list the short name does.
+- `font.customParameters.effective` answers what each parameter does in one export: its value, the
+  level it comes from, the rows it replaces and, where it does nothing, why. Which kind of export
+  reads which parameter, and from which levels, is stated in `crates/fontinfo/src/reach.rs`.
 - Scope column: F font, M master, I instance, as stated by the appendix entry itself. `?` means the
   entry does not say; settle it from the Font Info chapter or by observation.
 - Table field column: stated by the source unless marked otherwise. `-` means none or not stated.

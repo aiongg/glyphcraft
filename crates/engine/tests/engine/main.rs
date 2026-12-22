@@ -92,6 +92,7 @@ mod cross_axis;
 mod cross_format;
 mod custom_param_editor;
 mod custom_params;
+mod custom_params_effective;
 mod decompose;
 mod dehint;
 mod dependencies;

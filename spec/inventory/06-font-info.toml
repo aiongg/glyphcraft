@@ -1086,6 +1086,43 @@ ref = "Font Info"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.2."
 
+[[command]]
+id = "font.customParameters.move"
+label = "Move Custom Parameter"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', target?: id|name|index, row: integer, toIndex: integer}"
+area = "font-info"
+milestone = "M7"
+summary = "Moves one custom parameter row to another place in its list, as one undo step. Filter and PreFilter strings run in row order, and of several rows of a parameter that takes one value the first enabled one counts."
+ref = "Font Info › Font › Custom Parameters"
+status = "inferred"
+notes = "P12.files.11. `row` and `toIndex` count every row of the list from 0, as `row` in font.customParameters.list; `toIndex` is the row's place after the move. A place past the end is refused and changes nothing."
+guesses = [
+  "The reference app lets the rows of the custom-parameter list be reordered; dragging a Filter row above another one in its Exports tab settles whether it does.",
+]
+observe = [
+  "In font A (m7-one), add two Filter rows to an export and drag the second above the first: note whether the rows change places and whether the exported outlines follow the new order.",
+]
+
+[[command]]
+id = "font.customParameters.effective"
+label = "Show Effective Custom Parameters"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{scope: 'font'|'master'|'instance', target?: id|name|index}"
+area = "font-info"
+milestone = "M7"
+summary = "Returns what the custom parameters do in one export: a static instance, a variable font setting, a master, or (scope font) the variable font of the whole designspace. Each parameter has its value, the level it comes from, the rows it replaces, whether the value was interpolated between the masters, and its effect: it applies, is switched off, is repeated, is unknown, has no effect in this kind of export (with the reason), or is not supported."
+ref = "GlyphCraft addition"
+status = "inferred"
+notes = "P12.files.11. The levels are merged by the export's own code (`crates/compile/src/information.rs`, on a copy without glyphs whose rows are marked), so the answer follows fontInfo.customParameters.precedence and fontInfo.customParameters.masterInterpolation without rules of its own. Which kind of export reads each parameter of the catalogue, and from which levels, is `crates/fontinfo/src/reach.rs`; a test there holds every name of the catalogue to one entry. file.exportCheck lists the parameters without effect and the unsupported ones as warnings."
+guesses = [
+  "file.exportCheck does not warn about a parameter only the editor or saving reads, nor about one of the font or a master that the other kind of export reads.",
+]
+
 [[behavior]]
 id = "fontInfo.customParameters.precedence"
 area = "font-info"
@@ -1093,7 +1130,7 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test)."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test). font.customParameters.effective shows which level's value one export takes and what it replaces."
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"
@@ -1102,6 +1139,7 @@ milestone = "M9"
 summary = "A custom parameter present on every master is interpolated for instances that lie between masters; one missing from any master is not."
 ref = "Font Info › Masters › Custom Parameters"
 status = "handbook"
+notes = "Built in the instance font (`crates/interp/src/instance.rs`). font.customParameters.effective gives an instance's interpolated values."
 
 # ───────────────────────────── Masters tab ─────────────────────────────
 guesses = [

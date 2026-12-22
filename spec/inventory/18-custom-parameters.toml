@@ -888,7 +888,7 @@ effect = "export-filter"
 summary = "Applies a filter or app function to the instance's outlines at export, after decomposition; the value is the filter name followed by semicolon-separated arguments. Built-ins: AddExtremes, Autohinting, HatchOutlineFilter, OffsetCurve, RemoveOverlap, Roughenizer, RoundCorner, RoundedFont, Transformations (argument syntax in docs/spec/18-custom-parameters.md); `include:` or `exclude:` plus glyph names limits the glyphs."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it on masters and instances, not on the font, and loads only filters that exist in ufo2ft under that name (Transformations works; RemoveOverlap, AddExtremes, RoundCorner and OffsetCurve are skipped with an error); include: and exclude: work; fontc ignores it. GlyphCraft (M7.10) runs the handbook's filter names through the M3.12 filter registry; the strings of the font, the master and the instance all run, in that order, at most 64 with PreFilter. A variable font runs the strings of its variable font setting on every master and special layer (variableFontSetting.wholeFontParameters)."
+notes = "fontmake 3.12.1 (glyphsLib 6.15.0, ufo2ft 3.9.1) honours it on masters and instances, not on the font, and loads only filters that exist in ufo2ft under that name (Transformations works; RemoveOverlap, AddExtremes, RoundCorner and OffsetCurve are skipped with an error); include: and exclude: work; fontc ignores it. GlyphCraft (M7.10) runs the handbook's filter names through the M3.12 filter registry; the strings of the font, the master and the instance all run, in that order, at most 64 with PreFilter. A variable font runs the strings of its variable font setting on every master and special layer (variableFontSetting.wholeFontParameters). The strings of one level run in row order, which font.customParameters.move changes."
 guesses = [
   "Locked glyphs and locked paths are filtered at export like any other, since a lock guards editing; a Filter on a locked glyph in the reference app settles it.",
   "Before decomposing, each composite takes the anchors its components pass on, so mark attachment is kept; reading the mark feature of a filtered export from the reference app settles it.",
@@ -2939,7 +2939,7 @@ milestone = "M7"
 summary = "A custom parameter whose name the catalogue does not know (an older spelling such as Master Name, UFO Filename or Disable Last Change, or a plug-in's own) is kept with its value, listed in Font Info with an unknown-parameter mark, written back unchanged, and ignored by export."
 ref = "Appendix › Custom Parameters"
 status = "inferred"
-notes = "The corpus holds such parameters (Axes in 44 sources, Master Name, UFO Filename, Alignment Zones, localizedFamilyName, Disable Last Change). M7 plan § 4: M7.2. An unknown name gets no value-list or syntax check, only the size limits (M7.21)."
+notes = "The corpus holds such parameters (Axes in 44 sources, Master Name, UFO Filename, Alignment Zones, localizedFamilyName, Disable Last Change). M7 plan § 4: M7.2. An unknown name gets no value-list or syntax check, only the size limits (M7.21). font.customParameters.effective lists it with the effect `unknown`."
 guesses = [
   "Unknown parameters are shown and kept, not hidden or dropped; opening a file with an unknown parameter in the reference app settles it.",
 ]
