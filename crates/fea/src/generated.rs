@@ -160,6 +160,9 @@ pub struct GeneratedLookup {
     /// The glyphs of the lookup's mark filtering set, sorted, when it has one.
     pub filter_set: Option<Vec<GlyphId16>>,
     pub rules: GeneratedRules,
+    /// Part of the same lookup as the entry before it, which attaches another mark class to
+    /// bases or to ligatures with the same flags and set.
+    pub joined: bool,
 }
 
 /// Where a feature's lookups are registered.

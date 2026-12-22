@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace in Feature Code",
             [],
             None,
-            "{query: string (at most 1,000 bytes), matchCase?: bool, wholeWord?: bool, regex?: bool, replacement: string (at most 64 KB; with regex, $1 and ${name} take a group), all?: bool (default false), kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: number, code?: string, start?: number} replace the match that begins at byte `start` of the entry `kind` and `name` (Replace), or every match in that entry or, without `kind` and `name`, in every entry (Replace All). With `code` the entry's text is the editor's unsaved text, and the result is stored. One undo step. Replace All over every entry leaves automatic entries alone and lists them as skipped; naming an automatic entry is refused. Refused: no match at `start`, an invalid pattern, a result over 4 MB in one entry → {replaced: number of matches replaced, entries: [{kind, name, index, count}], skipped: [{kind, name, index}], caret?: byte offset after the replacement (Replace)}",
+            "{query: string (at most 1,000 bytes), matchCase?: bool, wholeWord?: bool, regex?: bool, replacement: string (at most 64 KB; with regex, $1, ${name} and \\1 take a group and \\\\ is one backslash), all?: bool (default false), kind?: \"prefix\"|\"class\"|\"feature\", name?: string, index?: number, code?: string, start?: number} replace the match that begins at byte `start` of the entry `kind` and `name` (Replace), or every match in that entry or, without `kind` and `name`, in every entry (Replace All). With `code` the entry's text is the editor's unsaved text, and the result is stored. One undo step. Replace All over every entry leaves automatic entries alone and lists them as skipped; naming an automatic entry is refused. Refused: no match at `start`, an invalid pattern, a result over 4 MB in one entry → {replaced: number of matches replaced, entries: [{kind, name, index, count}], skipped: [{kind, name, index}], caret?: byte offset after the replacement (Replace)}",
             has_doc,
             replace
         ),
@@ -65,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
 pub(crate) struct Search {
     regex: Regex,
     whole_word: bool,
-    /// The replacement expands `$1` and `${name}`.
+    /// The replacement expands `$1`, `${name}` and `\1`.
     expands: bool,
 }
 
@@ -87,7 +87,7 @@ impl Search {
         let match_case = p.bool_or("matchCase", false)?;
         let whole_word = p.bool_or("wholeWord", false)?;
         let regex = p.bool_or("regex", false)?;
-        let pattern = if regex { query.to_string() } else { regex::escape(query) };
+        let pattern = if regex { glyphcraft_glyphquery::ascii_classes(query).into_owned() } else { regex::escape(query) };
         let compiled = RegexBuilder::new(&pattern)
             .case_insensitive(!match_case)
             .size_limit(MAX_PATTERN_SIZE)
@@ -131,8 +131,19 @@ impl Search {
     /// [`MAX_ENTRY_BYTES`] is refused as soon as it grows past it.
     fn replace(&self, p: &Params, text: &str, replacement: &str, only_at: Option<usize>) -> Result<(String, usize, usize)> {
         let too_big = || p.bad(format!("the replaced code would have more than the {MAX_ENTRY_BYTES} bytes one entry may hold"));
-        let parts = if self.expands { replacement_parts(replacement) } else { vec![replacement] };
+        let parts = if self.expands { replacement_parts(replacement).len() } else { 1 };
         let mut written = 0usize;
+        // How many places of the replacement may each take as much text as a match.
+        let mut references = 0;
+        if self.expands {
+            let groups = self.regex.captures_len();
+            if let Some(missing) = numbered(replacement).find(|n| *n >= groups) {
+                return Err(
+                    p.bad(format!("`replacement` refers to group \\{missing}, which the pattern does not have (write `\\\\` for a backslash)"))
+                );
+            }
+            references = replacement.matches('$').count().saturating_add(numbered(replacement).count());
+        }
         let mut out = String::with_capacity(text.len());
         let mut last = 0;
         let mut count = 0;
@@ -143,24 +154,25 @@ impl Search {
                 continue;
             }
             out.push_str(text.get(last..m.start()).unwrap_or_default());
-            written = written.saturating_add(parts.len());
+            written = written.saturating_add(parts);
             if written > MAX_REPLACED_PARTS {
                 return Err(p.bad("the replacement takes too many groups for this many matches"));
             }
-            // A group can hold the whole text, so the size is checked after each one.
-            for part in &parts {
-                if self.expands {
-                    caps.expand(part, &mut out);
-                } else {
-                    out.push_str(part);
-                }
-                if out.len() > MAX_ENTRY_BYTES {
-                    return Err(too_big());
-                }
+            // A group can hold the whole match, so the size is bounded before the text is written.
+            if m.len().saturating_mul(references).saturating_add(out.len()) > MAX_ENTRY_BYTES {
+                return Err(too_big());
+            }
+            if self.expands {
+                expand(&caps, replacement, &mut out);
+            } else {
+                out.push_str(replacement);
             }
             caret = out.len();
             last = m.end();
             count += 1;
+            if out.len() > MAX_ENTRY_BYTES {
+                return Err(too_big());
+            }
             if only_at.is_some() {
                 break;
             }
@@ -170,6 +182,44 @@ impl Search {
             return Err(too_big());
         }
         Ok((out, count, caret))
+    }
+}
+
+/// The parts of a replacement between its backslashes: `\N` (one digit) is group N, `\\` one
+/// backslash, and a backslash before anything else stays, as glyph names are written with one.
+fn parts(replacement: &str) -> impl Iterator<Item = (&str, Option<usize>)> {
+    let mut rest = Some(replacement);
+    std::iter::from_fn(move || {
+        let text = rest?;
+        let Some((before, after)) = text.split_once('\\') else {
+            rest = None;
+            return Some((text, None));
+        };
+        let next = after.chars().next();
+        if let Some(digit) = next.and_then(|c| c.to_digit(10)) {
+            rest = after.get(1..);
+            return Some((before, usize::try_from(digit).ok()));
+        }
+        // The backslash that stays is the last byte of this part.
+        let kept = text.get(..before.len().saturating_add(1)).unwrap_or(before);
+        rest = if next == Some('\\') { after.get(1..) } else { Some(after) };
+        Some((kept, None))
+    })
+}
+
+/// The group numbers a replacement names as `\N`.
+fn numbered(replacement: &str) -> impl Iterator<Item = usize> {
+    parts(replacement).filter_map(|(_, group)| group)
+}
+
+/// Writes `replacement` for the match `caps`: [`parts`], with `$1` and `${name}` in the text.
+fn expand(caps: &regex::Captures<'_>, replacement: &str, out: &mut String) {
+    for (text, group) in parts(replacement) {
+        // A kept backslash ends its part, so `$` references never span two parts.
+        caps.expand(text, out);
+        if let Some(n) = group {
+            out.push_str(caps.get(n).map_or("", |m| m.as_str()));
+        }
     }
 }
 

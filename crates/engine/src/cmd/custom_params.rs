@@ -78,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 // ---------- scope and targets ----------
 
-fn scope(p: &Args) -> Result<Scope> {
+pub(super) fn scope(p: &Args) -> Result<Scope> {
     let name = p.str("scope")?;
     Scope::from_name(name).ok_or_else(|| p.bad(format!("`scope` is font, master or instance, not `{name}`")))
 }
@@ -93,7 +93,7 @@ fn count(font: &Font, scope: Scope) -> usize {
 
 /// The indexes `key` names at `scope` (`[0]` for the font). Without `key`, the only master or
 /// instance; a font with several needs one named.
-fn targets(p: &Args, font: &Font, scope: Scope, key: &str) -> Result<Vec<usize>> {
+pub(super) fn targets(p: &Args, font: &Font, scope: Scope, key: &str) -> Result<Vec<usize>> {
     if scope == Scope::Font {
         return Ok(vec![0]);
     }
@@ -117,7 +117,7 @@ fn targets(p: &Args, font: &Font, scope: Scope, key: &str) -> Result<Vec<usize>>
 }
 
 /// `{index, id, name}` of a master or instance, for results.
-fn describe_target(font: &Font, scope: Scope, i: usize) -> Value {
+pub(super) fn describe_target(font: &Font, scope: Scope, i: usize) -> Value {
     match scope {
         Scope::Font => json!({"index": 0, "id": null, "name": font.family_name}),
         Scope::Master => font.masters.get(i).map_or(Value::Null, |m| json!({"index": i, "id": m.id, "name": m.name})),
@@ -135,7 +135,7 @@ fn view(font: &Font, scope: Scope, i: usize) -> Option<(&Params, &Properties)> {
 }
 
 /// The parameters and properties of one target, to change.
-fn slot<'f>(p: &Args, font: &'f mut Font, scope: Scope, i: usize) -> Result<(&'f mut Params, &'f mut Properties)> {
+pub(super) fn slot<'f>(p: &Args, font: &'f mut Font, scope: Scope, i: usize) -> Result<(&'f mut Params, &'f mut Properties)> {
     let missing = || p.bad(format!("there is no {} #{i}", scope.name()));
     match scope {
         Scope::Font => {
@@ -153,7 +153,7 @@ fn slot<'f>(p: &Args, font: &'f mut Font, scope: Scope, i: usize) -> Result<(&'f
     }
 }
 
-fn where_(scope: Scope, font: &Font, i: usize) -> String {
+pub(super) fn where_(scope: Scope, font: &Font, i: usize) -> String {
     match scope {
         Scope::Font => "the font".into(),
         Scope::Master => font.masters.get(i).map_or_else(|| format!("master #{i}"), |m| format!("master `{}`", m.name)),

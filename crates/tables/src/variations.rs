@@ -17,8 +17,14 @@
 //! - Building takes each axis's user-to-design map, normalises its inputs by the `fvar` range
 //!   and its outputs by that range mapped to design space, and writes no `avar` at all when
 //!   every map is the identity and there is no cross-axis mapping.
+//!
+//! Going back through `avar` (`reverse`), and what a mapping can reach and looks like (`analyze`,
+//! `plot`), follow fontTools 4.69.1.
 
+mod analyze;
 mod designspace;
+mod plot;
+mod reverse;
 #[cfg(test)]
 mod tests;
 mod unbuild;
@@ -37,7 +43,13 @@ use crate::limits::MAX_AXES;
 use crate::sfnt::{SfntFont, Tag, tag_str};
 use crate::{Result, TablesError};
 
+pub use analyze::{
+    AvarAnalysis, AxisReport, Boundary, Contour, ContourQuery, MAX_SAMPLES, Reach, Reachability, RegionReport, analyze_avar, avar_contour,
+    check_reachable,
+};
 pub use designspace::avar_options_from_designspace;
+pub use plot::{AvarPlotOptions, MAX_LEVELS, avar_plot};
+pub use reverse::{DEFAULT_REVERSE_TOLERANCE, ReverseOptions, Reversed, reverse_coordinates, roundtrip_coordinates};
 pub use unbuild::avar_designspace;
 
 /// Most points in one axis map.

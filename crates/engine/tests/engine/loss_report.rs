@@ -47,6 +47,10 @@ fn the_report_names_what_a_ufo_keeps_to_itself_and_only_once() {
     let again = run(&mut s, "file.lossReport", json!({}));
     assert_eq!((again["format"].as_str(), &again["fresh"]), (Some("ufo"), &json!([])), "{again}");
     assert!(corner(&again["privateData"]).is_some());
+    // A corner component the saved file does not have yet is new, though the file holds others.
+    run(&mut s, "cornerComponent.add", json!({"glyph": "I", "points": [[0, 2]], "corner": "_corner.one"}));
+    let more = run(&mut s, "file.lossReport", json!({}));
+    assert_eq!(corner(&more["fresh"]).unwrap()["entries"], 2, "{more}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

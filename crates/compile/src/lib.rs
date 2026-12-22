@@ -54,6 +54,7 @@ pub mod exported;
 pub mod extras;
 pub mod gasp;
 pub mod info;
+pub mod information;
 mod kern;
 mod kern_ext;
 pub mod kern_table;
@@ -66,6 +67,7 @@ pub mod math;
 pub mod names;
 pub mod order;
 pub mod outline;
+pub mod parallel;
 pub mod plan;
 pub mod points;
 pub mod preflight;
@@ -158,7 +160,7 @@ pub enum CompileError {
     Features(Vec<glyphcraft_features::EntryDiagnostic>),
     /// The designspace, the glyph sources or the compatibility check refused the font.
     #[error(transparent)]
-    Interp(#[from] glyphcraft_interp::InterpError),
+    Interp(glyphcraft_interp::InterpError),
     #[error(transparent)]
     Color(#[from] glyphcraft_color::ColorError),
     /// The colour export of this target is refused (an instance between masters with colour
@@ -175,6 +177,15 @@ pub enum CompileError {
     /// The CID-keyed data or a CMap file cannot be used ([`cid`]); the text says why.
     #[error("{0}")]
     Cid(String),
+}
+
+impl From<glyphcraft_interp::InterpError> for CompileError {
+    fn from(e: glyphcraft_interp::InterpError) -> Self {
+        match e {
+            glyphcraft_interp::InterpError::Cancelled => CompileError::Cancelled,
+            e => CompileError::Interp(e),
+        }
+    }
 }
 
 /// Options of [`compile`].
@@ -277,6 +288,10 @@ pub struct Options {
     /// its name and a feature that uses it (`compile.debugLookups`), as fontc's
     /// `--emit-lookup-debug-info` and feaLib's `-d` do. Not with the features skipped.
     pub debug_lookups: bool,
+    /// Most threads the per-glyph stages run on ([`parallel`]); 1 does everything on the calling
+    /// thread. 0 leaves the limit to [`parallel::with`] and [`parallel::set_default`]: every core
+    /// when neither gave one. The font is the same whatever the number.
+    pub threads: usize,
 }
 
 impl Options {
@@ -421,6 +436,7 @@ impl Default for Options {
             post_format: None,
             web_container: false,
             debug_lookups: false,
+            threads: 0,
         }
     }
 }
@@ -441,6 +457,10 @@ pub struct Compiled {
 
 /// Compiles `font` at `target` (a master, or a static instance anywhere) to a static font.
 pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
+    parallel::with(options.threads, || compile_target(font, target, flavour, options))
+}
+
+fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
     font.check()?;
     color::check_instance(font, target)?;
     let mut notes = Vec::new();
@@ -642,7 +662,7 @@ pub(crate) type VarStage<'a> = &'a mut dyn FnMut(
 ) -> Result<(Vec<outline::Prepared>, Extra), CompileError>;
 
 fn compile_stages(font: Option<&Font>, resolved: Resolved, flavour: Flavour, options: &Options) -> Result<Compiled, CompileError> {
-    let mut compiled = compile_stages_with(font, resolved, flavour, options, None, None)?;
+    let mut compiled = parallel::with(options.threads, || compile_stages_with(font, resolved, flavour, options, None, None))?;
     if let Some(finish) = &options.project {
         makeotf::finish(&mut compiled, finish)?;
     }

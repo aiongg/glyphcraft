@@ -666,7 +666,7 @@ fn shape_locked(shape: &Shape) -> bool {
 
 /// Unlocks every glyph, and the locked paths, components and anchors of the master layers of
 /// `master`.
-fn unlock(font: &mut Font, master: &str) {
+pub(crate) fn unlock(font: &mut Font, master: &str) {
     let locked: Vec<usize> = font
         .glyphs
         .iter()

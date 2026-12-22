@@ -853,6 +853,8 @@ pub fn batch<T: Send>(inputs: &[String], jobs: usize, work: impl Fn(&str) -> Res
         *last = inputs.to_vec();
     }
     let jobs = jobs.clamp(1, MAX_JOBS).min(inputs.len().max(1));
+    // Inputs worked on at once each compile on their own thread only.
+    let per_input = if jobs > 1 { 1 } else { 0 };
     let next = std::sync::atomic::AtomicUsize::new(0);
     let slots: Vec<std::sync::Mutex<Option<Result<T, Failure>>>> = inputs.iter().map(|_| std::sync::Mutex::new(None)).collect();
     std::thread::scope(|scope| {
@@ -861,7 +863,7 @@ pub fn batch<T: Send>(inputs: &[String], jobs: usize, work: impl Fn(&str) -> Res
                 loop {
                     let i = next.fetch_add(1, Ordering::Relaxed);
                     let (Some(input), Some(slot)) = (inputs.get(i), slots.get(i)) else { break };
-                    let result = with_input(input, || work(input));
+                    let result = with_input(input, || glyphcraft_engine::parallel::with(per_input, || work(input)));
                     if let Ok(mut s) = slot.lock() {
                         *s = Some(result);
                     }

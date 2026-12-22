@@ -23,6 +23,9 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 
+/// Most numbers `fd` may list: a CFF2 font numbers its font dictionaries in 16 bits.
+const MAX_FD_ITEMS: usize = 65_536;
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         query "font.reportMetrics",
@@ -67,6 +70,9 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let fd = match p.opt_array("fd")? {
         None => Vec::new(),
+        Some(items) if items.len() > MAX_FD_ITEMS => {
+            return Err(p.bad(format!("`fd` holds {} numbers; at most {MAX_FD_ITEMS} are allowed", items.len())));
+        }
         Some(items) => items
             .iter()
             .map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(|| p.bad("`fd` must be a list of font dictionary numbers")))

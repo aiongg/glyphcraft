@@ -509,3 +509,30 @@ fn a_pdf_is_placed_at_the_size_of_its_page_in_points() {
     assert_eq!((r["placed"][0]["format"].as_str(), r["placed"][0]["pixelWidth"].as_u64()), (Some("pdf"), None));
     assert!(info(&mut s, "D")["problem"].is_string());
 }
+
+#[test]
+fn an_image_copied_into_another_document_names_the_same_file() {
+    let dir = folder("copied");
+    let file = write(&dir, "doc/images/A.png", &png(10, 10, None));
+    let mut s = Session::with_document();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("doc/Font.glyphcraft")}));
+    run(&mut s, "glyph.addImage", json!({"files": [file]}));
+    run(&mut s, "font.instance.add", json!({}));
+    let found = |i: &Value| (i["path"].as_str().map(str::to_string), i["resolved"].as_bool());
+
+    // A generated document never saved holds the absolute path, one saved elsewhere a path from there.
+    run(&mut s, "file.generateInstances", json!({}));
+    assert_eq!(found(&info(&mut s, "A")), (Some(file), Some(true)));
+    run(&mut s, "document.activate", json!({"index": 0}));
+    run(&mut s, "file.generateInstances", json!({"destination": dir.join("out")}));
+    let moved = (Some("../doc/images/A.png".to_string()), Some(true));
+    assert_eq!(found(&info(&mut s, "A")), moved);
+
+    // So does a master copied from an open document.
+    run(&mut s, "file.new", json!({}));
+    std::fs::create_dir_all(dir.join("other")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("other/Font.glyphcraft")}));
+    let made = run(&mut s, "font.master.addFromOtherFont", json!({"sources": [{"font": 0, "master": 0}]}));
+    let copied = run(&mut s, "image.getInfo", json!({"glyph": "A", "layer": made["masters"][0]["id"]}))["image"].clone();
+    assert_eq!(found(&copied), moved);
+}

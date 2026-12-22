@@ -89,6 +89,28 @@ fn a_value_on_masters_with_mixed_values_sets_all_of_them_and_undoes_as_one() {
 }
 
 #[test]
+fn one_entry_or_language_leaves_the_rest_of_each_masters_own_value() {
+    let mut s = session();
+    let text = |dflt: &str, deu: &str| json!([{"language": "dflt", "value": dflt}, {"language": "DEU", "value": deu}]);
+    for (m, size, name) in [(0, 1, "Eins"), (1, 2, "Zwei")] {
+        run(&mut s, "font.customParameters.add", json!({"scope": "master", "targets": [m], "name": "House Sizes", "value": {"a": size, "b": size}}));
+        run(&mut s, "font.customParameters.add", json!({"scope": "master", "targets": [m], "name": "House Names", "value": text("Name", name)}));
+    }
+    let edit = |key: &str, edit: Value| json!({"scope": "master", "targets": [0, 1, 2], "row": {"kind": "param", "key": key}, "edit": edit});
+    run(&mut s, "font.info.editRow", edit("House Sizes", json!({"kind": "value", "entry": "a", "value": "9"})));
+    assert_eq!(param_on(&mut s, 0, "House Sizes"), json!({"a": 9, "b": 1}));
+    assert_eq!(param_on(&mut s, 1, "House Sizes"), json!({"a": 9, "b": 2}));
+    assert_eq!(param_on(&mut s, 2, "House Sizes"), json!({"a": 9, "b": 1}), "a master without the row gets the first holder's value");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(param_on(&mut s, 1, "House Sizes"), json!({"a": 2, "b": 2}), "one undo step");
+    assert!(param_on(&mut s, 2, "House Sizes").is_null());
+
+    run(&mut s, "font.info.editRow", edit("House Names", json!({"kind": "value", "language": "dflt", "value": "New"})));
+    assert_eq!(param_on(&mut s, 0, "House Names"), text("New", "Eins"));
+    assert_eq!(param_on(&mut s, 1, "House Names"), text("New", "Zwei"));
+}
+
+#[test]
 fn language_edits_need_a_field_and_a_dry_run_changes_nothing() {
     let mut s = session();
     let localized =

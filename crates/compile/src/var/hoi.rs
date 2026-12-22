@@ -19,6 +19,7 @@
 //! warning.
 
 use std::collections::{BTreeSet, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, Location};
@@ -84,13 +85,44 @@ impl Samples {
         mut work: usize,
     ) -> Result<Samples, CompileError> {
         let mut out = Samples::default();
-        for g in font.glyphs.iter() {
+        let curved: Vec<(&Glyph, &GlyphSources)> = font
+            .glyphs
+            .iter()
+            .filter(|g| g.layers.iter().any(glyphcraft_interp::hoi::has_curves))
+            .filter_map(|g| sources.get(&g.name).map(|gs| (&**g, gs)))
+            .collect();
+        // The work is one budget over the glyphs, so what it refuses is decided in glyph order.
+        // Each glyph is planned ahead with the whole budget, while the glyphs planned ahead have
+        // not used it up together.
+        let budget = work;
+        let spent = AtomicUsize::new(0);
+        let planned = crate::parallel::per_glyph(
+            &curved,
+            |(g, _)| g.name.as_str(),
+            || (),
+            |(), &(g, gs), _| {
+                if spent.load(Ordering::Relaxed) >= budget {
+                    return Ok(None);
+                }
+                let mut left = budget;
+                let result = plan_glyph(font, designspace, g, gs, &mut left);
+                let cost = budget.saturating_sub(left);
+                spent.fetch_add(cost, Ordering::Relaxed);
+                Ok(Some((cost, result)))
+            },
+            notes,
+        )?;
+        for (&(g, gs), planned) in curved.iter().zip(planned) {
             crate::check_stop()?;
-            if !g.layers.iter().any(glyphcraft_interp::hoi::has_curves) {
-                continue;
-            }
-            let Some(gs) = sources.get(&g.name) else { continue };
-            let added = match plan_glyph(font, designspace, g, gs, &mut work) {
+            let planned = match planned {
+                // It fits what is left, so planning it in turn would have done the same.
+                Some((cost, result)) if cost <= work && !matches!(result, Err(Refused::Work)) => {
+                    work -= cost;
+                    result
+                }
+                _ => plan_glyph(font, designspace, g, gs, &mut work),
+            };
+            let added = match planned {
                 Ok(added) => added,
                 Err(Refused::Work) => {
                     notes.push(format!(

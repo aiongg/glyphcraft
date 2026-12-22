@@ -53,7 +53,16 @@ fn master(name: &str, font: SfntFont, at: f64) -> Master {
 }
 
 fn wght() -> VarAxes {
-    let axis = VarAxis { tag: OtTag::new(b"wght"), name: "Weight".into(), min: 400.0, default: 400.0, max: 800.0, hidden: false, avar: Vec::new() };
+    let axis = VarAxis {
+        tag: OtTag::new(b"wght"),
+        name: "Weight".into(),
+        translations: Vec::new(),
+        min: 400.0,
+        default: 400.0,
+        max: 800.0,
+        hidden: false,
+        avar: Vec::new(),
+    };
     VarAxes { axes: vec![axis] }
 }
 

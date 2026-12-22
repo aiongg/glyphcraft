@@ -706,54 +706,94 @@ impl<'a> Writer<'a> {
 
     /// The statements of one attachment, its marks in `class`.
     fn attach(&mut self, a: &Attach, class: &str) -> Result<String, FeatureError> {
-        Ok(match a {
-            Attach::Base(g, p) => {
-                let glyph = self.glyph(*g)?;
-                format!("pos base {glyph} {} mark {class};", self.anchor(*g, p))
-            }
-            Attach::Mark(g, p) => {
-                let glyph = self.glyph(*g)?;
-                format!("pos mark {glyph} {} mark {class};", self.anchor(*g, p))
-            }
-            Attach::Ligature(g, slots) => {
-                let glyph = self.glyph(*g)?;
-                let mut parts = Vec::with_capacity(slots.len());
-                for slot in slots {
-                    parts.push(match slot {
-                        Some(p) => format!("{} mark {class}", self.anchor(*g, p)),
-                        None => "<anchor NULL>".to_string(),
-                    });
+        self.attach_all(&[(class, a)])
+    }
+
+    /// The one statement that attaches the marks of several classes to one glyph: each part a
+    /// class and what the glyph offers it, all of one kind.
+    fn attach_all(&mut self, parts: &[(&str, &Attach)]) -> Result<String, FeatureError> {
+        let Some((_, first)) = parts.first() else { return Ok(String::new()) };
+        let glyph = self.glyph(first.glyph())?;
+        Ok(match first {
+            Attach::Base(..) | Attach::Mark(..) => {
+                let kind = if matches!(first, Attach::Mark(..)) { "mark" } else { "base" };
+                let mut statement = format!("pos {kind} {glyph}");
+                for (class, a) in parts {
+                    if let Attach::Base(g, p) | Attach::Mark(g, p) = a {
+                        statement.push_str(&format!(" {} mark {class}", self.anchor(*g, p)));
+                    }
                 }
-                format!("pos ligature {glyph} {};", parts.join(" ligComponent "))
+                statement.push(';');
+                statement
+            }
+            Attach::Ligature(_, slots) => {
+                let mut components = Vec::with_capacity(slots.len());
+                for i in 0..slots.len() {
+                    let mut here = Vec::new();
+                    for (class, a) in parts {
+                        if let Attach::Ligature(_, of) = a
+                            && let Some(Some(p)) = of.get(i)
+                        {
+                            here.push(format!("{} mark {class}", self.anchor(first.glyph(), p)));
+                        }
+                    }
+                    components.push(if here.is_empty() { "<anchor NULL>".to_string() } else { here.join(" ") });
+                }
+                format!("pos ligature {glyph} {};", components.join(" ligComponent "))
             }
         })
     }
 
-    /// One of the writer's plain lookups as code; returns its name. `None` for a cursive lookup.
-    fn plain(&mut self, tag: &str, l: &MarkLookup) -> Result<Option<String>, FeatureError> {
-        let base = |p: &Point16| -> Placed { (*p, AnchorKind::Base(l.class.clone())) };
-        let component =
-            |(i, p): (usize, &Option<Point16>)| -> Option<Placed> { p.map(|p| (p, AnchorKind::Ligature { group: l.class.clone(), index: i + 1 })) };
-        let (kind, attachments, marks): (&str, Vec<Attach>, &[(GlyphId16, Point16)]) = match &l.rules {
-            MarkRules::MarkToBase { marks, bases } => ("mark2base", bases.iter().map(|(g, p)| Attach::Base(*g, base(p))).collect(), marks.as_slice()),
-            MarkRules::MarkToMark { marks, bases } => ("mark2mark", bases.iter().map(|(g, p)| Attach::Mark(*g, base(p))).collect(), marks.as_slice()),
-            MarkRules::MarkToLigature { marks, ligatures } => {
-                let attach = |(g, slots): &(GlyphId16, Vec<Option<Point16>>)| Attach::Ligature(*g, slots.iter().enumerate().map(component).collect());
-                ("mark2liga", ligatures.iter().map(attach).collect(), marks.as_slice())
+    /// One of the writer's plain lookups, its entry and those joined to it, as code; returns its
+    /// name. `None` for a cursive lookup.
+    fn plain(&mut self, tag: &str, run: &[&MarkLookup]) -> Result<Option<String>, FeatureError> {
+        let Some(first) = run.first() else { return Ok(None) };
+        // Each entry's mark class and attachments, by glyph in the order glyphs appear.
+        let mut glyphs: Vec<GlyphId16> = Vec::new();
+        let mut offered: HashMap<GlyphId16, Vec<(String, Attach)>> = HashMap::new();
+        let mut kind = "";
+        for l in run {
+            let base = |p: &Point16| -> Placed { (*p, AnchorKind::Base(l.class.clone())) };
+            let component = |(i, p): (usize, &Option<Point16>)| -> Option<Placed> {
+                p.map(|p| (p, AnchorKind::Ligature { group: l.class.clone(), index: i + 1 }))
+            };
+            let (of, attachments, marks): (&str, Vec<Attach>, &[(GlyphId16, Point16)]) = match &l.rules {
+                MarkRules::MarkToBase { marks, bases } => {
+                    ("mark2base", bases.iter().map(|(g, p)| Attach::Base(*g, base(p))).collect(), marks.as_slice())
+                }
+                MarkRules::MarkToMark { marks, bases } => {
+                    ("mark2mark", bases.iter().map(|(g, p)| Attach::Mark(*g, base(p))).collect(), marks.as_slice())
+                }
+                MarkRules::MarkToLigature { marks, ligatures } => {
+                    let attach =
+                        |(g, slots): &(GlyphId16, Vec<Option<Point16>>)| Attach::Ligature(*g, slots.iter().enumerate().map(component).collect());
+                    ("mark2liga", ligatures.iter().map(attach).collect(), marks.as_slice())
+                }
+                MarkRules::Cursive { .. } => return Ok(None),
+            };
+            kind = of;
+            let class = self.mark_class(&l.class, marks)?;
+            for a in attachments {
+                let g = a.glyph();
+                let parts = offered.entry(g).or_default();
+                if parts.is_empty() {
+                    glyphs.push(g);
+                }
+                parts.push((class.clone(), a));
             }
-            MarkRules::Cursive { .. } => return Ok(None),
-        };
-        let class = self.mark_class(&l.class, marks)?;
-        let name = self.unique(&format!("gen_{tag}_{kind}_{}", l.class));
-        let mut statements = Vec::with_capacity(attachments.len().saturating_add(1));
-        if let Some(set) = &l.filter_set {
+        }
+        let name = self.unique(&format!("gen_{tag}_{kind}_{}", first.class));
+        let mut statements = Vec::with_capacity(glyphs.len().saturating_add(1));
+        if let Some(set) = &first.filter_set {
             let set_name = format!("@{}", self.unique(&format!("gen_MFS_{name}")));
             let members = self.glyph_list(set.iter().copied())?;
             self.def(&format!("{set_name} = {members};"))?;
             statements.push(format!("lookupflag UseMarkFilteringSet {set_name};"));
         }
-        for a in &attachments {
-            statements.push(self.attach(a, &class)?);
+        for g in glyphs {
+            let Some(parts) = offered.get(&g) else { continue };
+            let parts: Vec<(&str, &Attach)> = parts.iter().map(|(class, a)| (class.as_str(), a)).collect();
+            statements.push(self.attach_all(&parts)?);
         }
         self.lookup(&name, &statements)?;
         Ok(Some(name))
@@ -867,9 +907,12 @@ pub fn contextual_marks(req: &ContextualRequest) -> Result<Option<ContextualMark
     Ok(write(req, false)?.map(|(found, _)| found))
 }
 
+/// The code, and the anchors of its placeholders.
+type Written = (ContextualMarks, Vec<(GlyphId16, AnchorKind)>);
+
 /// [`contextual_marks`]; with `placeholders`, every anchor is written as a numbered placeholder
 /// and returned in placeholder order.
-fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<(ContextualMarks, Vec<(GlyphId16, AnchorKind)>)>, FeatureError> {
+fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>, FeatureError> {
     let m = req.marks;
     let tags = m.tags;
     if req.contexts.is_empty() || !(tags.mark || tags.mkmk || tags.abvm || tags.blwm) {
@@ -1050,9 +1093,10 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<(Contextu
         let label = tag.to_string();
         let nested = |l: &&MarkLookup| (tag == ABVM || tag == BLWM) && matches!(l.rules, MarkRules::MarkToMark { .. });
         let mut used = Vec::new();
-        for l in generated.lookups.iter().filter(|l| l.feature == tag).filter(|l| !nested(l)) {
-            budget.spend(1)?;
-            used.extend(w.plain(&label, l)?);
+        let plain: Vec<&MarkLookup> = generated.lookups.iter().filter(|l| l.feature == tag).filter(|l| !nested(l)).collect();
+        for run in plain.chunk_by(|_, next| next.joined) {
+            budget.spend(run.len())?;
+            used.extend(w.plain(&label, run)?);
         }
         let mut ctx = ContextLookups::default();
         if on {
@@ -1089,7 +1133,7 @@ fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<(Contextu
         let label = tag.to_string();
         for l in generated.lookups.iter().filter(|l| l.feature == *tag && matches!(l.rules, MarkRules::MarkToMark { .. })) {
             budget.spend(1)?;
-            used.extend(w.plain(&label, l)?);
+            used.extend(w.plain(&label, &[l])?);
         }
     }
     blocks.retain(|(_, used)| !used.is_empty());

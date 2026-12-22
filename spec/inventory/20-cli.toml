@@ -2262,17 +2262,25 @@ guesses = ["--plot writes an SVG chart of the normalised maps to FILE, where fon
 
 [[cli]]
 id = "variations map"
-usage = "glyphcraft-cli variations map FONT [AXIS=VALUE...] [--from user|normalized] [--to normalized|user] [--all-axes]"
+usage = "glyphcraft-cli variations map FONT [AXIS=VALUE...] [--from user|normalized] [--to normalized|user] [--all-axes] [--reverse|--roundtrip] [--pin AXIS[=VALUE],...] [--vary TAGS] [--tolerance N] [--show-error]"
 options = [
   "AXIS=VALUE...: location to convert; axes not given are at their default",
   "--from user|normalized: the input values are user-space values (default) or already normalised to -1..1",
   "--to normalized|user: print final normalised coordinates, or user-space values (default: the space other than the input's)",
   "--all-axes: also print axes that end up at their default",
+  "--reverse: the values given are targets after avar; print inputs that map there",
+  "--roundtrip: map the values given through avar, then print inputs that map to the same place",
+  "--pin AXIS[=VALUE],...: with --reverse or --roundtrip, inputs fixed at a user value (their default without one)",
+  "--vary TAGS: with --reverse or --roundtrip, the only inputs that may move",
+  "--tolerance N: the normalised output distance within which fewer moved axes win (default 1/16384)",
+  "--show-error: print the normalised distance from the target",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = "variations.mapCoordinates"
 equivalents = [
   "varLib.avar.map: font [AXIS=value…]; -f; -i; -o",
+  "varLib.avar.reverse: font [AXIS=value…]; -f; -i; -o; --pin; --vary; --show-error",
+  "varLib.avar.roundtrip: font [AXIS=value…]; -f; -i; -o; --pin; --vary; --show-error",
 ]
 area = "cli-tools"
 milestone = "M12"
@@ -2321,16 +2329,61 @@ status = "docs"
 notes = "Built in M12.34 on the variation model ported from fontTools (crates/geom): the designspace's sources are normalised as designSpaceDocument.normalize does (design coordinates over the axis range mapped to design space, missing axes at 0), the axes ordered by name as fontTools' model sees them. The text output lists the normalised locations, then each master in the model's order with its support; --json gives the engine result. fontTools prints Python structures (pprint) instead. Unconfirmed until the corpus measure: order and supports equal to fontTools' on every corpus designspace."
 
 [[cli]]
+id = "variations reachable"
+usage = "glyphcraft-cli variations reachable FONT [AXIS=VALUE...] [--from user|normalized] [--tolerance N]"
+options = [
+  "AXIS=VALUE...: a location after avar; axes not named may end anywhere",
+  "--from user|normalized: the units of the values (default user)",
+  "--tolerance N: the normalised distance that counts as reached (default 1/16384)",
+  "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
+]
+command = "variations.reachable"
+equivalents = [
+  "varLib.avar.reachability: font [AXIS=value…]; -i; --tolerance",
+]
+area = "cli-tools"
+milestone = "M12"
+summary = "Says whether some input of a variable font maps through avar to a location: reachable with the input found, unreachable when the output bounds exclude it, undetermined otherwise."
+ref = "fontTools varLib.avar.reachability"
+status = "docs"
+
+[[cli]]
+id = "variations analyze"
+usage = "glyphcraft-cli variations analyze FONT [--contour AXIS=LEVEL --axes TAGS [--at AXIS=VALUE,...] [--samples N]]"
+options = [
+  "--contour AXIS=LEVEL: the level set of one normalised output instead of the structure",
+  "--axes TAG,TAG: the one or two input axes of the level set",
+  "--at AXIS=VALUE,...: user values of the other inputs",
+  "--samples N: samples along each axis (default 33)",
+  "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
+]
+command = "variations.analyzeAvar"
+equivalents = [
+  "varLib.avar.analyze: font; --axes; --contour; --samples; --at",
+]
+area = "cli-tools"
+milestone = "M12"
+summary = "Reports where a variable font's avar mapping bends or jumps, which regions add what, and the output bounds, or traces one level of an output."
+ref = "fontTools varLib.avar.analyze"
+status = "docs"
+
+[[cli]]
 id = "variations plot"
-usage = "glyphcraft-cli variations plot (DESIGNSPACE | FONT | --locations LOC...) [-o OUT.svg]"
+usage = "glyphcraft-cli variations plot (DESIGNSPACE | FONT | --locations LOC...) [-o OUT.svg]; with --avar: FONT --axes TAGS [--out-axis TAG] [--at AXIS=VALUE,...] [--samples N] [--levels LIST]"
 options = [
   "--locations LOC...: master locations given directly, as coordinate lists or AXIS=VALUE lists",
   "--axes TAG,TAG: which one or two axes to plot when there are more",
+  "--avar: draw the avar mapping of FONT over the --axes inputs",
+  "--out-axis TAG: with --avar, the output drawn (default: the first of --axes)",
+  "--at AXIS=VALUE,...: with --avar, user values of the other inputs",
+  "--samples N: with --avar, samples along each axis (default 33)",
+  "--levels LIST: with --avar, the normalised output levels of the curves",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = "variations.plot"
 equivalents = [
   "varLib.plot: source.designspace; location1 location2 …",
+  "varLib.avar.plot: font axes…; --output; --at; --samples; --levels; -o",
 ]
 area = "cli-tools"
 milestone = "M12"
@@ -2606,7 +2659,7 @@ label = "Describe Font"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{input: path, face?: int|name|\"all\", sections?: [\"format\"|\"names\"|\"metrics\"|\"style\"|\"tables\"|\"cmap\"|\"layout\"|\"axes\"|\"instances\"|\"masters\"|\"color\"|\"hinting\"|\"faces\"], allNames?: bool}"
+params = "{input: path, face?: int|name, sections?: [\"format\"|\"names\"|\"metrics\"|\"style\"|\"tables\"|\"cmap\"|\"layout\"|\"axes\"|\"instances\"|\"masters\"|\"color\"|\"hinting\"|\"faces\"], allNames?: bool}"
 area = "cli-tools"
 milestone = "M1"
 summary = "Read-only query returning a structured summary of a binary font, collection or source: format, names, metrics, style flags, table directory, cmap subtables, layout scripts and features, axes, instances, masters, colour and hinting data. Unreadable parts are returned as errors inside the section they belong to instead of failing the whole query."
@@ -3289,13 +3342,17 @@ label = "Map Variation Coordinates"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{font: path, location: {axis: number}, from?: \"user\"|\"normalized\", to?: \"normalized\"|\"user\", allAxes?: bool, face?: number}"
+params = "{font: path, location: {axis: number}, from?: \"user\"|\"normalized\", to?: \"normalized\"|\"user\", allAxes?: bool, reverse?: bool, roundtrip?: bool, pins?: {axis: number|null}, vary?: [tag], tolerance?: number, face?: number}"
 area = "cli-tools"
 milestone = "M12"
-summary = "Read-only query converting a location between user space and final normalised space of a variable font, applying fvar normalisation and the avar table (including avar 2 cross-axis mappings)."
+summary = "Read-only query converting a location between user space and final normalised space of a variable font, applying fvar normalisation and the avar table (including avar 2 cross-axis mappings), or, with reverse or roundtrip, searching for the inputs that map to a location."
 ref = "docs/spec/20-cli.md › variations"
 status = "docs"
-notes = "Built in M12.33 (see the `variations map` row). Result: {axes, to, location, user, normalized, mapped}; `face` picks a collection member."
+notes = "Built in M12.33 (see the `variations map` row). Result: {axes, to, location, user, normalized, mapped}, with error and complete for reverse and roundtrip; `face` picks a collection member."
+guesses = [
+  "The inverse search uses its own bounded least squares and walks each axis around jumps where fontTools calls SciPy, so among equivalent inputs it may return another one.",
+  "A search past its work limit returns the nearest inputs found with complete false.",
+]
 
 [[command]]
 id = "variations.buildHvar"
@@ -3324,6 +3381,48 @@ summary = "Read-only query returning, for a set of master locations, the normali
 ref = "docs/spec/20-cli.md › variations"
 status = "docs"
 notes = "Built in M12.34 (see the `variations model` row). A list of numbers names the axes A, B, C… as fontTools' --locations does; an {axis: number} object is read in tag order. Result: {axes, names, locations, order, sorted, supports}."
+
+[[command]]
+id = "variations.reachable"
+label = "Check Variation Location Reachability"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, location: {axis: number}, from?: \"user\"|\"normalized\", tolerance?: number, face?: number}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Read-only query saying whether some input of a variable font maps through avar to a location."
+ref = "docs/spec/20-cli.md › variations"
+status = "docs"
+notes = "See the `variations reachable` row."
+
+[[command]]
+id = "variations.analyzeAvar"
+label = "Analyze avar Mapping"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, contour?: {output: tag, level: number, axes: [tag], at?: {axis: number}, samples?: int}, face?: number}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Read-only query reporting the structure of a variable font's avar mapping, or one level set of an output."
+ref = "docs/spec/20-cli.md › variations"
+status = "docs"
+notes = "See the `variations analyze` row. Contours of a slice on which the output jumps are refused."
+
+[[command]]
+id = "variations.plotAvar"
+label = "Plot avar Mapping"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{font: path, axes: [tag], outputAxis?: tag, at?: {axis: number}, samples?: int, levels?: [number], output?: path, noClobber?: bool, face?: number}"
+area = "cli-tools"
+milestone = "M12"
+summary = "Draws one or two input axes of a variable font's avar mapping as SVG."
+ref = "docs/spec/20-cli.md › variations"
+status = "docs"
+notes = "See the `variations plot` row (--avar). Writes a file only with output, so it is journaled, not a query."
 
 [[command]]
 id = "variations.plot"

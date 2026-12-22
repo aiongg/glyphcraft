@@ -46,7 +46,8 @@
 //!    occur; cursive anchors always.
 //! 4. Groups attachments by anchor name: one mark-to-base, mark-to-ligature and mark-to-mark
 //!    lookup per name, in name order. Mark-to-mark lookups use a mark filtering set of the marks
-//!    of their name. A glyph that offers one mark two of its names is warned about.
+//!    of their name. A glyph that offers one mark two of its names is warned about. With the writer's `groupMarkClasses`, the base and ligature lookups of
+//!    names no mark has both of are one lookup.
 //! 5. Splits the lookups between `abvm`/`blwm` and `mark`/`mkmk` by the scripts of the bases:
 //!    when the font encodes a character of the Indic scripts, the Universal Shaping Engine's or
 //!    Khmer, its glyphs go to `abvm` (names other than `bottom…` and `nukta…`) and `blwm`.
@@ -149,16 +150,20 @@ pub struct MarkTags {
     /// The mark writer's `quantization` option: mark and base anchor positions are rounded to a multiple of it
     /// (1 by default, which changes nothing).
     pub quantization: u32,
+    /// The mark writer's `groupMarkClasses` option: mark classes that share no mark attach to
+    /// bases and ligatures in one lookup.
+    pub group_classes: bool,
 }
 
 impl Default for MarkTags {
     fn default() -> Self {
-        Self { mark: true, mkmk: true, abvm: true, blwm: true, curs: true, gdef: true, quantization: 1 }
+        Self { mark: true, mkmk: true, abvm: true, blwm: true, curs: true, gdef: true, quantization: 1, group_classes: false }
     }
 }
 
 impl MarkTags {
-    pub const NONE: MarkTags = MarkTags { mark: false, mkmk: false, abvm: false, blwm: false, curs: false, gdef: false, quantization: 1 };
+    pub const NONE: MarkTags =
+        MarkTags { mark: false, mkmk: false, abvm: false, blwm: false, curs: false, gdef: false, quantization: 1, group_classes: false };
 }
 
 /// The caps [`mark_features`] works under. The default is the `MAX_…` constants.
@@ -206,6 +211,9 @@ pub struct MarkFeatures {
 /// An anchor position in font units, rounded.
 pub type Point16 = (i16, i16);
 
+/// A glyph's entry and exit anchor of one suffix.
+type EntryExit = (Option<Point16>, Option<Point16>);
+
 /// The rules of one generated lookup.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MarkRules {
@@ -231,6 +239,9 @@ pub struct MarkLookup {
     /// The glyphs of the lookup's mark filtering set, sorted, when it has one.
     pub filter_set: Option<Vec<GlyphId16>>,
     pub rules: MarkRules,
+    /// Part of the same lookup as the entry before it, which has the same feature, kind, flags
+    /// and set and another mark class.
+    pub joined: bool,
 }
 
 /// The mark writer's output as plain data, independent of the table writer.
@@ -280,7 +291,7 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
     let Some(entries) = setting.as_array() else { return MarkTags::NONE };
     let mut tags = MarkTags::NONE;
     for entry in &entries.items {
-        let Some((writer, features, quantization)) = writer_entry(entry, warnings) else { continue };
+        let Some((writer, features, quantization, group_classes)) = writer_entry(entry, warnings) else { continue };
         match writer {
             WriterKind::Curs => tags.curs = true,
             WriterKind::Gdef => tags.gdef = true,
@@ -291,6 +302,7 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
                 tags.abvm = wants("abvm");
                 tags.blwm = wants("blwm");
                 tags.quantization = quantization;
+                tags.group_classes = group_classes;
             }
         }
     }
@@ -298,8 +310,8 @@ pub fn mark_tags(setting: Option<&Value>, warnings: &mut Vec<String>) -> MarkTag
 }
 
 /// One entry of the setting, when it is a valid entry of one of the three writers: the writer and
-/// the tags its `features` option keeps and its `quantization`.
-fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32)> {
+/// the tags its `features` option keeps, its `quantization` and its `groupMarkClasses`.
+fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind, Option<Vec<String>>, u32, bool)> {
     let dict = entry.as_dict()?;
     let class = dict.get("class")?.as_str()?;
     let module = match dict.get("module") {
@@ -315,6 +327,7 @@ fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind
     };
     let mut features = None;
     let mut quantization = 1;
+    let mut group_classes = false;
     let mut unapplied = Vec::new();
     if let Some(options) = dict.get("options") {
         for (key, value) in &options.as_dict()?.entries {
@@ -341,10 +354,7 @@ fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind
                     features = Some(tags);
                 }
                 ("quantization", WriterKind::Mark) => quantization = crate::writers::quantization(value)?,
-                ("groupMarkClasses", WriterKind::Mark) => match flag(value)? {
-                    false => {}
-                    true => unapplied.push("grouped mark classes".to_string()),
-                },
+                ("groupMarkClasses", WriterKind::Mark) => group_classes = flag(value)?,
                 _ => return None,
             }
         }
@@ -352,7 +362,7 @@ fn writer_entry(entry: &Value, warnings: &mut Vec<String>) -> Option<(WriterKind
     for what in unapplied {
         warnings.push(format!("the feature-writer setting asks for {what}, which is not supported: the standard settings are used"));
     }
-    Some((writer, features, quantization))
+    Some((writer, features, quantization, group_classes))
 }
 
 fn string_list(value: &Value) -> Option<Vec<String>> {
@@ -535,7 +545,7 @@ fn read_list(glyph: &str, list: &[MarkAnchor], quantization: u32, left_out: &mut
         let q = f64::from(quantization);
         let position = |v: f64| {
             // The option is the mark writer's: carets and cursive anchors are other writers'.
-            let marks = !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_) | AnchorKind::CursiveEntry | AnchorKind::CursiveExit);
+            let marks = !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_) | AnchorKind::CursiveEntry(_) | AnchorKind::CursiveExit(_));
             if quantization > 1 && marks { q * (v / q + 0.5).floor() } else { v }
         };
         let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
@@ -716,6 +726,43 @@ struct Groups<'a> {
     base: BTreeMap<String, MarkGroup<'a>>,
     lig: BTreeMap<String, MarkGroup<'a>>,
     mark: BTreeMap<String, MarkGroup<'a>>,
+    group_classes: bool,
+}
+
+/// The names of `groups` as the sets that each make one lookup, in lookup order: each name on its
+/// own in name order, or, grouped, as ufo2ft's `_groupMarkClasses` (markFeatureWriter.py, MIT)
+/// colours them: in name order, each name joins the first set none of whose names has one of its
+/// marks. Sets holding `bottom` come last, then `top`, so that they win.
+fn class_sets<'g>(groups: &'g BTreeMap<String, MarkGroup>, grouped: bool, budget: &mut Budget) -> Result<Vec<Vec<&'g String>>, FeatureError> {
+    if !grouped {
+        return Ok(groups.keys().map(|name| vec![name]).collect());
+    }
+    let mut sets: Vec<(Vec<&String>, HashSet<GlyphId16>)> = Vec::new();
+    for (name, group) in groups.iter().filter(|(_, g)| !g.bases.is_empty() && !g.marks.is_empty()) {
+        let mut found = None;
+        for (i, (_, marks)) in sets.iter().enumerate() {
+            budget.spend(group.marks.len())?;
+            if group.marks.iter().all(|(gid, _)| !marks.contains(gid)) {
+                found = Some(i);
+                break;
+            }
+        }
+        let marks = group.marks.iter().map(|(gid, _)| *gid);
+        if let Some(i) = found
+            && let Some((names, taken)) = sets.get_mut(i)
+        {
+            names.push(name);
+            taken.extend(marks);
+        } else {
+            sets.push((vec![name], marks.collect()));
+        }
+    }
+    let rank = |names: &[&String]| {
+        if names.iter().any(|n| n.as_str() == "bottom") { 2 } else { u8::from(names.iter().any(|n| n.as_str() == "top")) }
+    };
+    let mut sets: Vec<Vec<&String>> = sets.into_iter().map(|(names, _)| names).collect();
+    sets.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
+    Ok(sets)
 }
 
 /// The writer's state for one master: the participating anchors and the classes.
@@ -881,10 +928,11 @@ impl<'a> MarkWriter<'a> {
         Ok(groups)
     }
 
-    /// One lookup per name of `groups` that `names` accepts and that has marks and bases in
-    /// `include`.
+    /// One entry per name of `order` that `names` accepts and that has marks and bases of
+    /// `groups` in `include`, the entries of one set of names joined into a lookup.
     fn lookups_of(
         groups: &BTreeMap<String, MarkGroup>,
+        order: &[Vec<&String>],
         attachment: Attachment,
         feature: Tag,
         include: &GlyphSet,
@@ -892,7 +940,9 @@ impl<'a> MarkWriter<'a> {
         budget: &mut Budget,
     ) -> Result<Vec<MarkLookup>, FeatureError> {
         let mut out = Vec::new();
-        for (name, group) in groups {
+        // The set the last entry came from.
+        let mut last = None;
+        for (name, group, set) in order.iter().enumerate().flat_map(|(set, of)| of.iter().filter_map(move |n| Some((*n, groups.get(*n)?, set)))) {
             if !names(name) {
                 continue;
             }
@@ -933,7 +983,9 @@ impl<'a> MarkWriter<'a> {
                         .collect(),
                 },
             };
-            out.push(MarkLookup { feature, class: name.clone(), flags, filter_set, rules });
+            let joined = last == Some(set);
+            last = Some(set);
+            out.push(MarkLookup { feature, class: name.clone(), flags, filter_set, rules, joined });
         }
         Ok(out)
     }
@@ -948,10 +1000,14 @@ impl<'a> MarkWriter<'a> {
         names: impl Fn(&str) -> bool + Copy,
         budget: &mut Budget,
     ) -> Result<ByType, FeatureError> {
+        // ufo2ft never groups mark-to-mark: each of its lookups filters its own marks.
+        let base = class_sets(&groups.base, groups.group_classes, budget)?;
+        let lig = class_sets(&groups.lig, groups.group_classes, budget)?;
+        let mark = class_sets(&groups.mark, false, budget)?;
         Ok(ByType {
-            base: Self::lookups_of(&groups.base, Attachment::Base, feature, include, names, budget)?,
-            lig: Self::lookups_of(&groups.lig, Attachment::Ligature, feature, include, names, budget)?,
-            mark: Self::lookups_of(&groups.mark, Attachment::Mark, mark_feature, include, names, budget)?,
+            base: Self::lookups_of(&groups.base, &base, Attachment::Base, feature, include, names, budget)?,
+            lig: Self::lookups_of(&groups.lig, &lig, Attachment::Ligature, feature, include, names, budget)?,
+            mark: Self::lookups_of(&groups.mark, &mark, Attachment::Mark, mark_feature, include, names, budget)?,
         })
     }
 
@@ -966,7 +1022,7 @@ impl<'a> MarkWriter<'a> {
         budget: &mut Budget,
     ) -> Result<Vec<MarkLookup>, FeatureError> {
         // Per suffix, the entry and exit of each glyph that has one.
-        let mut pairs: BTreeMap<&str, BTreeMap<GlyphId16, (Option<Point16>, Option<Point16>)>> = BTreeMap::new();
+        let mut pairs: BTreeMap<&str, BTreeMap<GlyphId16, EntryExit>> = BTreeMap::new();
         for (gid, anchors) in &self.anchors {
             budget.spend(anchors.len())?;
             for anchor in anchors {
@@ -1008,6 +1064,7 @@ impl<'a> MarkWriter<'a> {
                         flags: LookupFlag::IGNORE_MARKS | direction,
                         filter_set: None,
                         rules: MarkRules::Cursive { glyphs },
+                        joined: false,
                     });
                 }
             }
@@ -1197,7 +1254,12 @@ pub fn generate_marks(req: &MarkRequest, warnings: &mut Vec<String>) -> Result<G
     }
 
     let writer = MarkWriter::new(&all, classes.clone(), &mut budget)?;
-    let groups = Groups { base: writer.mark_to_base_groups(), lig: writer.mark_to_ligature_groups(&mut budget)?, mark: writer.mark_to_mark_groups() };
+    let groups = Groups {
+        base: writer.mark_to_base_groups(),
+        lig: writer.mark_to_ligature_groups(&mut budget)?,
+        mark: writer.mark_to_mark_groups(),
+        group_classes: tags.group_classes,
+    };
     if tags.mark || tags.mkmk || tags.abvm || tags.blwm {
         warn_two_attachments(&writer, &req.input.glyphs, &mut budget, warnings)?;
     }
@@ -1243,7 +1305,7 @@ pub fn mark_features(req: &MarkRequest) -> Result<MarkFeatures, FeatureError> {
     let generated = generate_marks(req, &mut warnings)?;
     let (gpos, filter_sets) = build_gpos(&generated)?;
     let gdef = gdef::build(&generated.classes, &generated.carets, filter_sets);
-    let lookups = if gpos.is_some() { generated.lookups.len() } else { 0 };
+    let lookups = if gpos.is_some() { generated.lookups.iter().filter(|l| !l.joined).count() } else { 0 };
     let curs_lookups = generated.lookups.iter().take_while(|l| matches!(l.rules, MarkRules::Cursive { .. })).count();
     Ok(MarkFeatures { gpos, gdef, lookups, curs_lookups, generated, warnings })
 }
@@ -1283,58 +1345,83 @@ where
     LookupBuilder::new_with_lookups(flags, set, vec![builder]).build(vs)
 }
 
-/// One lookup written to the table's form. Rules the table builders cannot take are left out
-/// rather than written wrong: bases of a lookup without marks, a ligature listed twice.
-fn position_lookup(l: &MarkLookup, sets: &mut FilterSets, vs: &mut VariationStoreBuilder) -> Result<PositionLookup, FeatureError> {
-    let set = l.filter_set.as_deref().map(|s| sets.id(s)).transpose()?;
-    let class = l.class.as_str();
-    Ok(match &l.rules {
-        MarkRules::MarkToBase { marks, bases } => {
+/// One lookup, from its entry and those joined to it, written to the table's form. Rules the
+/// table builders cannot take are left out rather than written wrong: bases of a lookup without
+/// marks, a ligature listed twice for one class.
+fn position_lookup(run: &[MarkLookup], sets: &mut FilterSets, vs: &mut VariationStoreBuilder) -> Result<PositionLookup, FeatureError> {
+    let Some(first) = run.first() else { return Err(FeatureError::Unsupported("a generated lookup without rules".into())) };
+    let set = first.filter_set.as_deref().map(|s| sets.id(s)).transpose()?;
+    Ok(match &first.rules {
+        MarkRules::MarkToBase { .. } => {
             let mut b = MarkToBaseBuilder::default();
             // The builder numbers classes from the marks, so bases come after them.
-            for (gid, p) in marks {
-                let _ = b.insert_mark(*gid, class, anchor(*p));
-            }
-            if !marks.is_empty() {
-                for (gid, p) in bases {
-                    b.insert_base(*gid, class, anchor(*p));
-                }
-            }
-            PositionLookup::MarkToBase(lookup(b, l.flags, set, vs))
-        }
-        MarkRules::MarkToMark { marks, bases } => {
-            let mut b = MarkToMarkBuilder::default();
-            for (gid, p) in marks {
-                let _ = b.insert_mark1(*gid, class, anchor(*p));
-            }
-            if !marks.is_empty() {
-                for (gid, p) in bases {
-                    b.insert_mark2(*gid, class, anchor(*p));
-                }
-            }
-            PositionLookup::MarkToMark(lookup(b, l.flags, set, vs))
-        }
-        MarkRules::MarkToLigature { marks, ligatures } => {
-            let mut b = MarkToLigBuilder::default();
-            for (gid, p) in marks {
-                let _ = b.insert_mark(*gid, class, anchor(*p));
-            }
-            if !marks.is_empty() {
-                let mut seen = HashSet::new();
-                for (gid, slots) in ligatures {
-                    if seen.insert(*gid) {
-                        b.insert_ligature(*gid, class, slots.iter().map(|p| p.map(anchor)).collect());
+            for l in run {
+                if let MarkRules::MarkToBase { marks, .. } = &l.rules {
+                    for (gid, p) in marks {
+                        let _ = b.insert_mark(*gid, &l.class, anchor(*p));
                     }
                 }
             }
-            PositionLookup::MarkToLig(lookup(b, l.flags, set, vs))
+            for l in run {
+                if let MarkRules::MarkToBase { marks, bases } = &l.rules
+                    && !marks.is_empty()
+                {
+                    for (gid, p) in bases {
+                        b.insert_base(*gid, &l.class, anchor(*p));
+                    }
+                }
+            }
+            PositionLookup::MarkToBase(lookup(b, first.flags, set, vs))
+        }
+        MarkRules::MarkToMark { .. } => {
+            let mut b = MarkToMarkBuilder::default();
+            for l in run {
+                if let MarkRules::MarkToMark { marks, .. } = &l.rules {
+                    for (gid, p) in marks {
+                        let _ = b.insert_mark1(*gid, &l.class, anchor(*p));
+                    }
+                }
+            }
+            for l in run {
+                if let MarkRules::MarkToMark { marks, bases } = &l.rules
+                    && !marks.is_empty()
+                {
+                    for (gid, p) in bases {
+                        b.insert_mark2(*gid, &l.class, anchor(*p));
+                    }
+                }
+            }
+            PositionLookup::MarkToMark(lookup(b, first.flags, set, vs))
+        }
+        MarkRules::MarkToLigature { .. } => {
+            let mut b = MarkToLigBuilder::default();
+            for l in run {
+                if let MarkRules::MarkToLigature { marks, .. } = &l.rules {
+                    for (gid, p) in marks {
+                        let _ = b.insert_mark(*gid, &l.class, anchor(*p));
+                    }
+                }
+            }
+            for l in run {
+                if let MarkRules::MarkToLigature { marks, ligatures } = &l.rules
+                    && !marks.is_empty()
+                {
+                    let mut seen = HashSet::new();
+                    for (gid, slots) in ligatures {
+                        if seen.insert(*gid) {
+                            b.insert_ligature(*gid, &l.class, slots.iter().map(|p| p.map(anchor)).collect());
+                        }
+                    }
+                }
+            }
+            PositionLookup::MarkToLig(lookup(b, first.flags, set, vs))
         }
         MarkRules::Cursive { glyphs } => {
             let mut b = CursivePosBuilder::default();
             for (gid, entry, exit) in glyphs {
                 b.insert(*gid, entry.map(anchor), exit.map(anchor));
             }
-            PositionLookup::Cursive(lookup(b, l.flags, set, vs))
+            PositionLookup::Cursive(lookup(b, first.flags, set, vs))
         }
     })
 }
@@ -1349,10 +1436,12 @@ fn build_gpos(generated: &GeneratedMarks) -> Result<(Option<Gpos>, Vec<Vec<Glyph
     let mut sets = FilterSets::default();
     let mut lookups = Vec::with_capacity(generated.lookups.len());
     let mut features: BTreeMap<Tag, Vec<u16>> = BTreeMap::new();
-    for l in &generated.lookups {
+    for run in generated.lookups.chunk_by(|_, next| next.joined) {
         let index = u16::try_from(lookups.len()).map_err(|_| too_many("lookups"))?;
-        features.entry(l.feature).or_default().push(index);
-        lookups.push(position_lookup(l, &mut sets, &mut vs)?);
+        if let Some(first) = run.first() {
+            features.entry(first.feature).or_default().push(index);
+        }
+        lookups.push(position_lookup(run, &mut sets, &mut vs)?);
     }
     let systems: &[(Tag, Tag)] = if generated.language_systems.is_empty() { &[(DFLT_SCRIPT, DFLT_LANG)] } else { &generated.language_systems };
     let mut keys: BTreeMap<(Tag, Tag, Tag), Vec<u16>> = BTreeMap::new();

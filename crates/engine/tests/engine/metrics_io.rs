@@ -290,6 +290,15 @@ fn each_import_mode_takes_the_metrics_it_names() {
     assert_eq!((metric(f, "n", "m02", Field::Left), metric(f, "n", "m02", Field::Right)), (30.0, 170.0));
     assert_eq!(f.glyph("n").unwrap().layers[0].info.metrics_keys.right.as_deref(), Some("=H"));
 
+    // A text of metrics alone leaves the kerning; one that names a direction without pairs empties it.
+    let mut s = session();
+    let r = run(&mut s, "file.importMetrics", json!({"text": line, "importMetrics": true}));
+    assert_eq!((r["metrics"]["glyphs"].clone(), r["kerning"]["directions"].clone()), (json!(1), json!([])));
+    assert!(s.font().unwrap().kerning == font().kerning, "the pairs stay");
+    let r = run(&mut s, "file.importMetrics", json!({"text": format!("direction\tltr\n{line}")}));
+    assert_eq!(r["kerning"]["directions"], json!(["ltr"]));
+    assert!(s.font().unwrap().kerning.ltr.0.iter().all(|m| m.master != "m01"), "no pair of m01 is left");
+
     // A file of pairs alone replaces the pairs and leaves the groups.
     let mut s = session();
     let r = run(&mut s, "file.importMetrics", json!({"text": "T\tV\t-5\n"}));
@@ -428,6 +437,18 @@ fn a_kerning_text_of_many_unknown_glyphs_and_groups_lists_a_thousand_and_undoes_
     assert_eq!(r["kerning"]["unknownGroups"].as_array().unwrap().len(), 1000);
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(*s.font().unwrap(), before);
+}
+
+#[test]
+fn an_afm_in_latin_1_is_read() {
+    let dir = temp("latin1");
+    let path = dir.join("old.afm");
+    std::fs::write(&path, b"StartFontMetrics 2.0\nNotice Copyright \xA9 1990\nC 110 ; WX 700 ; N n ; B 30 0 530 700 ;\nKPX n o -12\n").unwrap();
+    let mut s = session();
+    let r = run(&mut s, "file.importMetrics", json!({"file": path, "importMetrics": true}));
+    assert_eq!((r["source"].clone(), r["metrics"]["glyphs"].clone(), r["kerning"]["pairs"].clone()), (json!("afm"), json!(1), json!(1)));
+    assert_eq!(metric(s.font().unwrap(), "n", "m01", Field::Left), 30.0);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

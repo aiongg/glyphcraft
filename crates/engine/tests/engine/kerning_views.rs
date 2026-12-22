@@ -181,3 +181,20 @@ fn kerning_review_rows_show_stored_values_and_the_proposal_under_review() {
     assert!(s.query("kerning.reviewRows", &json!({"text": "nnonnon", "propose": true})).is_err(), "no pair row to propose for");
     assert!(s.query("kerning.reviewRows", &json!({"text": text, "propose": {"apply": true}})).is_err());
 }
+
+#[test]
+fn kerning_review_rows_show_the_spelling_of_a_pair_that_applies() {
+    let mut s = session();
+    // A second spelling of @T @o, stored later, never applies.
+    s.edit("spelling", |f| {
+        set(f, "m01", "public.kern1.T", "public.kern2.o", -10.0);
+        Ok(())
+    })
+    .unwrap();
+    let listed = query(&mut s, "kerning.listPairs", json!({}));
+    assert_eq!(listed["pairs"].as_array().unwrap().iter().filter(|p| p["left"] == "@T" && p["right"] == "@o").count(), 2, "{listed}");
+    let applies = query(&mut s, "kerning.getPair", json!({"left": "Tcaron", "right": "o"}));
+    assert_eq!(applies["value"], json!(-60.0), "{applies}");
+    let out = query(&mut s, "kerning.reviewRows", json!({"text": "@T @o\n"}));
+    assert_eq!(out["rows"][0]["value"], json!(-60.0), "{out}");
+}

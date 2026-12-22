@@ -140,6 +140,27 @@ fn refused_math_data_changes_nothing() {
     refused(&mut s, "font.setMathData", json!({"glyphs": {"mathf": {"italicCorrection": 5}, "integral": {"topAccent": "x"}}}));
 }
 
+/// Changing an italic correction moves the anchor that holds it: its height and its other data stay.
+#[test]
+fn a_math_anchor_keeps_its_other_data() {
+    let mut s = session();
+    run(&mut s, "font.setMathData", json!({"glyphs": {"mathf": {"italicCorrection": 40}}}));
+    s.edit("lock", |f| {
+        let mut g = f.glyph_mut("mathf")?;
+        let a = g.layers[0].anchors.iter_mut().find(|a| a.name == "math.ic").unwrap();
+        a.y = 300.0;
+        a.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "font.setMathData", json!({"glyphs": {"mathf": {"italicCorrection": 55}}}));
+    let anchors = s.font().unwrap().glyph("mathf").unwrap().layers[0].anchors.clone();
+    let a = anchors.iter().find(|a| a.name == "math.ic").unwrap();
+    assert_eq!((a.x, a.y, a.info.locked), (555.0, 300.0, true));
+    run(&mut s, "font.setMathData", json!({"glyphs": {"mathf": {"italicCorrection": null}}}));
+    assert!(s.font().unwrap().glyph("mathf").unwrap().layers[0].anchors.is_empty());
+}
+
 /// A UFO's list of extended shapes longer than a font can have glyphs is refused, not cut and
 /// written back shorter.
 #[test]
@@ -229,6 +250,7 @@ fn refused_baselines_change_nothing() {
     let axis = |v: Value| json!({"horizontal": v});
     assert!(refused(&mut s, "font.setBaselines", axis(json!({"tags": []}))).contains("tags"));
     assert!(refused(&mut s, "font.setBaselines", axis(json!({"tags": ["romanbase"]}))).contains("romanbase"));
+    assert!(refused(&mut s, "font.setBaselines", axis(json!({"tags": ["a(b"]}))).contains("letters or digits"));
     assert!(
         refused(&mut s, "font.setBaselines", axis(json!({"tags": ["romn"], "scripts": [{"script": "latn", "baseline": "ideo", "values": [0]}]})))
             .contains("ideo")

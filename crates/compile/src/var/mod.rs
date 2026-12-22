@@ -49,7 +49,7 @@ mod strokes;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
-use glyphcraft_model::param_names::replaces;
+use glyphcraft_model::param_names::{self, ParamKey};
 use glyphcraft_model::{Font, ResolvedGlyph, Target};
 use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
@@ -242,7 +242,8 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
     if passed.is_empty() && properties.is_empty() {
         return std::borrow::Cow::Borrowed(font);
     }
-    let param_named = |p: &glyphcraft_model::Param| passed.iter().any(|q| replaces(q, p));
+    let replaced: HashSet<ParamKey<'_>> = passed.iter().copied().map(param_names::key).collect();
+    let param_named = |p: &glyphcraft_model::Param| replaced.contains(&param_names::key(p));
     let property_named = |p: &glyphcraft_model::Property| properties.iter().any(|q| q.key == p.key);
     let mut out = font.clone();
     let info = std::sync::Arc::make_mut(&mut out.info);
@@ -608,6 +609,11 @@ pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> 
 /// whole designspace). Refuses incompatible glyphs, a designspace without a usable origin, and
 /// everything the static compile refuses.
 pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, var: &VariableOptions) -> Result<VariableFont, CompileError> {
+    crate::parallel::with(options.threads, || variable_font(font, setting, options, var))
+}
+
+/// [`compile_variable`] under the thread limit of its options.
+fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &VariableOptions) -> Result<VariableFont, CompileError> {
     font.check()?;
     let flavour = if var.flavour == VarFlavour::Cff2 { Flavour::Cff } else { Flavour::TrueType };
     let mut notes: Vec<String> = Vec::new();
@@ -1281,9 +1287,9 @@ impl Outlines<'_> {
     /// each source come third. `programs`: glyph programs are compiled for the font. `vertical`:
     /// the origin's metrics, when the font has vertical metrics; `code` the feature code's
     /// vertical metrics, which then replace the glyphs' own.
-    fn build(
+    fn build<'g>(
         &self,
-        glyphs: &[ResolvedGlyph],
+        glyphs: &'g [ResolvedGlyph],
         settings: &crate::outline::Settings,
         programs: bool,
         vertical: Option<&crate::info::GlobalMetrics>,
@@ -1312,10 +1318,11 @@ impl Outlines<'_> {
         let mut expansion = crate::Expansion::new(settings.max_expanded);
         let origin_location = vec![0.0; self.designspace.axes().len()];
 
-        let mut outlines = Vec::with_capacity(glyphs.len());
-        let mut per_glyph = Vec::with_capacity(glyphs.len());
-        let mut cubic = Vec::new();
-        for (i, g) in glyphs.iter().enumerate() {
+        // Decomposition shares one budget over the glyphs, so it runs first, in glyph order, up to
+        // the first glyph it refuses; a glyph before that one may still fail to convert, and is
+        // then the first.
+        let keep_implied = self.keep_implied;
+        let mut draw = |i: usize, g: &'g ResolvedGlyph| -> Result<Pending<'g>, CompileError> {
             let decomposed = decompose.get(i).copied().unwrap_or(false);
             let mut ks: Vec<usize> = own.get(i).cloned().unwrap_or_default();
             let own_count = ks.len();
@@ -1349,7 +1356,7 @@ impl Outlines<'_> {
                 })
                 .collect();
             if !decomposed && !g.components.is_empty() {
-                outlines.push(crate::outline::composite(g)?);
+                let outline = crate::outline::composite(g)?;
                 let points = drawn
                     .iter()
                     .zip(&ends)
@@ -1366,8 +1373,8 @@ impl Outlines<'_> {
                         ps
                     })
                     .collect();
-                per_glyph.push(gvar::SourceOutlines { glyph: g.name.clone(), locations, points, contour_ends: Vec::new(), samples });
-                continue;
+                let sources = gvar::SourceOutlines { glyph: g.name.clone(), locations, points, contour_ends: Vec::new(), samples };
+                return Ok(Pending::Done(outline, sources, None));
             }
             let mut contours: Vec<Vec<BezPath>> = Vec::with_capacity(drawn.len());
             for (&slot, &(j, r)) in slots.iter().zip(&drawn) {
@@ -1397,26 +1404,19 @@ impl Outlines<'_> {
                     list.iter().for_each(|c| path.extend(c.clone()));
                     path
                 });
-                outlines.push(match origin_path {
+                let outline = match origin_path {
                     Some(p) if !p.elements().is_empty() => Prepared::Simple(p),
                     _ => Prepared::Empty,
-                });
-                per_glyph.push(gvar::SourceOutlines {
-                    glyph: g.name.clone(),
-                    locations: locations.clone(),
-                    points,
-                    contour_ends: Vec::new(),
-                    samples,
-                });
+                };
+                let sources = gvar::SourceOutlines { glyph: g.name.clone(), locations: locations.clone(), points, contour_ends: Vec::new(), samples };
                 let layers = slots.iter().map(|&slot| self.source_layer(&g.name, slot)).collect();
-                cubic.push(cff2::CubicSources { glyph: g.name.clone(), locations, paths: contours, layers, samples });
-                continue;
+                let cubic = cff2::CubicSources { glyph: g.name.clone(), locations, paths: contours, layers, samples };
+                return Ok(Pending::Done(outline, sources, Some(cubic)));
             }
             if contours.iter().all(|c| c.iter().all(|p| p.elements().is_empty())) {
-                outlines.push(Prepared::Empty);
                 let points = ends.iter().map(|end| end.to_vec()).collect();
-                per_glyph.push(gvar::SourceOutlines { glyph: g.name.clone(), locations, points, contour_ends: Vec::new(), samples });
-                continue;
+                let sources = gvar::SourceOutlines { glyph: g.name.clone(), locations, points, contour_ends: Vec::new(), samples };
+                return Ok(Pending::Done(Prepared::Empty, sources, None));
             }
             let far = |p: &glyphcraft_geom::Point| !(p.x.abs() <= crate::MAX_TT_COORDINATE && p.y.abs() <= crate::MAX_TT_COORDINATE);
             if contours.iter().flatten().any(|c| crate::outline::points(c).any(|p| far(&p))) {
@@ -1428,78 +1428,159 @@ impl Outlines<'_> {
                     ),
                 });
             }
-            if settings.curves == crate::outline::CurveMode::KeepQuad {
-                crate::outline::refuse_cubic(&g.name, contours.iter().flatten())?;
-            }
-            let converted = glyf::converted_sources(&g.name, &contours, settings.tolerance, settings.curves)?;
-            let paths: Vec<BezPath> = converted
-                .into_iter()
-                .map(|list| {
-                    let mut path = BezPath::new();
-                    list.into_iter().for_each(|c| path.extend(c));
-                    if settings.keep_direction { path } else { path.reverse_subpaths() }
-                })
-                .collect();
-            let has_cubic = paths.first().is_some_and(crate::cubic::has_cubic);
             // A glyph whose TrueType instructions are compiled keeps the on-curve points its
             // nodes give, so the instructions find them ([`crate::points`]).
-            let keep = if self.keep_implied {
-                contours.iter().take(1).flatten().flat_map(crate::outline::on_curve_nodes).collect()
-            } else if programs && !has_cubic {
-                crate::points::kept_nodes(self.prepared, self.source_name(&g.name), self.origin)
-            } else {
-                Vec::new()
-            };
-            let incompatible = |why: String| CompileError::Glyph {
-                glyph: g.name.clone(),
-                message: format!("its sources cannot be written with the same points: {why}"),
-            };
-            // Which points are cubic control points, for a glyph with cubic curves.
-            let mut cubic_points: Option<Vec<bool>> = None;
-            let mut simples: Vec<SimpleGlyph> = if has_cubic {
-                let mut made = crate::cubic::cubic_glyphs(&paths, &keep).ok_or_else(|| incompatible("their segments differ".into()))?;
-                cubic_points = made.first_mut().map(|c| std::mem::take(&mut c.cubic));
-                made.into_iter().map(|c| c.glyph).collect()
-            } else {
-                match Some(&keep).filter(|k| !k.is_empty()).and_then(|k| crate::points::interpolatable_glyphs(&paths, k)) {
-                    Some(s) => s,
-                    None => SimpleGlyph::interpolatable_glyphs_from_bezpaths(&paths).map_err(|e| incompatible(format!("{e:?}")))?,
-                }
-            };
-            let count: usize = simples.first().map_or(0, |s| s.contours.iter().map(|c| c.len()).sum());
-            if count > crate::MAX_TT_POINTS {
-                return Err(CompileError::Glyph {
-                    glyph: g.name.clone(),
-                    message: format!("the outline has {count} points; a TrueType glyph holds at most {}", crate::MAX_TT_POINTS),
-                });
-            }
-            let mut contour_ends = Vec::new();
-            if let Some(first) = simples.first() {
-                let mut end = 0usize;
-                for c in &first.contours {
-                    end += c.len();
-                    contour_ends.push(end.saturating_sub(1));
+            let programmed =
+                if !keep_implied && programs { crate::points::kept_nodes(self.prepared, self.source_name(&g.name), self.origin) } else { Vec::new() };
+            Ok(Pending::Convert(Conversion { glyph: g, locations, contours, ends, samples, programmed }))
+        };
+        let mut pending = Vec::with_capacity(glyphs.len());
+        let mut refused = None;
+        for (i, g) in glyphs.iter().enumerate() {
+            crate::check_stop()?;
+            match draw(i, g) {
+                Ok(p) => pending.push(p),
+                Err(e) => {
+                    refused = Some(e);
+                    break;
                 }
             }
-            let points = simples
-                .iter()
-                .zip(&ends)
-                .map(|(s, end)| {
-                    let mut ps: Vec<(f64, f64)> = s.contours.iter().flat_map(|c| c.iter().map(|p| (f64::from(p.x), f64::from(p.y)))).collect();
-                    ps.extend(end);
-                    ps
-                })
-                .collect();
-            let mut origin = if simples.is_empty() { SimpleGlyph::default() } else { simples.swap_remove(0) };
-            origin.overlaps = true;
-            origin.recompute_bounding_box();
-            outlines.push(match cubic_points {
-                Some(cubic) => Prepared::Cubic(crate::cubic::CubicGlyph { glyph: origin, cubic }),
-                None => Prepared::Points(origin),
-            });
-            per_glyph.push(gvar::SourceOutlines { glyph: g.name.clone(), locations, points, contour_ends, samples });
+        }
+        let converted = crate::parallel::per_glyph(
+            &pending,
+            Pending::name,
+            || (),
+            |(), p, _| match p {
+                Pending::Done(..) => Ok(None),
+                Pending::Convert(c) => c.run(settings, keep_implied).map(Some),
+            },
+            warnings,
+        )?;
+        if let Some(e) = refused {
+            return Err(e);
+        }
+        let mut outlines = Vec::with_capacity(glyphs.len());
+        let mut per_glyph = Vec::with_capacity(glyphs.len());
+        let mut cubic = Vec::new();
+        for (p, converted) in pending.into_iter().zip(converted) {
+            let (outline, sources) = match (p, converted) {
+                (Pending::Done(outline, sources, curves), _) => {
+                    cubic.extend(curves);
+                    (outline, sources)
+                }
+                (Pending::Convert(_), Some(made)) => made,
+                (Pending::Convert(c), None) => {
+                    return Err(CompileError::Glyph { glyph: c.glyph.name.clone(), message: "its outline was not converted".into() });
+                }
+            };
+            outlines.push(outline);
+            per_glyph.push(sources);
         }
         Ok((outlines, per_glyph, cubic))
+    }
+}
+
+/// A glyph of a variable font after decomposition.
+enum Pending<'g> {
+    /// Its outline, its points at its sources and, for CFF2, its cubic outlines.
+    Done(Prepared, gvar::SourceOutlines, Option<cff2::CubicSources>),
+    Convert(Conversion<'g>),
+}
+
+impl Pending<'_> {
+    fn name(&self) -> &str {
+        match self {
+            Pending::Done(_, sources, _) => &sources.glyph,
+            Pending::Convert(c) => &c.glyph.name,
+        }
+    }
+}
+
+/// A TrueType glyph whose sources are still to be converted to quadratic points.
+struct Conversion<'g> {
+    glyph: &'g ResolvedGlyph,
+    locations: Vec<Vec<f64>>,
+    /// Per source, the glyph's contours.
+    contours: Vec<Vec<BezPath>>,
+    /// Per source, the phantom points.
+    ends: Vec<[(f64, f64); gvar::PHANTOM_POINTS]>,
+    samples: usize,
+    /// The on-curve points the glyph's TrueType instructions need.
+    programmed: Vec<glyphcraft_geom::Point>,
+}
+
+impl Conversion<'_> {
+    /// The origin's outline and the points of every source, the same number in each.
+    fn run(&self, settings: &crate::outline::Settings, keep_implied: bool) -> Result<(Prepared, gvar::SourceOutlines), CompileError> {
+        let Conversion { glyph: g, locations, contours, ends, samples, programmed } = self;
+        if settings.curves == crate::outline::CurveMode::KeepQuad {
+            crate::outline::refuse_cubic(&g.name, contours.iter().flatten())?;
+        }
+        let converted = glyf::converted_sources(&g.name, contours, settings.tolerance, settings.curves)?;
+        let paths: Vec<BezPath> = converted
+            .into_iter()
+            .map(|list| {
+                let mut path = BezPath::new();
+                list.into_iter().for_each(|c| path.extend(c));
+                if settings.keep_direction { path } else { path.reverse_subpaths() }
+            })
+            .collect();
+        let has_cubic = paths.first().is_some_and(crate::cubic::has_cubic);
+        let keep: Vec<glyphcraft_geom::Point> = if keep_implied {
+            contours.iter().take(1).flatten().flat_map(crate::outline::on_curve_nodes).collect()
+        } else if !has_cubic {
+            programmed.clone()
+        } else {
+            Vec::new()
+        };
+        let incompatible = |why: String| CompileError::Glyph {
+            glyph: g.name.clone(),
+            message: format!("its sources cannot be written with the same points: {why}"),
+        };
+        // Which points are cubic control points, for a glyph with cubic curves.
+        let mut cubic_points: Option<Vec<bool>> = None;
+        let mut simples: Vec<SimpleGlyph> = if has_cubic {
+            let mut made = crate::cubic::cubic_glyphs(&paths, &keep).ok_or_else(|| incompatible("their segments differ".into()))?;
+            cubic_points = made.first_mut().map(|c| std::mem::take(&mut c.cubic));
+            made.into_iter().map(|c| c.glyph).collect()
+        } else {
+            match Some(&keep).filter(|k| !k.is_empty()).and_then(|k| crate::points::interpolatable_glyphs(&paths, k)) {
+                Some(s) => s,
+                None => SimpleGlyph::interpolatable_glyphs_from_bezpaths(&paths).map_err(|e| incompatible(format!("{e:?}")))?,
+            }
+        };
+        let count: usize = simples.first().map_or(0, |s| s.contours.iter().map(|c| c.len()).sum());
+        if count > crate::MAX_TT_POINTS {
+            return Err(CompileError::Glyph {
+                glyph: g.name.clone(),
+                message: format!("the outline has {count} points; a TrueType glyph holds at most {}", crate::MAX_TT_POINTS),
+            });
+        }
+        let mut contour_ends = Vec::new();
+        if let Some(first) = simples.first() {
+            let mut end = 0usize;
+            for c in &first.contours {
+                end += c.len();
+                contour_ends.push(end.saturating_sub(1));
+            }
+        }
+        let points = simples
+            .iter()
+            .zip(ends)
+            .map(|(s, end)| {
+                let mut ps: Vec<(f64, f64)> = s.contours.iter().flat_map(|c| c.iter().map(|p| (f64::from(p.x), f64::from(p.y)))).collect();
+                ps.extend(end);
+                ps
+            })
+            .collect();
+        let mut origin = if simples.is_empty() { SimpleGlyph::default() } else { simples.swap_remove(0) };
+        origin.overlaps = true;
+        origin.recompute_bounding_box();
+        let outline = match cubic_points {
+            Some(cubic) => Prepared::Cubic(crate::cubic::CubicGlyph { glyph: origin, cubic }),
+            None => Prepared::Points(origin),
+        };
+        Ok((outline, gvar::SourceOutlines { glyph: g.name.clone(), locations: locations.clone(), points, contour_ends, samples: *samples }))
     }
 }
 
