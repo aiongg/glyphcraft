@@ -36,6 +36,7 @@ pub mod metrics;
 mod names;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_model::plist::Value;
@@ -911,7 +912,8 @@ pub struct Project {
     /// The text of the `fontinfo` file, whose `FDDict` sets split a font made CID-keyed.
     pub fontinfo: Option<String>,
     /// Only TrueType fonts are built. A compiled source then keeps its glyph order and its own
-    /// code points, as the reference keeps those of a TrueType source.
+    /// code points, and one with TrueType outlines the direction of its contours, as the reference
+    /// keeps those of a TrueType source.
     pub truetype: bool,
     /// The CMap and variation sequence files the project file names, read by the caller.
     pub cid: crate::cid::CidOptions,
@@ -1001,6 +1003,9 @@ pub struct Prepared {
     pub finish: Finish,
     /// Whether the source is CID-keyed or its export makes it so by a parameter.
     pub cid_keyed: bool,
+    /// Whether a TrueType font is built from a compiled one with TrueType outlines, whose contours
+    /// already run the way the font needs.
+    pub keep_direction: bool,
     pub warnings: Vec<String>,
 }
 
@@ -1145,6 +1150,62 @@ fn cff_version(font: &Font) -> Option<String> {
     }
 }
 
+/// The highest major version a FontRevision holds.
+pub const MAX_REVISION: u16 = 32_767;
+
+/// The first `FontRevision` number of `code` at or after byte `from` that is not in a comment:
+/// where its whole part and its decimals stand.
+pub fn font_revision(code: &str, from: usize) -> Option<(Range<usize>, Range<usize>)> {
+    const KEYWORD: &str = "FontRevision";
+    let mut at = from;
+    loop {
+        let found = at + code.get(at..)?.find(KEYWORD)?;
+        at = found + KEYWORD.len();
+        let line = code.get(..found)?.rsplit(['\n', '\r']).next().unwrap_or_default();
+        let rest = code.get(at..)?;
+        let number = rest.trim_start();
+        if line.contains('#') || number.len() == rest.len() {
+            continue;
+        }
+        let start = at + (rest.len() - number.len());
+        let length = number.bytes().take_while(|b| b.is_ascii_digit() || *b == b'.').count();
+        let Some((major, minor)) = number.get(..length)?.split_once('.') else { continue };
+        if !major.is_empty() && !minor.is_empty() && !minor.contains('.') {
+            let point = start + major.len();
+            return Some((start..point, point + 1..start + length));
+        }
+    }
+}
+
+/// Writes [`MAX_REVISION`] for a larger whole part of a `FontRevision` in the feature code, the
+/// decimals kept, as the reference does.
+fn cap_font_revision(font: &mut Font, warnings: &mut Vec<String>) {
+    let above = |code: &str, from: usize| {
+        let mut at = from;
+        while let Some((major, decimals)) = font_revision(code, at) {
+            at = decimals.end;
+            if code.get(major.clone()).is_some_and(|m| !m.parse::<u128>().is_ok_and(|m| m <= u128::from(MAX_REVISION))) {
+                return Some(major);
+            }
+        }
+        None
+    };
+    if !font.features.prefixes.iter().chain(&font.features.features).any(|s| !s.disabled && above(&s.code, 0).is_some()) {
+        return;
+    }
+    let features = Arc::make_mut(&mut font.features);
+    for snippet in features.prefixes.iter_mut().chain(&mut features.features).filter(|s| !s.disabled) {
+        let mut from = 0;
+        while let Some(major) = above(&snippet.code, from) {
+            from = major.start;
+            snippet.code.replace_range(major, &MAX_REVISION.to_string());
+            warnings.push(format!(
+                "a FontRevision of the feature code is above {MAX_REVISION}, the highest a font holds: {MAX_REVISION} is written for its whole part"
+            ));
+        }
+    }
+}
+
 /// The underline values a UFO that states none gets from its reader, as shares of the em
 /// (ufo2ft's defaults, which every other compile of a UFO uses).
 const UFO_UNDERLINE: [(&str, f64); 2] = [("underlinePosition", -0.075), ("underlineThickness", 0.05)];
@@ -1168,12 +1229,24 @@ fn underline_defaults(font: &Font, resolved: &Resolved) -> Vec<(&'static str, Va
         .collect()
 }
 
+/// The underline position the compile works from, the centre of the line, for a font opened from
+/// `post`, which states its top.
+fn underline_center(resolved: &Resolved) -> Vec<(&'static str, Value)> {
+    let value = |name: &str, default: f64| resolved.params.get(name).and_then(crate::info::float).unwrap_or(default);
+    let center = value("underlinePosition", -100.0) - value("underlineThickness", 50.0) / 2.0;
+    glyphcraft_model::plist::Number::float(center).map(|n| ("underlinePosition", Value::Number(n))).into_iter().collect()
+}
+
 impl Project {
     /// The source as the project compile builds it: glyph names, order and code points, the
     /// menu names, and the switches the compile reads from parameters. `font` is not changed.
     pub fn prepare(&self, font: &Font) -> Result<Prepared> {
         let s = &self.settings;
         let mut font = font.clone();
+        let compiled_source = font.source.format == SourceFormat::Binary;
+        // A Type 1 font or a bare CFF table opens with the top of its underline beside the
+        // centre, an OpenType font with the top alone.
+        let underline_top = compiled_source && !font.masters.iter().any(|m| m.user_data.get(crate::drawing::POST_UNDERLINE_POSITION).is_some());
         // The reference reads the UFO's own underline position only.
         if font.masters.iter().any(|m| m.user_data.get(crate::drawing::POST_UNDERLINE_POSITION).is_some()) {
             for m in Arc::make_mut(&mut font.masters).iter_mut() {
@@ -1186,7 +1259,6 @@ impl Project {
         let trademark = stated.as_ref().and_then(|resolved| property_text(resolved, "trademarks", &["trademark"]));
         let cid_keyed = glyphcraft_model::cid::is_cid_keyed(&font)
             || stated.as_ref().is_some_and(|resolved| resolved.params.get(crate::cid::ROS_PARAM).is_some());
-        let compiled_source = font.source.format == SourceFormat::Binary;
         // A CID-keyed font's version is its CIDFontVersion; only a source that is not compiled
         // states a version string beside it.
         let version = if cid_keyed && compiled_source { None } else { cff_version(&font) };
@@ -1194,7 +1266,10 @@ impl Project {
         let family = stated.as_ref().map(|resolved| {
             property_text(resolved, "preferredFamilyNames", &["openTypeNamePreferredFamilyName"]).unwrap_or_else(|| resolved.family_name.clone())
         });
-        let underline = stated.as_ref().map(|resolved| underline_defaults(&font, resolved)).unwrap_or_default();
+        let underline = stated
+            .as_ref()
+            .map(|resolved| if underline_top { underline_center(resolved) } else { underline_defaults(&font, resolved) })
+            .unwrap_or_default();
         for (param, value) in underline {
             set_master_param(&mut font, param, value);
         }
@@ -1361,6 +1436,7 @@ impl Project {
             let prefix = glyphcraft_model::Snippet { code: code.clone(), ..Default::default() };
             font.features = Arc::new(glyphcraft_model::Features { prefixes: vec![prefix], ..Default::default() });
         }
+        cap_font_revision(&mut font, &mut warnings);
 
         // Menu names.
         let target = font.default_target().map_err(|e| ProjectError(e.to_string()))?;
@@ -1431,8 +1507,11 @@ impl Project {
                 "the source's weight class {w} is not used: a project compile takes it from the full name ({computed}); a `table OS/2 {{ WeightClass … }}` block in the feature code sets it"
             ));
         }
+        let keep_direction = self.truetype && compiled_source && font.source.truetype_outlines;
         let finish = Finish {
-            stub_dsig: s.stub_dsig,
+            // The reference builds a TrueType source's font from the source's own tables and a few
+            // it makes, and the `DSIG` of a release build is not among them.
+            stub_dsig: s.stub_dsig && (!keep_direction || s.seen.contains(&Key::Dsig)),
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
             metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark, version, family, cid_version }),
@@ -1444,7 +1523,7 @@ impl Project {
             no_windows_style,
             release: s.release,
         };
-        Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, warnings })
+        Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, keep_direction, warnings })
     }
 }
 

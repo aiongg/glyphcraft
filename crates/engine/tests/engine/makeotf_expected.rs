@@ -10,7 +10,8 @@
 //! element is compared. Not compared: dates and checksums, name ID 5 after its first semicolon
 //! (the compiler's own stamp), and the operators, default widths and subroutines of charstrings,
 //! which each compiler chooses. A charstring is compared by its advance, its points (a closing
-//! line back to the start point left out) and its stems instead.
+//! line back to the start point left out) and its stems instead. Numbers are compared by value, the
+//! CFF `version` too: the reader keeps a Type 1 version as a number, so 2.20 is written 2.2.
 //!
 //! The CID-keyed source is a Type 1 file we do not read (`cidfont.ps`). Its cases open the `CFF `
 //! table of the expected dump, and take the CMap and variation sequence files, which the
@@ -37,18 +38,17 @@ use glyphcraft_tables::ttx::{self, Element};
 use glyphcraft_tables::{Flavour, SfntFont, Tag};
 use serde_json::{Value, json};
 
-use crate::afdko_cases::{Drawn, drawn, read_dump, tree, with_expected};
+use crate::afdko_cases::{Drawn, drawn, read_dump, read_text, tree, with_expected};
 
 /// The differences that are meant: the start of the case's name, a part of the message, why. A
 /// row that covers nothing fails the test, so that the list stays true.
 const ACCEPTED: &[(&str, &str, &str)] = &[
-    ("source t1pfa", "CFFFont/version", "the reader keeps a Type 1 version as a number, so 2.20 is written 2.2"),
-    ("goadb", "CFFFont/version", "as above"),
     ("source cidfont", "hmtx/mtx[cid23058]", "a negative advance is written as 0 with a warning, not wrapped to 65531"),
     ("source cidfont", "cid23058: advance", "as above"),
     ("source cidfont", "CFFFont/Notice", "a font that states only a notice opens with it as its copyright"),
     ("source cidfont", "CFFFont/Copyright", "as above"),
     ("source cidfont", "OS_2/achVendID", "as above: the vendor id is read from the trademark"),
+    ("code pages bug1040", "OS_2/achVendID", "as above"),
     ("source cidfont", "name 3", "as above: it holds the vendor id"),
     ("source cidfont", "/StdHW", "a sub-font keeps its stem snaps only, as a CID-keyed UFO does"),
     ("source cidfont", "/StdVW", "as above"),
@@ -109,12 +109,13 @@ fn cases() -> Vec<(String, Check)> {
         }
     }
     add("source font.pfa dev".into(), Box::new(|at| compared(at, &at.input("font.pfa"), json!({}), &at.expected("font_dev.ttx"))));
-    add("source ttf dev".into(), Box::new(|at| compared(at, &at.input("font.ttf"), json!({"formats": ["ttf"]}), &at.expected("ttf-dev.ttx"))));
+    add("source ttf dev".into(), Box::new(|at| truetype(at, json!({}), "ttf-dev.ttx")));
     add(
         "source ttf rel".into(),
         Box::new(|at| {
-            let params = json!({"formats": ["ttf"], "projectOptions": ["release"], "goadb": at.input("GOADB.txt")});
-            compared(at, &at.input("font.ttf"), params, &at.expected("ttf-rel.ttx"))
+            let goadb = with_the_fonts_name(at, &at.input("GOADB.txt"), "g2\tg2", "negative\tnegative")?;
+            // Our release builds leave the glyph names out of `post` unless asked for them.
+            truetype(at, json!({"projectOptions": ["release"], "postFormat": 2, "goadb": goadb}), "ttf-rel.ttx")
         }),
     );
     for (mode, words) in MODES {
@@ -390,6 +391,27 @@ fn built(at: &Place, source: &Path, params: Value) -> Result<(SfntFont, Vec<Stri
 
 fn compared(at: &Place, source: &Path, params: Value, expected: &Path) -> Found {
     differences(expected, &built(at, source, params)?.0)
+}
+
+/// `font.ttf` built as TrueType with `params`, compared with `expected`.
+fn truetype(at: &Place, params: Value, expected: &str) -> Found {
+    let expected = with_the_fonts_name(at, &at.expected(expected), "\"g2\"", "\"negative\"")?;
+    let mut params = params;
+    params["formats"] = json!(["ttf"]);
+    compared(at, &at.input("font.ttf"), params, &expected)
+}
+
+/// A copy of `file`, a file of the suite about `font.ttf`, that calls the last glyph `negative`, as
+/// the font's `post` table does. The suite calls it `g2`: tx 5.0.1, which makeotf takes the names
+/// from, loses the names a `post` table spells out when there is only one.
+fn with_the_fonts_name(at: &Place, file: &Path, theirs: &str, ours: &str) -> Result<PathBuf, String> {
+    let text = read_text(file)?;
+    if !text.contains(theirs) {
+        return Err(format!("{} does not name the glyph `g2`", file.display()));
+    }
+    let copy = at.scratch.join(file.file_name().unwrap());
+    std::fs::write(&copy, text.replace(theirs, ours)).map_err(|e| e.to_string())?;
+    Ok(copy)
 }
 
 fn builds(at: &Place, source: &Path, params: Value) -> Found {

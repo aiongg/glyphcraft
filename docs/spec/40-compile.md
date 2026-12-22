@@ -1078,10 +1078,17 @@ makeotf in these points:
   so is any source a FontMenuNameDB does not list: family before the first hyphen, and the rest as
   the Macintosh name ID 17 alone.
 - A TrueType source built as TrueType keeps its glyph order and code points; a
-  GlyphOrderAndAliasDB that is applied must list the same glyphs in the same order.
+  GlyphOrderAndAliasDB that is applied must list the same glyphs in the same order. Its contours
+  keep their direction unless `outlines.keepDirection` is given, and a release build gets no stub
+  `DSIG` unless `stub-dsig` or the project file asks for one.
+- An opened OpenType font states the top of its underline, as `post` does, so its `post` keeps the
+  position and the CFF table gets the centre, half the thickness lower.
 - A CID-keyed source, and one whose feature code has a `table vmtx` block, gets `vhea`, `vmtx`
   and `VORG`. A source without a `.notdef` gets an empty one.
 - `bumpVersion` changes the `FontRevision` of the feature code, as `-rev` does.
+- A `FontRevision` above 32767 is written with 32767 as its whole part, the decimals kept, with a
+  warning (makeotf 5.0.1 writes 32767.25 for 40000.250). In a file the feature code includes it is
+  an error, as it is in an ordinary compile.
 - `GDEF` holds the glyph classes makeotf makes (marks, mark-to-base bases, ligatures, ligature
   components) when the code has a mark class or a lookup flag other than right-to-left and no
   `GlyphClassDef` (H7.cmpl.1).
@@ -1142,6 +1149,8 @@ These differences are ours on purpose:
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
 | feature records | one per language system, even when two point to the same lookups | one shared record where fea-rs can share it | same lookups for every script and language |
 | a CFF `FullName` with characters outside ASCII | their UTF-8 bytes | Latin-1, `?` for characters it lacks, with a warning | the CFF table's strings are read as Latin-1 |
+| glyph names of a TrueType source whose `post` table spells out one name only | the name is lost: the glyph is called `g` and its index, or by its character | the name in `post` | a fault in tx, which makeotf takes the names from (seen with 5.0.1) |
+| the vendor id of a Type 1 or CFF source that states a `Notice` and no `Copyright` | read from the notice | `UKWN` | the notice opens as the font's copyright, and the vendor id is read from the trademark |
 | `post` of TrueType outlines in release mode | 2.0 with names | 3.0 unless `postFormat` or Post Table Type says 2 | released fonts need no glyph names (the owner's choice) |
 | a `lookupflag` that changes between two rules of one type in a feature block | stops: "Lookup flags different from previous rules in this block" | a new lookup with the new flags, as fea-rs and feaLib build it | a font builds where makeotf builds none; every case makeotf accepts (a flag change at a change of rule type, the same flags stated again) groups the same in both |
 | class pair subtables | classes numbered in the order the feature code names them, the first first class in class 0; `-skco` adds an empty class record at the end | sorted by size, the largest first class in class 0, as feaLib and fea-rs | every pair gets the same value; the pair positioning builder sorts its classes (`compile.kernClassOptimisation`) |
