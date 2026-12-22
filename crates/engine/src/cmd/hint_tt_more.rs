@@ -7,16 +7,17 @@
 //!
 //! Parameters follow `hint_tt`: `glyph`, `layer` (the main master's layer when absent), points as
 //! `[path, node]`, `[p1, n1, p2, n2]` or `"lsb"` / `"rsb"`, instructions by list position. Delta
-//! instructions are vertical and belong to the main master: a horizontal direction, or a layer of
-//! another master, is refused. Their cells are keyed by column: an instance or master, named by
+//! instructions are vertical and belong to a hint master (the main master, and in a font with a
+//! discrete axis the hint master of each other value of it): a horizontal direction, or a layer of
+//! any other master, is refused. Their cells are keyed by column: an instance or master, named by
 //! name or id, becomes the stored key for its location ([`delta_column_key`]); a stored key in
 //! braces, as `hint.tt.listInstructions` reports it, is read as axis values and stored in the
 //! same form, so `{100}` and `{100, 0, 0, 0, 0, 0}` name one column.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_compile::tt_hints::{VariableDrop, intermediate_instructions_differ, variable_drop};
-use glyphcraft_hinting::settings::main_master;
+use glyphcraft_compile::tt_hints::{VariableDrop, intermediate_instructions_differ, variable_drop, variable_hint_layer};
+use glyphcraft_hinting::settings::{hint_master, is_hint_master, main_master};
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
     DeltaDir, Deltas, Direction, MAX_DELTA_COLUMNS, MAX_DELTA_PPM, Rounding, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef,
@@ -70,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delta",
             [],
             Some("E"),
-            "{glyph: name, layer?: id (default: the main master's layer; a layer of another master is refused), nodes: [point] (touched or not), direction?: \"vertical\" (the only direction Delta instructions have; left out, the Instructor's, which must be vertical), cells?: {column: {ppm: \"up\" | \"down\" | \"none\"}}} add one Delta instruction per point, at the end of the list. A column is an instance or master, by name or id, or a stored column key in braces; a PPM is a size from 1 to 255 or a range \"a-b\" → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer; a layer of a master that is not a hint master is refused: the main master is one, and with a discrete axis one master for each other value of it), nodes: [point] (touched or not), direction?: \"vertical\" (the only direction Delta instructions have; left out, the Instructor's, which must be vertical), cells?: {column: {ppm: \"up\" | \"down\" | \"none\"}}} add one Delta instruction per point, at the end of the list. A column is an instance or master, by name or id, or a stored column key in braces; a PPM is a size from 1 to 255 or a range \"a-b\" → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             add_delta
         )
@@ -82,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Delta Cells",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer; a layer of another master is refused), instructions: [index], cells: {column: {ppm: \"up\" | \"down\" | \"none\"}}} set cells of Delta instructions: \"up\" or \"down\" moves the point one pixel at that size in that column, \"none\" clears the cell; cells not named stay as they are. Columns and PPMs as for Delta → {instructions: [index], selection: {glyph, layer}}",
+            "{glyph: name, layer?: id (default: the main master's layer; a layer of a master that is not a hint master is refused: the main master is one, and with a discrete axis one master for each other value of it), instructions: [index], cells: {column: {ppm: \"up\" | \"down\" | \"none\"}}} set cells of Delta instructions: \"up\" or \"down\" moves the point one pixel at that size in that column, \"none\" clears the cell; cells not named stay as they are. Columns and PPMs as for Delta → {instructions: [index], selection: {glyph, layer}}",
             has_doc,
             set_deltas
         )
@@ -122,7 +123,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List TrueType Instructions",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer)} the layer's instructions in execution order → {glyph, layer, mainMaster: bool, instructions: [{index, type: \"snap\" | \"stem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: point, origin?: point, references?: [point, point], rounding?, variableDrop?: \"extraNode\" | \"delta\" | \"intermediateLayer\", zone?, stem?, triple?: group, deltas?: [{column, names: [name], ppm, shift: \"up\" | \"down\"}]}], unmet: [{instruction: index, reason}]}; zones and stems by name, or \"auto\" / \"none\"; `names` lists the instances and masters at a column's location; `variableDrop` says why a variable export leaves the instruction out (it names an extra node, it is a Delta, or its intermediate layer's instructions differ from the main master's)",
+            "{glyph: name, layer?: id (default: the main master's layer)} the layer's instructions in execution order → {glyph, layer, mainMaster: bool, hintMaster: bool (instructions of its master are exported: the main master, or the hint master of another value of a discrete axis), instructions: [{index, type: \"snap\" | \"stem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: point, origin?: point, references?: [point, point], rounding?, variableDrop?: \"extraNode\" | \"delta\" | \"intermediateLayer\", zone?, stem?, triple?: group, deltas?: [{column, names: [name], ppm, shift: \"up\" | \"down\"}]}], unmet: [{instruction: index, reason}]}; zones and stems by name, or \"auto\" / \"none\"; `names` lists the instances and masters at a column's location; `variableDrop` says why a variable export leaves the instruction out (it names an extra node, it is a Delta, or its intermediate layer's instructions differ from the hint master's)",
             has_doc,
             list_instructions
         )
@@ -230,15 +231,16 @@ fn interpolate(s: &mut Session, v: &Value) -> Result<Value> {
 /// Cell changes: column key → PPM → a direction, or `None` to clear the cell.
 type CellEdits = BTreeMap<String, BTreeMap<u16, Option<DeltaDir>>>;
 
-/// Refuses unless the addressed layer belongs to the main master, the only one whose Delta
-/// instructions count.
-pub(super) fn main_master_only(p: &Params, font: &Font, r: &Read) -> Result<()> {
+/// Refuses unless the addressed layer belongs to a hint master: Delta instructions count on no
+/// other.
+pub(super) fn hint_master_only(p: &Params, font: &Font, r: &Read) -> Result<()> {
     let layer = r.target.resolve(font)?.layer;
-    let main = main_master(font);
-    if layer.master != main {
-        return Err(p.bad(format!("Delta instructions belong to the main master `{main}`: layer `{}` is on master `{}`", layer.id, layer.master)));
+    if is_hint_master(font, &layer.master) {
+        return Ok(());
     }
-    Ok(())
+    let master = hint_master(font, &layer.master);
+    let which = if master == main_master(font) { "main master" } else { "hint master" };
+    Err(p.bad(format!("Delta instructions belong to the {which} `{master}`: layer `{}` is on master `{}`", layer.id, layer.master)))
 }
 
 /// The stored column key `key` names.
@@ -355,7 +357,7 @@ fn add_delta(s: &mut Session, v: &Value) -> Result<Value> {
     if direction(&p, s.tool_state().instructor.direction)? == Direction::Horizontal {
         return Err(p.bad("Delta instructions exist only in the vertical direction"));
     }
-    main_master_only(&p, font, &r)?;
+    hint_master_only(&p, font, &r)?;
     let layer = r.target.resolve(font)?.layer;
     let nodes = points(&p, layer)?;
     let edits = cell_edits(&p, font)?;
@@ -371,7 +373,7 @@ fn set_deltas(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.tt.setDeltas", v)?;
     let font = s.font()?;
     let mut r = read(&p, font)?;
-    main_master_only(&p, font, &r)?;
+    hint_master_only(&p, font, &r)?;
     let ix = indexes(&p, &r.list)?;
     if p.get("cells").is_none() {
         return Err(p.bad("`cells` is required"));
@@ -542,8 +544,8 @@ fn column_names(font: &Font) -> BTreeMap<String, Vec<String>> {
 /// Per instruction of `list`, the instructions of `layer` of `glyph`: why a variable export
 /// leaves it out, if it does.
 pub(super) fn variable_drops(font: &Font, glyph: &str, layer: &Layer, list: &[TtInstruction]) -> Vec<Option<VariableDrop>> {
-    let main = font.glyph(glyph).and_then(|g| g.layer(&main_master(font)));
-    if intermediate_instructions_differ(layer, main) {
+    let exported = font.glyph(glyph).and_then(|g| variable_hint_layer(font, g, layer));
+    if intermediate_instructions_differ(layer, exported) {
         return vec![Some(VariableDrop::IntermediateLayer); list.len()];
     }
     list.iter().map(variable_drop).collect()
@@ -622,6 +624,7 @@ fn list_instructions(s: &mut Session, v: &Value) -> Result<Value> {
         "glyph": p.str("glyph")?,
         "layer": layer.id,
         "mainMaster": layer.master == main_master(font),
+        "hintMaster": is_hint_master(font, &layer.master),
         "instructions": items,
         "unmet": unmet,
     }))

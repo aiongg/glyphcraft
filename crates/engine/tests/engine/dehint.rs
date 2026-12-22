@@ -170,3 +170,47 @@ fn excluding_a_glyph_of_a_source_leaves_the_locked_ones_alone() {
     assert!(e.is_err(), "a locked glyph that is named is refused");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The instructions of every hint master go: the italic's own, and the roman's, which the italic
+/// would fall back to. A glyph without an italic layer is no obstacle.
+#[test]
+fn removing_the_hints_of_a_source_clears_the_hint_master_of_each_discrete_value() {
+    use std::sync::Arc;
+
+    use glyphcraft_engine::model::Axis;
+    use glyphcraft_hinting::{Direction, NodeRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions, tt_instructions};
+
+    let dir = temp("italic");
+    let mut s = session();
+    let nodes = json!([{"x": 100, "y": 0}, {"x": 180, "y": 0}, {"x": 180, "y": 700}, {"x": 100, "y": 700}]);
+    run(&mut s, "path.addPath", json!({"glyph": "i", "nodes": nodes}));
+    s.edit("italic", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![0.0];
+        let mut italic = masters[0].clone();
+        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
+        masters.push(italic);
+        let snap = |node| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, TtPoint::Node(NodeRef::new(0, node)));
+        set_tt_instructions(font.glyph_mut("i")?.layer_mut("m01").unwrap(), &[snap(0)]).unwrap();
+        let mut l = font.glyph_mut("l")?;
+        set_tt_instructions(l.layer_mut("m01").unwrap(), &[snap(0)]).unwrap();
+        let mut layer = l.layer("m01").unwrap().clone();
+        (layer.id, layer.master) = ("m02".into(), "m02".into());
+        set_tt_instructions(&mut layer, &[snap(0), snap(2)]).unwrap();
+        l.layers.push(layer);
+        Ok(())
+    })
+    .unwrap();
+    let source = dir.join("Italic.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": source}));
+
+    let out = dir.join("Out.glyphcraft");
+    let r = run(&mut s, "hints.remove", json!({"input": source, "output": out}));
+    assert_eq!((&r["instructionsRemoved"], &r["glyphsChanged"]), (&json!(4), &json!(2)), "{r}");
+    let (font, _) = glyphcraft_engine::io::open(&out, None).unwrap();
+    for (glyph, master) in [("l", "m01"), ("l", "m02"), ("i", "m01")] {
+        assert!(tt_instructions(font.glyph(glyph).unwrap().layer(master).unwrap()).unwrap().is_empty(), "{glyph} {master}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

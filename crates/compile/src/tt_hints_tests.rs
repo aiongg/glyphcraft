@@ -897,3 +897,170 @@ fn split_glyphs_are_hinted_and_cubic_ones_are_not() {
     let warned: Vec<&String> = out.warnings.iter().filter(|w| w.contains("no TrueType instructions")).collect();
     assert!(matches!(warned.as_slice(), [w] if w.contains("`o`") && !w.contains("`x`")), "{warned:?}");
 }
+
+/// Roman masters `m01` (weight 100) and `m02` (200) and slanted italic ones, `m03` and `m04`, at 1
+/// on a discrete axis, with instructions on `m01` and `m03` alone. `o` has six on `m01` and one
+/// on `m03`; `H` has some on `m01`; so has `I`, whose italic is a triangle; `J` has one on `m03`.
+/// Instances: 0 roman and 1 italic between the masters, 2 at `m03`.
+fn roman_and_italic() -> Font {
+    let snap = |at: usize| vec![instruction(TtKind::Snap { zone: ZoneRef::Auto }, Direction::Vertical, node(0, at), None, None)];
+    let mut f = hinted_font();
+    for name in ["I", "J"] {
+        f.glyph_mut(name).unwrap().layers[0].shapes = vec![Shape::Path(Path::rect(50.0, 0.0, 150.0, 700.0))];
+    }
+    set_tt_instructions(&mut f.glyph_mut("I").unwrap().layers[0], &snap(0)).unwrap();
+    let mut f = with_second_master(f);
+    let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
+    std::sync::Arc::make_mut(&mut f.axes).push(axis);
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    masters.iter_mut().for_each(|m| m.location.push(0.0));
+    for (from, id, name) in [(0usize, "m03", "Italic"), (1, "m04", "Bold Italic")] {
+        let mut m = masters[from].clone();
+        (m.id, m.name) = (id.into(), name.into());
+        m.location[1] = 1.0;
+        masters.push(m);
+    }
+    for i in 0..f.glyphs.len() {
+        let mut g = f.glyphs.get_mut_at(i).unwrap();
+        for (from, id) in [(0usize, "m03"), (1, "m04")] {
+            let mut layer = g.layers[from].clone();
+            (layer.id, layer.master) = (id.into(), id.into());
+            layer.info.hints.clear();
+            for shape in &mut layer.shapes {
+                if let Shape::Path(p) = shape {
+                    p.nodes.iter_mut().for_each(|n| n.x += 0.2 * n.y);
+                }
+            }
+            if g.name == "I" {
+                let n = |x, y| Node::new(x, y, NodeKind::Line);
+                layer.shapes = vec![Shape::Path(Path::new(true, vec![n(50.0, 0.0), n(150.0, 0.0), n(240.0, 700.0)]))];
+            }
+            g.layers.push(layer);
+        }
+    }
+    set_tt_instructions(f.glyph_mut("o").unwrap().layer_mut("m03").unwrap(), &snap(9)).unwrap();
+    set_tt_instructions(f.glyph_mut("J").unwrap().layer_mut("m03").unwrap(), &snap(0)).unwrap();
+    let instance = |name: &str, location: Vec<f64>| glyphcraft_model::Instance { name: name.into(), location, ..Default::default() };
+    f.instances = std::sync::Arc::new(vec![
+        instance("Medium", vec![150.0, 0.0]),
+        instance("Medium Italic", vec![150.0, 1.0]),
+        instance("Italic", vec![100.0, 1.0]),
+    ]);
+    f
+}
+
+/// The program lengths of `o`, `H`, `I` and `J`.
+fn lengths(out: &Compiled) -> [usize; 4] {
+    let font = FontRef::new(&out.bytes).unwrap();
+    ["o", "H", "I", "J"].map(|name| program(&font, gid(out, name)).len())
+}
+
+fn table(out: &Compiled, tag: &[u8; 4]) -> Vec<u8> {
+    FontRef::new(&out.bytes).unwrap().table_data(skrifa::Tag::new(tag)).unwrap_or_else(|| panic!("no {tag:?}")).as_bytes().to_vec()
+}
+
+/// Checks a font at each value of the discrete axis of [`roman_and_italic`].
+fn has_the_hints_of_each_value(roman: &Compiled, italic: &Compiled) {
+    let [ro, rh, ri, rj] = lengths(roman);
+    let [io, ih, ii, ij] = lengths(italic);
+    assert!(rh > 0 && ri > 0 && rj == 0, "the roman has the main master's instructions: {:?}", roman.warnings);
+    assert!(io > 0 && io < ro, "the italic's one instruction for `o`, not the roman's: {io} against {ro}, {:?}", italic.warnings);
+    assert!(ih > 0, "`H` takes the main master's, which fit: {:?}", italic.warnings);
+    assert_eq!(ii, 0, "the main master's do not fit the italic `I`");
+    assert!(ij > 0, "an instruction the main master lacks: {:?}", italic.warnings);
+    let unfit = |out: &Compiled| out.warnings.iter().filter(|w| w.contains("do not fit their outlines")).cloned().collect::<Vec<_>>();
+    assert!(unfit(roman).is_empty(), "{:?}", unfit(roman));
+    let about = unfit(italic);
+    assert_eq!(about.len(), 1, "{:?}", italic.warnings);
+    assert!(about[0].contains("`Italic`") && about[0].contains("`I`") && !about[0].contains("`J`"), "{about:?}");
+    runs_everywhere(&roman.bytes);
+    runs_everywhere(&italic.bytes);
+}
+
+#[test]
+fn static_fonts_take_the_instructions_of_the_hint_master_of_their_discrete_value() {
+    let f = roman_and_italic();
+    let built = |target: Target| compile(&f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
+    for (roman, italic) in [
+        (Target::Instance(0), Target::Instance(1)),
+        (Target::Instance(0), Target::Instance(2)),
+        (Target::Master("m01".into()), Target::Master("m03".into())),
+        (Target::Master("m02".into()), Target::Master("m04".into())),
+    ] {
+        has_the_hints_of_each_value(&built(roman), &built(italic));
+    }
+}
+
+#[test]
+fn the_variable_font_of_each_discrete_value_has_its_hint_master_s_programs() {
+    let mut f = roman_and_italic();
+    f.instances = Default::default();
+    let f = crate::var::with_subspace_settings(&f).unwrap().unwrap();
+    let built = |setting: usize| {
+        assert!(f.instances[setting].location.ends_with(&[setting as f64]), "setting {setting}: {:?}", f.instances[setting].location);
+        crate::var::compile_variable(&f, Some(setting), &Options::default(), &crate::var::VariableOptions::default()).unwrap().compiled
+    };
+    has_the_hints_of_each_value(&built(0), &built(1));
+}
+
+/// Italic masters change nothing in the roman fonts.
+#[test]
+fn a_roman_font_is_hinted_as_without_its_italic() {
+    let f = roman_and_italic();
+    let mut alone = f.clone();
+    std::sync::Arc::make_mut(&mut alone.axes).pop();
+    let masters = std::sync::Arc::make_mut(&mut alone.masters);
+    masters.truncate(2);
+    masters.iter_mut().for_each(|m| m.location.truncate(1));
+    for i in 0..alone.glyphs.len() {
+        alone.glyphs.get_mut_at(i).unwrap().layers.truncate(2);
+    }
+    let instances = std::sync::Arc::make_mut(&mut alone.instances);
+    instances.truncate(1);
+    instances[0].location.truncate(1);
+    for target in [Target::Master("m01".into()), Target::Master("m02".into()), Target::Instance(0)] {
+        let built = |f: &Font| compile(f, &target, crate::Flavour::TrueType, &Options::default()).unwrap();
+        let (with, without) = (built(&f), built(&alone));
+        for tag in [b"glyf", b"cvt ", b"fpgm", b"prep", b"maxp"] {
+            assert_eq!(table(&with, tag), table(&without, tag), "{target:?} {}", String::from_utf8_lossy(tag));
+        }
+    }
+}
+
+#[test]
+fn naming_an_italic_master_as_the_main_one_leaves_the_roman_its_own_instructions() {
+    let mut f = roman_and_italic();
+    let plain = lengths(&compile(&f, &Target::Master("m01".into()), crate::Flavour::TrueType, &Options::default()).unwrap());
+    std::sync::Arc::make_mut(&mut f.info).params.0.push(Param::new("Get Hints From Master", Value::String(Str::new("m03"))));
+    let out = compile(&f, &Target::Master("m01".into()), crate::Flavour::TrueType, &Options::default()).unwrap();
+    let [o, h, i, j] = lengths(&out);
+    assert_eq!([o, h, i], plain[..3], "{:?}", out.warnings);
+    assert!(j > 0, "`J` takes the italic main master's instruction, which fits: {:?}", out.warnings);
+}
+
+/// Instructions name zones by their place in the main master's list, so an italic instance has
+/// its zones in that order, not in that of the master it is interpolated from.
+#[test]
+fn an_italic_instance_lists_its_zones_as_the_main_master_does() {
+    let zone = |(name, position): (&str, i64)| {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("name", Value::String(Str::new(name)));
+        d.insert("position", Value::Number(Number::int(position)));
+        d.insert("size", Value::Number(Number::int(16)));
+        Value::Dict(d)
+    };
+    let zones = |list: [(&str, i64); 2]| Param::new("TTFZones", Value::Array(Array { items: list.map(zone).to_vec(), ..Default::default() }));
+    let cvt = |italic: [(&str, i64); 2]| {
+        let mut f = roman_and_italic();
+        for (i, m) in std::sync::Arc::make_mut(&mut f.masters).iter_mut().enumerate() {
+            m.params.0.push(zones(if i < 2 { [("low", 10), ("high", 500)] } else { italic }));
+        }
+        let built = |target: Target| table(&compile(&f, &target, crate::Flavour::TrueType, &Options::default()).unwrap(), b"cvt ");
+        (built(Target::Instance(1)), built(Target::Master("m03".into())), built(Target::Instance(0)))
+    };
+    let (instance, master, roman) = cvt([("high", 470), ("low", 30)]);
+    assert_eq!(instance, master, "the instance has the values its two masters share");
+    assert_ne!(instance, roman, "the italic's values, not the roman's");
+    let (in_order, ..) = cvt([("low", 30), ("high", 470)]);
+    assert_eq!(instance, in_order, "the order of the italic masters' lists does not count");
+}
