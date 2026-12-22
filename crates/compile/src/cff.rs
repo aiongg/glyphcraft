@@ -30,7 +30,7 @@
 
 use glyphcraft_cff::{self as cff, Number, PathOp, PrivateDict, TopDict, Widths};
 use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE};
+use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, PS_AUTOHINT_FONT_INFO};
 use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
 use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
@@ -100,6 +100,24 @@ pub(crate) fn build(
         warnings.append(&mut dict_warnings);
     }
     let drawn: Vec<_> = order.iter().zip(outlines).zip(names).enumerate().collect();
+    let mut hint_options = settings.as_ref().map(cff_hints::export_options).unwrap_or_default();
+    // Override sets give some glyphs their own zones and stems.
+    let overrides = match (settings.as_ref().and_then(|s| s.ps_autohint_font_info.as_deref()), dict.as_ref()) {
+        (Some(text), Some(base)) => {
+            let upm = f64::from(font.units_per_em);
+            match glyphcraft_autohint::fontinfo::parse(text, base, names, 2.0 * upm, -upm) {
+                Ok(info) => {
+                    info.add_counter_glyphs(&mut hint_options);
+                    Some(info)
+                }
+                Err(e) => {
+                    warnings.push(format!("`{PS_AUTOHINT_FONT_INFO}` was not applied: {e}"));
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
     let settings_ref = settings.as_ref();
     let dict = dict.as_ref();
     let whole = !two_decimals && rounding.whole();
@@ -123,7 +141,8 @@ pub(crate) fn build(
             };
             let hints = match (source, settings_ref) {
                 (Some(source), Some(settings)) if !hinting.strip => {
-                    cff_hints::glyph_hints(source, settings, g, &mut path, whole, dict, autohint, warnings)?
+                    let dict = overrides.as_ref().and_then(|o| o.dict_for(&g.name)).or(dict);
+                    cff_hints::glyph_hints(source, settings, g, &mut path, whole, dict, autohint, &hint_options, warnings)?
                 }
                 _ => None,
             };

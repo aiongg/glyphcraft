@@ -46,6 +46,7 @@ use glyphcraft_cff::{CharstringHints, Number, PathOp, PrivateDict, StemHint};
 use glyphcraft_geom::BezPath;
 use glyphcraft_geom::variation::{Region, VariationModel};
 use glyphcraft_hinting::HintSettings;
+use glyphcraft_hinting::settings::PS_AUTOHINT_FONT_INFO;
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::{Font, Resolved, Target};
 
@@ -219,6 +220,10 @@ impl<'a> HintContext<'a> {
         for id in masters {
             let resolved = crate::drawing::resolve(prepared, &Target::Master(id.clone()))?;
             let Some(settings) = crate::cff::hint_settings(prepared, &resolved, &mut notes) else { continue };
+            if settings.ps_autohint_font_info.is_some() {
+                let note = format!("`{PS_AUTOHINT_FONT_INFO}` was not applied: override sets are not read in a variable font");
+                push_unique(&mut notes, vec![note]);
+            }
             let private = crate::cff::private_dict(&resolved, Some(&settings), &mut Vec::new());
             let autohint = settings.autohint.unwrap_or(hinting.autohint);
             let mut dict_notes = Vec::new();
@@ -272,24 +277,31 @@ fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, fd: u16, name
     if !master.settings.export_ps_hints {
         return Plan::Unhinted;
     }
+    let autohinting = master.autohint && !master.settings.disable_autohint_glyphs.iter().any(|n| n == name);
+    let dict = ctx.fd_dicts.get(usize::from(fd)).and_then(Option::as_ref).or(master.dict.as_ref());
+    // PostScript Autohint All: an autohinted source loses its hand hints.
     let manual = match &layer.intermediate {
+        _ if master.settings.ps_autohint_all && autohinting && dict.is_some() => None,
         None => crate::cff_hints::manual_hints(ctx.font, &master.settings, name, path, warnings),
         Some(id) => crate::cff_hints::intermediate_manual_hints(ctx.font, &master.settings, name, id, path, warnings),
     };
     if let Some(manual) = manual {
         return if manual.is_empty() { Plan::Unhinted } else { Plan::Manual(CharstringHints { flex: Vec::new(), ..manual }) };
     }
-    match ctx.fd_dicts.get(usize::from(fd)).and_then(Option::as_ref).or(master.dict.as_ref()) {
-        Some(dict) if master.autohint && !master.settings.disable_autohint_glyphs.iter().any(|n| n == name) => Plan::Auto(dict),
+    match dict {
+        Some(dict) if autohinting => Plan::Auto(dict),
         _ => Plan::Unhinted,
     }
 }
 
 /// The autohinter's options for a CFF2 glyph: no flex, which a CFF2 merge draws as two curves, and
 /// overlap handling for every glyph, one that does not vary or whose sources are hinted one by one
-/// included.
-fn cff2_autohint_options() -> glyphcraft_autohint::Options {
-    glyphcraft_autohint::Options { no_flex: true, overlap_forcing: Some(true), ..glyphcraft_autohint::Options::default() }
+/// included. The sources of a glyph are hinted together, so the smallest PostScript Autohint Max
+/// Segments of the masters holds for all.
+fn cff2_autohint_options(ctx: &HintContext<'_>) -> glyphcraft_autohint::Options {
+    let defaults = glyphcraft_autohint::Options::default();
+    let max_segments = ctx.masters.values().filter_map(|m| m.settings.ps_autohint_max_segments).min().unwrap_or(defaults.max_segments);
+    glyphcraft_autohint::Options { no_flex: true, overlap_forcing: Some(true), max_segments, ..defaults }
 }
 
 /// What hinting every source of a glyph together gave.
@@ -436,7 +448,7 @@ fn glyph_hints(
     // Autohinted sources are hinted together, so that they share one structure.
     let mut together = None;
     if plans.len() > 1 && dicts.len() == plans.len() {
-        match autohinted_together(name, ops, &dicts, &cff2_autohint_options(), &mut notes, &mut Vec::new()) {
+        match autohinted_together(name, ops, &dicts, &cff2_autohint_options(ctx), &mut notes, &mut Vec::new()) {
             Together::Hinted(list) => together = Some(list),
             Together::Unhinted => {
                 push_unique(warnings, notes);
@@ -459,7 +471,7 @@ fn glyph_hints(
             .zip(ops)
             .map(|(p, path)| match p {
                 Plan::Manual(h) => Some(h),
-                Plan::Auto(dict) => crate::cff_hints::autohinted_on_steps(name, path, dict, &cff2_autohint_options(), &mut notes),
+                Plan::Auto(dict) => crate::cff_hints::autohinted_on_steps(name, path, dict, &cff2_autohint_options(ctx), &mut notes),
                 Plan::Unhinted => None,
             })
             .collect(),
