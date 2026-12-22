@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::kerning::{GroupSide, Position, facing, members};
-use glyphcraft_spacing::{Field, sidebearings_at_height};
+use glyphcraft_spacing::{Field, glyph_metric, glyph_sidebearings_at_height};
 use glyphcraft_textlayout::edit_view::{self as geometry, Rect};
 use glyphcraft_textlayout::{Direction, Item, LENGTH_RANGE, Layout, MAX_ITEMS, Options, Shaping, Text};
 use serde_json::{Value, json};
@@ -367,8 +367,9 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
         let Some(name) = p.glyph.as_deref() else { continue };
         let own = text.layer_of(i, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
-            let layer = item_layer(font.glyph(name)?, own, &laid.master)?;
-            match (glyphcraft_spacing::metric(font, layer, a), glyphcraft_spacing::metric(font, layer, b)) {
+            let glyph = font.glyph(name)?;
+            let layer = item_layer(glyph, own, &laid.master)?;
+            match (glyph_metric(font, glyph, layer, a), glyph_metric(font, glyph, layer, b)) {
                 (Ok(Some(a)), Ok(Some(b))) if a.is_finite() && b.is_finite() => Some((a, b)),
                 _ => None,
             }
@@ -403,8 +404,9 @@ fn measurement_line(laid: &TabLayout, height: Option<f64>) -> Value {
         let Some(name) = p.glyph.as_deref() else { continue };
         let own = text.layer_of(item, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
-            let layer = item_layer(font.glyph(name)?, own, &laid.master)?;
-            match sidebearings_at_height(font, layer, height) {
+            let glyph = font.glyph(name)?;
+            let layer = item_layer(glyph, own, &laid.master)?;
+            match glyph_sidebearings_at_height(font, glyph, layer, height) {
                 Ok(Some((l, r))) if l.is_finite() && r.is_finite() => Some((l, r)),
                 _ => None,
             }

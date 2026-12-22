@@ -80,6 +80,19 @@ pub fn bounds(font: &Font, layer: &Layer) -> Result<Option<Rect>, EvalError> {
     path_bounds(&measured_outline(font, layer)?)
 }
 
+/// [`measured_outline`] of a layer of `glyph`, or of a copy of one. The other functions of this
+/// module search the font for the layer's glyph while an `italicAngle` entry names a script, so
+/// what measures many glyphs uses this one, [`glyph_bounds`], [`glyph_metric`] and
+/// [`glyph_sidebearings_at_height`].
+pub fn glyph_measured_outline(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<BezPath, EvalError> {
+    slanted_back(font, layer, glyph_slant(font, glyph, layer))
+}
+
+/// [`bounds`] of a layer of `glyph`, or of a copy of one.
+pub fn glyph_bounds(font: &Font, glyph: &Glyph, layer: &Layer) -> Result<Option<Rect>, EvalError> {
+    bounds_with(font, layer, glyph_slant(font, glyph, layer))
+}
+
 /// [`bounds`] with the layer's slant ([`glyph_slant`]) at hand.
 pub(crate) fn bounds_with(font: &Font, layer: &Layer, slant: Option<(f64, f64)>) -> Result<Option<Rect>, EvalError> {
     path_bounds(&slanted_back(font, layer, slant)?)
@@ -137,15 +150,30 @@ pub fn metric(font: &Font, layer: &Layer, field: Field) -> Result<Option<f64>, E
     Ok(metric_from(font, layer, field, b))
 }
 
+/// [`metric`] of a layer of `glyph`, or of a copy of one.
+pub fn glyph_metric(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> Result<Option<f64>, EvalError> {
+    let b = if field.is_sidebearing() { glyph_bounds(font, glyph, layer)? } else { None };
+    Ok(metric_from(font, layer, field, b))
+}
+
 /// The left and right sidebearings measured on the horizontal line at height `y`: from the left
 /// edge of the advance to the first point where the outline meets the line, and from the last
 /// such point to the right edge. `None` when the outline does not reach that height.
 pub fn sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError> {
+    sides_at_height(font, layer, y, || slant(font, layer))
+}
+
+/// [`sidebearings_at_height`] of a layer of `glyph`, or of a copy of one.
+pub fn glyph_sidebearings_at_height(font: &Font, glyph: &Glyph, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError> {
+    sides_at_height(font, layer, y, || glyph_slant(font, glyph, layer))
+}
+
+fn sides_at_height(font: &Font, layer: &Layer, y: f64, slant: impl FnOnce() -> Option<(f64, f64)>) -> Result<Option<(f64, f64)>, EvalError> {
     if !y.is_finite() {
         return Err(EvalError::Measure("the height is not a number".into()));
     }
     let path = outline(font, layer)?;
-    Ok(at_height(&path, y, slant(font, layer)).map(|(first, last)| (first, layer.width - last)))
+    Ok(at_height(&path, y, slant()).map(|(first, last)| (first, layer.width - last)))
 }
 
 /// The first and last x where `path`, a layer's outline, meets the line at height `y`; with the

@@ -45,7 +45,7 @@ use std::sync::Arc;
 
 use glyphcraft_glyphquery::{self as gq, Filter};
 use glyphcraft_model::glyphdata::{GlyphData, validate};
-use glyphcraft_model::{Font, GlyphTable, Layer, MAX_GLYPHS, MAX_NAME_LEN, RenameReport, Renamed, Shape, insert_by_sort_key, rename_glyphs};
+use glyphcraft_model::{Font, Glyph, GlyphTable, Layer, MAX_GLYPHS, MAX_NAME_LEN, RenameReport, Renamed, Shape, insert_by_sort_key, rename_glyphs};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -1019,11 +1019,11 @@ fn measured(v: f64) -> Value {
     if v.is_finite() { json!((v * 100.0).round() / 100.0) } else { Value::Null }
 }
 
-fn layer_value(font: &Font, layer: &Layer, property: &str) -> Value {
+fn layer_value(font: &Font, glyph: &Glyph, layer: &Layer, property: &str) -> Value {
     let count = |f: fn(&Shape) -> usize| json!(layer.shapes.iter().map(f).sum::<usize>());
     match property {
         "width" => measured(layer.width),
-        "lsb" | "rsb" => match glyphcraft_spacing::measure::bounds(font, layer) {
+        "lsb" | "rsb" => match glyphcraft_spacing::measure::glyph_bounds(font, glyph, layer) {
             Ok(Some(r)) if property == "lsb" => measured(r.x0),
             Ok(Some(r)) => measured(layer.width - r.x1),
             _ => Value::Null,
@@ -1043,7 +1043,7 @@ fn cell(font: &Font, master: Option<&str>, name: &str, property: &str) -> Value 
         return json!(g.unicodes.iter().map(|c| format!("{c:04X}")).collect::<Vec<_>>().join(" "));
     }
     let Some(layer) = master.and_then(|id| g.layer(id)) else { return Value::Null };
-    layer_value(font, layer, property)
+    layer_value(font, g, layer, property)
 }
 
 /// Refuses an unknown property and more than [`MAX_COMPARE_FONTS`] fonts.

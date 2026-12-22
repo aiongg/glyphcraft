@@ -293,7 +293,7 @@ impl Resolver<'_, '_> {
             _ => None,
         };
         if let Some(field) = vertical {
-            return number(glyphcraft_spacing::metric(font, g.layer(&master)?, field).ok().flatten()?);
+            return number(glyphcraft_spacing::glyph_metric(font, g, g.layer(&master)?, field).ok().flatten()?);
         }
         let advance = width();
         let r = self.bounds(glyph, &master)?;

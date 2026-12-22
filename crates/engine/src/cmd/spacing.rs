@@ -182,10 +182,9 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                 continue;
             }
             let current = match beam {
-                Some(y) => {
-                    spacing::sidebearings_at_height(font, l, y).map(|at| at.map(|(left, right)| if field == Field::Left { left } else { right }))
-                }
-                None => spacing::metric(font, l, field),
+                Some(y) => spacing::glyph_sidebearings_at_height(font, glyph, l, y)
+                    .map(|at| at.map(|(left, right)| if field == Field::Left { left } else { right })),
+                None => spacing::glyph_metric(font, glyph, l, field),
             };
             let current = current.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             let Some(current) = current else {
@@ -198,7 +197,7 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                     .map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?,
             };
             let vertical = match field {
-                Field::Top | Field::Bottom => vertical_width(font, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,
+                Field::Top | Field::Bottom => vertical_width(font, glyph, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,
                 Field::VertWidth => Some(current),
                 Field::Left | Field::Right | Field::Width | Field::VertOrigin => None,
             };
@@ -315,10 +314,10 @@ fn check_value(p: &Params, field: Field, n: f64) -> Result<()> {
 
 /// The layer's vertical width as its sidebearings measure it: top, bottom and the outline's
 /// height. `None` for an empty layer.
-fn vertical_width(font: &Font, layer: &Layer) -> std::result::Result<Option<f64>, spacing::EvalError> {
-    let Some(b) = spacing::measure::bounds(font, layer)? else { return Ok(None) };
-    let top = spacing::metric(font, layer, Field::Top)?;
-    let bottom = spacing::metric(font, layer, Field::Bottom)?;
+fn vertical_width(font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<Option<f64>, spacing::EvalError> {
+    let Some(b) = spacing::measure::glyph_bounds(font, glyph, layer)? else { return Ok(None) };
+    let top = spacing::glyph_metric(font, glyph, layer, Field::Top)?;
+    let bottom = spacing::glyph_metric(font, glyph, layer, Field::Bottom)?;
     Ok(top.zip(bottom).map(|(t, bt)| t + bt + (b.y1 - b.y0)))
 }
 
@@ -468,8 +467,8 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
         let both = BothGuides::of(font);
         for name in &names {
             if vertical {
-                let (_, l) = find_layer(&p, font, name, &layer)?;
-                let height = spacing::metric(font, l, Field::VertWidth).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let (g, l) = find_layer(&p, font, name, &layer)?;
+                let height = spacing::glyph_metric(font, g, l, Field::VertWidth).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 let mut g = font.glyph_mut(name)?;
                 let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
                 let moved = match edge {

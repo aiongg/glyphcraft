@@ -195,7 +195,8 @@ fn metrics_text(font: &Font, direction: Option<Direction>, master: &str) -> Kern
     doc.master = font.masters.iter().find(|m| m.id == master).map(|m| m.name.clone());
     for g in font.glyphs.iter() {
         let Some(layer) = g.layer(&source) else { continue };
-        let side = |field: Field| spacing::metric(font, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
+        let side =
+            |field: Field| spacing::glyph_metric(font, g, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
         doc.metrics.push(MetricsLine {
             glyph: g.name.clone(),
             lsb: side(Field::Left),
@@ -220,7 +221,7 @@ fn vertical_line(font: &Font, g: &Glyph, layer: &Layer) -> Option<VerticalMetric
     if width.is_none() && origin.is_none() && !keyed {
         return None;
     }
-    let side = |field: Field| spacing::metric(font, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
+    let side = |field: Field| spacing::glyph_metric(font, g, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
     Some(VerticalMetricsLine {
         glyph: g.name.clone(),
         tsb: side(Field::Top),
@@ -764,13 +765,14 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
                 *l = realigned;
             }
         }
-        let Some(layer) = font.glyph(want.glyph).and_then(|g| g.layers.iter().find(|l| l.id == master)) else { continue };
+        let Some(g) = font.glyph(want.glyph) else { continue };
+        let Some(layer) = g.layers.iter().find(|l| l.id == master) else { continue };
         // An AFM box is the upright outline's, as export writes it; the other sources give
         // sidebearings as measured, slanted back in an italic master.
         let measured = if afm_source {
             spacing::measure::upright_bounds(font, layer).map(|b| (b.map(|b| b.x0), b.map(|b| layer.width - b.x1)))
         } else {
-            spacing::metric(font, layer, Field::Left).and_then(|l| Ok((l, spacing::metric(font, layer, Field::Right)?)))
+            spacing::glyph_metric(font, g, layer, Field::Left).and_then(|l| Ok((l, spacing::glyph_metric(font, g, layer, Field::Right)?)))
         };
         let (lsb, rsb) = match measured {
             Ok(v) => v,
@@ -852,7 +854,7 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
                 skip(&mut skipped, &want.glyph, "the glyph has no layer for this master".into());
                 continue;
             };
-            let (origin, width) = match vertical_box(font, layer, want) {
+            let (origin, width) = match vertical_box(font, g, layer, want) {
                 Ok(v) => v,
                 Err(e) => {
                     skip(&mut skipped, &want.glyph, e);
@@ -926,11 +928,11 @@ fn key_plan<'a>(
 /// empty one, none of its own when the line's TSB (for the origin) or BSB (for the width) holds
 /// that way or is empty too, else the value that gives that sidebearing. An empty layer has no
 /// sidebearings to bring into place.
-fn vertical_box(font: &Font, layer: &Layer, want: &VerticalMetricsLine) -> std::result::Result<(Option<f64>, Option<f64>), String> {
+fn vertical_box(font: &Font, glyph: &Glyph, layer: &Layer, want: &VerticalMetricsLine) -> std::result::Result<(Option<f64>, Option<f64>), String> {
     let mut l = layer.clone();
     l.info.vert_origin = want.vert_origin;
     l.info.vert_width = want.vert_width;
-    let metric = |l: &Layer, field: Field| spacing::metric(font, l, field).map_err(|e| e.to_string());
+    let metric = |l: &Layer, field: Field| spacing::glyph_metric(font, glyph, l, field).map_err(|e| e.to_string());
     if want.vert_origin.is_none()
         && let Some(target) = want.tsb
         && let Some(now) = metric(&l, Field::Top)?

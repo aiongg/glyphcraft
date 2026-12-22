@@ -541,7 +541,7 @@ impl Cell<'_> {
     fn number(&self, column: Column) -> Option<f64> {
         let layer = self.glyph.layer(self.master)?;
         if let Some(field) = column.vertical_field() {
-            return glyphcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|n| n.is_finite());
+            return glyphcraft_spacing::glyph_metric(self.font, self.glyph, layer, field).ok().flatten().filter(|n| n.is_finite());
         }
         if column == Column::Width {
             return Some(layer.width).filter(|n| n.is_finite());

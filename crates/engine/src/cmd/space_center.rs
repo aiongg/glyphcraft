@@ -223,8 +223,8 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
             if let (Some(y), Some(m)) = (beam, entry.as_object_mut()) {
                 let at = font
                     .glyph(&c.glyph)
-                    .and_then(|g| g.layers.iter().find(|l| l.id == c.layer))
-                    .and_then(|layer| glyphcraft_spacing::sidebearings_at_height(font, layer, y).ok().flatten());
+                    .and_then(|g| Some((g, g.layers.iter().find(|l| l.id == c.layer)?)))
+                    .and_then(|(g, layer)| glyphcraft_spacing::glyph_sidebearings_at_height(font, g, layer, y).ok().flatten());
                 m.insert("beam".into(), at.map_or(Value::Null, |(left, right)| json!([left, right])));
             }
             if !overlays.is_empty()
