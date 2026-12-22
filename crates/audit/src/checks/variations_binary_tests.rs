@@ -22,6 +22,7 @@ struct Inst {
 enum Val {
     One { axis: u16, flags: u16, name: u16, value: f64 },
     Linked { axis: u16, flags: u16, name: u16, value: f64, linked: f64 },
+    Range { axis: u16, flags: u16, name: u16, value: f64, min: f64, max: f64 },
     Combo { flags: u16, name: u16, records: Vec<(u16, f64)> },
 }
 
@@ -313,6 +314,9 @@ fn stat_table(stat: &StatSpec) -> Vec<u8> {
             }
             Val::Linked { axis, flags, name, value, linked } => {
                 bodies.u16(3).u16(*axis).u16(*flags).u16(*name).fixed(*value).fixed(*linked);
+            }
+            Val::Range { axis, flags, name, value, min, max } => {
+                bodies.u16(2).u16(*axis).u16(*flags).u16(*name).fixed(*value).fixed(*min).fixed(*max);
             }
             Val::Combo { flags, name, records } => {
                 bodies.u16(4).u16(records.len() as u16).u16(*flags).u16(*name);
@@ -649,6 +653,71 @@ fn a_format_4_value_covers_a_whole_instance() {
     spec.instance(259).coords[0] = 650.0;
     spec.stat().values.push(Val::Combo { flags: 0, name: 259, records: vec![(0, 650.0)] });
     assert!(run_one(&spec, "check.variations.statCoversInstances").findings.is_empty());
+}
+
+#[test]
+fn a_format_2_value_covers_its_range() {
+    let mut spec = Spec::clean();
+    spec.instance(259).coords[0] = 650.0;
+    spec.stat().values.push(Val::Range { axis: 0, flags: 0, name: 259, value: 620.0, min: 600.0, max: 680.0 });
+    assert!(run_one(&spec, "check.variations.statCoversInstances").findings.is_empty());
+    spec.instance(259).coords[0] = 690.0;
+    assert_eq!(codes(&run_one(&spec, "check.variations.statCoversInstances")), ["missing-fvar-instance-axis-value"]);
+}
+
+#[test]
+fn a_weight_or_width_axis_outside_the_registered_range_is_reported() {
+    let mut spec = Spec::clean();
+    spec.axes[0].min = 0.0;
+    spec.add_axis(b"wdth", 0.5, 100.0, 1200.0);
+    let r = run_one(&spec, "check.variations.axisRanges");
+    assert_eq!(codes(&r), ["wght-out-of-range", "wdth-out-of-range", "wdth-greater-than-1000"]);
+    assert!(r.findings.iter().all(|f| f.location.instance.is_none() && f.location.axis.is_some()));
+}
+
+#[test]
+fn a_regular_instance_is_found_in_a_font_without_registered_axes() {
+    let mut spec = Spec::clean();
+    spec.axes[0].tag = *b"GRAD";
+    assert!(run_one(&spec, "check.variations.regularInstanceCoordinates").findings.is_empty());
+    spec.set_name(258, "Book");
+    assert_eq!(codes(&run_one(&spec, "check.variations.regularInstanceCoordinates")), ["no-regular-instance"]);
+}
+
+#[test]
+fn shared_long_tables_are_not_read_without_end() {
+    // 100 STAT values that are all one format 4 value of 1,000 records.
+    let mut stat = W::default();
+    stat.u16(1).u16(1).u16(8).u16(1).u32(20).u16(100).u32(28).u16(2);
+    stat.tag(b"wght").u16(256).u16(0);
+    for _ in 0..100 {
+        stat.u16(200);
+    }
+    stat.u16(4).u16(1000).u16(0).u16(258);
+    for _ in 0..1000 {
+        stat.u16(0).fixed(400.0);
+    }
+    let mut spec = Spec::clean();
+    spec.raw.push((*b"STAT", stat.0));
+    let r = run_one(&spec, "check.variations.statItalicNaming");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("format 4")), "{r:?}");
+
+    // 2,000 kerning lookups that are all one lookup of 2,000 subtables.
+    let mut gpos = W::default();
+    gpos.u16(1).u16(0).u16(10).u16(12).u16(14).u16(0).u16(0).u16(2000);
+    for _ in 0..2000 {
+        gpos.u16(2 + 2 * 2000);
+    }
+    gpos.u16(2).u16(0).u16(2000);
+    for _ in 0..2000 {
+        gpos.u16(0);
+    }
+    let mut spec = Spec::clean();
+    spec.add_axis(b"GRAD", -200.0, 0.0, 150.0);
+    spec.kern = Some((1, 20));
+    spec.raw.push((*b"GPOS", gpos.0));
+    let r = run_one(&spec, "check.variations.duplexedAxisReflow");
+    assert!(r.skipped.first().is_some_and(|s| s.reason.contains("the layout tables list more than")), "{r:?}");
 }
 
 #[test]

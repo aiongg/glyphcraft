@@ -23,11 +23,13 @@ const SOURCES: CheckSpec = CheckSpec {
     capped: false,
     codes: &[],
     code_severities: &[],
-    preconditions: &[],
+    // The font info decoded from a compiled font holds the very values these checks ask a source to
+    // leave out, and none of its files.
+    preconditions: &[Precondition::SourceData],
     run: Runner::Source(sources::designspace_loads),
 };
 
-const VARIABLE: &[Precondition] = &[Precondition::Variable];
+const VARIABLE: &[Precondition] = &[Precondition::SourceData, Precondition::Variable];
 
 pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {

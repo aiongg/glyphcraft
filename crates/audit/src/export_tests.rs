@@ -98,12 +98,19 @@ fn post() -> Vec<u8> {
     v
 }
 
+/// A `name` table with these Windows English records.
 fn name(records: &[(u16, &str)]) -> Vec<u8> {
+    let records: Vec<([u16; 4], Vec<u8>)> =
+        records.iter().map(|&(id, text)| ([3, 1, 0x409, id], text.encode_utf16().flat_map(u16::to_be_bytes).collect())).collect();
+    name_table(&records)
+}
+
+/// A `name` table with these records: platform, encoding, language and name id, and the text.
+fn name_table(records: &[([u16; 4], Vec<u8>)]) -> Vec<u8> {
     let mut strings = Vec::new();
     let mut recs = Vec::new();
-    for &(id, text) in records {
-        let bytes: Vec<u8> = text.encode_utf16().flat_map(u16::to_be_bytes).collect();
-        for v in [3u16, 1, 0x409, id, bytes.len() as u16, strings.len() as u16] {
+    for (key, bytes) in records {
+        for v in key.iter().copied().chain([bytes.len() as u16, strings.len() as u16]) {
             recs.extend(be16(v));
         }
         strings.extend(bytes);
@@ -117,6 +124,10 @@ fn name(records: &[(u16, &str)]) -> Vec<u8> {
 }
 
 fn font(f: &Face<'_>) -> Vec<u8> {
+    sfnt(tables(f))
+}
+
+fn tables(f: &Face<'_>) -> BTreeMap<[u8; 4], Vec<u8>> {
     let mut t = BTreeMap::new();
     t.insert(*b"head", head(f.mac_style));
     t.insert(*b"maxp", [0x00, 0x00, 0x50, 0x00, 0x00, 0x05].to_vec());
@@ -126,7 +137,7 @@ fn font(f: &Face<'_>) -> Vec<u8> {
     if let Some(g) = &f.gsub {
         t.insert(*b"GSUB", g.clone());
     }
-    sfnt(t)
+    t
 }
 
 fn face(path: &str, f: &Face<'_>, layout: bool) -> FaceInfo {
@@ -298,6 +309,56 @@ fn feature_report_groups_faces_whose_layout_agrees() {
     assert_eq!(rows, [("liga", true, &[Some(1), Some(1)][..]), ("locl", false, &[Some(2), None][..])]);
     let gpos = report.groups[0].tables.iter().find(|t| t.table == "GPOS").unwrap();
     assert!(gpos.scripts.is_empty() && gpos.error.is_none(), "a missing GPOS is empty, not an error");
+}
+
+#[test]
+fn a_face_with_macintosh_names_in_another_language_only_keeps_its_windows_names() {
+    let names: &[(u16, &str)] = &[(1, "Fam"), (2, "Regular"), (6, "Fam-Regular")];
+    let mut t = tables(&Face { names, weight: 400, mac_style: 0, panose: LATIN_SANS, gsub: None });
+    let utf16 = |s: &str| -> Vec<u8> { s.encode_utf16().flat_map(u16::to_be_bytes).collect() };
+    let mut records = vec![([1, 1, 11, 1], b"Fam".to_vec())];
+    records.extend(names.iter().map(|&(id, text)| ([3, 1, 0x409, id], utf16(text))));
+    t.insert(*b"name", name_table(&records));
+    let face = FaceInfo::read("J.otf", &sfnt(t), 0, false).unwrap();
+    assert_eq!((face.postscript_name.as_str(), face.family.as_str(), face.subfamily.as_str()), ("Fam-Regular", "Fam", "Regular"));
+}
+
+#[test]
+fn a_feature_table_larger_than_its_limit_is_cut() {
+    // 1,500 features by 1,500 language systems, of which one lists them all.
+    let n = 1_500u16;
+    let tags = || (0..n).map(|i| format!("{i:04}").into_bytes());
+    let mut script = be16(4 + 6 * n);
+    script.extend(be16(n - 1));
+    for (i, tag) in tags().skip(1).enumerate() {
+        script.extend(tag);
+        script.extend(be16(4 + 6 * n + if i == 0 { 6 } else { 0 }));
+    }
+    script.resize(usize::from(4 + 6 * n), 0);
+    script.extend([be16(0), be16(0xFFFF), be16(0)].concat());
+    script.extend([be16(0), be16(0xFFFF), be16(n)].concat());
+    script.extend((0..n).flat_map(be16));
+    let mut script_list = be16(1);
+    script_list.extend(*b"latn");
+    script_list.extend(be16(8));
+    script_list.extend(script);
+    let mut feature_list = be16(n);
+    for tag in tags() {
+        feature_list.extend(tag);
+        feature_list.extend(be16(2 + 6 * n));
+    }
+    feature_list.extend([be16(0), be16(1), be16(0)].concat());
+    let mut gsub = [be16(1), be16(0), be16(10), be16(10 + script_list.len() as u16)].concat();
+    gsub.extend(be16(10 + (script_list.len() + feature_list.len()) as u16));
+    gsub.extend(script_list);
+    gsub.extend(feature_list);
+    gsub.extend(be16(0));
+    let f = Face { names: &[(1, "Fam")], weight: 400, mac_style: 0, panose: LATIN_SANS, gsub: Some(gsub) };
+    let info = face("Wide.otf", &f, true);
+    let table = info.layout.as_ref().and_then(|l| l.tables.iter().find(|t| t.table == "GSUB")).unwrap();
+    assert!(table.truncated);
+    assert_eq!(table.columns.len(), usize::from(n));
+    assert!(!table.features.is_empty() && table.features.len() * table.columns.len() <= MAX_FEATURE_CELLS);
 }
 
 fn sample_doc() -> ReportDoc {

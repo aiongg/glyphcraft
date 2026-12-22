@@ -14,13 +14,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use read_fonts::TableProvider;
 use read_fonts::ps::cff::dict::{self, Entry};
 
-use super::tables::{field, padded_tag};
+use super::tables::{field, padded_tag, shown_text};
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::profile::ProjectValue;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, Threshold};
 
-/// Most family-and-instance name pairs `familyAndStyleLength` builds.
-const MAX_LENGTH_COMPARISONS: usize = 1_000_000;
+/// Bytes of family-and-instance names `familyAndStyleLength` builds.
+const MAX_INSTANCE_NAME_BYTES: usize = 16 << 20;
 
 pub(crate) const MAX_DESCRIPTION_LENGTH: Threshold = Threshold {
     name: "maxDescriptionLength",
@@ -114,9 +114,9 @@ impl Names {
         self.by_id.get(&id).into_iter().flatten().filter_map(|&i| self.recs.get(i)).filter_map(|r| r.text.as_deref().map(|t| (r, t)))
     }
 
-    /// The text of the first record of `id` in table order, whatever its platform.
+    /// The text of the first decoded record of `id` in table order, whatever its platform.
     fn first_of(&self, id: u16) -> Option<&str> {
-        self.by_id.get(&id).and_then(|v| v.first()).and_then(|&i| self.recs.get(i)).and_then(|r| r.text.as_deref())
+        self.all(id).next().map(|(_, t)| t)
     }
 
     /// Every decoded record.
@@ -258,10 +258,11 @@ pub(crate) fn postscript_name_consistency(ctx: &BinaryCtx<'_>, _: &Params<'_>, s
         sink.push(Hit::new("cff-name-error", msg).place(cff_place));
         return;
     }
-    let Some(cff_name) = cff.name(0).map(String::from_utf8_lossy) else { return };
+    let Some(cff_name) = cff.name(0) else { return };
+    let shown = shown_text(cff_name);
     for (r, t) in names.all(6) {
-        if t != cff_name {
-            let msg = format!("The PostScript name '{t}' in {} differs from the CFF font name '{cff_name}'.", r.describe());
+        if t.as_bytes() != cff_name {
+            let msg = format!("The PostScript name '{t}' in {} differs from the CFF font name '{shown}'.", r.describe());
             sink.push(Hit::new("ps-cff-name-mismatch", msg).place(at_rec(ctx, r)));
         }
     }
@@ -375,7 +376,10 @@ fn stat_combinations(ctx: &BinaryCtx<'_>, names: &Names, stat: &read_fonts::tabl
         Some(f) => (f, 16),
         None => match names.win(1) {
             Some(f) => (f, 1),
-            None => return,
+            None => {
+                sink.skip("the font has no Windows English family name (name ID 1 or 16) to measure the STAT style names with");
+                return;
+            }
         },
     };
     let Some(Ok(values)) = stat.offset_to_axis_values() else { return };
@@ -393,6 +397,10 @@ fn stat_combinations(ctx: &BinaryCtx<'_>, names: &Names, stat: &read_fonts::tabl
         if len(style) > len(slot) {
             *slot = style;
         }
+    }
+    // The family name alone is not a combination.
+    if longest.is_empty() {
+        return;
     }
     let styles = longest.values().copied().collect::<Vec<_>>().join(" ");
     let name = format!("{family} {styles}");
@@ -415,12 +423,13 @@ fn fvar_instances(ctx: &BinaryCtx<'_>, names: &Names, fvar: &read_fonts::tables:
     for sub in sub_ids {
         for (r, instance) in names.all(sub) {
             for &key in &family_keys {
-                work += 1;
-                if work > MAX_LENGTH_COMPARISONS {
-                    sink.skip(format!("more than {MAX_LENGTH_COMPARISONS} instance names; the rest were not measured"));
+                let family = names.text(16, key).or_else(|| names.text(1, key));
+                work = work.saturating_add(family.map_or(0, str::len)).saturating_add(instance.len()).saturating_add(1);
+                if work > MAX_INSTANCE_NAME_BYTES {
+                    sink.skip(format!("the instance names take more than {MAX_INSTANCE_NAME_BYTES} bytes; the rest were not measured"));
                     return;
                 }
-                let Some(family) = names.text(16, key).or_else(|| names.text(1, key)) else { continue };
+                let Some(family) = family else { continue };
                 let full = format!("{family} {instance}");
                 let n = len(&full);
                 if n > LENGTH_LIMIT && reported.insert(full.clone()) {
@@ -608,7 +617,10 @@ pub(crate) fn subfamily_matches_style_bits(ctx: &BinaryCtx<'_>, _: &Params<'_>, 
         sink.skip("the font has neither an OS/2 nor a head table");
         return;
     };
-    let Some(sub) = names.win(2) else { return };
+    let Some(sub) = names.win(2) else {
+        sink.skip("the font has no Windows English subfamily name (name ID 2)");
+        return;
+    };
     let expected = match (bold, italic) {
         (false, false) => "Regular",
         (true, false) => "Bold",
