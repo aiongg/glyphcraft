@@ -237,11 +237,15 @@ fn stroke_values(paths: &[(usize, &Path)]) -> Value {
 
 fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("selection.describe", v)?;
-    let t = Targets::parse(&p)?;
+    // The target lists are of `glyph`; `glyphs` goes with them here, and is no target.
+    let mut query = v.as_object().cloned().unwrap_or_default();
+    query.remove("glyphs");
+    let query = Value::Object(query);
+    let t = Targets::parse(&Params::new("selection.describe", &query)?)?;
     let glyphs: Vec<String> = p.opt_glyphs("glyphs", s.font()?)?.unwrap_or_default();
     let (layer_id, total, paths): (String, usize, Vec<usize>) = {
         let r = t.resolve(s.font()?)?;
-        let mut paths: Vec<usize> = t.points.iter().map(|&(i, _)| i).chain(t.shapes.iter().copied()).collect();
+        let mut paths: Vec<usize> = t.points.iter().chain(&t.segments).map(|&(i, _)| i).chain(t.shapes.iter().copied()).collect();
         paths.sort_unstable();
         paths.dedup();
         paths.retain(|&i| r.parts.path(i).is_some());
@@ -252,9 +256,7 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
     let glyph_box = if glyphs.len() > 1 { shared_glyph_box(s, &t.glyph, &layer_id, &glyphs)? } else { one_glyph_box(s, &t.glyph, &layer_id)? };
 
     let selection = if t.has_lists() {
-        let mut query = v.as_object().cloned().unwrap_or_default();
-        query.remove("glyphs");
-        let info = super::node::get_info(s, &Value::Object(query))?;
+        let info = super::node::get_info(s, &query)?;
         let (kind, mut out) = if let Some(node) = info.get("node") {
             ("node", json!({"x": finite(node, "x"), "y": finite(node, "y")}))
         } else if let Some(handle) = info.get("handle") {
