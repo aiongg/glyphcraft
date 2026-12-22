@@ -2517,7 +2517,7 @@ fn a_language_statement_names_several_languages() {
     assert_eq!(two("sub a by b; script latn;"), ["DEU ", "FRA "]);
     // A language named again has the default lookups added in between.
     let c = ok("feature ss01 { script latn; language TRK; sub a by b; script latn; sub c by d; language TRK; sub e by f; } ss01;");
-    let turkish = c.features.iter().find(|f| f.language_systems.iter().any(|(_, l)| l.to_string() == "TRK ")).unwrap();
+    let turkish = c.features.iter().find(|f| f.language_systems.iter().any(|(_, l)| l == "TRK ")).unwrap();
     assert_eq!(turkish.lookups, 3);
     fails_with("feature ss01 { language DEU dflt; sub a by b; } ss01;", "stands alone");
     // A statement that runs into the next one lacks its semicolon.
@@ -2718,8 +2718,9 @@ fn code_cut_short_is_no_trouble_to_rewrite() {
     let whole = "languagesystem latn dflt; @A = [a - c @A]; feature locl { lookup mark useExtension { script latn; language DEU FRA; \
         sub x [a b]' by @A; sub a' from [b c]; rsub [a b] by [c]; } mark; # Automatic Code\n } locl;";
     for end in 0..whole.len() {
-        let _ = run(&whole[..end]);
-        let _ = run(&whole[end..]);
+        let (head, tail) = whole.split_at(end);
+        let _ = run(head);
+        let _ = run(tail);
     }
 }
 
