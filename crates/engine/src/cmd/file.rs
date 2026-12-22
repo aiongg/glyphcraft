@@ -443,6 +443,9 @@ pub(super) fn prepare(p: &Params, doc: &crate::DocState, font: &mut Font, format
         SaveFormat::Native => None,
         SaveFormat::Glyphs | SaveFormat::GlyphsPackage => {
             let v = pick(font.source.glyphs_version, 2..=4)?;
+            // A mask's value reads differently in version 4.
+            let from = font.source.glyphs_version.unwrap_or(3);
+            glyphcraft_io_glyphs::keep_mask_modes(font, from, v);
             font.source.glyphs_version = Some(v);
             // The kept values are in the form of the file last read or written.
             if let Some(from) = doc.saved.source.glyphs_version.filter(|from| *from != v) {
