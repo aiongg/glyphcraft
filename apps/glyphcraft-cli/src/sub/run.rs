@@ -40,7 +40,8 @@ const USAGE: &str = "\
       write, as for `control`.
       --script FILE adds the steps of a file, one per line: `ID {JSON}` runs an engine command on
       the open document, `glyphcraft-cli SUBCOMMAND ARGS...` runs a subcommand on its own (not run
-      or mcp). Blank lines and lines starting with # are skipped.
+      or mcp, and not with -o -). It starts with the common options of the run; its own hold for
+      that line only. Blank lines and lines starting with # are skipped.
       A failing step stops the run, and nothing after it runs; with --keep-going the other steps
       run and every failure is reported. Exit status 5 when some steps succeeded and one failed.
       --save writes the document (to FILE, or back to the file it was opened from) and --export
@@ -68,6 +69,21 @@ const SPELLINGS: &[&str] = &[
     "--settings-dir",
 ];
 
+/// Those of them that take a value ([`args::own_args`]).
+const VALUED: &[&str] = &[
+    "--in",
+    "--cmd",
+    "--params",
+    "--params-file",
+    "--script",
+    "--undo-group",
+    "--automation-read-root",
+    "--automation-write-root",
+    "--save",
+    "--export",
+    "--settings-dir",
+];
+
 /// Label of the undo step of `--undo-group` when it is given as the empty string.
 const DEFAULT_UNDO_LABEL: &str = "Run";
 
@@ -87,7 +103,7 @@ enum Step {
 type Planned = (Option<String>, Step);
 
 fn run(args: &[String]) -> Outcome {
-    let args = args::take_globals(args, SPELLINGS)?;
+    let args = args::own_args(args, SPELLINGS, VALUED)?;
     let mut inputs: Vec<String> = Vec::new();
     let mut steps: Vec<Planned> = Vec::new();
     // The `--cmd` step that a `--params` would set.
@@ -100,7 +116,7 @@ fn run(args: &[String]) -> Outcome {
     let (mut read_root, mut write_root): (Option<String>, Option<String>) = (None, None);
     let mut settings_dir: Option<String> = None;
     // Known before anything is read: reading standard input to its end here would leave the session no requests.
-    let serves = args.iter().any(|a| args::spell_long(SPELLINGS, a).is_ok_and(|a| a == "--session"));
+    let serves = args.iter().any(|a| a == "--session");
     let not_the_requests = |flag: &str, value: &str| {
         if serves && value == "-" {
             return Err(usage(format!("{flag} - reads standard input, which --session reads its requests from: give a file")));
@@ -109,12 +125,7 @@ fn run(args: &[String]) -> Outcome {
     };
     let mut it = args.iter().peekable();
     while let Some(arg) = it.next() {
-        let arg = args::spell_long(SPELLINGS, arg)?;
-        // The roots also come as `--flag=DIR`.
-        let (flag, inline) = match arg.split_once('=') {
-            Some((f, v)) if f.starts_with("--automation-") => (f, Some(v.to_string())),
-            _ => (arg.as_str(), None),
-        };
+        let flag = arg.as_str();
         match flag {
             "-h" | "--help" => return out(&super::help(&SUBCOMMAND)),
             "--in" => {
@@ -157,7 +168,7 @@ fn run(args: &[String]) -> Outcome {
             }
             "--session" => session = true,
             "--automation-read-root" | "--automation-write-root" => {
-                let dir = inline.or_else(|| it.next().cloned()).ok_or_else(|| usage(format!("{flag} needs a folder")))?;
+                let dir = it.next().cloned().ok_or_else(|| usage(format!("{flag} needs a folder")))?;
                 let slot = if flag == "--automation-read-root" { &mut read_root } else { &mut write_root };
                 if slot.replace(dir).is_some() {
                     return Err(usage(format!("{flag} is given twice: it takes one folder")));

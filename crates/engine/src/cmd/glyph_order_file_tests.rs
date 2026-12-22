@@ -127,3 +127,27 @@ fn font_rename_glyphs_keeps_given_names_over_production_names_and_reverses_befor
     assert_eq!(r["missing"], json!([]), "{r}");
     assert!(names(&d.join("out.ttf")).contains(&"Aaa".to_string()));
 }
+
+#[test]
+fn default_names_say_the_operation_and_sources_keep_their_ufos() {
+    let d = dir("names");
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    let input = ttf(&d);
+    let mut s = Session::new();
+    s.execute("font.renameGlyphs", &json!({"font": input, "renames": {"A": "Alpha"}})).unwrap();
+    s.execute("font.reorderGlyphs", &json!({"font": input, "order": ["C"]})).unwrap();
+    assert!(names(&d.join("Order.renamed.ttf")).contains(&"Alpha".to_string()));
+    assert_eq!(names(&d.join("Order.reordered.ttf"))[1], "C");
+
+    let ds = d.join("Order.designspace");
+    crate::io::save(&source(), &ds, crate::io::SaveFormat::Designspace).unwrap();
+    let before = crate::io::open(&ds, None).unwrap().0;
+    let rename = json!({"font": ds, "renames": {"A": "Alpha"}});
+    assert!(s.execute("font.renameGlyphs", &rename).is_err(), "the copy's UFOs would be the input's");
+    assert_eq!(crate::io::open(&ds, None).unwrap().0.glyph("A").map(|g| g.name.clone()), before.glyph("A").map(|g| g.name.clone()));
+    let new = d.join("new");
+    s.execute("font.renameGlyphs", &json!({"font": ds, "renames": {"A": "Alpha"}, "outputDir": new})).unwrap();
+    assert!(crate::io::open(&new.join("Order.renamed.designspace"), None).unwrap().0.glyph("Alpha").is_some());
+    let _ = std::fs::remove_dir_all(&d);
+}

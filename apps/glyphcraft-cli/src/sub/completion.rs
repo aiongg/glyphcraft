@@ -8,7 +8,7 @@
 //! subcommands that parse their own arguments, from the option names its usage text shows; an
 //! enumerated value is an alternative of a `a|b|c` group in either. Everything else falls back to
 //! the shell's file-name completion. Every subcommand also completes the common options
-//! ([`crate::args::GLOBAL`]) it does not declare itself.
+//! ([`crate::args::GLOBAL`]) it takes and does not declare itself.
 
 use serde_json::{Value, json};
 
@@ -54,7 +54,7 @@ fn run(args: &[String]) -> Outcome {
     };
     let mut model = model(super::ALL);
     for entry in &mut model {
-        for spec in GLOBAL {
+        for spec in GLOBAL.iter().filter(|s| !crate::behaviours::refuses(entry.name, s.name)) {
             if !entry.opts.iter().any(|o| o.long.as_deref() == Some(spec.name)) {
                 let mut opt = from_spec(spec);
                 if entry.opts.iter().any(|o| o.short.is_some() && o.short == opt.short) {

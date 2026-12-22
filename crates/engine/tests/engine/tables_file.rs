@@ -44,6 +44,19 @@ fn tables_extract_add_delete_and_edit_work_on_files() {
     assert_eq!(std::fs::read(dir.join("Font.name")).unwrap(), table(&ttf, b"name").unwrap());
     assert_eq!(r["warnings"].as_array().unwrap().len(), 1, "a missing table is a warning");
 
+    // The font under another spelling, or one file for two tables, is refused before writing.
+    let again = dir.join("nothing").join("..").join("Font.ttf");
+    std::fs::create_dir_all(dir.join("nothing")).unwrap();
+    assert!(s.execute("tables.extract", &json!({ "font": ttf, "tables": [format!("head={}", again.display())] })).is_err());
+    assert_eq!(std::fs::read(&ttf).unwrap(), original, "the font is not replaced by its table");
+    let one = dir.join("one.bin").display().to_string();
+    assert!(s.execute("tables.extract", &json!({ "font": ttf, "tables": [format!("head={one}"), format!("name={one}")] })).is_err());
+    assert!(!dir.join("one.bin").exists());
+
+    // An output that is a folder gets the file under its default name.
+    let r = run(&mut s, "tables.delete", json!({ "font": ttf, "tables": "OS/2", "output": dir.join("nothing") }));
+    assert_eq!(r["output"], json!(dir.join("nothing").join("Font.edited.ttf")));
+
     let zzzz = dir.join("zzzz.bin");
     std::fs::write(&zzzz, [1, 2, 3]).unwrap();
     let r = run(&mut s, "tables.add", json!({ "font": ttf, "tables": [format!("zzzz={}", zzzz.display())] }));

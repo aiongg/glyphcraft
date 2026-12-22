@@ -459,3 +459,88 @@ end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmar
     assert_eq!(std::fs::read(&output).unwrap()[..2], [1, 0]);
     assert!(line["result"]["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "A"), "{line}");
 }
+
+#[test]
+fn autohint_checks_its_outputs_before_it_writes() {
+    let dir = scratch("outputs");
+    let (source, ttf) = fixtures(&dir);
+    let sub = dir.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let second = sub.join("Src.glyphcraft").to_string_lossy().into_owned();
+    std::fs::copy(&source, &second).unwrap();
+    let out = dir.join("out").to_string_lossy().into_owned();
+    let before = std::fs::read(&second).unwrap();
+
+    let to_input = format!("{second},{}", dir.join("New.glyphcraft").display());
+    for line in [
+        vec![source.as_str(), second.as_str(), "--output-dir", out.as_str()],
+        vec![source.as_str(), second.as_str(), "-o", to_input.as_str()],
+        vec![source.as_str(), "-o", "x.glyphcraft", "--output-dir", out.as_str()],
+        vec![source.as_str(), "-o", "-"],
+        vec![ttf.as_str(), "--write-layer", "processed", "--output-dir", out.as_str()],
+    ] {
+        let (code, _, stderr) = cli(&[&["autohint"][..], &line].concat());
+        assert_eq!(code, 2, "{line:?}: {stderr}");
+    }
+    assert!(!Path::new(&out).exists());
+    assert_eq!(std::fs::read(&second).unwrap(), before, "an input is not another input's output");
+
+    // --report-only writes nothing, so it lists no output; the warnings are at the top.
+    let (code, stdout, stderr) = cli(&["autohint", &source, "--report-only", "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(line["outputs"], json!([]));
+    assert_eq!(line["warnings"], line["result"]["warnings"]);
+
+    // A folder that exists takes the default name.
+    let (code, stdout, stderr) = cli(&["autohint", &source, "-o", sub.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    let written = sub.join("Src.autohinted.glyphcraft");
+    assert_eq!(line["outputs"], json!([written.to_string_lossy()]));
+    assert!(written.exists());
+}
+
+#[test]
+fn a_reference_run_prints_a_line_per_file_and_names_an_unreadable_input() {
+    let dir = scratch("reference-json");
+    let (source, _) = fixtures(&dir);
+    let reference = dir.join("Ref.glyphcraft").to_string_lossy().into_owned();
+    std::fs::copy(&source, &reference).unwrap();
+    let (code, stdout, stderr) = cli(&["autohint", &source, "--reference", &reference, "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let lines: Vec<Value> = stdout.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    let inputs: Vec<&str> = lines.iter().filter_map(|l| l["input"].as_str()).collect();
+    assert_eq!(inputs, [reference.as_str(), source.as_str()]);
+    for line in &lines {
+        assert!(Path::new(line["outputs"][0].as_str().unwrap()).exists(), "{line}");
+    }
+    let missing = dir.join("missing.glyphcraft");
+    assert_eq!(cli(&["autohint", missing.to_str().unwrap(), "--reference", &reference]).0, 3);
+}
+
+#[test]
+fn truetype_instructions_of_a_source_stay_unless_all() {
+    let dir = scratch("tt-all");
+    let (source, _) = fixtures(&dir);
+    // The autohinter keeps the zones drawn letters define: the cap height comes from a capital.
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source})).unwrap();
+    let nodes = json!([{"x": 50, "y": 0}, {"x": 550, "y": 0}, {"x": 550, "y": 700}, {"x": 50, "y": 700}]);
+    s.execute("path.addPath", &json!({"glyph": "H", "nodes": nodes})).unwrap();
+    s.execute("file.save", &json!({})).unwrap();
+    let hinted = dir.join("Hinted.glyphcraft").to_string_lossy().into_owned();
+    let run = |input: &str, more: &[&str]| {
+        let (code, stdout, stderr) =
+            cli(&[&["autohint", input, "--tt-options=--hinting-range-min=8", "--glyphs", "l", "--json", "-o", &hinted][..], more].concat());
+        assert_eq!(code, 0, "{stderr}");
+        let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+        line["result"]["hinted"].as_array().unwrap().len()
+    };
+    assert_eq!(run(&source, &[]), 1);
+    let first = hinted.clone();
+    let again = dir.join("Again.glyphcraft").to_string_lossy().into_owned();
+    std::fs::copy(&first, &again).unwrap();
+    assert_eq!(run(&again, &[]), 0, "the instructions the source has stay");
+    assert_eq!(run(&again, &["--all"]), 1);
+}

@@ -140,3 +140,36 @@ fn lines_that_cannot_be_run_are_refused() {
     assert!(!out.exists(), "a refused line writes nothing");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn outputs_are_reported_kept_apart_and_put_into_a_folder() {
+    let dir = scratch("outputs");
+    let ttf = hinted_ttf(&dir);
+    let (sub, out) = (dir.join("sub"), dir.join("out"));
+    std::fs::create_dir_all(&sub).unwrap();
+    let second = sub.join("Hinted.ttf").to_string_lossy().into_owned();
+    std::fs::copy(&ttf, &second).unwrap();
+
+    // One name for two results: refused before anything is written.
+    let (code, _, stderr) = cli(&["dehint", &ttf, &second, "--output-dir", out.to_str().unwrap()]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(!out.exists());
+
+    // -o with a folder that exists gives the default name in it, and --json lists the file.
+    std::fs::create_dir_all(&out).unwrap();
+    let (code, stdout, stderr) = cli(&["dehint", &ttf, "-o", out.to_str().unwrap(), "--json"]);
+    assert_eq!(code, 0, "{stderr}");
+    let line: serde_json::Value = serde_json::from_str(stdout.trim()).unwrap();
+    let written = out.join("Hinted.dehinted.ttf");
+    assert_eq!(line["outputs"], json!([written.to_string_lossy()]));
+    assert!(written.exists());
+
+    assert_eq!(cli(&["dehint", &ttf, "--gasp", "sometimes"]).0, 2);
+    assert_eq!(cli(&["dehint", &ttf, "-o", "a.ttf", "--in-place"]).0, 2);
+    let junk = dir.join("junk.ttf");
+    std::fs::write(&junk, "not a font").unwrap();
+    for unreadable in [junk, dir.join("missing.ttf")] {
+        assert_eq!(cli(&["dehint", unreadable.to_str().unwrap()]).0, 3, "{}", unreadable.display());
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
