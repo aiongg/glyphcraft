@@ -12,7 +12,10 @@
 //! do not give is stored as a glyph pair. A glyph keeps the first class it is found in on each
 //! side; a later class with other members is spelled out as glyph pairs. Feature records that
 //! only right-to-left scripts use fill the right-to-left table, in logical order, as the GPOS
-//! stores it; a pair two feature records of one direction cover takes the first record's value.
+//! stores it. The document has one value per pair and direction: when two feature records of one
+//! direction give a pair different values, or one language of a script kerns by other lookups than
+//! the script's default, the first record's value is taken and a warning says so, which keeps the
+//! `kern` feature as code ([`crate::fea`]).
 //!
 //! Input is untrusted: at most [`MAX_KERN_PAIRS`] covered pairs are read, a class subtable with
 //! more than [`MAX_CLASS_RECORDS`] class pairs is skipped, and all work is capped; each cut is a
@@ -24,7 +27,7 @@
 //! (a pair whose value is 0 is not kept), so the default's groups serve every master.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use glyphcraft_model::{KernFirst, KernGroups, Kerning, MasterKerning};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, MAX_GROUP_NAME_LEN, Position, Side, check_group_name, facing};
@@ -46,6 +49,9 @@ const RTL_SCRIPTS: [&[u8; 4]; 26] = [
     b"arab", b"hebr", b"syrc", b"thaa", b"nko ", b"adlm", b"rohg", b"mand", b"samr", b"mend", b"yezi", b"ougr", b"sogd", b"sogo", b"chrs", b"elym",
     b"hatr", b"nbat", b"palm", b"phnx", b"phli", b"phlp", b"prti", b"sarb", b"narb", b"avst",
 ];
+
+/// The start of the warning that scripts or languages kern a pair differently.
+pub(crate) const DIFFERS: &str = "scripts or languages kern differently";
 
 /// The kerning read from a font.
 #[derive(Default)]
@@ -72,7 +78,7 @@ pub(crate) fn read_at(font: &FontRef, names: &[String], master: &str, coords: &[
         if mine.is_empty() {
             continue;
         }
-        let table = direction_table(direction, &mine, &cache, &mut groups, &mut reader.budget, names);
+        let table = direction_table(direction, &mine, &cache, &mut groups, &mut reader.budget, &mut reader.conflicts, names);
         if !table.is_empty() {
             direction.table_mut(&mut kerning).0.push(MasterKerning { master: master.to_string(), firsts: table });
         }
@@ -95,7 +101,8 @@ fn collect<'a>(
     if !coords.is_empty() {
         reader.varied = font.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok).map(|store| (store, coords.to_vec()));
     }
-    let records = kern_records(&gpos, &mut reader.budget);
+    let (records, by_language) = kern_records(&gpos, &mut reader.budget);
+    reader.by_language = by_language;
     if records.is_empty() {
         if reader.budget.exhausted {
             warnings.push("the kerning feature was not read: its script and feature lists are too large".into());
@@ -153,7 +160,7 @@ pub fn legacy_pairs(font: &[u8], limit: usize) -> Result<LegacyPairs, String> {
     let mut out = LegacyPairs::default();
     let Some((records, cache, mut reader)) = collect(&font, glyph_count, &[], &mut out.warnings) else { return Ok(out) };
     let ltr: Vec<&KernRecord> = records.iter().filter(|r| r.ltr).collect();
-    let effective = effective_values(&ltr, &cache, &mut reader.budget);
+    let effective = effective_values(&ltr, &cache, &mut reader.budget, &mut reader.conflicts);
     reader.warn(&mut out.warnings);
     let encoded = encoded_glyphs(&font);
     let mut sorted: Vec<(u32, i32)> = effective.into_iter().map(|(k, (v, _))| (k, v)).filter(|&(_, v)| v != 0).collect();
@@ -220,16 +227,39 @@ struct KernRecord {
     rtl: bool,
 }
 
-/// The `kern` feature records, in feature-list order.
-fn kern_records(gpos: &Gpos, budget: &mut Budget) -> Vec<KernRecord> {
+/// The `kern` feature records, in feature-list order, and whether a language of a script kerns by
+/// other lookups than the script's default language system.
+fn kern_records(gpos: &Gpos, budget: &mut Budget) -> (Vec<KernRecord>, bool) {
+    let nothing = || (Vec::new(), false);
+    // The `kern` features' lookups, with one number for each distinct list.
+    let mut kern: BTreeMap<u16, (usize, Vec<u16>)> = BTreeMap::new();
+    let mut lists: HashMap<Vec<u16>, usize> = HashMap::new();
+    if let Ok(features) = gpos.feature_list() {
+        for (fi, rec) in features.feature_records().iter().enumerate() {
+            let (true, Ok(fi)) = (rec.feature_tag() == Tag::new(b"kern"), u16::try_from(fi)) else { continue };
+            let Ok(feature) = rec.feature(features.offset_data()) else { continue };
+            let indices = feature.lookup_list_indices();
+            if !budget.step(indices.len()) {
+                return nothing();
+            }
+            // Shapers apply a feature's lookups in lookup-list order, whatever order the record lists.
+            let mut lookups: Vec<u16> = indices.iter().map(|i| i.get()).collect();
+            lookups.sort_unstable();
+            lookups.dedup();
+            let next = lists.len();
+            let number = *lists.entry(lookups.clone()).or_insert(next);
+            kern.insert(fi, (number, lookups));
+        }
+    }
     // Which kinds of script use each feature record.
     let mut used: HashMap<u16, (bool, bool, bool)> = HashMap::new();
+    let mut by_language = false;
     if let Ok(scripts) = gpos.script_list() {
         for rec in scripts.script_records() {
             // Records may share one Script and one LangSys, so every record is charged, not only
             // the feature indices it leads to.
             if !budget.step(1) {
-                return Vec::new();
+                return nothing();
             }
             let tag = rec.script_tag();
             let rtl = RTL_SCRIPTS.iter().any(|t| Tag::new(t) == tag);
@@ -237,15 +267,20 @@ fn kern_records(gpos: &Gpos, budget: &mut Budget) -> Vec<KernRecord> {
             let Ok(script) = rec.script(scripts.offset_data()) else { continue };
             let defaults = script.default_lang_sys().into_iter().flatten();
             let others = script.lang_sys_records().iter().filter_map(|l| l.lang_sys(script.offset_data()).ok());
+            // The lists of lookups the script's first kerned language system uses, its default one
+            // when that kerns.
+            let mut first: Option<BTreeSet<usize>> = None;
             for lang in defaults.chain(others) {
                 if !budget.step(1) {
-                    return Vec::new();
+                    return nothing();
                 }
+                let mut own: BTreeSet<usize> = BTreeSet::new();
                 let required = Some(lang.required_feature_index()).filter(|&i| i != 0xFFFF);
                 for fi in lang.feature_indices().iter().map(|i| i.get()).chain(required) {
                     if !budget.step(1) {
-                        return Vec::new();
+                        return nothing();
                     }
+                    own.extend(kern.get(&fi).map(|(number, _)| *number));
                     let u = used.entry(fi).or_default();
                     if dflt {
                         u.2 = true;
@@ -255,29 +290,28 @@ fn kern_records(gpos: &Gpos, budget: &mut Budget) -> Vec<KernRecord> {
                         u.0 = true;
                     }
                 }
+                // A language system without the feature is an omission, not kerning of its own.
+                if own.is_empty() {
+                    continue;
+                }
+                by_language |= first.as_ref().is_some_and(|f| *f != own);
+                first.get_or_insert(own);
             }
         }
     }
-    let Ok(features) = gpos.feature_list() else { return Vec::new() };
     let mut out = Vec::new();
-    for (fi, rec) in features.feature_records().iter().enumerate() {
-        if rec.feature_tag() != Tag::new(b"kern") {
-            continue;
-        }
+    for (fi, (_, lookups)) in kern {
         // A record no script uses is never applied.
-        let Some(&(ltr, rtl, dflt)) = u16::try_from(fi).ok().and_then(|fi| used.get(&fi)) else { continue };
-        let Ok(feature) = rec.feature(features.offset_data()) else { continue };
-        let indices = feature.lookup_list_indices();
-        if !budget.step(indices.len()) {
-            return Vec::new();
-        }
-        // Shapers apply a feature's lookups in lookup-list order, whatever order the record lists.
-        let mut lookups: Vec<u16> = indices.iter().map(|i| i.get()).collect();
-        lookups.sort_unstable();
-        lookups.dedup();
+        let Some(&(ltr, rtl, dflt)) = used.get(&fi) else { continue };
         out.push(KernRecord { lookups, ltr: ltr || (dflt && !rtl), rtl });
     }
-    out
+    (out, by_language)
+}
+
+/// Whether some script of the font has a `kern` feature in `GPOS`: shapers then leave the legacy
+/// `kern` table alone.
+pub(crate) fn has_feature(font: &FontRef) -> bool {
+    font.gpos().is_ok_and(|gpos| !kern_records(&gpos, &mut Budget::new()).0.is_empty())
 }
 
 /// What one lookup gives.
@@ -328,6 +362,10 @@ struct Budget {
 }
 
 impl Budget {
+    fn new() -> Self {
+        Budget { steps: MAX_STEPS, pairs: MAX_KERN_PAIRS, exhausted: false }
+    }
+
     /// Spends `n` steps; false (and exhausted from then on) when they are not left.
     fn step(&mut self, n: usize) -> bool {
         if self.exhausted || self.steps < n {
@@ -360,6 +398,10 @@ struct Reader<'a> {
     contextual: usize,
     skipped_classes: usize,
     unreadable: usize,
+    /// Pairs two feature records of one direction give different values.
+    conflicts: usize,
+    /// A language of a script kerns by other lookups than the script's default.
+    by_language: bool,
     /// The item variation store and the location the values are read at.
     varied: Option<(ItemVariationStore<'a>, Vec<F2Dot14>)>,
 }
@@ -368,7 +410,7 @@ impl<'a> Reader<'a> {
     fn new(glyph_count: usize) -> Reader<'a> {
         Reader {
             glyph_count,
-            budget: Budget { steps: MAX_STEPS, pairs: MAX_KERN_PAIRS, exhausted: false },
+            budget: Budget::new(),
             claimed: vec![0; glyph_count],
             lookup_stamp: 0,
             listed: vec![0; glyph_count],
@@ -376,6 +418,8 @@ impl<'a> Reader<'a> {
             contextual: 0,
             skipped_classes: 0,
             unreadable: 0,
+            conflicts: 0,
+            by_language: false,
             varied: None,
         }
     }
@@ -390,6 +434,12 @@ impl<'a> Reader<'a> {
         }
         if self.unreadable > 0 {
             warnings.push(format!("{} damaged kerning lookups or subtables were skipped", self.unreadable));
+        }
+        if self.conflicts > 0 {
+            warnings.push(format!("{DIFFERS}: {} pairs have another value in a second script, and the first was read", self.conflicts));
+        }
+        if self.by_language {
+            warnings.push(format!("{DIFFERS}: a language of a script has kerning of its own"));
         }
         if self.budget.exhausted {
             warnings.push(format!("kerning was read only in part: the font covers more than {MAX_KERN_PAIRS} pairs"));
@@ -687,13 +737,20 @@ fn unique(groups: &mut SideGroups, base: String) -> String {
     }
 }
 
-/// One direction's kerning: group pairs for the class pairs, then a glyph pair for every covered
-/// pair whose value the group pairs do not give.
 /// The value of every covered pair, by [`key`]: the first record that covers it, its lookups
-/// added up, with that record's index.
-fn effective_values(records: &[&KernRecord], cache: &HashMap<u16, LookupPairs>, budget: &mut Budget) -> HashMap<u32, (i32, usize)> {
+/// added up, with that record's index. `conflicts` counts the pairs a later record gives another
+/// value.
+fn effective_values(
+    records: &[&KernRecord],
+    cache: &HashMap<u16, LookupPairs>,
+    budget: &mut Budget,
+    conflicts: &mut usize,
+) -> HashMap<u32, (i32, usize)> {
     let mut effective: HashMap<u32, (i32, usize)> = HashMap::new();
+    let mut differing: HashSet<u32> = HashSet::new();
     for (ri, rec) in records.iter().enumerate() {
+        // The record's own values of pairs an earlier record has.
+        let mut again: HashMap<u32, i32> = HashMap::new();
         for li in &rec.lookups {
             let Some(pairs) = cache.get(li) else { continue };
             if !budget.step(pairs.values.len()) {
@@ -702,28 +759,36 @@ fn effective_values(records: &[&KernRecord], cache: &HashMap<u16, LookupPairs>, 
             for (&k, &v) in &pairs.values {
                 match effective.entry(k) {
                     Entry::Occupied(mut slot) if slot.get().1 == ri => slot.get_mut().0 = slot.get().0.saturating_add(v),
-                    Entry::Occupied(_) => {}
+                    Entry::Occupied(_) => {
+                        let own = again.entry(k).or_insert(0);
+                        *own = own.saturating_add(v);
+                    }
                     Entry::Vacant(slot) => {
                         slot.insert((v, ri));
                     }
                 }
             }
         }
+        differing.extend(again.into_iter().filter(|(k, v)| effective.get(k).is_some_and(|(first, _)| first != v)).map(|(k, _)| k));
     }
+    *conflicts = conflicts.saturating_add(differing.len());
     effective
 }
 
+/// One direction's kerning: group pairs for the class pairs, then a glyph pair for every covered
+/// pair whose value the group pairs do not give.
 fn direction_table(
     direction: Direction,
     records: &[&KernRecord],
     cache: &HashMap<u16, LookupPairs>,
     groups: &mut Groups,
     budget: &mut Budget,
+    conflicts: &mut usize,
     names: &[String],
 ) -> Vec<KernFirst> {
     let (side1, side2) = (facing(direction, Position::First), facing(direction, Position::Second));
 
-    let effective = effective_values(records, cache, budget);
+    let effective = effective_values(records, cache, budget, conflicts);
 
     // Group pairs, the first for each pair of groups.
     let mut group_pairs: HashMap<(u32, u32), i32> = HashMap::new();
