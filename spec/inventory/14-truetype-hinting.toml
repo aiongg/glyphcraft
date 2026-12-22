@@ -1698,3 +1698,36 @@ ref = "TrueType Hinting › Instructions"
 status = "handbook"
 notes = "M10.19: a glyph whose instructions cannot be compiled (a point its outline lacks, a program past the glyf limit) is exported without them; the export warning names the glyph and the reason. An instruction whose point cannot be resolved is left out of its program with a warning naming the glyph and the instruction. Font programs that cannot be built leave the whole font unhinted, with a warning."
 guesses = ["A glyph whose instructions fail to compile is exported unhinted and the export goes on, with a warning naming the glyph; a reference export of a glyph with a broken instruction would show whether it stops instead."]
+
+[[command]]
+id = "hint.tt.zonesList"
+label = "List TT Zone Rows"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind?: zones | stems, master?: id or name | family: true, deltaTable?: row index} → {kind, master, masterName, family, main, entries, columns, scale, deltaTable}"
+area = "hinting-tt"
+milestone = "M10"
+summary = "Query returning the rows the TTFZones or TTFStems editor shows for a master or for the family zones: each zone's name, position, size, alignment, whether it has deltas and its filter (a stem's orientation in place of position and alignment), whether the master is the main one, the Delta table's columns and, for one row, its cells. Our own command: the data behind the editor."
+ref = "TrueType Hinting › TrueType Zones"
+status = "inferred"
+own = true
+notes = "H11.small.2: `crates/engine/src/cmd/hint_tt_dialogs.rs`, ported from `crates/ui/src/dialogs/tt/zones.rs` (`List::read`, `read_family`, `delta_table`). The Delta table offers 8 to 80 pixels per em (row `dialog.ttDeltas`); its columns are the masters, then any stored column that names no master. The family zones say whether their count matches the main master's, without which an export leaves them out."
+
+[[command]]
+id = "hint.tt.zoneEdit"
+label = "Plan TT Zone Edit"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{kind?, master? | family?, control: name | position | size | align | orientation | add | remove | getPs | delta | filter, entry?: row index, value?, column?: index, ppm?: 8 to 80} → {command: id | null, params: object | null}"
+area = "hinting-tt"
+milestone = "M10"
+summary = "Query mapping a control of the TTFZones or TTFStems editor to the hint.tt command it runs, with its parameters: the plus button's new zone 16 units per 1000 per em high and new stem 80 per 1000 wide, a Delta cell's next value (none, up, down), deltas and filters on the main master only. Our own command: the caller runs the command it returns."
+ref = "TrueType Hinting › TrueType Zones"
+status = "inferred"
+own = true
+notes = "H11.small.2: `crates/engine/src/cmd/hint_tt_dialogs.rs`, ported from `crates/ui/src/dialogs/tt/zones.rs` (`List::command`) and `tt/deltas.rs` (`Cell::next`). A name, alignment or filter equal to the stored one gives no command."
+guesses = [
+  "The plus button adds a zone 16 units high at 0 and a stem 80 units wide, scaled to the units per em; no source gives the reference's defaults.",
+]
