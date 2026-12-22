@@ -1378,3 +1378,16 @@ fn image_shapes_are_written_as_the_layer_image_before_version_4() {
     assert_eq!(font.glyphs.iter().next().unwrap().layers.first().unwrap().info.image.as_ref().and_then(|i| i.path.as_deref()), Some("own.png"));
     assert!(crate::images_to_layer_images(&mut font).is_empty());
 }
+
+#[test]
+fn display_strings_are_left_out_when_write_display_strings_is_off() {
+    let mut font = read(V3).unwrap();
+    font.display_strings = Arc::new(vec!["AB".into()]);
+    assert!(write(&font).unwrap().contains("DisplayStrings = (\nAB\n);"));
+    assert!(write_package(&font).unwrap().contains_key("UIState.plist"));
+
+    Arc::make_mut(&mut font.info).params.set("Write DisplayStrings", Value::Bool(false));
+    assert!(!write(&font).unwrap().contains("DisplayStrings = ("));
+    assert!(!write_package(&font).unwrap().contains_key("UIState.plist"));
+    assert_eq!(*font.display_strings, ["AB"], "the font keeps them");
+}
