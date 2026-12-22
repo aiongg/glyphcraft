@@ -4,6 +4,7 @@
 //! `font.inspect` that cannot be read is reported as `{error}` inside that section instead of
 //! failing the query (`font.inspect` in `spec/inventory/20-cli.toml`).
 
+use glyphcraft_tables::limits::MAX_AXES;
 use serde_json::Map;
 use serde_json::{Value, json};
 use skrifa::MetadataProvider;
@@ -17,6 +18,13 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 
+/// Most table rows `tables.list` gives for one collection, whose members can all name one directory.
+const MAX_ROWS: usize = 200_000;
+/// Most bytes of text the full list of name records holds: records can share their text.
+const MAX_NAME_TEXT: usize = 16 * 1024 * 1024;
+/// Most named instances listed: their records can overlap, and each looks its name up.
+const MAX_LISTED_INSTANCES: usize = 4_096;
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
@@ -24,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Font",
             [],
             None,
-            "{input: path, face?: number, sections?: [\"format\"|\"names\"|\"metrics\"|\"style\"|\"tables\"|\"cmap\"|\"layout\"|\"axes\"|\"instances\"|\"masters\"|\"color\"|\"hinting\"|\"faces\"], allNames?: bool} a summary of a font file or source without opening it; a section that cannot be read holds {error} → {path, format, <section>: …}",
+            "{input: path, face?: number | PostScript name (a member of a collection; a file holding one font has only number 0), sections?: [\"format\"|\"names\"|\"metrics\"|\"style\"|\"tables\"|\"cmap\"|\"layout\"|\"axes\"|\"instances\"|\"masters\"|\"color\"|\"hinting\"|\"faces\"], allNames?: bool} a summary of a font file or source without opening it; a section that cannot be read holds {error} → {path, format, <section>: …}",
             always,
             inspect
         ).files(const { &[FileParam::read("input")] }),
@@ -33,7 +41,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Tables",
             [],
             None,
-            "{font: path, face?: number|\"all\", sort?: \"file\"|\"tag\"|\"size\"} the table directory of a compiled font, collection, WOFF or WOFF2 file; for a collection, one list per member (all of them by default) with tables the members share marked; a WOFF2 table has no checksum, its offset is in the decompressed table data, and a transformed one gives its stored size as transformLength → {format, faces: [{face, sfntVersion, tables: [{tag, checksum?, offset, length, compressedLength?, transformLength?, shared?}]}]}",
+            "{font: path, face?: number | PostScript name | \"all\", sort?: \"file\"|\"tag\"|\"size\"} the table directory of a compiled font, collection, WOFF or WOFF2 file; for a collection, one list per member (all of them by default) with tables the members share marked; a file holding one font has only face 0; a WOFF2 table has no checksum, its offset is in the decompressed table data, and a transformed one gives its stored size as transformLength → {format, faces: [{face, sfntVersion, tables: [{tag, checksum?, offset, length, compressedLength?, transformLength?, shared?}]}]}",
             always,
             tables_list
         ).files(const { &[FileParam::read("font")] }),
@@ -52,6 +60,41 @@ fn tag(t: Tag) -> String {
     t.to_string().trim_end().to_string()
 }
 
+// ── face ───────────────────────────────────────────────────────────────────────────────────────
+
+/// The font of a file that `face` names.
+enum Face<'a> {
+    /// Its place in the collection.
+    Index(u32),
+    /// Its PostScript name (name ID 6).
+    Name(&'a str),
+}
+
+impl<'a> Face<'a> {
+    fn of(p: &Params<'a>) -> Result<Option<Self>> {
+        if let Some(Value::String(name)) = p.get("face") {
+            return Ok(Some(Face::Name(name)));
+        }
+        Ok(p.opt_int("face", 0, i64::from(u16::MAX))?.and_then(|f| u32::try_from(f).ok()).map(Face::Index))
+    }
+
+    /// Whether this names `font`, the member at `index`.
+    fn is(&self, index: u32, font: &FontRef) -> bool {
+        match self {
+            Face::Index(i) => *i == index,
+            Face::Name(name) => font.localized_strings(StringId::POSTSCRIPT_NAME).any(|s| s.to_string() == *name),
+        }
+    }
+
+    /// The refusal of a face the file at `path` lacks.
+    fn missing(&self, p: &Params, path: &str) -> EngineError {
+        match self {
+            Face::Index(i) => p.bad(format!("{path} has no font number {i}")),
+            Face::Name(name) => p.bad(format!("{path} has no font with the PostScript name `{name}`")),
+        }
+    }
+}
+
 // ── tables.list ────────────────────────────────────────────────────────────────────────────────
 
 fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
@@ -61,15 +104,24 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
     if !matches!(sort, "file" | "tag" | "size") {
         return Err(p.bad(format!("`sort` must be \"file\", \"tag\" or \"size\", got \"{sort}\"")));
     }
-    let face = match p.get("face") {
-        None => None,
-        Some(Value::String(s)) if s == "all" => None,
-        Some(v) => Some(v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a number or \"all\""))?),
-    };
+    let face = if p.get("face").and_then(Value::as_str) == Some("all") { None } else { Face::of(&p)? };
     let bytes = read_bytes(path)?;
     let format = glyphcraft_decompile::sniff(&bytes).ok_or_else(|| p.bad(format!("{path} is not a compiled font")))?;
     let mut faces = Vec::new();
+    let bad = |e: skrifa::raw::ReadError| EngineError::Io(format!("{path}: {e}"));
+    // The place of the member asked for in a wrapped file, found in what the file unwraps to.
+    let wanted_member = |face: &Face| -> Result<u32> {
+        let sfnt = glyphcraft_decompile::to_sfnt(&bytes)?;
+        let found = match FileRef::new(sfnt.as_ref()).map_err(bad)? {
+            FileRef::Font(f) => face.is(0, &f).then_some(0),
+            FileRef::Collection(c) => (0..c.len()).find(|i| c.get(*i).is_ok_and(|f| face.is(*i, &f))),
+        };
+        found.ok_or_else(|| face.missing(&p, path))
+    };
     if format == "WOFF" {
+        if let Some(face) = &face {
+            wanted_member(face)?;
+        }
         let tables = glyphcraft_decompile::woff_directory(&bytes)?;
         let mut rows: Vec<(String, u32, u32, u32, Value)> = tables
             .into_iter()
@@ -84,45 +136,63 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
     }
     if format == "WOFF2" {
         let dir = glyphcraft_decompile::woff2_directory(&bytes)?;
-        let mut rows: Vec<(String, u32, u32, u32, Value)> = dir
-            .tables
-            .iter()
-            .map(|t| {
-                let name = tag(Tag::new(&t.tag));
-                let offset = u32::try_from(t.stream_offset).unwrap_or(u32::MAX);
-                let mut row = json!({ "tag": name, "offset": offset, "length": t.orig_length });
-                if let (Some(stored), Some(obj)) = (t.transform_length, row.as_object_mut()) {
-                    obj.insert("transformLength".into(), json!(stored));
-                }
-                (name, offset, t.orig_length, 0, row)
-            })
-            .collect();
-        sort_rows(&mut rows, sort);
-        faces.push(json!({ "face": 0, "sfntVersion": hex32(dir.flavor), "tables": rows.into_iter().map(|r| r.4).collect::<Vec<_>>() }));
-        return Ok(json!({ "format": format, "faces": faces }));
-    }
-    let bad = |e: skrifa::raw::ReadError| EngineError::Io(format!("{path}: {e}"));
-    let members: Vec<(u32, FontRef)> = match FileRef::new(&bytes).map_err(bad)? {
-        FileRef::Font(f) => vec![(0, f)],
-        FileRef::Collection(c) => {
-            let all: Vec<(u32, FontRef)> = (0..c.len()).filter_map(|i| c.get(i).ok().map(|f| (i, f))).collect();
-            match face {
-                Some(f) => all.into_iter().filter(|(i, _)| *i == f).collect(),
-                None => all,
+        let only = face.as_ref().map(&wanted_member).transpose()?;
+        // The flavour of each font and the tables it has, by place in the directory.
+        let fonts: Vec<(u32, Vec<usize>)> = match &dir.collection {
+            Some(c) => c.fonts.iter().map(|f| (f.flavor, f.tables.clone())).collect(),
+            None => vec![(dir.flavor, (0..dir.tables.len()).collect())],
+        };
+        check_rows(&p, fonts.iter().map(|(_, tables)| tables.len()))?;
+        let mut holders = vec![0usize; dir.tables.len()];
+        for slot in fonts.iter().flat_map(|(_, tables)| tables) {
+            if let Some(n) = holders.get_mut(*slot) {
+                *n += 1;
             }
         }
+        for (i, (flavor, tables)) in (0u32..).zip(&fonts).filter(|(i, _)| only.is_none_or(|o| o == *i)) {
+            let mut rows: Vec<(String, u32, u32, u32, Value)> = tables
+                .iter()
+                .filter_map(|slot| dir.tables.get(*slot).map(|t| (t, holders.get(*slot).is_some_and(|n| *n > 1))))
+                .map(|(t, shared)| {
+                    let name = tag(Tag::new(&t.tag));
+                    let offset = u32::try_from(t.stream_offset).unwrap_or(u32::MAX);
+                    let mut row = json!({ "tag": name, "offset": offset, "length": t.orig_length });
+                    if let Some(obj) = row.as_object_mut() {
+                        if let Some(stored) = t.transform_length {
+                            obj.insert("transformLength".into(), json!(stored));
+                        }
+                        if shared {
+                            obj.insert("shared".into(), json!(true));
+                        }
+                    }
+                    (name, offset, t.orig_length, 0, row)
+                })
+                .collect();
+            sort_rows(&mut rows, sort);
+            faces.push(json!({ "face": i, "sfntVersion": hex32(*flavor), "tables": rows.into_iter().map(|r| r.4).collect::<Vec<_>>() }));
+        }
+        return Ok(json!({ "format": format, "faces": faces }));
+    }
+    let members: Vec<(u32, FontRef)> = match FileRef::new(&bytes).map_err(bad)? {
+        FileRef::Font(f) => vec![(0, f)],
+        FileRef::Collection(c) => (0..c.len()).filter_map(|i| c.get(i).ok().map(|f| (i, f))).collect(),
     };
     if members.is_empty() {
-        return Err(p.bad(format!("{path} has no font number {}", face.unwrap_or(0))));
+        return Err(p.bad(format!("{path} has no font that can be read")));
     }
-    // A table is shared when another member points at the same offset.
+    check_rows(&p, members.iter().map(|(_, f)| f.table_directory.table_records().len()))?;
+    // A table is shared when another member points at the same offset, whichever members are listed.
     let mut offsets: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     for (_, f) in &members {
         for r in f.table_directory.table_records() {
             *offsets.entry(r.offset()).or_default() += 1;
         }
     }
-    for (i, f) in &members {
+    let only = match &face {
+        None => None,
+        Some(face) => Some(members.iter().find(|(i, f)| face.is(*i, f)).map(|(i, _)| *i).ok_or_else(|| face.missing(&p, path))?),
+    };
+    for (i, f) in members.iter().filter(|(i, _)| only.is_none_or(|o| o == *i)) {
         let mut rows: Vec<(String, u32, u32, u32, Value)> = f
             .table_directory
             .table_records()
@@ -146,6 +216,14 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({ "format": format, "faces": faces }))
 }
 
+/// Refuses a file whose members, with `counts` tables each, list more than [`MAX_ROWS`] tables.
+fn check_rows(p: &Params, counts: impl Iterator<Item = usize>) -> Result<()> {
+    if counts.fold(0usize, usize::saturating_add) > MAX_ROWS {
+        return Err(p.bad(format!("the collection's fonts list more than {MAX_ROWS} tables")));
+    }
+    Ok(())
+}
+
 fn sort_rows(rows: &mut [(String, u32, u32, u32, Value)], sort: &str) {
     match sort {
         "tag" => rows.sort_by(|a, b| a.0.cmp(&b.0)),
@@ -162,7 +240,7 @@ const SECTIONS: [&str; 13] =
 fn inspect(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("font.inspect", p)?;
     let path = p.str("input")?;
-    let face = p.opt_int("face", 0, i64::from(u16::MAX))?.map(|f| f as u32);
+    let face = Face::of(&p)?;
     let wanted: Vec<&str> = match p.opt_strings("sections")? {
         Some(list) => {
             if let Some(bad) = list.iter().find(|s| !SECTIONS.contains(s)) {
@@ -181,9 +259,13 @@ fn inspect(_: &mut Session, p: &Value) -> Result<Value> {
         && let Some(kind) = glyphcraft_decompile::sniff(&bytes)
         && !matches!(kind, "Type 1" | "bare CFF")
     {
-        return inspect_binary(path, kind, &bytes, face, &wanted, all_names);
+        return inspect_binary(&p, path, kind, &bytes, face.as_ref(), &wanted, all_names);
     }
-    let (font, _) = crate::io::open(std::path::Path::new(path), face)?;
+    // A source, a Type 1 font and a bare CFF table hold one font.
+    if let Some(face) = face.filter(|f| !matches!(f, Face::Index(0))) {
+        return Err(face.missing(&p, path));
+    }
+    let (font, _) = crate::io::open(std::path::Path::new(path), None)?;
     Ok(inspect_source(path, &font, &wanted))
 }
 
@@ -194,13 +276,22 @@ fn section(out: &mut Map<String, Value>, wanted: &[&str], key: &str, f: impl FnO
     }
 }
 
-fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wanted: &[&str], all_names: bool) -> Result<Value> {
+fn inspect_binary(p: &Params, path: &str, kind: &str, bytes: &[u8], face: Option<&Face>, wanted: &[&str], all_names: bool) -> Result<Value> {
     let unwrapped = glyphcraft_decompile::to_sfnt(bytes)?;
     let sfnt = unwrapped.as_ref();
     let bad = |e: skrifa::raw::ReadError| EngineError::Io(format!("{path}: {e}"));
-    let (font, member_count) = match FileRef::new(sfnt).map_err(bad)? {
-        FileRef::Font(f) => (f, 1),
-        FileRef::Collection(c) => (c.get(face.unwrap_or(0)).map_err(bad)?, c.len()),
+    let (font, selected, member_count) = match FileRef::new(sfnt).map_err(bad)? {
+        FileRef::Font(f) => match face {
+            Some(face) if !face.is(0, &f) => return Err(face.missing(p, path)),
+            _ => (f, 0, 1),
+        },
+        FileRef::Collection(c) => {
+            let index = match face {
+                None => 0,
+                Some(face) => (0..c.len()).find(|i| c.get(*i).is_ok_and(|f| face.is(*i, &f))).ok_or_else(|| face.missing(p, path))?,
+            };
+            (c.get(index).map_err(bad)?, index, c.len())
+        }
     };
     let mut out = Map::new();
     out.insert("path".into(), json!(path));
@@ -213,14 +304,16 @@ fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wante
     section(&mut out, wanted, "names", || {
         if all_names {
             let name = font.name().map_err(e)?;
-            let records: Vec<Value> = name
-                .name_record()
-                .iter()
-                .map(|r| {
-                    let text = r.string(name.string_data()).map(|s| s.chars().collect::<String>()).unwrap_or_default();
-                    json!({ "nameId": r.name_id().to_u16(), "platform": r.platform_id(), "encoding": r.encoding_id(), "language": r.language_id(), "string": text })
-                })
-                .collect();
+            let mut records = Vec::new();
+            let mut size = 0usize;
+            for r in name.name_record() {
+                let text = r.string(name.string_data()).map(|s| s.chars().collect::<String>()).unwrap_or_default();
+                size = size.saturating_add(text.len());
+                if size > MAX_NAME_TEXT {
+                    return Err(format!("the name records hold more than {MAX_NAME_TEXT} bytes of text"));
+                }
+                records.push(json!({ "nameId": r.name_id().to_u16(), "platform": r.platform_id(), "encoding": r.encoding_id(), "language": r.language_id(), "string": text }));
+            }
             return Ok(json!(records));
         }
         let ids = [
@@ -332,7 +425,10 @@ fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wante
         Ok(Value::Object(m))
     });
     let name_of = |id: StringId| font.localized_strings(id).next().map(|s| s.to_string());
+    let axis_count = font.axes().len();
+    let few_axes = || if axis_count > MAX_AXES { Err(format!("the font has {axis_count} axes; at most {MAX_AXES} are read")) } else { Ok(()) };
     section(&mut out, wanted, "axes", || {
+        few_axes()?;
         Ok(json!(font
             .axes()
             .iter()
@@ -340,6 +436,11 @@ fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wante
             .collect::<Vec<_>>()))
     });
     section(&mut out, wanted, "instances", || {
+        few_axes()?;
+        let count = font.named_instances().len();
+        if count > MAX_LISTED_INSTANCES {
+            return Err(format!("the font has {count} named instances; at most {MAX_LISTED_INSTANCES} are listed"));
+        }
         Ok(json!(
             font.named_instances()
                 .iter()
@@ -361,7 +462,7 @@ fn inspect_binary(path: &str, kind: &str, bytes: &[u8], face: Option<u32>, wante
             [("fpgm", b"fpgm"), ("prep", b"prep"), ("cvt", b"cvt "), ("gasp", b"gasp")].into_iter().filter(|(_, t)| has(t)).map(|(n, _)| n).collect();
         Ok(json!({ "truetypeTables": tt, "cff": has(b"CFF ") || has(b"CFF2") }))
     });
-    section(&mut out, wanted, "faces", || Ok(json!({ "count": member_count, "selected": face.unwrap_or(0) })));
+    section(&mut out, wanted, "faces", || Ok(json!({ "count": member_count, "selected": selected })));
     section(&mut out, wanted, "masters", || Err("a compiled font has no masters".into()));
     Ok(Value::Object(out))
 }

@@ -240,6 +240,56 @@ fn files_are_inspected_without_being_opened() {
 }
 
 #[test]
+fn a_face_is_named_by_number_or_postscript_name_and_one_the_file_lacks_is_refused() {
+    let dir = temp("inspect-face");
+    let mut s = Session::with_document();
+    let mut fonts = Vec::new();
+    for family in ["One", "Two"] {
+        run(&mut s, "font.info.set", json!({ "scope": "font", "values": { "familyName": family } }));
+        let ttf = dir.join(format!("{family}.ttf"));
+        run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
+        fonts.push(ttf);
+    }
+    let Some(two) = fonts.last() else { panic!("two fonts were exported") };
+    let name = run(&mut s, "font.inspect", json!({ "input": two }))["names"]["postscript"].clone();
+    // A file of one font has face 0 and its own name, no other.
+    assert_eq!(run(&mut s, "font.inspect", json!({ "input": two, "face": name }))["names"]["family"], "Two");
+    for (id, key) in [("font.inspect", "input"), ("tables.list", "font")] {
+        for face in [json!(3), json!("One-Nothing")] {
+            assert!(s.execute(id, &json!({ key: two, "face": face })).is_err(), "{id} {face}");
+        }
+        assert!(s.execute(id, &json!({ key: two, "face": 0 })).is_ok(), "{id}");
+    }
+
+    for container in ["ttc", "woff2"] {
+        let path = dir.join(format!("Both.{container}"));
+        let mut params = json!({ "fonts": fonts, "output": path });
+        if container == "woff2" {
+            params["container"] = json!("woff2");
+        }
+        run(&mut s, "collection.pack", params);
+        let picked = run(&mut s, "font.inspect", json!({ "input": path, "face": name }));
+        assert_eq!((picked["names"]["family"].as_str(), picked["faces"]["selected"].as_u64()), (Some("Two"), Some(1)), "{container}");
+        assert!(s.execute("font.inspect", &json!({ "input": path, "face": 2 })).is_err(), "{container}");
+
+        let all = run(&mut s, "tables.list", json!({ "font": path, "sort": "tag" }));
+        assert_eq!(all["faces"].as_array().unwrap().len(), 2, "{container}: one list per member");
+        // One member alone still says which tables the others share.
+        let one = run(&mut s, "tables.list", json!({ "font": path, "sort": "tag", "face": name }));
+        assert_eq!(one["faces"], json!([all["faces"][1]]), "{container}");
+        let shared: Vec<String> = one["faces"][0]["tables"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["shared"] == true)
+            .map(|t| t["tag"].as_str().unwrap().to_string())
+            .collect();
+        assert!(shared.iter().any(|t| t == "cmap") && !shared.iter().any(|t| t == "name"), "{container}: {shared:?}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_compressed_native_file_stays_compressed() {
     let dir = temp("gzip");
     let mut s = Session::with_document();
