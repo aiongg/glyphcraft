@@ -4200,3 +4200,38 @@ guesses = [
   "With `since`, a change to the masters, the axes or the source format version lists every glyph in full; other font-wide settings (open corners, corner components reached through hints) are not compared.",
   "A glyph with no layer on the master, or one that cannot be interpolated at `location`, is listed with `missing: true`, an empty outline and a null width.",
 ]
+
+[[command]]
+id = "rules.schema"
+label = "Smart Filter Rule Schema"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "font-view"
+milestone = "M4"
+summary = "Describes what a smart filter's rules take: the properties with their labels, kind of value, comparisons and defaults, the group kinds and the limits, so an editor needs no list of its own."
+ref = "Font View › Filtering Font View › Smart Filters"
+status = "inferred"
+notes = "GlyphCraft: crates/glyphquery/src/rules.rs (`Property::label`, `value_kind`, `ops`, `default_value`); the Smart Filter editor of the window keeps its own copy of these lists in crates/ui/src/dialogs/rule_tree.rs. Two properties the window's pop-up omits are listed, Metrics Keys Invalid and Has Background Image."
+guesses = [
+  "The labels of Metrics Keys Invalid and Has Background Image, which no source names, follow the pattern of the other Has/Metrics Keys labels.",
+]
+
+[[command]]
+id = "rules.apply"
+label = "Edit Smart Filter Rules"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tree: ruleTree, edit: {op, path?, match?, property?, comparison?, value?, at?}}"
+area = "font-view"
+milestone = "M4"
+summary = "Makes one edit to a smart filter's rule tree: the Match of a group, a rule's property, comparison or value, a rule or nested group added or removed. Changing the property fixes the comparison and value to fit it."
+ref = "Font View › Filtering Font View › Smart Filters"
+status = "inferred"
+notes = "GlyphCraft: crates/glyphquery/src/rule_edit.rs. The tree is not a document: the command changes nothing and makes no undo step. Values are not checked per edit (a regular expression is half typed while it is edited); the answer's `problem` says why the tree would not yet make a filter."
+guesses = [
+  "A count rule's value typed as text that reads as a number is stored as the number when it is set.",
+  "A comparison the property does not take is refused when set, where the window's pop-up only offers the valid ones.",
+]

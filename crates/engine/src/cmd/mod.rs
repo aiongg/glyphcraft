@@ -239,6 +239,7 @@ mod power_guides;
 pub mod registry;
 pub mod related;
 mod reporter_draw;
+mod rules_schema;
 mod script;
 mod segment_reshape;
 mod selections;
@@ -518,6 +519,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_compile::specs,
     features_check::specs,
     smart::specs,
+    rules_schema::specs,
     snippets::specs,
     anchor_context::specs,
     anchor::specs,
