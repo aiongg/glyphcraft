@@ -28,6 +28,7 @@ use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::master_set;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -456,7 +457,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Interpolation",
             [],
             None,
-            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source or designspace: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run; with showAll, `glyphsWithoutProblems` lists the other glyphs",
+            "{target?: \"document\" | path | [paths] (default the open document; several paths are single-master fonts or sources taken as the masters in that order, matched by glyph name, each neighbour compared, each master named by its file stem), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source, designspace or set of master files: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run with masterGraph: [{master, comparedWith}] (the pairs compared); with showAll, `glyphsWithoutProblems` lists the other glyphs",
             always,
             check_interpolation
         )
@@ -466,7 +467,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolation Report",
             [],
             None,
-            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
+            "{target?: \"document\" | path | [paths] (as for audit.checkInterpolation), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
             always,
             interpolation_report
         )
@@ -711,7 +712,7 @@ const INTERPOLATION_ORDER: [&str; 9] = [
 fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.checkInterpolation", v)?;
     if matches!(p.get("target"), Some(Value::Array(_))) {
-        return Err(p.bad("give one variable font, designspace or multi-master source; several master files are not combined"));
+        return on_master_files(s, &p, v, "audit.checkInterpolation");
     }
     let tolerance = number(&p, "tolerance", 0.0, 100.0)?.map(|t| if t >= 10.0 { t / 100.0 } else { t }).filter(|t| *t <= 1.0);
     if p.get("tolerance").is_some() && tolerance.is_none() {
@@ -752,6 +753,16 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
         };
         results.sort_by_key(rank);
     }
+    // A target that is no single font (a folder of fonts) has no pairs.
+    let graph: Vec<Value> = report_font(s, &p)
+        .map(|font| glyphcraft_audit::compared_masters(&font))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(master, neighbour)| json!({"master": master, "comparedWith": neighbour}))
+        .collect();
+    if let Some(o) = report.as_object_mut() {
+        o.insert("masterGraph".into(), json!(graph));
+    }
     if show_all {
         let names = glyph_names(s, &p)?;
         let with: Vec<String> = glyphs_of(&report);
@@ -763,6 +774,24 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(report)
 }
 
+/// Runs `id` with the parameters `v` on the master files `target` lists: one path is that file,
+/// several are joined into a document of a session of their own.
+fn on_master_files(s: &mut Session, p: &Params, v: &Value, id: &str) -> Result<Value> {
+    let paths = p.strings("target")?;
+    let mut params = v.as_object().cloned().unwrap_or_default();
+    if let [one] = paths.as_slice() {
+        params.insert("target".into(), json!(one));
+        return s.execute(id, &Value::Object(params));
+    }
+    master_set::check_count(p, paths.len())?;
+    let fonts = paths.iter().map(|path| Ok(((*path).to_string(), master_set::open(path)?))).collect::<Result<Vec<_>>>()?;
+    let set = master_set::join(p, &fonts)?;
+    let mut own = s.without_documents();
+    own.push_document(set.font, None);
+    params.remove("target");
+    own.execute(id, &Value::Object(params))
+}
+
 // ── audit.interpolationReport ───────────────────────────────────────────────────────────────────
 
 /// The parameters audit.interpolationReport hands on to audit.checkInterpolation.
@@ -771,6 +800,9 @@ const CHECK_KEYS: [&str; 6] = ["target", "glyphs", "masters", "tolerance", "kink
 fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
     use base64::Engine as _;
     let p = Params::new("audit.interpolationReport", v)?;
+    if matches!(p.get("target"), Some(Value::Array(_))) {
+        return on_master_files(s, &p, v, "audit.interpolationReport");
+    }
     let pdf = p.opt_str("pdf")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
     let html = p.opt_str("html")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
     let format = match p.opt_str("format")?.unwrap_or("pdf") {

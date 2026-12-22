@@ -197,6 +197,17 @@ fn master_tree(font: &Font, space: &Space) -> Tree {
     Tree { order, parent, norm }
 }
 
+/// The master pairs the interpolation tests compare, as `(master id, neighbour id)` in the order
+/// they are visited. Empty for a font with more masters than the tests take.
+pub fn compared_masters(font: &Font) -> Vec<(String, String)> {
+    if font.masters.len() > MAX_COMPAT_MASTERS {
+        return Vec::new();
+    }
+    let tree = master_tree(font, &Space::new(font));
+    let id = |i: usize| font.masters.get(i).map(|m| m.id.clone());
+    tree.order.iter().filter_map(|&i| Some((id(i)?, id(tree.parent.get(i).copied().flatten()?)?))).collect()
+}
+
 /// A layer that takes part in the comparison: a master layer or an intermediate layer.
 struct Part<'a> {
     layer: &'a Layer,

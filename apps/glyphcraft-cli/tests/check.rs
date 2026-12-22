@@ -129,7 +129,7 @@ fn the_shortcuts_take_the_reference_option_names() {
     assert_eq!(code, 0, "{stderr}");
     let doc: Value = serde_json::from_str(&stdout).unwrap();
     assert!(doc["glyphsWithoutProblems"].as_array().is_some());
-    assert_eq!(cli(&["check", "interpolation", source.as_str(), ttf.as_str()]).0, 2);
+    assert_eq!(cli(&["check", "interpolation"]).0, 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -292,5 +292,118 @@ fn set_gives_project_values() {
     assert!(stdout.contains("check.tables.fsType"), "{stdout}");
     assert_eq!(cli(&[&fs_type[..], &["--set", "noSuchValue=1"]].concat()).0, 2);
     assert_eq!(cli(&[&fs_type[..], &["--set", "allowedTables=cmap,glyf"]].concat()).0, 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A single-master UFO in `dir` whose `A` is `nodes` (none: the font has no `A`).
+fn master_ufo(dir: &std::path::Path, name: &str, upm: u32, nodes: Option<Value>) -> String {
+    let mut s = Session::with_document();
+    if upm != 1000 {
+        s.execute("font.info.set", &json!({"values": {"unitsPerEm": upm}})).unwrap();
+    }
+    match nodes {
+        Some(nodes) => {
+            s.execute("path.addPath", &json!({"glyph": "A", "nodes": nodes})).unwrap();
+        }
+        None => {
+            s.execute("glyph.removeGlyph", &json!({"glyphs": ["A"]})).unwrap();
+        }
+    }
+    let path = dir.join(format!("{name}.ufo"));
+    s.execute("file.saveAs", &json!({"path": path})).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn check_interpolation_takes_master_files_in_order() {
+    let dir = scratch("masters");
+    let square = |w: f64| rect(0.0, 0.0, w, 100.0);
+    // The middle master runs its contour the other way.
+    let backwards = json!([{"x": 0.0, "y": 0.0}, {"x": 0.0, "y": 100.0}, {"x": 150.0, "y": 100.0}, {"x": 150.0, "y": 0.0}]);
+    let light = master_ufo(&dir, "Light", 1000, Some(square(100.0)));
+    let middle = master_ufo(&dir, "Middle", 1000, Some(backwards));
+    let bold = master_ufo(&dir, "Bold", 1000, Some(square(200.0)));
+    let (_, stdout, stderr) = cli(&["check", "interpolation", &light, &middle, &bold, "-g", "A", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
+    let results = doc["results"].as_array().unwrap();
+    assert!(results.iter().any(|r| r.to_string().contains("Middle")), "{doc}");
+    assert_eq!(
+        doc["masterGraph"],
+        json!([{"master": "Middle", "comparedWith": "Light"}, {"master": "Bold", "comparedWith": "Middle"}]),
+        "neighbours in the order given"
+    );
+
+    // A glyph one master lacks, and two masters restricted by name.
+    let without = master_ufo(&dir, "Sparse", 1000, None);
+    let (_, stdout, _) = cli(&["check", "interpolation", &light, &without, "--json"]);
+    assert!(stdout.contains("check.variations.glyphMissingInMaster"), "{stdout}");
+    let (_, stdout, _) = cli(&["check", "interpolation", &light, &middle, &bold, "-g", "A", "--master", "Light", "--master", "Middle", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap();
+    let results = doc["results"].as_array().unwrap();
+    assert!(!results.is_empty() && results.iter().all(|r| !r.to_string().contains("Bold")), "{stdout}");
+
+    let other = master_ufo(&dir, "Other", 2048, Some(square(100.0)));
+    let (code, _, stderr) = cli(&["check", "interpolation", &light, &other]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("units per em"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_interpolation_takes_compiled_masters() {
+    let dir = scratch("compiled-masters");
+    let mut fonts = Vec::new();
+    for (name, nodes) in
+        [("Thin", rect(0.0, 0.0, 50.0, 100.0)), ("Black", json!([{"x": 0.0, "y": 0.0}, {"x": 200.0, "y": 0.0}, {"x": 200.0, "y": 100.0}]))]
+    {
+        let source = master_ufo(&dir, name, 1000, Some(nodes));
+        let ttf = dir.join(format!("{name}.ttf"));
+        let mut s = Session::new();
+        s.execute("file.open", &json!({"path": source})).unwrap();
+        s.execute("file.exportStatic", &json!({"destination": ttf, "timestamp": 0})).unwrap();
+        fonts.push(ttf.to_string_lossy().into_owned());
+    }
+    let (_, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "-g", "A", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
+    assert!(doc["results"].as_array().unwrap().iter().any(|r| r["check"] == "check.variations.nodeCount"), "{stdout}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn to_quadratic_converts_master_ufos_together() {
+    let dir = scratch("quadratic-masters");
+    // One cubic quarter round, wider in the second master.
+    let round = |w: f64| {
+        json!([{"x": 0.0, "y": 0.0}, {"x": w, "y": 0.0}, {"x": w, "y": 55.0, "type": "offcurve"}, {"x": w * 0.55, "y": 100.0, "type": "offcurve"},
+            {"x": 0.0, "y": 100.0, "type": "curve"}])
+    };
+    let a = master_ufo(&dir, "A-Light", 1000, Some(round(100.0)));
+    let b = master_ufo(&dir, "A-Bold", 1000, Some(round(900.0)));
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let (code, _, stderr) = cli(&["outlines", "to-quadratic", "--interpolatable", &a, &b, "--output-dir", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    let outlines = |name: &str| {
+        let mut s = Session::new();
+        s.execute("file.open", &json!({"path": out.join(name)})).unwrap();
+        let font = s.font().unwrap().clone();
+        let shapes = &font.glyph("A").unwrap().layers[0].shapes;
+        shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                glyphcraft_engine::model::Shape::Path(p) => Some((
+                    p.nodes.len(),
+                    p.nodes.iter().map(|n| n.x).fold(0.0, f64::max),
+                    p.nodes.iter().any(|n| n.kind == glyphcraft_engine::model::NodeKind::QCurve),
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let (light, bold) = (outlines("A-Light.quadratic.ufo"), outlines("A-Bold.quadratic.ufo"));
+    assert_eq!(light.len(), 1);
+    assert_eq!(light[0].0, bold[0].0, "the same number of points");
+    assert!(light[0].2 && bold[0].2, "the cubic became quadratics: {light:?} {bold:?}");
+    assert_eq!((light[0].1, bold[0].1), (100.0, 900.0), "each file keeps its own outline");
     std::fs::remove_dir_all(&dir).unwrap();
 }

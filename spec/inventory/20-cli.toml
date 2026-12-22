@@ -1620,7 +1620,7 @@ milestone = "M12"
 summary = "Converts cubic curves to quadratic splines within an error bound, in sources (UFO in place or to a new UFO) or in a font. With --interpolatable several masters are converted together so that every master gets the same number of points per segment."
 ref = "fontTools cu2qu cli"
 status = "inferred"
-notes = "Built in M12.29. Sources: path.convertToQuadratic on every master at once (new points not rounded to the grid), then path.reverseContoursForAllMasters unless --keep-direction; --mixed is refused on sources. Compiled fonts: cubic glyf curves (glyphDataFormat 1) become quadratic splines the way fontTools' Cu2QuPen draws them into a TrueType glyph, with implied on-curve points dropped; their contours already run the TrueType way and keep their direction; glyphDataFormat goes back to 0 when no cubic curve is left. CFF fonts are refused: convert changes the outline format. --interpolatable with several inputs is refused: a designspace or multi-master source converts its masters together. Without -o the output is INPUT.quadratic.EXT beside the input (cu2qu rewrites a UFO in place)."
+notes = "Built in M12.29. Sources: path.convertToQuadratic on every master at once (new points not rounded to the grid), then path.reverseContoursForAllMasters unless --keep-direction; --mixed is refused on sources. Compiled fonts: cubic glyf curves (glyphDataFormat 1) become quadratic splines the way fontTools' Cu2QuPen draws them into a TrueType glyph, with implied on-curve points dropped; their contours already run the TrueType way and keep their direction; glyphDataFormat goes back to 0 when no cubic curve is left. CFF fonts are refused: convert changes the outline format. --interpolatable with several inputs takes single-master sources, converts them as one set and writes each on its own (compiled fonts are refused there); a designspace or multi-master source converts its masters together. Without -o the output is INPUT.quadratic.EXT beside the input (cu2qu rewrites a UFO in place)."
 guesses = [
   "A compiled font's contours are never reversed, since glyf contours already run the TrueType way; a cubic glyf font with PostScript-direction contours would show whether reversing should follow --keep-direction there too.",
 ]
@@ -1889,7 +1889,7 @@ guesses = ["-l has the long name --log-output, since --log and --log-file are th
 id = "check interpolation"
 usage = "glyphcraft-cli check interpolation INPUT... [--glyphs LIST] [--tolerance F] [--kinkiness F] [--show-all] [--ignore-missing] [--master NAME]... [--report PATH] [--pdf PATH] [--html PATH]"
 options = [
-  "INPUT...: one variable font or multi-master source, or two or more master fonts or UFOs",
+  "INPUT...: one variable font or multi-master source, or two or more master fonts or UFOs, compared as neighbours in the order given",
   "--glyphs SELECTOR: glyphs to test; default all",
   "--tolerance F: between 0 and 1; a contour order or start point is reported when its matching score falls below this share of the best possible score; default 0.95",
   "--kinkiness F: sensitivity of the kink test; larger reports smaller kinks; default 0.5",
