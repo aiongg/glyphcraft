@@ -975,3 +975,15 @@ fn a_token_or_parameter_that_fails_at_an_instance_names_it() {
     assert_eq!((d["entry"].clone(), d["targets"].clone()), (Value::Null, json!(["instance Middle"])), "{r}");
     assert!(d["message"].as_str().unwrap().starts_with("liga: "), "{d}");
 }
+
+#[test]
+fn feature_code_may_name_a_glyph_by_its_production_name() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "be-cy"}));
+    run(&mut s, "font.features.addFeature", json!({"tag": "ss01", "code": "sub uni0431 by b;"}));
+    let listed = run(&mut s, "font.features.listErrors", json!({}));
+    assert_eq!(listed["errors"], 0, "{listed}");
+    let compiled = run(&mut s, "font.features.compile", json!({}));
+    assert_eq!(compiled["errors"], 0, "{compiled}");
+    assert!(compiled["features"].as_array().unwrap().iter().any(|f| f["tag"] == "ss01"), "{compiled}");
+}

@@ -153,8 +153,12 @@ fn fea_number() {
 fn fea_number_radix() {
     assert!(ok("table name { nameid 300 3 01 0x0409 \"x\"; } name;").name.is_some());
     assert!(ok("table OS/2 { FamilyClass 0x0105; } OS/2;").os2.family_class == Some(0x0105));
-    // fea-rs reads FSType as a decimal only.
-    fails("table OS/2 { FSType 010; } OS/2;");
+    for (written, value) in [("010", 8), ("10", 10), ("0x0108", 264), ("0X1a", 26), ("0", 0)] {
+        assert_eq!(ok(&format!("table OS/2 {{ FSType {written}; }} OS/2;")).os2.fs_type, Some(value), "{written}");
+    }
+    fails_with("table OS/2 { FSType 09; } OS/2;", "is not a decimal, octal");
+    fails_with("table OS/2 { FSType 0x; } OS/2;", "is not a decimal, octal");
+    fails_with("table OS/2 { FSType 0x10000; } OS/2;", "outside 0 to 65535");
 }
 
 #[test]
@@ -191,8 +195,8 @@ fn fea_glyph_name_vs_range() {
 }
 
 #[test]
-fn fea_cid_gap() {
-    // GlyphCraft's glyph orders are by name, so a CID never names a glyph.
+fn fea_cid_without_a_cid_map() {
+    // A CID names no glyph in a font that is not CID-keyed.
     fails("feature ss01 { sub \\1 by a; } ss01;");
 }
 
@@ -257,7 +261,7 @@ fn fea_glyph_range_numeric() {
 }
 
 #[test]
-fn fea_glyph_range_cid_gap() {
+fn fea_glyph_range_cid_without_a_cid_map() {
     fails("feature ss01 { sub [\\1-\\3] by a; } ss01;");
 }
 
@@ -417,11 +421,72 @@ fn fea_include() {
 fn fea_include_contexts() {
     let f = with_files("feature liga { include(rule.fea); } liga;", &[("rule.fea", "sub f i by f_i;")]);
     assert_eq!(gsub(&run_files(&f).unwrap()), [4]);
-    // fea-rs reads an include inside a lookup or table block as top-level code: an error.
-    let f = with_files("lookup L { include(rule.fea); } L;", &[("rule.fea", "sub a by b;")]);
-    assert!(run_files(&f).is_err());
-    let f = with_files("table OS/2 { include(os2.fea); } OS/2;", &[("os2.fea", "FSType 4;")]);
-    assert!(run_files(&f).is_err());
+    // Blocks fea-rs cannot include into, one inside another, a semicolon after the statement and
+    // a comment on the included file's last line.
+    let f = with_files(
+        "lookup L { include(rule.fea) } L; feature ss01 { lookup L; lookup M { include(sub/more.fea); } M; } ss01;",
+        &[("rule.fea", "sub a by b; # last"), ("sub/more.fea", "include(inner.fea);"), ("sub/inner.fea", "sub c d by e;")],
+    );
+    assert_eq!(gsub(&run_files(&f).unwrap()), [1, 4]);
+    let f = with_files("table OS/2 { include(os2.fea); } OS/2;", &[("os2.fea", "fsType 010;")]);
+    assert_eq!(run_files(&f).unwrap().os2.fs_type, Some(8));
+    let f = with_files("feature ss01 { featureNames { include(n.fea); }; sub a by b; } ss01;", &[("n.fea", "name \"Alt\";")]);
+    assert!(run_files(&f).unwrap().name.is_some());
+    // A missing file is named at its statement.
+    let d = run_files(&files("lookup L { include(gone.fea); } L;")).unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("`gone.fea` was not found") && d.file == "features.fea"), "{d:#?}");
+}
+
+#[test]
+fn an_error_in_code_included_into_a_block_names_the_file_and_the_place() {
+    let table = "TypoAscender 800;\nTypoDescender nine;\n";
+    let f = with_files("table OS/2 { include(os2.fea); } OS/2;", &[("os2.fea", table)]);
+    let d = run_files(&f).unwrap_err();
+    let error = d.iter().find(|d| d.is_error()).unwrap();
+    assert_eq!(error.file, "os2.fea", "{d:#?}");
+    assert!(error.span.start >= table.find("TypoDescender").unwrap() && error.span.end <= table.len(), "{d:#?}");
+    let rule = "sub a by b;\nsub nosuch by c;\n";
+    let f = with_files("lookup L { include(rule.fea); } L;", &[("rule.fea", rule)]);
+    let d = run_files(&f).unwrap_err();
+    let at = rule.find("nosuch").unwrap();
+    assert!(d.iter().any(|d| d.file == "rule.fea" && d.span == (at..at + 6)), "{d:#?}");
+}
+
+fn run_with(order: &GlyphOrder, code: &str) -> Result<Compiled, Vec<Diagnostic>> {
+    compile(&CompileRequest::new(&files(code), order))
+}
+
+#[test]
+fn fea_cid_and_ranges_name_the_glyphs_of_a_cid_keyed_font() {
+    let cids = order().with_cids([("a", 1), ("b", 2), ("c", 3), ("d", 5), ("e", 101)]);
+    let same = |by_cid: &str, by_name: &str| {
+        let compiled = run_with(&cids, by_cid).unwrap_or_else(|d| panic!("{by_cid}: {d:#?}"));
+        assert_eq!(compiled.gsub, ok(by_name).gsub, "{by_cid}");
+        compiled
+    };
+    same("feature ss01 { sub \\1 by \\101; } ss01;", "feature ss01 { sub a by e; } ss01;");
+    same("feature ss01 { sub [\\1-\\3] by \\101; } ss01;", "feature ss01 { sub [a b c] by e; } ss01;");
+    let gap = same("@x = [\\2 - \\5]; feature ss01 { sub @x by \\1; } ss01;", "feature ss01 { sub [b c d] by a; } ss01;");
+    assert!(warns(&gap, "leaves out 1 CID(s)"), "{:#?}", gap.warnings);
+    let d = run_with(&cids, "feature ss01 { sub \\9 by a; } ss01;").unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("CID not in font")), "{d:#?}");
+}
+
+#[test]
+fn fea_glyph_name_production_names_stand_for_their_glyphs() {
+    // `c` is a glyph's own name and another's production name: the glyph called `c` has it.
+    let produced = order().with_production_names([("a", "uni0061"), ("b", "c")]);
+    let code = "lookup uni0061 { sub uni0061 by c; } uni0061; feature ss01 { lookup uni0061; } ss01;";
+    let named = "lookup uni0061 { sub a by c; } uni0061; feature ss01 { lookup uni0061; } ss01;";
+    assert_eq!(run_with(&produced, code).unwrap().gsub, ok(named).gsub);
+    let escaped = "feature ss01 { sub \\uni0061 by c; } ss01;";
+    assert_eq!(run_with(&produced, escaped).unwrap().gsub, ok("feature ss01 { sub a by c; } ss01;").gsub);
+    // Places after a replaced name are still places in the file.
+    let code = "feature ss01 { sub uni0061 by nosuch; } ss01;";
+    let d = run_with(&produced, code).unwrap_err();
+    let at = code.find("nosuch").unwrap();
+    assert!(d.iter().any(|d| d.span == (at..at + 6)), "{d:#?}");
+    assert!(run(code).is_err_and(|d| d.iter().any(|d| d.span.start == code.find("uni0061").unwrap())));
 }
 
 #[test]
@@ -1408,7 +1473,8 @@ fn fea_table_os2_fs_type() {
     assert_eq!(ok("table OS/2 { FSType 4; } OS/2;").os2.fs_type, Some(4));
     assert_eq!(ok("table OS/2 { FSType 40000; } OS/2;").os2.fs_type, Some(40000));
     fails_with("table OS/2 { FSType 70000; } OS/2;", "outside 0 to 65535");
-    fails("table OS/2 { fsType 4; } OS/2;");
+    assert_eq!(ok("table OS/2 { fsType 4; } OS/2;").os2.fs_type, Some(4));
+    assert_eq!(ok("table OS/2 { fsType 0x0104; } OS/2;").os2.fs_type, Some(260));
 }
 
 #[test]

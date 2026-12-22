@@ -193,12 +193,12 @@ impl Loader<'_> {
 
 /// The first of the candidate paths for `raw`, included from `from`, that `exists`; `None`
 /// when the path is refused or names no file.
-fn resolve(root_dir: &str, from: &str, raw: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
+pub(crate) fn resolve(root_dir: &str, from: &str, raw: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
     let candidates = [normalize(root_dir, raw), normalize(parent(from), raw)];
     candidates.into_iter().flatten().find(|p| exists(p))
 }
 
-fn parent(path: &str) -> &str {
+pub(crate) fn parent(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -373,7 +373,7 @@ pub(crate) fn byte_order_mark(text: &str) -> usize {
 /// follows `-include(…)`, `1include(…)` and the like, and every statement it follows must be
 /// counted here. A name that ends in `include` counts too, and so do statements inside anonymous
 /// blocks, which only makes the checks stricter.
-fn include_statements(text: &str, view: View) -> Vec<(&str, Range<usize>)> {
+pub(crate) fn include_statements(text: &str, view: View) -> Vec<(&str, Range<usize>)> {
     let mut out = Vec::new();
     let mut push = |start: usize, path: Range<usize>| {
         if let Some(path_text) = text.get(path.clone()) {
