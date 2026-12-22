@@ -6,7 +6,7 @@ Each entry is a choice GlyphCraft made where no written source says what the ref
 
 To add a guess, append a sentence to the row's `guesses` list and run `cargo xtask guesses`. A live command whose status is `inferred` or `memory` must have at least one entry, unless its row says `own = true` (no counterpart in the reference app). **Live** is yes when the row is a command registered in the engine or the shell; it is – for other row kinds.
 
-**4533 guesses on 2119 rows (918 of them live commands).**
+**4537 guesses on 2121 rows (920 of them live commands).**
 
 ## `00-app-basics.toml`
 
@@ -124,6 +124,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.saveAs` | M1 | handbook | yes | Save As offers one filter with every source extension and no format or version pop-up, so the extension picks the format; the reference's save sheet picks the format from a pop-up, which observing it would let us match. |
 | `file.saveAs` | M1 | handbook | yes | Converting between .glyphs versions writes keys this app does not read unchanged into the new version, rewrites hints between version 2's brace strings and the lists of versions 3 and 4, and leaves out (and reports) shapes kept in a syntax the new version does not share. |
 | `file.saveAs` | M1 | handbook | yes | A UFO 2 is written with the default layer alone; the reference may keep other layers some other way. |
+| `file.saveAs` | M1 | handbook | yes | Replacing an existing .designspace in the save chooser also replaces the UFOs that file names, but not other UFOs beside it, which stop the save; what the reference does with a master file already in the folder is not observed. |
 | `tabs.list` | M3 | inferred | yes | The Preview Area and the Preview Panel keep their settings per Edit View tab, and a new tab starts with the defaults; changing Invert in one tab and showing another in the reference app would settle it. |
 | `view.editSelectedGlyphs` | M4 | handbook | yes | An open tab that holds exactly these glyphs is shown instead of a new tab. |
 | `view.showNextTab` | M3 | handbook | yes | After the last tab comes Font View, and before Font View the last tab. |
@@ -1289,6 +1290,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `file.exportSettings` | M3 | inferred | yes | An unsaved document's settings last for the session only; after Save As they are kept by path from its next export. |
 | `file.exportVariable` | M9 | handbook | yes | A glyph that has no layer for the origin master does not vary and keeps the origin's empty outline, with a warning; exporting such a font from the reference app would settle it. |
 | `file.exportVariable` | M9 | handbook | yes | An intermediate layer that lies outside the axes of a variable font setting (one that disables masters) is left out of that font, with a note; exporting such a setting from the reference app would settle it. |
+| `file.exportUfo` | M1 | handbook | yes | The export stops at a UFO of the same name that this document did not export; whether the reference asks, replaces or renames is not observed. |
 | `file.exportCheck` | M2 | docs | yes | Feature code is compiled per exported font for the OTF tab. |
 | `file.exportCheck` | M2 | docs | yes | One check looks at the first 64 fonts of an export and warns when there are more, so that a family of hundreds of instances answers in reasonable time. |
 | `file.exportCheck` | M2 | docs | yes | The Variable Fonts tab compiles the code for the variable font of the whole designspace and every master of the font, once per document, rather than once per variable font setting: a setting's masters are among them. |
@@ -2028,6 +2030,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `glyph.transformMetrics` | M5 | handbook | yes | In sidebearing mode a layer without an outline is skipped and listed, because it has no sidebearings to set; running the dialog on the space glyph in the reference app would settle it. |
 | `glyph.transformMetrics` | M5 | handbook | yes | Metrics keys are left as they are, so a glyph whose key the command overrides then shows as out of sync; the reference app on a glyph with a key would settle it. |
 | `glyph.transformMetrics` | M5 | handbook | yes | A layer of a master that links its metrics to another master is changed like any other; the reference app on a linked master would settle it. |
+| `path.transformations.copyFilterParameter` | M3 | observed | yes | The export filter scales about x = 0 and scales the advance, the dialog scales about half the advance and keeps it. When one correction fits every exported glyph (a horizontal scale: they all have the same advance width), the copied string carries it as OffsetX, OffsetY and Width; otherwise it holds the settings as they are and the reply warns that the export differs. |
 | `path.transformations.copyPreFilterParameter` | M3 | observed | yes | It copies the same string as a PreFilter custom parameter, read from its label (11-filters open questions). |
 | `path.interpolateWithBackground` | M3 | handbook | yes | An incompatible glyph is left unchanged and listed in `skipped` (11-filters open questions). |
 | `path.removeOverlap` | M3 | handbook | yes | Every path operation runs each glyph layer under a 5 s time limit, single-glyph commands included; a layer that runs out of time is skipped with `glyphs` and an error with one `glyph` (docs/plans/M3.md › M3.6, rule 8). |
@@ -3826,6 +3829,7 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 | `fnt` (format) | M13 | docs | – | Glyphs read from an FNT file are named `uniXXXX` from their code point in the ANSI character set, and `charNNN` from their 8-bit code in any other; opening an FNT in the secondary reference would show the names it picks. |
 | `fnt` (format) | M13 | docs | – | Codes whose table entry repeats the default character's width and offset are read as missing, not as copies of it, and the writer fills codes without a glyph that way; an FNT written by the secondary reference with a gap in its codes would settle it. |
 | `fnt` (format) | M13 | docs | – | Pixels per em are the cell height minus the internal leading, and the writer sets the internal leading to the cell height minus the strike's pixels per em; the format states only point size and resolution. An FNT the secondary reference writes from a known strike would settle it. |
+| `fnt` (format) | M13 | docs | – | A strike whose ascent and descent add up to less than its pixels per em gets blank rows below the descent until the cell is that tall, with a warning, because the format cannot state a pixel size above the cell height; above 1,024 pixels per em the cell stays as it is and the warning gives the size it reads back at. An FNT the secondary reference writes from such a strike would settle it. |
 | `fnt` (format) | M13 | docs | – | Character sets other than ANSI are kept as raw 8-bit codes under registry `MICROSOFT`; a strike in another X registry is written with the ANSI character set and its codes unchanged. A non-ANSI FNT exported by the secondary reference would settle it. |
 | `fnt` (format) | M13 | docs | – | `WEIGHT_NAME` maps to and from the Windows weight through Thin 100, ExtraLight 200, Light 300, Medium or Regular 400, SemiBold 600, Bold 700, ExtraBold 800 and Black 900, and reading picks the nearest name. |
 | `fon` (format) | M13 | docs | – | Opening a FON file gives one font whose glyphs come from its first font, with one strike per font; the secondary reference may open each font as its own document. Opening a two-size FON in the secondary reference would settle it. |

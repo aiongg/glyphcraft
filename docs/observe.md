@@ -32,11 +32,11 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1842 rows to check: 3643 guesses and 1248 observe steps.**
+**1843 rows to check: 3646 guesses and 1248 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
-| **Built milestones (M0 to M6)** | all | **661** |
+| **Built milestones (M0 to M6)** | all | **662** |
 | Built milestones (M0 to M6) | Edit View: drawing, guides, layers and the Palette | 167 |
 | Built milestones (M0 to M6) | Edit View: text mode and preview | 37 |
 | Built milestones (M0 to M6) | Components and anchors | 89 |
@@ -46,7 +46,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Built milestones (M0 to M6) | Font View | 130 |
 | Built milestones (M0 to M6) | Font Info and features | 34 |
 | Built milestones (M0 to M6) | Interpolation | 1 |
-| Built milestones (M0 to M6) | Files: open, import, export | 71 |
+| Built milestones (M0 to M6) | Files: open, import, export | 72 |
 | Built milestones (M0 to M6) | Settings and the window | 20 |
 | Built milestones (M0 to M6) | Elsewhere | 8 |
 | **Later milestones (after M6)** | all | **1181** |
@@ -66,7 +66,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 | Later milestones (after M6) | Scripts, plug-ins and URLs | 66 |
 | Later milestones (after M6) | Elsewhere | 30 |
 
-## Built milestones (M0 to M6) (661)
+## Built milestones (M0 to M6) (662)
 
 ### Edit View: drawing, guides, layers and the Palette (167)
 
@@ -2239,7 +2239,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In a two-master font, give `A` an intermediate layer at the midpoint with its `top` anchor moved, and `Aacute` an intermediate layer at the same location under the other master: note where the acute sits on `Aacute`'s intermediate layer.
   - Observe: Remove `A`'s intermediate layer and move `Aacute`'s to a quarter of the way: note whether the acute and the width follow `A` interpolated there or `A`'s master layer.
 
-### Files: open, import, export (71)
+### Files: open, import, export (72)
 
 - [ ] `file.save` (M1, handbook, live): Save
   - Guess: The save chooser offers one filter with every source extension, and the chosen extension picks the format (no extension: the native format); the reference's format pop-up in its save sheet is documented but its layout is not observed.
@@ -2247,6 +2247,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Save As offers one filter with every source extension and no format or version pop-up, so the extension picks the format; the reference's save sheet picks the format from a pop-up, which observing it would let us match.
   - Guess: Converting between .glyphs versions writes keys this app does not read unchanged into the new version, rewrites hints between version 2's brace strings and the lists of versions 3 and 4, and leaves out (and reports) shapes kept in a syntax the new version does not share.
   - Guess: A UFO 2 is written with the default layer alone; the reference may keep other layers some other way.
+  - Guess: Replacing an existing .designspace in the save chooser also replaces the UFOs that file names, but not other UFOs beside it, which stop the save; what the reference does with a master file already in the folder is not observed.
 - [ ] `export.ufoProductionNames` (behavior, M1, handbook): Convert Glyph Names to Production Names writes glyphs under their production names…
   - Guess: A glyph whose name feature code uses is written under its own name, because the feature code is written unchanged; exporting a UFO with features from the reference app with the option on would settle it.
   - Guess: The option renames glyphs even when the font's Use Custom Naming option or the Don't use Production Names parameter is on, since the user asked for it.
@@ -2283,6 +2284,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: Open a TTF whose glyphs are named uni0041, uni0410 and glyph00005, and note which names change.
   - Observe: Open a UFO whose features.fea substitutes a glyph named uni0411, and note whether that glyph is renamed and whether the feature code changes.
   - Observe: With Keep Glyph Names from Imported Files on, open a TTF, then note whether Font Info › Other shows Use Custom Naming checked.
+- [ ] `file.exportUfo` (M1, handbook, live): Export UFO
+  - Guess: The export stops at a UFO of the same name that this document did not export; whether the reference asks, replaces or renames is not observed.
 - [ ] `file.open` (M1, handbook, live): Open…
   - Guess: faces (several collection members as the masters of one document) places each member by its OS/2 weight class on a Weight axis and its width class (as the percentage the OpenType specification gives) on a Width axis, each axis made only when the members differ on it; two members with the same classes are refused. The first listed member is the default master; kerning follows each member; the OpenType features and the kerning groups are the first member's, and a member whose groups or stems differ is named in a warning. The handbook does not say how the reference app places masters it builds from collection members.
   - Guess: The menu label and place are our assumption, and the shortcut is the platform convention; the chapter states neither.
@@ -6396,6 +6399,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Glyphs read from an FNT file are named `uniXXXX` from their code point in the ANSI character set, and `charNNN` from their 8-bit code in any other; opening an FNT in the secondary reference would show the names it picks.
   - Guess: Codes whose table entry repeats the default character's width and offset are read as missing, not as copies of it, and the writer fills codes without a glyph that way; an FNT written by the secondary reference with a gap in its codes would settle it.
   - Guess: Pixels per em are the cell height minus the internal leading, and the writer sets the internal leading to the cell height minus the strike's pixels per em; the format states only point size and resolution. An FNT the secondary reference writes from a known strike would settle it.
+  - Guess: A strike whose ascent and descent add up to less than its pixels per em gets blank rows below the descent until the cell is that tall, with a warning, because the format cannot state a pixel size above the cell height; above 1,024 pixels per em the cell stays as it is and the warning gives the size it reads back at. An FNT the secondary reference writes from such a strike would settle it.
   - Guess: Character sets other than ANSI are kept as raw 8-bit codes under registry `MICROSOFT`; a strike in another X registry is written with the ANSI character set and its codes unchanged. A non-ANSI FNT exported by the secondary reference would settle it.
   - Guess: `WEIGHT_NAME` maps to and from the Windows weight through Thin 100, ExtraLight 200, Light 300, Medium or Regular 400, SemiBold 600, Bold 700, ExtraBold 800 and Black 900, and reading picks the nearest name.
 - [ ] `fon` (format, M13, docs): Windows bitmap font resource file (FON)
