@@ -236,6 +236,39 @@ fn export_features_writes_kerning_as_a_kern_feature() {
     assert!(e.contains("fea or fea-kern"), "{e}");
 }
 
+/// Where a glyph–group and a group–glyph pair cover the same two glyphs, the glyph–group one applies in the font. A
+/// feature file applies the rule written first, so the rules go out in that order, not in the stored one.
+#[test]
+fn exported_exceptions_stand_in_the_order_they_apply() {
+    let mut f = Font::new("Features Test");
+    for (glyph, right, left, bottom, top) in [("H", Some("H"), None, Some("H"), None), ("K", None, Some("K"), None, Some("K"))] {
+        let mut g = f.glyph_mut(glyph).unwrap();
+        g.kern_groups.right = right.map(str::to_string);
+        g.kern_groups.left = left.map(str::to_string);
+        g.kern_groups.bottom = bottom.map(str::to_string);
+        g.kern_groups.top = top.map(str::to_string);
+    }
+    let master = f.masters[0].id.clone();
+    let k = Arc::make_mut(&mut f.kerning);
+    k.ltr.set(&master, "@MMK_L_H", "K", -5.0);
+    k.ltr.set(&master, "H", "@MMK_R_K", -7.0);
+    k.vertical.set(&master, "@MMK_T_H", "K", -5.0);
+    k.vertical.set(&master, "H", "@MMK_B_K", -7.0);
+    let mut s = session(f);
+    for direction in ["ltr", "vertical"] {
+        let applied = run(&mut s, "kerning.groupsEditor", json!({"direction": direction, "pair": {"left": "H", "right": "K"}}));
+        assert_eq!(applied["combinations"]["rows"][0]["value"], json!(-7.0), "{direction}");
+    }
+    let r = run(&mut s, "file.exportFeatures", json!({"format": "fea-kern"}));
+    let text = r["text"].as_str().unwrap();
+    for (applies, covered) in
+        [("enum pos H @MMK_R_K -7;", "enum pos @MMK_L_H K -5;"), ("enum pos H @MMK_B_K <0 0 0 -7>;", "enum pos @MMK_T_H K <0 0 0 -5>;")]
+    {
+        let at = |rule: &str| text.find(rule).unwrap_or_else(|| panic!("{rule}: {text}"));
+        assert!(at(applies) < at(covered), "{text}");
+    }
+}
+
 /// The font of `kerned_font` with its kerning and groups taken away.
 fn unkerned_font() -> Font {
     let mut f = kerned_font();
@@ -294,7 +327,7 @@ fn vertical_font() -> Font {
     f
 }
 
-const VERTICAL_FEA: &str = "@MMK_T_flat = [A H];\n@MMK_B_bar = [T V];\n@MMK_B_flat = [O];\n\nfeature vkrn {\nlookup kern_vertical {\n    pos A T <0 0 0 12>;\n    enum pos @MMK_T_flat X <0 0 0 40>;\n    enum pos A @MMK_B_bar <0 0 0 3>;\n    pos @MMK_T_flat @MMK_B_bar <0 0 0 -30>;\n    pos @MMK_T_flat @MMK_B_flat <0 0 0 8>;\n} kern_vertical;\n} vkrn;\n";
+const VERTICAL_FEA: &str = "@MMK_T_flat = [A H];\n@MMK_B_bar = [T V];\n@MMK_B_flat = [O];\n\nfeature vkrn {\nlookup kern_vertical {\n    pos A T <0 0 0 12>;\n    enum pos A @MMK_B_bar <0 0 0 3>;\n    enum pos @MMK_T_flat X <0 0 0 40>;\n    pos @MMK_T_flat @MMK_B_bar <0 0 0 -30>;\n    pos @MMK_T_flat @MMK_B_flat <0 0 0 8>;\n} kern_vertical;\n} vkrn;\n";
 
 #[test]
 fn vertical_kerning_goes_out_as_vkrn_and_comes_back() {
