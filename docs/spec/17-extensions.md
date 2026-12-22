@@ -102,6 +102,7 @@ Its macro editor holds a macro text: one step per line, written as the console's
 a command. The engine reads and runs it, so any host can: `script.parseText` turns lines into steps
 and lists each bad line with its number; `script.runText` runs a whole text or a range of lines as
 one macro and one undo step, refusing the run before anything changes when a line does not read.
+`script.readText` is the way back: a macro of the folder or a file as that text.
 The window's Run All and Run Selection call `script.runText`.
 
 ## Plug-in kinds

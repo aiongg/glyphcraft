@@ -167,6 +167,25 @@ pub struct MacroInstall {
     pub sha256: String,
 }
 
+/// Most reporter switches kept. Switches of modules removed since are dropped first when the list is full.
+pub const MAX_SHOWN_REPORTERS: usize = 256;
+
+/// The reporter switches the user's settings keep, at most [`MAX_SHOWN_REPORTERS`], each once. A stored value that is
+/// not a list gives none. Modules not installed stay listed, so one installed later is shown again.
+pub fn shown_reporters(settings: &crate::settings::UserSettings) -> Vec<String> {
+    let stored = settings.reserved::<Vec<serde_json::Value>>(crate::settings::Reserved::ShownReporters).ok().flatten().unwrap_or_default();
+    let mut list: Vec<String> = Vec::new();
+    for id in stored.iter().filter_map(serde_json::Value::as_str) {
+        if list.len() >= MAX_SHOWN_REPORTERS {
+            break;
+        }
+        if !list.iter().any(|s| s == id) {
+            list.push(id.to_string());
+        }
+    }
+    list
+}
+
 /// Everything about extensions a session keeps.
 #[derive(Debug, Default)]
 pub struct ExtensionState {
@@ -226,6 +245,8 @@ pub struct ExtensionState {
     pub surfaces: BTreeMap<String, String>,
     /// The commands run and module log lines.
     pub log: CommandLog,
+    /// Where module lines and macro step results also go while [`crate::log::CONSOLE_SETTING`] is on.
+    pub console: crate::log::Console,
     /// Reporter drawings.
     pub reporter_cache: ReporterCache,
 }
@@ -634,7 +655,7 @@ const SESSION_PARAMS: &[(&str, &str)] = &[
 ];
 
 /// `params` without the [`SESSION_PARAMS`] of `command`.
-fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
+pub(crate) fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
     let keys: Vec<&str> = SESSION_PARAMS.iter().filter(|(c, k)| *c == command && params.get(k).is_some()).map(|(_, k)| *k).collect();
     if keys.is_empty() {
         return std::borrow::Cow::Borrowed(params);

@@ -120,7 +120,7 @@ fn schema(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "sections": sections, "settings": settings, "reserved": reserved }))
 }
 
-/// The commands that write a reserved id (`Reserved::owner` in words); the reporters' switch is a window command.
+/// The commands that write a reserved id (`Reserved::owner` in words).
 fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
     use crate::settings::Reserved;
     match r {
