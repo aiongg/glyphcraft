@@ -133,6 +133,40 @@ pub(crate) fn autohinted(settings: &HintSettings, options: &Options) -> bool {
     settings.autohint.unwrap_or(options.hinting.autohint)
 }
 
+/// What the autohinter's Detailed info appends to the version string (name ID 5).
+fn suffix_of(options: &TtAutohintOptions) -> Option<String> {
+    options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", options.to_text()))
+}
+
+/// The text a TrueType build of `resolved` appends to the version string, as [`tt_hinting`]
+/// gives it in [`TtHinting::version_suffix`], found without hinting a glyph: `None` when the
+/// build writes no TrueType hints, is not autohinted, or the autohinter's Detailed info is off.
+/// `fs_type` is the build's `OS/2` `fsType`.
+pub fn version_suffix(source: &Font, resolved: &Resolved, options: &Options, fs_type: u16) -> Option<String> {
+    if options.hinting.strip {
+        return None;
+    }
+    let settings = settings_for(source, resolved, &mut Vec::new())?;
+    if !settings.export_tt_hints || !autohinted(&settings, options) {
+        return None;
+    }
+    let auto = AutoSetup::new(&settings, &mut Vec::new())?;
+    if restricted(fs_type, &auto.options) {
+        return None;
+    }
+    suffix_of(&auto.options)
+}
+
+/// Appends `suffix` to every version string of `info`, as the assembly of a hinted build does:
+/// a record the suffix would take past [`crate::info::MAX_NAME_CHARS`] is left as it is.
+pub(crate) fn add_version_suffix(info: &mut crate::info::Info, suffix: &str) {
+    for r in info.names.iter_mut().filter(|r| r.id == 5) {
+        if r.text.chars().count() + suffix.chars().count() <= crate::info::MAX_NAME_CHARS {
+            r.text.push_str(suffix);
+        }
+    }
+}
+
 /// The TTFAutohint options and control instructions of an autohinted build.
 pub(crate) struct AutoSetup {
     pub(crate) options: TtAutohintOptions,
@@ -534,10 +568,7 @@ pub fn tt_hinting(
     let composites = std::mem::take(&mut raw.composites);
     finish(&mut limits, warnings);
     let (version_suffix, ttfa) = match &auto {
-        Some(a) => (
-            a.options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", a.options.to_text())),
-            a.options.ttfa_table.then(|| a.ttfa()),
-        ),
+        Some(a) => (suffix_of(&a.options), a.options.ttfa_table.then(|| a.ttfa())),
         None => (None, None),
     };
     Ok(Some(TtHinting { cvt: programs.cvt, fpgm: programs.fpgm, prep: programs.prep, glyphs, composites, limits, version_suffix, ttfa }))

@@ -181,6 +181,10 @@ impl<'a> ExportedNames<'a> {
         if options.version_stamp {
             info::stamp_version(&mut info, &named);
         }
+        // As a TrueType export writes it, the autohinter's Detailed info included.
+        if let Some(suffix) = crate::tt_hints::version_suffix(&source, &named, options, info.fs_type) {
+            crate::tt_hints::add_version_suffix(&mut info, &suffix);
+        }
         if has_color_layers(self.font) {
             let plan = crate::color::plan(Some(self.font), &resolved, options);
             palette_names(plan, &mut info, &mut warnings);
@@ -209,6 +213,9 @@ impl<'a> ExportedNames<'a> {
         crate::build::merge_code_names(&mut info.names, code.as_deref(), &tables.names, &mut warnings);
         if options.version_stamp {
             info::stamp_version(&mut info, &resolved);
+        }
+        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, options, info.fs_type) {
+            crate::tt_hints::add_version_suffix(&mut info, &suffix);
         }
         if has_color_layers(self.font) {
             let switches = Switches { cbdt: options.cbdt, ..Switches::from_params(&resolved.params) };
