@@ -187,6 +187,9 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   through the end when the path ends closer to horizontal, else along the horizontal).
 - Keep Compatible: every node moves to where the offset lines of its segments meet, handles are
   refitted, nothing is merged; in a stroke, caps add a fixed number of nodes.
+- Variable export: the export string has no slot for Keep Compatible. Where an `OffsetCurve`
+  filter of the variable font leaves a glyph's masters incompatible, the export runs it again with
+  Keep Compatible on every source of that glyph and warns with the names.
 
 ### Roughen (`filter.roughen`)
 
