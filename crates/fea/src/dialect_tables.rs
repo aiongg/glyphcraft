@@ -1,6 +1,6 @@
 //! What the tables fea-rs builds from the code `dialect.rs` wrote still need: the languages behind
-//! the stand-in tags, the lookups languages take over, the features of the `variation` blocks, in-line
-//! alternates, and extension lookups.
+//! the stand-in tags, the lookups languages take over, the features of the `variation` blocks, the
+//! scripts that only conditions name, in-line alternates, and extension lookups.
 //!
 //! The order in which features are numbered and the extension subtables follow fea-rs's
 //! `src/compile/lookups.rs` (MIT OR Apache-2.0).
@@ -20,6 +20,8 @@ use crate::debug::Raw;
 use crate::dialect::Dialect;
 use crate::resolve::Loaded;
 use crate::{GlyphId16, Tag};
+
+const DFLT_SCRIPT: Tag = Tag::new(b"DFLT");
 
 /// The index of a language system without a required feature.
 const NO_FEATURE: u16 = u16::MAX;
@@ -67,6 +69,95 @@ impl Registered {
     }
 }
 
+/// A feature of a language system: its lookups, and those under the records that change them.
+#[derive(Clone)]
+struct Built {
+    lookups: Vec<u16>,
+    required: bool,
+    conditional: BTreeMap<usize, Vec<u16>>,
+}
+
+impl Built {
+    /// The lookups under record `n`.
+    fn under(&self, n: usize) -> &[u16] {
+        self.conditional.get(&n).unwrap_or(&self.lookups)
+    }
+}
+
+/// The features of one script, by language and feature.
+type OfScript = BTreeMap<Tag, BTreeMap<Tag, Built>>;
+
+/// A script that only conditions give lookups is not in a static font where none of them holds, and
+/// a shaper takes the default script there, `latn` without one. A variable font lists its scripts
+/// once, so such a script gets the features of that one, with their lookups where no condition gives
+/// it any of its own, and its own where one does.
+fn fall_back(built: &mut BTreeMap<Key, Built>, room: &mut usize) -> Result<(), String> {
+    let dflt = Tag::new(b"dflt");
+    let outside: BTreeSet<Tag> = built.iter().filter(|(_, b)| !b.lookups.is_empty()).map(|(key, _)| key.2).collect();
+    let only: BTreeSet<Tag> =
+        built.iter().filter(|(key, b)| !outside.contains(&key.2) && b.conditional.values().any(|l| !l.is_empty())).map(|(key, _)| key.2).collect();
+    let Some(source) = [DFLT_SCRIPT, Tag::new(b"latn")].into_iter().find(|s| outside.contains(s)) else { return Ok(()) };
+    let mut charge = |size: usize| -> Result<(), String> {
+        *room = room.checked_sub(size).ok_or("its language systems share too many lookups")?;
+        Ok(())
+    };
+    for script in only {
+        let mut own = OfScript::new();
+        let mut from = OfScript::new();
+        for (&(tag, language, of), found) in built.iter() {
+            if of == script {
+                own.entry(language).or_default().insert(tag, found.clone());
+            } else if of == source {
+                from.entry(language).or_default().insert(tag, found.clone());
+            }
+        }
+        built.retain(|key, _| key.2 != script);
+        // The records under which the script has lookups of its own.
+        let there: BTreeSet<usize> =
+            own.values().flat_map(BTreeMap::values).flat_map(|b| b.conditional.iter().filter(|(_, l)| !l.is_empty()).map(|(n, _)| *n)).collect();
+        let none = BTreeMap::new();
+        let languages: BTreeSet<Tag> = own.keys().chain(from.keys()).copied().collect();
+        for language in languages {
+            let fallback = from.get(&language).or_else(|| from.get(&dflt)).unwrap_or(&none);
+            let named = own.get(&language).unwrap_or(&none);
+            let default = own.get(&dflt).unwrap_or(&none);
+            let tags: BTreeSet<Tag> = fallback.keys().chain(named.keys()).chain(default.keys()).copied().collect();
+            let records: BTreeSet<usize> = there.iter().copied().chain(fallback.values().flat_map(|b| b.conditional.keys().copied())).collect();
+            // Whether the language has rules of its own under each record, or takes the default ones.
+            charge(records.len().saturating_mul(named.len().saturating_add(1)))?;
+            let has: BTreeSet<usize> = records.iter().copied().filter(|n| named.values().any(|b| !b.under(*n).is_empty())).collect();
+            let mut required = 0usize;
+            for tag in tags {
+                let other = fallback.get(&tag);
+                let lookups = other.map_or_else(Vec::new, |b| b.lookups.clone());
+                let mut conditional = BTreeMap::new();
+                for &n in &records {
+                    let value = if there.contains(&n) {
+                        let rules = if has.contains(&n) { named } else { default };
+                        rules.get(&tag).map_or(&[][..], |b| b.under(n))
+                    } else {
+                        other.map_or(&[][..], |b| b.under(n))
+                    };
+                    charge(value.len().saturating_add(1))?;
+                    if value != lookups.as_slice() {
+                        conditional.insert(n, value.to_vec());
+                    }
+                }
+                if lookups.is_empty() && conditional.is_empty() {
+                    continue;
+                }
+                let is_required = [other, named.get(&tag), default.get(&tag)].into_iter().flatten().any(|b| b.required);
+                required = required.saturating_add(usize::from(is_required));
+                if required > 1 {
+                    return Err(format!("the script `{script}`, which only conditions name, would have two required features"));
+                }
+                built.insert((tag, language, script), Built { lookups, required: is_required, conditional });
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `lookups` in order, each once: a shaper applies them in the order of the lookup list.
 fn union<'a>(lookups: impl IntoIterator<Item = &'a u16>) -> Vec<u16> {
     lookups.into_iter().copied().collect::<BTreeSet<_>>().into_iter().collect()
@@ -81,12 +172,13 @@ fn trim<T>(lookups: &mut Vec<T>, unused: &BTreeSet<u16>) {
 
 impl Dialect {
     /// `None` is left where nothing but lookups made here was in the table.
-    pub(crate) fn finish_gsub(&self, table: &mut Option<Gsub>) -> Result<(), String> {
+    /// `variable` when the conditions of the table stay in it.
+    pub(crate) fn finish_gsub(&self, table: &mut Option<Gsub>, variable: bool) -> Result<(), String> {
         let Some(gsub) = table.as_mut() else { return Ok(()) };
         if self.alternates {
             gsub.lookup_list.lookups.iter_mut().try_for_each(|lookup| alternates(lookup))?;
         }
-        let unused = self.name_languages(&mut gsub.script_list, &mut gsub.feature_list, gsub.feature_variations.as_mut())?;
+        let unused = self.name_languages(&mut gsub.script_list, &mut gsub.feature_list, gsub.feature_variations.as_mut(), variable)?;
         trim(&mut gsub.lookup_list.lookups, &unused);
         if gsub.lookup_list.lookups.is_empty() && gsub.feature_list.feature_records.is_empty() {
             *table = None;
@@ -95,9 +187,9 @@ impl Dialect {
     }
 
     /// [`Self::finish_gsub`] for `GPOS`.
-    pub(crate) fn finish_gpos(&self, table: &mut Option<Gpos>) -> Result<(), String> {
+    pub(crate) fn finish_gpos(&self, table: &mut Option<Gpos>, variable: bool) -> Result<(), String> {
         let Some(gpos) = table.as_mut() else { return Ok(()) };
-        let unused = self.name_languages(&mut gpos.script_list, &mut gpos.feature_list, gpos.feature_variations.as_mut())?;
+        let unused = self.name_languages(&mut gpos.script_list, &mut gpos.feature_list, gpos.feature_variations.as_mut(), variable)?;
         trim(&mut gpos.lookup_list.lookups, &unused);
         if gpos.lookup_list.lookups.is_empty() && gpos.feature_list.feature_records.is_empty() {
             *table = None;
@@ -123,6 +215,7 @@ impl Dialect {
         scripts: &mut ScriptList,
         features: &mut FeatureList,
         variations: Option<&mut FeatureVariations>,
+        variable: bool,
     ) -> Result<BTreeSet<u16>, String> {
         if self.languages.is_empty() && self.bases.is_empty() && self.own.is_empty() {
             return Ok(BTreeSet::new());
@@ -199,12 +292,10 @@ impl Dialect {
             named.entry(record.feature_tag).or_insert(record);
         }
 
-        // A record for each feature and its lookups in every condition, numbered as the keys come to them.
-        let mut numbers: HashMap<(Tag, Vec<u16>, Conditional), u16> = HashMap::new();
-        let mut systems: BTreeMap<Tag, BTreeMap<Tag, LangSys>> = BTreeMap::new();
-        for ((tag, language, script), found) in keys {
+        let mut built: BTreeMap<Key, Built> = BTreeMap::new();
+        for (key, found) in keys {
             let touched: BTreeSet<usize> = found.from.iter().filter_map(|old| varied.get(old)).flat_map(|at| at.keys().copied()).collect();
-            let mut conditional: Conditional = Vec::with_capacity(touched.len());
+            let mut conditional = BTreeMap::new();
             for n in touched {
                 let mut lists: Vec<&Vec<u16>> = Vec::with_capacity(found.from.len());
                 for old in &found.from {
@@ -213,8 +304,19 @@ impl Dialect {
                 }
                 let size = lists.iter().fold(lists.len(), |size, list| size.saturating_add(list.len()));
                 room = room.checked_sub(size).ok_or("its language systems share too many lookups")?;
-                conditional.push((n, union(lists.into_iter().flatten().filter(|lookup| !apart.contains(*lookup)))));
+                conditional.insert(n, union(lists.into_iter().flatten().filter(|lookup| !apart.contains(*lookup))));
             }
+            built.insert(key, Built { lookups: found.lookups, required: found.required, conditional });
+        }
+        if variable {
+            fall_back(&mut built, &mut room)?;
+        }
+
+        // A record for each feature and its lookups in every condition, numbered as the keys come to them.
+        let mut numbers: HashMap<(Tag, Vec<u16>, Conditional), u16> = HashMap::new();
+        let mut systems: BTreeMap<Tag, BTreeMap<Tag, LangSys>> = BTreeMap::new();
+        for ((tag, language, script), found) in built {
+            let conditional: Conditional = found.conditional.into_iter().collect();
             let content = (tag, found.lookups, conditional);
             let number = match numbers.get(&content).copied() {
                 Some(number) => number,
