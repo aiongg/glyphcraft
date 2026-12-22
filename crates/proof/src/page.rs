@@ -325,9 +325,19 @@ pub(crate) fn layout(faces: &[Face<'_>], gids: &[u32], options: &ProofOptions, e
         }
         let mut doc: Option<Document> = None;
         let mut names = Vec::new();
+        let (mut pages, mut elements) = (0usize, 0usize);
         for group in &options.page_groups {
             let ids = face.resolve(group)?;
             let (part, part_names) = layout_sheets(faces, &ids, &inner, embedded.clone())?;
+            // The limits hold for the whole proof, not for each group.
+            pages = pages.saturating_add(part.pages.len());
+            elements = part.glyphs.iter().fold(elements, |n, g| n.saturating_add(g.outline.els.len()));
+            if pages > MAX_PAGES || elements > crate::font::MAX_TOTAL_ELEMENTS {
+                return Err(ProofError::BadOptions(format!(
+                    "the proof would have more than {MAX_PAGES} pages or {} outline segments: name fewer glyphs or groups",
+                    crate::font::MAX_TOTAL_ELEMENTS
+                )));
+            }
             names.extend(part_names);
             match &mut doc {
                 Some(d) => append(d, part),
