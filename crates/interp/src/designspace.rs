@@ -543,7 +543,8 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
 /// `width`, `italic`, `slant`, `optical size`, `optical`), the standard name (`Weight`, `Width`, `Italic`,
 /// `Slant`, `Optical Size`), as fontc and fontmake write it; else the axis's own name.
 pub fn exported_axis_name(axis: &glyphcraft_model::Axis) -> String {
-    if let Some(label) = axis.label_names.iter().find(|l| l.language == "en" && !l.name.is_empty()) {
+    let english = |language: &str| language.eq_ignore_ascii_case("en") || language.eq_ignore_ascii_case("en-US");
+    if let Some(label) = axis.label_names.iter().find(|l| english(&l.language) && !l.name.is_empty()) {
         return label.name.clone();
     }
     let standard = match axis.tag.get(..4) {
@@ -703,9 +704,10 @@ pub(crate) mod tests {
         let mut f = font(&axes, &[("Regular", &[0.0; 6]), ("Bold", &[1.0; 6])]);
         // A label name in English wins over the standard name.
         Arc::make_mut(&mut f.axes)[1].label_names = vec![glyphcraft_model::LangName { language: "en".into(), name: "Breadth".into() }];
+        Arc::make_mut(&mut f.axes)[5].label_names = vec![glyphcraft_model::LangName { language: "en-US".into(), name: "Capitals".into() }];
         let ds = Designspace::new(&f).unwrap();
         let names: Vec<&str> = ds.axes().iter().map(|a| a.name.as_str()).collect();
-        assert_eq!(names, ["Weight", "Breadth", "Italic", "Slant", "Optical Size", "Cap Height"]);
+        assert_eq!(names, ["Weight", "Breadth", "Italic", "Slant", "Optical Size", "Capitals"]);
     }
 
     #[test]
