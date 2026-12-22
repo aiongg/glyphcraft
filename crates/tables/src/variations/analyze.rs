@@ -865,10 +865,8 @@ fn contour_plane(xs: &[f64], ys: &[f64], eval: &dyn Fn(&[f64]) -> f64, out: &mut
                     crossings.rotate_left(1);
                 }
             }
-            for pair in crossings.chunks_exact(2) {
-                if let [a, b] = pair
-                    && a != b
-                {
+            for [a, b] in crossings.as_chunks::<2>().0 {
+                if a != b {
                     out.lines.push([a.clone(), b.clone()]);
                 }
             }

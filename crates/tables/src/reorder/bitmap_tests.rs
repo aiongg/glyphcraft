@@ -150,7 +150,7 @@ fn located_tables(strikes: &[&[Subtable<'_>]]) -> (Vec<u8>, Vec<u8>) {
                 } else {
                     put_u16(&mut bodies, rel as u16)
                 }
-                if bodies.len() % 4 != 0 {
+                if !bodies.len().is_multiple_of(4) {
                     put_u16(&mut bodies, 0);
                 }
             }

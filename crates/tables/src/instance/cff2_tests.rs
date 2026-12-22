@@ -496,8 +496,11 @@ fn blended(value: i32, delta: i32) -> Vec<u8> {
     [ns(&[value, delta, 1]), vec![16]].concat()
 }
 
+/// An operator with its operands, each a value and its delta.
+type BlendedOp<'a> = (&'a [(i32, i32)], &'a [u8]);
+
 /// A charstring that starts at 0,0 and runs `ops`: each operator with its blended operands.
-fn drawn(ops: &[(&[(i32, i32)], &[u8])]) -> Vec<u8> {
+fn drawn(ops: &[BlendedOp<'_>]) -> Vec<u8> {
     let mut out = [ns(&[0, 0]), vec![21]].concat();
     for (args, op) in ops {
         out.extend(args.iter().flat_map(|(v, d)| blended(*v, *d)));

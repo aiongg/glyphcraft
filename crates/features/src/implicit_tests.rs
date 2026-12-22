@@ -5,8 +5,11 @@ use crate::marks::{MarkAnchor, MarkGlyph, MarkInput, MarkLimits, MarkTags, Maste
 use crate::var_layout::VarMaster;
 use write_fonts::types::Tag;
 
+/// A master's name and its anchors.
+type MasterAnchors<'a> = (&'a str, &'a [(&'a str, f64, f64)]);
+
 /// A glyph with its anchors per master; a master without an entry has no layer.
-fn glyph(name: &str, codepoint: u32, category: (&str, Option<&str>), masters: &[(&str, &[(&str, f64, f64)])]) -> MarkGlyph {
+fn glyph(name: &str, codepoint: u32, category: (&str, Option<&str>), masters: &[MasterAnchors<'_>]) -> MarkGlyph {
     MarkGlyph {
         name: name.into(),
         codepoints: vec![codepoint],

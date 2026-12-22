@@ -111,7 +111,7 @@ fn an_entry_holds_every_kind_of_step_between_points() {
         .zip(&cubic)
         .enumerate()
         .map(|(i, (&(x, y, on), &c))| {
-            let flag = u8::from(on) * ON_CURVE | u8::from(c) * CUBIC | u8::from(i == 0) * OVERLAP;
+            let flag = (u8::from(on) * ON_CURVE) | (u8::from(c) * CUBIC) | (u8::from(i == 0) * OVERLAP);
             (i32::from(x), i32::from(y), flag)
         })
         .collect();

@@ -220,9 +220,12 @@ fn remap_local(old: &Font, new: &mut Font, report: &mut RemapReport) {
     }
 }
 
+/// What the guides and lines of one master (by index) are linked to.
+type MasterLinks = (usize, Vec<(Holder, Vec<Link>)>);
+
 fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
     // Per master: the new links of its guides and lines.
-    let mut edits: Vec<(usize, Vec<(Holder, Vec<Link>)>)> = Vec::new();
+    let mut edits: Vec<MasterLinks> = Vec::new();
     for (mi, master) in new.masters.iter().enumerate() {
         let Some(before) = old.masters.iter().find(|m| m.id == master.id) else { continue };
         let mut held: Vec<(Holder, Vec<Link>)> = master

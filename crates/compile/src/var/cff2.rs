@@ -740,6 +740,7 @@ fn fixed_private(p: &PrivateDict) -> Cff2Private {
 /// The `CFF2` contents of `glyphs` (in glyph order) for a font with `axis_count` axes, whose
 /// masters (origin first) give the Private DICT; with hints when `hints` is given, and one Font
 /// DICT per sub-font when `font_dicts` is given.
+#[allow(clippy::too_many_arguments)]
 pub fn cff2_font(
     axis_count: u16,
     glyphs: &[CubicSources],
