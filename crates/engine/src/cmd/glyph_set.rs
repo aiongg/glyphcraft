@@ -413,6 +413,9 @@ struct GlyphClip {
     version: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     units_per_em: Option<u16>,
+    /// The file format version its masks read as ([`paste_scale::mask_version`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    glyphs_version: Option<u32>,
     #[serde(default)]
     masters: Vec<ClipMaster>,
     #[serde(default)]
@@ -494,6 +497,7 @@ pub(crate) fn copy_glyphs(s: &Session, p: &Params) -> Result<Value> {
         format: GLYPHS_FORMAT.into(),
         version: GLYPHS_VERSION,
         units_per_em: Some(font.units_per_em),
+        glyphs_version: Some(paste_scale::mask_version(font)),
         masters: font.masters.iter().map(|m| ClipMaster { id: m.id.clone(), name: m.name.clone() }).collect(),
         active_master: Some(active),
         glyphs,
@@ -523,6 +527,14 @@ fn decode(p: &Params, text: &str) -> Result<GlyphClip> {
         return Err(p.bad(format!("the clipboard text describes {} masters; at most {MAX_CLIP_MASTERS} are allowed", clip.masters.len())));
     }
     Ok(clip)
+}
+
+/// Makes the masks of the copied glyphs do in `font` what they do in the font they come from.
+fn keep_clip_masks(clip: &mut GlyphClip, font: &Font) {
+    let Some(from) = clip.glyphs_version else { return };
+    for l in clip.glyphs.iter_mut().flat_map(|c| c.glyph.layers.iter_mut()) {
+        glyphcraft_io_glyphs::keep_layer_mask_modes(l, from, paste_scale::mask_version(font));
+    }
 }
 
 /// Scales the copied glyphs, and the side bearings measured on them, to the units per em of
@@ -605,6 +617,7 @@ fn map_layers(glyph: &Glyph, map: &HashMap<String, String>, font: &Font, fill: O
 pub(crate) fn paste_glyphs(s: &mut Session, p: &Params, text: &str) -> Result<Value> {
     let mut clip = decode(p, text)?;
     let font = s.font()?;
+    keep_clip_masks(&mut clip, font);
     let scale = scale_clip(p, &mut clip, font)?;
     let map = master_map(&clip, font);
     let mut out = add_pasted_glyphs(s, clip.glyphs.into_iter().map(|c| c.glyph).collect(), &map, "glyphs")?;
@@ -943,6 +956,7 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let mut clip = decode(&p, text)?;
     let data = s.glyph_data()?;
     let font = s.font()?;
+    keep_clip_masks(&mut clip, font);
     // A component takes nothing from the copied outline but its name.
     let scale = if mode == "asComponents" { None } else { scale_clip(&p, &mut clip, font)? };
     let shown = match p.opt_str("master")? {

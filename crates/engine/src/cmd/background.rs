@@ -325,7 +325,7 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The source `path.assignBackground` copies from: the font file, the open document, or the font itself.
 fn assign_source(s: &Session, p: &Params) -> Result<Font> {
-    let source = match (p.opt_str("file")?, p.get("font")) {
+    let mut source = match (p.opt_str("file")?, p.get("font")) {
         (Some(_), Some(_)) => return Err(p.bad("give only one of `file` and `font`")),
         (Some(path), None) => open_file(path)?,
         (None, Some(v)) => {
@@ -338,6 +338,7 @@ fn assign_source(s: &Session, p: &Params) -> Result<Font> {
     if source.masters.is_empty() {
         return Err(p.bad("the source has no masters"));
     }
+    super::paste_scale::keep_masks(&mut source, s.font()?);
     Ok(source)
 }
 
