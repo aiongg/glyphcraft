@@ -7,7 +7,7 @@
 //! A search reads the whole table, so a match deep in it shows with every record above it. At most
 //! [`MAX_HELD_NODES`] records are held; past that the rest is left out and the reply says `capped`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use glyphcraft_tables::SfntFont;
 use glyphcraft_tables::sfnt::{parse_tag, tag_str};
@@ -67,6 +67,8 @@ struct Node {
     /// Children held, or counted below the levels read.
     has_children: bool,
     parent: Option<u32>,
+    /// Its place among the children of its parent.
+    position: usize,
     /// 0 for the table, 1 for its fields.
     level: u16,
     children: Vec<u32>,
@@ -79,7 +81,7 @@ struct Tree {
     capped: bool,
 }
 
-fn node_of(show: &ShowNode, parent: Option<u32>, level: u16) -> Node {
+fn node_of(show: &ShowNode, parent: Option<u32>, position: usize, level: u16) -> Node {
     Node {
         name: show.name.clone(),
         kind: show.kind,
@@ -87,6 +89,7 @@ fn node_of(show: &ShowNode, parent: Option<u32>, level: u16) -> Node {
         offset: show.offset.and_then(|o| u64::try_from(o).ok()),
         has_children: !show.children.is_empty() || show.more > 0,
         parent,
+        position,
         level,
         children: Vec::new(),
     }
@@ -94,11 +97,11 @@ fn node_of(show: &ShowNode, parent: Option<u32>, level: u16) -> Node {
 
 /// The records of `root` in one list, every parent before its children, up to [`MAX_HELD_NODES`].
 fn flatten(root: &ShowNode) -> Tree {
-    let mut tree = Tree { nodes: vec![node_of(root, None, 0)], capped: false };
+    let mut tree = Tree { nodes: vec![node_of(root, None, 0, 0)], capped: false };
     let mut stack: Vec<(u32, &ShowNode)> = vec![(0, root)];
     while let Some((parent, show)) = stack.pop() {
         let level = tree.nodes.get(parent as usize).map_or(0, |n| n.level.saturating_add(1));
-        for kid in &show.children {
+        for (position, kid) in show.children.iter().enumerate() {
             let Ok(id) = u32::try_from(tree.nodes.len()) else {
                 tree.capped = true;
                 break;
@@ -107,7 +110,7 @@ fn flatten(root: &ShowNode) -> Tree {
                 tree.capped = true;
                 break;
             }
-            tree.nodes.push(node_of(kid, Some(parent), level));
+            tree.nodes.push(node_of(kid, Some(parent), position, level));
             if let Some(p) = tree.nodes.get_mut(parent as usize) {
                 p.children.push(id);
             }
@@ -145,9 +148,22 @@ fn parse_path(path: &str) -> std::result::Result<Vec<String>, String> {
     Ok(names)
 }
 
+/// The nodes of a tree by parent and name; the first of several children with one name.
+type ByName<'t> = HashMap<(u32, &'t str), u32>;
+
+fn by_name(tree: &Tree) -> ByName<'_> {
+    let mut out = HashMap::with_capacity(tree.nodes.len());
+    for (id, node) in (0u32..).zip(&tree.nodes) {
+        if let Some(parent) = node.parent {
+            out.entry((parent, node.name.as_str())).or_insert(id);
+        }
+    }
+    out
+}
+
 /// The node the parsed path `names` leads to. A step is the child of that name; an index step that no child is
 /// named by is the child at that position, which is how [`path_of`] writes a record whose name a path cannot hold.
-fn find_node(tree: &Tree, names: &[String]) -> Option<u32> {
+fn find_node(tree: &Tree, index: &ByName<'_>, names: &[String]) -> Option<u32> {
     let (table, steps) = names.split_first()?;
     let root = tree.nodes.first()?;
     if root.name != *table {
@@ -156,7 +172,7 @@ fn find_node(tree: &Tree, names: &[String]) -> Option<u32> {
     let mut at = 0u32;
     for step in steps {
         let node = tree.nodes.get(at as usize)?;
-        let named = node.children.iter().copied().find(|c| tree.nodes.get(*c as usize).is_some_and(|n| n.name == *step));
+        let named = index.get(&(at, step.as_str())).copied();
         let positional =
             || step.bytes().all(|b| b.is_ascii_digit()).then(|| step.parse::<usize>().ok()).flatten().and_then(|i| node.children.get(i).copied());
         at = named.or_else(positional)?;
@@ -182,11 +198,7 @@ fn path_of(tree: &Tree, id: u32) -> String {
             parts.push(node.name.clone());
             break;
         };
-        let part = path_part(&node.name).unwrap_or_else(|| {
-            let pos = tree.nodes.get(parent as usize).and_then(|p| p.children.iter().position(|c| *c == at)).unwrap_or(0);
-            format!("[{pos}]")
-        });
-        parts.push(part);
+        parts.push(path_part(&node.name).unwrap_or_else(|| format!("[{}]", node.position)));
         at = parent;
     }
     parts.reverse();
@@ -261,7 +273,8 @@ fn tables_tree(s: &mut Session, v: &Value) -> Result<Value> {
     let read = read_table(&font, tag, depth, glyph_names)?;
     let tree = &read.tree;
 
-    let open: BTreeSet<u32> = parsed.iter().filter_map(|names| find_node(tree, names)).collect();
+    let index = by_name(tree);
+    let open: BTreeSet<u32> = parsed.iter().filter_map(|names| find_node(tree, &index, names)).collect();
     let needle = search.to_lowercase();
     // Own matches, and with them every record above a match; children come after their parents, so a backwards walk
     // marks every ancestor.
@@ -396,7 +409,7 @@ fn tables_byte_range(s: &mut Session, v: &Value) -> Result<Value> {
     let glyph_names = p.bool_or("glyphNames", true)?;
     let font = read_font(s, &p)?;
     let read = read_table(&font, tag, Some(names.len().saturating_sub(1)), glyph_names)?;
-    let id = find_node(&read.tree, &names).ok_or_else(|| p.bad(format!("the table has no record `{path}`")))?;
+    let id = find_node(&read.tree, &by_name(&read.tree), &names).ok_or_else(|| p.bad(format!("the table has no record `{path}`")))?;
     let length = u64::try_from(read.length).unwrap_or(u64::MAX);
     let (start, end) = byte_range(&read.tree, id, length).unwrap_or((0, length));
     let data = font.get(tag).unwrap_or_default();
@@ -420,4 +433,31 @@ fn tables_byte_range(s: &mut Session, v: &Value) -> Result<Value> {
         "hex": hex,
         "cut": rows > MAX_HEX_LINES,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn record(name: &str, children: Vec<ShowNode>) -> ShowNode {
+        ShowNode { name: name.into(), kind: "record", value: None, offset: None, children, more: 0 }
+    }
+
+    #[test]
+    fn every_path_of_a_long_array_leads_back_to_its_record() {
+        // Names that are not the positions, one a path cannot hold, and one that repeats.
+        let mut kids: Vec<ShowNode> = (0..MAX_EXPANDED).map(|i| record(&format!("glyph{i}"), Vec::new())).collect();
+        kids.extend([record("a.b", Vec::new()), record("glyph7", Vec::new())]);
+        let tree = flatten(&record("glyf", vec![record("glyphs", kids)]));
+        let index = by_name(&tree);
+        let last = tree.nodes.len() - 1;
+        let id_of = |i: usize| u32::try_from(i).unwrap();
+        for id in 0..tree.nodes.len() {
+            let path = path_of(&tree, id_of(id));
+            let expected = if id == last { 2 + 7 } else { id };
+            assert_eq!(find_node(&tree, &index, &parse_path(&path).unwrap()), Some(id_of(expected)), "{path}");
+        }
+        assert_eq!(path_of(&tree, id_of(last - 1)), format!("glyf.glyphs[{MAX_EXPANDED}]"));
+        assert_eq!(find_node(&tree, &index, &parse_path("glyf.glyphs.none").unwrap()), None);
+    }
 }
