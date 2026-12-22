@@ -17,7 +17,8 @@
 //! the glyph group, whose own transform flips y at the baseline. Content outside the file's
 //! width and height is kept, not clipped.
 //!
-//! The file is checked before usvg sees it: the XML is parsed once with a node limit, its
+//! The file is checked before usvg sees it: its text is checked for deep nesting and for entities
+//! that expand too far ([`check_text`]), the XML is parsed once with a node limit, its
 //! element depth measured without recursion, and every link checked to be local (`#id`) or
 //! embedded (`data:`). usvg then reads the parsed tree with a resolver that never opens a file
 //! and drops compressed embedded SVG images, whose unpacked size has no bound. Any other embedded
@@ -123,7 +124,7 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
 /// `text` as XML within the limits on size and nesting, with every number usvg cannot take
 /// refused.
 fn parse(text: &str) -> Result<roxmltree::Document<'_>, ColorError> {
-    check_text_depth(text)?;
+    check_text(text)?;
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
     let xml = roxmltree::Document::parse_with_options(text, options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
     check_depth(&xml)?;
@@ -166,6 +167,14 @@ fn root_content(written: &str) -> Option<(bool, &str)> {
     }
     let content = rest.get(open_end + 1..)?.trim_end().strip_suffix("</svg>")?;
     Some((xlink, content))
+}
+
+/// Refuses text the XML parser would run out of stack or memory on: elements nested deeper than
+/// [`MAX_SVG_DEPTH`], entity declarations that hold markup, and entities that expand to more than
+/// [`MAX_SVG_EXPANDED_BYTES`]. Every reader that parses SVG text from a file calls it first.
+pub fn check_text(text: &str) -> Result<(), ColorError> {
+    check_text_depth(text)?;
+    crate::svg_entities::check(text)
 }
 
 /// Refuses text whose elements nest deeper than [`MAX_SVG_DEPTH`], and entity declarations that

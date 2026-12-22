@@ -1130,4 +1130,4 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
 
 #[cfg(test)]
 #[path = "variable_tests.rs"]
-mod tests;
+pub(crate) mod tests;

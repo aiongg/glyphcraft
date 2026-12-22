@@ -104,7 +104,7 @@ fn read_table(bytes: &[u8], warnings: &mut Vec<String>) -> Vec<Value> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Arc;
 
     use glyphcraft_compile::{Flavour, Options, compile};
@@ -112,7 +112,7 @@ mod tests {
 
     use super::*;
 
-    fn languages() -> Font {
+    pub(crate) fn languages() -> Font {
         let mut f = Font::new("Meta Sans");
         let entry = |tag: &str, data: &str| {
             let mut d = Dict::new();

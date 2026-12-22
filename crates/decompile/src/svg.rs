@@ -16,21 +16,26 @@
 //!   layers again writes documents that draw the same, not the same bytes: the export reads the
 //!   file with usvg and writes it back.
 //! - Limits: [`MAX_SVG_FILE_BYTES`] per document (inflated), [`MAX_SVG_TOTAL_BYTES`] of files for
-//!   the whole font, [`MAX_SVG_NODES`] XML nodes per document.
+//!   the whole font and as much text in its documents (inflated), [`MAX_SVG_NODES`] XML nodes per
+//!   document, [`MAX_COLOR_LAYERS`] layers, and the limits on nesting and entities of
+//!   [`glyphcraft_color::svg_import::check_text`].
 
+use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_color::MAX_SVG_FILE_BYTES;
 use glyphcraft_container::gzip::{self, GunzipError};
-use glyphcraft_model::{Image, Layer, Transform};
+use glyphcraft_model::{Image, Transform};
 use skrifa::raw::FontRef;
 use skrifa::raw::types::Tag;
 
 use crate::Decompiled;
+use crate::bitmap::{MAX_COLOR_LAYERS, add_color_layers, masters_by_id};
 
-/// Most bytes of svg layer files made from one table, all glyphs together.
+/// Most bytes of svg layer files made from one table, all glyphs together, and of text in the
+/// documents read for them.
 pub const MAX_SVG_TOTAL_BYTES: usize = 256 << 20;
 /// Most XML nodes read from one document.
 pub const MAX_SVG_NODES: u32 = 1_000_000;
@@ -52,8 +57,10 @@ struct Parsed {
     attributes: String,
     /// The root element's content, from its first child to its last.
     content: Range<usize>,
-    /// The outermost elements whose id is `glyph<number>`, in document order.
-    glyphs: Vec<(u32, Range<usize>)>,
+    /// The content without the outermost elements whose id is `glyph<number>`.
+    common: String,
+    /// Those elements by number, each with its place in `common`, in document order.
+    glyphs: HashMap<u32, Vec<(usize, Range<usize>)>>,
 }
 
 fn be16(data: &[u8], at: usize) -> Option<u16> {
@@ -82,23 +89,41 @@ fn records(data: &[u8]) -> Option<(Vec<Record>, usize)> {
     Some((out, 0))
 }
 
-/// The text of a document record, inflated when it is compressed.
-fn text(data: &[u8], r: &Record) -> Result<String, String> {
-    let bytes = data.get(r.at..r.at.saturating_add(r.len)).ok_or("its bytes lie outside the table")?;
+/// Most bytes one byte of deflate data inflates to.
+const MAX_INFLATION: usize = 1_032;
+
+/// The text of a document record, inflated when it is compressed. What reading it cost is taken
+/// from `left`; `None` when a document has more text than that.
+fn text(data: &[u8], r: &Record, left: &mut usize) -> Option<Result<String, String>> {
+    let Some(bytes) = data.get(r.at..r.at.saturating_add(r.len)) else { return Some(Err("its bytes lie outside the table".into())) };
     let raw = if bytes.starts_with(&gzip::MAGIC) {
-        gzip::gunzip(bytes, MAX_SVG_FILE_BYTES).map_err(|e| match e {
-            GunzipError::TooLarge => format!("it inflates to more than {MAX_SVG_FILE_BYTES} bytes"),
-            GunzipError::Invalid(why) => format!("it is damaged ({why})"),
-        })?
+        let limit = MAX_SVG_FILE_BYTES.min(*left);
+        match gzip::gunzip(bytes, limit) {
+            Ok(raw) => raw,
+            Err(GunzipError::TooLarge) if limit < MAX_SVG_FILE_BYTES => return None,
+            Err(e) => {
+                // How much was inflated before the error is not known; this is the most it can be.
+                *left = left.saturating_sub(bytes.len().saturating_mul(MAX_INFLATION).min(limit));
+                return Some(Err(match e {
+                    GunzipError::TooLarge => format!("it inflates to more than {MAX_SVG_FILE_BYTES} bytes"),
+                    GunzipError::Invalid(why) => format!("it is damaged ({why})"),
+                }));
+            }
+        }
     } else if bytes.len() > MAX_SVG_FILE_BYTES {
-        return Err(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", bytes.len()));
+        return Some(Err(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", bytes.len())));
+    } else if bytes.len() > *left {
+        return None;
     } else {
         bytes.to_vec()
     };
-    String::from_utf8(raw).map_err(|_| "it is not UTF-8 text".to_string())
+    *left = left.checked_sub(raw.len().max(1))?;
+    Some(String::from_utf8(raw).map_err(|_| "it is not UTF-8 text".to_string()))
 }
 
 fn parse(text: String) -> Result<Parsed, String> {
+    // The parser recurses on nested elements and expands entities without a limit on their size.
+    glyphcraft_color::svg_import::check_text(&text).map_err(|e| e.to_string())?;
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
     let (content, glyphs, namespaces, attributes) = {
         let xml = roxmltree::Document::parse_with_options(&text, options).map_err(|e| e.to_string())?;
@@ -135,7 +160,16 @@ fn parse(text: String) -> Result<Parsed, String> {
         }
         (content, glyphs, namespaces, attributes)
     };
-    Ok(Parsed { text, namespaces, attributes, content, glyphs })
+    let mut common = String::new();
+    let mut by_number: HashMap<u32, Vec<(usize, Range<usize>)>> = HashMap::new();
+    let mut at = content.start;
+    for (number, range) in glyphs {
+        common.push_str(text.get(at..range.start).unwrap_or_default());
+        at = range.end;
+        by_number.entry(number).or_default().push((common.len(), range));
+    }
+    common.push_str(text.get(at..content.end).unwrap_or_default());
+    Ok(Parsed { text, namespaces, attributes, content, common, glyphs: by_number })
 }
 
 /// Attributes of a root `svg` element that say nothing about its children. A `transform` is left
@@ -170,17 +204,17 @@ impl Parsed {
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"{} width="{u}" height="{u}" viewBox="0 0 {u} {u}"><g transform="translate(0 {u})"{}>"#,
             self.namespaces, self.attributes
         );
-        let mut at = self.content.start;
         if shared {
-            for (number, range) in &self.glyphs {
-                if *number == u32::from(gid) || range.start < at {
-                    continue;
-                }
-                out.push_str(self.text.get(at..range.start).unwrap_or_default());
-                at = range.end;
+            let mut at = 0usize;
+            for (place, range) in self.glyphs.get(&u32::from(gid)).into_iter().flatten() {
+                out.push_str(self.common.get(at..*place).unwrap_or_default());
+                out.push_str(self.text.get(range.clone()).unwrap_or_default());
+                at = *place;
             }
+            out.push_str(self.common.get(at..).unwrap_or_default());
+        } else {
+            out.push_str(self.text.get(self.content.clone()).unwrap_or_default());
         }
-        out.push_str(self.text.get(at..self.content.end).unwrap_or_default());
         out.push_str("</g></svg>");
         out
     }
@@ -188,6 +222,11 @@ impl Parsed {
 
 /// Reads the `SVG ` table of `sfnt`, if there is one.
 pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
+    import_within(sfnt, d, MAX_SVG_TOTAL_BYTES);
+}
+
+/// [`import`] with the most bytes of text read from the documents.
+fn import_within(sfnt: &FontRef, d: &mut Decompiled, text_limit: usize) {
     let Some(table) = sfnt.table_data(Tag::new(b"SVG ")) else { return };
     let data = table.as_bytes();
     let Some((records, missing)) = records(data) else {
@@ -198,18 +237,31 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
         d.warnings.push(format!("the `SVG ` table lists {missing} more documents than it holds; they are left out"));
     }
     let names: Vec<String> = d.font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect();
-    let masters: Vec<String> = d.font.masters.iter().map(|m| m.id.as_str().to_string()).collect();
+    let masters = masters_by_id(&d.font);
+    let mut room = MAX_COLOR_LAYERS;
     let upm = d.font.units_per_em;
     let mut parsed: HashMap<(usize, usize), Result<Arc<Parsed>, String>> = HashMap::new();
     let mut seen: HashSet<u16> = HashSet::new();
     let mut budget = MAX_SVG_TOTAL_BYTES;
-    let (mut left_out, mut overlaps, mut over_budget) = (Vec::<String>::new(), 0usize, false);
+    let mut text_left = text_limit;
+    let (mut left_out, mut overlaps) = (Vec::<String>::new(), 0usize);
+    // The limit that stopped the reading.
+    let mut stopped: Option<String> = None;
     for r in &records {
         if r.first > r.last {
             left_out.push(format!("glyphs {} to {}: the range is reversed", r.first, r.last));
             continue;
         }
-        let doc = parsed.entry((r.at, r.len)).or_insert_with(|| text(data, r).and_then(parse).map(Arc::new));
+        let doc = match parsed.entry((r.at, r.len)) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => {
+                let Some(text) = text(data, r, &mut text_left) else {
+                    stopped = Some(format!("hold more than {text_limit} bytes of text"));
+                    break;
+                };
+                new.insert(text.and_then(parse).map(Arc::new))
+            }
+        };
         let doc = match doc {
             Ok(doc) => Arc::clone(doc),
             Err(why) => {
@@ -226,32 +278,25 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
             }
             let file = doc.file(gid, upm, shared);
             if file.len() > budget {
-                over_budget = true;
+                stopped = Some(format!("make more than {MAX_SVG_TOTAL_BYTES} bytes of files"));
                 break;
             }
             budget -= file.len();
             let path = format!("Images/svg-{gid}.svg");
-            d.assets.insert(path.clone(), file.into_bytes());
             let Some(mut glyph) = d.font.glyphs.get_mut(name) else { continue };
-            for master in &masters {
-                let Some(width) = glyph.layers.iter().find(|l| l.id == *master).map(|l| l.width) else { continue };
-                let mut layer = Layer::new(master.as_str(), width);
-                let mut n = 0usize;
-                layer.id = loop {
-                    let id = if n == 0 { format!("{master}.svg") } else { format!("{master}.svg.{n}") };
-                    n += 1;
-                    if !glyph.layers.iter().any(|l| l.id == id) {
-                        break id;
-                    }
-                };
+            let added = add_color_layers(&mut glyph, &masters, "svg", &mut room, |layer| {
                 layer.info.name = Some("svg".into());
                 layer.info.attrs.svg = true;
                 let transform = Transform::Decomposed { pos: (0.0, 0.0), scale: (1.0, 1.0), angle: 0.0, slant: (0.0, 0.0) };
                 layer.info.image = Some(Image { path: Some(path.clone()), transform, ..Image::default() });
-                glyph.layers.push(layer);
+            });
+            if added.is_none() {
+                stopped = Some(format!("make more than {MAX_COLOR_LAYERS} layers"));
+                break;
             }
+            d.assets.insert(path, file.into_bytes());
         }
-        if over_budget {
+        if stopped.is_some() {
             break;
         }
     }
@@ -268,12 +313,10 @@ pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
     if overlaps > 0 {
         d.warnings.push(format!("the `SVG ` table has more than one document for {overlaps} glyphs; the first of each was read"));
     }
-    if over_budget {
-        d.warnings.push(format!(
-            "the `SVG ` documents make more than {MAX_SVG_TOTAL_BYTES} bytes of files: the later glyphs open with their outlines only"
-        ));
+    if let Some(why) = stopped {
+        d.warnings.push(format!("the `SVG ` documents {why}: the later glyphs open with their outlines only"));
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

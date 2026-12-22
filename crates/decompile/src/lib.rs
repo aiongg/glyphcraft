@@ -561,6 +561,8 @@ impl OutlinePen for CubicPen {
 }
 
 #[cfg(test)]
+mod hostile_tests;
+#[cfg(test)]
 mod info_tests;
 #[cfg(test)]
 mod tests;

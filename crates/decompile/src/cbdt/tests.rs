@@ -24,12 +24,12 @@ fn icolor(master: &str, ppem: u16, path: &str, pos: (f64, f64)) -> Layer {
     l
 }
 
-fn options(assets: MemoryAssets) -> Options {
+pub(crate) fn options(assets: MemoryAssets) -> Options {
     Options { assets: AssetsRef(Some(Arc::new(assets))), cbdt: true, ..Options::default() }
 }
 
 /// `font` with the tables named in `drop` removed and those in `add` set.
-fn rebuilt(font: &[u8], drop: &[&[u8; 4]], add: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
+pub(crate) fn rebuilt(font: &[u8], drop: &[&[u8; 4]], add: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let source = FontRef::new(font).unwrap();
     let mut b = write_fonts::FontBuilder::new();
     for (tag, data) in add {
@@ -50,7 +50,7 @@ fn table(font: &[u8], tag: &[u8; 4]) -> Vec<u8> {
     FontRef::new(font).unwrap().table_data(Tag::new(tag)).unwrap().as_bytes().to_vec()
 }
 
-fn source() -> (Font, MemoryAssets) {
+pub(crate) fn source() -> (Font, MemoryAssets) {
     let mut f = Font::new("Color Bitmap");
     let master = f.masters[0].id.clone();
     f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 10.0, 10.0)));

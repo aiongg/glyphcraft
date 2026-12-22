@@ -17,7 +17,7 @@ use super::*;
 
 /// An italic `f` with math metrics, and an integral that is an extended shape with a larger size
 /// and a three-part assembly whose top part has an italic correction.
-fn math_font() -> Font {
+pub(crate) fn math_font() -> Font {
     let mut f = Font::new("Math Sans");
     for (name, cps, width, (x0, y0, x1, y1)) in [
         ("f", vec![0x66], 500.0, (50.0, 0.0, 450.0, 700.0)),

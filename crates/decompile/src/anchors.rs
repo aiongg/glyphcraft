@@ -1025,4 +1025,4 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
 
 #[cfg(test)]
 #[path = "anchors_tests.rs"]
-mod tests;
+pub(crate) mod tests;
