@@ -243,6 +243,7 @@ mod outline_cleanup;
 mod overlay_fonts;
 mod pair_list;
 mod pathops;
+mod per_master_features;
 mod pixel;
 mod plugins;
 mod power_guides;

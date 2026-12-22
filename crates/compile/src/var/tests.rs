@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic)]
-//! Behaviour tests of the variable compile on fonts built in code.
+//! Behaviour tests of the variable compile on fonts built in code. The divergent kerning groups
+//! and their kerning are the fixture of fontc's `divergent_kern_groups_resolved_against_each_master`
+//! (`fontc/src/lib.rs`, Apache-2.0, see `NOTICE`), as is the case of the kernless master.
 
 use std::sync::Arc;
 
@@ -1935,5 +1937,120 @@ fn instances_compile_the_file_of_the_master_they_lie_on() {
         let gid = |n: &str| compiled.glyph_order.iter().position(|g| g == n).unwrap() as u16;
         let eval = PairEvaluator::new(&compiled.bytes).unwrap();
         assert_eq!(eval.value(Tag::new(b"DFLT"), gid("a"), gid("o")), want, "{index}");
+    }
+}
+
+/// Glyphs in one group of `groups.plist`, and the pairs of `kerning.plist`.
+type Lists<'a> = &'a [(&'a str, &'a [&'a str])];
+type Pairs<'a> = &'a [(&'a str, &'a str, f64)];
+
+const DIVERGENT: [&str; 11] = ["A", "B", "C", "D", "E", "H", "T", "W", "X", "Y", "Z"];
+const REGULAR_GROUPS: Lists = &[("public.kern1.in_both", &["C", "D", "E"]), ("public.kern2.in_both", &["X", "W", "Y"])];
+const REGULAR_PAIRS: Pairs =
+    &[("public.kern1.in_both", "T", 200.0), ("public.kern1.in_both", "public.kern2.in_both", 300.0), ("A", "public.kern2.in_both", 100.0)];
+const BOLD_GROUPS: Lists = &[
+    ("public.kern1.bold_only_e", &["E"]),
+    ("public.kern1.in_both", &["C", "D", "H"]),
+    ("public.kern2.bold_only_y", &["Y"]),
+    ("public.kern2.bold_only_z", &["Z"]),
+    ("public.kern2.in_both", &["X", "W"]),
+];
+const BOLD_PAIRS: Pairs = &[
+    ("A", "public.kern2.bold_only_y", -50.0),
+    ("A", "public.kern2.in_both", 100.0),
+    ("B", "public.kern2.bold_only_z", -30.0),
+    ("public.kern1.bold_only_e", "T", -60.0),
+    ("public.kern1.bold_only_e", "public.kern2.bold_only_y", -10.0),
+    ("public.kern1.in_both", "T", 200.0),
+    ("public.kern1.in_both", "public.kern2.in_both", 300.0),
+];
+
+fn group_of<'a>(groups: Lists<'a>, side: &str, glyph: &str) -> Option<&'a str> {
+    groups.iter().find(|(name, members)| name.starts_with(side) && members.contains(&glyph)).map(|(name, _)| *name)
+}
+
+/// The UFO's kerning value lookup, on one master's own files.
+fn looked_up(groups: Lists, pairs: Pairs, first: &str, second: &str) -> i32 {
+    let (g1, g2) = (group_of(groups, "public.kern1.", first), group_of(groups, "public.kern2.", second));
+    [(Some(first), Some(second)), (Some(first), g2), (g1, Some(second)), (g1, g2)]
+        .into_iter()
+        .find_map(|(a, b)| pairs.iter().find(|(x, y, _)| Some(*x) == a && Some(*y) == b))
+        .map_or(0, |(_, _, v)| *v as i32)
+}
+
+/// Regular at 0 and Bold at 1000, each with its own groups; the glyphs hold Regular's. `medium`
+/// adds a master with other groups and no kerning.
+fn divergent(medium: bool) -> Font {
+    use glyphcraft_model::plist::{Array, Dict, Value};
+    let mut f = Font::new("Divergent");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let master = |id: &str, at: f64, groups: Lists| {
+        let mut dict = Dict::new();
+        for (name, members) in groups {
+            let items = members.iter().map(|m| Value::String((*m).into())).collect();
+            dict.insert(*name, Value::Array(Array { items, ..Default::default() }));
+        }
+        let mut m = Master { id: id.into(), name: id.into(), location: vec![at], ..Master::default() };
+        m.extra.push(glyphcraft_model::Family::Ufo, "groups.plist", Value::Dict(dict));
+        m
+    };
+    let mut masters = vec![master("regular", 0.0, REGULAR_GROUPS), master("bold", 1000.0, BOLD_GROUPS)];
+    if medium {
+        let groups: Lists = &[("public.kern1.other", &["D"]), ("public.kern2.in_both", &["X", "Y"])];
+        masters.push(master("medium", 500.0, groups));
+    }
+    let ids: Vec<String> = masters.iter().map(|m| m.id.clone()).collect();
+    f.masters = Arc::new(masters);
+    let glyphs = DIVERGENT.iter().map(|name| {
+        let layers = ids.iter().map(|id| layer(id, 500.0, vec![rect(100.0)])).collect();
+        let mut g = glyph(name, u32::from(name.as_bytes()[0]), layers);
+        let short = |side: &str| group_of(REGULAR_GROUPS, side, name).map(|n| n.trim_start_matches(side).to_string());
+        g.kern_groups.right = short("public.kern1.");
+        g.kern_groups.left = short("public.kern2.");
+        Arc::new(g)
+    });
+    f.glyphs = GlyphTable::from_glyphs(glyphs.collect());
+    let kerning = Arc::make_mut(&mut f.kerning);
+    let stored = |side: &str| side.replace("public.kern1.", "@MMK_L_").replace("public.kern2.", "@MMK_R_");
+    for (master, pairs) in [("regular", REGULAR_PAIRS), ("bold", BOLD_PAIRS)] {
+        for (first, second, value) in pairs {
+            kerning.ltr.set(master, &stored(first), &stored(second), *value);
+        }
+    }
+    f
+}
+
+fn assert_kerning(bytes: &[u8], order: &[String], groups: Lists, pairs: Pairs, what: &str) {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    let eval = PairEvaluator::new(bytes).unwrap();
+    let gid = |n: &str| order.iter().position(|g| g == n).unwrap() as u16;
+    let dflt = skrifa::raw::types::Tag::new(b"DFLT");
+    for first in DIVERGENT {
+        for second in DIVERGENT {
+            let want = looked_up(groups, pairs, first, second);
+            assert_eq!(eval.value(dflt, gid(first), gid(second)), want, "{what}: {first} {second}");
+        }
+    }
+}
+
+/// `compile.kernGroupReconciliation`: every pair has, at each master, the value that master's own
+/// groups give it, in the variable font (read at its default, with either master as the origin)
+/// and in the master's static font. A master without kerning changes nothing.
+#[test]
+fn kerning_groups_that_differ_between_masters_are_read_per_master() {
+    use glyphcraft_model::plist::Value;
+    assert_eq!(looked_up(BOLD_GROUPS, BOLD_PAIRS, "A", "Y"), -50);
+    assert_eq!(looked_up(BOLD_GROUPS, BOLD_PAIRS, "H", "T"), 200);
+    assert_eq!(looked_up(REGULAR_GROUPS, REGULAR_PAIRS, "H", "T"), 0);
+    for medium in [false, true] {
+        for (origin, groups, pairs) in [("regular", REGULAR_GROUPS, REGULAR_PAIRS), ("bold", BOLD_GROUPS, BOLD_PAIRS)] {
+            let mut f = divergent(medium);
+            Arc::make_mut(&mut f.info).params.0.push(Param::new("Variable Font Origin", Value::String(origin.into())));
+            let v = build(&f, None);
+            assert_kerning(&v.compiled.bytes, &v.compiled.glyph_order, groups, pairs, &format!("variable at {origin}, {medium}"));
+
+            let compiled = crate::compile(&f, &Target::Master(origin.into()), Flavour::TrueType, &Options::default()).unwrap();
+            assert_kerning(&compiled.bytes, &compiled.glyph_order, groups, pairs, &format!("static {origin}"));
+        }
     }
 }

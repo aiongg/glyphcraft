@@ -77,13 +77,7 @@ struct AxisInfo {
 
 impl AxisInfo {
     fn to_design(&self, user: f64) -> f64 {
-<<<<<<< ours
-        glyphcraft_model::axes::piecewise_linear_map(user, &self.map)
-||||||| base
-        piecewise(&self.map, user)
-=======
         piecewise_linear_map(user, &self.map)
->>>>>>> theirs
     }
 
     fn design_default(&self) -> f64 {
@@ -2817,7 +2811,6 @@ mod tests {
     }
 
     #[test]
-<<<<<<< ours
     fn a_user_location_outside_the_map_goes_on_from_its_end() {
         // As designspaceLib's `map_forward` does: 800 is 100 beyond the 700 that is 1000.
         let (doc, ufos) = two_masters();
@@ -2825,14 +2818,9 @@ mod tests {
         assert_eq!(font.masters[1].location, [1100.0]);
         let font = read(&doc.replace("uservalue=\"700\"", "uservalue=\"400\""), &ufos).unwrap();
         assert_eq!(font.masters[1].location, [250.0]);
-||||||| base
-    fn maps_are_piecewise_linear() {
-        let m = [(300.0, 0.0), (500.0, 500.0), (700.0, 1000.0)];
-        assert_eq!(piecewise(&m, 400.0), 250.0);
-        assert_eq!(piecewise(&m, 600.0), 750.0);
-        assert_eq!(piecewise(&m, 100.0), 0.0);
-        assert_eq!(piecewise(&[], 5.0), 5.0);
-=======
+    }
+
+    #[test]
     fn maps_are_piecewise_linear() {
         let axis =
             AxisInfo { name: "Weight".into(), tag: "wght".into(), user_default: 100.0, map: vec![(700.0, 1000.0), (300.0, 0.0), (500.0, 500.0)] };
@@ -2857,7 +2845,6 @@ mod tests {
         let refused = read(doc(500)).err().unwrap().to_string();
         assert!(refused.contains("Weight") && refused.contains("400") && refused.contains("450") && refused.contains("500"), "{refused}");
         assert_eq!(read(doc(450)).unwrap().len(), 1, "the same point twice is one point");
->>>>>>> theirs
     }
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────
