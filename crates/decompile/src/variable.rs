@@ -9,7 +9,12 @@
 //!   regions that only some glyphs use become intermediate layers of those glyphs. Each source's
 //!   outlines and advances are the font's at that location (skrifa draws them, `HVAR` or phantom
 //!   points give the advances). CFF2 blends are read through read-fonts.
-//! - What is left out (hinting, `cvar`, layout variations beyond kerning) is listed in
+//! - Hinting follows the masters: a TrueType master's `cvt ` is the default's plus the `cvar`
+//!   deltas at its location (the cvt Table parameter, as [`crate::tt_hints`] holds the default's,
+//!   which is how the export writes `cvar` again); a `CFF2` master gets the zones, stems and blue
+//!   parameters of its Private DICT blended at its location and the stems of each glyph's
+//!   charstring there ([`crate::cff_hints::Cff2Hints`]). Intermediate layers get no hints.
+//! - What is left out (layout variations beyond kerning) is listed in
 //!   [`crate::Decompiled::warnings`].
 //! - Counts read from the file are checked before allocation: at most [`MAX_NAMED_INSTANCES`]
 //!   named instances, [`MAX_SOURCES`] masters and intermediate locations, [`MAX_OPENED_LAYERS`]
@@ -37,8 +42,7 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
 use glyphcraft_model::plist::{Dict, Str, Value};
 use glyphcraft_model::{
-    Axis, AxisLabel, AxisRange, Component, Font, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning, Node,
-    NodeKind, Path, Shape, Transform, metric,
+    Axis, AxisLabel, AxisRange, Component, Font, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning, Node, NodeKind, Path, Shape, Transform, metric, Hint,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
@@ -53,7 +57,8 @@ use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Point, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
 
-use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern};
+use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern, tt_hints};
+use crate::cff_hints::{self, Cff2Hints};
 
 /// Most named instances read from `fvar` (its 16-bit count).
 pub const MAX_NAMED_INSTANCES: usize = 65_535;
@@ -72,7 +77,7 @@ const DEFAULT_ONLY: &str = "a variable font:";
 /// The start of the static reader's list of tables it left out.
 const NOT_READ: &str = "tables not read: ";
 /// Tables this module reads on top of the static reader.
-const READ_HERE: &[&str] = &["fvar", "avar", "gvar", "HVAR", "MVAR", "STAT", "CFF2"];
+const READ_HERE: &[&str] = &["fvar", "avar", "gvar", "cvar", "HVAR", "MVAR", "STAT", "CFF2"];
 /// F2Dot14's one.
 const ONE: i16 = 16_384;
 
@@ -724,6 +729,10 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     }
 
     let reader = Reader { gvar, tt: sfnt.glyf().ok().zip(sfnt.loca(None).ok()), outlines: sfnt.outline_glyphs() };
+    let cff2_hints = Cff2Hints::new(sfnt);
+    // The default master's stems per glyph; its layer is the static reader's.
+    let mut default_hints: Vec<Vec<Hint>> = Vec::new();
+    let default_coords: &[F2Dot14] = sources.first().map_or(&[], |s| s.coords.as_slice());
     let names: Vec<String> = d.font.glyphs.iter().map(|g| g.name.clone()).collect();
     // A copy whose lifetime the locations below can meet.
     let short: FontRef<'_> = sfnt.clone();
@@ -747,6 +756,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     for (gid, name) in names.iter().enumerate() {
         let id = GlyphId::new(u32::try_from(gid).map_err(|_| DecompileError::Unreadable("too many glyphs".into()))?);
         let tuples = per_glyph.get(gid).map_or(0, |(_, n)| *n);
+        default_hints.push(cff2_hints.as_ref().map_or_else(Vec::new, |h| h.glyph_hints(id.to_u32(), default_coords)));
         let tt = reader.tt.as_ref().map(|(glyf, loca)| TtGlyph::read(glyf, loca, id, &names));
         let base = d.font.glyphs.as_arcs().get(gid).and_then(|g| g.layers.first().cloned()).unwrap_or_else(|| Layer::new(MASTER, 0.0));
         let base_structure = structure(&base.shapes);
@@ -756,6 +766,9 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             let mut layer = reader.layer_at(tt.as_ref(), id, tuples, &source.coords, metrics, base.width, &mut budget)?;
             layer.id = source.master.clone();
             layer.master = source.master.clone();
+            if let Some(h) = &cff2_hints {
+                layer.info.hints = h.glyph_hints(id.to_u32(), &source.coords);
+            }
             compatible &= structure(&layer.shapes) == base_structure;
             layers.push(layer);
         }
@@ -805,8 +818,21 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     info.params.set(ORIGIN, Value::String(Str::new(MASTER)));
     vary_metrics(sfnt, font, &sources);
     vary_kerning(sfnt, font, &sources, &names);
+    if let Some(h) = &cff2_hints {
+        for (i, source) in sources.iter().enumerate() {
+            cff_hints::import_cff2_master(h, &source.coords, font, i, &mut d.warnings);
+        }
+    }
+    let locations: Vec<(&str, &[F2Dot14])> = sources.iter().map(|s| (s.master.as_str(), s.coords.as_slice())).collect();
+    tt_hints::import_variable(sfnt, font, &locations, &mut d.warnings);
     for (gid, layers) in glyph_layers.into_iter().enumerate() {
         if let Some(mut g) = font.glyphs.get_mut_at(gid) {
+            let stems = default_hints.get_mut(gid).map(std::mem::take).unwrap_or_default();
+            if !stems.is_empty()
+                && let Some(layer) = g.layers.first_mut()
+            {
+                layer.info.hints = stems;
+            }
             g.layers.extend(layers);
         }
     }
