@@ -185,3 +185,49 @@ fn a_gdef_base_class_the_anchors_do_not_give_stays_code() {
     let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
     assert_eq!(summary(&again).gdef, summary(&bytes).gdef);
 }
+
+#[test]
+fn a_variable_font_opens_with_each_masters_anchor_positions() {
+    use glyphcraft_compile::var::{VariableOptions, compile_variable};
+    use glyphcraft_model::{Axis, Glyph, GlyphTable, Layer, Master, Path, Shape};
+
+    let mut f = Font::new("Var Anchors");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..Master::default() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..Master::default() },
+    ]);
+    let layer = |master: &str, w: f64, anchors: Vec<Anchor>| {
+        let mut l = Layer::new(master, 600.0);
+        l.shapes = vec![Shape::Path(Path::rect(0.0, 0.0, w, 700.0))];
+        l.anchors = anchors;
+        l
+    };
+    let mut a = Glyph::new("a");
+    a.unicodes = vec![0x61];
+    a.layers = vec![layer("thin", 300.0, vec![Anchor::new("top", 250.0, 500.0)]), layer("black", 500.0, vec![Anchor::new("top", 350.0, 520.0)])];
+    let mut acute = Glyph::new("acutecomb");
+    acute.unicodes = vec![0x0301];
+    acute.layers = vec![layer("thin", 100.0, vec![Anchor::new("_top", 0.0, 500.0)]), layer("black", 120.0, vec![Anchor::new("_top", 0.0, 500.0)])];
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(a), Arc::new(acute)]);
+    let bytes = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap().compiled.bytes;
+    let d = crate::decompile(&bytes, None).unwrap();
+
+    assert_eq!(d.font.masters.len(), 2, "{:?}", d.warnings);
+    let at = |glyph: &str, anchor: &str| -> Vec<(f64, f64)> {
+        let g = d.font.glyphs.get(glyph).unwrap();
+        d.font
+            .masters
+            .iter()
+            .map(|m| {
+                let l = g.layers.iter().find(|l| l.id == m.id).unwrap_or_else(|| panic!("{glyph} has no layer for {}", m.id));
+                let a = l.anchors.iter().find(|a| a.name == anchor).unwrap_or_else(|| panic!("{glyph} {}: {:?}", m.id, l.anchors));
+                (a.x, a.y)
+            })
+            .collect()
+    };
+    // The default master (wght 100) first, then the master at the other end of the axis.
+    assert_eq!(at("a", "top"), [(250.0, 500.0), (350.0, 520.0)]);
+    assert_eq!(at("acutecomb", "_top"), [(0.0, 500.0), (0.0, 500.0)]);
+    assert!(!d.warnings.iter().any(|w| w.contains("anchor")), "{:?}", d.warnings);
+}
