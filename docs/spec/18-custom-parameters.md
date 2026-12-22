@@ -531,6 +531,9 @@ decomposed; `PreFilter` runs before and only in static fonts. Built-in filters a
 - A trailing `include:` or `exclude:` argument with space- or comma-separated glyph names limits the
   filter to, or keeps it away from, those glyphs: `RemoveOverlap; exclude:x,y,z`.
 - Third-party filters define their own argument strings and may not support `include`/`exclude`.
+- **Guess** (`variableFontSetting.wholeFontParameters`): a variable font runs both parameters of its variable font
+  setting, on every master and special layer, with Scale to UPM between them. Those of the font and its masters are not
+  run, with one warning.
 
 ### `Remove Glyphs` and `Keep Glyphs`
 
@@ -768,7 +771,8 @@ Apparent duplicates and conflicting descriptions
   variable exports? **Open for M6 and M9.**
 
 Behaviour left unclear
-- `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Open for M10.**
+- `Autohint`: PostScript, TrueType, or whichever applies to the output format? **Guess** on the row: whichever applies,
+  for a variable font setting as for an instance.
 - `DisableAllAutomaticBehaviour`: only two of the "most" automatic steps are named. **Guess** on
   the row: zero-width marks, feature regeneration, anchor propagation and moving `space`.
 - `Export OpenType`: which tables count as "most OpenType tables"? **Open for M8.**

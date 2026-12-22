@@ -69,6 +69,9 @@ Destinations:
 - Always TrueType outlines (`export.variableAlwaysTrueType`).
 - File formats and destination behave as on the OTF tab. The handbook names nothing else on
   this tab.
+- A setting's `Export Folder` places its files as an instance's does (section 1.1), its `Scale to UPM` scales the whole
+  font and its `Autohint` hints it; the tab has no option for either (**guesses** on `export.instanceExportFolder`,
+  `Scale to UPM` and `Autohint`).
 
 ### 1.3 UFO tab (`file.exportUfo`, `dialog.exportUfo`)
 

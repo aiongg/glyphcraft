@@ -80,7 +80,7 @@ Data that applies to every exported file. Panel `fontInfo.font`; optional fields
 - Resizing all glyphs is the two-step combination: type a smaller UPM (no scaling), then scale
   back to the old UPM to enlarge; type a larger UPM first to shrink
   (`fontInfo.unitsPerEm.resizeTrick`).
-- Export-only alternatives: the `Scale to UPM` instance parameter (scales outlines and metrics) and
+- Export-only alternatives: the `Scale to UPM` parameter of an instance or a variable font setting (scales outlines and metrics) and
   the `unitsPerEm` parameter (changes the number only) (`fontInfo.unitsPerEm.exportOverrides`).
 - When more precision is wanted, the handbook recommends grid subdivision over a very large UPM.
 

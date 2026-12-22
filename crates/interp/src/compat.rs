@@ -583,6 +583,9 @@ mod tests {
         Arc::make_mut(&mut font.info).params.remove(ENFORCE_COMPATIBILITY_CHECK);
         Arc::make_mut(&mut font.instances).push(Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() });
         assert_eq!(scope(&font, &ds).masters, ["thin", "regular", "black"], "a variable font needs every master");
+        let setting = Arc::make_mut(&mut font.instances).last_mut().unwrap();
+        setting.params.set(crate::params::DISABLE_MASTERS, Value::String(glyphcraft_model::plist::Str::new("black")));
+        assert_eq!(scope(&font, &ds).masters, ["thin", "regular"], "a master disabled by its id is not needed");
     }
 
     #[test]

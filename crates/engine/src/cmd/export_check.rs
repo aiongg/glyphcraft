@@ -22,7 +22,7 @@ use glyphcraft_model::glyphdata::{GlyphData, validate};
 use glyphcraft_model::{Features, Font, Target};
 use serde_json::{Map, Value, json};
 
-use super::compile::{self, Job, Report, Request, Sink};
+use super::compile::{self, Dest, Job, Report, Request, Sink};
 use super::features_check::{CheckContext, compile_entries};
 use super::features_compile::{entry_json, group, positions, snippet_of};
 use super::features_targets::{CheckTarget, check_targets};
@@ -301,9 +301,10 @@ pub(super) enum Build<'a> {
         jobs: &'a [Job],
         req: &'a Request,
     },
-    /// The variable fonts of these settings (`None`: the whole designspace).
+    /// The variable fonts of these settings (`None`: the whole designspace), written to `dest`.
     Variable {
         settings: &'a [Option<usize>],
+        dest: &'a Dest,
     },
 }
 
@@ -325,6 +326,8 @@ pub(super) struct Subject<'a> {
 struct Checked {
     skipped: Vec<Value>,
     warnings: Vec<String>,
+    /// How many files a static export would write; of a variable export, how many of the fonts
+    /// checked are not skipped.
     files: usize,
 }
 
@@ -348,12 +351,21 @@ impl Subject<'_> {
                 report.warnings.retain(|w| seen.insert(w.clone()));
                 Ok(Checked { skipped: report.skipped, warnings: report.warnings, files: report.planned })
             }
-            Build::Variable { settings } => {
+            Build::Variable { settings, dest } => {
                 let mut warnings = Vec::new();
+                let (mut skipped, mut files) = (Vec::new(), 0usize);
+                let sink = Sink::new(dest, false, self.outside)?;
                 let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
+                    // Names that cannot be made are the compile's to report.
+                    let stem = glyphcraft_compile::var::names::variable_names(&font, setting).map(|n| n.file_stem).unwrap_or_default();
+                    if let Err(reason) = compile::variable_folder(&font, setting, dest, &sink, std::iter::once(format!("{stem}.ttf"))) {
+                        skipped.push(compile::skip_variable(label.unwrap_or("default"), &reason));
+                        continue;
+                    }
+                    files = files.saturating_add(1);
                     match glyphcraft_compile::var::incompatible_glyphs(&font, setting) {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
@@ -361,7 +373,7 @@ impl Subject<'_> {
                 }
                 codepoints(&font, found);
                 self.variable_feature_code(&font, found)?;
-                Ok(Checked { warnings, ..Checked::default() })
+                Ok(Checked { skipped, warnings, files })
             }
         }
     }
@@ -509,14 +521,15 @@ fn export_check(s: &mut Session, v: &Value) -> Result<Value> {
         "variable" => {
             let p = Params::new("file.exportVariable", &given)?;
             let settings = compile::picked_settings(&p, &doc.font)?;
-            subject(s, doc, Build::Variable { settings: &settings })?.check(&mut found, MAX_JOBS)?
+            let dest = Dest::read(&p)?;
+            subject(s, doc, Build::Variable { settings: &settings, dest: &dest })?.check(&mut found, MAX_JOBS)?
         }
         other => return Err(p.bad(format!("`tab` is \"otf\" or \"variable\", got \"{other}\""))),
     };
     let mut out = found.json();
     out.insert("tab".into(), json!(tab));
     out.insert("document".into(), json!(doc.title));
-    out.insert("ok".into(), json!(found.is_empty() && (tab != "otf" || checked.files > 0)));
+    out.insert("ok".into(), json!(found.is_empty() && checked.files > 0));
     out.insert("skipped".into(), json!(checked.skipped));
     out.insert("warnings".into(), json!(checked.warnings));
     if tab == "otf" {

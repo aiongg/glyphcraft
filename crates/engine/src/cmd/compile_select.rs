@@ -14,7 +14,7 @@ use glyphcraft_glyphquery::Pattern;
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
 
-use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name};
+use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder};
 use crate::params::Params;
 use crate::{EngineError, Result};
 
@@ -410,23 +410,34 @@ fn variable_options(req: &Request) -> Options {
 }
 
 /// The plan's description of the variable fonts a request builds, with the files they would be
-/// written to.
+/// written to. A font whose Export Folder cannot be used goes to `skipped`.
 pub(super) fn plan_variable(
     font: &Font,
     picks: &[VariablePick],
     flavours: &[VarFlavour],
     req: &Request,
     warnings: &mut Vec<String>,
+    skipped: &mut Vec<Value>,
 ) -> Result<Vec<Value>> {
     let mut out = Vec::new();
     for pick in picks {
         let names = var::names::variable_names(font, pick.setting)?;
+        let folder = match &req.dest {
+            Dest::File(_) => None,
+            _ => match crate::export_steps::setting_folder(font, pick.setting) {
+                Ok(folder) => folder,
+                Err(e) => {
+                    skipped.push(skip_variable(&pick.label, &e.to_string()));
+                    continue;
+                }
+            },
+        };
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, warnings);
         for &flavour in flavours {
             let files: Vec<Value> = containers
                 .iter()
                 .map(|&c| {
-                    let name = variable_file_name(req, &pick.stem, flavour, c);
+                    let name = req.placed(folder.as_deref(), variable_file_name(req, &pick.stem, flavour, c));
                     match plan_path(&req.dest, &name) {
                         Some(path) => json!({ "name": name, "container": c.name(), "path": path.to_string_lossy() }),
                         None => json!({ "name": name, "container": c.name() }),
@@ -461,7 +472,7 @@ pub(super) struct VariableBuild<'a> {
 
 /// Builds the variable fonts `picks` of `font` (its linked sources already read) in each of
 /// `flavours` into `sink`, adding their results to `fonts`, the raw tables asked for to `tables`
-/// and the sink's warnings to `report`.
+/// and the sink's warnings to `report`, with the fonts skipped for their Export Folder.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_variable(
     font: &Font,
@@ -479,6 +490,14 @@ pub(super) fn build_variable(
     crate::work::plan(picks.len().saturating_mul(flavours.len()));
     for pick in picks {
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, &mut report.warnings);
+        let names = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| variable_file_name(req, &pick.stem, f, c)));
+        let folder = match variable_folder(font, pick.setting, &req.dest, sink, names) {
+            Ok(folder) => folder,
+            Err(reason) => {
+                report.skipped.push(skip_variable(&pick.label, &reason));
+                continue;
+            }
+        };
         let ctx = crate::export_steps::StepContext { data: build.data };
         let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
         let font: &Font = &filtered;
@@ -507,8 +526,8 @@ pub(super) fn build_variable(
                     Ok(v.compiled)
                 })?;
                 let data = container.wrap(&compiled.bytes)?;
-                let name = variable_file_name(req, &stem, flavour, container);
-                let file = sink.put(name, container, data, &mut report.warnings)?;
+                let name = req.placed(folder.as_deref(), variable_file_name(req, &stem, flavour, container));
+                let file = sink.put_placed(name, container, data, &mut report.warnings)?;
                 let mut v = json!({ "name": file.name, "container": container.name(), "bytes": file.bytes });
                 if let (Some(path), Value::Object(m)) = (&file.path, &mut v) {
                     m.insert("path".into(), json!(path.to_string_lossy()));
@@ -517,6 +536,7 @@ pub(super) fn build_variable(
             }
             let Some((compiled, warnings)) = built.finish() else { continue };
             let first = variable_file_name(req, &stem, flavour, containers.first().copied().unwrap_or(Container::Plain));
+            let first = req.placed(folder.as_deref(), first);
             for (tag, bytes) in raw {
                 let file = sink.put(super::compile_outlines::raw_name(&first, &tag), Container::Plain, bytes, &mut report.warnings)?;
                 let mut v = json!({ "font": first, "table": super::compile_outlines::tag_text(&tag), "name": file.name, "bytes": file.bytes });

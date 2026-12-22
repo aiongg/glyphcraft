@@ -128,7 +128,7 @@ Variable font settings:
 - They accept whole-font parameters such as filters, glyph removal and added features. A
   parameter that breaks compatibility is an export error
   (`variableFontSetting.wholeFontParameters`).
-- `Disable Masters` (names separated by comma + space) removes masters from that export; axes the
+- `Disable Masters` (names, or ids, separated by comma + space) removes masters from that export; axes the
   remaining masters do not vary on disappear (`variableFontSetting.disableMasters`,
   `axes.unusedAxesDropped`).
 

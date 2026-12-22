@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Variable Fonts",
             [],
             None,
-            "{settings?: [string], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool} compile the active document's variable fonts: one per variable font setting (or the settings named), or one for the whole designspace when the font has none. Each is written once per container (default plain). destination: a folder, created when missing, where each file is named by the setting's Variable Font File Name or fileName parameter, else the family name, the setting's name unless it is Regular, and VF; or one file path ending in .ttf (.otf for CFF2), .woff or .woff2 when one font results; without it the fonts are returned as dataBase64. The export stops while an exported glyph's layers are incompatible, naming the glyphs. outlines: truetype (default: glyf and gvar) or cff2 (cubic outlines with blends in a CFF2 table, hmtx with HVAR, glyph names in post; manual hints are left out, with a warning). optimizeDeltas: leave out the deltas of points that interpolation between their neighbours gives within half a unit (default: the Optimize Variable Deltas parameter, else true). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string unless the font states its own (default true). Existing files are replaced; a failing export writes nothing. A successful export keeps its outlines, containers and destination folder for the document as the Export dialog's Variable Fonts settings (file.exportSettings); useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{setting, fileName, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], warnings}",
+            "{settings?: [string], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool} compile the active document's variable fonts: one per variable font setting (or the settings named), or one for the whole designspace when the font has none. Each is written once per container (default plain). A setting's filters and its Scale to UPM (else the font's) change every master, and its Autohint hints the font; Filter and PreFilter parameters of the font and its masters are not run, with a warning. destination: a folder, created when missing, where each file goes into the setting's Export Folder (else the font's), if any, and is named by the setting's Variable Font File Name or fileName parameter, else the family name, the setting's name unless it is Regular, and VF; or one file path ending in .ttf (.otf for CFF2), .woff or .woff2 when one font results; without it the fonts are returned as dataBase64. The export stops while an exported glyph's layers are incompatible, naming the glyphs. outlines: truetype (default: glyf and gvar) or cff2 (cubic outlines with blends in a CFF2 table, hmtx with HVAR, glyph names in post; manual hints are left out, with a warning). optimizeDeltas: leave out the deltas of points that interpolation between their neighbours gives within half a unit (default: the Optimize Variable Deltas parameter, else true). timestamp: seconds since the Unix epoch for the head table (default SOURCE_DATE_EPOCH, else now). versionStamp: append `;GlyphCraft <version>` to the version string unless the font states its own (default true). Existing files are replaced; a failing export writes nothing. A successful export keeps its outlines, containers and destination folder for the document as the Export dialog's Variable Fonts settings (file.exportSettings); useDestination: whether the dialog's Export Destination box was ticked, kept with them (default true) → {fonts: [{setting, fileName, glyphs, warnings, files: [{name, container, bytes, path? | dataBase64?}]}], skipped: [{instance, source, reason}], warnings}",
             has_doc,
             export_variable
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -391,7 +391,7 @@ impl Request {
     }
 
     /// `name` inside the job's Export Folder; a one-file destination is written where it says.
-    fn placed(&self, folder: Option<&std::path::Path>, name: String) -> String {
+    pub(super) fn placed(&self, folder: Option<&std::path::Path>, name: String) -> String {
         match folder {
             Some(folder) if !matches!(self.dest, Dest::File(_)) => crate::export_steps::in_folder(folder, &name),
             _ => name,
@@ -502,6 +502,31 @@ fn skip(job: &Job, reason: &str) -> Value {
     json!({ "instance": job.label, "source": job.source, "reason": reason })
 }
 
+/// [`skip`] of the variable font called `label`.
+pub(super) fn skip_variable(label: &str, reason: &str) -> Value {
+    json!({ "instance": label, "source": "variable", "reason": reason })
+}
+
+/// The Export Folder of the variable font of `setting`, whose files are `names`; a one-file
+/// destination is written where it says. The error says why the font is skipped: a folder that
+/// cannot be used, or one outside the destination where `sink` refuses that.
+pub(super) fn variable_folder(
+    font: &Font,
+    setting: Option<usize>,
+    dest: &Dest,
+    sink: &Sink,
+    names: impl Iterator<Item = String>,
+) -> std::result::Result<Option<std::path::PathBuf>, String> {
+    if matches!(dest, Dest::File(_)) {
+        return Ok(None);
+    }
+    let Some(folder) = crate::export_steps::setting_folder(font, setting).map_err(|e| e.to_string())? else { return Ok(None) };
+    match sink.refusal(names.map(|name| crate::export_steps::in_folder(&folder, &name))) {
+        Some(reason) => Err(reason),
+        None => Ok(Some(folder)),
+    }
+}
+
 /// [`skip`] of a job of `font` that could not be interpolated: with the glyphs that keep it from
 /// being, when that is why. They are the font's, so `incompatible` keeps them for the other jobs.
 fn skip_interpolated(job: &Job, e: &glyphcraft_compile::CompileError, font: &Font, incompatible: &mut Option<Vec<Value>>) -> Value {
@@ -601,6 +626,26 @@ impl Sink {
                 (out, out && !stage.outside_allowed)
             }
         }
+    }
+
+    /// Why a font whose files are `names` (relative to the destination) may not be written: the
+    /// first one its Export Folder puts outside the destination, where that is refused.
+    pub(super) fn refusal(&self, mut names: impl Iterator<Item = String>) -> Option<String> {
+        names.find(|name| self.outside(name).1).map(|name| {
+            format!("the Export Folder parameter puts {name} outside the export destination; only an export run in the app may write there")
+        })
+    }
+
+    /// [`Sink::put`] of a file an Export Folder may have placed: one written outside the
+    /// destination is named in a warning.
+    pub(super) fn put_placed(&mut self, name: String, container: Container, data: Vec<u8>, warnings: &mut Vec<String>) -> Result<FileOut> {
+        let outside = self.outside(&name).0;
+        let file = self.put(name, container, data, warnings)?;
+        if outside {
+            let at = file.path.as_ref().map_or_else(|| file.name.clone(), |p| p.to_string_lossy().into_owned());
+            warnings.push(format!("{at} is written outside the export destination, as the Export Folder parameter asks"));
+        }
+        Ok(file)
     }
 
     /// Moves the staged files into place.
@@ -775,12 +820,8 @@ fn build_with(
             }
         };
         let names = |flavour: Flavour, container: Container| req.placed(folder.as_deref(), req.file_name(job, &stem, flavour, container));
-        let refused = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c))).find(|&(f, c)| sink.outside(&names(f, c)).1);
-        if let Some((f, c)) = refused {
-            let reason = format!(
-                "the Export Folder parameter puts {} outside the export destination; only an export run in the app may write there",
-                names(f, c)
-            );
+        let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c)));
+        if let Some(reason) = sink.refusal(files.map(|(f, c)| names(f, c))) {
             report.skipped.push(skip(job, &reason));
             continue;
         }
@@ -829,14 +870,7 @@ fn build_with(
             let mut files = Vec::with_capacity(containers.len());
             for &container in &containers {
                 let data = container.wrap(&built.get(container, |web| build_one(flavour, web))?.bytes)?;
-                let name = names(flavour, container);
-                let outside = sink.outside(&name).0;
-                let file = sink.put(name, container, data, &mut report.warnings)?;
-                if outside {
-                    let at = file.path.as_ref().map_or_else(|| file.name.clone(), |p| p.to_string_lossy().into_owned());
-                    report.warnings.push(format!("{at} is written outside the export destination, as the Export Folder parameter asks"));
-                }
-                files.push(file);
+                files.push(sink.put_placed(names(flavour, container), container, data, &mut report.warnings)?);
             }
             let Some((mut compiled, warnings)) = built.finish() else { continue };
             if report.feature_code.is_none() {
@@ -1897,7 +1931,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         Some(data) => data.clone(),
         None => s.glyph_data()?,
     };
-    let subjects = [super::export_check::subject(s, doc, super::export_check::Build::Variable { settings: &picked })?];
+    let subjects = [super::export_check::subject(s, doc, super::export_check::Build::Variable { settings: &picked, dest: &dest })?];
     super::export_check::refuse_names(&subjects)?;
     if matches!(dest, Dest::File(_)) && picked.len() > 1 {
         return Err(
@@ -1911,6 +1945,7 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     let kept = super::export_settings::ran_with(&p, super::export_settings::Tab::Variable, outlines, &containers, &[], &dest)?;
     let mut sink = Sink::new(&dest, true, outside)?;
     let mut fonts = Vec::with_capacity(picked.len());
+    let mut skipped = Vec::new();
     work::plan(picked.len());
     for &setting in &picked {
         work::check()?;
@@ -1918,7 +1953,17 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         if matches!(dest, Dest::File(_)) && containers.len() > 1 {
             return Err(p.bad("`destination` is one file, but the setting's Webfont Formats parameter asks for several: give a folder"));
         }
-        let mut stem = String::new();
+        let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "default".to_string(), |i| i.name.clone());
+        let named = var::names::variable_names(&linked, setting).map_err(|e| super::export_check::refusal(&subjects, Some(e.into())))?;
+        let mut stem = named.file_stem;
+        let names = containers.iter().map(|c| format!("{stem}.{}", c.extension(file_flavour)));
+        let folder = match variable_folder(&linked, setting, &dest, &sink, names) {
+            Ok(folder) => folder,
+            Err(reason) => {
+                skipped.push(skip_variable(&label, &reason));
+                continue;
+            }
+        };
         let ctx = crate::export_steps::StepContext { data: &glyph_data };
         let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
         let mut built = ByContainer::new(glyphcraft_compile::export_params::may_differ_by_container(&filtered));
@@ -1932,10 +1977,13 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
             })?;
             let data = container.wrap(&font.bytes)?;
             let name = format!("{stem}.{}", container.extension(file_flavour));
-            files.push(sink.put(name, container, data, &mut warnings)?);
+            let name = match &folder {
+                Some(folder) => crate::export_steps::in_folder(folder, &name),
+                None => name,
+            };
+            files.push(sink.put_placed(name, container, data, &mut warnings)?);
         }
         let Some((compiled, notes)) = built.finish() else { continue };
-        let label = setting.and_then(|i| font.instances.get(i)).map_or_else(|| "default".to_string(), |i| i.name.clone());
         let files: Vec<Value> = files
             .iter()
             .map(|file| {
@@ -1956,12 +2004,15 @@ fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
         }));
         work::advance(1, &stem);
     }
+    if fonts.is_empty() {
+        return Err(super::export_check::nothing_built(&skipped));
+    }
     work::check()?;
     sink.commit()?;
     if let Some(warning) = super::export_settings::remember(s, super::export_settings::Tab::Variable, kept) {
         warnings.push(warning);
     }
-    Ok(json!({ "fonts": fonts, "warnings": warnings }))
+    Ok(json!({ "fonts": fonts, "skipped": skipped, "warnings": warnings }))
 }
 
 /// The error of a command that built nothing: why each font was skipped.
@@ -2104,7 +2155,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if !sel.formats.variable.is_empty() {
         let picks = super::compile_select::variable_picks(&p, font, &mut warnings)?;
-        outputs.extend(super::compile_select::plan_variable(font, &picks, &sel.formats.variable, &req, &mut warnings)?);
+        outputs.extend(super::compile_select::plan_variable(font, &picks, &sel.formats.variable, &req, &mut warnings, &mut skipped)?);
     }
     outputs.extend(super::compile_masters::plan(font, source, &sel.formats.masters, &req)?);
     if outputs.is_empty() {
