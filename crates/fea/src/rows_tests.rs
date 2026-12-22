@@ -2298,7 +2298,7 @@ fn advice_is_placed_given_once_for_a_file_included_twice_and_kept_beside_errors(
     let found: Vec<&Diagnostic> = c.warnings.iter().filter(|d| d.message.contains("three decimal places")).collect();
     assert_eq!(found.len(), 1, "{:?}", c.warnings);
     assert_eq!(found[0].file, "rev.fea");
-    assert!(revision[found[0].span.clone()].starts_with("FontRevision"), "{:?}", found[0]);
+    assert!(revision.get(found[0].span.clone()).is_some_and(|t| t.starts_with("FontRevision")), "{:?}", found[0]);
     let d = fails("table head { FontRevision 1.5; } head; feature ss01 { sub nosuch by b; } ss01;");
     assert!(d[0].is_error(), "errors come first: {d:?}");
     assert!(d.iter().any(|d| d.message.contains("three decimal places")), "{d:?}");

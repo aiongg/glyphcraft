@@ -15,7 +15,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::lift::{Kind, Tok, anonymous_block, next_token, word};
-use crate::resolve::{Loaded, check_nesting, include_statements, parent, resolve};
+use crate::resolve::{Loaded, View, check_nesting, include_statements, parent, resolve};
 use crate::{Diagnostic, GlyphOrder, Limits, Severity};
 
 /// The files of one compile with the code put in place.
@@ -275,7 +275,7 @@ pub(crate) fn splice(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
         let mut out = Output::default();
         // Its messages are placed in the files as written already.
         splicer.file(&path, &mut Vec::new(), 1, &mut out).map_err(|d| vec![d])?;
-        for (raw, _) in include_statements(&out.text) {
+        for (raw, _) in include_statements(&out.text, View::Written) {
             if let Some(target) = resolve(root_dir, &path, raw, |p| files.contains_key(p))
                 && seen.insert(target.clone())
             {
@@ -288,7 +288,7 @@ pub(crate) fn splice(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
             }
             _ => {
                 changed = true;
-                let nesting = check_nesting(&path, &out.text, limits.nesting_depth.min(crate::MAX_NESTING_DEPTH));
+                let nesting = check_nesting(&path, &out.text, View::Written, limits.nesting_depth.min(crate::MAX_NESTING_DEPTH));
                 map.files.insert(path.clone(), out.pieces);
                 nesting.map_err(|d| vec![located(&map, d)])?;
                 result.insert(path, Arc::from(out.text));

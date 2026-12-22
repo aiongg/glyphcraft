@@ -420,7 +420,7 @@ pub(crate) fn skip_string(bytes: &[u8], i: usize) -> usize {
 
 /// Refuses braces, brackets and parentheses nested deeper than `limit`, outside comments and
 /// strings. fea-rs's parser recurses on them.
-fn check_nesting(path: &str, text: &str, view: View, limit: usize) -> Result<(), Diagnostic> {
+pub(crate) fn check_nesting(path: &str, text: &str, view: View, limit: usize) -> Result<(), Diagnostic> {
     let mut depth = 0usize;
     for (lexeme, range) in Lexemes::new(text, view) {
         match lexeme {
