@@ -171,7 +171,7 @@ fn the_source_beside_a_font_is_chosen_by_name_in_any_order() {
     assert_eq!(super::source_beside(&dir.join("font.ttf")).unwrap(), dir.join("a.ufo"));
 }
 
-/// A source refuses a grid out of range and `minArea`, and lists a locked glyph as failed.
+/// A source refuses a grid out of range and `minArea`, and lists a locked glyph as skipped.
 #[test]
 fn outlines_on_a_source_check_their_options_and_report_locked_glyphs() {
     let dir = scratch("source-options");
@@ -192,13 +192,10 @@ fn outlines_on_a_source_check_their_options_and_report_locked_glyphs() {
         assert!(!out.exists(), "nothing is written");
     }
     let params = json!({"input": source, "output": out, "to": "quadratic"});
-    assert!(session.execute("outlines.convertCurves", &params).is_err(), "B is locked");
-    assert!(!out.exists());
-    let params = json!({"input": source, "output": out, "to": "quadratic", "ignoreErrors": true});
     let r = session.execute("outlines.convertCurves", &params).unwrap();
-    let failed = r["results"][0]["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 1, "{failed:?}");
-    assert_eq!(failed[0]["glyph"], json!("B"));
+    let result = &r["results"][0];
+    assert_eq!((&result["failed"], &result["skipped"]), (&json!([]), &json!([{"glyph": "B", "reason": "the glyph is locked"}])), "{r}");
+    assert!(!result["changed"].as_array().unwrap().contains(&json!("B")), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

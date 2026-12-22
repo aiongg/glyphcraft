@@ -1,0 +1,340 @@
+//! Locked glyphs in runs over many glyphs: a locked glyph of a `glyphs` list, or one the command picks itself, stays
+//! as it is and is listed in `skipped`; a locked glyph named on its own, in `glyph`, is refused. One table holds the
+//! commands that share the rule.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use std::sync::{Arc, OnceLock};
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::model::plist::openstep::parse_value;
+use glyphcraft_engine::model::{AlignmentZone, Glyph, Param};
+use glyphcraft_testkit::{snapshot, temp_dir};
+use serde_json::{Value, json};
+
+const LOCKED: &str = "the glyph is locked";
+
+fn run(s: &mut Session, id: &str, p: Value) -> Value {
+    s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
+}
+
+fn undo_steps(s: &Session) -> usize {
+    s.doc().unwrap().history.undo.len()
+}
+
+fn glyph(s: &Session, name: &str) -> Arc<Glyph> {
+    Arc::clone(s.font().unwrap().glyph(name).unwrap())
+}
+
+/// An SVG file, written once for every test that runs in this process.
+fn drawing() -> String {
+    static PATH: OnceLock<String> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let path = temp_dir("locked-glyphs").join("drawing.svg");
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect x="0" y="0" width="10" height="80"/></svg>"#;
+        std::fs::write(&path, svg).unwrap();
+        path.to_string_lossy().into_owned()
+    })
+    .clone()
+}
+
+/// An `L` with a stem and a foot `weight` wide.
+fn ell(weight: f64) -> Value {
+    let (left, right, top) = (100.0, 380.0 + weight, 700.0);
+    let points = [(left, 0.0), (right, 0.0), (right, weight), (left + weight, weight), (left + weight, top), (left, top)];
+    Value::Array(points.iter().map(|(x, y)| json!({"x": x, "y": y})).collect())
+}
+
+/// A weight axis with two masters, `A` and `B` drawn alike in both, bolder in the second, and two backup layers of the
+/// first master in each, whose ids are returned.
+fn session() -> (Session, [String; 2]) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [0], "location": [400]}));
+    run(&mut s, "font.master.setAxisLocation", json!({"masters": [1], "location": [700]}));
+    s.edit("zones and stems", |font| {
+        for master in Arc::make_mut(&mut font.masters) {
+            master.zones = vec![AlignmentZone { pos: 0.0, size: -10.0 }, AlignmentZone { pos: 700.0, size: 10.0 }];
+            for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
+                master.params.0.push(Param::new(key, parse_value("(80)").unwrap()));
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    for name in ["A", "B"] {
+        run(&mut s, "path.addPath", json!({"glyph": name, "layer": "m01", "nodes": ell(80.0)}));
+        run(&mut s, "path.addPath", json!({"glyph": name, "layer": "m02", "nodes": ell(120.0)}));
+    }
+    let backups = ["First", "Second"].map(|name| {
+        let r = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A", "B"], "name": name}));
+        r["layer"].as_str().unwrap().to_string()
+    });
+    (s, backups)
+}
+
+/// One command of the table.
+struct Case {
+    id: &'static str,
+    /// The parameters of a run over the glyphs given.
+    many: Box<dyn Fn(&[&str]) -> Value>,
+    /// The parameters beside `glyph` of a call on one glyph, for a command that takes one.
+    single: Option<Value>,
+    /// The commands that prepare the glyphs, before one of them is locked.
+    prepare: Vec<(&'static str, Value)>,
+    /// The glyph that stays unlocked, and the one that is locked.
+    pair: [&'static str; 2],
+}
+
+/// `extra` with `glyphs`.
+fn with_glyphs(extra: &Value, names: &[&str]) -> Value {
+    let mut p = extra.clone();
+    p["glyphs"] = json!(names);
+    p
+}
+
+fn case(id: &'static str, extra: Value) -> Case {
+    Case { id, many: Box::new(move |names: &[&str]| with_glyphs(&extra, names)), single: None, prepare: Vec::new(), pair: ["A", "B"] }
+}
+
+/// A command that also takes one `glyph`, with the same other parameters.
+fn either(id: &'static str, extra: Value) -> Case {
+    Case { single: Some(extra.clone()), ..case(id, extra) }
+}
+
+fn cases([first, second]: &[String; 2]) -> Vec<Case> {
+    let copied = {
+        let mut source = Session::with_document();
+        for (name, weight) in [("O", 90.0), ("Q", 60.0)] {
+            run(&mut source, "path.addPath", json!({"glyph": name, "nodes": ell(weight)}));
+        }
+        run(&mut source, "edit.copy", json!({"glyphs": ["O", "Q"]}))["json"].clone()
+    };
+    let hints = |id: &'static str| (id, json!({"glyphs": ["A", "B"]}));
+    let snap = |name: &str| ("hint.tt.snapPoint", json!({"glyph": name, "nodes": [[0, 0]], "zone": "none"}));
+
+    let mut all = vec![
+        // Hinting.
+        case("autohint.ps.run", json!({})),
+        case("hint.ps.autohintGlyph", json!({})),
+        case("autohint.tt.run", json!({})),
+        case("hint.tt.autohintGlyph", json!({})),
+        Case { prepare: vec![hints("hint.ps.autohintGlyph")], ..case("hint.ps.clearGlyphHints", json!({})) },
+        Case { prepare: vec![snap("A"), snap("B")], ..either("hint.tt.removeHints", json!({})) },
+        // Layers.
+        case("layers.toggleVisibility", json!({"layer": first})),
+        case("layers.addBackupLayer", json!({})),
+        case("layers.delete", json!({"layers": [first, second]})),
+        either("layers.rename", json!({"layer": first, "name": "Renamed"})),
+        either("layers.reorder", json!({"layer": first, "toIndex": 1})),
+        case("layers.useAsMaster", json!({"layer": first})),
+        Case {
+            single: Some(json!({"layer": first, "coordinates": {"wght": 550}})),
+            ..case("layers.setIntermediate", json!({"coordinates": {"wght": 550}, "allMasters": true}))
+        },
+        Case {
+            single: Some(json!({"layer": first, "ranges": {"wght": {"min": 600}}})),
+            ..case("layers.setAlternate", json!({"ranges": {"wght": {"min": 600}}, "allMasters": true}))
+        },
+        case("edit.copyLayerToLayer", json!({"from": "m01", "to": "m02"})),
+        case("file.revertGlyph", json!({})),
+        case("glyph.replaceWithInstance", json!({"location": {"wght": 550}})),
+        // Spacing.
+        case("spacing.setLeftSidebearing", json!({"value": 35})),
+        case("spacing.setRightSidebearing", json!({"value": 35})),
+        case("spacing.setWidth", json!({"value": 777})),
+        case("spacing.setTopSidebearing", json!({"value": 35})),
+        case("spacing.setBottomSidebearing", json!({"value": 35})),
+        case("spacing.setVerticalOrigin", json!({"value": 35})),
+        case("spacing.setVerticalWidth", json!({"value": 1234})),
+        // Outlines.
+        either("path.reverseContours", json!({})),
+        either("path.reverseContoursForAllMasters", json!({})),
+        either("path.transformations", json!({"slant": 10})),
+        either("transform.mirrorHorizontal", json!({})),
+        either("transform.mirrorVertical", json!({})),
+        either("transform.scale", json!({"x": 50})),
+        either("transform.reverseScale", json!({"x": 50})),
+        // Files and pasted data.
+        Case {
+            many: Box::new(|names: &[&str]| json!({"files": vec![drawing(); names.len()], "glyphs": names})),
+            ..case("file.importOutlines", json!({}))
+        },
+        case("glyph.addImage", json!({"files": [drawing()]})),
+        Case {
+            many: Box::new({
+                let copied = copied.clone();
+                move |names: &[&str]| json!({"json": copied, "mode": "asComponents", "targets": names})
+            }),
+            ..case("edit.pasteSpecial", json!({}))
+        },
+        Case {
+            many: Box::new(move |names: &[&str]| json!({"json": copied, "mode": "selected", "targets": names})),
+            ..case("edit.pasteSpecial", json!({}))
+        },
+        // Whole glyphs.
+        Case { many: Box::new(|names: &[&str]| json!({"text": names.join(" "), "onExisting": "replace"})), ..case("glyph.addGlyphs", json!({})) },
+        Case {
+            many: Box::new(|names: &[&str]| {
+                let data: serde_json::Map<String, Value> = names.iter().map(|n| (n.to_string(), json!({"italicCorrection": 40}))).collect();
+                json!({"glyphs": data})
+            }),
+            ..case("font.setMathData", json!({}))
+        },
+    ];
+    for id in ["glyph.createComposite", "glyph.createCompositeAllMasters"] {
+        let path = |name: &str| ("path.addPath", json!({"glyph": name, "nodes": ell(80.0)}));
+        all.push(Case {
+            prepare: vec![("glyph.addGlyphs", json!({"text": "acutecomb gravecomb Aacute Agrave"})), path("Aacute"), path("Agrave")],
+            pair: ["Aacute", "Agrave"],
+            ..either(id, json!({}))
+        });
+    }
+    for id in [
+        "transform.rotateClockwise",
+        "transform.rotateCounterclockwise",
+        "transform.slantLeft",
+        "transform.slantRight",
+        "transform.slantUp",
+        "transform.slantDown",
+    ] {
+        all.push(either(id, json!({"angle": 10})));
+    }
+    for id in [
+        "spacing.increaseLeftSidebearing",
+        "spacing.increaseLeftSidebearingBy10",
+        "spacing.decreaseLeftSidebearing",
+        "spacing.decreaseLeftSidebearingBy10",
+        "spacing.increaseRightSidebearing",
+        "spacing.increaseRightSidebearingBy10",
+        "spacing.decreaseRightSidebearing",
+        "spacing.decreaseRightSidebearingBy10",
+        "spacing.shiftOutlineLeft",
+        "spacing.shiftOutlineLeftBy10",
+        "spacing.shiftOutlineRight",
+        "spacing.shiftOutlineRightBy10",
+    ] {
+        all.push(case(id, json!({})));
+    }
+    all
+}
+
+/// Whether `reply` lists `name` once under `skipped`, by name alone or as an entry that says it is locked.
+fn lists_locked(reply: &Value, name: &str) -> bool {
+    let entries = reply["skipped"].as_array().map(Vec::as_slice).unwrap_or_default();
+    entries.iter().filter(|e| **e == json!(name) || (e["glyph"] == name && e["reason"] == LOCKED)).count() == 1
+}
+
+/// Runs `check` on a fresh session for every case, with the glyphs prepared and the second one locked.
+fn each_case(check: impl Fn(&mut Session, &Case)) {
+    let count = cases(&session().1).len();
+    for i in 0..count {
+        let (mut s, backups) = session();
+        let case = cases(&backups).swap_remove(i);
+        for (id, p) in &case.prepare {
+            run(&mut s, id, p.clone());
+        }
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": [case.pair[1]], "locked": true}));
+        check(&mut s, &case);
+    }
+}
+
+#[test]
+fn a_run_over_several_glyphs_changes_the_unlocked_ones_and_lists_the_locked() {
+    each_case(|s, case| {
+        let ([free, locked], id) = (case.pair, case.id);
+        let (before_free, before_locked, steps) = (glyph(s, free), glyph(s, locked), undo_steps(s));
+        let r = run(s, id, (case.many)(&[free, locked]));
+        assert!(lists_locked(&r, locked), "{id}: {r}");
+        assert!(!lists_locked(&r, free), "{id}: {r}");
+        assert!(glyph(s, free) != before_free, "{id}: the unlocked glyph was changed: {r}");
+        assert!(glyph(s, locked) == before_locked, "{id}: the locked glyph is as it was");
+        assert_eq!(undo_steps(s), steps + 1, "{id}: one undo step");
+    });
+}
+
+#[test]
+fn a_run_that_finds_only_locked_glyphs_succeeds_and_changes_nothing() {
+    each_case(|s, case| {
+        let (locked, id) = (case.pair[1], case.id);
+        let (before, steps) = (Arc::clone(&s.doc().unwrap().font), undo_steps(s));
+        let r = run(s, id, (case.many)(&[locked]));
+        assert!(lists_locked(&r, locked), "{id}: a list of one is still a list: {r}");
+        assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "{id}: the font is untouched");
+        assert_eq!(undo_steps(s), steps, "{id}: no undo step");
+    });
+}
+
+#[test]
+fn a_locked_glyph_named_on_its_own_is_refused() {
+    each_case(|s, case| {
+        let (Some(extra), [free, locked], id) = (&case.single, case.pair, case.id) else { return };
+        let mut p = extra.clone();
+        p["glyph"] = json!(locked);
+        let before = snapshot(s);
+        let e = s.execute(id, &p).err().unwrap_or_else(|| panic!("{id} {p} succeeded")).to_string();
+        assert!(e.contains("locked"), "{id}: {e}");
+        assert_eq!(snapshot(s), before, "{id}: a refused call changes nothing");
+        // The same call works on the other glyph, so the lock is what refused it.
+        p["glyph"] = json!(free);
+        run(s, id, p);
+    });
+}
+
+/// The glyphs a command picks itself are skipped as those of a list are.
+#[test]
+fn a_run_over_the_whole_font_skips_the_locked_glyphs() {
+    for (id, p) in [
+        ("autohint.tt.run", json!({})),
+        ("file.revertGlyph", json!({})),
+        ("edit.copyLayerToLayer", json!({"from": "m01", "to": "m02"})),
+        ("glyph.replaceWithInstance", json!({"location": {"wght": 550}})),
+    ] {
+        let (mut s, _) = session();
+        run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+        let (a, b) = (glyph(&s, "A"), glyph(&s, "B"));
+        let r = run(&mut s, id, p);
+        assert!(lists_locked(&r, "B"), "{id}: {r}");
+        assert!(glyph(&s, "A") != a && glyph(&s, "B") == b, "{id}: {r}");
+    }
+}
+
+/// The copied glyph meant for a locked target is not pasted elsewhere.
+#[test]
+fn a_locked_target_keeps_its_place_in_the_pairing_of_a_paste() {
+    let mut source = Session::with_document();
+    for (name, width) in [("O", 640), ("Q", 720)] {
+        run(&mut source, "spacing.setWidth", json!({"glyphs": [name], "value": width}));
+    }
+    let copied = run(&mut source, "edit.copy", json!({"glyphs": ["O", "Q"]}))["json"].clone();
+    let (mut s, _) = session();
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["A"], "locked": true}));
+    let r = run(&mut s, "edit.pasteSpecial", json!({"json": copied, "mode": "selected", "targets": ["A", "B"]}));
+    assert!(lists_locked(&r, "A"), "{r}");
+    assert_eq!(r["glyphs"], json!(["B"]));
+    assert_eq!(glyph(&s, "B").layers[0].width, 720.0, "B takes the second copied glyph");
+}
+
+/// A fix that runs one command over the font reports each locked glyph that command left out, once.
+#[test]
+fn a_font_wide_audit_fix_lists_the_locked_glyphs() {
+    const CHECK: &str = "check.hinting.stemHintSanity";
+    let mut s = Session::with_document();
+    for name in ["A", "B"] {
+        run(&mut s, "path.addPath", json!({"glyph": name, "nodes": ell(80.0)}));
+        // A stem hint right of the outline.
+        run(&mut s, "hint.ps.addVerticalHint", json!({"glyph": name, "origin": 900, "size": 50}));
+    }
+    run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["B"], "locked": true}));
+    let (a, b) = (glyph(&s, "A"), glyph(&s, "B"));
+    let r = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": [CHECK], "safeOnly": false}));
+    assert_eq!(r["applied"][0]["command"], "hint.ps.autohintGlyph", "{r}");
+    let left: Vec<&Value> = r["skipped"].as_array().unwrap().iter().filter(|e| e["reason"] == LOCKED).collect();
+    assert_eq!(left, [&json!({"glyph": "B", "fix": "autohint", "reason": LOCKED})], "{r}");
+    assert!(glyph(&s, "A") != a && glyph(&s, "B") == b, "{r}");
+
+    // With nothing but locked glyphs left to fix, no call is listed as applied.
+    let r = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": [CHECK], "safeOnly": false}));
+    assert_eq!(r["applied"], json!([]), "{r}");
+}

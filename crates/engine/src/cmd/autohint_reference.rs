@@ -271,8 +271,24 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
 
     for name in &glyphs {
         crate::work::check()?;
-        let reference_glyph = main.glyph(name).ok_or_else(|| p.bad(format!("the reference has no glyph `{name}`")))?;
-        crate::check_unlocked(reference_glyph)?;
+        if main.glyph(name).is_none() {
+            return Err(p.bad(format!("the reference has no glyph `{name}`")));
+        }
+        // The fonts are hinted together, so a glyph locked in one of them keeps its hints in all of them.
+        let locked_in = members
+            .iter()
+            .zip(&fonts)
+            .find(|(member, font)| font.glyph(name).is_some_and(|g| g.info.locked && g.layer(&member.master).is_some()))
+            .map(|(member, _)| member.input.display());
+        if let Some(input) = locked_in {
+            let reason = format!("the glyph is locked in {input}");
+            for (k, slot) in found.iter_mut().enumerate() {
+                if font_has(&fonts, k, name) {
+                    slot.skipped.push(json!({"glyph": name, "reason": reason}));
+                }
+            }
+            continue;
+        }
         if let Some(on) = write_layer {
             let mut have = members.iter().zip(&fonts).filter_map(|(member, font)| {
                 let glyph = font.glyph(name)?;
@@ -293,9 +309,6 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
         for (i, ((member, font), dict)) in members.iter().zip(&fonts).zip(&dicts).enumerate() {
             let Some(glyph) = font.glyph(name) else { continue };
             let Some(layer) = glyph.layer(&member.master) else { continue };
-            if i > 0 {
-                crate::check_unlocked(glyph)?;
-            }
             if !hint_all && has_ps_hints(layer) {
                 let reason = format!("{} already has PostScript hints: give hintAll to replace them", member.input.display());
                 for (k, slot) in found.iter_mut().enumerate() {

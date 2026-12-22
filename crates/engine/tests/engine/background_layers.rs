@@ -342,16 +342,17 @@ fn use_as_master_names_no_backup_when_the_glyph_had_no_master_layer() {
 }
 
 #[test]
-fn layer_commands_refuse_a_locked_glyph() {
+fn layer_commands_leave_a_locked_glyph_alone() {
     let mut s = session();
     lock(&mut s, "A");
     let before = snapshot(&s);
-    for (id, p) in [
-        ("layers.addBackupLayer", json!({"glyphs": ["A"]})),
-        ("layers.toggleVisibility", json!({"glyphs": ["A"], "layer": "m01"})),
-        ("path.selectionToBackground", json!({"glyph": "A"})),
-        ("path.swapWithBackground", json!({"glyph": "A"})),
-    ] {
+    let added = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"]}));
+    let shown = run(&mut s, "layers.toggleVisibility", json!({"glyphs": ["A"], "layer": "m01"}));
+    for r in [&added, &shown] {
+        assert_eq!((&r["glyphs"], &r["skipped"]), (&json!([]), &json!([{"glyph": "A", "reason": "the glyph is locked"}])), "{r}");
+    }
+    assert_eq!(added["layer"], Value::Null, "no layer was added");
+    for (id, p) in [("path.selectionToBackground", json!({"glyph": "A"})), ("path.swapWithBackground", json!({"glyph": "A"}))] {
         assert!(s.execute(id, &p).is_err(), "{id}");
     }
     assert_eq!(snapshot(&s), before);

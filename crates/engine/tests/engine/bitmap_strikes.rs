@@ -651,6 +651,21 @@ fn a_bitmap_font_imports_as_background_images_without_a_strike() {
 }
 
 #[test]
+fn a_background_import_leaves_a_locked_glyph_out() {
+    let dir = temp("background-locked");
+    let path = bdf_file(&dir, "pixel.bdf", BDF);
+    let images = dir.join("images");
+    let mut s = session();
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    let out = run(&mut s, "bitmap.importStrikes", json!({ "paths": [path], "asBackground": true, "imagesFolder": images }));
+    assert_eq!(out["skipped"], json!([{ "glyph": "A", "reason": "the glyph is locked" }]));
+    assert_eq!(out["images"].as_array().unwrap().len(), 2, "{out}");
+    assert!(background_image(&s, "A").is_none() && background_image(&s, "B").is_some());
+    assert!(!images.join("A_.png").exists(), "no file is written for the locked glyph");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn background_import_refuses_a_size_the_file_lacks_and_needs_a_folder() {
     let dir = temp("background-refused");
     let path = bdf_file(&dir, "pixel.bdf", BDF);

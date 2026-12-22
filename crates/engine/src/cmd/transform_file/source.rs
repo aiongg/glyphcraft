@@ -20,6 +20,7 @@ use glyphcraft_model::{Font, GlyphTable, Guide, Layer, MAX_COORDINATE, Shape, Tr
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
 
+use crate::cmd::common::locked_entry;
 use crate::cmd::glyph_selector::{Lists, Roster, Rules};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -33,6 +34,8 @@ pub(super) struct Done {
     pub units_per_em: Option<(u16, u16)>,
     pub hints_kept: bool,
     pub glyphs_changed: usize,
+    /// The `skipped` entries of the locked glyphs left as they are.
+    pub skipped: Vec<serde_json::Value>,
     pub warnings: Vec<String>,
 }
 
@@ -238,8 +241,8 @@ fn matrices(p: &Params<'_>, font: &Font, m: [f64; 6], table: Option<&[GlyphTable
     Ok((own, advances))
 }
 
-/// Applies the options to `font`. A locked glyph is left as it is, and refused when `glyphs` or
-/// the glyph table names it.
+/// Applies the options to `font`. A locked glyph takes no matrix and is listed in `skipped`; a glyph
+/// table still renames it.
 pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, table: Option<&[GlyphTableEntry]>) -> Result<Done> {
     if o.fds.is_some() || o.exclude_fds.is_some() {
         return Err(EngineError::Unsupported("`fd` and `excludeFd` on a source: it has no Font DICTs to select".into()));
@@ -256,20 +259,18 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
     }
     let before = font.clone();
     let mut warnings = Vec::new();
+    let mut skipped = Vec::new();
     let mut hints_removed = false;
     if let Some(m) = matrix {
         let ctx = Ctx { p, step: grid_step(font.info.settings.grid_length.unwrap_or(1.0), font.info.settings.grid_sub_division.unwrap_or(1.0)) };
         let (mut own, advances) = matrices(p, &font, m, table)?;
-        let named = p.get("glyphs").is_some() || table.is_some();
-        let locked: Vec<String> = font.glyphs.iter().filter(|g| g.info.locked && own.contains_key(&g.name)).map(|g| g.name.clone()).collect();
-        if let Some(first) = locked.first() {
-            if named {
-                return Err(EngineError::Locked(first.clone()));
+        for g in font.glyphs.iter().filter(|g| g.info.locked) {
+            if own.remove(&g.name).is_some() {
+                skipped.push(locked_entry(&g.name));
             }
-            warnings.push(format!("{} locked glyphs are left as they are", locked.len()));
-            for name in &locked {
-                own.remove(name);
-            }
+        }
+        if !skipped.is_empty() {
+            warnings.push(format!("{} locked glyphs are left as they are", skipped.len()));
         }
         let whole = own.len() == font.glyphs.len() && table.is_none();
         let upem = font.units_per_em;
@@ -387,7 +388,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
     }
-    Ok(Done { font, matrix, units_per_em, hints_kept: !hints_removed, glyphs_changed, warnings })
+    Ok(Done { font, matrix, units_per_em, hints_kept: !hints_removed, glyphs_changed, skipped, warnings })
 }
 
 /// Horizontal pairs follow the horizontal factor and vertical pairs the vertical one, when the

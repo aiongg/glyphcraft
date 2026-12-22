@@ -1,6 +1,7 @@
 //! `hints.remove` on a source: the editor's hint commands, run on a document of its own, then
 //! saved where the request says.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
@@ -43,7 +44,7 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
     }
 
     let lists = Lists::read(p)?;
-    let (order, locked, roster): (Vec<String>, Vec<String>, Roster) = {
+    let (order, locked, roster): (Vec<String>, HashSet<String>, Roster) = {
         let font = session.font()?;
         (
             font.glyphs.iter().map(|g| g.name.clone()).collect(),
@@ -53,25 +54,12 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
     };
     let chosen: Option<Vec<String>> = lists.choose(p, &roster, Rules::WARN.with_name_ranges(), |_| false)?.map(|picked| {
         warnings.extend(unknown_warnings(&picked.unknown));
-        let mut names = roster.names_of(&picked.glyphs);
-        // As without a selection, a locked glyph nobody named is left as it is.
-        if lists.include.is_none() {
-            names.retain(|n| !locked.contains(n));
-        }
-        names
+        roster.names_of(&picked.glyphs)
     });
 
-    // Without a selection, the PostScript command skips locked glyphs itself; a named locked
-    // glyph is refused, as in the editor.
-    let ps = match &chosen {
-        Some(names) => session.execute("hint.ps.clearGlyphHints", &json!({"glyphs": names}))?,
-        None => session.execute("hint.ps.clearGlyphHints", &json!({}))?,
-    };
-    let tt_glyphs: Vec<&String> = match &chosen {
-        Some(names) => names.iter().collect(),
-        None => order.iter().filter(|n| !locked.contains(n)).collect(),
-    };
-    let tt = if tt_glyphs.is_empty() { json!({}) } else { session.execute("hint.tt.removeHints", &json!({"glyphs": tt_glyphs}))? };
+    let (left, names): (Vec<String>, Vec<String>) = chosen.unwrap_or(order).into_iter().partition(|n| locked.contains(n));
+    let ps = session.execute("hint.ps.clearGlyphHints", &json!({"glyphs": names}))?;
+    let tt = session.execute("hint.tt.removeHints", &json!({"glyphs": names}))?;
 
     if request.in_place {
         session.execute("file.save", &json!({}))?;
@@ -92,15 +80,14 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         .collect();
     changed.sort_unstable();
     changed.dedup();
-    // Locked glyphs are only left out when `glyphs` names none.
-    let locked = if lists.include.is_some() { Vec::new() } else { locked };
+
     Ok(json!({
         "output": output.to_string_lossy(),
         "glyphsChanged": changed.len(),
         "layersCleared": ps.get("cleared").and_then(Value::as_array).map_or(0, Vec::len),
         "instructionsRemoved": tt.get("removed").and_then(Value::as_u64).unwrap_or(0),
         "tablesRemoved": [],
-        "locked": locked,
+        "locked": left,
         "warnings": warnings,
     }))
 }

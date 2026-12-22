@@ -26,7 +26,7 @@ pub use self::matching::{LayerMatch, layer_match};
 pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
 pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, segments_of_handles};
-use super::common::grid;
+use super::common::{grid, locked_entry, report_locked};
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
 
@@ -190,7 +190,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Contours",
             ["Path"],
             Some("Cmd+Ctrl+Alt+R"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused. A locked `glyph` is refused; a locked one in `glyphs` is listed in `skipped` → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer?, reason}]}",
             has_doc,
             reverse_contours
         )
@@ -201,7 +201,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Contours for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name, side?, shapes?: [index] (with one glyph; default every path)} path.reverseContours on every master layer; a layer that lacks a named shape, or where none of them is a path, is left alone and listed in `skipped` → {reversed: count, skipped: [{glyph, layer, reason}]}",
+            "{glyphs: [names] | glyph: name, side?, shapes?: [index] (with one glyph; default every path)} path.reverseContours on every master layer; a layer that lacks a named shape, or where none of them is a path, is left alone and listed in `skipped`, as is a locked glyph of `glyphs`; a locked `glyph` is refused → {reversed: count, skipped: [{glyph, layer?, reason}]}",
             has_doc,
             reverse_contours_for_all_masters
         )
@@ -1152,13 +1152,29 @@ fn reverse_in(parts: &mut LayerPartsMut, shapes: &[usize]) -> std::result::Resul
     Ok(count)
 }
 
-/// The target objects of a command that takes `glyph` or `glyphs`.
-fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> Result<Vec<Targets>> {
+/// The target objects of a command that takes `glyph` or `glyphs`, and the `skipped` entries of the locked glyphs left
+/// out of `glyphs`.
+fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> Result<(Vec<Targets>, Vec<Value>)> {
     if p.get("glyph").is_some() {
-        return Ok(vec![Targets::parse(p)?]);
+        return Ok((vec![Targets::parse(p)?], Vec::new()));
     }
-    let names = p.opt_glyphs("glyphs", s.font()?)?.ok_or_else(|| p.bad("give `glyphs` (or one `glyph`)"))?;
-    match names.as_slice() {
+    let font = s.font()?;
+    let names = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("give `glyphs` (or one `glyph`)"))?;
+    let mut list = listed_targets(p, v, command, &names)?;
+    let mut locked = Vec::new();
+    list.retain(|t| {
+        let held = font.glyph(&t.glyph).is_some_and(|g| g.info.locked);
+        if held {
+            locked.push(locked_entry(&t.glyph));
+        }
+        !held
+    });
+    Ok((list, locked))
+}
+
+/// The target objects of the glyphs `names`; parts of a glyph (`shapes`, `points`) only with one name.
+fn listed_targets(p: &Params, v: &Value, command: &'static str, names: &[String]) -> Result<Vec<Targets>> {
+    match names {
         [] => Err(p.bad("`glyphs` is empty")),
         [one] => {
             let mut obj = v.as_object().cloned().unwrap_or_default();
@@ -1192,7 +1208,7 @@ fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> R
 
 fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.reverseContours", v)?;
-    let list = glyph_targets(s, &p, v, "path.reverseContours")?;
+    let (list, locked) = glyph_targets(s, &p, v, "path.reverseContours")?;
     let (count, plans) = s.edit("Reverse Contours", |font| {
         let mut count = 0;
         let mut plans = Vec::new();
@@ -1220,6 +1236,7 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
     if p.bool_or("matchLayers", false)? {
         Plan::report(plans, &mut out);
     }
+    report_locked(&mut out, locked);
     if let ([t], Some(o)) = (list.as_slice(), out.as_object_mut()) {
         o.insert("selection".into(), t.to_json());
     }
@@ -1228,10 +1245,9 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.reverseContoursForAllMasters", v)?;
-    let list = glyph_targets(s, &p, v, "path.reverseContoursForAllMasters")?;
-    let (count, skipped) = s.edit("Reverse Contours for All Masters", |font| {
+    let (list, mut skipped) = glyph_targets(s, &p, v, "path.reverseContoursForAllMasters")?;
+    let count = s.edit("Reverse Contours for All Masters", |font| {
         let mut count = 0;
-        let mut skipped = Vec::new();
         for t in &list {
             let shapes: Vec<usize> = named_shapes(t).into_iter().collect();
             let mut g = font.glyph_mut(&t.glyph)?;
@@ -1247,7 +1263,7 @@ fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value>
                 }
             }
         }
-        Ok((count, skipped))
+        Ok(count)
     })?;
     Ok(json!({ "reversed": count, "skipped": skipped }))
 }

@@ -600,10 +600,15 @@ impl Menu<'_> {
         Ok(())
     }
 
-    /// The refusal of a command that edits a locked glyph, when one of the glyphs the items act on is locked.
+    /// The refusal of a command that edits a locked glyph, when every glyph the items act on is locked. With an
+    /// unlocked one among them the command runs and leaves the locked ones out.
     fn glyphs_unlocked(&self) -> std::result::Result<(), String> {
         let Ok(font) = self.session.font() else { return Ok(()) };
-        match self.glyphs().into_iter().find(|n| font.glyph(n).is_some_and(|g| g.info.locked)) {
+        let glyphs = self.glyphs();
+        if !glyphs.iter().all(|n| font.glyph(n).is_some_and(|g| g.info.locked)) {
+            return Ok(());
+        }
+        match glyphs.into_iter().next() {
             Some(name) => Err(crate::EngineError::Locked(name).to_string()),
             None => Ok(()),
         }

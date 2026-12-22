@@ -13,8 +13,9 @@
 //!
 //! `plugin.runFilter` runs a filter module on every target layer before it changes anything:
 //! each output is checked against the model's limits, then one edit applies them all as one
-//! undo step. A failing module, a broken output or a locked glyph changes nothing. Locked and
-//! hidden paths go to the module like the others and may change (`plugin.lockedPathsAndGlyphs`).
+//! undo step. A failing module or a broken output changes nothing. A locked glyph refuses the run
+//! when it is the one `glyph`, and is skipped in a list. Locked and hidden paths go to the module
+//! like the others and may change (`plugin.lockedPathsAndGlyphs`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -29,6 +30,7 @@ use glyphcraft_plugins::layer_json::{FilterOutput, LayerInput, NodeRef};
 use glyphcraft_plugins::{Kind, Limits, ParamSpec, Plugin, sha256};
 use serde_json::{Map, Value, json};
 
+use super::common::locked_entry;
 use super::*;
 use crate::EngineError;
 use crate::extension_index::{Entry, EntryKind, Location, MAX_LANGUAGE_TAG, redact};
@@ -102,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(filter module name)",
             [],
             None,
-            "{id: module id, params?: object (the module's parameters; missing ones take their defaults), glyph?: name | glyphs?: [names], layer?: id | layers?: [ids] (default: every master layer), points?: [[shape, node]] (with glyph and one layer: the Edit View selection, handed to the module), selectionOnly?: bool (with points: only the paths holding a selected node take the module's result; the module must return the layer's shapes in their order)} run an installed, turned-on filter module on each target layer; every result is checked against the model's limits before one edit applies them all as one undo step named after the module. A locked glyph refuses; locked and hidden paths go to the module and may change. A module that fails changes nothing → {id, glyphs: [changed], layers: count, skipped: [{glyph, layer, reason}], log: [lines]}",
+            "{id: module id, params?: object (the module's parameters; missing ones take their defaults), glyph?: name | glyphs?: [names], layer?: id | layers?: [ids] (default: every master layer), points?: [[shape, node]] (with glyph and one layer: the Edit View selection, handed to the module), selectionOnly?: bool (with points: only the paths holding a selected node take the module's result; the module must return the layer's shapes in their order)} run an installed, turned-on filter module on each target layer; every result is checked against the model's limits before one edit applies them all as one undo step named after the module. A locked `glyph` refuses, a locked one in `glyphs` is skipped; locked and hidden paths go to the module and may change. A module that fails changes nothing → {id, glyphs: [changed], layers: count, skipped: [{glyph, layer?, reason}], log: [lines]}",
             has_doc,
             run_filter
         )
@@ -925,7 +927,11 @@ fn compute(font: &Font, plugin: &Arc<Plugin>, params: &Map<String, Value>, scope
     for name in &scope.glyphs {
         let glyph = font.glyph(name).ok_or_else(|| Failure::Params(format!("there is no glyph `{name}`")))?;
         if glyph.info.locked {
-            return Err(Failure::Locked(name.clone()));
+            if scope.single {
+                return Err(Failure::Locked(name.clone()));
+            }
+            out.skipped.push(locked_entry(name));
+            continue;
         }
         let targets: Vec<&Layer> = match &scope.layers {
             Some(ids) => {
