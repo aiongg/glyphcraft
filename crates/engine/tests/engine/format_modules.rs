@@ -143,6 +143,36 @@ fn a_module_is_chosen_by_name_or_by_extension_and_two_claimants_need_a_name() {
 }
 
 #[test]
+fn a_changed_file_is_read_again_as_it_was_opened() {
+    let dir = temp_dir("format-module-reread");
+    // Opens a `.toy` file only when its parameter `on`, the last value of the parameter block, is 1.
+    let manifest = wat::format_manifest(ID, &["toy"])
+        .replace("\"version\"", "\"params\":{\"on\":{\"type\":\"int\",\"min\":0,\"max\":9,\"default\":0}},\"version\"");
+    let run_body = "(if (result i64) (i32.eq (i32.load8_u (i32.sub (i32.add (local.get $pp) (local.get $pl)) (i32.const 3))) (i32.const 49))
+      (then (i64.or (i64.shl (i64.extend_i32_u (i32.sub (local.get $il) (i32.const 1))) (i64.const 32))
+        (i64.extend_i32_u (i32.add (local.get $in) (i32.const 1)))))
+      (else (i64.const -7)))";
+    let mut font = Session::with_document().font().unwrap().clone();
+    let mut write = |path: &std::path::Path, width: f64| {
+        font.glyph_mut("a").unwrap().layers[0].width = width;
+        std::fs::write(path, [b"T".as_slice(), &glyphcraft_format::save(&font).unwrap()].concat()).unwrap();
+    };
+    // By an extension the module does not claim, and by its own with a parameter that is not the default.
+    for name in ["Font.bin", "Font.toy"] {
+        let path = dir.join(name);
+        write(&path, 300.0);
+        let mut s = Session::new();
+        install(&mut s, &wat::module_abi(2, &manifest, run_body, "", 2));
+        assert!(err(&mut s, "file.open", json!({"path": path, "module": ID})).contains("-7"));
+        run(&mut s, "file.open", json!({"path": path, "module": ID, "params": {"on": 1}}));
+        write(&path, 654.0);
+        let out = run(&mut s, "file.reviewExternalChanges", json!({"accept": "all"}));
+        assert_eq!((out["glyphs"].as_array().unwrap().len(), &out["glyphs"][0]["glyph"]), (1, &json!("a")), "{name}: {out}");
+        assert_eq!(s.font().unwrap().glyph("a").unwrap().layers[0].width, 654.0, "{name}");
+    }
+}
+
+#[test]
 fn the_formats_are_listed_in_the_export_menu_the_pickers_and_the_module_list() {
     let mut s = Session::with_document();
     install(&mut s, &wat::toy_format(ID));

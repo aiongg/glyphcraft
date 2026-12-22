@@ -77,9 +77,15 @@ pub const BUILT_IN_ARGS: &[&str] = &["glyphs", "layers"];
 pub const MAX_MACRO_REQUIRES: usize = 256;
 /// Longest string argument, macro name or path, in bytes.
 pub const MAX_MACRO_TEXT: usize = 4096;
-/// Most JSON values the resolved steps of one run may hold, placeholders filled in. A macro that
-/// pastes a long glyph list into many steps is refused instead of filling memory.
+/// Most JSON values the resolved steps of one run may hold, placeholders filled in; a text counts
+/// once more for every [`TEXT_BYTES_PER_VALUE`] bytes. A macro that pastes a long glyph list or a
+/// long text into many steps is refused instead of filling memory.
 pub const MAX_RESOLVED_VALUES: usize = 20_000_000;
+/// Most JSON values, counted the same way, the results of the steps of running macros, scripts and
+/// batches may hold at one time ([`hold_result`]).
+pub const MAX_RESULT_VALUES: usize = 10_000_000;
+/// The bytes of text that count as one JSON value: about the memory a value takes.
+const TEXT_BYTES_PER_VALUE: usize = 32;
 /// Most bytes read from the Macros folder in one listing; files past it are listed with an error.
 pub const MAX_MACRO_FOLDER_BYTES: u64 = 256 << 20;
 /// Most directory entries looked at in one listing of the Macros folder, other files included.
@@ -463,12 +469,22 @@ fn check_arg(name: &str, spec: &Value, value: &Value) -> Result<(), MacroError> 
     }
 }
 
-/// The JSON values in `v` (itself included), counted up to `cap`.
+/// What `v` alone counts as: one value, and more for a long text or long keys.
+fn own_size(v: &Value) -> usize {
+    let text = match v {
+        Value::String(s) => s.len() / TEXT_BYTES_PER_VALUE,
+        Value::Object(map) => map.keys().fold(0usize, |n, k| n.saturating_add(k.len() / TEXT_BYTES_PER_VALUE)),
+        _ => 0,
+    };
+    text.saturating_add(1)
+}
+
+/// The JSON values in `v` (itself included), each counted as [`own_size`], up to `cap`.
 fn count_values(v: &Value, cap: usize) -> usize {
     let mut n = 0usize;
     let mut stack = vec![v];
     while let Some(v) = stack.pop() {
-        n += 1;
+        n = n.saturating_add(own_size(v));
         if n >= cap {
             return cap;
         }
@@ -479,6 +495,17 @@ fn count_values(v: &Value, cap: usize) -> usize {
         }
     }
     n
+}
+
+/// Counts `result`, which a run of steps keeps until it ends, against [`MAX_RESULT_VALUES`]. The
+/// count goes back when the run ends (`cmd::session::holding_results`).
+pub(crate) fn hold_result(ext: &mut ExtensionState, result: &Value) -> Result<(), String> {
+    let held = ext.results_held.saturating_add(count_values(result, MAX_RESULT_VALUES));
+    if held > MAX_RESULT_VALUES {
+        return Err(format!("the results of the steps hold more than {MAX_RESULT_VALUES} values"));
+    }
+    ext.results_held = held;
+    Ok(())
 }
 
 /// What filling placeholders may still produce.
@@ -514,7 +541,7 @@ fn fill(
     if depth > MAX_PLACEHOLDER_DEPTH {
         return Err(MacroError::Limit(format!("levels of nesting in step {step}'s params (at most {MAX_PLACEHOLDER_DEPTH})")));
     }
-    budget.spend(1)?;
+    budget.spend(own_size(value))?;
     match value {
         Value::Object(map) => {
             if let Some(name) = placeholder(map) {
@@ -1012,6 +1039,34 @@ mod tests {
         let step = json!({"command": "spacing.setWidth", "params": {"glyphs": {"$arg": "glyphs"}, "value": 1}});
         let m = Macro::from_value(&json!({"steps": vec![step; 5_000]})).unwrap();
         assert!(matches!(m.resolve(&json!({"glyphs": glyphs})), Err(MacroError::Limit(_))));
+    }
+
+    #[test]
+    fn a_long_text_pasted_into_many_steps_counts_by_its_length() {
+        crate::cmd::install().unwrap();
+        let text = "x".repeat(100 * TEXT_BYTES_PER_VALUE);
+        let step = json!({"command": "font.note.set", "params": {"text": {"$arg": "text"}}});
+        let m = Macro::from_value(&json!({"args": {"text": {}}, "steps": vec![step; 20]})).unwrap();
+        let mut left = 1_000;
+        assert!(matches!(m.resolve_within(&json!({"text": text}), &mut left), Err(MacroError::Limit(_))));
+        assert!(m.resolve_within(&json!({"text": "short"}), &mut left).is_ok());
+
+        // A long key counts like a long text, wherever it stands.
+        let mut keyed = Map::new();
+        keyed.insert(text, json!(1));
+        assert_eq!(count_values(&json!([keyed]), usize::MAX), 103);
+    }
+
+    #[test]
+    fn results_are_held_up_to_their_limit() {
+        let mut ext = ExtensionState::default();
+        let result = json!("x".repeat(MAX_RESULT_VALUES / 4 * TEXT_BYTES_PER_VALUE));
+        for _ in 0..3 {
+            assert!(hold_result(&mut ext, &result).is_ok());
+        }
+        let held = ext.results_held;
+        assert!(hold_result(&mut ext, &result).is_err());
+        assert_eq!(ext.results_held, held);
     }
 
     #[test]

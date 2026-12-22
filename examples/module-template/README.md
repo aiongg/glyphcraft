@@ -1,6 +1,6 @@
 # Module templates
 
-One Rust crate for each kind of GlyphCraft module. Each crate builds on its own; copy the folder
+One Rust crate for each kind of GlyphCraft module except file formats. Each crate builds on its own; copy the folder
 of the kind you need and start from there.
 
 | Folder | Kind | What the example does |

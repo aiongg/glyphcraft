@@ -130,7 +130,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     }
     // Taken before the read: a change made while reading shows on the next check.
     let stamp = crate::io::document_stamp(&path, &doc.saved, doc.file_format());
-    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face())?;
+    let (disk, mut warnings) = read_disk(s, &path, doc.collection_face(), doc.ext::<crate::OpenedThrough>())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
     let (base, cur) = (doc.saved.clone(), doc.font.clone());
@@ -205,24 +205,29 @@ fn target(s: &Session, p: &Params) -> Result<usize> {
     }
 }
 
-/// The file as `file.open` would give it now, and what reading it reported.
+/// The file as `file.open` would give it now, and what reading it reported. `through`: the format module and
+/// parameters its document was opened with.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, Vec<String>)> {
-    read_source(s, path, face).map(|(font, _, warnings)| (font, warnings))
+fn read_disk(s: &Session, path: &std::path::Path, face: Option<u32>, through: Option<&crate::OpenedThrough>) -> Result<(Font, Vec<String>)> {
+    read_source(s, path, face, through).map(|(font, _, warnings)| (font, warnings))
 }
 
 /// The file's font as [`read_disk`] reads it, and whether the file is a native one.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn read_original(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool)> {
-    read_source(s, path, face).map(|(font, native, _)| (font, native))
+    read_source(s, path, face, None).map(|(font, native, _)| (font, native))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool, Vec<String>)> {
+fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>, through: Option<&crate::OpenedThrough>) -> Result<(Font, bool, Vec<String>)> {
     crate::file_access::check_read(path).map_err(EngineError::Io)?;
     // A file a format module opened is read by it again, and like a native one is taken as written.
-    if let Some(id) = super::format_module::claimed(s, path)? {
-        let (font, warnings) = super::format_module::read(s, &id, path)?;
+    let through = match through {
+        Some(through) => Some(through.clone()),
+        None => super::format_module::claimed(s, path)?.map(|module| crate::OpenedThrough { module, params: Default::default() }),
+    };
+    if let Some(crate::OpenedThrough { module, params }) = through {
+        let (font, warnings) = super::format_module::read(s, &module, path, &params)?;
         return Ok((font, true, warnings));
     }
     let mut native = false;

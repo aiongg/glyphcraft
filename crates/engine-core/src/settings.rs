@@ -572,7 +572,7 @@ pub enum Reserved {
     ExportSettings,
     /// The user's keyboard shortcuts, `[{command, shortcut}]` (`settings.setShortcut`).
     Shortcuts,
-    /// The commands each script module may run, `[{module, commands}]` (`script.allowCommands`).
+    /// The commands each script module may run, `[{module, sha256, commands}]` (`script.allowCommands`).
     ScriptCommands,
 }
 

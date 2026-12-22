@@ -89,7 +89,7 @@ GlyphCraft:
   summary of the font (names, code points, categories, masters, metrics, the selection), asks for
   layers over at most 16 rounds, and returns command steps that run as a macro's do
   (`script.run {module}`). It is untrusted, so it runs only commands its manifest lists and the
-  user has allowed (`script.allowCommands`); commands that touch files, settings, extensions or
+  user has allowed that module file (`script.allowCommands`); commands that touch files, settings, extensions or
   other documents, or run other commands, cannot be allowed. An **external program** in any
   language calls the CLI, the control channel or MCP.
 - Existing Python scripts for the reference do not load. We provide a porting table from common API
@@ -163,7 +163,7 @@ GlyphCraft:
 
 - The scripting API is the command registry; its reference is generated from command metadata.
 - The module ABI is small and versioned: data and parameters in, results out. Module templates for
-  filters, reporters and checks, Rust first.
+  filters, reporters, checks and scripts, Rust first.
 - External interoperation is the main path (control channel, MCP), not an extra.
 - No OSA dictionary; the CLI and control channel cover it on all platforms.
 - Sandbox: a module imports nothing (no file, network, clock or interface access), with an
