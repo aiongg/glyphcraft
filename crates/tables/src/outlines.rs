@@ -204,7 +204,9 @@ pub fn repair_report(font: &SfntFont, options: &OutlineOptions) -> Result<Outlin
     })
 }
 
-fn check_options(o: &OutlineOptions) -> Result<()> {
+/// Refuses option values out of range. [`repair_report`] calls it; a caller that does the same
+/// repairs another way (the engine, on a source) calls it too.
+pub fn check_options(o: &OutlineOptions) -> Result<()> {
     let bad = |m: &str| Err(TablesError::BadOptions(m.into()));
     if !(o.min_area.is_finite() && (0.0..=MAX_MIN_AREA).contains(&o.min_area)) {
         return bad("the minimum area must be a number from 0 to 10^12");

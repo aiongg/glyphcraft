@@ -33,7 +33,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Remove Overlaps (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs → {input, output, kind, changed: [names], failed: [{glyph, reason}]}",
+            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs; `minArea` is refused → {input, output, kind, changed: [names], failed: [{glyph, reason}]}",
             always,
             remove_overlaps
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -84,7 +84,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Convert Curve Type",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic, compiled fonts: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (one input whose masters convert together; a source's masters always do), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic. Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units}]}",
+            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic, compiled fonts: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (one input whose masters convert together; a source's masters always do), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic; a locked glyph fails the call unless ignoreErrors, which lists it in `failed`. Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units}]}",
             always,
             convert_curves
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -317,11 +317,40 @@ fn save_source(_: &glyphcraft_model::Font, _: &Path, _: &str, _: &OutputRequest)
     Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 
+/// Adds a document command's `skipped` entries to `failed`, each once: two commands on the same
+/// glyphs skip a locked one twice.
+#[cfg(not(target_arch = "wasm32"))]
+fn add_skipped(failed: &mut Vec<Value>, result: &Value) {
+    let Some(skipped) = result.get("skipped").and_then(Value::as_array) else { return };
+    let mut seen: std::collections::HashSet<String> = failed.iter().map(Value::to_string).collect();
+    for s in skipped {
+        let entry = json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)});
+        if seen.insert(entry.to_string()) {
+            failed.push(entry);
+        }
+    }
+}
+
+/// Refuses a source some of whose glyphs could not be done, unless `ignoreErrors` was given.
+#[cfg(not(target_arch = "wasm32"))]
+fn refuse_failed(p: &Params, failed: &[Value], ignore: bool) -> Result<()> {
+    if failed.is_empty() || ignore {
+        return Ok(());
+    }
+    let first = failed.first().map(Value::to_string).unwrap_or_default();
+    Err(p.bad(format!("{} glyphs could not be done, the first {first}; pass ignoreErrors to write the rest", failed.len())))
+}
+
 /// A source: open it, run the document command on the glyphs in a session of its own, keep the
 /// result for writing.
 #[cfg(not(target_arch = "wasm32"))]
 fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputRequest, face: Option<u32>) -> Result<Done> {
     use crate::io::SaveFormat;
+    // The same ranges as on a compiled font: a source runs the document commands, which take none.
+    outlines::check_options(o)?;
+    if p.get("minArea").is_some() {
+        return Err(EngineError::Unsupported("`minArea` on a source".into()));
+    }
     let (mut font, _) = crate::io::open(input, face)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
@@ -390,22 +419,9 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
         if names_empty {
             continue;
         }
-        let result = session.execute(id, params)?;
-        if let Some(skipped) = result.get("skipped").and_then(Value::as_array) {
-            for s in skipped {
-                failed.push(
-                    json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)}),
-                );
-            }
-        }
+        add_skipped(&mut failed, &session.execute(id, params)?);
     }
-    if !failed.is_empty() && !o.ignore_errors {
-        let first = failed.first().map(Value::to_string).unwrap_or_default();
-        return Err(EngineError::BadParams {
-            command: p.command().into(),
-            message: format!("{} glyphs could not be done, the first {first}; pass ignoreErrors to write the rest", failed.len()),
-        });
-    }
+    refuse_failed(p, &failed, o.ignore_errors)?;
     let mut after = session.font()?.clone();
     std::sync::Arc::make_mut(&mut after.info).settings = settings;
     let changed: Vec<&str> =
@@ -606,17 +622,20 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     let mut session = Session::new();
     session.push_document(font, None);
     let mut segments = 0u64;
+    let mut failed = Vec::new();
     if !glyphs.is_empty() {
         for (id, params) in &steps {
             let result = session.execute(id, params)?;
             segments = segments.saturating_add(result.get("segments").and_then(Value::as_u64).unwrap_or(0));
+            add_skipped(&mut failed, &result);
         }
     }
+    refuse_failed(p, &failed, r.ignore_errors)?;
     let mut after = session.font()?.clone();
     std::sync::Arc::make_mut(&mut after.info).settings = settings;
     let changed: Vec<&str> =
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
-    let summary = json!({"kind": "source", "changed": changed, "failed": [], "segments": segments, "maxError": max_error});
+    let summary = json!({"kind": "source", "changed": changed, "failed": failed, "segments": segments, "maxError": max_error});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
 }
 

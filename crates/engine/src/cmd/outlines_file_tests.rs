@@ -170,3 +170,35 @@ fn the_source_beside_a_font_is_chosen_by_name_in_any_order() {
     }
     assert_eq!(super::source_beside(&dir.join("font.ttf")).unwrap(), dir.join("a.ufo"));
 }
+
+/// A source takes the same option ranges as a compiled font, and lists a locked glyph as failed.
+#[test]
+fn outlines_on_a_source_check_their_options_and_report_locked_glyphs() {
+    let dir = scratch("source-options");
+    let mut s = drawn();
+    s.execute("glyph.toggleLocked", &json!({"glyph": "B", "locked": true})).unwrap();
+    let source = dir.join("in.glyphcraft");
+    crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
+    let mut session = Session::new();
+    let out = dir.join("out.glyphcraft");
+    for (command, extra) in [
+        ("outlines.roundCoordinates", ("grid", json!(0))),
+        ("outlines.roundCoordinates", ("grid", json!(-5))),
+        ("outlines.addExtremes", ("minSegment", json!(7))),
+        ("outlines.removeOverlaps", ("minArea", json!(10))),
+    ] {
+        let mut params = json!({"input": source, "output": out, "glyphs": ["A"]});
+        params[extra.0] = extra.1;
+        assert!(session.execute(command, &params).is_err(), "{command} {params}");
+        assert!(!out.exists(), "nothing is written");
+    }
+    let params = json!({"input": source, "output": out, "to": "quadratic"});
+    assert!(session.execute("outlines.convertCurves", &params).is_err(), "B is locked");
+    assert!(!out.exists());
+    let params = json!({"input": source, "output": out, "to": "quadratic", "ignoreErrors": true});
+    let r = session.execute("outlines.convertCurves", &params).unwrap();
+    let failed = r["results"][0]["failed"].as_array().unwrap();
+    assert_eq!(failed.len(), 1, "{failed:?}");
+    assert_eq!(failed[0]["glyph"], json!("B"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
