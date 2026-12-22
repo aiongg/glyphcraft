@@ -206,7 +206,7 @@ failed. Use `space: "screen"` with the Hand tool: it scrolls by the pointer's mo
 
 `ui.key` resolves a key as the keyboard does: first the Edit View keys of the tools (tool letters
 `V` Select, `Shift+V` Lasso Select, `P` Draw, `B` Pencil, `F` Primitives, `H` Hand, `Z` Zoom,
-`E` Knife, `R` Rotate, `S` Scale, `L` Measurement, `A` Annotation; a letter shared by several
+`E` Erase, `Shift+E` Knife, `R` Rotate, `S` Scale, `L` Measurement, `A` Annotation; a letter shared by several
 tools keeps the one in use, else picks the one used last, and `Shift` with it steps to the next; `Space` held for the Hand tool; arrows with the font's increments;
 `Return`, `Delete`, `Tab`, `Escape`), then the menu shortcuts. `key` is a character or a name:
 `ArrowLeft`, `Return`, `Delete`, `Backspace`, `Tab`, `Escape`, `Space`. `action` is `tap`

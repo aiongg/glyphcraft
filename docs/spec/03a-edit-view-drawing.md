@@ -465,13 +465,14 @@ carries a message. The anchor and component cases are M6.
   neighbouring handles to approximate the old segment. Also removes anchors and free pen points.
 - `edit.deleteInAllMasters` (`Alt+Delete`): the same in every master ("In all masters" below).
 - `path.deleteAndBreak` (`Shift+Delete`): removes the node **and** both adjoining segments,
-  opening the path. With whole segments selected, only those segments go.
+  opening the path. With whole segments selected, only those segments go; a selected handle
+  selects its segment.
 - `path.deleteAndBreakInAllMasters` (`Alt+Shift+Delete`).
 
 Construction details (our design): `edit.delete` removes a path left with fewer than two on-curve
 nodes. `path.deleteAndBreak` removes only the segment between two neighbouring selected nodes (or
-a segment named in `segments`); a selected node with no selected neighbour goes with both its
-segments. What is left becomes open paths, in the place of the original.
+a segment named in `segments`, or one with a selected handle); a selected node at neither end of
+such a segment goes with both its segments. What is left becomes open paths, in the place of the original.
 
 ### In all masters
 
@@ -507,13 +508,20 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
   rewired with one another. Headless: `path.cutWithLine` (inferred).
-- **Erase** (`erase`) shares the button; undocumented in this chapter.
+- **Erase** (`erase`, `E` / `Shift+E`) shares the button. A click on a node deletes it as `Delete`
+  does (`edit.delete`): the path stays closed. `Alt`+click on a segment removes that segment only
+  (`path.deleteAndBreak` with `segments`). The source is the PDF edition of the handbook (August
+  2026), § 3.2.10; the web chapter leaves the tool out. Each click is one undo step, made on
+  release. Locked glyphs, paths and points, and paths outside the path focus, are left alone.
+  Our choices: a click on a handle makes its segment a line, `Alt`+click on a handle removes its
+  segment, and any other click, or a drag, does nothing.
 
 ## 13. Open corners and reconnecting
 
 - `path.openCorner` (context menu): a selected **corner** node becomes two nodes with a small
   crossing overlap, making the two segments independently editable and easing interpolation.
-  No effect on smooth nodes. With a segment selected, both of its end nodes are opened.
+  No effect on smooth nodes. With a segment selected, or one of its handles, both of its end nodes
+  are opened.
 - `path.reconnectNodes` (context menu): on the two nodes of an open corner, restores the single
   corner. On any even number of selected nodes, pairs each with its nearest selected neighbour
   and rewires through the pairs.
@@ -892,9 +900,10 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
    lower-left corner; the ellipse has four nodes at its extremes; the values are remembered for the
    session. A tutorial video showing it would confirm or correct this.
 6. **Erase tool**: purpose and gestures. Also confirm the toolbar grouping of Rotate and Scale.
-   **Answered for M3 (our decision, 2026-10-09):** Erase is deferred to the interaction-fidelity
-   pass until a source shows what it does. Rotate and Scale are separate tools with `R` and `S`, as
-   their rows say.
+   **Answered:** the PDF edition of the handbook (August 2026), § 3.2.10, describes Erase: a click
+   deletes a node, an Option-click a segment (§ 12). Open: what a click on a handle or a drag does.
+   Rotate and Scale are separate tools with `R` and `S`, as their rows say (our decision,
+   2026-10-09).
 7. **Marquee and segments**: does a marquee select handles whose nodes are outside it; what
    exactly does clicking a segment select (both nodes, the handles)?
    **Answered for M3 (our decision, 2026-10-09):** a marquee selects the handles inside it whatever
