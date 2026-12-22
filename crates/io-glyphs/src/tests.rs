@@ -2,6 +2,7 @@ use super::*;
 use glyphcraft_model::{Orientation, Transform};
 
 mod as_read;
+mod other_version;
 
 const V3: &str = "{
 .appVersion = \"3343\";
