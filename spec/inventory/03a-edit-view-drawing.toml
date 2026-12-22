@@ -2002,12 +2002,15 @@ kind = "engine"
 params = "{glyph: name, layer?: id, from: [x, y], to: [x, y], shapes?: [index], side?} → {selection}"
 area = "path-ops"
 milestone = "M3"
-summary = "Headless equivalent of the Knife tool: the segment from `from` to `to` cuts every path it crosses. Along the line, crossings with closed paths are paired in order within each stretch that enters and leaves the filled area (nonzero winding), and each pair is joined by straight segments along the line, so the pieces close along the cut and pieces of overlapping paths join one another. A stretch where the line starts or ends inside a shape is not cut; points where the line only touches a path are not crossings. Open paths are split where the line crosses them. Our own command."
+summary = "Headless equivalent of the Knife tool: the segment from `from` to `to` cuts every path it crosses. Along the line, within each stretch that enters and leaves the filled area (nonzero winding), every crossing that leaves a closed path is paired with the last crossing that entered one and is still unpaired, and each pair is joined by straight segments along the line, so the pieces close along the cut, each on one side of it, and pieces of overlapping paths join one another. A stretch where the line starts or ends inside a shape is not cut; points where the line only touches a path are not crossings. Open paths are split where the line crosses them. Our own command."
 ref = "Edit View › Cutting Paths"
 status = "inferred"
 own = true
 guesses = [
-  "Crossings are paired within each stretch where the line enters and leaves the filled area, so a cut through overlapping paths joins their pieces; no source shows the Knife on overlapping paths.",
+  "A cut through overlapping paths pairs each exit with the last open entry, so the joined pieces lie on either side of the cut; no source shows the Knife on overlapping paths.",
+]
+observe = [
+  "Draw two rectangles that overlap at a corner, drag the Knife through both across the overlap, and move the pieces apart: do they lie on either side of the cut, and which pieces are one path?",
 ]
 
 # ───────────────────────────── Re-segmenting (open corners) ─────────────────────────────

@@ -552,7 +552,7 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
   that path's direction.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
-  rewired with one another. Headless: `path.cutWithLine` (inferred).
+  rewired with one another, each on one side of the cut. Headless: `path.cutWithLine` (inferred).
 - **Erase** (`erase`, `E` / `Shift+E`) shares the button. A click on a node deletes it as `Delete`
   does (`edit.delete`): the path stays closed. `Alt`+click on a segment removes that segment only
   (`path.deleteAndBreak` with `segments`). The source is the PDF edition of the handbook (August
