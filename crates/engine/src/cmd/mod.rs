@@ -260,6 +260,7 @@ pub mod external_changes;
 mod file_helpers;
 mod find_outline;
 mod geometry_helpers;
+mod glyph_artwork;
 mod glyph_outlines;
 mod kerning_audit;
 pub mod layer_display;
@@ -692,6 +693,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     attach_cap::specs,
     component_describe::specs,
     layer_display::specs,
+    glyph_artwork::specs,
     glyph_outlines::specs,
     display_aids::specs,
     display_strings::specs,

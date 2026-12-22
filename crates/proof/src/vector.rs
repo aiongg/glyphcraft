@@ -42,6 +42,15 @@ pub struct VectorGlyph {
     pub segments: Vec<Segment>,
 }
 
+/// An SVG drawing the page places: elements in font units with y up, written as they are, so the caller answers for
+/// their being well-formed and for their ids being unique. SVG only.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct VectorArt {
+    /// The glyph the drawing shows, which marks each placement; `None` for a drawing that is not a glyph.
+    pub name: Option<String>,
+    pub svg: String,
+}
+
 /// The colour of a line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VectorInk {
@@ -59,6 +68,12 @@ pub enum Mark {
     /// Outline `glyph` of [`VectorPage::glyphs`] with its origin at (`x`, `y`).
     Glyph {
         glyph: usize,
+        x: f64,
+        y: f64,
+    },
+    /// Drawing `art` of [`VectorPage::art`] with its origin at (`x`, `y`).
+    Art {
+        art: usize,
         x: f64,
         y: f64,
     },
@@ -85,6 +100,7 @@ pub struct VectorPage {
     /// Glyphs drawn with a light fill and a thin dark contour; otherwise filled black.
     pub outlined: bool,
     pub glyphs: Vec<VectorGlyph>,
+    pub art: Vec<VectorArt>,
     /// Drawn in order, later marks over earlier ones.
     pub marks: Vec<Mark>,
 }
@@ -103,6 +119,7 @@ pub fn write_vector(page: &VectorPage, format: VectorFormat) -> Result<Vec<u8>, 
     let doc = document(page)?;
     match format {
         VectorFormat::Svg => crate::svg::write(&doc).into_iter().next().ok_or_else(|| ProofError::BadOptions("the picture has no page".into())),
+        VectorFormat::Pdf if page.marks.iter().any(|m| matches!(m, Mark::Art { .. })) => Err(bad("SVG drawings go into an SVG picture only")),
         VectorFormat::Pdf => crate::pdf::write(&doc, None, None),
     }
 }
@@ -145,6 +162,12 @@ fn document(page: &VectorPage) -> Result<Document, ProofError> {
                 }
                 Item::Glyph { glyph, x: finite(x), y: finite(y), scale: page.scale, style, primary: true }
             }
+            Mark::Art { art, x, y } => {
+                if art >= page.art.len() {
+                    return Err(bad(format!("a placed drawing names drawing {art}, which the picture does not define")));
+                }
+                Item::Art { art, x: finite(x), y: finite(y), scale: page.scale }
+            }
             Mark::Line { from, to, ink } => {
                 let ink = match ink {
                     VectorInk::Guide => Ink::Rgb(GUIDE),
@@ -159,7 +182,7 @@ fn document(page: &VectorPage) -> Result<Document, ProofError> {
             }
         });
     }
-    Ok(Document { title: page.title.clone(), pages: vec![Page { width, height, items }], glyphs, embedded: None })
+    Ok(Document { title: page.title.clone(), pages: vec![Page { width, height, items }], glyphs, embedded: None, art: page.art.clone() })
 }
 
 /// The colour of guide lines.
@@ -233,6 +256,7 @@ mod tests {
             scale: 0.1,
             outlined,
             glyphs: vec![square()],
+            art: Vec::new(),
             marks: vec![
                 Mark::Glyph { glyph: 0, x: 10.0, y: 80.0 },
                 Mark::Line { from: [0.0, 80.0], to: [200.0, 80.0], ink: VectorInk::Guide },
@@ -254,6 +278,20 @@ mod tests {
         assert_eq!(doc.get_pages().len(), 1);
         let text = String::from_utf8_lossy(&pdf);
         assert!(text.contains("/Glyph"), "the placed glyph is marked");
+    }
+
+    #[test]
+    fn a_drawing_is_defined_once_and_placed_by_reference_in_svg_only() {
+        let mut p = page(true);
+        p.art = vec![VectorArt { name: Some("B<".into()), svg: "<path d=\"M0 0Z\" fill=\"#ff0000\"/>".into() }];
+        p.marks = vec![Mark::Art { art: 0, x: 10.0, y: 80.0 }, Mark::Art { art: 0, x: 60.0, y: 80.0 }];
+        let svg = String::from_utf8(write_vector(&p, VectorFormat::Svg).unwrap()).unwrap();
+        assert_eq!(svg.matches("fill=\"#ff0000\"").count(), 1, "{svg}");
+        assert_eq!(svg.matches("data-glyph=\"B&lt;\"").count(), 2, "{svg}");
+        assert!(svg.contains("transform=\"matrix(0.1 0 0 -0.1 60 80)\""), "{svg}");
+        assert!(write_vector(&p, VectorFormat::Pdf).is_err());
+        p.marks.push(Mark::Art { art: 1, x: 0.0, y: 0.0 });
+        assert!(write_vector(&p, VectorFormat::Svg).is_err());
     }
 
     #[test]

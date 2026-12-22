@@ -1295,6 +1295,12 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
             parts.mark(mark, frame, scale)?;
         }
     }
+    Ok(pdf_document(parts, frame.width() * s, frame.height() * s))
+}
+
+/// The file of the one page `parts` draws, `width` by `height` points.
+fn pdf_document(parts: PdfParts, width: f64, height: f64) -> Vec<u8> {
+    use std::fmt::Write as _;
     let mut resources = String::new();
     if !parts.images.is_empty() {
         resources.push_str("/XObject <<");
@@ -1314,12 +1320,8 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
     let mut objects: Vec<Vec<u8>> = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
-        format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << {resources}>> /Contents 4 0 R >>",
-            num(frame.width() * s),
-            num(frame.height() * s)
-        )
-        .into_bytes(),
+        format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} {}] /Resources << {resources}>> /Contents 4 0 R >>", num(width), num(height))
+            .into_bytes(),
         pdf_stream("", content.as_bytes()),
     ];
     objects.extend(parts.objects);
@@ -1338,7 +1340,59 @@ fn pdf(frame: Rect, marks: &[Mark], scale: f64) -> std::result::Result<Vec<u8>, 
     }
     let _ = writeln!(tail, "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF", objects.len() + 1);
     out.extend_from_slice(tail.as_bytes());
-    Ok(out)
+    out
+}
+
+/// What [`placed_pdf`] draws at one glyph origin, in font units.
+pub(super) enum PlacedArt<'a> {
+    /// Filled black.
+    Outline(&'a BezPath),
+    /// Colour artwork, bottom first.
+    Items(&'a [Item]),
+    /// An image whose pixels (y up from its bottom left) `place` maps to font units.
+    Bitmap { image: &'a glyphcraft_imagery::Rgba8, place: Affine },
+}
+
+/// Image pixels per point of the images in a [`placed_pdf`] page.
+const PLACED_PIXELS_PER_POINT: f64 = 4.0;
+
+/// A one-page PDF of `size` points with each glyph of `placed` (name, origin from the bottom left in points, drawing)
+/// at `scale` points per font unit, marked with its name.
+pub(super) fn placed_pdf(size: [f64; 2], scale: f64, placed: &[(&str, [f64; 2], PlacedArt)]) -> std::result::Result<Vec<u8>, String> {
+    use std::fmt::Write as _;
+    let mut parts = PdfParts::default();
+    for (name, [x, y], art) in placed {
+        let name: String = name.chars().filter(|c| c.is_ascii_graphic() && !matches!(c, '(' | ')' | '\\')).collect();
+        let _ = writeln!(parts.content, "/Glyph << /Name ({name}) >> BDC\nq {s} 0 0 {s} {} {} cm", num(*x), num(*y), s = scale);
+        match art {
+            PlacedArt::Outline(outline) => parts.mark(&Mark::Outline(outline), Rect::ZERO, 1.0)?,
+            PlacedArt::Items(items) => {
+                if let Some(frame) = artwork::bounds(items) {
+                    let longest = frame.width().max(frame.height()).max(1.0);
+                    let per_unit = (scale * PLACED_PIXELS_PER_POINT).min(f64::from(glyphcraft_render::MAX_SIDE - 1) / longest);
+                    for item in *items {
+                        parts.mark(&Mark::Item(item), frame, per_unit)?;
+                    }
+                }
+            }
+            PlacedArt::Bitmap { image, place } => {
+                let pixels = image.pixels.as_chunks::<4>().0.iter().flat_map(|[r, g, b, a]| {
+                    let over = |c: &u8| ((u32::from(*c) * u32::from(*a) + 127) / 255) as u8;
+                    [over(r), over(g), over(b), *a]
+                });
+                let premultiplied =
+                    glyphcraft_render::Image::from_rgba_premultiplied(image.width, image.height, pixels.collect()).map_err(|e| e.to_string())?;
+                let c = place.as_coeffs();
+                if c.iter().all(|v| v.is_finite()) {
+                    let _ = writeln!(parts.content, "q {} {} {} {} {} {} cm", c[0], c[1], c[2], c[3], c[4], c[5]);
+                    parts.image(&premultiplied, Rect::new(0.0, 0.0, f64::from(image.width), f64::from(image.height)))?;
+                    parts.content.push_str("Q\n");
+                }
+            }
+        }
+        parts.content.push_str("Q\nEMC\n");
+    }
+    Ok(pdf_document(parts, size[0], size[1]))
 }
 
 // ---------- staging pictures on disk ----------
