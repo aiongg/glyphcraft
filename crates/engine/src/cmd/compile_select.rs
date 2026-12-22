@@ -15,7 +15,9 @@ use glyphcraft_glyphquery::Pattern;
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
 
-use super::compile::{ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder, web_extras};
+use super::compile::{
+    ByContainer, Container, Dest, Job, Pick, Report, Request, Sink, format_name, outlines_name, skip_variable, variable_folder, web_extras,
+};
 use crate::params::Params;
 use crate::{EngineError, Result};
 

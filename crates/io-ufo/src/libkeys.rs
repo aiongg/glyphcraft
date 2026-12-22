@@ -38,7 +38,7 @@ use glyphcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN};
 use glyphcraft_model::{Family, Font, Master, Param, Params, UserData};
 use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
-use crate::fontinfo;
+use crate::{fontinfo, glyphkeys};
 
 const FONT_PARAM: &str = "com.schriftgestaltung.customParameter.GSFont.";
 const MASTER_PARAM: &str = "com.schriftgestaltung.customParameter.GSFontMaster.";
@@ -518,12 +518,20 @@ pub(crate) fn read(font: &mut Font, designspace: bool, default_id: &str) {
             for m in masters.iter_mut() {
                 let Some(w) = written.get(&m.id) else { continue };
                 m.user_data.0.entries.retain(|(k, v)| !w.get(k.as_str()).is_some_and(|w| writes_back(k.as_str(), w, v)));
+                if let Some(record) = glyphkeys::read_as(&m.user_data.0, typable, w) {
+                    m.extra.insert(Family::Ufo, glyphkeys::READ_AS, record);
+                }
             }
             *font = f;
             return;
         }
         excluded.extend(bad);
     }
+}
+
+/// A key [`apply`] might type.
+fn typable(key: &str) -> bool {
+    key.starts_with(PLAIN) || key == crate::ttkeys::INSTRUCTIONS || OWN_KEYS.iter().any(|(_, k, _)| *k == key)
 }
 
 /// Whether the writer's value `written` for key `key` gives back the value `read` from the file.
@@ -692,6 +700,12 @@ pub(crate) fn single_master_id(lib: &Dict) -> Option<String> {
     ok.then(|| id.to_string())
 }
 
+/// The id of the master the designspace writer takes as the default.
+pub(crate) fn default_id(font: &Font) -> String {
+    let kept = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str).filter(|id| font.masters.iter().any(|m| m.id == *id));
+    kept.map(str::to_string).or_else(|| axes::origin(font).map(|m| m.id.clone())).unwrap_or_default()
+}
+
 /// What the libs of a document's UFOs cannot hold of the font's and the masters' data, one line
 /// each (the settings and name parts no key holds, and the values the keys cannot take).
 pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
@@ -717,10 +731,9 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
     if !gone.is_empty() {
         out.push(format!("the font's settings: {}", gone.join(", ")));
     }
-    // The master the designspace writer takes as the default.
-    let kept_default =
-        font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str).filter(|id| font.masters.iter().any(|m| m.id == *id));
-    let default_id = kept_default.map(str::to_string).or_else(|| axes::origin(font).map(|m| m.id.clone())).unwrap_or_default();
+    let default_id = default_id(font);
+    let lib_of = |m: &Master| m.extra.get(Family::Ufo, "lib.plist").and_then(Value::as_dict).cloned().unwrap_or_default();
+    let mut conflicts = glyphkeys::Conflicts::default();
     for m in font.masters.iter() {
         let index = master_index(font, m);
         let name = if m.name.is_empty() { &m.id } else { &m.name };
@@ -751,6 +764,14 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
                 out.push(line);
             }
         }
+        // What the lib of this master's UFO as read holds beside the model's data.
+        if m.user_data.0.entries.iter().any(|(k, _)| typable(k.as_str())) {
+            let default_kept = font.masters.iter().find(|m| m.id == default_id).map(lib_of).unwrap_or_default();
+            let kept = lib_of(m);
+            let ctx = Ctx { new: false, kept: &kept, default_kept: &default_kept, ..ctx };
+            let record = m.extra.get(Family::Ufo, glyphkeys::READ_AS).and_then(Value::as_dict);
+            conflicts.count(&entries(&ctx).map, Some(&kept), &m.user_data, record);
+        }
         // The default master's own value of a parameter with a key of its own comes back as the
         // font's.
         if m.id == default_id {
@@ -759,6 +780,7 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
             }
         }
     }
+    out.extend(conflicts.lines("the font and its masters"));
     out
 }
 

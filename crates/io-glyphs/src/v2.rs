@@ -34,7 +34,8 @@
 //!   (glyphsLib writes both); either key is kept as written.
 //!
 //! Numbers inside those strings are written canonically. A string whose numbers were written
-//! another way (`1.0`) is kept beside the values and written again while it still reads as them.
+//! another way (`1.0`) is kept beside the values and written again while it still reads as them
+//! (an alignment zone's is written canonically). A flag may be the string `"1"` or `"0"`.
 //!
 //! Keys are sorted byte-wise except in glyphs, layers, masters and instances, which have a fixed
 //! order. Those orders ([`GLYPH_ORDER`], [`LAYER_ORDER`], [`MASTER_ORDER`], [`INSTANCE_ORDER`]),
@@ -45,7 +46,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::{
-    AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_NAME_LEN, Master,
+    AlignmentZone, Anchor, Axis, Component, Extra, Family, Font, FontInfo, Glyph, GlyphTable, Guide, Instance, Layer, MAX_COORDINATE, Master,
     MetricDef, MetricValue, NameParts, Node, NodeInfo, NodeKind, Param, Params, Path, PathInfo, Properties, RawShape, Settings, Shape, Source,
     SourceFormat, StemDef, Transform, guide_follow, metric,
 };
@@ -54,6 +55,7 @@ use glyphcraft_plist::openstep::canonical_number;
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::design::{self, same_text, take_text};
+use crate::usable_name;
 use crate::{
     GlyphsError, Result, as_f64, as_items, as_u16, bad, finish, int, into_extra, list, num, opt_string, push_features, push_kern_groups,
     push_ui_and_note, string, take, take_features, take_kern_groups, take_kern_table, take_note, take_strings, write_kern_table,
@@ -239,8 +241,8 @@ pub(crate) const NAMES: [(&str, &str, bool); 5] = [
 fn take_font_info(root: &mut Dict) -> FontInfo {
     let mut properties = Properties::default();
     for (key, property, localized) in NAMES {
-        if let Some(v) = crate::take_plain_string(root, key) {
-            properties.set(property, &v, localized);
+        if root.get(key).is_some_and(|v| crate::info::set_v2_name(&mut properties, property, v, localized)) {
+            take(root, key);
         }
     }
     let mut settings = Settings::default();
@@ -332,13 +334,43 @@ pub(crate) fn property_losses(font: &Font) -> Vec<String> {
     out
 }
 
+/// What version 2 has no key for among the masters' design data, one line each: every metric but the
+/// plain ones of [`KINDS`], the stems' names and filters, the numbers, and settings only later
+/// versions have.
+pub(crate) fn design_losses(font: &Font) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut taken = [false; KINDS.len()];
+    for m in font.metrics.iter() {
+        let slot = KINDS.iter().position(|k| m.kind == *k && m.name.is_none() && m.filter.is_none()).and_then(|i| taken.get_mut(i));
+        match slot {
+            Some(slot) if !*slot => *slot = true,
+            _ => {
+                let name = m.name.as_deref().filter(|n| !n.is_empty()).unwrap_or(&m.kind);
+                let filter = m.filter.as_deref().map(|f| format!(" (for `{f}`)")).unwrap_or_default();
+                out.push(format!("metric `{name}`{filter} (no key in format version 2)"));
+            }
+        }
+    }
+    let named = font.stems.iter().filter(|s| !s.name.is_empty() || s.filter.is_some()).count();
+    if named > 0 {
+        out.push(format!("the stems' names and filters ({named} stems)"));
+    }
+    if !font.numbers.is_empty() {
+        out.push(format!("the font's numbers ({})", font.numbers.len()));
+    }
+    for key in font.info.settings.extra.of(Family::Glyphs).map(|e| e.key.as_str()).filter(|k| !k.starts_with(crate::LAYOUT_KEY)) {
+        out.push(format!("setting `{key}` (no key in format version 2)"));
+    }
+    out
+}
+
 /// [`take_font_info`] in reverse. A property version 2 has no key for is not written
 /// ([`property_losses`]).
 fn push_font_info(e: &mut Vec<(Str, Value)>, font: &Font) -> Result<()> {
     crate::push_font_info_common(e, font, &v2_params(font)?);
     for (key, property, _) in NAMES {
-        if let Some(v) = font.info.properties.value(property) {
-            e.push((key.into(), string(v)));
+        if let Some(v) = font.info.properties.get(property).and_then(crate::info::default_text) {
+            e.push((key.into(), v));
         }
     }
     e.extend(crate::info::settings_entries(&font.info.settings)?);
@@ -348,7 +380,7 @@ fn push_font_info(e: &mut Vec<(Str, Value)>, font: &Font) -> Result<()> {
 pub(crate) fn read_font(mut root: Dict) -> Result<Font> {
     let app_version = crate::take_app_version(&mut root);
     let mut font_info = take_font_info(&mut root);
-    let family_name = opt_string(&mut root, "familyName", "the file")?.unwrap_or_default();
+    let family_name = crate::take_family_name(&mut root)?;
     let units_per_em = as_u16(&take(&mut root, "unitsPerEm").ok_or_else(|| bad("the file", "no unitsPerEm"))?, "unitsPerEm")?;
     let version_major = take(&mut root, "versionMajor").map(|v| as_u16(&v, "versionMajor")).transpose()?.unwrap_or(0);
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
@@ -455,14 +487,13 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
                 let i = values.iter().enumerate().position(|(i, v)| i != ITALIC && stated(i) && v.pos == pos && v.over == 0.0)?;
                 Some((i, size))
             });
-            let canonical = z.as_str().is_some_and(|s| s == braced(parsed.as_deref().unwrap_or_default()));
             match (slot, parsed.as_deref()) {
-                (Some((i, size)), _) if canonical && size != 0.0 => {
+                (Some((i, size)), _) if size != 0.0 && size.abs() <= MAX_COORDINATE => {
                     if let Some(v) = values.get_mut(i) {
                         v.over = size;
                     }
                 }
-                (_, Some([pos, size])) if canonical => zones.push(AlignmentZone { pos: *pos, size: *size }),
+                (_, Some([pos, size])) => zones.push(AlignmentZone { pos: *pos, size: *size }),
                 _ => leftover.push(z),
             }
         }
@@ -480,6 +511,7 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
     }
     let guides =
         design::with_own_reference(&mut d, "guideLines", GUIDE_ALIGNMENT, |d| design::take_checked(d, "guideLines", read_guide, write_guide));
+    let properties = crate::info::take_properties(&mut d);
     let params = crate::info::take_params(&mut d);
     let user_data = crate::info::take_user_data(&mut d);
     let italic = values.get(5).is_some_and(|v| v.pos != 0.0);
@@ -509,6 +541,7 @@ fn read_master(v: Value, at: &str, axes: usize, stems: bool) -> Result<(Master, 
         stem_values,
         zones,
         guides,
+        properties,
         params,
         user_data,
         extra: into_extra(d),
@@ -640,35 +673,40 @@ fn raw(value: Value) -> Shape {
     Shape::Raw(RawShape { family: Family::Glyphs, value })
 }
 
-/// A node string `"x y TYPE[ SMOOTH][ {attributes}]"`. Only a string written the canonical way
-/// becomes a node; anything else keeps the path as written.
+/// The key under which a node keeps its string as read, when the writer would write another one.
+const NODE_LAYOUT: &str = "com.glyphcraft.glyphsLayout.node";
+
+/// A node string `"x y TYPE[ SMOOTH][ {attributes}]"`. One the writer would write otherwise
+/// (`131.0`, more spaces) stays beside the node ([`NODE_LAYOUT`]). `None` when it does not read;
+/// the caller then keeps the path as written.
 fn read_node(v: &Value) -> Option<Node> {
     let s = v.as_str()?;
-    let mut parts = s.splitn(4, ' ');
-    let x = parts.next()?.parse::<f64>().ok().filter(|f| f.is_finite())?;
-    let y = parts.next()?.parse::<f64>().ok().filter(|f| f.is_finite())?;
-    let kind = match parts.next()? {
+    let mut rest = s.trim();
+    let mut word = || {
+        let (word, after) = rest.split_at(rest.find(char::is_whitespace).unwrap_or(rest.len()));
+        rest = after.trim_start();
+        word
+    };
+    let x = word().parse::<f64>().ok().filter(|f| f.is_finite())?;
+    let y = word().parse::<f64>().ok().filter(|f| f.is_finite())?;
+    let kind = match word() {
         "LINE" => NodeKind::Line,
         "CURVE" => NodeKind::Curve,
         "QCURVE" => NodeKind::QCurve,
         "OFFCURVE" => NodeKind::OffCurve,
         _ => return None,
     };
-    let (smooth, attr) = match parts.next() {
-        None => (false, None),
-        Some(r) => match r.strip_prefix("SMOOTH") {
-            Some("") => (true, None),
-            Some(t) => (true, Some(t.strip_prefix(' ')?)),
-            None => (false, Some(r)),
-        },
+    let (smooth, attr) = match rest.strip_prefix("SMOOTH") {
+        Some(after) => (true, after.trim_start()),
+        None => (false, rest),
     };
     let mut node = Node::new(x, y, kind);
     node.smooth = smooth;
-    if let Some(text) = attr {
-        if !text.starts_with('{') {
+    if !attr.is_empty() {
+        if !attr.starts_with('{') {
             return None;
         }
-        let value = glyphcraft_plist::openstep::parse_value(text).ok()?;
+        let value = glyphcraft_plist::openstep::parse_value(attr).ok()?;
         let info = crate::shape::node_attr_fields(&value, 2).unwrap_or_else(|| {
             let mut i = NodeInfo::default();
             i.extra.push(Family::Glyphs, "attr", value);
@@ -676,10 +714,27 @@ fn read_node(v: &Value) -> Option<Node> {
         });
         node.info = glyphcraft_model::Rare::new(info);
     }
-    // The text as written, too: a string spelled with other escapes stays as written.
+    // The text as written, too: a string spelled with other escapes is kept.
     let spelled_otherwise = matches!(v, Value::String(t) if t.spelling().is_some());
     let same = node_string(&node) == s && (!spelled_otherwise || crate::layer::same_text(&Value::String(Str::new(node_string(&node))), v, 2));
-    same.then_some(node)
+    if !same {
+        node.info.extra.push(Family::Native, NODE_LAYOUT, v.clone());
+    }
+    Some(node)
+}
+
+/// A node's string: the one the file had, while it still reads as the node, or the writer's.
+fn node_value(n: &Node) -> Value {
+    if let Some(source) = n.info.extra.get(Family::Native, NODE_LAYOUT) {
+        let same = read_node(source).is_some_and(|read| read == *n);
+        let kept = std::collections::HashMap::from([("node", source)]);
+        let used: &[&str] = if same { &["node"] } else { &[] };
+        crate::kept::record(&kept, used);
+        if same {
+            return source.clone();
+        }
+    }
+    Value::String(Str::new(node_string(n)))
 }
 
 /// A dictionary on one line, entries separated by line breaks, as a node string holds it.
@@ -930,7 +985,7 @@ fn write_path(p: &Path, at: &str) -> Result<Value> {
     if p.nodes.iter().any(|n| !(n.x.is_finite() && n.y.is_finite())) {
         return Err(bad(at, "a node coordinate is not a finite number"));
     }
-    let mut nodes: Vec<Value> = p.nodes.iter().map(|n| Value::String(Str::new(node_string(n)))).collect();
+    let mut nodes: Vec<Value> = p.nodes.iter().map(node_value).collect();
     if p.closed && !nodes.is_empty() {
         nodes.rotate_left(1);
     }
@@ -1015,7 +1070,7 @@ fn axes_from_param(v: &Value) -> Option<Vec<Axis>> {
                 None => format!("XXX{i}"),
             };
             let hidden = match take(&mut d, "Hidden") {
-                Some(h) => matches!(h.as_num(), Some(Num::Int(1))) || h.as_bool() == Some(true),
+                Some(h) => crate::is_one(&h) || h.as_bool() == Some(true),
                 None => false,
             };
             Some(Axis { name, tag, hidden, extra: into_extra(d), ..Default::default() })
@@ -1127,11 +1182,6 @@ fn derived_name(params: &Params, parts: &NameParts, italic: bool) -> String {
     }
 }
 
-/// Whether the model would accept `s` as a master name.
-fn usable_name(s: &str) -> bool {
-    !s.trim().is_empty() && s.len() <= MAX_NAME_LEN && !s.chars().any(char::is_control)
-}
-
 /// Version 2's key of a guide's sidebearing reference.
 pub(crate) const GUIDE_ALIGNMENT: &str = "alignment";
 
@@ -1161,7 +1211,7 @@ pub(crate) fn write_guide(g: &Guide) -> Option<Value> {
 
 /// Whether a kept `active` or `exports` key says 0.
 fn says_zero(v: Option<&Value>) -> bool {
-    v.and_then(Value::as_num).is_some_and(|n| n.as_f64() == 0.0)
+    v.is_some_and(crate::is_zero)
 }
 
 fn read_instance(v: &Value, axes: usize) -> Option<Instance> {

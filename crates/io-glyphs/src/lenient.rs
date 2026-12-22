@@ -23,7 +23,7 @@ const METRIC_IDS: &str = "com.glyphcraft.unsetMetricIds";
 /// The id of a master made for a file whose layers name none.
 const MASTER_ID: &str = "m01";
 /// Most warnings about one file's glyphs.
-const MAX_WARNINGS: usize = 100;
+pub(crate) const MAX_WARNINGS: usize = 100;
 
 /// Whether a number is the format's "no value".
 pub(crate) fn is_unset(v: &Value) -> bool {

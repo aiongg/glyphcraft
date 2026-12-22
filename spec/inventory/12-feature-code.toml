@@ -1045,6 +1045,7 @@ ref = "Appendix › Automatic Feature Generation"
 status = "inferred"
 notes = "The reference's stored output in the corpus has an automatic prefix named Languagesystems in 14 sources: `languagesystem DFLT dflt;`, a blank line, `languagesystem latn dflt;` and one `languagesystem latn XXX;` line per language the locl feature uses (M8 planning pass). No corpus source has Indic glyphs. A shaper runs its Indic engine only when the font has features under one of the script's tags, so without these lines the Indic features never apply; fontTools' `ot_tags_from_script`, which the kern and mark writers of ufo2ft and fontc use, gives the newer tag first (`dev2`, then `deva`). The same holds for the joining scripts: harfrust, like HarfBuzz, picks its joining shaper for Syriac, N'Ko, Mongolian, Mandaic, Adlam, Chorasmian, Hanifi Rohingya, Manichaean, Old Uyghur, Phags-pa, Psalter Pahlavi and Sogdian only when `GSUB` has a record for the script and so does not fall back to `DFLT` or `latn`; Arabic text gets the joining shaper in either case. glyphsLib writes no languagesystem statements of its own."
 guesses = [
+  "Update does not add the prefix, or an automatic feature, where another enabled prefix has `languagesystem` statements or a `feature` block of that tag (a UFO's feature file read as one prefix); it lists them under `notGenerated`.",
   "Apart from the Indic and joining scripts, only the scripts the locl code names get lines, as in every corpus source (Andika Mini, with Latin glyphs and no locl, has the DFLT line alone); Update on a font with Latin, Cyrillic and Greek glyphs and no locl would settle it.",
   "With several scripts, each script's group follows a blank line, in the order locl first names the scripts; Update on a font with .loclBGR and .loclTRK glyphs would settle it.",
   "A language that locl names before any `script` statement gets a `languagesystem DFLT <language>;` line after the DFLT line.",
@@ -1861,6 +1862,7 @@ ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "Conjunct rules read the half forms the half feature has made, falling back to consonant and halant; Update on a Devanagari font with k_ya-deva would settle it.",
+  "Where blwf forms a below form or rakar from the halant and the last consonant, which happens before cjct applies, a second line joins the consonant before it and that form into the conjunct; Update on a Gurmukhi font with k_ra-gurmukhi and rakar-gurmukhi would settle it.",
 ]
 notes = "Documented, not yet observed. Generated from the glyph names (`features::auto::indic`): one line per conjunct `X_Ya-S` (not an akhand, not a rakar ligature): each leading part as its half form `X-S` when the font has it, else as `Xa-S halant-S`, then the last consonant. A name whose last part is a vowel sign (`ka_iMatra-S`) is no conjunct; abvs or blws joins it."
 observe = [

@@ -18,13 +18,13 @@
 //! list, folds them back ([`fold`]): a layer of one component of `B.color<i>` at position `i` takes
 //! that glyph's shapes with its fill, and a `PaintGlyph` of `B` paints `B`'s master layer. It does
 //! so only where the writer gives back the same layers and the same glyphs, and only for glyphs
-//! nothing else uses (components, kerning, groups, the rest of the list); the folded glyphs then
+//! nothing else uses (components, kerning, groups, feature code, the rest of the list); the folded glyphs then
 //! leave the font; a glyph the UFO's glyph order names stays. glyphsLib itself does not fold them
 //! when it reads a UFO.
 
 use std::collections::{HashMap, HashSet};
 
-use glyphcraft_model::{Color, Component, Family, Font, Glyph, Gradient, Layer, MAX_GRADIENT_STOPS, Shape, ShapeAttrs};
+use glyphcraft_model::{Color, Component, Family, Font, Glyph, Gradient, Layer, MAX_GRADIENT_STOPS, PaletteEntry, Shape, ShapeAttrs};
 use glyphcraft_plist::{Dict, Value};
 
 use crate::colorkeys::{COLOR_LAYERS, DEFAULT_FILL, FULL_COLOR_NAME, MARK};
@@ -39,6 +39,8 @@ const CARRY: &str = "colorLayerGlyph";
 const MAX_RUNS: usize = 1024;
 /// Deepest plist value searched for a glyph name.
 const MAX_SEARCH_DEPTH: usize = 32;
+/// Longest word of feature code taken as a glyph name, in bytes; the feature syntax allows 63.
+const MAX_WORD: usize = 255;
 
 /// The fill one shape paints on a full-colour layer, as the compiler paints it.
 #[derive(PartialEq)]
@@ -118,17 +120,22 @@ fn no_colour(_: &str) -> bool {
     false
 }
 
-fn single_component(l: &Layer) -> bool {
+pub(crate) fn single_component(l: &Layer) -> bool {
     matches!(l.shapes.as_slice(), [Shape::Component(_)])
+}
+
+/// Whether the list can hold the shapes of the full-colour layer `l` as layer glyphs.
+pub(crate) fn splits(l: &Layer) -> bool {
+    runs(l, &no_colour).is_some()
 }
 
 /// Whether `l` is a full-colour layer other than a master layer that the writer splits into
 /// layer glyphs of its own: its shapes are not one component, and the list can hold them.
 pub(crate) fn expands(l: &Layer) -> bool {
-    !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && !single_component(l) && runs(l, &no_colour).is_some()
+    !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && !single_component(l) && splits(l)
 }
 
-fn full_color_layer(l: &Layer) -> bool {
+pub(crate) fn full_color_layer(l: &Layer) -> bool {
     let a = &l.info.attrs;
     a.full_color && a.color_palette.is_none() && a.coordinates.is_empty() && a.axis_rules.is_empty()
 }
@@ -338,11 +345,14 @@ pub(crate) fn expand_glyph(
     changed.then_some((out, made))
 }
 
-/// `font` as the writer writes it: [`expand_glyph`] on every glyph, the layer glyphs added after
-/// the font's glyphs with [`GENERATED`]. `None` when nothing changes.
+/// `font` as the writer writes it: its colour layers settled for the list
+/// ([`crate::colorsettle::settle`]), then [`expand_glyph`] on every glyph, the layer glyphs added
+/// after the font's glyphs with [`GENERATED`]. `None` when nothing changes.
 pub(crate) fn expand(font: &Font) -> Option<Font> {
+    let settled = crate::colorsettle::settle(font).font;
+    let font = settled.as_ref().unwrap_or(font);
     if !font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.attrs.full_color)) {
-        return None;
+        return settled;
     }
     let mut out = font.clone();
     let mut names: HashSet<String> = HashSet::new();
@@ -363,7 +373,7 @@ pub(crate) fn expand(font: &Font) -> Option<Font> {
             out.glyphs.push(m);
         }
     }
-    any.then_some(out)
+    if any { Some(out) } else { settled }
 }
 
 /// Whether glyph `name` has a full-colour layer in `master`, as [`crate::colorkeys`] decides a
@@ -372,7 +382,7 @@ fn has_full_color(font: &Font, name: &str, master: &str) -> bool {
     font.glyph(name).is_some_and(|g| full_color_in(g, master))
 }
 
-fn full_color_in(g: &Glyph, master: &str) -> bool {
+pub(crate) fn full_color_in(g: &Glyph, master: &str) -> bool {
     g.layers.iter().any(|l| l.master == master && l.info.attrs.full_color && l.info.attrs.coordinates.is_empty())
 }
 
@@ -420,6 +430,8 @@ struct Uses {
     components: HashMap<String, usize>,
     kerned: HashSet<String>,
     grouped: HashSet<String>,
+    /// The names in the feature code.
+    coded: Named,
     /// What the masters' colour layer lists mention.
     listed: Mentions,
     /// What the UFOs' glyph orders mention.
@@ -439,6 +451,7 @@ impl Uses {
             components: HashMap::new(),
             kerned: HashSet::new(),
             grouped: HashSet::new(),
+            coded: Named::default(),
             listed: Mentions::default(),
             ordered: Mentions::default(),
             gone: HashSet::new(),
@@ -458,7 +471,17 @@ impl Uses {
             }
         }
         uses.grouped = font.groups.iter().flat_map(|g| g.members.iter().cloned()).collect();
+        let f = &font.features;
+        for s in f.prefixes.iter().chain(&f.classes).chain(&f.features) {
+            uses.coded.add(&s.code);
+        }
         for m in font.masters.iter() {
+            // A master's own feature code, beside the default master's.
+            if let Some(v) = m.extra.get(Family::Ufo, crate::ufo::FEATURES_KEY).and_then(Value::as_array) {
+                for code in v.items.iter().filter_map(Value::as_str) {
+                    uses.coded.add(code);
+                }
+            }
             if let Some(v) = m.user_data.get(COLOR_LAYERS) {
                 uses.listed.tally(v, 0, true);
             }
@@ -537,6 +560,55 @@ impl Uses {
         }
         if let Some(g) = font.glyph(base).cloned() {
             self.count(&g, true);
+        }
+    }
+}
+
+/// The words of feature code that may be glyph names, comments and strings included: naming a glyph
+/// too many keeps it in the font, one too few leaves the code without its glyph.
+#[derive(Default)]
+struct Named {
+    names: HashSet<String>,
+    /// The ranges (`a.color0 - a.color9`), each by the length and the punctuation its glyphs share.
+    ranges: HashSet<(usize, String)>,
+}
+
+impl Named {
+    /// What the glyphs of a range have in common, besides the letters or digits that count.
+    fn range_of(name: &str) -> (usize, String) {
+        (name.len(), name.chars().filter(|c| !c.is_ascii_alphanumeric()).collect())
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.names.contains(name) || self.ranges.contains(&Self::range_of(name))
+    }
+
+    fn add(&mut self, code: &str) {
+        let mut last: Option<&str> = None;
+        let mut dash = false;
+        for word in code.split(|c: char| c.is_whitespace() || "[](){}<>;,'\"@=#\\".contains(c)).filter(|w| !w.is_empty() && w.len() <= MAX_WORD) {
+            let name = word.trim_matches('-');
+            // `a-z`, `a - z`, `a- z` or `a -z`: a range, unless the hyphen belongs to a name.
+            if let Some(first) = last.filter(|_| dash || word.starts_with('-')) {
+                self.ranges.insert(Self::range_of(first));
+            }
+            for (i, _) in name.match_indices('-') {
+                let (Some(from), Some(to)) = (name.get(..i), name.get(i.saturating_add(1)..)) else { continue };
+                self.names.insert(from.to_string());
+                self.names.insert(to.to_string());
+                if from.len() == to.len() {
+                    self.ranges.insert(Self::range_of(from));
+                }
+            }
+            for n in [word, name] {
+                if !n.is_empty() && !self.names.contains(n) {
+                    self.names.insert(n.to_string());
+                }
+            }
+            dash = word.ends_with('-');
+            if !name.is_empty() {
+                last = Some(name);
+            }
         }
     }
 }
@@ -727,7 +799,7 @@ fn removable(font: &Font, uses: &Uses, base: &str, name: &str, masters: &[String
     if uses.components.get(name).copied().unwrap_or(0) != masters.len() || uses.live(font, base).is_none() {
         return false;
     }
-    !uses.kerned.contains(name) && !uses.grouped.contains(name) && !uses.listed.has(name) && !uses.ordered.has(name)
+    !uses.kerned.contains(name) && !uses.grouped.contains(name) && !uses.coded.has(name) && !uses.listed.has(name) && !uses.ordered.has(name)
 }
 
 /// Whether the writer gives back `read` and the layer glyphs `f` took in from the folded glyph;
@@ -753,14 +825,33 @@ fn comes_back(font: &Font, uses: &Uses, read: &Glyph, f: &Folded) -> Result<(), 
     if differ.is_empty() { Ok(()) } else { Err(differ) }
 }
 
-/// What the list leaves out of the full-colour layers the writer splits into layer glyphs or
-/// paints by their own glyph, one line per kind with the number of shapes or layers.
+/// What the list leaves out of the colour layers of `font`, as the model has them, and which of
+/// them it does not hold, one line per kind with the number of shapes or layers.
 pub(crate) fn losses(font: &Font) -> Vec<String> {
-    let (mut attrs, mut layers) = (0usize, 0usize);
+    let settled = crate::colorsettle::settle(font);
+    let font = settled.font.as_ref().unwrap_or(font);
+    let (mut attrs, mut layers, mut pairs) = (0usize, 0usize, 0usize);
     for g in font.glyphs.iter() {
         for l in &g.layers {
-            let painted_master = l.is_master_layer() && full_color_layer(l) && runs(l, &no_colour).is_some();
-            let listed = !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && runs(l, &no_colour).is_some();
+            if l.extra.get(Family::Ufo, MARK).is_some()
+                && let Some((_, entry)) = crate::colorkeys::pair(font, l)
+            {
+                let mut info = l.info.clone();
+                let name = match entry {
+                    PaletteEntry::Index(i) => format!("Color {i}"),
+                    PaletteEntry::Foreground => "Color *".to_string(),
+                };
+                if info.name.as_ref() == Some(&name) {
+                    info.name = None;
+                }
+                let mut plain = Layer::new(&l.master, g.layer(&l.master).map_or(l.width, |m| m.width));
+                plain.info.attrs.color_palette = Some(entry);
+                let kept = |e: &glyphcraft_model::ExtraEntry| e.family == Family::Ufo && e.key.as_str() == MARK;
+                pairs += usize::from(info != plain.info || l.width != plain.width || !l.extra.iter().all(kept));
+                continue;
+            }
+            let painted_master = l.is_master_layer() && full_color_layer(l) && splits(l);
+            let listed = !l.is_master_layer() && full_color_layer(l) && l.anchors.is_empty() && splits(l);
             if !(painted_master || listed) {
                 continue;
             }
@@ -793,6 +884,27 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     if layers > 0 {
         out.push(format!("the names, widths and other layer data of full-colour layers in the colour layer list ({layers})"));
+    }
+    if pairs > 0 {
+        out.push(format!("the names, widths and other layer data of colour palette layers in the colour layer list ({pairs})"));
+    }
+    if settled.uncoloured > 0 {
+        out.push(format!(
+            "the full colour of layers with a component of a glyph whose colour layers the colour layer list does not hold, or of glyphs that use each other ({})",
+            settled.uncoloured
+        ));
+    }
+    if settled.unlisted > 0 {
+        out.push(format!(
+            "colour palette layers of the colour layer list written as UFO layers, because the list cannot hold every palette layer of their glyph ({})",
+            settled.unlisted
+        ));
+    }
+    if settled.plain > 0 {
+        out.push(format!(
+            "the palette entries of colour palette layers beside full-colour layers that the colour layer list cannot hold, written as UFO layers named `color.<index>` ({})",
+            settled.plain
+        ));
     }
     out
 }
