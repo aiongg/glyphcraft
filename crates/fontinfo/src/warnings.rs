@@ -8,6 +8,8 @@
 
 use glyphcraft_model::{Font, Instance, StyleClass};
 
+use crate::target::instance_name;
+
 /// Family and style name together longer than this may fail in older software.
 pub const MAX_SAFE_NAME_CHARS: usize = 20;
 
@@ -90,18 +92,19 @@ pub fn style_name(font: &Font, inst: &Instance) -> Vec<String> {
     out
 }
 
-/// A warning when a bold or italic instance links to a static instance of this font that exports
-/// under another family name: style linking works only within one family. A base not in this
-/// font is not checked.
+/// A warning when a bold or italic instance links to a style that this font's static instances
+/// export only under other family names: style linking works only within one family. One font may
+/// hold a Regular for each of its families, so any of that name in the same family will do. A
+/// base not in this font is not checked.
 pub fn style_link(font: &Font, inst: &Instance) -> Option<String> {
     let base = inst.link_style.as_deref()?;
     if !inst.is_bold && !inst.is_italic {
         return None;
     }
     let own = family_of(font, inst);
-    let other = font.instances.iter().find(|b| b.name == base && b.kind.is_none())?;
-    let theirs = family_of(font, other);
-    (own != theirs).then(|| {
+    let families: Vec<&str> = font.instances.iter().filter(|b| b.kind.is_none() && instance_name(b) == base).map(|b| family_of(font, b)).collect();
+    let theirs = families.first()?;
+    (!families.contains(&own)).then(|| {
         format!("`{}` (family `{own}`) links to `{base}` (family `{theirs}`): style linking works only between fonts of the same family", inst.name)
     })
 }
@@ -170,6 +173,12 @@ mod tests {
         f.instances = Arc::new(vec![regular, italic.clone()]);
         let fields: Vec<&str> = instance(&f, &italic).iter().map(|w| w.field).collect();
         assert_eq!(fields, ["styleName", "styleLinking", "weightClass"]);
+
+        // A Regular in the italic's own family, after the other one, is its base.
+        let mut own = f.clone();
+        Arc::make_mut(&mut own.instances).push(named("Regular"));
+        assert_eq!(style_link(&f, &italic).map(|m| m.contains("`Test Sans Display`")), Some(true));
+        assert_eq!(style_link(&own, &italic), None);
 
         let mut setting = italic;
         setting.kind = Some("variable".into());
