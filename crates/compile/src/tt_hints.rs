@@ -1346,10 +1346,12 @@ fn take_hints_of(font: &Font, hint_master: &str, main: &str, own: &HashSet<Strin
         let Some(glyph) = font.glyph(&built.name).filter(|_| !own.contains(&built.name)) else { continue };
         let Some(layer) = built.layers.iter().find(|l| l.is_master_layer()) else { continue };
         let special = |wanted: fn(&Layer) -> bool| {
-            glyph
-                .layers
-                .iter()
-                .any(|l| !l.is_master_layer() && wanted(l) && layer_location(font, l).is_some_and(|place| same_discrete_values(font, &place, &at)))
+            glyph.layers.iter().any(|l| {
+                !l.is_master_layer()
+                    && l.is_source_layer()
+                    && wanted(l)
+                    && layer_location(font, l).is_some_and(|place| same_discrete_values(font, &place, &at))
+            })
         };
 
         let instructions: Vec<Hint> = match tt_source(glyph, hint_master, main, layer) {
@@ -1412,7 +1414,7 @@ fn take_main_hints(font: &Font, main: &str, own: &HashSet<String>, out: &mut Fon
             .get(i)
             .is_some_and(|g| g.layers.iter().any(|l| l.is_master_layer() && l.info.hints != source.info.hints && shape(l) != shape(source)));
         // Hints placed on an alternate or intermediate layer are meant for the paths that differ.
-        if differs && !glyph.layers.iter().any(|l| !l.is_master_layer() && !l.info.hints.is_empty()) {
+        if differs && !glyph.layers.iter().any(|l| !l.is_master_layer() && l.is_source_layer() && !l.info.hints.is_empty()) {
             unfit.push(name.clone());
         }
         let needs = out

@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use glyphcraft_hinting::settings::hint_masters;
 use serde_json::{Map, Value, json};
 
 use crate::cmd::file_io::{self, OutputRequest};
@@ -61,23 +60,10 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
 
     let (left, names): (Vec<String>, Vec<String>) = chosen.unwrap_or(order).into_iter().partition(|n| locked.contains(n));
     let ps = session.execute("hint.ps.clearGlyphHints", &json!({"glyphs": names}))?;
-    // The hint masters of the other values of a discrete axis, each with the glyphs that have a
-    // layer there: the command refuses a glyph without the layer it names.
-    let others: Vec<(String, Vec<&String>)> = {
-        let font = session.font()?;
-        let mut others = Vec::new();
-        for master in hint_masters(font).into_iter().skip(1) {
-            let glyphs = names.iter().filter(|n| font.glyph(n).is_some_and(|g| g.layer(&master).is_some())).collect();
-            others.push((master, glyphs));
-        }
-        others
-    };
+    // Without a `layer` the command clears every hint master.
     let mut tt = Vec::new();
     if !names.is_empty() {
         tt.push(session.execute("hint.tt.removeHints", &json!({"glyphs": names}))?);
-    }
-    for (master, glyphs) in others.into_iter().filter(|(_, glyphs)| !glyphs.is_empty()) {
-        tt.push(session.execute("hint.tt.removeHints", &json!({"glyphs": glyphs, "layer": master}))?);
     }
 
     if request.in_place {
