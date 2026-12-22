@@ -153,10 +153,14 @@ fn prepare(p: &Params, font: &Font, settings: &HintSettings, out: &mut Outcome) 
         }
         None => TtAutohintOptions::default(),
     };
-    let control: ControlInstructions = match settings.tt_autohint_control.as_deref() {
+    let mut control: ControlInstructions = match settings.tt_autohint_control.as_deref() {
         Some(text) => control::parse(text).map_err(|e| p.bad(format!("the TTFAutohint control instructions cannot be read: {e}")))?,
         None => ControlInstructions::default(),
     };
+    // Glyph indexes count in the font's export order.
+    let resolved =
+        control.resolve_glyphs(&control::font_order(font)).map_err(|e| p.bad(format!("the TTFAutohint control instructions cannot be read: {e}")))?;
+    out.warnings.extend(resolved);
     let mut prepared = settings.clone();
     let measured = prepare_settings_with(font, &mut prepared, &options, &control);
     out.warnings.extend(measured.warnings.iter().cloned());
