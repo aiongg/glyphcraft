@@ -325,6 +325,9 @@ fn save_source(p: &Params<'_>, path: &std::path::Path, font: &glyphcraft_model::
     let format = SaveFormat::of_path(&out)
         .or_else(|| SaveFormat::of_path(path))
         .ok_or_else(|| p.bad(format!("{} is not a source format that can be saved", out.display())))?;
+    if format == SaveFormat::Designspace && !req.in_place {
+        super::file_io::refuse_shared_ufos(path, &out)?;
+    }
     crate::io::save(font, &out, format)?;
     Ok(out.display().to_string())
 }

@@ -71,7 +71,7 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
     if format == SaveFormat::Designspace && !request.in_place {
-        refuse_shared_ufos(input, &output)?;
+        file_io::refuse_shared_ufos(input, &output)?;
     }
 
     let chosen = choose(p, &font, sel)?;
@@ -116,19 +116,6 @@ pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &S
         map.insert("losses".into(), Value::Array(saved.losses));
     }
     Ok(out)
-}
-
-/// A designspace written beside its input would write its UFOs over the input's.
-fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
-    let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
-    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
-    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
-    for ufo in &ufos {
-        if file_io::resolved(&from.join(ufo)) == file_io::resolved(&to.join(ufo)) {
-            return Err(EngineError::Io(format!("the subset's UFO {ufo} would replace the input's: give an output in another folder, or inPlace")));
-        }
-    }
-    Ok(())
 }
 
 /// The glyphs a subset keeps, by position in the glyph order, and what was asked for but missing.
