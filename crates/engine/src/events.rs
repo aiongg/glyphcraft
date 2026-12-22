@@ -4,8 +4,9 @@
 //! whether it succeeded or not, and an interaction's commit records the command it kept. Documents opened, saved
 //! and closed are found by comparing the open documents with what [`EventLog::observe`] saw last, so they are
 //! caught whichever path changed them; the session compares before and after each recorded command and when the
-//! ring is read. A host records its own failures that are not command runs with
-//! [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window and are not seen here.
+//! ring is read. A change of the active document is found the same way. A host records its own failures that are
+//! not command runs with [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window
+//! and are not seen here.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
@@ -56,6 +57,8 @@ pub struct EventLog {
     /// The sequence number of the last entry pushed; 0 before the first.
     last: u64,
     documents: Vec<SeenDocument>,
+    /// The id of the active document [`EventLog::observe`] saw last.
+    active: Option<u64>,
 }
 
 /// What [`EventLog::after`] returns: the entries, oldest first, the newest sequence number, and whether entries
@@ -123,8 +126,8 @@ impl EventLog {
     }
 
     /// Compares `docs` with what it saw last and records each document closed, opened and saved (a new saved font
-    /// or a new path), in that order.
-    pub(crate) fn observe(&mut self, docs: &[DocState]) {
+    /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`).
+    pub(crate) fn observe(&mut self, docs: &[DocState], active: Option<usize>) {
         let now: Vec<SeenDocument> = docs.iter().map(SeenDocument::of).collect();
         let before = std::mem::replace(&mut self.documents, now);
         let mut found = Vec::new();
@@ -138,14 +141,27 @@ impl EventLog {
                 Some(_) => {}
             }
         }
+        let active_id = active.and_then(|i| docs.get(i)).map(|d| d.id);
+        if active_id != self.active {
+            // No active document left (the last one closed) is an activation of none: `document` and `title` null.
+            let now = active_id.and_then(|id| self.documents.iter().find(|d| d.id == id));
+            let mut event =
+                now.map_or_else(|| json!({"action": "activated", "document": null, "title": null, "path": null}), |d| d.describe("activated"));
+            if let Value::Object(map) = &mut event {
+                map.insert("previous".into(), json!(self.active));
+            }
+            found.push(event);
+            self.active = active_id;
+        }
         for event in found {
             self.push("document", event);
         }
     }
 
-    /// Takes `docs` as seen without recording anything.
-    pub(crate) fn seen(&mut self, docs: &[DocState]) {
+    /// Takes `docs` and the active one (a position in `docs`) as seen without recording anything.
+    pub(crate) fn seen(&mut self, docs: &[DocState], active: Option<usize>) {
         self.documents = docs.iter().map(SeenDocument::of).collect();
+        self.active = active.and_then(|i| docs.get(i)).map(|d| d.id);
     }
 
     /// The entries after sequence number `since`, oldest first.

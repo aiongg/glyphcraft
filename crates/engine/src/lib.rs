@@ -432,7 +432,7 @@ impl Session {
         let mut s = Self::new();
         s.push_document(Font::new("Untitled"), None);
         // The starting document is the event log's baseline, not an event.
-        s.events.seen(&s.docs);
+        s.events.seen(&s.docs, s.active);
         s
     }
 
@@ -470,7 +470,7 @@ impl Session {
         // A host opening a document outside a command: record it now, before whatever runs next. Inside a
         // command, the command's own event comes first.
         if self.depth == 0 {
-            self.events.observe(&self.docs);
+            self.events.observe(&self.docs, self.active);
         }
         Ok(())
     }
@@ -808,7 +808,7 @@ impl Session {
         // Each open document's font before the command, to say in its event what it changed.
         let before: Vec<(u64, Arc<Font>)> = if logged { self.docs.iter().map(|d| (d.id, d.font.clone())).collect() } else { Vec::new() };
         if logged {
-            self.events.observe(&self.docs);
+            self.events.observe(&self.docs, self.active);
         }
         let result = if self.depth == 0 && self.interaction.is_some() && spec.is_some_and(|c| c.journal) {
             Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
@@ -831,13 +831,13 @@ impl Session {
             fields.insert("label".into(), json!(spec.label));
         }
         self.events.command(id, result, revision, fields);
-        self.events.observe(&self.docs);
+        self.events.observe(&self.docs, self.active);
     }
 
     /// The event log's entries after sequence number `since` (0: all it holds), oldest first, after recording
     /// the documents opened, saved or closed since it last looked: `events.list` on the control channel and MCP.
     pub fn events(&mut self, since: u64) -> events::EventPage {
-        self.events.observe(&self.docs);
+        self.events.observe(&self.docs, self.active);
         self.events.after(since)
     }
 
