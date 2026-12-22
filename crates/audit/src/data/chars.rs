@@ -89,6 +89,29 @@ pub fn must_be_empty(cp: u32) -> bool {
     cp != OGHAM_SPACE_MARK && (WHITESPACE.contains(&cp) || INVISIBLE.contains(&cp))
 }
 
+/// More characters that draw nothing, as ranges: U+0000, the blank Braille pattern and Unicode's
+/// default-ignorable characters except the soft hyphen, which fonts draw as a hyphen.
+const UNDRAWN: &[(u32, u32)] = &[
+    (0x0000, 0x0000),
+    (0x034F, 0x034F),
+    (0x061C, 0x061C),
+    (0x17B4, 0x17B5),
+    (0x180B, 0x180F),
+    (0x200B, 0x200F),
+    (0x202A, 0x202E),
+    (0x2060, 0x206F),
+    (0x2800, 0x2800),
+    (0xFE00, 0xFE0F),
+    (0x1D173, 0x1D17A),
+    (0xE0000, 0xE0FFF),
+];
+
+/// Whether a glyph for `cp` is normally empty. Wider than [`must_be_empty`]: some fonts give these
+/// characters a drawing on purpose.
+pub fn draws_nothing(cp: u32) -> bool {
+    must_be_empty(cp) || HANGUL_FILLERS.contains(&cp) || UNDRAWN.iter().any(|(first, last)| (*first..=*last).contains(&cp))
+}
+
 pub fn is_cjk(cp: u32) -> bool {
     CJK_RANGES.iter().any(|(first, last)| (*first..=*last).contains(&cp))
 }
@@ -198,6 +221,8 @@ mod tests {
         assert!(must_be_empty(0x200B));
         assert!(!must_be_empty(0x1680));
         assert!(!must_be_empty(0x0041));
+        assert!([0x0000, 0x0020, 0x115F, 0x200D, 0x2800, 0xFE0F, 0xE0100].into_iter().all(draws_nothing));
+        assert!(![0x0041, 0x00AD, 0x1680, 0x2010].into_iter().any(draws_nothing));
         assert!(is_cjk(0x4E00));
         assert!(!is_cjk(0x3000));
         assert!(is_arabic_spacing_symbol(0xFBC2));
