@@ -1857,3 +1857,63 @@ fn keep_cubic_varies_the_handles() {
     let refused = build(crate::outline::CurveMode::KeepQuad).unwrap_err().to_string();
     assert!(refused.contains("`o`") && refused.contains("cubic"), "{refused}");
 }
+
+/// `two_masters` as a designspace whose Black master has a feature file of its own.
+fn with_feature_files(thin: &str, black: &str) -> Font {
+    use glyphcraft_model::plist::{Array, Value};
+    let mut f = two_masters();
+    f.features = Arc::new(glyphcraft_features::per_master::features_of(thin));
+    let pair = vec![Value::String(thin.into()), Value::String(black.into())];
+    let value = Value::Array(Array { items: pair, ..Default::default() });
+    Arc::make_mut(&mut f.masters)[1].extra.push(glyphcraft_model::Family::Ufo, glyphcraft_model::feature_text::UFO_FEATURES, value);
+    f
+}
+
+/// `compile.featureCompilation`: each master's static build compiles its own file, and the
+/// variable font what the same numbers written as variable values give.
+#[test]
+fn feature_files_that_differ_in_numbers_vary_in_the_variable_font() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::tables::variations::DeltaSetIndex;
+    use skrifa::raw::types::{F2Dot14, Tag};
+    let code = |pair: &str| format!("feature kern {{ pos a o {pair}; }} kern;\n");
+    let f = with_feature_files(&code("-40"), &code("-80"));
+
+    let v = build(&f, None);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("feature code")), "{:?}", v.compiled.warnings);
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let store = font.gdef().unwrap().item_var_store().unwrap().unwrap();
+    let delta = store.compute_delta(DeltaSetIndex { outer: 0, inner: 0 }, &[F2Dot14::from_f32(0.5)]).unwrap().to_f64().round();
+    assert_eq!(delta, -20.0);
+
+    let mut explicit = two_masters();
+    explicit.features = Arc::new(glyphcraft_features::per_master::features_of(&code("(wght=0n:-40 wght=1n:-80)")));
+    let explicit = build(&explicit, None);
+    let one_shot = FontRef::new(&explicit.compiled.bytes).unwrap();
+    for tag in [Tag::new(b"GPOS"), Tag::new(b"GDEF")] {
+        assert_eq!(font.table_data(tag).map(|d| d.as_bytes().to_vec()), one_shot.table_data(tag).map(|d| d.as_bytes().to_vec()), "{tag}");
+    }
+
+    for (master, want) in [("thin", -40), ("black", -80)] {
+        let compiled = crate::compile(&f, &Target::Master(master.into()), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = |n: &str| compiled.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        let eval = PairEvaluator::new(&compiled.bytes).unwrap();
+        assert_eq!(eval.value(Tag::new(b"DFLT"), gid("a"), gid("o")), want, "{master}");
+    }
+}
+
+/// An instance between masters keeps the default source's code; one at a master has its file.
+#[test]
+fn instances_compile_the_file_of_the_master_they_lie_on() {
+    use glyphcraft_features::evaluate::PairEvaluator;
+    use skrifa::raw::types::Tag;
+    let mut f = with_feature_files("feature kern { pos a o -40; } kern;", "feature kern { pos a o -80; } kern;");
+    let instance = |name: &str, wght: f64| Instance { name: name.into(), location: vec![wght], ..Instance::default() };
+    Arc::make_mut(&mut f.instances).extend([instance("Medium", 500.0), instance("Black", 900.0)]);
+    for (index, want) in [(0, -40), (1, -80)] {
+        let compiled = crate::compile(&f, &Target::Instance(index), Flavour::TrueType, &Options::default()).unwrap();
+        let gid = |n: &str| compiled.glyph_order.iter().position(|g| g == n).unwrap() as u16;
+        let eval = PairEvaluator::new(&compiled.bytes).unwrap();
+        assert_eq!(eval.value(Tag::new(b"DFLT"), gid("a"), gid("o")), want, "{index}");
+    }
+}

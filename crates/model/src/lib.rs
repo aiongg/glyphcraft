@@ -21,6 +21,7 @@ mod corner_join;
 pub mod curve_type;
 mod extra;
 pub mod fc_keys;
+pub mod feature_text;
 mod features;
 mod font;
 mod glyph;

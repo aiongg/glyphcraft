@@ -13,6 +13,8 @@
 //!    (`glyphcraft_features::auto::update`), unless the target's Update Features parameter is
 //!    off or DisableAllAutomaticBehaviour on; Update adds no entry here. Then the instance parameters (Add, Replace and Remove
 //!    Classes, Prefixes and Features).
+//!    A UFO master with a feature file of its own compiles that file, and a variable font the
+//!    masters' files merged (`glyphcraft_features::per_master`).
 //! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`).
 //! 3. The first pass (`glyphcraft_fea::first_pass`): `GSUB` alone, the code's language systems
 //!    and the features it declares with or without an `# Automatic Code` marker.
@@ -32,12 +34,14 @@
 //! values are applied after the table builders (`crate::layout_tables`).
 
 use std::path::Path;
+use std::sync::Arc;
 
 use glyphcraft_fea::{CompileRequest, Compiled as FeaCompiled, Diagnostic, GlyphOrder, Severity};
 use glyphcraft_features::implicit::{ImplicitRequest, generated};
 use glyphcraft_features::marks::contextual as contextual_marks;
 use glyphcraft_features::marks::{MarkLimits, MarkRequest};
 use glyphcraft_features::optical::BoundsTarget;
+use glyphcraft_features::per_master::{self, MasterCode};
 use glyphcraft_features::{
     EntryDiagnostic, EntryKind, FEATURE_WRITERS_KEY, KernRequest, MasterValues, SourceMap, Target, append_tags, unknown_writers,
 };
@@ -248,7 +252,31 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         }
         None => Vec::new(),
     };
-    if let Some(font) = input.font.filter(|f| !f.features.is_empty() || !optical.is_empty()) {
+    // The masters of a designspace may have feature files of their own.
+    let own_code = input.font.and_then(|font| {
+        let code = match input.variable {
+            Some(variable) => {
+                let merged = per_master::merge(font, variable.layout);
+                warnings.extend(merged.warnings);
+                merged.code?
+            }
+            None => {
+                let master = font.master(&resolved.master).ok()?;
+                match per_master::master_code(font, master) {
+                    MasterCode::Own(code) => code.to_string(),
+                    MasterCode::Outdated => {
+                        warnings.push(per_master::outdated_warning(master));
+                        return None;
+                    }
+                    MasterCode::Shared => return None,
+                }
+            }
+        };
+        let mut font = font.clone();
+        font.features = Arc::new(per_master::features_of(&code));
+        Some(font)
+    });
+    if let Some(font) = own_code.as_ref().or(input.font).filter(|f| !f.features.is_empty() || !optical.is_empty()) {
         match input.data {
             Some(data) => {
                 entries = self::entries(input, font, opts, warnings)?;

@@ -738,10 +738,11 @@ milestone = "M9"
 summary = "fontmake's feature writers interpolate kerning and anchors for instances but not explicit pos statements in feature code; --interpolate-binary-layout builds master binaries and interpolates GPOS from them instead. Because we compile variable feature data once, instancing layout should come from the variable GPOS rather than from re-running writers."
 ref = "fontmake USAGE.md (--interpolate-binary-layout)"
 status = "docs"
-notes = "Variable half (M9.9): the generated kerning and mark positions vary in the variable font's GPOS, their deltas in the GDEF variation store (docs/spec/40-compile.md § 1.7). Kerning takes the rules of every master; a master's value of a rule is what its own pairs and groups give it, else 0, as fontc does; a master with no kerning at all has no value there, as both reference compilers read it. Mark positions vary per anchor over the sources of its glyph, intermediate layers included (P12.compile.2). Measured against fontc and fontmake variable fonts (`oracle --corpus --variable`)."
+notes = "Variable half (M9.9): the generated kerning and mark positions vary in the variable font's GPOS, their deltas in the GDEF variation store (docs/spec/40-compile.md § 1.7). Kerning takes the rules of every master; a master's value of a rule is what its own pairs and groups give it, else 0, as fontc does; a master with no kerning at all has no value there, as both reference compilers read it. Mark positions vary per anchor over the sources of its glyph, intermediate layers included (P12.compile.2). An instance between masters compiles the default source's feature file, as fontmake's instancer keeps it. Measured against fontc and fontmake variable fonts (`oracle --corpus --variable`)."
 guesses = [
   "A variable font's kerning groups are the font's glyph groups in every master; a UFO master whose own groups differ is read with the glyph groups. A designspace whose masters' groups differ would settle it against fontmake.",
   "An anchor missing in one master varies over the layers that have it, with a warning, instead of failing the export; an anchor the default master lacks is left out of the font, with a warning. An export from the reference app of such a font would settle it.",
+  "A named instance that lies on a UFO master compiles that master's own feature file, so it agrees with the variable font there; fontmake's instancer would give it the default source's.",
 ]
 
 [[behavior]]
@@ -1649,10 +1650,13 @@ notes = "Built in M9.13: hmtx and HVAR as the TrueType build writes them, post 2
 id = "compile.featureCompilation"
 area = "compile"
 milestone = "M8"
-summary = "Feature code is lexed, parsed, validated once and compiled to GSUB, GPOS and GDEF plus any head, hhea, vhea, OS/2, name, BASE and STAT blocks, against the final glyph order (fontc uses fea-rs). When masters carry different feature files each is compiled separately and the results merged into one variable compilation; generated kerning and marks are then added once."
+summary = "Feature code is lexed, parsed, validated once and compiled to GSUB, GPOS and GDEF plus any head, hhea, vhea, OS/2, name, BASE and STAT blocks, against the final glyph order (fontc uses fea-rs). A static build of a UFO master compiles that master's own feature file. A variable font merges the masters' files: numbers of value records, anchors and ligature carets that differ become variable values; any other difference keeps the default source's code with a warning. Generated kerning and marks are added once."
 ref = "fontc fea-rs/README.md, fea-rs/src/compile/output.rs, fontbe/src/features.rs"
 status = "docs"
-notes = "The fea-rs wrapper (crates/fea) checks the code first (sizes, nesting, includes, class and rule growth, inputs on which fea-rs panics), then parses, validates and compiles it on a thread with a 64 MB stack; a panic that gets through is reported as a message."
+notes = "The fea-rs wrapper (crates/fea) checks the code first (sizes, nesting, includes, class and rule growth, inputs on which fea-rs panics), then parses, validates and compiles it on a thread with a 64 MB stack; a panic that gets through is reported as a message. Per-master files (`features/src/per_master.rs`): compared token by token without comments and white space; they count while the font's feature code is the one read beside them, else they are left out with a warning. A master made of a UFO layer has no file and takes no part in the values."
+guesses = [
+  "Feature files of the masters that differ in more than value record, anchor and caret numbers give a variable font with the default source's code and a warning; the reference compilers refuse such a designspace.",
+]
 
 [[behavior]]
 id = "compile.featureWriterModes"

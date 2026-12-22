@@ -71,7 +71,7 @@ const KERNING: &str = "kerning.plist";
 const LAYERCONTENTS: &str = "layercontents.plist";
 const FEATURES: &str = "features.fea";
 /// The key of a master's own feature code (see [`write_master`]).
-pub(crate) const FEATURES_KEY: &str = FEATURES;
+pub(crate) const FEATURES_KEY: &str = glyphcraft_model::feature_text::UFO_FEATURES;
 const LAYERINFO: &str = "layerinfo.plist";
 const CONTENTS: &str = "contents.plist";
 const DEFAULT_DIR: &str = "glyphs";
