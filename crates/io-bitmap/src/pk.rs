@@ -14,7 +14,7 @@ use crate::bdf::{check_for_writing, glyph_extent};
 use crate::binary::{Cursor, Scale, code_name, set_bits};
 use crate::{
     Bitmap, BitmapError, BitmapFont, BitmapGlyph, Import, MAX_BITMAP_SIDE, MAX_CODE, MAX_COORDINATE, MAX_FILE_BYTES, MAX_GLYPHS, PixelBudget,
-    Property, PropertyValue, Result, Warnings,
+    Property, PropertyValue, Result, ScalableWidths, Warnings,
 };
 
 pub(crate) const PRE: u8 = 247;
@@ -48,6 +48,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
     let mut glyphs = Vec::new();
     let mut warnings = Warnings::default();
     let mut budget = PixelBudget::default();
+    let mut widths = ScalableWidths::default();
     let mut beyond_code = 0usize;
     loop {
         if c.at_end() {
@@ -60,7 +61,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
                 if glyphs.len() >= MAX_GLYPHS {
                     return Err(BitmapError::Limit { what: "glyphs", limit: MAX_GLYPHS });
                 }
-                let glyph = read_char(&mut c, flag, &mut budget)?;
+                let glyph = read_char(&mut c, flag, &mut budget, &mut widths)?;
                 if glyph.encoding.is_some_and(|code| code > MAX_CODE) {
                     beyond_code += 1;
                     continue;
@@ -80,6 +81,7 @@ pub fn read_pk(bytes: &[u8]) -> Result<Import> {
     if beyond_code > 0 {
         warnings.push(format!("{beyond_code} characters have a code above {MAX_CODE} and were left out"));
     }
+    widths.warn(&mut warnings);
     Ok(Import { font: tex_font(glyphs, &scale), warnings: warnings.finish() })
 }
 
@@ -115,7 +117,7 @@ struct Preamble {
     voff: i64,
 }
 
-fn read_char(c: &mut Cursor<'_>, flag: u8, budget: &mut PixelBudget) -> Result<BitmapGlyph> {
+fn read_char(c: &mut Cursor<'_>, flag: u8, budget: &mut PixelBudget, widths: &mut ScalableWidths) -> Result<BitmapGlyph> {
     let (pre, end) = match flag & 7 {
         0..=3 => {
             let length = (usize::from(flag & 3) << 8) | usize::from(c.u8()?);
@@ -180,7 +182,7 @@ fn read_char(c: &mut Cursor<'_>, flag: u8, budget: &mut PixelBudget) -> Result<B
         name,
         encoding: Some(pre.code),
         advance: advance as i32,
-        scalable_width: Some(Scale::thousandths(pre.tfm)),
+        scalable_width: widths.take(i64::from(Scale::thousandths(pre.tfm))),
         bitmap: Bitmap { width, height, left: left as i32, bottom: bottom as i32, depth: 1, data },
     })
 }
