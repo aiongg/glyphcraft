@@ -172,6 +172,79 @@ fn units_per_em_scales_outlines_metrics_and_tables_as_scale_upem() {
     }
 }
 
+/// 1000 → 2000: every length of `MATH` doubles and the percentages stay; an `SVG ` table, whose
+/// documents draw on the old em, is named in a warning.
+#[test]
+fn units_per_em_scales_math_and_names_what_it_leaves() {
+    use write_fonts::from_obj::ToOwnedTable;
+    use write_fonts::tables::math::{
+        GlyphAssembly, GlyphPartRecord, Math, MathConstants, MathGlyphConstruction, MathGlyphInfo, MathGlyphVariantRecord, MathItalicsCorrectionInfo,
+        MathKern, MathKernInfo, MathKernInfoRecord, MathValueRecord, MathVariants, PartFlags,
+    };
+    use write_fonts::types::{FWord, UfWord};
+
+    let value = |v: i16| MathValueRecord::new(FWord::new(v), None);
+    let cov = || CoverageTable::format_1(vec![GlyphId16::new(1)]);
+    let kern = MathKern::new(vec![value(100)], vec![value(-10), value(20)]);
+    let info = MathGlyphInfo::new(
+        Some(MathItalicsCorrectionInfo::new(cov(), vec![value(31)])),
+        None,
+        None,
+        Some(MathKernInfo::new(cov(), vec![MathKernInfoRecord::new(None, None, Some(kern), None)])),
+    );
+    let part = GlyphPartRecord::new(GlyphId16::new(2), UfWord::new(5), UfWord::new(6), UfWord::new(700), PartFlags::empty());
+    let construction = MathGlyphConstruction::new(
+        Some(GlyphAssembly::new(value(7), vec![part])),
+        vec![MathGlyphVariantRecord::new(GlyphId16::new(2), UfWord::new(1200))],
+    );
+    let constants = MathConstants {
+        script_percent_scale_down: 80,
+        delimited_sub_formula_min_height: UfWord::new(1300),
+        axis_height: value(250),
+        radical_kern_after_degree: value(-335),
+        radical_degree_bottom_raise_percent: 60,
+        ..MathConstants::default()
+    };
+    let math = Math::new(constants, info, MathVariants::new(UfWord::new(20), Some(cov()), None, vec![construction], vec![]));
+    let mut input = font();
+    input.insert(*b"MATH", write_fonts::dump_table(&math).unwrap());
+    input.insert(*b"SVG ", vec![0; 10]);
+
+    let (out, report) = transform_with_report(&input, &upem(2000)).unwrap();
+    let warning = report.warnings.iter().find(|w| w.contains("left unscaled")).unwrap();
+    assert!(warning.contains("SVG") && !warning.contains("MATH"), "{warning}");
+    let t: Math = read_fonts::tables::math::Math::read(FontData::new(out.get(*b"MATH").unwrap())).unwrap().to_owned_table();
+    let c = &*t.math_constants;
+    assert_eq!((c.script_percent_scale_down, c.radical_degree_bottom_raise_percent), (80, 60));
+    assert_eq!(c.delimited_sub_formula_min_height.to_u16(), 2600);
+    assert_eq!((c.axis_height.value.to_i16(), c.radical_kern_after_degree.value.to_i16()), (500, -670));
+    let info = &*t.math_glyph_info;
+    assert_eq!(info.math_italics_correction_info.as_ref().unwrap().italics_correction[0].value.to_i16(), 62);
+    let kern = info.math_kern_info.as_ref().unwrap().math_kern_info_records[0].bottom_right_math_kern.as_ref().unwrap();
+    assert_eq!(kern.correction_height[0].value.to_i16(), 200);
+    assert_eq!(kern.kern_values.iter().map(|v| v.value.to_i16()).collect::<Vec<_>>(), [-20, 40]);
+    assert_eq!(t.math_variants.min_connector_overlap.to_u16(), 40);
+    let construction = &t.math_variants.vert_glyph_constructions[0];
+    assert_eq!(construction.math_glyph_variant_records[0].advance_measurement.to_u16(), 2400);
+    let assembly = construction.glyph_assembly.as_ref().unwrap();
+    let part = &assembly.part_records[0];
+    assert_eq!(assembly.italics_correction.value.to_i16(), 14);
+    assert_eq!([part.start_connector_length, part.end_connector_length, part.full_advance].map(|v| v.to_u16()), [10, 12, 1400]);
+}
+
+/// A composite of 2,000 components of a 65,535-point glyph takes 12 kilobytes and would draw 131
+/// million points.
+#[test]
+fn a_composite_of_too_many_points_is_refused() {
+    let point = Point { x: 0, y: 0, on: true, cubic: false };
+    let big = changed(Shape::Simple(Simple { ends: vec![65_534], points: vec![point; 65_535], instructions: Vec::new(), overlap: false }));
+    let part = Component { flags: 0, glyph: 0, args: Args::Offset(0, 0), matrix: [1.0, 0.0, 0.0, 1.0], form: Form::None };
+    let composite = |n: usize| changed(Shape::Composite(Composite { components: vec![part.clone(); n], instructions: Vec::new() }));
+    let refused = glyf::all_bounds(&[big.clone(), composite(2_000)]);
+    assert!(matches!(refused, Err(TablesError::TooLarge { .. })), "{refused:?}");
+    assert!(glyf::all_bounds(&[big, composite(2)]).is_ok());
+}
+
 #[test]
 fn units_per_em_scales_gpos_values() {
     let record = ValueRecord::new().with_x_advance(-50);

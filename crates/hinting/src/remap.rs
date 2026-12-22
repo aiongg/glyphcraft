@@ -62,9 +62,7 @@ use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Background, Font, Hint, Layer, LayerSide, Node, NodeKind, Path, Shape};
 
 use crate::noderef::{Syntax, put};
-use crate::{
-    Edge, HintingError, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint, ps_hints, set_ps_hints, set_tt_instructions, tt_instructions,
-};
+use crate::{Edge, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
 
 /// How far (font units, each axis) steps 2, 4 and 5 look for a node that an edit rounded to the grid.
 pub const NEAR: f64 = 0.5;
@@ -269,12 +267,15 @@ fn remap_hints(
     if !slots_moved && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
         return None;
     }
-    let ps = ps_hints(old).ok()?;
-    let tt = tt_instructions(old).ok()?;
+    if old.info.hints.len() > MAX_LAYER_HINTS {
+        return None;
+    }
     // The stored values count in file order: a reference to the start node of a closed path whose
     // node count changed is stored differently although its model index stayed.
     let (old_order, new_order) = (NodeOrder::of(old), NodeOrder::of(new));
     let corners = corners(old, &old_slots, &old_order);
+    let ps = ps_hints(&old.info.hints, &old_order);
+    let tt = tt_instructions(&old.info.hints, &old_order);
     let mut refs = BTreeSet::new();
     for c in &corners {
         refs.extend(c.point.node());
@@ -316,11 +317,11 @@ fn remap_hints(
     }
 
     let mut local = RemapReport::default();
-    // Per corner hint (by its index in the stored hints): its new value, `None` to remove it.
-    let mut corner_edits: BTreeMap<usize, Option<Value>> = BTreeMap::new();
+    // Per hint (by its index in the stored hints): its new value, `None` to remove it.
+    let mut edits: BTreeMap<usize, Option<Value>> = BTreeMap::new();
     for c in &corners {
         let Some((after, reattached)) = m.point_after(c.point, &map, overlap) else {
-            corner_edits.insert(c.index, None);
+            edits.insert(c.index, None);
             local.removed.push(format!(
                 "glyph `{glyph}`, {place}: the {} `{}` on {} was removed: its node is gone",
                 c.noun,
@@ -351,38 +352,37 @@ fn remap_hints(
         let origin = Syntax::of(d.get("origin")).indexes(&items);
         put(d, "origin", origin);
         local.moved += usize::from(reattached);
-        corner_edits.insert(c.index, Some(value));
+        edits.insert(c.index, Some(value));
     }
-    let mut ps_changed = false;
-    let ps_new: Vec<PsHint> = ps
-        .into_iter()
-        .map(|(_, mut h)| {
-            let horizontal = h.horizontal;
-            for edge in std::iter::once(&mut h.origin).chain(h.other.as_mut()) {
-                let Edge::Node(r) = *edge else { continue };
-                match map.get(&r) {
-                    Some(Some(n)) if *n != r => {
-                        *edge = Edge::Node(*n);
-                        ps_changed = true;
-                    }
-                    Some(None) => {
-                        if let Some(node) = r.resolve(old) {
-                            *edge = Edge::Value(if horizontal { node.y } else { node.x });
-                            local.unlinked += 1;
-                            ps_changed = true;
-                        }
-                    }
-                    _ => {}
+    for (index, mut h) in ps {
+        let horizontal = h.horizontal;
+        let mut changed = reordered;
+        for edge in std::iter::once(&mut h.origin).chain(h.other.as_mut()) {
+            let Edge::Node(r) = *edge else { continue };
+            match map.get(&r) {
+                Some(Some(n)) if *n != r => {
+                    *edge = Edge::Node(*n);
+                    changed = true;
                 }
+                Some(None) => {
+                    if let Some(node) = r.resolve(old) {
+                        *edge = Edge::Value(if horizontal { node.y } else { node.x });
+                        local.unlinked += 1;
+                        changed = true;
+                    }
+                }
+                _ => {}
             }
-            h
-        })
-        .collect();
+        }
+        if changed && let Some(stored) = old.info.hints.get(index) {
+            edits.insert(index, Some(h.to_hint(stored.family, &new_order).value));
+        }
+    }
 
-    let mut tt_changed = false;
     let mut broken_triples = BTreeSet::new();
-    let mut kept: Vec<TtInstruction> = Vec::with_capacity(tt.len());
-    for (_, mut t) in tt {
+    let mut kept: Vec<(usize, bool, TtInstruction)> = Vec::with_capacity(tt.len());
+    for (index, mut t) in tt {
+        let mut changed = reordered;
         let mut gone = Vec::new();
         for p in std::iter::once(&mut t.target).chain(t.origin.as_mut()).chain(t.other.as_mut()) {
             let before = *p;
@@ -391,17 +391,17 @@ fn remap_hints(
                     if after != before {
                         local.moved += usize::from(reattached);
                         *p = after;
-                        tt_changed = true;
+                        changed = true;
                     }
                 }
                 None => gone.push(before),
             }
         }
         if gone.is_empty() {
-            kept.push(t);
+            kept.push((index, changed, t));
             continue;
         }
-        tt_changed = true;
+        edits.insert(index, None);
         if let TtKind::Stem { triple: Some(group), .. } = t.kind {
             broken_triples.insert(group);
         }
@@ -409,40 +409,36 @@ fn remap_hints(
         local.removed.push(format!("glyph `{glyph}`, {place}: the {} instruction on {points} was removed: its node is gone", kind_name(&t.kind)));
     }
     // A triple hint that lost a member is no longer one: the others stay as plain Stem instructions.
-    for t in &mut kept {
+    for (index, mut changed, mut t) in kept {
         if let TtKind::Stem { triple, .. } = &mut t.kind
             && triple.is_some_and(|g| broken_triples.contains(&g))
         {
             *triple = None;
+            changed = true;
+        }
+        if changed && let Some(stored) = old.info.hints.get(index) {
+            edits.insert(index, Some(t.to_hint(stored.family, &new_order).value));
         }
     }
 
-    if !ps_changed && !tt_changed && !reordered && corner_edits.is_empty() {
+    if edits.is_empty() {
         return None;
     }
     let mut out = new.clone();
-    if !corner_edits.is_empty() {
-        // Before the splices below, while the stored hints still line up with `old`'s.
-        let hints = std::mem::take(&mut out.info.hints);
-        out.info.hints = hints
-            .into_iter()
-            .enumerate()
-            .filter_map(|(i, mut h)| match corner_edits.remove(&i) {
-                Some(None) => None,
-                Some(Some(value)) => {
-                    h.value = value;
-                    Some(h)
-                }
-                None => Some(h),
-            })
-            .collect();
-    }
-    if ps_changed || reordered {
-        set_ps_hints(&mut out, &ps_new).ok()?;
-    }
-    if tt_changed || reordered {
-        set_tt_instructions(&mut out, &kept).ok()?;
-    }
+    // The hints of `new` are `old`'s (checked above), so the indexes line up.
+    let hints = std::mem::take(&mut out.info.hints);
+    out.info.hints = hints
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, mut h)| match edits.remove(&i) {
+            Some(None) => None,
+            Some(Some(value)) => {
+                h.value = value;
+                Some(h)
+            }
+            None => Some(h),
+        })
+        .collect();
     if out.info.hints == new.info.hints {
         return None;
     }
@@ -450,6 +446,20 @@ fn remap_hints(
     report.unlinked += local.unlinked;
     report.moved += local.moved;
     Some(out)
+}
+
+/// The PostScript hints among `hints` that parse, with their indexes.
+fn ps_hints(hints: &[Hint], order: &NodeOrder) -> Vec<(usize, PsHint)> {
+    hints.iter().enumerate().filter_map(|(i, h)| Some((i, PsHint::from_hint(i, h, order)?.ok()?))).collect()
+}
+
+/// The TrueType instructions among `hints` that parse, with their indexes, triple hints numbered as
+/// [`crate::tt_instructions`] numbers them.
+fn tt_instructions(hints: &[Hint], order: &NodeOrder) -> Vec<(usize, TtInstruction)> {
+    let mut out: Vec<(usize, TtInstruction)> =
+        hints.iter().enumerate().filter_map(|(i, h)| Some((i, TtInstruction::from_hint(i, h, order)?.ok()?))).collect();
+    crate::tt::number_triples(out.iter_mut().map(|(_, t)| t));
+    out
 }
 
 /// Whether every node of `p` keeps its reference.

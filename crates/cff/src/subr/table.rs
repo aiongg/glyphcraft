@@ -178,7 +178,7 @@ impl<'a> Table<'a> {
         };
 
         let mut privates = Vec::with_capacity(private_refs.len());
-        let mut local_subrs = Vec::with_capacity(private_refs.len());
+        let mut local_items: Vec<Vec<&[u8]>> = Vec::with_capacity(private_refs.len());
         let mut fd_vsindex = Vec::with_capacity(private_refs.len());
         for r in private_refs {
             let (size, at) = r.ok_or_else(|| SubrError::Unsupported("a Font DICT without a Private DICT".into()))?;
@@ -187,7 +187,7 @@ impl<'a> Table<'a> {
                 Some(rel) => {
                     let rel = usize::try_from(rel).map_err(|_| invalid("a Subrs offset is negative"))?;
                     let subrs_at = at.checked_add(rel).ok_or_else(|| invalid("a Subrs offset overflows"))?;
-                    read_index(data, subrs_at, cff2)?.items.into_iter().map(<[u8]>::to_vec).collect()
+                    read_index(data, subrs_at, cff2)?.items
                 }
                 None => Vec::new(),
             };
@@ -195,8 +195,14 @@ impl<'a> Table<'a> {
             fd_vsindex.push(u16::try_from(vsindex).map_err(|_| invalid(format!("a vsindex of {vsindex}")))?);
             entries.retain(|e| e.op != OP_SUBRS);
             privates.push(entries);
-            local_subrs.push(subrs);
+            local_items.push(subrs);
         }
+        // Every Font DICT may point at the same Subrs INDEX, and each gets a copy of its own.
+        let copied: usize = local_items.iter().flatten().map(|i| i.len() + size_of::<Vec<u8>>()).sum();
+        if copied > MAX_TABLE {
+            return Err(SubrError::TooLarge { what: "bytes in the local subroutines of a CFF table", limit: MAX_TABLE });
+        }
+        let local_subrs: Vec<Vec<Vec<u8>>> = local_items.into_iter().map(|l| l.into_iter().map(<[u8]>::to_vec).collect()).collect();
 
         let set = CharstringSet {
             cff2,
@@ -446,4 +452,44 @@ fn region_counts(store: &[u8]) -> Result<Vec<usize>, SubrError> {
         out.push(usize::from(read_u16(store, at.checked_add(4).ok_or_else(cut)?).ok_or_else(cut)?));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use super::*;
+    use crate::cid::{CidFont, CidGlyph, FontDict, Ros};
+
+    #[test]
+    fn font_dicts_that_share_one_large_subrs_index_are_refused_before_it_is_copied() {
+        let fds = 256usize;
+        let dict = |i: usize| FontDict { name: format!("fd{i}"), private: crate::PrivateDict::default(), widths: crate::Widths::Optimise };
+        let font = CidFont {
+            name: "Shared".into(),
+            top: crate::TopDict::default(),
+            ros: Ros { registry: "Adobe".into(), ordering: "Identity".into(), supplement: 0 },
+            cid_count: None,
+            font_dicts: (0..fds).map(dict).collect(),
+            glyphs: vec![CidGlyph { cid: 0, fd: 0, glyph: crate::Glyph { name: ".notdef".into(), ..crate::Glyph::default() } }],
+            round_tolerance: 0.5,
+            specialise: true,
+        };
+        let built = crate::cid::build(&font).unwrap().table;
+        let table = Table::read(&built, false).unwrap();
+        // One small subroutine in every Font DICT, and 5 MB in the last one.
+        let mut set = table.set.clone();
+        set.local_subrs = vec![vec![vec![11]]; fds];
+        set.local_subrs[fds - 1] = vec![vec![11; 5 << 20]];
+        let mut bytes = table.write(&set).unwrap();
+        let places: Vec<(usize, usize)> =
+            Table::read(&bytes, false).unwrap().font_dicts.unwrap().iter().map(|d| private_ref(d).unwrap().unwrap()).collect();
+        // Every Private DICT ends with its Subrs offset, five bytes, and the operator. Point them
+        // all at the last INDEX, which starts where the last Private DICT ends.
+        let (last_size, last_at) = places[fds - 1];
+        for (size, at) in &places {
+            let offset = (last_at + last_size - at) as i32;
+            bytes[at + size - 5..at + size - 1].copy_from_slice(&offset.to_be_bytes());
+        }
+        assert!(matches!(Table::read(&bytes, false), Err(SubrError::TooLarge { .. })));
+    }
 }

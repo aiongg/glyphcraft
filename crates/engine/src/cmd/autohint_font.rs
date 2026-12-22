@@ -13,11 +13,10 @@
 //! evaluated at that master, and the stems are written back as blends. Override sets from
 //! fontinfo text are read against each Private DICT's set and the font's vertical extent (the
 //! FontBBox, or in a `CFF2` font `head`'s box), as otfautohint reads them for a compiled font. As
-//! in otfautohint, every glyph is hinted again by default and its old hints replaced. In a `CFF `
-//! table a glyph the overlap options select is hinted against its outline with the overlaps
-//! removed, while its charstring keeps the outline it has; the table has one master, so
-//! `overlap: "auto"` selects only the glyphs in `overlapGlyphs`. A `CFF2` table's masters are
-//! hinted on their own outlines, and `overlap: "all"` or `overlapGlyphs` is refused for it.
+//! in otfautohint, every glyph is hinted again by default and its old hints replaced. A glyph the
+//! overlap options select is hinted against its outline with the overlaps removed, while its
+//! charstring keeps the outline it has. `overlap: "auto"` selects the glyphs in `overlapGlyphs` and,
+//! in a `CFF2` table, every glyph with more than one master.
 //!
 //! A whole-file command as `super::file_io` describes: the input never changes and the output is
 //! written atomically; a refusal writes nothing.
@@ -53,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint PostScript Font File",
             [],
             None,
-            "{font: path, face?: number|name, glyphs?: [names] (default: every glyph), excludeGlyphs?: [names], hintAll?: bool (default true: every glyph is hinted again and its hints replaced; false leaves glyphs that have hints), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted unless glyphs are named; default and at most 100), allowChanges?: bool (let the autohinter reorder contours and treat nearly straight curves as lines while it works; the outlines written are not changed), overlap?: \"auto\"|\"all\"|\"none\" (in a CFF table, hint against the outline with overlaps removed, the charstring keeping the outline it has: auto for the glyphs in overlapGlyphs; default auto; all is refused for a CFF2 table), overlapGlyphs?: [names] (refused for a CFF2 table), looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), decimal?: bool (keep fractional stem positions; default rounds them), fontinfo?: text (override sets: FDDict and GlyphSet blocks), dryRun?: bool (hint and report without writing), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the PostScript autohinter on the charstrings of a compiled font's CFF or CFF2 table, each glyph against the zones and stems of its Private DICT, and writes the font with the hinted charstrings, subroutinised again, every other table unchanged (default output: FONT.autohinted.EXT). In a variable font's CFF2 table the masters of each glyph (the default location and the peak of each region its blends use) are hinted together, each against the Private DICT at that master, and the stems are written as blends; the outlines keep every blend, and flex is not written. Glyphs drawn with seac, glyphs that draw nothing, glyphs the autohinter finds no stems in and glyphs whose masters cannot be hinted together keep their charstrings, with the reason → {output, written, hinted: [{glyph, horizontal, vertical}], skipped: [{glyph, reason}], warnings, nearMisses?: [{glyph, message}] (with verbose), bytesBefore, bytesAfter}",
+            "{font: path, face?: number|name, glyphs?: [names] (default: every glyph), excludeGlyphs?: [names], hintAll?: bool (default true: every glyph is hinted again and its hints replaced; false leaves glyphs that have hints), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted; a value under 100 does not apply to named glyphs; default and at most 100), allowChanges?: bool (let the autohinter read nearly straight curves as lines, and a line that is a curve in another master as a curve, while it works; the outlines written are not changed), overlap?: \"auto\"|\"all\"|\"none\" (hint against the outline with overlaps removed, the charstring keeping the outline it has: auto for the glyphs in overlapGlyphs and glyphs of a CFF2 table with several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), decimal?: bool (keep fractional stem positions; default rounds them), fontinfo?: text (override sets: FDDict and GlyphSet blocks), dryRun?: bool (hint and report without writing), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the PostScript autohinter on the charstrings of a compiled font's CFF or CFF2 table, each glyph against the zones and stems of its Private DICT, and writes the font with the hinted charstrings, subroutinised again, every other table unchanged (default output: FONT.autohinted.EXT). In a variable font's CFF2 table the masters of each glyph (the default location and the peak of each region its blends use) are hinted together, each against the Private DICT at that master, and the stems are written as blends; the outlines keep every blend, and flex is not written. Glyphs drawn with seac, glyphs that draw nothing, glyphs the autohinter finds no stems in and glyphs whose masters cannot be hinted together keep their charstrings, with the reason → {output, written, hinted: [{glyph, horizontal, vertical}], skipped: [{glyph, reason}], warnings, nearMisses?: [{glyph, message}] (with verbose), bytesBefore, bytesAfter}",
             always,
             run_font
         )
@@ -110,9 +109,6 @@ fn run_font(_: &mut Session, v: &Value) -> Result<Value> {
         loose_overlap_mapping: p.bool_or("looseOverlapMapping", false)?,
         ..Options::default()
     };
-    if matches!(setup, Setup::Cff2(_)) && (options.overlap_forcing == Some(true) || !options.overlap_list.is_empty()) {
-        return Err(p.bad("hinting a CFF2 font on its overlap-free outline is not built yet"));
-    }
     let run_options = CffAutohintOptions { hint_all: p.bool_or("hintAll", true)?, round_stems: !decimal };
     let dry_run = p.bool_or("dryRun", false)?;
     let verbose = p.bool_or("verbose", false)?;
@@ -193,6 +189,15 @@ fn dict_for<'s>(sets: &'s FontDictSets, name: &str) -> Option<&'s FdDict> {
     Some(info.as_ref().and_then(|i| i.dict_for(name)).unwrap_or(base))
 }
 
+/// `options` with the counter glyphs the override sets list.
+fn with_counters(options: &Options, sets: &[FontDictSets]) -> Options {
+    let mut out = options.clone();
+    for info in sets.iter().flatten().filter_map(|(_, info)| info.as_ref()) {
+        info.add_counter_glyphs(&mut out);
+    }
+    out
+}
+
 /// Appends the warnings of `notes` that `warnings` does not hold yet.
 fn push_unique(warnings: &mut Vec<String>, notes: Vec<String>) {
     for n in notes {
@@ -215,6 +220,7 @@ fn hint_cff(
         let base = autohint_dict(private, &name, warnings);
         sets.push(with_overrides(base, run.fontinfo, &setup.names, setup.y_range).map_err(|e| run.p.bad(e))?);
     }
+    let options = with_counters(run.options, &sets);
     patch::autohint_cff(font, setup, run.cff, run.select, &mut |g| {
         if crate::work::cancelled() {
             return Err("cancelled".to_string());
@@ -224,7 +230,7 @@ fn hint_cff(
         };
         let mut found = Vec::new();
         let mut info = Vec::new();
-        let hints = autohinted_reporting(g.name, g.path, dict, run.options, &mut found, &mut info);
+        let hints = autohinted_reporting(g.name, g.path, dict, &options, &mut found, &mut info);
         note_near_misses(near, g.name, None, &info);
         // A failure leaves the glyph as it was; the other notes (overlaps that could not be
         // removed) go with the run's warnings.
@@ -249,10 +255,12 @@ fn hint_cff2(
     let several = setup.privates.len() > 1;
     let dict_name = |fd: usize| if several { format!("Font DICT {fd}") } else { "Private DICT".to_string() };
     // Override sets that cannot be read are refused before anything is hinted.
+    let mut defaults: Vec<FontDictSets> = Vec::with_capacity(setup.privates.len());
     for (fd, private) in setup.privates.iter().enumerate() {
         let base = autohint_dict(private, &dict_name(fd), warnings);
-        with_overrides(base, run.fontinfo, &setup.names, setup.y_range).map_err(|e| run.p.bad(e))?;
+        defaults.push(with_overrides(base, run.fontinfo, &setup.names, setup.y_range).map_err(|e| run.p.bad(e))?);
     }
+    let options = with_counters(run.options, &defaults);
     let mut notes: Vec<String> = Vec::new();
     let mut cache: HashMap<(usize, u16), Vec<FontDictSets>> = HashMap::new();
     let r = patch::autohint_cff2(font, setup, run.cff, run.select, &mut |g| {
@@ -280,7 +288,7 @@ fn hint_cff2(
             .collect::<Option<Vec<_>>>()
             .ok_or("the alignment zones and standard stems of its Private DICT at one of its masters cannot be used")?;
         let mut info = Vec::new();
-        let hinted = autohint_masters(g.name, g.paths, &dicts, run.options, &mut info).map_err(|e| e.replace(EXPORT_TAIL, ""));
+        let hinted = autohint_masters(g.name, g.paths, &dicts, &options, &mut info).map_err(|e| e.replace(EXPORT_TAIL, ""));
         note_near_misses(near, g.name, None, &info);
         hinted
     })

@@ -170,6 +170,63 @@ fn a_zero_point_count_in_two_bytes_means_every_point() {
     }
 }
 
+/// Glyph 2 places `A` at half size with a scaled offset of (100, 0) that gains 20 at the axis
+/// maximum. Doubling `A` alone writes the offset unscaled, so its delta is halved too: the
+/// composite draws what it drew.
+#[test]
+fn the_deltas_of_a_scaled_offset_follow_its_new_form() {
+    use super::glyf::{self, Args, Component, Composite, Form, SCALED_COMPONENT_OFFSET, Shape};
+    let mut glyph: Vec<u8> = vec![0x00, 0x01, 0x00, 0x0A, 0x00, 0x08, 0xA0, 0x00, 0x40, 0x00];
+    glyph.extend_from_slice(&[0x00, 0x04, 20, 0, 0, 0, 0, 0x84]);
+    let mut gvar = Vec::new();
+    for v in [1u16, 0, 1, 0] {
+        gvar.extend_from_slice(&v.to_be_bytes());
+    }
+    gvar.extend_from_slice(&28u32.to_be_bytes());
+    gvar.extend_from_slice(&3u16.to_be_bytes());
+    gvar.extend_from_slice(&0u16.to_be_bytes());
+    gvar.extend_from_slice(&28u32.to_be_bytes());
+    for o in [0u16, 0, 0, 9] {
+        gvar.extend_from_slice(&o.to_be_bytes());
+    }
+    gvar.extend_from_slice(&glyph);
+
+    let read = |f: &SfntFont| {
+        let long = f.get(*b"head").unwrap()[51] != 0;
+        let table = f.get(*b"glyf").unwrap();
+        glyf::read_glyphs(table, &glyf::read_loca(f.get(*b"loca").unwrap(), long, 3, table.len()).unwrap()).unwrap()
+    };
+    let mut f = variable(gvar);
+    let mut glyphs = read(&f);
+    let part = Component { flags: SCALED_COMPONENT_OFFSET, glyph: 1, args: Args::Offset(100, 0), matrix: [0.5, 0.0, 0.0, 0.5], form: Form::Scale };
+    glyphs[2].shape = Shape::Composite(Composite { components: vec![part], instructions: Vec::new() });
+    glyphs[2].changed = true;
+    let bounds = glyf::all_bounds(&glyphs).unwrap();
+    let (table, loca, long) = glyf::build(&glyphs, &bounds).unwrap();
+    f.insert(*b"glyf", table);
+    f.insert(*b"loca", loca);
+    let mut head = f.get(*b"head").unwrap().to_vec();
+    head[51] = u8::from(long);
+    f.insert(*b"head", head);
+
+    let offset = |f: &SfntFont| match &read(f)[2].shape {
+        Shape::Composite(c) => {
+            let part = &c.components[0];
+            match part.args {
+                Args::Offset(x, _) if part.flags & SCALED_COMPONENT_OFFSET != 0 => f64::from(x) * part.matrix[0],
+                Args::Offset(x, _) => f64::from(x),
+                Args::Points(..) => panic!("placed by offset"),
+            }
+        }
+        _ => panic!("a composite"),
+    };
+    let doubled = TransformOptions { scale: Some((2.0, 2.0)), glyphs: Some([1].into()), ..TransformOptions::default() };
+    let out = transform(&f, &doubled).unwrap();
+    for (wght, want) in [(400.0, 50.0), (900.0, 60.0)] {
+        assert_eq!((offset(&at(&f, wght)), offset(&at(&out, wght))), (want, want), "at wght {wght}");
+    }
+}
+
 #[test]
 fn filling_in_too_many_points_is_refused_before_the_work() {
     // One glyph of 65,535 points with 4,095 tuples that each name one point.
@@ -203,6 +260,7 @@ fn filling_in_too_many_points_is_refused_before_the_work() {
         coords: vec![(0.0, 0.0); all],
         ends: vec![65_534],
         linear: Some(vec![[0.0, 1.0, -1.0, 0.0]; all - 4]),
+        selected: true,
         densify: true,
         advance_factor: None,
     };

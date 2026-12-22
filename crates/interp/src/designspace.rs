@@ -91,6 +91,12 @@ pub struct AxisInfo {
 }
 
 impl AxisInfo {
+    /// The lowest and the highest internal value of the axis. On an axis whose internal values
+    /// fall as its external ones rise, `internal.minimum` is the highest.
+    pub fn internal_span(&self) -> (f64, f64) {
+        (self.internal.minimum.min(self.internal.maximum), self.internal.minimum.max(self.internal.maximum))
+    }
+
     /// +1 when internal values rise with external ones, −1 when they fall.
     fn sign(&self) -> f64 {
         if self.internal.minimum > self.internal.maximum { -1.0 } else { 1.0 }

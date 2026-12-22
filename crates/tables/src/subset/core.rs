@@ -16,7 +16,7 @@ use super::closure::is_unicode;
 use super::{Plan, cs};
 use crate::limits::MAX_CODE_POINTS;
 use crate::reorder::be::{Data, put_u16, put_u32, set_u16, to_u16, to_u32};
-use crate::reorder::cmap::{write_format4, write_format12};
+use crate::reorder::cmap::{covers, fit_format4, format12_encoding, write_format12};
 use crate::reorder::{cff, names};
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
@@ -273,7 +273,8 @@ fn glyph_out(data: &[u8], plan: &Plan) -> Result<Vec<u8>> {
     let d = Data::new(*b"glyf", data);
     let contours = d.i16(0)?;
     if contours >= 0 {
-        if plan.options.hinting {
+        // A glyph without contours may end after its header, without an instruction length.
+        if plan.options.hinting || (contours == 0 && data.len() < 12) {
             return Ok(data.to_vec());
         }
         let ends = 10 + 2 * usize::try_from(contours).unwrap_or(0);
@@ -399,6 +400,13 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
         let mut out = SubCmap { platform: platform as u16, encoding, language, format, map: BTreeMap::new(), uvs: BTreeMap::new() };
         match &sub {
             CmapSubtable::Format0(_) => continue,
+            CmapSubtable::Format2(_) | CmapSubtable::Format8(_) => {
+                plan.warnings.borrow_mut().push(format!(
+                    "the 'cmap' subtable for platform {}, encoding {encoding} is dropped: format {format} is not read",
+                    platform as u16
+                ));
+                continue;
+            }
             CmapSubtable::Format14(t) => {
                 for selector in t.var_selector() {
                     let vs = selector.var_selector().to_u32();
@@ -470,6 +478,8 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
     subs.sort_by_key(|s| (s.platform, s.encoding, s.language));
 
     let mut encoded: Vec<(u16, u16, Vec<u8>)> = Vec::with_capacity(subs.len());
+    // Format 4 subtables their 16-bit lengths cannot hold, as format 12.
+    let mut outgrown: Vec<(u16, u16, Vec<u8>)> = Vec::new();
     for s in &subs {
         let new = |g: u32| -> Result<u16> { to_u16(plan.glyph_map.get(&g).copied().unwrap_or(0) as usize, "a glyph id") };
         let bytes = if s.format == 14 {
@@ -485,13 +495,32 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
             match s.format {
                 4 | 6 | 2 if bmp => match s.format {
                     6 => write_format6(s.language as u16, &map)?,
-                    _ => write_format4(s.language as u16, &map)?,
+                    _ => match fit_format4(s.language as u16, &map) {
+                        Err(e @ TablesError::TooLarge { .. }) => {
+                            let (platform, encoding) = format12_encoding((s.platform, s.encoding)).ok_or(e)?;
+                            outgrown.push((platform, encoding, write_format12(s.language, &map)?));
+                            continue;
+                        }
+                        done => done?,
+                    },
                 },
                 13 => write_format13(s.language, &map)?,
                 _ => write_format12(s.language, &map)?,
             }
         };
         encoded.push((s.platform, s.encoding, bytes));
+    }
+    for (platform, encoding, bytes) in outgrown {
+        match encoded.iter().find(|(p, e, _)| (*p, *e) == (platform, encoding)) {
+            Some((_, _, own)) if !covers(own, &bytes) => {
+                return Err(TablesError::TooLarge { what: "a format 4 cmap subtable", limit: usize::from(u16::MAX) });
+            }
+            Some(_) => {}
+            None => {
+                encoded.push((platform, encoding, bytes));
+                encoded.sort_by_key(|(p, e, _)| (*p, *e));
+            }
+        }
     }
     let header_len = 4 + 8 * encoded.len();
     let mut out = Vec::new();

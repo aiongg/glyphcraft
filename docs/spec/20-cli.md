@@ -1258,6 +1258,23 @@ glyph, it keeps that glyph without the glyphs its variable components name, and 
 table. GlyphCraft keeps those glyphs too, so the subset can be written. A subset that never mixes the two
 tables this way keeps the same glyphs as pyftsubset.
 
+**Two more differences from pyftsubset.** Both keep data that the output needs:
+
+- Features and language systems are merged only when the feature variations substitute the same
+  lookups for them. pyftsubset compares the default lookups alone, so a language can end up with the
+  substitutions of another.
+- In an `SVG ` document, an element stays when a kept glyph names it in `stroke`, `mask`, `filter`, a
+  marker property or a plain `href` too. pyftsubset follows `xlink:href`, `fill` and `clip-path`.
+
+A `cmap` subtable of format 2 or 8 that the options would keep is dropped with a warning.
+
+A format 4 subtable holds 65,535 bytes. Where one segment a run of code points
+does not fit, the runs are cut where glyph ids rise in step and joined over small gaps that map to
+glyph 0, so that the table is as short as it can be. A mapping that still does
+not fit is written in format 12, under (3, 10) for (3, 1) and (0, 4) for the Unicode platform, unless
+the font has that subtable already, and the format 4 one goes. `glyphs reorder` does the same.
+pyftsubset fails on such a font; HarfBuzz drops the format 4 subtable when format 12 covers it.
+
 **Sources.** `subset` also works on `.glyphs`, `.glyphspackage`, `.glyphcraft`, UFO and designspace
 input, and writes the result in the same format (`FONT.subset.EXT`). The selection options work as on a
 compiled font; `--gids` counts positions in the glyph order, and `--export-flags` keeps only the glyphs
@@ -1359,13 +1376,26 @@ names. `--update-name-table` derives them from `STAT`; it fails if the font has 
 the location. `--named` and `--all` take the names from the named instance instead and name each output
 file after its PostScript name.
 
-**CFF2 outlines.** Every blend of the charstrings and Private DICTs is resolved at the location, the
-deltas rounded half to even as varLib.instancer rounds them; a partial instance rebases each variation-store
-subtable and keeps blends where something still varies. The result has no subroutines; hints are kept.
-`HVAR` and `VVAR` move the advances. `--downgrade-cff2` writes a CID-keyed CFF table once nothing in the
+**CFF2 outlines.** Every blend of the charstrings and Private DICTs is resolved at the location; a partial
+instance rebases each variation-store subtable and keeps blends where something still varies. As in
+varLib.instancer since fontTools 4.68, points and stem edges are rounded where they end up, halves up, and
+the operands are the steps between them, so rounding errors do not add up and contours stay closed. The
+deltas of the delta-encoded Private DICT lists (`BlueValues` and the like) vary the differences they are
+stored with, and `BlueScale`, `ExpansionFactor` and the standard stem widths keep their fractions. A default
+coordinate that is itself a fraction keeps it (the instancer rounds it). The result has no subroutines;
+hints are kept. `HVAR` and `VVAR` move the advances, and `VVAR` the vertical origins of `VORG`. `--downgrade-cff2` writes a CID-keyed CFF table once nothing in the
 outlines varies. Two differences from varLib.instancer change no outline: the charstring operators are kept
 as they were (the instancer respecialises them), and a downgraded font has its `head` and `hhea` bounds and
 the CFF FontBBox recomputed (the instancer keeps the input's `head` and `hhea` values when it downgrades).
+
+**Feature variations.** A static instance takes the substitutions of the first record whose conditions hold,
+of every condition format (axis range, variable value, and, or, not). A partial instance renormalises
+axis-range conditions and refuses the other formats. A record whose conditions the limits settle holds
+everywhere, so it ends the list and stands in for the catch-all record that restores the old features.
+
+**Names.** A name only `fvar` and the dropped `STAT` values used goes from the `name` table. One that a
+stylistic set, a character variant, the `size` feature or a colour palette uses too stays; the instancer
+removes it.
 
 **`avar` version 2.** A partial instance keeps the variation tables in the coordinates the input's
 `avar` table gives, as varLib.instancer does. The `avar` segment maps are rebased (a pinned axis's map
@@ -1604,10 +1634,11 @@ instructions are removed by any transform other than `--upem`.
 anything else and is the PostScript matrix convention, not the font's FontMatrix.
 
 **What `--upem` scales.** Outlines and components, advances and side bearings, vertical metrics in `hhea`,
-`OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including device/variation deltas; `MATH`
-constants; `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF private-dictionary zones and stems,
-`cvt` values; COLR paint coordinates. Values are rounded to integers except in CFF2 and where the format
-stores fractions. TrueType instructions are kept but rarely remain correct, so a warning recommends
+`OS/2`, `vhea`, `post`, `BASE`; kerning and anchors in GPOS including variation deltas; `MATH`
+values, heights and connector lengths (percentages stay); `gvar`, `cvar`, `HVAR`, `VVAR`, `MVAR` deltas; CFF
+private-dictionary zones and stems and the `FontMatrix` (1 / units per em, written when it is not 0.001);
+`cvt` values. Values are rounded to integers. `COLR`, `VARC`, `SVG`, `JSTF`, `PCLT` and the Apple and Graphite
+tables are kept as they are, and a warning names those the font has. TrueType instructions are kept but rarely remain correct, so a warning recommends
 re-hinting. `maxp` and `head.flags` bit 1 are recalculated as fontTools' `maxp.recalc` does, and
 `post` is written again as scaleUpem writes it (see `instance` for the rule by version).
 

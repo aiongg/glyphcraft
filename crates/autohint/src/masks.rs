@@ -109,6 +109,11 @@ impl DimHinter<'_> {
         if glidx < self.glyphs.without_overlap.len() {
             self.glyphs.without_overlap.swap(0, glidx);
         }
+        self.swap_dict(glidx);
+    }
+
+    /// Makes master `glidx`'s dictionary the current one, or puts the main master's back.
+    fn swap_dict(&mut self, glidx: usize) {
         if glidx < self.st.fddicts.len() {
             self.st.fddicts.swap(0, glidx);
         }
@@ -144,12 +149,13 @@ impl DimHinter<'_> {
         self.gen_segs();
         let hsi = std::mem::replace(&mut self.st.hs, hs0);
         self.swap_master(glidx);
+        // The dictionary stays until the stems are placed: its BlueFuzz goes with its zones.
+        self.swap_dict(glidx);
 
         let dim = self.dim();
         let is_v = self.is_v();
         let round = self.st.options.round_coords;
         let rnd = |v: f64| if round { v.round_ties_even() } else { v };
-        let gbounds = self.glyphs.get_mut(glidx).and_then(|g| g.get_bounds(None));
         let mut iss: Vec<InstanceStemState> = dsl.iter().flat_map(|s| [InstanceStemState::new(s.lb), InstanceStemState::new(s.rt)]).collect();
         let mut warnings = Vec::new();
 
@@ -174,7 +180,9 @@ impl DimHinter<'_> {
                         if !seg0.is_gbbox() {
                             // The original cannot reach this case (it would stop with an error).
                             warnings.push(format!("no {} location for a subpath bounding-box segment of stem {sidx}", self.a_desc()));
-                        } else if let Some(pbs) = &gbounds {
+                        } else if let Some(pbs) = self.glyphs.get_mut(glidx).and_then(|g| g.get_bounds(None)) {
+                            // Asked for here only: working out the bounds widens those of each
+                            // subpath's first element, which the other dimension reads.
                             let [[x0, y0], [x1, y1]] = pbs.bounds;
                             let (mn, mx) = (Pt { x: x0, y: y0 }, Pt { x: x1, y: y1 });
                             let loc = if seg0.is_ubbox() { mx.o(dim) } else { mn.o(dim) };
@@ -261,6 +269,7 @@ impl DimHinter<'_> {
             }
             out.push(Stem::new(lo.unwrap_or(s0.lb), hi.unwrap_or(s0.rt)));
         }
+        self.swap_dict(glidx);
 
         self.st.warnings.append(&mut warnings);
         if let Some(stems) = self.st.hs.stems.as_mut() {

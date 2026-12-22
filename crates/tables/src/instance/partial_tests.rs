@@ -559,3 +559,86 @@ fn variable_colr_fields_take_their_default_deltas() {
     let wide = full::full_instance(&partial, &[(WDTH, 125.0)]).unwrap();
     assert_eq!(super::super::colr::varied_values(wide.get(*b"COLR").unwrap())[1].0, vec![0, 0, 525, 720]);
 }
+
+#[test]
+fn a_feature_variation_settled_by_the_pinned_axis_holds_where_the_ones_before_it_do_not() {
+    // wdth from 0.5 swaps in lookup 1, else wght from 0.5 lookup 2. With wght pinned at 0.6 the
+    // second always holds: lookup 2 at the default and wherever the first does not hold.
+    let font = variable_font(false);
+    let feature = |lookup: u16| write_fonts::tables::layout::Feature::new(None, vec![lookup]);
+    let record = |axis: u16, lookup: u16| {
+        let condition = Condition::format_1_axis_range(axis, F2Dot14::from_f32(0.5), F2Dot14::ONE);
+        let subst = write_fonts::tables::layout::FeatureTableSubstitutionRecord::new(0, feature(lookup));
+        FeatureVariationRecord::new(Some(ConditionSet::new(vec![condition])), Some(FeatureTableSubstitution::new(vec![subst])))
+    };
+    let lookups_of =
+        |r: &FeatureVariationRecord| r.feature_table_substitution.as_ref().map(|s| s.substitutions[0].alternate_feature.lookup_list_indices.clone());
+    let run = |records: Vec<FeatureVariationRecord>, weight: f64| {
+        let limits = resolve_limits(&font, &[(WGHT, AxisLimit::Pin(weight))]).unwrap();
+        let rvrn = write_fonts::tables::layout::FeatureRecord::new(WTag::new(b"rvrn"), feature(0));
+        let mut features = OffsetMarker::new(FeatureList::new(vec![rvrn]));
+        let mut variations = NullableOffsetMarker::new(Some(FeatureVariations::new(records)));
+        partial_feature_variations(&mut features, &mut variations, &limits).unwrap();
+        let kept: Vec<(usize, Option<Vec<u16>>)> = variations
+            .as_ref()
+            .map(|v| {
+                v.feature_variation_records.iter().map(|r| (r.condition_set.as_ref().map_or(0, |s| s.conditions.len()), lookups_of(r))).collect()
+            })
+            .unwrap_or_default();
+        (features.feature_records[0].feature.lookup_list_indices.clone(), kept)
+    };
+    assert_eq!(run(vec![record(1, 1), record(0, 2)], 700.0), (vec![2], vec![(1, Some(vec![1])), (0, Some(vec![2]))]));
+    // First in the list, it hides the record after it, and the features alone say so.
+    assert_eq!(run(vec![record(0, 2), record(1, 1)], 700.0), (vec![2], vec![]));
+    // Pinned where it does not hold, it goes, and nothing holds at the default.
+    assert_eq!(run(vec![record(1, 1), record(0, 2)], 400.0), (vec![0], vec![(1, Some(vec![1]))]));
+}
+
+#[test]
+fn a_cvar_without_control_values_goes() {
+    let mut font = variable_font(false);
+    font.insert(*b"cvar", vec![0, 1, 0, 0, 0, 0, 0, 8]);
+    let partial = instantiate(&font, &options(vec![(WGHT, AxisLimit::Pin(650.0))])).unwrap();
+    assert!(partial.get(*b"cvar").is_none());
+}
+
+/// [`colr_font`] with A's paint a chain of `n` composites, each drawing the next one twice.
+fn doubling_colr_font(n: usize) -> SfntFont {
+    let mut font = colr_font();
+    let mut t = font.get(*b"COLR").unwrap().to_vec();
+    let paint = t.len() as u32 - 34;
+    t[40..44].copy_from_slice(&paint.to_be_bytes());
+    for _ in 0..n {
+        t.extend_from_slice(&[32, 0, 0, 8, 3, 0, 0, 8]);
+    }
+    // A solid of palette entry 0.
+    t.extend_from_slice(&[2, 0, 0, 0x40, 0]);
+    font.insert(*b"COLR", t);
+    font
+}
+
+#[test]
+fn colr_paints_that_multiply_or_nest_too_deep_are_refused() {
+    let limits = || options(vec![(WGHT, AxisLimit::Pin(650.0))]);
+    assert!(instantiate(&doubling_colr_font(4), &limits()).is_ok());
+    let r = instantiate(&doubling_colr_font(40), &limits());
+    assert!(matches!(r, Err(TablesError::TooLarge { .. })), "2^40 paints");
+    let r = instantiate(&doubling_colr_font(100), &limits());
+    assert!(matches!(&r, Err(TablesError::Invalid(m)) if m.contains("nests paints")), "100 levels");
+    // A gradient whose colour line claims more stops than any table holds, named by every layer.
+    let mut font = colr_font();
+    let mut t = font.get(*b"COLR").unwrap().to_vec();
+    let list = t.len() as u32;
+    t[18..22].copy_from_slice(&list.to_be_bytes());
+    let layers = 1000u32;
+    t.extend_from_slice(&layers.to_be_bytes());
+    for _ in 0..layers {
+        t.extend_from_slice(&(4 + 4 * layers).to_be_bytes());
+    }
+    t.extend_from_slice(&[5, 0, 0, 20]);
+    t.extend_from_slice(&[0; 16]);
+    t.extend_from_slice(&[0, 0xFF, 0xFF]);
+    font.insert(*b"COLR", t);
+    let r = instantiate(&font, &limits());
+    assert!(matches!(r, Err(TablesError::TooLarge { what: "the colour stops of a COLR table", .. })));
+}

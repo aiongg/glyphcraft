@@ -120,7 +120,8 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     let kerning_read = !d.font.kerning.is_empty() && !d.warnings.iter().any(|w| PARTIAL_KERNING.iter().any(|p| w.contains(p)));
     let not_written = |d: &mut Decompiled, e: FeaError| d.warnings.push(format!("the layout tables were not turned into feature code: {e}"));
     let masters = master_locations(font, d);
-    let found = crate::anchors::read(font, names.len());
+    let mut found = crate::anchors::read(font, names.len());
+    found.limit_to_layers(d);
     let candidates = found.candidates();
     // Without feature code, the anchors are all the mark attachment the document keeps.
     let mut rebuilt = match rebuild(font, &names, &masters, kerning_read, false, &candidates, alternates) {
@@ -156,6 +157,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
                 g.kern_groups = Default::default();
             }
         }
+        d.warnings.retain(|w| !w.starts_with(crate::peaks::KERNING_BETWEEN));
         d.warnings.push("the kerning stays feature code in the kern feature: its lookups hold values the kerning cannot give back".into());
     }
     d.warnings.retain(|w| !w.contains(CONTEXTUAL_NOT_READ));

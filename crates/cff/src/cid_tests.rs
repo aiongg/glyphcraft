@@ -212,6 +212,17 @@ fn local_subroutines_stay_within_their_sub_font() {
 }
 
 #[test]
+fn a_long_notice_is_not_checked_again_for_every_glyph() {
+    let mut f = sample();
+    f.top.notice = Some("n".repeat(60_000));
+    f.glyphs = (0..20_000).map(|cid| glyph(cid, 0, 500.0, Vec::new())).collect();
+    let start = std::time::Instant::now();
+    build(&f).unwrap();
+    // Some two billion characters otherwise.
+    assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
+}
+
+#[test]
 fn cids_and_sub_fonts_that_cannot_be_written_are_refused() {
     let refused = |f: CidFont| build(&f).unwrap_err().to_string();
     let mut f = sample();
