@@ -38,6 +38,8 @@ pub const REFRESH_SECONDS: u32 = 1;
 pub const WAIT_REFRESH_SECONDS: u32 = 2;
 /// The shortest time between two drawings of the tab; edits in between are drawn after it.
 pub const MIN_DRAW_INTERVAL: Duration = Duration::from_millis(250);
+/// How long after a failed start the server is tried again: the computer may have joined a network since.
+pub const RETRY_INTERVAL: Duration = Duration::from_secs(30);
 /// The drawing's heights in pixels, tried in turn until the line fits `preview.render`'s width
 /// limit. The page scales the drawing to the width of the screen.
 const DRAW_HEIGHTS: [f64; 6] = [400.0, 160.0, 64.0, 32.0, 16.0, 8.0];
@@ -199,8 +201,9 @@ pub struct ExternalPreview {
     scope: Scope,
     wake: Wake,
     server: Option<Server<Viewer>>,
-    /// The settings revision a start failed at: no new try until the settings change.
-    failed_at: Option<u64>,
+    /// The settings revision a start failed at, and when: the next try comes when the settings change or after
+    /// [`RETRY_INTERVAL`].
+    failed_at: Option<(u64, Instant)>,
     /// The device lists last handed to the server: trusted, pending, refused.
     devices: (Vec<String>, Vec<String>, Vec<String>),
     /// What the page shows was drawn from, and when.
@@ -218,7 +221,7 @@ impl ExternalPreview {
     /// in the session, hands the server the device lists, and draws the tab `tab` reads when a
     /// trusted device may see it and it changed; `tab` is not called while no device is trusted.
     /// Returns how long until the next call is needed, when a drawing waits for
-    /// [`MIN_DRAW_INTERVAL`].
+    /// [`MIN_DRAW_INTERVAL`] or a start that failed for [`RETRY_INTERVAL`].
     pub fn sync(&mut self, session: &mut Session, tab: impl FnOnce(&mut Session) -> Option<Tab>) -> Option<Duration> {
         if !sharing::enabled(session.settings()) {
             self.close(session);
@@ -226,8 +229,11 @@ impl ExternalPreview {
         }
         if self.server.is_none() {
             let revision = session.settings().revision();
-            if self.failed_at == Some(revision) {
-                return None;
+            if let Some((failed, at)) = self.failed_at
+                && failed == revision
+                && let Some(left) = RETRY_INTERVAL.checked_sub(at.elapsed()).filter(|left| !left.is_zero())
+            {
+                return Some(left);
             }
             match Server::serve(Arc::new(Viewer::new(Arc::clone(&self.wake))), self.scope, Limits::default()) {
                 Ok(server) => {
@@ -241,8 +247,8 @@ impl ExternalPreview {
                     let state = session.sharing_mut();
                     state.address = None;
                     state.problem = Some(problem);
-                    self.failed_at = Some(revision);
-                    return None;
+                    self.failed_at = Some((revision, Instant::now()));
+                    return Some(RETRY_INTERVAL);
                 }
             }
         }
@@ -429,6 +435,23 @@ mod tests {
         assert_eq!(*session.sharing(), SharingState::default());
         let at: SocketAddr = address.strip_prefix("http://").unwrap().split_once('/').unwrap().0.parse().unwrap();
         assert!(TcpStream::connect_timeout(&at, Duration::from_secs(2)).is_err());
+    }
+
+    /// A start that failed is tried again after a while, without a change of the settings.
+    #[test]
+    fn a_failed_start_is_tried_again_later() {
+        let mut session = Session::with_document();
+        session.execute("settings.set", &json!({"id": "sharing.enableExternalPreview", "value": true})).unwrap();
+        let mut preview = ExternalPreview::new(Scope::ThisComputer, Arc::new(|| {}));
+        let revision = session.settings().revision();
+        preview.failed_at = Some((revision, Instant::now()));
+        let wait = preview.sync(&mut session, |_| None).expect("the host is asked to come back");
+        assert!(wait <= RETRY_INTERVAL && session.sharing().address.is_none(), "{wait:?}");
+
+        preview.failed_at = Some((revision, Instant::now().checked_sub(RETRY_INTERVAL).expect("a computer up for longer")));
+        preview.sync(&mut session, |_| None);
+        assert!(session.sharing().address.is_some());
+        preview.close(&mut session);
     }
 
     #[test]
