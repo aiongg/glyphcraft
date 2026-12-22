@@ -432,6 +432,38 @@ mod tests {
         }
     }
 
+    /// The cases of AFDKO `tests/addfeatures_data/input/var/99_errors` (commit 21f20b68, Apache
+    /// License 2.0, Copyright 2014-2021 Adobe), written for one axis.
+    #[test]
+    fn wrong_axes_and_location_names_are_errors() {
+        let used = |value: &str| format!("feature kern {{ pos a (10 {value}); }} kern;");
+        for (code, needle) in [
+            (used("fooz=700:30"), "unknown axis"),
+            (format!("locationDef fooz=700 @bad; {}", used("@bad:30")), "unknown axis"),
+            (used("@missing:30"), ""),
+            ("locationDef wght=700 @1Regular;".into(), "a location's name"),
+            ("locationDef wght=700 @Light-Weight;".into(), "a location's name"),
+            ("locationDef wght=700 @Light Weight;".into(), "a location's name"),
+            ("locationDef weight=700 @long;".into(), "is not an axis tag"),
+            ("locationDef wght=700x @unit;".into(), "a location is written"),
+            ("locationDef @Empty;".into(), "a location is written"),
+            ("locationDef wght=700;".into(), "a location's name"),
+            ("locationDef wght=700 @bold; valueRecordDef (10 bold:30) VALUE;".into(), ""),
+            ("valueRecordDef (10 wght=700) VALUE;".into(), ""),
+        ] {
+            let d = compile_with(&code, Some(&Wght::new()), None).map(|_| ()).expect_err(&code);
+            assert!(d.iter().any(|d| d.is_error() && d.message.contains(needle)), "{code}: {d:#?}");
+            assert!(!d.iter().any(|d| d.message.contains("please report")), "{code}: {d:#?}");
+        }
+        // Locations by name and in place, in a kerning pair, an anchor and a named value.
+        let c = variable(
+            "locationDef wght=700 @bold; valueRecordDef (10 @bold:30) WIDE; markClass f_i <anchor 0 0> @M; \
+             feature kern { pos a a <WIDE>; pos a f_i <0 0 (5 wght=700:15) 0>; } kern; \
+             feature mark { pos base a <anchor (250 @bold:260) 620> mark @M; } mark;",
+        );
+        assert!(c.gpos.is_some() && c.gdef.is_some());
+    }
+
     #[test]
     fn hostile_variable_values_fail_with_a_message() {
         for code in [

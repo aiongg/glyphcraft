@@ -16,6 +16,7 @@
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
+//! | a glyph range that counts (`[g01-g03]`) | its members by name, since fea-rs leaves the last one out (`fea.glyphRange.numeric`) |
 //! | a quoted tag after `feature`, `script`, `language`, `languagesystem` or a block's closing brace | the bare tag, with a warning (`fea.tagQuoted`) |
 //! | `pos a 80 0 -160 0;` | `pos a <80 0 -160 0>;`, with a warning (`fea.legacy.bareValueRecord`) |
 //! | `nameid 1` to `nameid 6` in `table name` | written as spaces, with a warning (`fea.table.name.reserved`) |
@@ -60,6 +61,9 @@ const MARKERS: [&str; 15] =
     ["except", "anon", "rsub", "reversesub", "Caret", "scriptX", "scriptY", "Strikeout", "(", "locationDef", "-", "\"", "pos", "nameid", "Vert"];
 /// Most members one glyph range is expanded to.
 const MAX_RANGE_MEMBERS: usize = 65_536;
+/// Most digits in which the two ends of a glyph range differ, as the feature file specification
+/// has it.
+const MAX_RANGE_DIGITS: usize = 3;
 /// Most lookups in-line contextual attachment rules make, one each.
 const MAX_INLINE_LOOKUPS: usize = 16_384;
 
@@ -363,6 +367,8 @@ pub(crate) fn lift(files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Resul
         max_messages: limits.diagnostics.max(1),
         errors: Vec::new(),
         inline_lookups: 0,
+        vmtx_seen: HashSet::new(),
+        range_room: limits.class_members,
         out: Lifted {
             files: files.clone(),
             edits: HashMap::new(),
@@ -453,7 +459,7 @@ fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
 
 /// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or the last run
 /// of digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
-fn expand(from: &str, to: &str) -> Option<Vec<String>> {
+pub(crate) fn expand(from: &str, to: &str) -> Option<Vec<String>> {
     let prefix = from.bytes().zip(to.bytes()).take_while(|(a, b)| a == b).count();
     let (f, t) = (from.get(prefix..)?, to.get(prefix..)?);
     let suffix = f.bytes().rev().zip(t.bytes().rev()).take_while(|(a, b)| a == b).count();
@@ -546,6 +552,26 @@ fn blank(text: &str) -> String {
     text.bytes().map(|b| if matches!(b, b'\n' | b'\r') { char::from(b) } else { ' ' }).collect()
 }
 
+/// A glyph range that [`expand`] reads.
+struct GlyphRange {
+    names: Vec<String>,
+    /// Whether it counts between two numbers written with as many digits.
+    counts: bool,
+    /// The length of the run of digits in which the ends of a range that counts differ.
+    digits: usize,
+}
+
+impl GlyphRange {
+    fn new(from: &str, to: &str) -> Option<Self> {
+        let names = expand(from, to)?;
+        let front = from.bytes().zip(to.bytes()).take_while(|(a, b)| a == b).count();
+        let back = from.bytes().rev().zip(to.bytes().rev()).take_while(|(a, b)| a == b).count();
+        let digits = from.len().saturating_sub(front.saturating_add(back));
+        let counts = from.len() == to.len() && from.as_bytes().get(front).is_some_and(u8::is_ascii_digit);
+        Some(Self { names, counts, digits: if counts { digits } else { 0 } })
+    }
+}
+
 // ---------------------------------------------------------------------------------------------
 // The pass
 
@@ -580,6 +606,10 @@ struct Lifter<'a> {
     errors: Vec<Diagnostic>,
     /// The lookups made for in-line contextual attachment rules so far.
     inline_lookups: usize,
+    /// The glyphs that have a `VertOriginY` (`true`) or `VertAdvanceY` statement already.
+    vmtx_seen: HashSet<(GlyphId16, bool)>,
+    /// How many more names glyph ranges may expand to.
+    range_room: usize,
     out: Lifted,
 }
 
@@ -884,51 +914,72 @@ impl Lifter<'_> {
         true
     }
 
-    /// A glyph range in a class (`[a.sc-c.sc]`) with members missing from the font: the range
-    /// becomes the members that exist, as the feature file specification leaves the rest out.
+    /// A glyph range in a class (`[a.sc-c.sc]`, `[a.sc - c.sc]`) with members missing from the
+    /// font, or one that counts (`[g01-g03]`): the range becomes the members that exist, as the
+    /// feature file specification leaves the rest out. A counting range is written out whether
+    /// or not a member is missing, because fea-rs 1.0.0 leaves its last member out
+    /// (`num_range` in its `compile/glyph_range.rs`).
     fn glyph_ranges(&mut self, file: &mut File<'_>, tokens: &[Tok]) {
         let text = file.text;
         let mut depth = 0usize;
-        for tok in tokens {
+        let mut at = 0usize;
+        while let Some(&tok) = tokens.get(at) {
+            at += 1;
             match tok.kind {
                 Kind::Punct(b'[') => depth += 1,
                 Kind::Punct(b']') => depth = depth.saturating_sub(1),
                 Kind::Word if depth > 0 => {
-                    let name = word(text, *tok);
-                    if !name.contains('-') || name.starts_with(['\\', '@']) || self.order.id(name).is_some() {
+                    let Some((range, used)) = self.range_at(text, tok, tokens.get(at..).unwrap_or_default()) else { continue };
+                    let end = at.checked_add(used).and_then(|n| n.checked_sub(1)).and_then(|i| tokens.get(i)).map_or(tok.end, |t| t.end);
+                    at += used;
+                    let span = tok.start..end;
+                    let Some(room) = self.range_room.checked_sub(range.names.len()) else {
+                        return self.error(file.path, span, "the glyph ranges of the code stand for too many glyphs");
+                    };
+                    self.range_room = room;
+                    let kept: Vec<&str> = range.names.iter().map(String::as_str).filter(|n| self.order.id(n).is_some()).collect();
+                    let missing = range.names.len() - kept.len();
+                    if missing == 0 && !range.counts {
                         continue;
                     }
-                    let Some(members) = self.range_members(name) else { continue };
-                    if members.iter().all(|(_, present)| *present) {
+                    let name = text.get(span.clone()).unwrap_or_default().to_string();
+                    if range.digits > MAX_RANGE_DIGITS {
+                        self.error(file.path, span, format!("the ends of the range {name} may differ in at most {MAX_RANGE_DIGITS} digits"));
                         continue;
                     }
-                    let kept: Vec<&str> = members.iter().filter(|(_, present)| *present).map(|(m, _)| m.as_str()).collect();
-                    let missing = members.len() - kept.len();
-                    file.edits.push(Edit { range: tok.start..tok.end, with: kept.join(" ") });
-                    self.warn(file.path, tok.start..tok.end, format!("the range {name} leaves out {missing} glyph(s) the font does not have"));
+                    file.edits.push(Edit { range: span.clone(), with: format!("{}{}", kept.join(" "), line_breaks(&name)) });
+                    if missing > 0 {
+                        self.warn(file.path, span, format!("the range {name} leaves out {missing} glyph(s) the font does not have"));
+                    }
                 }
                 _ => {}
             }
         }
     }
 
-    /// The names a range stands for, each with whether the font has it; `None` when `name` is not
-    /// a letter or numeric range, or is too long.
-    fn range_members(&self, name: &str) -> Option<Vec<(String, bool)>> {
+    /// The glyph range that starts at `tok`, written as one word or with spaces around its
+    /// hyphen, and how many of the tokens after `tok` it takes; `None` when the text is not a
+    /// letter or numeric range, or is too long.
+    fn range_at(&self, text: &str, tok: Tok, rest: &[Tok]) -> Option<(GlyphRange, usize)> {
+        let name = word(text, tok);
+        if name.starts_with(['\\', '@', '-']) {
+            return None;
+        }
+        let spaced = match rest {
+            [hyphen, to, ..] if word(text, *hyphen) == "-" => Some((word(text, *to), 2)),
+            [to, ..] if self.order.id(word(text, *to)).is_none() => word(text, *to).strip_prefix('-').map(|to| (to, 1)),
+            _ => None,
+        };
+        if let Some((to, used)) = spaced {
+            return Some((GlyphRange::new(name, to)?, used));
+        }
+        if !name.contains('-') || self.order.id(name).is_some() {
+            return None;
+        }
         // The first hyphen that gives two ends of one shape.
-        name.match_indices('-').find_map(|(at, _)| {
-            let (from, to) = (name.get(..at)?, name.get(at + 1..)?);
-            let names = expand(from, to)?;
-            Some(
-                names
-                    .into_iter()
-                    .map(|n| {
-                        let present = self.order.id(&n).is_some();
-                        (n, present)
-                    })
-                    .collect(),
-            )
-        })
+        // The first hyphen that gives two ends of one shape.
+        let range = name.match_indices('-').find_map(|(at, _)| GlyphRange::new(name.get(..at)?, name.get(at + 1..)?))?;
+        Some((range, 0))
     }
 
     /// A field of `hhea`, `vhea` or `OS/2` given as a variable value: `keyword (…)`.
@@ -989,6 +1040,9 @@ impl Lifter<'_> {
         };
         if usize::try_from(self.out.vmtx_count).map_or(true, |n| n >= MAX_VMTX_VALUES) {
             return self.error(file.path, span, format!("the vmtx block has more than {MAX_VMTX_VALUES} statements"));
+        }
+        if !self.vmtx_seen.insert((id, field == VmtxField::Origin)) {
+            self.warn(file.path, span.clone(), format!("`{name}` has a {keyword} already; this one counts"));
         }
         let place = self.out.vmtx_count;
         self.out.vmtx_count = place.saturating_add(1);

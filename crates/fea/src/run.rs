@@ -22,8 +22,8 @@ use crate::resolve::{self, Loaded, MapResolver};
 use crate::var_values::Resolved;
 use crate::variations::Info;
 use crate::{
-    CompileRequest, Compiled, Diagnostic, FeaVariations, FeatureSummary, FirstPass, GeneratedLookups, GlyphClass, HeadValues, LayoutTable, Limits,
-    MetricsValues, Os2Values, STACK_SIZE, Severity,
+    CompileRequest, Compiled, Diagnostic, FeaVariations, FeatureSummary, FirstPass, GeneratedLookups, GlyphClass, GlyphOrder, HeadValues,
+    LayoutTable, Limits, MetricsValues, Os2Values, STACK_SIZE, Severity,
 };
 
 /// What fea-rs needs.
@@ -37,6 +37,7 @@ struct Job<'a> {
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     names: &'a [String],
+    order: &'a GlyphOrder,
     generated: Option<&'a GeneratedLookups>,
     variations: Option<&'a dyn FeaVariations>,
     first_name_id: u16,
@@ -97,6 +98,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         lifted,
         resolved,
         names: req.glyph_order.names(),
+        order: req.glyph_order,
         generated: req.generated,
         variations: req.variations,
         first_name_id: req.first_name_id,
@@ -173,6 +175,22 @@ impl Job<'_> {
         if validated.has_errors() {
             return Err(messages);
         }
+        // Places in the files; worked out on first use.
+        let remap = Remap::new(&tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
+        if self.mode != Mode::FirstPass {
+            let found = crate::conflicts::find(tree.root(), self.order);
+            let refused = found.iter().any(|c| c.severity == Severity::Error);
+            messages.extend(found.into_iter().map(|c| match remap.locate(c.range.start, c.range.end) {
+                Some((file, range)) => Diagnostic::at(file, range, c.severity, c.message),
+                None => Diagnostic::request(c.severity, c.message),
+            }));
+            // Errors first, so that a long list of warnings does not hide them.
+            messages.sort_by_key(|d| !d.is_error());
+            messages.truncate(max);
+            if refused {
+                return Err(messages);
+            }
+        }
         let source = |file: &str, pos: usize| self.lifted.source(file, pos);
         // Checked and validated as written, so messages name the files; then compiled from one
         // file with the lookup breaks, its messages put back where they came from.
@@ -195,8 +213,6 @@ impl Job<'_> {
                 messages.truncate(max);
             }
         }
-        // Places in the files, for the lookup debug information only; worked out on first use.
-        let remap = Remap::new(&tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
         let positions = Positions { rewritten: None, locate: &|pos: usize| remap.place(pos), source: &source };
         self.finish(&tree, &glyph_map, info.as_ref(), max, messages, &|set: &DiagnosticSet| convert(&tree, set, max), &positions)
     }
@@ -316,7 +332,7 @@ impl Job<'_> {
             }
             None => None,
         };
-        let gsub = dump("GSUB", c.gsub.as_ref().map(write_fonts_052::dump_table));
+        let gsub = dump("GSUB", c.gsub.as_mut().map(crate::overflow::dump_gsub));
         let gpos = dump("GPOS", c.gpos.as_ref().map(write_fonts_052::dump_table));
         let gdef = dump("GDEF", c.gdef.as_ref().map(write_fonts_052::dump_table));
         let base = dump("BASE", c.base.as_ref().map(write_fonts_052::dump_table));
@@ -402,7 +418,7 @@ fn first_pass(
     convert: &dyn Fn(&DiagnosticSet) -> Vec<Diagnostic>,
 ) -> Result<FirstPass, Vec<Diagnostic>> {
     let opts = Opts::new().compile_gpos(false).max_error_messages(max);
-    let compilation = match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, None, opts) {
+    let mut compilation = match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, None, opts) {
         Ok((compilation, warnings)) => {
             messages.extend(convert(&warnings));
             messages.truncate(max);
@@ -414,7 +430,7 @@ fn first_pass(
             return Err(messages);
         }
     };
-    let gsub = match compilation.gsub.as_ref().map(write_fonts_052::dump_table).transpose() {
+    let gsub = match compilation.gsub.as_mut().map(crate::overflow::dump_gsub).transpose() {
         Ok(bytes) => bytes,
         Err(e) => return Err(vec![Diagnostic::request(Severity::Error, format!("the GSUB table could not be written: {e}"))]),
     };
