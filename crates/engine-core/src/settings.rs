@@ -127,6 +127,10 @@ pub const GUIDE_OPACITY_KINDS: [(&str, &str); 5] = [
     ("hintBands", "appearance.guideOpacity.hintBands"),
 ];
 
+/// Which kinds of line may take power-guide links: `local`, `global`, `metric` and `zone`,
+/// separated by commas.
+pub const POWER_GUIDE_KINDS: &str = "guides.powerGuideKinds";
+
 /// A live setting: an id from a `[[setting]]` row of `spec/inventory`, its kind and default.
 #[derive(Clone, Copy, Debug)]
 pub struct SettingDef {
@@ -196,6 +200,7 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "sharing.enableExternalPreview", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "start.showAtLaunch", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "user.disableAutomaticAlignmentForImportedFiles", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef { id: POWER_GUIDE_KINDS, kind: Kind::Text, default: DefaultValue::Text("local, global, metric, zone") },
     SettingDef { id: "user.crashReportEmail", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "user.crashReportName", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "user.disableLocalization", kind: Kind::Bool, default: DefaultValue::Bool(false) },

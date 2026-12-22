@@ -3,10 +3,10 @@
 //!
 //! | Gesture | Command |
 //! |---|---|
-//! | drag a node onto a guide | `guide.makePowerGuide` with that guide and node |
+//! | drag a node onto a guide, metric line or zone edge | `guide.makePowerGuide` with that line and node |
 //! | drag a linked node into empty space | `guide.unlinkPowerGuides` with that node |
-//! | double-click a guide | `guide.makePowerGuide` (every node lying on it) |
-//! | double-click a power guide | `guide.unlinkPowerGuides` with that guide |
+//! | double-click a guide, metric line or zone edge | `guide.makePowerGuide` (every node lying on it) |
+//! | double-click one that holds links | `guide.unlinkPowerGuides` with it |
 //! | Shift+click a node | `hint.ps.addHorizontalHint` with that node alone: a ghost hint |
 //! | Shift+drag from one node to another | `hint.ps.addHorizontalHint` or `hint.ps.addVerticalHint` with the two nodes, horizontal when they are further apart vertically |
 //!
@@ -14,7 +14,7 @@
 //! marked. Nothing changes until the release, and each gesture runs one command.
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::guide_data;
+use glyphcraft_model::guide_data::{self, MetricLine};
 use glyphcraft_model::{Guide, LayerSide};
 use serde_json::{Map, Value, json};
 
@@ -56,6 +56,51 @@ pub fn guide_at(cx: &Context<'_>, pos: Point) -> Option<GuideHit> {
     best.map(|(_, h)| h)
 }
 
+/// The metric line or zone edge of the edited master nearest to `pos` within the hit tolerance,
+/// a line before a zone on a tie. A master layer's foreground only.
+fn line_at(cx: &Context<'_>, pos: Point) -> Option<(MetricLine, Point)> {
+    let scene = cx.scene;
+    if scene.side != LayerSide::Foreground || !scene.layer.is_master_layer() {
+        return None;
+    }
+    let font = scene.font()?;
+    let master = font.master(&scene.layer.master).ok()?;
+    let tolerance = cx.view.units(cx.settings.hit_tolerance);
+    let mut best: Option<(f64, MetricLine, Point)> = None;
+    for (metric, def) in font.metrics.iter().enumerate() {
+        // A line with a glyph filter may not apply to this glyph.
+        if def.filter.is_some() {
+            continue;
+        }
+        for zone in [false, true] {
+            let line = MetricLine { metric, zone };
+            let Some(y) = guide_data::line_position(font, master, line) else { continue };
+            let d = (pos.y - y).abs();
+            if d <= tolerance && best.is_none_or(|(b, ..)| d < b) {
+                best = Some((d, line, Point::new(pos.x, y)));
+            }
+        }
+    }
+    best.map(|(_, line, at)| (line, at))
+}
+
+fn line_json(line: MetricLine) -> Value {
+    json!({"scope": if line.zone { "zone" } else { "metric" }, "index": line.metric})
+}
+
+/// The links of the edited master's metric lines and zones.
+fn master_line_links(scene: &Scene<'_>) -> Vec<(MetricLine, guide_data::Link)> {
+    scene.font().and_then(|f| f.master(&scene.layer.master).ok()).map(guide_data::line_links).unwrap_or_default()
+}
+
+/// The address of the guide, else the metric line or zone, under `pos`, and its nearest point.
+fn target_at(cx: &Context<'_>, pos: Point) -> Option<(Value, Point)> {
+    match guide_at(cx, pos) {
+        Some(hit) => Some((guide_json(hit.guide), hit.at)),
+        None => line_at(cx, pos).map(|(line, at)| (line_json(line), at)),
+    }
+}
+
 /// The guide at `r` in the scene.
 fn guide<'s>(scene: &'s Scene<'_>, r: GuideRef) -> Option<&'s Guide> {
     match r.scope {
@@ -64,7 +109,7 @@ fn guide<'s>(scene: &'s Scene<'_>, r: GuideRef) -> Option<&'s Guide> {
     }
 }
 
-/// Whether a power guide of the scene holds the node `(shape, node)` of the edited layer.
+/// Whether a power guide, metric line or zone of the scene holds the node `(shape, node)` of the edited layer.
 pub fn is_linked(scene: &Scene<'_>, shape: usize, node: usize) -> bool {
     let local = scene.local_guides().iter().flat_map(guide_data::links).any(|l| l.glyph.is_none() && (l.shape, l.node) == (shape, node));
     let master_layer = scene.side == LayerSide::Foreground && scene.layer.is_master_layer();
@@ -75,6 +120,8 @@ pub fn is_linked(scene: &Scene<'_>, shape: usize, node: usize) -> bool {
                 .iter()
                 .flat_map(guide_data::links)
                 .any(|l| l.glyph.as_deref() == Some(scene.glyph.as_str()) && (l.shape, l.node) == (shape, node)))
+        || (master_layer
+            && master_line_links(scene).iter().any(|(_, l)| l.glyph.as_deref() == Some(scene.glyph.as_str()) && (l.shape, l.node) == (shape, node)))
 }
 
 /// An on-curve or off-curve node under `pos` that can be linked: in an editable, unlocked shape.
@@ -129,8 +176,8 @@ enum State {
 #[derive(Clone, Debug, Default)]
 pub struct MagnetTool {
     state: State,
-    /// The guide the dragged node would be linked to, for the overlay.
-    target: Option<GuideHit>,
+    /// Where on a guide or line the dragged node would be linked, for the overlay.
+    target: Option<Point>,
 }
 
 impl Tool for MagnetTool {
@@ -169,7 +216,7 @@ impl Tool for MagnetTool {
                     State::Dragging { press, .. } => press,
                 };
                 self.state = State::Dragging { press, current: ev.pos };
-                self.target = if press.shift { None } else { guide_at(cx, ev.pos) };
+                self.target = if press.shift { None } else { target_at(cx, ev.pos).map(|(_, at)| at) };
                 Output::handled()
             }
             PointerKind::Up => {
@@ -198,10 +245,15 @@ impl Tool for MagnetTool {
                 if node_at(cx, ev.pos).is_some() {
                     return Output::default();
                 }
-                let Some(hit) = guide_at(cx, ev.pos) else { return Output::default() };
-                let power = guide(cx.scene, hit.guide).is_some_and(guide_data::is_power_guide);
+                let (address, power) = match guide_at(cx, ev.pos) {
+                    Some(hit) => (guide_json(hit.guide), guide(cx.scene, hit.guide).is_some_and(guide_data::is_power_guide)),
+                    None => match line_at(cx, ev.pos) {
+                        Some((line, _)) => (line_json(line), master_line_links(cx.scene).iter().any(|(l, _)| *l == line)),
+                        None => return Output::default(),
+                    },
+                };
                 let id = if power { "guide.unlinkPowerGuides" } else { "guide.makePowerGuide" };
-                let invocation = invocation(cx.scene, id, params(&[("guides", json!([guide_json(hit.guide)]))]));
+                let invocation = invocation(cx.scene, id, params(&[("guides", json!([address]))]));
                 Output::with(Action::Run { invocation })
             }
         }
@@ -229,11 +281,11 @@ impl Tool for MagnetTool {
     fn overlays(&self) -> Vec<Overlay> {
         let mut out = Vec::new();
         if let State::Dragging { press, current } = self.state {
-            let to = self.target.map_or(current, |t| t.at);
+            let to = self.target.unwrap_or(current);
             out.push(Overlay::Line { kind: OverlayKind::DrawPreview, from: press.at, to });
             out.push(Overlay::Marker { kind: OverlayKind::SnapTarget, at: press.at });
-            if let Some(t) = self.target {
-                out.push(Overlay::Marker { kind: OverlayKind::SnapTarget, at: t.at });
+            if let Some(at) = self.target {
+                out.push(Overlay::Marker { kind: OverlayKind::SnapTarget, at });
             }
         }
         out
@@ -252,10 +304,8 @@ fn release(cx: &Context<'_>, press: Press, pos: Point) -> Option<Invocation> {
         let id = if horizontal { "hint.ps.addHorizontalHint" } else { "hint.ps.addVerticalHint" };
         return Some(invocation(cx.scene, id, params(&[("nodes", json!([[node, [shape, other]]]))])));
     }
-    match guide_at(cx, pos) {
-        Some(hit) => {
-            Some(invocation(cx.scene, "guide.makePowerGuide", params(&[("guides", json!([guide_json(hit.guide)])), ("nodes", json!([node]))])))
-        }
+    match target_at(cx, pos) {
+        Some((address, _)) => Some(invocation(cx.scene, "guide.makePowerGuide", params(&[("guides", json!([address])), ("nodes", json!([node]))]))),
         None if is_linked(cx.scene, press.shape, press.node) => {
             Some(invocation(cx.scene, "guide.unlinkPowerGuides", params(&[("nodes", json!([node]))])))
         }
@@ -352,5 +402,28 @@ mod tests {
         // From the bottom-left node to the bottom-right one: a vertical stem hint.
         let inv = drag(&mut tool, &layer, (100.0, 0.0), (300.0, 0.0), Modifiers::SHIFT).unwrap();
         assert_eq!(inv.id, "hint.ps.addVerticalHint");
+    }
+
+    #[test]
+    fn metric_lines_and_zone_edges_take_nodes_like_guides() {
+        let mut font = glyphcraft_model::Font::new("Test");
+        // A new font's x-height is metric 2, at 500 with a zone up to 516.
+        font.glyph_mut("A").unwrap().layer_mut("m01").unwrap().shapes = layer(false).shapes;
+        let scene = Scene::from_font(&font, "A", None).unwrap();
+        let selection = Selection::new();
+        let cx = Context { scene: &scene, view: View::default(), selection: &selection, settings: ToolSettings::default() };
+        for (to, scope) in [(501.0, "metric"), (517.0, "zone")] {
+            let mut tool = MagnetTool::default();
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Down, 100.0, 100.0, Modifiers::NONE));
+            tool.pointer(&cx, &PointerEvent::new(PointerKind::Drag, 200.0, to, Modifiers::NONE));
+            let out = tool.pointer(&cx, &PointerEvent::new(PointerKind::Up, 200.0, to, Modifiers::NONE));
+            match out.actions.as_slice() {
+                [Action::Run { invocation }] => {
+                    assert_eq!(invocation.id, "guide.makePowerGuide");
+                    assert_eq!(invocation.params["guides"], json!([{"scope": scope, "index": 2}]));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
     }
 }
