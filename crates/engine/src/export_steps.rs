@@ -657,7 +657,7 @@ fn left_as_they_were(result: &Value, param: &str, text: &str, warnings: &mut Vec
 }
 
 /// Unlocks every glyph, and the locked paths of the master layers of `master`.
-fn unlock(font: &mut Font, master: &str) {
+pub(crate) fn unlock(font: &mut Font, master: &str) {
     let locked: Vec<usize> = font
         .glyphs
         .iter()

@@ -33,6 +33,16 @@ fn normalize_specs() -> Vec<CommandSpec> {
     ).files(const { &[FileParam::read("font"), FileParam::write("output")] }).writes_files()]
 }
 
+/// Refuses `out`, the file parameter `key` names, when it is one of the files the command reads, however the two
+/// paths are spelled.
+fn refuse_input(p: &Params<'_>, key: &str, out: &std::path::Path, inputs: &[&std::path::Path]) -> Result<()> {
+    let target = super::file_io::resolved(out);
+    match inputs.iter().find(|input| super::file_io::resolved(input) == target) {
+        Some(input) => Err(p.bad(format!("`{key}` is the input {}: give another path", input.display()))),
+        None => Ok(()),
+    }
+}
+
 /// Most characters of a face name given as `face`.
 const MAX_FACE_NAME: usize = 256;
 
@@ -59,8 +69,8 @@ fn normalize(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let output = p.opt_str("output")?.map(std::path::PathBuf::from);
     let no_clobber = p.bool_or("noClobber", false)?;
-    if output.as_deref() == Some(path.as_path()) {
-        return Err(p.bad("`output` is the input font: give another path"));
+    if let Some(out) = &output {
+        refuse_input(&p, "output", out, &[&path])?;
     }
     let input = super::file_io::read_input(&path)?;
     if !input.kind.is_font() {
@@ -261,6 +271,7 @@ mod m12_12 {
             "inline" => false,
             other => return Err(p.bad(format!("`classes` must be \"auto\" or \"inline\", got \"{other}\""))),
         };
+        let mut goadb_path = None;
         match p.opt_str("names")?.unwrap_or("final") {
             "final" => {}
             "source" => {
@@ -268,7 +279,8 @@ mod m12_12 {
                     p.opt_str("goadb")?.ok_or_else(|| p.bad("`names: \"source\"` needs `goadb`, the file that maps final names to source names"))?;
                 let bytes = read_input(Path::new(goadb))?.bytes;
                 let text = String::from_utf8(bytes).map_err(|_| p.bad(format!("{goadb} is not UTF-8 text")))?;
-                for entry in glyphcraft_tables::goadb::parse(&text)?.entries {
+                goadb_path = Some(Path::new(goadb));
+                for entry in glyphcraft_tables::goadb::parse(text.strip_prefix('\u{feff}').unwrap_or(&text))?.entries {
                     options.rename.insert(entry.final_name, entry.source_name);
                 }
             }
@@ -284,6 +296,9 @@ mod m12_12 {
             return Ok(json!({ "text": d.text, "unsupported": d.unsupported }));
         }
         let out = output_path(Path::new(&path), &req, "", Some("fea"))?;
+        if let Some(goadb) = goadb_path {
+            super::refuse_input(&p, "output", &out, &[goadb])?;
+        }
         write_output(&out, d.text.as_bytes(), &req)?;
         Ok(json!({ "output": out, "unsupported": d.unsupported }))
     }

@@ -45,6 +45,9 @@ pub const MAX_AUDIT_PAIRS: usize = MAX_PAIRS;
 /// Most glyph pairs one match looks at in one direction: the expansions of the stored pairs of
 /// every matched master, each counted once.
 pub const MAX_MATCH_PAIRS: usize = 4_000_000;
+/// Most pairs one match adds, over all its masters and directions. A few thousand stored pairs can
+/// need millions of exceptions.
+pub const MAX_MATCH_ADDED: usize = 500_000;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -62,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Match Kerning",
             ["Font", "Kerning"],
             None,
-            "{masters?: [master ids] (default: every master; at least two with kerning of their own), mainMaster?: master id (default: the font's default master, else the first matched one)} give every matched master the same stored pairs in every direction, so kerning interpolates, without changing the kerning between any two glyphs: a master that lacks a pair another stores gets it, with the value most of the glyph pairs it decides have there (0 when none), and a glyph pair that would then change gets a glyph–glyph exception in every master. Added pairs take the main master's spelling, else the first spelling stored. Groups belong to glyphs, so every master shares them already. One undo step. Masters that take their kerning from another are skipped → {pairs: [{master, direction, left, right, value, kind: \"filled\" | \"exception\"}], masters: {master id: {before, after}}, skipped: [{master, reason}]}",
+            "{masters?: [master ids] (default: every master; at least two with kerning of their own), mainMaster?: master id (default: the font's default master, else the first matched one)} give every matched master the same stored pairs in every direction, so kerning interpolates, without changing the kerning between any two glyphs: a master that lacks a pair another stores gets it, with the value most of the glyph pairs it decides have there (0 when none), and a glyph pair that would then change gets a glyph–glyph exception in every master. Added pairs take the main master's spelling, else the first spelling stored. Groups belong to glyphs, so every master shares them already. At most 500000 pairs are added. One undo step. Masters that take their kerning from another are skipped → {pairs: [{master, direction, left, right, value, kind: \"filled\" | \"exception\"}], masters: {master id: {before, after}}, skipped: [{master, reason}]}",
             has_doc,
             match_across_masters
         ),
@@ -189,7 +192,10 @@ fn audit_exceptions(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         let kit = Kit::new(font, m, None, None, 0.0, &needs, true).map_err(|e| p.bad(e))?;
+        crate::work::plan(jobs.len());
         for j in &jobs {
+            crate::work::check()?;
+            crate::work::advance(1, "pairs");
             let (left, right) = if direction == Direction::Rtl { (j.second, j.first) } else { (j.first, j.second) };
             let gap = match kit.closest(left, right) {
                 Ok(g) => g,
@@ -254,6 +260,18 @@ struct Decided<'a> {
     first: &'a str,
     second: &'a str,
     values: Vec<f64>,
+}
+
+/// A pair a match adds to one master.
+struct Added {
+    direction: Direction,
+    /// The master's place among the matched ones.
+    master: usize,
+    first: String,
+    second: String,
+    value: f64,
+    /// `filled` or `exception`.
+    kind: &'static str,
 }
 
 /// The values most of `rows` have, ties to the first; `None` without rows.
@@ -321,10 +339,8 @@ fn match_across_masters(s: &mut Session, v: &Value) -> Result<Value> {
         own.insert(0, id);
     }
     let before = pair_counts(font, &own);
-    let mut out = Vec::new();
-    // Pairs to store: direction, master, sides as stored, value.
-    let mut changes: Vec<(Direction, String, String, String, f64)> = Vec::new();
-    let mut added: HashMap<&str, usize> = HashMap::new();
+    // Pairs to store, sides as stored.
+    let mut changes: Vec<Added> = Vec::new();
     for direction in Direction::ALL {
         let tables: Vec<Table<'_>> =
             own.iter().map(|id| index.table(direction, id)).collect::<std::result::Result<_, _>>().map_err(|e| p.bad(e.to_string()))?;
@@ -398,6 +414,7 @@ fn match_across_masters(s: &mut Session, v: &Value) -> Result<Value> {
             [Some((f, s)), sg.map(|sg| (f, sg)), fg.map(|fg| (fg, s)), fg.zip(sg)].into_iter().flatten().find_map(|k| decides.get(&k).copied())
         };
         for (ui, u) in union.iter().enumerate() {
+            crate::work::check()?;
             let seconds = expand(&index, &u.second, direction, Position::Second);
             let mut rows: Vec<Decided<'_>> = Vec::new();
             for first in expand(&index, &u.first, direction, Position::First) {
@@ -411,45 +428,55 @@ fn match_across_masters(s: &mut Session, v: &Value) -> Result<Value> {
                 }
             }
             let reference = most_common(&rows).unwrap_or_else(|| vec![0.0; own.len()]);
-            for (mi, id) in own.iter().enumerate() {
-                if stores.get(mi).is_some_and(|set| set.contains(&ui)) {
+            for master in 0..own.len() {
+                if stores.get(master).is_some_and(|set| set.contains(&ui)) {
                     continue;
                 }
-                let value = reference.get(mi).copied().unwrap_or(0.0);
-                changes.push((direction, id.clone(), u.first_stored.clone(), u.second_stored.clone(), value));
-                out.push(json!({
-                    "master": id, "direction": direction.name(), "left": u.first.command(), "right": u.second.command(),
-                    "value": value, "kind": "filled",
-                }));
-                let n = added.entry(id.as_str()).or_insert(0);
-                *n = n.saturating_add(1);
+                let value = reference.get(master).copied().unwrap_or(0.0);
+                changes.push(Added { direction, master, first: u.first_stored.clone(), second: u.second_stored.clone(), value, kind: "filled" });
             }
             for row in rows.iter().filter(|r| r.values != reference) {
-                for (id, value) in own.iter().zip(&row.values) {
-                    changes.push((direction, id.clone(), row.first.to_string(), row.second.to_string(), *value));
-                    out.push(json!({
-                        "master": id, "direction": direction.name(), "left": row.first, "right": row.second,
-                        "value": value, "kind": "exception",
-                    }));
-                    let n = added.entry(id.as_str()).or_insert(0);
-                    *n = n.saturating_add(1);
+                for (master, value) in row.values.iter().enumerate() {
+                    let (first, second) = (row.first.to_string(), row.second.to_string());
+                    changes.push(Added { direction, master, first, second, value: *value, kind: "exception" });
                 }
+            }
+            if changes.len() > MAX_MATCH_ADDED {
+                return Err(p.bad(format!("matching would add more than {MAX_MATCH_ADDED} pairs; match fewer masters or compress the kerning first")));
             }
         }
     }
-    let counts: Map<String, Value> = before
-        .into_iter()
-        .map(|(id, n)| {
-            let b = n.as_u64().unwrap_or(0);
-            let a = b.saturating_add(added.get(id.as_str()).map_or(0, |n| u64::try_from(*n).unwrap_or(u64::MAX)));
-            (id, json!({"before": b, "after": a}))
+    let mut added = vec![0u64; own.len()];
+    for c in &changes {
+        if let Some(n) = added.get_mut(c.master) {
+            *n = n.saturating_add(1);
+        }
+    }
+    let counts: Map<String, Value> = own
+        .iter()
+        .zip(&added)
+        .map(|(id, added)| {
+            let b = before.get(id).and_then(Value::as_u64).unwrap_or(0);
+            (id.clone(), json!({"before": b, "after": b.saturating_add(*added)}))
+        })
+        .collect();
+    let out: Vec<Value> = changes
+        .iter()
+        .map(|c| {
+            json!({
+                "master": own.get(c.master), "direction": c.direction.name(),
+                "left": Side::from_stored(&c.first).command(), "right": Side::from_stored(&c.second).command(),
+                "value": c.value, "kind": c.kind,
+            })
         })
         .collect();
     if !changes.is_empty() {
         s.edit("Match Kerning", |font| {
             let kerning = Arc::make_mut(&mut font.kerning);
-            for (direction, master, first, second, value) in &changes {
-                direction.table_mut(kerning).set(master, first, second, *value);
+            for c in &changes {
+                if let Some(master) = own.get(c.master) {
+                    c.direction.table_mut(kerning).set(master, &c.first, &c.second, c.value);
+                }
             }
             Ok(())
         })?;

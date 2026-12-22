@@ -197,7 +197,7 @@ milestone = "M9"
 summary = "Interpolates the instances of the current document, turns each into a master and creates new source documents from them, so each instance can be edited as ordinary outlines. The chapter says a file per instance in one sentence and a new file holding those masters in the next; which it is must be observed."
 ref = "Interpolation › Working with Multiple Fonts › Glyphs Files, Masters, & Instances"
 status = "handbook"
-notes = "Documented, not yet observed. Every instance is interpolated before any document opens or any file is written. The menu item opens dialog.generateInstances (M7.35)."
+notes = "Documented, not yet observed. Every instance is interpolated before any document opens or any file is written. A run that would replace a file an open document was opened from, or one the active document reads (a designspace's UFOs), is refused. Placed images keep naming the same files: absolute in a document never saved, else relative to the new file. The menu item opens dialog.generateInstances (M7.35)."
 guesses = [
   "Without a list, every active static instance is generated; settle with an inactive instance in F1 in the reference app.",
   "The new document keeps the instance as its only export, without the parameters only interpolation reads, and saved files are named Family-Style; settle by running the command in the reference app.",
@@ -1766,6 +1766,7 @@ params = "{axis: tag, index: int, variableFontSetting?: id|name}"
 area = "interpolation"
 milestone = "M9"
 summary = "Deletes the selected control point (minus button)."
+notes = "The last point of a variable font setting leaves an empty Axis Mappings parameter on the setting while the font has one, so the axis has no mapping there; without the parameter the setting would take the font's mapping again."
 ref = "Interpolation › Variable Font Options › Axis Mappings"
 status = "handbook"
 
@@ -1810,7 +1811,7 @@ kind = "engine"
 params = "{axis: tag, variableFontSetting?: id|name|index, selected?: index} → {axis, internal, external}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: where the plus button puts a new mapping point: halfway on the internal axis, rounded, between the selected point and the next one (the one before it for the last point), on the current mapping line so adding it changes no location."
+summary = "Query: where the plus button puts a new mapping point: halfway on the internal axis, rounded when a whole number lies between them, between the selected point and the next one (the one before it for the last point), on the current mapping line so adding it changes no location."
 ref = "Interpolation › Variable Font Options › Axis Mappings"
 status = "inferred"
 guesses = [

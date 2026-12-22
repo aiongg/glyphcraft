@@ -88,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Use as Master",
             [],
             None,
-            "{glyphs: [names], layer: id, name?: string (for the new backup; default: the date and time, UTC)} restore a backup layer in each glyph: the master layer's content goes to a new backup layer in the backup's place, the backup's content becomes the master layer's, and the backup is removed. Only backup layers (no special attributes) are taken → {glyphs: [names], backup: id (the new backup layer, same in every glyph that had master content)}",
+            "{glyphs: [names], layer: id, name?: string (for the new backup; default: the date and time, UTC)} restore a backup layer in each glyph: the master layer's content goes to a new backup layer in the backup's place, the backup's content becomes the master layer's, and the backup is removed. Only backup layers (no special attributes) are taken → {glyphs: [names], backup: id (the new backup layer, same in every glyph that had master content; null when none had)}",
             has_doc,
             use_as_master
         )
@@ -422,7 +422,8 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
     let id = p.str("layer")?.to_string();
     let name = layer_name(&p, "name")?.unwrap_or_else(now_name);
     let backup = fresh_id(&p, font, &glyphs, &id)?;
-    s.edit("Use as Master", |font| {
+    let kept_any = s.edit("Use as Master", |font| {
+        let mut kept_any = false;
         for glyph in &glyphs {
             let mut g = font.glyph_mut(glyph)?;
             crate::check_unlocked(&g)?;
@@ -455,6 +456,7 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                     if let Some(slot) = g.layers.get_mut(li) {
                         *slot = kept;
                     }
+                    kept_any = true;
                 }
                 None => {
                     // The glyph has no master layer for this master: the backup becomes it.
@@ -465,9 +467,9 @@ fn use_as_master(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        Ok(())
+        Ok(kept_any)
     })?;
-    Ok(json!({"glyphs": glyphs, "backup": backup}))
+    Ok(json!({"glyphs": glyphs, "backup": kept_any.then_some(backup)}))
 }
 
 #[cfg(test)]

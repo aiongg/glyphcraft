@@ -55,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Drop Layer Row",
             [],
             None,
-            "{glyph: name | glyphs: [names], layer: row id (the dragged row), above?: row id, below?: row id (the shown rows the drop lands between), over?: row id (the row under the pointer), name?: string, utcOffset?: minutes (for the backup Use as Master makes)} drop a dragged Layers row: between two rows of its own master it moves there (`layers.reorder`, whose index counts every non-master layer of the master, hidden rows included); onto its own master's row a backup layer becomes the master layer (`layers.useAsMaster`) and another layer moves to the top. A master layer, or a drop among another master's rows, is refused → {action: \"reorder\" | \"useAsMaster\" | \"nothing\", toIndex: null | number, steps: [{command, params}], results: [value]}",
+            "{glyph: name | glyphs: [names], layer: row id (the dragged row), above?: row id, below?: row id (the shown rows the drop lands between), over?: row id (the row under the pointer), name?: string, utcOffset?: minutes (for the backup Use as Master makes)} drop a dragged Layers row: between two rows of its own master it moves there (`layers.reorder`, whose index counts every non-master layer of the master in the glyph, hidden rows and layers the other glyphs lack included; toIndex is the first glyph's); onto its own master's row a backup layer becomes the master layer (`layers.useAsMaster`) and another layer moves to the top. A master layer, or a drop among another master's rows, is refused → {action: \"reorder\" | \"useAsMaster\" | \"nothing\", toIndex: null | number, steps: [{command, params}], results: [value]}",
             has_doc,
             drop_row
         ),
@@ -382,10 +382,10 @@ fn menu_action(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// What dropping a dragged row does.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum DropAction {
-    /// `layers.reorder` to this index among the master's non-master layers.
-    Reorder(usize),
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum DropAction<'r> {
+    /// `layers.reorder` to this place among the master's non-master layers.
+    Reorder(Place<'r>),
     /// `layers.useAsMaster`: a backup dropped on its master's row.
     UseAsMaster,
     /// A master layer, or a drop among another master's rows.
@@ -394,56 +394,96 @@ enum DropAction {
     Nothing,
 }
 
+/// Where a dropped row goes among its master's non-master layers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place<'r> {
+    Top,
+    Before(&'r LayerRow),
+    After(&'r LayerRow),
+}
+
 /// What dropping `layer` between the rows `above` and `below`, with the pointer over the row `over`, does.
-/// `layers.reorder` counts its index among all the non-master layers of the master, filtered rows included.
-fn drop_action(panel: &Panel, layer: &str, above: Option<&LayerRow>, below: Option<&LayerRow>, over: Option<&LayerRow>) -> DropAction {
+fn drop_action<'r>(
+    panel: &Panel,
+    layer: &str,
+    above: Option<&'r LayerRow>,
+    below: Option<&'r LayerRow>,
+    over: Option<&'r LayerRow>,
+) -> DropAction<'r> {
     let Some(dragged) = panel.row(layer).filter(|r| !r.is_master()) else { return DropAction::Refused };
     let siblings: Vec<&str> = panel.all.iter().filter(|r| r.master == dragged.master && !r.is_master()).map(|r| r.id.as_str()).collect();
     let Some(from) = siblings.iter().position(|id| *id == layer) else { return DropAction::Refused };
-    let sibling = |row: Option<&LayerRow>| {
-        row.filter(|r| r.master == dragged.master && !r.is_master()).and_then(|r| siblings.iter().position(|id| *id == r.id))
+    let sibling = |row: Option<&'r LayerRow>| {
+        row.filter(|r| r.master == dragged.master && !r.is_master()).and_then(|r| Some((r, siblings.iter().position(|id| *id == r.id)?)))
     };
     let own_master = |row: Option<&LayerRow>| row.is_some_and(|r| r.is_master() && r.master == dragged.master);
-    let slot = if own_master(over) {
+    let (slot, place) = if own_master(over) {
         if dragged.is_backup() {
             return DropAction::UseAsMaster;
         }
-        0
-    } else if let Some(at) = sibling(below) {
-        at
-    } else if let Some(at) = sibling(above) {
-        at.saturating_add(1)
+        (0, Place::Top)
+    } else if let Some((row, at)) = sibling(below) {
+        (at, Place::Before(row))
+    } else if let Some((row, at)) = sibling(above) {
+        (at.saturating_add(1), Place::After(row))
     } else if own_master(above) {
-        0
+        (0, Place::Top)
     } else {
         return DropAction::Refused;
     };
-    // `slot` counts the dragged row; the command's index counts the rows without it.
-    let to = if from < slot { slot.saturating_sub(1) } else { slot };
-    if to == from { DropAction::Nothing } else { DropAction::Reorder(to) }
+    // `slot` counts the dragged row, so its own place is the slot before it and the one after it.
+    if slot == from || slot == from.saturating_add(1) { DropAction::Nothing } else { DropAction::Reorder(place) }
+}
+
+/// `layers.reorder` of the layers `row` stands for to `place`, and the index in the first glyph. The index counts
+/// every other non-master layer of the master in that glyph, those without a row included, so each glyph has its own.
+fn reorder(font: &Font, panel: &Panel, row: &LayerRow, place: Place<'_>) -> (Option<usize>, Vec<Step>) {
+    let mut groups: Vec<((&str, usize), Vec<&str>)> = Vec::new();
+    let mut at: HashMap<(&str, usize), usize> = HashMap::new();
+    for (index, name) in panel.glyphs.iter().enumerate() {
+        let Some(glyph) = font.glyph(name) else { continue };
+        let id = row.layer_in(index);
+        let others: Vec<&str> =
+            glyph.layers.iter().filter(|l| l.master == row.master && !l.is_master_layer()).map(|l| l.id.as_str()).filter(|l| *l != id).collect();
+        let position = |r: &LayerRow| others.iter().position(|l| *l == r.layer_in(index));
+        let to = match place {
+            Place::Top => 0,
+            Place::Before(r) => position(r).unwrap_or(0),
+            Place::After(r) => position(r).map_or_else(|| others.len(), |i| i.saturating_add(1)),
+        };
+        let group = *at.entry((id, to)).or_insert_with(|| {
+            groups.push(((id, to), Vec::new()));
+            groups.len().saturating_sub(1)
+        });
+        if let Some((_, names)) = groups.get_mut(group) {
+            names.push(name);
+        }
+    }
+    let first = groups.first().map(|((_, to), _)| *to);
+    let steps = groups
+        .into_iter()
+        .map(|((layer, to), glyphs)| ("layers.reorder".to_string(), json!({ "glyphs": glyphs, "layer": layer, "toIndex": to })))
+        .collect();
+    (first, steps)
 }
 
 fn drop_row(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("layers.drop", v)?;
-    let (action, steps) = {
+    let (name, label, to, steps) = {
         let font = s.font()?;
         let panel = Panel::read(&p, font)?;
         let row = panel.opt_row(&p, "layer")?.ok_or_else(|| p.bad("`layer` is required"))?;
         let (above, below, over) = (panel.opt_row(&p, "above")?, panel.opt_row(&p, "below")?, panel.opt_row(&p, "over")?);
-        let action = drop_action(&panel, &row.id, above, below, over);
-        let steps = match action {
-            DropAction::Reorder(to) => on_layers(&panel, &[row], "layers.reorder", &json!({ "toIndex": to })),
-            DropAction::UseAsMaster => use_as_master(&panel, &[row], backup_name(&p)?),
-            DropAction::Refused | DropAction::Nothing => Vec::new(),
-        };
-        (action, steps)
-    };
-    let (name, to, label) = match action {
-        DropAction::Reorder(to) => ("reorder", Some(to), "Reorder Layer"),
-        DropAction::UseAsMaster => ("useAsMaster", None, "Use as Master"),
-        DropAction::Nothing => ("nothing", None, ""),
-        DropAction::Refused => {
-            return Err(p.bad("a master layer stays with its master, and another layer moves only among its own master's layers"));
+        match drop_action(&panel, &row.id, above, below, over) {
+            DropAction::Reorder(place) => {
+                let (to, steps) = reorder(font, &panel, row, place);
+                ("reorder", "Reorder Layer", to, steps)
+            }
+            DropAction::UseAsMaster => ("useAsMaster", "Use as Master", None, use_as_master(&panel, &[row], backup_name(&p)?)),
+            DropAction::Nothing => ("nothing", "", None, Vec::new()),
+            DropAction::Refused => {
+                return Err(p.bad("a master layer stays with its master, and another layer moves only among its own master's layers"));
+            }
         }
     };
     let results = run_plan(s, label, &steps)?;
