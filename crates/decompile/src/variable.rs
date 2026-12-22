@@ -70,6 +70,8 @@ pub const MAX_SOURCES: usize = 1_024;
 pub const MAX_OPENED_LAYERS: usize = 2_000_000;
 /// Most nodes and components across every layer an opened variable font gets.
 pub const MAX_OPENED_NODES: usize = 20_000_000;
+/// Most `CFF2` stem hints the masters of an opened font hold; the glyphs past it get none.
+pub const MAX_OPENED_HINTS: usize = 4_000_000;
 /// Most delta applications (points times tuples, summed over every glyph and location).
 pub const MAX_DELTA_WORK: usize = 500_000_000;
 
@@ -733,6 +735,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let cff2_hints = Cff2Hints::new(sfnt);
     // The default master's stems per glyph; its layer is the static reader's.
     let mut default_hints: Vec<Vec<Hint>> = Vec::new();
+    let (mut hint_count, mut unhinted) = (0usize, 0usize);
     let default_coords: &[F2Dot14] = sources.first().map_or(&[], |s| s.coords.as_slice());
     let names: Vec<String> = d.font.glyphs.iter().map(|g| g.name.clone()).collect();
     // A copy whose lifetime the locations below can meet.
@@ -757,7 +760,12 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     for (gid, name) in names.iter().enumerate() {
         let id = GlyphId::new(u32::try_from(gid).map_err(|_| DecompileError::Unreadable("too many glyphs".into()))?);
         let tuples = per_glyph.get(gid).map_or(0, |(_, n)| *n);
-        default_hints.push(cff2_hints.as_ref().map_or_else(Vec::new, |h| h.glyph_hints(id.to_u32(), default_coords)));
+        // A glyph past the limit gets no stems at any master, so its masters agree.
+        let hints_of = cff2_hints.as_ref().filter(|_| hint_count <= MAX_OPENED_HINTS);
+        unhinted += usize::from(cff2_hints.is_some() && hints_of.is_none());
+        let stems = hints_of.map_or_else(Vec::new, |h| h.glyph_hints(id.to_u32(), default_coords));
+        hint_count = hint_count.saturating_add(stems.len());
+        default_hints.push(stems);
         let tt = reader.tt.as_ref().map(|(glyf, loca)| TtGlyph::read(glyf, loca, id, &names));
         let base = d.font.glyphs.as_arcs().get(gid).and_then(|g| g.layers.first().cloned()).unwrap_or_else(|| Layer::new(MASTER, 0.0));
         let base_structure = structure(&base.shapes);
@@ -767,8 +775,10 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             let mut layer = reader.layer_at(tt.as_ref(), id, tuples, &source.coords, metrics, base.width, &mut budget)?;
             layer.id = source.master.clone();
             layer.master = source.master.clone();
-            if let Some(h) = &cff2_hints {
-                layer.info.hints = h.glyph_hints(id.to_u32(), &source.coords);
+            let stems = hints_of.map_or_else(Vec::new, |h| h.glyph_hints(id.to_u32(), &source.coords));
+            if !stems.is_empty() {
+                hint_count = hint_count.saturating_add(stems.len());
+                layer.info.hints = stems;
             }
             compatible &= structure(&layer.shapes) == base_structure;
             layers.push(layer);
@@ -840,6 +850,9 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     font.check()?;
 
     // Warnings.
+    if unhinted > 0 {
+        d.warnings.push(format!("{unhinted} glyphs were opened without PostScript stem hints: the masters would hold more than {MAX_OPENED_HINTS}"));
+    }
     if let Some(w) = d.warnings.iter_mut().find(|w| w.starts_with(NOT_READ)) {
         let rest: Vec<&str> = w.get(NOT_READ.len()..).unwrap_or_default().split(", ").filter(|t| !READ_HERE.contains(t)).collect();
         *w = if rest.is_empty() { String::new() } else { format!("{NOT_READ}{}", rest.join(", ")) };
