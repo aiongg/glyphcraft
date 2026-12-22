@@ -42,15 +42,15 @@ pub const MAX_STROKE_SEGMENTS: usize = 10_000;
 pub const STROKE_TOLERANCE: f64 = 0.05;
 
 /// Accuracy of arc-length measures when an end is trimmed.
-const ARCLEN_ACCURACY: f64 = 1e-3;
+pub(crate) const ARCLEN_ACCURACY: f64 = 1e-3;
 /// A corner whose wedge would be narrower than this, in units, is no corner.
-const JOIN_GAP: f64 = 1e-3;
+pub(crate) const JOIN_GAP: f64 = 1e-3;
 /// An axis-aligned cut more than this many half stroke widths from the butt line falls back to
 /// a butt end: the path ends nearly along the forced axis.
-const MAX_CAP_SLANT: f64 = 10.0;
+pub(crate) const MAX_CAP_SLANT: f64 = 10.0;
 /// A round full join gets no inner fillet when the corner is sharper than this (the tangent of
 /// half the turn): the fillet would reach far along the segments.
-const MAX_FILLET_TAN: f64 = 4.0;
+pub(crate) const MAX_FILLET_TAN: f64 = 4.0;
 /// Pieces with less area than this are dropped.
 const MIN_PIECE_AREA: f64 = 1e-9;
 
@@ -358,7 +358,7 @@ fn degenerate(seg: &Bez) -> bool {
 
 /// `seg` as a cubic, or as a line when its control points lie within `tolerance` of its chord:
 /// kurbo's offset curves need a cubic whose control points are not all on one line.
-fn straighten(seg: PathSeg, tolerance: f64) -> Bez {
+pub(crate) fn straighten(seg: PathSeg, tolerance: f64) -> Bez {
     let c = match seg {
         PathSeg::Line(l) => return Bez::Line(l.p0, l.p1),
         PathSeg::Quad(q) => q.raise(),
@@ -376,7 +376,7 @@ fn straighten(seg: PathSeg, tolerance: f64) -> Bez {
 }
 
 /// The unit normal on the right of direction `t` (y up).
-fn right(t: Vec2) -> Vec2 {
+pub(crate) fn right(t: Vec2) -> Vec2 {
     Vec2::new(t.y, -t.x)
 }
 
