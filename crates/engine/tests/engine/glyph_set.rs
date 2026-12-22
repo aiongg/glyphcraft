@@ -540,6 +540,23 @@ fn paste_special_can_leave_the_background_out() {
     run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["H"], "parts": ["width"], "background": false}));
     assert_eq!(background(&s, "H"), own);
 
+    // The glyph's own background moves with its outline when the paste changes the LSB.
+    let mut s = target();
+    run(&mut s, "path.addPath", json!({"glyph": "H", "nodes": rect(200.0, 0.0, 260.0, 30.0)}));
+    let left = |s: &Session| {
+        let layer = &glyph(s, "H").layers[0];
+        let min = |shapes: &[Shape]| {
+            let paths = shapes.iter().filter_map(|shape| if let Shape::Path(p) = shape { Some(p) } else { None });
+            paths.flat_map(|p| p.nodes.iter().map(|n| n.x)).fold(f64::INFINITY, f64::min)
+        };
+        (min(&layer.shapes), min(&layer.info.background.as_ref().unwrap().shapes))
+    };
+    let before = left(&s);
+    run(&mut s, "edit.pasteSpecial", json!({"json": text, "mode": "selected", "targets": ["H"], "parts": ["lsb"], "background": false}));
+    let after = left(&s);
+    assert_ne!(after.0, before.0, "the outline moved");
+    assert_eq!(after.1 - after.0, before.1 - before.0, "and the background with it");
+
     // An added glyph gets none.
     let mut s = target();
     run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
