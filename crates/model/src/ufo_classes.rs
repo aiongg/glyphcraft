@@ -33,7 +33,7 @@ use crate::{Family, Font, Glyph, Shape};
 /// The key of the UFO lib's class map.
 pub const OPENTYPE_CATEGORIES: &str = "public.openTypeCategories";
 /// The kept UFO file that holds the map, in a master's [`crate::Extra`].
-const LIB: &str = "lib.plist";
+pub(crate) const LIB: &str = "lib.plist";
 /// How deep components are followed in search of an attaching anchor.
 const MAX_DEPTH: usize = 16;
 
