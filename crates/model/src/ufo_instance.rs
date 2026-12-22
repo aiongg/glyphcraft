@@ -32,8 +32,12 @@ pub fn shared_panose(font: &Font, default_has: bool) -> Option<Value> {
     let digits = |v: &Value| -> Option<Vec<f64>> {
         v.as_array().map(|a| a.items.iter().take(DIGITS).map(|d| d.as_num().map_or(f64::NAN, |n| n.as_f64())).collect())
     };
-    let lists: Vec<Vec<f64>> =
-        font.masters.iter().filter_map(|m| m.params.get(PANOSE).or_else(|| font.info.params.get(PANOSE))).filter_map(digits).collect();
+    let lists: Vec<Vec<f64>> = font
+        .masters
+        .iter()
+        .filter_map(|m| m.params.get_spelled(PANOSE).or_else(|| font.info.params.get_spelled(PANOSE)))
+        .filter_map(digits)
+        .collect();
     let len = lists.iter().map(Vec::len).min().unwrap_or(0);
     let shared: Vec<i64> = (0..DIGITS)
         .map(|i| {
@@ -64,7 +68,7 @@ pub fn glyphs_defaults(font: &Font, info: &Params, master: &Master) -> Vec<(&'st
         .into_iter()
         .filter(|(param, key, _)| {
             let stated = if !ufo {
-                master.params.get(param).or_else(|| info.get(param)).is_some()
+                master.params.get_spelled(param).or_else(|| info.get_spelled(param)).is_some()
             } else if *param == "fsType" {
                 file_has(master, key)
             } else {

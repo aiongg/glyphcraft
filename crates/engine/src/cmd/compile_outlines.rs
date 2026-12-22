@@ -34,6 +34,7 @@ use glyphcraft_compile::{DataRef, Options};
 use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
 use glyphcraft_container::sfnt;
 use glyphcraft_model::glyphdata::{GlyphData, xml};
+use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, Shape, plist};
 use glyphcraft_tables::Tag;
 
@@ -283,10 +284,11 @@ impl OutputRequest {
             Some(false) => Arc::make_mut(&mut out.info).params.set(DONT_USE_PRODUCTION_NAMES, plist::Value::Bool(true)),
             Some(true) => {
                 let info = Arc::make_mut(&mut out.info);
-                info.params.remove(DONT_USE_PRODUCTION_NAMES);
+                let other = |p: &glyphcraft_model::Param| catalogue_name(&p.name) != DONT_USE_PRODUCTION_NAMES;
+                info.params.0.retain(other);
                 info.settings.disables_nice_names = None;
                 for instance in Arc::make_mut(&mut out.instances).iter_mut() {
-                    instance.params.remove(DONT_USE_PRODUCTION_NAMES);
+                    instance.params.0.retain(other);
                 }
             }
         }

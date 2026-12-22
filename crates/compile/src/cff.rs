@@ -345,7 +345,7 @@ pub(crate) fn top_dict(font: &Resolved, info: &Info, warnings: &mut Vec<String>)
         .map_or_else(|| format!("{family} {subfamily}"), str::to_string);
     let weight = param(&font.params, &["postscriptWeightName"], |v| v.as_str().map(str::to_string));
     let m = &info.metrics;
-    let upm = f64::from(font.units_per_em.max(1));
+    let upm = f64::from(crate::info::declared_units_per_em(font, &mut Vec::new()).max(1));
     let scale = Number::Real(1.0 / upm);
     TopDict {
         version: Some(format!("{}.{}", info.version_major, info.version_minor)),

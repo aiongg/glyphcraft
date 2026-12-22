@@ -28,6 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use glyphcraft_model::param_names::ITALIC_ANGLE;
 use glyphcraft_model::plist::{Num, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Params, PropertyValue, Resolved, is_ufo_family, language_id};
 use write_fonts::tables::head::Flags;
@@ -520,6 +521,41 @@ fn slanted(offset: f64, angle: f64) -> f64 {
     if angle.abs() >= f64::EPSILON { offset * (-angle).to_radians().tan() } else { 0.0 }
 }
 
+/// The units per em the tables declare: the `unitsPerEm` parameter, else the source's. It changes
+/// the declared value only (`head` and the CFF `FontMatrix`): every measurement, and every value
+/// derived from the units per em, stays the source's.
+pub(crate) fn declared_units_per_em(font: &Resolved, warnings: &mut Vec<String>) -> u16 {
+    let Some(value) = font.params.get(UNITS_PER_EM) else { return font.units_per_em };
+    match int(value).and_then(|v| u16::try_from(v).ok()).filter(|v| (MIN_DECLARED_UPM..=MAX_DECLARED_UPM).contains(v)) {
+        Some(v) => v,
+        None => {
+            warnings.push(format!(
+                "the {UNITS_PER_EM} parameter was not used: its value is not a whole number from {MIN_DECLARED_UPM} to {MAX_DECLARED_UPM}"
+            ));
+            font.units_per_em
+        }
+    }
+}
+
+const UNITS_PER_EM: &str = "unitsPerEm";
+const MIN_DECLARED_UPM: u16 = 16;
+const MAX_DECLARED_UPM: u16 = 16384;
+
+/// The `italicAngle` parameter without a script, clockwise in degrees as the master's metric. An
+/// entry for one script (`cyrillic: 9`) does not reach the tables.
+fn italic_angle_param(params: &Params, warnings: &mut Vec<String>) -> Option<f64> {
+    for value in params.all(ITALIC_ANGLE) {
+        if value.as_str().is_some_and(|s| s.contains(':')) {
+            continue;
+        }
+        match float(value).filter(|a| a.abs() < 90.0) {
+            Some(angle) => return Some(angle),
+            None => warnings.push(format!("the {ITALIC_ANGLE} parameter was not used: its value is not an angle between -90 and 90 degrees")),
+        }
+    }
+    None
+}
+
 /// Derives what the tables say about `font`. `style` is the style name used for the names when
 /// not empty (the compile option), else the resolved master's or instance's.
 pub fn derive(font: &Resolved, style: &str, warnings: &mut Vec<String>) -> Info {
@@ -531,7 +567,10 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     let ufo = is_ufo_family(font.format);
     let style = if style.is_empty() { font.style_name.as_str() } else { style };
     let params = &font.params;
-    let italic_angle = -font.metrics.italic_angle;
+    // The parameter replaces the metric in the angle the tables state (`post`, `CFF `, the caret
+    // slope, the sub- and superscript offsets); the style flags still follow the master.
+    let metric_angle = -font.metrics.italic_angle;
+    let italic_angle = italic_angle_param(params, warnings).map_or(metric_angle, |a| -a);
     // A static instance of a UFO-family source states its style-map names as a designspace
     // instance does; a master's come from its font information.
     let linked = linked_names(font, family, style, warnings);
@@ -568,7 +607,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
             selection |= SelectionFlags::REGULAR;
         }
     } else {
-        if italic_angle != 0.0 {
+        if metric_angle != 0.0 {
             selection |= SelectionFlags::ITALIC;
         }
         // The master's name, compared in lower case as it is.

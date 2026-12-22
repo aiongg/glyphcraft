@@ -293,6 +293,26 @@ fn each_setting_is_a_font_and_disable_masters_narrows_it() {
 }
 
 #[test]
+fn a_variable_font_reads_long_spellings_units_per_em_and_the_italic_angle() {
+    use glyphcraft_model::plist::{Number, Str, Value};
+    let number = |v: i64| Value::Number(Number::int(v));
+    let mut f = with_settings();
+    for (m, angle) in Arc::make_mut(&mut f.masters).iter_mut().zip(["8", "10", "12"]) {
+        m.params.0.push(Param::new("italicAngle", Value::String(Str::new(angle))));
+        m.params.0.push(Param::new("typoAscender", number(700)));
+    }
+    Arc::make_mut(&mut f.info).params.0.push(Param::new("unitsPerEm", number(2048)));
+    Arc::make_mut(&mut f.instances)[0].params.0.push(Param::new("openTypeOS2TypoAscender", number(950)));
+    for v in [build(&f, Some(0)), build_cff2(&f, Some(0))] {
+        let font = FontRef::new(&v.compiled.bytes).unwrap();
+        assert_eq!(font.head().unwrap().units_per_em(), 2048);
+        assert_eq!(font.os2().unwrap().s_typo_ascender(), 950, "the setting's long name over the masters' short one");
+        assert_eq!(font.post().unwrap().italic_angle().to_f64(), -8.0, "the origin master's angle");
+        assert_eq!(font.hhea().unwrap().caret_slope_run(), 141);
+    }
+}
+
+#[test]
 fn a_setting_parameter_wins_over_the_origin_masters_own() {
     // WghtVarInstancePanose in the corpus: the font, each master and the setting state a panose,
     // and the variable font takes the setting's, as fontc writes it.
