@@ -150,6 +150,8 @@ impl Stages {
     fn run(font: &Font, target: &Target, options: &Options, gpos: bool) -> Result<Self, CompileError> {
         font.check()?;
         let mut warnings = Vec::new();
+        let filtered = crate::source_filters::apply(font, &mut warnings)?;
+        let font: &Font = &filtered;
         let (source, prepared) = crate::sources_at(font, target, &mut warnings)?;
         let mut resolved = crate::drawing::resolve(&prepared, target)?;
         let options = crate::with_instance_feature_axes(options, font, target);
