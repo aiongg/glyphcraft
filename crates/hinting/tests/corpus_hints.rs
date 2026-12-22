@@ -16,13 +16,15 @@ fn corpus() -> Option<PathBuf> {
     dir.is_dir().then_some(dir)
 }
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 /// `.glyphs` files and the `.glyph` and `.plist` files of packages.
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
         let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-        if name == ".git" {
+        if name == ".git" || is_suite(name) {
             continue;
         }
         if p.is_dir() {

@@ -21,11 +21,13 @@ use glyphcraft_model::{
     Shape, UserData, axes, metric,
 };
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc") {
+        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc" || is_suite(n)) {
             continue;
         }
         if p.is_file() && p.extension().is_some_and(|x| x == "glyphs") {
@@ -578,7 +580,7 @@ fn intermediate_and_alternate_layers_survive_a_designspace() {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for e in entries.flatten() {
             let p = e.path();
-            if p.file_name().is_some_and(|n| n == ".git") {
+            if p.file_name().is_some_and(|n| n == ".git" || is_suite(n)) {
                 continue;
             }
             if p.is_file() && p.extension().is_some_and(|x| x == "glyphs") {
@@ -999,7 +1001,7 @@ fn designspaces(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git") {
+        if p.file_name().is_some_and(|n| n == ".git" || is_suite(n)) {
             continue;
         }
         if p.is_file() && p.extension().is_some_and(|x| x == "designspace") {
@@ -1085,7 +1087,7 @@ fn ufos(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git") || !p.is_dir() {
+        if p.file_name().is_some_and(|n| n == ".git" || is_suite(n)) || !p.is_dir() {
             continue;
         }
         if p.extension().is_some_and(|x| x == "ufo") {
@@ -1151,7 +1153,7 @@ fn reference_sources(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc") {
+        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc" || is_suite(n)) {
             continue;
         }
         let ext = p.extension().and_then(|x| x.to_str());

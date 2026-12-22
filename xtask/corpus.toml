@@ -69,3 +69,94 @@ commit = "c6ec987a7843f44735309d3e5e40d206b2fa370f"
 licence = "MIT"
 holds = "fonts/*/: single-stroke families as version 4 packages"
 paths = ["/LICENSE", "/fonts/"]
+
+# Test suites of the reference tools, for the tests ported from them. Licences read from each
+# repository's licence file on 2026-12-22. Their folder names are also in `xtask/src/suites.rs`,
+# which keeps them out of the tests that walk the whole corpus. The paths left out: real font
+# families, and the fixtures and tests of anchor propagation (`docs/clean-room.md`).
+
+[[corpus]]
+name = "ufo2ft"
+repo = "https://github.com/googlefonts/ufo2ft"
+commit = "541fd0e8a1739f48f334ad95af1d74b6aaaffb56"
+licence = "MIT"
+holds = "tests/: UFOs and designspaces for the instantiator, the feature writers, the filters and the outline, info and instruction compilers"
+paths = [
+    "/LICENSE",
+    "/tests/",
+    "!/tests/filters/propagateAnchors_test.py",
+    "!/tests/data/PropagateAnchorsIFilterTest*",
+    "!/tests/data/CantarellAnchorPropagation.ufo/",
+]
+
+[[corpus]]
+name = "glyphslib"
+repo = "https://github.com/googlefonts/glyphsLib"
+commit = "a8ceb2343814bee4d7edab84a212264cfd8b7df7"
+licence = "Apache-2.0"
+holds = "tests/: about 60 small .glyphs sources, one reading or building rule each, with the tests that state the expected UFOs"
+paths = [
+    "/LICENSE",
+    "/tests/",
+    "!/tests/data/gf/",
+    "!/tests/data/designspace/",
+    "!/tests/downloaded/",
+    "!/tests/builder/transformations/",
+    "!/tests/data/*Propagat*",
+]
+
+[[corpus]]
+name = "fontmake"
+repo = "https://github.com/googlefonts/fontmake"
+commit = "b40692652c2e63ffa97fdadf29c25df55752d97a"
+licence = "Apache-2.0"
+holds = "tests/: designspace 5 documents with their UFOs, incompatible masters and small .glyphs sources, with the expected instances and variable fonts"
+paths = ["/LICENSE", "/tests/"]
+
+[[corpus]]
+name = "afdko"
+repo = "https://github.com/adobe-type-tools/afdko"
+commit = "21f20b682c23d937892e4929a0deae4b69418b6e"
+licence = "Apache-2.0"
+holds = "tests/: inputs and expected output of addfeatures, makeotf, tx and the outline, instance, hinting and font tools; many inputs are damaged on purpose"
+paths = [
+    "/LICENSE.md",
+    "/tests/differ.py",
+    "/tests/runner.py",
+    "/tests/test_utils.py",
+    "/tests/addfeatures_*",
+    "/tests/buildcff2vf_*",
+    "/tests/checkoutlinesufo_*",
+    "/tests/comparefamily_*",
+    "/tests/convertfonttocid_*",
+    "/tests/makeinstancesufo_*",
+    "/tests/makeotf_*",
+    "!/tests/makeotf_data/input/bug680/",
+    "/tests/mergefonts_*",
+    "/tests/otc2otf_*",
+    "/tests/otf2otc_*",
+    "/tests/otf2ttf_*",
+    "/tests/otfautohint_*",
+    "/tests/rotatefont_*",
+    "/tests/sfntdiff_*",
+    "/tests/sfntedit_*",
+    "/tests/ttfcomponentizer_*",
+    "/tests/ttfdecomponentizer_*",
+    "/tests/tx_*",
+]
+
+[[corpus]]
+name = "skia-pathops"
+repo = "https://github.com/fonttools/skia-pathops"
+commit = "c11e91f442462d1efc1a45d76c76ae9e74aa0de4"
+licence = "BSD-3-Clause"
+holds = "tests/: boolean operations on short paths with the expected contours, as Python code"
+paths = ["/LICENSE", "/tests/"]
+
+[[corpus]]
+name = "booleanoperations"
+repo = "https://github.com/typemytype/booleanOperations"
+commit = "cd36c19a5f107a6781dd46ea7b5b6c275b2ebfe9"
+licence = "MIT"
+holds = "tests/testData/test.ufo: pairs of shapes, with the expected union, difference, intersection and xor in layers of those names"
+paths = ["/LICENSE", "/tests/"]
