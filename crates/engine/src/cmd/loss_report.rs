@@ -108,9 +108,9 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
         before.push(parked.loss());
     }
     let mut news: Vec<Value> = fresh(&before, &losses, true).into_iter().map(|f| f.entry).collect();
-    if !(doc.path.is_some() && own.is_some_and(SaveFormat::is_ufo)) {
-        news.extend(private.iter().cloned());
-    }
+    let in_ufo = doc.path.is_some() && own.is_some_and(SaveFormat::is_ufo);
+    let private_before = if in_ufo { super::format_warnings::private_features(&doc.saved) } else { Vec::new() };
+    news.extend(fresh(&private_before, &private, true).into_iter().map(|f| f.entry));
     // The person's own choice, and what it keeps as components is in the private data.
     losses.extend(smart_losses);
     Ok(json!({
