@@ -400,7 +400,8 @@ fn read_feature(text: &str) -> Option<Snippet> {
         loop {
             let (l, after) = line(rest);
             match l.strip_prefix("# ") {
-                Some(n) if l != "# automatic" && l != "# disabled" => {
+                // The marker is code: it says where generated rules go.
+                Some(n) if l != "# automatic" && l != "# disabled" && l != KERN_MARKER => {
                     notes.push(n);
                     rest = after;
                 }
@@ -462,15 +463,17 @@ fn is_comment(text: &str, st: Option<&Stmt>, wanted: &str) -> bool {
 }
 
 /// A disabled class at statement `i` (`# automatic`, if it is automatic, then `# disabled` and the
-/// definition commented out, line by line): how many statements it takes, and the class.
-fn disabled_class(text: &str, stmts: &[Stmt], i: usize) -> Option<(usize, Snippet)> {
+/// definition commented out, line by line): how many statements it takes, and the class. `ends` is
+/// [`class_ends`].
+fn disabled_class(text: &str, stmts: &[Stmt], ends: &[bool], i: usize) -> Option<(usize, Snippet)> {
     let automatic = is_comment(text, stmts.get(i), "# automatic");
     let at = if automatic { i + 1 } else { i };
     if !is_comment(text, stmts.get(at), "# disabled") {
         return None;
     }
     let comment = |j: usize| stmts.get(j).filter(|s| s.kind == Kind::Comment).and_then(|s| text.get(s.start..s.end));
-    if !comment(at + 1)?.starts_with("#@") {
+    let first = comment(at + 1)?;
+    if !first.starts_with("#@") || !first.contains(" = [ ") || !ends.get(at + 1).copied().unwrap_or(false) {
         return None;
     }
     let mut lines = Vec::new();
@@ -488,6 +491,21 @@ fn disabled_class(text: &str, stmts: &[Stmt], i: usize) -> Option<(usize, Snippe
     Some((j - i, class))
 }
 
+/// For each statement, whether it is in a run of comments that goes on to a class's commented-out
+/// end. Known beforehand, so that text full of starts without an end is not gone through for each.
+fn class_ends(text: &str, stmts: &[Stmt]) -> Vec<bool> {
+    let mut out: Vec<bool> = stmts
+        .iter()
+        .rev()
+        .scan(false, |ends, s| {
+            *ends = s.kind == Kind::Comment && (*ends || text.get(s.start..s.end) == Some("#];"));
+            Some(*ends)
+        })
+        .collect();
+    out.reverse();
+    out
+}
+
 fn prefix_name<'a>(text: &'a str, st: &Stmt) -> Option<&'a str> {
     if st.kind != Kind::Comment {
         return None;
@@ -498,6 +516,7 @@ fn prefix_name<'a>(text: &'a str, st: &Stmt) -> Option<&'a str> {
 /// The text split as glyphsLib splits it, or `None` where the reader cannot follow it.
 fn split(text: &str) -> Option<Features> {
     let stmts = statements(text)?;
+    let ends = class_ends(text, &stmts);
     let mut out = Features::default();
     let starts = |j: usize| stmts.get(j).map_or(text.len(), |s| s.start);
     let mut unhandled: Option<usize> = None;
@@ -517,7 +536,7 @@ fn split(text: &str) -> Option<Features> {
             return None;
         }
         let auto_class = is_comment(text, Some(st), "# automatic") && stmts.get(i + 1).is_some_and(|s| s.kind == Kind::Class);
-        if let Some((n, class)) = disabled_class(text, &stmts, i) {
+        if let Some((n, class)) = disabled_class(text, &stmts, &ends, i) {
             flush(&mut out, &mut unhandled, st.start)?;
             out.classes.push(class);
             i += n;
@@ -528,7 +547,7 @@ fn split(text: &str) -> Option<Features> {
                 let stop = matches!(s.kind, Kind::Class | Kind::Feature | Kind::Table)
                     || prefix_name(text, s).is_some()
                     || is_comment(text, Some(s), "# automatic") && stmts.get(j + 1).is_some_and(|n| n.kind == Kind::Class)
-                    || disabled_class(text, &stmts, j).is_some();
+                    || disabled_class(text, &stmts, &ends, j).is_some();
                 if stop {
                     break;
                 }
@@ -692,6 +711,21 @@ mod tests {
         let text = write(&f);
         assert!(text.contains("feature kern {\npos a b -20;\n# Automatic Code\n\n} kern;") && text.starts_with("@Fooo = [ a b\n];"), "{text}");
         assert_eq!(read(&text), f);
+    }
+
+    #[test]
+    fn the_marker_after_a_features_notes_stays_its_code() {
+        let text = "feature mark {\n# notes:\n# by hand\n# Automatic Code\n} mark;\n";
+        let f = read(text);
+        assert_eq!((f.features[0].notes.as_str(), f.features[0].code.trim()), ("by hand", "# Automatic Code"));
+        assert_eq!(write(&f), text);
+    }
+
+    #[test]
+    fn many_starts_of_disabled_classes_without_an_end_are_read() {
+        // Going to the end of the text for each would take minutes.
+        let text = "# disabled\n#@a = [ b\n".repeat(150_000);
+        assert_eq!(write(&read(&text)), text);
     }
 
     #[test]

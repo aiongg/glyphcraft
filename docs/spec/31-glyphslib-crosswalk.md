@@ -419,7 +419,8 @@ zones (500, 10), (0, -10), (-200, -10) → back to the same lists.
 GlyphCraft then places the zones in the model (`crates/io-ufo/src/ufo.rs`, `place_design`): a zone
 at the position of one of the UFO's metrics becomes that metric's overshoot; a zone at 0 becomes
 the overshoot of a `baseline` metric added for it; a zone of size 0 and the rest are the master's
-other zones. A file whose lists the rule would not give back unchanged keeps them as written.
+other zones. A file whose lists the rule would not give back unchanged keeps them as written, until
+zones are set on the master: those then replace both lists, and the loss report names them.
 
 ---
 
@@ -875,7 +876,9 @@ default master's master layer, which gives the glyph's values.
 | glyphsLib | GlyphCraft |
 |---|---|
 | `lastChange` only with `minimize_glyphs_diffs` | always, unless `Disable Last Change`; only UTC dates (`+0000`) have a UFO form |
-| `layerId` and `layerOrderInGlyph.<glyph>` only with `minimize_glyphs_diffs` | `layerId` when every layer of a UFO layer has the same id; order keys, for every layer of a glyph, when its UFO layers hold other layers or its master layers are out of order. Without keys the reader puts master layers first, in the masters' order |
+| `layerId` and `layerOrderInGlyph.<glyph>` only with `minimize_glyphs_diffs` | In a new UFO, `layerId` when every layer of a UFO layer has the same id, and order keys, for every layer of a glyph, when its UFO layers hold other layers or its master layers are out of order. A UFO read from disk keeps its keys as they are (glyphsLib numbers count layers of other files) while they give the model's order; a glyph whose layers they would bring back in another order gets new numbers. Without keys the reader puts master layers first, in the masters' order |
+| a palette layer goes to `color.<index>` | the same in a new UFO; a layer read from a UFO keeps its name, which the mapping names. Two palette layers of one index go to `color.<index>` and `color.<index> #1`, and the mapping names each |
+| a guideline is written with the fewest of `x`, `y` and `angle` that say it | the same; a font guideline read in another form keeps it while it means the same guide |
 | `Glyphs.Export = false` per glyph | `public.skipExportGlyphs`; a GLIF's own key is read and kept there |
 | non-spacing marks found through the glyph database | only glyphs whose own category and subcategory are `Mark`, `Nonspacing` (M4 adds the database) |
 | a smart component drawn as interpolated outlines | a component, its values in `componentsSmartComponentValues`, unless outlines are asked for (`smartComponents: outlines` in `file.saveAs` and `convert`, `decomposeSmartStuff` in `file.exportUfo`): then drawn as glyphsLib draws them (`glyphcraft_model::smart`), with two differences. An ordinary component inside a pole layer gets the smart component's transform combined with its own (glyphsLib keeps its own alone), and a smart component that cannot be interpolated stays a component, listed in the losses (glyphsLib stops with an error). The component lists of the glyph lib and `shapeOrder` describe the shapes that remain, where glyphsLib keeps the source's components and positions |
@@ -918,6 +921,8 @@ default master's master layer, which gives the glyph's values.
 |---|---|
 | A UFO 2's renamed kerning groups also stay groups under their old names (ufoLib copies them), so they become classes too | The old names are only the file's spelling of the kerning groups; they do not become classes |
 | Classes named in `groupsNotInFeature` go to `groups.plist` and into `features.fea` as well (reading back gives each class twice) | Groups go to `groups.plist` only |
+| Two UFO 2 groups that ufoLib would give one new name (`@MMK_L_round` and a `round` used as a first side) become one | The second gets a number, so both come back under their own names |
+| Groups are written from the glyphs alone | A UFO's groups, glyph order, export list and name maps keep the names of glyphs it never had a file for, and say nothing of glyphs only another source has |
 | `kerningRTL` pairs are merged into `kerning.plist` with swapped group sides | Not written; the loss report lists them, with vertical and contextual kerning and top and bottom groups |
 
 ---

@@ -306,11 +306,12 @@ fn read_side(m: &Element, side: &str, axes: &[Axis]) -> Result<Dict> {
 
 /// The document's `<mappings>` (designspace 5.1) as the font's cross-axis mappings value,
 /// `{description?, mappings: [{description?, input: {tag: n}, output: {tag: n}}]}`, in design
-/// coordinates. A mapping with an empty side is dropped.
+/// coordinates: the mappings of every `<mappings>` group, with the first group's description. A
+/// mapping with an empty side is dropped.
 pub(super) fn read_cross_mappings(root: &Element, axes: &[Axis]) -> Result<Option<Value>> {
-    let Some(list) = root.child("axes").and_then(|a| a.child("mappings")) else { return Ok(None) };
+    let groups: Vec<&Element> = root.child("axes").into_iter().flat_map(Element::elements).filter(|e| e.name() == "mappings").collect();
     let mut items = Vec::new();
-    for m in list.elements().filter(|e| e.name() == "mapping") {
+    for m in groups.iter().flat_map(|g| g.elements()).filter(|e| e.name() == "mapping") {
         if items.len() >= MAX_CROSS_MAPPINGS {
             return Err(bad(DOC, format!("more than {MAX_CROSS_MAPPINGS} cross-axis mappings")));
         }
@@ -330,7 +331,7 @@ pub(super) fn read_cross_mappings(root: &Element, axes: &[Axis]) -> Result<Optio
         return Ok(None);
     }
     let mut d = Dict::new();
-    if let Some(text) = list.attr("description") {
+    if let Some(text) = groups.first().and_then(|g| g.attr("description")) {
         d.insert("description", Value::String(Str::new(text)));
     }
     d.insert("mappings", Value::Array(Array { items, ..Default::default() }));
