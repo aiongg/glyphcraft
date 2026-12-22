@@ -53,9 +53,54 @@ use crate::outline::{Flavour, Prepared};
 use crate::points::exported;
 use crate::{CompileError, Options};
 
-/// Whether an instruction names an extra node (the intersection of two segments).
-fn on_extra_node(t: &glyphcraft_hinting::TtInstruction) -> bool {
-    t.points().iter().any(|p| matches!(p, glyphcraft_hinting::TtPoint::Intersection { .. }))
+/// Why a variable export leaves a TrueType Instructor instruction out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VariableDrop {
+    /// It names an extra node, which a font that keeps its overlaps has no point for.
+    ExtraNode,
+    /// A Delta instruction.
+    Delta,
+    /// It is on an intermediate layer whose instructions differ from the main master's.
+    IntermediateLayer,
+}
+
+impl VariableDrop {
+    /// The name the engine's queries report.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::ExtraNode => "extraNode",
+            Self::Delta => "delta",
+            Self::IntermediateLayer => "intermediateLayer",
+        }
+    }
+}
+
+/// Why a variable export leaves out `t`, an instruction of the main master's layer. An
+/// instruction on an extra node counts as that, also when it is a Delta.
+pub fn variable_drop(t: &glyphcraft_hinting::TtInstruction) -> Option<VariableDrop> {
+    if t.points().iter().any(|p| matches!(p, glyphcraft_hinting::TtPoint::Intersection { .. })) {
+        Some(VariableDrop::ExtraNode)
+    } else if matches!(t.kind, glyphcraft_hinting::TtKind::Delta { .. }) {
+        Some(VariableDrop::Delta)
+    } else {
+        None
+    }
+}
+
+/// Whether `layer` is an intermediate layer with instructions other than those of `main`, the
+/// main master's layer: a variable export has only the main master's. Unreadable instructions
+/// count as differing.
+pub fn intermediate_instructions_differ(layer: &Layer, main: Option<&Layer>) -> bool {
+    if layer.is_master_layer() || layer.info.attrs.coordinates.is_empty() {
+        return false;
+    }
+    let typed = |l: &Layer| {
+        tt_instructions(l).map(|list| list.into_iter().map(|(_, t)| glyphcraft_hinting::TtInstruction { source: None, ..t }).collect::<Vec<_>>())
+    };
+    match typed(layer) {
+        Ok(own) => !own.is_empty() && main.and_then(|m| typed(m).ok()).as_ref() != Some(&own),
+        Err(_) => true,
+    }
 }
 
 /// `maxStackElements` written when the analysis could not follow an imported program, so the
@@ -109,10 +154,7 @@ fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], main: &str
         .iter()
         .filter(|g| {
             let Some(glyph) = source.glyph(&g.name) else { return false };
-            let main_hints = glyph.layer(main).map(|l| &l.info.hints);
-            glyph.layers.iter().any(|l| {
-                !l.is_master_layer() && !l.info.attrs.coordinates.is_empty() && !l.info.hints.is_empty() && Some(&l.info.hints) != main_hints
-            })
+            glyph.layers.iter().any(|l| intermediate_instructions_differ(l, glyph.layer(main)))
         })
         .map(|g| g.name.clone())
         .collect();
@@ -564,8 +606,9 @@ fn hinting_with(
         };
         // A variable font keeps its overlaps, so extra nodes have no point in it.
         let on_regular_nodes;
-        let instructions = if variable && instructions.iter().any(on_extra_node) {
-            on_regular_nodes = instructions.iter().filter(|t| !on_extra_node(t)).cloned().collect::<Vec<_>>();
+        let extra = |t: &glyphcraft_hinting::TtInstruction| variable_drop(t) == Some(VariableDrop::ExtraNode);
+        let instructions = if variable && instructions.iter().any(extra) {
+            on_regular_nodes = instructions.iter().filter(|t| !extra(t)).cloned().collect::<Vec<_>>();
             warnings.push(format!(
                 "glyph `{}`: {} TrueType instructions on extra nodes were left out, since a variable font keeps its overlaps",
                 g.name,
@@ -579,7 +622,7 @@ fn hinting_with(
             warnings.push(format!("glyph `{}`: its exported points cannot be numbered, so it was exported without TrueType instructions", g.name));
             continue;
         };
-        deltas_dropped |= variable && instructions.iter().any(|t| matches!(t.kind, glyphcraft_hinting::TtKind::Delta { .. }));
+        deltas_dropped |= variable && instructions.iter().any(|t| variable_drop(t) == Some(VariableDrop::Delta));
         let cx = GlyphContext {
             glyph: &g.name,
             instructions,

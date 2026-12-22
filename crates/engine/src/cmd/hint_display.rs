@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Display Hints",
             [],
             None,
-            "{glyph: name, layer?: id (default: the main master's layer), kind: \"ps\" | \"tt\", ppem?: number (tt: a whole pixel size 1 to 400; adds the pixel cells), intent?: 'grayscale'|'cleartype'|'directwrite' (tt, with ppem; default 'grayscale'), instance?: name (tt, with ppem: a static instance or master id to render; default: the layer's master)} what Edit View draws for the layer's hints, in font units. ps → {glyph, layer, kind, left, bottom, hintSource, sourceLayer, hints: [{index, direction, kind, origin, size, span: [lo, hi], nodes: {origin, target}, points: [[shape, node]], markers: [{end: \"origin\" | \"target\", at: [x, y], linked}], badge: {at: [x, y], side: \"left\" | \"below\", label, arrow?: \"up\" | \"down\"}, selection: {hints: [index]}, warnings}], warnings}. tt → {glyph, layer, kind, composite, pointCount, nodes: [{shape, node, path, at: [x, y], point}], instructions: [{index, type: \"snap\" | \"stem\" | \"tripleStem\" | \"shift\" | \"interpolate\" | \"delta\", direction, target: [x, y], targetNode?: [path, node], targetPoint, references: [[x, y]], badge: {at: [x, y], side: \"left\" | \"below\", slot}, selection: {instructions: [index]}}], pixels?: {ppem, intent, instance, instructed, hinted, message?, unit, width, height, left, top, bounds: [x0, y0, x1, y1], fitted?: [[[x, y, onCurve]]] (the grid-fitted outline of an instructed glyph), instanceOutline?: [[[x, y, onCurve]]] (the unhinted outline of an instance not at the layer's master), coverage?: [[0-255]], png}, warnings}",
+            "{glyph: name, layer?: id (default: the main master's layer), kind: \"ps\" | \"tt\", ppem?: number (tt: a whole pixel size 1 to 400; adds the pixel cells), intent?: 'grayscale'|'cleartype'|'directwrite' (tt, with ppem; default 'grayscale'), instance?: name (tt, with ppem: a static instance or master id to render; default: the layer's master)} what Edit View draws for the layer's hints, in font units. ps → {glyph, layer, kind, left, bottom, hintSource, sourceLayer, hints: [{index, direction, kind, origin, size, span: [lo, hi], nodes: {origin, target}, points: [[shape, node]], markers: [{end: \"origin\" | \"target\", at: [x, y], linked}], badge: {at: [x, y], side: \"left\" | \"below\", label, arrow?: \"up\" | \"down\"}, selection: {hints: [index]}, warnings}], warnings}. tt → {glyph, layer, kind, composite, pointCount, nodes: [{shape, node, path, at: [x, y], point}], instructions: [{index, type: \"snap\" | \"stem\" | \"tripleStem\" | \"shift\" | \"interpolate\" | \"delta\", variableDrop?: \"extraNode\" | \"delta\" | \"intermediateLayer\" (why a variable export leaves it out, as in `hint.tt.listInstructions`), direction, target: [x, y], targetNode?: [path, node], targetPoint, references: [[x, y]], badge: {at: [x, y], side: \"left\" | \"below\", slot}, selection: {instructions: [index]}}], pixels?: {ppem, intent, instance, instructed, hinted, message?, unit, width, height, left, top, bounds: [x0, y0, x1, y1], fitted?: [[[x, y, onCurve]]] (the grid-fitted outline of an instructed glyph), instanceOutline?: [[[x, y, onCurve]]] (the unhinted outline of an instance not at the layer's master), coverage?: [[0-255]], png}, warnings}",
             has_doc,
             display_items
         )
@@ -228,6 +228,7 @@ fn tt_items(s: &mut Session, p: &Params) -> Result<Value> {
     }
     let mut stacked: Vec<((i64, i64, bool), usize)> = Vec::new();
     let mut instructions = Vec::with_capacity(r.list.len());
+    let drops = super::hint_tt_more::variable_drops(font, &glyph.name, layer, &r.list);
     for (index, ins) in r.list.iter().enumerate() {
         let Some(at) = point_at(layer, &ins.target) else {
             warnings.push(format!("instruction {index}: its point is not on the layer"));
@@ -253,6 +254,9 @@ fn tt_items(s: &mut Session, p: &Params) -> Result<Value> {
         let mut m = Map::new();
         m.insert("index".into(), json!(index));
         m.insert("type".into(), json!(type_name(ins)));
+        if let Some(Some(drop)) = drops.get(index) {
+            m.insert("variableDrop".into(), json!(drop.name()));
+        }
         m.insert("direction".into(), json!(if horizontal { "horizontal" } else { "vertical" }));
         m.insert("target".into(), json!(at));
         if let TtPoint::Node(n) = ins.target {

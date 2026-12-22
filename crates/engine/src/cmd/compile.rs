@@ -1862,6 +1862,29 @@ pub(super) fn picked_settings(p: &Params, font: &Font) -> Result<Vec<Option<usiz
     Ok(picked)
 }
 
+/// The TrueType variable font `file.exportVariable` writes for the font's first variable font
+/// setting, built in memory for a preview, with that setting and the build's warnings.
+pub(super) fn variable_preview(s: &Session, autohint: bool) -> Result<(Option<usize>, glyphcraft_compile::Compiled, Vec<String>)> {
+    use glyphcraft_compile::var::{self, VariableOptions};
+    let data = s.glyph_data()?;
+    let mut options = Options {
+        glyph_data: DataRef(Some(data.clone())),
+        assets: AssetsRef(Some(s.assets())),
+        hinting: glyphcraft_compile::HintingOptions { autohint, ..Default::default() },
+        ..Options::default()
+    };
+    let doc = s.doc()?;
+    source_includes(&mut options, doc.path.as_deref());
+    let setting = var::variable_targets(&doc.font).first().copied().flatten();
+    let mut warnings = Vec::new();
+    let linked = crate::export_steps::linked(&doc.font, doc.path.as_deref(), &mut warnings)?;
+    let ctx = crate::export_steps::StepContext { data: &data };
+    let filtered = crate::export_steps::prepare_variable(&linked, setting, &[], &ctx, &mut warnings)?;
+    let mut built = var::compile_variable(&filtered, setting, &options, &VariableOptions::default())?.compiled;
+    warnings.append(&mut built.warnings);
+    Ok((setting, built, warnings))
+}
+
 fn export_variable(s: &mut Session, p: &Value) -> Result<Value> {
     use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
     let p = Params::new("file.exportVariable", p)?;

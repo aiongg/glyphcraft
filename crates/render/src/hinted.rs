@@ -29,7 +29,7 @@
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point};
-use skrifa::instance::{LocationRef, Size};
+use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, Engine, HintingInstance, HintingOptions, OutlinePen, SmoothMode, Target};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph;
@@ -124,6 +124,8 @@ pub struct HintedRenderer {
     font: Arc<[u8]>,
     intent: Intent,
     hinting: bool,
+    /// The location in a variable font, normalized; empty: the default.
+    coords: Vec<NormalizedCoord>,
     /// The hinting state per pixel size (the TrueType `fpgm` and `prep` run once per size).
     /// Clones share it: they render the same font in the same intent.
     instances: Arc<Mutex<Vec<Cached>>>,
@@ -151,7 +153,7 @@ impl HintedRenderer {
                 return Err(RenderError::Model("the font has no glyph outlines (no glyf, CFF or CFF2 table)".into()));
             }
         }
-        Ok(Self { font, intent, hinting: true, instances: Arc::new(Mutex::new(Vec::new())) })
+        Ok(Self { font, intent, hinting: true, coords: Vec::new(), instances: Arc::new(Mutex::new(Vec::new())) })
     }
 
     /// The same renderer with hinting off: outlines scaled to the pixel size only, for
@@ -159,6 +161,18 @@ impl HintedRenderer {
     pub fn without_hinting(mut self) -> Self {
         self.hinting = false;
         self
+    }
+
+    /// The same renderer at a location of a variable font, as (axis tag, user value) pairs:
+    /// outlines and advances vary, and `cvar` moves the control values the programs read. An
+    /// axis left out stands at its default, a value outside its axis is clamped, and a tag the
+    /// font has no axis for is ignored.
+    pub fn at(mut self, location: &[(String, f32)]) -> Result<Self, RenderError> {
+        let coords = self.font_ref()?.axes().location(location.iter().map(|(tag, value)| (tag.as_str(), *value))).coords().to_vec();
+        self.coords = coords;
+        // The programs run per location, so no state is shared with the renderer cloned from.
+        self.instances = Arc::new(Mutex::new(Vec::new()));
+        Ok(self)
     }
 
     /// Whether the renderer applies hints.
@@ -191,6 +205,10 @@ impl HintedRenderer {
         }
     }
 
+    fn location(&self) -> LocationRef<'_> {
+        LocationRef::new(&self.coords)
+    }
+
     /// The hinting state at `ppem`, made on first use. `Err` holds why the font's programs
     /// could not be set up at that size.
     fn instance(&self, outlines: &OutlineGlyphCollection, ppem: u16) -> Result<Arc<HintingInstance>, String> {
@@ -199,7 +217,7 @@ impl HintedRenderer {
             return found.clone();
         }
         let options = HintingOptions { engine: Engine::Interpreter, target: self.intent.target() };
-        let made = HintingInstance::new(outlines, Size::new(f32::from(ppem)), LocationRef::default(), options)
+        let made = HintingInstance::new(outlines, Size::new(f32::from(ppem)), self.location(), options)
             .map(Arc::new)
             .map_err(|e| format!("the font's hinting programs failed at {ppem} PPM ({e}); drawn unhinted"));
         if cache.len() >= MAX_CACHED_SIZES {
@@ -218,7 +236,7 @@ impl HintedRenderer {
         let drawn = outlines.get(gid).ok_or_else(|| RenderError::Model(format!("the font has no glyph with id {glyph}")))?;
         let size = Size::new(f32::from(ppem));
         let fallback_advance = || {
-            let advance = font.glyph_metrics(size, LocationRef::default()).advance_width(gid).map(f64::from).unwrap_or(0.0);
+            let advance = font.glyph_metrics(size, self.location()).advance_width(gid).map(f64::from).unwrap_or(0.0);
             if advance.is_finite() { advance } else { 0.0 }
         };
         let mut message = None;
@@ -242,7 +260,7 @@ impl HintedRenderer {
         // A hinted draw that failed may have reached the pen: start again.
         let mut pen = Pen::default();
         let metrics = drawn
-            .draw(DrawSettings::unhinted(size, LocationRef::default()), &mut pen)
+            .draw(DrawSettings::unhinted(size, self.location()), &mut pen)
             .map_err(|e| RenderError::Model(format!("glyph {glyph} cannot be drawn: {e}")))?;
         let advance = metrics.advance_width.map(f64::from).filter(|a| a.is_finite()).unwrap_or_else(fallback_advance);
         Ok(HintedOutline { path: pen.path, advance, hinted: false, message: message.or(pen.message) })
@@ -288,7 +306,7 @@ impl HintedRenderer {
             outlines.push(outline);
         }
         let font = self.font_ref()?;
-        let metrics = font.metrics(Size::new(f32::from(ppem)), LocationRef::default());
+        let metrics = font.metrics(Size::new(f32::from(ppem)), self.location());
         let (ascent, descent) = (f64::from(metrics.ascent), f64::from(metrics.descent));
         let mut b = Bounds { x0: 0.0, y0: 0.0, x1: x.max(1.0), y1: 1.0 };
         if ascent.is_finite() && descent.is_finite() {
