@@ -22,7 +22,11 @@ pub(crate) type Region = Vec<(u16, i16, i16)>;
 /// The regions of the `variation` blocks made of one feature block ([`crate::ConditionBlock`]).
 pub(crate) struct Block {
     pub(crate) feature: Tag,
+    /// Each once.
     pub(crate) regions: Vec<Region>,
+    /// The languages only conditions name for the feature: the script (`None`: that of the first
+    /// language system), the language, and the indexes of the regions whose rules name it.
+    pub(crate) languages: Vec<(Option<Tag>, Tag, BTreeSet<usize>)>,
 }
 
 /// The most lookups read, and boxes of blocks looked at, while the records of the regions are made.
@@ -78,7 +82,7 @@ fn meet(a: &Region, b: &Region) -> Option<Region> {
 }
 
 /// Whether `inner` lies in `outer`.
-fn contains(outer: &Region, inner: &Region) -> bool {
+pub(crate) fn contains(outer: &Region, inner: &Region) -> bool {
     let mut rest = inner.iter().peekable();
     outer.iter().all(|&(axis, min, max)| {
         while rest.next_if(|c| c.0 < axis).is_some() {}
