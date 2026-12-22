@@ -599,7 +599,16 @@ fn tool_letters_and_space_choose_tools() {
     let out = h.key(&mut tools, Key::Char('v'), Modifiers::SHIFT);
     assert_eq!(runs(&out)[0].params, json!({"tool": "lasso"}));
     let out = h.key(&mut tools, Key::Char('e'), NONE);
-    assert_eq!(runs(&out)[0].params, json!({"tool": "knife"}), "every tool's letter comes from the tool list");
+    assert_eq!(runs(&out)[0].params, json!({"tool": "erase"}), "every tool's letter comes from the tool list");
+    tools.select("erase").unwrap();
+    let out = h.key(&mut tools, Key::Char('e'), Modifiers::SHIFT);
+    assert_eq!(runs(&out)[0].params, json!({"tool": "knife"}));
+    tools.select("knife").unwrap();
+    let out = h.key(&mut tools, Key::Char('e'), Modifiers::SHIFT);
+    assert_eq!(runs(&out)[0].params, json!({"tool": "erase"}), "Shift+E goes round");
+    let out = h.key(&mut tools, Key::Char('e'), NONE);
+    assert_eq!(runs(&out)[0].params, json!({"tool": "knife"}), "E keeps the active tool of the button");
+    tools.select("select").unwrap();
 
     let switch = tools.select("lasso").unwrap();
     assert_eq!((switch.tool, switch.previous), ("lasso", "select"));

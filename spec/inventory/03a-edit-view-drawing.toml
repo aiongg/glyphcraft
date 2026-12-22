@@ -951,7 +951,7 @@ milestone = "M3"
 summary = "A segment is treated as selected when both of its end nodes are selected or when at least one of its handles is selected."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
-notes = "Video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.5: with the two end nodes of a segment selected, the segment between them is drawn highlighted. Not shown: the case of a selected handle."
+notes = "Video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.5: with the two end nodes of a segment selected, the segment between them is drawn highlighted. Not shown: the case of a selected handle. GlyphCraft: `path.deleteAndBreak`, `path.openCorner` and their all-masters forms read `points` this way."
 guesses = [
   "Clicking a segment selects its two end nodes (03a question 7).",
 ]
@@ -1660,9 +1660,13 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]]} → {selection}"
 area = "drawing"
 milestone = "M3"
-summary = "Removes each selected node together with the two segments that meet at it, leaving the path open there. When whole segments are selected it removes just those segments and keeps every remaining part of the path unchanged."
+summary = "Removes each selected node together with the two segments that meet at it, leaving the path open there. When whole segments are selected it removes just those segments and keeps every remaining part of the path unchanged. A selected handle selects its segment (`selection.segmentCountsAsSelected`)."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
+notes = "The PDF edition (August 2026), § 3.2.10, describes the handle case by itself: select a handle and press Shift-Delete to remove its segment. A list with no node, segment or handle of a segment is refused."
+guesses = [
+  "A segment with a selected handle goes alone also when one of its end nodes is selected; that node does not take its other segment with it.",
+]
 
 [[command]]
 id = "path.deleteAndBreakInAllMasters"
@@ -1677,7 +1681,7 @@ milestone = "M3"
 summary = "Same as path.deleteAndBreak, applied to the corresponding nodes in every compatible layer of the glyph: masters, intermediate and alternate layers."
 ref = "Edit View › Deleting Nodes"
 status = "handbook"
-notes = "Alt+Shift+Delete on the canvas. A master or intermediate layer whose shapes or node types differ is left alone and named in the status line."
+notes = "Alt+Shift+Delete on the canvas. A master or intermediate layer whose shapes or node types differ is left alone and named in the status line. A handle in `points` stands for its segment on every layer."
 
 # ───────────────────────────── In all masters ─────────────────────────────
 
@@ -1784,7 +1788,7 @@ label = "Open Corner in All Masters"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id (whose addresses are given), side?, points?: [[shape, node]] (corner nodes), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default from each layer's master, as path.openCorner)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
+params = "{glyph: name, layer?: id (whose addresses are given), side?, points?: [[shape, node]] (corner nodes; a handle stands for its segment), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default from each layer's master, as path.openCorner)} → {selection, matched: [{glyph, layer}], skipped: [{glyph, layer, reason}]}"
 context = ["canvas.node", "canvas.segment"]
 area = "drawing"
 milestone = "M3"
@@ -1949,13 +1953,26 @@ id = "erase"
 label = "Erase"
 shortcut = "E"
 group = "erase"
-gestures = []
+gestures = [
+  "click a node: delete it as Delete does; the path stays closed and the segment is rebuilt without the node",
+  "Alt+click a segment: delete that segment alone, which opens the path there",
+  "Shift+E or click-and-hold on the toolbar icon › Erase: switch between Knife and Erase",
+]
 area = "path-ops"
-milestone = "fidelity"
-summary = "Tool that shares the toolbar button and the E key with Knife. The reference names it in this chapter but does not describe what it does or its gestures; behaviour must be observed."
-ref = "Edit View › Cutting Paths"
+milestone = "M3"
+summary = "Takes single nodes and segments off an outline by clicking them. Shares the toolbar button and the E key with the Knife tool."
+ref = "Edit View › Deleting Nodes (PDF edition, § 3.2.10); Edit View › Cutting Paths"
 status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: no source describes what the tool does; its behaviour has to be seen in the running app or a tutorial video first."
+notes = "The gestures are in the PDF edition of the handbook (August 2026), § 3.2.10; the web page on deleting nodes leaves the tool out. GlyphCraft (`crates/tools/src/erase.rs`): on release a click runs `edit.delete` on the point, or with Alt `path.deleteAndBreak` on the segment, each one undo step. Locked glyphs, paths and points, and paths outside the path focus, are left alone."
+guesses = [
+  "A click on a handle makes its segment a line, as Delete does with the handle selected; Alt+click on a handle deletes its segment.",
+  "A click on a segment without Alt, on a node with Alt, on an anchor, component or guide, or on empty canvas does nothing, and so does a drag.",
+  "Erase comes before Knife on the shared button, so E chooses it until Knife has been used: the PDF names E for Erase, and E or Shift+E for Knife.",
+]
+observe = [
+  "With the Erase tool, click a handle, a segment, an anchor and a component, and Option-click a node: note what each removes.",
+  "Drag across nodes with the Erase tool: note whether it erases what it passes.",
+]
 
 [[command]]
 id = "path.cutWithLine"
@@ -1986,10 +2003,10 @@ kind = "engine"
 params = "{glyph: name, layer?: id, side?, points?: [[shape, node]], segments?: [[shape, node]], overlap?: number | [x, y]} → {selection}"
 area = "path-ops"
 milestone = "M3"
-summary = "Context-menu command that replaces a selected corner node by two nodes whose segments cross in a small triangular overlap, so the two segments can be edited independently. Does nothing on smooth nodes; with a segment selected it opens the nodes at both ends of that segment."
+summary = "Context-menu command that replaces a selected corner node by two nodes whose segments cross in a small triangular overlap, so the two segments can be edited independently. Does nothing on smooth nodes; with a segment selected, or a handle of it, it opens the nodes at both ends of that segment."
 ref = "Edit View › Re-segmenting Outlines"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30–15:36 and 28:34–28:45, and video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.75–0:31: offered in the context menu of a selected corner node and of a selected segment; the corner becomes two nodes whose segments cross, leaving a small loop, and the nodes are then edited independently. Not shown: the no-op on smooth nodes, and that a selected segment opens the nodes at both of its ends. GlyphCraft: the distance is sqrt((dx·ox)² + (dy·oy)²) for a unit direction (dx, dy), where (ox, oy) is the overlap of `openCorner.overlapSize`. `overlap` overrides it. The context menu lists it only when a selected on-curve node is a corner (not smooth) and not an end of an open path."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 15:30–15:36 and 28:34–28:45, and video \"Glyphs 3 quick tutorial. Open corners for better control\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=gcx9H6knvjM; it shows Glyphs 3, not Glyphs 4), 0:06.75–0:31: offered in the context menu of a selected corner node and of a selected segment; the corner becomes two nodes whose segments cross, leaving a small loop, and the nodes are then edited independently. Not shown: the no-op on smooth nodes, and that a selected segment opens the nodes at both of its ends. GlyphCraft: the distance is sqrt((dx·ox)² + (dy·oy)²) for a unit direction (dx, dy), where (ox, oy) is the overlap of `openCorner.overlapSize`. `overlap` overrides it. The context menu lists it only when a selected on-curve node, or an end of a segment with a selected handle, is a corner (not smooth) and not an end of an open path."
 guesses = [
   "A master with stems of one direction only uses that stem for both directions, and a master without stems uses an overlap of 4% of the em.",
   "Each end node moves along its own segment's direction, so the handles keep their directions.",

@@ -15,6 +15,7 @@ pub fn for_tool(id: &str) -> &'static str {
         "text" => "text",
         "hand" => "hand",
         "zoom" => "zoom_in",
+        "erase" => "eraser",
         "knife" => "slice_knife",
         "rotate" => "rotate_cw",
         "scale" => "scaling",
