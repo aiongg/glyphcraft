@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use glyphcraft_compile::Options;
 use glyphcraft_compile::points::point_indexes;
 use glyphcraft_hinting::control::{self, ControlInstructions};
-use glyphcraft_hinting::settings::main_master;
+use glyphcraft_hinting::settings::{main_master, stated_tt_counts_differ};
 use glyphcraft_hinting::tt::delta_column_key;
 use glyphcraft_hinting::{
     AutoGlyph, GlyphStyle, HintSettings, MeasuredZones, PointMap, TtAutohintOptions, TtInstruction, autohint_glyph, prepare_settings_with,
@@ -28,7 +28,7 @@ use glyphcraft_hinting::{
 use glyphcraft_interp::Designspace;
 use glyphcraft_interp::instance::{InterpOptions, master_weights};
 use glyphcraft_model::pinned::{intermediate_location, is_outline_layer};
-use glyphcraft_model::{Font, Layer, Target};
+use glyphcraft_model::{Font, Layer, Master, Target};
 use serde_json::{Value, json};
 
 use super::*;
@@ -274,11 +274,12 @@ fn interpolate_tt_values(font: &Font, settings: &mut HintSettings, at: &[f64], w
             }
         }
     }
-    let (zones, stems) = (settings.tt_zones.len(), settings.tt_stems.len());
-    if lists.iter().any(|(s, _)| s.tt_zones.len() != zones || s.tt_stems.len() != stems) {
+    let weighted: Vec<&Master> = weights.iter().filter(|(_, w)| *w != 0.0).filter_map(|(id, _)| font.masters.iter().find(|m| &m.id == id)).collect();
+    if stated_tt_counts_differ(&weighted) {
         warnings.push("the masters' TTFZones and TTFStems differ in number, so the layer is hinted with its master's values".into());
         return;
     }
+    let (zones, stems) = (settings.tt_zones.len(), settings.tt_stems.len());
     let sum = |value: &dyn Fn(&HintSettings) -> Option<f64>| -> Option<f64> {
         let mut total = 0.0;
         for (s, w) in &lists {
