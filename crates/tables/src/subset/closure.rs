@@ -79,7 +79,7 @@ pub fn plan(font: &SfntFont, options: &SubsetOptions) -> Result<Plan> {
     plan.unicodes.extend(options.text.chars().map(u32::from));
     plan.unicodes.extend(options.unicodes.iter().copied());
     if options.all_unicodes {
-        plan.unicodes.extend(cmap.mapped.keys().copied());
+        plan.unicodes.extend(cmap.mapped.keys().chain(cmap.variations.keys()).copied());
     }
     if options.bidi_closure {
         let mirrors: Vec<u32> = plan.unicodes.iter().filter_map(|u| mirrored(*u)).collect();
@@ -98,6 +98,9 @@ pub fn plan(font: &SfntFont, options: &SubsetOptions) -> Result<Plan> {
         }
     }
     plan.missing_unicodes = plan.unicodes.iter().copied().filter(|u| !cmap.mapped.contains_key(u)).collect();
+    if options.all_unicodes {
+        plan.missing_unicodes.retain(|u| !cmap.variations.contains_key(u));
+    }
     if !plan.missing_unicodes.is_empty() && !options.ignore_missing_unicodes {
         let list: Vec<String> = plan.missing_unicodes.iter().map(|u| format!("U+{u:04X}")).collect();
         return Err(TablesError::BadOptions(format!("the font maps no glyph to {}", list.join(", "))));
@@ -215,7 +218,8 @@ struct UnicodeCmap {
     mapped: BTreeMap<u32, u32>,
     /// Code point → every glyph a Unicode subtable maps it to.
     glyphs: BTreeMap<u32, BTreeSet<u32>>,
-    /// Variation selector → (base code point, glyph) of the non-default variation sequences.
+    /// Variation selector → (base code point, glyph) of the non-default variation sequences. A
+    /// selector with default ones only is there too.
     variations: BTreeMap<u32, Vec<(u32, u32)>>,
 }
 
@@ -239,10 +243,11 @@ fn unicode_cmap(font: &SfntFont) -> Result<UnicodeCmap> {
             CmapSubtable::Format14(t) => {
                 for selector in t.var_selector() {
                     let vs = selector.var_selector().to_u32();
+                    let sequences = out.variations.entry(vs).or_default();
                     let Some(Ok(non_default)) = selector.non_default_uvs(t.offset_data()) else { continue };
                     for m in non_default.uvs_mapping() {
                         budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CODE_POINTS })?;
-                        out.variations.entry(vs).or_default().push((m.unicode_value().to_u32(), u32::from(m.glyph_id())));
+                        sequences.push((m.unicode_value().to_u32(), u32::from(m.glyph_id())));
                     }
                 }
             }
