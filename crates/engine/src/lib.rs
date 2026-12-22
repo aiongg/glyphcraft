@@ -1329,7 +1329,10 @@ impl Session {
                 Ok(value)
             }
             Err(e) => {
-                if let Some((docs, active, untitled, settings, projects, view)) = snapshot {
+                if let Some((mut docs, active, untitled, settings, projects, view)) = snapshot {
+                    if written.count > 0 {
+                        cmd::keep_file_notes(&self.docs, &mut docs);
+                    }
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
                     (self.view_switches, self.tool_state) = view;
                 }
