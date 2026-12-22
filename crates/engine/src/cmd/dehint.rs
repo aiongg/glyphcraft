@@ -6,8 +6,9 @@
 //! A WOFF, WOFF2 or collection input gives a plain font file of the chosen face; `inPlace` keeps
 //! the WOFF or WOFF2 container. A source opens
 //! in a session of its own: `hint.ps.clearGlyphHints` removes the PostScript hints of its
-//! layers, `hint.tt.removeHints` the TrueType instructions of its main master, and the document
-//! is saved to the output. Its font-wide hinting data (zones, stems, font programs and settings)
+//! layers, `hint.tt.removeHints` the TrueType instructions of its hint masters (the main
+//! master, and in a font with a discrete axis one for each other value of it), and the document is
+//! saved to the output. Its font-wide hinting data (zones, stems, font programs and settings)
 //! stays: it belongs to the design as much as to the hints.
 
 use std::path::PathBuf;
@@ -31,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Remove Hinting",
         [],
         None,
-        "{input: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, keepFontHints?: bool, hintingTables?: [tag], keepFlex?: bool, gasp?: \"keep\"|\"smooth\"|\"remove\", timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Removes hints from a compiled font or a source; the input is never changed without inPlace. A compiled font → {output, bytes, glyphsChanged, tablesRemoved, tablesChanged}. A source (face is a number there): the PostScript hints of every layer and the TrueType instructions of the main master go; keepFontHints, hintingTables, keepFlex and gasp do not apply and are warned about; locked glyphs are left and listed, a locked glyph that is named is refused for its PostScript hints; selector entries also take name ranges (a-b) and /CID, and an entry that names nothing is a warning → {output, glyphsChanged, layersCleared, instructionsRemoved, tablesRemoved: [], locked: [names], warnings}",
+        "{input: path, face?: int|name, glyphs?: selector, excludeGlyphs?: selector, keepFontHints?: bool, hintingTables?: [tag], keepFlex?: bool, gasp?: \"keep\"|\"smooth\"|\"remove\", timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Removes hints from a compiled font or a source; the input is never changed without inPlace. A compiled font → {output, bytes, glyphsChanged, tablesRemoved, tablesChanged}. A source (face is a number there): the PostScript hints of every layer and the TrueType instructions of the hint masters (the main master, and with a discrete axis one for each other value of it) go; keepFontHints, hintingTables, keepFlex and gasp do not apply and are warned about; locked glyphs are left and listed, a locked glyph that is named is refused for its PostScript hints; selector entries also take name ranges (a-b) and /CID, and an entry that names nothing is a warning → {output, glyphsChanged, layersCleared, instructionsRemoved, tablesRemoved: [], locked: [names], warnings}",
         always,
         remove_hints
     ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files()]

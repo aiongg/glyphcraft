@@ -26,7 +26,7 @@
 //! source's spellings survive a read and write of an unchanged instruction byte for byte.
 
 use glyphcraft_model::plist::{Dict, Str, Value};
-use glyphcraft_model::{Family, Glyph, Hint, Layer};
+use glyphcraft_model::{Family, Glyph, Hint, Layer, Shape};
 
 use crate::noderef::{Syntax, number, put, put_if_changed, read_flag, read_int, read_number, remove, type_is};
 use crate::ps::splice;
@@ -553,13 +553,79 @@ pub fn set_tt_instructions(layer: &mut Layer, instructions: &[TtInstruction]) ->
     splice(info, is_tt, new)
 }
 
+/// Whether a layer stores any TrueType instruction, readable or not.
+pub fn has_tt_instructions(layer: &Layer) -> bool {
+    layer.info.hints.iter().any(is_tt)
+}
+
+/// Whether instructions on layer `a` name the same nodes on layer `b`: the same paths in the same
+/// order, open or closed alike, with the same number of nodes, on and off the curve alike.
+pub fn same_nodes(a: &Layer, b: &Layer) -> bool {
+    let paths = |l: &Layer| -> Vec<(bool, Vec<bool>)> {
+        l.shapes
+            .iter()
+            .filter_map(|s| match s {
+                Shape::Path(p) => Some((p.closed, p.nodes.iter().map(|n| n.on_curve()).collect())),
+                _ => None,
+            })
+            .collect()
+    };
+    paths(a) == paths(b)
+}
+
+/// Where the TrueType instructions of a glyph's master layer come from ([`tt_source`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TtSource<'a> {
+    /// This layer's, which may have none when it is the main master's.
+    Layer(&'a Layer),
+    /// Nowhere: the hint master's layer has none, and the main master's do not fit the outline.
+    Unfit,
+    /// Nowhere: neither master's layer has any.
+    None,
+}
+
+impl<'a> TtSource<'a> {
+    pub fn layer(self) -> Option<&'a Layer> {
+        match self {
+            TtSource::Layer(l) => Some(l),
+            TtSource::Unfit | TtSource::None => None,
+        }
+    }
+}
+
+/// The source of the TrueType instructions of `built`, a layer of `glyph` at the value of the
+/// discrete axes whose hint master is `tt_master` ([`crate::settings::hint_master_at`]). That
+/// master's layer when it has instructions; else the main master's, when it has some and `built`
+/// has the nodes they name ([`same_nodes`]). Where the hint master is the main master, its layer
+/// whatever it holds (`hinting.tt.mainMasterOnly`).
+pub fn tt_source<'a>(glyph: &'a Glyph, tt_master: &str, main_master: &str, built: &Layer) -> TtSource<'a> {
+    let main = glyph.layer(main_master);
+    if tt_master == main_master {
+        return main.map_or(TtSource::None, TtSource::Layer);
+    }
+    if let Some(own) = glyph.layer(tt_master).filter(|l| has_tt_instructions(l)) {
+        return TtSource::Layer(own);
+    }
+    match main.filter(|l| has_tt_instructions(l)) {
+        Some(l) if same_nodes(l, built) => TtSource::Layer(l),
+        Some(_) => TtSource::Unfit,
+        None => TtSource::None,
+    }
+}
+
+/// The hints of `others` that are not TrueType instructions, then the TrueType instructions of
+/// `instructions`, each list in its order.
+pub fn join_hints(others: &[Hint], instructions: &[Hint]) -> Vec<Hint> {
+    others.iter().filter(|h| !is_tt(h)).chain(instructions.iter().filter(|h| is_tt(h))).cloned().collect()
+}
+
 /// The layer whose TrueType instructions `glyph` uses where `built` (one of its layers) is
 /// exported: a special layer its own (`hinting.ps.masters.specialLayers` applied to TrueType, a
-/// guess on `hinting.tt.export.instanceValues`), every master layer the main master's
-/// (`hinting.tt.mainMasterOnly`). `None` when that layer has no instruction.
+/// guess on `hinting.tt.export.instanceValues`), a master layer those [`tt_source`] names.
+/// `None` when that layer has no instruction.
 pub fn tt_hint_layer<'a>(glyph: &'a Glyph, settings: &HintSettings, built: &'a Layer) -> Option<&'a Layer> {
-    let layer = if built.is_master_layer() { glyph.layer(&settings.main_master)? } else { built };
-    layer.info.hints.iter().any(is_tt).then_some(layer)
+    let layer = if built.is_master_layer() { tt_source(glyph, &settings.tt_master, &settings.main_master, built).layer()? } else { built };
+    has_tt_instructions(layer).then_some(layer)
 }
 
 #[cfg(test)]
@@ -806,5 +872,50 @@ type = TopGhost;
     fn delta_column_keys_list_six_axis_values() {
         assert_eq!(delta_column_key(&[]), "{0, 0, 0, 0, 0, 0}");
         assert_eq!(delta_column_key(&[400.0, 87.5]), "{400, 87.5, 0, 0, 0, 0}");
+    }
+
+    #[test]
+    fn the_main_master_s_instructions_stand_in_only_where_they_fit() {
+        use NodeKind::{Curve, Line, OffCurve};
+        use glyphcraft_model::{Node, NodeKind, Path};
+
+        let shape = |closed: bool, kinds: &[NodeKind]| {
+            let nodes = kinds.iter().enumerate().map(|(i, k)| Node::new(i as f64 * 10.0, (i * i) as f64, *k)).collect();
+            Shape::Path(Path::new(closed, nodes))
+        };
+        let drawn = [Line, OffCurve, OffCurve, Curve];
+        let snap = hints("({horizontal = 1; origin = (0,1); type = TTSnap;})");
+        let mut font = glyphcraft_model::Font::new("T");
+        let mut glyph = font.glyph_mut("A").unwrap();
+        let layer = |id: &str, shapes: Vec<Shape>, hints: Vec<Hint>| {
+            let mut l = Layer::new(id, 500.0);
+            l.shapes = shapes;
+            l.info.hints = hints;
+            l
+        };
+        glyph.layers = vec![layer("m01", vec![shape(true, &drawn)], snap.clone()), layer("m02", vec![shape(true, &drawn)], vec![])];
+        for (shapes, fits) in [
+            (vec![shape(true, &drawn)], true),
+            (vec![shape(false, &drawn)], false),
+            (vec![shape(true, &drawn[..3])], false),
+            (vec![shape(true, &[Line, Line, OffCurve, Curve])], false),
+            (vec![shape(true, &drawn), shape(true, &drawn)], false),
+            (vec![], false),
+        ] {
+            let built = layer("m02", shapes, vec![]);
+            let expected = if fits { TtSource::Layer(&glyph.layers[0]) } else { TtSource::Unfit };
+            assert_eq!(tt_source(&glyph, "m02", "m01", &built), expected, "{:?}", built.shapes);
+        }
+        // Instructions of the hint master's own count whatever the main master has, a PostScript hint does not.
+        glyph.layers[1].info.hints = hints("({horizontal = 1; origin = (0,0); target = (0,3); type = Stem;})");
+        let built = glyph.layers[1].clone();
+        assert_eq!(tt_source(&glyph, "m02", "m01", &built), TtSource::Layer(&glyph.layers[0]));
+        glyph.layers[1].info.hints = snap;
+        assert_eq!(tt_source(&glyph, "m02", "m01", &built), TtSource::Layer(&glyph.layers[1]));
+        // Neither has any; the main master's layer counts for its own value whatever it holds.
+        glyph.layers.iter_mut().for_each(|l| l.info.hints.clear());
+        assert_eq!(tt_source(&glyph, "m02", "m01", &built), TtSource::None);
+        assert_eq!(tt_source(&glyph, "m01", "m01", &built), TtSource::Layer(&glyph.layers[0]));
+        assert_eq!(tt_source(&glyph, "m02", "m03", &built), TtSource::None, "a glyph without a main-master layer");
     }
 }

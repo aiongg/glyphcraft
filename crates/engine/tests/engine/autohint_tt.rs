@@ -276,3 +276,36 @@ fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
     assert_eq!(count(&s, "backup"), 0, "one undo step");
     assert!(count(&s, "brace") > 0);
 }
+
+/// `autohint.tt.run` with an instance at another value of a discrete axis hints the layers whose
+/// instructions that instance exports.
+#[test]
+fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
+    let mut s = session();
+    s.edit("italic", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![0.0];
+        let mut italic = masters[0].clone();
+        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
+        masters.push(italic);
+        for name in ["l", "H"] {
+            let mut g = font.glyph_mut(name)?;
+            let mut layer = g.layer("m01").unwrap().clone();
+            (layer.id, layer.master) = ("m02".into(), "m02".into());
+            g.layers.push(layer);
+        }
+        let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+        font.instances = Arc::new(vec![instance("Regular", 0.0), instance("Italic", 1.0)]);
+        Ok(())
+    })
+    .unwrap();
+    let counts = |s: &Session| ["m01", "m02"].map(|m| s.font().unwrap().glyph("l").unwrap().layer(m).unwrap().info.hints.len());
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Italic"}));
+    assert_eq!(counts(&s), [0, 4], "{r}");
+    // `hintAll` false looks at the same layers.
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Italic", "hintAll": false}));
+    assert_eq!(r["skipped"][0]["glyph"], json!("l"), "{r}");
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Regular", "hintAll": false}));
+    assert_eq!(counts(&s), [4, 4], "{r}");
+}

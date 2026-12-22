@@ -275,3 +275,87 @@ fn list_instructions_reports_every_field() {
         (&json!(false), &json!([{"index": 0, "type": "snap", "direction": "vertical", "target": [0, 0], "zone": "auto", "rounding": "round"}]))
     );
 }
+
+/// [`session`] with italic masters `m03` (at `m01`'s weight) and `m04` at 1 on a discrete axis.
+fn session_with_italic(tt: &[TtInstruction]) -> Session {
+    let mut s = session(tt);
+    s.edit("italic", |font| {
+        let axis = |name: &str, tag: &str, values: Vec<f64>| glyphcraft_engine::model::Axis {
+            name: name.into(),
+            tag: tag.into(),
+            values,
+            ..Default::default()
+        };
+        font.axes = Arc::new(vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0])]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![400.0, 0.0];
+        masters[1].location = vec![900.0, 0.0];
+        for (from, id) in [(0usize, "m03"), (1, "m04")] {
+            let mut m = masters[from].clone();
+            (m.id, m.name) = (id.into(), id.into());
+            m.location[1] = 1.0;
+            masters.push(m);
+        }
+        let mut g = font.glyph_mut("I")?;
+        for (from, id) in [("m01", "m03"), ("m02", "m04")] {
+            let mut layer = g.layer(from).unwrap().clone();
+            (layer.id, layer.master) = (id.into(), id.into());
+            g.layers.push(layer);
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn delta_is_taken_on_the_hint_master_of_a_discrete_axis_value() {
+    let mut s = session_with_italic(&[snap(0, 0)]);
+    let out = run(&mut s, "hint.tt.addDelta", json!({"nodes": [[0, 1]], "layer": "m03", "cells": {"m03": {"12": "up"}}}));
+    assert_eq!(out["instructions"], json!([1]));
+    run(&mut s, "hint.tt.setDeltas", json!({"instructions": [1], "layer": "m03", "cells": {"m03": {"13": "down"}}}));
+    let layer = s.font().unwrap().glyph("I").unwrap().layer("m03").unwrap().clone();
+    let TtKind::Delta { cells } = &tt_instructions(&layer).unwrap()[1].1.kind else { panic!("not a Delta") };
+    assert_eq!(cells["{400, 1, 0, 0, 0, 0}"].len(), 2);
+    assert_eq!(tt(&s).len(), 1, "the main master's list is untouched");
+
+    let e = refused(&mut s, "hint.tt.addDelta", json!({"nodes": [[0, 1]], "layer": "m04"}));
+    assert!(e.contains("hint master `m03`"), "{e}");
+    let e = refused(&mut s, "hint.tt.addDelta", json!({"nodes": [[0, 1]], "layer": "m02"}));
+    assert!(e.contains("main master `m01`"), "{e}");
+
+    for (layer, main, hint) in [("m01", true, true), ("m02", false, false), ("m03", false, true), ("m04", false, false)] {
+        let list = s.execute("hint.tt.listInstructions", &json!({"glyph": "I", "layer": layer})).unwrap();
+        assert_eq!((&list["mainMaster"], &list["hintMaster"]), (&json!(main), &json!(hint)), "{layer}");
+    }
+}
+
+/// An intermediate layer's instructions are compared with those the variable font of its value of
+/// the discrete axis has.
+#[test]
+fn an_italic_intermediate_layer_is_compared_with_the_italic_hint_master() {
+    let mut s = session_with_italic(&[snap(0, 0)]);
+    s.edit("brace", |font| {
+        let mut g = font.glyph_mut("I")?;
+        set_tt_instructions(g.layer_mut("m03").unwrap(), &[snap(0, 1), snap(1, 0)]).unwrap();
+        let mut brace = g.layer("m03").unwrap().clone();
+        brace.id = "brace".into();
+        brace.info.attrs.coordinates = vec![Some(600.0), Some(1.0)];
+        g.layers.push(brace);
+        Ok(())
+    })
+    .unwrap();
+    let drops = |s: &mut Session| {
+        let list = s.execute("hint.tt.listInstructions", &json!({"glyph": "I", "layer": "brace"})).unwrap();
+        list["instructions"].as_array().unwrap().iter().map(|i| i["variableDrop"].clone()).collect::<Vec<_>>()
+    };
+    assert_eq!(drops(&mut s), [Value::Null, Value::Null], "the italic hint master has the same two");
+    s.edit("roman", |font| {
+        let mut g = font.glyph_mut("I")?;
+        let brace = g.layers.iter_mut().find(|l| l.id == "brace").unwrap();
+        set_tt_instructions(brace, &[snap(0, 0)]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(drops(&mut s), [json!("intermediateLayer")], "the roman has it, the italic does not");
+}

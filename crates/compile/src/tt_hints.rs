@@ -13,22 +13,26 @@
 //! | the same with bit 1 of `fsType` set and without the Ignore Restrictions option | no TrueType hinting, with a warning |
 //! | the same with the Hint Composites option | every composite is written as contours and hinted as one outline ([`component_options`]) |
 //! | cvt Table, prep Table Assembly or fpgm Table Assembly on the master or instance | those tables as they are; manual instructions are not compiled, with a warning, since they call functions of our own `fpgm` |
-//! | otherwise | our `cvt `, `fpgm` and `prep` for the zones and stems of the master or instance being built, and a glyph program for each glyph whose main-master layer has instructions; with no such glyph, only the glyphs' own programs |
+//! | otherwise | our `cvt `, `fpgm` and `prep` for the zones and stems of the master or instance being built, and a glyph program for each glyph whose hint-master layer has instructions (below); with no such glyph, only the glyphs' own programs |
 //!
 //! A glyph's own program (raw assembly, set by `hint.tt.setAssembly` or kept from an opened
 //! font) is written as it is in place of its Instructor hints, in every case but Autohint, and
 //! needs none of the cvt Table, prep or fpgm Table Assembly parameters.
 //!
-//! Glyph programs: the instructions of the main master's layer, compiled against the point
+//! Glyph programs: the instructions of the hint master's layer, compiled against the point
 //! numbers of the outline being written ([`crate::points`]) with the zones, stems and Delta
-//! column of the build. Composites get none. A glyph whose instructions cannot be compiled is
-//! exported without them, with a warning naming the glyph and the reason. `maxp` takes the
+//! column of the build. Composites get none. The hint master is the main master, or, in a font
+//! with a discrete axis, the hint master of the build's value of it
+//! ([`glyphcraft_hinting::settings::hint_master_at`]): a glyph without instructions there takes
+//! the main master's when they fit its outline, and is exported without any, with a warning,
+//! when they do not ([`glyphcraft_hinting::tt::tt_source`]). A glyph whose instructions cannot be
+//! compiled is exported without them, with a warning naming the glyph and the reason. `maxp` takes the
 //! largest needs [`glyphcraft_ttasm::analyse`] finds in `fpgm`, `prep` and every glyph program.
-//! A variable font gets the default master's programs without Delta instructions (the handbook
+//! A variable font gets the hint master's programs without Delta instructions (the handbook
 //! leaves them out of variable fonts) and without instructions on extra nodes, which have no
 //! point in an outline that keeps its overlaps (one warning per glyph); its `cvt ` follows the
 //! other masters through `cvar` ([`crate::var::cvar`]); the instructions of an intermediate layer
-//! that differ from the default master's are left out, with one warning naming the glyphs. A
+//! that differ from the hint master's are left out, with one warning naming the glyphs. A
 //! static instance at an intermediate layer's location takes that layer's instructions.
 
 use std::collections::HashSet;
@@ -36,13 +40,15 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::control::ControlInstructions;
 use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
-use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, main_master};
-use glyphcraft_hinting::tt::delta_column_key;
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, family_tt_zones, hint_master_at, laid_out, main_master};
+use glyphcraft_hinting::tt::{TtSource, delta_column_key, has_tt_instructions, join_hints, same_nodes, tt_source};
 use glyphcraft_hinting::{
     AutoGlyph, FontPrograms, GlyphContext, GlyphOutline, HintSettings, TtAutohintOptions, autohint_glyph, glyph_program, tt_instructions,
 };
-use glyphcraft_model::plist::{Array, Dict, Number, Value};
-use glyphcraft_model::{Font, Layer, Param, Resolved, ResolvedGlyph};
+use glyphcraft_model::axes::same_discrete_values;
+use glyphcraft_model::pinned::intermediate_location;
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
+use glyphcraft_model::{Font, Glyph, Hint, Layer, Param, Resolved, ResolvedGlyph};
 pub use glyphcraft_ttasm::uses_font_programs;
 use glyphcraft_ttasm::{FunctionTable, ProgramLimits, analyse};
 use read_fonts::tables::glyf::CurvePoint;
@@ -61,7 +67,7 @@ pub enum VariableDrop {
     ExtraNode,
     /// A Delta instruction.
     Delta,
-    /// It is on an intermediate layer whose instructions differ from the main master's.
+    /// It is on an intermediate layer whose instructions differ from the hint master's.
     IntermediateLayer,
 }
 
@@ -76,7 +82,7 @@ impl VariableDrop {
     }
 }
 
-/// Why a variable export leaves out `t`, an instruction of the main master's layer. An
+/// Why a variable export leaves out `t`, an instruction of a hint master's layer. An
 /// instruction on an extra node counts as that, also when it is a Delta.
 pub fn variable_drop(t: &glyphcraft_hinting::TtInstruction) -> Option<VariableDrop> {
     if t.points().iter().any(|p| matches!(p, glyphcraft_hinting::TtPoint::Intersection { .. })) {
@@ -88,8 +94,25 @@ pub fn variable_drop(t: &glyphcraft_hinting::TtInstruction) -> Option<VariableDr
     }
 }
 
+/// The layer of `glyph` whose instructions a variable export has where `layer`, one of its layers,
+/// stands: the main master's, or with a discrete axis the one [`tt_source`] names for the layer's
+/// value of it.
+pub fn variable_hint_layer<'a>(font: &Font, glyph: &'a Glyph, layer: &Layer) -> Option<&'a Layer> {
+    let main = main_master(font);
+    let hint_master = match layer_location(font, layer) {
+        Some(at) => hint_master_at(font, &at),
+        None => main.clone(),
+    };
+    tt_source(glyph, &hint_master, &main, layer).layer()
+}
+
+/// The design location of `layer`: its own when it is an intermediate layer, else its master's.
+fn layer_location(font: &Font, layer: &Layer) -> Option<Vec<f64>> {
+    intermediate_location(font, layer).or_else(|| font.master(&layer.master).ok().map(|m| m.location.clone()))
+}
+
 /// Whether `layer` is an intermediate layer with instructions other than those of `main`, the
-/// main master's layer: a variable export has only the main master's. Unreadable instructions
+/// layer a variable export has them from ([`variable_hint_layer`]). Unreadable instructions
 /// count as differing.
 pub fn intermediate_instructions_differ(layer: &Layer, main: Option<&Layer>) -> bool {
     if layer.is_master_layer() || layer.info.attrs.coordinates.is_empty() {
@@ -148,23 +171,46 @@ pub(crate) fn settings_for(source: &Font, resolved: &Resolved, warnings: &mut Ve
     }
 }
 
-/// Warns about glyphs whose intermediate layers carry instructions that differ from the default
-/// master's: a variable font has one program per glyph, the default master's.
-fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], main: &str, warnings: &mut Vec<String>) {
+/// Warns about glyphs whose intermediate layers carry instructions that differ from the hint
+/// master's: a variable font has one program per glyph. Only the layers at the values of the
+/// discrete axes that master `built` is at count: the others are in another variable font.
+fn warn_intermediate_programs(source: &Font, order: &[ResolvedGlyph], built: &str, warnings: &mut Vec<String>) {
+    let at = source.master(built).map(|m| m.location.clone()).unwrap_or_default();
+    let here = |l: &Layer| layer_location(source, l).is_none_or(|place| same_discrete_values(source, &place, &at));
     let differing: Vec<String> = order
         .iter()
         .filter(|g| {
             let Some(glyph) = source.glyph(&g.name) else { return false };
-            glyph.layers.iter().any(|l| intermediate_instructions_differ(l, glyph.layer(main)))
+            glyph.layers.iter().any(|l| {
+                !l.is_master_layer()
+                    && has_tt_instructions(l)
+                    && here(l)
+                    && intermediate_instructions_differ(l, variable_hint_layer(source, glyph, l))
+            })
         })
         .map(|g| g.name.clone())
         .collect();
     if !differing.is_empty() {
         warnings.push(format!(
-            "a variable font has one TrueType program per glyph, the default master's, so the instructions of the intermediate layers of {} were left out",
+            "a variable font has one TrueType program per glyph, the hint master's, so the instructions of the intermediate layers of {} were left out",
             names(&differing)
         ));
     }
+}
+
+/// The warning for glyphs exported without instructions because the hint master `hint_master` has
+/// none for them and those of the main master `main` do not fit their outlines.
+fn unfit_warning(font: &Font, hint_master: &str, main: &str, glyphs: &[String]) -> String {
+    format!(
+        "master `{}` has no TrueType instructions for {}, and those of master `{}` do not fit their outlines, so none are taken for them",
+        master_name(font, hint_master),
+        names(glyphs),
+        master_name(font, main)
+    )
+}
+
+fn master_name<'a>(font: &'a Font, id: &'a str) -> &'a str {
+    font.masters.iter().find(|m| m.id == id).map_or(id, |m| m.name.as_str())
 }
 
 fn names(list: &[String]) -> String {
@@ -413,14 +459,27 @@ fn hinting_with(
     let split = SplitGlyphs::of(source, order);
     let split_from: HashSet<&str> = order.iter().filter(|g| split.contains(&g.name)).map(|g| split.source(&g.name)).collect();
 
-    // The glyphs whose main-master layer has instructions, with them.
+    // The glyphs with instructions, from their hint-master layer or in its place the main
+    // master's, and those the main master's do not fit.
     let mut instructed: Vec<(usize, Vec<glyphcraft_hinting::TtInstruction>)> = Vec::new();
     let mut unreadable = Vec::new();
+    let mut unfit: Vec<usize> = Vec::new();
     for (gid, g) in order.iter().enumerate() {
         if split_from.contains(g.name.as_str()) {
             continue;
         }
-        let Some(layer) = source.glyph(split.source(&g.name)).and_then(|sg| sg.layer(&settings.main_master)) else { continue };
+        let Some(glyph) = source.glyph(split.source(&g.name)) else { continue };
+        let layer = if settings.tt_master == settings.main_master {
+            glyph.layer(&settings.main_master)
+        } else {
+            let Some(built) = glyph.layer(&settings.master) else { continue };
+            let from = tt_source(glyph, &settings.tt_master, &settings.main_master, built);
+            if from == TtSource::Unfit {
+                unfit.push(gid);
+            }
+            from.layer()
+        };
+        let Some(layer) = layer else { continue };
         match tt_instructions(layer) {
             Ok(list) if !list.is_empty() => instructed.push((gid, list.into_iter().map(|(_, t)| t).collect::<Vec<_>>())),
             Ok(_) => {}
@@ -433,7 +492,7 @@ fn hinting_with(
     }
 
     if variable.is_some() {
-        warn_intermediate_programs(source, order, &settings.main_master, warnings);
+        warn_intermediate_programs(source, order, &settings.master, warnings);
     }
 
     let mut raw = Imported::default();
@@ -489,6 +548,15 @@ fn hinting_with(
             ));
         }
         instructed.retain(|(gid, _)| !raw_gids.contains(gid));
+        // A glyph without an outline of its own would get no program in any case.
+        let without: Vec<String> = unfit
+            .iter()
+            .filter(|gid| !raw_gids.contains(*gid) && !matches!(outlines.get(**gid), None | Some(Prepared::Empty | Prepared::Composite(_))))
+            .filter_map(|gid| order.get(*gid).map(|g| g.name.clone()))
+            .collect();
+        if !without.is_empty() {
+            warnings.push(unfit_warning(source, &settings.tt_master, &settings.main_master, &without));
+        }
         None
     };
     if instructed.is_empty() {
@@ -1219,18 +1287,117 @@ fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
 /// (`hinting.tt.export.instanceValues`). A glyph whose instance paths differ from its
 /// main-master layer's keeps the hints of its interpolated layer, and `warnings` names it
 /// (`hinting.ps.masters.transferByNodeLink`).
+///
+/// At a value of a discrete axis whose hint master is not the main master, the instructions come
+/// from that master and the TTFZones and TTFStems are laid out as the main master's
+/// ([`take_hints_of`], [`lay_out_definitions`]).
 pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
     let main = main_master(font);
+    let hint_master = font.instances.get(instance).map_or_else(|| main.clone(), |i| hint_master_at(font, &i.location));
     let own = intermediate_at_instance(font, instance);
-    let shape = |l: &Layer| -> Vec<usize> {
-        l.shapes
-            .iter()
-            .filter_map(|s| match s {
-                glyphcraft_model::Shape::Path(p) => Some(p.nodes.len()),
-                _ => None,
-            })
-            .collect()
-    };
+    if hint_master == main {
+        take_main_hints(font, &main, &own, out, warnings);
+    } else {
+        take_hints_of(font, &hint_master, &main, &own, out, warnings);
+    }
+    let values = set_tt_values(font, &main, out);
+    if hint_master != main {
+        lay_out_definitions(font, &main, values.as_deref(), out);
+    }
+}
+
+/// The node counts of a layer's paths.
+fn path_lengths(l: &Layer) -> Vec<usize> {
+    l.shapes
+        .iter()
+        .filter_map(|s| match s {
+            glyphcraft_model::Shape::Path(p) => Some(p.nodes.len()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The warning for glyphs of an instance whose paths differ from master `master`'s, so they keep
+/// the hints of their interpolated layer.
+fn kept_warning(font: &Font, master: &str, glyphs: &[String]) -> String {
+    format!(
+        "the instance's paths differ from master `{}`'s in {}, so their hints are not carried over from it and each keeps the hints of its interpolated layer",
+        master_name(font, master),
+        name_list(glyphs)
+    )
+}
+
+/// Gives the glyphs of the instance font `out` their hints at a value of a discrete axis whose
+/// hint master `hint_master` is not the main master `main`; glyphs named in `own` keep theirs.
+///
+/// TrueType instructions: the hint master's, or for a glyph without any there the main master's
+/// when they fit its outline, else none, with a warning. A glyph whose paths differ from the hint
+/// master's keeps those of its interpolated layer, with a warning, and without one when an
+/// alternate or intermediate layer at this value has instructions, which are then meant for those
+/// paths. PostScript hints come from the main master, as in [`take_main_hints`].
+fn take_hints_of(font: &Font, hint_master: &str, main: &str, own: &HashSet<String>, out: &mut Font, warnings: &mut Vec<String>) {
+    let at = font.master(hint_master).map(|m| m.location.clone()).unwrap_or_default();
+    let other = |hints: &[Hint]| join_hints(hints, &[]);
+    // Glyphs that keep their interpolated layer's PostScript hints or instructions, and those the
+    // main master's instructions do not fit.
+    let (mut kept_ps, mut kept_tt, mut unfit) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..out.glyphs.len() {
+        let Some(built) = out.glyphs.as_arcs().get(i).cloned() else { continue };
+        let Some(glyph) = font.glyph(&built.name).filter(|_| !own.contains(&built.name)) else { continue };
+        let Some(layer) = built.layers.iter().find(|l| l.is_master_layer()) else { continue };
+        let special = |wanted: fn(&Layer) -> bool| {
+            glyph
+                .layers
+                .iter()
+                .any(|l| !l.is_master_layer() && wanted(l) && layer_location(font, l).is_some_and(|place| same_discrete_values(font, &place, &at)))
+        };
+
+        let instructions: Vec<Hint> = match tt_source(glyph, hint_master, main, layer) {
+            TtSource::Layer(l) if same_nodes(l, layer) => l.info.hints.clone(),
+            TtSource::Layer(_) => {
+                if !special(has_tt_instructions) {
+                    kept_tt.push(built.name.clone());
+                }
+                layer.info.hints.clone()
+            }
+            _ if special(has_tt_instructions) => layer.info.hints.clone(),
+            TtSource::Unfit => {
+                unfit.push(built.name.clone());
+                Vec::new()
+            }
+            TtSource::None => Vec::new(),
+        };
+        let mut others = other(&layer.info.hints);
+        if let Some(source) = glyph.layer(main).map(|l| (other(&l.info.hints), l)).filter(|(hints, _)| !hints.is_empty() && *hints != others) {
+            if path_lengths(source.1) == path_lengths(layer) {
+                others = source.0;
+            } else if !special(|l| !join_hints(&l.info.hints, &[]).is_empty()) {
+                kept_ps.push(built.name.clone());
+            }
+        }
+        let hints = join_hints(&others, &instructions);
+        if hints != layer.info.hints
+            && let Some(mut g) = out.glyphs.get_mut_at(i)
+            && let Some(layer) = g.layers.iter_mut().find(|l| l.is_master_layer())
+        {
+            layer.info.hints = hints;
+        }
+    }
+    if !kept_ps.is_empty() {
+        warnings.push(kept_warning(font, main, &kept_ps));
+    }
+    if !kept_tt.is_empty() {
+        warnings.push(kept_warning(font, hint_master, &kept_tt));
+    }
+    if !unfit.is_empty() {
+        warnings.push(unfit_warning(font, hint_master, main, &unfit));
+    }
+}
+
+/// Gives the glyphs of the instance font `out` the hints of the main master `main`, as
+/// [`finish_instance`] says; glyphs named in `own` keep theirs.
+fn take_main_hints(font: &Font, main: &str, own: &HashSet<String>, out: &mut Font, warnings: &mut Vec<String>) {
+    let shape = path_lengths;
     let mut unfit: Vec<String> = Vec::new();
     for i in 0..out.glyphs.len() {
         let Some(name) = out.glyphs.as_arcs().get(i).map(|g| g.name.clone()) else { continue };
@@ -1238,7 +1405,7 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
         if own.contains(&name) {
             continue;
         }
-        let Some(source) = glyph.layer(&main).filter(|l| !l.info.hints.is_empty()) else { continue };
+        let Some(source) = glyph.layer(main).filter(|l| !l.info.hints.is_empty()) else { continue };
         let differs = out
             .glyphs
             .as_arcs()
@@ -1264,13 +1431,15 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
         }
     }
     if !unfit.is_empty() {
-        let master = font.masters.iter().find(|m| m.id == main).map_or(main.as_str(), |m| m.name.as_str());
-        warnings.push(format!(
-            "the instance's paths differ from master `{master}`'s in {}, so their hints are not carried over from it and each keeps the hints of its interpolated layer",
-            name_list(&unfit)
-        ));
+        warnings.push(kept_warning(font, main, &unfit));
     }
+}
 
+/// Gives the TTFZones and TTFStems of the instance font `out` the interpolated values
+/// [`TT_VALUES`] carries, by name, and takes that parameter off. Returns the values, in the order
+/// of the main master's zones and stems, when there is one for each.
+fn set_tt_values(font: &Font, main: &str, out: &mut Font) -> Option<Vec<f64>> {
+    let mut found = None;
     let masters = Arc::make_mut(&mut out.masters);
     for m in masters.iter_mut() {
         let Some(pos) = m.params.0.iter().position(|p| p.name == TT_VALUES) else { continue };
@@ -1278,7 +1447,7 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
             Value::Array(a) => a.items.iter().filter_map(|v| v.as_num().map(|n| n.as_f64())).collect(),
             _ => continue,
         };
-        let Ok(main_settings) = HintSettings::for_master(font, &main) else { continue };
+        let Ok(main_settings) = HintSettings::for_master(font, main) else { continue };
         let (zones, stems) = (&main_settings.tt_zones, &main_settings.tt_stems);
         if values.len() != zones.len() * 2 + stems.len() {
             continue;
@@ -1307,6 +1476,78 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
                     set(d, ["width", "size"], width);
                 }
             }
+        }
+        found = Some(values);
+    }
+    found
+}
+
+/// Writes the TTFZones and TTFStems of the instance font `out` as the main master `main` of
+/// `font` lists them: instructions name zones and stems by their place in that list, and `out`
+/// has the list of the master it was interpolated from. `values`: the interpolated values of
+/// [`set_tt_values`]; without them each entry has those of the instance's entry of that name.
+/// Lists that agree already are left as they are.
+fn lay_out_definitions(font: &Font, main: &str, values: Option<&[f64]>, out: &mut Font) {
+    let Some(id) = out.masters.first().map(|m| m.id.clone()) else { return };
+    let (Ok(main_settings), Ok(own)) = (HintSettings::for_master(font, main), HintSettings::for_master(out, &id)) else { return };
+    let (mut zones, mut stems) = laid_out((main_settings.tt_zones, main_settings.tt_stems), &own.tt_zones, &own.tt_stems);
+    if let Some(values) = values {
+        for (z, v) in zones.iter_mut().zip(values.chunks_exact(2)) {
+            if let [position, size] = v {
+                (z.position, z.size) = (*position, *size);
+            }
+        }
+        for (s, v) in stems.iter_mut().zip(values.iter().skip(2 * zones.len())) {
+            s.size = *v;
+        }
+    }
+    let Ok(main_master) = font.master(main) else { return };
+    // The main master's stored entry carries the deltas; a zone or stem without one is derived
+    // from the font's metrics and has none.
+    let stored = |name: &str, i: usize| -> Dict {
+        let items = main_master.params.get(name).and_then(Value::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
+        items.get(i).and_then(Value::as_dict).cloned().unwrap_or_default()
+    };
+    let number = |d: &mut Dict, key: &str, v: f64| {
+        if let Some(n) = Number::float(v) {
+            d.insert(key, Value::Number(n));
+        }
+    };
+    let text = |d: &mut Dict, key: &str, v: &str| d.insert(key, Value::String(Str::new(v)));
+    let list = |items: Vec<Value>| Value::Array(Array { items, ..Default::default() });
+    let new_zones = (zones != own.tt_zones).then(|| {
+        let entries = zones.iter().enumerate().map(|(i, z)| {
+            let mut d = stored(TTF_ZONES, i);
+            text(&mut d, "name", &z.name);
+            number(&mut d, "position", z.position);
+            number(&mut d, "size", z.size);
+            // An empty name aligns the zone to none.
+            text(&mut d, "align", z.align.as_deref().unwrap_or_default());
+            if let Some(f) = &z.filter {
+                text(&mut d, "filter", f);
+            }
+            Value::Dict(d)
+        });
+        list(entries.collect())
+    });
+    let new_stems = (stems != own.tt_stems).then(|| {
+        let entries = stems.iter().enumerate().map(|(i, s)| {
+            let mut d = stored(TTF_STEMS, i);
+            text(&mut d, "name", &s.name);
+            d.insert("horizontal", Value::Number(Number::int(i64::from(s.horizontal))));
+            number(&mut d, "width", s.size);
+            if let Some(f) = &s.filter {
+                text(&mut d, "filter", f);
+            }
+            Value::Dict(d)
+        });
+        list(entries.collect())
+    });
+    let masters = Arc::make_mut(&mut out.masters);
+    let Some(m) = masters.first_mut() else { return };
+    for (name, value) in [(TTF_ZONES, new_zones), (TTF_STEMS, new_stems)] {
+        if let Some(v) = value {
+            m.params.set(name, v);
         }
     }
 }

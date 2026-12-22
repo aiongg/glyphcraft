@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use glyphcraft_hinting::settings::hint_masters;
 use serde_json::{Map, Value, json};
 
 use crate::cmd::file_io::{self, OutputRequest};
@@ -71,7 +72,24 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         Some(names) => names.iter().collect(),
         None => order.iter().filter(|n| !locked.contains(n)).collect(),
     };
-    let tt = if tt_glyphs.is_empty() { json!({}) } else { session.execute("hint.tt.removeHints", &json!({"glyphs": tt_glyphs}))? };
+    // The hint masters of the other values of a discrete axis, each with the glyphs that have a
+    // layer there: the command refuses a glyph without the layer it names.
+    let others: Vec<(String, Vec<&String>)> = {
+        let font = session.font()?;
+        let mut others = Vec::new();
+        for master in hint_masters(font).into_iter().skip(1) {
+            let glyphs = tt_glyphs.iter().copied().filter(|n| font.glyph(n).is_some_and(|g| g.layer(&master).is_some())).collect();
+            others.push((master, glyphs));
+        }
+        others
+    };
+    let mut tt = Vec::new();
+    if !tt_glyphs.is_empty() {
+        tt.push(session.execute("hint.tt.removeHints", &json!({"glyphs": tt_glyphs}))?);
+    }
+    for (master, glyphs) in others.into_iter().filter(|(_, glyphs)| !glyphs.is_empty()) {
+        tt.push(session.execute("hint.tt.removeHints", &json!({"glyphs": glyphs, "layer": master}))?);
+    }
 
     if request.in_place {
         session.execute("file.save", &json!({}))?;
@@ -87,7 +105,7 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .chain(tt.get("glyphs").and_then(Value::as_array).into_iter().flatten())
+        .chain(tt.iter().filter_map(|r| r.get("glyphs").and_then(Value::as_array)).flatten())
         .filter_map(|e| e.get("glyph").and_then(Value::as_str).or_else(|| e.as_str()))
         .collect();
     changed.sort_unstable();
@@ -98,7 +116,7 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         "output": output.to_string_lossy(),
         "glyphsChanged": changed.len(),
         "layersCleared": ps.get("cleared").and_then(Value::as_array).map_or(0, Vec::len),
-        "instructionsRemoved": tt.get("removed").and_then(Value::as_u64).unwrap_or(0),
+        "instructionsRemoved": tt.iter().filter_map(|r| r.get("removed").and_then(Value::as_u64)).fold(0, u64::saturating_add),
         "tablesRemoved": [],
         "locked": locked,
         "warnings": warnings,
