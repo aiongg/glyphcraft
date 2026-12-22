@@ -3,7 +3,10 @@
 //! automatic alignment derives, the shared values of several glyphs), the selection box and the paths' stroke values.
 //! Behaviour notes: `docs/spec/03b` "Info box".
 
+use glyphcraft_geom::{Point, Rect};
 use glyphcraft_model::{Dimension, Path, Shape};
+use glyphcraft_tools::bbox::{center, selection_box, shown_box};
+use glyphcraft_tools::{Scene, Selection};
 use serde_json::{Map, Value, json};
 
 use super::stroke::stroke_style;
@@ -20,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Selection",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", glyphs?: [names] (the glyphs chosen in a text; more than one makes the glyph box show shared values), points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], referencePoint?: as selection.setPosition} what the Info box shows → {glyph, layer, glyphBox: {glyph, unicode: number | null, layer, linked: master name | null, fields: {left|right|width|top|bottom|vertOrigin|vertWidth: {value: number | null, key: text | null, state: \"number\" | \"inSync\" | \"outOfSync\" | \"error\" | \"auto\", message: text | null}}, groups: {left|right|top|bottom: text}, glyphs: [names] (several glyphs only), mixed: [fields that differ between the glyphs], mixedGroups: [sides that differ], colors: {glyph: label | null, layer: label | null}}, selection: null | {kind: \"node\" | \"handle\" | \"box\", referencePoint, x?, y?, width?, height?, dx?, dy?, length?, distance?, selected: points selected, total: points in the layer}, stroke: {paths: [shape indexes of the selected paths], stroked, anyOpen, anyClosed, width?, height?, position? (percent), join?, capStart?, capEnd?, capAxis?, fill?} (a value is absent when the paths differ or one has no stroke)}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", glyphs?: [names] (the glyphs chosen in a text; more than one makes the glyph box show shared values), points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?: [index], referencePoint?: as selection.setPosition, frame?: {tool?: tool id (default \"select\"), boundingBox?: bool (View › Show Bounding Box; default true), image?: bool (an image is selected; default false), point?: [x, y] (the point placed with the Rotate or Scale tool), reference?: bool (the Transformations section works about the reference point; default false)}} what the Info box shows → {glyph, layer, glyphBox: {glyph, unicode: number | null, layer, linked: master name | null, fields: {left|right|width|top|bottom|vertOrigin|vertWidth: {value: number | null, key: text | null, state: \"number\" | \"inSync\" | \"outOfSync\" | \"error\" | \"auto\", message: text | null}}, groups: {left|right|top|bottom: text}, glyphs: [names] (several glyphs only), mixed: [fields that differ between the glyphs], mixedGroups: [sides that differ], colors: {glyph: label | null, layer: label | null}}, selection: null | {kind: \"node\" | \"handle\" | \"box\", referencePoint, x?, y?, width?, height?, dx?, dy?, length?, distance?, selected: points selected, total: points in the layer}, stroke: {paths: [shape indexes of the selected paths], stroked, anyOpen, anyClosed, width?, height?, position? (percent), join?, capStart?, capEnd?, capAxis?, fill?} (a value is absent when the paths differ or one has no stroke), frame: {show: bool, box: null | [x0, y0, x1, y1] (the selection's box as measured; drawn a few points outside), knobs: bool, origin: null | {at: [x, y], active: bool (a Rotate or Scale drag turns or scales about it)}} (what the canvas marks around the selection: the box with the Select tool when it is on and more than one item or a whole shape is selected, knobs unless the glyph is locked; the origin of the Rotate and Scale tools, the selection's centre until a point is placed; the reference point otherwise)}",
             has_doc,
             describe
         )
@@ -275,9 +278,95 @@ fn describe(s: &mut Session, v: &Value) -> Result<Value> {
         Value::Null
     };
 
+    let frame_options = FrameOptions::parse(&p)?;
+    let selection_set = Selection::from_value(v).map_err(|e| p.bad(e))?;
+    let data = s.glyph_data().ok();
     let font = s.font()?;
+    let frame_marks = Scene::from_font_side(font, data.as_deref(), &t.glyph, Some(layer_id.as_str()), t.side)
+        .map(|scene| frame(&scene, &selection_set, &frame_options))
+        .unwrap_or_default();
     let r = t.resolve(font)?;
     let selected: Vec<(usize, &Path)> = paths.iter().filter_map(|&i| r.parts.path(i).map(|path| (i, path))).collect();
     let stroke = stroke_values(&selected);
-    Ok(json!({"glyph": t.glyph, "layer": layer_id, "glyphBox": glyph_box, "selection": selection, "stroke": stroke}))
+    Ok(json!({"glyph": t.glyph, "layer": layer_id, "glyphBox": glyph_box, "selection": selection, "stroke": stroke, "frame": frame_marks.to_json()}))
+}
+
+/// The view state the selection's frame depends on.
+struct FrameOptions {
+    tool: String,
+    bounding_box: bool,
+    image: bool,
+    point: Option<Point>,
+    reference: bool,
+}
+
+impl FrameOptions {
+    fn parse(p: &Params) -> Result<Self> {
+        let mut out = FrameOptions { tool: "select".into(), bounding_box: true, image: false, point: None, reference: false };
+        let Some(o) = p.opt_object("frame")? else { return Ok(out) };
+        let flag = |key: &str, default: bool| match o.get(key) {
+            None | Some(Value::Null) => Ok(default),
+            Some(Value::Bool(b)) => Ok(*b),
+            Some(_) => Err(p.bad(format!("`frame.{key}` must be true or false"))),
+        };
+        out.bounding_box = flag("boundingBox", true)?;
+        out.image = flag("image", false)?;
+        out.reference = flag("reference", false)?;
+        match o.get("tool") {
+            None | Some(Value::Null) => {}
+            Some(Value::String(t)) if t.len() <= 64 => out.tool = t.clone(),
+            Some(_) => return Err(p.bad("`frame.tool` must be a tool id")),
+        }
+        out.point = match o.get("point") {
+            None | Some(Value::Null) => None,
+            Some(Value::Array(a)) => match (a.first().and_then(Value::as_f64), a.get(1).and_then(Value::as_f64)) {
+                (Some(x), Some(y)) if a.len() == 2 && x.is_finite() && y.is_finite() => Some(Point::new(x, y)),
+                _ => return Err(p.bad("`frame.point` is [x, y], two finite numbers")),
+            },
+            Some(_) => return Err(p.bad("`frame.point` is [x, y], two finite numbers")),
+        };
+        Ok(out)
+    }
+}
+
+/// What the canvas marks around the selection, in font units.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Frame {
+    rect: Option<Rect>,
+    knobs: bool,
+    /// The point a transformation is about, and whether a Rotate or Scale drag uses it.
+    origin: Option<(Point, bool)>,
+}
+
+impl Frame {
+    fn to_json(&self) -> Value {
+        json!({
+            "show": self.rect.is_some(),
+            "box": self.rect.map(|r| json!([r.x0, r.y0, r.x1, r.y1])),
+            "knobs": self.knobs,
+            "origin": self.origin.map(|(at, active)| json!({"at": [at.x, at.y], "active": active})),
+        })
+    }
+}
+
+/// The box, knobs and origin the canvas shows for `selection` (the window keeps the origin where a drag began while
+/// the drag runs; that is view state and stays there).
+fn frame(scene: &Scene, selection: &Selection, o: &FrameOptions) -> Frame {
+    let mut out = Frame::default();
+    let freehand = matches!(o.tool.as_str(), "rotate" | "scale");
+    let boxed = o.bounding_box && o.tool == "select" && !o.image && (selection.len() > 1 || !selection.shapes.is_empty());
+    let centred = freehand && o.point.is_none() && !o.image;
+    if boxed {
+        out.rect = shown_box(scene, selection);
+        out.knobs = out.rect.is_some() && !scene.locked;
+    }
+    if centred {
+        out.origin = selection_box(scene, selection).map(|r| (center(r), true));
+    }
+    match o.point {
+        Some(at) if freehand => out.origin = Some((at, true)),
+        Some(at) if o.reference => out.origin = Some((at, false)),
+        _ => {}
+    }
+    out
 }
