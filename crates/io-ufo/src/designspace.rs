@@ -2996,7 +2996,8 @@ mod tests {
             f
         };
         let rising: &[(&str, f64)] = &[("400", 80.0), ("700", 150.0)];
-        let cases: [(&str, &[(&str, f64)], f64, Option<f64>); 5] = [
+        type Case<'a> = (&'a str, &'a [(&'a str, f64)], f64, Option<f64>);
+        let cases: [Case<'_>; 5] = [
             ("between points, rounded", rising, 100.0, Some(485.714286)),
             ("on a point", rising, 150.0, None),
             ("between points, exact", &[("400", 80.0), ("700", 110.0)], 100.0, None),
