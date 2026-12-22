@@ -12,12 +12,14 @@
 //! | `advances` | the advance width (`HVAR`, or the `gvar` phantom points without it) |
 //! | `phantom` | the advance width the outline scaler gives from the phantom points |
 //! | `vertical advances` | the advance height (`vmtx` with `VVAR`), when a font has `vmtx` |
+//! | `hints` | the stems and masks of `CFF2` charstrings, edges within half a unit |
 //! | `MVAR` | each value tag's delta; a tag one font lacks counts as 0 |
 //! | `GSUB variations` | the single substitutions the feature variations put in place |
 //! | `GPOS kerning` | pair adjustments with their device deltas |
 //! | `GPOS marks` | mark attachment offsets with their device deltas |
 //!
-//! `fvar`, `avar` and `STAT` are compared as structures, record by record, names resolved.
+//! `COLR`, `CPAL` and the DICTs of `CFF2` are compared by value with their deltas by region
+//! (`color`, `cff`). `fvar`, `avar` and `STAT` are compared as structures, record by record, names resolved.
 //! Difference keys end in `at <location>`, so an allow-list entry can name a location or use
 //! `*` for every one.
 //!
@@ -37,8 +39,10 @@ use skrifa::raw::tables::stat::AxisValue;
 use skrifa::raw::types::{GlyphId, NameId};
 use skrifa::{FontRef, MetadataProvider};
 
+use crate::cff::{HintRules, Hinter, compare_dicts, compare_hints};
 use crate::evaluate::{self, Names};
 use crate::outline::{self, Match};
+use crate::values::Found;
 use crate::{Difference, Finding, FindingKind, GlyphCounts, Ours, OursError, Outcome, Settings, SourceReport, Status, TableResult, compare, tools};
 
 /// Locations evaluated per source; the rest are left out with a note.
@@ -282,7 +286,8 @@ impl Check {
 }
 
 /// The location checks in report order.
-pub const CHECKS: &[&str] = &["outlines", "advances", "phantom", "MVAR", "GSUB variations", "GPOS kerning", "GPOS marks", "vertical advances"];
+pub const CHECKS: &[&str] =
+    &["outlines", "advances", "phantom", "MVAR", "GSUB variations", "GPOS kerning", "GPOS marks", "vertical advances", "hints"];
 
 /// Compares one advance of a glyph, in either direction. A width only one font states differs.
 fn compare_advance(check: &mut Check, key: impl FnOnce() -> String, a: Option<f64>, b: Option<f64>) {
@@ -394,25 +399,35 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
             ),
         });
     }
+    let decoded: Vec<TableResult> = ["COLR", "CPAL", "CFF2"].iter().filter_map(|tag| decoded(tag, &a, &b, &common)).collect();
     if common.len() > MAX_GLYPHS {
         notes.push(format!("{} glyphs compared per location, of {}", MAX_GLYPHS, common.len()));
         common.truncate(MAX_GLYPHS);
     }
     let mut checks: Vec<Check> = CHECKS.iter().map(|_| Check::default()).collect();
     let mut cut = BTreeSet::new();
+    let mut hinters = Hinter::new(&a.font, true).zip(Hinter::new(&b.font, true));
     for place in &places {
         let at = place.label();
         let (la, lb) = (a.location(place), b.location(place));
         let (ca, cb) = (la.coords(), lb.coords());
         let (ma, mb) = (GlyphMetrics::new(&a.font, Size::unscaled(), &la), GlyphMetrics::new(&b.font, Size::unscaled(), &lb));
         let mut glyphs = GlyphCounts::default();
+        if let Some((x, y)) = &mut hinters {
+            x.at(ca);
+            y.at(cb);
+        }
         for (name, ga, gb) in &common {
+            let mut same = false;
             let (da, db) = (outline::draw_at(&a.font, *ga, (&la).into()), outline::draw_at(&b.font, *gb, (&lb).into()));
             if let Some(c) = checks.get_mut(0) {
                 glyphs.compared += 1;
                 match (&da, &db) {
                     (Ok((x, _)), Ok((y, _))) => match outline::compare(&x.clone().unwrap_or_default(), &y.clone().unwrap_or_default()) {
-                        Match::Same | Match::Rotated => glyphs.same += 1,
+                        Match::Same | Match::Rotated => {
+                            glyphs.same += 1;
+                            same = true;
+                        }
                         Match::Different { ours, theirs } => {
                             glyphs.different += 1;
                             c.push(format!("{name} outline at {at}"), ours, theirs);
@@ -423,6 +438,14 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
                         let err = |r: &Result<_, String>| r.as_ref().err().cloned().unwrap_or_else(|| "drawn".into());
                         c.push(format!("{name} outline at {at}"), err(x), err(y));
                     }
+                }
+            }
+            if let (Some((x, y)), Some(c)) = (&mut hinters, checks.get_mut(8)) {
+                let mut found = Found::default();
+                let rules = HintRules { tolerance: TOLERANCE, places: same };
+                compare_hints(x.hints(*ga), y.hints(*gb), &rules, |what| format!("{name} {what} at {at}"), &mut found);
+                for d in found.0 {
+                    c.push(d.key, d.ours, d.theirs);
                 }
             }
             if let Some(c) = checks.get_mut(1) {
@@ -475,8 +498,35 @@ pub fn compare_variable(ours: &[u8], theirs: &[u8], space: Option<&Space>) -> Re
     {
         tables.push(compare_structure(tag, s(&a.font), s(&b.font)));
     }
+    tables.extend(decoded);
     tables.extend(CHECKS.iter().zip(checks).map(|(tag, c)| c.into_result(tag)));
     Ok(VarComparison { tables, source_reading, notes, locations: places.len() })
+}
+
+/// A table compared by value with its deltas; `None` when neither font has it.
+fn decoded(tag: &str, a: &Side, b: &Side, common: &[(String, GlyphId, GlyphId)]) -> Option<TableResult> {
+    let mut check = Check::default();
+    let has = |s: &Side| s.font.table_directory().table_records().iter().any(|r| r.tag().to_string() == tag);
+    let differences = match (has(a), has(b)) {
+        (false, false) => return None,
+        (true, true) => {
+            let name = |s: &Side, g: u32| s.names.get(&g).cloned().unwrap_or_else(|| format!("gid{g}"));
+            let (names_a, names_b) = (|g| name(a, g), |g| name(b, g));
+            match tag {
+                "COLR" => crate::color::compare_colr((&a.font, &names_a), (&b.font, &names_b), common, true),
+                "CPAL" => crate::color::compare_cpal(&a.font, &b.font),
+                _ => compare_dicts(&a.font, &b.font, common, true),
+            }
+        }
+        (ours, theirs) => {
+            let state = |has: bool| if has { "present" } else { "absent" }.to_string();
+            vec![Difference { key: "table".into(), ours: state(ours), theirs: state(theirs) }]
+        }
+    };
+    for d in differences {
+        check.push(d.key, d.ours, d.theirs);
+    }
+    Some(check.into_result(tag))
 }
 
 /// `STAT` of two static fonts, record by record.
