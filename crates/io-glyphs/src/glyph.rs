@@ -15,8 +15,8 @@
 //! | smart-glyph properties | `partsSettings`: `{name, bottomValue, topValue}`, with `bottomName` and `topName` in some files | the same, keys in the order `name`, `bottomName`, `bottomValue`, `topName`, `topValue` |
 //! | user data | `userData` | the same |
 //!
-//! A key becomes a field only when writing the field back gives the same text in the file's
-//! version; anything else stays in the glyph's `Extra` as written. So does a value the writer
+//! A key becomes a field only when writing the field back says the same ([`crate::same_value`]);
+//! anything else stays in the glyph's `Extra` as written. So does a value the writer
 //! leaves out (`note = ""`, `locked = 0`, an empty list), and the writer writes it from there.
 //! Version 4's `axes`, `group` and `groupIdx` stay in `Extra`; colours other than an index or
 //! RGBA (version 4's grey, CMYK and palette references) too.
@@ -25,7 +25,6 @@
 //! smart-glyph property is glyphsLib 6.15.0's (`classes.py`, Apache-2.0; see `NOTICE`).
 
 use glyphcraft_model::{ColorLabel, GlyphInfo, MAX_GLYPH_TAGS, MAX_PART_PROPERTIES, MetricsKeys, PartProperty};
-use glyphcraft_plist::openstep::{self, Dialect};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
 use crate::design::str_of;
@@ -55,31 +54,9 @@ const METRIC_KEYS_V2: [Option<&str>; 7] = [
 /// writer, `classes.py`, 6.15.0; the corpus agrees).
 const PART_ORDER_V2: &[&str] = &["name", "bottomName", "bottomValue", "topName", "topValue"];
 
-fn dialect(version: u32) -> Dialect {
-    match version {
-        2 => Dialect::Glyphs2,
-        4 => Dialect::Glyphs4,
-        _ => Dialect::Glyphs3,
-    }
-}
-
-/// Whether two values are written as the same text in `dialect`.
-fn same_text(a: &Value, b: &Value, dialect: Dialect) -> bool {
-    let (mut x, mut y) = (String::new(), String::new());
-    openstep::write_value(&mut x, a, dialect);
-    openstep::write_value(&mut y, b, dialect);
-    x == y
-}
-
-/// The value under `key`, taken out of `d` when writing it back gives the same text.
+/// [`crate::layer::take_same`] for a value that always has a written form.
 fn take_same<T>(d: &mut Dict, key: &str, version: u32, read: impl Fn(&Value) -> Option<T>, write: impl Fn(&T) -> Value) -> Option<T> {
-    let v = d.get(key)?;
-    let t = read(v)?;
-    if !same_text(&write(&t), v, dialect(version)) {
-        return None;
-    }
-    take(d, key);
-    Some(t)
+    crate::layer::take_same(d, key, version, read, |t| Some(write(t)))
 }
 
 /// A string that is not empty (the writer leaves an empty one out).
@@ -150,7 +127,8 @@ fn write_tags(tags: &[String]) -> Value {
 fn read_part(v: &Value) -> Option<PartProperty> {
     let mut d = v.as_dict()?.clone();
     let name = str_of(&take(&mut d, "name")?)?;
-    let number = |v: Value| v.as_num().map(Num::as_f64).filter(|f| f.is_finite());
+    // A range the model does not accept stays as written with the whole list.
+    let number = |v: Value| crate::layer::number(&v);
     let bottom_value = number(take(&mut d, "bottomValue")?)?;
     let top_value = number(take(&mut d, "topValue")?)?;
     let bottom_name = match take(&mut d, "bottomName") {
@@ -218,7 +196,7 @@ pub(crate) fn take_glyph_info(d: &mut Dict, version: u32) -> GlyphInfo {
         color: take_same(d, "color", version, |v| read_color(v, version), |c| write_color(c, version)),
         tags: if v3 { take_same(d, "tags", version, read_tags, |t: &Vec<String>| write_tags(t)).unwrap_or_default() } else { Vec::new() },
         note: take_text(d, "note", version).unwrap_or_default(),
-        locked: take_same(d, "locked", version, |v| matches!(v.as_num(), Some(Num::Int(1))).then_some(()), |_| int(1)).is_some(),
+        locked: take_same(d, "locked", version, |v| crate::is_one(v).then_some(()), |_| int(1)).is_some(),
         last_change: take_text(d, "lastChange", version),
         sort_name: if v3 { take_text(d, "sortName", version) } else { None },
         sort_name_keep: if v3 { take_text(d, "sortNameKeep", version) } else { None },
@@ -305,7 +283,7 @@ mod tests {
         let mut e = Vec::new();
         push_glyph_info(&mut e, info, version);
         let mut out = String::new();
-        openstep::write_value(&mut out, &Value::Dict(finish(e, &glyphcraft_model::Extra::new())), dialect(version));
+        openstep::write_value(&mut out, &Value::Dict(finish(e, &glyphcraft_model::Extra::new())), crate::layer::dialect(version));
         out
     }
 
@@ -376,8 +354,8 @@ mod tests {
         let mut d =
             dict("{\nnote = \"\";\nlocked = 0;\ntags = ();\npartsSettings = ();\nproduction = \"uni0041\";\ncolor = 300;\nuserData = {\n};\n}");
         let info = take_glyph_info(&mut d, 3);
-        assert_eq!(info, GlyphInfo::default());
-        assert_eq!(d.len(), 7, "every key stays in Extra");
+        assert_eq!(info, GlyphInfo { production: Some("uni0041".into()), ..GlyphInfo::default() }, "quotes a name does not need change nothing");
+        assert_eq!(d.len(), 7, "every key stays in Extra, the name as read under its layout key");
     }
 
     #[test]
