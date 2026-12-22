@@ -2066,7 +2066,7 @@ mod ps_hints_export {
 
     use super::*;
 
-    #[derive(Default)]
+    #[derive(Debug, Default)]
     struct Stems {
         h: Vec<(i32, i32)>,
         v: Vec<(i32, i32)>,

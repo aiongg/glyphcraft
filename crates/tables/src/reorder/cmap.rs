@@ -452,8 +452,10 @@ mod tests {
         table
     }
 
+    type Mappings = Vec<(u32, u16)>;
+
     /// Each record's ids and format, and the mappings of the last one.
-    fn read_back(table: &[u8]) -> (Vec<(Ids, u16)>, Vec<(u32, u16)>) {
+    fn read_back(table: &[u8]) -> (Vec<(Ids, u16)>, Mappings) {
         let cmap = read_fonts::tables::cmap::Cmap::read(FontData::new(table)).unwrap();
         let sub = |r: &read_fonts::tables::cmap::EncodingRecord| r.subtable(cmap.offset_data()).unwrap();
         let records = cmap.encoding_records();

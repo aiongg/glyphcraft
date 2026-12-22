@@ -2380,7 +2380,7 @@ fn lifted_values_follow_the_include_order() {
         for (root, last) in [(format!("{}{include}", table(1, 100)), 2), (format!("{include}{}", table(1, 100)), 1)] {
             let c = run_files(&with_files(&root, &[(shared, &table(2, 200))])).unwrap_or_else(|d| panic!("{d:#?}"));
             assert_eq!(c.hhea.caret_slope_rise, Some(last), "{shared}: {root}");
-            assert_eq!(c.vmtx.advances, BTreeMap::from([(id("a"), Metric::fixed(if last == 1 { 100 } else { 200 }))]), "{shared}: {root}");
+            assert_eq!(c.vmtx.advances, BTreeMap::from([(gid("a"), Metric::fixed(if last == 1 { 100 } else { 200 }))]), "{shared}: {root}");
             let tags: Vec<&str> = c.anonymous.iter().map(|b| b.tag.as_str()).collect();
             assert_eq!(tags, if last == 1 { ["t2", "t1"] } else { ["t1", "t2"] }, "{shared}: {root}");
         }

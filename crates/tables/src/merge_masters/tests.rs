@@ -619,8 +619,10 @@ fn with_layout(pairs: &[(&str, i16)], anchor: i16, caret: i16) -> SfntFont {
     let features = FeatureList::new(vec![FeatureRecord::new(OtTag::new(b"kern"), Feature::new(None, vec![0, 1]))]);
     let gpos = Gpos::new(scripts, features, PositionLookupList::new(lookups));
     f.insert(*b"GPOS", write_fonts::dump_table(&gpos).unwrap());
-    let mut gdef = Gdef::default();
-    gdef.lig_caret_list = Some(LigCaretList::new(cover(vec![id(&f, "B")]), vec![LigGlyph::new(vec![CaretValue::format_1(caret)])])).into();
+    let gdef = Gdef {
+        lig_caret_list: Some(LigCaretList::new(cover(vec![id(&f, "B")]), vec![LigGlyph::new(vec![CaretValue::format_1(caret)])])).into(),
+        ..Default::default()
+    };
     f.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
     f
 }
