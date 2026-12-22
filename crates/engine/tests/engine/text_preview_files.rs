@@ -9,7 +9,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use glyphcraft_engine::Session;
 use glyphcraft_engine::file_access::{AutomationRoots, confine};
-use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, PaletteEntry, Path, Shape};
+use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Instance, Layer, Master, PaletteEntry, Path, Shape, metric};
 use glyphcraft_engine::preview_font::target_of;
 use glyphcraft_engine::preview_shapers::PreviewPlace;
 use glyphcraft_model::plist::Value as PlistValue;
@@ -33,7 +33,7 @@ fn glyph(name: &str, unicode: u32, masters: [&str; 2], widths: [f64; 2]) -> Glyp
 }
 
 /// Two masters `low` and `high` at `ends` of one axis, with the instances Low and High on them; A is 200 to 400 wide,
-/// V 300 to 500, A V kerned −40 and −80 ([`open`]).
+/// V 300 to 500, A V kerned −40 and −80 ([`open`]). The ascender is 800 and the descender −200.
 fn font(tag: &str, ends: [f64; 2]) -> Font {
     let mut f = Font::new("Preview Files");
     f.axes = Arc::new(vec![Axis { name: "Axis".into(), tag: tag.into(), ..Axis::default() }]);
@@ -44,6 +44,10 @@ fn font(tag: &str, ends: [f64; 2]) -> Font {
             .map(|(id, at)| Master { id: (*id).into(), name: (*id).into(), location: vec![at], ..Master::default() })
             .collect(),
     );
+    for id in ["low", "high"] {
+        f.set_metric_pos(id, metric::ASCENDER, 800.0).unwrap();
+        f.set_metric_pos(id, metric::DESCENDER, -200.0).unwrap();
+    }
     f.instances = Arc::new(
         ["Low", "High"].iter().zip(ends).map(|(name, at)| Instance { name: (*name).into(), location: vec![at], ..Instance::default() }).collect(),
     );
