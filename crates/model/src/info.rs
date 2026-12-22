@@ -93,13 +93,15 @@ fn needs_xml(v: &Value) -> bool {
     found
 }
 
-/// A value as native-file text, and whether the text is XML.
+/// A value as native-file text, and whether the text is XML. The spellings the value may carry are
+/// OpenStep's, which XML text cannot hold, so XML text has none.
 fn native_text(v: &Value) -> (String, bool) {
-    if needs_xml(v) { (value_text(Family::Ufo, v), true) } else { (value_text(Family::Glyphs, v), false) }
+    if needs_xml(v) { (value_text(Family::Ufo, &v.without_spellings()), true) } else { (value_text(Family::Glyphs, v), false) }
 }
 
+/// The value of [`native_text`]'s text, with OpenStep spellings only.
 fn parse_native(text: &str, xml: bool) -> Result<Value, glyphcraft_plist::Error> {
-    parse_value_text(if xml { Family::Ufo } else { Family::Glyphs }, text)
+    if xml { parse_value_text(Family::Ufo, text).map(|v| v.without_spellings()) } else { parse_value_text(Family::Glyphs, text) }
 }
 
 /// In the native file a parameter is `{"name", "value", "xml"?, "disabled"?, "extra"?}`, with the
@@ -404,6 +406,20 @@ mod tests {
         assert_eq!(back.0.entries.first().map(|(k, _)| k.as_str()), Some("zeta"));
         assert_eq!(value_text(Family::Glyphs, &Value::Dict(back.0)), "{\nzeta = 1.0;\nalpha = (a,b);\n}");
         let _ = Str::new("");
+    }
+
+    #[test]
+    fn a_boolean_beside_openstep_spellings_leaves_a_readable_native_file() {
+        // A `.glyphs` file's user data with spellings of its own, to which a command adds a switch.
+        let doc = glyphcraft_plist::openstep::parse("{\n\"com.example.size\" = 1.50;\n\"list\" = (\"a\", <0a0b>);\n}").unwrap();
+        let Value::Dict(mut d) = doc.root else { panic!() };
+        d.insert("on", Value::Bool(true));
+        let u = UserData(d);
+        let back: UserData = serde_json::from_str(&serde_json::to_string(&u).unwrap()).unwrap();
+        assert_eq!(back, u);
+        // What came from XML text can be written into an OpenStep file.
+        let odd: UserData = serde_json::from_str(r#"{"xml": "<dict><key>a</key><string>&#98;</string><key>on</key><true/></dict>"}"#).unwrap();
+        assert_eq!(value_text(Family::Glyphs, &Value::Dict(odd.0)), "{a = b; on = 1;}");
     }
 
     #[test]
