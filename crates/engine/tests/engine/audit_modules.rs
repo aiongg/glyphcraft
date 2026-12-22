@@ -127,3 +127,131 @@ fn plugin_kind_check_failing_module_is_an_error_and_changes_nothing() {
     assert_eq!(module_results(&doc), 0);
     assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before);
 }
+
+/// Installs a check module from its WebAssembly text.
+fn install_wat(s: &mut Session, text: &str) {
+    s.extensions_mut().registry.install_bytes(&::wat::parse_str(text).unwrap(), None).unwrap();
+}
+
+/// Installs a check module of `scope` that lists the checks `names` and always reports `output`.
+fn install_scoped(s: &mut Session, id: &str, scope: &str, names: &[&str], output: Value) {
+    let checks: Vec<Value> = names.iter().map(|n| json!({"name": n})).collect();
+    let manifest = json!({"id": id, "name": format!("Test {id}"), "kind": "check", "scope": scope, "checks": checks}).to_string();
+    s.extensions_mut().registry.install_bytes(&glyphcraft_plugins::fixtures::returning(&manifest, &output.to_string()), None).unwrap();
+}
+
+/// Two saved sources, the first with a licence description, the second without.
+fn two_sources(tag: &str) -> (std::path::PathBuf, [std::path::PathBuf; 2]) {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-audit-modules-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let paths = [dir.join("One.glyphcraft"), dir.join("Two.glyphcraft")];
+    for (i, path) in paths.iter().enumerate() {
+        let mut s = Session::with_document();
+        if i == 0 {
+            run(&mut s, "font.info.setLocalizedValue", json!({"scope": "font", "key": "licenses", "language": "dflt", "value": "OFL"}));
+        }
+        run(&mut s, "file.saveAs", json!({"path": path}));
+    }
+    (dir, paths)
+}
+
+const LICENSE: &str = "check.plugin.org.test.license.license";
+const LICENSE_URL: &str = "check.plugin.org.test.license.license-url";
+
+/// The font ids of the results of `check`.
+fn fonts_of(doc: &Value, check: &str) -> Vec<String> {
+    doc["results"].as_array().unwrap().iter().filter(|r| r["check"] == check).map(|r| r["location"]["font"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn a_binary_module_reads_name_in_each_font_and_a_profile_turns_a_check_off() {
+    let (dir, paths) = two_sources("binary");
+    let mut s = Session::with_document();
+    install_wat(&mut s, &glyphcraft_plugins::wat::license_check("org.test.license"));
+
+    let doc = run(&mut s, "audit.run", json!({"target": paths, "checks": ["check.plugin.*"]}));
+    // f0 and f1 are the sources, f2 and f3 the fonts compiled from them: only Two has no licence.
+    assert_eq!(fonts_of(&doc, LICENSE), ["f3"], "{doc:#}");
+    assert_eq!(fonts_of(&doc, LICENSE_URL), ["f2", "f3"]);
+    let found = result(&doc, LICENSE).unwrap();
+    assert_eq!(
+        (found["severity"].clone(), found["location"]["table"].clone(), found["location"]["nameId"].clone()),
+        (json!("fail"), json!("name"), json!(13))
+    );
+
+    run(
+        &mut s,
+        "audit.profile.save",
+        json!({
+            "profile": "quiet",
+            "include": ["universal"],
+            "exclude": [LICENSE_URL],
+            "overrides": [{"check": LICENSE, "severity": "info"}],
+        }),
+    );
+    let doc = run(&mut s, "audit.run", json!({"target": paths, "profile": "quiet"}));
+    assert!(fonts_of(&doc, LICENSE_URL).is_empty());
+    assert_eq!(fonts_of(&doc, LICENSE), ["f3"]);
+    assert_eq!(result(&doc, LICENSE).unwrap()["severity"], "info");
+    // A profile without binary checks does not run the module, unless it names it.
+    let doc = run(&mut s, "audit.run", json!({"target": paths, "profile": "outlines"}));
+    assert_eq!(module_results(&doc), 0);
+    run(&mut s, "audit.profile.save", json!({"profile": "licences", "checks": [LICENSE]}));
+    let doc = run(&mut s, "audit.run", json!({"target": paths, "profile": "licences"}));
+    assert_eq!((fonts_of(&doc, LICENSE), module_results(&doc)), (vec!["f3".to_string()], 1));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_module_past_its_budget_is_an_error() {
+    let mut s = Session::with_document();
+    let manifest = r#"{"id":"org.test.spin","name":"Spin","kind":"check","scope":"binary","checks":[{"name":"x"}],"tables":["head"]}"#;
+    install_wat(&mut s, &glyphcraft_plugins::wat::module(manifest, "(loop $l (br $l)) (i64.const 0)", "", 1));
+    let doc = run(&mut s, "audit.run", json!({"checks": ["check.plugin.*"]}));
+    let entry = check_entry(&doc, "check.plugin.org.test.spin").unwrap();
+    assert_eq!(entry["status"], "error");
+    assert!(entry["message"].as_str().unwrap().contains("instruction budget"), "{entry}");
+    assert_eq!((doc["summary"]["errors"].clone(), module_results(&doc)), (json!(1), 0));
+}
+
+#[test]
+fn source_and_family_modules_read_their_targets_or_are_skipped() {
+    let (dir, paths) = two_sources("family");
+    let mut s = Session::with_document();
+    let found = |finding: Value| json!({"findings": [finding]});
+    install_scoped(
+        &mut s,
+        "org.test.src",
+        "source",
+        &["glyph"],
+        found(json!({"name": "glyph", "severity": "warning", "message": "m", "glyph": "A"})),
+    );
+    install_scoped(
+        &mut s,
+        "org.test.fam",
+        "family",
+        &["odd"],
+        found(json!({"name": "odd", "severity": "error", "message": "m", "font": 1, "table": "OS/2"})),
+    );
+    install_scoped(&mut s, "org.test.far", "family", &["odd"], found(json!({"name": "odd", "severity": "error", "message": "m", "font": 9})));
+    install_scoped(&mut s, "org.test.other", "binary", &["listed"], found(json!({"name": "unlisted", "severity": "info", "message": "m"})));
+
+    let doc = run(&mut s, "audit.run", json!({"checks": ["check.plugin.*"]}));
+    assert_eq!(result(&doc, "check.plugin.org.test.src.glyph").unwrap()["location"]["glyph"], "A");
+    assert_eq!(check_entry(&doc, "check.plugin.org.test.fam").unwrap()["status"], "skipped");
+    assert_eq!(doc["summary"]["skipped"], 2);
+    let other = check_entry(&doc, "check.plugin.org.test.other").unwrap();
+    assert!(other["message"].as_str().unwrap().contains("not among"), "{other}");
+
+    let doc = run(&mut s, "audit.run", json!({"target": paths, "checks": ["check.plugin.*"]}));
+    assert_eq!(fonts_of(&doc, "check.plugin.org.test.src.glyph"), ["f0", "f1"]);
+    let odd = result(&doc, "check.plugin.org.test.fam.odd").unwrap();
+    assert_eq!((odd["location"]["font"].clone(), odd["location"]["table"].clone()), (json!("f3"), json!("OS/2")));
+    assert_eq!(check_entry(&doc, "check.plugin.org.test.far").unwrap()["status"], "error");
+
+    let doc = run(&mut s, "audit.run", json!({"checks": ["check.plugin.*"], "scope": ["source"]}));
+    assert_eq!(module_results(&doc), 1);
+    assert!(check_entry(&doc, "check.plugin.org.test.fam").is_none());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

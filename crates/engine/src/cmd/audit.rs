@@ -187,7 +187,7 @@ fn run_specs() -> Vec<CommandSpec> {
             "Run Audit",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document; several files or a folder of compiled fonts are also one family), profile?: id (default the document's default profile, else the application's, else universal), checks?: [id | prefix*], exclude?: [id | prefix*], groups?: [group], scope?: [\"source\" | \"binary\" | \"family\"], glyphs?: [names, indexes, first-last ranges, /CID] (entries that match nothing are warned about), glyphFile?: path (the same entries in a file), masters?: [ids], layers?: [ids], minSeverity?: \"info\" | \"warn\" | \"fail\", config?: {checkId: {threshold: number}}, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…; used for files), maxResults?: count = 100, includePassed?: bool = false, includeIgnored?: bool = false, network?: bool = false, all?: bool = false} runs the checks of every scope and changes nothing: layer checks on every layer of the selected glyphs except backup layers (or the layers in `layers`), glyph and source checks on the source, binary checks on each compiled font (a source's exporting instances and variable font are compiled in memory and their findings name the source field behind a compiled value), family checks on two or more fonts. Turned-on check modules (none in safe mode) run on the same layers under any profile with layer checks; their results have the check id check.plugin.<module>.<name>, group plugin and no fix, and a module that fails is listed once in checks with status error and a message. On a compiled font the outline checks read the decoded file and checks that need source data are skipped. A check whose preconditions do not hold is skipped with the reason. A pattern that matches no check is an error. A capped check with more than maxResults results in one font gives one info result with the count instead. Results on the source's ignore list are counted in summary.ignored and listed only with includeIgnored. A run on the open document is kept for audit.results and audit.fix, and the last run on one path (of the eight last audited) for audit.results with that target; the next run on the open document reuses the layer-check results of each glyph that has not changed since, when the glyphs its components reach, the rest of the font, the layer checks and their settings have not changed either (all: true examines every glyph again). A result's fix gives the audit.fix call that carries it out: {results: [id]} on the open document, {target, checks, glyphs, layers} on a source file, {target, checks} on one compiled font file. Every run has a new runId, which audit.results, audit.fix and audit.export take to make sure the kept run is still that one → {schema, tool, runId, target: {kind, path, fonts: [{id, name, path, instance, format}]}, document?: {title, revision}, profile, config, summary: {fail, warn, info, passed, skipped, ignored, errors, truncated}, checks: [{id, status, results, reason?, message?}], results: [{id, check, code, severity, message, location: {font, glyph, master, layer, shapes?, points?, segments?, point?, bounds?, table?, field?, sourceField?, instance?, fonts?, masters?}, data, fix: {available, id?, safe?, description?, command?, params?, via?}, ignored, stale}], warnings?: [text]}",
+            "{target?: \"document\" | path | [paths] (default the open document; several files or a folder of compiled fonts are also one family), profile?: id (default the document's default profile, else the application's, else universal), checks?: [id | prefix*], exclude?: [id | prefix*], groups?: [group], scope?: [\"source\" | \"binary\" | \"family\"], glyphs?: [names, indexes, first-last ranges, /CID] (entries that match nothing are warned about), glyphFile?: path (the same entries in a file), masters?: [ids], layers?: [ids], minSeverity?: \"info\" | \"warn\" | \"fail\", config?: {checkId: {threshold: number}}, values?: {name: value} (project values for this run, over the source's own: vendorId, defaultUrl…; used for files), maxResults?: count = 100, includePassed?: bool = false, includeIgnored?: bool = false, network?: bool = false, all?: bool = false} runs the checks of every scope and changes nothing: layer checks on every layer of the selected glyphs except backup layers (or the layers in `layers`), glyph and source checks on the source, binary checks on each compiled font (a source's exporting instances and variable font are compiled in memory and their findings name the source field behind a compiled value), family checks on two or more fonts. Turned-on check modules (none in safe mode) run next to the built-in checks of their scope (layers, the source, each compiled font, or the family), under any profile that has checks of that scope unless the profile excludes them; a profile's checks, exclude and overrides may name them. Their results have the check id check.plugin.<module>.<name>, group plugin and no fix, and a module that fails is listed once in checks with status error and a message. On a compiled font the outline checks read the decoded file and checks that need source data are skipped. A check whose preconditions do not hold is skipped with the reason. A pattern that matches no check is an error. A capped check with more than maxResults results in one font gives one info result with the count instead. Results on the source's ignore list are counted in summary.ignored and listed only with includeIgnored. A run on the open document is kept for audit.results and audit.fix, and the last run on one path (of the eight last audited) for audit.results with that target; the next run on the open document reuses the layer-check results of each glyph that has not changed since, when the glyphs its components reach, the rest of the font, the layer checks and their settings have not changed either (all: true examines every glyph again). A result's fix gives the audit.fix call that carries it out: {results: [id]} on the open document, {target, checks, glyphs, layers} on a source file, {target, checks} on one compiled font file. Every run has a new runId, which audit.results, audit.fix and audit.export take to make sure the kept run is still that one → {schema, tool, runId, target: {kind, path, fonts: [{id, name, path, instance, format}]}, document?: {title, revision}, profile, config, summary: {fail, warn, info, passed, skipped, ignored, errors, truncated}, checks: [{id, status, results, reason?, message?}], results: [{id, check, code, severity, message, location: {font, glyph, master, layer, shapes?, points?, segments?, point?, bounds?, table?, field?, sourceField?, instance?, fonts?, masters?}, data, fix: {available, id?, safe?, description?, command?, params?, via?}, ignored, stale}], warnings?: [text]}",
             always,
             run
         )
@@ -264,7 +264,7 @@ struct Run {
     network: bool,
     /// Glyph selection entries that matched nothing.
     warnings: Vec<String>,
-    /// The check modules that run on the same layers as the layer checks.
+    /// The check modules of the run.
     modules: crate::extensions::ModuleChecks,
     /// The layer reports of the document's kept run, reused where nothing they read changed.
     cache: Option<Arc<cache::LayerCache>>,
@@ -390,13 +390,8 @@ fn read_run(p: &Params, s: &Session, font: &Font, settings: &DocumentSettings) -
         .filter(|c| groups.as_ref().is_none_or(|g| g.contains(&group_of(c.id))))
         .filter(|c| scopes.as_ref().is_none_or(|s| s.contains(&c.scope.row_scope())))
         .collect();
-    // Check modules are layer checks of the source scope: they run under any profile that runs
-    // layer checks.
-    let modules = if resolved.checks.iter().any(|c| c.scope == CheckScope::Layer)
-        && groups.as_ref().is_none_or(|g| g.contains(&crate::extensions::MODULE_CHECK_GROUP))
-        && scopes.as_ref().is_none_or(|s| s.contains(&CheckScope::Layer.row_scope()))
-    {
-        crate::extensions::ModuleChecks::select(s.extensions(), &include, &exclude)
+    let modules = if groups.as_ref().is_none_or(|g| g.contains(&crate::extensions::MODULE_CHECK_GROUP)) {
+        crate::extensions::ModuleChecks::select(s.extensions(), &include, &exclude, scopes.as_deref(), &resolved)
     } else {
         crate::extensions::ModuleChecks::default()
     };
@@ -636,7 +631,7 @@ fn examine_layers(
             work::advance(1, "layers");
         }
     }
-    if !run.modules.is_empty() {
+    if run.modules.reads_layers() {
         work::plan(chosen.len());
         for (_, g, li, layer) in chosen {
             if work::cancelled() {
@@ -657,6 +652,10 @@ fn examine_rest(font: &Font, fi: usize, run: &Run, facts: &audit::run::Facts, ex
     let services = EngineServices::with_glyph_data(run.data.clone());
     audit::run::run_glyphs(&ctx, &services, &run.checks, &run.config, facts, run.glyphs.as_ref(), &mut ex.tally);
     audit::run::run_source(&ctx, &services, &run.checks, &run.config, facts, &mut ex.tally);
+    if facts.source {
+        run.modules.run_source(font, &mut ex.modules, &mut ex.tally.findings);
+        ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
+    }
     raw.extend(ex.tally.findings.drain(..).map(|f| (fi, f)));
 }
 
@@ -700,6 +699,12 @@ fn examine_binaries(
     }
     audit::run::run_family(&ctxs, &services, &run.checks, &run.config, facts, &mut ex.tally);
     raw.extend(ex.tally.findings.drain(..).map(|f| (usize::MAX, f)));
+    let fonts: Vec<crate::extensions::ModuleFont<'_>> = bins
+        .iter()
+        .map(|b| crate::extensions::ModuleFont { font: b.font, id: ids.get(b.font).map_or("", String::as_str), bytes: &b.bytes, face: b.face })
+        .collect();
+    run.modules.run_fonts(&fonts, &mut ex.modules, raw);
+    ex.tally.truncated = ex.tally.truncated.saturating_add(std::mem::take(&mut ex.modules.truncated));
 }
 
 /// Applies the result cap (per font, with `cap`), the profile's severity overrides,
@@ -715,7 +720,9 @@ fn finish(raw: Raw, run: &Run, places: &HashMap<usize, Places>, ignore: &prof::I
         let findings = if cap { audit::collapse(findings, run.max_results) } else { findings };
         let place = places.get(&fi);
         for mut f in findings {
-            if f.code != audit::TOO_MANY_RESULTS
+            if let Some(severity) = run.resolved.module_severity(f.check) {
+                f.severity = severity;
+            } else if f.code != audit::TOO_MANY_RESULTS
                 && run.resolved.overrides.iter().any(|o| o.check == f.check)
                 && let Some(spec) = audit::find(f.check)
             {
@@ -1071,7 +1078,8 @@ fn file_stem(path: &std::path::Path) -> String {
 
 /// Compiles each source of the target in memory for the binary and family checks.
 fn compile_sources(t: &mut Target, run: &Run, ex: &mut Examined) {
-    let wanted = audit::run::any_of(&run.checks, CheckScope::Binary) || audit::run::any_of(&run.checks, CheckScope::Family);
+    let wanted =
+        run.modules.reads_fonts() || audit::run::any_of(&run.checks, CheckScope::Binary) || audit::run::any_of(&run.checks, CheckScope::Family);
     if !wanted {
         return;
     }
@@ -1313,8 +1321,9 @@ fn document(t: &Target, run: &Run, ex: &Examined, how: FixParams, all_results: b
             checks.push(Value::Object(m));
         }
     }
-    let (module_checks, module_passed, errors) = ex.modules.entries(&per_check, run.include_passed);
+    let (module_checks, module_passed, module_skipped, errors) = ex.modules.entries(&run.modules, &per_check, run.include_passed);
     passed += module_passed;
+    skipped += module_skipped;
     checks.extend(module_checks);
     let [fail, warn, info] = counts;
     let mut out = json!({
