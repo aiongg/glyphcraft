@@ -228,6 +228,7 @@ fn a_variable_font_reads_its_setting_and_the_check_warns_of_what_it_does_not() {
             ("Filter", text("Transformations;OffsetX:10")),
             ("Filter", text("Transformations;OffsetX:20")),
             ("TTFStems", PValue::Array(Default::default())),
+            ("Grid Spacing", num(0)),
         ],
     };
     let mut s = family(rows, SourceFormat::Glyphs);
@@ -241,6 +242,8 @@ fn a_variable_font_reads_its_setting_and_the_check_warns_of_what_it_does_not() {
     let entry = only(&out, "typoAscender");
     assert_eq!((&entry["value"], &entry["replaces"][0]["value"]), (&json!(790), &json!(750)), "{out}");
     assert_eq!(only(&out, "Optimize Variable Deltas")["effect"], "applies");
+    // CFF2 outlines keep hundredths of a unit too.
+    assert_eq!(only(&out, "Grid Spacing")["effect"], "applies", "{out}");
     // The setting's row is read from no setting, and it takes the master's away.
     assert_eq!(effects(&out, "TTFStems"), ["noEffect", "noEffect"], "{out}");
     let bytes = build(&mut s, "file.exportVariable", json!({"timestamp": 0}));
