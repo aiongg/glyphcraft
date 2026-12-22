@@ -2741,6 +2741,7 @@ mod tests {
         font.axes = Arc::new(model_axes);
         font.masters = Arc::new(masters);
         Arc::make_mut(&mut font.info).user_data = font_user_data(root).unwrap();
+        Arc::make_mut(&mut font.info).location_labels = location_labels::read(root, &axes).unwrap();
         if let Some(v) = axes::read_cross_mappings(root, &font.axes).unwrap() {
             Arc::make_mut(&mut font.info).user_data.0.insert(CROSS_AXIS_MAPPINGS, v);
         }

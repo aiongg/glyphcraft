@@ -555,6 +555,8 @@ fn set_layer(l: &mut Layer, v: &Value, taken_ids: &HashSet<String>) -> Option<Va
                 None => false,
             },
             "image" => set_image(i.image.as_mut(), v),
+            // The entry of a UFO layer that is a source of its own: its name is the source's.
+            "name" | "nameInFile" if master && in_file.is_some() => false,
             "name" => {
                 if !is_unset(v) && v.as_str().is_none() {
                     return false;
@@ -740,7 +742,9 @@ pub(super) fn unstow(font: &mut Font, bad: &mut Vec<String>) {
             if let Some(v) = l.info.user_data.get(LAYER).cloned() {
                 let rest = set_layer(l, &v, &ids);
                 ids.insert(l.id.clone());
-                if let Some(rest) = &rest {
+                let of_layer = l.is_master_layer() && v.as_dict().is_some_and(|d| d.get("nameInFile").and_then(Value::as_str).is_some());
+                let damaged = rest.as_ref().and_then(|r| taken(r, |k, _| of_layer && matches!(k, "id" | "name" | "nameInFile")));
+                if let Some(rest) = &damaged {
                     bad.extend(super::rest_names(LAYER, rest).into_iter().map(|n| format!("{n} of glyph `{name}`")));
                 }
                 set_entry(&mut l.info.user_data.0, LAYER, rest);
