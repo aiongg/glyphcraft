@@ -220,6 +220,12 @@ struct KernRecord {
     rtl: bool,
 }
 
+/// Whether `GPOS` has a `kern` feature, with kerning the document can hold or not.
+pub(crate) fn has_kern_feature(font: &FontRef) -> bool {
+    let Ok(gpos) = font.gpos() else { return false };
+    gpos.feature_list().is_ok_and(|f| f.feature_records().iter().any(|r| r.feature_tag() == Tag::new(b"kern")))
+}
+
 /// The `kern` feature records, in feature-list order.
 fn kern_records(gpos: &Gpos, budget: &mut Budget) -> Vec<KernRecord> {
     // Which kinds of script use each feature record.

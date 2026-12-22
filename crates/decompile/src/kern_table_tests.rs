@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use glyphcraft_compile::{Options, compile_ttf};
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Snippet};
 use skrifa::raw::FontRef;
 use write_fonts::FontBuilder;
 use write_fonts::types::Tag;
@@ -157,5 +157,18 @@ fn gpos_kerning_wins_over_the_kern_table() {
     let d = decompile(&bytes, None).unwrap();
     assert_eq!(d.font.kerning.ltr.get(MASTER, "A", "V"), Some(-40.0));
     assert_eq!(d.font.kerning.ltr.get(MASTER, "V", "A"), None);
+    assert!(d.warnings.iter().any(|w| w.starts_with("tables not read") && w.contains("kern")), "{:?}", d.warnings);
+}
+
+#[test]
+fn a_kern_feature_the_kerning_cannot_hold_still_wins_over_the_kern_table() {
+    let (a, v, ..) = glyph_ids();
+    let mut font = Font::new("Kern Test");
+    // Contextual kerning stays feature code; the table's pairs beside it would kern twice.
+    let code = Snippet { name: "kern".into(), code: "pos A' -20 V;".into(), ..Default::default() };
+    Arc::make_mut(&mut font.features).features.push(code);
+    let (bytes, _) = with_kern(&font, ms_table(&[ms_subtable(HORIZONTAL, &[(a, v, -50)])]));
+    let d = decompile(&bytes, None).unwrap();
+    assert!(d.font.kerning.is_empty(), "{:?}", d.font.kerning);
     assert!(d.warnings.iter().any(|w| w.starts_with("tables not read") && w.contains("kern")), "{:?}", d.warnings);
 }
