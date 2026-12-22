@@ -41,8 +41,8 @@ pub const MAX_SUGGEST_SIZES: usize = 100;
 pub const MAX_SUGGEST_GLYPHS: usize = 2_000;
 /// Most glyph runs (glyphs times sizes) in one delta suggestion request.
 pub const MAX_SUGGEST_RUNS: usize = 20_000;
-/// Instructions all the runs of one delta suggestion request may execute together; beyond it
-/// the result stops early and says so.
+/// Instructions all the runs of one delta suggestion request may execute together, with the pixel
+/// centres their outlines are measured at; beyond it the result stops early and says so.
 pub const MAX_SUGGEST_INSTRUCTIONS: usize = 50_000_000;
 /// Most suggestions returned.
 pub const MAX_SUGGESTIONS: usize = 100_000;
@@ -370,8 +370,10 @@ fn quad_pieces(a: (f64, f64), c: (f64, f64), b: (f64, f64), owners: &[usize], ou
 }
 
 /// The suggestions for one glyph run: every crossing of a pixel row or column centre line by
-/// the outline whose distance from the nearest pixel centre is under `within`.
-fn suggestions_for(run: &GlyphRun, within: f64) -> Vec<Suggestion> {
+/// the outline whose distance from the nearest pixel centre is under `within`. Each centre looked
+/// at adds one to `work`: a program can put points millions of pixels apart, so the search stops
+/// where `work` reaches [`MAX_SUGGEST_INSTRUCTIONS`].
+fn suggestions_for(run: &GlyphRun, within: f64, work: &mut usize) -> Vec<Suggestion> {
     let snap = &run.snapshot;
     let n = run.point_count.min(snap.glyph.len());
     // The rasteriser draws the glyph with its left phantom point at the origin.
@@ -404,6 +406,10 @@ fn suggestions_for(run: &GlyphRun, within: f64) -> Vec<Suggestion> {
             }
             let mut centre = (lo - 0.5).ceil() + 0.5;
             while centre < hi {
+                if *work >= MAX_SUGGEST_INSTRUCTIONS {
+                    return best.into_values().collect();
+                }
+                *work += 1;
                 let t = (centre - a_run) / (b_run - a_run);
                 let value = a_val + t * (b_val - a_val);
                 let nearest = (value - 0.5).round() + 0.5;
@@ -486,6 +492,7 @@ fn suggest_deltas(s: &mut Session, p: &Value) -> Result<Value> {
     let mut skipped: BTreeMap<String, String> = BTreeMap::new();
     let mut executed = 0usize;
     let mut truncated: Option<String> = None;
+    let stopped = |ppem: u16| format!("stopped at {ppem} PPM: the request reached its limit of work; narrow `glyphs` or `ppemRange`");
     'sizes: for &ppem in &sizes {
         let ctx = SizeContext::new(&font, ppem, target).map_err(|e| p.bad(e))?;
         for (name, gid) in &glyphs {
@@ -493,7 +500,7 @@ fn suggest_deltas(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
             if executed >= MAX_SUGGEST_INSTRUCTIONS || suggestions.len() >= MAX_SUGGESTIONS {
-                truncated = Some(format!("stopped at {ppem} PPM: the request reached its limit of work; narrow `glyphs` or `ppemRange`"));
+                truncated = Some(stopped(ppem));
                 break 'sizes;
             }
             let run = match ctx.run_glyph(*gid as u32, &mut |_: &StepInfo| false) {
@@ -508,12 +515,16 @@ fn suggest_deltas(s: &mut Session, p: &Value) -> Result<Value> {
                 skipped.insert(name.clone(), format!("its program fails at {ppem} PPM ({e})"));
                 continue;
             }
-            for sug in suggestions_for(&run, within) {
+            for sug in suggestions_for(&run, within, &mut executed) {
                 suggestions.push(json!({
                     "glyph": name, "ppem": ppem, "point": sug.point,
                     "direction": if sug.axis == 0 { "x" } else { "y" },
                     "offset": sug.offset, "delta": sug.delta, "pixel": [sug.pixel.0, sug.pixel.1],
                 }));
+            }
+            if executed >= MAX_SUGGEST_INSTRUCTIONS {
+                truncated = Some(stopped(ppem));
+                break 'sizes;
             }
         }
     }
@@ -601,7 +612,7 @@ mod tests {
     fn an_edge_through_pixel_centres_gets_a_delta_away_from_them() {
         // A box from (1, 1.5) to (2, 6.5) px: its horizontal edges run through pixel centres.
         let run = run_with(vec![on(1.0, 1.5), on(2.0, 1.5), on(2.0, 6.5), on(1.0, 6.5)], vec![3], true);
-        let found = suggestions_for(&run, 0.1);
+        let found = suggestions_for(&run, 0.1, &mut 0);
         assert!(found.iter().all(|s| s.axis == 1), "backward compatibility: vertical deltas only");
         let bottom: Vec<_> = found.iter().filter(|s| s.point < 2).collect();
         let top: Vec<_> = found.iter().filter(|s| s.point >= 2).collect();
@@ -612,13 +623,22 @@ mod tests {
 
         // Off the centres by more than `within`: nothing to suggest.
         let run = run_with(vec![on(1.0, 1.8), on(2.0, 1.8), on(2.0, 6.8), on(1.0, 6.8)], vec![3], true);
-        assert!(suggestions_for(&run, 0.1).is_empty());
+        assert!(suggestions_for(&run, 0.1, &mut 0).is_empty());
 
         // Without backward compatibility the vertical edges at x = 1.45 count too.
         let run = run_with(vec![on(1.45, 1.0), on(3.0, 1.0), on(3.0, 3.0), on(1.45, 3.0)], vec![3], false);
-        let found = suggestions_for(&run, 0.1);
+        let found = suggestions_for(&run, 0.1, &mut 0);
         let x: Vec<_> = found.iter().filter(|s| s.axis == 0).collect();
         assert!(!x.is_empty() && x.iter().all(|s| s.point == 0 || s.point == 3), "{found:?}");
         assert!(x.iter().all(|s| s.delta == -0.125), "pushed left, away from the centre at 1.5");
+    }
+
+    #[test]
+    fn an_outline_millions_of_pixels_wide_stops_at_the_limit_of_work() {
+        let run = run_with(vec![on(0.0, 1.5), on(3.0e7, 1.5), on(3.0e7, 6.5), on(0.0, 6.5)], vec![3], true);
+        let mut work = MAX_SUGGEST_INSTRUCTIONS - 100;
+        let found = suggestions_for(&run, 0.1, &mut work);
+        assert_eq!(work, MAX_SUGGEST_INSTRUCTIONS);
+        assert_eq!(found.len(), 1, "what was found before the stop is kept: {found:?}");
     }
 }
