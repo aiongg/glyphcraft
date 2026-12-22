@@ -257,7 +257,7 @@ against an engine session, so a gesture and the command it stands for give the s
 | `edit.tool.select` | `{tool}` | the state below, and `previous` (the tool before); a gesture in progress is cancelled |
 | `edit.tool.list` | `{}` | `{active, tools: [{id, label, shortcut, group}]}` |
 | `edit.pointer` | `{events: [{kind, x, y, mods?}], view?}`, at most 10,000, positions in font units of the edited glyph | the state below |
-| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with `place: editView` and the current tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
+| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with the current tool and `place: editView`, or `textMode` with the Text tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
 | `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}` | the state |
 
 `edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
