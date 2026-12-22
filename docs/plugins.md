@@ -334,6 +334,7 @@ glyphcraft-cli run --in MyFont.glyphs \
 |---|---|
 | `plugin.installFromFile` | install or replace a module (or a macro) from a path or base64 |
 | `pluginManager.list` | the installed modules, the macros and what the extension indexes offer |
+| `pluginManager.downloads` | the files a host has to download: indexes, updates, an entry's file or screenshot |
 | `plugin.info` | one module's manifest, parameters, defaults, size, SHA-256, switch and last error |
 | `plugin.setEnabled` | turn a module on or off |
 | `pluginManager.remove` | uninstall a module |
