@@ -84,9 +84,10 @@ pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
 /// The document a root dictionary holds, in whichever format version it states.
 fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
     let mut font = read_font(root)?;
+    let mut warnings = Vec::new();
+    lenient::close_paths(&mut font, &mut warnings);
     lenient::keep_metric_ids(&mut font);
     ds_axes::take(&mut font);
-    let mut warnings = Vec::new();
     path_attributes::take(&mut font, &mut warnings);
     ufo_records::take(&mut font, &mut warnings);
     Ok((font, warnings))
