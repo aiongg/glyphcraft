@@ -13,8 +13,9 @@
 //!    (`glyphcraft_features::auto::update`), unless the target's Update Features parameter is
 //!    off or DisableAllAutomaticBehaviour on; Update adds no entry here. Then the instance parameters (Add, Replace and Remove
 //!    Classes, Prefixes and Features).
-//!    A UFO master with a feature file of its own compiles that file, and a variable font the
-//!    masters' files merged (`glyphcraft_features::per_master`).
+//!    A UFO master with a feature file of its own compiles that file, a static instance the file of
+//!    the default source of its part of the discrete axes, and a variable font the masters' files
+//!    merged (`glyphcraft_features::per_master`).
 //! 2. Tokens, lowering and assembly into one feature file (`glyphcraft_features::assemble`).
 //! 3. The first pass (`glyphcraft_fea::first_pass`): `GSUB` alone, the code's language systems
 //!    and the features it declares with or without an `# Automatic Code` marker.
