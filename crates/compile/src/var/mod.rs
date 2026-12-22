@@ -282,10 +282,17 @@ pub(crate) fn setting_options(font: &Font, setting: Option<usize>, options: &Opt
 pub(crate) struct PublicInfo(Vec<glyphcraft_model::plist::Value>);
 
 impl PublicInfo {
-    pub(crate) fn apply(&self, resolved: &mut glyphcraft_model::Resolved) {
+    /// Puts the overrides into `resolved`; gives the keys that were not applied, each once.
+    pub(crate) fn apply(&self, resolved: &mut glyphcraft_model::Resolved) -> Vec<String> {
+        let mut skipped: Vec<String> = Vec::new();
         for info in &self.0 {
-            glyphcraft_model::ufo_instance::apply_public_font_info(info, resolved, &[]);
+            for key in glyphcraft_model::ufo_instance::apply_public_font_info(info, resolved, &[]) {
+                if !skipped.contains(&key) {
+                    skipped.push(key);
+                }
+            }
         }
+        skipped
     }
 }
 
@@ -379,7 +386,7 @@ fn split_sources(
 type Metric = fn(&crate::info::GlobalMetrics) -> f64;
 
 /// The `MVAR` value tags and the metric each one varies.
-const MVAR_TAGS: [(&[u8; 4], Metric); 27] = [
+const MVAR_TAGS: [(&[u8; 4], Metric); 28] = [
     (b"cpht", |m| m.cap_height),
     (b"hasc", |m| m.typo_ascender),
     (b"hcla", |m| m.win_ascent),
@@ -406,6 +413,7 @@ const MVAR_TAGS: [(&[u8; 4], Metric); 27] = [
     (b"vcrn", |m| m.vhea_caret_slope_run),
     (b"vcrs", |m| m.vhea_caret_slope_rise),
     (b"vdsc", |m| m.vhea_descender),
+    (b"vlgp", |m| m.vhea_line_gap),
     (b"xhgt", |m| m.x_height),
 ];
 
@@ -467,7 +475,8 @@ fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Resul
 /// master there. The glyphs in `left_out` (those Keep or Remove Glyphs leave out of the export)
 /// are interpolated as glyphs that do not export, so incompatible layers give their nearest layer
 /// instead of an error; their export flags are kept. A designspace's own rules do not apply: the
-/// variable font switches those glyphs itself.
+/// variable font switches those glyphs itself. Masters that are no sources of `designspace` (those
+/// a setting disables, or outside its part of the axes) take no part.
 fn font_at(
     font: &Font,
     designspace: &glyphcraft_interp::Designspace,
@@ -486,6 +495,11 @@ fn font_at(
         }
     }
     let mut probe = font.clone();
+    if designspace.masters().len() < font.masters.len() {
+        std::sync::Arc::make_mut(&mut probe.masters).retain(|m| designspace.master(&m.id).is_some());
+        let id = glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(origin.id.clone()));
+        std::sync::Arc::make_mut(&mut probe.info).params.set(glyphcraft_model::axes::ORIGIN, id);
+    }
     set_export(&mut probe, left_out, false);
     if font.extra.get(glyphcraft_model::Family::Designspace, "document").is_some() {
         std::sync::Arc::make_mut(&mut probe.extra).remove(glyphcraft_model::Family::Designspace, "document");
@@ -632,6 +646,8 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     let axis_count = u16::try_from(designspace.axes().len()).map_err(|_| CompileError::Table { table: "fvar", message: "too many axes".into() })?;
 
+    let renamed = crate::export_params::renamed_masters(font, &origin.id, options, &mut notes)?;
+    let font: &Font = renamed.as_ref().unwrap_or(font);
     let left_out = refuse_incompatible(font, &designspace, options)?;
 
     let mut options = setting_options(font, setting, options, &mut notes);
@@ -747,8 +763,12 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
         .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
     let mut resolved = crate::drawing::resolve(&expanded, &Target::Master(origin.id.clone()))?;
-    resolved.family_name.clone_from(&vnames.family);
-    public.apply(&mut resolved);
+    vnames.apply(&designspace, &mut resolved);
+    // The overrides are laid over the finished font, as ufo2ft's `InfoCompiler` does (MIT): the
+    // metrics vary as they do between the masters, whose own values the overrides do not touch.
+    let own_metrics =
+        if public.0.is_empty() { None } else { Some(source_glyphs(font, &expanded, &Target::Master(origin.id.clone()), flavour, &options)?.1) };
+    notes.extend(crate::drawing::public_info_note(public.apply(&mut resolved)));
     let gvar_options = gvar::GvarOptions { optimize: var.optimize_deltas.unwrap_or_else(|| optimize_deltas(font)) };
     let static_names = static_names(&resolved, &options.style_name);
     // The axis, instance and `STAT` names take their IDs before the layout stage, so the feature
@@ -789,12 +809,15 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
                      warnings: &mut Vec<String>|
      -> Result<(Vec<Prepared>, crate::Extra), CompileError> {
         let programs = flavour == Flavour::TrueType && crate::tt_hints::compiles_glyph_programs(prepared, origin_resolved, &options);
+        let own_programs = flavour == Flavour::TrueType && crate::tt_hints::writes_own_programs(prepared, origin_resolved, &options);
         let info = crate::info::derive(origin_resolved, &options.style_name, &mut Vec::new());
-        let vertical = info.vertical.then_some(&info.metrics);
+        let metrics = own_metrics.as_ref().unwrap_or(&info.metrics);
+        let vertical = info.vertical.then_some(metrics);
         let axes = VarAxes::from_designspace(&designspace)?;
         let axis_tags: Vec<Tag> = axes.axes.iter().map(|a| a.tag).collect();
         let code_vmtx = CodeVmtx { values: &code.vmtx, axes: &axis_tags };
-        let (outlines, per_glyph, cubic) = ctx.build(glyphs, settings, programs, vertical, Some(&code_vmtx), warnings)?;
+        let (outlines, per_glyph, cubic) =
+            ctx.build(glyphs, settings, Programs { compiled: programs, own: own_programs }, vertical, Some(&code_vmtx), warnings)?;
         let mut extra = crate::Extra::default();
         if flavour == Flavour::Cff {
             let masters = cff2::master_privates(prepared, origin_resolved, &sources, warnings)?;
@@ -852,7 +875,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
             let vvar = hvar::build_vvar(axis_count, &heights, origins.as_deref())?;
             extra.tables.push((Tag::new(b"VVAR"), dump("VVAR", write_fonts::dump_table(&vvar))?));
         }
-        let metrics = mvar::with_code_values(mvar_values(&info.metrics, &sources)?, &code.metric_variations, &axis_tags);
+        let metrics = mvar::with_code_values(mvar_values(metrics, &sources)?, &code.metric_variations, &axis_tags);
         if let Some(mvar) = mvar::build_mvar(axis_count, &metrics)? {
             extra.tables.push((Tag::new(b"MVAR"), dump("MVAR", write_fonts::dump_table(&mvar))?));
         }
@@ -864,7 +887,6 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
         Ok((outlines, extra))
     };
     let mut compiled = crate::compile_stages_with(Some(font), resolved, flavour, &options, Some(&mut stage), Some(&variable_layout))?;
-    crate::extras::finish(Some(font), &mut compiled, &options)?;
     notes.append(&mut compiled.warnings);
     compiled.warnings = notes;
     Ok(VariableFont { compiled, setting, file_stem: vnames.file_stem })
@@ -1078,6 +1100,15 @@ impl Outlines<'_> {
         Some(cff2::SourceLayer { master: found.master.clone(), intermediate: Some(found.layer_id.clone()) })
     }
 
+    /// The points of glyph `name` at each of its sources, drawn as `contours`, in the order of its
+    /// nodes, when it keeps a program that numbers them.
+    fn in_node_order(&self, name: &str, contours: &[Vec<BezPath>]) -> Option<Vec<SimpleGlyph>> {
+        let masters = std::iter::once(self.origin).chain(self.sources.iter().filter_map(|s| s.master.as_deref()));
+        let layer = crate::tt_hints::own_program_layer(self.prepared, self.source_name(name), self.origin, masters)?;
+        let orders = crate::points::node_orders(layer).filter(|orders| !orders.is_empty())?;
+        contours.iter().map(|list| crate::points::in_node_order(list, &orders)).collect()
+    }
+
     /// The global metrics of master `id` (`origin`'s are given).
     fn master_metrics<'m>(&'m self, id: &str, origin: &'m crate::info::GlobalMetrics) -> Option<&'m crate::info::GlobalMetrics> {
         if id == self.origin {
@@ -1287,14 +1318,14 @@ impl Outlines<'_> {
 
     /// The outline of each glyph of `glyphs` (the origin's final order) and its points at each of
     /// its sources; for CFF2 the points are the advances' phantoms only and the cubic outlines of
-    /// each source come third. `programs`: glyph programs are compiled for the font. `vertical`:
+    /// each source come third. `programs`: what glyph programs the font gets. `vertical`:
     /// the origin's metrics, when the font has vertical metrics; `code` the feature code's
     /// vertical metrics, which then replace the glyphs' own.
     fn build<'g>(
         &self,
         glyphs: &'g [ResolvedGlyph],
         settings: &crate::outline::Settings,
-        programs: bool,
+        programs: Programs,
         vertical: Option<&crate::info::GlobalMetrics>,
         code: Option<&CodeVmtx<'_>>,
         warnings: &mut Vec<String>,
@@ -1401,6 +1432,8 @@ impl Outlines<'_> {
             if contours.len() != drawn.len() {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a source of the glyph could not be drawn".into() });
             }
+            // The program a glyph was opened with numbers its nodes as they are.
+            let in_order = if programs.own && !decomposed && !keep_implied { self.in_node_order(&g.name, &contours) } else { None };
             filters.run(&g.name, &mut contours);
             if self.flavour == Flavour::Cff {
                 let points = ends.iter().map(|end| end.to_vec()).collect();
@@ -1433,10 +1466,17 @@ impl Outlines<'_> {
                     ),
                 });
             }
+            if let Some(simples) = in_order {
+                let (outline, sources) = with_sources(&g.name, simples, None, &locations, &ends, samples)?;
+                return Ok(Pending::Done(outline, sources, None));
+            }
             // A glyph whose TrueType instructions are compiled keeps the on-curve points its
             // nodes give, so the instructions find them ([`crate::points`]).
-            let programmed =
-                if !keep_implied && programs { crate::points::kept_nodes(self.prepared, self.source_name(&g.name), self.origin) } else { Vec::new() };
+            let programmed = if !keep_implied && programs.compiled {
+                crate::points::kept_nodes(self.prepared, self.source_name(&g.name), self.origin)
+            } else {
+                Vec::new()
+            };
             Ok(Pending::Convert(Conversion { glyph: g, locations, contours, ends, samples, programmed }))
         };
         let mut pending = Vec::with_capacity(glyphs.len());
@@ -1544,7 +1584,7 @@ impl Conversion<'_> {
         };
         // Which points are cubic control points, for a glyph with cubic curves.
         let mut cubic_points: Option<Vec<bool>> = None;
-        let mut simples: Vec<SimpleGlyph> = if has_cubic {
+        let simples: Vec<SimpleGlyph> = if has_cubic {
             let mut made = crate::cubic::cubic_glyphs(&paths, &keep).ok_or_else(|| incompatible("their segments differ".into()))?;
             cubic_points = made.first_mut().map(|c| std::mem::take(&mut c.cubic));
             made.into_iter().map(|c| c.glyph).collect()
@@ -1554,39 +1594,62 @@ impl Conversion<'_> {
                 None => SimpleGlyph::interpolatable_glyphs_from_bezpaths(&paths).map_err(|e| incompatible(format!("{e:?}")))?,
             }
         };
-        let count: usize = simples.first().map_or(0, |s| s.contours.iter().map(|c| c.len()).sum());
-        if count > crate::MAX_TT_POINTS {
-            return Err(CompileError::Glyph {
-                glyph: g.name.clone(),
-                message: format!("the outline has {count} points; a TrueType glyph holds at most {}", crate::MAX_TT_POINTS),
-            });
-        }
-        let mut contour_ends = Vec::new();
-        if let Some(first) = simples.first() {
-            let mut end = 0usize;
-            for c in &first.contours {
-                end += c.len();
-                contour_ends.push(end.saturating_sub(1));
-            }
-        }
-        let points = simples
-            .iter()
-            .zip(ends)
-            .map(|(s, end)| {
-                let mut ps: Vec<(f64, f64)> = s.contours.iter().flat_map(|c| c.iter().map(|p| (f64::from(p.x), f64::from(p.y)))).collect();
-                ps.extend(end);
-                ps
-            })
-            .collect();
-        let mut origin = if simples.is_empty() { SimpleGlyph::default() } else { simples.swap_remove(0) };
-        origin.overlaps = true;
-        origin.recompute_bounding_box();
-        let outline = match cubic_points {
-            Some(cubic) => Prepared::Cubic(crate::cubic::CubicGlyph { glyph: origin, cubic }),
-            None => Prepared::Points(origin),
-        };
-        Ok((outline, gvar::SourceOutlines { glyph: g.name.clone(), locations: locations.clone(), points, contour_ends, samples: *samples }))
+        with_sources(&g.name, simples, cubic_points, locations, ends, *samples)
     }
+}
+
+/// The TrueType programs the glyphs of a variable font get.
+#[derive(Clone, Copy, Default)]
+struct Programs {
+    /// Those compiled from the glyphs' instructions.
+    compiled: bool,
+    /// Those the glyphs were opened with.
+    own: bool,
+}
+
+/// The outline of glyph `name` and its points at every source, from its points there (`simples`,
+/// the origin first); `cubic_points` says which are cubic control points, for a glyph with cubic
+/// curves.
+fn with_sources(
+    name: &str,
+    mut simples: Vec<SimpleGlyph>,
+    cubic_points: Option<Vec<bool>>,
+    locations: &[Vec<f64>],
+    ends: &[[(f64, f64); gvar::PHANTOM_POINTS]],
+    samples: usize,
+) -> Result<(Prepared, gvar::SourceOutlines), CompileError> {
+    let count: usize = simples.first().map_or(0, |s| s.contours.iter().map(|c| c.len()).sum());
+    if count > crate::MAX_TT_POINTS {
+        return Err(CompileError::Glyph {
+            glyph: name.to_string(),
+            message: format!("the outline has {count} points; a TrueType glyph holds at most {}", crate::MAX_TT_POINTS),
+        });
+    }
+    let mut contour_ends = Vec::new();
+    if let Some(first) = simples.first() {
+        let mut end = 0usize;
+        for c in &first.contours {
+            end += c.len();
+            contour_ends.push(end.saturating_sub(1));
+        }
+    }
+    let points = simples
+        .iter()
+        .zip(ends)
+        .map(|(s, end)| {
+            let mut ps: Vec<(f64, f64)> = s.contours.iter().flat_map(|c| c.iter().map(|p| (f64::from(p.x), f64::from(p.y)))).collect();
+            ps.extend(end);
+            ps
+        })
+        .collect();
+    let mut origin = if simples.is_empty() { SimpleGlyph::default() } else { simples.swap_remove(0) };
+    origin.overlaps = true;
+    origin.recompute_bounding_box();
+    let outline = match cubic_points {
+        Some(cubic) => Prepared::Cubic(crate::cubic::CubicGlyph { glyph: origin, cubic }),
+        None => Prepared::Points(origin),
+    };
+    Ok((outline, gvar::SourceOutlines { glyph: name.to_string(), locations: locations.to_vec(), points, contour_ends, samples }))
 }
 
 /// Each glyph's value `get` reads from the phantom points of its sources, with its deltas. The

@@ -275,6 +275,59 @@ fn a_variable_font_keeps_the_imported_programs_of_glyphs_that_match_in_every_mas
     runs_everywhere(&out.bytes);
 }
 
+/// The program numbers the points in the order of the nodes, so `gvar` has to as well: at every
+/// location each point is where its node is.
+#[test]
+fn a_varying_glyph_with_an_imported_program_moves_its_own_points() {
+    let node = |x: f64, y: f64, kind| Node::new(x, y, kind);
+    // Two off-curve nodes in a row, and an off-curve node first.
+    let shape = |w: f64| {
+        Shape::Path(Path::new(
+            true,
+            vec![
+                node(0.0, 300.0, NodeKind::OffCurve),
+                node(0.0, 0.0, NodeKind::QCurve),
+                node(w, 0.0, NodeKind::Line),
+                node(w, 400.0, NodeKind::OffCurve),
+                node(w * 0.5, 700.0, NodeKind::OffCurve),
+                node(0.0, 600.0, NodeKind::QCurve),
+            ],
+        ))
+    };
+    let mut f = with_second_master(hinted_font());
+    {
+        let mut g = f.glyph_mut("I").unwrap();
+        for (layer, w) in g.layers.iter_mut().zip([200.0, 400.0]) {
+            layer.info.hints.clear();
+            layer.shapes = vec![shape(w)];
+        }
+        glyphcraft_hinting::imported::set_imported_program(&mut g.layers[0], "SVTCA[0]".into());
+    }
+    let var = crate::var::compile_variable(&f, None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+    let font = FontRef::new(&var.compiled.bytes).unwrap();
+    let id = gid(&var.compiled, "I");
+    assert_eq!(program(&font, id), [0x00], "{:?}", var.compiled.warnings);
+    let Some(RawGlyph::Simple(glyph)) = font.loca(None).unwrap().get_glyf(id, &font.glyf().unwrap()).unwrap() else { panic!("not simple") };
+    let points: Vec<(i32, i32)> = glyph.points().map(|p| (i32::from(p.x), i32::from(p.y))).collect();
+    let nodes = |w: f64| -> Vec<(i32, i32)> {
+        let Shape::Path(p) = shape(w) else { panic!("a path") };
+        p.nodes.iter().map(|n| (n.x as i32, n.y as i32)).collect()
+    };
+    assert_eq!(points, nodes(200.0));
+    // Unoptimized, so that every point has its delta.
+    let plain = crate::var::VariableOptions { optimize_deltas: Some(false), ..Default::default() };
+    let var = crate::var::compile_variable(&f, None, &Options::default(), &plain).unwrap();
+    let font = FontRef::new(&var.compiled.bytes).unwrap();
+    let data = font.gvar().unwrap().glyph_variation_data(id).unwrap().unwrap();
+    let mut moved = points;
+    for d in data.tuples().next().unwrap().deltas() {
+        if let Some(p) = moved.get_mut(usize::from(d.position)) {
+            *p = (p.0 + d.x_delta, p.1 + d.y_delta);
+        }
+    }
+    assert_eq!(moved, nodes(400.0));
+}
+
 #[test]
 fn masters_that_differ_in_points_do_not_match() {
     let mut f = with_second_master(with_own_programs("SVTCA[0]", "SVTCA[1]"));
@@ -285,8 +338,57 @@ fn masters_that_differ_in_points_do_not_match() {
             p.nodes.pop();
         }
     }
-    assert!(!crate::tt_hints::masters_match(&f, "J", f.glyph("J").unwrap().layer("m01").unwrap()));
-    assert!(crate::tt_hints::masters_match(&f, "I", f.glyph("I").unwrap().layer("m01").unwrap()));
+    assert!(!crate::tt_hints::masters_match(&f, ["m01", "m02"].into_iter(), "J", f.glyph("J").unwrap().layer("m01").unwrap()));
+    assert!(crate::tt_hints::masters_match(&f, ["m01", "m02"].into_iter(), "I", f.glyph("I").unwrap().layer("m01").unwrap()));
+}
+
+/// A master whose points differ is no reason to leave a program out of a variable font it is not in:
+/// one at another value of a discrete axis, or one the font's setting disables.
+#[test]
+fn only_the_masters_of_the_variable_font_decide_about_its_programs() {
+    let third = |ital: Option<f64>| {
+        let mut f = with_second_master(with_own_programs("SVTCA[0]", "SVTCA[1]"));
+        let masters = std::sync::Arc::make_mut(&mut f.masters);
+        let mut other = masters[0].clone();
+        other.id = "m03".into();
+        other.name = "Other".into();
+        other.location = vec![150.0];
+        if let Some(ital) = ital {
+            masters.iter_mut().for_each(|m| m.location.push(0.0));
+            other.location = vec![100.0, ital];
+        }
+        masters.push(other);
+        for i in 0..f.glyphs.len() {
+            let mut g = f.glyphs.get_mut_at(i).unwrap();
+            let mut layer = g.layers[0].clone();
+            (layer.id, layer.master) = ("m03".into(), "m03".into());
+            if g.name == "J"
+                && let Some(Shape::Path(p)) = layer.shapes.last_mut()
+            {
+                p.nodes.pop();
+            }
+            g.layers.push(layer);
+        }
+        f
+    };
+    let programs = |f: &Font, setting: Option<usize>| {
+        let var = crate::var::compile_variable(f, setting, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
+        let font = FontRef::new(&var.compiled.bytes).unwrap();
+        (program(&font, gid(&var.compiled, "I")).to_vec(), program(&font, gid(&var.compiled, "J")).to_vec())
+    };
+    let own = (vec![0x00], vec![0x01]);
+
+    let mut italic = third(Some(1.0));
+    let axis = glyphcraft_model::Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() };
+    std::sync::Arc::make_mut(&mut italic.axes).push(axis);
+    italic.instances = Default::default();
+    assert_eq!(programs(&italic, None), own);
+
+    let mut disabled = third(None);
+    let mut setting = glyphcraft_model::Instance { name: "Two".into(), kind: Some("variable".into()), ..Default::default() };
+    setting.params.0.push(Param::new("Disable Masters", Value::String(Str::new("Other"))));
+    disabled.instances = std::sync::Arc::new(vec![setting]);
+    assert_eq!(programs(&disabled, Some(0)), own);
 }
 
 #[test]

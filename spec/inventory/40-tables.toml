@@ -1220,7 +1220,7 @@ milestone = "M9"
 summary = "Axis, instance and STAT label names are allocated from name id 256 upward and one record is shared by identical strings. Axis names may only reuse a record with id 256 or higher. An instance at the default location may reuse ID 2 or 17 when its name matches; STAT value labels and the elided fallback name may reuse any existing record. Registration order follows fontTools so ids match fontmake's."
 ref = "fontc fontir/src/ir/static_metadata.rs (StaticMetadata::new, set_stat), fontbe/src/fvar.rs"
 status = "docs"
-notes = "`var::names::NameAllocator` (M9.6): `id_for` (from 256, shared text), `id_for_default_instance` (2 or 17 when that static record holds the name), `id_for_any` (any static record, for STAT). The allocator learns the static records from `NameAllocator::with_static` and `add_static_translations`. An axis name (`labelname`), an instance style name (`stylename`, `variableStyleNames`) and a STAT label name with translations are one ID with a Windows record per language, shared only with a name that says the same in every language (`id_for_names`); a language without a Windows id is left out with a warning."
+notes = "`var::names::NameAllocator` (M9.6): `id_for` (from 256, shared text), `id_for_default_instance` (2 or 17 when that static record holds the name), `id_for_any` (any static record, for STAT). The allocator learns the static records from `NameAllocator::with_static` and `add_static_translations`. An axis name (`labelname`), an instance style name (`stylename`, `variableStyleNames`) and a STAT label name with translations are one ID with a Windows record per language, shared only with a name that says the same in every language (`id_for_names`); a language without a Windows id is left out with a warning. An ID a Name Table Entry takes is passed over."
 guesses = [
   "A translated name shares a name ID only when the two have the same text in exactly the same languages; fontTools' findMultilingualName also accepts an ID that has further languages.",
   "A variableStyleName override has no translations: the instance's styleNames translate its name, not the override.",
@@ -1243,7 +1243,7 @@ notes = "The project compile (M12.40d) writes the version makeotf 5.0.1 writes, 
 id = "compile.os2WeightWidthClass"
 area = "compile"
 milestone = "M2"
-summary = "For a .glyphs source fontc reads no weight or width class: usWeightClass is the wght axis default clamped to 1..1000 when the font has that axis with a range, else 400; usWidthClass is the class nearest to the wdth axis default percentage, else 5. For a UFO it is the source's openTypeOS2WeightClass and openTypeOS2WidthClass, else 400 and 5 (a static build of one UFO has no axes). GlyphCraft takes the target's own user location on the axis."
+summary = "For a .glyphs source fontc reads no weight or width class: usWeightClass is the wght axis default clamped to 1..1000 when the font has that axis with a range, else 400; usWidthClass is the class nearest to the wdth axis default percentage, else 5. For a UFO it is the source's openTypeOS2WeightClass and openTypeOS2WidthClass, else 400 and 5 (a static build of one UFO has no axes). GlyphCraft takes the target's own user location on the axis. A variable font takes both classes from its axes' defaults in fvar, a UFO's too, as fontTools' varLib sets them."
 ref = "fontc fontbe/src/os2.rs (Os2Work::exec); runs of fontc 1.0.0 on the corpus (M2.2)"
 status = "observed"
 
@@ -1630,7 +1630,7 @@ milestone = "M9"
 summary = "The public.fontInfo lib key of a designspace, an instance or a variable font holds UFO font info that overrides the font's in that order of precedence: the instance or variable font over the names the instance states, those over the designspace's lib, that over the default source."
 ref = "ufo2ft instantiator.py (_generate_instance_info, merge_public_font_info); fontTools designspaceLib, common lib keys"
 status = "docs"
-notes = "`ufo_instance::apply_public_font_info`, applied by `compile::drawing::resolve` to static instances and by the variable compile (`var::public_names`) to variable fonts. Names, versions, style-map names and values with a parameter are applied."
+notes = "`ufo_instance::apply_public_font_info`, applied by `compile::drawing::resolve` to static instances and by the variable compile (`var::public_names`) to the default values of variable fonts, whose variations stay those between the masters (ufo2ft's `InfoCompiler`). Names, versions, style-map names and values with a parameter are applied."
 guesses = [
   "public.fontInfo keys for unitsPerEm, the vertical metrics, the italic angle, guidelines, notes, the creation date, gasp ranges and name records are not applied; the compile warns and names them.",
 ]

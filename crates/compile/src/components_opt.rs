@@ -291,7 +291,7 @@ pub(crate) fn apply(
         .collect();
     decompose(&mut glyphs, &forced, flavour, expansion)?;
     if options.split_mixed {
-        split_glyphs(&mut glyphs, &options.keep_mixed)?;
+        split_glyphs(font, &mut glyphs, &options.keep_mixed)?;
     }
     let flatten = |name: &str| options.flatten.unwrap_or_else(|| reaches(&filters.flatten, name));
     flatten_all(&mut glyphs, flatten, flavour, expansion)?;
@@ -308,7 +308,7 @@ pub(crate) fn split_mixed(
     options: &ComponentOptions,
     expansion: &mut Expansion,
 ) -> Result<(), CompileError> {
-    split_glyphs(glyphs, &options.keep_mixed)?;
+    split_glyphs(Some(font), glyphs, &options.keep_mixed)?;
     let filters = source_filters(font, master);
     let flatten = |name: &str| options.flatten.unwrap_or_else(|| reaches(&filters.flatten, name));
     flatten_all(glyphs, flatten, Flavour::TrueType, expansion)
@@ -323,8 +323,10 @@ pub(crate) fn is_mixed(g: &ResolvedGlyph) -> bool {
 /// with the first free number (`a.0`), without a code point, and puts that glyph last among its
 /// components, as fontc does with `--prefer-simple-glyphs=false` (`split_glyph` in
 /// `fontir/src/glyph.rs`, Apache-2.0). Glyphs in `keep`, and those with a component transform
-/// `glyf` cannot store, stay mixed.
-fn split_glyphs(glyphs: &mut Vec<ResolvedGlyph>, keep: &HashSet<String>) -> Result<(), CompileError> {
+/// `glyf` cannot store, stay mixed. A name of any glyph of `font` is taken, also of one that does
+/// not export or is not among `glyphs`: every source of a variable font gives the same names, and
+/// [`SplitGlyphs::of`] can tell the glyphs made here from the font's.
+fn split_glyphs(font: Option<&Font>, glyphs: &mut Vec<ResolvedGlyph>, keep: &HashSet<String>) -> Result<(), CompileError> {
     let wanted: Vec<usize> = glyphs
         .iter()
         .enumerate()
@@ -335,7 +337,8 @@ fn split_glyphs(glyphs: &mut Vec<ResolvedGlyph>, keep: &HashSet<String>) -> Resu
     if total > MAX_FONT_GLYPHS {
         return Err(CompileError::TooManyGlyphs(total));
     }
-    let mut used: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+    let stored = font.into_iter().flat_map(|f| f.glyphs.iter().map(|g| g.name.clone()));
+    let mut used: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).chain(stored).collect();
     for i in wanted {
         let Some(g) = glyphs.get_mut(i) else { continue };
         // One of the first `used.len() + 1` names is free.

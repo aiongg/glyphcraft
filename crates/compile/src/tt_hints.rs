@@ -51,6 +51,7 @@ use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 use crate::components_opt::{ComponentOptions, SplitGlyphs};
 use crate::outline::{Flavour, Prepared};
 use crate::points::exported;
+use crate::var::cvar::CvarMasters;
 use crate::{CompileError, Options};
 
 /// Why a variable export leaves a TrueType Instructor instruction out.
@@ -334,9 +335,22 @@ pub(crate) fn compiles_glyph_programs(source: &Font, resolved: &Resolved, option
         .is_some_and(|s| s.export_tt_hints && if autohinted(&s, options) { !AutoSetup::dehint(&s) } else { !imported(&s) })
 }
 
+/// Does [`tt_hinting`] write the glyphs' own imported programs for the font `resolved` was
+/// resolved from with `options`?
+pub(crate) fn writes_own_programs(source: &Font, resolved: &Resolved, options: &Options) -> bool {
+    !options.hinting.strip && settings_for(source, resolved, &mut Vec::new()).is_some_and(|s| s.export_tt_hints && !autohinted(&s, options))
+}
+
+/// The layer of glyph `name` for master `built` when a variable font of `masters` (ids) can keep
+/// the imported program on it, which numbers the layer's nodes.
+pub(crate) fn own_program_layer<'a, 'm>(source: &'a Font, name: &str, built: &str, masters: impl Iterator<Item = &'m str>) -> Option<&'a Layer> {
+    let layer = source.glyph(name)?.layer(built)?;
+    (matches!(imported_program(layer), ImportedProgram::Current(_)) && masters_match(source, masters, name, layer)).then_some(layer)
+}
+
 /// The TrueType hinting for the glyphs of `order` with outlines `outlines`, or `None` when the
-/// font gets those of the glyphs that match in every master. `source` is the font `resolved` was resolved from; `variable`: the font is a
-/// variable font whose outlines are the default master's.
+/// font gets those of the glyphs that match in every master. `source` is the font `resolved` was resolved from; `variable`: the masters of
+/// a variable font, whose outlines are the default master's.
 #[allow(clippy::too_many_arguments)]
 pub fn tt_hinting(
     source: &Font,
@@ -346,7 +360,7 @@ pub fn tt_hinting(
     options: &Options,
     win_metrics: (f64, f64),
     fs_type: u16,
-    variable: bool,
+    variable: Option<&CvarMasters>,
     warnings: &mut Vec<String>,
 ) -> Result<Option<TtHinting>, CompileError> {
     if options.hinting.strip {
@@ -379,7 +393,7 @@ pub fn autohint_outlines(
     let width = |g: &glyphcraft_model::Glyph| g.layer(&settings.master).map_or(0.0, |l| l.width);
     let order: Vec<ResolvedGlyph> = font.glyphs.iter().map(|g| ResolvedGlyph::new(g.name.as_str(), width(g))).collect();
     let options = Options { remove_overlap: false, ..Options::default() };
-    hinting_with(font, settings, &order, outlines, &options, win_metrics, fs_type, false, warnings)
+    hinting_with(font, settings, &order, outlines, &options, win_metrics, fs_type, None, warnings)
 }
 
 /// [`tt_hinting`] with the hint settings of the build given.
@@ -392,7 +406,7 @@ fn hinting_with(
     options: &Options,
     win_metrics: (f64, f64),
     fs_type: u16,
-    variable: bool,
+    variable: Option<&CvarMasters>,
     warnings: &mut Vec<String>,
 ) -> Result<Option<TtHinting>, CompileError> {
     // The contours of a split mixed glyph are a glyph of their own, which gets its instructions.
@@ -418,7 +432,7 @@ fn hinting_with(
             .push(format!("the TrueType instructions of these glyphs cannot be read, so they were exported without them: {}", unreadable.join(", ")));
     }
 
-    if variable {
+    if variable.is_some() {
         warn_intermediate_programs(source, order, &settings.main_master, warnings);
     }
 
@@ -543,7 +557,7 @@ fn hinting_with(
         programs.limits.max_size_of_instructions = 0;
     }
     let location = instance.map(|i| i.location.clone()).or_else(|| source.master(&settings.master).ok().map(|m| m.location.clone()));
-    let delta_column = if variable { None } else { location.map(|l| delta_column_key(&l)) };
+    let delta_column = if variable.is_some() { None } else { location.map(|l| delta_column_key(&l)) };
 
     let per_glyph = auto.as_ref().map(|a| a.control.by_glyph(source, warnings)).unwrap_or_default();
     let no_control = ControlInstructions::default();
@@ -590,7 +604,7 @@ fn hinting_with(
         let mut after_iup = Vec::new();
         let instructions: &[glyphcraft_hinting::TtInstruction] = match &auto {
             Some(auto) => {
-                let Some(e) = exported(built, &[], prepared, options.remove_overlap && !variable) else { continue };
+                let Some(e) = exported(built, &[], prepared, options.remove_overlap && variable.is_none()) else { continue };
                 let control = per_glyph.get(g.name.as_str()).unwrap_or(&no_control);
                 let input = AutoGlyph {
                     glyph: &g.name,
@@ -624,7 +638,7 @@ fn hinting_with(
         // A variable font keeps its overlaps, so extra nodes have no point in it.
         let on_regular_nodes;
         let extra = |t: &glyphcraft_hinting::TtInstruction| variable_drop(t) == Some(VariableDrop::ExtraNode);
-        let instructions = if variable && instructions.iter().any(extra) {
+        let instructions = if variable.is_some() && instructions.iter().any(extra) {
             on_regular_nodes = instructions.iter().filter(|t| !extra(t)).cloned().collect::<Vec<_>>();
             warnings.push(format!(
                 "glyph `{}`: {} TrueType instructions on extra nodes were left out, since a variable font keeps its overlaps",
@@ -635,11 +649,11 @@ fn hinting_with(
         } else {
             instructions
         };
-        let Some(e) = exported(built, instructions, prepared, options.remove_overlap && !variable) else {
+        let Some(e) = exported(built, instructions, prepared, options.remove_overlap && variable.is_none()) else {
             warnings.push(format!("glyph `{}`: its exported points cannot be numbered, so it was exported without TrueType instructions", g.name));
             continue;
         };
-        deltas_dropped |= variable && instructions.iter().any(|t| variable_drop(t) == Some(VariableDrop::Delta));
+        deltas_dropped |= variable.is_some() && instructions.iter().any(|t| variable_drop(t) == Some(VariableDrop::Delta));
         let cx = GlyphContext {
             glyph: &g.name,
             instructions,
@@ -773,7 +787,7 @@ fn imported_tables(
     instructed: &[(usize, Vec<glyphcraft_hinting::TtInstruction>)],
     order: &[ResolvedGlyph],
     outlines: &[Prepared],
-    variable: bool,
+    variable: Option<&CvarMasters>,
     warnings: &mut Vec<String>,
 ) -> Option<TtHinting> {
     let program = |text: &Option<String>, name: &str, warnings: &mut Vec<String>| -> Option<Vec<u8>> {
@@ -965,14 +979,14 @@ fn raw_only(raw: Imported, warnings: &mut Vec<String>) -> Option<TtHinting> {
 /// program was stored; they win over the glyphs' Instructor hints. A simple glyph is written from its layer's nodes as they
 /// are, in their order and without overlap removal or a change of direction, since the program
 /// numbers those points; a composite keeps the components the outline stage made. A variable
-/// font gets the programs of the glyphs whose shapes match in every master, and an instance
-/// away from its master none, since its outline is not the layer's.
+/// font gets the programs of the glyphs whose shapes match in every master of that font, and an instance away from its master none, since its outline is not the
+/// layer's.
 fn imported_glyph_programs(
     source: &Font,
     settings: &HintSettings,
     order: &[ResolvedGlyph],
     outlines: &[Prepared],
-    variable: bool,
+    variable: Option<&CvarMasters>,
     warnings: &mut Vec<String>,
 ) -> Imported {
     let mut out = Imported::default();
@@ -991,8 +1005,9 @@ fn imported_glyph_programs(
             }
             ImportedProgram::Current(text) => text,
         };
-        if variable {
-            if !masters_match(source, &g.name, layer) {
+        if let Some(masters) = variable {
+            let ids = std::iter::once(masters.origin.as_str()).chain(masters.masters.iter().map(|(id, _)| id.as_str()));
+            if !masters_match(source, ids, &g.name, layer) {
                 mismatched.push(g.name.clone());
                 continue;
             }
@@ -1023,8 +1038,13 @@ fn imported_glyph_programs(
             // Outline preparation drops a contour of one point (the `.ttfautohint` glyph has
             // one), so an empty outline is written from the layer's points too.
             Some(prepared @ (Prepared::Simple(_) | Prepared::Points(_) | Prepared::Cubic(_) | Prepared::Empty)) => match layer_points(layer) {
+                // `gvar` moves the points the outline stage gave the glyph.
+                Some(glyph) if variable.is_some() && !matches!(prepared, Prepared::Points(p) if p.contours == glyph.contours) => {
+                    mismatched.push(g.name.clone());
+                }
                 Some(mut glyph) => {
                     glyph.instructions = bytes;
+                    glyph.overlaps = variable.is_some();
                     out.glyphs.push((gid, glyph));
                 }
                 None if matches!(prepared, Prepared::Empty) => {}
@@ -1041,7 +1061,7 @@ fn imported_glyph_programs(
     }
     if !mismatched.is_empty() {
         warnings.push(format!(
-            "the imported TrueType programs of {} were left out of the variable font, since the points of its masters do not match the glyph's",
+            "the imported TrueType programs of {} were left out of the variable font, since its points do not match the glyph's in every master",
             names(&mismatched)
         ));
     }
@@ -1051,10 +1071,10 @@ fn imported_glyph_programs(
     out
 }
 
-/// Whether the glyph has the same shapes in every master as on `layer`: the same number of
+/// Whether the glyph has the same shapes in each of `masters` (ids) as on `layer`: the same number of
 /// shapes of the same kind, and in each path the same number of nodes, so a program that numbers
 /// the points holds at every master.
-pub(crate) fn masters_match(source: &Font, name: &str, layer: &Layer) -> bool {
+pub(crate) fn masters_match<'m>(source: &Font, mut masters: impl Iterator<Item = &'m str>, name: &str, layer: &Layer) -> bool {
     use glyphcraft_model::Shape;
     let shape = |s: &Shape| match s {
         Shape::Path(p) => Some(p.nodes.len()),
@@ -1062,10 +1082,7 @@ pub(crate) fn masters_match(source: &Font, name: &str, layer: &Layer) -> bool {
     };
     let want: Vec<Option<usize>> = layer.shapes.iter().map(shape).collect();
     let Some(glyph) = source.glyph(name) else { return false };
-    source
-        .masters
-        .iter()
-        .all(|m| glyph.layer(&m.id).is_some_and(|l| l.shapes.len() == want.len() && l.shapes.iter().map(shape).collect::<Vec<_>>() == want))
+    masters.all(|id| glyph.layer(id).is_some_and(|l| l.shapes.len() == want.len() && l.shapes.iter().map(shape).collect::<Vec<_>>() == want))
 }
 
 /// The `glyf` entry of a layer's paths as they are: one contour per closed path, its nodes in
@@ -1152,7 +1169,7 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
     }
-    let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
+    let designspace = glyphcraft_interp::Designspace::for_discrete(font, &font.instances.get(instance)?.location).ok()?;
     let location = designspace.instance_location(font, instance).ok()?;
     let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
     let mut counts: Vec<(&str, usize, usize)> = Vec::new();
