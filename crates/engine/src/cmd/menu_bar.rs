@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Menu Bar",
         [],
         None,
-        "{view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?} (what is chosen, as commands.availability takes it), textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing), dynamic?: {reporters?, strike?, magnification?} (menus.dynamicRows' parameters)} → {menus: [{title, rows: [row]}]}: the menu bar. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help, those without rows left out; in each, the engine commands with a menu path in registry order. A row is `{command, label, path, shortcut, enabled, disabledReason?, params?, tooltip?, checked?, edited?, alternate?: {command, label, shortcut, enabled, disabledReason?}}` or `{separator: true, path}`; `path` is the menu and its submenus, `shortcut` the user's own where set, else the default, null for none. enabled and disabledReason are commands.availability's answer for the same parameters. A command run while Option is held is the `alternate` of its base row and has no row; rows a dialog takes are left out. Undo and Redo read \"Undo <step>\" and \"Redo <step>\" from the active document's history. File › Open Recent lists the recent files (`file.openRecent {path}`, a gone file disabled) and Clear Menu; the Window menu ends with the open documents (`document.activate {index}`, the active one `checked`, `edited` while unsaved, past 32 under Window › More Documents); the Script menu ends with the macros and the Filter menu with the filter modules, from menus.dynamicRows. The window's view commands are not listed",
+        "{view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?} (what is chosen, as commands.availability takes it), textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {menus: [{title, rows: [row]}]}: the menu bar. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help, those without rows left out; in each, the engine commands with a menu path in registry order. A row is `{command, label, path, shortcut, enabled, disabledReason?, params?, tooltip?, checked?, edited?, alternate?: {command, label, shortcut, enabled, disabledReason?}}` or `{separator: true, path}`; `path` is the menu and its submenus, `shortcut` the user's own where set, else the default, null for none. enabled and disabledReason are commands.availability's answer for the same parameters. A command run while Option is held is the `alternate` of its base row and has no row; rows a dialog takes are left out. Undo and Redo read \"Undo <step>\" and \"Redo <step>\" from the active document's history. File › Open Recent lists the recent files (`file.openRecent {path}`, a gone file disabled) and Clear Menu; the Window menu ends with the open documents (`document.activate {index}`, the active one `checked`, `edited` while unsaved, past 32 under Window › More Documents); the Script menu ends with the macros and the Filter menu with the filter modules, from menus.dynamicRows. The window's view commands are not listed",
         always,
         menu_bar
     )]
@@ -55,10 +55,6 @@ pub fn specs() -> Vec<CommandSpec> {
 fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("menus.bar", v)?;
     let ctx = Context::read(&p, s)?;
-    let dynamic = match p.opt_object("dynamic")? {
-        Some(m) => Value::Object(m.clone()),
-        None => json!({}),
-    };
     let custom = Custom::of(s.settings());
     let mut menus: Vec<(&'static str, Vec<Value>)> = MENU_ORDER.iter().map(|t| (*t, Vec::new())).collect();
     for spec in super::registry::command_specs() {
@@ -85,7 +81,7 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     if let Some(spec) = super::find_command(DYNAMIC_ROWS) {
-        let rows = (spec.run)(s, &dynamic)?;
+        let rows = (spec.run)(s, &json!({}))?;
         for row in script_rows(rows.get("script"), &["Script"], 0) {
             place(&mut menus, &["Script"], row);
         }
