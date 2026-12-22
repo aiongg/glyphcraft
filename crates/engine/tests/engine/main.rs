@@ -313,6 +313,7 @@ mod table_tree;
 mod tables_file;
 mod tables_fixes;
 mod tables_import;
+mod test_install;
 mod text_glyph_upkeep;
 mod text_preview;
 mod text_preview_files;

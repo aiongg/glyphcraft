@@ -38,6 +38,10 @@ instance built from the first master (`export.staticUsesInstancesOrDefault`).
 | Export Destination | checkbox + folder path | Write files to this folder. Clicking the path picks another folder. |
 | Test Install | checkbox | Register the fonts with the OS font system without writing files. |
 
+GlyphCraft's `testInstall` copies the plain fonts into the user's font folder instead, under
+names that start `GlyphCraftTest-`, and replaces only files it wrote itself
+(`file.removeTestInstalls` removes them).
+
 Pipeline rules stated:
 
 - Sources are cubic. TrueType export converts to quadratic during compilation; the result can
