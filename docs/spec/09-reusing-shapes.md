@@ -262,7 +262,11 @@ Shape order is the order components were added; it is the only ordering the rule
   (`components.marksBelongToPrecedingBase`)
 - **AP-8** If a base component's glyph has an anchor `#exit` and the next base component's glyph has
   an anchor `#entry`, the second component is positioned so the two anchors coincide. A glyph may
-  carry both, so the chain can continue (`_part.stem`, `_part.arch`, `_part.arch` → m).
+  carry both, so the chain can continue (`_part.stem`, `_part.arch`, `_part.arch` → m). The chain
+  is as wide as from the leftmost to the rightmost advance box of its bases. One that joins towards the
+  left, as in a right-to-left ligature, is moved right with its marks, so that it starts at 0 (or where
+  the bases before it end) plus the left offset; components that are not aligned stay where they are,
+  and so does a chain whose first base is not aligned (ours).
   (`components.exitEntryAnchorsConnectBases`) (Q-6)
 - **AP-9** Anchors named `top` and `bottom` of a component's glyph propagate to the composite: the
   composite behaves as if it had those anchors, for further composition and for mark attachment.
