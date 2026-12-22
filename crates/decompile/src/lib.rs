@@ -58,7 +58,7 @@ pub use gpos_kern::{LegacyPairs, MAX_CLASS_RECORDS, MAX_KERN_PAIRS, legacy_pairs
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
-    Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
+    Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Params, Path, Shape, Source,
     SourceFormat, Transform, metric,
 };
 use skrifa::MetadataProvider;
@@ -445,6 +445,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         },
     };
     let mut info = info::read(font, &basics, &mut warnings);
+    let master_params = Params(info::style_flags(font, &basics).into_iter().collect());
     if let Some(v) = &vertical {
         v.read_params(Arc::make_mut(&mut info));
     }
@@ -463,7 +464,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         metrics: Arc::new(defs),
         stems: Arc::default(),
         numbers: Arc::default(),
-        masters: Arc::new(vec![Master { id: MASTER.into(), name: style, metric_values: values, ..Default::default() }]),
+        masters: Arc::new(vec![Master { id: MASTER.into(), name: style, metric_values: values, params: master_params, ..Default::default() }]),
         instances: Arc::default(),
         glyphs: GlyphTable::from_glyphs(glyphs),
         info,

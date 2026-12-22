@@ -53,6 +53,52 @@ fn a_ufo_saved_into_another_folder_keeps_its_image_names() {
     assert_eq!(image.path.as_deref(), Some("a.png"));
 }
 
+/// The names under which the font, its first master and its first instance have the monospaced flag.
+fn fixed_pitch_names(font: &glyphcraft_model::Font) -> Vec<String> {
+    let lists = [&font.info.params, &font.masters[0].params, &font.instances[0].params];
+    lists.iter().flat_map(|l| l.0.iter()).map(|p| p.name.clone()).filter(|n| n.ends_with("sFixedPitch")).collect()
+}
+
+/// `isFixedPitch` gives every glyph of a `.glyphs` source the advance of the space, and none of a
+/// UFO's: a UFO or designspace saved as `.glyphs` has the long name, in the document and the file.
+#[test]
+fn a_ufo_source_saved_as_glyphs_keeps_its_advances() {
+    let dir = temp_dir("format-picks-fixed-pitch");
+    let (short, long) = (vec!["isFixedPitch"; 3], vec!["postscriptIsFixedPitch"; 3]);
+    let cases = [
+        (SourceFormat::Ufo, "A.glyphs", &long),
+        (SourceFormat::Designspace, "B.glyphspackage", &long),
+        (SourceFormat::Designspace, "C.glyphcraft", &short),
+        (SourceFormat::Glyphs, "D.glyphs", &short),
+    ];
+    for (from, name, expected) in cases {
+        let mut s = document();
+        s.edit("fixed pitch", |font| {
+            font.source.format = from;
+            let on = || glyphcraft_model::plist::Value::Number(glyphcraft_model::plist::Number::int(1));
+            Arc::make_mut(&mut font.info).params.set("isFixedPitch", on());
+            Arc::make_mut(&mut font.masters)[0].params.set("isFixedPitch", on());
+            let mut instance = glyphcraft_model::Instance { name: "Regular".into(), ..Default::default() };
+            instance.params.set("isFixedPitch", on());
+            font.instances = Arc::new(vec![instance]);
+            Ok(())
+        })
+        .unwrap();
+        // A write that no document follows, then Save As.
+        let direct = dir.join("direct").join(name);
+        std::fs::create_dir_all(dir.join("direct")).unwrap();
+        let format = glyphcraft_engine::io::SaveFormat::of_path(&direct).unwrap();
+        glyphcraft_engine::io::save(s.font().unwrap(), &direct, format).unwrap();
+        run(&mut s, "file.saveAs", json!({"path": dir.join(name)}));
+        assert_eq!(&fixed_pitch_names(s.font().unwrap()), expected, "{name}: the document");
+        for path in [direct, dir.join(name)] {
+            let mut read = Session::new();
+            run(&mut read, "file.open", json!({"path": path}));
+            assert_eq!(&fixed_pitch_names(read.font().unwrap()), expected, "{}", path.display());
+        }
+    }
+}
+
 #[test]
 fn audit_fix_in_place_keeps_the_format_of_the_file() {
     let dir = temp_dir("format-picks-fix");

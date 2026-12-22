@@ -1183,7 +1183,7 @@ effect = "table-value"
 summary = "Sets post.isFixedPitch. As a side effect every glyph's width is made equal to the width of the space glyph; a `.monospace` number in the master settings can override that width."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-guesses = ["Every glyph takes the width, non-spacing marks and ligatures too, and outlines stay where they are.", "A `.monospace` number value counts only when it is above 0; without one and without `space` the widths stay, with a warning.", "A UFO source keeps its advances, and so does `postscriptIsFixedPitch`, which opening a compiled font writes: only post.isFixedPitch is set.", "The widths change under DisableAllAutomaticBehaviour too: the parameter asks for them."]
+guesses = ["Every glyph takes the width, non-spacing marks and ligatures too, and outlines stay where they are.", "A `.monospace` number value counts only when it is above 0; without one and without `space` the widths stay, with a warning.", "A UFO source keeps its advances, and so does `postscriptIsFixedPitch`, which opening a compiled font writes: only post.isFixedPitch is set.", "Saving a UFO or designspace as `.glyphs` or `.glyphspackage` writes the parameter as `postscriptIsFixedPitch`, so the advances stay the same, and both spellings are read back as written; so a `.glyphs` file saved as a UFO and then as `.glyphs` again exports with each glyph's own width. Whether the reference app reads the long name is not known: opening such a file there and exporting it would settle it.", "The widths change under DisableAllAutomaticBehaviour too: the parameter asks for them."]
 
 [[parameter]]
 name = "Italic Style Linking"
@@ -2075,6 +2075,20 @@ effect = "table-value"
 summary = "Integer written to OS/2.yStrikeoutSize; normally the em dash thickness and equal to the underline thickness."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
+
+[[parameter]]
+name = "Style Flags"
+scope = ["master"]
+kind = "list"
+values = ["0", "1", "2", "3", "4", "5", "6", "9"]
+area = "compile"
+milestone = "M2"
+effect = "table-value"
+summary = "List of bit numbers: the style bits of OS/2.fsSelection of this master's own font (0 italic, 1 underscore, 2 negative, 3 outlined, 4 strikeout, 5 bold, 6 regular, 9 oblique), in place of the ones the style name and italic angle give. Bold and italic also decide head.macStyle and the style-linked names; bits 7 and 8 have parameters of their own. An instance follows its style linking instead."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Opening a compiled font sets it on the (default) master when the font's bits differ from the ones an export would set, so a re-export keeps them; an empty list means no style bit. A value that is not a list of bit numbers from 0 to 9 gives a warning and changes nothing. A UFO master's stated bits go into the font too, but its names keep following its style-map names."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own (decided, Q68)."]
 
 [[parameter]]
 name = "Style Name as STAT entry"

@@ -697,9 +697,12 @@ the check in the reference app that would settle it.
 12. How to revert a layer from Intermediate or Alternate (unticking the menu item is assumed).
     **Guess:** unticking the item; `layers.clearIntermediate` and `layers.clearAlternate`.
 13. Whether several alternate ranges per glyph may overlap, and which wins.
-    **Oracles:** allowed; overlapping regions are split so the most specific (smallest) region
-    applies, as fontTools' `overlayFeatureVariations` does. One corpus glyph has overlapping
-    ranges (`BracketTestFontKerning`, glyph `x`).
+    **Oracles:** allowed; overlapping regions are split as fontTools' `overlayFeatureVariations`
+    does, and which set then applies depends on the order of the sets and the names of their
+    glyphs. **Decided** (Q67): the set that covers the smallest part of the designspace applies, in
+    static and variable fonts alike; which one the reference app takes is not known. One corpus
+    glyph has overlapping ranges (`BracketTestFontKerning`, glyph `x`); every compiler takes the
+    narrower one there.
 14. HOI: where curve data is stored (per node, per layer pair, per axis); the exact curve
     mathematics for the three types; the rotation approximation; how curves are compiled into a
     variable font; interplay with intermediate layers; which key moves knobs.

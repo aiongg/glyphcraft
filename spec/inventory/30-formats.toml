@@ -491,6 +491,7 @@ guesses = [
   "Standard stems are named hStem0, hStem1… and vStem0…; the reference app's import of a .pfb would show its names.",
   "A font whose glyphs together hold more than 20,000,000 hint and path operations, or take more than 500,000,000 charstring steps to run, is refused rather than read in part; no limit of the reference readers is documented, and real fonts stay far below both. A font past them in the reference app would settle it.",
   "A repeated glyph name gets .1, .2…; when the name is too long for its suffix, it is cut to 247 bytes first so the result stays within 255. Importing a font with repeated long names into the reference app would settle it.",
+  "The master of a Type 1 or bare CFF font is named by what its FullName says after the FamilyName and a space or hyphen (Bold Italic in Foo Bold Italic), else by its Weight, else Regular; opening a .pfb whose FullName says more than its Weight in the reference app would settle it.",
 ]
 
 [[format]]

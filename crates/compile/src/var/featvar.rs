@@ -30,6 +30,10 @@
 //!   Feature for Feature Variations parameter names, [`DEFAULT_FEATURE`] when it names none or a
 //!   tag that is not one (`docs/plans/M9.md` § 7 question 2, decided). A comma-separated list
 //!   names several features: fontTools gives each the record's lookups ([`feature_tags`]).
+//! - Where the ranges of several alternate sets of a glyph overlap, the narrowest set's glyph is
+//!   substituted, as a static font takes it ([`GlyphSources::precedence`]); fontc and fontmake can
+//!   take the wider one. Boxes that only touch do not overlap: on their common bound the earlier
+//!   record applies, as in both oracles.
 //! - Conditions are in normalized coordinates after `avar`, as `GSUB` stores them.
 //! - The layout stage hands the variations to `glyphcraft_fea`, which merges them into the feature
 //!   code's `GSUB`: their lookups go first when the features are `rvrn` alone and after the code's
@@ -418,24 +422,19 @@ pub struct AlternateRules {
 impl AlternateRules {
     /// The rules of `font` in `designspace` overlaid twice, as both oracles do (the first
     /// overlay's records read back as rules and overlaid again); `None` when no exported glyph has
-    /// alternate layers. Each record has one substitution list: within a record of the first
-    /// overlay the later rule wins a glyph several substitute; within one of the second, the
-    /// list that sorts first wins, as its lookup comes first in the lookup list.
+    /// alternate layers. Each record has one substitution list. Where several alternate sets of a
+    /// glyph hold in a record's region, the narrowest one's glyph is substituted
+    /// ([`GlyphSources::precedence`]). For a glyph that a designspace's own rules substitute, the
+    /// later rule wins within a record of the first overlay; within one of the second, the list
+    /// that sorts first wins, as its lookup comes first in the lookup list.
     pub fn of(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Option<AlternateRules>, CompileError> {
-        let rules = alternate_rules(font, designspace, warnings)?;
+        let (rules, precedence) = rules_with_precedence(font, designspace, warnings)?;
         if rules.is_empty() {
             return Ok(None);
         }
-        let first = overlay_substitutions(&rules, MAX_OVERLAY_WORK)?;
-        let reread: Vec<OverlayRule<Substitutions>> = first
+        let reread: Vec<OverlayRule<Substitutions>> = first_overlay(&rules, &precedence)?
             .into_iter()
-            .map(|r| {
-                let mut map: BTreeMap<String, String> = BTreeMap::new();
-                for (glyph, alternate) in r.payloads.into_iter().flatten() {
-                    map.insert(glyph, alternate);
-                }
-                OverlayRule { boxes: vec![r.region], payload: map.into_iter().collect() }
-            })
+            .map(|r| OverlayRule { boxes: vec![r.region], payload: r.payloads.into_iter().flatten().collect() })
             .collect();
         let second = overlay_substitutions(&reread, MAX_OVERLAY_WORK)?;
         let records = second
@@ -452,7 +451,9 @@ impl AlternateRules {
                 lists.sort();
                 let mut map: BTreeMap<String, String> = BTreeMap::new();
                 for (glyph, alternate) in lists.into_iter().flatten() {
-                    map.entry(glyph).or_insert(alternate);
+                    if map.get(&glyph).is_none_or(|held| precedence.narrower(&alternate, held)) {
+                        map.insert(glyph, alternate);
+                    }
                 }
                 OverlayRecord { region: r.region, payloads: vec![map.into_iter().collect()] }
             })
@@ -466,19 +467,67 @@ impl AlternateRules {
     }
 }
 
+/// The place of each alternate glyph among those of its parent, by name: where several alternate
+/// sets hold, the glyph of the highest place is the one substituted.
+#[derive(Debug, Default)]
+struct Precedence(HashMap<String, usize>);
+
+impl Precedence {
+    /// Whether `a` and `b` are alternate glyphs of one parent and `a` goes before `b`.
+    fn narrower(&self, a: &str, b: &str) -> bool {
+        matches!((self.0.get(a), self.0.get(b)), (Some(a), Some(b)) if a > b)
+    }
+}
+
+/// The first overlay of `rules`, each record with the one list of substitutions that apply in its
+/// region: the narrowest alternate set's for a glyph with several, else the later rule's.
+fn first_overlay(rules: &[OverlayRule<Substitutions>], precedence: &Precedence) -> Result<Vec<OverlayRecord<Substitutions>>, CompileError> {
+    let records = overlay_substitutions(rules, MAX_OVERLAY_WORK)?;
+    Ok(records
+        .into_iter()
+        .map(|r| {
+            let mut map: BTreeMap<String, String> = BTreeMap::new();
+            for (glyph, alternate) in r.payloads.into_iter().flatten() {
+                if map.get(&glyph).is_none_or(|held| !precedence.narrower(held, &alternate)) {
+                    map.insert(glyph, alternate);
+                }
+            }
+            OverlayRecord { region: r.region, payloads: vec![map.into_iter().collect()] }
+        })
+        .collect())
+}
+
 /// The overlay's input: one rule per alternate set of every exported glyph, in glyph order then
 /// set order, each substituting the set's alternate glyph for its glyph inside the set's box.
+/// A set is left out when another of its glyph has the same box and takes precedence over it, which
+/// happens when the two differ beyond the ends of an axis only.
 /// A note on rules read only in part goes to `warnings`.
 pub fn alternate_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<OverlayRule<Substitutions>>, CompileError> {
+    Ok(rules_with_precedence(font, designspace, warnings)?.0)
+}
+
+/// [`alternate_rules`] with the precedence of the alternate glyphs they name.
+fn rules_with_precedence(
+    font: &Font,
+    designspace: &Designspace,
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<OverlayRule<Substitutions>>, Precedence), CompileError> {
     let mut rules = Vec::new();
+    let mut precedence = Precedence::default();
     for sources in alternate_sources(font, designspace)? {
-        for (alternate, name) in sources.alternates.iter().zip(bracket_names(font, &sources)) {
-            let region = alternate.ranges.to_box(designspace)?;
-            rules.push(OverlayRule { boxes: vec![region], payload: vec![(sources.glyph.clone(), name)] });
+        let mut sets: Vec<(RegionBox, String, usize)> = Vec::with_capacity(sources.alternates.len());
+        for ((alternate, name), place) in sources.alternates.iter().zip(bracket_names(font, &sources)).zip(sources.precedence()) {
+            sets.push((alternate.ranges.to_box(designspace)?, name, place));
+        }
+        for (region, name, place) in &sets {
+            precedence.0.insert(name.clone(), *place);
+            if !sets.iter().any(|(other, _, before)| before > place && other == region) {
+                rules.push(OverlayRule { boxes: vec![region.clone()], payload: vec![(sources.glyph.clone(), name.clone())] });
+            }
         }
     }
     rules.extend(document_rules(font, designspace, warnings)?);
-    Ok(rules)
+    Ok((rules, precedence))
 }
 
 /// The `<rules>` of a designspace source that its reader did not make alternate layers
@@ -591,11 +640,11 @@ pub fn from_font(
     glyph_order: &[String],
     warnings: &mut Vec<String>,
 ) -> Result<Vec<FeatureVariation>, CompileError> {
-    let rules = alternate_rules(font, designspace, warnings)?;
+    let (rules, precedence) = rules_with_precedence(font, designspace, warnings)?;
     if rules.is_empty() {
         return Ok(Vec::new());
     }
-    let records = overlay_substitutions(&rules, MAX_OVERLAY_WORK)?;
+    let records = first_overlay(&rules, &precedence)?;
     feature_variations(&records, axes, &feature_tags(font, warnings), glyph_order)
 }
 

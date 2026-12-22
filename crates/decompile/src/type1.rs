@@ -1895,6 +1895,20 @@ fn draw(ops: &[PsOp]) -> Vec<glyphcraft_model::Path> {
     pen.finish()
 }
 
+/// The style name in a full name: what follows the family name and a space or hyphen ("Bold
+/// Italic" in "Foo Sans Bold Italic"). `None` when the full name does not start with the family
+/// name as whole words, or says nothing more.
+fn style_of_full_name(full: &str, family: &str) -> Option<String> {
+    let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let (full, family) = (words(full), words(family));
+    if family.is_empty() {
+        return None;
+    }
+    let rest = full.strip_prefix(family.as_str())?;
+    let style = rest.trim_start_matches([' ', '-']);
+    (style.len() < rest.len() && !style.is_empty()).then(|| style.to_string())
+}
+
 /// Reads a [`PsFont`] into a one-master document (see the module notes).
 pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, DecompileError> {
     // Names, made unique where the font repeats one.
@@ -1976,7 +1990,13 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         .find(|n| !clean_name(n).trim().is_empty())
         .cloned()
         .unwrap_or_else(|| ps.font_name.clone());
-    let style = top.weight.clone().filter(|w| !w.trim().is_empty()).unwrap_or_else(|| "Regular".into());
+    let style = top
+        .full_name
+        .as_deref()
+        .and_then(|full| style_of_full_name(full, &family_name))
+        .or_else(|| top.weight.clone())
+        .filter(|s| !clean_name(s).trim().is_empty())
+        .unwrap_or_else(|| "Regular".into());
 
     let (defs, values, zones) = metrics(ps, &glyphs);
     let mut master = Master { id: MASTER.into(), name: clean_name(&style), metric_values: values, zones, ..Default::default() };
@@ -2365,6 +2385,41 @@ mod tests {
         // The defaults of the export are not stated.
         let plain = decompile_type1(text_font("/FSType 8 def", "", &[("A", "0 500 hsbw endchar")]).as_bytes()).unwrap();
         assert!(plain.font.info.params.is_empty(), "{:?}", plain.font.info.params);
+    }
+
+    #[test]
+    fn the_style_name_is_the_rest_of_the_full_name_else_the_weight() {
+        for (family, full, weight, style) in [
+            ("Foo Sans", "Foo Sans Bold Italic", "Heavy", "Bold Italic"),
+            ("Foo Sans", "Foo  Sans-Bold", "Heavy", "Bold"),
+            ("Foo", "Foobar Bold", "Heavy", "Heavy"),
+            ("Foo Sans", "FooSans Bold", "Heavy", "Heavy"),
+            ("Foo", "Foo", "Heavy", "Heavy"),
+            ("Foo", "Foo -", "Heavy", "Heavy"),
+            ("Foo", "", "Heavy", "Heavy"),
+            ("", "Foo Bold", "Heavy", "Heavy"),
+            ("Foo", "Foo", " ", "Regular"),
+        ] {
+            let top = format!("/FamilyName ({family}) def\n/FullName ({full}) def\n/Weight ({weight}) def");
+            let font = decompile_type1(text_font(&top, "", &[("A", "0 500 hsbw endchar")]).as_bytes()).unwrap().font;
+            assert_eq!(font.masters[0].name, style, "{family} / {full} / {weight}");
+        }
+
+        // The PostScript name is stated only when the family and that style do not give it.
+        let ps = |name: &str| PsFont {
+            font_name: name.into(),
+            top: TopDict {
+                family_name: Some("Foo".into()),
+                full_name: Some("Foo Bold Italic".into()),
+                weight: Some("Bold".into()),
+                ..Default::default()
+            },
+            glyphs: vec![PsGlyph { name: ".notdef".into(), ..PsGlyph::default() }],
+            ..PsFont::default()
+        };
+        let stated = |name: &str| to_font(&ps(name), Vec::new()).unwrap().font.info.properties.value("postscriptFontName").map(str::to_string);
+        assert_eq!(stated("Foo-BoldItalic"), None);
+        assert_eq!(stated("Foo-Bold"), Some("Foo-Bold".into()));
     }
 
     #[test]

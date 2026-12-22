@@ -1070,7 +1070,7 @@ ref = "Interpolation › Switching Shapes"
 status = "handbook"
 notes = "Documented, not yet observed. Built in M9.4: bounds are inclusive, and at a master's location an alternate layer that applies replaces the master layer too, which makes the compiler build such an instance from the interpolated font. Agrees with fontmake on the corpus bracket sources except `manual_bracket_layer_and_component_has_one_too.glyphs`, where fontmake keeps the master layers at Black."
 guesses = [
-  "When several alternate sets contain the location, the set with the most bounds applies, the later one in the glyph when they have as many; settle with overlapping bracket ranges in the reference app.",
+  "Where the ranges of several alternate sets of a glyph overlap, the set that covers the smallest part of the designspace applies, in static and variable fonts alike, and the later one in the glyph when they cover as much; settle with overlapping bracket ranges in the reference app.",
   "The alternate shape interpolates from the layers of its set alone, with a master layer where the set has none: intermediate layers of the normal shape do not count inside the range, and the set's own do, as in a variable font.",
 ]
 
@@ -1640,6 +1640,7 @@ notes = "Checked in the M9 planning pass: a `.glyphs` file stores the parameter 
 guesses = [
   "A mapping read from a file whose internal values neither rise nor fall throughout is ignored (identity) and reported as a warning; settle by giving the reference app such a mapping and exporting.",
   "The mapping editor accepts internal values that fall throughout as the external values rise (an axis whose internal coordinate shrinks as the user value grows), and refuses a map that rises in one part and falls in another; settle by entering a falling map in the reference app's Axis Mappings dialog.",
+  "Beyond the ends of a falling map (300 to 100, 700 to 50) internal values rise one for one with the external ones, as fontTools' piecewiseLinearMap has it, so external 800 is internal 150, on the side of the light end. The export, the designspace's problems and the audit warn that the map falls; settle by exporting an instance beyond the ends of a falling map from the reference app.",
 ]
 
 [[behavior]]
