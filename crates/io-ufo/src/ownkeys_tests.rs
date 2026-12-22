@@ -272,6 +272,20 @@ fn a_designspace_saved_and_opened_again_is_the_document() {
     assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
 }
 
+/// The older origin parameter has no element and no glyphsLib key in a designspace: our own key
+/// brings it back, so it is no loss.
+#[test]
+fn the_older_origin_parameter_comes_back_from_a_designspace_and_is_no_loss() {
+    const OLDER: &str = glyphcraft_model::axes::ORIGIN_BY_NAME;
+    let mut font = two_masters();
+    let first = font.masters[0].name.clone();
+    Arc::make_mut(&mut font.info).params.0.push(param(OLDER, &format!("\"{first}\"")));
+    let out = designspace::write(&font).unwrap();
+    let back = designspace::read(&out.document, &out.ufos).unwrap();
+    assert_eq!(back.info.params.get(OLDER).and_then(Value::as_str), Some(first.as_str()));
+    assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
+}
+
 #[test]
 fn what_another_tool_changed_wins_and_the_rest_stays() {
     let font = full();
