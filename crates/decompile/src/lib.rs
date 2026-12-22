@@ -7,7 +7,8 @@
 //! opens with its axes, masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
 //! components (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`); CFF outlines come
 //! back cubic. Pair kerning and kerning groups come back from the GPOS `kern` feature
-//! (`gpos_kern`), and the rest of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
+//! (`gpos_kern`), mark, mark-to-mark and cursive attachment as anchors (`anchors`), and the rest
+//! of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
 //! TrueType `cvt `, `fpgm`, `prep`, `gasp` and glyph programs ([`tt_hints`]). Colour palettes and
 //! `COLR` glyphs come back as the `Color Palettes` parameter and colour layers ([`color`]), and
 //! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `MATH` comes back as
@@ -27,6 +28,7 @@ pub use glyphcraft_container::woff2::Woff2Directory;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+mod anchors;
 pub mod bare_cff;
 mod bitmap;
 mod cbdt;
@@ -46,6 +48,7 @@ pub mod tt_hints;
 pub mod type1;
 pub mod variable;
 mod vertical;
+pub use anchors::MAX_ANCHOR_RULES;
 pub use gpos_kern::{MAX_CLASS_RECORDS, MAX_KERN_PAIRS};
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
