@@ -1710,8 +1710,9 @@ fn debug_lookups_write_the_debg_table_only_when_asked() {
     let debg = font.data_for_tag(skrifa::raw::types::Tag::new(b"Debg")).expect("a Debg table");
     let json = std::str::from_utf8(debg.as_bytes()).unwrap();
     assert!(json.contains("com.github.fonttools.feaLib"), "{json}");
-    // The liga lookup is placed in the assembled code and used by the liga feature.
-    assert!(json.contains("\"GSUB\": {\"0\": [\"features.fea:"), "{json}");
+    // The liga lookup is placed in the assembled code, after the prefix's three lines, a blank
+    // line and the feature's first line, and used by the liga feature.
+    assert!(json.contains("\"GSUB\": {\"0\": [\"features.fea:6:1\""), "{json}");
     assert!(json.contains("liga"), "{json}");
     // The generated kerning lookup is in GPOS, with no place.
     assert!(json.contains("\"GPOS\": {\"0\": [\"None\""), "{json}");

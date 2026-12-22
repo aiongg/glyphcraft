@@ -37,6 +37,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use glyphcraft_fea::{CompileRequest, Compiled as FeaCompiled, Diagnostic, GlyphOrder, Severity};
+use glyphcraft_features::assemble::ExpandedLines;
 use glyphcraft_features::implicit::{ImplicitRequest, generated};
 use glyphcraft_features::marks::contextual as contextual_marks;
 use glyphcraft_features::marks::{MarkLimits, MarkRequest};
@@ -102,8 +103,9 @@ pub struct LayoutTables {
     /// The features the code declares in top-level blocks, each once in code order; the other
     /// features of `compiled` were generated.
     pub declared: Vec<glyphcraft_fea::Tag>,
-    /// The `Debg` table, when [`LayoutOptions::debug_lookups`] asked for it. A file is named as
-    /// the assembled code names it (`features.fea` for the entries).
+    /// The `Debg` table, when [`LayoutOptions::debug_lookups`] asked for it. A lookup of the
+    /// entries is placed in the assembled code ([`LayoutTables::assembled_code`]), named
+    /// `features.fea`; an included file is named as the code names it.
     pub debg: Option<Vec<u8>>,
     /// The assembled feature code ([`LayoutTables::assembled_code`]).
     pub(crate) code: Option<String>,
@@ -514,6 +516,18 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
     let diagnostics: Vec<EntryDiagnostic> = compiled.warnings.iter().map(|d| map.map(d.clone())).collect();
     warnings.extend(diagnostics.iter().map(|d| describe(&entries, d)));
     let declared = first.features.iter().map(|(tag, _)| *tag).collect();
-    let debg = compiled.lookup_debug.as_ref().map(|debug| debug.to_debg(&|file: &str| file.to_string()));
+    let debg = compiled.lookup_debug.as_ref().map(|debug| {
+        // The entries' files exist only during the compile: their lookups are placed in the
+        // assembled code, under the root file's name.
+        let lines = ExpandedLines::new(request.files);
+        let mut debug = debug.clone();
+        for place in debug.gsub.iter_mut().chain(&mut debug.gpos).filter_map(|o| o.place.as_mut()) {
+            if let Some(line) = lines.line(&place.file, place.line) {
+                place.line = line;
+                place.file = request.files.root().to_string();
+            }
+        }
+        debug.to_debg(&|file: &str| file.to_string())
+    });
     Ok(LayoutTables { compiled, diagnostics, declared, debg, code })
 }

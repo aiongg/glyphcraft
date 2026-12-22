@@ -102,6 +102,31 @@ fn assembly_equals_the_oracle_feature_file() {
 }
 
 #[test]
+fn lines_of_the_entries_are_found_in_the_expanded_text() {
+    let font = Font::new("Lines");
+    let mut entries = Features::default();
+    entries.prefixes.push(snippet("Returns", "# one\r# two\r\n# three\r"));
+    entries.features.push(snippet("liga", "sub f i by f_i;\nsub f l by f_l;"));
+    entries.features.push(snippet("ss01", "sub a by b;"));
+    let assembly = assembled(&font, &entries);
+    let expanded = assembly.expanded_text();
+    // As the compiler counts lines: a carriage return alone ends one too.
+    let split = |text: &str| -> Vec<String> { text.replace("\r\n", "\n").replace('\r', "\n").split('\n').map(str::to_string).collect() };
+    let all = split(&expanded);
+    let lines = ExpandedLines::new(&assembly.files);
+    let mut found = 0;
+    for (file, text) in assembly.files.iter().filter(|(f, _)| *f != ROOT_FILE) {
+        for (i, line) in split(text).iter().enumerate().filter(|(_, l)| !l.is_empty()) {
+            assert_eq!(all.get(lines.line(file, i + 1).unwrap() - 1), Some(line), "{file}:{}", i + 1);
+            found += 1;
+        }
+    }
+    assert_eq!(found, 11, "{expanded}");
+    assert_eq!(lines.line(ROOT_FILE, 1), Some(1));
+    assert_eq!(lines.line("other.fea", 1), None);
+}
+
+#[test]
 fn a_diagnostic_after_a_token_maps_to_the_stored_line_and_column() {
     let font = Font::new("Map");
     let stored = "sub a by b;\npos A $pad;\nsub c by d e;";
