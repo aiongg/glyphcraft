@@ -272,6 +272,11 @@ Commands:
 | `selection.selectNext` / `selection.selectPrevious` | `Tab` / `Shift+Tab` | Needs exactly one node or handle selected; also steps through anchors and through guides |
 | `selection.set`, `selection.selectInRegion` | – | Inferred headless forms of click / marquee / lasso |
 
+These commands, `edit.recallSelection`, `annotation.selectAll` and the path focus commands (§ 16) act on editor
+state, which the engine does not hold. The window runs them as shell commands; a headless tool session
+(`crates/editing/src/commands.rs`) takes the same ids, parameters and messages from tool keys, menu shortcuts and
+`edit.command`.
+
 ### Canvas context menu
 
 The handbook says only that a right-click or `Ctrl`+click opens the context menu for the item
@@ -573,6 +578,8 @@ Definitions in `extremes.definitions`.
 | Path focus | `path.focusOnSelectedPath`, `path.clearFocusOnPaths` | View state: only paths with a selected point keep their on-canvas controls. Scripts and filters unaffected. |
 | Path lock | `path.lockPath`, `path.unlockPath` | Stored on the path: its points cannot be selected or edited in Edit View. Scripts and filters can still change it. |
 | Glyph lock | `glyph.toggleLocked` ("Locked" in the glyph context menu) | Stored on the glyph: **nothing** may modify it, including filters, plug-ins and scripts. Lock icon top-right in Edit View and Font View. |
+
+Path focus ends when the edited glyph, layer or side changes. A headless session reports it as `focus`.
 
 Engine consequence: every engine command must check the glyph lock and refuse; the path lock is
 enforced only by the interactive tools. The engine checks the lock on every edit, whichever

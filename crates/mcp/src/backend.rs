@@ -45,8 +45,8 @@ pub trait Backend {
     fn has_edit(&self) -> bool {
         false
     }
-    /// Calls one of the headless editing methods (`edit.tool.select`, `edit.tool.list`, `edit.pointer`, `edit.key`,
-    /// `edit.selection`; `docs/control-protocol.md`). A running app answers the window's `ui.*` methods instead.
+    /// Calls one of the headless editing methods ([`glyphcraft_editing::METHODS`]; `docs/control-protocol.md`). A
+    /// running app answers the window's `ui.*` methods instead.
     fn edit(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` needs a headless session: use `mcp --headless`, or `pointer` and `key` with the running app"))
     }

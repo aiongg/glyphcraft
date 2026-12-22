@@ -111,8 +111,9 @@ const METHOD_DOCS: &[MethodDoc] = &[
     doc("edit.tool.select", "{tool}", "the tool state and previous (the tool before)"),
     doc("edit.tool.list", "{}", "{active, tools: [{id, label, shortcut, group}]}"),
     doc("edit.pointer", "{events: [{kind, x, y, mods?}]} (at most 10,000, font units of the edited glyph)", "the tool state"),
-    doc("edit.key", "{key, mods?, shift?, alt?, cmd?, ctrl?, action?}", "the tool state and handled"),
-    doc("edit.selection", "{glyph?, layer?, master?, side?, selection?, clear?, options?}", "the tool state"),
+    doc("edit.key", "{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}", "the tool state, handled and command"),
+    doc("edit.selection", "{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}", "the tool state"),
+    doc("edit.command", "{id (a selection or path focus command), params?}", "the tool state"),
 ];
 
 /// Answers methods beyond [`METHODS`] (the tool driver of the new UI framework): `Some(reply)` for a method it knows,
@@ -730,6 +731,8 @@ mod tests {
         assert_eq!(refused["ok"], false);
         assert!(refused["error"].as_str().unwrap().contains("mouse and keyboard"), "{refused}");
         assert_eq!(denied.call("edit.tool.list", json!({}))["ok"], true);
+        // A selection command changes no font, so a restricted server runs it.
+        assert_eq!(denied.call("edit.command", json!({"id": "edit.selectAll"}))["ok"], true);
     }
 
     #[test]
