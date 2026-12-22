@@ -35,14 +35,16 @@ pub struct Options {
     /// View › Show Master Compatibility (`view.showMasterCompatibility`, off at the start): the line ends of the other
     /// layers can be dragged onto each other to swap shapes.
     pub master_compatibility: bool,
+    /// Arrow keys slide the one selected node along its outline (`path.slideNode`; off at the start).
+    pub slide: bool,
 }
 
 impl Options {
     /// Takes the switches `value` names (`lockOutline`, `tunniLines`, `boundingBox`: true or false; `reference`: `[x, y]`
-    /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. Nothing changes when one is invalid.
+    /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`, `slide`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. Nothing changes when one is invalid.
     pub fn set_from(&mut self, value: &Value) -> Result<(), String> {
         let Some(object) = value.as_object() else { return Err("`options` must be an object".into()) };
-        const KNOWN: [&str; 10] = [
+        const KNOWN: [&str; 11] = [
             "lockOutline",
             "tunniLines",
             "boundingBox",
@@ -53,6 +55,7 @@ impl Options {
             "suggest",
             "showImage",
             "masterCompatibility",
+            "slide",
         ];
         if let Some(key) = object.keys().find(|k| !KNOWN.contains(&k.as_str())) {
             return Err(format!("`options.{key}` is not an option; the options are {}", KNOWN.join(", ")));
@@ -71,6 +74,7 @@ impl Options {
         flag("boundingBox", &mut next.bounding_box)?;
         flag("showHints", &mut next.show_hints)?;
         flag("masterCompatibility", &mut next.master_compatibility)?;
+        flag("slide", &mut next.slide)?;
         let mut show_image = !next.hide_image;
         flag("showImage", &mut show_image)?;
         next.hide_image = !show_image;
@@ -136,6 +140,7 @@ impl Options {
             "suggest": {"handles": self.suggest.handles, "lines": self.suggest.lines, "distance": self.suggest.distance, "stems": self.suggest.stems},
             "showImage": !self.hide_image,
             "masterCompatibility": self.master_compatibility,
+            "slide": self.slide,
         })
     }
 
@@ -145,5 +150,6 @@ impl Options {
         settings.reference = self.reference;
         settings.tunni_lines = self.tunni_lines;
         settings.tt_direction = self.tt_direction;
+        settings.slide = self.slide;
     }
 }

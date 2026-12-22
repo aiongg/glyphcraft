@@ -247,7 +247,7 @@ fn options_are_checked_whole_and_read_back() {
     assert_eq!(
         reply["options"],
         json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null,
-            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true, "masterCompatibility": false})
+            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true, "masterCompatibility": false, "slide": false})
     );
     for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
@@ -633,4 +633,62 @@ fn a_gradient_knob_drag_runs_set_gradient_position_through_the_driver() {
         kind,
         &glyphcraft_engine::model::GradientKind::Linear { start: glyphcraft_geom::Point::new(0.0, 0.5), end: glyphcraft_geom::Point::new(1.0, 0.75) }
     );
+}
+
+/// Glyph A: one open path of two curves joined at a smooth node (3), which is selected.
+fn slide_session() -> (Session, ToolSession) {
+    let mut s = Session::with_document();
+    let nodes = json!([
+        {"x": 0, "y": 0},
+        {"x": 0, "y": 100, "type": "offcurve"}, {"x": 50, "y": 200, "type": "offcurve"}, {"x": 100, "y": 200, "type": "curve", "smooth": true},
+        {"x": 150, "y": 200, "type": "offcurve"}, {"x": 200, "y": 250, "type": "offcurve"}, {"x": 200, "y": 300, "type": "curve"},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": false, "nodes": nodes}));
+    let mut tools = ToolSession::new();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A", "selection": {"points": [[0, 3]]}}));
+    (s, tools)
+}
+
+fn path_points(s: &Session) -> Vec<(f64, f64)> {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("A").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    p.nodes.iter().map(|n| (n.x, n.y)).collect()
+}
+
+#[test]
+fn with_slide_on_an_arrow_slides_the_selected_node_along_its_curve() {
+    let (mut s, mut tools) = slide_session();
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"slide": true}}));
+    assert_eq!(reply["options"]["slide"], json!(true));
+    let from = path_points(&s)[3];
+
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    let p = path_points(&s);
+    let to = p[3];
+    let step = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
+    assert!(to.0 > from.0 && (step - 1.0).abs() < 0.01, "slid one unit forward, along the curve: {from:?} to {to:?}");
+    // The join stays smooth: both handles and the node are on one line, the handles on either side.
+    let (a, b) = ((p[2].0 - to.0, p[2].1 - to.1), (p[4].0 - to.0, p[4].1 - to.1));
+    let cross = a.0 * b.1 - a.1 * b.0;
+    assert!(cross.abs() < 1e-6 && a.0 * b.0 + a.1 * b.1 < 0.0, "{p:?}");
+    assert_eq!((p[0], p[6]), ((0.0, 0.0), (200.0, 300.0)));
+
+    // The node stays selected, so the next arrow slides it again: Shift takes the big increment back.
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowLeft", "shift": true}));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!(path_points(&s)[3].0 < from.0, "{:?}", path_points(&s)[3]);
+}
+
+#[test]
+fn without_slide_an_arrow_moves_and_lock_outline_stops_a_slide() {
+    let (mut s, mut tools) = slide_session();
+    call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert_eq!(path_points(&s)[3], (101.0, 200.0), "sliding starts off");
+
+    let before = path_points(&s);
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"slide": true, "lockOutline": true}}));
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert_ne!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(path_points(&s), before);
 }
