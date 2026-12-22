@@ -1043,6 +1043,8 @@ milestone = "M1"
 summary = "`extra` entries are tagged with the format family they came from (glyphs, ufo, designspace, binary). A writer emits only its own family's entries directly; entries from another family are written into that format's free-form container (Glyphs `userData`, UFO `lib`, designspace `lib`) under a `org.glyphcraft.` key so that saving back to the original format restores them."
 ref = "docs/spec/30-source-formats.md › Concepts that exist in only one format"
 status = "inferred"
+notes = "H10.fmt.1: a designspace's axis data with no `.glyphs` key (discrete values, the axis name in other languages, STAT labels and the design-axis order, and a range the axis parameters do not give back) goes into the font `userData` key `org.glyphcraft.designspace` (`crates/io-glyphs/src/ds_axes.rs`) and is read back into the axes, so the save reports none of it lost. A key that does not parse, or names a tag no axis has, stays in the user data as read."
+guesses = ["The `org.glyphcraft.designspace` value is a dictionary whose `axes` list holds one entry per axis with such data, named by its tag (`labelNames`, `labels`, `ordering`, `range`, `values`); no source fixes the layout, and STAT labels are not also written as the reference's own axis or instance settings."]
 
 [[behavior]]
 id = "roundtrip.noOpSaveIsByteIdentical"

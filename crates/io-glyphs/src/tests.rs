@@ -805,7 +805,7 @@ fn zones_beyond_the_overshoots_are_lost_only_after_version_2() {
 }
 
 #[test]
-fn designspace_axis_data_is_reported_lost() {
+fn designspace_axis_data_travels_in_the_font_user_data() {
     use glyphcraft_model::{AxisLabel, AxisRange, LangName};
     let mut font = read(&v3_design()).unwrap();
     assert!(crate::info_losses(&font).is_empty());
@@ -814,13 +814,43 @@ fn designspace_axis_data_is_reported_lost() {
         AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
     };
     std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(range);
-    assert!(crate::info_losses(&font).is_empty(), "a range the axis parameters give back travels");
+    assert!(!write(&font).unwrap().contains(crate::ds_axes::KEY), "a range the axis parameters give back is not repeated");
     let a = &mut std::sync::Arc::make_mut(&mut font.axes)[0];
     a.range = Some(AxisRange { maximum: range.maximum + 100.0, ..range });
+    a.values = vec![range.minimum, range.maximum + 100.0];
+    a.ordering = Some(2);
     a.label_names.push(LangName { language: "de".into(), name: "Gewicht".into() });
+    a.label_names.push(LangName { language: "fa-IR".into(), name: "وزن".into() });
     a.labels.push(AxisLabel { name: "Regular".into(), user_value: 400.0, elidable: true, ..Default::default() });
-    let name = a.name.clone();
-    assert_eq!(crate::info_losses(&font), [format!("axis `{name}`: its range, its name in other languages, its STAT labels")]);
+    a.labels.push(AxisLabel {
+        name: "Bold".into(),
+        user_value: 700.0,
+        user_minimum: Some(650.0),
+        user_maximum: Some(750.0),
+        linked_user_value: Some(400.0),
+        older_sibling: true,
+        names: vec![LangName { language: "de".into(), name: "Fett".into() }],
+        ..Default::default()
+    });
+    assert!(crate::info_losses(&font).is_empty(), "{:?}", crate::info_losses(&font));
+    let out = write(&font).unwrap();
+    assert!(out.contains("\"org.glyphcraft.designspace\" = {"), "{out}");
+    let back = read(&out).unwrap();
+    assert_eq!(back.axes[0], font.axes[0]);
+    assert!(back.info.user_data.get(crate::ds_axes::KEY).is_none(), "taken out of the user data");
+    assert_eq!(back.info.user_data, font.info.user_data);
+    assert_eq!(write(&back).unwrap(), out);
+}
+
+#[test]
+fn designspace_axis_data_naming_no_axis_stays_in_the_user_data() {
+    let text = v3_design().replace(
+        "unitsPerEm = 1000;",
+        "unitsPerEm = 1000;\nuserData = {\n\"org.glyphcraft.designspace\" = {\naxes = (\n{\ntag = XXXX;\nvalues = (\n1,\n2\n);\n}\n);\n};\n};",
+    );
+    let font = read(&text).unwrap();
+    assert!(font.info.user_data.get(crate::ds_axes::KEY).is_some(), "kept as read");
+    assert!(font.axes.iter().all(|a| a.values.is_empty()));
 }
 
 /// A version 4 file with contextual kerning.
