@@ -167,6 +167,7 @@ pub mod stroke;
 mod targets;
 mod text;
 mod text_preview;
+mod text_preview_find;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
@@ -504,6 +505,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     measure::specs,
     measure_line::specs,
     text_preview::specs,
+    text_preview_find::specs,
     bitmap_view::specs,
     dimensions::specs,
     node::specs,

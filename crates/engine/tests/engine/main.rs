@@ -273,6 +273,7 @@ mod tables_file;
 mod tables_fixes;
 mod tables_import;
 mod text_preview;
+mod text_preview_find;
 mod text_session;
 mod text_shaped;
 mod thickness;
