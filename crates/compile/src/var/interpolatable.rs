@@ -131,6 +131,10 @@ fn masters(designspace: &Designspace) -> Vec<MasterSource> {
 /// and CFF operators and subroutines are the format's own, and a project compile and CID keying
 /// do not apply.
 pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
+    crate::parallel::with(options.threads, || master_fonts(font, flavour, options))
+}
+
+fn master_fonts(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     font.check()?;
     let mut out = Vec::new();
     for at in glyphcraft_interp::regions::sub_space_locations(font)? {

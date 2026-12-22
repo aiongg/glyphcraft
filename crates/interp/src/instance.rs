@@ -56,6 +56,7 @@ use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::param_names::{catalogue_name, by_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
@@ -232,6 +233,14 @@ pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, 
     Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
 }
 
+/// What one glyph of an instance came to.
+struct Built {
+    /// `None`: the instance leaves it out.
+    glyph: Option<Arc<Glyph>>,
+    notes: Vec<String>,
+    issues: stroke::Issues,
+}
+
 /// `font` reduced to one master at the location of the instance at `instance` (an index into
 /// `Font::instances`), everything master-bound interpolated.
 pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> Result<Font, InterpError> {
@@ -281,37 +290,33 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
 
     // Glyphs.
     let local = local_interpolation(font, &designspace, inst, &location)?;
-    let mut glyphs = Vec::with_capacity(font.glyphs.len());
-    // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
-    let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
-    for g in font.glyphs.iter() {
+    let build = |cache: &mut ModelCache, _: usize, g: &Arc<Glyph>| -> Result<Built, InterpError> {
+        let mut notes = Vec::new();
         let mut out = Glyph::clone(g);
         let sources = match GlyphSources::of(font, &designspace, &g.name) {
             Ok(sources) => sources,
             Err(e) if !g.export && !matches!(e, InterpError::LimitExceeded { .. }) => {
                 let Some(layer) = g.layer(&origin.id) else {
                     notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-                    continue;
+                    return Ok(Built { glyph: None, notes, issues: stroke::Issues::default() });
                 };
                 notes.push(format!(
                     "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
                     g.name
                 ));
                 out.layers = vec![as_master_layer(layer.clone(), &origin.id)];
-                glyphs.push(Arc::new(out));
-                continue;
+                return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default() });
             }
             Err(e) => return Err(e),
         };
         if sources.main.is_empty() {
             out.layers = g.layers.iter().filter(|l| l.master == origin.id && l.is_master_layer()).cloned().collect();
-            glyphs.push(Arc::new(out));
-            continue;
+            return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default() });
         }
         // As fontmake's instancer: the origin master's glyphs make the instance.
         if !sources.main.iter().any(|s| s.is_master && s.master == origin.id) {
             notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-            continue;
+            return Ok(Built { glyph: None, notes, issues: stroke::Issues::default() });
         }
         let at = match &local {
             Some((names, local_at)) if names.contains(g.name.as_str()) => {
@@ -320,7 +325,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             _ => at.clone(),
         };
         let mut issues = stroke::Issues::default();
-        let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, &mut cache).and_then(|(layers, locations, w)| {
+        let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
             let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
@@ -350,18 +355,34 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
                 notes.push(format!("glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its first layer", g.name));
                 match sources.main.first().and_then(|s| g.layers.iter().find(|l| l.id == s.layer_id)) {
                     Some(l) => l.clone(),
-                    None => continue,
+                    None => return Ok(Built { glyph: None, notes, issues }),
                 }
             }
             Err(e) => return Err(e),
         };
-        for (found, names) in [(issues.differ, &mut differ), (issues.expression, &mut expressions), (issues.vanished, &mut vanished)] {
+        out.layers = vec![as_master_layer(layer, &origin.id)];
+        Ok(Built { glyph: Some(Arc::new(out)), notes, issues })
+    };
+    // Each glyph on its own, then what they made and noted in glyph order.
+    let all: &[Arc<Glyph>] = &font.glyphs;
+    let built = parallel::map(all, ModelCache::new, build).map_err(|failure| match failure {
+        parallel::Failure::Cancelled => InterpError::Cancelled,
+        parallel::Failure::Failed(e) => e,
+        parallel::Failure::Panicked { index, message } => {
+            InterpError::Internal(format!("glyph `{}`: {message}", all.get(index).map_or("", |g| g.name.as_str())))
+        }
+    })?;
+    let mut glyphs = Vec::with_capacity(built.len());
+    // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
+    let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
+    for (g, mut made) in all.iter().zip(built) {
+        notes.append(&mut made.notes);
+        for (found, names) in [(made.issues.differ, &mut differ), (made.issues.expression, &mut expressions), (made.issues.vanished, &mut vanished)] {
             if found {
                 names.push(g.name.as_str());
             }
         }
-        out.layers = vec![as_master_layer(layer, &origin.id)];
-        glyphs.push(Arc::new(out));
+        glyphs.extend(made.glyph);
     }
     for (names, what) in [
         (
