@@ -65,7 +65,7 @@ fn u24_at(t: &[u8], at: usize) -> Result<usize> {
 }
 
 /// Scales the table; `false`, with the table unchanged, when it varies.
-pub(super) fn scale_colr(t: &mut Vec<u8>, s: Scaler) -> Result<bool> {
+pub(super) fn scale_colr(t: &mut [u8], s: Scaler) -> Result<bool> {
     if u16_at(t, 0).ok_or_else(cut)? == 0 {
         return Ok(true);
     }
