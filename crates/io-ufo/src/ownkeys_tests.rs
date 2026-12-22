@@ -398,6 +398,77 @@ fn files_that_hold_everything_get_no_key() {
     assert_eq!(own(&ufo::write(&font).unwrap()), Vec::<String>::new());
 }
 
+/// The text from `from` to the end of the next `to`.
+fn part<'a>(text: &'a str, from: &str, to: &str) -> &'a str {
+    let start = text.find(from).unwrap_or_else(|| panic!("{from} in {text}"));
+    let end = start + text[start..].find(to).unwrap() + to.len();
+    &text[start..end]
+}
+
+#[test]
+fn a_metric_another_tool_took_out_does_not_come_back() {
+    let font = full();
+    let files = ufo::write(&font).unwrap();
+    let line = part(&s(&files, "fontinfo.plist"), "    <key>capHeight</key>", "</integer>\n").to_string();
+    let edited = replaced(&files, "fontinfo.plist", &line, "");
+    let (back, warnings) = ufo::read_reporting(&edited).unwrap();
+    assert_eq!(warnings, Vec::<String>::new());
+    // Only the metric the file held goes: the cap height with a name is in our key alone.
+    let mut want = (*font.metrics).clone();
+    let at = want.iter().position(|d| d.is_plain(metric::CAP_HEIGHT)).unwrap();
+    want.remove(at);
+    assert_eq!(*back.metrics, want);
+    let mut values = font.masters[0].metric_values.clone();
+    values.remove(at);
+    assert_eq!(back.masters[0].metric_values, values);
+    assert!(!s(&ufo::write(&back).unwrap(), "fontinfo.plist").contains("capHeight"));
+}
+
+#[test]
+fn stems_another_tool_took_out_of_one_source_or_gave_it_are_taken() {
+    let font = two_masters();
+    let out = designspace::write(&font).unwrap();
+    let file = back_file(&out.ufos, "Dark");
+    let info = s(&out.ufos[&file], "fontinfo.plist");
+    let mut bare = info.clone();
+    for key in ["postscriptStemSnapH", "postscriptStemSnapV"] {
+        bare = bare.replacen(part(&info, &format!("    <key>{key}</key>"), "</array>\n"), "", 1);
+    }
+    let with = |info: &str| {
+        let mut ufos = out.ufos.clone();
+        ufos.get_mut(&file).unwrap().insert("fontinfo.plist".into(), info.as_bytes().to_vec());
+        ufos
+    };
+    let back = designspace::read(&out.document, &with(&bare)).unwrap();
+    assert_eq!(back.masters[1].stem_values, Vec::<f64>::new());
+    assert_eq!((&back.stems, &back.masters[0].stem_values), (&font.stems, &font.masters[0].stem_values), "the other source keeps its own");
+
+    // Saved without them, and another tool adds them.
+    let mut none = font.clone();
+    Arc::make_mut(&mut none.masters)[1].stem_values.clear();
+    let out = designspace::write(&none).unwrap();
+    let mut ufos = out.ufos.clone();
+    ufos.get_mut(&file).unwrap().insert("fontinfo.plist".into(), info.into_bytes());
+    let back = designspace::read(&out.document, &ufos).unwrap();
+    assert_eq!(back.masters[1].stem_values, font.masters[1].stem_values);
+}
+
+/// The name of the UFO whose style is `style`.
+fn back_file(ufos: &BTreeMap<String, Files>, style: &str) -> String {
+    let named = |f: &Files| s(f, "fontinfo.plist").contains(&format!("<string>{style}</string>"));
+    ufos.iter().find(|(_, f)| named(f)).map(|(name, _)| name.clone()).unwrap()
+}
+
+#[test]
+fn a_source_opened_by_itself_keeps_its_contextual_kerning() {
+    let out = designspace::write(&two_masters()).unwrap();
+    let family = designspace::read(&out.document, &out.ufos).unwrap();
+    let alone = ufo::read(&ufo::write_one(&family, "m02").unwrap()).unwrap();
+    let id = alone.masters[0].id.clone();
+    assert_ne!(id, "m02", "a designspace names its masters in the document, not in the UFOs");
+    assert_eq!(alone.kerning.context[0].values, [(id, -30.0)]);
+}
+
 #[test]
 fn a_pair_of_both_directions_keeps_both_values() {
     let first = |first: &str, seconds: &[(&str, f64)]| KernFirst {

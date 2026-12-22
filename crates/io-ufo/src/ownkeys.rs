@@ -29,7 +29,7 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, design_value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, Instance, KernContext, KernFirst, KernTable, Master, MasterKerning, MetricDef, MetricValue, NumberDef, Param,
-    Property, StemDef, side_group, ufo_side,
+    Property, StemDef, metric, side_group, ufo_side,
 };
 use glyphcraft_plist::{Dict, Str, Value};
 
@@ -1040,7 +1040,9 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
         let (added, gone): (Vec<_>, Vec<_>) =
             (f.zones.iter().filter(|z| !b.zones.contains(z)).copied().collect(), b.zones.iter().filter(|z| !f.zones.contains(z)).copied().collect());
         let moved = doc == Doc::Designspace && !same_place(&b.location, &f.location, ours.axes.len());
-        let lists = params.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty();
+        // One source without stems beside others that have them.
+        let unstemmed = same_stems && f.stem_values.is_empty() && !b.stem_values.is_empty();
+        let lists = params.is_empty() && properties.is_empty() && metrics.is_empty() && stem_values.is_empty() && !unstemmed;
         if lists && added.is_empty() && gone.is_empty() && !moved {
             continue;
         }
@@ -1067,7 +1069,13 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
         for n in properties {
             take_theirs(&mut m.properties.0, &f.properties.0, &n);
         }
+        if unstemmed {
+            m.stem_values.clear();
+        }
         for (k, v) in stem_values {
+            if m.stem_values.len() <= k {
+                m.stem_values.resize(k + 1, 0.0);
+            }
             if let Some(slot) = m.stem_values.get_mut(k) {
                 *slot = v;
             }
@@ -1090,6 +1098,7 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
             m.location = f.location.clone();
         }
     }
+    any |= drop_metrics(ours, base, file, doc);
     if doc == Doc::Designspace {
         let axes = ours.axes.len();
         for (k, (b, f)) in base.instances.iter().zip(file.instances.iter()).enumerate() {
@@ -1117,6 +1126,44 @@ fn take_edits(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
     any
 }
 
+/// Takes the metrics out of `ours` that its files hold (`base`) and `file` no longer does: another
+/// tool removed them. Returns whether there were any.
+fn drop_metrics(ours: &mut Font, base: &Font, file: &Font, doc: Doc<'_>) -> bool {
+    let stated = |font: &Font, m: Option<&Master>, kind: &str| {
+        let k = font.metrics.iter().position(|d| d.kind == kind)?;
+        m?.metric_values.get(k).copied()
+    };
+    let mut any = false;
+    for def in base.metrics.iter() {
+        let kind = def.kind.as_str();
+        // The files hold the plain metric of each kind.
+        let Some(at) = ours.metrics.iter().position(|o| o.is_plain(kind)) else { continue };
+        let gone = |i: &usize| stated(base, back_master(base, *i, doc), kind).is_some() && stated(file, file.masters.get(*i), kind).is_none();
+        let gone: Vec<usize> = libs(ours, doc).into_iter().filter(gone).collect();
+        if gone.is_empty() {
+            continue;
+        }
+        any = true;
+        // The baseline is in the files as a zone only: what goes with it is its overshoot.
+        if kind != metric::BASELINE && file.metrics.iter().all(|d| d.kind != kind) {
+            Arc::make_mut(&mut ours.metrics).remove(at);
+            for m in Arc::make_mut(&mut ours.masters).iter_mut().filter(|m| m.metric_values.len() > at) {
+                m.metric_values.remove(at);
+            }
+            continue;
+        }
+        for i in gone {
+            let Some(m) = Arc::make_mut(&mut ours.masters).get_mut(i) else { continue };
+            if kind != metric::BASELINE && m.metric_values.len() == at + 1 {
+                m.metric_values.pop();
+            } else if let Some(v) = m.metric_values.get_mut(at) {
+                *v = MetricValue { pos: if kind == metric::BASELINE { v.pos } else { 0.0 }, over: 0.0 };
+            }
+        }
+    }
+    any
+}
+
 fn same_place(a: &[f64], b: &[f64], axes: usize) -> bool {
     (0..axes).all(|i| design_value(a, i) == design_value(b, i))
 }
@@ -1131,7 +1178,15 @@ fn restore_text(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
         }
         font.features = Arc::new(f);
     }
-    if let Some(c) = claim(font, default, CONTEXTUAL, bad, |_, v| contexts_of(v)) {
+    if let Some(mut c) = claim(font, default, CONTEXTUAL, bad, |_, v| contexts_of(v)) {
+        // One source of a designspace, opened by itself, has another master id than it had there.
+        if let [m] = font.masters.as_slice() {
+            for c in &mut c {
+                if let [(id, _)] = c.values.as_mut_slice() {
+                    id.clone_from(&m.id);
+                }
+            }
+        }
         Arc::make_mut(&mut font.kerning).context = c;
     }
     let (mut vertical, mut rtl) = (Vec::new(), Vec::new());
