@@ -54,6 +54,7 @@ pub mod exported;
 pub mod extras;
 pub mod gasp;
 pub mod info;
+pub mod information;
 mod kern;
 mod kern_ext;
 pub mod kern_table;

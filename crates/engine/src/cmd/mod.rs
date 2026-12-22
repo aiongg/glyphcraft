@@ -56,6 +56,7 @@ mod contour_order;
 mod crash_reports;
 mod custom_param_editor;
 mod custom_params;
+mod custom_params_effective;
 mod decompose;
 mod designspace_layout;
 mod dialog;
@@ -568,6 +569,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,
+    custom_params_effective::specs,
     custom_param_editor::specs,
     font_fields::specs,
     font_info_rows::specs,

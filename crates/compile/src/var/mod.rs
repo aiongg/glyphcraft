@@ -49,7 +49,7 @@ mod strokes;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
-use glyphcraft_model::param_names::replaces;
+use glyphcraft_model::param_names::{self, ParamKey};
 use glyphcraft_model::{Font, ResolvedGlyph, Target};
 use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
@@ -242,7 +242,8 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
     if passed.is_empty() && properties.is_empty() {
         return std::borrow::Cow::Borrowed(font);
     }
-    let param_named = |p: &glyphcraft_model::Param| passed.iter().any(|q| replaces(q, p));
+    let replaced: HashSet<ParamKey<'_>> = passed.iter().copied().map(param_names::key).collect();
+    let param_named = |p: &glyphcraft_model::Param| replaced.contains(&param_names::key(p));
     let property_named = |p: &glyphcraft_model::Property| properties.iter().any(|q| q.key == p.key);
     let mut out = font.clone();
     let info = std::sync::Arc::make_mut(&mut out.info);

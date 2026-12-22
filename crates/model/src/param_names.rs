@@ -5,7 +5,8 @@
 //! properties, by rules of their own.
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 
 use glyphcraft_plist::Value;
 
@@ -87,11 +88,43 @@ fn script_of(v: &Value) -> Option<String> {
     v.as_str()?.split_once(':').map(|(script, _)| script.trim().to_lowercase())
 }
 
+/// What two parameters are compared by: the catalogue's name and, for [`ITALIC_ANGLE`], the script.
+pub type ParamKey<'a> = (Cow<'a, str>, Option<String>);
+
+/// The [`ParamKey`] of `p`. A parameter of a more specific level takes the place of those with
+/// its key.
+pub fn key(p: &Param) -> ParamKey<'_> {
+    let name = catalogue_name(&p.name);
+    let script = if name == ITALIC_ANGLE { script_of(&p.value) } else { None };
+    (name, script)
+}
+
 /// Whether `own`, a parameter of a more specific level, takes the place of `other`: the same
-/// name in any spelling and, for [`ITALIC_ANGLE`], the same script or both without one.
+/// name in any spelling and, for [`ITALIC_ANGLE`], the same script or both without one. To
+/// compare whole lists, collect their [`key`]s: a list may hold a great many rows.
 pub fn replaces(own: &Param, other: &Param) -> bool {
-    let name = catalogue_name(&own.name);
-    name == catalogue_name(&other.name) && (name != ITALIC_ANGLE || script_of(&own.value) == script_of(&other.value))
+    key(own) == key(other)
+}
+
+/// The enabled parameters of `params` by catalogue name, each the one [`Params::get_spelled`]
+/// finds: for looking up many names in one list.
+pub fn by_name(params: &Params) -> HashMap<Cow<'_, str>, &Param> {
+    let mut out: HashMap<Cow<'_, str>, &Param> = HashMap::new();
+    for p in params.0.iter().filter(|p| !p.disabled) {
+        let name = catalogue_name(&p.name);
+        let own_spelling = name == p.name;
+        match out.entry(name) {
+            Entry::Vacant(e) => {
+                e.insert(p);
+            }
+            Entry::Occupied(mut e) => {
+                if own_spelling && *e.key() != e.get().name {
+                    e.insert(p);
+                }
+            }
+        }
+    }
+    out
 }
 
 impl Params {
@@ -134,6 +167,13 @@ mod tests {
         // A switched-off short name leaves the long one in force.
         let off = Params(vec![Param { disabled: true, ..text("typoAscender", "2") }, text("openTypeOS2TypoAscender", "1")]);
         assert_eq!(canonical_params(&off).get("typoAscender").and_then(Value::as_str), Some("1"));
+        // The index answers as `get_spelled` does.
+        for list in [&params, &off] {
+            let index = by_name(list);
+            for name in ["typoAscender", "vheaVertLineGap", "winAscent"] {
+                assert_eq!(index.get(name).map(|p| &p.value), list.get_spelled(name), "{name}");
+            }
+        }
     }
 
     #[test]

@@ -311,6 +311,27 @@ pub(crate) const NAME_PROPERTIES: &[(&str, u16, &[&str], From)] = &[
     ("variablePostscriptFontName", 6, &[], From::Instance),
 ];
 
+/// The custom parameters that hold the name property `key` where the property itself is empty, the
+/// first one set winning; none for a name read from the property only, and for one this font does
+/// not write. `ufo` and `instance`: the source is of the UFO family, the target a static instance.
+pub fn name_params(key: &str, ufo: bool, instance: bool) -> &'static [&'static str] {
+    match key {
+        "vendorID" => VENDOR_ID_PARAMS,
+        // Name ID 4 of a static instance, and the full name of any `CFF ` table.
+        "postscriptFullNames" => &["postscriptFullName"],
+        "styleMapFamilyNames" if ufo || instance => &["styleMapFamilyName"],
+        "styleMapStyleNames" if ufo || instance => &["styleMapStyleName"],
+        _ => NAME_PROPERTIES
+            .iter()
+            .find(|(property, _, _, from)| *property == key && writes(*from, ufo, instance))
+            .map(|(_, _, params, _)| *params)
+            .unwrap_or(&[]),
+    }
+}
+
+/// The parameters that hold the `vendorID` property.
+const VENDOR_ID_PARAMS: &[&str] = &["vendorID", "openTypeOS2VendorID"];
+
 /// Whether a name of `from` is written for a source of this family; `instance`: the target is
 /// a static instance.
 fn writes(from: From, ufo: bool, instance: bool) -> bool {
@@ -631,7 +652,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     }
 
     // Vendor: spaces or nothing mean none.
-    let vendor_text = text(font, "vendorID", &["vendorID", "openTypeOS2VendorID"]);
+    let vendor_text = text(font, "vendorID", VENDOR_ID_PARAMS);
     let vendor = vendor_text
         .filter(|v| !v.trim().is_empty())
         .and_then(|v| {
