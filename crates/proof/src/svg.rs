@@ -106,8 +106,8 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
             };
             let use_el = format!(
                 "<use xlink:href=\"#g{glyph}\" href=\"#g{glyph}\" transform=\"matrix({s} 0 0 {ns} {x} {y})\" {paint}/>",
-                s = num(*scale),
-                ns = num(-scale),
+                s = factor(*scale),
+                ns = factor(-scale),
                 x = num(*x),
                 y = num(*y),
             );
@@ -202,6 +202,17 @@ fn item_svg(doc: &Document, item: &Item, out: &mut String) {
             ),
         ),
     }
+}
+
+/// A scale factor: points per font unit is small (12 pt on 2048 units is 0.005859), so it keeps
+/// more decimals than a coordinate.
+fn factor(v: f64) -> String {
+    if !v.is_finite() {
+        return "0".into();
+    }
+    let text = format!("{v:.9}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".into() } else { text.to_string() }
 }
 
 /// SVG path data of an outline, in font units.

@@ -8,6 +8,8 @@
 //! ascender-to-descender band or the em box, whichever reaches further. Sizes and paddings of the
 //! settings are in tile units, so they scale with the tile.
 
+use std::collections::HashMap;
+
 use skrifa::GlyphId;
 use skrifa::raw::TableProvider;
 
@@ -16,7 +18,7 @@ use super::hints::{FontHints, GlyphHints};
 use crate::font::{El, Face};
 use crate::page::{self, Anchor, Document, GlyphStyle, Ink, Item};
 use crate::text::num;
-use crate::{MAX_PAGES, MAX_SHEET_GLYPHS, ProofError, ProofOptions};
+use crate::{GlyphNote, MAX_PAGES, MAX_SHEET_GLYPHS, ProofError, ProofOptions};
 
 /// The width of the glyph square, in tile units.
 const SQUARE: f64 = 1000.0;
@@ -92,7 +94,13 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
     // The vertical band the glyph square shows, in font units.
     let (lo, hi) = (base.min(face.descender), (base + upem).max(face.ascender));
     let square_h = (hi - lo) * SQUARE / upem;
-    let frames: Vec<Frame> = copies.iter().map(Frame::of).collect();
+    let mut frames: Vec<Frame> = copies.iter().map(Frame::of).collect();
+    // Notes go under the metrics text of the first copy.
+    let notes: HashMap<&str, &GlyphNote> = options.glyph_notes.iter().map(|n| (n.glyph.as_str(), n)).collect();
+    let note_lines = doc.glyphs.iter().filter_map(|g| notes.get(g.name.as_str())).map(|n| n.lines.len()).max().unwrap_or(0);
+    if let (Some(frame), Some(d)) = (frames.first_mut(), copies.first()) {
+        frame.meta += note_lines as f64 * d.meta_text_size * 1.2;
+    }
     let unit_w: f64 = frames.iter().map(Frame::width).sum();
     let unit_h = frames.iter().map(|f| f.height(square_h)).fold(0.0, f64::max);
     let [x0, y0, w, h] = page::content(options.page_size);
@@ -135,7 +143,7 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
     if doc.pages.len().saturating_add(count.div_ceil(per_page)) > MAX_PAGES {
         return Err(ProofError::BadOptions(format!("the proof would have more than {MAX_PAGES} pages: select fewer glyphs or a smaller size")));
     }
-    let geometry = Geometry { s, lo, hi, base };
+    let geometry = Geometry { s, lo, hi, base, upem };
     for start in (0..count).step_by(per_page) {
         let mut items = Vec::new();
         for (slot, index) in (start..count.min(start + per_page)).enumerate() {
@@ -145,6 +153,11 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
             for (copy, (d, frame)) in copies.iter().zip(&frames).enumerate() {
                 let tile = Tile { d, frame, ox, oy, s, primary: copy == 0 };
                 tile.draw(face, doc, index, &hints, &options.hint_groups, &geometry, &mut items);
+                if copy == 0
+                    && let Some(note) = doc.glyphs.get(index).and_then(|g| notes.get(g.name.as_str()))
+                {
+                    tile.note(note, &geometry, frame.meta, note_lines, &mut items);
+                }
                 ox += frame.width() * s;
             }
         }
@@ -162,6 +175,7 @@ struct Geometry {
     hi: f64,
     /// The bottom of the em box, in font units.
     base: f64,
+    upem: f64,
 }
 
 struct Tile<'a> {
@@ -318,6 +332,29 @@ impl Tile<'_> {
         }
         let meta_top = sy + (g.hi - g.lo) * f + self.frame.band * s;
         self.meta(face, index, glyph, gh, hints.cid, [sx, meta_top], (v_origin, v_adv), items);
+    }
+
+    /// The note's points as crosses on the drawing, and its lines in the band below the metrics
+    /// text, whose height is `meta` tile units with room for `room` lines.
+    fn note(&self, note: &GlyphNote, g: &Geometry, meta: f64, room: usize, items: &mut Vec<Item>) {
+        let (d, s) = (self.d, g.s);
+        let f = s * SQUARE / g.upem;
+        let sx = self.ox + self.frame.h_pad * s;
+        let sy = self.oy + (self.frame.v_pad + self.frame.band) * s;
+        let ink = Ink::Rgb(d.meta_colour);
+        let arm = d.point_label_size * s * 0.6;
+        for &[x, y] in &note.points {
+            let [px, py] = [sx + x * f, sy + (g.hi - y) * f];
+            items.push(Item::Line { from: [px - arm, py - arm], to: [px + arm, py + arm], ink });
+            items.push(Item::Line { from: [px - arm, py + arm], to: [px + arm, py - arm], ink });
+        }
+        let size = d.meta_text_size * s;
+        let bottom = sy + (g.hi - g.lo) * f + (self.frame.band + meta) * s;
+        let mut y = bottom - room as f64 * size * 1.2;
+        for line in &note.lines {
+            y += size * 1.2;
+            items.push(Item::Label { x: sx, y: y - 0.2 * size, size, text: line.clone(), anchor: Anchor::Start, ink });
+        }
     }
 
     /// Point marks, off-curve marks with their handles, and point labels.

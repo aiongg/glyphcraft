@@ -139,6 +139,9 @@ pub(crate) struct Face<'a> {
     pub style: String,
     /// Stretch of every drawn glyph and its advance, `[x, y]`.
     pub scale: [f64; 2],
+    /// The whole font as a plain sfnt, and the location asked for, for the hints of a `CFF2` font.
+    pub sfnt: &'a [u8],
+    pub user_location: Vec<([u8; 4], f64)>,
 }
 
 /// `els` stretched by `[sx, sy]`.
@@ -201,7 +204,17 @@ impl<'a> Face<'a> {
             family,
             style,
             scale: [1.0, 1.0],
+            sfnt: &[],
+            user_location: Vec::new(),
         })
+    }
+
+    /// The mappings of each `cmap` subtable in the order of the encoding records, with the
+    /// platform and encoding that name it. Formats 0, 4, 6, 10, 12 and 13 are read; a record of
+    /// another format (variation sequences among them) is left out, as is one without mappings.
+    pub(crate) fn cmap_subtables(&self) -> Vec<CmapSubtable> {
+        let Some(table) = self.font.table_data(Tag::new(b"cmap")) else { return Vec::new() };
+        cmap_subtables(table.as_bytes(), self.names.len())
     }
 
     /// The glyph ids of `names`, in the order given; every name must exist.
@@ -301,6 +314,125 @@ impl<'a> Face<'a> {
         }
         tags.into_iter().collect()
     }
+}
+
+/// One `cmap` subtable: its heading and its `(code, glyph id)` pairs by code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CmapSubtable {
+    pub platform: u16,
+    pub encoding: u16,
+    pub format: u16,
+    pub mappings: Vec<(u32, u32)>,
+}
+
+/// Most encoding records read.
+const MAX_CMAP_RECORDS: usize = 64;
+
+fn be16(data: &[u8], at: usize) -> Option<u32> {
+    let b = data.get(at..at.checked_add(2)?)?;
+    Some(u32::from(u16::from_be_bytes(b.try_into().ok()?)))
+}
+
+fn be32(data: &[u8], at: usize) -> Option<u32> {
+    let b = data.get(at..at.checked_add(4)?)?;
+    Some(u32::from_be_bytes(b.try_into().ok()?))
+}
+
+fn cmap_subtables(table: &[u8], glyphs: usize) -> Vec<CmapSubtable> {
+    let count = (be16(table, 2).unwrap_or(0) as usize).min(MAX_CMAP_RECORDS);
+    // Every subtable draws on one budget, so records sharing a huge subtable cost no more.
+    let mut budget = MAX_MAPPINGS;
+    let mut out = Vec::new();
+    for i in 0..count {
+        let at = 4 + i * 8;
+        let (Some(platform), Some(encoding), Some(offset)) = (be16(table, at), be16(table, at + 2), be32(table, at + 4)) else { break };
+        let Some(data) = table.get(offset as usize..) else { continue };
+        let Some(format) = be16(data, 0) else { continue };
+        let mappings = subtable_mappings(data, format, glyphs, &mut budget);
+        if !mappings.is_empty() {
+            out.push(CmapSubtable { platform: platform as u16, encoding: encoding as u16, format: format as u16, mappings });
+        }
+    }
+    out
+}
+
+/// The pairs of one subtable that map to a glyph the font has, sorted by code. `budget` counts
+/// down the codes visited.
+fn subtable_mappings(data: &[u8], format: u32, glyphs: usize, budget: &mut usize) -> Vec<(u32, u32)> {
+    let mut out: Vec<(u32, u32)> = Vec::new();
+    let mut add = |code: u32, gid: u32, budget: &mut usize| {
+        let Some(left) = budget.checked_sub(1) else { return false };
+        *budget = left;
+        if gid != 0 && (gid as usize) < glyphs {
+            out.push((code, gid));
+        }
+        true
+    };
+    match format {
+        0 => {
+            for code in 0..256u32 {
+                let Some(gid) = data.get(6 + code as usize) else { break };
+                if !add(code, u32::from(*gid), budget) {
+                    break;
+                }
+            }
+        }
+        4 => {
+            let segments = be16(data, 6).unwrap_or(0) as usize / 2;
+            let (ends, starts, deltas, offsets) = (14, 16 + segments * 2, 16 + segments * 4, 16 + segments * 6);
+            'segments: for s in 0..segments {
+                let (Some(end), Some(start), Some(delta), Some(offset)) =
+                    (be16(data, ends + s * 2), be16(data, starts + s * 2), be16(data, deltas + s * 2), be16(data, offsets + s * 2))
+                else {
+                    break;
+                };
+                for code in start..=end {
+                    let gid = if offset == 0 {
+                        (code + delta) & 0xFFFF
+                    } else {
+                        let at = offsets + s * 2 + offset as usize + (code - start) as usize * 2;
+                        match be16(data, at) {
+                            Some(0) | None => 0,
+                            Some(g) => (g + delta) & 0xFFFF,
+                        }
+                    };
+                    if !add(code, gid, budget) {
+                        break 'segments;
+                    }
+                }
+            }
+        }
+        6 | 10 => {
+            let (first, entries, ids) = if format == 6 {
+                (be16(data, 6).unwrap_or(0), be16(data, 8).unwrap_or(0), 10)
+            } else {
+                (be32(data, 12).unwrap_or(0), be32(data, 16).unwrap_or(0), 20)
+            };
+            for i in 0..entries {
+                let Some(gid) = be16(data, ids + i as usize * 2) else { break };
+                if !add(first.saturating_add(i), gid, budget) {
+                    break;
+                }
+            }
+        }
+        12 | 13 => {
+            let groups = be32(data, 12).unwrap_or(0) as usize;
+            'groups: for g in 0..groups {
+                let at = 16 + g * 12;
+                let (Some(start), Some(end), Some(gid)) = (be32(data, at), be32(data, at + 4), be32(data, at + 8)) else { break };
+                for code in start..=end.min(0x10_FFFF) {
+                    let gid = if format == 12 { gid.saturating_add(code - start) } else { gid };
+                    if !add(code, gid, budget) {
+                        break 'groups;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    out.sort_unstable();
+    out.dedup_by_key(|m| m.0);
+    out
 }
 
 fn bounds(els: &[El]) -> Option<[f64; 4]> {
