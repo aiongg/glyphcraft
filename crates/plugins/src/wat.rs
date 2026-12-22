@@ -346,6 +346,38 @@ pub fn script_manifest(id: &str, commands: &[&str]) -> String {
     format!(r#"{{"id":"{id}","name":"Test {id}","version":"1","kind":"script","commands":[{commands}]}}"#)
 }
 
+/// The manifest of a format module `id` for `extensions`, both directions.
+pub fn format_manifest(id: &str, extensions: &[&str]) -> String {
+    let extensions = extensions.iter().map(|e| format!("\"{e}\"")).collect::<Vec<_>>().join(",");
+    format!(r#"{{"id":"{id}","name":"Test {id}","version":"1","kind":"format","extensions":[{extensions}]}}"#)
+}
+
+/// A format module that returns `output` for every call.
+pub fn format_returning(id: &str, extensions: &[&str], output: &str) -> String {
+    let run = format!("(i64.or (i64.shl (i64.const {}) (i64.const 32)) (i64.const {OUTPUT_AT}))", output.len());
+    let extra = format!(r#"(data (i32.const {OUTPUT_AT}) "{}")"#, string(output));
+    let pages = (OUTPUT_AT + output.len()).div_ceil(0x1_0000) + 1;
+    module_abi(2, &format_manifest(id, extensions), &run, &extra, u32::try_from(pages).unwrap_or(u32::MAX))
+}
+
+/// The `.toy` format: the byte `T`, then a native font file's JSON. An export (the parameters
+/// hold `export` at byte 11) writes the `T` just before the input, which `fc_alloc` placed at the
+/// start of a new page; an open drops it, and fails with -1 on a file that does not start with it.
+pub fn toy_format(id: &str) -> String {
+    let run = r#"(if (result i64) (i32.eq (i32.load8_u (i32.add (local.get $pp) (i32.const 11))) (i32.const 101))
+      (then
+        (i32.store8 (i32.sub (local.get $in) (i32.const 1)) (i32.const 84))
+        (i64.or (i64.shl (i64.extend_i32_u (i32.add (local.get $il) (i32.const 1))) (i64.const 32))
+          (i64.extend_i32_u (i32.sub (local.get $in) (i32.const 1)))))
+      (else
+        (if (result i64) (i32.eq (i32.load8_u (local.get $in)) (i32.const 84))
+          (then
+            (i64.or (i64.shl (i64.extend_i32_u (i32.sub (local.get $il) (i32.const 1))) (i64.const 32))
+              (i64.extend_i32_u (i32.add (local.get $in) (i32.const 1)))))
+          (else (i64.const -1)))))"#;
+    module_abi(2, &format_manifest(id, &["toy"]), run, "", 2)
+}
+
 /// A script module that always returns `output`.
 pub fn script_returning(id: &str, commands: &[&str], output: &str) -> String {
     let run = format!("(i64.or (i64.shl (i64.const {}) (i64.const 32)) (i64.const {OUTPUT_AT}))", output.len());

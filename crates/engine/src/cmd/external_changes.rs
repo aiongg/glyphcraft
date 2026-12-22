@@ -218,6 +218,11 @@ pub(super) fn read_original(s: &Session, path: &std::path::Path, face: Option<u3
 #[cfg(not(target_arch = "wasm32"))]
 fn read_source(s: &Session, path: &std::path::Path, face: Option<u32>) -> Result<(Font, bool, Vec<String>)> {
     crate::file_access::check_read(path).map_err(EngineError::Io)?;
+    // A file a format module opened is read by it again, and like a native one is taken as written.
+    if let Some(id) = super::format_module::claimed(s, path)? {
+        let (font, warnings) = super::format_module::read(s, &id, path)?;
+        return Ok((font, true, warnings));
+    }
     let mut native = false;
     let (font, mut warnings) = crate::io::open_source(path, face, &mut native)?;
     let font = crate::linked::resolve(&font, Some(path), &mut warnings)?.unwrap_or(font);

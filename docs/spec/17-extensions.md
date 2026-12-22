@@ -199,8 +199,10 @@ reference app are in `docs/plans/M13.md` § 8.
   ABI keeps that shape: reporter output is cached per layer revision and scale; filter export
   strings resolve to modules by name or id (`filter.customParameter.thirdParty`).
 - **Which palette, tool and general plug-ins our kinds cannot express.** Answered (ours): tools
-  and general plug-ins, which run interface code; file-format plug-ins. Their rows are dropped
-  (`docs/plans/M13.md` § 7 question 2). Palette needs are met by parameter forms of filter modules.
+  and general plug-ins, which run interface code. Their rows are dropped (`docs/plans/M13.md`
+  § 7 question 2). Palette needs are met by parameter forms of filter modules, and file-format
+  plug-ins by format modules, which only turn bytes into native font JSON and back
+  (`plugin.kind.fileFormat`).
 - **Macro file format, variables, conditionals.** Answered (D8, `docs/plans/M13.md` § 3): JSON
   `.fcmacro` files with a format marker and version, title, description, declared arguments,
   `requires` and steps; placeholders fill arguments; no conditionals or loops, which belong in an
