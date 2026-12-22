@@ -240,25 +240,24 @@ pub fn line_marks(diagnostics: &[Diag]) -> Vec<LineMark> {
 /// A range that starts before the previous one ended, or ends before it starts, is left out.
 pub fn match_offsets(text: &str, ranges: &[(usize, usize)]) -> Vec<MatchRange> {
     let mut out = Vec::with_capacity(ranges.len());
-    let (mut byte, mut chars, mut units) = (0usize, 0usize, 0usize);
-    let mut to = |target: usize| -> (usize, usize) {
-        if target > byte {
-            if let Some(s) = text.get(byte..target) {
-                chars += s.chars().count();
-                units += s.chars().map(char::len_utf16).sum::<usize>();
+    // How far the text is counted: a byte offset, and the characters and UTF-16 units before it.
+    let mut at = (0usize, 0usize, 0usize);
+    let count_to = |target: usize, at: &mut (usize, usize, usize)| -> (usize, usize) {
+        if target > at.0 {
+            if let Some(s) = text.get(at.0..target) {
+                at.1 += s.chars().count();
+                at.2 += s.chars().map(char::len_utf16).sum::<usize>();
             }
-            byte = target;
+            at.0 = target;
         }
-        (chars, units)
+        (at.1, at.2)
     };
-    let mut last = 0usize;
     for &(start, end) in ranges {
-        if start < last || end < start {
+        if start < at.0 || end < start {
             continue;
         }
-        let (s, s16) = to(start);
-        let (e, e16) = to(end);
-        last = end;
+        let (s, s16) = count_to(start, &mut at);
+        let (e, e16) = count_to(end, &mut at);
         out.push(MatchRange { start: s, end: e, start_utf16: s16, end_utf16: e16 });
     }
     out
