@@ -232,7 +232,7 @@ impl ToolSession {
         self.sync(session);
         Report {
             tool: self.toolbox.active_id(),
-            busy: self.toolbox.busy(),
+            busy: self.toolbox.busy() || self.handles.busy(),
             interaction: session.interaction().map(str::to_string),
             target: self.kept.target().cloned(),
             selection: self.kept.selection.clone(),
