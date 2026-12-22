@@ -198,3 +198,50 @@ fn hostile_svg_fonts_finish_quickly() {
     let doc = format!("<svg><font><glyph glyph-name=\"a\"/><hkern g1=\"{}\" g2=\"a\" k=\"10\"/></font></svg>", "a,".repeat(2_100_000));
     assert!(read_svg_font(doc.as_bytes()).is_err());
 }
+
+/// A comma separates the items of `u1` and `u2`, and is itself a character fonts kern; so is the
+/// space.
+#[test]
+fn hkern_reads_a_comma_and_a_space_as_characters() {
+    let font = |kerns: &str| {
+        let text = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg"><font horiz-adv-x="600"><font-face units-per-em="1000"/><glyph unicode="T"/><glyph unicode="V"/><glyph unicode=","/><glyph unicode=" "/><glyph unicode="&#xa0;"/>{kerns}</font></svg>"#
+        );
+        read_svg_font(text.as_bytes()).unwrap().font
+    };
+    let pairs = |kerns: &str, second: &str| -> Vec<Option<f64>> {
+        let f = font(kerns);
+        ["T", "V", "comma", "space"].iter().map(|first| f.kerning.ltr.get("m01", first, second)).collect()
+    };
+    let k = Some(-50.0);
+    assert_eq!(pairs(r#"<hkern u1="," u2="T" k="50"/>"#, "T"), [None, None, k, None]);
+    assert_eq!(pairs(r#"<hkern u1="T,,,V" u2="," k="50"/>"#, "comma"), [k, k, k, None]);
+    assert_eq!(pairs(r#"<hkern u1="T, V" u2=" " k="50"/>"#, "space"), [k, k, None, None]);
+    assert_eq!(pairs(r#"<hkern u1=" ,T" u2="V" k="50"/>"#, "V"), [k, None, None, k]);
+}
+
+/// A font holds many drawings: 1,000 glyphs of 300 nodes are an ordinary icon font.
+#[test]
+fn a_font_may_hold_more_nodes_than_one_drawing() {
+    let path = format!("M0 0{}z", "l9 1l-8 1".repeat(149));
+    let font = |glyphs: &str| format!(r#"<svg xmlns="http://www.w3.org/2000/svg"><font horiz-adv-x="600">{glyphs}</font></svg>"#);
+    let icons: String = (0..1_000).map(|i| format!(r#"<glyph glyph-name="i{i}" d="{path}"/>"#)).collect();
+    let read = read_svg_font(font(&icons).as_bytes()).unwrap();
+    assert_eq!((read.font.glyphs.len(), points(&read.font, "i999").len()), (1_000, 299));
+    // One glyph is still held to what a drawing may hold.
+    let huge = format!(r#"<glyph glyph-name="huge" d="M0 0{}z"/>"#, "l1 1l-1-1".repeat(100_001));
+    assert!(read_svg_font(font(&huge).as_bytes()).is_err());
+}
+
+/// Old fonts give glyphs control codes, which XML cannot hold even as references.
+#[test]
+fn a_glyph_with_a_control_code_is_written_by_name() {
+    let mut font = read_svg_font(SVG_FONT.as_bytes()).unwrap().font;
+    font.glyph_mut("A").unwrap().unicodes = vec![0];
+    font.glyph_mut("O").unwrap().unicodes = vec![0xFFFF];
+    let master = font.masters.first().unwrap().id.clone();
+    let text = write_svg_font(&font, &master).unwrap();
+    let back = read_svg_font(text.as_bytes()).unwrap().font;
+    assert!(back.glyph("A").unwrap().unicodes.is_empty() && back.glyph("O").unwrap().unicodes.is_empty());
+    assert_eq!(back.glyph("space").unwrap().unicodes, [0x20]);
+}
