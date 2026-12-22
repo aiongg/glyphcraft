@@ -38,6 +38,8 @@ const MAX_PASTED_TEXT: usize = 4 << 20;
 /// The master id of the minimal document a pasted `.glyphs` layer is read through, and of the
 /// layer a GLIF is read into.
 const PASTED_MASTER: &str = "m01";
+/// Most masters the layers of a pasted `.glyphs` text may name.
+const MAX_PASTED_MASTERS: usize = 1_024;
 /// Keys that make a `.glyphs` dictionary without a `glyphname` a layer.
 const LAYER_KEYS: &[&str] = &["shapes", "paths", "components", "anchors", "width", "layerId"];
 
@@ -478,6 +480,9 @@ fn pasted_glyphs_text(text: &str, units_per_em: u16) -> std::result::Result<Inco
                 if let Some(id) = id
                     && !masters.iter().any(|m| m == id)
                 {
+                    if masters.len() >= MAX_PASTED_MASTERS {
+                        return Err(format!("its layers name more than {MAX_PASTED_MASTERS} masters"));
+                    }
                     masters.push(id.to_string());
                 }
                 shapes_key |= layer.get("shapes").is_some();
