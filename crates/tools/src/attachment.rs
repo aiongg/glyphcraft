@@ -73,6 +73,21 @@ pub fn selectable_kind(kind: AttachmentKind) -> bool {
     }
 }
 
+/// Whether every path the attachment `hint` sits on can be selected in `scene` (path focus).
+pub fn host_editable(scene: &Scene, hint: &Hint) -> bool {
+    if let Ok(Some(corner)) = corner_hint(hint) {
+        return match corner.target {
+            CornerTarget::Node { shape, .. } => scene.shape_editable(shape),
+            CornerTarget::Intersection { shape, other_shape, .. } => scene.shape_editable(shape) && scene.shape_editable(other_shape),
+        };
+    }
+    match attachment(hint) {
+        Ok(Some(Attachment::Cap(c))) => scene.shape_editable(c.shape),
+        Ok(Some(Attachment::Segment(s) | Attachment::Brush(s))) => scene.shape_editable(s.shape),
+        _ => true,
+    }
+}
+
 /// Whether hint `index` of `layer` is an attachment the Edit View selects.
 pub fn is_selectable(layer: &Layer, index: usize) -> bool {
     layer.info.hints.get(index).and_then(kind).is_some_and(selectable_kind)

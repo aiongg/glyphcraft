@@ -14,7 +14,9 @@ use glyphcraft_model::plist::{Str, Value as Plist};
 use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_LAYER_HINTS, MAX_NAME_LEN, Shape};
 use serde_json::{Value, json};
 
+use super::attachment_match::{Attached, edit_matched};
 use super::corner::{file_index, set_entry};
+use super::node::{Plan, with_matched};
 use super::*;
 use crate::params::{Params, TargetKind, Targets};
 
@@ -25,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Segment Component",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), segments: [[shape, node]] (each segment by the on-curve node that ends it), segmentGlyph: name} attaches the segment glyph `segmentGlyph` (its name starts with _segment.) to each listed segment: its open path takes the segment's place, scaled along a straight segment and bent along a curved one without adding nodes. A segment that already holds a segment component gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it → {glyph, layer, segmentComponents: [hint indices], replaced: number, warning?: why the layer's attachments cannot be fitted, selection: {glyph, layer, segmentComponents}}",
+            "{glyph: name, layer?: id (default: the first master's layer), segments: [[shape, node]] (each segment by the on-curve node that ends it), segmentGlyph: name, matchLayers?: bool} attaches the segment glyph `segmentGlyph` (its name starts with _segment.) to each listed segment: its open path takes the segment's place, scaled along a straight segment and bent along a curved one without adding nodes. A segment that already holds a segment component gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the segment components also go onto the same segments of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skipped` and left alone; one undo step → {glyph, layer, segmentComponents: [hint indices], replaced: number, warning?: why the layer's attachments cannot be fitted, selection: {glyph, layer, segmentComponents}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             segment_add
         )
@@ -44,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace Segment Component",
             [],
             None,
-            "{glyph: name, layer?: id, segmentComponents: [hint indices], segmentGlyph: name} gives the listed segment components the segment glyph `segmentGlyph`, keeping their segments → {glyph, layer, segmentComponents, warning?, selection: {glyph, layer, segmentComponents}}",
+            "{glyph: name, layer?: id, segmentComponents: [hint indices], segmentGlyph: name, matchLayers?: bool} gives the listed segment components the segment glyph `segmentGlyph`, keeping their segments; matchLayers: the same change also goes to the segment component on the same segment of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such segment component is left alone and listed in `skipped` → {glyph, layer, segmentComponents, warning?, selection: {glyph, layer, segmentComponents}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             segment_set_glyph
         ),
@@ -53,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Brush",
             [],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), segments?: [[shape, node]], points?: [[shape, node]], brush: name} attaches the brush glyph `brush` (its name starts with _brush.) to each listed segment, and to the segment ending at each listed node; give at least one. The brush glyph's first closed path is drawn along the segment (further shapes are ignored): the part between its start and end anchors stretches and bends, the rest keeps its shape. A node that ends no segment (the first node of an open path, an off-curve node) is skipped and listed. A segment that already holds a brush gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it → {glyph, layer, brushes: [hint indices], replaced: number, skipped: [[shape, node]], warning?, selection: {glyph, layer, brushes}}",
+            "{glyph: name, layer?: id (default: the first master's layer), segments?: [[shape, node]], points?: [[shape, node]], brush: name, matchLayers?: bool} attaches the brush glyph `brush` (its name starts with _brush.) to each listed segment, and to the segment ending at each listed node; give at least one. The brush glyph's first closed path is drawn along the segment (further shapes are ignored): the part between its start and end anchors stretches and bends, the rest keeps its shape. A node that ends no segment (the first node of an open path, an off-curve node) is skipped and listed. A segment that already holds a brush gets the new one in its place. Foreground only; at most 4,096 hints per layer. A locked glyph refuses it. matchLayers: the brushes also go onto the same segments of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types; the master and intermediate layers that differ are listed in `skippedLayers` and left alone; one undo step → {glyph, layer, brushes: [hint indices], replaced: number, skipped: [[shape, node]], warning?, selection: {glyph, layer, brushes}, matched?: [{glyph, layer}], skippedLayers?: [{glyph, layer, reason}]}",
             has_doc,
             brush_add
         )
@@ -72,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Replace Brush",
             [],
             None,
-            "{glyph: name, layer?: id, brushes: [hint indices], brush: name} gives the listed brushes the brush glyph `brush`, keeping their segments → {glyph, layer, brushes, warning?, selection: {glyph, layer, brushes}}",
+            "{glyph: name, layer?: id, brushes: [hint indices], brush: name, matchLayers?: bool} gives the listed brushes the brush glyph `brush`, keeping their segments; matchLayers: the same change also goes to the brush on the same segment of every other master, intermediate and alternate layer whose foreground has this layer's shapes and node types, in the same undo step; a master or intermediate layer that differs or has no such brush is left alone and listed in `skipped` → {glyph, layer, brushes, warning?, selection: {glyph, layer, brushes}, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             brush_set_glyph
         ),
@@ -103,6 +105,10 @@ impl Kind {
 
     fn noun(self) -> &'static str {
         if self.brush { "brush" } else { "segment component" }
+    }
+
+    fn attached(self) -> Attached {
+        if self.brush { Attached::Brush } else { Attached::Segment }
     }
 
     fn glyph_noun(self) -> &'static str {
@@ -261,49 +267,13 @@ fn add(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
     check_glyph(p, s.font()?, kind, &name, &t.glyph)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
+    let plan = Plan::of(s.font()?, p, &t)?;
     let (indices, replaced, skipped) = s.edit(label, |font| {
-        t.edit_layer(font, |l| {
-            let mut ends: Vec<(usize, usize)> = t.segments.clone();
-            let mut skipped: Vec<(usize, usize)> = Vec::new();
-            for &(shape, node) in &t.points {
-                let Some(Shape::Path(path)) = l.shapes.get(shape) else { return Err(p.bad(format!("`points`: shape {shape} is not a path"))) };
-                if !path.ends_segment(node) {
-                    skipped.push((shape, node));
-                } else if !ends.contains(&(shape, node)) {
-                    ends.push((shape, node));
-                }
-            }
-            if ends.is_empty() {
-                return Err(p.bad("no listed node ends a segment: the first node of an open path and off-curve nodes end none"));
-            }
-            let mut stored = Vec::with_capacity(ends.len());
-            for (shape, node) in ends {
-                let Some(Shape::Path(path)) = l.shapes.get(shape) else { return Err(p.bad(format!("shape {shape} is not a path"))) };
-                let file = file_index(path.closed, path.nodes.len(), node);
-                if !stored.contains(&(shape, file)) {
-                    stored.push((shape, file));
-                }
-            }
-            let existing = kind.targets(&l.info.hints);
-            let (mut indices, mut replaced) = (Vec::with_capacity(stored.len()), 0usize);
-            for (shape, file) in stored {
-                let hint = kind.hint(SegmentHint::new(name.clone(), shape, file));
-                if let Some(i) = existing.iter().position(|c| *c == Some((shape, file)))
-                    && let Some(slot) = l.info.hints.get_mut(i)
-                {
-                    *slot = hint;
-                    indices.push(i);
-                    replaced += 1;
-                    continue;
-                }
-                if l.info.hints.len() >= MAX_LAYER_HINTS {
-                    return Err(p.bad(format!("the layer already holds {MAX_LAYER_HINTS} hints, the most allowed")));
-                }
-                l.info.hints.push(hint);
-                indices.push(l.info.hints.len() - 1);
-            }
-            Ok((indices, replaced, skipped))
-        })
+        let out = t.edit_layer(font, |l| attach_to(p, l, kind, &name, &t))?;
+        if let Some(plan) = &plan {
+            plan.apply_targets(font, p, &t, |font, at| at.edit_layer(font, |l| attach_to(p, l, kind, &name, &t).map(|_| ())))?;
+        }
+        Ok(out)
     })?;
     let mut out = result(s, p, kind, &t, &layer, &indices)?;
     if let Some(o) = out.as_object_mut() {
@@ -312,7 +282,63 @@ fn add(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
             o.insert("skipped".into(), Value::Array(skipped.iter().map(|(s, n)| json!([s, n])).collect()));
         }
     }
+    // `skipped` of a brush names nodes, so the layers left alone get a key of their own.
+    let nodes = out.as_object_mut().and_then(|o| o.remove("skipped"));
+    let mut out = with_matched(out, plan);
+    if let (Some(nodes), Some(o)) = (nodes, out.as_object_mut())
+        && let Some(layers) = o.insert("skipped".into(), nodes)
+    {
+        o.insert("skippedLayers".into(), layers);
+    }
     Ok(out)
+}
+
+/// What [`attach_to`] did: the hint indices, how many replaced a hint, and the nodes that end no
+/// segment.
+type Added = (Vec<usize>, usize, Vec<(usize, usize)>);
+
+/// Attaches the glyph `name` to the segments `t` names on `l`.
+fn attach_to(p: &Params, l: &mut Layer, kind: Kind, name: &str, t: &Targets) -> Result<Added> {
+    let mut ends: Vec<(usize, usize)> = t.segments.clone();
+    let mut skipped: Vec<(usize, usize)> = Vec::new();
+    for &(shape, node) in &t.points {
+        let Some(Shape::Path(path)) = l.shapes.get(shape) else { return Err(p.bad(format!("`points`: shape {shape} is not a path"))) };
+        if !path.ends_segment(node) {
+            skipped.push((shape, node));
+        } else if !ends.contains(&(shape, node)) {
+            ends.push((shape, node));
+        }
+    }
+    if ends.is_empty() {
+        return Err(p.bad("no listed node ends a segment: the first node of an open path and off-curve nodes end none"));
+    }
+    let mut stored = Vec::with_capacity(ends.len());
+    for (shape, node) in ends {
+        let Some(Shape::Path(path)) = l.shapes.get(shape) else { return Err(p.bad(format!("shape {shape} is not a path"))) };
+        let file = file_index(path.closed, path.nodes.len(), node);
+        if !stored.contains(&(shape, file)) {
+            stored.push((shape, file));
+        }
+    }
+    let existing = kind.targets(&l.info.hints);
+    let (mut indices, mut replaced) = (Vec::with_capacity(stored.len()), 0usize);
+    for (shape, file) in stored {
+        let hint = kind.hint(SegmentHint::new(name.to_string(), shape, file));
+        if let Some(i) = existing.iter().position(|c| *c == Some((shape, file)))
+            && let Some(slot) = l.info.hints.get_mut(i)
+        {
+            *slot = hint;
+            indices.push(i);
+            replaced += 1;
+            continue;
+        }
+        if l.info.hints.len() >= MAX_LAYER_HINTS {
+            return Err(p.bad(format!("the layer already holds {MAX_LAYER_HINTS} hints, the most allowed")));
+        }
+        l.info.hints.push(hint);
+        indices.push(l.info.hints.len() - 1);
+    }
+    Ok((indices, replaced, skipped))
 }
 
 fn decompose(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Value> {
@@ -355,16 +381,17 @@ fn set_glyph(s: &mut Session, p: &Params, kind: Kind, label: &str) -> Result<Val
     let list = index_list(p, kind)?;
     let layer = t.layer_id(s.font()?)?;
     t.layer = Some(layer.clone());
-    s.edit(label, |font| {
-        t.edit_layer(font, |l| {
-            check_kind(p, kind, l, &list)?;
-            for &i in &list {
+    let lists = [(kind.attached(), list.clone())];
+    let plan = edit_matched(s, p, &t, label, &lists, |l, lists| {
+        for (_, list) in lists {
+            check_kind(p, kind, l, list)?;
+            for &i in list {
                 if let Some(Plist::Dict(d)) = l.info.hints.get_mut(i).map(|h| &mut h.value) {
                     set_entry(d, "name", Some(Plist::String(Str::new(name.clone()))));
                 }
             }
-            Ok(())
-        })
+        }
+        Ok(())
     })?;
-    result(s, p, kind, &t, &layer, &list)
+    Ok(with_matched(result(s, p, kind, &t, &layer, &list)?, plan))
 }

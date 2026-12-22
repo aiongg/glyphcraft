@@ -14,6 +14,7 @@ mod anchors;
 mod annotation;
 mod attach_cap;
 mod attach_segment;
+mod attachment_match;
 mod attachment_references;
 mod attributes;
 mod attributes_clipboard;
