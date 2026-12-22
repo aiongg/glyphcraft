@@ -992,6 +992,41 @@ guesses = [
 ]
 
 [[command]]
+id = "font.customParameters.editor"
+label = "Describe Custom Parameter Editor"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string, value?: any, scope?: 'font'|'master'|'instance', target?: id|name|index, index?: integer}"
+area = "font-info"
+milestone = "M7"
+summary = "Describes the editor a custom parameter's value takes, over a given value or a stored row: one check box per bit for the embedding (fsType), code page and Unicode range bits, with the values no box shows; ten menus for the PANOSE digits, whose value names follow the family kind; a table with columns, rows and a blank row for gasp Table, meta Table and Name Table Entry; the choices of a parameter with a fixed set of values; or the plain value."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the window's value dialogs (H11.cp.1; `dialogs/os2_bits.rs`, `panose.rs`, `record_table.rs`). The value tables are in `crates/model/src/param_tables.rs`: code page and Unicode range names as the OpenType OS/2 table names its bits, PANOSE value names as the PANOSE classification names them. font.customParameters.encode turns an editor's state back into the value."
+guesses = [
+  "A stored code page bit below 64 that a code page stands for reads as that page, and the value is written back as page numbers.",
+  "PANOSE value names are given for family kind 2 (Latin Text) only; the digits of other family kinds are plain numbers.",
+]
+
+[[command]]
+id = "font.customParameters.encode"
+label = "Encode Custom Parameter Value"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{name: string, entries?: [{value, checked}], checked?: [value], kept?: [value], toggle?: {value, checked}, digits?: [integer], rows?: [row], value?: any}"
+area = "font-info"
+milestone = "M7"
+summary = "Returns the value an editor's state of a custom parameter stores, or why it cannot be stored: the checked bits plus the kept ones (checking one embedding level clears the other two), the ten PANOSE digits, or a record table's rows (gasp sizes whole numbers from 0 to 65535, each once; a Name Table Entry's words filled from the left, one word each). The value then passes the check font.customParameters.set makes."
+ref = "Font Info"
+status = "inferred"
+notes = "Headless form of the OK button of the window's value dialogs (H11.cp.1). A refusal comes back as `{error}`, not as a failed command, so an editor can show it while the user types."
+guesses = [
+  "The fsType usage levels 1, 2 and 3 exclude each other: checking one clears the others, and a state with two of them checked is refused.",
+]
+
+[[command]]
 id = "font.customParameters.add"
 label = "Add Custom Parameter"
 menu = []

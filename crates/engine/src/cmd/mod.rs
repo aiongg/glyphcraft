@@ -48,6 +48,7 @@ mod compile_select;
 mod component;
 mod contour_order;
 mod crash_reports;
+mod custom_param_editor;
 mod custom_params;
 mod decompose;
 mod designspace_layout;
@@ -523,6 +524,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,
+    custom_param_editor::specs,
     font_fields::specs,
     font_info_rows::specs,
     info_edit_row::specs,
