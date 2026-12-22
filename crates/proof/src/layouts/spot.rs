@@ -334,7 +334,8 @@ fn synopsis_cell(w: f64, h: f64, n: usize) -> Result<f64, ProofError> {
 pub(crate) fn cmap(face: &Face<'_>, doc: &mut Document, options: &ProofOptions, d: &Display, gids: &[u32], size: f64) -> Result<(), ProofError> {
     let selected: HashSet<u32> = gids.iter().copied().collect();
     let shown = |m: &[(u32, u32)]| m.iter().copied().filter(|(_, gid)| selected.contains(gid)).collect::<Vec<_>>();
-    let sections: Vec<(Option<String>, Vec<(u32, u32)>)> = if options.cmap_subtables {
+    type Section = (Option<String>, Vec<(u32, u32)>);
+    let sections: Vec<Section> = if options.cmap_subtables {
         face.cmap_subtables()
             .iter()
             .map(|t| (Some(format!("platform {}, encoding {}, format {}", t.platform, t.encoding, t.format)), shown(&t.mappings)))

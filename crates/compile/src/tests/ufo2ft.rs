@@ -139,11 +139,14 @@ fn private(blues: &[f64], other: &[f64], family: &[f64], family_other: &[f64]) -
     dicts(&compile_otf(&f).bytes).private
 }
 
+/// The two edges of each alignment zone.
+type Zones = Vec<(Fixed, Fixed)>;
+
 #[test]
 fn blue_values_are_written_with_their_companions_only_when_there_is_a_zone() {
     let zones = |list: &[(i32, i32)]| list.iter().map(|&(a, b)| (Fixed::from_i32(a), Fixed::from_i32(b))).collect::<Vec<_>>();
-    let found = |p: &[Entry]| -> [Option<Vec<(Fixed, Fixed)>>; 4] {
-        let pick = |f: fn(&Entry) -> Option<Vec<(Fixed, Fixed)>>| p.iter().find_map(f);
+    let found = |p: &[Entry]| -> [Option<Zones>; 4] {
+        let pick = |f: fn(&Entry) -> Option<Zones>| p.iter().find_map(f);
         [
             pick(|e| if let Entry::BlueValues(b) = e { Some(b.values().to_vec()) } else { None }),
             pick(|e| if let Entry::OtherBlues(b) = e { Some(b.values().to_vec()) } else { None }),

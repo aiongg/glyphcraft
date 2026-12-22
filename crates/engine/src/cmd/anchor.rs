@@ -534,7 +534,7 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     let pinned = font.glyph(&c.glyph).and_then(|g| c.pinned_layer(g));
     let master = pinned.map_or(r.layer.master.as_str(), |l| l.master.as_str());
     let base = pinned.or_else(|| font.glyph(&c.glyph).and_then(|g| g.layer(master)));
-    let origin = c.affine() * component_origin(font, base, master);
+    let origin = c.affine() * component_origin(font, &c.glyph, base, master);
     let to = node.point();
     let d: Vec2 = to - origin;
     if !(d.x.is_finite() && d.y.is_finite()) {
@@ -548,19 +548,19 @@ fn align_component(font: &mut Font, p: &Params, t: &Targets, shape: usize) -> Re
     Ok(json!({"glyph": t.glyph, "moved": 1, "component": shape, "origin": [to.x, to.y]}))
 }
 
-/// A component's origin point in its base glyph's coordinates: the `origin` anchor of `base`, the layer it draws,
+/// A component's origin point in the coordinates of its base glyph `glyph`: the `origin` anchor of `base`, the layer it draws,
 /// when it has one. Otherwise the point where the baseline meets the left sidebearing line,
 /// x = 0. On a slanted master the left sidebearing line leans at the italic angle from the
 /// baseline at x = 0, and the origin point is on the baseline below where that line reaches half
 /// the x-height, as Align Selection slants anchors.
-fn component_origin(font: &Font, base: Option<&Layer>, master: &str) -> Point {
+fn component_origin(font: &Font, glyph: &str, base: Option<&Layer>, master: &str) -> Point {
     let anchor = base.and_then(|l| l.anchors.iter().find(|a| a.name == ORIGIN_ANCHOR)).filter(|a| in_range(a.x) && in_range(a.y));
     if let Some(a) = anchor {
         return Point::new(a.x, a.y);
     }
     let Ok(m) = font.master(master) else { return Point::ZERO };
     let metrics = master_metrics(font, m);
-    let angle = shown_metrics::glyph_italic_angle(font, m, font.glyph(base).map(|g| &**g), None).unwrap_or(0.0);
+    let angle = shown_metrics::glyph_italic_angle(font, m, font.glyph(glyph).map(|g| &**g), None).unwrap_or(0.0);
     if !(angle.is_finite() && angle.abs() < MAX_ITALIC_ANGLE && metrics.x_height.is_finite()) {
         return Point::ZERO;
     }

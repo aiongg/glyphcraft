@@ -638,8 +638,7 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
     }
 }
 
-/// The file each generated document is written to in `dir` ([`generated_format`]), all of them or, when one cannot
-/// be written, none. A file an open document was opened from,
+/// The file each generated document is written to in `dir` ([`generated_format`]). A file an open document was opened from,
 /// or that the active document reads, is never replaced.
 #[cfg(not(target_arch = "wasm32"))]
 fn target_paths(
@@ -650,11 +649,6 @@ fn target_paths(
     made: &[(String, Font, Vec<String>)],
 ) -> Result<Vec<Option<std::path::PathBuf>>> {
     use super::file_io::resolved;
-    super::file_io::undone(glyphcraft_format::rollback::atomic(|| save_each(p, source, dir, made)))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn save_each(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }
@@ -685,17 +679,20 @@ fn save_each(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, 
     Ok(out)
 }
 
-/// Writes every generated document into `dir` at its place in `paths` ([`target_paths`]).
+/// Writes every generated document into `dir` at its place in `paths` ([`target_paths`]), or none of them when one
+/// cannot be written.
 #[cfg(not(target_arch = "wasm32"))]
 fn save_all(source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)], paths: &[Option<std::path::PathBuf>]) -> Result<()> {
     let format = generated_format(source);
-    glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
-    for ((_, f, _), path) in made.iter().zip(paths) {
-        if let Some(path) = path {
-            crate::io::save(f, path, format)?;
+    super::file_io::undone(glyphcraft_format::rollback::atomic(|| {
+        glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+        for ((_, f, _), path) in made.iter().zip(paths) {
+            if let Some(path) = path {
+                crate::io::save(f, path, format)?;
+            }
         }
-    }
-    Ok(())
+        Ok(())
+    }))
 }
 
 #[cfg(target_arch = "wasm32")]
