@@ -70,12 +70,37 @@ fn a_closed_path_may_start_with_the_off_curves_of_its_last_segment() {
 }
 
 #[test]
+fn off_curve_nodes_before_a_line_node_are_left_out_of_the_outline() {
+    use NodeKind::{Curve, Line, OffCurve};
+    let n = Node::new;
+    let clean = path(true, vec![n(0.0, 0.0, Line), n(100.0, 0.0, Line), n(100.0, 100.0, Line)]);
+    // One handle inside the list, two at its end, before the start node.
+    let stray = path(
+        true,
+        vec![n(0.0, 0.0, Line), n(50.0, -20.0, OffCurve), n(100.0, 0.0, Line), n(100.0, 100.0, Line), n(70.0, 90.0, OffCurve), n(9.0, 9.0, OffCurve)],
+    );
+    assert_eq!(stray.stray_handles(), [1, 4, 5]);
+    assert_eq!(stray.to_bez(), clean.to_bez());
+    assert_eq!(stray.to_contour(), clean.to_contour());
+    // The same handles before a curve node are its own.
+    let curve = path(true, vec![n(0.0, 0.0, Curve), n(100.0, 0.0, Line), n(70.0, 90.0, OffCurve), n(9.0, 9.0, OffCurve)]);
+    assert_eq!(curve.stray_handles(), [0usize; 0]);
+    // A closed path's only on-curve node follows all the others.
+    let lone = path(true, vec![n(0.0, 0.0, Line), n(10.0, 0.0, OffCurve)]);
+    assert_eq!(lone.stray_handles(), [1]);
+    // An open path's leading off-curve nodes are not handles of any segment.
+    assert_eq!(path(false, vec![n(1.0, 1.0, OffCurve), n(0.0, 0.0, Line)]).stray_handles(), [0usize; 0]);
+    let open = path(false, vec![n(0.0, 0.0, Line), n(5.0, 5.0, OffCurve), n(9.0, 0.0, Line)]);
+    assert_eq!(open.stray_handles(), [1]);
+    assert_eq!(open.to_bez().map(|b| b.elements().len()), Ok(2));
+}
+
+#[test]
 fn broken_node_lists_are_errors_not_panics() {
     let n = Node::new;
     for nodes in [
         vec![n(0.0, 0.0, NodeKind::OffCurve)],
         vec![n(0.0, 0.0, NodeKind::Line), n(1.0, 1.0, NodeKind::OffCurve), n(2.0, 2.0, NodeKind::Curve)],
-        vec![n(0.0, 0.0, NodeKind::Line), n(1.0, 1.0, NodeKind::OffCurve), n(2.0, 2.0, NodeKind::Line)],
         vec![n(f64::NAN, 0.0, NodeKind::Line)],
         vec![n(0.0, f64::INFINITY, NodeKind::Line)],
         vec![n(MAX_COORDINATE + 1.0, 0.0, NodeKind::Line)],

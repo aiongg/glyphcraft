@@ -398,8 +398,9 @@ fn set_layer_pole(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let i = find_layer(&p, font, g, &key)?;
             let layer = g.layers.get(i).ok_or_else(|| p.bad(format!("glyph `{glyph}` has no layer `{key}`")))?;
-            if pole.is_some() && layer.info.attrs.smart_poles.is_empty() {
-                let poles = g.layers.iter().filter(|l| l.master == layer.master && !l.info.attrs.smart_poles.is_empty()).count();
+            // A master layer counts as soon as its master has a mapped layer.
+            if pole.is_some() && layer.info.attrs.smart_poles.is_empty() && !layer.is_master_layer() {
+                let poles = glyphcraft_model::smart::pole_layers(g, &layer.master).count();
                 if poles >= MAX_SMART_POLE_LAYERS {
                     return Err(p.bad(format!("master `{}` already has {MAX_SMART_POLE_LAYERS} smart layers in glyph `{glyph}`", layer.master)));
                 }
