@@ -216,7 +216,11 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
     let name = target::instance_name(inst).to_string();
-    let designspace = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
+    // The new master takes every axis's value; what it replaces is looked for in its own
+    // sub-space of the discrete axes.
+    let whole = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
+    let full = whole.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
+    let designspace = Designspace::for_discrete(font, &inst.location).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
         return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.name)));
@@ -239,7 +243,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     let mut master = interpolated.clone();
     master.id = id.clone();
     master.name = name.clone();
-    master.location = location.0.clone();
+    master.location = full.0.clone();
     master.icon = None;
     crate::linked::unmark(&mut master.user_data);
     let origin_id = interpolated.id.clone();

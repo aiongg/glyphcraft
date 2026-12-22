@@ -42,7 +42,14 @@ pub(crate) struct KeyInterp {
 
 impl LayerAt for KeyInterp {
     fn layer_at(&self, font: &Font, glyph: &Glyph, location: &[f64]) -> std::result::Result<Layer, String> {
-        let ds = self.designspace.get_or_init(|| Designspace::new(font).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?;
+        // A discrete axis gives each location its own sub-space.
+        let own = glyphcraft_interp::regions::has_discrete_axes(font)
+            .then(|| Designspace::for_discrete(font, location).map_err(|e| e.to_string()))
+            .transpose()?;
+        let ds = match &own {
+            Some(ds) => ds,
+            None => self.designspace.get_or_init(|| Designspace::new(font).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?,
+        };
         let at: Option<Vec<f64>> = ds.axes().iter().map(|a| location.get(a.font_axis).copied()).collect();
         let at = Location(at.ok_or("the location has no value on an axis that interpolates")?);
         let sources = GlyphSources::of(font, ds, &glyph.name).map_err(|e| e.to_string())?;

@@ -128,12 +128,7 @@ pub fn problems(font: &Font) -> Vec<Problem> {
             axes_without_range(&ds, &mut out);
             out.extend(ds.warnings().iter().map(|w| Problem::new(MAPPING_IGNORED, sentence(w))));
             virtual_masters(font, &ds, &mut out);
-            if ds.masters().len() > 1
-                && let Err(e) = ds.check_variable_origin()
-            {
-                let origin = ds.origin().map(|m| m.index).into_iter().collect();
-                out.push(Problem::new(ORIGIN_NOT_MINIMAL, format!("A variable font cannot be built: {}.", reason(&e))).masters(origin));
-            }
+            origins(font, &mut out);
             settings(font, &mut out);
             built = Some(ds);
         }
@@ -146,6 +141,26 @@ pub fn problems(font: &Font) -> Vec<Problem> {
     }
     out.truncate(MAX_PROBLEMS);
     out
+}
+
+/// Whether each sub-space of the discrete axes can be built as a variable font.
+fn origins(font: &Font, out: &mut Vec<Problem>) {
+    for at in crate::regions::sub_space_locations(font).unwrap_or_default() {
+        if out.len() >= MAX_PROBLEMS {
+            return;
+        }
+        match Designspace::for_discrete(font, &at) {
+            Err(e) => out.push(Problem::new(UNUSABLE, format!("A variable font cannot be built: {}.", reason(&e)))),
+            Ok(ds) => {
+                if ds.masters().len() > 1
+                    && let Err(e) = ds.check_variable_origin()
+                {
+                    let origin = ds.origin().map(|m| m.index).into_iter().collect();
+                    out.push(Problem::new(ORIGIN_NOT_MINIMAL, format!("A variable font cannot be built: {}.", reason(&e))).masters(origin));
+                }
+            }
+        }
+    }
 }
 
 /// An error as the part of a sentence after a colon.

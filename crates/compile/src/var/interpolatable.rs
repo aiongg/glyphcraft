@@ -70,29 +70,6 @@ fn layer_name(location: &Location) -> String {
     format!("{{{}}}", values.join(", "))
 }
 
-/// A design location in each sub-space of `font`'s discrete axes, whose masters interpolate
-/// only with each other; one empty location for a font without any.
-fn sub_spaces(font: &Font) -> Result<Vec<Vec<f64>>, CompileError> {
-    let combinations = glyphcraft_interp::regions::discrete_combinations(font)?;
-    Ok(combinations
-        .into_iter()
-        .map(|values| {
-            let mut location = Vec::new();
-            for (i, value) in values {
-                let map = glyphcraft_model::axes::mapping(font, i);
-                while location.len() <= i {
-                    let at = glyphcraft_model::axes::mapping(font, location.len());
-                    location.push(at.to_design(at.default));
-                }
-                if let Some(slot) = location.get_mut(i) {
-                    *slot = map.to_design(value);
-                }
-            }
-            location
-        })
-        .collect())
-}
-
 /// The designspace of `font` in the sub-space of `at`, refused when no masters can interpolate
 /// in it.
 fn designspace(font: &Font, at: &[f64]) -> Result<Designspace, CompileError> {
@@ -107,7 +84,7 @@ fn designspace(font: &Font, at: &[f64]) -> Result<Designspace, CompileError> {
 /// The fonts [`compile_masters`] makes of `font`, in its order, without compiling them.
 pub fn master_sources(font: &Font) -> Result<Vec<MasterSource>, CompileError> {
     let mut out = Vec::new();
-    for at in sub_spaces(font)? {
+    for at in glyphcraft_interp::regions::sub_space_locations(font)? {
         out.extend(master_sources_at(font, &at)?);
     }
     Ok(out)
@@ -155,7 +132,7 @@ fn masters(designspace: &Designspace) -> Vec<MasterSource> {
 pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     font.check()?;
     let mut out = Vec::new();
-    for at in sub_spaces(font)? {
+    for at in glyphcraft_interp::regions::sub_space_locations(font)? {
         out.extend(compile_masters_at(font, &at, flavour, options)?);
     }
     Ok(out)

@@ -68,6 +68,7 @@ use crate::compat::{self, MasterPairs};
 use crate::designspace::{Designspace, Location, NormLocation, Placement};
 use crate::hoi;
 use crate::kern_groups::KernGroups;
+use crate::regions;
 use crate::sources::{GlyphSources, Source};
 use crate::stroke;
 use crate::{MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GLYPHS, MAX_KERN_PAIRS, MAX_LAYER_NUMBERS};
@@ -182,7 +183,10 @@ fn clean(mut scalars: Vec<f64>) -> Vec<f64> {
 /// The layer of `sources`' glyph at `location`, interpolated; its id and master are the origin
 /// master's.
 pub fn interpolate_layer(font: &Font, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Result<Layer, InterpError> {
-    interpolate_layer_in(font, &Designspace::new(font)?, sources, location, options)
+    match regions::in_sub_space(font, sources, location)? {
+        Some((ds, sources, location)) => interpolate_layer_in(font, &ds, &sources, &location, options),
+        None => interpolate_layer_in(font, &Designspace::new(font)?, sources, location, options),
+    }
 }
 
 /// [`interpolate_layer`] in `designspace` (`sources` and `location` are in its axes): a variable
@@ -216,9 +220,13 @@ pub fn interpolate_layer_in(
 /// weights sum to 1; a source alternate layers replace there, and an empty layer the
 /// interpolation skips, have no entry.
 pub fn source_weights(font: &Font, sources: &GlyphSources, location: &Location, options: &InterpOptions) -> Result<Vec<(String, f64)>, InterpError> {
-    let designspace = Designspace::new(font)?;
+    let (designspace, sources, location) = match regions::in_sub_space(font, sources, location)? {
+        Some(cut) => cut,
+        None => (Designspace::new(font)?, sources.clone(), location.clone()),
+    };
+    let sources = &sources;
     let glyph = font.glyph(&sources.glyph).ok_or_else(|| InterpError::UnknownGlyph(sources.glyph.clone()))?;
-    let at = At { x: location.clone(), y: None };
+    let at = At { x: location, y: None };
     let (layers, _, weights) = glyph_inputs(&designspace, glyph, sources, &at, None, options, &mut ModelCache::new())?;
     Ok(layers.iter().map(|l| l.id.clone()).zip(weights.x).collect())
 }
@@ -234,7 +242,7 @@ pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> R
 pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
-    let designspace = Designspace::new(font)?;
+    let designspace = Designspace::for_discrete(font, &inst.location)?;
     let origin_info = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
     let origin = font.master(&origin_info.id).map_err(|_| InterpError::UnknownMaster(origin_info.id.clone()))?;
     if font.glyphs.len() > MAX_GLYPHS {
@@ -449,7 +457,7 @@ fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>]
 /// parameters interpolated as an instance there would have them ([`instance_font_with_notes`]).
 /// The second value lists what was kept from the origin because the masters differ (zone counts).
 pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Result<(Master, Vec<String>), InterpError> {
-    let designspace = Designspace::new(font)?;
+    let designspace = Designspace::for_discrete(font, location)?;
     let origin_info = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
     let origin = font.master(&origin_info.id).map_err(|_| InterpError::UnknownMaster(origin_info.id.clone()))?;
     let x_at = designspace.location_from_design(location)?;
@@ -512,7 +520,8 @@ pub fn instances_beyond_masters(font: &Font, instances: &[usize]) -> Vec<Vec<usi
         .iter()
         .map(|&i| {
             let Some(inst) = font.instances.get(i).filter(|inst| inst.kind.as_deref() != Some("variable")) else { return Vec::new() };
-            let modelled = designspace.as_ref().and_then(|ds| {
+            let own = regions::has_discrete_axes(font).then(|| Designspace::for_discrete(font, &inst.location).ok()).flatten();
+            let modelled = own.as_ref().or(designspace.as_ref()).and_then(|ds| {
                 let location = ds.instance_location(font, i).ok()?;
                 Some(axes_beyond_masters(ds, &location).into_iter().filter_map(|k| ds.axes().get(k).map(|a| a.font_axis)).collect())
             });
