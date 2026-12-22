@@ -1,4 +1,5 @@
-//! Zoom, scrolling, the View menu's display toggles and the edited side of the layer.
+//! Zoom, scrolling and the edited side of the layer. The View menu's display toggles are the engine's
+//! (`super::switches`).
 //!
 //! The zoom value agents see is the size in screen points of 1000 font units (`zoom.valueMeaning`): 1000 is actual
 //! size. Positions are in the edited glyph's font units. The canvas's own wheel, pinch and middle-button pan move the
@@ -11,7 +12,6 @@ use serde_json::Value;
 
 use super::commands::{Module, UiCommand};
 use crate::app::GlyphCraftApp;
-use crate::canvas::Display;
 
 pub const MODULE: Module = Module { commands: COMMANDS, run };
 
@@ -31,8 +31,6 @@ const fn command(
 ) -> UiCommand {
     UiCommand { id, label, menu, shortcut, params }
 }
-
-const TOGGLE: &str = "{on?: bool} (omitted: toggle)";
 
 const COMMANDS: &[UiCommand] = &[
     command("view.zoomIn", "Zoom In", &["View"], Some("Cmd+Plus"), "{} zoom in by one step (×√2)"),
@@ -66,33 +64,6 @@ const COMMANDS: &[UiCommand] = &[
         None,
         "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
     ),
-    command("view.showNodes", "Show Nodes", &["View"], None, TOGGLE),
-    command("view.showNodesInForeground", "In Foreground", &["View", "Show Nodes"], Some("Cmd+Shift+N"), TOGGLE),
-    command("view.showNodesInBackground", "In Background", &["View", "Show Nodes"], None, TOGGLE),
-    command("view.showExtraNodes", "Extra Nodes", &["View", "Show Nodes"], None, TOGGLE),
-    command("view.showMetrics", "Show Metrics", &["View"], Some("Cmd+Shift+M"), TOGGLE),
-    command("view.showMetricsNames", "Show Metrics Names", &["View"], None, TOGGLE),
-    command("view.showInfo", "Show Info", &["View"], Some("Cmd+Shift+I"), TOGGLE),
-    command("view.showBackground", "Show Background", &["View"], Some("Cmd+Shift+B"), TOGGLE),
-    command("view.showGuides", "Show Guides", &["View"], Some("Cmd+Shift+L"), TOGGLE),
-    command("view.showBoundingBox", "Show Bounding Box", &["View"], Some("Cmd+Alt+Shift+B"), TOGGLE),
-    command("view.showAnnotations", "Show Annotations", &["View"], None, TOGGLE),
-    command("view.showAnchors", "Show Anchors", &["View"], None, TOGGLE),
-    command("view.fillPreview", "Fill Preview", &["View"], None, TOGGLE),
-    command(
-        "view.showImage",
-        "Show Image",
-        &["View"],
-        None,
-        "{on?: bool} draw the images placed on glyph layers; a layer side with no paths and no components shows its image regardless (omitted: toggle)",
-    ),
-    command(
-        "view.showOutlineAtLocation",
-        "Show Outline at Location",
-        &["View"],
-        None,
-        "{on?: bool} draw the edited glyph as it interpolates at the location the previews show, behind the edited layer (omitted: toggle)",
-    ),
     command(
         "path.editBackground",
         "Edit Background",
@@ -101,27 +72,6 @@ const COMMANDS: &[UiCommand] = &[
         "{on?: bool} edit the background of the layer instead of its foreground (omitted: switch sides)",
     ),
 ];
-
-/// The display toggle a command flips.
-pub(crate) fn flag<'a>(display: &'a mut Display, id: &str) -> Option<&'a mut bool> {
-    Some(match id {
-        "view.showNodes" | "view.showNodesInForeground" => &mut display.nodes,
-        "view.showNodesInBackground" => &mut display.nodes_in_background,
-        "view.showExtraNodes" => &mut display.extra_nodes,
-        "view.showMetrics" => &mut display.metrics,
-        "view.showMetricsNames" => &mut display.metrics_names,
-        "view.showInfo" => &mut display.info,
-        "view.showBackground" => &mut display.background,
-        "view.showGuides" => &mut display.guides,
-        "view.showBoundingBox" => &mut display.bounding_box,
-        "view.showAnnotations" => &mut display.annotations,
-        "view.showAnchors" => &mut display.anchors,
-        "view.fillPreview" => &mut display.fill_preview,
-        "view.showImage" => &mut display.image,
-        "view.showOutlineAtLocation" => &mut display.outline_at_location,
-        _ => return None,
-    })
-}
 
 /// The parameters of one command, with errors that name it.
 struct Args<'a> {
@@ -164,13 +114,6 @@ impl Args<'_> {
 
 fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let args = Args { id: &command.id, params: &command.params };
-    if let Some(current) = flag(&mut app.view.display, &command.id).map(|f| *f) {
-        let on = args.toggle(current)?;
-        if let Some(f) = flag(&mut app.view.display, &command.id) {
-            *f = on;
-        }
-        return Ok(());
-    }
     if command.id == "path.editBackground" {
         let on = args.toggle(app.view.edit_background)?;
         if on != app.view.edit_background {

@@ -80,7 +80,6 @@ pub const MODULES: &[Module] = &[
     crate::dialogs::glyph_picker::SHELL,
     super::font_info_masters::MODULE,
     super::show_all_masters::MODULE,
-    super::compatibility::MODULE,
     crate::canvas::text::features::MODULE,
     crate::dialogs::sample_strings::MODULE,
     crate::dialogs::find_glyphs::MODULE,
@@ -112,6 +111,9 @@ pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
     }
     if command.id == crate::dialogs::form::OPEN {
         return crate::dialogs::form::open_command(app, &command.params).map(drop);
+    }
+    if super::switches::is_engines(&command.id) {
+        return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
     let (module, _) = find(&command.id).ok_or_else(|| format!("no shell command `{}`", command.id))?;
     (module.run)(app, command)

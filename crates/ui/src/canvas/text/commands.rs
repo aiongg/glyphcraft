@@ -47,20 +47,6 @@ const COMMANDS: &[UiCommand] = &[
         "{left: name|\"@group\", right: name|\"@group\"} put a kerning pair into the edit view's text in place of the pair at the current glyph (the current glyph and the one before it; with no glyph before it, at the cursor); the cursor ends between the two. A group stands for its first member on the side facing the pair in the tab's direction. While Font View shows, the tab shown last comes to the front; with none open the pair opens in a new tab",
     ),
     command(
-        "view.showGroupMembers",
-        "Show Group Members",
-        &["View"],
-        None,
-        "{on?: bool} draw, behind the edited pair, the other members of the edited glyph's facing kerning group and of the preceding glyph's (omitted: toggle)",
-    ),
-    command(
-        "view.showMeasurementLine",
-        "Show Measurement Line",
-        &["View"],
-        None,
-        "{on?: bool} show the measurement line in text mode (omitted: toggle): a line at an adjustable height with each glyph's sidebearings measured on it, and thin lines at the edges of every advance. It shows only while the Text tool is active, in horizontal text",
-    ),
-    command(
         "view.setMeasurementLineHeight",
         "Set Measurement Line Height",
         &[],
@@ -75,18 +61,6 @@ fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let id = command.id.as_str();
     if id == "editView.toggleTextMode" {
         return toggle(app, p);
-    }
-    if id == "view.showGroupMembers" {
-        let on = flag(p, "on")?.unwrap_or(!app.view.text.group_members);
-        app.view.text.group_members = on;
-        app.view.text.touch();
-        return Ok(());
-    }
-    if id == "view.showMeasurementLine" {
-        let on = flag(p, "on")?.unwrap_or(!app.view.text.measurement);
-        app.view.text.measurement = on;
-        app.view.text.touch();
-        return Ok(());
     }
     if id == "view.setMeasurementLineHeight" {
         let y = p.get("y").and_then(Value::as_f64).ok_or("`y` (height above the baseline) is required")?;
@@ -209,14 +183,6 @@ fn string<'a>(p: &'a Map<String, Value>, key: &str) -> Result<Option<&'a str>, S
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s)),
         Some(_) => Err(format!("`{key}` must be a string")),
-    }
-}
-
-fn flag(p: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(format!("`{key}` must be true or false")),
     }
 }
 

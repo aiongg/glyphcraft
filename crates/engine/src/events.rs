@@ -5,8 +5,8 @@
 //! and closed are found by comparing the open documents with what [`EventLog::observe`] saw last, so they are
 //! caught whichever path changed them; the session compares before and after each recorded command and when the
 //! ring is read. A change of the active document is found the same way, and so are changes to the user's settings,
-//! the extensions and the glyph data ([`EventLog::observe_session`]), whether a command or the host made them. A
-//! host records its own failures that are not command runs with
+//! the extensions, the glyph data and the view switches ([`EventLog::observe_session`]), whether a command or the host
+//! made them. A host records its own failures that are not command runs with
 //! [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window and are not seen here.
 
 use std::collections::VecDeque;
@@ -16,6 +16,7 @@ use glyphcraft_engine_core::settings::UserSettings;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
+use crate::view_state::ViewSwitches;
 use crate::{DocState, EngineError, Result};
 
 /// Most entries the ring keeps; the oldest goes when a new one arrives.
@@ -61,6 +62,8 @@ pub(crate) struct SessionMarks {
     pub(crate) extensions: (u64, bool),
     /// The glyph data revision ([`crate::Session::glyph_data_revision`]).
     pub(crate) glyph_data: u64,
+    /// Edit View's on/off switches.
+    pub(crate) view: ViewSwitches,
 }
 
 /// The ring and the documents [`EventLog::observe`] saw last.
@@ -174,7 +177,8 @@ impl EventLog {
     }
 
     /// Compares the session-wide state with what it saw last and records a `settings` entry with the ids whose
-    /// stored values changed, then a `session` entry for the extensions and one for the glyph data if they changed.
+    /// stored values changed, then a `session` entry for the extensions, one for the glyph data and one for the view
+    /// switches if they changed.
     pub(crate) fn observe_session(&mut self, now: SessionMarks) {
         let before = std::mem::replace(&mut self.marks, now);
         let keys = self.marks.settings.changed_keys(&before.settings);
@@ -187,6 +191,10 @@ impl EventLog {
         }
         if before.glyph_data != self.marks.glyph_data {
             self.push("session", json!({"area": "glyphData"}));
+        }
+        let switches = self.marks.view.changed_since(before.view);
+        if !switches.is_empty() {
+            self.push("session", json!({"area": "view", "switches": switches}));
         }
     }
 

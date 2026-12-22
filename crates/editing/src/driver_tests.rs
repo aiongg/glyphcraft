@@ -795,3 +795,24 @@ fn select_all_layers_moves_a_point_on_the_masters_that_match_and_names_the_one_l
     let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 130.0, 480.0), ("up", 130.0, 480.0)]));
     assert_eq!((places(&s), &state["status"]), (vec![(130.0, 480.0), (340.0, 500.0), (100.0, 400.0)], &Value::Null), "{state}");
 }
+
+/// The tools follow the session's switches; one given in `options` is the tools' own until it is given as null.
+#[test]
+fn the_tools_follow_the_sessions_switches() {
+    let (mut s, mut tools) = lock_session();
+    let at = first_node(&s);
+    run(&mut s, "view.lockOutline", json!({"on": true}));
+    run(&mut s, "view.suggestStems", json!({"on": true}));
+    run(&mut s, "view.showImage", json!({"on": false}));
+    let reply = drag(&mut tools, &mut s, at, (at.0 - 50.0, at.1 - 50.0));
+    assert_eq!(first_node(&s), at, "Lock Outline holds the node");
+    assert_eq!((&reply["options"]["lockOutline"], &reply["options"]["showImage"]), (&json!(true), &json!(false)));
+    assert_eq!(reply["options"]["suggest"], json!({"handles": false, "lines": false, "distance": false, "stems": true}));
+
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": false, "suggest": {"stems": null}}}));
+    assert_eq!((&reply["options"]["lockOutline"], &reply["options"]["suggest"]["stems"]), (&json!(false), &json!(true)));
+    run(&mut s, "view.lockOutline", json!({"on": true}));
+    assert_eq!(call(&mut tools, &mut s, "edit.selection", json!({}))["options"]["lockOutline"], false, "the tools' own");
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": null}}));
+    assert_eq!(reply["options"]["lockOutline"], true, "the session's again");
+}

@@ -103,7 +103,8 @@ fn the_switches_are_listed_and_power_nudge_carries_its_setting() {
     let mut s = session();
     let out = s.query("commands.availability", &json!({"ids": ["path.togglePowerNudge"]})).unwrap();
     let switch = |out: &Value, id: &str| out["switches"].as_array().unwrap().iter().find(|w| w["id"] == id).cloned().unwrap();
-    assert_eq!(switch(&out, "view.showNodes"), json!({"id": "view.showNodes"}), "a view switch's state is the window's");
+    assert_eq!(switch(&out, "view.showNodes"), json!({"id": "view.showNodes", "checked": true}));
+    assert_eq!(switch(&out, "window.palette"), json!({"id": "window.palette"}), "a panel's state is the window's");
     assert_eq!(switch(&out, "path.togglePowerNudge")["checked"], false);
     s.execute("path.togglePowerNudge", &json!({})).unwrap();
     let out = s.query("commands.availability", &json!({"ids": ["path.togglePowerNudge"]})).unwrap();
