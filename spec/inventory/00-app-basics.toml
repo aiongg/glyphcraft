@@ -659,12 +659,13 @@ kind = "engine"
 params = "{dialog?: id | command?: id | after?: {command, request?, result}, tab?: id | position, params?: {…}, glyphs?: [names], master?: id} → {id, title, command, mode, buttons, message?, third?, actions, tabs?, fields: [{key, label, kind, min?, max?, step?, choices?: [{value, label}], default, doc, group?, sameAs?, lockedWith?, links?, custom?, readOnly?}], values, targets, needsDestination, needsTargets} | null"
 area = "ui-chrome"
 milestone = "M3"
-summary = "What a dialog shows, as data, without opening it: its fields with their kinds, ranges, choices, groups and locks, the values it opens with (defaults read from the font, such as half the units per em for a width, or the first master), its buttons, actions and tabs, and the given parameters that say what it acts on. A dialog is named by its id, by the command whose menu item opens it, or by a command's result that asks a follow-up question (`after`); a result that asks nothing gives null. What a window supplies is given: the selection as `glyphs` or in `params`, the current master as `master`. Filters with parameters get their fields from filter.list. Fields of a kind the UI draws itself (a rule tree) carry `custom` with that kind's id."
+summary = "What a dialog shows, as data, without opening it: its fields with their kinds, ranges, choices, groups and locks, the values it opens with (defaults read from the font, such as half the units per em for a width, or the first master), its buttons, actions and tabs, and the given parameters that say what it acts on. A dialog is named by its id, by the command whose menu item opens it, or by a command's result that asks a follow-up question (`after`); a result that asks nothing gives null, and so does Export All's command while every open document has an export folder of its own (it runs without asking). What a window supplies is given: the selection as `glyphs` or in `params`, the current master as `master`. Filters with parameters get their fields from filter.list. Fields of a kind the UI draws itself (a rule tree) carry `custom` with that kind's id."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 guesses = [
-  "Dialog ids are ours; several dialogs share one when they are one inventory row (Find and Replace Outline, Primitive Measurements), and the id finds the first.",
+  "Dialog ids are ours; several dialogs share one when they are one inventory row (Find and Replace Outline, Primitive Measurements, the filter editors), and the id finds the first.",
+  "Without a strike named, Strike Properties and Set Bitmap Width open on the font's first strike; the window gives the strike its Bitmap Glyph Editor shows.",
 ]
 
 [[command]]
