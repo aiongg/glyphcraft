@@ -5,8 +5,10 @@
 //! - afrc: one ligature rule per nut fraction of the handbook's list (`sub one slash two by
 //!   oneovertwo;`), in that list's order.
 //! - frac with a fraction glyph and figures that have both `.numr` and `.dnom` forms: three
-//!   lookups, a slash between figures to fraction, every figure to its numerator, and numerators
-//!   after fraction or a denominator to denominators.
+//!   lookups, a slash between figures to fraction, the figures after fraction to denominators,
+//!   and the figures before it to numerators, at most [`MAX_NUMERATOR_FIGURES`] of them. Figures
+//!   that touch no fraction bar stay (`2024 1/2` keeps `2024`). Denominators come first, so in
+//!   `1/2/3`, where the 2 is on both sides of a bar, it is a denominator.
 //! - frac otherwise: ligature rules onto the precomposed fractions, the Unicode vulgar fractions
 //!   in code point order (the corpus's `sub one slash four by onequarter;`) and then the nut
 //!   fractions.
@@ -24,6 +26,11 @@ pub(super) fn generators() -> Vec<&'static dyn Generator> {
 
 /// The default figures, zero to nine.
 pub(super) const FIGURES: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
+/// The longest numerator frac forms. A figure is recognised as part of a numerator by the figures
+/// and the fraction bar after it, which takes one rule per length; in a longer run the figures
+/// farther from the bar keep their default form.
+const MAX_NUMERATOR_FIGURES: usize = 10;
 
 /// The precomposed fractions of Unicode, in code point order: name, numerator, denominator.
 const VULGAR: [(&str, &str, &str); 19] = [
@@ -202,13 +209,16 @@ impl Generator for Fractions {
                 code.line("} frac_bar;")?;
                 code.line("")?;
             }
-            code.line("lookup frac_numr {")?;
-            code.line(&format!("\tsub [{figures}] by [{numerators}];"))?;
-            code.line("} frac_numr;")?;
-            code.line("")?;
             code.line("lookup frac_dnom {")?;
-            code.line(&format!("\tsub [fraction {denominators}] [{numerators}]' by [{denominators}];"))?;
+            code.line(&format!("\tsub [fraction {denominators}] [{figures}]' by [{denominators}];"))?;
             code.line("} frac_dnom;")?;
+            code.line("")?;
+            code.line("lookup frac_numr {")?;
+            for following in 0..MAX_NUMERATOR_FIGURES {
+                let between = format!("[{figures}] ").repeat(following);
+                code.line(&format!("\tsub [{figures}]' {between}fraction by [{numerators}];"))?;
+            }
+            code.line("} frac_numr;")?;
             code
         } else {
             fraction_rules(cx, VULGAR.iter().copied().chain(nut_fractions()))?
@@ -264,14 +274,14 @@ mod tests {
     fn frac_with_numerators_and_denominators_uses_three_lookups() {
         let cx = names(&["one", "two", "one.numr", "two.numr", "one.dnom", "two.dnom", "slash", "fraction", "onehalf"]);
         let entries = FRACTIONS.generate(&cx).unwrap();
-        assert_eq!(
-            code(&entries),
-            Some(
-                "lookup frac_bar {\n\tsub [one two] slash' [one two] by fraction;\n} frac_bar;\n\n\
-                 lookup frac_numr {\n\tsub [one two] by [one.numr two.numr];\n} frac_numr;\n\n\
-                 lookup frac_dnom {\n\tsub [fraction one.dnom two.dnom] [one.numr two.numr]' by [one.dnom two.dnom];\n} frac_dnom;\n"
-            )
-        );
+        let code = code(&entries).unwrap();
+        let start = "lookup frac_bar {\n\tsub [one two] slash' [one two] by fraction;\n} frac_bar;\n\n\
+                     lookup frac_dnom {\n\tsub [fraction one.dnom two.dnom] [one two]' by [one.dnom two.dnom];\n} frac_dnom;\n\n\
+                     lookup frac_numr {\n\tsub [one two]' fraction by [one.numr two.numr];\n\
+                     \tsub [one two]' [one two] fraction by [one.numr two.numr];\n";
+        assert!(code.starts_with(start), "{code}");
+        assert!(code.ends_with(" fraction by [one.numr two.numr];\n} frac_numr;\n"), "{code}");
+        assert_eq!(code.matches(" fraction by [one.numr").count(), MAX_NUMERATOR_FIGURES, "one rule per length");
     }
 
     #[test]

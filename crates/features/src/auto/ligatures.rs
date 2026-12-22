@@ -20,6 +20,7 @@
 use std::collections::HashSet;
 
 use super::fractions::FIGURES;
+use super::joining::joining_script;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
 use crate::source_map::EntryKind;
@@ -37,12 +38,6 @@ const DEFAULT_LIGA: [&str; 7] = ["f_f_i", "f_f_l", "f_f", "fi", "fl", "lu_lakkha
 
 /// The Arabic ligatures rlig takes, with or without `.fina`.
 const LAM_ALEF: [&str; 5] = ["lam_alef-ar", "lam_alefHamzaabove-ar", "lam_alefHamzabelow-ar", "lam_alefMadda-ar", "lam_alefWasla-ar"];
-
-/// Scripts whose letters take positional forms (`.init`, `.medi`, `.fina`).
-const JOINING_SCRIPTS: [&str; 6] = ["arabic", "syriac", "nko", "mongolian", "mandaic", "adlam"];
-
-/// The name suffixes of those scripts (`beh-ar`).
-const JOINING_NAME_SUFFIXES: [&str; 6] = ["ar", "syriac", "nko", "mongolian", "mandaic", "adlam"];
 
 /// Generated code that refuses to grow past [`MAX_GENERATED_BYTES`].
 #[derive(Default)]
@@ -167,7 +162,7 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
         }
     });
 
-    let position = if is_joining(glyph, base) {
+    let position = if joining_script(glyph).is_some() {
         match suffixes.as_slice() {
             [] => Some(Position::Isolated),
             ["init"] => Some(Position::Initial),
@@ -226,13 +221,6 @@ fn name_parts(base: &str) -> Option<Vec<String>> {
             })
             .collect(),
     )
-}
-
-fn is_joining(glyph: &AutoGlyph, base: &str) -> bool {
-    match glyph.script.as_deref() {
-        Some(script) => JOINING_SCRIPTS.contains(&script),
-        None => base.rsplit_once('-').is_some_and(|(_, s)| JOINING_NAME_SUFFIXES.contains(&s)),
-    }
 }
 
 /// liga, dlig, hlig and rlig.
@@ -419,6 +407,17 @@ mod tests {
         assert_eq!(
             code_of(&entries, "rlig"),
             Some("lookupflag IgnoreMarks;\nsub lam-ar.init alef-ar.fina by lam_alef-ar;\nsub lam-ar.medi alef-ar.fina by lam_alef-ar.fina;\n")
+        );
+    }
+
+    /// The glyph database names Mongolian letters with `-mong`.
+    #[test]
+    fn a_joining_script_is_read_from_the_name_when_nothing_else_tells() {
+        let cx = names(&["a-mong", "a-mong.init", "a-mong.medi", "ba-mong", "ba-mong.fina", "a_ba-mong", "a_ba-mong.fina"]);
+        let entries = LIGATURES.generate(&cx).unwrap();
+        assert_eq!(
+            code_of(&entries, "dlig"),
+            Some("lookupflag IgnoreMarks;\nsub a-mong.init ba-mong.fina by a_ba-mong;\nsub a-mong.medi ba-mong.fina by a_ba-mong.fina;\n")
         );
     }
 
