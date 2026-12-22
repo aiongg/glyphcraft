@@ -1143,12 +1143,13 @@ observe = [
 id = "autoFeature.c2sc"
 area = "features"
 milestone = "M8"
-summary = "c2sc (Small Capitals from Capitals). Trigger: Glyphs ending in `.sc`, `.c2sc` or `.smcp`. To keep two separate sets, put `.c2sc` on uppercase base names and `.smcp` on lowercase base names. Generated: Single substitutions from each capital to its small-cap glyph; with a shared `.sc` set the capital maps to the small cap named after the lowercase letter (rule shape inferred, the handbook gives only the trigger)."
+summary = "c2sc (Small Capitals from Capitals). Trigger: Glyphs ending in `.sc`, `.c2sc` or `.smcp`. To keep two separate sets, put `.c2sc` on uppercase base names and `.smcp` on lowercase base names. Generated: Single substitutions from each capital to its small-cap glyph, and from each glyph whose character has no case (zero, ampersand) to its own; with a shared `.sc` set the capital maps to the small cap named after the lowercase letter (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "With a shared `.sc` set each capital maps to the small cap named after its lowercase letter (`sub A by a.sc;`), with a `.c2sc` set to its own suffix; Update on a font with A, a and a.sc would settle it.",
   "A capital takes its own `.c2sc` form first, then a shared-set glyph on its own base (A.sc), then the shared-set glyph of its lowercase letter (a.sc); the case pair is found by code point, else by the name with its first letter changed. Update on a font with A.c2sc, A.sc and a.sc would settle it.",
+  "A glyph whose character has no case is in c2sc as well as in smcp (`sub zero by zero.sc;`), so figures and signs follow in text set in small capitals throughout; Update on a font with zero and zero.sc would settle it.",
 ]
 notes = "Documented, not yet observed."
 observe = [
@@ -1176,12 +1177,13 @@ observe = [
 id = "autoFeature.c2pc"
 area = "features"
 milestone = "M8"
-summary = "c2pc (Petite Capitals from Capitals). Trigger: Glyphs ending in `.pc`, `.c2pc` or `.pcap`. Generated: Single substitutions from each capital to its petite-cap glyph (rule shape inferred, the handbook gives only the trigger)."
+summary = "c2pc (Petite Capitals from Capitals). Trigger: Glyphs ending in `.pc`, `.c2pc` or `.pcap`. Generated: Single substitutions from each capital to its petite-cap glyph, and from each glyph whose character has no case (zero, ampersand) to its own (rule shape inferred, the handbook gives only the trigger)."
 ref = "Appendix › Automatic Feature Generation"
 status = "handbook"
 guesses = [
   "One `sub base by base.suffix;` line per glyph, in glyph order, with no lookup or flag, as the corpus shows for case, sups and tnum; Update in the reference app on a font with such glyphs would settle it.",
   "Capitals are paired with petite capitals as c2sc pairs them with small capitals: `.c2pc` first, then `.pc` or `.pcap` on the capital, then on its lowercase letter.",
+  "A glyph whose character has no case is in c2pc as well as in pcap (`sub zero by zero.pc;`), as in c2sc and smcp; Update on a font with zero and zero.pc would settle it.",
 ]
 notes = "Documented, not yet observed."
 observe = [
