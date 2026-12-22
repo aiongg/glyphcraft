@@ -221,6 +221,8 @@ pub struct PsFont {
     pub top: TopDict,
     pub private: PrivateDict,
     pub glyphs: Vec<PsGlyph>,
+    /// The CID-keyed state of a CID-keyed CFF font.
+    pub cid: Option<crate::cid::PsCid>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1737,7 +1739,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         Value::Array(Array { items: vec![Value::Dict(param)], layout: Layout::Multiline, ..Default::default() }),
     );
 
-    let font = Font {
+    let mut font = Font {
         source: Source { format: SourceFormat::Binary, ..Default::default() },
         family_name: clean_name(&family_name),
         units_per_em,
@@ -1760,6 +1762,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         bitmap_strikes: Arc::default(),
         extra: Arc::new(extra),
     };
+    crate::cid::import(ps, &mut font, &mut warnings);
     font.check()?;
     Ok(Decompiled { font, warnings, assets: Default::default() })
 }

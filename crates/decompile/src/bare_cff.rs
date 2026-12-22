@@ -2,9 +2,9 @@
 //! [`PsFont`] and from there into the model by [`crate::type1::to_font`].
 //!
 //! The first font of the font set is read: name-keyed fonts with their charset and encoding
-//! (predefined, custom and supplements), CID-keyed fonts with glyphs named `cidNNNNN` and the first
-//! font dict's Private dict reported. Type 2 charstrings keep their hints in tx's form: hint masks
-//! become replacement sets, a first counter mask of three stems on an axis `hstem3`/`vstem3`,
+//! (predefined, custom and supplements), CID-keyed fonts with glyphs named `cidNNNNN`, the first
+//! font dict's Private dict reported and every font dict's kept in [`PsFont::cid`]. Type 2
+//! charstrings keep their hints in tx's form: hint masks become replacement sets, a first counter mask of three stems on an axis `hstem3`/`vstem3`,
 //! other counter masks counter groups, the four flex operators flex.
 //!
 //! Input is untrusted: every offset and count is checked against the data, and charstrings run
@@ -15,6 +15,7 @@
 
 use skrifa::raw::ps::string::STANDARD_STRINGS;
 
+use crate::cid::PsCid;
 use crate::type1::{
     FontBudget, Hints, MAX_CHARSTRING_WORK, MAX_FONT_OPS, MAX_FONT_WORK, MAX_GLYPH_OPS, MAX_PS_BYTES, MAX_STACK, MAX_SUBR_DEPTH, PrivateDict, PsFont,
     PsGlyph, PsKind, PsOp, StemKind, TOO_MANY_OPS, TopDict, be_i32, list, short_number, to_font,
@@ -265,6 +266,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     let mut t = TopDict::default();
     let (mut charset_at, mut encoding_at, mut charstrings_at) = (0.0, 0.0, None);
     let (mut private_range, mut fd_array, mut fd_select) = (Vec::new(), None, None);
+    let mut ros = Vec::new();
     for (op, v) in dict(top_data) {
         let s = || first(&v).and_then(|sid| strings.get(sid));
         match op {
@@ -294,7 +296,10 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
             }
             1208 => t.stroke_width = first(&v).unwrap_or(0.0),
             1222 => t.base_font_name = s(),
-            1230 => font.kind = PsKind::CffCid,
+            1230 => {
+                font.kind = PsKind::CffCid;
+                ros = v;
+            }
             15 => charset_at = first(&v).unwrap_or(0.0),
             16 => encoding_at = first(&v).unwrap_or(0.0),
             17 => charstrings_at = first(&v),
@@ -315,12 +320,15 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
 
     // Private dicts: one, or one per font dict of a CID-keyed font.
     let mut privates = Vec::new();
+    let mut dict_names = Vec::new();
     let mut select = vec![0usize; count];
     if cid {
         let fd_array = fd_array.ok_or_else(|| bad("the CID-keyed CFF has no FDArray"))?;
         let (fds, _) = index(bytes, offset_in(bytes, fd_array, "FDArray")?)?;
         for fd in fds.iter().take(MAX_FONT_DICTS) {
-            let range = dict(fd).into_iter().find(|(op, _)| *op == 18).map(|(_, v)| v).unwrap_or_default();
+            let entries = dict(fd);
+            let range = entries.iter().find(|(op, _)| *op == 18).map(|(_, v)| v.clone()).unwrap_or_default();
+            dict_names.push(entries.iter().find(|(op, _)| *op == 1238).and_then(|(_, v)| first(v)).and_then(|sid| strings.get(sid)));
             privates.push(private(bytes, &range)?);
         }
         if let Some(at) = fd_select.filter(|o| *o >= 0.0) {
@@ -333,6 +341,12 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
         return Err(bad("the CFF has no Private dict"));
     }
     font.private = privates.first().map(|p| p.dict.clone()).unwrap_or_default();
+    if let [registry, ordering, supplement] = ros.as_slice()
+        && let (Some(registry), Some(ordering)) = (strings.get(*registry), strings.get(*ordering))
+    {
+        let dicts = dict_names.into_iter().zip(privates.iter().map(|p| p.dict.clone())).collect();
+        font.cid = Some(PsCid { registry, ordering, supplement: *supplement, dicts, select: select.clone() });
+    }
 
     let names = glyph_names(bytes, charset_at, count, cid, &strings)?;
     let codes = encoding(bytes, encoding_at, cid, &names, &strings)?;

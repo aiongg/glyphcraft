@@ -34,6 +34,7 @@ mod bitmap;
 mod cbdt;
 pub mod cff_hints;
 pub mod charstrings;
+pub mod cid;
 pub mod color;
 mod composite;
 pub mod fea;

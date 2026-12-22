@@ -699,7 +699,7 @@ impl<'a> Outlines<'a> {
                 let sub = cff.subfont(fd, &[]).map_err(|e| TablesError::invalid(format!("its font dictionary cannot be read: {e}")))?;
                 let mut sink = CffSink::default();
                 let width = charstrings::evaluate(cff, &sub, glyph, &[], &mut sink, &mut work.charstrings)
-                    .map_err(|e| e.into_error(|e| TablesError::invalid(format!("its charstring cannot be read: {e}"))))?;
+                    .map_err(|e| charstrings::error(e, |e| TablesError::invalid(format!("its charstring cannot be read: {e}"))))?;
                 sink.close();
                 Ok((sink.contours, width.map(fixed)))
             }

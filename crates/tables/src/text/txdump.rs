@@ -406,7 +406,7 @@ impl<'a> Source<'a> {
         let mut left = self.charstring_work.get();
         let ran = charstrings::evaluate(&cff, &sub, id, &[], &mut sink, &mut left);
         self.charstring_work.set(left);
-        let width = ran.map_err(|e| e.into_error(bad))?;
+        let width = ran.map_err(|e| charstrings::error(e, bad))?;
         if sink.overflow {
             return Err(TablesError::TooLarge { what: "the path operators of one glyph", limit: MAX_GLYPH_OPS });
         }

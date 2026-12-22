@@ -44,7 +44,7 @@ use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
 use crate::DecompileError;
-use crate::type1::{PrivateDict, PsKind, PsOp, StemKind, layer_hints, stem_hints};
+use crate::type1::{PrivateDict, PsOp, StemKind, layer_hints, stem_hints};
 
 /// Most stem hints read from one charstring (the Type 2 limit).
 pub const MAX_IMPORTED_STEMS: usize = 96;
@@ -65,11 +65,7 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
         }
     };
 
-    if ps.kind == PsKind::CffCid {
-        warnings.push(
-            "the font is CID-keyed: it opens keyed by glyph name, without its character collection, and with the zones and stems of its first font dict only".into(),
-        );
-    }
+    crate::cid::import(&ps, font, warnings);
     if ps.glyphs.len() == font.glyphs.as_arcs().len() {
         let mut cut = 0usize;
         for (gid, g) in ps.glyphs.iter().enumerate() {
@@ -102,7 +98,7 @@ fn usable(v: f64) -> bool {
     v.is_finite() && v.abs() <= MAX_COORDINATE
 }
 
-fn number(v: f64) -> Value {
+pub(crate) fn number(v: f64) -> Value {
     if v.fract() == 0.0 && v.abs() < 1e15 {
         Value::Number(Number::int(v as i64))
     } else {

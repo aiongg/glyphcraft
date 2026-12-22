@@ -1487,7 +1487,7 @@ pub(crate) fn glyph_bounds(table: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
         let sub = cff.subfont(fd, &[]).map_err(|e| invalid(format!("the font dictionary of glyph {gid} cannot be read: {e}")))?;
         let mut sink = BoundsSink::default();
         charstrings::evaluate(&cff, &sub, id, &[], &mut sink, &mut work)
-            .map_err(|e| e.into_error(|e| invalid(format!("the charstring of glyph {gid} cannot be read: {e}"))))?;
+            .map_err(|e| charstrings::error(e, |e| invalid(format!("the charstring of glyph {gid} cannot be read: {e}"))))?;
         sink.close();
         out.push(match (exact_bounds(&sink.contours), sink.moves) {
             (Some([x0, y0, x1, y1]), Some([mx0, my0, mx1, my1])) => Some([x0.min(mx0), y0.min(my0), x1.max(mx1), y1.max(my1)]),
