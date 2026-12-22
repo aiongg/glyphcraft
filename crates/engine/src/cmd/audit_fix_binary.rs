@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rebuild cmap",
             [],
             None,
-            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} rebuilds the cmap from the union of its Unicode subtables (platform 3 wins a conflict): format 4 for (0, 3) and (3, 1), format 12 for (0, 4) and (3, 10) when a code point lies beyond the Basic Multilingual Plane, format 14 copied; other subtables are left out (default output: FONT.fixed.EXT) → {output, mappings: count, conflicts: [{codepoint, kept, dropped}]}",
+            "{font: path, face?: number|name, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} rebuilds the cmap from the union of its Unicode subtables (platform 3 wins a conflict): format 4 for (0, 3) and (3, 1), format 12 for (0, 4) and (3, 10) when a code point lies beyond the Basic Multilingual Plane, format 14 copied; other subtables are left out, and a font without a Unicode subtable is refused (default output: FONT.fixed.EXT) → {output, mappings: count, conflicts: [{codepoint, kept, dropped}]}",
             always,
             tables_rebuild_cmap
         )
@@ -228,9 +228,11 @@ pub(super) fn file_fix_command(id: &str) -> Option<&'static str> {
 
 /// The `audit.run` parameters `audit.fix` passes through on a file.
 const RUN_KEYS: [&str; 7] = ["profile", "checks", "exclude", "groups", "glyphs", "minSeverity", "config"];
+/// Why a result is skipped when `fixes` leaves out every fix it offers.
+const NOT_CHOSEN: &str = "`fixes` lists none of the fixes this result offers";
 /// `audit.fix` parameters that only make sense on a source.
 const DOCUMENT_KEYS: [&str; 4] = ["results", "masters", "layers", "keepOriginal"];
-/// Results read from one run, whatever `maxResults` the caller gave.
+/// Results per check read from the run that plans the fixes, whatever `maxResults` the caller gave.
 const ALL_RESULTS: i64 = 1_000_000;
 
 /// `audit.fix` names a file rather than the open document.
@@ -304,6 +306,22 @@ fn chosen_fix<'v>(r: &'v Value, chosen: Option<&[&str]>) -> std::result::Result<
         .ok_or_else(|| text(first, "id"))
 }
 
+/// The caller's `maxResults`: how many results per check `remaining` lists.
+fn listed_results(p: &Params) -> Result<i64> {
+    Ok(p.opt_int("maxResults", 0, ALL_RESULTS)?.unwrap_or(i64::try_from(glyphcraft_audit::DEFAULT_MAX_RESULTS).unwrap_or(ALL_RESULTS)))
+}
+
+/// The report of `run` with at most `max` results per check. `report` lists them all, and is run
+/// again only when a check can have more.
+fn capped(s: &mut Session, run: &mut Map<String, Value>, max: i64, report: Value) -> Result<Value> {
+    run.insert("maxResults".into(), json!(max));
+    let listed = report.get("results").and_then(Value::as_array).map_or(0, Vec::len);
+    if i64::try_from(listed).is_ok_and(|n| n <= max) {
+        return Ok(report);
+    }
+    super::audit::check_files(s, &Value::Object(run.clone()))
+}
+
 /// The calls the results ask for, in the order they run.
 /// `truetype` says whether the file is an uncompressed TrueType font, the only kind
 /// `variations.buildHvar` reads. `chosen` is the `fixes` parameter.
@@ -316,7 +334,7 @@ fn plan(results: &[Value], safe_only: bool, chosen: Option<&[&str]>, truetype: b
             Ok(fix) => fix,
             Err(None) => continue,
             Err(Some(first)) => {
-                report.skip(check, Some(first), "`fixes` lists none of the fixes this result offers");
+                report.skip(check, Some(first), NOT_CHOSEN);
                 continue;
             }
         };
@@ -449,6 +467,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let safe_only = p.bool_or("safeOnly", true)?;
     let chosen = chosen_fixes(&p)?;
+    let max = listed_results(&p)?;
     // The fixes work on a copy on disk, so a dry run of the process plans them too.
     let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)? || dry_process;
@@ -479,18 +498,30 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     if dry {
         let planned: Vec<Value> =
             calls.iter().map(|c| json!({"fix": c.fix, "command": c.command, "params": call_params(c, &input, false), "checks": c.checks})).collect();
+        let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"output": output, "applied": [], "skipped": report.skipped, "planned": planned, "remaining": before, "dryRun": true}));
     }
     if calls.is_empty() {
+        let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"output": Value::Null, "applied": [], "skipped": report.skipped, "remaining": before, "dryRun": false}));
     }
 
     file_io::check_write(&output)?;
+    let created = file_io::create_output_dir(&req)?;
     // The calls work on a new temporary copy beside the file the output replaces (the file a
     // link points to, so the link stays), with that file's permissions; stage checks both
     // paths against the write roots before it creates the copy.
-    let staged = super::file_io::stage(&output, &source.bytes, 0)?;
-    let discard = |staged: &super::file_io::Staged| super::file_io::discard(std::slice::from_ref(staged));
+    let staged = match super::file_io::stage(&output, &source.bytes, 0) {
+        Ok(staged) => staged,
+        Err(e) => {
+            file_io::remove_created(&created);
+            return Err(e);
+        }
+    };
+    let discard = |staged: &super::file_io::Staged| {
+        super::file_io::discard(std::slice::from_ref(staged));
+        file_io::remove_created(&created);
+    };
     let tmp = staged.temp().to_path_buf();
     for call in &calls {
         match s.execute(call.command, &call_params(call, &tmp, true)) {
@@ -515,9 +546,13 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
         discard(&staged);
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
-    super::file_io::commit(std::slice::from_ref(&staged))?;
+    if let Err(e) = super::file_io::commit(std::slice::from_ref(&staged)) {
+        file_io::remove_created(&created);
+        return Err(e);
+    }
     // The fixed file is in place, so a check run that fails now is reported, not an error.
     run.insert("target".into(), json!(output));
+    run.insert("maxResults".into(), json!(max));
     let (remaining, warnings) = match super::audit::check_files(s, &Value::Object(run)) {
         Ok(remaining) => (remaining, None),
         Err(e) => (Value::Null, Some(json!([format!("the fixed file was written, but checking it again failed: {e}")]))),
@@ -585,14 +620,18 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     }
     let safe_only = p.bool_or("safeOnly", true)?;
     let chosen = chosen_fixes(p)?;
+    let max = listed_results(p)?;
     // The fixes work on a copy on disk, so a dry run of the process plans them too.
     let dry_process = glyphcraft_format::output::dry_run();
     let dry = p.bool_or("dryRun", false)? || dry_process;
     let req = OutputRequest::from_params(p)?;
     let mut files: Vec<FamilyFile> = Vec::with_capacity(targets.len());
+    // Where each file is read and written, with links and relative parts resolved.
+    let (mut sources, mut places): (Vec<PathBuf>, Vec<PathBuf>) = (Vec::new(), Vec::new());
     for t in &targets {
         let input = PathBuf::from(t);
-        if files.iter().any(|f| f.input == input) {
+        let here = file_io::resolved(&input);
+        if sources.contains(&here) {
             return Err(p.bad(format!("`target` lists {t} twice")));
         }
         let source = file_io::read_input(&input)?;
@@ -600,11 +639,19 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
             return Err(p.bad(format!("{t} is not a compiled font; a source is fixed on its own, with its path as `target`")));
         }
         let output = file_io::output_path(&input, &req, SUFFIX, None)?;
-        if files.iter().any(|f| f.output == output) {
+        let there = file_io::resolved(&output);
+        if places.contains(&there) {
             return Err(p.bad(format!("two files would be written to {}: give inPlace or fix them apart", output.display())));
         }
         let truetype = matches!(source.kind, file_io::InputKind::TrueType);
         files.push(FamilyFile { input, bytes: source.bytes, truetype, output, calls: Vec::new() });
+        sources.push(here);
+        places.push(there);
+    }
+    if !req.in_place
+        && let Some((_, f)) = places.iter().zip(&files).find(|(place, _)| sources.contains(place))
+    {
+        return Err(p.bad(format!("the output {} is another file of `target`: give outputDir or inPlace, or leave it out", f.output.display())));
     }
 
     let mut run = Map::new();
@@ -636,6 +683,10 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         let location = r.get("location").cloned().unwrap_or(Value::Null);
         let fix_id = r.pointer("/fix/id").and_then(Value::as_str);
         if fix_id == Some("syncFamilyValues") {
+            if chosen_fix(r, chosen.as_deref()).is_err() {
+                report.skip(check, fix_id, NOT_CHOSEN);
+                continue;
+            }
             if safe_only && r.pointer("/fix/safe").and_then(Value::as_bool) != Some(true) {
                 report.skip(check, fix_id, "the fix changes the design: give safeOnly: false");
                 continue;
@@ -734,20 +785,29 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
                     .map(move |c| json!({"fix": c.fix, "command": c.command, "params": call_params(c, &f.input, false), "checks": c.checks}))
             })
             .collect();
+        let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"outputs": outputs, "applied": [], "skipped": report.skipped, "planned": planned, "remaining": before, "dryRun": true}));
     }
     if outputs.is_empty() {
+        let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"outputs": [], "applied": [], "skipped": report.skipped, "remaining": before, "dryRun": false}));
     }
 
+    for path in &outputs {
+        file_io::check_write(path)?;
+    }
+    let created = file_io::create_output_dir(&req)?;
+    let discard = |staged: &[super::file_io::Staged]| {
+        super::file_io::discard(staged);
+        file_io::remove_created(&created);
+    };
     let mut staged = Vec::new();
     let mut applied = Vec::new();
     for (n, f) in files.iter().enumerate().filter(|(_, f)| !f.calls.is_empty()) {
-        let next = file_io::check_write(&f.output).and_then(|()| super::file_io::stage(&f.output, &f.bytes, n));
-        let one = match next {
+        let one = match super::file_io::stage(&f.output, &f.bytes, n) {
             Ok(one) => one,
             Err(e) => {
-                super::file_io::discard(&staged);
+                discard(&staged);
                 return Err(e);
             }
         };
@@ -763,11 +823,11 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
                     "result": result,
                 })),
                 Err(EngineError::Cancelled) => {
-                    super::file_io::discard(&staged);
+                    discard(&staged);
                     return Err(EngineError::Cancelled);
                 }
                 Err(e) => {
-                    super::file_io::discard(&staged);
+                    discard(&staged);
                     let file = f.input.display();
                     return Err(EngineError::Io(format!("the fix {} ({}) failed on {file}, so nothing was written: {e}", call.fix, call.command)));
                 }
@@ -778,13 +838,17 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         && !req.in_place
         && let Some(taken) = outputs.iter().find(|o| o.exists())
     {
-        super::file_io::discard(&staged);
+        discard(&staged);
         return Err(EngineError::Io(format!("{} exists and noClobber is set", taken.display())));
     }
-    super::file_io::commit(&staged)?;
+    if let Err(e) = super::file_io::commit(&staged) {
+        file_io::remove_created(&created);
+        return Err(e);
+    }
     // The family as written: the outputs, and the files that needed nothing.
     let written: Vec<&PathBuf> = files.iter().map(|f| if f.calls.is_empty() { &f.input } else { &f.output }).collect();
     run.insert("target".into(), json!(written));
+    run.insert("maxResults".into(), json!(max));
     let (remaining, warnings) = match super::audit::check_files(s, &Value::Object(run)) {
         Ok(remaining) => (remaining, None),
         Err(e) => (Value::Null, Some(json!([format!("the fixed files were written, but checking them again failed: {e}")]))),
