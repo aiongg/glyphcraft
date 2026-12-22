@@ -3308,7 +3308,7 @@ own = true
 
 [[cli]]
 id = "tables show"
-notes = "Decoded tables: head, hhea, maxp, OS/2, post, name, cmap, hmtx, loca, glyf, GDEF, GSUB, GPOS, fvar, avar, gasp, DSIG (header); others are listed with their length. Glyph names come from post formats 1 and 2; CFF charset names are not read yet. Offsets are given for subtables, not for every field. Lookup subtables show their glyphs and values for single, pair and mark-to-base positioning and single, multiple, alternate and ligature substitution; contextual subtables show formats and coverages."
+notes = "Decoded tables: head, hhea, maxp, OS/2, post, name, cmap, hmtx, loca, glyf, GDEF (with its variation store), GSUB, GPOS, fvar, avar 1 and 2, gasp, DSIG (header), STAT, gvar, cvar, HVAR, VVAR, MVAR, BASE, JSTF, MATH, COLR 0 and 1, CPAL, SVG, sbix, CBLC, EBLC, CFF, CFF2, kern, vhea, vmtx, VORG, cvt, fpgm, prep, hdmx, LTSH, VDMX, meta; others are listed with their length. Glyph names come from post formats 1 and 2, else from the CFF charset. The basic tables give offsets for subtables, the others for every field, and there an unreadable part is an error node in place. COLR paint graphs are followed 32 paints deep. Charstrings and subroutines are listed by length; device tables as offsets; GSUB and GPOS feature variations are noted as present. Lookup subtables show their glyphs and values for single, pair and mark-to-base positioning and single, multiple, alternate and ligature substitution; contextual subtables show formats and coverages."
 usage = "glyphcraft-cli tables show FONT [TAG...] [--path PATH] [--depth N] [--offsets] [--format json|text]"
 options = [
   "TAG...: the tables to show (default: every table the reader decodes; the others are listed with their size only)",
