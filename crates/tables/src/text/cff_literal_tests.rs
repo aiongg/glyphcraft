@@ -72,6 +72,18 @@ fn font_dicts_that_share_large_data_are_refused() {
     assert!(matches!(shared, Err(TablesError::TooLarge { .. })), "{shared:?}");
 }
 
+#[test]
+fn private_dicts_shared_by_font_dicts_are_counted_once_per_font_dict() {
+    let table = |fds| {
+        let mut font = crate::SfntFont::new(crate::Flavour::Cff);
+        font.insert(*b"CFF ", shared_private(vec![14], &vec![0u8; 1 << 20], &[], fds));
+        font
+    };
+    assert!(super::txdump::font_dict(&table(2)).unwrap().contains("## FontDict[1]"));
+    let dumped = super::txdump::font_dict(&table(20));
+    assert!(matches!(dumped, Err(TablesError::TooLarge { .. })), "{dumped:?}");
+}
+
 /// A CFF2 glyph may leave the operands of `blend` and `vsindex` on the stack and call a
 /// subroutine that starts with the operator.
 #[test]

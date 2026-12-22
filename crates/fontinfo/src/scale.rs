@@ -15,7 +15,7 @@
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
-//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; a UFO's `post` underline position | |
+//! | parameters whose catalogue entry has [`crate::ParamSpec::units`] (font, masters, exports), a script before the number (`greek: 705`) kept; the UFO lengths without an entry (caret offsets, blue and stem lists, default and nominal widths); Family Alignment Zones; a UFO's `post` underline position | |
 //!
 //! A scaling that would move any value past [`crate::MAX_SCALED_COORDINATE`] is refused, and the
 //! font is unchanged. The factor is `units_per_em / font.units_per_em`, always finite.
@@ -126,6 +126,24 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
 
 /// The UFO lib key of the underline position in `post`, a length kept in a master's user data.
 const POST_UNDERLINE_POSITION: &str = "public.openTypePostUnderlinePosition";
+
+/// The list of `{pos, size}` zones a font family shares.
+const FAMILY_ZONES: &str = "Family Alignment Zones";
+
+/// UFO `fontinfo.plist` keys measured in units that are parameters here and have no catalogue
+/// entry.
+const UFO_LENGTHS: [&str; 10] = [
+    "openTypeHheaCaretOffset",
+    "openTypeVheaCaretOffset",
+    "postscriptBlueValues",
+    "postscriptOtherBlues",
+    "postscriptFamilyBlues",
+    "postscriptFamilyOtherBlues",
+    "postscriptStemSnapH",
+    "postscriptStemSnapV",
+    "postscriptDefaultWidthX",
+    "postscriptNominalWidthX",
+];
 
 /// The factor and the grid every value is scaled and rounded with.
 pub struct Scaler {
@@ -543,10 +561,20 @@ impl Scaler {
     /// enabling one later gives a value of the right size.
     fn params(&self, params: &mut Params, owner: &str) -> Result<(), ScaleError> {
         for p in &mut params.0 {
-            if !crate::catalog::lookup(&p.name).is_some_and(|spec| spec.units) {
+            let zones = p.name.as_str() == FAMILY_ZONES;
+            if !zones && !UFO_LENGTHS.contains(&p.name.as_str()) && !crate::catalog::lookup(&p.name).is_some_and(|spec| spec.units) {
                 continue;
             }
             let what = format!("parameter `{}` of {owner}", p.name);
+            if zones && let Value::Array(a) = &mut p.value {
+                for item in &mut a.items {
+                    let Value::Dict(zone) = item else { continue };
+                    for (_, v) in zone.entries.iter_mut().filter(|(k, _)| matches!(k.as_str(), "pos" | "size")) {
+                        self.number(v, &what, 0)?;
+                    }
+                }
+                continue;
+            }
             self.number(&mut p.value, &what, 0)?;
         }
         Ok(())
@@ -727,6 +755,34 @@ mod tests {
         assert_eq!(text("capHeight"), Some("tall"));
         let h = &big.glyph("A").unwrap().layer("m01").unwrap().info.hints[0];
         assert_eq!(h.value.as_dict().unwrap().get("place").and_then(Value::as_str), Some("{20, 42}"));
+    }
+
+    #[test]
+    fn scale_font_scales_ufo_lengths_without_a_catalogue_entry_and_family_zones() {
+        let mut font = font();
+        let number = |v: i64| Value::Number(Number::int(v));
+        let list = |v: &[i64]| Value::Array(glyphcraft_plist::Array { items: v.iter().map(|v| number(*v)).collect(), ..Default::default() });
+        let mut zone = glyphcraft_plist::Dict::new();
+        zone.insert("pos", number(500));
+        zone.insert("size", number(-12));
+        let master = &mut Arc::make_mut(&mut font.masters)[0];
+        master.params.0.push(Param::new("openTypeHheaCaretOffset", number(-7)));
+        master.params.0.push(Param::new("openTypeVheaCaretOffset", number(9)));
+        master.params.0.push(Param::new("postscriptFamilyBlues", list(&[-10, 0])));
+        master.params.0.push(Param::new("openTypeHheaCaretSlopeRise", number(1000)));
+        master.params.0.push(Param::new(
+            "Family Alignment Zones",
+            Value::Array(glyphcraft_plist::Array { items: vec![Value::Dict(zone)], ..Default::default() }),
+        ));
+        let big = scale_font(&font, 2000).unwrap();
+        let params = &big.masters[0].params;
+        assert_eq!(params.get("openTypeHheaCaretOffset"), Some(&number(-14)));
+        assert_eq!(params.get("openTypeVheaCaretOffset"), Some(&number(18)));
+        assert_eq!(params.get("postscriptFamilyBlues"), Some(&list(&[-20, 0])));
+        assert_eq!(params.get("openTypeHheaCaretSlopeRise"), Some(&number(1000)), "a slope is a ratio");
+        let Some(Value::Array(zones)) = params.get("Family Alignment Zones") else { panic!("zones") };
+        let zone = zones.items[0].as_dict().unwrap();
+        assert_eq!((zone.get("pos"), zone.get("size")), (Some(&number(1000)), Some(&number(-24))));
     }
 
     fn raw(text: &str) -> Shape {

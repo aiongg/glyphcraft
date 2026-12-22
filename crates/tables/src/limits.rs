@@ -65,6 +65,20 @@ pub(crate) fn in_unicode<G>(mapping: &(u32, G)) -> bool {
     mapping.0 <= LAST_CODE_POINT
 }
 
+/// Most bytes the Private DICTs of a `CFF ` or `CFF2` table's font dicts take together, counted
+/// once for each font dict: font dicts may name the same bytes, so the size of the table does not
+/// bound what reading them costs.
+pub const MAX_CFF_PRIVATE_BYTES: usize = 16 << 20;
+
+/// Adds the `size` bytes one font dict reads to `total`, refusing past [`MAX_CFF_PRIVATE_BYTES`].
+pub(crate) fn charge_private(total: &mut usize, size: usize) -> crate::Result<()> {
+    *total = total.saturating_add(size);
+    if *total > MAX_CFF_PRIVATE_BYTES {
+        return Err(crate::TablesError::TooLarge { what: "the Private DICTs of a CFF table", limit: MAX_CFF_PRIVATE_BYTES });
+    }
+    Ok(())
+}
+
 /// Deepest nesting of contextual lookups followed by the layout closure.
 pub const MAX_LOOKUP_NESTING: usize = 64;
 /// Most records, offsets and glyphs a `GSUB`, `GPOS` or `GDEF` table may expand to when a tool

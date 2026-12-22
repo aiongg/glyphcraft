@@ -773,7 +773,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     let static_names = static_names(&resolved, &options.style_name);
     // The axis, instance and `STAT` names take their IDs before the layout stage, so the feature
     // code's names start above them, as in fontc.
-    let named = name_tables(font, &designspace, &VarAxes::from_designspace(&designspace)?, &vnames, static_names)?;
+    let named = name_tables(font, &designspace, &VarAxes::from_designspace(&designspace)?, &vnames, static_names, &resolved)?;
     notes.extend(named.warnings.iter().cloned());
     let variable_layout = crate::layout::VariableLayout {
         layout: &var_layout,
@@ -818,7 +818,7 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
         let code_vmtx = CodeVmtx { values: &code.vmtx, axes: &axis_tags };
         let (outlines, per_glyph, cubic) =
             ctx.build(glyphs, settings, Programs { compiled: programs, own: own_programs }, vertical, Some(&code_vmtx), warnings)?;
-        let mut extra = crate::Extra::default();
+        let mut extra = crate::Extra { post_italic_angle: vnames.post_italic_angle(&designspace, origin_resolved), ..Default::default() };
         if flavour == Flavour::Cff {
             let masters = cff2::master_privates(prepared, origin_resolved, &sources, warnings)?;
             let ids: Vec<String> = designspace.masters().iter().map(|m| m.id.clone()).collect();
@@ -1009,6 +1009,7 @@ pub(crate) fn name_tables(
     axes: &VarAxes,
     vnames: &names::VariableNames,
     static_names: Vec<(NameId, u16, String)>,
+    resolved: &glyphcraft_model::Resolved,
 ) -> Result<NameTables, CompileError> {
     let mut warnings = Vec::new();
     let mut axes = axes.clone();
@@ -1028,11 +1029,13 @@ pub(crate) fn name_tables(
     }
     let stat = stat_input.as_ref().map(|input| stat::build_stat(input, &mut allocator)).transpose()?;
     let mut names: Vec<(u16, String)> = allocator.records().iter().map(|(id, text)| (id.to_u16(), text.clone())).collect();
-    if let Some(ps) = &vnames.postscript_name {
-        names.push((6, ps.clone()));
-    }
-    if let Some(prefix) = &vnames.postscript_prefix {
-        names.push((25, prefix.clone()));
+    // These two are added after the static records, so Prevent Name ID is applied here too; the
+    // static records' pass has already warned about them.
+    let prevented = crate::info::prevented_ids(resolved, &mut Vec::new());
+    for (id, text) in [(6, &vnames.postscript_name), (25, &vnames.postscript_prefix)] {
+        if let Some(text) = text.as_ref().filter(|_| !prevented.contains(&id)) {
+            names.push((id, text.clone()));
+        }
     }
     let localized = allocator.localized().iter().map(|(id, language, text)| (id.to_u16(), *language, text.clone())).collect();
     Ok(NameTables { fvar, stat, instances, stat_input, names, localized, warnings })

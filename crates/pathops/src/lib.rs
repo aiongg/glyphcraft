@@ -6,7 +6,7 @@
 //! rare inputs it computes winding numbers that do not fit together, and building contours from
 //! them loops forever; [`binary`] checks them first and retries with the input turned by a tiny
 //! angle. On others its sweep would never finish; our copy of the crate (`vendor/linesweeper`)
-//! stops it at a step limit, and the operation is refused.
+//! stops it at a step limit, and it is retried the same way.
 //!
 //! | Operation | Function |
 //! |---|---|

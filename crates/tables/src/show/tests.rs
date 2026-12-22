@@ -111,3 +111,20 @@ fn tables_show_survives_damaged_tables() {
     assert_eq!((name, indices), ("lookups", vec![3, 12]));
     assert!(split_indices("lookups[x]").is_err() && split_indices("[3]").is_err());
 }
+
+#[test]
+fn ranges_that_yield_no_glyph_are_still_charged() {
+    use read_fonts::tables::layout::{ClassDef, CoverageTable};
+    use read_fonts::{FontData, FontRead};
+
+    // Format 2 with 1,000 ranges from glyph 5 to glyph 1: the layout of both kinds of table.
+    let bytes: Vec<u8> = [2u16, 1000].into_iter().chain([5u16, 1, 0].into_iter().cycle().take(3000)).flat_map(u16::to_be_bytes).collect();
+    let mut tree = Tree { max_depth: usize::MAX, base: bytes.as_ptr() as usize, table_len: bytes.len(), ..Tree::default() };
+    let node = tree.class_def("classDef", ClassDef::read(FontData::new(&bytes)), &[]).unwrap();
+    assert_eq!(node.children.len(), 1, "only classFormat");
+    assert!(tree.work >= 1000, "{}", tree.work);
+    let before = tree.work;
+    let node = tree.coverage("coverage", CoverageTable::read(FontData::new(&bytes))).unwrap();
+    assert!(node.children.is_empty());
+    assert!(tree.work >= before + 1000, "{}", tree.work);
+}
