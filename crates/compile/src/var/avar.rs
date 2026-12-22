@@ -308,7 +308,18 @@ mod tests {
     }
 
     fn axes(avar: Vec<(f64, f64)>) -> VarAxes {
-        VarAxes { axes: vec![VarAxis { tag: Tag::new(b"wght"), name: "Weight".into(), min: 300.0, default: 400.0, max: 700.0, hidden: false, avar }] }
+        VarAxes {
+            axes: vec![VarAxis {
+                tag: Tag::new(b"wght"),
+                name: "Weight".into(),
+                translations: Vec::new(),
+                min: 300.0,
+                default: 400.0,
+                max: 700.0,
+                hidden: false,
+                avar,
+            }],
+        }
     }
 
     // Expected bytes: fontc 1.0.0 on its test source `WghtVar_Avar.glyphs` (weight class 500 at

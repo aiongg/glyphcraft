@@ -597,6 +597,8 @@ pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, 
 pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
     pub names: Vec<(u16, String)>,
+    /// Records of [`Self::names`] in other languages: ID, Windows language id, text.
+    pub localized_names: Vec<(u16, u16, String)>,
     /// The `CFF2` table of a CFF2 variable font, which replaces the static `CFF ` table.
     pub cff2: Option<glyphcraft_cff::cff2::Cff2Built>,
     /// The source's math data, written to `MATH` with the glyph boxes.
@@ -848,6 +850,8 @@ pub(crate) fn u16_of(v: f64) -> u16 {
 mod feature_writers_tests;
 #[cfg(test)]
 mod instance_names_tests;
+#[cfg(test)]
+mod localized_names_tests;
 #[cfg(test)]
 mod subr_export_tests;
 #[cfg(test)]

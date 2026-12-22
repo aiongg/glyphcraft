@@ -279,6 +279,11 @@ bundled, the file says so in its header and the project is listed here with its 
   fontbe/src/stat.rs), with designspace axis labels read as fontTools' varLib/stat.py reads them
   (MIT License).
 
+  Translated names (crates/compile/src/var/names.rs) share name IDs as fontTools'
+  _n_a_m_e.py addMultilingualName does, and crates/compile/src/var/lang.rs is its Windows
+  language table. public.fontInfo (crates/model/src/ufo_instance.rs) overrides font information as
+  ufo2ft's instantiator does (MIT License).
+
   The cvar table of variable fonts (crates/compile/src/var/cvar.rs, M10.19) follows fontTools'
   varLib _merge_TTHinting (MIT License): deltas from the masters' cvt values, rounded half to even
   one region at a time, all-zero regions left out.

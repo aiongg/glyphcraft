@@ -729,6 +729,7 @@ mod tests {
                 .map(|t| VarAxis {
                     tag: Tag::new_checked(t.as_bytes()).unwrap(),
                     name: t.to_string(),
+                    translations: Vec::new(),
                     min: 100.0,
                     default: 100.0,
                     max: 900.0,
@@ -922,6 +923,7 @@ mod tests {
             axes: vec![VarAxis {
                 tag: Tag::new(b"wght"),
                 name: "Weight".into(),
+                translations: Vec::new(),
                 min: 400.0,
                 default: 400.0,
                 max: 1000.0,
