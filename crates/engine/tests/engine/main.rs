@@ -221,6 +221,7 @@ mod pixel;
 mod plugins;
 mod power_guides;
 mod preview_instances;
+mod preview_line;
 mod projects;
 mod proof;
 mod proof_print;
