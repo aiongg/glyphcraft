@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glyphcraft_model::{Anchor, Axis, Component, Font, Glyph, GlyphTable, Layer, Master, Path, Shape};
 
 use crate::align::align_layer;
-use crate::metrics::derived_metrics;
+use crate::metrics::{derived_metrics, realign, realign_glyphs};
 use crate::propagate::effective_anchors;
 
 fn layer(master: &str, width: f64, rect: Option<(f64, f64)>, anchors: &[(&str, f64, f64)]) -> Layer {
@@ -139,4 +139,49 @@ fn aligned_intermediate_layer_takes_the_base_width_and_anchors_at_its_location()
     let m = derived_metrics(&f, "Aalt", "Aalt-650").unwrap().unwrap();
     assert!((m.width - 537.5).abs() < 1e-9, "{m:?}");
     assert!(m.lsb.is_some_and(|l| (l - 26.875).abs() < 1e-9), "{m:?}");
+}
+
+/// Editing the base on one master moves the composites' intermediate layers that read the base
+/// at their location, under whichever master they are; layers reading only the other master stay.
+#[test]
+fn an_edit_of_the_base_on_one_master_moves_intermediate_layers_under_another() {
+    let f = font();
+    let all: Vec<String> = f.glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut f = realign_glyphs(f, &all).unwrap();
+    f.glyphs.get_mut("Aalt").unwrap().layers[0].width = 999.0;
+    let mut new = f.clone();
+    new.glyphs.get_mut("A").unwrap().layers[2].width = 700.0;
+    let out = realign(&f, new).unwrap();
+    let width = |id: &str| out.glyph("Aalt").unwrap().layers.iter().find(|l| l.id == id).unwrap().width;
+    // Three eighths of the way from A's layer at 500 (500 wide) to its Bold master.
+    assert!((width("Aalt-650") - 575.0).abs() < 1e-9, "{}", width("Aalt-650"));
+    assert_eq!(width("bold"), 700.0);
+    assert_eq!(width("light"), 999.0, "a layer that reads only Light keeps its stale width");
+
+    // The base's intermediate layer is on Light; the composite's layer reading it is on Bold.
+    let mut new = f.clone();
+    new.glyphs.get_mut("A").unwrap().layers[1].width = 520.0;
+    let out = realign(&f, new).unwrap();
+    assert_eq!(out.glyph("Aalt").unwrap().layers[1].width, 520.0);
+}
+
+/// The sidebearings an aligned intermediate layer takes from its base's intermediate layer count
+/// the corner components on that layer.
+#[test]
+fn derived_sidebearings_count_corners_on_an_intermediate_base_layer() {
+    use glyphcraft_model::corner::CornerHint;
+    use glyphcraft_model::{Node, NodeKind};
+    let mut f = font();
+    let serif = |master: &str| {
+        let nodes = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)].map(|(x, y)| Node::new(x, y, NodeKind::Line));
+        let mut l = Layer::new(master, 0.0);
+        l.shapes.push(Shape::Path(Path::new(false, nodes.to_vec())));
+        l
+    };
+    f.glyphs.push(glyph("_corner.serif", "Corner", vec![serif("light"), serif("bold")]));
+    let lsb = |f: &Font| derived_metrics(f, "Aalt", "Aalt-500").unwrap().unwrap().lsb;
+    assert_eq!(lsb(&f), Some(25.0));
+    // On the bottom left node: a hint counts a closed path's nodes with the start node last.
+    f.glyphs.get_mut("A").unwrap().layers[1].info.hints.push(CornerHint::new("_corner.serif", 0, 3).to_hint());
+    assert!(lsb(&f).is_some_and(|l| l < 0.0), "the serif sticks out to the left: {:?}", lsb(&f));
 }

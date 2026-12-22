@@ -33,7 +33,11 @@
 //!   copy), so an instance at a master differs from the master only where an alternate layer
 //!   applies there.
 //! - A glyph whose sources cannot interpolate fails the instance when it exports; one that does
-//!   not export keeps the layer of its heaviest source, with a note ([`instance_font_with_notes`]).
+//!   not export keeps the layer of its heaviest source, or its origin master's layer when its
+//!   sources cannot be read, with a note ([`instance_font_with_notes`]). Only the sources with a
+//!   weight at the location have to be compatible.
+//! - Manual master weights apply to the masters a glyph has: the weights of masters it lacks go
+//!   to the others in proportion, so a sparse glyph keeps its size.
 //! - Nodes with higher-order interpolation curves follow them inside their span ([`crate::hoi`],
 //!   `hoi.appliesToAllExports`, static half) when [`InterpOptions::hoi`] is on, as it is for
 //!   static instances, the preview and `interpolation.interpolateGlyph`; the interpolated layer
@@ -50,7 +54,7 @@ use std::sync::Arc;
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::plist::{Array, Number, Value};
 use glyphcraft_model::{
-    Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Shape, Transform,
+    Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
 };
 
 use crate::InterpError;
@@ -183,7 +187,7 @@ pub fn interpolate_layer_in(
     let at = At { x: location.clone(), y: y_location(designspace, location, options) };
     let mut cache = ModelCache::new();
     let (layers, locations, weights) = glyph_inputs(designspace, glyph, sources, &at, None, options, &mut cache)?;
-    let filled = with_vertical_defaults(font, layers.clone());
+    let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
     let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
     match combine(&filled, &weights, false)? {
         Some(mut layer) => {
@@ -258,8 +262,24 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     let local = local_interpolation(font, &designspace, inst, &location)?;
     let mut glyphs = Vec::with_capacity(font.glyphs.len());
     for g in font.glyphs.iter() {
-        let sources = GlyphSources::of(font, &designspace, &g.name)?;
         let mut out = Glyph::clone(g);
+        let sources = match GlyphSources::of(font, &designspace, &g.name) {
+            Ok(sources) => sources,
+            Err(e) if !g.export && !matches!(e, InterpError::LimitExceeded { .. }) => {
+                let Some(layer) = g.layer(&origin.id) else {
+                    notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
+                    continue;
+                };
+                notes.push(format!(
+                    "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
+                    g.name
+                ));
+                out.layers = vec![as_master_layer(layer.clone(), &origin.id)];
+                glyphs.push(Arc::new(out));
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         if sources.main.is_empty() {
             out.layers = g.layers.iter().filter(|l| l.master == origin.id && l.is_master_layer()).cloned().collect();
             glyphs.push(Arc::new(out));
@@ -278,7 +298,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
         };
         let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, &mut cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
-            let filled = with_vertical_defaults(font, layers.clone());
+            let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
             let mut combined = combine(&filled, &w, false)?;
             // As fontmake's instancer: the vertical origin is the origin master's, not interpolated.
@@ -580,7 +600,10 @@ fn glyph_inputs<'g>(
         .collect::<Result<Vec<_>, _>>()?;
     let weights = match manual {
         Some(m) => {
-            let w: Vec<f64> = chosen.iter().map(|s| if s.is_master { m.get(s.master.as_str()).copied().unwrap_or(0.0) } else { 0.0 }).collect();
+            let of = |id: &str| m.get(id).copied().unwrap_or(0.0);
+            let mut w: Vec<f64> = chosen.iter().map(|s| if s.is_master { of(&s.master) } else { 0.0 }).collect();
+            let total: f64 = designspace.masters().iter().map(|d| of(&d.id)).sum();
+            share_out(&mut w, total, chosen.iter().position(|s| s.is_master && Some(s.master.as_str()) == origin).unwrap_or(0));
             Weights { y: w.clone(), x: w }
         }
         None => {
@@ -598,6 +621,21 @@ fn glyph_inputs<'g>(
         }
     };
     Ok((layers, chosen.iter().map(|s| s.location.clone()).collect(), weights))
+}
+
+/// Scales `weights` to add up to `total`, what all masters' manual weights add up to, when the
+/// masters a glyph lacks hold some of it. When they hold all of it, the source at `origin` gets
+/// it.
+fn share_out(weights: &mut [f64], total: f64, origin: usize) {
+    let present: f64 = weights.iter().sum();
+    if (total - present).abs() <= WEIGHT_EPSILON {
+        return;
+    }
+    if present.abs() > WEIGHT_EPSILON {
+        weights.iter_mut().for_each(|w| *w *= total / present);
+    } else if let Some(w) = weights.get_mut(origin) {
+        *w += total - present;
+    }
 }
 
 /// `out`, the linear interpolation of `layers` (at `locations`, internal coordinates) with
@@ -639,6 +677,18 @@ struct Plan {
     anchors: Vec<String>,
 }
 
+/// Whether the paths `p` and `q` have the same segments, node for node. An on-curve node without
+/// handles before it ends a line whatever its kind.
+fn same_segments(p: &Path, q: &Path) -> bool {
+    let after_handle = |i: usize| {
+        let before = i.checked_sub(1).or(if p.closed { p.nodes.len().checked_sub(1) } else { None });
+        before.and_then(|b| p.nodes.get(b)).is_some_and(|n| !n.on_curve())
+    };
+    p.closed == q.closed
+        && p.nodes.len() == q.nodes.len()
+        && p.nodes.iter().zip(&q.nodes).enumerate().all(|(i, (a, b))| a.kind == b.kind || (a.on_curve() && b.on_curve() && !after_handle(i)))
+}
+
 /// The plan for `layers`, or `None` when their shapes do not correspond.
 fn plan(layers: &[&Layer]) -> Option<Plan> {
     let first = layers.first()?;
@@ -654,7 +704,7 @@ fn plan(layers: &[&Layer]) -> Option<Plan> {
             Shape::Path(p) => {
                 for o in others {
                     match o {
-                        Some(Shape::Path(q)) if q.nodes.len() == p.nodes.len() && q.closed == p.closed => {}
+                        Some(Shape::Path(q)) if same_segments(p, q) => {}
                         _ => return None,
                     }
                 }
@@ -723,6 +773,46 @@ fn with_vertical_defaults<'l>(font: &Font, layers: Vec<&'l Layer>) -> Vec<std::b
             Cow::Owned(layer)
         })
         .collect()
+}
+
+/// `layers` with the value of a smart property that a component leaves unset made explicit when
+/// the same component sets it on another layer: the end of the property's range that the smart
+/// glyph's default pole layer draws, which is what the component shows without a value.
+fn with_smart_defaults<'l>(font: &Font, mut layers: Vec<std::borrow::Cow<'l, Layer>>) -> Vec<std::borrow::Cow<'l, Layer>> {
+    let sets_values = |s: &Shape| matches!(s, Shape::Component(c) if !c.info.smart_values.is_empty());
+    if !layers.iter().any(|l| l.shapes.iter().any(sets_values)) {
+        return layers;
+    }
+    let count = layers.iter().map(|l| l.shapes.len()).max().unwrap_or(0);
+    for i in 0..count {
+        let component = |l: &Layer| match l.shapes.get(i) {
+            Some(Shape::Component(c)) => Some(c.clone()),
+            _ => None,
+        };
+        // Shapes that do not correspond are refused later.
+        let Some(set): Option<Vec<_>> = layers.iter().map(|l| component(l.as_ref())).collect() else { continue };
+        let Some(first) = set.first() else { continue };
+        if set.iter().all(|c| c.info.smart_values.is_empty()) || set.iter().any(|c| c.glyph != first.glyph) {
+            continue;
+        }
+        let Some(base) = font.glyph(&first.glyph) else { continue };
+        for part in &base.info.parts {
+            let has = |c: &glyphcraft_model::Component| c.info.smart_values.iter().any(|v| v.property == part.name);
+            if !set.iter().any(has) {
+                continue;
+            }
+            for (layer, _) in layers.iter_mut().zip(&set).filter(|(_, c)| !has(c)) {
+                let mut poles: Vec<&Layer> = glyphcraft_model::smart::pole_layers(base, &layer.master).collect();
+                poles.sort_by_key(|l| !l.is_master_layer());
+                let Some(end) = poles.first().and_then(|l| l.info.attrs.smart_poles.iter().find(|p| p.property == part.name)) else { continue };
+                let value = if end.top { part.top_value } else { part.bottom_value };
+                if let Some(Shape::Component(c)) = layer.to_mut().shapes.get_mut(i) {
+                    c.info.smart_values.push(glyphcraft_model::SmartValue { property: part.name.clone(), value });
+                }
+            }
+        }
+    }
+    layers
 }
 
 /// The typographic ascender minus descender of master `id`: the parameter, else the metric.
@@ -807,6 +897,13 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<L
     {
         return Ok(Some(Layer::clone(l)));
     }
+    // A source without a weight here has no say: neither its shapes nor its anchors count.
+    let weighs = |k: usize| [&weights.x, &weights.y].iter().any(|w| w.get(k).is_some_and(|v| *v != 0.0));
+    let kept: Vec<usize> = (0..layers.len()).filter(|&k| weighs(k)).collect();
+    let pick = |w: &[f64]| kept.iter().filter_map(|&k| w.get(k).copied()).collect::<Vec<f64>>();
+    let (used, used_weights) =
+        (kept.iter().filter_map(|&k| layers.get(k).copied()).collect::<Vec<&Layer>>(), Weights { x: pick(&weights.x), y: pick(&weights.y) });
+    let (layers, weights) = if used.is_empty() { (layers, weights) } else { (used.as_slice(), &used_weights) };
     let Some(plan) = plan(layers) else { return Ok(None) };
     let heaviest = weights.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
     let Some(template) = layers.get(heaviest) else { return Ok(None) };
@@ -1367,6 +1464,13 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
             }
             Value::Array(Array { items, .. }) if !items.is_empty() && items.iter().all(|v| v.as_num().is_some()) => {
                 let len = items.len();
+                // As above: a list of whole numbers (code pages, zones) stays one.
+                let whole = weights.iter().filter(|(_, w)| *w != 0.0).all(|(id, _)| {
+                    let list = find(id, &p.name).and_then(Value::as_array);
+                    list.is_some_and(|a| a.items.iter().all(|v| matches!(v.as_num(), Some(glyphcraft_model::plist::Num::Int(_)))))
+                });
+                #[allow(clippy::cast_possible_truncation)]
+                let number = |sum: f64| if whole { Some(Number::int(ot_round(sum) as i64)) } else { Number::float(sum) };
                 let element = |id: &str, i: usize| {
                     find(id, &p.name)
                         .and_then(Value::as_array)
@@ -1375,7 +1479,7 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
                         .and_then(Value::as_num)
                         .map(|n| n.as_f64())
                 };
-                let sums: Option<Vec<Number>> = (0..len).map(|i| weighted(weights, |id| element(id, i)).and_then(Number::float)).collect();
+                let sums: Option<Vec<Number>> = (0..len).map(|i| weighted(weights, |id| element(id, i)).and_then(number)).collect();
                 if let Some(sums) = sums {
                     for (item, n) in items.iter_mut().zip(sums) {
                         *item = Value::Number(n);
@@ -1391,14 +1495,45 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
 /// One master's kerning: (first, second) in the reference's spelling → value.
 type PairValues = HashMap<(String, String), f64>;
 
-/// A master's kerning groups: glyph → group name, for first sides and for second sides. A master
-/// read from its own UFO keeps that file's groups; others use the glyphs' groups.
+/// A master's kerning groups for the pairs of one direction: glyph → the stored side of its group
+/// (`@MMK_L_n`), for first sides and for second sides. A master read from its own UFO keeps that
+/// file's groups; others use the glyphs' groups.
 struct Groups {
     first: HashMap<String, String>,
     second: HashMap<String, String>,
 }
 
-fn groups_of(font: &Font, master: Option<&Master>) -> Groups {
+/// The direction of a kerning table, which decides the groups its two sides name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PairDirection {
+    /// First sides by their right group (`@MMK_L_`), second sides by their left group (`@MMK_R_`).
+    LeftToRight,
+    /// First sides by their left group, second sides by their right group.
+    RightToLeft,
+    /// The upper glyph by its bottom group (`@MMK_T_`), the lower one by its top group (`@MMK_B_`).
+    Vertical,
+}
+
+fn groups_of(font: &Font, master: Option<&Master>, direction: PairDirection) -> Groups {
+    if direction == PairDirection::Vertical {
+        let side = |prefix: &str, group: fn(&Glyph) -> Option<&String>| -> HashMap<String, String> {
+            font.glyphs.iter().filter_map(|g| Some((g.name.clone(), format!("{prefix}{}", group(g)?)))).collect()
+        };
+        return Groups { first: side("@MMK_T_", |g| g.kern_groups.bottom.as_ref()), second: side("@MMK_B_", |g| g.kern_groups.top.as_ref()) };
+    }
+    let Groups { first, second } = horizontal_groups(font, master);
+    let stored = |map: HashMap<String, String>, prefix: &str| -> HashMap<String, String> {
+        map.into_iter().map(|(glyph, group)| (glyph, format!("{prefix}{group}"))).collect()
+    };
+    let (right, left) = (stored(first, "@MMK_L_"), stored(second, "@MMK_R_"));
+    match direction {
+        PairDirection::RightToLeft => Groups { first: left, second: right },
+        _ => Groups { first: right, second: left },
+    }
+}
+
+/// Glyph → group name: the right groups as `first`, the left groups as `second`.
+fn horizontal_groups(font: &Font, master: Option<&Master>) -> Groups {
     let mut out = Groups { first: HashMap::new(), second: HashMap::new() };
     if let Some(dict) = master.and_then(|m| m.extra.get(Family::Ufo, UFO_GROUPS)).and_then(Value::as_dict) {
         for (name, members) in &dict.entries {
@@ -1429,15 +1564,18 @@ fn groups_of(font: &Font, master: Option<&Master>) -> Groups {
 
 /// Kerning interpolated over the weighted masters, stored for `target`.
 ///
-/// Left-to-right pairs: a pair one master lacks takes the value its groups give it there, as in
-/// fontMath's kerning math: the pair itself, then the second side's group, the first side's
-/// group, and both groups; otherwise zero. The order is the compiled kern lookup's
-/// (`compile.kernValueLookup`); fontMath tries the first side's group before the second. Right-to-left and vertical pairs, and kerning
-/// contexts, take the pair itself or zero.
+/// A pair one master lacks takes the value its groups give it there, as in fontMath's kerning
+/// math: the pair itself, then the second side's group, the first side's group, and both groups;
+/// otherwise zero. The order is the compiled kern lookup's (`compile.kernValueLookup`); fontMath
+/// tries the first side's group before the second. A kerning context a master lacks counts as
+/// zero there.
 fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> Result<Kerning, InterpError> {
-    let instance_groups = groups_of(font, None);
     let weighted_masters: Vec<(&str, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).map(|(id, w)| (id.as_str(), *w)).collect();
-    let table = |t: &KernTable, with_groups: bool| -> Result<KernTable, InterpError> {
+    let table = |t: &KernTable, direction: PairDirection| -> Result<KernTable, InterpError> {
+        if t.0.is_empty() {
+            return Ok(KernTable::default());
+        }
+        let instance_groups = groups_of(font, None, direction);
         // Per master: (first, second) in the reference's spelling → value.
         let mut values: Vec<(PairValues, Groups, f64)> = Vec::new();
         let mut keys: Vec<(String, String)> = Vec::new();
@@ -1458,11 +1596,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
                     }
                 }
             }
-            let groups = if with_groups {
-                groups_of(font, font.masters.iter().find(|m| m.id == id))
-            } else {
-                Groups { first: HashMap::new(), second: HashMap::new() }
-            };
+            let groups = groups_of(font, font.masters.iter().find(|m| m.id == id), direction);
             values.push((map, groups, w));
         }
         let mut firsts: Vec<KernFirst> = Vec::new();
@@ -1471,8 +1605,8 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
             let (a, b) = (glyphcraft_model::glyphs_side(&first).into_owned(), glyphcraft_model::glyphs_side(&second).into_owned());
             let mut sum = 0.0;
             for (map, groups, w) in &values {
-                let ga = (glyphcraft_model::side_group(&a).is_none()).then(|| groups.first.get(&a).map(|g| format!("@MMK_L_{g}"))).flatten();
-                let gb = (glyphcraft_model::side_group(&b).is_none()).then(|| groups.second.get(&b).map(|g| format!("@MMK_R_{g}"))).flatten();
+                let ga = (glyphcraft_model::side_group(&a).is_none()).then(|| groups.first.get(&a).cloned()).flatten();
+                let gb = (glyphcraft_model::side_group(&b).is_none()).then(|| groups.second.get(&b).cloned()).flatten();
                 let mut candidates = vec![(a.clone(), b.clone())];
                 if let Some(gb) = &gb {
                     candidates.push((a.clone(), gb.clone()));
@@ -1512,11 +1646,19 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
         .context
         .iter()
         .filter_map(|c| {
-            let v = weighted(weights, |id| c.values.iter().find(|(m, _)| m == id).map(|(_, v)| *v))?;
+            let value = |id: &str| c.values.iter().find(|(m, _)| m == id).map(|(_, v)| *v);
+            // A context no weighted master kerns is not in the instance.
+            weighted_masters.iter().find_map(|(id, _)| value(id))?;
+            let v = weighted(weights, |id| Some(value(id).unwrap_or(0.0)))?;
             Some(KernContext { values: vec![(target.to_string(), ot_round(v))], ..c.clone() })
         })
         .collect();
-    Ok(Kerning { ltr: table(&k.ltr, true)?, rtl: table(&k.rtl, false)?, vertical: table(&k.vertical, false)?, context })
+    Ok(Kerning {
+        ltr: table(&k.ltr, PairDirection::LeftToRight)?,
+        rtl: table(&k.rtl, PairDirection::RightToLeft)?,
+        vertical: table(&k.vertical, PairDirection::Vertical)?,
+        context,
+    })
 }
 
 /// Variation models of a designspace's glyphs, cached by their sources' normalized locations, so
@@ -1735,6 +1877,184 @@ mod tests {
         let out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
         assert_eq!(out.kerning.ltr.get("thin", "n", "o"), Some(-200.0), "Thin's value comes from its groups");
         assert_eq!(out.kerning.ltr.get("thin", "@MMK_L_n", "@MMK_R_o_round"), Some(-150.0));
+    }
+
+    /// The value of the pair in the instance at 500 of a font whose glyphs `n` and `o` have `groups`, with the pairs
+    /// `thin` and `black` in the table `table` picks.
+    fn kerned(
+        groups: fn(&mut Glyph),
+        table: fn(&mut Kerning) -> &mut KernTable,
+        thin: &[(&str, &str, f64)],
+        black: &[(&str, &str, f64)],
+    ) -> KernTable {
+        let mut font = two(&[500.0], vec![glyph("o", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])])]);
+        for name in ["n", "o"] {
+            groups(&mut font.glyphs.get_mut(name).unwrap());
+        }
+        *table(Arc::make_mut(&mut font.kerning)) = KernTable::new(vec![kern("thin", thin), kern("black", black)]);
+        let mut out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+        table(Arc::make_mut(&mut out.kerning)).clone()
+    }
+
+    #[test]
+    fn right_to_left_and_vertical_pairs_take_group_values_too() {
+        // Right to left, the first glyph goes by its left group and the second by its right one.
+        let rtl = kerned(
+            |g| (g.kern_groups.left, g.kern_groups.right) = (Some(format!("{}l", g.name)), Some(format!("{}r", g.name))),
+            |k| &mut k.rtl,
+            &[("@MMK_R_nl", "@MMK_L_or", -100.0)],
+            &[("n", "o", -300.0), ("@MMK_R_nl", "@MMK_L_or", -200.0)],
+        );
+        assert_eq!(rtl.get("thin", "n", "o"), Some(-200.0), "Thin's value comes from its groups");
+        // The upper glyph goes by its bottom group, the lower one by its top group.
+        let vertical = kerned(
+            |g| (g.kern_groups.top, g.kern_groups.bottom) = (Some(format!("{}t", g.name)), Some(format!("{}b", g.name))),
+            |k| &mut k.vertical,
+            &[("@MMK_T_nb", "@MMK_B_ot", -100.0)],
+            &[("n", "o", -300.0), ("@MMK_T_nb", "@MMK_B_ot", -200.0)],
+        );
+        assert_eq!(vertical.get("thin", "n", "o"), Some(-200.0));
+    }
+
+    #[test]
+    fn a_kerning_context_one_master_lacks_counts_as_zero_there() {
+        let mut font = two(&[500.0], Vec::new());
+        let context = |name: &str, values: &[(&str, f64)]| KernContext {
+            context: name.into(),
+            values: values.iter().map(|(m, v)| (m.to_string(), *v)).collect(),
+        };
+        Arc::make_mut(&mut font.kerning).context = vec![context("black only", &[("black", -40.0)]), context("neither", &[("gone", 9.0)])];
+        let out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+        assert_eq!(out.kerning.context, [context("black only", &[("thin", -20.0)])]);
+    }
+
+    /// The instance at `at` of a font of the glyph `g` with three masters, Thin 100, Regular 400 and Black 900.
+    fn three(at: f64, g: Glyph) -> Result<Font, InterpError> {
+        let masters = vec![master("thin", "Thin", &[100.0]), master("regular", "Regular", &[400.0]), master("black", "Black", &[900.0])];
+        instance_font(&font_with(&[("Weight", "wght")], masters, vec![instance("I", at)], vec![g]), 0, &InterpOptions::default())
+    }
+
+    #[test]
+    fn only_the_masters_an_instance_uses_have_to_be_compatible() {
+        let odd = || {
+            let black = layer("black", "black", vec![rect(300.0), rect(10.0)]);
+            glyph("n", vec![layer("thin", "thin", vec![rect(100.0)]), layer("regular", "regular", vec![rect(200.0)]), black])
+        };
+        assert_eq!(rect_width(&three(250.0, odd()).unwrap(), "n"), 150.0, "between Thin and Regular");
+        assert!(matches!(three(650.0, odd()), Err(InterpError::Incompatible { .. })), "between Regular and Black");
+    }
+
+    #[test]
+    fn paths_whose_segments_differ_do_not_interpolate() {
+        let four = |kinds: [NodeKind; 4]| {
+            let at = [(0.0, 0.0), (100.0, 0.0), (100.0, 700.0), (0.0, 700.0)];
+            Shape::Path(Path::new(true, at.iter().zip(kinds).map(|(&(x, y), kind)| Node::new(x, y, kind)).collect()))
+        };
+        let of = |black: [NodeKind; 4]| {
+            let g = glyph("g", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![four(black)])]);
+            instance_font(&two(&[500.0], vec![g]), 0, &InterpOptions::default())
+        };
+        use NodeKind::{Curve, Line, OffCurve};
+        assert!(matches!(of([Line, OffCurve, OffCurve, Curve]), Err(InterpError::Incompatible { .. })), "a curve against lines");
+        assert!(of([Line, Curve, Line, Line]).is_ok(), "a curve node without handles ends a line");
+    }
+
+    #[test]
+    fn an_alternate_shape_interpolates_from_its_own_layers_only() {
+        // The normal shape has an intermediate layer at 700, inside the alternate range; the alternate shape, of two
+        // paths, has one of its own at 800.
+        let mut brace = layer("thin", "brace", vec![rect(5.0)]);
+        brace.info.attrs.coordinates = vec![Some(700.0)];
+        let pair = |w: f64| vec![rect(w), rect(10.0)];
+        let mut both = with_rules(layer("thin", "both", pair(2000.0)), Some(600.0), None);
+        both.info.attrs.coordinates = vec![Some(800.0)];
+        let g = glyph(
+            "a",
+            vec![
+                layer("thin", "thin", vec![rect(100.0)]),
+                layer("black", "black", vec![rect(300.0)]),
+                brace,
+                with_rules(layer("thin", "thin-alt", pair(1100.0)), Some(600.0), None),
+                with_rules(layer("black", "black-alt", pair(1300.0)), Some(600.0), None),
+                both,
+            ],
+        );
+        let font = two(&[700.0, 800.0, 500.0], vec![g]);
+        let width = |i: usize| rect_width(&instance_font(&font, i, &InterpOptions::default()).unwrap(), "a");
+        assert!((width(0) - (1100.0 + 900.0 * 6.0 / 7.0)).abs() < 1e-9, "between Thin's alternate and the one at 800: {}", width(0));
+        assert_eq!(width(1), 2000.0, "on the alternate shape's intermediate layer");
+        assert!((width(2) - (100.0 - 95.0 * 4.0 / 6.0)).abs() < 1e-9, "outside the range, the normal shape's: {}", width(2));
+    }
+
+    #[test]
+    fn a_glyph_that_does_not_export_never_fails_the_instance() {
+        let mut brace = layer("thin", "brace", vec![rect(5.0)]);
+        brace.info.attrs.coordinates = vec![Some(900.0)];
+        let mut part = glyph("_part", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)]), brace]);
+        part.export = false;
+        let (out, notes) = instance_font_with_notes(&two(&[500.0], vec![part.clone()]), 0, &InterpOptions::default()).unwrap();
+        assert_eq!(rect_width(&out, "_part"), 100.0, "the origin master's layer");
+        assert!(notes.iter().any(|n| n.contains("`_part`")), "{notes:?}");
+        part.export = true;
+        assert!(instance_font(&two(&[500.0], vec![part]), 0, &InterpOptions::default()).is_err(), "two layers at one location");
+    }
+
+    #[test]
+    fn manual_factors_of_masters_a_glyph_lacks_go_to_the_others() {
+        let sparse = glyph("sparse", vec![layer("thin", "thin", vec![rect(100.0)])]);
+        let mut empty = glyph("empty", vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", Vec::new())]);
+        empty.layers[1].width = 0.0;
+        let mut font = two(&[100.0, 100.0], vec![sparse, empty]);
+        for (i, factors) in [[0.25, 0.75], [0.0, 1.0]].into_iter().enumerate() {
+            let manual = &mut Arc::make_mut(&mut font.instances)[i];
+            manual.manual_interpolation = true;
+            manual.interpolation = vec![("thin".into(), factors[0]), ("black".into(), factors[1])];
+        }
+        for i in 0..2 {
+            let out = instance_font(&font, i, &InterpOptions::default()).unwrap();
+            assert_eq!((rect_width(&out, "sparse"), rect_width(&out, "empty")), (100.0, 100.0), "instance {i}: full size");
+        }
+        assert_eq!(rect_width(&instance_font(&font, 0, &InterpOptions::default()).unwrap(), "n"), 250.0);
+    }
+
+    #[test]
+    fn a_smart_value_one_master_leaves_unset_counts_as_the_default_ends() {
+        use glyphcraft_model::{Component, PartProperty, SmartPole, SmartValue};
+        let pole = |id: &str, master: &str, top: bool| {
+            let mut l = layer(master, id, vec![rect(100.0)]);
+            l.info.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top }];
+            l
+        };
+        let mut bar =
+            glyph("_smart.bar", vec![pole("thin", "thin", false), pole("t", "thin", true), pole("black", "black", false), pole("b", "black", true)]);
+        bar.info.parts = vec![PartProperty {
+            name: "Width".into(),
+            bottom_value: 20.0,
+            top_value: 100.0,
+            bottom_name: None,
+            top_name: None,
+            extra: Default::default(),
+        }];
+        bar.export = false;
+        let mut set = Component::new("_smart.bar", 0.0, 0.0);
+        set.info.smart_values = vec![SmartValue { property: "Width".into(), value: 100.0 }];
+        let unset = Shape::Component(Component::new("_smart.bar", 0.0, 0.0));
+        let c = glyph("c", vec![layer("thin", "thin", vec![unset]), layer("black", "black", vec![Shape::Component(set)])]);
+        let out = instance_font(&two(&[500.0], vec![bar, c]), 0, &InterpOptions::default()).unwrap();
+        let Shape::Component(c) = &out.glyph("c").unwrap().layers[0].shapes[0] else { panic!("no component") };
+        assert_eq!(c.info.smart_values, [SmartValue { property: "Width".into(), value: 60.0 }]);
+    }
+
+    #[test]
+    fn lists_of_whole_numbers_stay_whole() {
+        // 0.96 · 1252 + 0.04 · 1252 is not 1252 in floating point, and no code page.
+        let mut font = two(&[132.0], Vec::new());
+        for m in Arc::make_mut(&mut font.masters) {
+            m.params.set("codePageRanges", Value::Array(Array { items: vec![Value::Number(Number::int(1252))], ..Default::default() }));
+        }
+        let out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+        let list = out.masters[0].params.get("codePageRanges").and_then(Value::as_array).unwrap();
+        assert_eq!(list.items[0].as_num(), Some(glyphcraft_model::plist::Num::Int(1252)));
     }
 
     #[test]
