@@ -32,8 +32,15 @@
 //! marks `Mark`/`Nonspacing`, ligatures the subcategory `Ligature`. The font's Propagate Anchors
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
-//! Input is untrusted: at most [`MAX_ANCHOR_RULES`] anchor records are read; the lookups past
-//! the cap stay feature code, with a warning.
+//! `GDEF` comes back too ([`read_gdef`], [`apply_gdef`]): ligature carets by position become
+//! `caret_1`, `caret_2`… anchors on the ligature, and a glyph class that the glyph data's
+//! category does not give sets a category override (mark `Mark`/`Nonspacing`, ligature the
+//! subcategory `Ligature`). When the mark writer's classes from the categories and anchors equal
+//! the font's, the `GlyphClassDef` statement leaves the feature code; when the carets and classes
+//! are all given back and nothing else is in it, the whole `table GDEF` block does.
+//!
+//! Input is untrusted: at most [`MAX_ANCHOR_RULES`] anchor records (and as many `GDEF` class and
+//! caret entries) are read; the lookups past the cap stay feature code, with a warning.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -43,6 +50,7 @@ use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Anchor, glyph_props};
 use skrifa::MetadataProvider;
 use skrifa::prelude::{LocationRef, Size};
+use skrifa::raw::tables::gdef::CaretValue;
 use skrifa::raw::tables::gpos::{AnchorTable, Gpos, MarkArray, PositionLookup, PositionSubtables};
 use skrifa::raw::tables::layout::CoverageTable;
 use skrifa::raw::types::{GlyphId16, Tag};
@@ -596,6 +604,175 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         }
     }
     Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));
+}
+
+/// The `GDEF` glyph classes, as numbers: 1 base, 2 ligature, 3 mark, 4 component.
+const BASE_CLASS: u16 = 1;
+const LIGATURE_CLASS: u16 = 2;
+const MARK_CLASS: u16 = 3;
+
+/// What `GDEF` holds that the document can keep.
+#[derive(Default)]
+pub(crate) struct GdefFound {
+    /// Each classed glyph's class; `None` without a class definition or when it could not be read.
+    classes: Option<HashMap<u16, u16>>,
+    /// Each ligature's carets by position.
+    carets: Vec<(u16, Vec<i16>)>,
+    /// The caret list exists and every caret could be read as a position.
+    carets_complete: bool,
+    has_carets: bool,
+    /// The attachment point list has points: feature code keeps them.
+    attach: bool,
+    /// Carets with device tables, read as their position.
+    approximate: usize,
+}
+
+/// What [`apply_gdef`] gave back, so the feature code can leave it out.
+pub(crate) struct GdefGiven {
+    /// The mark writer's classes equal the font's.
+    pub classes: bool,
+    /// Everything in the `table GDEF` block is given back.
+    pub all: bool,
+}
+
+/// Reads the glyph classes, carets and attachment points of `font`'s `GDEF`.
+pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound> {
+    let gdef = font.gdef().ok()?;
+    let mut steps = MAX_ANCHOR_RULES;
+    let mut out = GdefFound::default();
+    if let Some(cd) = gdef.glyph_class_def() {
+        out.classes = cd.ok().and_then(|cd| {
+            let mut classes = HashMap::new();
+            for (g, class) in cd.iter() {
+                steps = steps.checked_sub(1)?;
+                if usize::from(g.to_u16()) < glyph_count && class != 0 {
+                    classes.insert(g.to_u16(), class);
+                }
+            }
+            Some(classes)
+        });
+    }
+    if let Some(list) = gdef.lig_caret_list() {
+        out.has_carets = true;
+        out.carets_complete = (|| {
+            let list = list.ok()?;
+            let cov = list.coverage().ok()?;
+            for (g, lig) in cov.iter().zip(list.lig_glyphs().iter()) {
+                let lig = lig.ok()?;
+                let mut carets = Vec::new();
+                for caret in lig.caret_values().iter() {
+                    steps = steps.checked_sub(1)?;
+                    match caret.ok()? {
+                        CaretValue::Format1(c) => carets.push(c.coordinate()),
+                        CaretValue::Format2(_) => return None,
+                        CaretValue::Format3(c) => {
+                            out.approximate += 1;
+                            carets.push(c.coordinate());
+                        }
+                    }
+                }
+                if usize::from(g.to_u16()) >= glyph_count {
+                    return None;
+                }
+                if !carets.is_empty() {
+                    out.carets.push((g.to_u16(), carets));
+                }
+            }
+            Some(())
+        })()
+        .is_some();
+        if !out.carets_complete {
+            out.carets.clear();
+        }
+    }
+    if let Some(Ok(list)) = gdef.attach_list() {
+        out.attach = list.attach_points().iter().any(|p| !matches!(p, Ok(p) if p.point_indices().is_empty()));
+    }
+    Some(out)
+}
+
+/// Whether the mark writer counts anchor `name` as attaching: every anchor but a mark's `_name`
+/// (a ligature component marker `_2` counts).
+fn attaching(name: &str) -> bool {
+    match name.strip_prefix('_') {
+        Some(rest) => !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit()),
+        None => true,
+    }
+}
+
+/// The class the mark writer gives a glyph with this category and subcategory before its
+/// anchors are looked at: mark and ligature only.
+fn preliminary(category: Option<&str>, sub: Option<&str>) -> Option<u16> {
+    match (category, sub) {
+        (Some("Mark"), Some("Nonspacing" | "Spacing Combining")) => Some(MARK_CLASS),
+        (_, Some("Ligature")) => Some(LIGATURE_CLASS),
+        _ => None,
+    }
+}
+
+/// Writes the carets as anchors, gives glyphs the categories their `GDEF` class needs, and
+/// works out whether the mark writer's classes equal the font's. Runs after [`apply`], whose
+/// anchors count.
+pub(crate) fn apply_gdef(gdef: &GdefFound, d: &mut Decompiled) -> GdefGiven {
+    if gdef.approximate > 0 {
+        d.warnings.push(format!("{} ligature carets adjusted by device tables were read as their position only", gdef.approximate));
+    }
+    let mut wrote = false;
+    for (gid, carets) in &gdef.carets {
+        let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(*gid)) else { continue };
+        let mut sorted = carets.clone();
+        sorted.sort_unstable();
+        for layer in g.layers.iter_mut().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()) {
+            for (i, x) in sorted.iter().enumerate() {
+                let name = format!("caret_{}", i + 1);
+                if !layer.anchors.iter().any(|a| a.name == name) {
+                    layer.anchors.push(Anchor::new(name, f64::from(*x), 0.0));
+                }
+            }
+        }
+        wrote = true;
+    }
+    if wrote {
+        Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));
+    }
+
+    let mut classes_given = false;
+    if let (Some(classes), Ok(data)) = (&gdef.classes, GlyphData::new()) {
+        classes_given = true;
+        let mut overrides: Vec<(usize, Option<&str>, &str)> = Vec::new();
+        for (i, g) in d.font.glyphs.as_arcs().iter().enumerate() {
+            let class = u16::try_from(i).ok().and_then(|id| classes.get(&id)).copied().unwrap_or(0);
+            let props = glyph_props(g, &data, false);
+            let (category, sub) = (props.category.as_deref(), props.sub_category.as_deref());
+            let mut first = preliminary(category, sub);
+            if class == MARK_CLASS && first != Some(MARK_CLASS) {
+                overrides.push((i, Some("Mark"), "Nonspacing"));
+                first = Some(MARK_CLASS);
+            } else if class == LIGATURE_CLASS && first != Some(LIGATURE_CLASS) {
+                let category = (category.is_none() || category == Some("Mark")).then_some("Letter");
+                overrides.push((i, category, "Ligature"));
+                first = Some(LIGATURE_CLASS);
+            }
+            let anchored = g.layers.iter().find(|l| l.is_master_layer()).is_some_and(|l| l.anchors.iter().any(|a| attaching(&a.name)));
+            let computed = match first {
+                Some(MARK_CLASS) => MARK_CLASS,
+                Some(_) if anchored => LIGATURE_CLASS,
+                None if anchored => BASE_CLASS,
+                _ => 0,
+            };
+            classes_given &= computed == class;
+        }
+        for (i, category, sub) in overrides {
+            let Some(mut g) = d.font.glyphs.get_mut_at(i) else { continue };
+            if let Some(category) = category {
+                g.info.category = Some(category.into());
+            }
+            g.info.sub_category = Some(sub.into());
+        }
+    }
+    let classes_kept = gdef.classes.is_some() && !classes_given;
+    let carets_kept = gdef.has_carets && !gdef.carets_complete;
+    GdefGiven { classes: classes_given, all: !classes_kept && !carets_kept && !gdef.attach }
 }
 
 #[cfg(test)]

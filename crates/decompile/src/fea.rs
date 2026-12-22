@@ -43,6 +43,10 @@
 //! export; a mark feature that keeps other lookups gets an `# Automatic Code` line where the
 //! first left-out lookup was.
 //!
+//! The `table GDEF` block loses what the document gives back ([`crate::anchors::apply_gdef`]):
+//! the `GlyphClassDef` statement when the categories and anchors give the same classes, and the
+//! whole block when its carets became anchors as well and it holds nothing else.
+//!
 //! Whatever has no feature syntax is written as a `# not written:` comment and listed among the
 //! warnings. Glyph names feature syntax cannot hold, and glyph ids past the font's glyphs, leave
 //! every entry disabled, with a warning, so the font still exports. The kerning read then stays,
@@ -189,7 +193,53 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
         ));
     }
     crate::anchors::apply(&found, &rebuilt.mark_dropped, d);
+    if let Some(gdef) = crate::anchors::read_gdef(font, names.len()) {
+        let given = crate::anchors::apply_gdef(&gdef, d);
+        strip_gdef(&mut rebuilt.features, given.classes, given.all);
+    }
     d.font.features = Arc::new(rebuilt.features);
+}
+
+/// Takes what the document gives back out of the prefix's `table GDEF` block: the
+/// `GlyphClassDef` statement (`classes`), or the whole block (`all`). A prefix left empty goes.
+fn strip_gdef(features: &mut Features, classes: bool, all: bool) {
+    if !classes && !all {
+        return;
+    }
+    let Some(prefix) = features.prefixes.iter_mut().find(|p| p.name == PREFIX) else { return };
+    let mut kept: Vec<&str> = Vec::new();
+    let mut in_gdef = false;
+    for line in prefix.code.lines() {
+        let t = line.trim();
+        let drop = if t == "table GDEF {" {
+            in_gdef = true;
+            all
+        } else if in_gdef && t == "} GDEF;" {
+            in_gdef = false;
+            all
+        } else {
+            in_gdef && (all || t.starts_with("GlyphClassDef "))
+        };
+        if !drop {
+            kept.push(line);
+        }
+    }
+    // Blank lines around the block that went: at most one in a row, none at the start.
+    let mut code = String::new();
+    let mut blank = true;
+    for line in kept {
+        let is_blank = line.trim().is_empty();
+        if is_blank && blank {
+            continue;
+        }
+        blank = is_blank;
+        code.push_str(line);
+        code.push('\n');
+    }
+    prefix.code = code.trim_end().to_string();
+    if prefix.code.is_empty() {
+        features.prefixes.retain(|p| p.name != PREFIX);
+    }
 }
 
 /// The entries and what [`import`] reports.
