@@ -505,8 +505,9 @@ fn plot(parsed: &Parsed) -> Outcome {
     if parsed.switch("avar") {
         return plot_avar(parsed);
     }
-    if !parsed.list("at").is_empty() || !parsed.list("levels").is_empty() || parsed.value("out-axis").is_some() {
-        return Err(usage("--at, --levels and --out-axis need --avar"));
+    let given = |option: &str| parsed.value(option).is_some();
+    if !parsed.list("at").is_empty() || !parsed.list("levels").is_empty() || given("out-axis") || given("samples") || given("face") {
+        return Err(usage("--at, --levels, --out-axis, --samples and --face need --avar"));
     }
     let mut params = model_source(parsed, "plot", true)?;
     if !parsed.list("axes").is_empty() {
@@ -533,6 +534,9 @@ fn plot(parsed: &Parsed) -> Outcome {
 }
 
 fn plot_avar(parsed: &Parsed) -> Outcome {
+    if parsed.switch("locations") {
+        return Err(usage("--locations gives the masters of a model, and --avar plots the mapping of a font: use one of them"));
+    }
     let font = match parsed.positional.as_slice() {
         [font] => font,
         _ => return Err(usage("variations plot --avar takes one FONT")),
