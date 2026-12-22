@@ -189,6 +189,53 @@ fn autohint_hints_with_the_override_sets_beside_each_input() {
     assert!(!dir.join("T.autohinted.ufo").exists());
 }
 
+#[test]
+fn autohint_takes_the_overlap_options_for_a_variable_cff2_font() {
+    use glyphcraft_engine::model::Axis;
+    let dir = scratch("cff2-overlap");
+    let source = two_master_source(&dir);
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source})).unwrap();
+    s.edit("axis", |font| {
+        font.axes = std::sync::Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+        for (master, wght) in std::sync::Arc::make_mut(&mut font.masters).iter_mut().zip([400.0, 700.0]) {
+            master.location = vec![wght];
+        }
+        // The other glyphs draw the same in both masters.
+        for i in 0..font.glyphs.len() {
+            if let Some(mut g) = font.glyphs.get_mut_at(i) {
+                if g.name == "t" || g.name == "l" {
+                    continue;
+                }
+                let shapes = g.layer("m01").map(|l| l.shapes.clone()).unwrap_or_default();
+                if let Some(bold) = g.layer_mut("m02") {
+                    bold.shapes = shapes;
+                }
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+    let font = dir.join("VF.otf");
+    s.execute("file.exportVariable", &json!({"outlines": "cff2", "destination": font, "timestamp": 0})).unwrap();
+    let font = font.to_string_lossy().into_owned();
+    let output = dir.join("Out.otf").to_string_lossy().into_owned();
+    for options in [&[][..], &["--force-overlap"][..], &["--overlap-glyphs", "t"][..], &["--force-no-overlap"][..], &["--loose-overlap-mapping"][..]]
+    {
+        let mut args = vec!["autohint", font.as_str(), "-o", output.as_str(), "--json"];
+        args.extend_from_slice(options);
+        let (code, stdout, stderr) = cli(&args);
+        assert_eq!(code, 0, "{options:?}: {stderr}");
+        let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+        assert!(line["result"]["hinted"].as_array().unwrap().iter().any(|h| h["glyph"] == "t"), "{options:?}: {line}");
+        assert!(Path::new(&output).exists(), "{options:?}");
+        std::fs::remove_file(&output).unwrap();
+    }
+    let (code, _, stderr) = cli(&["autohint", &font, "-o", &output, "--force-overlap", "--loose-overlap-mapping"]);
+    assert_eq!(code, 2, "one option of the overlap group: {stderr}");
+    assert!(!Path::new(&output).exists());
+}
+
 /// A source with two masters whose `t` is a cross of two overlapping bars and whose `l` is a
 /// stem, saved in `dir`.
 fn two_master_source(dir: &Path) -> String {

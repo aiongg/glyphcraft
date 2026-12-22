@@ -35,9 +35,9 @@ const USAGE: &str = "\
       per input, comma-separated), --output-dir or --in-place says otherwise. In a compiled
       CFF or CFF2 font (OTF) every glyph's charstring is hinted again, as with --all, and the
       font is written with its other tables unchanged; in a variable CFF2 font the masters of
-      each glyph are hinted together and the stems written as blends. In a CFF font the overlap
-      options change its hints, never its outlines; a CFF2 font refuses them. A compiled
-      TrueType font can only be analysed
+      each glyph are hinted together and the stems written as blends, by default as if their
+      overlapping contours were merged. The overlap options change the hints of a compiled
+      font, never its outlines. A compiled TrueType font can only be analysed
       (--report-only): to hint one, autohint its source, or export it with autohinting on.
   glyphcraft-cli autohint INPUT --print-list-fddict | --print-all-fddict [--fontinfo-file FILE]
       List the zone-and-stem sets in effect and the glyphs each one hints, without hinting.
@@ -244,10 +244,6 @@ pub(super) fn jobs(parsed: &Parsed) -> Result<usize, Failure> {
     parsed.value("jobs").map_or(Ok(1), str::parse::<usize>).map_err(|_| usage("--jobs needs a number"))
 }
 
-pub(super) fn not_built(option: &str) -> Failure {
-    Failure::Failed(format!("--{option} is not built yet"))
-}
-
 /// `--reference`: the inputs hinted compatibly with the reference source (`autohint.ps.referenceFont`).
 /// The glyph selection and overlap list resolve against the reference, whose glyph list the run
 /// takes; the override sets come from `--fontinfo-file`, else from the file beside the first input.
@@ -336,13 +332,32 @@ fn given(parsed: &Parsed, name: &str) -> bool {
     parsed.switch(name) || parsed.value(name).is_some() || !parsed.list(name).is_empty()
 }
 
-/// The combinations the reference refuses: more than one option of the overlap group, and
-/// --allow-changes with --report-only.
-fn refuse_conflicts(parsed: &Parsed) -> Outcome {
+/// Refuses more than one option of the overlap group, as the reference does.
+pub(super) fn refuse_overlap_conflicts(parsed: &Parsed) -> Outcome {
     let overlap: Vec<&str> = OVERLAP_OPTIONS.into_iter().filter(|name| given(parsed, name)).collect();
     if overlap.len() > 1 {
         return Err(usage(format!("give one of --{}", overlap.join(", --"))));
     }
+    Ok(())
+}
+
+/// The engine parameters of the overlap switches; an overlap list resolves against each input.
+pub(super) fn overlap_params(parsed: &Parsed, params: &mut Map<String, Value>) {
+    params.insert("looseOverlapMapping".into(), json!(parsed.switch("loose-overlap-mapping")));
+    let overlap = if parsed.switch("force-overlap") {
+        "all"
+    } else if parsed.switch("force-no-overlap") {
+        "none"
+    } else {
+        "auto"
+    };
+    params.insert("overlap".into(), json!(overlap));
+}
+
+/// The combinations the reference refuses: more than one option of the overlap group, and
+/// --allow-changes with --report-only.
+fn refuse_conflicts(parsed: &Parsed) -> Outcome {
+    refuse_overlap_conflicts(parsed)?;
     if parsed.switch("allow-changes") && parsed.switch("report-only") {
         return Err(usage("--allow-changes changes what is written, and --report-only writes nothing: give one"));
     }
@@ -409,17 +424,9 @@ fn hint_params(parsed: &Parsed, hinter: Hinter) -> Result<Map<String, Value>, Fa
             params.insert("allowChanges".into(), json!(parsed.switch("allow-changes")));
             params.insert("keepConflicts".into(), json!(parsed.switch("keep-conflicts")));
             params.insert("decimal".into(), json!(parsed.switch("decimal")));
-            params.insert("looseOverlapMapping".into(), json!(parsed.switch("loose-overlap-mapping")));
+            overlap_params(parsed, &mut params);
             // -v prints the autohinter's near misses, as the reference's verbose log does.
             params.insert("verbose".into(), json!(parsed.switch("verbose")));
-            let overlap = if parsed.switch("force-overlap") {
-                "all"
-            } else if parsed.switch("force-no-overlap") {
-                "none"
-            } else {
-                "auto"
-            };
-            params.insert("overlap".into(), json!(overlap));
             if let Some(text) = parsed.value("max-segments") {
                 let n: u32 = text.parse().map_err(|_| usage(format!("--max-segments takes a whole number, not `{text}`")))?;
                 params.insert("maxSegments".into(), json!(n));
@@ -583,8 +590,8 @@ fn hint_one(
 /// Hints the charstrings of the compiled CFF font `input` with `autohint.ps.runFont`, which writes
 /// the font to `target` with its other tables unchanged. As otfautohint does for a compiled font,
 /// every glyph is hinted again whatever --all says, and the overlap options pick the glyphs
-/// hinted against their overlap-free outline (a compiled font has one master, so without them
-/// none is).
+/// hinted against their overlap-free outline (without them, those with several masters in a CFF2
+/// font and none in a CFF font, which has one master).
 fn hint_compiled(parsed: &Parsed, input: &str, target: &Target, shared: &Map<String, Value>, extra: &Extra, write: bool) -> Result<Done, Failure> {
     let mut params = Map::new();
     for key in ["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"] {
@@ -832,8 +839,8 @@ impl Selection {
     }
 
     /// The glyphs `--overlap-glyphs` or `--overlaps-file` names, if either is given (the two
-    /// exclude each other, see [`refuse_conflicts`]).
-    fn overlaps(parsed: &Parsed) -> Result<Option<Selection>, Failure> {
+    /// exclude each other, see [`refuse_overlap_conflicts`]).
+    pub(super) fn overlaps(parsed: &Parsed) -> Result<Option<Selection>, Failure> {
         let entries = match parsed.value("overlaps-file") {
             Some(file) => read_entries(file)?,
             None if !parsed.list("overlap-glyphs").is_empty() => parsed.list("overlap-glyphs").to_vec(),

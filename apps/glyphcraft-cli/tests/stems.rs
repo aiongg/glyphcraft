@@ -84,6 +84,41 @@ fn a_glyph_selection_narrows_the_report() {
 }
 
 #[test]
+fn the_overlap_options_measure_merged_strokes() {
+    let (dir, source, _) = fonts("overlap");
+    // `n`: strokes from 100 to 180 and 140 to 220, one stem of 120 once merged.
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source})).unwrap();
+    for left in [100, 140] {
+        let nodes = json!([{"x": left, "y": 0}, {"x": left + 80, "y": 0}, {"x": left + 80, "y": 700}, {"x": left, "y": 700}]);
+        s.execute("path.addPath", &json!({"glyph": "n", "nodes": nodes})).unwrap();
+    }
+    let overlapping = dir.join("Overlap.glyphcraft").to_string_lossy().into_owned();
+    s.execute("file.saveAs", &json!({"path": overlapping})).unwrap();
+    let list = dir.join("overlaps.txt");
+    std::fs::write(&list, "l, n\n").unwrap();
+    let list = list.to_string_lossy().into_owned();
+    let widths = |options: &[&str]| {
+        let mut args = vec!["stems", overlapping.as_str(), "--glyphs", "n", "--json"];
+        args.extend_from_slice(options);
+        let (code, stdout, stderr) = cli(&args);
+        assert_eq!(code, 0, "{options:?}: {stderr}");
+        vertical_widths(&serde_json::from_str(stdout.trim()).unwrap())
+    };
+    for options in [&["--force-overlap"][..], &["--overlap-glyphs", "n"][..], &["-m", "n"][..], &["--overlaps-file", &list][..]] {
+        assert_eq!(widths(options), [120], "{options:?}");
+    }
+    let as_drawn = widths(&[]);
+    assert_ne!(as_drawn, [120]);
+    for options in [&["--force-no-overlap"][..], &["--loose-overlap-mapping"][..], &["--overlap-glyphs", "l"][..]] {
+        assert_eq!(widths(options), as_drawn, "{options:?}");
+    }
+    let (code, stdout, stderr) = cli(&["stems", &overlapping, "--zones", "--force-overlap", "--json"]);
+    assert_eq!(code, 0, "{stdout} {stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn several_inputs_take_one_base_path_each() {
     let (dir, source, ttf) = fonts("many");
     let (a, b) = (dir.join("a").to_string_lossy().into_owned(), dir.join("b").to_string_lossy().into_owned());
@@ -108,9 +143,10 @@ fn lines_that_cannot_be_run_are_refused() {
     let (code, _, stderr) = cli(&["stems", &source, &ttf, "-o", &dir.join("a").to_string_lossy()]);
     assert_eq!(code, 2, "two inputs and one base path: {stderr}");
     assert_eq!(cli(&["stems", &source, "--bogus"]).0, 2, "an unknown option");
-    let (code, _, stderr) = cli(&["stems", &source, "--force-overlap"]);
-    assert_eq!(code, 4, "an option that is not built: {stderr}");
-    assert!(stderr.contains("not built"), "{stderr}");
+    let (code, _, stderr) = cli(&["stems", &source, "--force-overlap", "--overlap-glyphs", "l"]);
+    assert_eq!(code, 2, "one option of the overlap group: {stderr}");
+    let (code, _, stderr) = cli(&["stems", &source, "--overlaps-file", &dir.join("missing.txt").to_string_lossy()]);
+    assert_ne!(code, 0, "a glyph list that cannot be read: {stderr}");
     assert_ne!(cli(&["stems", &dir.join("missing.ttf").to_string_lossy()]).0, 0, "an input that cannot be read");
     let _ = std::fs::remove_dir_all(&dir);
 }

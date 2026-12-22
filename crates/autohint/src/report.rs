@@ -6,12 +6,14 @@
 //!
 //! The analysis is the hinter's own, run up to its stem values: the hinter records into the
 //! [`GlyphReport`] of each dimension ([`crate::hinter::DimState::report`]) when
-//! [`crate::Options::just_reporting`] is set, and this module adds up the glyphs. The
-//! overlap-free outline of [`HintInput::without_overlap`] is not used here.
+//! [`crate::Options::just_reporting`] is set, and this module adds up the glyphs. A glyph the
+//! options select for overlap handling is measured on [`HintInput::without_overlap`], as it is
+//! hinted; each glyph is measured alone, so without an option none is.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use crate::driver::overlap_state;
 use crate::glyph::GlyphData;
 use crate::hinter::{GlyphHinter, Glyphs};
 use crate::{AutohintError, HintInput};
@@ -93,6 +95,8 @@ pub struct StemRow {
 pub struct StemReport {
     pub h: Vec<StemRow>,
     pub v: Vec<StemRow>,
+    /// The glyphs measured with their overlaps because the outline without them cannot be read.
+    pub warnings: Vec<String>,
 }
 
 /// One row of a zone report: top or bottom position, number of glyphs, and the glyphs.
@@ -108,6 +112,8 @@ pub struct ZoneRow {
 pub struct ZoneReport {
     pub top: Vec<ZoneRow>,
     pub bottom: Vec<ZoneRow>,
+    /// As [`StemReport::warnings`].
+    pub warnings: Vec<String>,
 }
 
 /// The glyph otfautohint leaves out of its reports.
@@ -144,7 +150,7 @@ impl GlyphReport {
 /// Runs the analysis of one glyph as a report run of otfautohint does (`ReportOptions`): flex
 /// off, the glyph's own hints replaced, zones and stems not required, nothing hinted. `None`
 /// for `.notdef` and for a glyph without contours.
-fn analyse(input: &HintInput, zones: bool) -> Result<Option<GlyphReport>, AutohintError> {
+fn analyse(input: &HintInput, zones: bool, warnings: &mut Vec<String>) -> Result<Option<GlyphReport>, AutohintError> {
     if input.name == NOTDEF || input.contours.is_empty() {
         return Ok(None);
     }
@@ -156,9 +162,10 @@ fn analyse(input: &HintInput, zones: bool) -> Result<Option<GlyphReport>, Autohi
     options.allow_no_blues = true;
     let all_stems = options.report_all_stems;
     let main = GlyphData::from_contours(input.name, input.contours, options.round_coords)?;
+    let overlap = overlap_state(&main, input, false, warnings);
     let mut hinter = GlyphHinter::new(Arc::new(options));
     hinter.glyphs = Glyphs { main, ..Default::default() };
-    hinter.hint(input.name, vec![Arc::new(input.dict.clone())])?;
+    hinter.hint_with_overlap(input.name, vec![Arc::new(input.dict.clone())], overlap)?;
     let mut report = GlyphReport::new(input.name, all_stems);
     for part in [hinter.h.report.take(), hinter.v.report.take()].into_iter().flatten() {
         report.absorb(part);
@@ -168,11 +175,11 @@ fn analyse(input: &HintInput, zones: bool) -> Result<Option<GlyphReport>, Autohi
 
 /// The reports of every glyph in input order; a name given twice keeps its first place and its
 /// last report, as the original's dictionary of glyphs does.
-fn analyse_all(glyphs: &[HintInput], zones: bool) -> Result<Vec<GlyphReport>, AutohintError> {
+fn analyse_all(glyphs: &[HintInput], zones: bool, warnings: &mut Vec<String>) -> Result<Vec<GlyphReport>, AutohintError> {
     let mut out: Vec<GlyphReport> = Vec::new();
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     for input in glyphs {
-        let Some(report) = analyse(input, zones)? else { continue };
+        let Some(report) = analyse(input, zones, warnings)? else { continue };
         match index.get(input.name).and_then(|&i| out.get_mut(i)) {
             Some(slot) => *slot = report,
             None => {
@@ -206,7 +213,8 @@ fn rows(tally: Tally, reports: &[GlyphReport]) -> Vec<(usize, i64, Vec<String>)>
 /// frequent first (then widest first). Curved stems count when the glyphs' options set
 /// [`crate::Options::report_all_stems`]. `.notdef` is left out.
 pub fn report_stems(glyphs: &[HintInput]) -> Result<StemReport, AutohintError> {
-    let reports = analyse_all(glyphs, false)?;
+    let mut warnings = Vec::new();
+    let reports = analyse_all(glyphs, false, &mut warnings)?;
     let (mut h, mut v) = (Tally::new(), Tally::new());
     for (i, r) in reports.iter().enumerate() {
         for (tally, stems) in [(&mut h, &r.hstems), (&mut v, &r.vstems)] {
@@ -224,7 +232,7 @@ pub fn report_stems(glyphs: &[HintInput]) -> Result<StemReport, AutohintError> {
         list.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.cmp(&a.1)).then_with(|| a.2.cmp(&b.2)));
         list.into_iter().map(|(count, width, glyphs)| StemRow { width: width as f64, count, glyphs }).collect()
     };
-    Ok(StemReport { h: sorted(h), v: sorted(v) })
+    Ok(StemReport { h: sorted(h), v: sorted(v), warnings })
 }
 
 /// The zone report of `glyphs` (`Report._get_lists` with zones): the top and bottom edges of
@@ -232,7 +240,8 @@ pub fn report_stems(glyphs: &[HintInput]) -> Result<StemReport, AutohintError> {
 /// the number of times it occurs and the glyphs; top zones highest first, bottom zones lowest
 /// first. `.notdef` is left out.
 pub fn report_zones(glyphs: &[HintInput]) -> Result<ZoneReport, AutohintError> {
-    let reports = analyse_all(glyphs, true)?;
+    let mut warnings = Vec::new();
+    let reports = analyse_all(glyphs, true, &mut warnings)?;
     let (mut top, mut bottom) = (Tally::new(), Tally::new());
     for (i, r) in reports.iter().enumerate() {
         let (mut tops, mut bottoms): (BTreeMap<i64, usize>, BTreeMap<i64, usize>) = (BTreeMap::new(), BTreeMap::new());
@@ -253,7 +262,7 @@ pub fn report_zones(glyphs: &[HintInput]) -> Result<ZoneReport, AutohintError> {
     tops.sort_by(|a, b| b.1.cmp(&a.1).then(b.0.cmp(&a.0)).then_with(|| a.2.cmp(&b.2)));
     let mut bottoms = rows(bottom, &reports);
     bottoms.sort_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)).then_with(|| a.2.cmp(&b.2)));
-    Ok(ZoneReport { top: to_rows(tops), bottom: to_rows(bottoms) })
+    Ok(ZoneReport { top: to_rows(tops), bottom: to_rows(bottoms), warnings })
 }
 
 /// One list as `Report.save` writes it to its file: a title, a header line, then one line per
@@ -390,14 +399,14 @@ mod tests {
         let (g, d) = (glyphs(), dict());
         let options = Options::default();
         let r = report_stems(&inputs(&g, &d, &options)).unwrap();
-        assert_eq!(r, StemReport { h: vec![stem(70.0, 1, &["H"])], v: vec![stem(80.0, 3, &["l", "H"])] });
+        assert_eq!(r, StemReport { h: vec![stem(70.0, 1, &["H"])], v: vec![stem(80.0, 3, &["l", "H"])], warnings: vec![] });
         assert_eq!(
             write_stem_report(&r),
             "Horizontal Stem List\ncount    width    glyphs\n    1       70    [H]\n\nVertical Stem List\ncount    width    glyphs\n    3       80    [l H]\n"
         );
         let curved = Options { report_all_stems: true, ..Options::default() };
         let r = report_stems(&inputs(&g, &d, &curved)).unwrap();
-        assert_eq!(r, StemReport { h: vec![stem(70.0, 3, &["H", "o"])], v: vec![stem(80.0, 5, &["l", "H", "o"])] });
+        assert_eq!(r, StemReport { h: vec![stem(70.0, 3, &["H", "o"])], v: vec![stem(80.0, 5, &["l", "H", "o"])], warnings: vec![] });
     }
 
     #[test]
@@ -410,6 +419,42 @@ mod tests {
         let text = write_zone_report(&r);
         assert!(text.starts_with("Top Zone List\ncount   height    glyphs\n    2      700    [l H]\n"), "{text}");
         assert_eq!(write_zone_report(&ZoneReport::default()), "", "empty lists are not written");
+    }
+
+    #[test]
+    fn a_glyph_chosen_for_overlap_handling_is_measured_without_its_overlaps() {
+        // Two strokes of 80, 100 to 180 and 140 to 220: one stem of 120 once merged.
+        let bar = |x0: f64, x1: f64, top: f64| {
+            let mut p = BezPath::new();
+            p.move_to((x0, 0.0));
+            for pt in [(x1, 0.0), (x1, top), (x0, top)] {
+                p.line_to(pt);
+            }
+            p.close_path();
+            p
+        };
+        let drawn = [bar(100.0, 180.0, 700.0), bar(140.0, 220.0, 700.0)];
+        let merged = [bar(100.0, 220.0, 700.0)];
+        let d = dict();
+        let report = |options: &Options, free: &[BezPath]| {
+            report_stems(&[HintInput { name: "n", contours: &drawn, without_overlap: Some(free), dict: &d, options }]).unwrap()
+        };
+        let forced = Options { overlap_forcing: Some(true), ..Options::default() };
+        let listed = Options { overlap_list: ["n".to_string()].into(), ..Options::default() };
+        for options in [&forced, &listed] {
+            let r = report(options, &merged);
+            assert_eq!((r.v, r.warnings), (vec![stem(120.0, 1, &["n"])], vec![]));
+        }
+        // Each glyph is measured alone, so by default none is chosen.
+        let off = Options { overlap_forcing: Some(false), ..listed.clone() };
+        let as_drawn = report(&off, &merged);
+        assert_eq!(report(&Options::default(), &merged), as_drawn);
+        assert_ne!(as_drawn.v, vec![stem(120.0, 1, &["n"])]);
+
+        // An outline without overlaps that cannot be read: measured as drawn, and the report says so.
+        let r = report(&forced, &[bar(100.0, f64::INFINITY, 700.0)]);
+        assert_eq!(r.v, as_drawn.v);
+        assert!(r.warnings.len() == 1 && r.warnings.iter().all(|w| w.starts_with("n: ")), "{:?}", r.warnings);
     }
 
     #[test]
