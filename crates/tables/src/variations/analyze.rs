@@ -24,7 +24,7 @@ pub const MAX_GRID_POINTS: usize = 65_536;
 pub const MAX_BOUNDARIES: usize = 65_536;
 
 /// Work after which the structure and contour reports give up.
-const MAX_REPORT_WORK: u64 = 500_000_000;
+pub(super) const MAX_REPORT_WORK: u64 = 500_000_000;
 
 const HIDDEN_AXIS: u16 = 0x0001;
 
@@ -226,7 +226,7 @@ impl Model {
     }
 
     /// What one forward evaluation costs.
-    fn cost(&self) -> usize {
+    pub(super) fn cost(&self) -> usize {
         self.len() + self.rows.iter().map(Vec::len).sum::<usize>() + 1
     }
 
