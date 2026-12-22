@@ -6,6 +6,7 @@ use std::io::{BufRead, Read};
 use std::rc::Rc;
 use std::sync::Arc;
 
+use glyphcraft_engine::events::ListQuery;
 use glyphcraft_engine::file_access::AutomationRoots;
 use glyphcraft_engine::work::Token;
 use glyphcraft_mcp::control::{Control, MAX_LINE};
@@ -33,8 +34,11 @@ impl Backend for Shared {
     fn describe(&self) -> String {
         self.0.borrow().describe()
     }
-    fn events(&mut self, since: u64) -> Result<Value, String> {
-        self.0.borrow_mut().events(since)
+    fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.0.borrow_mut().query(command, params)
+    }
+    fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
+        self.0.borrow_mut().events(query)
     }
     fn clear_events(&mut self) -> Result<Value, String> {
         self.0.borrow_mut().clear_events()
@@ -47,6 +51,9 @@ impl Backend for Shared {
     }
     fn edit(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         self.0.borrow_mut().edit(method, params)
+    }
+    fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        self.0.borrow_mut().interaction(method, params)
     }
 }
 
@@ -66,6 +73,8 @@ pub fn serve(host: &Host, roots: Option<Arc<AutomationRoots>>) -> Outcome {
             .read_until(b'\n', &mut line)
             .map_err(|e| Failure::Input(format!("cannot read standard input: {e}")))?;
         if read == 0 {
+            // A preview or a drag nobody committed is not saved or exported; without one this answers an error.
+            let _ = control.answer("interaction.cancel", &Value::Null, Token::new(), None);
             return Ok(());
         }
         if line.iter().all(u8::is_ascii_whitespace) {
