@@ -3836,3 +3836,45 @@ guesses = [
 observe = [
   "In F1 (Latin features), select three lines in the feature code editor and press Cmd+/, then Tab and Shift+Tab: note what changes. Put the caret after a `{` and note whether its `}` is marked.",
 ]
+
+[[command]]
+id = "font.variationSequences.list"
+label = "List Variation Sequences"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "features"
+milestone = "M8"
+summary = "Lists the Unicode variation sequences the font stands for: those in its list and, outside UFO sources, those of `.uvNNN` glyph names."
+ref = "UFO specification › lib.plist › public.unicodeVariationSequences; Handbook › Unicode Variation Sequences glyph suffix .uvNNN"
+status = "docs"
+guesses = ["The list is read from the font information; which panel of the reference app shows it, if any, is not documented."]
+
+[[command]]
+id = "font.variationSequences.add"
+label = "Add Variation Sequence"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{base: string, selector: string, glyph: name}"
+area = "features"
+milestone = "M8"
+summary = "Lists the glyph a character followed by a variation selector selects; the export writes it to the cmap format 14 subtable."
+ref = "UFO specification › lib.plist › public.unicodeVariationSequences; Handbook › Unicode Variation Sequences glyph suffix .uvNNN"
+status = "docs"
+guesses = ["A sequence listed already gets the new glyph."]
+
+[[command]]
+id = "font.variationSequences.remove"
+label = "Remove Variation Sequence"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{base: string, selector: string}"
+area = "features"
+milestone = "M8"
+summary = "Takes a variation sequence off the font's list."
+ref = "UFO specification › lib.plist › public.unicodeVariationSequences; Handbook › Unicode Variation Sequences glyph suffix .uvNNN"
+status = "docs"
+guesses = ["A sequence that only a `.uvNNN` glyph name gives is refused, because renaming the glyph is the way to drop it."]

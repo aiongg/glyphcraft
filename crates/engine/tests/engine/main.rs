@@ -333,6 +333,7 @@ mod ufo_images;
 mod ufo_tt_hints;
 mod undo_steps;
 mod url_scheme;
+mod variation_sequences;
 mod variation_tools;
 mod variations_file;
 mod versions;

@@ -52,6 +52,7 @@ pub mod smart_stuff;
 pub mod strike;
 pub mod ufo_classes;
 pub mod ufo_instance;
+mod variation;
 
 pub use address::{LayerParts, LayerPartsMut, LayerSide};
 pub use extra::{Extra, ExtraEntry, Family};
@@ -86,6 +87,10 @@ pub use shape_info::{
     ShapeAttrs, SmartValue,
 };
 pub use strike::{BitmapReference, BitmapStrike, StrikeGlyph, StrikeProperty, StrikeValue};
+pub use variation::{
+    MAX_VARIATION_SEQUENCES, VARIATION_SEQUENCES_KEY, VariationSequence, effective_variation_sequences, is_variation_selector,
+    variation_sequences_from_value, variation_sequences_to_value,
+};
 
 /// Smallest and largest units-per-em the OpenType `head` table allows.
 pub const UPM_RANGE: std::ops::RangeInclusive<u16> = 16..=16384;

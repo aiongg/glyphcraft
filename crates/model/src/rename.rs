@@ -140,6 +140,7 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
     update_cid_map(font, &map, &mut report.updated);
     update_glyph_order(font, &map, &mut report.updated);
     update_ignored_findings(font, &map, &mut report.updated);
+    update_variation_sequences(font, &map, &mut report.updated);
     if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| map.contains_key(g.glyph.as_str()))) {
         crate::strike::rename_in_strikes(Arc::make_mut(&mut font.bitmap_strikes).as_mut_slice(), &map);
     }
@@ -517,6 +518,19 @@ fn update_cid_map(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
     }
     if refers(&font.info.user_data) {
         rename(&mut Arc::make_mut(&mut font.info).user_data);
+    }
+}
+
+/// The glyphs the listed variation sequences select.
+fn update_variation_sequences(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
+    if !font.info.variation_sequences.iter().any(|s| map.contains_key(s.glyph.as_str())) {
+        return;
+    }
+    for s in &mut Arc::make_mut(&mut font.info).variation_sequences {
+        if let Some((old, new)) = map.get_key_value(s.glyph.as_str()) {
+            out.push(reference(old, format!("the variation sequence {:04X} {:04X}", s.base, s.selector)));
+            s.glyph = new.to_string();
+        }
     }
 }
 

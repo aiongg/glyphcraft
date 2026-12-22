@@ -1095,6 +1095,7 @@ milestone = "M2"
 summary = "Unicode variation sequences produce a format 14 subtable at platform 0 encoding 5. A sequence whose glyph equals the base character's normal mapping is stored as a default UVS (ranges of consecutive codepoints, at most 256 per range); any other is a non-default UVS mapping. Sequences naming a missing glyph are skipped with a warning. makeotf reads them from a text file (-ci) of 'base selector; glyph' lines, or 'base selector; R-O; CID+n' for CID fonts."
 ref = "fontc fontbe/src/cmap.rs; AFDKO docs/MakeOTFUserGuide.md (UVS file)"
 status = "docs"
+notes = "Sources: a UFO's `public.unicodeVariationSequences` (the same key in a .glyphs file's font user data), edited by the `font.variationSequences.*` commands, and outside UFO sources the `.uvNNN` glyph names. A project compile's sequences file takes the place of the source's list."
 
 [[behavior]]
 id = "compile.cmapLegacyOptions"

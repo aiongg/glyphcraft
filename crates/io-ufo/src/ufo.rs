@@ -1252,6 +1252,7 @@ pub(crate) fn read_plain(files: &Files) -> Result<(Font, Vec<String>)> {
     let mut warnings = r.warnings;
     glyphkeys::read(&mut font, &master_id);
     libkeys::read(&mut font, false, &master_id);
+    warnings.extend(crate::uvs::read(&mut font, &master_id));
     warnings.extend(glyphkeys::read_warnings(&font));
     warnings.extend(crate::colorkeys::read(&mut font));
     warnings.extend(crate::ttkeys::read_warnings(&font));
@@ -1768,6 +1769,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         .map(|(k, _)| k.as_str())
         .filter(|k| {
             !TYPED_LIB.contains(k)
+                && *k != glyphcraft_model::VARIATION_SEQUENCES_KEY
                 && (master.user_data.get(k).is_none() || in_layer(k))
                 && !glyphs_keys.contains_key(*k)
                 && !(*k == crate::colorkeys::COLOR_LAYERS && writes_list)
@@ -1877,6 +1879,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             (from_other || kept(&own_classes) || kept(&default_classes)).then_some(class)
         })
     });
+    crate::uvs::write(&mut lib, font, master, is_default);
     if !lib.is_empty() {
         out.insert(LIB.into(), plist(LIB, &Value::Dict(lib)));
     }

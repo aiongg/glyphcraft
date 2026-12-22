@@ -470,6 +470,10 @@ pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphDa
         return None;
     }
     rename_in_kept_groups(&mut out, &pairs.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect());
+    // A variation sequence, like a code point, stays with the name.
+    if out.info.variation_sequences != font.info.variation_sequences {
+        std::sync::Arc::make_mut(&mut out.info).variation_sequences = font.info.variation_sequences.clone();
+    }
     let by_data = data.filter(|_| !glyphcraft_model::is_ufo_family(font.source.format));
     for (old, new) in moved {
         let Ok(mut g) = out.glyph_mut(&new.name) else { continue };

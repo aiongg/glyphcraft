@@ -404,6 +404,9 @@ above. The rules are recorded so the mode can be implemented without re-reading 
   its feature file and licence code (`compile.makeotfOptionPrecedence`).
 - `OS/2` selection bits and version with the reference's checks and quirks
   (`compile.os2FsSelection`, `compile.os2Version`).
+- The source's Unicode variation sequences, written as the same subtable: the font's list
+  (a UFO's `public.unicodeVariationSequences`) and, outside UFO sources, the `.uvNNN` glyph
+  names of [31](31-glyphslib-crosswalk.md). A sequences file takes their place.
 - Unicode Variation Sequences files, written as a `cmap` format 14 subtable for any font
   (`compile.cidCmapResources`).
 
