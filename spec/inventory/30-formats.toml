@@ -892,7 +892,7 @@ milestone = "M11"
 summary = "Placed by reference like PNG; baseline TIFF (uncompressed, LZW, PackBits, 8-bit grey, RGB and RGBA) is decoded for display and for bitmap colour fonts. Other variants show the missing-image marker but keep their reference."
 ref = "Edit View › Images; Color Fonts › Standard Bitmap Graphics"
 status = "handbook"
-notes = "The first page of classic TIFF and BigTIFF is decoded, with at most 1,024 directory entries read; the size is checked before decoding. Saving a UFO source converts its TIFF images to PNG files as it converts JPEG files (`image-jpeg`)."
+notes = "The first page of classic TIFF and BigTIFF is decoded, with at most 1,024 directory entries read; the size is checked before decoding. Colours stored multiplied by their alpha (`ExtraSamples` 1) are divided back. Saving a UFO source converts its TIFF images to PNG files as it converts JPEG files (`image-jpeg`)."
 
 [[format]]
 id = "image-pdf"
