@@ -444,6 +444,24 @@ fn bad_corners_fail_with_a_message() {
     assert!(font.outline("I", "m01").is_ok());
 }
 
+/// Many corners whose glyph brings a large second path: each would add a copy of it to the layer.
+#[test]
+fn corners_that_add_more_than_an_outline_holds_are_refused() {
+    let mut font = Font::new("Bomb");
+    add_glyph(&mut font, "_corner.one", &[], &["o:(0,50,l),(-50,50,l),(-50,0,l),(25,0,l)"]);
+    add_glyph(&mut font, "I", &[], &["c:(100,0,l),(400,0,l),(400,500,l),(100,500,l)"]);
+    let plain = font.outline("I", "m01").unwrap();
+    let big = Path::new(true, (0..200_000).map(|i| Node::new(f64::from(i % 1000), f64::from(i / 1000), NodeKind::Line)).collect());
+    font.glyph_mut("_corner.one").unwrap().layer_mut("m01").unwrap().shapes.push(Shape::Path(big));
+    let hints = |n: usize| (0..n).map(|k| CornerHint::new("_corner.one", 0, k).to_hint()).collect::<Vec<_>>();
+    set_hints(&mut font, "I", hints(2));
+    assert_eq!(fitted(&font, "I").len(), 3, "two copies fit");
+    set_hints(&mut font, "I", hints(4));
+    let error = insert_corners(&font, font.glyph("I").unwrap().layer("m01").unwrap()).unwrap_err();
+    assert!(error.message.contains("too much work"), "{error}");
+    assert_eq!(font.outline("I", "m01").unwrap(), plain);
+}
+
 /// The hint keys of both format versions read back to the same corner.
 #[test]
 fn corner_hints_read_both_format_versions() {

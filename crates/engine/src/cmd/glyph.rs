@@ -2,9 +2,13 @@
 
 use std::collections::HashSet;
 
-use glyphcraft_model::{Font, Layer, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
+use glyphcraft_hinting::{RemapMode, RemapReport, Renumbered, remap_layer};
+use glyphcraft_model::attach::{self, used_glyph};
+use glyphcraft_model::corner::{self, CornerHint, CornerTarget};
+use glyphcraft_model::{Font, Hint, Layer, LayerSide, MAX_OUTLINE_ELEMENTS, MetricsKeys, Shape};
 use serde_json::{Value, json};
 
+use super::shared::renumber_hints;
 use super::*;
 use crate::params::{Params, TargetKind, kind};
 
@@ -24,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Glyph",
             ["Glyph"],
             Some("Cmd+Delete"),
-            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, `components` must say what happens to those components: remove deletes them, decompose turns them into outlines first. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], usedAsComponent: [{glyph, layer, component}], metricsKeys: [{glyph, layer?, key, value}], needs: [\"components\" | \"metricsKeys\"]}",
+            "{glyphs: [names], components?: \"remove\" | \"decompose\", metricsKeys?: \"dissolve\" | \"keep\", confirm?: bool (default true)} removes glyphs from the font. When glyphs that stay use a removed glyph as a component, or as a corner, cap, segment component or brush, `components` must say what happens to those uses: remove deletes them, decompose turns them into outlines first (corners, caps, segment components and brushes are fitted into their paths; one that cannot be fitted refuses the removal). Hints on the changed layers keep their nodes. When metrics keys of glyphs that stay point at a removed glyph, `metricsKeys` must say whether those keys are dissolved or kept. Without a needed answer the command refuses and names it. Kerning pairs that name a removed glyph stay. confirm: false changes nothing and reports what the answers would cover → {removed: [names], usedAsComponent: [{glyph, layer, component}], usedAsAttachment: [{glyph, layer, kind: \"corner\" | \"cap\" | \"segment\" | \"brush\", name}], metricsKeys: [{glyph, layer?, key, value}], needs: [\"components\" | \"metricsKeys\"]}",
             has_doc,
             remove_glyph
         )
@@ -103,6 +107,23 @@ struct ComponentUse {
     component: String,
 }
 
+/// A corner, cap, segment component or brush, in a glyph that stays, of a glyph being removed.
+struct AttachmentUse {
+    glyph: String,
+    layer: String,
+    /// `corner`, `cap`, `segment` or `brush`.
+    kind: &'static str,
+    name: String,
+}
+
+/// What points at glyphs being removed, in the glyphs that stay.
+#[derive(Default)]
+struct References {
+    components: Vec<ComponentUse>,
+    attachments: Vec<AttachmentUse>,
+    keys: Vec<KeyUse>,
+}
+
 /// A metrics key, in a glyph that stays, pointing at a glyph being removed.
 struct KeyUse {
     glyph: String,
@@ -147,9 +168,11 @@ fn clear_key(keys: &mut MetricsKeys, key: &str) {
     *slot = None;
 }
 
-/// The components and metrics keys of the glyphs that stay that point at `doomed` glyphs.
-fn references(font: &Font, doomed: &HashSet<&str>) -> (Vec<ComponentUse>, Vec<KeyUse>) {
-    let (mut uses, mut keys) = (Vec::new(), Vec::new());
+/// The components, attachments and metrics keys of the glyphs that stay that point at `doomed`
+/// glyphs. A layer, its background included, lists each component's glyph once and each attached
+/// glyph once per kind.
+fn references(font: &Font, doomed: &HashSet<&str>) -> References {
+    let References { components: mut uses, mut attachments, mut keys } = References::default();
     let points_at_doomed = |v: &Option<String>| v.as_deref().and_then(|v| key_glyph(v, font)).is_some_and(|t| doomed.contains(t));
     for g in font.glyphs.iter().filter(|g| !doomed.contains(g.name.as_str())) {
         for (key, v) in g.info.metrics_keys.all() {
@@ -173,34 +196,164 @@ fn references(font: &Font, doomed: &HashSet<&str>) -> (Vec<ComponentUse>, Vec<Ke
                     uses.push(ComponentUse { glyph: g.name.clone(), layer: l.id.clone(), component: c.glyph.clone() });
                 }
             }
+            let background = l.info.background.as_ref().map(|b| b.hints.as_slice()).unwrap_or_default();
+            let mut seen: HashSet<(&str, &str)> = HashSet::new();
+            for (kind, name) in l.info.hints.iter().chain(background).filter_map(used_glyph) {
+                if doomed.contains(name) && seen.insert((kind, name)) {
+                    attachments.push(AttachmentUse { glyph: g.name.clone(), layer: l.id.clone(), kind, name: name.to_string() });
+                }
+            }
         }
     }
-    (uses, keys)
+    References { components: uses, attachments, keys }
 }
 
-/// `shapes` without the components of `doomed` glyphs, which are decomposed into their shapes
-/// with `decompose`; `None` when there are none.
-fn without_doomed(
-    font: &Font,
-    doomed: &HashSet<&str>,
-    shapes: &[Shape],
-    layer: &Layer,
-    decompose: bool,
-    budget: &mut usize,
-) -> Result<Option<Vec<Shape>>> {
-    if !shapes.iter().any(|s| matches!(s, Shape::Component(c) if doomed.contains(c.glyph.as_str()))) {
-        return Ok(None);
+/// Whether `hint` is a corner, cap, segment component or brush of a `doomed` glyph.
+fn attaches_doomed(hint: &Hint, doomed: &HashSet<&str>) -> bool {
+    used_glyph(hint).is_some_and(|(_, name)| doomed.contains(name))
+}
+
+/// One side of a layer, as a layer of its own.
+struct Side<'a> {
+    glyph: &'a str,
+    /// The side's shapes and hints, in the layer's master.
+    layer: Layer,
+    /// The layer's id in messages, marked for a background.
+    place: String,
+}
+
+impl<'a> Side<'a> {
+    fn new(glyph: &'a str, layer: &Layer, side: LayerSide) -> Option<Self> {
+        let mut place = layer.id.clone();
+        let mut own = layer.clone();
+        if side == LayerSide::Background {
+            let b = layer.info.background.as_ref()?;
+            own.shapes.clone_from(&b.shapes);
+            own.info.hints.clone_from(&b.hints);
+            place.push_str(" (background)");
+        }
+        Some(Self { glyph, layer: own, place })
     }
-    if !decompose {
-        return Ok(Some(shapes.iter().filter(|s| !matches!(s, Shape::Component(c) if doomed.contains(c.glyph.as_str()))).cloned().collect()));
+
+    /// `layer` with the message name in place of its id, holding `hints`.
+    fn named(&self, layer: &Layer, hints: &[Hint]) -> Layer {
+        let mut out = layer.clone();
+        out.id.clone_from(&self.place);
+        out.info.hints = hints.to_vec();
+        out
     }
-    let refuse = |message: String| crate::EngineError::BadParams { command: "glyph.removeGlyph".into(), message };
-    let out = super::decompose::decompose_where(font, layer, shapes, |g| doomed.contains(g)).map_err(refuse)?;
-    // One budget for every layer the removal rewrites.
-    let nodes = |shapes: &[Shape]| shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).sum::<usize>();
-    let added = nodes(&out).saturating_sub(nodes(shapes));
-    *budget = budget.checked_sub(added).ok_or_else(|| refuse(format!("decomposing would add more than {MAX_OUTLINE_ELEMENTS} nodes")))?;
-    Ok(Some(out))
+
+    /// Fits the attachments of `doomed` glyphs into the paths, corners last, as the outline draws
+    /// them, and removes their hints; the other hints stay on their nodes.
+    fn fit(&mut self, font: &Font, doomed: &HashSet<&str>, report: &mut RemapReport) -> std::result::Result<(), String> {
+        let picked = |layer: &Layer, corners: bool| -> Vec<usize> {
+            let wanted = |h: &Hint| attaches_doomed(h, doomed) && corner::is_corner(h) == corners;
+            layer.info.hints.iter().enumerate().filter(|(_, h)| wanted(h)).map(|(i, _)| i).collect()
+        };
+        let which = picked(&self.layer, false);
+        if !which.is_empty() {
+            let next = attach::decompose_attachments(font, &self.layer, &which).map_err(|e| e.to_string())?;
+            self.replace_fitted(next, report);
+        }
+        let which = picked(&self.layer, true);
+        if which.is_empty() {
+            return Ok(());
+        }
+        let extra = |i: &usize| {
+            let hint = self.layer.info.hints.get(*i).map(corner::corner_hint);
+            matches!(hint, Some(Ok(Some(CornerHint { target: CornerTarget::Intersection { .. }, .. }))))
+        };
+        if which.iter().any(extra) {
+            // The joined paths are new ones: every other hint is moved to them, as Decompose Corner does.
+            let mut next = corner::decompose_joined_corners(font, &self.layer, &which).map_err(|e| e.to_string())?;
+            let hints = std::mem::take(&mut next.info.hints);
+            let (before, after) = (self.named(&self.layer, &hints), self.named(&next, &hints));
+            next.info.hints = match remap_layer(&before, &after, self.glyph, RemapMode::OverlapRemoval, report) {
+                Some(moved) => moved.info.hints.clone(),
+                None => hints,
+            };
+            self.layer = next;
+        } else {
+            let next = corner::decompose_corners(font, &self.layer, &which).map_err(|e| e.to_string())?;
+            self.replace_fitted(next, report);
+        }
+        Ok(())
+    }
+
+    /// Takes `next`, the side with attachments fitted. Fitting moved the attachments that are left;
+    /// the PostScript and TrueType hints still name the nodes from before it and are moved here.
+    fn replace_fitted(&mut self, mut next: Layer, report: &mut RemapReport) {
+        let attached = |h: &Hint| corner::is_corner(h) || attach::is_attachment(h);
+        let others: Vec<Hint> = next.info.hints.iter().filter(|h| !attached(h)).cloned().collect();
+        if !others.is_empty() {
+            let (before, after) = (self.named(&self.layer, &others), self.named(&next, &others));
+            if let Some(moved) = remap_layer(&before, &after, self.glyph, RemapMode::Edit, report) {
+                let mut moved = moved.info.hints.clone().into_iter();
+                let mut hints: Vec<Hint> = Vec::with_capacity(next.info.hints.len());
+                for h in &next.info.hints {
+                    hints.extend(if attached(h) { Some(h.clone()) } else { moved.next() });
+                }
+                hints.extend(moved);
+                next.info.hints = hints;
+            }
+        }
+        self.layer = next;
+    }
+
+    /// The side's shapes and hints without the components and attachments of `doomed` glyphs: turned
+    /// into outlines first with `decompose`, else dropped. The other hints keep their nodes. `None`
+    /// when the side uses no such glyph.
+    fn without_doomed(
+        mut self,
+        font: &Font,
+        doomed: &HashSet<&str>,
+        decompose: bool,
+        budget: &mut usize,
+        report: &mut RemapReport,
+    ) -> Result<Option<SideParts>> {
+        let is_doomed = |s: &Shape| matches!(s, Shape::Component(c) if doomed.contains(c.glyph.as_str()));
+        let attached = self.layer.info.hints.iter().any(|h| attaches_doomed(h, doomed));
+        if !attached && !self.layer.shapes.iter().any(is_doomed) {
+            return Ok(None);
+        }
+        let nodes = |shapes: &[Shape]| shapes.iter().map(|s| if let Shape::Path(p) = s { p.nodes.len() } else { 0 }).sum::<usize>();
+        let had = nodes(&self.layer.shapes);
+        let (glyph, place) = (self.glyph, self.place.clone());
+        let refuse = |message: String| crate::EngineError::BadParams {
+            command: "glyph.removeGlyph".into(),
+            message: format!("glyph `{glyph}` layer `{place}` cannot be decomposed: {message}"),
+        };
+        if attached && decompose {
+            self.fit(font, doomed, report).map_err(refuse)?;
+        } else if attached {
+            self.layer.info.hints.retain(|h| !attaches_doomed(h, doomed));
+        }
+        let (shapes, map) = if decompose {
+            super::decompose::decompose_where(font, &self.layer, &self.layer.shapes, |g| doomed.contains(g)).map_err(refuse)?
+        } else {
+            let mut kept = Vec::with_capacity(self.layer.shapes.len());
+            let mut map = Vec::with_capacity(self.layer.shapes.len());
+            for shape in &self.layer.shapes {
+                if is_doomed(shape) {
+                    map.push(None);
+                } else {
+                    map.push(Some(kept.len()));
+                    kept.push(shape.clone());
+                }
+            }
+            (kept, map)
+        };
+        // One budget for every layer the removal rewrites.
+        let added = nodes(&shapes).saturating_sub(had);
+        *budget = budget.checked_sub(added).ok_or_else(|| refuse(format!("decomposing would add more than {MAX_OUTLINE_ELEMENTS} nodes")))?;
+        let before = self.named(&self.layer, &self.layer.info.hints);
+        let mut out = before.clone();
+        out.shapes = shapes;
+        // A reference past the old shapes pointed at nothing before and is left as it is.
+        let moved = |i: usize| map.get(i).map_or(Some(i), |m| *m);
+        renumber_hints(&before, &mut out, LayerSide::Foreground, glyph, &moved, report);
+        Ok(Some((out.shapes, out.info.hints.clone())))
+    }
 }
 
 /// Up to five names, then how many more.
@@ -212,8 +365,10 @@ fn some_names(names: &[&str]) -> String {
     }
 }
 
-/// A layer's new foreground and background shapes.
-type Rewrite = (String, String, Option<Vec<Shape>>, Option<Vec<Shape>>);
+/// The new shapes and hints of one side of a layer.
+type SideParts = (Vec<Shape>, Vec<Hint>);
+/// A glyph, a layer id, and the layer's new foreground and background.
+type Rewrite = (String, String, Option<SideParts>, Option<SideParts>);
 
 fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("glyph.removeGlyph", p)?;
@@ -236,15 +391,17 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let confirm = p.bool_or("confirm", true)?;
     let doomed: HashSet<&str> = names.iter().map(String::as_str).collect();
-    let (uses, keys) = references(font, &doomed);
+    let References { components: uses, attachments, keys } = references(font, &doomed);
     let mut needs = Vec::new();
-    if !uses.is_empty() && decompose.is_none() {
+    if !(uses.is_empty() && attachments.is_empty()) && decompose.is_none() {
         needs.push("components");
     }
     if !keys.is_empty() && dissolve.is_none() {
         needs.push("metricsKeys");
     }
     let uses_json: Vec<Value> = uses.iter().map(|u| json!({"glyph": u.glyph, "layer": u.layer, "component": u.component})).collect();
+    let attachments_json: Vec<Value> =
+        attachments.iter().map(|u| json!({"glyph": u.glyph, "layer": u.layer, "kind": u.kind, "name": u.name})).collect();
     let keys_json: Vec<Value> = keys
         .iter()
         .map(|k| match &k.layer {
@@ -253,17 +410,25 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     if !confirm {
-        return Ok(json!({"removed": [], "usedAsComponent": uses_json, "metricsKeys": keys_json, "needs": needs}));
+        return Ok(
+            json!({"removed": [], "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": needs}),
+        );
     }
     if !needs.is_empty() {
         let mut why = Vec::new();
         if needs.contains(&"components") {
-            let mut users: Vec<&str> = uses.iter().map(|u| u.glyph.as_str()).collect();
-            users.dedup();
-            why.push(format!(
-                "{} use a removed glyph as a component: give `components`: \"remove\" to delete those components, or \"decompose\" to turn them into outlines first",
-                some_names(&users)
-            ));
+            for (what, mut users) in [
+                ("a component", uses.iter().map(|u| u.glyph.as_str()).collect::<Vec<_>>()),
+                ("a corner, cap, segment component or brush", attachments.iter().map(|u| u.glyph.as_str()).collect()),
+            ] {
+                users.dedup();
+                if !users.is_empty() {
+                    why.push(format!(
+                        "{} use a removed glyph as {what}: give `components`: \"remove\" to delete those uses, or \"decompose\" to turn them into outlines first",
+                        some_names(&users)
+                    ));
+                }
+            }
         }
         if needs.contains(&"metricsKeys") {
             let mut users: Vec<&str> = keys.iter().map(|k| k.glyph.as_str()).collect();
@@ -277,20 +442,27 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     }
 
     let mut rewrites: Vec<Rewrite> = Vec::new();
+    let mut done = Renumbered::default();
     if let Some(decompose) = decompose {
         let mut budget = MAX_OUTLINE_ELEMENTS;
-        let mut done: HashSet<(&str, &str)> = HashSet::new();
-        for u in &uses {
-            if !done.insert((u.glyph.as_str(), u.layer.as_str())) {
+        let mut seen: HashSet<(&str, &str)> = HashSet::new();
+        let layers =
+            uses.iter().map(|u| (u.glyph.as_str(), u.layer.as_str())).chain(attachments.iter().map(|u| (u.glyph.as_str(), u.layer.as_str())));
+        for (glyph, id) in layers {
+            if !seen.insert((glyph, id)) {
                 continue;
             }
-            let Some(layer) = font.glyph(&u.glyph).and_then(|g| g.layers.iter().find(|l| l.id == u.layer)) else { continue };
-            let fg = without_doomed(font, &doomed, &layer.shapes, layer, decompose, &mut budget)?;
-            let bg = match layer.info.background.as_ref() {
-                Some(b) => without_doomed(font, &doomed, &b.shapes, layer, decompose, &mut budget)?,
-                None => None,
+            let Some(layer) = font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == id)) else { continue };
+            let mut rewrite = |side: LayerSide| -> Result<Option<SideParts>> {
+                let Some(own) = Side::new(glyph, layer, side) else { return Ok(None) };
+                let parts = own.without_doomed(font, &doomed, decompose, &mut budget, &mut done.report)?;
+                if parts.is_some() {
+                    done.insert(glyph, id, side);
+                }
+                Ok(parts)
             };
-            rewrites.push((u.glyph.clone(), u.layer.clone(), fg, bg));
+            let (fg, bg) = (rewrite(LayerSide::Foreground)?, rewrite(LayerSide::Background)?);
+            rewrites.push((glyph.to_string(), id.to_string(), fg, bg));
         }
     }
     let dissolving: Vec<&KeyUse> = if dissolve == Some(true) { keys.iter().collect() } else { Vec::new() };
@@ -298,13 +470,17 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         for (glyph, layer_id, fg, bg) in rewrites {
             let mut g = font.glyph_mut(&glyph)?;
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == layer_id) else { continue };
-            if let Some(fg) = fg {
-                layer.shapes = fg;
+            if let Some((shapes, hints)) = fg {
+                layer.shapes = shapes;
+                if layer.info.hints != hints {
+                    layer.info.hints = hints;
+                }
             }
-            if let Some(bg) = bg
+            if let Some((shapes, hints)) = bg
                 && let Some(b) = layer.info.background.as_mut()
             {
-                b.shapes = bg;
+                b.shapes = shapes;
+                b.hints = hints;
             }
         }
         for k in &dissolving {
@@ -323,7 +499,8 @@ fn remove_glyph(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    Ok(json!({"removed": names, "usedAsComponent": uses_json, "metricsKeys": keys_json, "needs": []}))
+    s.hints_renumbered(done);
+    Ok(json!({"removed": names, "usedAsComponent": uses_json, "usedAsAttachment": attachments_json, "metricsKeys": keys_json, "needs": []}))
 }
 
 fn set_unicodes(s: &mut Session, p: &Value) -> Result<Value> {

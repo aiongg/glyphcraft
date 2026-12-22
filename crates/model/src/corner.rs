@@ -42,6 +42,15 @@ pub const MAX_CORNER_SCALE: f64 = 100.0;
 /// Most node moves fitting the corners of one layer may cost: splicing a corner into a long path
 /// moves every node after it.
 pub const MAX_CORNER_WORK: usize = 50_000_000;
+/// What a node added to a layer costs in moves: the work runs out at [`MAX_OUTLINE_ELEMENTS`] added
+/// nodes, more than an outline may hold, so that many copies of a large glyph cannot fill the memory.
+pub(crate) const ADDED_NODE_COST: usize = MAX_CORNER_WORK / MAX_OUTLINE_ELEMENTS;
+
+/// What reading `glyph` for one fitting may cost: its layers and their nodes.
+pub(crate) fn reading_cost(glyph: &Glyph) -> usize {
+    let nodes = |s: &Shape| if let Shape::Path(p) = s { p.nodes.len() + 1 } else { 1 };
+    glyph.layers.iter().map(|l| l.shapes.iter().map(nodes).sum::<usize>() + 1).sum()
+}
 
 /// How a corner follows a diagonal stem (the hint's `options`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -500,6 +509,7 @@ fn apply_in_format_order(
         }
         let Some(glyph) = font.glyph(&hint.name) else { continue };
         let err = |message: String| CornerError { corner: hint.name.clone(), message };
+        charge(&mut work, reading_cost(glyph)).map_err(err)?;
         let component = CornerComponent::new(glyph, master, hint.scale).map_err(err)?;
         let added = fit(shapes, component, hint, shape, node, delta, &mut work).map_err(err)?;
         let vertex = lengths.get(shape).and_then(|&len| node.checked_rem(len)).unwrap_or(node);
@@ -507,6 +517,15 @@ fn apply_in_format_order(
         delta = delta.saturating_add(added);
     }
     Ok(inserted)
+}
+
+/// Adds `moves` to `work`; refuses past [`MAX_CORNER_WORK`].
+fn charge(work: &mut usize, moves: usize) -> Result<(), String> {
+    *work = work.saturating_add(moves);
+    if *work > MAX_CORNER_WORK {
+        return Err("the layer's corners would take too much work to fit".into());
+    }
+    Ok(())
 }
 
 /// Splices one corner into path `shape` at node `node + delta`; returns how many nodes it added.
@@ -553,10 +572,8 @@ fn fit(
     if len.saturating_add(added) > MAX_OUTLINE_ELEMENTS {
         return Err(format!("the path with its corners has more than {MAX_OUTLINE_ELEMENTS} nodes"));
     }
-    *work = work.saturating_add(len).saturating_add(added);
-    if *work > MAX_CORNER_WORK {
-        return Err("the layer's corners would take too much work to fit".into());
-    }
+    let others: usize = component.other_paths.iter().map(|p| p.nodes.len()).sum();
+    charge(work, len.saturating_add(added.saturating_add(others).saturating_mul(ADDED_NODE_COST)))?;
     let insert_pt = next_idx(len, point_idx);
     if insert_pt > path.nodes.len() {
         return Err("the node index is out of range".into());

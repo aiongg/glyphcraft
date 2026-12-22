@@ -354,7 +354,7 @@ label = "List Glyphs Using Glyph as Component"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, recursive?: bool}"
+params = "{glyph: name, recursive?: bool, attachments?: bool}"
 area = "components"
 milestone = "M6"
 summary = "Read-only query returning the names of all glyphs that reference the given glyph as a component; the data behind the context-menu item above. The recursive option (users of users) is our addition."
@@ -363,6 +363,7 @@ status = "inferred"
 notes = "Our own query."
 guesses = [
   "`recursive` adds glyphs that use the composites, to the component depth limit; it has no counterpart in the reference app.",
+  "`attachments` adds the glyphs that use the glyph as a corner, cap, segment component or brush; without it they are left out, because the context-menu item names components only. Settled by running that item on a `_corner.` glyph.",
 ]
 own = true
 
@@ -1411,7 +1412,7 @@ milestone = "M6"
 summary = "A glyph is a corner glyph when its name starts with _corner. followed by any name (_corner.serif). It holds an open path lying on both sides of the layer origin."
 ref = "Reusing Shapes › Corner Components › Creating Corner Glyphs"
 status = "handbook"
-notes = "Documented, not yet observed. Both oracles apply corner components (the Corner hint type) when they build: glyphsLib's `cornerComponents` filter and fontc's `corner_components.rs`, both Apache-2.0; GlyphCraft ports fontc's (`model/corner.rs`, M6.4): outline resolution fits every corner of a layer, earlier paths and nodes first, and rounds the inserted nodes to whole units, and draws a layer whose corners cannot be fitted without them; `corner::insert_all_corner_components` rewrites a whole font the same way for export. Corpus: 29 corner hints in 3 sources. Compile (`glyphcraft_compile::prepare_source`, M6.int1) fits the corners of every layer before it resolves the master, then draws smart components; a layer whose corners cannot be fitted is exported without them, with a warning. A corner hint counts a closed path's nodes in the file's order, start node last (glyphsLib keeps that numbering in a UFO's hints), while the model keeps the start node first; the fitting turns each closed path to the file's order and back. Measured against the reference app's outputs stored in fontc's `CornerComponents.glyphs`: 24 of 25 glyphs equal node for node (`au_left_anchoronpath` differs, see `corner.entryAnchor`)."
+notes = "Documented, not yet observed. Both oracles apply corner components (the Corner hint type) when they build: glyphsLib's `cornerComponents` filter and fontc's `corner_components.rs`, both Apache-2.0; GlyphCraft ports fontc's (`model/corner.rs`, M6.4): outline resolution fits every corner of a layer, earlier paths and nodes first, and rounds the inserted nodes to whole units, and draws a layer whose corners cannot be fitted without them; `corner::insert_all_corner_components` rewrites a whole font the same way for export. Corpus: 29 corner hints in 3 sources. Compile (`glyphcraft_compile::prepare_source`, M6.int1) fits the corners of every layer before it resolves the master, then draws smart components; a layer whose corners cannot be fitted is exported without them, with a warning. A corner, cap, segment or brush whose glyph is missing is left out, with one warning per missing glyph that counts the glyphs using it. Renaming the glyph renames it in every hint (glyph.rename), and removing it asks what happens to the uses (removeGlyph.usedAsComponent). A corner hint counts a closed path's nodes in the file's order, start node last (glyphsLib keeps that numbering in a UFO's hints), while the model keeps the start node first; the fitting turns each closed path to the file's order and back. Measured against the reference app's outputs stored in fontc's `CornerComponents.glyphs`: 24 of 25 glyphs equal node for node (`au_left_anchoronpath` differs, see `corner.entryAnchor`)."
 guesses = [
   "A layer with a corner that cannot be fitted (its path deleted, a zero-length segment next to it) is drawn in the editor without any of its corners, as the export leaves it; a hint whose path was deleted in the reference app shows what it draws.",
   "Corners are fitted on the layer's stored shapes, whose indices the hints name, before its smart components are drawn; fontc draws smart components first and then reads the indices against the shapes that result, which differs only in a layer that has both. A layer with a smart component before a path with a corner, built in the reference app, settles it.",
