@@ -33,11 +33,15 @@
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
 //! `GDEF` comes back too ([`read_gdef`], [`apply_gdef`]): ligature carets by position become
-//! `caret_1`, `caret_2`… anchors on the ligature, and a glyph class that the glyph data'sIn a variable font an anchor whose coordinates carry a variation index gets, on each master
+//! `caret_1`, `caret_2`… anchors on the ligature, and a glyph class that the glyph data's
 //! category does not give sets a category override (mark `Mark`/`Nonspacing`, ligature the
-//! subcategory `Ligature`). When the mark writer's classes from the categories and anchors equaland intermediate layer, its default position plus the delta of `GDEF`'s item variation store
+//! subcategory `Ligature`). When the mark writer's classes from the categories and anchors equal
 //! the font's, the `GlyphClassDef` statement leaves the feature code; when the carets and classes
-//! are all given back and nothing else is in it, the whole `table GDEF` block doesat the layer's location, rounded as OpenType rounds.
+//! are all given back and nothing else is in it, the whole `table GDEF` block does.
+//!
+//! In a variable font an anchor whose coordinates carry a variation index gets, on each master
+//! and intermediate layer, its default position plus the delta of `GDEF`'s item variation store
+//! at the layer's location, rounded as OpenType rounds.
 //!
 //! Input is untrusted: at most [`MAX_ANCHOR_RULES`] anchor records (and as many `GDEF` class and
 //! caret entries) are read; the lookups past the cap stay feature code, with a warning.

@@ -31,15 +31,15 @@ use std::sync::Arc;
 
 use glyphcraft_hinting::settings::FAMILY_ALIGNMENT_ZONES;
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
-use glyphcraft_model::{AlignmentZone, Font, MAX_COORDINATE, StemDef, metric, Hint};
-use skrifa::raw::{FontRef, TableProvider};
-use skrifa::raw::types::{Tag, F2Dot14, Fixed, GlyphId};
+use glyphcraft_model::{AlignmentZone, Font, Hint, MAX_COORDINATE, StemDef, metric};
 use skrifa::raw::ps::cff::CffFontRef;
 use skrifa::raw::ps::cff::blend::BlendState;
 use skrifa::raw::ps::cff::dict::{self, Entry};
 use skrifa::raw::ps::cff::index::Index;
 use skrifa::raw::ps::cs::CommandSink;
 use skrifa::raw::ps::hinting::Blues;
+use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Tag};
+use skrifa::raw::{FontRef, TableProvider};
 
 use crate::DecompileError;
 use crate::type1::{PrivateDict, PsGlyph, PsOp, StemKind, layer_hints};

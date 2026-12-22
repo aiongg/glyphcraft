@@ -42,7 +42,8 @@ use std::sync::Arc;
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
 use glyphcraft_model::plist::{Dict, Str, Value};
 use glyphcraft_model::{
-    Axis, AxisLabel, AxisRange, Component, Font, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning, Node, NodeKind, Path, Shape, Transform, metric, Hint,
+    Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning,
+    Node, NodeKind, Path, Shape, Transform, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
@@ -57,8 +58,8 @@ use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Point, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
 
-use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern, tt_hints};
 use crate::cff_hints::{self, Cff2Hints};
+use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern, tt_hints};
 
 /// Most named instances read from `fvar` (its 16-bit count).
 pub const MAX_NAMED_INSTANCES: usize = 65_535;
