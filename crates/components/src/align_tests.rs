@@ -128,6 +128,22 @@ fn a_vertically_flipped_mark_attaches_through_its_swapped_anchor() {
     }
 }
 
+/// The anchor menu names anchors as the flips leave them: the flipped comma offers the places
+/// above the letter, which alignment then takes.
+#[test]
+fn a_flipped_mark_is_offered_the_anchors_it_attaches_to() {
+    use crate::describe::{anchor_choices, component_box};
+    let comma = drawn("commaaccentcomb", 0.0, (-30.0, -200.0, 30.0, -20.0), &[("_bottom", 0.0, 10.0)]);
+    let mut f = font(vec![letter_a(), comma, composite("Acomma", vec![part("A"), scaled("commaaccentcomb", 0.0, 0.0, 1.0, -1.0)])]);
+    let l = f.glyph("Acomma").unwrap().layers[0].clone();
+    assert_eq!(anchor_choices(&f, None, &l, 1), ["top", "top_viet"]);
+    assert_eq!(component_box(&f, None, "Acomma", &l, &[1]).unwrap().anchor.as_deref(), Some("top"));
+    if let Shape::Component(c) = &mut f.glyphs.get_mut("Acomma").unwrap().layers[0].shapes[1] {
+        c.info.anchor = Some("top_viet".into());
+    }
+    assert_eq!(pos(&aligned(&f, "Acomma"), 1), (350.0, 730.0), "flipped `_bottom` (0, -10) meets top_viet (350, 720)");
+}
+
 #[test]
 fn several_bases_sit_side_by_side_and_marks_follow_the_base_before_them() {
     let n = drawn("n", 500.0, (50.0, 0.0, 450.0, 500.0), &[("top", 250.0, 500.0)]);
