@@ -311,3 +311,26 @@ fn a_waiting_device_is_not_trusted_under_roots_but_may_be_refused() {
     assert!(s.sharing_mut().ask("10.0.0.7", &[]), "a forgotten device asks again");
     let _ = std::fs::remove_dir_all(base);
 }
+
+/// Macro text runs any command, and a macro can be named by the path of its file: neither leads out of the roots.
+#[test]
+fn macro_text_does_not_run_and_a_macro_file_outside_the_read_root_is_not_read_under_roots() {
+    let (base, roots) = folders("macro-text");
+    let text = format!("file.saveAs {}", json!({"path": base.join("outside/Leak.glyphs")}));
+    let file = json!({"format": "glyphcraft.macro", "version": 1, "title": "Make", "steps": [{"command": "glyph.newGlyph", "params": {"name": "made"}}]});
+    for d in ["in", "outside"] {
+        std::fs::write(base.join(d).join("Make.fcmacro"), file.to_string()).unwrap();
+    }
+    let mut s = Session::with_document();
+    confine(Some(&roots), || {
+        let e = refused(&mut s, "script.runText", json!({ "text": text }));
+        assert!(e.contains("cannot be checked against the automation roots"), "{e}");
+        assert!(!base.join("outside/Leak.glyphs").exists(), "nothing is written outside the write root");
+        let e = refused(&mut s, "script.readText", json!({"macro": base.join("outside/Make.fcmacro")}));
+        assert!(e.contains("outside the read root"), "{e}");
+        let read = run(&mut s, "script.readText", json!({"macro": base.join("in/Make.fcmacro")}));
+        assert_eq!(read["header"]["title"], "Make");
+    });
+    run(&mut s, "script.readText", json!({"macro": base.join("outside/Make.fcmacro")}));
+    let _ = std::fs::remove_dir_all(base);
+}
