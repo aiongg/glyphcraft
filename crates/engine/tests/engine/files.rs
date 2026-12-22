@@ -546,6 +546,67 @@ fn a_save_into_another_layer_counts_glyphs() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A save into another layer writes only that layer, so what else changed stays in the document,
+/// unsaved, and the next save writes it and keeps the layer.
+#[test]
+fn a_save_into_another_layer_keeps_the_documents_other_edits() {
+    let dir = temp("layer-edits");
+    let mut s = Session::with_document();
+    let ufo = dir.join("One.ufo");
+    run(&mut s, "file.saveAs", json!({ "path": ufo }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ufo }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 640 }));
+    run(&mut s, "kerning.setPair", json!({ "left": "A", "right": "V", "value": -40 }));
+    let width = |s: &Session| s.font().unwrap().glyph("A").unwrap().layer("m01").unwrap().width;
+
+    let saved = run(&mut s, "file.save", json!({ "layer": "drafts" }));
+    assert_eq!(saved["unsaved"], true, "{saved}");
+    assert!(s.doc().unwrap().modified());
+    assert_eq!(width(&s), 640.0);
+    assert_eq!(s.font().unwrap().kerning.ltr.get("m01", "A", "V"), Some(-40.0));
+    let on_disk = |folder: &str| std::fs::read_to_string(ufo.join(folder).join("A_.glif")).unwrap_or_default();
+    assert!(!on_disk("glyphs").contains("width=\"640\""), "the default layer is as it was");
+
+    let saved = run(&mut s, "file.save", json!({}));
+    assert!(saved["filesWritten"].as_u64().unwrap() > 0, "{saved}");
+    assert!(on_disk("glyphs").contains("width=\"640\""));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ufo }));
+    assert!(
+        s.font().unwrap().glyph("A").unwrap().layers.iter().any(|l| l.info.name.as_deref() == Some("drafts") && l.width == 640.0),
+        "the layer is still there"
+    );
+    // Nothing else changed: the document is what the file holds.
+    let saved = run(&mut s, "file.save", json!({ "layer": "drafts" }));
+    assert_eq!(saved["unsaved"], false, "{saved}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_ufo_export_does_not_replace_the_documents_own_ufos() {
+    let dir = temp("export-own");
+    let single = dir.join("Duo.glyphs");
+    std::fs::write(&single, two_masters()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    let ds = dir.join("Duo.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let before = tree(&dir);
+    for destination in [dir.clone(), dir.join("elsewhere/..")] {
+        let e = s.execute("file.exportUfo", &json!({ "destination": destination })).unwrap_err().to_string();
+        assert!(e.contains("own file"), "{e}");
+        assert_eq!(tree(&dir), before);
+    }
+    // One that cannot be written stops the export before the first is.
+    let other = dir.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(other.join("TestSans-Bold.ufo"), "a file").unwrap();
+    assert!(s.execute("file.exportUfo", &json!({ "destination": other })).is_err());
+    assert!(!other.join("TestSans-Regular.ufo").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn masters_export_as_ufos() {
     let dir = temp("export-ufo");

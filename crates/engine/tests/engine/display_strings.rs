@@ -41,6 +41,20 @@ fn display_strings_are_set_saved_and_read_back() {
 }
 
 #[test]
+fn undo_and_redo_keep_the_display_strings() {
+    let mut s = Session::with_document();
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 610 }));
+    run(&mut s, "document.setDisplayStrings", json!({ "strings": ["AB"] }));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(run(&mut s, "document.displayStrings", json!({}))["strings"], json!(["AB"]));
+    assert!(!s.doc().unwrap().modified(), "the document is back at the font it started with");
+    run(&mut s, "document.setDisplayStrings", json!({ "strings": ["CD"] }));
+    run(&mut s, "edit.redo", json!({}));
+    assert_eq!(run(&mut s, "document.displayStrings", json!({}))["strings"], json!(["CD"]));
+    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 610.0);
+}
+
+#[test]
 fn the_write_display_strings_parameter_keeps_them_out_of_the_file() {
     let dir = temp("withheld");
     let mut s = Session::with_document();
