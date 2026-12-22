@@ -329,7 +329,7 @@ fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBu
         if path == loaded.path {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
         }
-        if no_clobber && path.exists() {
+        if no_clobber && glyphcraft_format::output::exists(&path) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
         }
         planned.push((*tag, path, data));

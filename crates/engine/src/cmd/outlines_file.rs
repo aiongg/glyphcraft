@@ -306,7 +306,7 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
 #[cfg(not(target_arch = "wasm32"))]
 fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
-    if request.no_clobber && !request.in_place && path.exists() {
+    if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
     }
     crate::io::save(font, path, format).map(|_| ())

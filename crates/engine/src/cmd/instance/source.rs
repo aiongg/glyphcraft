@@ -461,7 +461,7 @@ fn build_ufos(
         })?;
         warnings.extend(notes.into_iter().map(|n| format!("instance `{label}`: {n}")));
         let made = finish(p, font, made, inst, names, steps, skipped, &label, warnings)?;
-        if req.no_clobber && out.exists() {
+        if req.no_clobber && glyphcraft_format::output::exists(out) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
         }
         let master = made.masters.first().ok_or_else(|| p.bad(format!("instance `{label}` has no master")))?;
@@ -948,7 +948,8 @@ fn compile_fonts(
             .into_iter()
             .flatten()
             .flat_map(|o| o.get("files").and_then(Value::as_array).into_iter().flatten());
-        if let Some(existing) = paths.filter_map(|f| f.get("path").and_then(Value::as_str)).find(|f| Path::new(f).exists()) {
+        if let Some(existing) = paths.filter_map(|f| f.get("path").and_then(Value::as_str)).find(|f| glyphcraft_format::output::exists(Path::new(f)))
+        {
             return Err(EngineError::Io(format!("{existing} exists and noClobber is set")));
         }
     }

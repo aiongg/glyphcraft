@@ -485,7 +485,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
     }
-    if req.no_clobber && !req.in_place && output.exists() {
+    if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&output) {
         discard(&staged);
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
@@ -749,7 +749,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     }
     if req.no_clobber
         && !req.in_place
-        && let Some(taken) = outputs.iter().find(|o| o.exists())
+        && let Some(taken) = outputs.iter().find(|o| glyphcraft_format::output::exists(o))
     {
         super::file_io::discard(&staged);
         return Err(EngineError::Io(format!("{} exists and noClobber is set", taken.display())));

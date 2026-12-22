@@ -158,7 +158,7 @@ fn output_paths(p: &Params<'_>, reference: &Path, fonts: &[PathBuf]) -> Result<V
                 inputs.get(j).map_or_else(String::new, |x| x.display().to_string())
             )));
         }
-        if no_clobber && !in_place && o.exists() {
+        if no_clobber && !in_place && glyphcraft_format::output::exists(o) {
             return Err(p.bad(format!("{} exists and `noClobber` is set", o.display())));
         }
     }
