@@ -216,6 +216,9 @@ const WE_HAVE_A_TWO_BY_TWO: u16 = 0x0080;
 
 /// Most components one composite glyph is read with when `maxp` states none.
 const MAX_COMPONENTS_FALLBACK: usize = 65_535;
+/// Most components read over all glyphs. `loca` may point every glyph at one long composite, and
+/// a composite with too many components prints none of them, so the text does not bound the work.
+const MAX_COMPONENTS_READ: usize = 1 << 22;
 
 /// `glyf` at level 3: the glyphs named by `selection`, or all of them.
 pub(super) fn glyf(font: &SfntFont, d: &[u8], offset: u32, selection: &[String], out: &mut Out) -> Result<()> {
@@ -249,6 +252,7 @@ pub(super) fn glyf(font: &SfntFont, d: &[u8], offset: u32, selection: &[String],
             .collect::<Result<_>>()?
     };
     out.line(&header("glyf", offset))?;
+    let mut budget = MAX_COMPONENTS_READ;
     for gid in ids {
         if gid >= count {
             continue;
@@ -272,7 +276,7 @@ pub(super) fn glyf(font: &SfntFont, d: &[u8], offset: u32, selection: &[String],
         let [contours, x_min, y_min, x_max, y_max] = header_values;
         // spot reads a composite first and drops it, with a warning, when it has too many
         // components; the header then shows no contours.
-        let composite = if readable && contours == -1 { read_composite(d, start + 10, max_components)? } else { None };
+        let composite = if readable && contours == -1 { read_composite(d, start + 10, max_components, &mut budget)? } else { None };
         let shown_contours = if readable && contours == -1 && composite.is_none() { 0 } else { contours };
         out.line(&format!("--- glyph[{gid}]"))?;
         out.line(&format!("numberOfContours={shown_contours}"))?;
@@ -363,13 +367,15 @@ struct Component {
     transform: [[u16; 2]; 2],
 }
 
-/// The components starting at `at`; `None` when there are more than `max`.
-fn read_composite(d: &[u8], mut at: usize, max: usize) -> Result<Option<Vec<Component>>> {
+/// The components starting at `at`; `None` when there are more than `max`. `budget` is what is left
+/// of [`MAX_COMPONENTS_READ`].
+fn read_composite(d: &[u8], mut at: usize, max: usize, budget: &mut usize) -> Result<Option<Vec<Component>>> {
     let mut components = Vec::new();
     loop {
         if components.len() >= max {
             return Ok(None);
         }
+        *budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the components of the 'glyf' listing", limit: MAX_COMPONENTS_READ })?;
         let flags = u16_at(d, at, "glyf")?;
         let glyph = u16_at(d, at + 2, "glyf")?;
         at += 4;
