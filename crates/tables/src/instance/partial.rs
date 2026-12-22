@@ -16,10 +16,13 @@
 //!    0.5). `cvt ` and the `MVAR` fields take theirs; `GDEF` carets and `GPOS` values theirs,
 //!    keeping their variation-index devices while the store still has regions.
 //! 4. Feature-variation conditions are renormalised, conditions on pinned axes are settled, and
-//!    a catch-all record keeps the old features where a record now applies at the default.
-//! 5. `avar` maps are renormalised, `STAT` keeps the axis values inside the ranges, `fvar` loses
-//!    the pinned axes and the named instances outside the new space, and the `name` records only
-//!    they used go.
+//!    a catch-all record keeps the old features where a record now applies at the default. The
+//!    conditions of formats 2 to 5 (a varying value, and, or, not) are rebased too; fontTools
+//!    takes them as they are, and drops a record that has no axis range left.
+//! 5. `avar` maps are renormalised (a map that breaks OpenType's rules counts only as far as they
+//!    let it, see `variations::segment_map`; fontTools drops it), `STAT` keeps the axis values
+//!    inside the ranges, `fvar` loses the pinned axes and the named instances outside the new
+//!    space, and the `name` records only they used go.
 //! 6. `OS/2.xAvgCharWidth`, `usWeightClass`, `usWidthClass` and `post.italicAngle` follow the
 //!    new defaults; bounds and `maxp` are recomputed when `glyf` was rewritten.
 //! 7. `CFF2` (see `cff2.rs`): the blends of each variation-store subtable are rebased as the
@@ -37,8 +40,7 @@
 //! The item variation stores keep their subtables and item counts, so every variation index
 //! stays valid; fontTools reorders and packs them afterwards, which changes no value.
 //!
-//! Refused: limits on an axis a `VARC` table uses, feature-variation conditions other than axis
-//! ranges, an `avar` map that is not valid.
+//! Refused: limits on an axis a `VARC` table uses.
 
 use std::collections::{HashMap, HashSet};
 
@@ -238,7 +240,8 @@ struct Limits {
     new_index: Vec<Option<usize>>,
     /// The limited axes in tag order, the order fontTools rebases them in.
     order: Vec<usize>,
-    /// The `avar` segment maps, one per axis (empty for none), as a dictionary keeps them.
+    /// The `avar` segment maps, one per axis (empty for none), as [`variations::segment_map`]
+    /// gives them.
     avar: Option<Vec<SegmentMap>>,
 }
 
@@ -339,7 +342,8 @@ fn resolve_limits(font: &SfntFont, given: &[(Tag, AxisLimit)]) -> Result<Limits>
 /// One axis's `avar` segment map: (from, to) pairs in normalised coordinates.
 type SegmentMap = Vec<(f64, f64)>;
 
-/// The `avar` segment maps, one per `fvar` axis (of a version 2 table too).
+/// The `avar` segment maps, one per `fvar` axis (of a version 2 table too), each with the pairs
+/// that count.
 fn read_avar(font: &SfntFont, axis_count: usize) -> Result<Option<Vec<SegmentMap>>> {
     let Some(data) = font.get(*b"avar") else { return Ok(None) };
     let major = st::u16_at(data, 0).ok_or_else(|| bad("the avar table is truncated"))?;
@@ -358,7 +362,7 @@ fn read_avar(font: &SfntFont, axis_count: usize) -> Result<Option<Vec<SegmentMap
             };
             pairs.push((f2dot14(from), f2dot14(to)));
         }
-        maps.push(as_map(pairs));
+        maps.push(variations::segment_map(pairs));
         at += 2 + 4 * n;
     }
     maps.resize(axis_count, Vec::new());
@@ -852,10 +856,12 @@ fn partial_cvar(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Resu
 // Item variation stores: MVAR, HVAR, VVAR, GDEF
 
 /// An item variation store once rebased: the new store's bytes, the deltas folded into the
-/// default (by outer then inner index) and the number of regions left.
+/// default and whether the item still varies (both by outer then inner index), and the number of
+/// regions left.
 struct RebasedStore {
     bytes: Vec<u8>,
     defaults: Vec<Vec<f64>>,
+    varies: Vec<Vec<bool>>,
     regions: usize,
 }
 
@@ -869,14 +875,21 @@ impl RebasedStore {
 /// fontTools' `instantiateItemVariationStore`: every subtable keeps its item count, so the
 /// variation indexes stay valid.
 fn rebase_store(table: &[u8], offset: usize, limits: &Limits, budget: &mut usize) -> Result<RebasedStore> {
-    let mut defaults = Vec::new();
+    let (mut defaults, mut varies) = (Vec::new(), Vec::new());
     let mut subtables: Vec<(usize, Vec<TupleVar>)> = Vec::new();
     for (count, vars) in read_store(table, offset, budget)? {
         let rebased = rebase_vars(vars, limits, budget)?;
         defaults.push(rebased.default.unwrap_or_else(|| vec![0.0; count]));
+        let mut moves = vec![false; count];
+        for v in &rebased.kept {
+            for (m, d) in moves.iter_mut().zip(&v.deltas) {
+                *m |= *d != 0.0;
+            }
+        }
+        varies.push(moves);
         subtables.push((count, rebased.kept));
     }
-    write_store(&subtables, &limits.new_index, limits.new_count()).map(|(bytes, regions)| RebasedStore { bytes, defaults, regions })
+    write_store(&subtables, &limits.new_index, limits.new_count()).map(|(bytes, regions)| RebasedStore { bytes, defaults, varies, regions })
 }
 
 /// The subtables of the item variation store at `offset` in `table`, each as its item count
@@ -1170,7 +1183,7 @@ fn partial_base(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Resu
 /// devices stay while regions are left, as the store still varies them); then the feature
 /// variations of `GSUB` and `GPOS`.
 fn partial_layout(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Result<()> {
-    let mut fold: Option<(StoreDeltas, bool)> = None;
+    let mut fold: Option<(ItemValues, bool)> = None;
     if let Some(data) = out.get(*b"GDEF") {
         let version = st::u16_at(data, 0).zip(st::u16_at(data, 2)).map(|(a, b)| (u32::from(a) << 16) | u32::from(b)).unwrap_or(0);
         let offset = if version >= 0x0001_0003 {
@@ -1220,7 +1233,7 @@ fn partial_layout(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Re
                 let bytes = write_fonts::dump_table(&gdef).map_err(|e| bad(format!("the GDEF table could not be written again: {e}")))?;
                 out.insert(*b"GDEF", bytes);
             }
-            fold = Some((deltas, keep));
+            fold = Some((ItemValues { deltas, varies: rebased.varies }, keep));
         }
     }
     if let Some(data) = out.get(*b"GPOS") {
@@ -1230,23 +1243,25 @@ fn partial_layout(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Re
             crate::layout_budget::check_gpos(data)?;
             let mut gpos: Gpos = read.to_owned_table();
             crate::layout_budget::restore_empty_pair_records(&mut gpos)?;
-            if let Some((deltas, keep)) = &fold {
-                otl::apply_gpos(&mut gpos, Fold { deltas, keep_devices: *keep });
+            if let Some((values, keep)) = &fold {
+                otl::apply_gpos(&mut gpos, Fold { deltas: &values.deltas, keep_devices: *keep });
             }
-            partial_feature_variations(&mut gpos.feature_list, &mut gpos.feature_variations, limits)?;
+            otl::drop_unmatchable(&mut gpos.feature_variations, read.feature_variations(), limits.axes.len());
+            partial_feature_variations(&mut gpos.feature_list, &mut gpos.feature_variations, limits, fold.as_ref().map(|(v, _)| v))?;
             let bytes = write_fonts::dump_table(&gpos).map_err(|e| bad(format!("the GPOS table could not be written again: {e}")))?;
             out.insert(*b"GPOS", bytes);
         }
     }
-    if let Some((deltas, keep)) = &fold {
-        otl::instantiate_math(out, Fold { deltas, keep_devices: *keep })?;
+    if let Some((values, keep)) = &fold {
+        otl::instantiate_math(out, Fold { deltas: &values.deltas, keep_devices: *keep })?;
     }
     if let Some(data) = out.get(*b"GSUB") {
         let read = read_fonts::tables::gsub::Gsub::read(FontData::new(data)).map_err(|e| bad(format!("the GSUB table cannot be read: {e}")))?;
         if read.feature_variations_offset().is_some_and(|o| !o.is_null()) {
             crate::layout_budget::check_gsub(data)?;
             let mut gsub: Gsub = read.to_owned_table();
-            partial_feature_variations(&mut gsub.feature_list, &mut gsub.feature_variations, limits)?;
+            otl::drop_unmatchable(&mut gsub.feature_variations, read.feature_variations(), limits.axes.len());
+            partial_feature_variations(&mut gsub.feature_list, &mut gsub.feature_variations, limits, fold.as_ref().map(|(v, _)| v))?;
             let bytes = write_fonts::dump_table(&gsub).map_err(|e| bad(format!("the GSUB table could not be written again: {e}")))?;
             out.insert(*b"GSUB", bytes);
         }
@@ -1254,67 +1269,138 @@ fn partial_layout(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Re
     Ok(())
 }
 
+/// `GDEF`'s store once rebased, for the conditions that read a value from it.
+struct ItemValues {
+    /// What each item's deltas add at the new default.
+    deltas: StoreDeltas,
+    /// Whether an item still varies, by outer then inner index.
+    varies: Vec<Vec<bool>>,
+}
+
+impl ItemValues {
+    fn varies(&self, index: u32) -> bool {
+        self.varies.get((index >> 16) as usize).and_then(|r| r.get((index & 0xFFFF) as usize)).copied().unwrap_or(false)
+    }
+}
+
+/// A feature-variation condition inside the new ranges.
+enum Settled {
+    Always,
+    Never,
+    When(Condition),
+}
+
+/// `condition` with its axis ranges renormalised and its axes numbered anew, and with every part
+/// settled that the new ranges leave no choice in. The table's nesting was checked before it
+/// was read.
+fn settle(condition: &Condition, limits: &Limits, values: Option<&ItemValues>) -> Result<Settled> {
+    let count = |n: usize| u8::try_from(n).map_err(|_| bad("a feature variation condition joins more than 255 others"));
+    Ok(match condition {
+        Condition::Format1AxisRange(c) => settle_range(c, limits)?,
+        Condition::Format2VariableValue(c) => {
+            let exact = f64::from(c.default_value) + values.map_or(0.0, |v| v.deltas.get_index(c.var_index));
+            if values.is_some_and(|v| v.varies(c.var_index)) {
+                // Rounded without crossing 0, so that the new default keeps what holds there.
+                let rounded = if exact > 0.0 { ot_round(exact).max(1.0) } else { ot_round(exact).min(0.0) };
+                Settled::When(Condition::format_2_variable_value(clamp_i16(rounded), c.var_index))
+            } else if exact > 0.0 {
+                Settled::Always
+            } else {
+                Settled::Never
+            }
+        }
+        Condition::Format3And(c) => match settle_all(c.conditions.iter().map(|c| &**c), limits, values)? {
+            None => Settled::Never,
+            Some(mut list) if list.len() < 2 => list.pop().map_or(Settled::Always, Settled::When),
+            Some(list) => Settled::When(Condition::format_3_and(count(list.len())?, list)),
+        },
+        Condition::Format4Or(c) => {
+            let mut list = Vec::with_capacity(c.conditions.len());
+            for c in &c.conditions {
+                match settle(c, limits, values)? {
+                    Settled::Always => return Ok(Settled::Always),
+                    Settled::Never => {}
+                    Settled::When(c) => list.push(c),
+                }
+            }
+            if list.len() < 2 {
+                list.pop().map_or(Settled::Never, Settled::When)
+            } else {
+                Settled::When(Condition::format_4_or(count(list.len())?, list))
+            }
+        }
+        Condition::Format5Negate(c) => match settle(&c.condition, limits, values)? {
+            Settled::Always => Settled::Never,
+            Settled::Never => Settled::Always,
+            Settled::When(c) => Settled::When(Condition::format_5_negate(c)),
+        },
+    })
+}
+
+/// What is left of conditions that must all hold: `None` when one of them never does.
+fn settle_all<'c>(conditions: impl Iterator<Item = &'c Condition>, limits: &Limits, values: Option<&ItemValues>) -> Result<Option<Vec<Condition>>> {
+    let mut list = Vec::new();
+    for c in conditions {
+        match settle(c, limits, values)? {
+            Settled::Always => {}
+            Settled::Never => return Ok(None),
+            Settled::When(c) => list.push(c),
+        }
+    }
+    Ok(Some(list))
+}
+
+/// fontTools' `_limitFeatureVariationConditionRange`, with the ranges of pinned axes settled.
+fn settle_range(c: &ConditionFormat1, limits: &Limits) -> Result<Settled> {
+    let axis = usize::from(c.axis_index);
+    let Some(new_index) = limits.new_index.get(axis) else {
+        return Err(bad(format!("a feature variation condition names axis {axis}, which the font does not have")));
+    };
+    let (min, max) = (f2_value(c.filter_range_min_value), f2_value(c.filter_range_max_value));
+    let triple = limits.norm.get(axis).copied().flatten().unwrap_or(AxisRange::new(-1.0, 0.0, 1.0));
+    if min > max || triple.min > max || triple.max < min {
+        return Ok(Settled::Never);
+    }
+    let Some(j) = new_index else { return Ok(Settled::Always) };
+    let (lo, hi) = (triple.renormalize(min, false), triple.renormalize(max, false));
+    if lo == -1.0 && hi == 1.0 {
+        return Ok(Settled::Always);
+    }
+    let j = u16::try_from(*j).map_err(|_| bad("too many axes"))?;
+    Ok(Settled::When(Condition::format_1_axis_range(j, to_f2(lo), to_f2(hi))))
+}
+
 /// fontTools' `_instantiateFeatureVariations`: conditions renormalised to the new ranges,
 /// conditions on pinned axes settled, records that can no longer hold dropped, the first record
 /// that holds at the new default applied to the features, and a catch-all record (no
 /// conditions) that restores the old features where no kept record holds. A record left with no
 /// condition always holds, so it takes the catch-all's place and the records after it go; when
-/// no record comes before it either, the features it is applied to are enough.
+/// no record comes before it either, the features it is applied to are enough. `values` is what
+/// `GDEF`'s store gives the conditions that read a value from it.
 fn partial_feature_variations(
     features: &mut OffsetMarker<FeatureList>,
     variations: &mut NullableOffsetMarker<FeatureVariations, 4>,
     limits: &Limits,
+    values: Option<&ItemValues>,
 ) -> Result<()> {
     let Some(fv) = variations.as_ref() else { return Ok(()) };
-    let full_range = AxisRange::new(-1.0, 0.0, 1.0);
+    let default: Vec<i32> = limits.norm.iter().map(|r| (r.map_or(0.0, |r| r.default) * 16384.0).round() as i32).collect();
     let mut applied = false;
     let mut universal = false;
-    let mut seen: HashSet<Vec<(u16, i16, i16)>> = HashSet::new();
+    let mut seen: HashSet<Vec<Condition>> = HashSet::new();
     let mut records: Vec<FeatureVariationRecord> = Vec::new();
     let mut defaults: Option<FeatureTableSubstitution> = None;
     for rec in &fv.feature_variation_records {
-        let mut applies = true;
-        let mut conditions: Option<Vec<ConditionFormat1>> = Some(Vec::new());
         let given: Vec<&Condition> = rec.condition_set.as_ref().map(|s| s.conditions.iter().map(|c| &**c).collect()).unwrap_or_default();
-        for c in given {
-            let Condition::Format1AxisRange(c) = c else {
-                return Err(TablesError::Unsupported("instancing feature variations whose conditions are not axis ranges".into()));
-            };
-            let axis = usize::from(c.axis_index);
-            if axis >= limits.axes.len() {
-                return Err(bad(format!("a feature variation condition names axis {axis}, which the font does not have")));
-            }
-            let (min, max) = (f2_value(c.filter_range_min_value), f2_value(c.filter_range_max_value));
-            let triple = limits.norm.get(axis).copied().flatten().unwrap_or(full_range);
-            if !(min <= triple.default && triple.default <= max) {
-                applies = false;
-            }
-            if triple.min > max || triple.max < min {
-                conditions = None;
-                break;
-            }
-            if let Some(Some(j)) = limits.new_index.get(axis) {
-                if min > max || min > triple.max || max < triple.min {
-                    conditions = None;
-                    break;
-                }
-                let (lo, hi) = (triple.renormalize(min, false), triple.renormalize(max, false));
-                if (lo != -1.0 || hi != 1.0)
-                    && let Some(list) = conditions.as_mut()
-                {
-                    let j = u16::try_from(*j).map_err(|_| bad("too many axes"))?;
-                    list.push(ConditionFormat1::new(j, to_f2(lo), to_f2(hi)));
-                }
-            }
-        }
+        let applies = given.iter().all(|c| otl::holds(c, &default, values.map(|v| &v.deltas)));
+        let conditions = settle_all(given.into_iter(), limits, values)?;
         universal = conditions.as_ref().is_some_and(Vec::is_empty);
         if let Some(list) = conditions.as_ref().filter(|_| !(universal && records.is_empty())) {
-            let mut key: Vec<(u16, i16, i16)> =
-                list.iter().map(|c| (c.axis_index, c.filter_range_min_value.to_bits(), c.filter_range_max_value.to_bits())).collect();
+            let mut key = list.clone();
             key.sort_unstable();
             key.dedup();
             if seen.insert(key) {
-                let set = (!list.is_empty()).then(|| ConditionSet::new(list.iter().cloned().map(Condition::Format1AxisRange).collect()));
+                let set = (!list.is_empty()).then(|| ConditionSet::new(list.clone()));
                 records.push(FeatureVariationRecord::new(set, rec.feature_table_substitution.as_ref().cloned()));
             }
         }
@@ -1351,16 +1437,6 @@ fn partial_feature_variations(
 // ---------------------------------------------------------------------------------------------
 // avar, fvar
 
-/// fontTools' `_isValidAvarSegmentMap`: empty, or holding −1→−1, 0→0 and 1→1 with targets that
-/// never decrease.
-fn valid_segment_map(map: &[(f64, f64)]) -> bool {
-    if map.is_empty() {
-        return true;
-    }
-    let has = |k: f64| map.iter().any(|&(f, t)| f == k && t == k);
-    has(-1.0) && has(0.0) && has(1.0) && map.windows(2).all(|w| matches!(w, [(_, a), (_, b)] if a <= b))
-}
-
 /// fontTools' rebasing of the `avar` segment maps, one entry per input axis: a limited axis keeps
 /// the points inside its range, renormalised on both sides, with −1, 0 and 1 mapping to
 /// themselves; an axis left alone keeps its map. A pinned axis's map goes (`None`), or, for
@@ -1374,9 +1450,6 @@ fn rebased_segment_maps(limits: &Limits, identity_pins: bool) -> Result<Vec<Opti
             continue;
         }
         let tag = limits.axes.get(i).map(|a| tag_str(a.tag)).unwrap_or_default();
-        if !valid_segment_map(map) {
-            return Err(TablesError::Unsupported(format!("rebasing the avar map of the `{}` axis, which is not a valid map", tag.trim_end())));
-        }
         let Some(range) = limits.plain.get(i).copied().flatten().filter(|_| !map.is_empty()) else {
             out.push(Some(map.clone()));
             continue;
