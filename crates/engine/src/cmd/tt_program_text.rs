@@ -35,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
         )
         .targets(ONE_LAYER),
         cmd!(
-            "hint.tt.getProgramText",
+            query "hint.tt.getProgramText",
             "Get TrueType Hint Program",
             [],
             None,
