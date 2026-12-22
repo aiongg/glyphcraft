@@ -762,6 +762,87 @@ fn a_ufo_export_replaces_only_its_own_ufos() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A master that is deleted or renamed leaves its UFO behind: undo and the old name give it that UFO back, while
+/// nothing else changed it.
+#[test]
+fn a_master_that_comes_back_gets_its_ufo_back() {
+    let dir = temp("master-back");
+    let ds = dir.join("Duo.designspace");
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+    let bold = dir.join("TestSans-Bold.ufo");
+    let deleted_and_saved = || {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": ds }));
+        run(&mut s, "font.master.remove", json!({ "masters": ["m02"] }));
+        run(&mut s, "file.save", json!({}));
+        assert!(!std::fs::read_to_string(&ds).unwrap().contains("TestSans-Bold.ufo") && bold.exists());
+        run(&mut s, "edit.undo", json!({}));
+        s
+    };
+    let mut s = deleted_and_saved();
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 615, "layer": "m02" }));
+    run(&mut s, "file.save", json!({}));
+    assert!(std::fs::read_to_string(bold.join("glyphs/A_.glif")).unwrap().contains("width=\"615\""));
+
+    let mut s = deleted_and_saved();
+    std::fs::write(bold.join("glyphs/A_.glif"), "changed elsewhere, and longer or shorter than it was").unwrap();
+    refused_for(&mut s, &dir, "file.save", json!({}), &bold);
+    // An export leaves things out: it does not go over what a save wrote.
+    let mut s = duo(&dir);
+    let out = dir.join("saved");
+    std::fs::create_dir_all(&out).unwrap();
+    run(&mut s, "file.saveAs", json!({ "path": out.join("Duo.designspace") }));
+    run(&mut s, "file.saveAs", json!({ "path": dir.join("Elsewhere.glyphs") }));
+    refused_for(&mut s, &dir, "file.exportUfo", json!({ "destination": out, "masters": ["m01"] }), &out.join("TestSans-Regular.ufo"));
+    // The document's own earlier file, as it left it.
+    run(&mut s, "file.saveAs", json!({ "path": out.join("Duo.designspace") }));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Replace, the answer to a file changed on disk, is about the document's files and not about another UFO in the way.
+#[test]
+fn replacing_a_changed_file_stops_at_a_ufo_that_is_not_the_documents() {
+    let dir = temp("force-changed");
+    let ds = dir.join("Duo.designspace");
+    run(&mut duo(&dir), "file.saveAs", json!({ "path": ds }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    run(&mut s, "font.master.add", json!({ "name": "Black" }));
+    let (regular, black) = (dir.join("TestSans-Regular.ufo/glyphs/A_.glif"), dir.join("TestSans-Black.ufo"));
+    std::fs::write(&regular, "changed elsewhere, and longer or shorter than it was").unwrap();
+    foreign_ufo(&black);
+    assert!(s.execute("file.save", &json!({ "force": "path" })).unwrap_err().to_string().contains("changed on disk"));
+    let asked = s.query("file.questions", &json!({ "command": "file.save", "params": {} })).unwrap();
+    let answer = asked["questions"][0]["answers"][0]["params"].clone();
+    assert_eq!(answer["force"], "changed", "{asked}");
+    refused_for(&mut s, &dir, "file.save", answer.clone(), &black);
+    std::fs::remove_dir_all(&black).unwrap();
+    run(&mut s, "file.save", answer);
+    assert!(std::fs::read_to_string(&regular).unwrap().contains("<glyph") && black.join("metainfo.plist").is_file());
+
+    // The .designspace is gone, and one of its UFOs is not as the document left it.
+    std::fs::remove_file(&ds).unwrap();
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+    std::fs::File::options().write(true).open(&regular).unwrap().set_modified(later).unwrap();
+    refused_for(&mut s, &dir, "file.save", json!({}), &dir.join("TestSans-Regular.ufo"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The UFOs a failed save wrote are the document's: the next try is not stopped by them.
+#[test]
+fn a_save_that_failed_after_its_ufos_can_be_tried_again() {
+    let dir = temp("retry");
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let mut s = duo(&dir);
+    // No file system here takes a name this long, and the .designspace is written last.
+    let long = out.join(format!("{}.designspace", "x".repeat(300)));
+    assert!(s.execute("file.saveAs", &json!({ "path": long })).is_err());
+    assert!(out.join("TestSans-Bold.ufo/metainfo.plist").is_file(), "the UFOs were written");
+    run(&mut s, "file.saveAs", json!({ "path": out.join("Duo.designspace") }));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
 #[test]
 fn a_save_into_another_layer_counts_glyphs() {
