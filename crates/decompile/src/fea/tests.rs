@@ -90,6 +90,92 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
     assert_eq!(summary(&again), summary(&bytes));
 }
 
+/// A `GPOS` of one lookup of type 4 or 6 in `mark`: the marks `m` in classes 0 and 2 of three, and
+/// the glyphs `on` with anchors for classes 0, 1 and 2, and for class 1 alone.
+fn with_a_class_without_marks(font: &[u8], kind: u16, m: [u16; 2], on: [u16; 2]) -> Vec<u8> {
+    let tag = |t: &[u8; 4]| [u16::from_be_bytes([t[0], t[1]]), u16::from_be_bytes([t[2], t[3]])];
+    let mut list = vec![1, 0, 10, 30, 44]; // version, scripts, features, lookups
+    list.push(1);
+    list.extend(tag(b"DFLT"));
+    list.extend([8, 4, 0, 0, 0xFFFF, 1, 0]); // the script, its default language with feature 0
+    list.push(1);
+    list.extend(tag(b"mark"));
+    list.extend([8, 0, 1, 0]); // the feature, with lookup 0
+    // The flag IgnoreLigatures, which keeps the lookup feature code.
+    list.extend([1, 4, kind, 4, 1, 8]);
+    list.extend([1, 12, 20, 3, 28, 50]); // coverages, three classes, marks, the glyphs they go on
+    list.extend([1, 2, m[0], m[1], 1, 2, on[0], on[1]]);
+    list.extend([2, 0, 10, 2, 16, 1, 0, 500, 1, 10, 510]);
+    list.extend([2, 14, 20, 26, 0, 32, 0, 1, 250, 500, 1, 260, 510, 1, 270, 520, 1, 280, 530]);
+    let mut b = write_fonts::FontBuilder::new();
+    b.add_raw(write_fonts::types::Tag::new(b"GPOS"), list.into_iter().flat_map(u16::to_be_bytes).collect::<Vec<u8>>());
+    b.copy_missing_tables(FontRef::new(font).unwrap());
+    b.build()
+}
+
+/// What attaches in the first lookup: the mark, the glyph it goes on, and both anchors.
+fn attachments(bytes: &[u8]) -> Vec<(String, String, [i16; 4])> {
+    use skrifa::raw::tables::gpos::{AnchorTable, PositionSubtables};
+    let names = names(bytes);
+    let font = FontRef::new(bytes).unwrap();
+    let list = font.gpos().unwrap().lookup_list().unwrap();
+    let lookup = list.lookups().get(0).unwrap();
+    let at = |a: AnchorTable| [a.x_coordinate(), a.y_coordinate()];
+    let mut out = Vec::new();
+    let mut add = |mark: u16, on: u16, m: [i16; 2], o: [i16; 2]| {
+        out.push((names[usize::from(mark)].clone(), names[usize::from(on)].clone(), [m[0], m[1], o[0], o[1]]));
+    };
+    match lookup.subtables().unwrap() {
+        PositionSubtables::MarkToBase(subtables) => {
+            for st in subtables.iter().map(Result::unwrap) {
+                let (marks, bases) = (st.mark_array().unwrap(), st.base_array().unwrap());
+                for (mark, rec) in st.mark_coverage().unwrap().iter().zip(marks.mark_records()) {
+                    for (on, row) in st.base_coverage().unwrap().iter().zip(bases.base_records().iter()) {
+                        if let Some(o) = row.unwrap().base_anchors(bases.offset_data()).get(usize::from(rec.mark_class())) {
+                            add(mark.to_u16(), on.to_u16(), at(rec.mark_anchor(marks.offset_data()).unwrap()), at(o.unwrap()));
+                        }
+                    }
+                }
+            }
+        }
+        PositionSubtables::MarkToMark(subtables) => {
+            for st in subtables.iter().map(Result::unwrap) {
+                let (marks, others) = (st.mark1_array().unwrap(), st.mark2_array().unwrap());
+                for (mark, rec) in st.mark1_coverage().unwrap().iter().zip(marks.mark_records()) {
+                    for (on, row) in st.mark2_coverage().unwrap().iter().zip(others.mark2_records().iter()) {
+                        if let Some(o) = row.unwrap().mark2_anchors(others.offset_data()).get(usize::from(rec.mark_class())) {
+                            add(mark.to_u16(), on.to_u16(), at(rec.mark_anchor(marks.offset_data()).unwrap()), at(o.unwrap()));
+                        }
+                    }
+                }
+            }
+        }
+        _ => panic!("another kind of lookup"),
+    }
+    out.sort();
+    out
+}
+
+/// Feature code has no mark class without marks: a rule that names one does not compile.
+#[test]
+fn a_mark_class_without_marks_is_left_out_and_the_others_attach_as_before() {
+    let mut f = glyphs();
+    f.add_glyph("gravecomb", vec![], 0.0).unwrap();
+    let plain = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let order = names(&plain);
+    let gid = |name: &str| u16::try_from(order.iter().position(|n| n == name).unwrap()).unwrap();
+    let sorted = |a: &str, b: &str| [gid(a).min(gid(b)), gid(a).max(gid(b))];
+    let marks = sorted("acutecomb", "gravecomb");
+    for (kind, on, rule) in [(4, sorted("a", "b"), "pos base "), (6, marks, "pos mark ")] {
+        let bytes = with_a_class_without_marks(&plain, kind, marks, on);
+        assert_eq!(attachments(&bytes).len(), 2);
+        let (d, again) = round_trip(&bytes);
+        let mark = code(&d.font.features.features, "mark");
+        assert_eq!((mark.matches(rule).count(), mark.matches(" mark @MC_").count()), (1, 2), "{mark}");
+        assert_eq!(attachments(&again), attachments(&bytes), "{mark}");
+    }
+}
+
 #[test]
 fn pair_kerning_comes_back_as_kerning_and_contextual_kerning_as_code() {
     let mut f = glyphs();
