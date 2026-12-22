@@ -279,6 +279,7 @@ fn family_names_in_other_languages_come_back_and_lost_names_are_reported() {
         (1, 0, 1, "Info Sans".to_string()),
     ];
     let d = decompile(&with_names(&base, &records), None).unwrap();
+    assert_eq!(d.font.family_name, "Info Sans", "the English name, not the typographic one only Japanese has");
     assert!(d.warnings.iter().any(|w| w.ends_with("name IDs 4, 20")), "{:?}", d.warnings);
     let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
     assert_eq!(record(&again, 0x411, 1).as_deref(), Some("インフォ; Sans"));
