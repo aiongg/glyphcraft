@@ -690,6 +690,27 @@ mod tests {
     }
 
     #[test]
+    fn a_bitmap_left_over_for_the_new_name_gives_way() {
+        use crate::{BitmapReference, BitmapStrike, StrikeGlyph};
+        let mut f = font();
+        let mut strike = BitmapStrike::new(12, 1);
+        let to = |glyph: &str| BitmapReference { glyph: glyph.into(), x: 0, y: 0 };
+        // The font has no glyph `X`; the bitmap file it was read from did.
+        strike.glyphs = vec![
+            StrikeGlyph { references: vec![to("X"), to("B")], ..StrikeGlyph::empty("A", 10) },
+            StrikeGlyph::empty("X", 99),
+            StrikeGlyph::empty("B", 5),
+        ];
+        f.bitmap_strikes = Arc::new(vec![strike]);
+        assert_eq!(f.check(), Ok(()));
+        rename_glyphs(&mut f, &names(&[("A", "X")])).unwrap();
+        assert_eq!(f.check(), Ok(()));
+        let glyphs: Vec<(&str, i32)> = f.bitmap_strikes[0].glyphs.iter().map(|g| (g.glyph.as_str(), g.advance)).collect();
+        assert_eq!(glyphs, [("X", 10), ("B", 5)]);
+        assert_eq!(f.bitmap_strikes[0].glyphs[0].references, [to("B")]);
+    }
+
+    #[test]
     fn swaps_work_and_clashes_change_nothing() {
         let mut f = font();
         rename_glyphs(&mut f, &names(&[("A", "B"), ("B", "A")])).unwrap();
