@@ -125,6 +125,22 @@ fn decode(name: &Name, record: &NameRecord, cut: &mut usize) -> Option<String> {
     (!text.trim().is_empty()).then_some(text)
 }
 
+/// The strings of name `id` in Windows languages other than English, the first of each language.
+pub(crate) fn other_languages(font: &FontRef, id: u16) -> Vec<Localized> {
+    let Ok(name) = font.name() else { return Vec::new() };
+    let mut out: Vec<Localized> = Vec::new();
+    for record in name.name_record().iter().take(MAX_NAME_RECORDS) {
+        if record.name_id().to_u16() != id || record.platform_id() != 3 || record.language_id() == 0x409 {
+            continue;
+        }
+        let Some(tag) = tag_of(record.language_id()).filter(|tag| !out.iter().any(|l| l.language == *tag)) else { continue };
+        if let Some(value) = decode(&name, record, &mut 0) {
+            out.push(Localized { language: tag.into(), value, extra: Extra::new() });
+        }
+    }
+    out
+}
+
 /// The PostScript name the compiler makes from a family and a style.
 pub(crate) fn default_postscript_name(family: &str, style: &str) -> String {
     let mut ps = family.replace(' ', "");

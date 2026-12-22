@@ -51,6 +51,7 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
     features.features.push(entry("liga", "sub f i by f_i;"));
     let mut ss01 = entry("ss01", "lookup ALTS;");
     ss01.labels.push(Localized { language: "dflt".into(), value: "Small a and b".into(), extra: Default::default() });
+    ss01.labels.push(Localized { language: "DEU".into(), value: "Kleine a und b".into(), extra: Default::default() });
     features.features.push(ss01);
     features.features.push(entry("salt", "lookup ALTS;"));
     features.features.push(entry("calt", "sub a' lookup SWASH b;"));
@@ -77,7 +78,10 @@ fn reconstructed_feature_code_compiles_back_to_the_same_layout() {
     assert!(code(&fea.features, "calt").contains("sub a' lookup "), "{fea:#?}");
     assert!(code(&fea.features, "mark").contains("pos base [a b] <anchor 250 500> mark @MC_"), "{fea:#?}");
     let ss01 = fea.features.iter().find(|s| s.name == "ss01").unwrap();
-    assert_eq!(ss01.labels.iter().map(|l| (l.language.as_str(), l.value.as_str())).collect::<Vec<_>>(), [("dflt", "Small a and b")]);
+    assert_eq!(
+        ss01.labels.iter().map(|l| (l.language.as_str(), l.value.as_str())).collect::<Vec<_>>(),
+        [("dflt", "Small a and b"), ("DEU", "Kleine a und b")]
+    );
     assert!(!d.warnings.iter().any(|w| w.contains("GSUB") || w.contains("GDEF") || w.contains("feature code")), "{:?}", d.warnings);
 
     // Compiled again: the same lookups, at the same indices, in the same features.

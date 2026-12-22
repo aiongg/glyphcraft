@@ -17,7 +17,7 @@
 //!   where the feature first uses it, the others by `lookup name;`. A feature registered for
 //!   every language system with one list of lookups has no `script` or `language` statements.
 //!   `aalt` holds the rules of its own lookups, which the compiler builds `aalt` from.
-//!   A stylistic set's name becomes the entry's label.
+//!   A stylistic set's names become the entry's labels, one per language.
 //!
 //! Lookup order matters to shaping: of the lookups of a table, the ones written inside features
 //! are a final stretch of the lookup list in which each feature's lookups follow one another,
@@ -713,6 +713,7 @@ fn rebuild_once(
             && let Some(name) = crate::english(font, &[StringId::new(*id)])
         {
             entry.labels.push(Localized { language: DEFAULT_LANGUAGE.into(), value: name, extra: Extra::new() });
+            entry.labels.extend(crate::info::other_languages(font, *id));
         }
         features.features.push(entry);
     }
