@@ -53,7 +53,7 @@ pub struct Request {
     pub text: Option<String>,
     /// A static instance by name, `#n` for an unnamed one; `None`: [`default_instance`].
     pub instance: Option<String>,
-    /// The engine's text session the sample text is read from; `None`: the default tab.
+    /// The engine's text session the sample text is read from; `None`: the showing Edit View tab's, else the default tab.
     pub tab: Option<String>,
 }
 
@@ -69,7 +69,8 @@ pub struct Built {
 
 /// Builds the page and the font of the active document. The font is what File › Export writes.
 pub fn build(session: &mut Session, request: &Request) -> Result<Built, String> {
-    let tab = request.tab.as_deref().unwrap_or(DEFAULT_TAB);
+    let showing = session.showing_tab().map(|id| id.to_string());
+    let tab = request.tab.as_deref().or(showing.as_deref()).unwrap_or(DEFAULT_TAB);
     check_tab(tab)?;
     let font = session.font().map_err(|e| e.to_string())?;
     let (text, left_out) = match &request.text {

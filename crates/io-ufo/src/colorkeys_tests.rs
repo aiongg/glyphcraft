@@ -210,6 +210,16 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
     assert!(back.masters[0].user_data.get(COLOR_LAYERS).is_none());
     assert_eq!(crate::ufo::write(&back).unwrap(), out, "written again the same");
 
+    // The list's radial paints are circles, so a gradient as wide and high as its shape's box is told as left out.
+    for circle in [false, true] {
+        let mut oval = plain();
+        let kind = GradientKind::Radial { start: (0.5, 0.5).into(), end: (0.5, 0.5).into(), start_radius: 0.0, end_radius: 0.5, angle: 0.0, circle };
+        let layer = full(&m, 0, painted("a.color0", Transform::default(), gradient(kind, Extend::Pad)));
+        oval.glyph_mut("a").unwrap().layers.push(layer);
+        let told = losses(&oval);
+        assert_eq!(told.iter().any(|l| l.contains("ellipses")), !circle, "circle {circle}: {told:?}");
+    }
+
     // A radial gradient with both radii 0 runs to the farthest corner, as the compiler paints it.
     let mut corner = plain();
     let radial = gradient(

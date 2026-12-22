@@ -143,6 +143,44 @@ fn the_tab_exports_in_colour_in_both_formats() {
 }
 
 #[test]
+fn a_colour_image_placed_often_is_in_the_pdf_once() {
+    let dir = glyphcraft_testkit::temp_dir("artwork-pdf-images");
+    let file = dir.join("A 64.png");
+    let pixels = glyphcraft_engine::imagery::Rgba8 { width: 4, height: 4, pixels: [255, 0, 0, 255].repeat(16) };
+    std::fs::write(&file, glyphcraft_engine::imagery::to_png(&pixels).unwrap()).unwrap();
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(0.0, 0.0, 500.0, 700.0)}));
+    s.edit("layer", |font| {
+        let mut l = Layer::new("m01", 600.0);
+        l.id = "x1".into();
+        font.glyph_mut("A")?.layers.push(l);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "layer.convertToIColor", json!({"glyph": "A", "layer": "x1", "size": 64}));
+    run(&mut s, "layer.setIColorImage", json!({"glyph": "A", "layer": "x1", "path": file}));
+    let (pdf, out) = export(&mut s, json!({"text": "/A/A/A", "format": "pdf", "color": true}));
+    assert_eq!(out["warnings"], json!([]), "{out}");
+    assert_eq!(pdf.matches("/ColorSpace /DeviceRGB").count(), 1, "one image and its mask for three glyphs");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// What a line or page keeps of decoded images is limited, and an image used twice counts once.
+#[test]
+fn colour_drawings_are_held_up_to_a_limit() {
+    use glyphcraft_engine::color_drawing::{Bitmap, Content, Held};
+    let image = |side: u32| {
+        let pixels = glyphcraft_engine::imagery::Rgba8 { width: side, height: side, pixels: vec![255; (side * side * 4) as usize] };
+        Content::Bitmap { bitmap: Bitmap { image: std::sync::Arc::new(pixels), step: (1.0, 1.0) }, place: Default::default() }
+    };
+    let (one, two, small) = (image(10), image(10), image(2));
+    let mut held = Held::up_to(500);
+    assert!(held.take(&one) && held.take(&one) && held.take(&Content::Items(Vec::new())));
+    assert!(!held.take(&two), "400 of 500 bytes are taken");
+    assert!(held.take(&small), "a refused drawing takes nothing");
+}
+
+#[test]
 fn the_tab_exports_as_shaped_and_at_a_static_instance() {
     let mut s = Session::with_document();
     run(&mut s, "glyph.newGlyph", json!({"name": "f_i", "unicodes": [], "width": 700}));

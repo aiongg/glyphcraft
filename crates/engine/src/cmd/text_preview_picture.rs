@@ -4,7 +4,8 @@
 //! export switches ([`crate::preview_font`]), or the font file given.
 //!
 //! A location has no compiled font, and a document may not compile: those are drawn from the model's outlines without
-//! colour, with a warning. So is a glyph the compiled font lacks, such as one that does not export.
+//! colour, with a warning. A glyph the compiled font lacks, such as one that does not export, is drawn from its outline
+//! too, without one.
 //!
 //! The picture holds the lines listed as far as they fit the renderer's limits; `nextLine` is where the next begins.
 

@@ -240,6 +240,18 @@ fn mark_newer(doc: &mut crate::DocState, version: u32) {
     doc.set_file_format(glyphcraft_model::SourceFormat::Binary);
 }
 
+/// The loss entry of a native save of `doc`, read from a newer file, for the keys only that version knows, with their
+/// number, and whether the person accepted it for this document; `None` for a document from another file.
+pub(super) fn newer_loss(doc: &crate::DocState) -> Result<Option<(Value, usize, crate::NewerFile)>> {
+    let Some(newer) = doc.ext::<crate::NewerFile>().copied() else { return Ok(None) };
+    let (_, dropped) = glyphcraft_format::without_unknown_keys(&doc.font)?;
+    Ok((dropped > 0).then(|| (newer_entry(dropped), dropped, newer)))
+}
+
+fn newer_entry(dropped: usize) -> Value {
+    json!({ "family": "native", "entries": dropped, "what": "keys only a newer format version knows" })
+}
+
 /// The font a native save of a document from a newer file writes: without the keys only that
 /// version knows, which may not mean in this one what they meant there, and the loss entry for
 /// them. Refused until `dropNewer` says so, once per document.
@@ -252,7 +264,7 @@ fn without_newer(p: &Params, newer: crate::NewerFile, font: &Font) -> Result<(Fo
             glyphcraft_format::VERSION
         )));
     }
-    let loss = (dropped > 0).then(|| json!({ "family": "native", "entries": dropped, "what": "keys only a newer format version knows" }));
+    let loss = (dropped > 0).then(|| newer_entry(dropped));
     Ok((bare, loss))
 }
 
@@ -808,7 +820,7 @@ fn without_stray_handles(font: &Font) -> Result<(Option<Font>, Option<Value>)> {
 
 /// `path`, spelled as the document spells its own file when it names that file another way (`sub/../Font.glyphs`, a link),
 /// so that a save there is checked and kept as a save of the document's own file.
-fn own_spelling(s: &Session, path: std::path::PathBuf) -> std::path::PathBuf {
+pub(super) fn own_spelling(s: &Session, path: std::path::PathBuf) -> std::path::PathBuf {
     match s.active().and_then(|d| d.path.as_ref()) {
         Some(own) if super::file_io::resolved(own) == super::file_io::resolved(&path) => own.clone(),
         _ => path,

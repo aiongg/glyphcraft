@@ -35,7 +35,7 @@ use super::export_profiles::{PlacedArt, placed_pdf};
 use super::preview_line::{Features, features, palette, shaper_for};
 use super::*;
 use crate::EngineError;
-use crate::color_drawing::{ColorFiles, Content, Mode, Sources, cell_mode, content, has_color};
+use crate::color_drawing::{ColorFiles, Content, Held, Mode, Sources, cell_mode, content, has_color};
 use crate::interp_cache::{SessionInterpExt as _, view_master_id};
 use crate::params::Params;
 use crate::prelude::*;
@@ -203,11 +203,15 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
         };
         let assets = s.assets();
         let mut files = ColorFiles::default();
+        let mut held = Held::default();
+        let mut looked_at = HashSet::new();
+        let mut crowded = false;
         for d in &drawn {
             let key = (d.name, d.layer.id.as_str());
-            if colors.contains_key(&key) {
+            if !looked_at.insert(key) {
                 continue;
             }
+            crate::work::check()?;
             let mut src = Sources { assets: assets.as_ref(), files: &mut files, text: crate::color_drawing::TEXT, palette };
             let found = if layers.get(d.name).is_some_and(|id| *id == d.layer.id) {
                 // A colour layer picked for the glyph is drawn itself; another layer in black.
@@ -220,8 +224,15 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
                 source.glyph(d.name).filter(|g| has_color(g, mode)).and_then(|g| content(source, g, mode, None, &mut src))
             };
             if let Some(found) = found.filter(|c| !c.is_empty()) {
-                colors.insert(key, found);
+                if held.take(&found) {
+                    colors.insert(key, found);
+                } else {
+                    crowded = true;
+                }
             }
+        }
+        if crowded {
+            warnings.push("some colour glyphs are drawn as outlines: the page's images are too large together".to_string());
         }
     }
 

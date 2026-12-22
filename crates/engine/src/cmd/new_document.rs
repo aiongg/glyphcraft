@@ -129,13 +129,16 @@ fn opening_picks(s: &Session, data: &sets::Sets) -> Vec<Pick> {
     data.glyph_set_scripts()
         .into_iter()
         .filter_map(|script| {
-            let pick = picks.iter().find(|p| p.script == script)?;
+            // A script may be picked more than once: each pick adds its sets.
+            let of_picks: Vec<&Pick> = picks.iter().filter(|p| p.script == script).collect();
+            if of_picks.is_empty() {
+                return None;
+            }
             let of_script: Vec<&GlyphSet> = data.glyph_sets.iter().filter(|g| g.script == script).collect();
-            let chosen = match &pick.glyph_sets {
-                Some(ids) => of_script.into_iter().filter(|g| ids.contains(&g.id)).collect(),
-                None => default_sets(&of_script),
-            };
-            Some(Pick { script: script.to_string(), glyph_sets: Some(chosen.into_iter().map(|g| g.id.clone()).collect()) })
+            let defaults: Vec<&GlyphSet> = if of_picks.iter().any(|p| p.glyph_sets.is_none()) { default_sets(&of_script) } else { Vec::new() };
+            let named = |id: &String| of_picks.iter().any(|p| p.glyph_sets.as_ref().is_some_and(|ids| ids.contains(id)));
+            let chosen = of_script.iter().filter(|g| named(&g.id) || defaults.iter().any(|d| d.id == g.id));
+            Some(Pick { script: script.to_string(), glyph_sets: Some(chosen.map(|g| g.id.clone()).collect()) })
         })
         .collect()
 }

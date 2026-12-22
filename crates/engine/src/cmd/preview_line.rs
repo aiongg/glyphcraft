@@ -31,7 +31,7 @@ use super::preview::{MAX_RENDER_GLYPHS, MAX_RENDER_HEIGHT, MIN_RENDER_HEIGHT, pr
 use super::stroke::{CornerCache, OpenCorners};
 use super::tab_previews::{Asks, from_showing_tab};
 use super::*;
-use crate::color_drawing::{ColorArt, ColorFiles, Content, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
+use crate::color_drawing::{ColorArt, ColorFiles, Content, Held, Mode, PlacedColor, Sources, cell_color, cell_mode, content, raster};
 use crate::interp_cache::view_master_id;
 use crate::params::Params;
 use crate::prelude::*;
@@ -557,6 +557,7 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     });
     let assets = s.assets();
     let mut files = ColorFiles::default();
+    let (mut held, mut crowded) = (Held::default(), false);
     let text_color = if invert { [1.0; 4] } else { crate::color_drawing::TEXT };
     let corners = OpenCorners::of(&view);
     let cache = s.corner_cache.clone();
@@ -606,6 +607,11 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
                     None => cell_color(source, source.glyph(name)?, mode, &mut src),
                 }
             });
+            let art = art.filter(|art| {
+                let fits = held.take(&art.content);
+                crowded |= !fits;
+                fits
+            });
             let outline = if art.is_some() { BezPath::new() } else { filled(&view, &corners, &cache, name, layer) };
             (art, outline)
         });
@@ -632,6 +638,9 @@ pub(super) fn line(s: &mut Session, p: &Params, invert: bool, want_placed: bool,
     }
     if left_out {
         warnings.push(format!("only the first {MAX_SHOWN_NODES} nodes are shown"));
+    }
+    if crowded {
+        warnings.push("some colour glyphs are drawn as outlines: the line's images are too large together".to_string());
     }
     Ok(out)
 }
