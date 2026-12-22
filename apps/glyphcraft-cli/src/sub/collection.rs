@@ -61,7 +61,7 @@ fn run(raw: &[String]) -> Outcome {
     let Some((first, rest)) = parsed.positional.split_first() else { return Err(usage(super::help(&SUBCOMMAND))) };
     let (action, files): (&str, &[String]) = if SUBCOMMAND.actions.contains(&first.as_str()) {
         (first.as_str(), rest)
-    } else if std::path::Path::new(first).is_file() {
+    } else if io::is_input_file(std::path::Path::new(first)) {
         ("list", parsed.positional.as_slice())
     } else {
         return Err(usage(format!("unknown collection action `{first}` (actions: {})", SUBCOMMAND.actions.join(", "))));
@@ -72,7 +72,7 @@ fn run(raw: &[String]) -> Outcome {
         _ => UNPACK,
     };
     refuse_options(&parsed, OPTIONS, read, &format!("collection {action}"))?;
-    let is_file = |f: &str| if Path::new(f).is_file() { Ok(()) } else { Err(Failure::Input(format!("cannot read {f}: not a file"))) };
+    let is_file = |f: &str| if io::is_input_file(Path::new(f)) { Ok(()) } else { Err(Failure::Input(format!("cannot read {f}: not a file"))) };
     if action != "list" {
         files.iter().try_for_each(|f| is_file(f))?;
     }
@@ -129,6 +129,7 @@ fn run(raw: &[String]) -> Outcome {
         }
         _ => {
             let [file] = files else { return Err(usage("collection unpack needs one FILE")) };
+            check_stdin(&parsed, files, ["output", "output-dir"].iter().any(|o| parsed.value(o).is_some()))?;
             let mut params = json!({
                 "file": file,
                 "nameBy": parsed.value("name-by").unwrap_or("postscript-name"),

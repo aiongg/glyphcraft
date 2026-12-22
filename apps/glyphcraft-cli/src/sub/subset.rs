@@ -98,7 +98,12 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("legacy-cmap", false, "keep cmap subtables that are neither Unicode nor symbol"),
     OptSpec::switch("symbol-cmap", false, "keep symbol cmap subtables"),
     OptSpec::switch("recalc-bounds", false, "recompute the font bounding box, maxp maxima and hhea/vhea extremes"),
-    OptSpec::switch("recalc-timestamp", false, "set the modification time to now (SOURCE_DATE_EPOCH when set)"),
+    OptSpec::switch(
+        "recalc-timestamp",
+        false,
+        "set the modification time to now (SOURCE_DATE_EPOCH when set); --no-recalc-timestamp keeps the font's",
+    ),
+    super::TIMESTAMP,
     OptSpec::switch("prune-unicode-ranges", true, "clear the OS/2 Unicode ranges no kept character falls in"),
     OptSpec::switch("prune-codepage-ranges", true, "clear the OS/2 code pages the kept characters no longer cover"),
     OptSpec::switch("recalc-average-width", false, "recompute OS/2 xAvgCharWidth from the kept glyphs"),
@@ -519,9 +524,16 @@ fn params_for(parsed: &Parsed, font: &str) -> Result<Value, Failure> {
         }
         params.insert(key.into(), json!(numbers));
     }
-    if parsed.switch("recalc-timestamp") {
-        params.insert("timestamp".into(), json!("now"));
+    let recalc = parsed.switch("recalc-timestamp");
+    if (recalc || parsed.off.contains(&"recalc-timestamp")) && parsed.value("timestamp").is_some() {
+        return Err(usage("give --timestamp or --[no-]recalc-timestamp, not both"));
     }
+    if recalc {
+        params.insert("timestamp".into(), json!("now"));
+    } else if parsed.off.contains(&"recalc-timestamp") {
+        params.insert("timestamp".into(), json!("keep"));
+    }
+    super::timestamp(parsed, &mut params)?;
     match parsed.value("flavor") {
         None => {}
         Some("" | "none") => {

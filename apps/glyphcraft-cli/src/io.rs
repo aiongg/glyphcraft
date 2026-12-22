@@ -674,9 +674,30 @@ pub fn with_input<T>(input: &str, work: impl FnOnce() -> T) -> T {
 }
 
 /// Whether output written to stdout may carry colour (a diff on the terminal).
-#[allow(dead_code)] // For the coloured diffs of later packages.
 pub fn color_stdout() -> bool {
     use_color(std::io::stdout().is_terminal())
+}
+
+/// `line` in the ANSI `style`, when `color`.
+pub fn paint(color: bool, style: &str, line: &str) -> String {
+    if color { format!("\x1b[{style}m{line}\x1b[0m") } else { line.to_string() }
+}
+
+/// One line of a unified diff in its usual colour: added green, removed red, hunk headers cyan,
+/// file headers bold.
+pub fn paint_diff_line(color: bool, line: &str) -> String {
+    let style = if line.starts_with("+++") || line.starts_with("---") {
+        "1"
+    } else if line.starts_with('+') {
+        "32"
+    } else if line.starts_with('-') {
+        "31"
+    } else if line.starts_with("@@") {
+        "36"
+    } else {
+        return line.to_string();
+    };
+    paint(color, style, line)
 }
 
 fn use_color(terminal: bool) -> bool {
@@ -903,6 +924,83 @@ fn postscript_name(session: &Session) -> Option<String> {
     plan::postscript_name_from(Some(font), &resolved, &compile::Options::default()).filter(|n| !n.is_empty())
 }
 
+/// The files already warned about, so that a command line read twice warns once.
+static MISMATCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Warns when the name of the input `path` says one kind of font file and its first bytes another
+/// (`cli.global.inputDetection`): the content decides how it is read. Only regular files are
+/// looked at, so that a pipe keeps its bytes.
+pub fn warn_mismatch(path: &str) {
+    let file = std::path::Path::new(path);
+    if !std::fs::metadata(file).is_ok_and(|m| m.is_file()) {
+        return;
+    }
+    let mut head = [0u8; 4];
+    if std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)).is_err() {
+        return;
+    }
+    let Some(extension) = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase) else { return };
+    let Some(found) = mismatch(&extension, &head) else { return };
+    if let Ok(mut said) = MISMATCHED.lock() {
+        if said.len() >= MAX_SAID || said.iter().any(|s| s == path) {
+            return;
+        }
+        said.push(path.to_string());
+    }
+    warn(&format!("{path}: the name ends in .{extension} and the content is {found}; it is read as {found}"));
+}
+
+/// What `head` is, when a file with `extension` should not hold it. An `.otf` may hold either
+/// kind of outline. `None` for an extension or a content that is not one of the font files.
+fn mismatch(extension: &str, head: &[u8; 4]) -> Option<&'static str> {
+    let (found, fits): (&str, &[&str]) = match head {
+        [0, 1, 0, 0] | b"true" => ("a TrueType font", &["ttf", "otf"]),
+        b"OTTO" => ("an OpenType font with CFF outlines", &["otf"]),
+        b"ttcf" => ("a font collection", &["ttc", "otc"]),
+        b"wOFF" => ("a WOFF file", &["woff"]),
+        b"wOF2" => ("a WOFF2 file", &["woff2"]),
+        _ => return None,
+    };
+    let known = ["ttf", "otf", "ttc", "otc", "woff", "woff2"];
+    (known.contains(&extension) && !fits.contains(&extension)).then_some(found)
+}
+
+/// The first `N` bytes of an input, a file or what was read from standard input; `None` when it
+/// cannot be read or is shorter.
+pub fn head<const N: usize>(path: &std::path::Path) -> Option<[u8; N]> {
+    let mut head = [0u8; N];
+    if let Some(bytes) = output::held(path) {
+        head.copy_from_slice(bytes.get(..N)?);
+    } else {
+        std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).ok()?;
+    }
+    Some(head)
+}
+
+/// Whether an input is there to be read as one file.
+pub fn is_input_file(path: &std::path::Path) -> bool {
+    output::held_file(path) || path.is_file()
+}
+
+/// The number of the collection member `face` names in `input`: a number as it is, else the
+/// member with that PostScript name (`cli.global.faceSelection`). A file holding one font has the
+/// member 0.
+pub fn face_number(input: &str, face: &str) -> Result<u32, Failure> {
+    if let Ok(n) = face.parse() {
+        return Ok(n);
+    }
+    let listed = Session::new()
+        .execute("collection.list", &json!({ "file": input }))
+        .map_err(|e| usage(format!("--face {face}: the fonts of {input} cannot be listed, give a number: {e}")))?;
+    let members = listed.get("members").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let named = members.iter().find(|m| m.get("postscriptName").and_then(Value::as_str) == Some(face));
+    if let Some(n) = named.and_then(|m| m.get("index")).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()) {
+        return Ok(n);
+    }
+    let names: Vec<&str> = members.iter().filter_map(|m| m.get("postscriptName").and_then(Value::as_str)).take(20).collect();
+    Err(usage(format!("{input} has no font with the PostScript name `{face}` (it has: {})", names.join(", "))))
+}
+
 /// The bytes of an input: a file, or stdin for `-`. At most [`MAX_INPUT`] bytes.
 pub fn read_input(path: &str) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
@@ -1000,6 +1098,17 @@ pub fn batch_outcome<T>(results: &[Result<T, Failure>]) -> Outcome {
 mod place_tests {
     use super::{error_place, line_text};
     use serde_json::json;
+
+    #[test]
+    fn a_name_that_disagrees_with_the_content_is_noticed() {
+        assert!(super::mismatch("ttf", b"OTTO").is_some());
+        assert!(super::mismatch("woff", b"wOF2").is_some());
+        assert!(super::mismatch("ttf", b"ttcf").is_some());
+        assert_eq!(super::mismatch("otf", &[0, 1, 0, 0]), None, "TrueType outlines in .otf are allowed");
+        assert_eq!(super::mismatch("otf", b"OTTO"), None);
+        assert_eq!(super::mismatch("bin", b"OTTO"), None);
+        assert_eq!(super::mismatch("ttf", b"abcd"), None);
+    }
 
     #[test]
     fn a_line_names_the_input_and_the_font() {

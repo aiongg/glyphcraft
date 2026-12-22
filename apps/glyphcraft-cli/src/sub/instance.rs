@@ -43,7 +43,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("recalc-bounds", true, "recompute the font-wide bounds of the result"),
     OptSpec::switch("round", true, "round interpolated coordinates to integers"),
     OptSpec::value("timestamp", "keep|now|EPOCH", "", "head.modified of the result (default: SOURCE_DATE_EPOCH, else now)"),
-    OptSpec::value("face", "N", "", "the font of a collection, from 0"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection, by number from 0 or by name"),
     OptSpec::value("output", "FILE", "", "the output font (default: INPUT.instance.EXT beside the input)").short('o'),
     OptSpec::value("output-dir", "DIR", "", "the folder the outputs go into"),
     OptSpec::switch("in-place", false, "replace the input font"),
@@ -209,8 +209,7 @@ fn params(parsed: &Parsed) -> Result<Value, Failure> {
         p.insert("interpolateBinaryLayout".into(), if dir.is_empty() { json!(true) } else { json!(dir) });
     }
     if let Some(face) = parsed.value("face").filter(|v| !v.is_empty()) {
-        let face: u32 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
-        p.insert("face".into(), json!(face));
+        p.insert("face".into(), face.parse::<u32>().map(Value::from).unwrap_or_else(|_| json!(face)));
     }
     if let Some(t) = parsed.value("timestamp").filter(|v| !v.is_empty()) {
         let value = match t {

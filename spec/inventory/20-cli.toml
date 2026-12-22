@@ -34,6 +34,10 @@ milestone = "M1"
 summary = "Every input is identified by its content, never by its file name: sfnt version tag (TrueType, OTTO, ttcf), WOFF/WOFF2 signature, bare CFF/CFF2 header, Type 1 in PFA, PFB or decrypted-text form, TTX XML root element, UFO package or zip, designspace XML, .glyphs plist or package, native project. A mismatch between extension and content is only a warning."
 ref = "AFDKO tx help (format detection from the first bytes); fontmake (detection by extension, not carried over)"
 status = "docs"
+notes = "A compiled font, collection or WOFF file among the inputs whose extension names another of these is warned about."
+guesses = [
+  "An .otf that holds TrueType outlines is not a mismatch, and only the extensions ttf, otf, ttc, otc, woff and woff2 are compared.",
+]
 
 [[behavior]]
 id = "cli.global.output"
@@ -76,7 +80,7 @@ milestone = "M1"
 summary = "'-' as an input reads one font from standard input (binary fonts, TTX and feature text; not directory formats such as UFO). With no -o, subcommands whose result is text (dump, info, metrics, diff, check, tables list, features decompile) write to standard output; subcommands whose result is a binary font require -o, --output-dir or --in-place and refuse to write binary data to a terminal."
 ref = "tx help (stdin to stdout by default); ttx '-' input and '-o -'"
 status = "docs"
-notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations and convert, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert, features, tables, glyphs, collection and sources; what the run would print goes to standard error then. `compile -` reads one source (a native file, a .glyphs file, a UFOZ, a font) from standard input; directory formats cannot be piped."
+notes = "M12.102: - reads a font from standard input in info, tables, dump, subset, instance, transform, optimize, woff, outlines, dehint, proof, variations, convert, metrics, merge, diff, glyphs, autohint, stems, check, features and collection, and -o - writes one to standard output in compile, subset, instance, merge, transform, optimize, woff, outlines, dehint, convert, features, tables, glyphs, collection and sources; what the run would print goes to standard error then. `compile -` reads one source (a native file, a .glyphs file, a UFOZ, a font) from standard input; directory formats cannot be piped."
 
 [[behavior]]
 id = "cli.check.referenceIds"
@@ -94,6 +98,11 @@ milestone = "M1"
 summary = "Most subcommands accept several inputs and process each independently; the shell expands globs, and on Windows the tool expands '*' and '?' itself. A directory argument is expanded only where the subcommand says so. With --json, one JSON object per input is written as a line. One failing input does not stop the others; the exit status then reports a partial failure."
 ref = "tx -a/-A; ttfdecomponentizer -d; sfntdiff directory arguments"
 status = "docs"
+notes = "transform, glyphs list and glyphs rename also take several inputs; glyphs list names each font above its listing."
+guesses = [
+  "Windows expands * and ? in the file name only, not in folder names, and only in arguments that name inputs.",
+  "After the first font, a glyphs rename argument with = that names no file is an OLD=NEW pair; one that names a file or ends in a font or source extension is a font.",
+]
 
 [[behavior]]
 id = "cli.global.responseFiles"
@@ -130,6 +139,7 @@ milestone = "M2"
 summary = "Every on/off option has both spellings, --name and --no-name, so that either default can be overridden from a script or an options file. Tri-state options that default to the source's own setting take an optional value: --name, --name=true, --name=false."
 ref = "makeotf -b/-nb pairs; pyftsubset --x/--no-x; fontc --flatten-components[=bool]"
 status = "docs"
+notes = "Every switch also reads --name=true and --name=false; --no-name=VALUE is refused."
 
 [[behavior]]
 id = "cli.global.listValues"
@@ -185,7 +195,7 @@ milestone = "M0"
 summary = "--color auto|always|never controls ANSI colour in diagnostics and diffs; auto colours only when the stream is a terminal and NO_COLOR is unset."
 ref = "fonttools diff --color"
 status = "docs"
-notes = "Built in M12.67: the level name of each message is coloured. auto colours when standard error is a terminal, NO_COLOR is unset or empty and TERM is not dumb; always and never force it. The log file never gets colour. Diffs are not coloured yet; the shared io::color_stdout answers the question for standard output."
+notes = "Built in M12.67: the level name of each message is coloured. auto colours when standard error is a terminal, NO_COLOR is unset or empty and TERM is not dumb; always and never force it. The log file never gets colour. diff and sources diff colour their lines on standard output by the same rule."
 guesses = [
   "--color auto also turns colour off for TERM=dumb, and an empty NO_COLOR counts as unset, as the NO_COLOR convention says; fonttools diff's own rule would settle it.",
 ]
@@ -218,6 +228,7 @@ milestone = "M1"
 summary = "--face selects a member of a collection by zero-based index, by PostScript name, or 'all'. A collection given to a single-font subcommand without --face is an error that lists the members, except for info, dump and tables list, which then report every member."
 ref = "ttx -y; tx -i / -y; pyftsubset --font-number; otf2ttf --face-index; spot -o"
 status = "docs"
+notes = "--face takes a number or a PostScript name on the command line; engine commands that read names of other kinds take those too."
 
 [[behavior]]
 id = "cli.global.glyphSelector"
@@ -294,7 +305,7 @@ milestone = "M0"
 summary = "-h prints a one-screen usage summary, --help the full option reference, 'glyphcraft-cli help SUBCOMMAND' the same text. --version prints the version; with -v it adds the build commit, target triple and the versions of the font-handling crates."
 ref = "AFDKO tools -u (usage) / -h (help) / tx -v (component versions); fontc --vv"
 status = "docs"
-notes = "Built in M12.67: -h and --help print the same full text (usage, options with defaults, the engine commands the subcommand runs and a line naming the common options), as does `glyphcraft-cli help SUBCOMMAND [ACTION]`. -V and --version are common options of every subcommand (dump and diff keep their own --version switch); with -v the version adds the build target and profile. H.cli.4: -h prints the summary and usage lines with a pointer to --help; --help and `help SUBCOMMAND` print the full text. With -v, --version adds the build commit (set at build time from the environment variable GLYPHCRAFT_BUILD_COMMIT; a build without it prints no commit line, and no build needs git) and the versions of the font-handling crates from Cargo.lock."
+notes = "Built in M12.67: -h and --help print the same full text (usage, options with defaults, the engine commands the subcommand runs and a line naming the common options), as does `glyphcraft-cli help SUBCOMMAND [ACTION]`. -V and --version are common options of every subcommand (dump and diff keep their own --version switch); with -v the version adds the build target and profile. H.cli.4: -h prints the summary and usage lines with a pointer to --help; --help and `help SUBCOMMAND` print the full text. With -v, --version adds the build commit (set at build time from the environment variable GLYPHCRAFT_BUILD_COMMIT; a build without it prints no commit line, and no build needs git) and the versions of the font-handling crates from Cargo.lock. -h before a subcommand lists the subcommands on one screen; each --help ends with two or three examples."
 guesses = [
   "-h prints the summary and usage lines only; the AFDKO -u and -h split would settle what each should hold.",
   "The crates --version -v lists are the glyphcraft model, compile, decompile, fea, cff and engine crates and the kurbo, font-types, brotli and flate2 libraries; a user report would settle the list.",
@@ -2608,7 +2619,7 @@ summary = "Prints the list of subcommands with one line each, or the full refere
 ref = "AFDKO invoker (afdko -h, -h <command>, --help-all); fonttools help"
 status = "inferred"
 own = true
-notes = "Built in M12.67. `help` alone prints the general usage with every subcommand and the common options; `help SUBCOMMAND [ACTION]` prints the subcommand's reference; `help --all` the general usage, then every subcommand's reference, without categories. Examples are not printed yet."
+notes = "Built in M12.67. `help` alone prints the general usage with every subcommand and the common options; `help SUBCOMMAND [ACTION]` prints the subcommand's reference; `help --all` the general usage, then every subcommand's reference, without categories. Examples are not printed yet. -h is one screen (the subcommands); --help and help SUBCOMMAND give the full text with examples."
 
 
 # ============================================================ engine commands

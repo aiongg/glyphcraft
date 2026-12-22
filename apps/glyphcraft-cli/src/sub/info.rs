@@ -23,7 +23,7 @@ const USAGE: &str = "\
 const OPTIONS: &[OptSpec] = &[
     OptSpec::list("section", "NAME,...", "", "print only these parts (default: all that apply)"),
     OptSpec::switch("all-names", false, "list every name record instead of the main ones in English"),
-    OptSpec::value("face", "N", "", "the member of a collection, by number"),
+    OptSpec::value("face", "N|NAME", "", "the member of a collection, by number or name"),
     OptSpec::switch("json", false, "print the engine results as JSON"),
 ];
 
