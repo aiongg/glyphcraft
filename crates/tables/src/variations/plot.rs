@@ -4,13 +4,16 @@
 
 use std::fmt::Write as _;
 
-use super::analyze::{Boundary, ContourQuery, Model, Slice, analysis};
+use super::analyze::{Boundary, ContourQuery, MAX_REPORT_WORK, Model, Slice, analysis};
 use super::*;
 
 /// Most level curves of one plot.
 pub const MAX_LEVELS: usize = 32;
 /// Most points of a plot grid: each is a shape or two in the drawing.
 pub const MAX_PLOT_POINTS: usize = 16_384;
+
+/// The level curves drawn when none are asked for.
+const DEFAULT_LEVELS: usize = 5;
 
 /// What to plot.
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +75,12 @@ pub fn avar_plot(font: &SfntFont, options: &AvarPlotOptions) -> Result<String> {
     let output = model.index_of(output_tag).ok_or_else(|| TablesError::BadOptions(format!("unknown output axis: {}", tag_str(output_tag))))?;
     if options.levels.as_ref().is_some_and(|l| l.len() > MAX_LEVELS) {
         return Err(TablesError::TooLarge { what: "the contour levels", limit: MAX_LEVELS });
+    }
+    // The grid is evaluated for the picture and once more for each level's curve.
+    let points: usize = grid.values.iter().map(Vec::len).product();
+    let passes = if grid.axes.len() == 2 { options.levels.as_ref().map_or(DEFAULT_LEVELS, Vec::len) + 1 } else { 1 };
+    if points.saturating_mul(passes).saturating_mul(model.cost()) as u64 > MAX_REPORT_WORK {
+        return Err(TablesError::TooLarge { what: "the work of an avar plot (lower samples or fewer levels)", limit: MAX_REPORT_WORK as usize });
     }
     let report = analysis(&slice)?;
     let name = |tag: Tag| tag_str(tag).trim_end().to_string();

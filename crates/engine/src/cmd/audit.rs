@@ -396,6 +396,31 @@ fn resolve_profile(p: &Params, s: &Session, settings: &DocumentSettings) -> Resu
     Ok((id, resolved, note))
 }
 
+/// The check that runs a project's shaping test files.
+const SHAPING_TESTS: &str = "check.layout.shapingRegression";
+/// Most ids one warning lists.
+const MAX_LISTED_IDS: usize = 20;
+
+/// A warning for the entries of `include` that select nothing: a selection narrows the profile,
+/// so a check the profile lacks does not run, nor does a check of a module that is not there.
+fn not_held(profile: &str, resolved: &prof::Resolved, include: &[&str], modules: &crate::extensions::ModuleChecks) -> Vec<String> {
+    let list = |ids: &[&str]| {
+        let more = if ids.len() > MAX_LISTED_IDS { format!(" and {} more", ids.len() - MAX_LISTED_IDS) } else { String::new() };
+        format!("{}{more}", ids.iter().take(MAX_LISTED_IDS).copied().collect::<Vec<_>>().join(", "))
+    };
+    let (of_modules, built_in): (Vec<&str>, Vec<&str>) = include.iter().copied().partition(|pat| crate::extensions::names_module_checks(pat));
+    let outside: Vec<&str> = built_in.into_iter().filter(|pat| !resolved.checks.iter().any(|c| audit::matches_pattern(c.id, pat))).collect();
+    let unknown: Vec<&str> = of_modules.into_iter().filter(|pat| !pat.ends_with('*') && !modules.may_run(pat)).collect();
+    let mut out = Vec::new();
+    if !outside.is_empty() {
+        out.push(format!("the profile `{profile}` does not hold these checks, so they were not run: {}", list(&outside)));
+    }
+    if !unknown.is_empty() {
+        out.push(format!("no check module of this run has these checks: {}", list(&unknown)));
+    }
+    out
+}
+
 /// Reads the selection keys shared by `audit.run` and `audit.fix`. `settings` are the target
 /// source's audit settings (empty for compiled fonts): its profiles, default profile and
 /// threshold overrides. A `configFile` adds to them: its shaping test folder is put into
@@ -416,6 +441,12 @@ fn read_run(p: &Params, s: &Session, font: &Font, settings: &mut DocumentSetting
         && !given
     {
         settings.values.insert("shapingTests".into(), prof::ProjectValue::Text(dir));
+        // As in the reference checker, naming the folder is enough to run its tests.
+        if let Some(spec) = audit::find(SHAPING_TESTS)
+            && !resolved.checks.iter().any(|c| c.id == spec.id)
+        {
+            resolved.checks.push(spec);
+        }
     }
     let groups = names_from(p, "groups", &GROUPS)?;
     let scopes = names_from(p, "scope", &SCOPES)?;
@@ -434,6 +465,7 @@ fn read_run(p: &Params, s: &Session, font: &Font, settings: &mut DocumentSetting
         crate::extensions::ModuleChecks::default()
     };
     let mut warnings: Vec<String> = note.into_iter().chain(file.warnings).collect();
+    warnings.extend(not_held(&profile, &resolved, &include, &modules));
     let glyphs = glyph_param(p, font, &mut warnings)?;
     let masters = id_set(p, "masters", |id| font.master(id).is_ok())?;
     let layers = id_set(p, "layers", |id| font.glyphs.as_arcs().iter().any(|g| g.layers.iter().any(|l| l.id == id)))?;

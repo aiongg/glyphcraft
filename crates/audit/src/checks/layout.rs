@@ -844,7 +844,7 @@ pub(crate) fn soft_dotted(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
                     shaped += 1;
                     let text: String = sequence.iter().filter_map(|cp| char::from_u32(*cp)).collect();
                     let request = ShapeRequest { text: text.clone(), ..ShapeRequest::default() };
-                    let output = match ctx.services.shape(ctx.bytes, &request) {
+                    let output = match ctx.services.shape(ctx.shaper_bytes(), &request) {
                         Ok(glyphs) => glyphs,
                         Err(u) => {
                             sink.skip(u.reason);

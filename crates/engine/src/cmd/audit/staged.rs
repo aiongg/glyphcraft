@@ -30,7 +30,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Start Audit",
             [],
             None,
-            "{profile?, checks?, exclude?, groups?, scope?, glyphs?, glyphFile?: path, masters?, layers?, minSeverity?, config?, maxResults?, includePassed?, includeIgnored?, network?: as audit.run} starts a run of audit.run on the open document in steps, on the font as it is now; nothing is examined until audit.step. A run already in progress on the document is dropped. Files and families are audited with audit.run → {runId, stage: \"layers\", done: 0, total: the layers to examine plus 3}",
+            "{profile?, checks?, exclude?, groups?, scope?, glyphs?, glyphFile?: path, masters?, layers?, minSeverity?, config?, maxResults?, includePassed?, includeIgnored?, network?, values?, configFile?: path: as audit.run} starts a run of audit.run on the open document in steps, on the font as it is now; nothing is examined until audit.step. A run already in progress on the document is dropped. Files and families are audited with audit.run → {runId, stage: \"layers\", done: 0, total: the layers to examine plus 3}",
             has_doc,
             start
         )
@@ -224,6 +224,7 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
     let doc = s.doc()?;
     let mut target = document_target_of(doc);
     let font = doc.font.clone();
+    call_values(&p, &mut target.settings)?;
     let mut run = read_run(&p, s, &font, &mut target.settings)?;
     run.keeps_cache = true;
     let values: BTreeSet<String> = target.settings.values.keys().cloned().collect();

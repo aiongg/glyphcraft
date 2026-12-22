@@ -349,7 +349,15 @@ fn align(ctx: &Ctx, vf: (u16, u16), lst: &[&Pair], transparent: bool) -> Result<
                 let k = usize::from(own_cd1.get(ex).copied().unwrap_or(0));
                 let old = rows.get(k).ok_or_else(out_of_range)?;
                 for k2 in &columns {
-                    row.push(*old.get(*k2).ok_or_else(out_of_range)?);
+                    let cell = *old.get(*k2).ok_or_else(out_of_range)?;
+                    // In a variable merge a field one master leaves out is 0 there and varies, so
+                    // every cell takes the fields of all masters.
+                    row.push(match cell {
+                        Some((a, b)) if ctx.variable.is_some() => {
+                            Some(((vf.0 != 0).then(|| Vr::with_format(vf.0, a.as_ref())), (vf.1 != 0).then(|| Vr::with_format(vf.1, b.as_ref()))))
+                        }
+                        other => other,
+                    });
                 }
             } else {
                 for k2 in &columns {

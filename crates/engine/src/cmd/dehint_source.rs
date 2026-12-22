@@ -38,9 +38,8 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
     }
     let output = if request.in_place { input.to_path_buf() } else { file_io::output_path(input, request, OUTPUT_SUFFIX, None)? };
     // A designspace writes a UFO per master beside itself, under names that can be the input's.
-    let designspace = |path: &Path| path.extension().is_some_and(|e| e.eq_ignore_ascii_case("designspace"));
-    if !request.in_place && designspace(input) && designspace(&output) && output.parent() == input.parent() {
-        return Err(p.bad("a designspace saved beside its input writes over the input's UFOs: give outputDir with another folder, or inPlace"));
+    if !request.in_place && output.extension().is_some_and(|e| e.eq_ignore_ascii_case("designspace")) {
+        file_io::refuse_shared_ufos(input, &output)?;
     }
     if request.no_clobber && !request.in_place && output.exists() {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
@@ -62,7 +61,8 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         let mut unknown = Vec::new();
         let mut set = match &include {
             Some(items) => resolve(items, &order, &unicodes, &mut unknown),
-            None => (0..order.len()).collect(),
+            // As without a selection, a locked glyph nobody named is left as it is.
+            None => order.iter().enumerate().filter(|(_, n)| !locked.contains(n)).map(|(i, _)| i).collect(),
         };
         if let Some(items) = &exclude {
             for g in resolve(items, &order, &unicodes, &mut unknown) {
@@ -108,8 +108,8 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         .collect();
     changed.sort_unstable();
     changed.dedup();
-    // Locked glyphs are only left out when no glyph was named.
-    let locked = if chosen.is_some() { Vec::new() } else { locked };
+    // Locked glyphs are only left out when `glyphs` names none.
+    let locked = if include.is_some() { Vec::new() } else { locked };
     Ok(json!({
         "output": output.to_string_lossy(),
         "glyphsChanged": changed.len(),

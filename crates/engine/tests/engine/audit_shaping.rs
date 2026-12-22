@@ -170,3 +170,22 @@ fn test_files_outside_the_read_root_are_refused() {
     assert!(found[0].1.contains("outside the read root"), "{}", found[0].1);
     let _ = std::fs::remove_dir_all(base);
 }
+
+/// A font without glyph names: glyph 0 is still .notdef, and other names cannot be looked for.
+#[test]
+fn a_font_without_glyph_names_is_tested_for_notdef() {
+    let dir = scratch("nameless");
+    let mut s = source(&dir);
+    let out = dir.join("out");
+    run(&mut s, "font.compile", json!({"timestamp": 0, "destination": out, "formats": ["ttf"], "postFormat": 3}));
+    let built = std::fs::read_dir(&out).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == "ttf")).unwrap();
+    let mut at = |forbidden: Value| {
+        write(&dir, "a.json", &json!({"configuration": {"forbidden_glyphs": forbidden}, "tests": [{"input": "A\u{4E00}"}]}));
+        audit(&mut s, json!({"target": built, "checks": [CHECK], "values": {"shapingTests": dir.join("tests")}}))
+    };
+    assert_eq!(codes(&at(json!([".notdef"]))), ["forbidden-glyph"]);
+    let found = at(json!(["A"]));
+    assert_eq!(codes(&found), ["shaping-test-file"], "{found:?}");
+    assert!(found[0].1.contains("no glyph names"), "{}", found[0].1);
+    let _ = std::fs::remove_dir_all(dir);
+}

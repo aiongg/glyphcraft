@@ -224,3 +224,20 @@ fn a_cancelled_request_stops_and_changes_nothing() {
     assert!(!token.cancel());
     assert_ne!(s.inspect(), before);
 }
+
+/// `values` reach a run in steps as they reach `audit.run`.
+#[test]
+fn a_run_in_steps_takes_project_values() {
+    let mut s = font_with_problems();
+    let params = json!({"profile": "strict", "checks": ["check.tables.fsType"], "values": {"fsType": 12}});
+    let whole = run(&mut s, "audit.run", params.clone());
+    assert!(!whole["results"].as_array().unwrap().is_empty(), "{whole}");
+    let started = run(&mut s, "audit.start", params);
+    let (id, total) = (started["runId"].clone(), started["total"].as_u64().unwrap());
+    let report = (0..total)
+        .map(|_| run(&mut s, "audit.step", json!({"runId": id, "budget": 100_000})))
+        .find(|out| out["finished"] == json!(true))
+        .map(|out| out["report"].clone())
+        .expect("the run ends within its total");
+    assert_eq!(report["results"], whole["results"], "{report}");
+}

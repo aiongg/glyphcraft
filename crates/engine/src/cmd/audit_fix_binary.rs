@@ -438,6 +438,33 @@ fn plan(results: &[Value], safe_only: bool, chosen: Option<&[&str]>, truetype: b
     out
 }
 
+/// The glyphs of `font` by glyph id, each as the checks name it (the decompiler's name) and as the
+/// outline commands do. The two differ where the font stores no name, uses one name twice or is
+/// CID-keyed.
+pub(super) fn outline_names(font: &glyphcraft_tables::SfntFont) -> Result<Vec<(String, String)>> {
+    let sfnt = glyphcraft_tables::write(font, &glyphcraft_tables::WriteOptions::default())?;
+    let read = glyphcraft_decompile::decompile_glyphs(&sfnt)?;
+    let commands = glyphcraft_tables::outlines::selection_names(font)?;
+    Ok(read.font.glyphs.iter().map(|g| g.name.clone()).zip(commands).collect())
+}
+
+/// Names the glyphs of the outline repairs among `calls` as the outline commands know them;
+/// `bytes` is the file the calls repair.
+fn name_outline_glyphs(calls: &mut [Call], bytes: &[u8]) -> Result<()> {
+    for call in calls.iter_mut().filter(|c| c.fix == "removeOverlap") {
+        let face = call.params.get("face").and_then(Value::as_u64).and_then(|f| u32::try_from(f).ok()).unwrap_or(0);
+        let Some(Value::Array(glyphs)) = call.params.get_mut("glyphs") else { continue };
+        let names: BTreeMap<String, String> = outline_names(&glyphcraft_tables::read(bytes, face)?)?.into_iter().collect();
+        for glyph in glyphs {
+            let known = glyph.as_str().and_then(|g| names.get(g)).cloned();
+            if let Some(name) = known {
+                *glyph = json!(name);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The parameters of `call` on the font at `font`, replaced in place.
 fn call_params(call: &Call, font: &Path, in_place: bool) -> Value {
     let mut params = call.params.clone();
@@ -489,7 +516,8 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     let results = before.get("results").and_then(Value::as_array).cloned().unwrap_or_default();
 
     let mut report = FileReport::default();
-    let calls = plan(&results, safe_only, chosen.as_deref(), matches!(source.kind, file_io::InputKind::TrueType), &mut report);
+    let mut calls = plan(&results, safe_only, chosen.as_deref(), matches!(source.kind, file_io::InputKind::TrueType), &mut report);
+    name_outline_glyphs(&mut calls, &source.bytes)?;
     if dry_process && !calls.is_empty() {
         glyphcraft_format::output::plan_whole(&output, None)?;
     }
@@ -758,6 +786,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     }
     for (i, f) in files.iter_mut().enumerate() {
         f.calls = plan(per_file.get(i).map(Vec::as_slice).unwrap_or_default(), safe_only, chosen.as_deref(), f.truetype, &mut report);
+        name_outline_glyphs(&mut f.calls, &f.bytes)?;
     }
     for ((file, face), (values, checks)) in family {
         let Some(f) = files.get_mut(file) else { continue };

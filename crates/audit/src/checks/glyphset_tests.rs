@@ -747,3 +747,53 @@ fn code_points_that_disagree_with_the_name() {
     let found = run_source(&font, "check.glyphset.nameCodepointMismatch");
     assert_eq!(found, vec![("codepoint-mismatch", "A".to_string()), ("codepoint-mismatch", "uni0043".to_string())]);
 }
+
+/// The shaper reads one font: a face of a collection reaches it as a font of its own.
+#[test]
+fn a_face_of_a_collection_is_shaped_as_a_font_of_its_own() {
+    use read_fonts::types::Tag;
+    let single = clean().build();
+    let count = usize::from(u16::from_be_bytes([single[4], single[5]]));
+    let mut face = single.clone();
+    // The font moves 16 bytes on, behind the header of a collection of one.
+    for i in 0..count {
+        let at = 12 + i * 16 + 8;
+        let offset = u32::from_be_bytes(face[at..at + 4].try_into().unwrap()) + 16;
+        face[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+    }
+    let mut ttc = b"ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x10".to_vec();
+    ttc.extend(face);
+    let ctx = BinaryCtx::new("f0", &ttc, 0, &crate::NoServices).unwrap();
+    let font = read_fonts::FontRef::new(ctx.shaper_bytes()).unwrap();
+    let whole = read_fonts::FontRef::new(&single).unwrap();
+    for tag in [b"cmap", b"glyf", b"hmtx", b"maxp"].map(|t| Tag::new(t)) {
+        assert_eq!(font.table_data(tag).unwrap().as_bytes(), whole.table_data(tag).unwrap().as_bytes(), "{tag}");
+    }
+}
+
+#[test]
+fn a_font_without_names_is_not_said_to_lack_the_named_glyphs() {
+    struct File;
+    impl crate::AuditServices for File {
+        fn glyph_set_file(&self, _: &str) -> Result<crate::services::GlyphSetFile, crate::Unavailable> {
+            Ok(crate::services::GlyphSetFile { code_points: vec![0x41], names: vec![("A.base".into(), "A.base".into())] })
+        }
+    }
+    let named = clean().build();
+    let values = std::collections::BTreeMap::from([("glyphSet".to_string(), crate::profile::ProjectValue::Text("set.txt".into()))]);
+    let check = |bytes: &[u8]| {
+        let ctx = BinaryCtx::new("f0", bytes, 0, &File).unwrap().with_values(&values);
+        audit_binary(&ctx, &[find("check.glyphset.minimumCoverage").unwrap()], &Config::default())
+    };
+    let r = check(&named);
+    assert!(r.findings.is_empty() && r.skipped.is_empty(), "{r:?}");
+    let nameless: Vec<u8> = {
+        let font = read_fonts::FontRef::new(&named).unwrap();
+        let tables = font.table_directory.table_records().iter().map(|t| t.tag()).filter(|t| t.to_be_bytes() != *b"post");
+        let tables: Vec<([u8; 4], Vec<u8>)> = tables.map(|t| (t.to_be_bytes(), font.table_data(t).unwrap().as_bytes().to_vec())).collect();
+        sfnt(tables.iter().map(|(tag, data)| (tag, data.clone())).collect())
+    };
+    let r = check(&nameless);
+    assert!(r.findings.is_empty(), "{r:?}");
+    assert!(r.skipped.iter().any(|s| s.reason.contains("no glyph names")), "{r:?}");
+}

@@ -146,7 +146,7 @@ fn stem(ctx: &BinaryCtx<'_>) -> Result<(Drawn, [f64; 2], f64), String> {
 fn kerning(ctx: &BinaryCtx<'_>, left: char, right: char) -> Result<f64, String> {
     let requests =
         [0, 1].map(|on| ShapeRequest { text: [left, right].iter().collect(), features: vec![("kern".to_string(), on)], ..ShapeRequest::default() });
-    let shaped = ctx.services.shape_all(ctx.bytes, &requests).map_err(|u| u.reason)?;
+    let shaped = ctx.services.shape_all(ctx.shaper_bytes(), &requests).map_err(|u| u.reason)?;
     let width = |glyphs: &[ShapedGlyph]| glyphs.iter().map(|g| f64::from(g.x_advance)).sum::<f64>();
     let [off, on] = shaped.as_slice() else { return Err("shaping gave no result".into()) };
     Ok(width(on) - width(off))
