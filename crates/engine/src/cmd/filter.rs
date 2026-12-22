@@ -18,14 +18,14 @@
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::Point;
-use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Font, Layer, LayerSide, Node, NodeKind, Path, Shape, shown_metrics};
 use glyphcraft_pathops::filters::{
     self, Args, Context, Filter, FilterString, Input, MAX_ITEMS, MAX_SCOPE_NAMES, MasterMetrics, Param, ParamKind, Slot, Value as Arg,
 };
 use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Map, Value, json};
 
-use super::common::{each_layer, grid, in_range, master_metrics, scope};
+use super::common::{Scope, each_layer, grid, in_range, master_metrics, scope};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -142,17 +142,22 @@ fn run_filter(s: &mut Session, v: &Value, f: &'static dyn Filter) -> Result<Valu
         None
     };
     let masters = master_data(font);
+    let angles = glyph_angles(font, &scope);
     let step = grid(font);
     let font_quadratic = font.draws_quadratic();
     let out = s.edit(f.label(), |font| {
-        each_layer(font, &scope, f.id(), |_, layer| {
+        each_layer(font, &scope, f.id(), |name, layer| {
             let data = masters.get(&layer.master);
+            let mut metrics = data.map(|d| d.metrics).unwrap_or_default();
+            if let Some(angle) = angles.get(&(name.to_string(), layer.master.clone())) {
+                metrics.italic_angle = *angle;
+            }
             let cx = Context {
                 grid: step,
                 quadratic: glyphcraft_model::curve_type::quadratic_curves(&layer.shapes).unwrap_or(font_quadratic),
                 vertical_stems: data.map(|d| d.vertical.as_slice()).unwrap_or_default(),
                 horizontal_stems: data.map(|d| d.horizontal.as_slice()).unwrap_or_default(),
-                metrics: data.map(|d| d.metrics).unwrap_or_default(),
+                metrics,
                 ..Context::default()
             };
             filter_layer(&p, layer, f, &args, cx, selected.as_ref())
@@ -175,6 +180,20 @@ fn input<'a>(p: &Params, key: &str, v: &'a Value) -> Result<Input<'a>> {
         Value::String(t) => Ok(Input::Text(t)),
         other => Err(p.bad(format!("`{key}` must be a number, a bool or a word, got {}", crate::params::kind(other)))),
     }
+}
+
+/// The italic angle of each glyph of `scope` in each master, which a script's `italicAngle`
+/// entry can set apart from the master's.
+pub(crate) fn glyph_angles(font: &Font, scope: &Scope) -> HashMap<(String, String), f64> {
+    let mut out = HashMap::new();
+    for glyph in scope.glyphs.iter().filter_map(|name| font.glyph(name)) {
+        for master in font.masters.iter() {
+            if let Some(angle) = shown_metrics::glyph_italic_angle(font, master, Some(glyph), None) {
+                out.insert((glyph.name.clone(), master.id.clone()), angle);
+            }
+        }
+    }
+    out
 }
 
 /// What a filter reads of a master.
