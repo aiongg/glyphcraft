@@ -146,6 +146,8 @@ fn comments_and_strings_keep_their_dollar_signs() {
     let data = GlyphData::new().unwrap();
     let code = "# costs $5 and ${broken\nfeatureNames { name \"$ and $[\"; };\npos period $tracking; # $shift";
     assert_eq!(expanded(&f, &data, "m01", code), "# costs $5 and ${broken\nfeatureNames { name \"$ and $[\"; };\npos period 10; # $shift");
+    // A carriage return ends a comment too.
+    assert_eq!(expanded(&f, &data, "m01", "# $5\rpos period $tracking;"), "# $5\rpos period 10;");
     // Code without tokens is returned as it is, with the identity map.
     let values = MasterValues::new(&f, &data, "m01").unwrap();
     let (text, map) = expand("sub a by b;", &values, EntryKind::Feature).unwrap();
@@ -263,6 +265,11 @@ fn variable_tokens_vary_only_in_metric_statements() {
     // A bare name stays for the feature compiler; an expression becomes a variable value.
     assert_eq!(run("pos a b $tracking;"), "pos a b $tracking;");
     assert_eq!(run("pos a b ${100 - tracking};"), "pos a b (wght=100:90 wght=900:70);");
+    // The compiler reads `$name` only when the name is not one of its keywords.
+    let mut keyword = f.clone();
+    Arc::make_mut(&mut keyword.numbers)[0].name = "mark".into();
+    let marks = MasterValues::new(&keyword, &data, "m01").unwrap().for_variable_font();
+    assert_eq!(expand("pos a b $mark;", &marks, EntryKind::Feature).unwrap().0, "pos a b (wght=100:10 wght=900:30);");
     assert_eq!(run("pos a <${tracking / 2} 0 0 0>;"), "pos a <(wght=100:5 wght=900:15) 0 0 0>;");
     assert_eq!(run("enum pos a b ${(tracking + 5) * 2};"), "enum pos a b (wght=100:30 wght=900:70);");
     assert_eq!(run("markClass acute <anchor 0 ${tracking}> @TOP;"), "markClass acute <anchor 0 (wght=100:10 wght=900:30)> @TOP;");
