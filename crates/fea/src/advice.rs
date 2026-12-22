@@ -154,9 +154,9 @@ impl Walk {
                 }
                 Kind::GsubType6 | Kind::GposType8 | Kind::GsubIgnore | Kind::GposIgnore => {
                     let positions = matches!(node.kind(), Kind::GposType8 | Kind::GposIgnore);
-                    if positions != run.positions {
-                        run = Run { positions, ..Run::default() };
-                    }
+                    // A contextual rule ends the lookup of the class pairs before it.
+                    let contexts = if positions == run.positions { std::mem::take(&mut run.contexts) } else { Vec::new() };
+                    run = Run { positions, contexts, ..Run::default() };
                     self.contextual(node, &mut run);
                 }
                 other => {

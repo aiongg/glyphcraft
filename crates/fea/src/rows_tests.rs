@@ -2309,7 +2309,8 @@ fn advice_warns_of_what_the_specification_asks_for_and_of_nothing_else() {
         (format!("{PAIRS} @T = [d e]; feature kern {{ pos @L1 @R -10; pos @L1 @T -20; }} kern;"), "`a` of its first class"),
         (format!("{PAIRS} feature kern {{ pos @L1 @R -10; pos @L1 @S -20; pos @S @R -5; subtable; pos @R @S -5; }} kern;"), ""),
         (format!("{PAIRS} feature kern {{ pos a d -10; subtable; pos @L2 @R -20; }} kern;"), ""),
-        // Another lookup starts afresh.
+        // Another lookup starts afresh, also after a contextual rule.
+        (format!("{PAIRS} feature kern {{ pos a' -5 d; pos @L1 @R -10; pos a' -5 e; pos @L2 @R -20; }} kern;"), ""),
         (format!("{PAIRS} feature kern {{ pos @L1 @R -10; lookupflag IgnoreMarks; pos @L2 @R -20; }} kern;"), ""),
         (format!("{PAIRS} lookup one {{ pos @L1 @R -10; }} one; lookup two {{ pos @L2 @R -20; }} two;"), ""),
     ];
