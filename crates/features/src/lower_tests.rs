@@ -525,6 +525,14 @@ fn a_repeat_restores_the_flags_under_the_conditions_they_were_set_under() {
 }
 
 #[test]
+fn a_language_in_a_lookup_block_makes_the_next_script_clear_the_flags() {
+    let code = "feature locl { script latn; lookupflag 2; lookup L { language TRK; sub a by b; } L; script latn; \
+                language AAA BBB; sub c by d; lookupflag 4; sub e by f; } locl;";
+    let text = lower(code, false).unwrap().0;
+    assert!(text.contains("language BBB; lookupflag 0;"), "{text}");
+}
+
+#[test]
 fn a_one_member_class_of_an_earlier_text_repeats_too() {
     // featureCode.multipleSubstitutionSingletons: a class entry is a text of its own.
     let mut classes = FileState::new(["a", "halant-deva"]);
