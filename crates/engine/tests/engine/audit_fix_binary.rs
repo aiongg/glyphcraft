@@ -272,7 +272,7 @@ fn audit_fix_on_a_file_builds_a_missing_hvar_table() {
     let fix = &found["results"][0]["fix"];
     assert_eq!(fix["available"], true, "{fix}");
     assert_eq!(fix["command"], "audit.fix");
-    assert_eq!(fix["params"], json!({"target": ttf, "checks": checks}));
+    assert_eq!(fix["params"], json!({"target": ttf, "profile": "strict", "checks": checks}));
     assert_eq!(fix["via"], "variations.buildHvar");
 
     let r = run(&mut s, "audit.fix", json!({"target": ttf, "profile": "strict", "checks": checks}));

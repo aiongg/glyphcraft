@@ -123,6 +123,13 @@ fn audit_cancel_drops_the_run_and_returns_its_partial_results_without_changing_a
     assert!(refused(&mut s, "audit.step", json!({"runId": id})).contains("in progress"));
     assert!(refused(&mut s, "audit.cancel", json!({"runId": id})).contains("in progress"));
 
+    // Checks whose turn had not come are skipped, not passed.
+    let id = run(&mut s, "audit.start", json!({}))["runId"].clone();
+    let partial = run(&mut s, "audit.cancel", json!({"runId": id}))["partial"].clone();
+    assert_eq!(partial["summary"]["passed"], json!(0), "{}", partial["summary"]);
+    let checks = partial["checks"].as_array().unwrap();
+    assert!(!checks.is_empty() && checks.iter().all(|c| c["status"] == "skipped"), "{partial}");
+
     // A run started while another is in progress replaces it.
     let a = run(&mut s, "audit.start", json!({}))["runId"].clone();
     let b = run(&mut s, "audit.start", json!({}))["runId"].clone();
