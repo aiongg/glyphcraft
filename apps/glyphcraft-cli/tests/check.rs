@@ -129,7 +129,7 @@ fn the_shortcuts_take_the_reference_option_names() {
     assert_eq!(code, 0, "{stderr}");
     let doc: Value = serde_json::from_str(&stdout).unwrap();
     assert!(doc["glyphsWithoutProblems"].as_array().is_some());
-    assert_eq!(cli(&["check", "interpolation", source.as_str(), ttf.as_str()]).0, 2);
+    assert_eq!(cli(&["check", "interpolation"]).0, 2);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -275,5 +275,202 @@ fn check_outlines_skips_unchanged_ufo_glyphs() {
     assert!(!map.exists());
     let (_, _, stderr) = run(&[]);
     assert!(stderr.contains("2 glyphs examined, 0 unchanged"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The overlapping fixtures as a static CFF font that keeps its overlaps.
+fn overlapping_otf(dir: &std::path::Path, source: &str) -> String {
+    let otf = dir.join("Test.otf");
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": source})).unwrap();
+    s.execute("file.exportStatic", &json!({"destination": otf, "outlines": "cff", "removeOverlap": false, "timestamp": 0})).unwrap();
+    otf.to_string_lossy().into_owned()
+}
+
+#[test]
+fn check_outlines_repairs_a_font_file_to_a_new_file() {
+    let dir = scratch("fix-otf");
+    let (source, _) = fixtures(&dir);
+    let otf = overlapping_otf(&dir, &source);
+    let input = std::fs::read(&otf).unwrap();
+    let out = dir.join("Out.otf");
+    let out_s = out.to_string_lossy().into_owned();
+    let overlapped = ["check", "outlines", otf.as_str(), "-g", "A", "--fail-on", "warn"];
+    assert_eq!(cli(&overlapped).0, 1, "the export kept the overlap");
+
+    // Nowhere to write: a usage error, and the input stays.
+    let (code, _, stderr) = cli(&[&overlapped[..], &["--fix"]].concat());
+    assert_eq!(code, 2, "{stderr}");
+
+    let (code, stdout, stderr) = cli(&[&overlapped[..], &["--fix", "-o", out_s.as_str(), "--dry-run"]].concat());
+    assert!(stdout.contains("PLAN outlines A"), "{code} {stdout} {stderr}");
+    assert!(!out.exists(), "a dry run writes nothing");
+
+    let (code, stdout, stderr) = cli(&[&overlapped[..], &["--fix", "-o", out_s.as_str()]].concat());
+    assert_eq!(code, 0, "the status describes the repaired font: {stdout} {stderr}");
+    assert_eq!(std::fs::read(&otf).unwrap(), input, "the input is not changed");
+    assert_eq!(cli(&["check", "outlines", out_s.as_str(), "-g", "A", "--fail-on", "warn"]).0, 0);
+
+    // An empty glyph has no repair: it is still reported, and nothing is written.
+    let none = dir.join("None.otf");
+    let (code, stdout, stderr) = cli(&["check", "outlines", otf.as_str(), "-g", "C", "--fail-on", "info", "--fix", "-o", none.to_str().unwrap()]);
+    assert_eq!(code, 1, "{stdout} {stderr}");
+    assert!(!none.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_fix_takes_font_files_and_judges_what_is_left() {
+    let dir = scratch("fix-files");
+    let (source, _) = fixtures(&dir);
+    let otf = overlapping_otf(&dir, &source);
+    let input = std::fs::read(&otf).unwrap();
+    let overlap = ["--check", "check.outlines.overlap", "--fail-on", "warn", "--fix-unsafe"];
+
+    let out = dir.join("Fixed.otf");
+    let out_s = out.to_string_lossy().into_owned();
+    let (code, _, stderr) = cli(&[&["check", otf.as_str()][..], &overlap, &["-o", out_s.as_str()]].concat());
+    assert_eq!(code, 0, "{stderr}");
+    assert!(out.exists());
+    assert_eq!(std::fs::read(&otf).unwrap(), input);
+
+    // A source is judged after its repair too.
+    let fixed = dir.join("Fixed.glyphcraft");
+    let (code, stdout, stderr) = cli(&[&["check", source.as_str()][..], &overlap, &["-o", fixed.to_str().unwrap()]].concat());
+    assert_eq!(code, 0, "{stdout} {stderr}");
+
+    // Options that only suit font files, and a mix of the two kinds.
+    assert_eq!(cli(&["check", source.as_str(), "--fix", "--output-dir", dir.to_str().unwrap()]).0, 2);
+    assert_eq!(cli(&["check", source.as_str(), otf.as_str(), "--fix"]).0, 2);
+    assert_eq!(cli(&["check", otf.as_str(), "--in-place"]).0, 2);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn set_gives_project_values() {
+    let dir = scratch("values");
+    let (_, ttf) = fixtures(&dir);
+    let fs_type = ["check", ttf.as_str(), "--check", "check.tables.fsType", "--fail-on", "warn"];
+    let (code, stdout, stderr) = cli(&fs_type);
+    assert_eq!(code, 0, "skipped while the value is unset: {stdout} {stderr}");
+    // 2 is "restricted licence", which no export of ours sets.
+    let (code, stdout, stderr) = cli(&[&fs_type[..], &["--set", "fsType=2"]].concat());
+    assert_eq!(code, 1, "{stdout} {stderr}");
+    assert!(stdout.contains("check.tables.fsType"), "{stdout}");
+    assert_eq!(cli(&[&fs_type[..], &["--set", "noSuchValue=1"]].concat()).0, 2);
+    assert_eq!(cli(&[&fs_type[..], &["--set", "allowedTables=cmap,glyf"]].concat()).0, 0);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A single-master UFO in `dir` whose `A` is `nodes` (none: the font has no `A`).
+fn master_ufo(dir: &std::path::Path, name: &str, upm: u32, nodes: Option<Value>) -> String {
+    let mut s = Session::with_document();
+    if upm != 1000 {
+        s.execute("font.info.set", &json!({"values": {"unitsPerEm": upm}})).unwrap();
+    }
+    match nodes {
+        Some(nodes) => {
+            s.execute("path.addPath", &json!({"glyph": "A", "nodes": nodes})).unwrap();
+        }
+        None => {
+            s.execute("glyph.removeGlyph", &json!({"glyphs": ["A"]})).unwrap();
+        }
+    }
+    let path = dir.join(format!("{name}.ufo"));
+    s.execute("file.saveAs", &json!({"path": path})).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[test]
+fn check_interpolation_takes_master_files_in_order() {
+    let dir = scratch("masters");
+    let square = |w: f64| rect(0.0, 0.0, w, 100.0);
+    // The middle master runs its contour the other way.
+    let backwards = json!([{"x": 0.0, "y": 0.0}, {"x": 0.0, "y": 100.0}, {"x": 150.0, "y": 100.0}, {"x": 150.0, "y": 0.0}]);
+    let light = master_ufo(&dir, "Light", 1000, Some(square(100.0)));
+    let middle = master_ufo(&dir, "Middle", 1000, Some(backwards));
+    let bold = master_ufo(&dir, "Bold", 1000, Some(square(200.0)));
+    let (_, stdout, stderr) = cli(&["check", "interpolation", &light, &middle, &bold, "-g", "A", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
+    let results = doc["results"].as_array().unwrap();
+    assert!(results.iter().any(|r| r.to_string().contains("Middle")), "{doc}");
+    assert_eq!(
+        doc["masterGraph"],
+        json!([{"master": "Middle", "comparedWith": "Light"}, {"master": "Bold", "comparedWith": "Middle"}]),
+        "neighbours in the order given"
+    );
+
+    // A glyph one master lacks, and two masters restricted by name.
+    let without = master_ufo(&dir, "Sparse", 1000, None);
+    let (_, stdout, _) = cli(&["check", "interpolation", &light, &without, "--json"]);
+    assert!(stdout.contains("check.variations.glyphMissingInMaster"), "{stdout}");
+    let (_, stdout, _) = cli(&["check", "interpolation", &light, &middle, &bold, "-g", "A", "--master", "Light", "--master", "Middle", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap();
+    let results = doc["results"].as_array().unwrap();
+    assert!(!results.is_empty() && results.iter().all(|r| !r.to_string().contains("Bold")), "{stdout}");
+
+    let other = master_ufo(&dir, "Other", 2048, Some(square(100.0)));
+    let (code, _, stderr) = cli(&["check", "interpolation", &light, &other]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("units per em"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_interpolation_takes_compiled_masters() {
+    let dir = scratch("compiled-masters");
+    let mut fonts = Vec::new();
+    for (name, nodes) in
+        [("Thin", rect(0.0, 0.0, 50.0, 100.0)), ("Black", json!([{"x": 0.0, "y": 0.0}, {"x": 200.0, "y": 0.0}, {"x": 200.0, "y": 100.0}]))]
+    {
+        let source = master_ufo(&dir, name, 1000, Some(nodes));
+        let ttf = dir.join(format!("{name}.ttf"));
+        let mut s = Session::new();
+        s.execute("file.open", &json!({"path": source})).unwrap();
+        s.execute("file.exportStatic", &json!({"destination": ttf, "timestamp": 0})).unwrap();
+        fonts.push(ttf.to_string_lossy().into_owned());
+    }
+    let (_, stdout, stderr) = cli(&["check", "interpolation", &fonts[0], &fonts[1], "-g", "A", "--json"]);
+    let doc: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stderr}"));
+    assert!(doc["results"].as_array().unwrap().iter().any(|r| r["check"] == "check.variations.nodeCount"), "{stdout}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn to_quadratic_converts_master_ufos_together() {
+    let dir = scratch("quadratic-masters");
+    // One cubic quarter round, wider in the second master.
+    let round = |w: f64| {
+        json!([{"x": 0.0, "y": 0.0}, {"x": w, "y": 0.0}, {"x": w, "y": 55.0, "type": "offcurve"}, {"x": w * 0.55, "y": 100.0, "type": "offcurve"},
+            {"x": 0.0, "y": 100.0, "type": "curve"}])
+    };
+    let a = master_ufo(&dir, "A-Light", 1000, Some(round(100.0)));
+    let b = master_ufo(&dir, "A-Bold", 1000, Some(round(900.0)));
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    let (code, _, stderr) = cli(&["outlines", "to-quadratic", "--interpolatable", &a, &b, "--output-dir", out.to_str().unwrap()]);
+    assert_eq!(code, 0, "{stderr}");
+    let outlines = |name: &str| {
+        let mut s = Session::new();
+        s.execute("file.open", &json!({"path": out.join(name)})).unwrap();
+        let font = s.font().unwrap().clone();
+        let shapes = &font.glyph("A").unwrap().layers[0].shapes;
+        shapes
+            .iter()
+            .filter_map(|shape| match shape {
+                glyphcraft_engine::model::Shape::Path(p) => Some((
+                    p.nodes.len(),
+                    p.nodes.iter().map(|n| n.x).fold(0.0, f64::max),
+                    p.nodes.iter().any(|n| n.kind == glyphcraft_engine::model::NodeKind::QCurve),
+                )),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let (light, bold) = (outlines("A-Light.quadratic.ufo"), outlines("A-Bold.quadratic.ufo"));
+    assert_eq!(light.len(), 1);
+    assert_eq!(light[0].0, bold[0].0, "the same number of points");
+    assert!(light[0].2 && bold[0].2, "the cubic became quadratics: {light:?} {bold:?}");
+    assert_eq!((light[0].1, bold[0].1), (100.0, 900.0), "each file keeps its own outline");
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -643,8 +643,21 @@ an interpolated layer blend the strokes of matching paths before the outline is 
 
 The export report of an instance names the glyphs whose masters disagree on having a stroke or on
 a join, cap, fill or mask, those with such an expression, and those whose width comes out as 0.
-Values are not rounded. Variable fonts do not interpolate strokes: each master is expanded on its
-own.
+Values are not rounded.
+
+**In variable and interpolatable fonts** (`stroke.variableFonts`,
+`crates/compile/src/var/strokes.rs`): a stroked glyph whose outline, as described above, is the same
+in every source keeps it. Where it differs, each source layer (masters, intermediate layers and the
+locations where the glyph is drawn inside another) has its stroked paths replaced by compatible
+strokes (below), so the glyph has overlapping contours. A glyph whose outlines differ and cannot be
+built that way is refused:
+
+- a mask whose results have different points (mask results with the same points are used);
+- a stroke on some sources only, or on different paths;
+- joins, caps or fill that differ, when the united outlines differ in points. When they happen to
+  have the same points they are used as they are, with a warning.
+
+Static fonts and instances keep the united outline.
 
 The offsets, the mitre, the arcs, the cap edges and the axis-aligned cut are the ones Offset
 Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke with equal width and
@@ -690,7 +703,8 @@ that every master gets the same points:
 `path.expandOutline` with `keepCompatible` writes these paths. On a quadratic layer each curve
 becomes the same number of quadratic curves in every master. `path.expandOutlineForAllMasters`
 writes them only where the united outlines of the masters would differ in points. Mask paths are
-not expanded this way.
+not expanded this way. Variable and interpolatable fonts are built from the same contours
+(`stroke.variableFonts`).
 
 ### Pen points
 

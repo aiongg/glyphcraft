@@ -389,7 +389,12 @@ pub(crate) const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAl
 /// Alignment that fails, or gives a font that does not pass the model's checks, leaves the font
 /// as read with a warning. Returns the font and how many glyphs alignment changed.
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-pub(crate) fn align_imported(s: &Session, mut font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
+pub(crate) fn align_imported(s: &Session, font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
+    align_unless(s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true), font, warnings)
+}
+
+/// [`align_imported`] without the session: `off` is the setting that disables alignment.
+pub(crate) fn align_unless(off: bool, mut font: Font, warnings: &mut Vec<String>) -> (Font, usize) {
     use glyphcraft_model::SourceFormat;
     // A compiled font is aligned only when it opened with anchors (mark attachment read back):
     // without them, alignment would set its mark components side by side as bases.
@@ -401,7 +406,7 @@ pub(crate) fn align_imported(s: &Session, mut font: Font, warnings: &mut Vec<Str
     if !imported {
         return (font, 0);
     }
-    if s.settings().get_bool(DISABLE_ALIGNMENT_FOR_IMPORTED) == Some(true) {
+    if off {
         if font.info.settings.disables_automatic_alignment != Some(true) {
             std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
         }

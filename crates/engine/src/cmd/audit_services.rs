@@ -11,11 +11,12 @@
 //! with the reason.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyphcraft_audit::run::MAX_SOURCE_INSTANCES;
 use glyphcraft_audit::services::{
-    Attachment, CompiledInstance, DesignspaceProblem, LayerAlignment, MAX_BATCH_GLYPHS, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph,
+    Attachment, CompiledInstance, DesignspaceProblem, GlyphSetFile, LayerAlignment, MAX_BATCH_GLYPHS, MAX_SHAPED_GLYPHS, ShapeRequest, ShapedGlyph,
     ShapingTestFile, UndefinedFeatureGlyph,
 };
 use glyphcraft_audit::{AuditServices, CompatibilityReport, SourceMap, Unavailable};
@@ -24,8 +25,11 @@ use glyphcraft_compile::{Flavour, Options};
 use glyphcraft_components::{AnchorCache, align, default_anchors, propagate};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, Layer, Target};
+use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use serde_json::{Map, Value, json};
 
+use super::file_io::{self, InputKind, OutputRequest};
+use super::master_set;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -104,6 +108,20 @@ impl AuditServices for EngineServices {
             .into_iter()
             .map(|u| UndefinedFeatureGlyph { glyph: u.name, kind: u.kind, entry: u.entry, line: u.line, not_exported: u.not_exported })
             .collect())
+    }
+
+    fn glyph_set_file(&self, path: &str) -> std::result::Result<GlyphSetFile, Unavailable> {
+        let bytes = glyph_set_bytes(self.base.as_deref(), path)?;
+        let listed = super::encodings::parse_glyph_set(&bytes).map_err(Unavailable::new)?;
+        let data = self.glyph_data()?;
+        let mut set = GlyphSetFile { code_points: listed.code_points, names: Vec::new() };
+        for name in listed.names {
+            match data.lookup(&name, &[]).unicode {
+                Some(u) => set.code_points.push(u.value),
+                None => set.names.push(name),
+            }
+        }
+        Ok(set)
     }
 
     fn alignment(&self, font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<LayerAlignment, Unavailable> {
@@ -215,6 +233,36 @@ fn direction_of(request: &ShapeRequest) -> std::result::Result<glyphcraft_shapin
             .map_or(Direction::LeftToRight, |r| r.direction),
         Some(other) => return Err(Unavailable::new(format!("`{other}` is not a direction (ltr, rtl, ttb, btt)"))),
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn glyph_set_bytes(_: Option<&std::path::Path>, _: &str) -> std::result::Result<Vec<u8>, Unavailable> {
+    Err(Unavailable::new("glyph set files cannot be read in the browser"))
+}
+
+/// The bytes of the glyph set file at `path`, relative to `base`: a regular file inside the read
+/// root, no longer than the list readers accept.
+#[cfg(not(target_arch = "wasm32"))]
+fn glyph_set_bytes(base: Option<&std::path::Path>, path: &str) -> std::result::Result<Vec<u8>, Unavailable> {
+    use std::io::Read;
+
+    let limit = super::encodings::MAX_FILE_BYTES;
+    let given = std::path::Path::new(path);
+    let full = match base {
+        _ if given.is_absolute() => given.to_path_buf(),
+        Some(base) => base.join(given),
+        None => return Err(Unavailable::new("save the source first: the glyph set path is relative to it")),
+    };
+    crate::file_access::check_read(&full).map_err(Unavailable::new)?;
+    if !std::fs::metadata(&full).map_err(unavailable)?.is_file() {
+        return Err(Unavailable::new("it is not a file"));
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(&full).map_err(unavailable)?.take(limit as u64 + 1).read_to_end(&mut bytes).map_err(unavailable)?;
+    if bytes.len() > limit {
+        return Err(Unavailable::new(format!("it is longer than {limit} bytes")));
+    }
+    Ok(bytes)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -468,11 +516,21 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Outlines",
             [],
             None,
-            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts → the result document of audit.run (without `results` when quiet) and, for the open document, `examined`: [glyph names the run covered, in font order], `skipped`: [glyph names of the selection that `skipGlyphs` left out], with `fix`: the audit.fix result and `cleanup`: [{glyph, layer, merged}] when fixing",
+            "{target?: \"document\" | path | [paths] (default the open document), glyphs?: [names, indexes, first-last ranges, /CID], glyphFile?: path, skipGlyphs?: [names], fix?: bool = false, minArea?: number = 25, tolerance?: number = 0, decimal?: bool = false, overlapChecks?: bool = true, basicChecks?: bool = true, keepContourOrder?: bool = true, keepOriginal?: \"backupLayer\" | \"none\" = \"backupLayer\", all?: bool = false, quiet?: bool = false, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, dryRun?: bool} the classic outline audit: overlapping contours, coincident points, flat curves, collinear lines, tiny contours and glyphs without contours. With `fix` the open document's reported layers are repaired as one undo step (every repair, not only the safe ones); each layer the repair changed then has every point rounded half to even (to integers, or to three decimals with `decimal`), segments shorter than one unit merged into the point before them and, with keepContourOrder, its contours put back in the original order with their original start points where they can be matched. A run on the open document reuses the results of glyphs unchanged since the last run; `all` examines every glyph again. `skipGlyphs` leaves glyphs out of the selection (the glyphs whose hash audit.glyphHashes gave and a UFO's hash map kept from an earlier run). `quiet` leaves out the list of results and keeps the counts. With `fix` on a TrueType or CFF font file, `output`, `outputDir` or `inPlace` is needed; the reported glyphs are repaired on the outline table (coincident points, flat curves, collinear points, overlaps, tiny contours, then the first three again; keepContourOrder keeps the old contour order) and only that table and what depends on it are rewritten; keepOriginal and decimal do not apply. noClobber refuses to replace an existing output and dryRun writes nothing; both, like the output parameters, are for font files only. Repairing a variable font file is refused → the result document of audit.run on the input (without `results` when quiet), with `examined`: [glyph names the run covered, in font order] and `skipped`: [glyph names of the selection that `skipGlyphs` left out]; with `fix` also `fix` (the audit.fix result, or for a font file {output, changed: [glyph], failed: [{glyph, reason}], dryRun}), `cleanup`: [{glyph, layer, merged}] on the open document, and `remaining`: the same checks after the repair",
             always,
             check_outlines
         )
-        .files(const { &[FileParam::read("target").keywords(&["document"]), FileParam::read("glyphFile")] }),
+        .files(
+            const {
+                &[
+                    FileParam::read("target").keywords(&["document"]),
+                    FileParam::read("glyphFile"),
+                    FileParam::write("output"),
+                    FileParam::write("outputDir"),
+                ]
+            },
+        )
+        .writes_files(),
         cmd!(
             query "audit.glyphHashes",
             "Glyph Outline Hashes",
@@ -487,7 +545,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Interpolation",
             [],
             None,
-            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source or designspace: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run; with showAll, `glyphsWithoutProblems` lists the other glyphs of the selection",
+            "{target?: \"document\" | path | [paths] (default the open document; several paths are single-master fonts or sources taken as the masters in that order, matched by glyph name, each neighbour compared, each master named by its file stem), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source, designspace or set of master files: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run with masterGraph: [{master, comparedWith}] (the pairs compared); with showAll, `glyphsWithoutProblems` lists the other glyphs of the selection",
             always,
             check_interpolation
         )
@@ -497,7 +555,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolation Report",
             [],
             None,
-            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made, never over the audited file; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
+            "{target?: \"document\" | path | [paths] (as for audit.checkInterpolation), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made, never over the audited file; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
             always,
             interpolation_report
         )
@@ -566,8 +624,14 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let on_document =
         matches!(p.get("target"), None | Some(Value::String(_))) && p.get("target").and_then(Value::as_str).is_none_or(|t| t == "document");
-    if fix && !on_document {
-        return Err(EngineError::Unsupported("fixing a file by path; open it, fix the open document and save it".into()));
+    let font_file = p.get("target").and_then(Value::as_str).filter(|t| *t != "document" && super::audit::is_compiled_font(Path::new(t)));
+    if fix && !on_document && font_file.is_none() {
+        return Err(EngineError::Unsupported("fixing a source by path; open it, fix the open document and save it".into()));
+    }
+    // Where a repaired font file goes is settled before the checks run.
+    let request = OutputRequest::from_params(&p)?;
+    if fix && font_file.is_some() && !(request.in_place || request.output.is_some() || request.output_dir.is_some()) {
+        return Err(p.bad("fixing a font file needs `output`, `outputDir` or `inPlace`"));
     }
     let mut checks: Vec<&str> = Vec::new();
     if basic {
@@ -592,8 +656,29 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     if all {
         q.insert("all".into(), json!(true));
     }
-    let mut report = s.execute("audit.run", &Value::Object(q))?;
-    if fix {
+    let mut report = s.execute("audit.run", &Value::Object(q.clone()))?;
+    if fix && let Some(path) = font_file {
+        let options = OutlineOptions {
+            action: OutlineAction::Clean { overlaps: overlap, basic, keep_order },
+            glyphs: glyphs_of(&report),
+            ignore_errors: true,
+            min_area,
+            tolerance: Some(tolerance),
+            ..OutlineOptions::new(OutlineAction::RemoveOverlaps)
+        };
+        let (fixed, written) = repair_file(&p, Path::new(path), &request, &options)?;
+        let remaining = match written {
+            Some(output) => {
+                q.insert("target".into(), json!(output));
+                s.execute("audit.run", &Value::Object(q))?
+            }
+            None => report.clone(),
+        };
+        if let Some(o) = report.as_object_mut() {
+            o.insert("fix".into(), fixed);
+            o.insert("remaining".into(), remaining);
+        }
+    } else if fix {
         let mut f = Map::new();
         f.insert("profile".into(), json!("strict"));
         f.insert("checks".into(), json!(checks));
@@ -610,14 +695,19 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
             let cleanup = clean_up_fixed(s, &before, &fixed, decimal, keep_order)?;
             Ok((fixed, cleanup))
         })?;
+        let remaining = s.execute("audit.run", &Value::Object(q))?;
         if let Some(o) = report.as_object_mut() {
             o.insert("fix".into(), fixed);
             o.insert("cleanup".into(), Value::Array(cleanup));
+            o.insert("remaining".into(), remaining);
         }
     }
     // Quiet: the counts without a line per glyph, as the reference prints only its summary.
     if quiet && let Some(o) = report.as_object_mut() {
         o.remove("results");
+        if let Some(Value::Object(remaining)) = o.get_mut("remaining") {
+            remaining.remove("results");
+        }
     }
     if let Some(o) = report.as_object_mut() {
         o.insert("examined".into(), json!(examined));
@@ -651,6 +741,37 @@ fn glyph_hashes(s: &mut Session, v: &Value) -> Result<Value> {
     let hashes: Map<String, Value> =
         font.glyphs.as_arcs().iter().filter_map(|g| glyph_hash::glyph_hash(font, g, &mut left).map(|h| (g.name.clone(), Value::String(h)))).collect();
     Ok(json!({ "hashes": hashes }))
+}
+
+/// Repairs the glyphs `options` names in the font file at `input`. Returns what was done and,
+/// when a file was written, its path.
+fn repair_file(p: &Params, input: &Path, request: &OutputRequest, options: &OutlineOptions) -> Result<(Value, Option<PathBuf>)> {
+    let dry_process = glyphcraft_format::output::dry_run();
+    let dry = p.bool_or("dryRun", false)?;
+    let read = file_io::read_input(input)?;
+    if !matches!(read.kind, InputKind::TrueType | InputKind::Cff) {
+        return Err(EngineError::Unsupported(format!("repairing the outlines of a {} file: convert it to a TTF or OTF first", read.kind.name())));
+    }
+    let output = file_io::output_path(input, request, "", None)?;
+    // An empty glyph list would select every glyph; nothing reported means nothing to do.
+    if options.glyphs.is_empty() {
+        return Ok((json!({"output": Value::Null, "changed": [], "failed": [], "dryRun": dry || dry_process}), None));
+    }
+    let font = glyphcraft_tables::read(&read.bytes, 0)?;
+    // A new charstring or outline would drop the glyph's variation data.
+    if font.get(*b"fvar").is_some() {
+        return Err(EngineError::Unsupported("repairing the outlines of a variable font: instantiate it first".into()));
+    }
+    let repaired = glyphcraft_tables::outlines::repair_report(&font, options)?;
+    let failed: Vec<Value> = repaired.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
+    let changed = repaired.result.changed;
+    let write = !changed.is_empty();
+    if write && !dry {
+        let bytes = glyphcraft_tables::write(&repaired.result.font, &glyphcraft_tables::WriteOptions::default())?;
+        file_io::write_output(&output, &bytes, request)?;
+    }
+    let result = json!({"output": write.then(|| &output), "changed": changed, "failed": failed, "dryRun": dry || dry_process});
+    Ok((result, (write && !dry && !dry_process).then_some(output)))
 }
 
 /// The reference's clean-up of each glyph its fix changed, on every layer audit.fix changed
@@ -711,7 +832,7 @@ const INTERPOLATION_ORDER: [&str; 9] = [
 fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("audit.checkInterpolation", v)?;
     if matches!(p.get("target"), Some(Value::Array(_))) {
-        return Err(p.bad("give one variable font, designspace or multi-master source; several master files are not combined"));
+        return on_master_files(s, &p, v, "audit.checkInterpolation");
     }
     let tolerance = number(&p, "tolerance", 0.0, 100.0)?.map(|t| if t >= 10.0 { t / 100.0 } else { t }).filter(|t| *t <= 1.0);
     if p.get("tolerance").is_some() && tolerance.is_none() {
@@ -753,6 +874,16 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
         };
         results.sort_by_key(rank);
     }
+    // A target that is no single font (a folder of fonts) has no pairs.
+    let graph: Vec<Value> = report_font(s, &p)
+        .map(|font| glyphcraft_audit::compared_masters(&font))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(master, neighbour)| json!({"master": master, "comparedWith": neighbour}))
+        .collect();
+    if let Some(o) = report.as_object_mut() {
+        o.insert("masterGraph".into(), json!(graph));
+    }
     if show_all {
         let mut selection = Map::new();
         pass(&p, &mut selection, &["target", "glyphs"]);
@@ -767,6 +898,24 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(report)
 }
 
+/// Runs `id` with the parameters `v` on the master files `target` lists: one path is that file,
+/// several are joined into a document of a session of their own.
+fn on_master_files(s: &mut Session, p: &Params, v: &Value, id: &str) -> Result<Value> {
+    let paths = p.strings("target")?;
+    let mut params = v.as_object().cloned().unwrap_or_default();
+    if let [one] = paths.as_slice() {
+        params.insert("target".into(), json!(one));
+        return s.execute(id, &Value::Object(params));
+    }
+    master_set::check_count(p, paths.len())?;
+    let fonts = paths.iter().map(|path| Ok(((*path).to_string(), master_set::open(path)?))).collect::<Result<Vec<_>>>()?;
+    let set = master_set::join(p, &fonts)?;
+    let mut own = s.without_documents();
+    own.push_document(set.font, None);
+    params.remove("target");
+    own.execute(id, &Value::Object(params))
+}
+
 // ── audit.interpolationReport ───────────────────────────────────────────────────────────────────
 
 /// The parameters audit.interpolationReport hands on to audit.checkInterpolation.
@@ -775,6 +924,9 @@ const CHECK_KEYS: [&str; 6] = ["target", "glyphs", "masters", "tolerance", "kink
 fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
     use base64::Engine as _;
     let p = Params::new("audit.interpolationReport", v)?;
+    if matches!(p.get("target"), Some(Value::Array(_))) {
+        return on_master_files(s, &p, v, "audit.interpolationReport");
+    }
     let pdf = p.opt_str("pdf")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
     let html = p.opt_str("html")?.filter(|x| !x.is_empty()).map(std::path::PathBuf::from);
     let format = match p.opt_str("format")?.unwrap_or("pdf") {

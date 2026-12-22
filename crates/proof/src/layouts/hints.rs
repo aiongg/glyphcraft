@@ -1,12 +1,15 @@
 //! The PostScript hints the `hints` layout draws: each glyph's stems with the hint-replacement
 //! groups that use them, and the alignment zones of BlueValues. They are read from a `CFF ` table
-//! through the decompiler's charstring reader; a TrueType or `CFF2` font has none.
+//! through the decompiler's charstring reader; a `CFF2` font is made into the static `CFF ` font of
+//! the proof's location first, so its stems and zones are those of that location. A TrueType font
+//! has none.
 //!
 //! As in the reference script, a group is the set of stems one hint mask turns on; a glyph
 //! without hint replacement has one group. Counter hints are not drawn.
 
 use glyphcraft_decompile::type1::{PsFont, PsKind, PsOp, StemKind};
-use skrifa::Tag;
+use glyphcraft_tables::convert::{ConvertOptions, ConvertTarget, PrepareOptions, convert_prepared};
+use skrifa::{FontRef, Tag};
 
 use crate::font::Face;
 
@@ -42,14 +45,36 @@ impl FontHints {
     }
 }
 
-/// The hints of `face`; empty when the font has no `CFF ` table or it cannot be read.
+/// The hints of `face`; empty when the font has no `CFF ` or `CFF2` table or it cannot be read.
 pub(crate) fn read(face: &Face<'_>) -> FontHints {
-    let Some(data) = face.font.table_data(Tag::new(b"CFF ")) else { return FontHints::default() };
-    let mut warnings = Vec::new();
-    match glyphcraft_decompile::bare_cff::read_cff(data.as_bytes(), &mut warnings) {
-        Ok(font) => from_ps(&font),
-        Err(_) => FontHints::default(),
+    if let Some(data) = face.font.table_data(Tag::new(b"CFF ")) {
+        return from_table(data.as_bytes()).unwrap_or_default();
     }
+    if face.font.table_data(Tag::new(b"CFF2")).is_none() {
+        return FontHints::default();
+    }
+    instanced(face).unwrap_or_default()
+}
+
+fn from_table(data: &[u8]) -> Option<FontHints> {
+    let mut warnings = Vec::new();
+    glyphcraft_decompile::bare_cff::read_cff(data, &mut warnings).ok().map(|font| from_ps(&font))
+}
+
+/// The hints of a `CFF2` font at the face's location.
+fn instanced(face: &Face<'_>) -> Option<FontHints> {
+    let font = glyphcraft_tables::read(face.sfnt, 0).ok()?;
+    let location = font.get(*b"fvar").map(|_| face.user_location.clone());
+    let mut options = ConvertOptions::new(ConvertTarget::Cff);
+    options.subroutinize = Some(false);
+    let steps = PrepareOptions { location, ..PrepareOptions::default() };
+    let converted = convert_prepared(&font, &options, &steps).ok()?;
+    let table = FontRef::new(&converted.bytes).ok()?.table_data(Tag::new(b"CFF "))?;
+    let mut hints = from_table(table.as_bytes())?;
+    // Several Font DICTs make the converted table CID-keyed; the font itself is not, which the
+    // tiles' default baseline goes by.
+    hints.cid = false;
+    Some(hints)
 }
 
 fn from_ps(font: &PsFont) -> FontHints {

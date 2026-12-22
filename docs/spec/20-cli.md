@@ -2362,8 +2362,11 @@ glyphcraft-cli check [outlines|family|interpolation] INPUT... [--profile ID] [--
 The check registry, the profiles, the result document and the repairs are specified in
 `docs/spec/21-qa.md`; that document also fixes the option-to-parameter mapping reproduced in the
 option list of this row. In short: the run dispatches `audit.run`; `--fix` and `--fix-unsafe` follow it
-with `audit.fix` (`safeOnly` true or false; `--dry-run` reports the planned edits; `-o` writes a fixed
-copy); `--report` uses `audit.export`; `--list`, `--describe` and `--profiles` dispatch `audit.list`,
+with `audit.fix` (`safeOnly` true or false; `--dry-run` reports the planned edits). `--fix` takes one source,
+saved over itself or to `-o`, or font files, each written beside itself as `NAME.fixed.EXT`, to `-o`, into
+`--output-dir` or over itself with `--in-place`; several font files are repaired as a family. The findings
+printed and the exit status describe what the repair left. `--set NAME=VALUE` without a dot gives a project
+value for the run (`vendorId`, `fsType`, `allowedTables`…). `--report` uses `audit.export`; `--list`, `--describe` and `--profiles` dispatch `audit.list`,
 `audit.describe` and `audit.profile.list`.
 
 Text output lists findings sorted by severity, then group, check, glyph order and master, and ends with
@@ -2395,8 +2398,10 @@ Tests, their order, the repair procedure and the hash cache are specified in `do
 
 - Components are decomposed in a temporary copy before testing, so a composite is judged as it will be
   exported.
-- For a binary font `--fix` needs `-o` or `--in-place`; only the outline table and what depends on it are
-  rewritten.
+- For a binary font `--fix` needs `-o`, `--output-dir` or `--in-place`; only the outline table and what
+  depends on it are rewritten. Coordinates keep their values apart from the points the repair merges, so
+  `--decimal` and `--keep-original` change nothing there. Variable fonts, WOFF and collections are refused.
+- After `--fix` the findings and the exit status describe what is left.
 - AFDKO pipelines expect the repaired outlines of a UFO in the layer `com.adobe.type.processedglyphs`
   and the originals untouched. Our default is the other way round; `--write-layer processed` gives the AFDKO
   layout, and `compile --layer processed` reads it back.
@@ -2520,10 +2525,12 @@ Engine command: `audit.checkInterpolation`.
 
 ### `proof`
 
-Draws proof sheets of a font's glyphs as PDF, SVG or HTML: overview palettes, one-glyph pages with points, coordinates and metrics, hint and alignment-zone overlays, size waterfalls, side-by-side comparison of several fonts, and sheets that show what layout features and the cmap do. Input may be a binary font, a Type 1 font or a source.
+Draws proof sheets of a font's glyphs as PDF, SVG or HTML: overview palettes, one-glyph pages with points, coordinates and metrics, hint and alignment-zone overlays, size waterfalls, side-by-side comparison of several fonts, and sheets that show what layout features and the cmap do. Input may be a binary font, a Type 1 font, a bare CFF table or a source.
+
+A source is compiled in memory with TrueType outlines; `--glyphs`, `--cid-layout` and `--glyph-notes` take its own glyph names. It shows the default master, or what `--master`, `--instance` or `--location` names. `--face` picks a face of a collection by number, full name or PostScript name. The `hints` layout reads the stems and zones of `CFF `, `CFF2` (at the location) and Type 1 fonts. In the `digi` layout, `--glyph-notes FILE` prints per-glyph words under the glyph and marks `x,y` points on the drawing. In the `cmap` layout, `--per-subtable` lists each subtable on its own and `--codes decimal` prints decimal code points.
 
 ```
-glyphcraft-cli proof FONT... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
+glyphcraft-cli proof FONT|SOURCE... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
 ```
 
 **Layouts and their reference presets.**
@@ -2533,7 +2540,7 @@ glyphcraft-cli proof FONT... [--layout NAME] [--format pdf|svg|html] [--glyphs L
 | `palette` | 156 by default | filled glyphs with name and a few metrics | `fontplot`, `tx -pdf` (which fits 320) |
 | `boxes` | 156 | filled glyphs, a box of em height and advance width, centre registration marks | `fontplot2` |
 | `outline` | 1 | outline with on-curve points, handles, point coordinates, all metric values, small filled preview | `charplot`, `tx -pdf -1` |
-| `digi` | 1 glyph, two copies | left: in the em box with notes from an error log; right: outline with point-type labels | `digiplot` |
+| `digi` | 1 glyph, two copies | left: in the em box with notes from `--glyph-notes`; right: outline with point-type labels | `digiplot` |
 | `hints` | 4 | outline with horizontal and vertical stem hints and alignment zones, name and side bearings | `hintplot` |
 | `waterfall` | groups of glyphs | the same line at each size, font embedded and referenced by character code so that the viewer's rasteriser and hinting are what is seen | `waterfallplot` |
 | `compare` | rows per font | glyphs in index order at one-em spacing so the same index lines up across fonts; fonts sorted by glyph-set size, then glyph names, then PostScript name | `fontsetplot` |

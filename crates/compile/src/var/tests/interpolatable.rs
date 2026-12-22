@@ -117,6 +117,52 @@ fn cubic_masters_draw_the_same_commands_without_subroutines() {
 }
 
 #[test]
+fn stroked_masters_share_their_points_and_commands_where_a_corner_flips() {
+    let line = |middle: f64, width: f64| {
+        let n = |x, y| Node::new(x, y, NodeKind::Line);
+        let mut path = Path::new(false, vec![n(100.0, 100.0), n(400.0, middle), n(700.0, 300.0)]);
+        path.info.attrs.stroke_width = Some(glyphcraft_model::Dimension::Number(width));
+        Shape::Path(path)
+    };
+    let mut font = two_masters();
+    font.glyphs.push(glyph("s", 0x73, vec![layer("thin", 800.0, vec![line(500.0, 20.0)]), layer("black", 800.0, vec![line(100.0, 80.0)])]));
+    let fonts = compile_masters(&font, Flavour::TrueType, &Options::default()).unwrap();
+    let [thin, black, _] = fonts.as_slice() else { panic!("{} fonts", fonts.len()) };
+    let (a, b) = (structure(thin, "s"), structure(black, "s"));
+    assert!(a.1.len() > 1, "one contour per piece");
+    assert_eq!((a.0, a.1), (b.0, b.1));
+
+    // The wedge a master does not draw is flat there; its closing line stays in both.
+    let fonts = compile_masters(&font, Flavour::Cff, &Options::default()).unwrap();
+    let [thin, black, _] = fonts.as_slice() else { panic!("{} fonts", fonts.len()) };
+    let lines = |font: &MasterFont| {
+        #[derive(Default)]
+        struct Kinds(String);
+        impl CommandSink for Kinds {
+            fn move_to(&mut self, _: Fixed, _: Fixed) {
+                self.0.push('M');
+            }
+            fn line_to(&mut self, _: Fixed, _: Fixed) {
+                self.0.push('L');
+            }
+            fn curve_to(&mut self, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed) {
+                self.0.push('C');
+            }
+            fn close(&mut self) {
+                self.0.push('Z');
+            }
+        }
+        let parsed = FontRef::new(&font.compiled.bytes).unwrap();
+        let gid = font.compiled.glyph_order.iter().position(|g| g == "s").unwrap();
+        let cff = CffFontRef::new_cff(parsed.table_data(skrifa::Tag::new(b"CFF ")).unwrap().as_bytes(), 0, None).unwrap();
+        let mut sink = Kinds::default();
+        cff.evaluate_charstring(&cff.subfont(0, &[]).unwrap(), GlyphId::new(gid as u32), &[], &mut sink).unwrap();
+        sink.0
+    };
+    assert_eq!(lines(thin), lines(black));
+}
+
+#[test]
 fn inactive_master_layers_are_drawn_as_their_glyph_interpolates_there() {
     let mut font = two_masters();
     {

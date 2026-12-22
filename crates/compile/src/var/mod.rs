@@ -6,6 +6,7 @@
 //! | Stage | Where | Package |
 //! |---|---|---|
 //! | Designspace and preflight | `glyphcraft_interp::Designspace::for_setting`, the compatibility check (`compatibility.exportBlocked`) | M9.5 |
+//! | Strokes | [`strokes`]: a stroked glyph whose sources differ is drawn with the same points in all of them | M9.5 |
 //! | Glyph order | the static order plus the alternate-layer glyphs ([`featvar::with_bracket_glyphs`]) | M9.5, M9.8 |
 //! | Decomposition | [`decompose`]: inconsistent component transforms, the decomposition parameters | M9.5 |
 //! | Outlines | [`glyf`]: cubic to quadratic across sources (or kept cubic, as the curve mode asks), `glyf` from the origin; [`gvar`] with phantom points, IUP and shared tuples | M9.5 |
@@ -43,6 +44,7 @@ pub mod mvar;
 pub mod names;
 pub(crate) mod reduce;
 pub mod stat;
+mod strokes;
 
 use std::collections::{HashMap, HashSet};
 
@@ -672,10 +674,6 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
         sources.push(Source { master, location, normalized, glyphs, index, metrics });
         Ok(())
     };
-    for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
-        crate::check_stop()?;
-        add(Some(m.id.clone()), m.location.clone(), source_glyphs(font, prepared, &Target::Master(m.id.clone()), flavour, &options)?)?;
-    }
     let samples = hoi::Samples::plan(prepared, &designspace, &glyph_sources, &mut notes)?;
     // At each location only the glyphs with a source there, and what they are drawn with.
     let places = reduce::places(&designspace, prepared.glyphs.iter().filter_map(|g| glyph_sources.get(&g.name)))?;
@@ -686,13 +684,35 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let curved: Vec<glyphcraft_interp::Location> = samples.locations.iter().filter(|l| !drawn.iter().any(|(d, _)| d == *l)).cloned().collect();
     drawn.extend(curved.into_iter().map(|l| (l, Vec::new())));
     let mut reducer = reduce::Reducer::new(prepared);
+    // The fonts the sources are drawn from: every master's first, then each location's own.
+    let mut fonts = vec![prepared.clone()];
+    let mut stroked: Vec<strokes::Drawn> =
+        designspace.masters().iter().map(|m| strokes::Drawn { font: 0, master: m.id.clone(), label: m.name.clone() }).collect();
+    let mut intermediate_locations = Vec::with_capacity(drawn.len());
     for (location, glyphs) in drawn {
         crate::check_stop()?;
         let reduced = reducer.reduced(glyphs.iter().map(String::as_str).chain(samples.drawn_at(&location)))?;
         let mut at = font_at(&reduced, &designspace, &location, &left_out)?;
         samples.place(&mut at, &location);
-        let target = at.default_target()?;
-        add(None, location, source_glyphs(&at, &at, &target, flavour, &options)?)?;
+        let Target::Master(master) = at.default_target()? else {
+            return Err(CompileError::NotYetImplemented("an intermediate source without a master"));
+        };
+        stroked.push(strokes::Drawn { font: fonts.len(), master, label: format!("the location {:?}", location.0) });
+        fonts.push(at);
+        intermediate_locations.push(location);
+    }
+    let expanded = strokes::expand_strokes(&mut fonts, &stroked, &strokes::drawn_glyphs(prepared, &left_out), &mut notes)?;
+    // Stroke pieces cross at their corners; erasing those would not leave every source the same.
+    options.components.keep_open_corners.extend(expanded);
+    let mut fonts = fonts.into_iter();
+    let expanded = fonts.next().ok_or(CompileError::NotYetImplemented("a designspace without sources"))?;
+    for m in designspace.masters().iter().filter(|m| m.id != origin.id) {
+        crate::check_stop()?;
+        add(Some(m.id.clone()), m.location.clone(), source_glyphs(font, &expanded, &Target::Master(m.id.clone()), flavour, &options)?)?;
+    }
+    for ((at, location), drawn) in fonts.zip(intermediate_locations).zip(stroked.iter().skip(designspace.masters().len())) {
+        crate::check_stop()?;
+        add(None, location, source_glyphs(&at, &at, &Target::Master(drawn.master.clone()), flavour, &options)?)?;
     }
 
     let split = if split_mixed {
@@ -717,7 +737,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
         .and_then(|l| l.with_intermediate(intermediate))
         .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
-    let mut resolved = crate::drawing::resolve(prepared, &Target::Master(origin.id.clone()))?;
+    let mut resolved = crate::drawing::resolve(&expanded, &Target::Master(origin.id.clone()))?;
     resolved.family_name.clone_from(&vnames.family);
     public.apply(&mut resolved);
     let gvar_options = gvar::GvarOptions { optimize: var.optimize_deltas.unwrap_or_else(|| optimize_deltas(font)) };
@@ -772,8 +792,10 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             let ids: Vec<String> = designspace.masters().iter().map(|m| m.id.clone()).collect();
             let font_dicts = cff2::FontDicts::read(prepared, warnings);
             let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, font_dicts.as_ref(), warnings)?;
+            let fractional = crate::export_params::fractional_coordinates(Some(prepared), &origin_resolved.params);
+            let rounding = cff2::Cff2Rounding::new(options.cff.round_tolerance, fractional);
             let upm = crate::info::declared_units_per_em(origin_resolved, &mut Vec::new());
-            let cff2_font = cff2::cff2_font(axis_count, &cubic, &masters, upm, hints.as_ref(), font_dicts.as_ref(), warnings)?;
+            let cff2_font = cff2::cff2_font(axis_count, &cubic, &masters, upm, hints.as_ref(), font_dicts.as_ref(), rounding, warnings)?;
             let built = cff2::write(&cff2_font, warnings)?;
             if options.cff.warn_unhinted {
                 let unhinted = |g: &glyphcraft_cff::cff2::Cff2Glyph| {

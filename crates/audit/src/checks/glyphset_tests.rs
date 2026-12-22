@@ -654,6 +654,23 @@ fn minimum_coverage_compares_the_cmap_with_the_project_glyph_set() {
 }
 
 #[test]
+fn minimum_coverage_reads_a_glyph_set_file() {
+    struct File;
+    impl crate::AuditServices for File {
+        fn glyph_set_file(&self, path: &str) -> Result<crate::services::GlyphSetFile, crate::Unavailable> {
+            assert_eq!(path, "set.txt");
+            Ok(crate::services::GlyphSetFile { code_points: vec![0x41, 0x2603], names: Vec::new() })
+        }
+    }
+    let bytes = clean().build();
+    let values = std::collections::BTreeMap::from([("glyphSet".to_string(), crate::profile::ProjectValue::Text("set.txt".into()))]);
+    let ctx = BinaryCtx::new("f0", &bytes, 0, &File).unwrap().with_values(&values);
+    let r = audit_binary(&ctx, &[find("check.glyphset.minimumCoverage").unwrap()], &Config::default());
+    assert_eq!(r.findings.iter().map(|f| f.code).collect::<Vec<_>>(), vec!["missing-codepoints"], "{r:?}");
+    assert!(r.findings[0].message.contains("U+2603"), "{}", r.findings[0].message);
+}
+
+#[test]
 fn the_family_name_must_render() {
     let bytes = with(|s| s.family = "Ab\u{20AC}".into());
     let r = report("check.glyphset.rendersOwnName", &bytes);
