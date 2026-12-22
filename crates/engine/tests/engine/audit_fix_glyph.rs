@@ -777,3 +777,24 @@ fn fill_preview_trims_the_ears_of_a_mirrored_component() {
     let shown = run(&mut s, "layer.display", json!({"glyph": "B"}));
     assert!(shown["fill"].is_string() && shown["fill"] != shown["outline"], "{shown}");
 }
+
+/// `remaining` lists a selected check that did not run after the fix as skipped, whichever checks did.
+#[test]
+fn audit_fix_reports_the_checks_it_did_not_run_again() {
+    const NOT_RUN: &str = "check.files.fileSize";
+    let mut s = Session::with_document();
+    add(&mut s, "A", rect(0.0, 0.0, 100.0, 100.0));
+    add(&mut s, "A", rect(50.0, 50.0, 150.0, 150.0));
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb", "unicodes": [0x301], "width": 300}));
+    run(&mut s, "glyph.setCategory", json!({"glyphs": ["acutecomb"], "category": "Mark", "subCategory": "Spacing Combining"}));
+    // The first fix runs layer checks again, the second one also a check of the compiled font.
+    for fixed in ["check.outlines.overlap", "check.metrics.markWidths"] {
+        let r = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": [fixed, NOT_RUN], "safeOnly": false}));
+        assert!(!r["applied"].as_array().unwrap().is_empty(), "{fixed}: {r}");
+        let summary = &r["remaining"]["summary"];
+        assert_eq!((&summary["passed"], &summary["skipped"]), (&json!(1), &json!(1)), "{fixed}: {r}");
+        let skipped = r["remaining"]["checks"].as_array().unwrap().iter().find(|c| c["id"] == NOT_RUN).unwrap();
+        assert_eq!(skipped["status"], "skipped", "{fixed}: {r}");
+        assert!(skipped["reason"].as_str().unwrap().contains("not run again"), "{skipped}");
+    }
+}

@@ -3549,8 +3549,8 @@ To add a guess, append a sentence to the row's `guesses` list and run `cargo xta
 
 | Row | Milestone | Status | Live | Guess |
 |---|---|---|---|---|
-| `audit.run` | M3 | docs | yes | A source's instances are compiled as TrueType for the binary checks whatever outline format the source exports, and at most 32 of them; a run of the reference auditors on a source would settle whether the CFF flavour or every instance should be read. |
-| `audit.run` | M3 | docs | yes | On a source, the family checks receive every instance compiled from it, the variable font included; checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it. |
+| `audit.run` | M3 | docs | yes | Whatever outline format the source exports, its instances are compiled as TrueType for the binary checks, and also as CFF for the checks that need CFF outlines, at most 32 instances; a run of the reference auditors on a source would settle whether only the exported format, or every instance, should be read. |
+| `audit.run` | M3 | docs | yes | On a source, the family checks receive every instance compiled from it, the variable font included (those that need CFF outlines, the static instances compiled as CFF); checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it. |
 | `audit.results` | M3 | inferred | yes | The runs of eight paths are kept; no source says how many a session holds. |
 | `audit.listResults` | M12 | inferred | yes | `filter.fixable: false` lists only the results without a fix, as audit.results' `fixable` does, where the panel's Fixable Only check box has no such state. |
 | `audit.revealPlan` | M12 | inferred | yes | The area around a result is its bounds grown by half their size, at least 200 units each way: enough context to see the spot inside its glyph. |

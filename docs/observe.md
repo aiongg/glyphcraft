@@ -2581,8 +2581,8 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `audit.outlineFixOrder` (behavior, M3, docs): Outline fixes run in a fixed order: coincident points, flat curves and…
   - Guess: The findings of binary checks are not computed again between layer steps; their calls (widths, anchors, emptying a glyph) do not depend on point addresses. Comparing with a run that recompiles before each step would settle whether it matters.
 - [ ] `audit.run` (M3, docs, live): Run Audit
-  - Guess: A source's instances are compiled as TrueType for the binary checks whatever outline format the source exports, and at most 32 of them; a run of the reference auditors on a source would settle whether the CFF flavour or every instance should be read.
-  - Guess: On a source, the family checks receive every instance compiled from it, the variable font included; checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it.
+  - Guess: Whatever outline format the source exports, its instances are compiled as TrueType for the binary checks, and also as CFF for the checks that need CFF outlines, at most 32 instances; a run of the reference auditors on a source would settle whether only the exported format, or every instance, should be read.
+  - Guess: On a source, the family checks receive every instance compiled from it, the variable font included (those that need CFF outlines, the static instances compiled as CFF); checks that should compare only the static instances would need the reference tools' behaviour on sources to settle it.
 - [ ] `audit.fix` (M3, docs, live): Fix Issues
   - Guess: An outline fix on a composite glyph only reports unless `safeOnly` is false (21-qa question 4).
   - Guess: The fixes of M12 run in the three stages and the order of docs/spec/21-qa.md § 5 › Fix calls (glyph data, then layers, then kerning, feature code and hints); no reference tool fixes all of these, so a case where the order changes the result would settle it.

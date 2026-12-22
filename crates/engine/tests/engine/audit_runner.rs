@@ -607,3 +607,60 @@ fn check_interpolation_lists_every_problem_and_the_other_glyphs_selected() {
     let r = run(&mut s, "audit.checkInterpolation", json!({"showAll": true, "glyphs": ["A", "turned.0"]}));
     assert_eq!(r["glyphsWithoutProblems"], json!(["A"]));
 }
+
+/// The `format` of every font a run on the open document read.
+fn formats(r: &Value) -> Vec<&str> {
+    r["target"]["fonts"].as_array().unwrap().iter().map(|f| f["format"].as_str().unwrap()).collect()
+}
+
+/// A source is compiled in the formats the selected checks read, and each check reads one of them.
+#[test]
+fn a_source_is_compiled_as_cff_only_for_the_checks_that_need_it() {
+    const CFF: &str = "check.hinting.forceBold";
+    const TRUETYPE: &str = "check.hinting.gasp";
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
+    let mut audit = |checks: &[&str]| run(&mut s, "audit.run", json!({"profile": "strict", "checks": checks, "includePassed": true}));
+
+    let r = audit(&[TRUETYPE]);
+    assert_eq!(formats(&r), ["source", "ttf"], "no CFF compile without a check that needs it");
+    let r = audit(&[CFF]);
+    assert_eq!(formats(&r), ["source", "otf"], "no TrueType compile without a check that reads it");
+    assert_eq!(check(&r, CFF).unwrap()["status"], "pass", "{r}");
+
+    let r = audit(&[TRUETYPE, CFF]);
+    assert_eq!(formats(&r), ["source", "ttf", "otf"]);
+    for id in [TRUETYPE, CFF] {
+        let c = check(&r, id).unwrap();
+        assert!(c["status"] != "skipped" && c.get("skippedLayers").is_none(), "each check reads its own format only: {c}");
+    }
+}
+
+/// The family checks of CFF values compare the instances compiled as CFF, the others each instance once.
+#[test]
+fn family_checks_that_need_cff_run_on_the_instances_of_a_source() {
+    const CFF: &str = "check.family.blueScaleAndShift";
+    const ANY: &str = "check.family.codepointCoverage";
+    let (mut s, dir) = two_masters_edited("family-cff", str::to_string);
+    let mut audit = |checks: &[&str]| run(&mut s, "audit.run", json!({"profile": "strict", "checks": checks, "includePassed": true}));
+    let r = audit(&[CFF]);
+    let read = formats(&r);
+    assert!(read.len() > 2 && read.iter().skip(1).all(|f| *f == "otf"), "{read:?}");
+    assert_eq!(check(&r, CFF).unwrap()["status"], "pass", "{r}");
+    let r = audit(&[CFF, ANY]);
+    for id in [CFF, ANY] {
+        assert_ne!(check(&r, id).unwrap()["status"], "skipped", "{r}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A check the selection leaves nothing to read is skipped, not passed.
+#[test]
+fn a_check_with_nothing_to_read_is_not_counted_as_passed() {
+    const OVERLAP: &str = "check.outlines.overlap";
+    let mut s = Session::with_document();
+    let r = run(&mut s, "audit.run", json!({"checks": [OVERLAP], "glyphs": ["no-such-glyph"]}));
+    assert_eq!((&r["summary"]["passed"], &r["summary"]["skipped"]), (&json!(0), &json!(1)), "{r}");
+    let c = check(&r, OVERLAP).unwrap();
+    assert!(c["status"] == "skipped" && c["reason"].is_string(), "{c}");
+}
