@@ -17,7 +17,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
-use crate::{Charmap, Item, MAX_ITEMS};
+use crate::{Charmap, Direction, Item, Layout, MAX_ITEMS};
 use glyphcraft_geom::expr::Expr;
 use glyphcraft_model::{Font, MAX_NAME_LEN, metric};
 use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, round_half_up};
@@ -30,6 +30,11 @@ fn quoted(s: &str) -> String {
     }
     out
 }
+
+/// The Space Center's tracking, in font units added between neighbouring glyphs.
+pub const TRACKING_RANGE: std::ops::RangeInclusive<f64> = -1_000.0..=1_000.0;
+/// The Space Center's line spacing, as a multiple of the master's line height.
+pub const LINE_SPACE_RANGE: std::ops::RangeInclusive<f64> = 0.5..=4.0;
 
 /// Longest text, and longest control-glyph field, in characters.
 pub const MAX_TEXT_CHARS: usize = 10_000;
@@ -477,4 +482,30 @@ pub fn x_height(font: &Font, master: &str) -> f64 {
     let upm = f64::from(font.units_per_em);
     let x = font.masters.iter().find(|m| m.id == master).map_or(upm * 0.5, |m| font.metric_pos(m, metric::X_HEIGHT, upm * 0.5));
     if x.is_finite() { x } else { upm * 0.5 }
+}
+
+/// Adds `tracking` font units between neighbouring glyphs of each line of `layout`: every glyph
+/// moves by the tracking of the glyphs before it on its line, and each line grows by the tracking
+/// times one less than its glyphs. Items that draw nothing and take no room (line breaks) do not
+/// count. A right-to-left line moves leftwards.
+pub fn track(layout: &mut Layout, tracking: f64) {
+    if tracking == 0.0 || !tracking.is_finite() {
+        return;
+    }
+    let sign = if layout.direction == Direction::Rtl { -1.0 } else { 1.0 };
+    let Layout { placed, lines, .. } = layout;
+    for line in lines.iter_mut() {
+        let mut before = 0.0_f64;
+        for i in line.items.clone() {
+            let Some(p) = placed.get_mut(i) else { continue };
+            if p.glyph.is_none() && p.advance <= 0.0 {
+                continue;
+            }
+            let shift = before * tracking;
+            p.x += sign * shift;
+            p.offset += shift;
+            before += 1.0;
+        }
+        line.length = (line.length + (before - 1.0).max(0.0) * tracking).max(0.0);
+    }
 }

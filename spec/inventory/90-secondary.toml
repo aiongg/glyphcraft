@@ -4992,7 +4992,7 @@ label = "Space Center Layout"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text: string, before?: string, after?: string, suffix?: string, master?: id, current?: name, selection?: [names], direction?: \"ltr\"|\"rtl\", kerning?: bool, lineMode?: \"multi\"|\"single\"|\"waterfall\", size?: points, width?: units, overlays?: [layer names]}"
+params = "{text: string, before?: string, after?: string, suffix?: string, master?: id, current?: name, selection?: [names], direction?: \"ltr\"|\"rtl\", kerning?: bool, lineMode?: \"multi\"|\"single\"|\"waterfall\", size?: points, width?: units, overlays?: [layer names], tracking?: units, lineSpace?: number, beam?: true|units}"
 area = "spacing-kerning"
 milestone = "M13"
 summary = "Query, our addition: reads a Space Center text (`spaceCenter.inputSyntax`) for a master and answers with one entry per glyph of the matrix: the glyph, its layer, advance, sidebearings and the kerning before it, with the problems met (unknown names, groups and layers)."
@@ -5001,6 +5001,7 @@ status = "inferred"
 own = true
 notes = "The data source of the Space Center window, which reads the text through the same code. `/?` stands for `current` (the first glyph when not given) and `/!` for `selection`. Control glyphs (`before`, `after`) stand around every glyph of the text but have no entry. `left` and `right` are null for a layer without outline. `lineMode` is the window's display: `multi` (the default) breaks lines at the text's own breaks and, with `width`, cuts them into rows as the window does (after the last glyph `space` that fits, which may hang past the width, else before the glyph that overflows; right-to-left rows from the right end, where the text starts), `single` is one line (breaks take no room) and `waterfall` is that one line at each size of the window's list below `size` (9, 10, 12, 14, 18, 24, 36, 48, 72, 96), then `size` (4 to 1000 points, default 72). `rows` has one entry for each line, or each size of a waterfall, with the columns it holds, its length in units and in points at its size. `overlays` names layers as `/name@layer` does (at most 8, as the window draws them); each glyph lists the overlay layers it has."
 guesses = [
+  "Tracking adds the same number of units after every glyph of a line but the last, and the beam measures each glyph's sidebearings at one height of the drawn layer, as the window shows them; nothing in the reference's documentation describes either beyond the option names.",
   "Without `width` the query lays the text out on lines without wrapping (only `\\n` and line breaks end a line), because wrapping depends on the window's width; `kern` is the kerning the layout applies between a glyph and the one before it.",
   "`width` wraps with the text layout's line breaking (after the last space that fits, else before the glyph that overflows), which is what the window's wrapping of left-to-right lines does; the window cuts right-to-left lines from their right end, so a right-to-left line can wrap differently.",
 ]
@@ -5790,4 +5791,41 @@ notes = "GlyphCraft: crates/engine/src/cmd/actions_plan.rs, from the Actions win
 guesses = [
   "Without a shown layer the active layer is the default master's layer, or the master the `master` parameter names; the window uses the master it shows.",
   "`visible` adds the layers of the scope's glyphs that are marked visible, after the active layer, unless `visibleLayers` names them.",
+]
+
+[[command]]
+id = "spaceCenter.interpret"
+label = "Interpret Space Center Gesture"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{gesture: {kind: "key", key: "left"|"right"|"up"|"down", mods?: {shift?, alt?, cmd?, ctrl?}} | {kind: "drag", grip: "left"|"right"|"body", dx: units, mods?}, glyph: name, layer?: id, master?: id}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "What an arrow key on the selected glyph or a finished drag in the Space Center preview runs: the spacing command, its amount and layers, as one call (a command.batch when it edits several layers)."
+ref = "RoboFont reference › Space Center"
+status = "inferred"
+own = true
+notes = "Keys: Left and Right move the right margin's edge that way, Alt the left margin's, Ctrl+Cmd the outline inside the width; steps 1, 10 with Shift, 100 with Shift+Cmd. Drags: a left grip dragged left grows the left margin, a right grip dragged right grows the right margin, the body shifts the outline; rounded to whole units, under half a unit nothing; Alt at the release edits every master layer of the glyph in one undo step."
+guesses = [
+  "Shift+Cmd steps 100 units and Shift 10, as the edit view's arrow keys do.",
+  "Alt with an arrow key moves the left margin; Alt at the end of a drag means every master.",
+]
+
+[[command]]
+id = "spaceCenter.hit"
+label = "Space Center Hit Test"
+menu = []
+shortcut = ""
+kind = "engine"
+params = '{text: string, ...spaceCenter.layout parameters, x: points, y: points, grip?: points}'
+area = "spacing-kerning"
+milestone = "M13"
+summary = "The glyph of a matrix column under a point of the Space Center preview, and whether the point grabs its left margin, its right margin or its body."
+ref = "Our design"
+status = "inferred"
+own = true
+notes = "Rows stack from y 0 downwards, each a line height tall at its size (one row per line, or per size in a waterfall); x runs from the row's visual left end at that size. Within `grip` points (default 6) of an edge grabs that margin; the left edge wins where both are near."
+guesses = [
+  "A press grabs a margin within 6 points of the glyph's edge, about a node's size on screen.",
 ]
