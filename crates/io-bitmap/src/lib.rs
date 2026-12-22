@@ -410,6 +410,27 @@ impl Warnings {
     }
 }
 
+/// Takes scalable widths as files state them. PCF, PK and GF hold wider ones than a strike keeps
+/// ([`MAX_COORDINATE`]); those are left out and counted, as the advance says the same.
+#[derive(Default)]
+struct ScalableWidths {
+    left_out: usize,
+}
+
+impl ScalableWidths {
+    fn take(&mut self, width: i64) -> Option<i32> {
+        let kept = i32::try_from(width).ok().filter(|w| (-MAX_COORDINATE..=MAX_COORDINATE).contains(w));
+        self.left_out += usize::from(kept.is_none());
+        kept
+    }
+
+    fn warn(&self, warnings: &mut Warnings) {
+        if self.left_out > 0 {
+            warnings.push(format!("{} scalable widths beyond ±{MAX_COORDINATE} were left out", self.left_out));
+        }
+    }
+}
+
 /// Counts decoded bitmap bytes against [`MAX_TOTAL_BITMAP_BYTES`].
 #[derive(Default)]
 struct PixelBudget(usize);

@@ -98,6 +98,64 @@ fn bdf_writer_output_reads_back_unchanged() {
     assert_eq!(back.font, font);
 }
 
+/// A strike whose size and resolution round to another pixel size (17.28 points at 600 dpi are
+/// 144 pixels at 72 points per inch, 143 at TeX's 72.27) keeps its own, and glyphs drawn further
+/// apart than one bitmap is wide give a font box the reader takes.
+#[test]
+fn bdf_keeps_the_pixel_size_and_a_font_box_wider_than_a_bitmap() {
+    let mut font = sample();
+    font.properties.retain(|p| p.name != "PIXEL_SIZE");
+    (font.pixel_size, font.point_size, font.resolution) = (143, 17.28, (600, 600));
+    font.glyphs[1].bitmap.left = 1_500;
+    let text = write_bdf(&font).unwrap();
+    assert!(text.contains("STARTPROPERTIES 5\n") && text.contains("\nPIXEL_SIZE 143\n"), "{text}");
+    assert!(text.contains("\nFONTBOUNDINGBOX 1512 7 0 -2\n"), "{text}");
+    let back = read_bdf(text.as_bytes()).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!((back.font.pixel_size, back.font.glyphs), (143, font.glyphs));
+}
+
+#[test]
+fn bdf_property_names_that_are_keywords_do_not_break_the_list() {
+    let mut font = sample();
+    font.properties.push(Property { name: "COMMENT".into(), value: PropertyValue::Text("kept as a comment".into()) });
+    let back = read_bdf(write_bdf(&font).unwrap().as_bytes()).unwrap();
+    assert!(back.warnings.is_empty(), "{:?}", back.warnings);
+    assert_eq!(back.font, sample());
+    font.properties.push(Property { name: "ENDPROPERTIES".into(), value: PropertyValue::Integer(1) });
+    assert!(matches!(write_bdf(&font), Err(BitmapError::Write(_))));
+}
+
+/// The rows of a 0-pixel-wide bitmap, as blank lines, as `00` and left out.
+#[test]
+fn bdf_reads_bitmaps_without_width() {
+    for rows in ["\n\n", "00\n00\n", ""] {
+        let text = format!(
+            "STARTFONT 2.1\nFONT x\nSIZE 10 72 72\nFONTBOUNDINGBOX 1 2 0 0\nCHARS 1\nSTARTCHAR space\nENCODING 32\nDWIDTH 4 0\nBBX 0 2 0 0\nBITMAP\n{rows}ENDCHAR\nENDFONT\n"
+        );
+        let font = read_bdf(text.as_bytes()).unwrap_or_else(|e| panic!("{rows:?}: {e}")).font;
+        let g = &font.glyphs[0];
+        assert_eq!((g.advance, g.bitmap.width, g.bitmap.height, g.bitmap.data.len()), (4, 0, 2, 0), "{rows:?}");
+    }
+}
+
+/// A 100-pixel advance at 1 point is 100,000 thousandths, more than a strike keeps: the files
+/// still read, without that width.
+#[test]
+fn scalable_widths_beyond_the_limit_are_left_out() {
+    let mut font = sample();
+    (font.point_size, font.resolution) = (1.0, (72, 72));
+    font.glyphs[0].advance = 100;
+    font.glyphs[0].scalable_width = None;
+    let bdf = read_bdf(write_bdf(&font).unwrap().as_bytes()).unwrap();
+    let pcf = read_pcf(&write_pcf(&font, PcfLayout::default()).unwrap()).unwrap();
+    for import in [bdf, pcf] {
+        assert_eq!(import.font.glyphs, font.glyphs);
+        assert_eq!(import.warnings.len(), 1, "{:?}", import.warnings);
+        assert!(import.warnings[0].contains("1 scalable widths"), "{:?}", import.warnings);
+    }
+}
+
 #[test]
 fn bdf_reads_and_writes_grey_pixels() {
     let text = "STARTFONT 2.3\nFONT grey\nSIZE 8 72 72 2\nFONTBOUNDINGBOX 4 2 0 0\nCHARS 1\nSTARTCHAR g\nENCODING 103\nDWIDTH 5 0\nBBX 4 2 0 0\nBITMAP\n1B\nE4\nENDCHAR\nENDFONT\n";

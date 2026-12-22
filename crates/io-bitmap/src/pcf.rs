@@ -9,7 +9,7 @@
 use crate::bdf::{check_for_writing, clear_padding, glyph_extent, scalable_width};
 use crate::{
     Bitmap, BitmapError, BitmapFont, BitmapGlyph, Import, MAX_BITMAP_SIDE, MAX_COORDINATE, MAX_FILE_BYTES, MAX_GLYPHS, MAX_PROPERTIES,
-    MAX_STRING_BYTES, PixelBudget, Property, PropertyValue, Result, Warnings,
+    MAX_STRING_BYTES, PixelBudget, Property, PropertyValue, Result, ScalableWidths, Warnings,
 };
 
 pub(crate) const MAGIC: &[u8] = b"\x01fcp";
@@ -100,6 +100,7 @@ pub fn read_pcf(bytes: &[u8]) -> Result<Import> {
         None => None,
     };
 
+    let mut widths = ScalableWidths::default();
     let mut glyphs = Vec::with_capacity(metrics.len());
     for (index, (metric, bitmap)) in metrics.iter().zip(bitmaps).enumerate() {
         let name = names.get(index).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("glyph{index}"));
@@ -107,10 +108,12 @@ pub fn read_pcf(bytes: &[u8]) -> Result<Import> {
             name,
             encoding: encodings.get(index).copied().flatten(),
             advance: metric.width,
-            scalable_width: swidths.get(index).copied(),
+            scalable_width: swidths.get(index).and_then(|w| widths.take(i64::from(*w))),
             bitmap,
         });
     }
+
+    widths.warn(&mut warnings);
 
     let font = assemble(properties, glyphs, lines);
     Ok(Import { font, warnings: warnings.finish() })
