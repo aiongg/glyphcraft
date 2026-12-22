@@ -127,6 +127,18 @@ pub fn match_outline(pattern: &[Contour], target: &[Contour], options: &MatchOpt
 /// [`match_outline`] with a caller's work budget, which it lowers by the work done. A budget of
 /// zero afterwards means the search stopped early and more matches may exist.
 pub fn match_outline_within(pattern: &[Contour], target: &[Contour], options: &MatchOptions, work: &mut usize) -> Vec<Match> {
+    match_outline_where(pattern, target, options, work, &mut |_| true)
+}
+
+/// [`match_outline_within`] for the matches `keep` accepts. A match it refuses takes no nodes, so
+/// one that shares nodes with it can still be found.
+pub fn match_outline_where(
+    pattern: &[Contour],
+    target: &[Contour],
+    options: &MatchOptions,
+    work: &mut usize,
+    keep: &mut dyn FnMut(&Match) -> bool,
+) -> Vec<Match> {
     let total: usize = pattern.iter().map(|c| c.nodes.len()).sum();
     if pattern.is_empty() || total > MAX_PATTERN_NODES || pattern.iter().any(|c| c.nodes.is_empty()) {
         return Vec::new();
@@ -150,7 +162,7 @@ pub fn match_outline_within(pattern: &[Contour], target: &[Contour], options: &M
     }
     let index = TargetIndex::new(target);
     let mut search =
-        Search { target, index: &index, tol, used: target.iter().map(|c| vec![false; c.nodes.len()]).collect(), out: Vec::new(), max, work };
+        Search { target, index: &index, tol, used: target.iter().map(|c| vec![false; c.nodes.len()]).collect(), out: Vec::new(), max, work, keep };
     let freedom = Freedom { rotate: options.rotated, scale: options.scaled };
     for (flip, reversed, similar) in passes(options.flips, freedom) {
         let Some(prepared) = prepare(pattern, flip, reversed) else { continue };
@@ -257,6 +269,8 @@ struct Search<'a, 'w> {
     out: Vec<Match>,
     max: usize,
     work: &'w mut usize,
+    /// Whether a match is wanted.
+    keep: &'w mut dyn FnMut(&Match) -> bool,
 }
 
 impl Search<'_, '_> {
@@ -339,9 +353,7 @@ impl Search<'_, '_> {
         // one node is twice that off, and one taken from two nodes six times.
         let limit = self.tol * if base.is_some() { 6.0 } else { 2.0 };
         let mut claimed: HashSet<(usize, usize)> = HashSet::new();
-        if !self.fits(anchor, anchor_run, guess, limit, &claimed) {
-            return None;
-        }
+        self.fits(anchor, anchor_run, guess, limit, &claimed)?;
         claim(&mut claimed, anchor_run, len);
         // The other contours are placed by the fit over the whole anchor, whose error grows with
         // the distance from it when it turns or scales.
@@ -374,12 +386,17 @@ impl Search<'_, '_> {
     }
 
     fn accept(&mut self, found: Candidate, flip: Affine) {
-        for &(c, n) in &found.claimed {
+        let Candidate { runs, claimed, transform, error } = found;
+        let found = Match { runs, transform: transform * flip, error };
+        if !(self.keep)(&found) {
+            return;
+        }
+        for &(c, n) in &claimed {
             if let Some(u) = self.used.get_mut(c).and_then(|v| v.get_mut(n)) {
                 *u = true;
             }
         }
-        self.out.push(Match { runs: found.runs, transform: found.transform * flip, error: found.error });
+        self.out.push(found);
     }
 
     /// Whether the pattern contour's box and the target contour's box have sizes a match allows.
@@ -390,13 +407,15 @@ impl Search<'_, '_> {
     }
 
     /// A free run of the target that `pc` moved by `at` lands on within `limit`. `similar` says
-    /// `at` may turn or scale, so box sizes rule nothing out.
+    /// `at` may turn or scale: then box sizes rule nothing out, and of the runs within `limit`,
+    /// which can be far wider than the tolerance, the nearest one is taken.
     fn find_run(&mut self, pc: &Prepared, at: Affine, limit: f64, similar: bool, claimed: &HashSet<(usize, usize)>) -> Option<MatchedRun> {
         let target = self.target;
         let index = self.index;
         let first = at * *pc.points.first()?;
         let same_sig: &[usize] = if pc.closed { index.closed.get(&pc.sig).map_or(&[], Vec::as_slice) } else { &[] };
         let count = if pc.closed { same_sig.len() } else { target.len() };
+        let mut nearest: Option<(f64, MatchedRun)> = None;
         for k in 0..count {
             if !self.charge(1) {
                 return None;
@@ -422,42 +441,52 @@ impl Search<'_, '_> {
                 }
                 let near = tc.nodes.get(start).is_some_and(|n| (n.point - first).hypot() <= limit + EPSILON);
                 let run = MatchedRun { contour: ci, start, len: pc.points.len() };
-                if near && self.fits(pc, run, at, limit, claimed) {
+                if !near {
+                    continue;
+                }
+                let Some(off) = self.fits(pc, run, at, limit, claimed) else { continue };
+                if !similar {
                     return Some(run);
+                }
+                if nearest.is_none_or(|(least, _)| off < least) {
+                    nearest = Some((off, run));
                 }
             }
         }
-        None
+        nearest.map(|(_, run)| run)
     }
 
-    /// Whether every node of `pc` moved by `to` is within `limit` of its node in `run`, with the
-    /// same kind, and that node is free.
-    fn fits(&mut self, pc: &Prepared, run: MatchedRun, to: Affine, limit: f64, claimed: &HashSet<(usize, usize)>) -> bool {
-        let Some(tc) = self.target.get(run.contour) else { return false };
+    /// The largest distance of a node of `pc` moved by `to` from its node in `run`; `None` unless
+    /// each is within `limit`, of the same kind and free.
+    fn fits(&mut self, pc: &Prepared, run: MatchedRun, to: Affine, limit: f64, claimed: &HashSet<(usize, usize)>) -> Option<f64> {
+        let tc = self.target.get(run.contour)?;
         let len = tc.nodes.len();
         let m = pc.points.len();
         if pc.closed && (!tc.closed || len != m) {
-            return false;
+            return None;
         }
         if m == 0 || m > len {
-            return false;
+            return None;
         }
+        let mut largest = 0.0f64;
         for (i, (p, k)) in pc.points.iter().zip(&pc.kinds).enumerate() {
             if !self.charge(1) {
-                return false;
+                return None;
             }
-            let Some(at) = node_at(tc, run.start, i) else { return false };
+            let at = node_at(tc, run.start, i)?;
             if self.used.get(run.contour).and_then(|u| u.get(at)).copied().unwrap_or(true) || claimed.contains(&(run.contour, at)) {
-                return false;
+                return None;
             }
-            let Some(node) = tc.nodes.get(at) else { return false };
+            let node = tc.nodes.get(at)?;
             let end = !pc.closed && (i == 0 || i + 1 == m);
             let kind_ok = if end { node.on_curve() == (*k != NodeKind::OffCurve) } else { node.kind == *k };
-            if !kind_ok || (node.point - to * *p).hypot() > limit + EPSILON {
-                return false;
+            let off = (node.point - to * *p).hypot();
+            if !kind_ok || off > limit + EPSILON {
+                return None;
             }
+            largest = largest.max(off);
         }
-        true
+        Some(largest)
     }
 }
 
@@ -973,6 +1002,32 @@ mod tests {
         // The square turned with the rest but left unscaled is not part of the match.
         let target = [rounded(&square, turned(37.0)), rounded(&ell(), to)];
         assert!(match_outline(&pattern, &target, &options).is_empty());
+    }
+
+    /// A small contour places a far one roughly: of the runs in reach the nearest is right, not the first.
+    #[test]
+    fn a_far_contour_of_a_turned_pattern_is_the_nearest_one() {
+        let blob = poly(&[(0.0, 0.0), (10.0, 0.0), (10.0, 4.0), (4.0, 4.0), (4.0, 12.0), (0.0, 12.0)]);
+        let bar = poly(&[(300.0, 0.0), (320.0, 0.0), (320.0, 60.0), (300.0, 60.0)]);
+        let to = turned(90.0);
+        let mut turned_bar = moved(&bar, to);
+        turned_bar.nodes.rotate_left(2);
+        // Another bar beside it comes first in the outline.
+        let decoy = moved(&bar, to * Affine::translate((0.0, 70.0)));
+        let options = MatchOptions { rotated: true, tolerance: 1.0, ..MatchOptions::default() };
+        let found = match_outline(&[blob.clone(), bar], &[decoy, turned_bar, moved(&blob, to)], &options);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].runs[1].contour, found[0].runs[1].start), (1, 2));
+        assert!(close(found[0].transform, to, 1e-6), "{:?}", found[0].transform);
+    }
+
+    #[test]
+    fn a_refused_match_leaves_its_nodes_to_others() {
+        let run = Contour::new(false, [0.0, 10.0].iter().map(|&x| Node::new(Point::new(x, 0.0), NodeKind::Line)).collect());
+        let options = MatchOptions { rotated: true, scaled: true, ..MatchOptions::default() };
+        let mut work = MAX_MATCH_WORK;
+        let found = match_outline_where(&[run], &[ell()], &options, &mut work, &mut |m| m.runs[0].start == 1);
+        assert_eq!(found.iter().map(|m| m.runs[0].start).collect::<Vec<_>>(), [1]);
     }
 
     #[test]
