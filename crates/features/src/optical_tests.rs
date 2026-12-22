@@ -180,3 +180,13 @@ fn code_that_writes_a_bounds_feature_keeps_it() {
     let names: Vec<&str> = empty.features.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, [LEFT_FEATURE, RIGHT_FEATURE]);
 }
+
+/// One name the feature syntax cannot write would stop the whole feature file from compiling.
+#[test]
+fn a_glyph_whose_name_cannot_be_written_is_left_out_with_a_warning() {
+    let mut warnings = Vec::new();
+    let entries = bounds_features(&font(), &[("H copy", "H"), ("I", "I")], BoundsTarget::Master("m01"), &mut warnings);
+    assert_eq!(code(&entries, LEFT_FEATURE), "pos I <-20 0 -20 0>;\n");
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings.iter().any(|w| w.contains("H copy")), "{warnings:?}");
+}

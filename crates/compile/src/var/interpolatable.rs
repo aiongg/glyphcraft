@@ -35,10 +35,10 @@ use write_fonts::FontBuilder;
 use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 use write_fonts::types::Tag;
 
+use super::reduce::{Reducer, places};
 use super::{Outlines, Source, cff2, font_at, gvar};
 use crate::components_opt::SplitGlyphs;
 use crate::cubic::CubicGlyph;
-use super::reduce::{Reducer, places};
 use crate::outline::{self, Prepared, Settings};
 use crate::{CompileError, Compiled, Flavour, Options, i16_of};
 
