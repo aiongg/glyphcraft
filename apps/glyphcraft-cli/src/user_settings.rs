@@ -64,11 +64,9 @@ impl KeptSettings {
         });
         KeptSettings { session, folder, copies }
     }
-}
 
-impl Backend for KeptSettings {
-    fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
-        let result = self.session.execute(command, params);
+    /// After a request that may have changed something: writes changed settings and, when due, the recovery copies.
+    fn keep(&mut self) {
         save(&mut self.folder, &self.session.0);
         if let Some(start) = self.copies {
             let tick = self.session.0.recovery_tick(start.elapsed().as_secs_f64(), false);
@@ -76,7 +74,18 @@ impl Backend for KeptSettings {
                 io::warn(&format!("recovery: {problem}"));
             }
         }
+    }
+}
+
+impl Backend for KeptSettings {
+    fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        let result = self.session.execute(command, params);
+        self.keep();
         result
+    }
+
+    fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.session.query(command, params)
     }
 
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
@@ -97,5 +106,38 @@ impl Backend for KeptSettings {
 
     fn describe(&self) -> String {
         self.session.describe()
+    }
+
+    // Each method of the headless session is forwarded: a default of the trait answers for a running app.
+    fn clear_events(&mut self) -> Result<Value, String> {
+        self.session.clear_events()
+    }
+
+    fn has_edit(&self) -> bool {
+        self.session.has_edit()
+    }
+
+    fn edit(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        let result = self.session.edit(method, params);
+        self.keep();
+        result
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn the_kept_session_answers_everything_a_headless_one_does() {
+        // An empty folder name keeps the settings in memory.
+        let mut kept = KeptSettings::new(Headless::with_document(), Some(""), false);
+        assert!(kept.has_edit(), "the pointer tools run in this process");
+        assert_eq!(kept.edit("edit.tool.select", &json!({"tool": "rectangle"})).unwrap()["tool"], "rectangle");
+        kept.execute("glyph.newGlyph", &json!({"name": "A.alt"})).unwrap();
+        assert!(kept.query("glyph.newGlyph", &json!({"name": "B.alt"})).is_err(), "a command is no query");
+        assert!(kept.clear_events().unwrap()["cleared"].as_u64().unwrap() >= 1);
     }
 }
