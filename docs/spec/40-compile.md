@@ -929,13 +929,13 @@ makeotf in these points:
 - `OS/2` values the feature code does not set (H.out.4): the vendor id is `ADBE` when the
   trademark notice holds that vendor's name and `UKWN` otherwise (the source's vendor id is not
   read); `fsType` is 4; `xAvgCharWidth` is the mean of the advances above 0, truncated; the
-  strikeout is as thick as the underline and sits at 0.6 of the measured x-height, truncated, or
+  strikeout is as thick as the underline and sits at 0.6 of the measured x-height, rounded, or
   at 0.22 em when the x-height is 0; Panose leaves the family kind and serif style at 0, takes
   the weight as the weight class / 100 + 1 and the proportion from the width class (8 for 1 and
   2, 6 for 3 and 4, 5 for 6 and 7, 7 for 8 and 9) or 9 for a fixed-pitch font. Sub- and
   superscripts are 0.65 em wide and 0.6 em high, offset 0.075 em down and 0.35 em up (each
   em fraction truncated to units), with no sideways offset when upright and the vertical offset
-  times the slant's tangent, truncated, when slanted.
+  times the slant's tangent, rounded, when slanted (`VarValueRecord::scaleBy` rounds both).
 - `post` holds the underline's top edge, the source's position (its centre) plus half its
   thickness, rounded; `hhea`'s caret rises 1 and runs 0 when upright, rises 1000 and runs the
   slant's tangent × 1000 when slanted; `head`'s smallest readable size is 3, and a FontRevision
