@@ -218,6 +218,23 @@ fn a_document_proof_without_an_output_writes_its_error_log() {
 }
 
 #[test]
+fn a_proof_is_never_written_over_an_open_document() {
+    let (dir, _) = font("over-source");
+    let source = dir.join("Proof.glyphcraft");
+    let before = std::fs::read(&source).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": source }));
+    for key in ["output", "errorLog"] {
+        let mut p = json!({ "document": true, "layout": "palette" });
+        p[key] = json!(source);
+        let e = s.execute("font.proof", &p).unwrap_err().to_string();
+        assert!(e.contains("open document"), "{key}: {e}");
+        assert_eq!(std::fs::read(&source).unwrap(), before, "{key}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_document_proof_takes_ranges_of_the_documents_names() {
     let mut s = Session::with_document();
     // Compiled under other names than the document's.
