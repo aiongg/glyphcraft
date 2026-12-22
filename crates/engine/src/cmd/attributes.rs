@@ -213,7 +213,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Gradient Geometry",
             [],
             None,
-            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), startRadius?, endRadius? (radial: fractions of the path's width, 0 to 1000), angle? (radial: the rotation of the ellipse in degrees, within ±360), startAngle?, sweep? (conic: degrees, within ±360; `sweep` is what a report calls the conic `angle`)} set the radii and angles of the gradient of each path; at least one. Refused when a path has no gradient or one of another type → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
+            "{glyph: name, layer: id (a full-colour layer), side?, shapes?: [index] (default: every path), startRadius?, endRadius? (radial: fractions of the path's width, 0 to 1000), angle? (radial: the rotation of the ellipse in degrees, within ±360), circle?: bool (radial: circles stay circles in a box of any proportions, whatever the angle; other apps draw ellipses), startAngle?, sweep? (conic: degrees, within ±360; `sweep` is what a report calls the conic `angle`)} set the radii and angles of the gradient of each path; at least one. Refused when a path has no gradient or one of another type → {glyph, layer, shapes, attributes} (as `attributes.setStrokeWidth`)",
             has_doc,
             set_gradient_geometry
         ),
@@ -325,13 +325,16 @@ fn gradient_json(g: &Gradient, base: &[Rgba]) -> Value {
             m.insert("start".into(), point(start));
             m.insert("end".into(), point(end));
         }
-        GradientKind::Radial { start, end, start_radius, end_radius, angle } => {
+        GradientKind::Radial { start, end, start_radius, end_radius, angle, circle } => {
             m.insert("type".into(), json!("radial"));
             m.insert("start".into(), point(start));
             m.insert("end".into(), point(end));
             m.insert("startRadius".into(), json!(start_radius));
             m.insert("endRadius".into(), json!(end_radius));
             m.insert("angle".into(), json!(angle));
+            if circle {
+                m.insert("circle".into(), json!(true));
+            }
         }
         GradientKind::Conic { center, start_angle, angle, control_radius } => {
             m.insert("type".into(), json!("conic"));
@@ -531,7 +534,7 @@ fn default_kind(p: &Params, name: &str) -> Result<GradientKind> {
     let center = Point::new(0.5, 0.5);
     match name {
         "linear" => Ok(GradientKind::Linear { start: Point::new(0.0, 0.5), end: Point::new(1.0, 0.5) }),
-        "radial" => Ok(GradientKind::Radial { start: center, end: center, start_radius: 0.0, end_radius: 0.5, angle: 0.0 }),
+        "radial" => Ok(GradientKind::Radial { start: center, end: center, start_radius: 0.0, end_radius: 0.5, angle: 0.0, circle: false }),
         "conic" => Ok(GradientKind::Conic { center, start_angle: 0.0, angle: 360.0, control_radius: 0.5 }),
         other => Err(p.bad(format!("`type` must be linear, radial or conic, got \"{other}\""))),
     }
@@ -962,20 +965,22 @@ fn set_gradient_geometry(s: &mut Session, value: &Value) -> Result<Value> {
     let turn = number("angle", -MAX_ANGLE, MAX_ANGLE)?;
     let from = number("startAngle", -MAX_ANGLE, MAX_ANGLE)?;
     let sweep = number("sweep", -MAX_ANGLE, MAX_ANGLE)?;
-    let radial = start_r.is_some() || end_r.is_some() || turn.is_some();
+    let round = p.get("circle").map(|_| p.bool_or("circle", false)).transpose()?;
+    let radial = start_r.is_some() || end_r.is_some() || turn.is_some() || round.is_some();
     let conic = from.is_some() || sweep.is_some();
     if !radial && !conic {
-        return Err(p.bad("give `startRadius`, `endRadius`, `angle`, `startAngle` or `sweep`"));
+        return Err(p.bad("give `startRadius`, `endRadius`, `angle`, `circle`, `startAngle` or `sweep`"));
     }
     let t = targets(&p, s)?;
     edit_paths(s, &p, &t, "Set Gradient Geometry", |i, path| {
         let g = gradient_mut(&p, i, &mut path.info.attrs)?;
         let found = kind_name(&g.kind);
         match &mut g.kind {
-            GradientKind::Radial { start_radius, end_radius, angle, .. } if !conic => {
+            GradientKind::Radial { start_radius, end_radius, angle, circle, .. } if !conic => {
                 *start_radius = start_r.unwrap_or(*start_radius);
                 *end_radius = end_r.unwrap_or(*end_radius);
                 *angle = turn.unwrap_or(*angle);
+                *circle = round.unwrap_or(*circle);
             }
             GradientKind::Conic { start_angle, angle, .. } if !radial => {
                 *start_angle = from.unwrap_or(*start_angle);
@@ -983,7 +988,7 @@ fn set_gradient_geometry(s: &mut Session, value: &Value) -> Result<Value> {
             }
             _ => {
                 return Err(p.bad(format!(
-                    "the gradient of path {i} is {found}: `startRadius`, `endRadius` and `angle` belong to a radial gradient, `startAngle` and `sweep` to a conic one"
+                    "the gradient of path {i} is {found}: `startRadius`, `endRadius`, `angle` and `circle` belong to a radial gradient, `startAngle` and `sweep` to a conic one"
                 )));
             }
         }
