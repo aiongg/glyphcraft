@@ -5,7 +5,7 @@
 //! The new table has format 4 subtables for (0, 3) and (3, 1), format 12 subtables for (0, 4)
 //! and (3, 10) when a code point lies beyond the Basic Multilingual Plane, and the format 14
 //! variation sequences (0, 5) copied byte for byte. Other subtables (Macintosh, symbol) are
-//! left out.
+//! left out; a font that has only those is refused, since it would lose every mapping.
 //!
 //! [`set_code_points`] gives glyphs other code points and writes the Unicode subtables the same
 //! way; it copies the other subtables byte for byte.
@@ -141,6 +141,7 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
     let mut conflicts: Vec<Option<CmapConflict>> = Vec::new();
     let mut slot: HashMap<u32, usize> = HashMap::new();
     let mut variations: Option<Vec<u8>> = None;
+    let mut has_mapping = false;
     let mut read = 0usize;
     for (platform, encoding, offset) in records {
         if !is_unicode(platform, encoding) {
@@ -154,6 +155,7 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
             variations.get_or_insert_with(|| bytes.to_vec());
             continue;
         }
+        has_mapping = true;
         let sub = read_fonts::tables::cmap::CmapSubtable::read(FontData::new(data.get(at..).ok_or_else(|| invalid("an offset is past the end"))?))
             .map_err(invalid)?;
         for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
@@ -174,6 +176,9 @@ fn read_unicode(data: &[u8]) -> Result<Unicode> {
                 conflicts.push(Some(CmapConflict { codepoint: cp, kept: gid, dropped: old }));
             }
         }
+    }
+    if !has_mapping {
+        return Err(TablesError::Unsupported("the cmap has no Unicode subtable to rebuild it from (a symbol or Macintosh font)".into()));
     }
     Ok(Unicode { map, conflicts: conflicts.into_iter().flatten().collect(), variations })
 }

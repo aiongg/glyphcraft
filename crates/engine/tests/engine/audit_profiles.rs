@@ -345,3 +345,38 @@ fn a_user_store_with_an_unreadable_profile_is_not_written_back() {
     // The document's own store reads cleanly, so project profiles can still be saved.
     run(&mut s, "audit.profile.save", json!({"profile": "repo", "include": ["outlines"], "store": "project"}));
 }
+
+/// Whether an ignored issue still occurs is known for every check the run included, also when the
+/// check found nothing else or nothing at all.
+#[test]
+fn an_ignored_issue_occurs_until_a_later_run_finds_nothing() {
+    let mut s = Session::with_document();
+    for nodes in [rect(0.0, 0.0, 100.0, 100.0), rect(50.0, 50.0, 150.0, 150.0)] {
+        run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": nodes, "closed": true}));
+    }
+    run(&mut s, "audit.ignoreIssue", json!({"check": "check.outlines.overlap", "glyph": "A"}));
+    let select = json!({"checks": ["check.outlines.overlap"]});
+    run(&mut s, "audit.run", select.clone());
+    let occurs = |s: &mut Session| run(s, "audit.listIgnored", json!({}))["entries"][0]["occurs"].clone();
+    assert_eq!(occurs(&mut s), json!(true), "the ignored result is the check's only one");
+    s.edit("clear", |font| {
+        let mut g = font.glyph_mut("A")?;
+        for l in g.layers.iter_mut() {
+            l.shapes.clear();
+        }
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "audit.run", select);
+    assert_eq!(occurs(&mut s), json!(false), "the check ran and found nothing");
+}
+
+#[test]
+fn a_user_store_with_too_many_profiles_is_not_written_back() {
+    use glyphcraft_engine::settings::Reserved;
+    let mut s = Session::with_document();
+    let many: Vec<Value> = (0..=glyphcraft_audit::profile::MAX_PROFILES).map(|i| json!({"id": format!("p{i}"), "include": ["outlines"]})).collect();
+    s.settings_mut().set_reserved(Reserved::AuditProfiles, &json!({"profiles": many})).unwrap();
+    let err = refused(&mut s, "audit.profile.save", json!({"profile": "p0", "include": ["universal"]}));
+    assert!(err.contains("could not be read in full"), "{err}");
+}

@@ -112,3 +112,22 @@ fn a_font_with_fewer_glyphs_is_hinted_and_outputs_can_be_named() {
     assert_eq!(again["files"][0]["skipped"][0]["glyph"], "l");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn an_output_that_cannot_be_saved_refuses_the_run_before_the_reference_is_written() {
+    let dir = scratch("preflight");
+    let (reference, other) = (dir.join("Ref.ufo"), dir.join("Other.ufo"));
+    write_source(&reference, 100.0, 80.0, vec![rect(100.0, 80.0, 700.0)], false);
+    write_source(&other, 120.0, 90.0, vec![rect(100.0, 80.0, 700.0)], false);
+    let written = dir.join("R.ufo");
+    let mut s = Session::new();
+    let mut refused = |extra: Value| {
+        let mut p = json!({"reference": reference, "fonts": [other], "referenceOutput": written, "glyphs": ["l"]});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        assert!(s.execute("autohint.ps.referenceFont", &p).is_err(), "{p}");
+        assert!(!written.exists(), "nothing is written: {p}");
+    };
+    refused(json!({"outputs": [dir.join("Other.txt")]}));
+    refused(json!({"outputs": [dir.join("Other.glyphs")], "writeLayer": "processed"}));
+    let _ = std::fs::remove_dir_all(&dir);
+}

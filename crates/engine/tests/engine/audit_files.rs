@@ -115,6 +115,7 @@ fn audit_fix_on_a_source_refuses_what_it_cannot_write() {
         (json!({"target": path, "output": dir.join("Out.otf")}), "format"),
         (json!({"target": path, "results": ["r1"], "inPlace": true}), "results"),
         (json!({"target": dir.join("None.glyphs"), "inPlace": true}), "None.glyphs"),
+        (json!({"target": path, "inPlace": true, "fixes": ["removeOverlap"]}), "`fixes` applies to compiled fonts"),
         (json!({"target": [path], "inPlace": true}), "not a compiled font"),
     ] {
         let e = refused(&mut s, "audit.fix", p.clone());

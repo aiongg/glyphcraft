@@ -410,6 +410,7 @@ pub(super) fn preview_rows(command: &str, reply: &Value) -> Vec<Value> {
                     _ => return None,
                 },
                 _ if row.get("changed").and_then(Value::as_bool) != Some(true) => return None,
+                _ if row.get("removed").and_then(Value::as_bool) == Some(true) => (previous, None),
                 _ => (previous, value),
             };
             if now.is_some() && now == new {

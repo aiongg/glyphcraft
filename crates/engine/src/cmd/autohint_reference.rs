@@ -31,6 +31,7 @@ use super::autohint_marks::{hinted_on_layer, marks, unmarked_warning};
 use super::file_io;
 use super::*;
 use crate::EngineError;
+use crate::io::SaveFormat;
 use crate::params::Params;
 
 /// Inserted between a font's name and its extension when no output is named.
@@ -79,8 +80,12 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
 
     let mut members = Vec::with_capacity(outputs.len());
     let read_layer = p.opt_str("layer")?;
+    let write_layer = p.opt_str("writeLayer")?;
     for (i, (input, output)) in std::iter::once(&reference).chain(&fonts).zip(outputs).enumerate() {
         members.push(open_member(if i == 0 { "reference" } else { "font" }, input, output, read_layer)?);
+    }
+    for member in &members {
+        check_output(&p, member, write_layer, dry_run)?;
     }
 
     let mut warnings: Vec<String> = Vec::new();
@@ -107,9 +112,8 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
         files.push(file);
     }
     if !dry_run {
-        let layer = p.opt_str("writeLayer")?;
         for member in &mut members {
-            write_member(member, layer)?;
+            write_member(member, write_layer)?;
         }
     }
     Ok(json!({"written": !dry_run, "files": files, "warnings": warnings}))
@@ -188,6 +192,24 @@ fn open_member(role: &'static str, input: &Path, output: PathBuf, layer: Option<
     }
     let master = session.font()?.default_master()?.id.clone();
     Ok(Member { role, input: input.to_path_buf(), output, session, master })
+}
+
+/// Whether `member` is saved over its own file.
+fn over_input(member: &Member) -> bool {
+    file_io::resolved(&member.output) == file_io::resolved(&member.input)
+}
+
+/// Refuses an output that saving would refuse, so that no file is written when a later one cannot
+/// be: a place outside the write root, a name whose extension is no source format, and a
+/// `writeLayer` for a file that is not a UFO.
+fn check_output(p: &Params<'_>, member: &Member, write_layer: Option<&str>, dry_run: bool) -> Result<()> {
+    let output = member.output.display();
+    let format = if over_input(member) { SaveFormat::of_source(member.session.doc()?.file_format()) } else { SaveFormat::of_path(&member.output) }
+        .ok_or_else(|| p.bad(format!("the output {output} does not end in .glyphcraft, .glyphs, .glyphspackage, .ufo, .ufoz or .designspace")))?;
+    if write_layer.is_some() && !format.is_ufo() {
+        return Err(p.bad(format!("`writeLayer` applies to UFO, UFOZ and designspace files, and {output} is none")));
+    }
+    if dry_run { Ok(()) } else { file_io::check_write(&member.output) }
 }
 
 /// Hints every glyph of the reference, in every font that has it, together.
@@ -367,7 +389,7 @@ fn write_member(member: &mut Member, layer: Option<&str>) -> Result<()> {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
     file_io::check_write(&member.output)?;
-    let same = file_io::resolved(&member.output) == file_io::resolved(&member.input);
+    let same = over_input(member);
     let mut params = serde_json::Map::new();
     if let Some(layer) = layer {
         params.insert("layer".into(), json!(layer));

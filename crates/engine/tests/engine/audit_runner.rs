@@ -474,3 +474,114 @@ fn interpolation_report_has_a_page_per_glyph_with_problems() {
     assert!(s.execute("audit.interpolationReport", &json!({"format": "svg"})).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// `masters` narrows the glyph checks too, and their results name the master of their layer.
+#[test]
+fn a_master_filter_narrows_the_results_of_glyph_checks() {
+    let mut s = Session::with_document();
+    two_masters(&mut s);
+    let default = s.font().unwrap().default_master().unwrap().id.clone();
+    s.edit("width", |font| {
+        let mut g = font.glyph_mut("A")?;
+        if let Some(l) = g.layers.iter_mut().find(|l| l.id == "m02") {
+            l.width = -10.0;
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut of = |master: &str| {
+        run(&mut s, "audit.run", json!({"profile": "strict", "checks": ["check.metrics.negativeAdvance"], "masters": [master]}))["results"].clone()
+    };
+    assert_eq!(of(&default), json!([]));
+    assert_eq!(of("m02")[0]["location"]["master"], "m02");
+}
+
+/// A result of a run on several files names the files its fix repairs, never the open document.
+#[test]
+fn a_result_on_a_family_of_files_names_its_files() {
+    use glyphcraft_tables::patch::{PatchOptions, PatchValue, patch_table};
+    let dir = scratch("family-fix");
+    let (mut s, one) = exported(&dir, "One.ttf");
+    let font = glyphcraft_tables::read(&std::fs::read(&one).unwrap(), 0).unwrap();
+    let fields = vec![("underlinePosition".to_string(), PatchValue::Number(-333.0))];
+    let other = patch_table(&font, &PatchOptions { table: *b"post", fields }).unwrap();
+    let two = dir.join("Two.ttf");
+    std::fs::write(&two, glyphcraft_tables::write(&other, &glyphcraft_tables::WriteOptions::default()).unwrap()).unwrap();
+    let check = "check.family.underlineConsistency";
+    let r = run(&mut s, "audit.run", json!({"target": [one, two], "profile": "strict", "checks": [check]}));
+    let fix = &results(&r)[0]["fix"];
+    assert_eq!(fix["params"], json!({"target": [one, two], "profile": "strict", "checks": [check]}), "{fix}");
+    // The call does what it says.
+    let mut p = fix["params"].clone();
+    p["safeOnly"] = json!(false);
+    p["inPlace"] = json!(true);
+    let fixed = run(&mut s, "audit.fix", p);
+    assert!(results(&fixed["remaining"]).is_empty(), "{fixed}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The fix of a compiled instance's result on a source file names no layer, since the result does
+/// not, and can be run as given.
+#[test]
+fn the_fix_of_a_compiled_result_on_a_source_file_can_be_run() {
+    let dir = scratch("source-fix");
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "acutecomb", "unicodes": [0x301], "width": 300}));
+    run(&mut s, "glyph.setCategory", json!({"glyphs": ["acutecomb"], "category": "Mark", "subCategory": "Spacing Combining"}));
+    let path = dir.join("Marks.glyphcraft");
+    run(&mut s, "file.saveAs", json!({"path": path}));
+    let r = run(&mut s, "audit.run", json!({"target": path, "profile": "strict", "checks": ["check.metrics.markWidths"], "glyphs": ["acutecomb"]}));
+    let found = results(&r).iter().find(|x| x["location"]["glyph"] == "acutecomb").unwrap_or_else(|| panic!("{r}"));
+    let mut p = found["fix"]["params"].clone();
+    assert!(p.get("layers").is_none(), "{p}");
+    p["dryRun"] = json!(true);
+    let plan = run(&mut s, "audit.fix", p);
+    assert_eq!(plan["planned"][0]["command"], "spacing.setWidth", "{plan}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn check_outlines_names_the_glyphs_examined_in_files() {
+    let dir = scratch("examined");
+    let (_, one) = exported(&dir, "One.ttf");
+    let two = dir.join("Two.ttf");
+    std::fs::copy(&one, &two).unwrap();
+    // No document is open, and only the glyphs selected are examined.
+    let mut s = Session::new();
+    for target in [json!([one, two]), json!(one), json!(dir)] {
+        let r = run(&mut s, "audit.checkOutlines", json!({"target": target, "glyphs": ["A", "B"], "skipGlyphs": ["B"]}));
+        assert_eq!((&r["examined"], &r["skipped"]), (&json!(["A"]), &json!(["B"])), "{target}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every problem is listed, however many glyphs have it, and the glyphs without problems are those
+/// of the selection.
+#[test]
+fn check_interpolation_lists_every_problem_and_the_other_glyphs_selected() {
+    use glyphcraft_model::{Glyph, Layer, Path, Shape};
+    let mut s = Session::with_document();
+    two_masters(&mut s);
+    let small = || Shape::Path(Path::rect(0.0, 0.0, 100.0, 100.0));
+    let big = |grow: f64| Shape::Path(Path::rect(200.0, 0.0, 500.0 + grow, 300.0 + grow));
+    s.edit("setup", |font| {
+        let first = font.default_master()?.id.clone();
+        for i in 0..101 {
+            let mut g = Glyph::new(format!("turned.{i}"));
+            let mut a = Layer::new(&first, 600.0);
+            a.shapes = vec![small(), big(0.0)];
+            let mut b = Layer::new("m02", 600.0);
+            b.shapes = vec![big(20.0), small()];
+            g.layers = vec![a, b];
+            font.glyphs.push(g);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "audit.checkInterpolation", json!({"showAll": true}));
+    assert_eq!(results(&r).iter().filter(|x| x["check"] == "check.variations.contourOrder").count(), 101, "{}", r["summary"]);
+    let clean = r["glyphsWithoutProblems"].as_array().unwrap();
+    assert!(clean.contains(&json!("A")) && !clean.contains(&json!("turned.0")), "{clean:?}");
+    let r = run(&mut s, "audit.checkInterpolation", json!({"showAll": true, "glyphs": ["A", "turned.0"]}));
+    assert_eq!(r["glyphsWithoutProblems"], json!(["A"]));
+}

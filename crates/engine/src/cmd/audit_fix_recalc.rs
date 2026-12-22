@@ -75,6 +75,10 @@ const ORDER: &[&str] = &[
 const SMART_DROPOUT: [u8; 7] = [0xb8, 0x01, 0xff, 0x85, 0xb0, 0x04, 0x8d];
 /// The `gasp` behaviour for all sizes: grid-fit, grayscale, symmetric grid-fit and smoothing.
 const GASP_ALL: u16 = 0x0F;
+/// Why the extents of a font without outlines are not computed.
+const NO_OUTLINES: &str = "the font has no outlines that can be read";
+/// Why an `OS/2` field is not computed for a font without the table.
+const NO_OS2: &str = "the font has no OS/2 table";
 /// Most glyphs whose box change is listed one by one.
 const MAX_LISTED: usize = 1_000;
 
@@ -316,6 +320,16 @@ fn stored_boxes(f: &FontRef<'_>) -> Option<Vec<Option<[i16; 4]>>> {
     )
 }
 
+/// The boxes the font-wide extents are taken from: those stored in `glyf`, or the drawn ones of
+/// CFF outlines. `None` for a font without outlines (bitmaps only), whose extents nothing here
+/// says.
+fn outline_boxes(font: &SfntFont, f: &FontRef<'_>) -> Result<Option<Vec<Option<[i16; 4]>>>> {
+    if has(font, b"glyf") {
+        return Ok(stored_boxes(f));
+    }
+    if font.is_cff() { glyph_boxes(f).map(Some) } else { Ok(None) }
+}
+
 /// `round` as Python 3 does it: halves to even.
 fn py_round(v: f64) -> f64 {
     v.round_ties_even()
@@ -455,7 +469,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             Ok(patch::set_glyph_bounds(font, &set_boxes).map_err(tables_err)?)
         }
         "head.bbox" => {
-            let boxes = if has(font, b"glyf") { stored_boxes(&f).unwrap_or_default() } else { glyph_boxes(&f)? };
+            let Some(boxes) = outline_boxes(font, &f)? else { return Ok(na(NO_OUTLINES)) };
             let mut all: Option<[i16; 4]> = None;
             for b in boxes.into_iter().flatten() {
                 all = Some(match all {
@@ -483,7 +497,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
         }
         "hhea.extents" => {
             let Some(adv) = advances(&f) else { return Ok(na("the hmtx table cannot be read")) };
-            let boxes = if has(font, b"glyf") { stored_boxes(&f).unwrap_or_default() } else { glyph_boxes(&f)? };
+            let Some(boxes) = outline_boxes(font, &f)? else { return Ok(na(NO_OUTLINES)) };
             let (mut min_lsb, mut min_rsb, mut max_extent) = (i32::MAX, i32::MAX, i32::MIN);
             for (gid, b) in boxes.iter().enumerate() {
                 let Some(b) = b else { continue };
@@ -509,7 +523,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
                 return Ok(na("the font has no vhea table"));
             }
             let Some(metrics) = vertical(&f) else { return Ok(na("the vmtx table cannot be read")) };
-            let boxes = if has(font, b"glyf") { stored_boxes(&f).unwrap_or_default() } else { glyph_boxes(&f)? };
+            let Some(boxes) = outline_boxes(font, &f)? else { return Ok(na(NO_OUTLINES)) };
             // fontTools' vhea.recalc: the side-bearing fields read only glyphs that draw.
             let (mut min_tsb, mut min_bsb, mut max_extent) = (i32::MAX, i32::MAX, i32::MIN);
             for (b, (advance, tsb)) in boxes.iter().zip(&metrics) {
@@ -604,7 +618,7 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             Ok(patch::set_cff_top_ints(font, patch::CFF_IS_FIXED_PITCH, &[fixed]).map_err(tables_err)?)
         }
         "OS/2.version" | "OS/2.fsSelection" => {
-            let Some(old) = os2_version(font) else { return Ok(na("the font has no OS/2 table")) };
+            let Some(old) = os2_version(font) else { return Ok(na(NO_OS2)) };
             let mut out = if old < 4 {
                 let up = patch::raise_os2_version(font, 4, &os2_upgrade(&view)?).map_err(tables_err)?;
                 changes.push("OS/2.version", json!(old), json!(4));
@@ -641,11 +655,17 @@ fn step(field: &str, font: &SfntFont, changes: &mut Changes) -> Result<Step> {
             Ok(set(font, *b"OS/2", &[("xAvgCharWidth", num(avg))], changes)?)
         }
         "OS/2.charIndex" => {
+            if !has(font, b"OS/2") {
+                return Ok(na(NO_OS2));
+            }
             let points = code_points(&f);
             let (first, last) = (points.first().copied().unwrap_or(0).min(0xFFFF), points.last().copied().unwrap_or(0).min(0xFFFF));
             Ok(set(font, *b"OS/2", &[("usFirstCharIndex", num(f64::from(first))), ("usLastCharIndex", num(f64::from(last)))], changes)?)
         }
         "OS/2.ulUnicodeRange" => {
+            if !has(font, b"OS/2") {
+                return Ok(na(NO_OS2));
+            }
             let bits = unicode_ranges::bits_for(code_points(&f));
             let word = |i: u32| num(f64::from((bits >> (32 * i)) as u32));
             let fields = [("ulUnicodeRange1", word(0)), ("ulUnicodeRange2", word(1)), ("ulUnicodeRange3", word(2)), ("ulUnicodeRange4", word(3))];

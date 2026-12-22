@@ -39,7 +39,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Plan an Action",
             [],
             None,
-            "{command: id (an action of actions.list), params?: object (the command's own parameters, without the scope's glyphs, glyph, layer, layers and allMasters), scope?: \"shown\"|\"selection\"|\"category\"|\"font\" (default selection), category?: string (the scope category's name, any case), layers?: \"active\"|\"visible\"|\"masters\" (default active), shown?: {glyph: name, layer?: id} (the glyph and layer on show), selected?: [name] (the Font View selection), visibleLayers?: [id] (the layers shown with the active one for `visible`; default the visible layers of the glyphs), master?: id|name (the active layer when no layer is shown; default the default master), asSet?: bool} what running the action over the scope does; `shown` is the shown glyph, `selection` the selected glyphs (the shown glyph when none is selected), `category` the glyphs of the category in font order, `font` every glyph. A command that takes `layers` gets them in one step; with `masters` and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; else the command's own layer applies. asSet makes the steps of an action set: glyphs and layers are the placeholders {\"$arg\": \"glyphs\"} and {\"$arg\": \"layers\"}, and a scope with no glyphs is no error → {command, label, glyphs: [names], layers: [ids], steps: [{command, params}]}",
+            "{command: id (an action of actions.list), params?: object (the command's own parameters, without the scope's glyphs, glyph, layer, layers and allMasters), scope?: \"shown\"|\"selection\"|\"category\"|\"font\" (default selection), category?: string (the scope category's name, any case), layers?: \"active\"|\"visible\"|\"masters\" (default active), shown?: {glyph: name, layer?: id} (the glyph and layer on show), selected?: [name] (the Font View selection), visibleLayers?: [id] (the layers shown with the active one for `visible`; default the visible layers of the glyphs), master?: id|name (whose layer is the active one when no layer is shown or the scope is other glyphs than the shown one; default the default master), asSet?: bool} what running the action over the scope does; `shown` is the shown glyph, `selection` the selected glyphs (the shown glyph when none is selected), `category` the glyphs of the category in font order, `font` every glyph. A command that takes `layers` gets them in one step; with `masters` and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; else the command's own layer applies. asSet makes the steps of an action set: glyphs and layers are the placeholders {\"$arg\": \"glyphs\"} and {\"$arg\": \"layers\"}, and a scope with no glyphs is no error → {command, label, glyphs: [names], layers: [ids], steps: [{command, params}]}",
             has_doc,
             plan
         ),
@@ -177,11 +177,11 @@ fn scope_glyphs(s: &mut Session, p: &Params<'_>, scope: Scope, shown_glyph: Opti
     Ok(names)
 }
 
-/// The layer the action acts on when the layer scope is `active`: the shown layer for the shown glyph, else the master.
+/// The layer the action acts on when the layer scope is `active`: the shown layer for the shown glyph (also when the
+/// selection is empty and stands for it), else the master.
 fn active_layer(p: &Params<'_>, font: &Font, scope: Scope, glyphs: &[String], shown_layer: Option<&str>) -> Result<String> {
-    if scope == Scope::Shown
-        && let Some(id) = shown_layer
-    {
+    let of_shown = scope == Scope::Shown || (scope == Scope::Selection && names(p, "selected")?.is_empty() && !glyphs.is_empty());
+    if of_shown && let Some(id) = shown_layer {
         let glyph = glyphs.first().and_then(|g| font.glyph(g));
         return match glyph.filter(|g| g.layers.iter().any(|l| l.id == id)) {
             Some(_) => Ok(id.to_string()),
