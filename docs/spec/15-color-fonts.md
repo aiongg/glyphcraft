@@ -403,8 +403,8 @@ Settle these by observing the reference app or its exported fonts.
     path bounds, or at the origin when the master layer has no paths.
 13. Are JPEG and TIFF sources stored as such in sbix or converted to PNG? What graphic type tags are
     written?
-    **Answered for M11 (ours):** JPEG is stored as `jpg `, TIFF converted to PNG (guess on
-    `color.sbix.bitmapFormats`).
+    **Answered for M11 (ours):** JPEG is stored as `jpg `, TIFF and a JPEG that its Exif
+    orientation turns converted to PNG (guess on `color.sbix.bitmapFormats`).
 14. What does the reference do when the image sizes of a glyph have different aspect ratios, or when
     a referenced file is missing at export?
     **Answered for M11 (ours):** unequal ratios export with a warning; a missing file leaves the

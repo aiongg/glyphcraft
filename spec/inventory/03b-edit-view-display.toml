@@ -2564,7 +2564,7 @@ milestone = "M11"
 summary = "A newly placed image sits at the layer origin, scaled so that one DTP point of the image maps to one font unit."
 ref = "Edit View › Images › Manipulating Images"
 status = "handbook"
-notes = "Documented, not yet observed. The resolution is read from PNG `pHYs`, JPEG JFIF density (else its Exif resolution) and the TIFF resolution tags; an image without one is placed at 72 pixels per inch. A PDF is placed at one point of its first page to one unit: its size is the page's crop box, else its media box, turned by the page's rotation."
+notes = "Documented, not yet observed. The resolution is read from PNG `pHYs`, JPEG JFIF density (else its Exif resolution) and the TIFF resolution tags; an image without one is placed at 72 pixels per inch. A JPEG or TIFF that its orientation tag turns is placed upright, its horizontal and vertical resolutions changing places with its sides (`image-jpeg`). A PDF is placed at one point of its first page to one unit: its size is the page's crop box, else its media box, turned by the page's rotation."
 guesses = [
   "The image's size in points comes from the resolution stored in the file (PNG pHYs, JPEG JFIF or Exif, TIFF resolution tags); a file without one counts as 72 pixels per inch, one pixel per unit. Settled by adding a 144 dpi PNG in the reference.",
 ]

@@ -1,6 +1,6 @@
 //! `sbix` (M11.8): version 1, flags with bit 0 set and the draw-outlines bit clear, one strike
 //! per iColor size at 72 pixels per inch. PNG and JPEG data stored as read (`png `, `jpg `)
-//! unless cropped, TIFF converted to PNG. Serialised here and added raw, because write-fonts' strikes hold only
+//! unless cropped, TIFF and JPEG images whose orientation tag turns them converted to PNG. Serialised here and added raw, because write-fonts' strikes hold only
 //! offsets.
 //!
 //! Rows: `sbix`, `color.sbix.bitmapFormats`, `color.export.sbixAutomatic`,
@@ -23,7 +23,7 @@ use std::sync::Arc;
 use glyphcraft_color::export::SbixPlan;
 use glyphcraft_color::strike::{self, SBIX_PPI, StrikeGlyph};
 use glyphcraft_color::{AssetStore, MAX_STRIKES};
-use glyphcraft_imagery::{ImageFormat, sniff};
+use glyphcraft_imagery::{ImageFormat, is_turned, sniff};
 
 use super::GlyphOrder;
 use super::crop::{Sheets, shown};
@@ -129,6 +129,11 @@ fn record(
             Err(e) => return left_out(format!("the image `{}` cannot be cropped: {e}", g.image)),
         },
         ImageFormat::Png => (*b"png ", bytes),
+        // Renderers draw the stored pixels, whatever the Exif orientation says.
+        ImageFormat::Jpeg if is_turned(&bytes) => match sheets.crop(&g.image, &bytes, area) {
+            Ok(png) => (*b"png ", Arc::from(png)),
+            Err(e) => return left_out(format!("the image `{}` cannot be turned upright: {e}", g.image)),
+        },
         ImageFormat::Jpeg => (*b"jpg ", bytes),
         // Renderers do not draw `tiff` graphics reliably, so TIFF goes in as PNG.
         ImageFormat::Tiff => match sheets.crop(&g.image, &bytes, area) {
@@ -292,6 +297,28 @@ pub(crate) mod tests {
         b
     }
 
+    /// A grey baseline JPEG stored as 16 × 8 pixels, its left half 128 and its right half 228,
+    /// whose Exif data states `orientation`.
+    pub(crate) fn photo(orientation: u8) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+        b.extend(b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
+        b.extend([0, orientation, 0, 0, 0, 0, 0, 0]);
+        b.extend([0xFF, 0xDB, 0, 0x43, 0]);
+        b.extend([1; 64]);
+        b.extend([0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 16, 1, 1, 0x11, 0]);
+        // DC differences of 0 and 10 bits, and end of block as the one AC code.
+        b.extend([0xFF, 0xC4, 0, 21, 0x00, 1, 1]);
+        b.extend([0; 14]);
+        b.extend([0, 10]);
+        b.extend([0xFF, 0xC4, 0, 20, 0x10, 1]);
+        b.extend([0; 15]);
+        b.push(0);
+        b.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]);
+        // The first block's difference is 0, the second's 800: 100 above the first.
+        b.extend([0x2C, 0x81, 0xFF, 0xD9]);
+        b
+    }
+
     fn icolor(master: &str, ppem: u16, path: &str, pos: (f64, f64), scale: f64) -> Layer {
         let mut l = Layer::new(master, 600.0);
         l.id = format!("{path} layer");
@@ -358,6 +385,33 @@ pub(crate) mod tests {
         assert!(has("E", "a PDF file"), "{warnings:#?}");
         assert!(has("C", "scaled, rotated or flipped"), "{warnings:#?}");
         assert!(has("A", "differ in width ÷ height"), "{warnings:#?}");
+    }
+
+    #[test]
+    fn a_jpeg_its_orientation_turns_is_stored_upright_as_png() {
+        let mut assets = MemoryAssets::new();
+        assets.insert("upright.jpg", photo(1));
+        assets.insert("turned.jpg", photo(6));
+        let mut font = Font::new("Photos");
+        let master = font.masters.first().unwrap().id.clone();
+        for (glyph, file) in [("A", "upright.jpg"), ("B", "turned.jpg")] {
+            font.glyph_mut(glyph).unwrap().layers.push(icolor(&master, 64, file, (0.0, 0.0), 1000.0 / 64.0));
+        }
+        let glyphs: Vec<ResolvedGlyph> = [".notdef", "A", "B"].into_iter().map(|n| ResolvedGlyph::new(n, 600.0)).collect();
+        let order = GlyphOrder::new(&glyphs, &[]).unwrap();
+        let plan = SbixPlan { strikes: strike::strikes(&font, &master) };
+        let bytes = build(&plan, &order, &assets, 1000, &mut Vec::new()).unwrap();
+        let sbix = Sbix::read(FontData::new(&bytes), 3).unwrap();
+        let strike = sbix.strikes().get(0).unwrap();
+        let a = strike.glyph_data(GlyphId::new(1)).unwrap().unwrap();
+        assert_eq!((a.graphic_type(), a.data()), (Tag::new(b"jpg "), photo(1).as_slice()));
+        let b = strike.glyph_data(GlyphId::new(2)).unwrap().unwrap();
+        assert_eq!(b.graphic_type(), Tag::new(b"png "));
+        let image = decode_rgba(b.data(), MAX_PIXELS).unwrap();
+        assert_eq!((image.width, image.height), (8, 16));
+        // Turned a quarter clockwise: the stored left half, the darker one, is on top.
+        let (top, bottom) = (image.pixels[0], image.pixels[image.pixels.len() - 4]);
+        assert!(top < 150 && bottom > 200, "{top} {bottom}");
     }
 
     #[test]

@@ -494,7 +494,9 @@ glyph in Edit View. The reference takes whatever its OS decodes (JPEG, PNG, PDF,
 named). Only a path relative to the document is saved; a broken path shows a missing-image
 symbol. One image per layer is implied.
 
-**Defaults.** Placed at the layer origin, one DTP point of the image per font unit.
+**Defaults.** Placed at the layer origin, one DTP point of the image per font unit. A JPEG or TIFF
+is turned as its orientation tag says, so its size, crop and pixels are those of the upright image
+(ours; guess on `image-jpeg`).
 
 **Editing.** Drag to move; resize with the bounding box or the Scale tool; rotate with the
 Rotate tool; the Transformations palette also applies. Info box (`infoBox.image`): X, Y, width,
