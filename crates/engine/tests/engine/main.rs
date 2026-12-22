@@ -318,6 +318,7 @@ mod tt_program_text;
 mod tt_variable;
 mod ufo_color_layers;
 mod ufo_images;
+mod ufo_strikes;
 mod ufo_tt_hints;
 mod undo_steps;
 mod url_scheme;

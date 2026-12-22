@@ -165,7 +165,7 @@ pub(super) fn open(path: &Path, bytes: &[u8]) -> Result<(Font, Vec<String>)> {
 }
 
 /// The file's strike, without its glyphs.
-fn strike_of(file: &BitmapFont) -> BitmapStrike {
+pub(super) fn strike_of(file: &BitmapFont) -> BitmapStrike {
     let mut strike = BitmapStrike::new(file.pixel_size, file.depth);
     strike.name = file.name.clone();
     strike.point_size = file.point_size;
@@ -186,7 +186,7 @@ fn strike_of(file: &BitmapFont) -> BitmapStrike {
     strike
 }
 
-fn strike_glyph(name: String, g: &BitmapGlyph) -> StrikeGlyph {
+pub(super) fn strike_glyph(name: String, g: &BitmapGlyph) -> StrikeGlyph {
     StrikeGlyph {
         glyph: name,
         code: g.encoding,
