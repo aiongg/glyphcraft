@@ -275,9 +275,15 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
 - Variable kerning and mark positions in GPOS, their deltas in the GDEF variation store
   (`compile.instanceLayoutInterpolation`). Kerning: the rules of every master; a master's value
   of a rule is what its own pairs and groups give it, else 0; a master with no kerning at all
-  has no value there, so the others' values interpolate. Marks: the mark writer runs for each
-  master and each anchor position varies; when a master's rules differ from the origin's, the
-  positions stay the origin's with a warning.
+  has no value there, so the others' values interpolate. Marks: the mark writer runs for the
+  origin, which decides the lookups and classes, and each anchor varies over the sources of its
+  own glyph that have an anchor of that name, as fontc and ufo2ft work positions out: the masters
+  the glyph has a layer for and its intermediate layers. An anchor one master lacks varies over
+  the other sources, with a warning; one only the origin lacks is not in the font, with a warning.
+  Ligature carets and contextual anchors vary the same way. A composite with a layer for every
+  master takes the positions of the anchors its components pass on at the locations of the
+  components' intermediate layers too, since the component drawn in it moves there; its own
+  anchors keep its own sources.
 - STAT (`compile.statDefaults`), also allowed in static fonts.
 - CFF2 instead of gvar for the cubic flavour, with its companion tables
   (`compile.cff2VariableBuild`, `compile.cff2CompanionTables`).

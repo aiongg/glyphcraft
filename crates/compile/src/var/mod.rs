@@ -602,7 +602,16 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let layout_axes: Vec<Tag> = VarAxes::from_designspace(&designspace)?.axes.into_iter().map(|a| a.tag).collect();
     let mut layout_masters = vec![VarMaster { id: origin.id.clone(), location: vec![0.0; layout_axes.len()] }];
     layout_masters.extend(sources.iter().filter_map(|s| Some(VarMaster { id: s.master.clone()?, location: s.normalized.clone() })));
-    let var_layout = VarLayout::new(layout_axes, layout_masters).map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
+    // The locations of intermediate layers, where the anchors of the glyphs with a layer vary too.
+    let places = || sources.iter().filter(|s| s.master.is_none());
+    let mut prefix = String::from("intermediate ");
+    while layout_masters.iter().any(|m| m.id.starts_with(&prefix)) {
+        prefix.push(' ');
+    }
+    let intermediate = places().enumerate().map(|(k, s)| VarMaster { id: format!("{prefix}{k}"), location: s.normalized.clone() }).collect();
+    let var_layout = VarLayout::new(layout_axes, layout_masters)
+        .and_then(|l| l.with_intermediate(intermediate))
+        .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
     let mut resolved = crate::drawing::resolve(prepared, &Target::Master(origin.id.clone()))?;
     resolved.family_name.clone_from(&vnames.family);
@@ -619,6 +628,9 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
                 Some(crate::layout::OtherMaster { id: s.master.as_deref()?, glyphs: s.glyphs.iter().map(|g| (g.name.as_str(), g)).collect() })
             })
             .collect(),
+        designspace: &designspace,
+        glyph_sources: &glyph_sources,
+        locations: places().map(|s| s.location.clone()).collect(),
         alternates: alternates.as_ref(),
         first_name_id: first_name_id_after(&named.names),
     };
