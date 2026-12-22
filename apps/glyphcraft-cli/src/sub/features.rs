@@ -192,8 +192,9 @@ fn execute(command: &str, params: serde_json::Map<String, Value>) -> Result<Valu
     let params = Value::Object(params);
     Session::new().execute(command, &params).map_err(|e| match e {
         glyphcraft_engine::EngineError::BadParams { .. } => Failure::Usage(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) | glyphcraft_engine::EngineError::Tables(_) => file_failure(command, &params, e.to_string()),
-        other => Failure::Failed(other.to_string()),
+        // A table error says nothing about which side of the run it came from.
+        glyphcraft_engine::EngineError::Tables(_) => file_failure(command, &params, e.to_string()),
+        other => crate::io::engine_failure(&other),
     })
 }
 
@@ -213,7 +214,7 @@ fn file_failure(command: &str, params: &Value, message: String) -> Failure {
         return Failure::Input(message);
     }
     match text("font") {
-        Some(font) => judged(&[font], Failure::Input(message)),
+        Some(font) => judged(&[font], Failure::Failed(message)),
         None => Failure::Input(message),
     }
 }

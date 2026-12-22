@@ -209,10 +209,10 @@ fn run(argv: &[String]) -> Outcome {
 fn failure(e: EngineError) -> Failure {
     match e {
         EngineError::BadParams { .. } => Failure::Usage(e.to_string()),
-        EngineError::Io(_) | EngineError::Decompile(_) | EngineError::Glyphs(_) | EngineError::Ufo(_) | EngineError::Format(_) => {
-            Failure::Input(e.to_string())
-        }
-        other => Failure::Failed(other.to_string()),
+        // The audit commands only read sources, so a reader's error is about an input; `exec_write`
+        // is for the runs that save one.
+        EngineError::Glyphs(_) | EngineError::Ufo(_) | EngineError::Format(_) => Failure::Input(e.to_string()),
+        other => io::engine_failure(&other),
     }
 }
 

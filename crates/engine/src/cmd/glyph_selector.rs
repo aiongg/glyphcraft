@@ -160,7 +160,7 @@ impl Roster {
         let mut roster = Roster::named(names);
         if wants_codes(lists) {
             let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
-            let font_ref = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
+            let font_ref = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Input(format!("the font cannot be read: {e}")))?;
             let charmap = font_ref.charmap();
             let count = roster.names.len();
             for (code, gid) in charmap.mappings().take(MAX_CMAP_ENTRIES) {
@@ -431,7 +431,7 @@ pub(crate) fn glyph_ids(glyphs: &BTreeSet<usize>) -> BTreeSet<u16> {
 pub(crate) fn sfnt_names(font: &SfntFont) -> Result<Vec<String>> {
     // A WOFF, WOFF2 or collection input is looked at as the plain font of the chosen face.
     let bytes = glyphcraft_tables::write(font, &WriteOptions::default())?;
-    let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
+    let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Input(format!("the font cannot be read: {e}")))?;
     let names = skrifa::GlyphNames::new(&font);
     let mut out: Vec<String> = (0..names.num_glyphs()).map(|g| format!("gid{g}")).collect();
     for (gid, name) in names.iter() {

@@ -8,7 +8,7 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
-use super::collection::{check_stdin, distinct_outputs, keep_inputs, reading, refuse_options, report_errors, stem};
+use super::collection::{check_stdin, distinct_outputs, keep_inputs, refuse_options, report_errors, stem};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "woff",
@@ -135,7 +135,7 @@ fn run(raw: &[String]) -> Outcome {
         let mut params = base.clone();
         params.insert("font".into(), json!(file));
         let mut session = Session::new();
-        io::execute(&mut session, command, &Value::Object(params)).map_err(reading)
+        io::execute(&mut session, command, &Value::Object(params))
     })?;
     for (file, result) in files.iter().zip(&results) {
         match result {

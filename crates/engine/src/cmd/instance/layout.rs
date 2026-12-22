@@ -137,7 +137,7 @@ pub(in crate::cmd) fn read_designspace(input: &Path) -> Result<Font> {
 /// The text of the designspace at `input`, and an empty UFO for each one it names.
 fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, glyphcraft_io_ufo::Files>)> {
     let read = file_io::read_input(input)?;
-    let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", input.display())))?;
+    let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", input.display())))?;
     let mut stubs = BTreeMap::new();
     for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text)? {
         stubs.insert(rel, stub_ufo());
@@ -490,18 +490,18 @@ fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Resul
     let as_font = |path: &Path| -> Result<Option<SfntFont>> {
         // Checked before the file is looked at, so that the answer does not tell whether a file
         // outside the read root exists.
-        crate::file_access::check_read(path).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))?;
+        crate::file_access::check_read(path).map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))?;
         if !path.is_file() {
             return Ok(None);
         }
         let read = file_io::read_input(path)?;
         match read.kind {
             InputKind::Ttx => {
-                let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))?;
+                let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))?;
                 let empty = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
                 Ok(Some(glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default())?))
             }
-            k if k.is_font() => Ok(Some(glyphcraft_tables::read(&read.bytes, 0)?)),
+            k if k.is_font() => Ok(Some(crate::cmd::file_io::input_font(&read.bytes, 0)?)),
             _ => Ok(None),
         }
     };
@@ -515,7 +515,7 @@ fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Resul
     let found = if found.is_absolute() { found } else { dir.join(found) };
     match as_font(&found)? {
         Some(font) => Ok((font, found)),
-        None => Err(EngineError::Io(format!("the compiled master of {} is not at {} (a font or TTX file)", source.display(), found.display()))),
+        None => Err(EngineError::Input(format!("the compiled master of {} is not at {} (a font or TTX file)", source.display(), found.display()))),
     }
 }
 

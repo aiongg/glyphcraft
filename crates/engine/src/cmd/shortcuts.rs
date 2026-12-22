@@ -617,10 +617,10 @@ const FILE_KEY: &str = "shortcuts";
 fn read_set(path: &str) -> Result<Value> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     if bytes.len() > MAX_FILE_BYTES {
-        return Err(EngineError::Io(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
+        return Err(EngineError::Input(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
     }
-    let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Io(format!("{path} is no file of shortcuts: {e}")))?;
-    file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Io(format!("{path} is no file of shortcuts")))
+    let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Input(format!("{path} is no file of shortcuts: {e}")))?;
+    file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Input(format!("{path} is no file of shortcuts")))
 }
 
 /// Adds `text` to the problems of an import while there are fewer than [`MAX_PROBLEMS`]; the last one says that there

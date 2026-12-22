@@ -142,7 +142,7 @@ fn request(p: &Params<'_>) -> Result<Request> {
 
 /// `folder`'s file with the name of `file`.
 fn in_folder(folder: &Path, file: &Path) -> Result<PathBuf> {
-    let name = file.file_name().ok_or_else(|| EngineError::Io(format!("{} names no file", file.display())))?;
+    let name = file.file_name().ok_or_else(|| EngineError::Input(format!("{} names no file", file.display())))?;
     Ok(folder.join(name))
 }
 
@@ -150,7 +150,7 @@ fn in_folder(folder: &Path, file: &Path) -> Result<PathBuf> {
 fn open(p: &Params<'_>, path: &Path, face: Option<&Value>, key: &str) -> Result<SfntFont> {
     let input = read_input(path)?;
     if !input.kind.is_font() {
-        return Err(EngineError::Io(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
+        return Err(EngineError::Input(format!("{} is not a compiled font ({})", path.display(), input.kind.name())));
     }
     let face = match face {
         None => 0,
@@ -159,7 +159,7 @@ fn open(p: &Params<'_>, path: &Path, face: Option<&Value>, key: &str) -> Result<
             v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad(format!("`{key}` must be a face number or a PostScript name")))?
         }
     };
-    Ok(glyphcraft_tables::read(&input.bytes, face)?)
+    Ok(crate::cmd::file_io::input_font(&input.bytes, face)?)
 }
 
 /// The face of a collection whose PostScript name (name ID 6) is `name`.
@@ -173,7 +173,7 @@ fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str, key: &str) -> Result<u
     use skrifa::raw::{FontData, FontRead};
     let count = glyphcraft_tables::sfnt::face_count(bytes)?;
     for face in 0..count {
-        let font = glyphcraft_tables::read(bytes, face)?;
+        let font = crate::cmd::file_io::input_font(bytes, face)?;
         let Some(table) = font.get(*b"name") else { continue };
         let Ok(names) = skrifa::raw::tables::name::Name::read(FontData::new(table)) else { continue };
         let data = names.string_data();
@@ -304,11 +304,11 @@ fn font_names(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
 #[cfg(not(target_arch = "wasm32"))]
 fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
     use std::io::Read as _;
-    let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Io(format!("cannot read the folder {}: {e}", dir.display())))?;
+    let entries = std::fs::read_dir(dir).map_err(|e| EngineError::Input(format!("cannot read the folder {}: {e}", dir.display())))?;
     let mut names = std::collections::BTreeSet::new();
     for (seen, entry) in entries.flatten().enumerate() {
         if seen >= MAX_FOLDER_FILES {
-            return Err(EngineError::Io(format!("{} holds more than {MAX_FOLDER_FILES} entries", dir.display())));
+            return Err(EngineError::Input(format!("{} holds more than {MAX_FOLDER_FILES} entries", dir.display())));
         }
         let path = entry.path();
         if !path.is_file() {
@@ -327,7 +327,7 @@ fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> 
 
 #[cfg(target_arch = "wasm32")]
 fn font_names_on_disk(dir: &Path) -> Result<std::collections::BTreeSet<String>> {
-    Err(EngineError::Io(format!("cannot read the folder {}: there are no files on the web", dir.display())))
+    Err(EngineError::Input(format!("cannot read the folder {}: there are no files on the web", dir.display())))
 }
 
 /// Writes every text into `dir`, staged first: when one cannot be written, none is moved into

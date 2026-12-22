@@ -54,8 +54,13 @@ pub enum EngineError {
     Tables(#[from] glyphcraft_tables::TablesError),
     #[error(transparent)]
     Proof(#[from] glyphcraft_proof::ProofError),
+    /// A file could not be written, or an operation on files was refused.
     #[error("{0}")]
     Io(String),
+    /// An input could not be read or is not a supported format: the command line's exit status 3
+    /// (`cli.global.exitCodes`).
+    #[error("{0}")]
+    Input(String),
     #[error("not supported yet: {0}")]
     Unsupported(String),
     /// A command stopped by several problems at once. `message` is for a reader; `data` lists
@@ -67,6 +72,30 @@ pub enum EngineError {
 }
 
 impl EngineError {
+    /// Whether an input could not be read or is not a supported format. Only the decompiler reads
+    /// and never writes, so its errors count as they are.
+    pub fn is_input(&self) -> bool {
+        matches!(self, EngineError::Input(_) | EngineError::Decompile(_))
+    }
+
+    /// Whether a tool whose part has not landed refused: a failed run, not an unreadable input.
+    pub fn is_not_built(&self) -> bool {
+        matches!(self, EngineError::Tables(glyphcraft_tables::TablesError::NotBuilt(_)))
+    }
+
+    /// This error as met while reading an input: what a file, format or table error says becomes
+    /// an [`EngineError::Input`] with the same message. Other errors stay.
+    #[must_use]
+    pub fn reading(self) -> Self {
+        match self {
+            EngineError::Io(message) => EngineError::Input(message),
+            e @ (EngineError::Format(_) | EngineError::Glyphs(_) | EngineError::Ufo(_) | EngineError::Decompile(_) | EngineError::Tables(_)) => {
+                EngineError::Input(e.to_string())
+            }
+            other => other,
+        }
+    }
+
     /// What the error lists beside its message, when it lists anything.
     pub fn data(&self) -> Option<&serde_json::Value> {
         match self {

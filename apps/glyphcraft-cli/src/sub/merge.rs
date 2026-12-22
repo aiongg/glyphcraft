@@ -9,7 +9,7 @@ use crate::args::{self, Kind, OptSpec};
 use crate::io::{self, Failure, Outcome, execute, note, out, out_json, read_input, usage, warn};
 
 use super::Subcommand;
-use super::collection::{keep_inputs, reading};
+use super::collection::keep_inputs;
 
 pub const SUBCOMMAND: Subcommand = Subcommand { name: "merge", summary: "Merge fonts into one", usage: USAGE, options: OPTIONS, actions: &[], run };
 
@@ -109,7 +109,7 @@ fn run(args: &[String]) -> Outcome {
         params.insert("dropTables".into(), json!(parsed.list("drop-tables")));
     }
 
-    let result = execute(&mut Session::new(), "font.merge", &Value::Object(params)).map_err(reading)?;
+    let result = execute(&mut Session::new(), "font.merge", &Value::Object(params))?;
     if parsed.switch("json") {
         return out_json(&result);
     }

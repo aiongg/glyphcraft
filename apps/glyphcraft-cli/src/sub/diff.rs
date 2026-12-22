@@ -9,7 +9,6 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
-use super::collection::io_failure;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "diff", summary: "Compare two fonts table by table", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -156,10 +155,9 @@ fn execute(params: Map<String, Value>) -> Result<Value, Failure> {
     session.execute("font.diff", &Value::Object(params)).map_err(|e| match e {
         glyphcraft_engine::EngineError::BadParams { .. } => Failure::Usage(e.to_string()),
         // A comparison whose part has not landed yet is a failed run, not an unreadable input.
-        glyphcraft_engine::EngineError::Tables(ref t) if t.to_string().ends_with("is not built yet") => Failure::Failed(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) => io_failure(e.to_string()),
+        ref e if e.is_not_built() => Failure::Failed(e.to_string()),
         glyphcraft_engine::EngineError::Tables(_) => Failure::Input(e.to_string()),
-        other => Failure::Failed(other.to_string()),
+        other => crate::io::engine_failure(&other),
     })
 }
 

@@ -566,16 +566,17 @@ fn read_glyph_file(path: &std::path::Path) -> Result<String> {
     use std::io::Read as _;
     if let Some(bytes) = glyphcraft_format::output::held(path) {
         if bytes.len() as u64 > MAX_GLYPH_FILE {
-            return Err(EngineError::Io(format!("the glyph list {} is larger than {MAX_GLYPH_FILE} bytes", path.display())));
+            return Err(EngineError::Input(format!("the glyph list {} is larger than {MAX_GLYPH_FILE} bytes", path.display())));
         }
-        return String::from_utf8(bytes).map_err(|_| EngineError::Io(format!("cannot read the glyph list {}: it is not UTF-8 text", path.display())));
+        return String::from_utf8(bytes)
+            .map_err(|_| EngineError::Input(format!("cannot read the glyph list {}: it is not UTF-8 text", path.display())));
     }
     let mut text = String::new();
     std::fs::File::open(path)
         .and_then(|f| f.take(MAX_GLYPH_FILE + 1).read_to_string(&mut text))
-        .map_err(|e| EngineError::Io(format!("cannot read the glyph list {}: {e}", path.display())))?;
+        .map_err(|e| EngineError::Input(format!("cannot read the glyph list {}: {e}", path.display())))?;
     if text.len() as u64 > MAX_GLYPH_FILE {
-        return Err(EngineError::Io(format!("the glyph list {} is larger than {MAX_GLYPH_FILE} bytes", path.display())));
+        return Err(EngineError::Input(format!("the glyph list {} is larger than {MAX_GLYPH_FILE} bytes", path.display())));
     }
     Ok(text)
 }
@@ -988,7 +989,7 @@ fn load_paths(paths: &[String]) -> Result<Target> {
         let package = ["metainfo.plist", "fontinfo.plist", "font.props"].iter().any(|f| crate::io::is_file(&path.join(f)));
         if crate::io::is_folder(path) && !package {
             let mut entries: Vec<std::path::PathBuf> = Vec::new();
-            let too_many = || EngineError::Io(format!("the folder {raw} holds more than {MAX_FOLDER_ENTRIES} entries"));
+            let too_many = || EngineError::Input(format!("the folder {raw} holds more than {MAX_FOLDER_ENTRIES} entries"));
             if glyphcraft_format::output::held_dir(path) {
                 let folder = glyphcraft_format::output::absolute(path).unwrap_or_else(|_| path.to_path_buf());
                 let held = glyphcraft_format::output::held_files(Some(path)).into_iter().map(|(file, _)| file);
@@ -997,7 +998,7 @@ fn load_paths(paths: &[String]) -> Result<Target> {
                     return Err(too_many());
                 }
             } else {
-                for e in std::fs::read_dir(path).map_err(|e| EngineError::Io(format!("cannot read the folder {raw}: {e}")))? {
+                for e in std::fs::read_dir(path).map_err(|e| EngineError::Input(format!("cannot read the folder {raw}: {e}")))? {
                     let Ok(e) = e else { continue };
                     if entries.len() >= MAX_FOLDER_ENTRIES {
                         return Err(too_many());
@@ -1023,7 +1024,7 @@ fn load_paths(paths: &[String]) -> Result<Target> {
                     files.push(e);
                 }
                 if files.len() > audit::run::MAX_TARGET_FONTS {
-                    return Err(EngineError::Io(format!("{raw} holds more than {} fonts", audit::run::MAX_TARGET_FONTS)));
+                    return Err(EngineError::Input(format!("{raw} holds more than {} fonts", audit::run::MAX_TARGET_FONTS)));
                 }
             }
             if skipped > MAX_SKIP_NOTES {
@@ -1037,12 +1038,12 @@ fn load_paths(paths: &[String]) -> Result<Target> {
         }
     }
     if files.is_empty() {
-        return Err(EngineError::Io("the target holds no fonts or sources".into()));
+        return Err(EngineError::Input("the target holds no fonts or sources".into()));
     }
     for path in &files {
         load_one(path, &mut t)?;
         if t.fonts.len() > audit::run::MAX_TARGET_FONTS {
-            return Err(EngineError::Io(format!("the target holds more than {} fonts", audit::run::MAX_TARGET_FONTS)));
+            return Err(EngineError::Input(format!("the target holds more than {} fonts", audit::run::MAX_TARGET_FONTS)));
         }
     }
     let first_source = t.srcs.iter().find(|s| s.source).map(|s| s.model.clone());
@@ -1089,7 +1090,7 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
             if let Some(declared) = declared_sfnt_size(&input.bytes) {
                 over_limit(t.bytes_read.saturating_add(declared), &text)?;
             }
-            let unwrapped = match glyphcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Io(format!("cannot read {text}: {e}")))? {
+            let unwrapped = match glyphcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Input(format!("cannot read {text}: {e}")))? {
                 std::borrow::Cow::Borrowed(_) => None,
                 std::borrow::Cow::Owned(sfnt) => Some(sfnt),
             };
@@ -1100,13 +1101,13 @@ fn load_one(path: &std::path::Path, t: &mut Target) -> Result<()> {
                 }
                 None => input.bytes.into(),
             };
-            let faces = audit::export::face_count(&sfnt).map_err(|e| EngineError::Io(format!("cannot read {text}: {e}")))?;
+            let faces = audit::export::face_count(&sfnt).map_err(|e| EngineError::Input(format!("cannot read {text}: {e}")))?;
             let faces = faces.min(u32::try_from(audit::run::MAX_TARGET_FONTS).unwrap_or(u32::MAX));
             for face in 0..faces {
                 let glyphs = face_glyph_count(&sfnt, face);
                 t.glyphs_decoded = t.glyphs_decoded.saturating_add(glyphs);
                 if t.glyphs_decoded > MAX_RUN_GLYPHS {
-                    return Err(EngineError::Io(format!(
+                    return Err(EngineError::Input(format!(
                         "{text}: the target's compiled fonts hold more than {MAX_RUN_GLYPHS} glyphs; audit fewer fonts at a time"
                     )));
                 }
@@ -1154,7 +1155,7 @@ fn charge_bytes(t: &mut Target, len: u64, text: &str) -> Result<()> {
 /// Refuses a run that would hold `total` bytes, past [`MAX_RUN_BYTES`].
 fn over_limit(total: u64, text: &str) -> Result<()> {
     if total > MAX_RUN_BYTES {
-        return Err(EngineError::Io(format!("{text}: the target's files hold more than {MAX_RUN_BYTES} bytes; audit fewer fonts at a time")));
+        return Err(EngineError::Input(format!("{text}: the target's files hold more than {MAX_RUN_BYTES} bytes; audit fewer fonts at a time")));
     }
     Ok(())
 }
