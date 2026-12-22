@@ -553,7 +553,8 @@ fn handles_of(parts: LayerParts, s: usize, n: usize) -> Vec<(usize, usize)> {
 fn shape_box(font: &Font, master: &str, shape: &Shape) -> Option<Rect> {
     match shape {
         Shape::Path(p) => match p.to_bez() {
-            Ok(b) if !b.elements().is_empty() => Some(b.bounding_box()),
+            // A path of one node has no segment, and the box of none is one at the origin.
+            Ok(b) if b.segments().next().is_some() => Some(b.bounding_box()),
             _ => glyphcraft_geom::bounds(p.nodes.iter().map(Node::point)),
         },
         Shape::Component(c) => match font.component_outline(c, master) {

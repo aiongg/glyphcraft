@@ -163,6 +163,25 @@ fn an_overlong_extended_shape_list_is_refused() {
 const BLOCK: &str = "table BASE {\n  HorizAxis.BaseTagList ideo romn;\n  HorizAxis.BaseScriptList latn romn -120 0;\n  HorizAxis.MinMax latn dflt -300, 900;\n} BASE;\n";
 
 #[test]
+fn a_disabled_base_block_is_neither_read_nor_changed() {
+    use glyphcraft_engine::model::Snippet;
+    let mut s = session();
+    s.edit("disabled", |f| {
+        let off = Snippet { name: "Old".into(), code: BLOCK.into(), disabled: true, ..Default::default() };
+        std::sync::Arc::make_mut(&mut f.features).prefixes.push(off);
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(baselines(s.font().unwrap()).unwrap(), None);
+    let axis = json!({"tags": ["romn"], "scripts": [{"script": "latn", "baseline": "romn", "values": [0]}]});
+    let r = run(&mut s, "font.setBaselines", json!({"horizontal": axis}));
+    assert_eq!(r["entry"], json!("Baselines"));
+    let prefixes = &s.font().unwrap().features.prefixes;
+    assert_eq!(prefixes.iter().find(|e| e.name == "Old").unwrap().code, BLOCK);
+    assert!(prefixes.iter().any(|e| e.name == "Baselines" && !e.disabled));
+}
+
+#[test]
 fn baselines_are_written_as_feature_code_and_read_back() {
     let mut s = session();
     let horizontal = json!({
