@@ -2596,7 +2596,8 @@ fn rotating_alternates_of_large_classes_stay_one_rule_each() {
     let rule = |set: usize| format!("sub @S{set} @S1 @S0' @S2 @S3 by @S{set};");
     let code =
         format!("{} feature calt {{ {} }} calt;", (0..9).map(class).collect::<Vec<_>>().join("\n"), (1..9).map(rule).collect::<Vec<_>>().join("\n"));
-    let request = CompileRequest { limits: Limits { class_members: 40_000, ..Limits::WASM }, ..CompileRequest::new(&files(&code), &order) };
+    let files = files(&code);
+    let request = CompileRequest { limits: Limits { class_members: 40_000, ..Limits::WASM }, ..CompileRequest::new(&files, &order) };
     let c = compile(&request).unwrap_or_else(|d| panic!("{d:#?}"));
     assert_eq!(gsub(&c), [6, 1, 1, 1, 1, 1, 1, 1, 1]);
 }
