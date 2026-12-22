@@ -449,6 +449,31 @@ pub fn run_filter_string(s: &mut Session, text: &str, layers: &[String]) -> Resu
     s.execute("filter.apply", &params)
 }
 
+/// Whether the filter string `text` runs Offset Curve.
+pub(crate) fn is_offset_curve(text: &str) -> bool {
+    let entry = parse_filter_string(text).ok().and_then(|fs| find(&fs.name));
+    matches!(entry, Some(Entry::Contour(f)) if f.id() == "filter.offsetCurve")
+}
+
+/// [`run_filter_string`] of an Offset Curve string with Keep Compatible on, for which the export
+/// string has no slot.
+pub(crate) fn run_offset_compatible(s: &mut Session, text: &str, layers: &[String]) -> Result<Value> {
+    let bad = |message: String| EngineError::BadParams { command: "filter.apply".into(), message };
+    let fs = parse_filter_string(text).map_err(bad)?;
+    let Some(Entry::Contour(f)) = find(&fs.name) else { return run_filter_string(s, text, layers) };
+    let mut args = args_json(&f.read_items(&fs.items).map_err(bad)?);
+    args.insert("keepCompatible".into(), json!(true));
+    let mut params = json!({"filter": fs.name, "args": args});
+    if let Some(o) = params.as_object_mut() {
+        for (key, names) in [("layers", layers), ("include", fs.include.as_slice()), ("exclude", fs.exclude.as_slice())] {
+            if !names.is_empty() {
+                o.insert(key.into(), json!(names));
+            }
+        }
+    }
+    s.execute("filter.apply", &params)
+}
+
 fn apply(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("filter.apply", v)?;
     // The filter string, from `string` or from `filter` and `args`.

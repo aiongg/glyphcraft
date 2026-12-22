@@ -803,6 +803,35 @@ fn disable_masters_takes_a_master_id_at_export() {
     assert_eq!((max("Full"), max("Reduced")), (1000.0, 900.0), "{out}");
 }
 
+/// `filter.offsetCurve.keepCompatible`: a setting's Offset Curve that closes the slot of Black's
+/// `H` (15 units) but not of Thin's (100) runs again with Keep Compatible, and the font builds.
+#[test]
+fn offset_curve_falls_back_to_keep_compatible_in_a_variable_font() {
+    let offset = vec![("Filter", text("OffsetCurve;10;10;0;0.5"))];
+    let mut s = variable_session(vec![("VF", offset)]);
+    s.edit("slot", |font| {
+        for layer in &mut font.glyph_mut("H")?.layers {
+            let (left, right) = match layer.id.as_str() {
+                "thin" => (150.0, 250.0),
+                "black" => (192.0, 207.0),
+                _ => (170.0, 230.0),
+            };
+            let points = [(0.0, 0.0), (400.0, 0.0), (400.0, 700.0), (right, 700.0), (right, 100.0), (left, 100.0), (left, 700.0), (0.0, 700.0)];
+            let nodes = points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect();
+            layer.shapes = vec![Shape::Path(Contour::new(true, nodes))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let (fonts, out) = export_variable(&mut s);
+    assert_eq!(warned(&out, "Keep Compatible on these glyphs"), 1, "{out}");
+    assert_eq!(warned(&out, "`H`"), 1, "{out}");
+    let bytes = instance(&fonts, "VF");
+    let (thin, black) = (probe_at(bytes, 'H', 100.0), probe_at(bytes, 'H', 900.0));
+    assert_eq!(thin.points, black.points);
+    assert_eq!((black.x_min, black.x_max), (-10.0, 410.0));
+}
+
 /// `n` with an `*origin` anchor at x 40 in every source, and `m` a composite of it whose intermediate layer draws `n` at
 /// that location: the filter runs on every source of `m` with the same shift.
 #[test]
