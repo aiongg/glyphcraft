@@ -1267,7 +1267,7 @@ milestone = "M9"
 summary = "Imports one or more masters from other open fonts. The UI lists every master of every open document and imports the chosen ones on OK; Cancel imports nothing. How glyphs missing on either side are handled is not described."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. The font is one of the open documents, named by its position, title or path. Placed images in the copied layers keep naming the same files, rewritten relative to the active document. The image files of a UFO go into the active font's UFO, or are named where they lie in the other UFO when the active font is not one."
+notes = "Documented, not yet observed. The font is one of the open documents, named by its position, title or path. Placed images in the copied layers keep naming the same files, rewritten relative to the active document. The image files of a UFO go into the active font's UFO, or are named where they lie in the other UFO when the active font is not one. The glyphs keep the active font's kerning groups; the kerning of a group that holds other glyphs in the other font becomes pairs of its glyphs with the same values, with a warning."
 guesses = [
   "Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.",
   "Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.",

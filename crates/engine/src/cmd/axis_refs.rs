@@ -443,7 +443,7 @@ fn edit_shape(shape: &mut Shape, edit: TagEdit) {
 
 /// The curves and component locations in every layer and background. Glyphs that name the axis
 /// nowhere stay shared.
-fn edit_glyphs(font: &mut Font, edit: TagEdit) {
+pub(super) fn edit_glyphs(font: &mut Font, edit: TagEdit) {
     let tag = edit.tag();
     let named = |shapes: &[Shape]| shapes.iter().any(|s| shape_names(s, tag));
     for gi in 0..font.glyphs.len() {
