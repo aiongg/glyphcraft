@@ -253,3 +253,18 @@ fn layout_list_features_picks_a_face_by_its_name() {
     assert!(e.contains("No Such Face"), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn layout_decompile_features_reads_a_goadb_with_a_byte_order_mark_and_never_writes_over_it() {
+    let dir = temp("goadb");
+    let (mut s, ttf) = font(&dir);
+    let goadb = dir.join("GlyphOrderAndAliasDB");
+    let text = "\u{feff}left.k firstSource\nright.k secondSource\n";
+    std::fs::write(&goadb, text).unwrap();
+    let out = run(&mut s, "layout.decompileFeatures", json!({ "font": ttf, "names": "source", "goadb": goadb }));
+    let code = out["text"].as_str().unwrap();
+    assert!(code.contains("firstSource") && code.contains("secondSource"), "{code}");
+    assert!(s.execute("layout.decompileFeatures", &json!({ "font": ttf, "names": "source", "goadb": goadb, "output": goadb })).is_err());
+    assert_eq!(std::fs::read_to_string(&goadb).unwrap(), text);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
