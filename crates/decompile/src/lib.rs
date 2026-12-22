@@ -160,13 +160,16 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     // Before anything that adds or removes glyphs: `MATH` names glyphs by their place in the font.
     math::import(&font, &mut d);
     meta::import(&font, &mut d);
-    color::import(&font, &mut d);
+    // Glyphs leave the document only after everything that reads the font by glyph id: the
+    // bitmaps, the feature code and the anchors.
+    let mut layer_glyphs = color::import(&font, &mut d);
     strikes::import(&font, &mut d);
     // The plan is made before the feature code, which leaves out what it turns into layers, and
-    // carried out after it, while glyph ids still match the font's.
+    // carried out after it.
     let mut alternates = feature_variations::plan(&font, &d);
-    fea::import(&font, &mut d, &mut alternates);
+    fea::import(&font, &mut d, &mut alternates, &mut layer_glyphs);
     feature_variations::apply(alternates, &mut d);
+    color::remove_layer_glyphs(&mut d.font, &layer_glyphs);
     Ok(d)
 }
 

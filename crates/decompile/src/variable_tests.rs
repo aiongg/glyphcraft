@@ -550,9 +550,9 @@ mod hinting {
     use glyphcraft_model::plist::{Str, Value};
     use glyphcraft_model::{AlignmentZone, Axis, Font, Path, Shape};
     use skrifa::MetadataProvider;
+    use skrifa::raw::FontRef;
     use skrifa::raw::ps::cff::CffFontRef;
     use skrifa::raw::types::Tag;
-    use skrifa::raw::FontRef;
 
     use super::*;
 

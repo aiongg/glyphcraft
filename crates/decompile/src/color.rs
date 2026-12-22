@@ -26,22 +26,20 @@
 //! - A glyph whose paints use anything else (blends, nested clips, a fill that no glyph clips)
 //!   keeps its plain outline, and the warnings name it.
 //! - The layer glyphs a colour glyph used are removed: an export makes them again from the
-//!   layers. A layer glyph is kept when it has a code point, is a colour glyph itself, or a
-//!   remaining glyph uses it as a component.
+//!   layers. A layer glyph is kept when it has a code point, is a colour glyph itself, has an
+//!   embedded bitmap, or a remaining glyph (as a component) or the feature code uses it.
 //! - `sbix` and `CBDT` bitmaps become iColor layers (`crate::sbix`, `crate::cbdt`); a size both
 //!   tables hold is read from `sbix`. The `SVG ` table becomes svg layers (`crate::svg`).
 //!
 //! Every master gets the colour layers, each made from the layer glyph's layer of that master,
 //! with the base glyph's width on that master.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, Point};
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
-use glyphcraft_model::{
-    Color, ColorStop, Extend, Family, Font, Glyph, Gradient, GradientKind, Layer, Node, NodeKind, PaletteEntry, Path, Shape, ShapeAttrs,
-};
+use glyphcraft_model::{Color, ColorStop, Extend, Font, Glyph, Gradient, GradientKind, Layer, Node, NodeKind, PaletteEntry, Path, Shape, ShapeAttrs};
 use skrifa::MetadataProvider;
 use skrifa::color::{Brush, ColorPainter, CompositeMode, Transform};
 use skrifa::prelude::LocationRef;
@@ -80,13 +78,18 @@ const SIMILARITY_TOLERANCE: f64 = 1e-4;
 const COLOR_PALETTES: &str = "Color Palettes";
 const FOREGROUND: u16 = 0xFFFF;
 
+/// Glyphs that only colour glyphs draw with, by glyph id: [`remove_layer_glyphs`] takes them out
+/// once every table that names glyphs by id is read.
+pub(crate) type LayerGlyphs = BTreeMap<u16, String>;
+
 /// Reads the colour tables of `sfnt` into `d.font`, adding what was left out to `d.warnings`.
-pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) {
+/// Returns the layer glyphs the colour layers replace; the document still has them.
+pub(crate) fn import(sfnt: &FontRef, d: &mut Decompiled) -> LayerGlyphs {
     let sbix_sizes = crate::sbix::import(sfnt, d);
     crate::cbdt::import(sfnt, d, &sbix_sizes);
     crate::svg::import(sfnt, d);
     let rows = read_palettes(sfnt, d);
-    read_colr(sfnt, d, rows);
+    read_colr(sfnt, d, rows)
 }
 
 /// `CPAL` into `Color Palettes`; the number of rows read.
@@ -541,15 +544,15 @@ fn base_glyphs(colr: &skrifa::raw::tables::colr::Colr<'_>) -> BTreeSet<u32> {
     out
 }
 
-/// `COLR` into colour layers, and the layer glyphs it used removed.
-fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) {
+/// `COLR` into colour layers; the layer glyphs they replace.
+fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
     let colr = match sfnt.colr() {
         Ok(c) => c,
         Err(e) => {
             if sfnt.table_data(Tag::new(b"COLR")).is_some() {
                 d.warnings.push(format!("the `COLR` table could not be read ({e}): the colour layers are lost"));
             }
-            return;
+            return LayerGlyphs::new();
         }
     };
     let glyphs = sfnt.color_glyphs();
@@ -624,7 +627,7 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) {
             g.layers.extend(layers);
         }
     }
-    remove_layer_glyphs(&mut d.font, &names, &used, &bases);
+    replaced_glyphs(&d.font, &names, &used, &bases)
 }
 
 fn fill_indices(fill: &Fill) -> Box<dyn Iterator<Item = u16> + '_> {
@@ -967,27 +970,26 @@ fn path_bounds(path: &Path, b: &mut Option<[f64; 4]>) {
     }
 }
 
-/// Removes the layer glyphs `used` names, except base glyphs, glyphs with code points and glyphs
-/// a remaining glyph uses as a component; the recorded glyph order follows.
-fn remove_layer_glyphs(font: &mut Font, names: &[String], used: &HashSet<u32>, bases: &HashSet<u32>) {
-    let mut remove: HashSet<&str> = used
+/// The layer glyphs `used` names, except base glyphs, glyphs with code points and glyphs another
+/// glyph uses as a component.
+fn replaced_glyphs(font: &Font, names: &[String], used: &HashSet<u32>, bases: &HashSet<u32>) -> LayerGlyphs {
+    let mut remove: HashMap<&str, u16> = used
         .iter()
         .filter(|gid| !bases.contains(*gid))
-        .filter_map(|gid| names.get(*gid as usize))
-        .map(String::as_str)
-        .filter(|n| font.glyph(n).is_some_and(|g| g.unicodes.is_empty()))
+        .filter_map(|gid| Some((names.get(*gid as usize)?.as_str(), u16::try_from(*gid).ok()?)))
+        .filter(|(n, _)| font.glyph(n).is_some_and(|g| g.unicodes.is_empty()))
         .collect();
     if remove.is_empty() {
-        return;
+        return LayerGlyphs::new();
     }
     // Every glyph that stays keeps the glyphs its components use, and theirs in turn.
     let index: HashMap<&str, &Glyph> = font.glyphs.as_arcs().iter().map(|g| (g.name.as_str(), g.as_ref())).collect();
-    let mut work: Vec<&Glyph> = font.glyphs.as_arcs().iter().filter(|g| !remove.contains(g.name.as_str())).map(|g| g.as_ref()).collect();
+    let mut work: Vec<&Glyph> = font.glyphs.as_arcs().iter().filter(|g| !remove.contains_key(g.name.as_str())).map(|g| g.as_ref()).collect();
     while let Some(g) = work.pop() {
         for l in &g.layers {
             for s in &l.shapes {
                 if let Shape::Component(c) = s
-                    && remove.remove(c.glyph.as_str())
+                    && remove.remove(c.glyph.as_str()).is_some()
                     && let Some(kept) = index.get(c.glyph.as_str())
                 {
                     work.push(kept);
@@ -995,24 +997,49 @@ fn remove_layer_glyphs(font: &mut Font, names: &[String], used: &HashSet<u32>, b
             }
         }
     }
-    let remove: HashSet<String> = remove.into_iter().map(str::to_string).collect();
-    font.glyphs.retain(|g| !remove.contains(&g.name));
-    // The glyph order recorded at open time.
-    let extra = Arc::make_mut(&mut font.extra);
-    if let Some(Value::Array(params)) = extra.get(Family::Glyphs, "customParameters").cloned() {
-        let mut params = params;
-        for p in &mut params.items {
-            if let Value::Dict(d) = p
-                && d.get("name").and_then(Value::as_str) == Some("glyphOrder")
-                && let Some(Value::Array(order)) = d.get("value").cloned()
+    remove.into_iter().map(|(name, gid)| (gid, name.to_string())).collect()
+}
+
+/// Removes the glyphs of `layers` from the document, its kerning and the recorded glyph order. A
+/// glyph with an embedded bitmap stays, and so does what it uses as components.
+pub(crate) fn remove_layer_glyphs(font: &mut Font, layers: &LayerGlyphs) {
+    let mut gone: HashSet<&str> = layers.values().map(String::as_str).collect();
+    let mut kept: Vec<String> = Vec::new();
+    for name in font.bitmap_strikes.iter().flat_map(|s| &s.glyphs).map(|g| g.glyph.as_str()) {
+        if gone.remove(name) {
+            kept.push(name.to_string());
+        }
+    }
+    keep_components(font, kept, &mut gone);
+    if gone.is_empty() {
+        return;
+    }
+    font.glyphs.retain(|g| !gone.contains(g.name.as_str()));
+    crate::feature_variations::forget_glyphs(font, &gone);
+}
+
+/// Takes out of `gone` the glyphs that `kept` ones use as components, and theirs in turn.
+fn keep_components(font: &Font, mut kept: Vec<String>, gone: &mut HashSet<&str>) {
+    while let Some(name) = kept.pop() {
+        let Some(g) = font.glyph(&name) else { continue };
+        for s in g.layers.iter().flat_map(|l| &l.shapes) {
+            if let Shape::Component(c) = s
+                && gone.remove(c.glyph.as_str())
             {
-                let mut order = order;
-                order.items.retain(|v| v.as_str().is_none_or(|n| !remove.contains(n)));
-                d.insert("value", Value::Array(order));
+                kept.push(c.glyph.clone());
             }
         }
-        extra.insert(Family::Glyphs, "customParameters", Value::Array(params));
     }
+}
+
+/// Takes the glyphs `named` (the ones feature code uses) out of `layers`, with the glyphs they use
+/// as components.
+pub(crate) fn keep_named(font: &Font, layers: &mut LayerGlyphs, named: &HashSet<u16>) {
+    let kept: Vec<String> = named.iter().filter_map(|g| layers.remove(g)).collect();
+    let mut gone: HashSet<&str> = layers.values().map(String::as_str).collect();
+    keep_components(font, kept, &mut gone);
+    let gone: HashSet<String> = gone.into_iter().map(str::to_string).collect();
+    layers.retain(|_, name| gone.contains(name.as_str()));
 }
 
 #[cfg(test)]
@@ -1020,6 +1047,7 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
     use glyphcraft_compile::{Options, compile_ttf};
+    use glyphcraft_model::{Family, Snippet};
 
     use super::*;
 
@@ -1130,6 +1158,52 @@ mod tests {
         assert!(!order.contains(".color"), "{order}");
         assert!(!d.warnings.iter().any(|w| w.contains("COLR") || w.contains("CPAL")), "{:?}", d.warnings);
         back.check().unwrap();
+    }
+
+    /// Layer glyphs leave the document, and what the font says by glyph id still arrives: feature
+    /// code, kerning and anchors.
+    #[test]
+    fn a_palette_font_keeps_its_features_kerning_and_anchors() {
+        use glyphcraft_model::{Anchor, KernFirst, MasterKerning};
+        let mut f = Font::new("Colour Layout");
+        let master = f.masters[0].id.clone();
+        Arc::make_mut(&mut f.info).params.set(COLOR_PALETTES, palettes_value(&[vec![[255, 0, 0, 255], [0, 0, 255, 255]]]));
+        f.add_glyph("acutecomb", vec![0x301], 0.0).unwrap();
+        for (name, id) in [("A", "a0"), ("B", "b0")] {
+            let mut g = f.glyph_mut(name).unwrap();
+            g.layers[0].shapes.push(Shape::Path(Path::rect(0.0, 0.0, 500.0, 500.0)));
+            g.layers.push(palette_layer(&master, id, PaletteEntry::Index(1), [0.0, 0.0, 500.0, 500.0]));
+        }
+        f.glyph_mut("A").unwrap().layers[0].anchors.push(Anchor::new("top", 250.0, 700.0));
+        f.glyph_mut("acutecomb").unwrap().layers[0].anchors.push(Anchor::new("_top", 0.0, 500.0));
+        Arc::make_mut(&mut f.features).features.push(Snippet { name: "liga".into(), code: "sub A B by C;".into(), ..Default::default() });
+        let pairs = vec![KernFirst { first: "A".into(), seconds: vec![("B".into(), -40.0)] }];
+        Arc::make_mut(&mut f.kerning).ltr.0.push(MasterKerning { master, firsts: pairs });
+        let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+        let d = crate::decompile(&bytes, None).unwrap();
+
+        assert!(d.font.glyphs.as_arcs().iter().all(|g| !g.name.contains(".color")), "the layer glyphs are gone");
+        let liga = d.font.features.features.iter().find(|s| s.name == "liga").map(|s| s.code.clone()).unwrap_or_default();
+        assert!(liga.contains("sub A B by C;"), "{liga} {:?}", d.warnings);
+        assert!(d.font.glyph("A").unwrap().layers[0].anchors.iter().any(|a| a.name == "top" && a.y == 700.0), "{:?}", d.warnings);
+        assert!(!d.font.kerning.is_empty());
+        assert!(!d.warnings.iter().any(|w| w.contains("glyph count")), "{:?}", d.warnings);
+        d.font.check().unwrap();
+    }
+
+    /// A layer glyph the feature code names stays, so the code still compiles.
+    #[test]
+    fn a_layer_glyph_the_features_name_stays_a_glyph() {
+        let mut f = Font::new("Named Layer");
+        let mut layers: LayerGlyphs = [(1, "part"), (2, "piece"), (3, "loose")].map(|(g, n)| (g, n.to_string())).into();
+        for name in ["part", "piece", "loose"] {
+            f.add_glyph(name, vec![], 0.0).unwrap();
+        }
+        f.glyph_mut("part").unwrap().layers[0].shapes.push(Shape::Component(glyphcraft_model::Component::new("piece", 0.0, 0.0)));
+        keep_named(&f, &mut layers, &HashSet::from([1]));
+        assert_eq!(layers.values().map(String::as_str).collect::<Vec<_>>(), ["loose"], "`piece` is a component of `part`");
+        remove_layer_glyphs(&mut f, &layers);
+        assert!(f.glyph("part").is_some() && f.glyph("piece").is_some() && f.glyph("loose").is_none());
     }
 
     fn layer_font() -> (Font, Vec<String>) {
@@ -1285,7 +1359,9 @@ mod tests {
         assert!(c0.0.abs() < 1e-9 && (c0.1 - 20.0).abs() < 1e-9, "{c0:?}");
         let turned = first_path(&c.items, &mut nodes);
         assert_eq!(group_bounds(&[Shape::Path(turned.clone())]), [-400.0, 200.0, 0.0, 600.0]);
-        let Some(GradientKind::Radial { start_radius, end_radius, angle, .. }) = turned.info.attrs.gradient.clone().map(|g| g.kind) else { panic!("radial") };
+        let Some(GradientKind::Radial { start_radius, end_radius, angle, .. }) = turned.info.attrs.gradient.clone().map(|g| g.kind) else {
+            panic!("radial")
+        };
         assert!((start_radius - 0.025).abs() < 1e-9 && (end_radius - 0.1).abs() < 1e-9 && angle == 0.0, "{start_radius} {end_radius} {angle}");
 
         // A mirrored sweep runs the other way round with its stops reversed.

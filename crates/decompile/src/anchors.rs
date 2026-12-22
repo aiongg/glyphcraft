@@ -62,6 +62,7 @@ use skrifa::raw::types::{F2Dot14, GlyphId16, Tag};
 use skrifa::raw::{FontRef, ReadError, TableProvider};
 
 use crate::Decompiled;
+use crate::color::LayerGlyphs;
 
 /// Most anchor records (marks, attachment points, cursive records) read from one font.
 pub const MAX_ANCHOR_RULES: usize = 1_000_000;
@@ -784,8 +785,8 @@ fn preliminary(category: Option<&str>, sub: Option<&str>) -> Option<u16> {
 
 /// Writes the carets as anchors, gives glyphs the categories their `GDEF` class needs, and
 /// works out whether the mark writer's classes equal the font's. Runs after [`apply`], whose
-/// anchors count.
-pub(crate) fn apply_gdef(gdef: &GdefFound, d: &mut Decompiled) -> GdefGiven {
+/// anchors count. `leaving` are glyphs open removes, whose classes say nothing.
+pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decompiled) -> GdefGiven {
     if gdef.approximate > 0 {
         d.warnings.push(format!("{} ligature carets adjusted by device tables were read as their position only", gdef.approximate));
     }
@@ -813,6 +814,9 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, d: &mut Decompiled) -> GdefGiven {
         classes_given = true;
         let mut overrides: Vec<(usize, Option<&str>, &str)> = Vec::new();
         for (i, g) in d.font.glyphs.as_arcs().iter().enumerate() {
+            if u16::try_from(i).is_ok_and(|id| leaving.contains_key(&id)) {
+                continue;
+            }
             let class = u16::try_from(i).ok().and_then(|id| classes.get(&id)).copied().unwrap_or(0);
             let props = glyph_props(g, &data, false);
             let (category, sub) = (props.category.as_deref(), props.sub_category.as_deref());

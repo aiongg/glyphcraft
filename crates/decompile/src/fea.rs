@@ -35,7 +35,9 @@
 //!
 //! `GSUB` feature variations that open turns into alternate layers ([`crate::feature_variations`])
 //! are not written: their lookups are left out, their substitute glyphs leave the `GDEF` block,
-//! and a record whose substitute glyphs the rest of the code still names is kept as it was.
+//! and a record whose substitute glyphs the rest of the code still names is kept as it was. The
+//! layer glyphs of colour glyphs, which open removes ([`crate::color`]), leave the `GDEF` block
+//! the same way; one the rest of the code names stays a glyph.
 //!
 //! Mark attachment is not written as code when anchors give it back ([`crate::anchors`]): the
 //! mark-to-base, mark-to-ligature, mark-to-mark and cursive lookups the anchors reproduce, and no
@@ -69,6 +71,7 @@ use skrifa::raw::types::Tag;
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::StringId;
 
+use crate::color::LayerGlyphs;
 use crate::feature_variations::Alternates;
 use crate::{DecompileError, Decompiled, MAX_CLASS_RECORDS};
 use write::{FeaError, GPOS, GSUB, Layout, Line, LookupOut, Piece, ReadOptions, SysKey, Systems, T4, Writer, fea_tag};
@@ -106,8 +109,9 @@ const NOT_READ: &str = "tables not read: ";
 /// Rebuilds the feature code of the opened font `d` from `font`'s layout tables (the hook of
 /// [`crate::decompile`]). Failures become warnings. The feature variations `alternates` plans to
 /// turn into alternate layers are left out; those whose substitute glyphs the code still names
-/// are dropped from the plan and stay.
-pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Alternates) {
+/// are dropped from the plan and stay. `layers` are the glyphs open removes because colour layers
+/// replace them; those the code names are taken out of it and stay too.
+pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Alternates, layers: &mut LayerGlyphs) {
     if !LAYOUT_TABLES.iter().any(|t| font.table_data(Tag::new(t)).is_some()) {
         return;
     }
@@ -123,7 +127,9 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     let found = crate::anchors::read(font, names.len());
     let candidates = found.candidates();
     // Without feature code, the anchors are all the mark attachment the document keeps.
-    let mut rebuilt = match rebuild(font, &names, &masters, kerning_read, false, &candidates, alternates) {
+    let layer_ids: HashSet<u16> = layers.keys().copied().collect();
+    let mut leaving = Leaving { alternates, layers: layer_ids.clone() };
+    let mut rebuilt = match rebuild(font, &names, &masters, kerning_read, false, &candidates, &mut leaving) {
         Ok(r) => r,
         Err(e) => {
             crate::anchors::apply(&found, &candidates, d);
@@ -134,7 +140,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     // kern entry then leaves out the pair lookups the kerning was read from: turned back on, it
     // would kern every pair a second time.
     if rebuilt.kerning_as_code && rebuilt.turned_off() && !d.font.kerning.is_empty() {
-        rebuilt = match rebuild(font, &names, &masters, kerning_read, true, &candidates, alternates) {
+        rebuilt = match rebuild(font, &names, &masters, kerning_read, true, &candidates, &mut leaving) {
             Ok(r) => r,
             Err(e) => {
                 crate::anchors::apply(&found, &candidates, d);
@@ -146,6 +152,8 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
                 .into(),
         );
     }
+    let named: HashSet<u16> = layer_ids.difference(&leaving.layers).copied().collect();
+    crate::color::keep_named(&d.font, layers, &named);
     let turned_off = rebuilt.turned_off();
     if rebuilt.kerning_as_code && !turned_off && !d.font.kerning.is_empty() {
         d.font.kerning = Arc::default();
@@ -194,7 +202,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
     }
     crate::anchors::apply(&found, &rebuilt.mark_dropped, d);
     if let Some(gdef) = crate::anchors::read_gdef(font, names.len()) {
-        let given = crate::anchors::apply_gdef(&gdef, d);
+        let given = crate::anchors::apply_gdef(&gdef, layers, d);
         strip_gdef(&mut rebuilt.features, given.classes, given.all);
     }
     d.font.features = Arc::new(rebuilt.features);
@@ -377,6 +385,13 @@ struct Plan {
     splits: Vec<usize>,
 }
 
+/// The glyphs that leave the document after the feature code is made.
+struct Leaving<'a> {
+    alternates: &'a mut Alternates,
+    /// The layer glyphs of colour glyphs that no code names.
+    layers: HashSet<u16>,
+}
+
 /// Lays out the entries. `kerning_read`: the document's kerning was read in full from the
 /// `kern` feature's pair lookups. `kerning_stays`: the kerning stays whatever those lookups hold,
 /// so they are left out of the code even when the kerning gives them back only in part.
@@ -388,24 +403,29 @@ fn rebuild(
     kerning_read: bool,
     kerning_stays: bool,
     anchored: &HashSet<u16>,
-    alternates: &mut Alternates,
+    leaving: &mut Leaving,
 ) -> Result<Rebuilt, FeaError> {
     // Each round drops from the plan the feature variations whose substitute glyphs the rest of
-    // the code names, which writes their lookups again; one round more than there are records
-    // reaches a plan that holds.
-    for _ in 0..=alternates.len() {
-        match rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, alternates)? {
+    // the code names, which writes their lookups again, and keeps the layer glyphs it names. Only
+    // a dropped record brings in code that names more layer glyphs, so two rounds more than twice
+    // the records reach a plan that holds.
+    for _ in 0..leaving.alternates.len().saturating_mul(2).saturating_add(2) {
+        match rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving)? {
             Ok(r) => return Ok(r),
-            Err(named) => alternates.keep(&named),
+            Err(named) => {
+                leaving.alternates.keep(&named);
+                leaving.layers.retain(|g| !named.contains(g));
+            }
         }
     }
-    alternates.clear();
-    rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, alternates)?
+    leaving.alternates.clear();
+    leaving.layers.clear();
+    rebuild_once(font, names, masters, kerning_read, kerning_stays, anchored, leaving)?
         .map_err(|_| FeaError::Invalid("the feature variations could not be left out of the feature code".into()))
 }
 
-/// One [`rebuild`] with the plan `alternates`: `Err` with the substitute glyphs of the plan that
-/// the code still names.
+/// One [`rebuild`] with the plan `leaving`: `Err` with the glyphs of the plan that the code still
+/// names.
 fn rebuild_once(
     font: &FontRef,
     names: &[String],
@@ -413,11 +433,12 @@ fn rebuild_once(
     kerning_read: bool,
     kerning_stays: bool,
     anchored: &HashSet<u16>,
-    alternates: &Alternates,
+    leaving: &Leaving,
 ) -> Result<Result<Rebuilt, HashSet<u16>>, FeaError> {
     let mut w = Writer::new(names);
     w.set_masters(masters);
-    w.leave_out_variations(alternates.lookups(), alternates.glyphs(), alternates.complete());
+    let going: HashSet<u16> = leaving.alternates.glyphs().union(&leaving.layers).copied().collect();
+    w.leave_out(leaving.alternates.lookups(), going.clone(), leaving.alternates.complete());
     let mut layout: Layout = w.read(font, &ReadOptions { set_names: true, ..ReadOptions::ALL })?;
     let variable = font.fvar().is_ok();
     let kinds: HashMap<Id, u16> = layout.lookups.iter().map(|l| ((l.table, l.index), l.kind)).collect();
@@ -469,8 +490,8 @@ fn rebuild_once(
         .filter(|id| only(id) == Some(AALT) && !callers.contains(id))
         .collect();
     let omitted: HashSet<Id> = dropped.iter().chain(&mark_dropped).copied().filter(|id| !users.contains_key(id) && !callers.contains(id)).collect();
-    if !alternates.is_empty() {
-        let named = w.glyphs_named(&layout, &alternates.glyphs(), &omitted);
+    if !going.is_empty() {
+        let named = w.glyphs_named(&layout, &going, &omitted);
         if !named.is_empty() {
             return Ok(Err(named));
         }
