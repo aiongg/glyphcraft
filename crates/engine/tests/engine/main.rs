@@ -190,6 +190,7 @@ mod math_base;
 mod measure_line;
 mod measurements;
 mod menus;
+mod menu_bar;
 mod metric_defs;
 mod metrics_files;
 mod metrics_io;

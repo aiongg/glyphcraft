@@ -55,14 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn availability(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("commands.availability", v)?;
-    let font_view = match p.opt_str("view")? {
-        None | Some("edit") => false,
-        Some("fontView") => true,
-        Some(other) => return Err(p.bad(format!("`view` must be \"edit\" or \"fontView\", got \"{other}\""))),
-    };
-    let text_mode = p.bool_or("textMode", false)?;
-    let dialogs = p.opt_strings("dialogs")?.unwrap_or_default();
-    let targets = Supplied::read(&p, s)?;
+    let ctx = Context::read(&p, s)?;
     let specs: Vec<&CommandSpec> = match p.opt_strings("ids")? {
         Some(ids) => {
             if ids.len() > MAX_IDS {
@@ -72,26 +65,48 @@ fn availability(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => super::registry::command_specs().iter().filter(|c| !c.menu.is_empty()).collect(),
     };
-    let have_doc = s.font().is_ok();
-    let mode = Mode { font_view, text_mode, dialogs: &dialogs };
     let commands: Vec<Value> = specs
         .into_iter()
-        .map(|spec| {
-            let refused = (spec.enabled)(s).err().or_else(|| if have_doc { refusal(spec, &targets, &mode).err() } else { None });
-            match refused {
-                Some(reason) => json!({"id": spec.id, "enabled": false, "reason": reason}),
-                None => json!({"id": spec.id, "enabled": true}),
-            }
+        .map(|spec| match refused(s, spec, &ctx) {
+            Some(reason) => json!({"id": spec.id, "enabled": false, "reason": reason}),
+            None => json!({"id": spec.id, "enabled": true}),
         })
         .collect();
     Ok(json!({ "commands": commands }))
+}
+
+/// Where the window is and what it has selected, as a query's `view`, `targets`, `textMode` and `dialogs` say.
+/// `menus.bar` reads the same parameters.
+pub(super) struct Context<'a> {
+    mode: Mode<'a>,
+    targets: Supplied,
+    have_doc: bool,
+}
+
+impl<'a> Context<'a> {
+    pub(super) fn read(p: &Params<'a>, s: &Session) -> Result<Self> {
+        let font_view = match p.opt_str("view")? {
+            None | Some("edit") => false,
+            Some("fontView") => true,
+            Some(other) => return Err(p.bad(format!("`view` must be \"edit\" or \"fontView\", got \"{other}\""))),
+        };
+        let text_mode = p.bool_or("textMode", false)?;
+        let dialogs = p.opt_strings("dialogs")?.unwrap_or_default();
+        let targets = Supplied::read(p, s)?;
+        Ok(Self { mode: Mode { font_view, text_mode, dialogs }, targets, have_doc: s.font().is_ok() })
+    }
+}
+
+/// Why `spec` cannot be chosen now: its own enabled rule, then the targets `ctx` gives it. `None`: it can.
+pub(super) fn refused(s: &Session, spec: &CommandSpec, ctx: &Context) -> Option<String> {
+    (spec.enabled)(s).err().or_else(|| if ctx.have_doc { refusal(spec, &ctx.targets, &ctx.mode).err() } else { None })
 }
 
 /// What the window says about where it is.
 struct Mode<'a> {
     font_view: bool,
     text_mode: bool,
-    dialogs: &'a [&'a str],
+    dialogs: Vec<&'a str>,
 }
 
 /// The targets the caller says are chosen: which lists have entries.
@@ -109,9 +124,7 @@ impl Supplied {
         }
         // Without a document nothing is chosen; the enabled rule says so.
         let glyphs = match s.font() {
-            Ok(font) => {
-                !Params::new("commands.availability", &Value::Object(map.clone()))?.opt_glyphs("glyphs", font)?.unwrap_or_default().is_empty()
-            }
+            Ok(font) => !Params::new(p.command(), &Value::Object(map.clone()))?.opt_glyphs("glyphs", font)?.unwrap_or_default().is_empty(),
             Err(_) => false,
         };
         let image = match map.get("image") {
