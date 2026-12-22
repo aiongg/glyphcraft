@@ -19,6 +19,7 @@ use crate::io::{self, Failure, Outcome, out, usage};
 use super::Subcommand;
 use super::autohint::{derived_output, judged, place, refuse_shared_outputs};
 use super::check_cache::{self, Cache};
+use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "check",
@@ -398,10 +399,8 @@ fn plan_lines(doc: &Value) -> Vec<String> {
 
 /// Whether `path` is a file with the signature of a compiled font.
 fn is_font_file(path: &str) -> bool {
-    use std::io::Read as _;
-    let mut head = [0u8; 4];
-    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok()
-        && matches!(&head, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf" | b"wOFF" | b"wOF2")
+    io::head::<4>(std::path::Path::new(path))
+        .is_some_and(|head| matches!(&head, b"\x00\x01\x00\x00" | b"OTTO" | b"true" | b"ttcf" | b"wOFF" | b"wOF2"))
 }
 
 /// Puts `-o`, `--output-dir` and `--in-place` into a command's parameters.
@@ -612,6 +611,9 @@ fn audit(argv: &[String]) -> Outcome {
         }
     }
     let fix = p.switch("fix") || p.switch("fix-unsafe");
+    if fix {
+        check_stdin(&p, &p.positional, p.value("output").is_some_and(|v| !v.is_empty()))?;
+    }
     refuse_write_layer(fix && !p.positional.iter().any(|i| is_font_file(i)))?;
     if !fix {
         if ["output", "output-dir"].iter().any(|o| p.value(o).is_some_and(|v| !v.is_empty())) || p.switch("in-place") {
@@ -788,6 +790,7 @@ fn check_outline_outputs(p: &args::Parsed, fix: bool) -> Outcome {
     if usize::from(output.is_some()) + usize::from(dir.is_some()) + usize::from(in_place) > 1 {
         return Err(usage("give one of --output, --output-dir and --in-place"));
     }
+    check_stdin(p, &p.positional, output.is_some())?;
     let fonts: Vec<&String> = p.positional.iter().filter(|i| is_font_file(i)).collect();
     refuse_write_layer(fonts.is_empty())?;
     if fonts.len() < p.positional.len() {

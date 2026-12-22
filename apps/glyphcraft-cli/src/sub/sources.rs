@@ -5,7 +5,7 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, execute, out, out_json, usage, with_input};
+use crate::io::{Failure, Outcome, color_stdout, execute, out, out_json, paint, usage, with_input};
 
 use super::collection::{keep_inputs, reading, refuse_options};
 use super::{Subcommand, help};
@@ -100,8 +100,15 @@ fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
     if json_out {
         with_input(a, || out_json(&result))?;
     } else {
+        let color = color_stdout();
         for c in &changes {
-            out(&change_line(c))?;
+            // What only B has, what only A has, and what differs.
+            let style = match c.get("kind").and_then(Value::as_str).unwrap_or_default() {
+                "added" => "32",
+                "removed" => "31",
+                _ => "33",
+            };
+            out(&paint(color, style, &change_line(c)))?;
         }
     }
     if changes.is_empty() { Ok(()) } else { Err(Failure::Found(format!("the sources differ in {} places", changes.len()))) }
