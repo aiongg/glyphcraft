@@ -161,11 +161,24 @@ pub(crate) struct Positions<'a> {
 
 /// One lookup as fea-rs writes it: the table (`true` for `GPOS`), the lookup index, the place
 /// (file, line from 1, byte column from 0) and the name.
-struct Raw {
-    gpos: bool,
-    index: usize,
-    place: Option<(String, usize, usize)>,
-    name: Option<String>,
+pub(crate) struct Raw {
+    pub(crate) gpos: bool,
+    pub(crate) index: usize,
+    pub(crate) place: Option<(String, usize, usize)>,
+    pub(crate) name: Option<String>,
+}
+
+/// What fea-rs recorded of the lookups of `c`, which it built from `files`; `None` when it cannot
+/// be read.
+pub(crate) fn recorded(c: &Compilation, files: &Loaded) -> Option<Vec<Raw>> {
+    match &c.debg {
+        Some(bytes) => parse(std::str::from_utf8(bytes).ok()?, files),
+        None => Some(Vec::new()),
+    }
+}
+
+pub(crate) fn unreadable() -> Diagnostic {
+    Diagnostic::request(Severity::Error, "the compiler's lookup debug information could not be read")
 }
 
 /// The origins of the lookups `c` holds, from the places fea-rs recorded for them in `files`;
@@ -177,14 +190,7 @@ pub(crate) fn build(
     sources: &Loaded,
     positions: &Positions<'_>,
 ) -> Result<LookupDebug, Diagnostic> {
-    let unreadable = || Diagnostic::request(Severity::Error, "the compiler's lookup debug information could not be read");
-    let raw = match &c.debg {
-        Some(bytes) => {
-            let text = std::str::from_utf8(bytes).map_err(|_| unreadable())?;
-            parse(text, files).ok_or_else(unreadable)?
-        }
-        None => Vec::new(),
-    };
+    let raw = recorded(c, files).ok_or_else(unreadable)?;
     let mut debug = LookupDebug {
         gsub: vec![LookupOrigin::default(); c.gsub.as_ref().map_or(0, |t| t.lookup_list.lookups.len())],
         gpos: vec![LookupOrigin::default(); c.gpos.as_ref().map_or(0, |t| t.lookup_list.lookups.len())],

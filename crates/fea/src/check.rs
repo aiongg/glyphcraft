@@ -311,7 +311,8 @@ impl Walk<'_> {
             return;
         }
         if self.used_mark_classes.contains(name) {
-            let message = format!("the mark class {name} is used above: write every markClass statement of a class before the first rule that uses it");
+            let message =
+                format!("the mark class {name} is used above: write every markClass statement of a class before the first rule that uses it");
             self.refuse(node, message);
         }
         let size = self.size(glyphs).unwrap_or(0);
