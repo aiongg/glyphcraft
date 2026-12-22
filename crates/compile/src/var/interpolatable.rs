@@ -68,9 +68,33 @@ fn layer_name(location: &Location) -> String {
     format!("{{{}}}", values.join(", "))
 }
 
-/// The designspace of `font`, refused when no masters can interpolate in it.
-fn designspace(font: &Font) -> Result<Designspace, CompileError> {
-    let designspace = Designspace::new(font)?;
+/// A design location in each sub-space of `font`'s discrete axes, whose masters interpolate
+/// only with each other; one empty location for a font without any.
+fn sub_spaces(font: &Font) -> Result<Vec<Vec<f64>>, CompileError> {
+    let combinations = glyphcraft_interp::regions::discrete_combinations(font)?;
+    Ok(combinations
+        .into_iter()
+        .map(|values| {
+            let mut location = Vec::new();
+            for (i, value) in values {
+                let map = glyphcraft_model::axes::mapping(font, i);
+                while location.len() <= i {
+                    let at = glyphcraft_model::axes::mapping(font, location.len());
+                    location.push(at.to_design(at.default));
+                }
+                if let Some(slot) = location.get_mut(i) {
+                    *slot = map.to_design(value);
+                }
+            }
+            location
+        })
+        .collect())
+}
+
+/// The designspace of `font` in the sub-space of `at`, refused when no masters can interpolate
+/// in it.
+fn designspace(font: &Font, at: &[f64]) -> Result<Designspace, CompileError> {
+    let designspace = Designspace::for_discrete(font, at)?;
     if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
         return Err(CompileError::Table { table: "glyf", message: "interpolatable masters need two masters and an axis with a range".into() });
     }
@@ -80,7 +104,15 @@ fn designspace(font: &Font) -> Result<Designspace, CompileError> {
 
 /// The fonts [`compile_masters`] makes of `font`, in its order, without compiling them.
 pub fn master_sources(font: &Font) -> Result<Vec<MasterSource>, CompileError> {
-    let designspace = designspace(font)?;
+    let mut out = Vec::new();
+    for at in sub_spaces(font)? {
+        out.extend(master_sources_at(font, &at)?);
+    }
+    Ok(out)
+}
+
+fn master_sources_at(font: &Font, at: &[f64]) -> Result<Vec<MasterSource>, CompileError> {
+    let designspace = designspace(font, at)?;
     let mut sources = Vec::new();
     // A glyph that does not export adds its places to the composites it is drawn into.
     let bases = |g: &glyphcraft_model::Glyph| -> Vec<String> {
@@ -120,8 +152,16 @@ fn masters(designspace: &Designspace) -> Vec<MasterSource> {
 /// do not apply.
 pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     font.check()?;
+    let mut out = Vec::new();
+    for at in sub_spaces(font)? {
+        out.extend(compile_masters_at(font, &at, flavour, options)?);
+    }
+    Ok(out)
+}
+
+fn compile_masters_at(font: &Font, at: &[f64], flavour: Flavour, options: &Options) -> Result<Vec<MasterFont>, CompileError> {
     let mut notes: Vec<String> = Vec::new();
-    let designspace = designspace(font)?;
+    let designspace = designspace(font, at)?;
     notes.extend(designspace.warnings().iter().cloned());
     let origin = designspace.origin().cloned().ok_or(CompileError::NotYetImplemented("a designspace without an origin"))?;
     // As in the variable compile: an inactive master layer is drawn as its glyph interpolates

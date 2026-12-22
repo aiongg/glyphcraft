@@ -143,6 +143,37 @@ pub struct VariableFont {
     pub file_stem: String,
 }
 
+/// `font` with a variable font setting per combination of its discrete axes' values, when it has
+/// several and no setting of its own: designspaceLib's default variable fonts, named after the
+/// family and the values (`Family-VF-ital0`). `None` when the font needs none.
+pub fn with_subspace_settings(font: &Font) -> Result<Option<Font>, CompileError> {
+    if !glyphcraft_interp::designspace::variable_settings(font).is_empty() {
+        return Ok(None);
+    }
+    let combinations = glyphcraft_interp::regions::discrete_combinations(font)?;
+    if combinations.len() < 2 {
+        return Ok(None);
+    }
+    let maps: Vec<_> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::mapping(font, i)).collect();
+    let mut out = font.clone();
+    let instances = std::sync::Arc::make_mut(&mut out.instances);
+    for values in combinations {
+        let mut location: Vec<f64> = maps.iter().map(|m| m.to_design(m.default)).collect();
+        let mut suffix = String::from("VF");
+        for (i, value) in values {
+            if let (Some(slot), Some(map), Some(axis)) = (location.get_mut(i), maps.get(i), font.axes.get(i)) {
+                *slot = map.to_design(value);
+                suffix.push_str(&format!("-{}{value}", axis.tag));
+            }
+        }
+        let mut setting = glyphcraft_model::Instance { name: suffix.clone(), location, kind: Some("variable".into()), ..Default::default() };
+        let file = format!("{}-{suffix}", font.family_name).replace(' ', "");
+        setting.params.set(names::VARIABLE_FILE_NAME, glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(file)));
+        instances.push(setting);
+    }
+    Ok(Some(out))
+}
+
 /// The variable fonts `font` exports: each variable font setting, or one default font when there
 /// is none.
 pub fn variable_targets(font: &Font) -> Vec<Option<usize>> {
@@ -321,7 +352,7 @@ fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Resul
             masters.push((s.normalized.as_slice(), &s.metrics));
         }
     }
-    let mut locations = vec![vec![0.0; masters.first().map_or(0, |m| m.0.len())]];
+    let mut locations = vec![vec![0.0; sources.first().map_or(0, |s| s.normalized.len())]];
     locations.extend(masters.iter().map(|m| m.0.to_vec()));
     let mut models = gvar::Models::default();
     let bad = |e: String| CompileError::Table { table: "MVAR", message: e };
@@ -473,8 +504,8 @@ fn horizontal_advance(points: &[(f64, f64)]) -> f64 {
 /// The origin master's id, and the axes and masters feature code is compiled with, in the variable font of the whole
 /// designspace: for checking the code on its own. Refused where [`compile_variable`] refuses the designspace.
 pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> {
-    let designspace = glyphcraft_interp::Designspace::new(font)?;
-    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
+    let designspace = glyphcraft_interp::Designspace::for_discrete(font, &[])?;
+    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
     }
     designspace.check_variable_origin()?;
@@ -771,7 +802,7 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     let font: &Font = &font;
     let designspace = match setting {
         Some(s) => glyphcraft_interp::Designspace::for_setting(font, s)?,
-        None => glyphcraft_interp::Designspace::new(font)?,
+        None => glyphcraft_interp::Designspace::for_discrete(font, &[])?,
     };
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
@@ -779,13 +810,20 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     incompatible(font, &designspace, &exported_glyphs(font, &designspace, &Options::default())?)
 }
 
+/// The masters and virtual masters of `designspace`: one master and a virtual master already
+/// span an axis, whose outlines the glyphs' intermediate layers give (as fontc and fontmake
+/// build it).
+fn source_count(designspace: &glyphcraft_interp::Designspace) -> usize {
+    designspace.masters().len() + designspace.virtual_masters().len()
+}
+
 /// The designspace of the variable font of `setting`, refused when no variable font can be built from it.
 pub(crate) fn variable_designspace(font: &Font, setting: Option<usize>) -> Result<glyphcraft_interp::Designspace, CompileError> {
     let designspace = match setting {
         Some(s) => glyphcraft_interp::Designspace::for_setting(font, s)?,
-        None => glyphcraft_interp::Designspace::new(font)?,
+        None => glyphcraft_interp::Designspace::for_discrete(font, &[])?,
     };
-    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
+    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
     }
     designspace.check_variable_origin()?;

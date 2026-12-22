@@ -225,7 +225,7 @@ fn source_axes(font: &Font, designspace: &Designspace) -> Result<Vec<SourceAxis>
         .map(|(i, axis)| {
             let (map, min, default, max) = match designspace.axes().iter().find(|a| a.font_axis == i) {
                 Some(info) => (info.map.clone(), info.external.minimum, info.external.default, info.external.maximum),
-                None if designspace.setting().is_some() => {
+                None if designspace.setting().is_some() || !designspace.pinned().is_empty() => {
                     let map = mapping(font, i);
                     let at = origin.map(|m| map.to_user(design_value(&m.location, i))).filter(|v| v.is_finite()).unwrap_or(map.default);
                     (map, at, at, at)

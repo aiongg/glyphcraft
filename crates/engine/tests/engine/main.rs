@@ -96,6 +96,7 @@ mod decompose;
 mod dehint;
 mod dependencies;
 mod derived_glyphs;
+mod designspace_five;
 mod designspace_instances;
 mod detect;
 mod determinism;

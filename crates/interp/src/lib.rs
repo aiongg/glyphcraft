@@ -9,6 +9,7 @@
 //! |---|---|---|
 //! | [`designspace`] | M9.2 | axes, masters, virtual masters, the origin, coordinate conversion, settings |
 //! | [`mapping`] | M9.2 | axis mapping edits and checks, converting a value between spaces |
+//! | [`regions`] | P12.compile.3 | discrete axes' sub-spaces, variable fonts' axis subsets |
 //! | [`params`] | M9.2 | reading and writing Axis Location, Axis Mappings, Virtual Master, Disable Masters |
 //! | [`sources`] | M9.3 | a glyph's master, intermediate and alternate layers with their locations |
 //! | [`compat`] | M9.3 | the compatibility check and its scope |
@@ -40,6 +41,7 @@ pub mod mapping;
 pub mod overlay;
 pub mod params;
 pub mod problems;
+pub mod regions;
 pub mod rules;
 pub mod sources;
 
