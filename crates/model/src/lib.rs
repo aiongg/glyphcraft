@@ -47,6 +47,7 @@ mod resolve;
 mod shape_info;
 pub mod shown_metrics;
 pub mod smart;
+pub mod smart_stuff;
 pub mod strike;
 pub mod ufo_classes;
 pub mod ufo_instance;

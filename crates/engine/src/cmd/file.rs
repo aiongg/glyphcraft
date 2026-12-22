@@ -48,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): keep smart components as components with their values in the glyph lib (default), or draw them as outlines interpolated from the smart glyph's pole layers; the document keeps its components. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened). smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -57,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export UFO",
             [],
             None,
-            "{destination: string, masters?: [string], productionNames?: bool, decomposeSmartStuff?: bool, strict?: bool} write each chosen master (default: all) as its own UFO 3 into the destination folder, named Family-Style.ufo. The document keeps its file and format. productionNames: write each glyph under its production name (its own, else the glyph data's), components, kerning, groups and the glyph order following; the document keeps its names; a glyph whose production name is taken or breaks the naming rules, or whose name feature code or other text uses, keeps its name and is listed in losses. decomposeSmartStuff: draw smart components as outlines interpolated from the smart glyph's pole layers (default true); false keeps them as components with their values in the glyph lib. strict: true refuses, writing nothing, when a UFO cannot hold part of the font; in the window a person's export asks first (file.lossReport), unless strict is given → {files: [{path, master, filesWritten}], losses}",
+            "{destination: string, masters?: [string], productionNames?: bool, decomposeSmartStuff?: bool, strict?: bool} write each chosen master (default: all) as its own UFO 3 into the destination folder, named Family-Style.ufo. The document keeps its file and format. productionNames: write each glyph under its production name (its own, else the glyph data's), components, kerning, groups and the glyph order following; the document keeps its names; a glyph whose production name is taken or breaks the naming rules, or whose name feature code or other text uses, keeps its name and is listed in losses. decomposeSmartStuff (default true): draw corner, cap and segment components and brushes into the paths, smart components as outlines interpolated from the smart glyph's pole layers, and pinned components as paths; false keeps them all as data in the glyphs and their lib. losses counts each kind drawn and names what could not be. strict: true refuses, writing nothing, when a UFO cannot hold part of the font; in the window a person's export asks first (file.lossReport), unless strict is given → {files: [{path, master, filesWritten}], losses}",
             has_doc,
             export_ufo
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -295,16 +295,19 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
         crate::assets::rebase_image_paths(&mut font, doc.path.as_deref(), &path);
     }
     let Prepared { version, losses: left_out, parked } = prepare(p, doc, &mut font, format, version)?;
-    let (smart, smart_losses) = smart_choice(&font, outlines);
+    let smart = smart_choice(&font, outlines);
+    let written = smart.drawn.as_ref().unwrap_or(&font);
     if p.bool_or("strict", false)? {
-        let mut losses = io::save_losses(smart.as_ref().unwrap_or(&font), format);
+        let mut losses = io::save_losses(written, format);
         losses.extend(left_out.iter().cloned());
+        losses.extend(smart.dropped.iter().cloned());
         refuse_losses(p, format.name(), &losses)?;
     }
-    let version_note = keep_version(s, &path, smart.as_ref().unwrap_or(&font));
-    let mut saved = io::save(smart.as_ref().unwrap_or(&font), &path, format)?;
+    let version_note = keep_version(s, &path, written);
+    let mut saved = io::save(written, &path, format)?;
     saved.losses.extend(left_out);
-    saved.losses.extend(smart_losses);
+    saved.losses.extend(smart.dropped);
+    saved.losses.extend(smart.losses);
     let font = Arc::new(font);
     let doc = s.doc_mut()?;
     let (id, old_path) = (doc.id, doc.path.replace(path.clone()));
@@ -531,21 +534,55 @@ pub(super) fn smart_outlines(p: &Params) -> Result<bool> {
     }
 }
 
-/// With `outlines`, the font to write with its smart components drawn as outlines, and what that
-/// did, for the losses. The document keeps its components.
-pub(super) fn smart_choice(font: &Font, outlines: bool) -> (Option<Font>, Vec<Value>) {
+/// A UFO or designspace write with its smart constructs drawn as outlines.
+#[derive(Default)]
+pub(super) struct SmartChoice {
+    /// The font to write; `None` when the document's own is (nothing to draw, or not asked for).
+    pub drawn: Option<Font>,
+    /// What was drawn or stays as it was, for the losses: the person's own choice.
+    pub losses: Vec<Value>,
+    /// What the written outlines and their data no longer hold, which `strict` refuses.
+    pub dropped: Vec<Value>,
+}
+
+/// With `outlines`, `font` with its corners, caps, segments, brushes, smart and pinned components
+/// drawn into the paths, and what that did. The document keeps them.
+pub(super) fn smart_choice(font: &Font, outlines: bool) -> SmartChoice {
+    let mut choice = SmartChoice::default();
     if !outlines {
-        return (None, Vec::new());
+        return choice;
     }
-    let (drawn, report) = glyphcraft_model::smart::draw_smart_components(font);
-    let mut losses = Vec::new();
-    if report.drawn > 0 {
-        losses.push(json!({ "family": "glyphs", "entries": report.drawn, "what": "smart components written as outlines (the document keeps them as components)" }));
+    let (drawn, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
+    let loss = |entries: usize, what: String| json!({ "family": "glyphs", "entries": entries, "what": what });
+    let listed = |items: &[String], what: &str| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items });
+    let kinds = [("corner", "corner components"), ("cap", "cap components"), ("segment", "segment components"), ("brush", "brushes")];
+    for (kind, noun) in kinds {
+        if let Some(&n) = done.attachments.fitted.get(kind) {
+            choice.losses.push(loss(n, format!("{noun} written as outlines (the document keeps them)")));
+        }
     }
-    if !report.kept.is_empty() {
-        losses.push(json!({ "family": "glyphs", "entries": report.kept.len(), "what": "smart components written as components because they cannot be drawn as outlines", "items": report.kept }));
+    for (kind, report_drawn, kept) in [("smart", done.smart.drawn, &done.smart.kept), ("pinned", done.pinned.drawn, &done.pinned.kept)] {
+        if report_drawn > 0 {
+            choice.losses.push(loss(report_drawn, format!("{kind} components written as outlines (the document keeps them as components)")));
+        }
+        if !kept.is_empty() {
+            choice.losses.push(listed(kept, &format!("{kind} components written as components because they cannot be drawn as outlines")));
+        }
     }
-    (Some(drawn), losses)
+    if !done.attachments.notes.is_empty() {
+        choice.losses.push(listed(&done.attachments.notes, "brush glyphs drawn from their first closed path alone"));
+    }
+    if done.attachments.missing > 0 {
+        let what = "corners, caps, segments or brushes left out because their glyph does not exist".to_string();
+        choice.dropped.push(loss(done.attachments.missing, what));
+    }
+    if !done.attachments.failed.is_empty() {
+        choice.dropped.push(listed(&done.attachments.failed, "corners, caps, segments or brushes not fitted into the outlines"));
+    }
+    if let std::borrow::Cow::Owned(f) = drawn {
+        choice.drawn = Some(f);
+    }
+    choice
 }
 
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
@@ -628,20 +665,22 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     if glyphcraft_format::output::held_file(&destination) || (destination.exists() && !destination.is_dir()) {
         return Err(p.bad(format!("{} is a file: give a folder", destination.display())));
     }
-    let (smart, smart_losses) = smart_choice(font, outlines);
-    let written = smart.as_ref().unwrap_or(font);
+    let smart = smart_choice(font, outlines);
+    let written = smart.drawn.as_ref().unwrap_or(font);
     let parked = parked_export_loss(s.doc()?);
     let (named, name_losses) = if production { super::import_naming::production_copy(written, &data) } else { (written.clone(), Vec::new()) };
     if p.bool_or("strict", false)? {
         let mut losses = crate::io::export_losses(written);
         losses.extend(parked.clone());
         losses.extend(name_losses.clone());
+        losses.extend(smart.dropped.iter().cloned());
         refuse_losses(&p, "UFO", &losses)?;
     }
     glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
     let mut exported = crate::io::export_ufos(&named, &masters, &destination)?;
     exported.losses.extend(parked);
-    exported.losses.extend(smart_losses);
+    exported.losses.extend(smart.dropped);
+    exported.losses.extend(smart.losses);
     exported.losses.extend(name_losses);
     let files: Vec<Value> =
         exported.files.iter().map(|(path, master, n)| json!({ "path": path.to_string_lossy(), "master": master, "filesWritten": n })).collect();
