@@ -65,9 +65,14 @@ pub fn catalogue_name(name: &str) -> Cow<'_, str> {
     }
 }
 
-/// `params` with each enabled parameter under its catalogue name. Where one list has a parameter
-/// under the catalogue's name and under another spelling, the catalogue's (the short name) wins,
-/// as in glyphsLib; of two other spellings, the first does.
+/// A spelling with a meaning of its own: `isFixedPitch` also gives every glyph one advance, while
+/// this one, which opening a compiled font writes, only sets the flag of `post` and `CFF `.
+pub const FIXED_PITCH_FLAG: &str = "postscriptIsFixedPitch";
+
+/// `params` with each enabled parameter under its catalogue name, but for [`FIXED_PITCH_FLAG`],
+/// which keeps its spelling. Where one list has a parameter under the catalogue's name and under
+/// another spelling, the catalogue's (the short name) wins, as in glyphsLib; of two other
+/// spellings, the first does.
 pub fn canonical_params(params: &Params) -> Params {
     let stated: HashSet<&str> = params.0.iter().filter(|p| !p.disabled).map(|p| p.name.as_str()).collect();
     let mut renamed: HashSet<String> = HashSet::new();
@@ -77,7 +82,8 @@ pub fn canonical_params(params: &Params) -> Params {
         if p.disabled || name == p.name {
             out.push(p.clone());
         } else if !stated.contains(name.as_ref()) && renamed.insert(name.to_string()) {
-            out.push(Param { name: name.into_owned(), ..p.clone() });
+            let name = if p.name == FIXED_PITCH_FLAG { p.name.clone() } else { name.into_owned() };
+            out.push(Param { name, ..p.clone() });
         }
     }
     Params(out)
@@ -167,6 +173,12 @@ mod tests {
         // A switched-off short name leaves the long one in force.
         let off = Params(vec![Param { disabled: true, ..text("typoAscender", "2") }, text("openTypeOS2TypoAscender", "1")]);
         assert_eq!(canonical_params(&off).get("typoAscender").and_then(Value::as_str), Some("1"));
+        // The flag alone stays apart from the parameter that also sets the advances, which wins beside it.
+        let flag = Params(vec![text("postscriptIsFixedPitch", "1")]);
+        assert_eq!(pairs(&canonical_params(&flag)), [("postscriptIsFixedPitch", "1")]);
+        let both = Params(vec![text("postscriptIsFixedPitch", "1"), text("isFixedPitch", "0")]);
+        assert_eq!(pairs(&canonical_params(&both)), [("isFixedPitch", "0")]);
+        assert!(replaces(&text("postscriptIsFixedPitch", "0"), &text("isFixedPitch", "1")));
         // The index answers as `get_spelled` does.
         for list in [&params, &off] {
             let index = by_name(list);

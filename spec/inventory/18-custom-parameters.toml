@@ -38,7 +38,7 @@ milestone = "M7"
 summary = "UFO-derived parameter names are accepted both in the full UFO spelling and in a short form with the keyword prefix dropped, for example `description` for `openTypeNameDescription` and `blueScale` for `postscriptBlueScale`. Both spellings must be read as the same parameter."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. At export every spelling the catalogue lists reads as the catalogue's name (crates/model/src/param_names.rs), so a more specific level's long spelling overrides a less specific short one; curly quotes in a name read as straight ones. Stored parameters keep their spelling. The name parameters fill name properties by their own rules. M7 plan § 4: M7.2."
+notes = "Documented, not yet observed. At export every spelling the catalogue lists reads as the catalogue's name (crates/model/src/param_names.rs), so a more specific level's long spelling overrides a less specific short one (`postscriptIsFixedPitch` sets the flag of `isFixedPitch` and not its widths); curly quotes in a name read as straight ones. Stored parameters keep their spelling. The name parameters fill name properties by their own rules. M7 plan § 4: M7.2."
 guesses = [
   "A parameter added under another spelling is stored under the catalogue's spelling (the short name), and set and remove find rows of either spelling; the saved file of the observe step settles which spelling the reference app keeps.",
   "Where one list holds both spellings of a parameter, the short one is used at export, as glyphsLib does; exporting a font that states both settles it.",
