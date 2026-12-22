@@ -133,9 +133,7 @@ pub fn full_instance_with(font: &SfntFont, location: &[(Tag, f64)], options: &In
     for tag in VARIATION_TABLES {
         out.remove(*tag);
     }
-    let names_after = st::variation_name_ids(&out);
-    let unused: Vec<u16> = names_before.into_iter().filter(|id| !names_after.contains(id)).collect();
-    st::prune_names(&mut out, &unused)?;
+    st::prune_variation_names(&mut out, names_before)?;
 
     if out.get(*b"OS/2").is_some() {
         let h = match hmtx {
