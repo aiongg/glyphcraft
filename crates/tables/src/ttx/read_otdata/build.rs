@@ -90,7 +90,8 @@ const SUBTABLES: [(&str, i64); 17] = [
 
 const FEATURE_PARAMS: [&str; 4] = ["FeatureParams", "FeatureParamsSize", "FeatureParamsStylisticSet", "FeatureParamsCharacterVariants"];
 
-fn lookup_type(class: &str) -> Option<i64> {
+/// The lookup type of subtable layout `class`, `None` for a layout that is not a lookup subtable.
+pub(crate) fn lookup_type(class: &str) -> Option<i64> {
     SUBTABLES.iter().find(|(n, _)| *n == class).map(|(_, t)| *t)
 }
 
@@ -213,6 +214,23 @@ pub(crate) fn compile_layout(class: &str, element: &Element, ctx: &ReadContext, 
     }
     c.table(class, element, root, &mut State::default(), true, 0)?;
     c.graph.assemble(root)
+}
+
+/// Whether lookup subtable `class` compiled from `e` on its own needs an offset its field cannot
+/// hold. The tree under an extension subtable is laid out by itself, so this is whether the
+/// subtable overflows inside an extension lookup.
+pub(crate) fn subtable_overflows(class: &str, e: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<bool> {
+    let mut c = Compiler::new(ctx, font);
+    let root = c.graph.node();
+    let mut state = State::default();
+    let lookup_type = c.graph.slot(None);
+    state.set("LookupType", St::Slot(lookup_type));
+    c.table(class, e, root, &mut state, false, 0)?;
+    match c.graph.assemble(root) {
+        Ok(_) => Ok(false),
+        Err(TablesError::Overflow(_)) => Ok(true),
+        Err(err) => Err(err),
+    }
 }
 
 impl<'a> Compiler<'a> {

@@ -7,10 +7,18 @@
 //! compilers of their own, as in fontTools. Ported from fontTools' `ttLib.tables.otBase`,
 //! `otConverters`, `otTables`, `_f_v_a_r`, `_a_v_a_r`, `_m_e_t_a` and `_k_e_r_n` (MIT).
 //!
-//! Known differences: an offset that overflows its 16 bits is an error here, where fontTools
-//! splits subtables or moves lookups into extension lookups and tries again.
+//! A GSUB or GPOS table whose offsets overflow is restructured as fontTools restructures it
+//! ([`overflow`]): its lookups become extension lookups, then its pair-positioning subtables are
+//! split.
+//!
+//! Known differences: fontTools promotes only the lookup that overflowed and the ones after it,
+//! one compile at a time, where every lookup is promoted here at once; it also splits other
+//! subtable kinds (multiple, alternate and ligature substitution, single and mark-to-base
+//! positioning), which stay an error here. A table that never overflows compiles to the same
+//! bytes as `ttx`'s; the bytes of a restructured table have not been compared with `ttx`'s.
 
 pub(crate) mod build;
+mod overflow;
 pub(crate) mod pack;
 #[cfg(test)]
 mod tests;
@@ -35,7 +43,7 @@ pub fn read_table(element: &Element, font: &SfntFont) -> Result<Option<(Tag, Vec
 pub(crate) fn read_table_with(element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Option<(Tag, Vec<u8>)>> {
     let tag = super::read::xml_to_tag(&element.name)?;
     let data = match &tag {
-        b"GSUB" | b"GPOS" | b"GDEF" | b"BASE" | b"JSTF" | b"MATH" | b"STAT" => build::compile_layout(&element.name, element, ctx, font)?,
+        b"GSUB" | b"GPOS" | b"GDEF" | b"BASE" | b"JSTF" | b"MATH" | b"STAT" => overflow::compile(&element.name, element, ctx, font)?,
         b"fvar" => fvar(element)?,
         b"avar" => avar(element, ctx, font)?,
         b"meta" => meta(element)?,

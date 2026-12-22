@@ -4,6 +4,8 @@
 //! compiles from it (`testdata/oracle.py`). On a mismatch the test prints our bytes as hex.
 #![allow(clippy::string_slice)]
 
+use read_fonts::FontRead;
+
 use crate::sfnt::{Flavour, SfntFont};
 use crate::ttx::oracle_digest::{assert_table, expected};
 use crate::ttx::{DumpOptions, ImportOptions, dump, import};
@@ -124,4 +126,122 @@ fn a_subtable_of_another_lookup_type_is_refused() {
 fn an_unknown_field_is_refused() {
     let err = import(SfntFont::new(Flavour::TrueType), &gsub(4, "<Bogus value=\"1\"/>"), &ImportOptions::default()).unwrap_err();
     assert!(err.to_string().contains("Bogus"), "{err}");
+}
+
+/// A TTX font of glyphs `g1`…`g300` whose GPOS has one pair-positioning lookup holding
+/// `subtables`.
+fn gpos(subtables: &str) -> String {
+    let order: String = (1..=300).map(|i| format!(r#"<GlyphID id="{i}" name="g{i}"/>"#)).collect();
+    format!(
+        r#"<ttFont>
+  <GlyphOrder><GlyphID id="0" name=".notdef"/>{order}</GlyphOrder>
+  <GPOS>
+    <Version value="0x00010000"/>
+    <ScriptList/>
+    <FeatureList/>
+    <LookupList>
+      <Lookup index="0">
+        <LookupType value="2"/>
+        <LookupFlag value="0"/>
+        {subtables}
+      </Lookup>
+    </LookupList>
+  </GPOS>
+</ttFont>"#
+    )
+}
+
+/// A format 1 pair-positioning subtable: one pair set per first glyph, each kerning against
+/// `g1`…`g{seconds}` by its own value.
+fn pair_pos_1(firsts: std::ops::RangeInclusive<u32>, seconds: u32, value: impl Fn(u32) -> i64) -> String {
+    let coverage: String = firsts.clone().map(|g| format!(r#"<Glyph value="g{g}"/>"#)).collect();
+    let sets: String = firsts
+        .map(|g| {
+            let records: String = (1..=seconds)
+                .map(|s| format!(r#"<PairValueRecord><SecondGlyph value="g{s}"/><Value1 XAdvance="{}"/></PairValueRecord>"#, value(g)))
+                .collect();
+            format!("<PairSet>{records}</PairSet>")
+        })
+        .collect();
+    format!(r#"<PairPos Format="1"><Coverage>{coverage}</Coverage><ValueFormat1 value="4"/><ValueFormat2 value="0"/>{sets}</PairPos>"#)
+}
+
+fn u16_at(data: &[u8], at: usize) -> usize {
+    usize::from(u16::from_be_bytes([data[at], data[at + 1]]))
+}
+
+/// The GPOS of `font`, the lookup type of its first lookup read with read-fonts, and the
+/// pair-positioning subtable inside each of that lookup's extension subtables, as offsets into
+/// the table.
+fn extension_subtables(font: &SfntFont) -> (Vec<u8>, u16, Vec<usize>) {
+    let data = font.get(*b"GPOS").unwrap().to_vec();
+    let gpos = read_fonts::tables::gpos::Gpos::read(read_fonts::FontData::new(&data)).unwrap();
+    let lookup_type = gpos.lookup_list().unwrap().lookups().get(0).unwrap().lookup_type();
+    let list = u16_at(&data, 8);
+    let lookup = list + u16_at(&data, list + 2);
+    let count = u16_at(&data, lookup + 4);
+    let subtables = (0..count)
+        .map(|i| {
+            let ext = lookup + u16_at(&data, lookup + 6 + 2 * i);
+            assert_eq!(u16_at(&data, ext), 1, "extension format");
+            assert_eq!(u16_at(&data, ext + 2), 2, "the extension holds pair positioning");
+            let offset = u32::from_be_bytes([data[ext + 4], data[ext + 5], data[ext + 6], data[ext + 7]]);
+            ext + usize::try_from(offset).unwrap()
+        })
+        .collect();
+    (data, lookup_type, subtables)
+}
+
+/// The first glyph of a subtable's coverage: at the same place in format 1 (the glyph array) and
+/// format 2 (the first range's start).
+fn first_covered(data: &[u8], subtable: usize) -> usize {
+    u16_at(data, subtable + u16_at(data, subtable + 2) + 4)
+}
+
+#[test]
+fn a_lookup_whose_subtables_pass_16_bit_offsets_becomes_an_extension_lookup() {
+    // 100 subtables of about 800 bytes each: the last lies past 65,535 bytes from its lookup.
+    let subtables: String = (1..=100).map(|i| pair_pos_1(1..=1, 200, |_| -i64::from(i))).collect();
+    let font = read(&gpos(&subtables));
+    let (_, lookup_type, subtables) = extension_subtables(&font);
+    assert_eq!(lookup_type, 9);
+    assert_eq!(subtables.len(), 100);
+}
+
+#[test]
+fn a_pair_positioning_subtable_that_overflows_by_itself_is_split() {
+    // 300 pair sets of 242 bytes: the last lies past 65,535 bytes from the subtable.
+    let font = read(&gpos(&pair_pos_1(1..=300, 60, |g| -i64::from(g))));
+    let (data, lookup_type, subtables) = extension_subtables(&font);
+    assert_eq!(lookup_type, 9);
+    assert_eq!(subtables.len(), 2);
+    assert_eq!(first_covered(&data, subtables[0]), 1);
+    assert_eq!(first_covered(&data, subtables[1]), 151);
+    assert_eq!(u16_at(&data, subtables[1] + 8), 150, "the second half's pair set count");
+}
+
+#[test]
+fn a_class_pair_positioning_subtable_that_overflows_by_itself_is_split_by_class() {
+    // 180 × 190 class records of 2 bytes: the coverage and class definitions after them lie past
+    // 65,535 bytes. g180 is covered without a class (class 0).
+    let coverage: String = (1..=180).map(|g| format!(r#"<Glyph value="g{g}"/>"#)).collect();
+    let first: String = (1..180).map(|g| format!(r#"<ClassDef glyph="g{g}" class="{g}"/>"#)).collect();
+    let second: String = (1..190).map(|g| format!(r#"<ClassDef glyph="g{g}" class="{g}"/>"#)).collect();
+    let row: String = (0..190).map(|c| format!(r#"<Class2Record><Value1 XAdvance="{}"/></Class2Record>"#, -c)).collect();
+    let records: String = (0..180).map(|_| format!("<Class1Record>{row}</Class1Record>")).collect();
+    let subtable = format!(
+        r#"<PairPos Format="2"><Coverage>{coverage}</Coverage><ValueFormat1 value="4"/><ValueFormat2 value="0"/><ClassDef1>{first}</ClassDef1><ClassDef2>{second}</ClassDef2>{records}</PairPos>"#
+    );
+    let font = read(&gpos(&subtable));
+    let (data, lookup_type, subtables) = extension_subtables(&font);
+    assert_eq!(lookup_type, 9);
+    assert_eq!(subtables.len(), 2);
+    // The first half keeps classes 0-89 (g1-g89 and the classless g180), the second takes
+    // classes 90-179 (g90-g179), numbered from 0.
+    assert_eq!(first_covered(&data, subtables[0]), 1);
+    assert_eq!(first_covered(&data, subtables[1]), 90);
+    for (subtable, class1_count) in subtables.iter().zip([90, 90]) {
+        assert_eq!(u16_at(&data, subtable + 12), class1_count);
+        assert_eq!(u16_at(&data, subtable + 14), 190);
+    }
 }
