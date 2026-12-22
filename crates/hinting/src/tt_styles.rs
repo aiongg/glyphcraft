@@ -247,6 +247,7 @@ impl Styles {
             })
             .collect();
         // The style of each glyph an `@` line names, and the feature styles in order of their first such line.
+        let mut glyph_names = GlyphNames::new(font);
         let mut chosen: BTreeMap<String, StyleKey> = BTreeMap::new();
         let mut features: Vec<(StyleKey, usize)> = Vec::new();
         for (s, key) in control.styles.iter().zip(&keys) {

@@ -954,7 +954,7 @@ impl<'a> MarkWriter<'a> {
         }
         let mut ltr_glyphs = GlyphSet::none(glyph_count);
         for (cp, gid) in char_map {
-            if script_direction(*cp) == Some(ScriptDirection::LeftToRight) {
+            if cursive_left_to_right(*cp) {
                 ltr_glyphs.insert(*gid);
             }
         }
@@ -987,6 +987,12 @@ impl<'a> MarkWriter<'a> {
             })
             .collect()
     }
+}
+
+/// Whether the cursive writer attaches the glyph of `cp` left to right; it attaches the glyphs
+/// of every other character, and those without one, right to left.
+pub fn cursive_left_to_right(cp: u32) -> bool {
+    script_direction(cp) == Some(ScriptDirection::LeftToRight)
 }
 
 /// The writing direction of a character's script (its Script property, not the extensions);

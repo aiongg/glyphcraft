@@ -441,6 +441,46 @@ fn base_coordinates_take_their_deltas() {
     assert_eq!(base_coord(&below), (10, false, false));
 }
 
+/// An axis height of 250 and an italic correction of 31, each 100 more at the heaviest, and a
+/// constant with no device.
+#[test]
+fn math_values_take_their_deltas() {
+    use write_fonts::tables::math::{Math, MathConstants, MathGlyphInfo, MathItalicsCorrectionInfo, MathValueRecord, MathVariants};
+    use write_fonts::types::{FWord, UfWord};
+    let mut font = variable_font();
+    let mut builder = VariationStoreBuilder::new(1);
+    let region = VariationRegion::new(vec![RegionAxisCoordinates::new(F2Dot14::from_f32(0.0), F2Dot14::from_f32(1.0), F2Dot14::from_f32(1.0))]);
+    let temp = builder.add_deltas(vec![(region, 100)]);
+    let (store, remap) = builder.build();
+    let index = remap.get(temp).unwrap();
+    let varied = |v: i16| {
+        let device = wl::VariationIndex::new(index.delta_set_outer_index, index.delta_set_inner_index);
+        MathValueRecord::new(FWord::new(v), Some(wl::DeviceOrVariationIndex::VariationIndex(device)))
+    };
+    let constants = MathConstants { axis_height: varied(250), math_leading: MathValueRecord::new(FWord::new(40), None), ..MathConstants::default() };
+    let italics = MathItalicsCorrectionInfo::new(wl::CoverageTable::format_1(vec![GlyphId16::new(1)]), vec![varied(31)]);
+    let info = MathGlyphInfo::new(Some(italics), None, None, None);
+    let math = Math::new(constants, info, MathVariants::new(UfWord::new(20), None, None, vec![], vec![]));
+    let mut gdef = wgdef::Gdef::new(None, None, None, None);
+    gdef.item_var_store = NullableOffsetMarker::new(Some(store));
+    font.insert(*b"MATH", write_fonts::dump_table(&math).unwrap());
+    font.insert(*b"GDEF", write_fonts::dump_table(&gdef).unwrap());
+
+    // The axis height, the italic correction, the leading, and how many devices are left.
+    let values = |font: &SfntFont| {
+        let math: Math = read_fonts::tables::math::Math::read(FontData::new(font.get(*b"MATH").unwrap())).unwrap().to_owned_table();
+        let c = &*math.math_constants;
+        let italic = &math.math_glyph_info.math_italics_correction_info.as_ref().unwrap().italics_correction[0];
+        let devices = [&c.axis_height, italic, &c.math_leading].iter().filter(|v| v.device.is_some()).count();
+        (c.axis_height.value.to_i16(), italic.value.to_i16(), c.math_leading.value.to_i16(), devices)
+    };
+    // A quarter of +100 at 650, as avar has it.
+    assert_eq!(values(&full::full_instance(&font, &[(WGHT, 650.0)]).unwrap()), (275, 56, 40, 0));
+    let limited = |min: f64, max: f64| partial::partial_instance(&font, &[(WGHT, AxisLimit::Range { min, default: None, max })]).unwrap();
+    assert_eq!(values(&limited(400.0, 900.0)), (250, 31, 40, 2), "still varies above the default");
+    assert_eq!(values(&limited(100.0, 400.0)), (250, 31, 40, 0), "nothing varies below it");
+}
+
 #[test]
 fn post_versions_3_and_4_are_written_again_as_the_instancer_writes_them() {
     // The instancer loads `post` to read the glyph order and writes it again: version 3 loses

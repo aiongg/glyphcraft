@@ -28,7 +28,7 @@ use crate::{Result, TablesError};
 mod deltas;
 mod gdef;
 mod gpos;
-mod names;
+pub(crate) mod names;
 mod rules;
 
 pub(crate) use names::PostNames;

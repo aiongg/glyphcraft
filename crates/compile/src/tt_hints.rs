@@ -419,7 +419,7 @@ fn hinting_with(
         let dependent = raw.drop_dependent(order);
         if !dependent.is_empty() {
             warnings.push(format!(
-                "the TrueType programs of {} call functions or use the control values or storage of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
+                "the TrueType programs of {} call functions or use the control values, storage or twilight points of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
                 names(&dependent)
             ));
         }

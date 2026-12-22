@@ -157,6 +157,7 @@ pub(crate) fn import(font: &FontRef, d: &mut Decompiled, alternates: &mut Altern
                 g.kern_groups = Default::default();
             }
         }
+        d.warnings.retain(|w| !w.starts_with(crate::peaks::KERNING_BETWEEN));
         d.warnings.push("the kerning stays feature code in the kern feature: its lookups hold values the kerning cannot give back".into());
     }
     d.warnings.retain(|w| !w.contains(CONTEXTUAL_NOT_READ));

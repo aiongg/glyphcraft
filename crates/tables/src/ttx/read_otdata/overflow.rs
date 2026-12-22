@@ -29,14 +29,10 @@ const MAX_SPLIT_DEPTH: usize = 16;
 /// an offset overflows: GSUB and GPOS as fontTools restructures them, other tables not at all.
 pub(crate) fn compile(class: &str, element: &Element, ctx: &ReadContext, font: &SfntFont) -> Result<Vec<u8>> {
     match build::compile_layout(class, element, ctx, font) {
-        Err(TablesError::Overflow(_)) => {}
+        Err(TablesError::Overflow(_)) if matches!(class, "GSUB" | "GPOS") => {}
         done => return done,
     }
-    let extension = match class {
-        "GSUB" => ("ExtensionSubst", 7),
-        "GPOS" => ("ExtensionPos", 9),
-        _ => return Err(TablesError::Overflow(format!("an offset in the '{class}' table does not fit its field"))),
-    };
+    let extension = if class == "GSUB" { ("ExtensionSubst", 7) } else { ("ExtensionPos", 9) };
     let mut promoted = element.clone();
     promote(&mut promoted, extension);
     match build::compile_layout(class, &promoted, ctx, font) {

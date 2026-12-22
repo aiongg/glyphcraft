@@ -281,6 +281,15 @@ fn refusals_and_damaged_glyphs() {
     }
 }
 
+/// Both points fit in 16 bits, but the step between them does not fit in a delta.
+#[test]
+fn points_too_far_apart_for_a_delta_are_refused() {
+    let line = |a: (f64, f64), b: (f64, f64)| vec![vec![Pt { x: a.0, y: a.1, on: true }, Pt { x: b.0, y: b.1, on: true }]];
+    assert!(encode_simple(&line((-20_000.0, 0.0), (20_000.0, 5.0)), &[]).unwrap_err().contains("40000 units apart"));
+    assert!(encode_simple(&line((0.0, 16_384.0), (3.0, -16_384.0)), &[]).is_err());
+    assert!(encode_simple(&line((-16_383.0, 0.0), (16_384.0, 0.0)), &[]).is_ok(), "32,767 units fit");
+}
+
 #[test]
 fn encoded_glyphs_read_back() {
     let outline = vec![vec![

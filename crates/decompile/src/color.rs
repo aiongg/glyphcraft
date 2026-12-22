@@ -1302,7 +1302,9 @@ mod tests {
         assert!(c0.0.abs() < 1e-9 && (c0.1 - 20.0).abs() < 1e-9, "{c0:?}");
         let turned = first_path(&c.items, &mut nodes);
         assert_eq!(group_bounds(&[Shape::Path(turned.clone())]), [-400.0, 200.0, 0.0, 600.0]);
-        let Some(GradientKind::Radial { start_radius, end_radius, angle, .. }) = turned.info.attrs.gradient.clone().map(|g| g.kind) else { panic!("radial") };
+        let Some(GradientKind::Radial { start_radius, end_radius, angle, .. }) = turned.info.attrs.gradient.clone().map(|g| g.kind) else {
+            panic!("radial")
+        };
         assert!((start_radius - 0.025).abs() < 1e-9 && (end_radius - 0.1).abs() < 1e-9 && angle == 0.0, "{start_radius} {end_radius} {angle}");
 
         // A mirrored sweep runs the other way round with its stops reversed.

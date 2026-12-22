@@ -54,6 +54,7 @@ use skrifa::raw::tables::gvar::{DeltaBuffers, Gvar};
 use skrifa::raw::tables::loca::LocaGlyph;
 use skrifa::raw::tables::name::{Name, NameRecord};
 use skrifa::raw::tables::stat::AxisValue;
+use skrifa::raw::tables::variations::DeltaSetIndex;
 use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Point, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
@@ -83,6 +84,8 @@ const NOT_READ: &str = "tables not read: ";
 const READ_HERE: &[&str] = &["fvar", "avar", "gvar", "cvar", "HVAR", "MVAR", "STAT", "CFF2"];
 /// F2Dot14's one.
 const ONE: i16 = 16_384;
+/// Most comparisons of a kerning value's regions with the masters.
+const MAX_PEAK_WORK: usize = 10_000_000;
 
 /// A normalized location, one F2Dot14 value (as bits) per axis.
 type Peak = Vec<i16>;
@@ -828,7 +831,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
     info.params.set(ORIGIN, Value::String(Str::new(MASTER)));
     vary_metrics(sfnt, font, &sources);
-    vary_kerning(sfnt, font, &sources, &names);
+    vary_kerning(sfnt, font, &sources, &names, &mut d.warnings);
     if let Some(h) = &cff2_hints {
         for (i, source) in sources.iter().enumerate() {
             cff_hints::import_cff2_master(h, &source.coords, font, i, &mut d.warnings);
@@ -890,16 +893,21 @@ fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source]) {
 /// master's location. The groups and the pairs are the default master's; a pair whose value is
 /// 0 at a master is left out there. Kerning that did not come from GPOS (the legacy `kern`
 /// table) and tables the pair reader does not give (vertical) are constant across the axes.
-fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[String]) {
+/// Values that also peak between the masters are counted in a warning.
+fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[String], warnings: &mut Vec<String>) {
     if font.kerning.is_empty() || sources.len() < 2 {
         return;
     }
     let from_gpos = !gpos_kern::read(sfnt, names, MASTER, &mut Vec::new()).kerning.is_empty();
     let kerning = Arc::make_mut(&mut font.kerning);
+    let mut varied = std::collections::BTreeSet::new();
     for source in sources.iter().skip(1) {
         if from_gpos {
             // The default read already warned about what is not read; the text is not repeated.
-            let at = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new()).kerning;
+            let read = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new());
+            // Every location meets the same values.
+            varied = read.varied;
+            let at = read.kerning;
             for (table, varied) in [(&mut kerning.ltr, at.ltr), (&mut kerning.rtl, at.rtl)] {
                 if let Some(found) = varied.0.into_iter().find(|m| m.master == source.master) {
                     table.0.push(found);
@@ -911,6 +919,19 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
         if let Some(base) = kerning.vertical.0.iter().find(|m| m.master == MASTER).cloned() {
             kerning.vertical.0.push(MasterKerning { master: source.master.clone(), ..base });
         }
+    }
+    let Some(store) = sfnt.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok) else { return };
+    let masters = sources.iter().map(|s| s.coords.as_slice());
+    let mut budget = MAX_PEAK_WORK;
+    let mut between = 0usize;
+    for (outer, inner) in varied {
+        let index = DeltaSetIndex { outer, inner };
+        let Some(left) = budget.checked_sub(crate::peaks::work(&store, index).saturating_mul(sources.len())) else { break };
+        budget = left;
+        between += usize::from(!crate::peaks::between(&store, index, masters.clone()).is_empty());
+    }
+    if between > 0 {
+        warnings.push(format!("{} ({between} values)", crate::peaks::KERNING_BETWEEN));
     }
 }
 

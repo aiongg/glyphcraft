@@ -3,7 +3,9 @@
 //! [`Table::write`] copies it.
 
 use super::super::{CharstringSet, SubrError};
-use super::{Entry, Table};
+use super::{Entry, OP_MAXSTACK, Table};
+use crate::cff2::{MAX_STACK, SPEC_DEFAULT_STACK};
+use crate::write_options::deepest_stack;
 
 /// What [`rewrite_table`] removes from the DICTs.
 #[derive(Clone, Copy, Debug, Default)]
@@ -25,6 +27,9 @@ const OP_FAMILY_OTHER_BLUES: u16 = 9;
 /// The table with the DICT entries `rewrite` names removed and the charstrings `edit` returns
 /// from the table's own. `edit` must keep the number of glyphs and Font DICTs. Returns the table
 /// and the operators removed, each once, in the order first found.
+///
+/// A `CFF2` table without `maxstack` whose new charstrings stack more operands than the
+/// specification's default of 193 gets one, by the rule [`crate::cff2`] writes tables with.
 pub fn rewrite_table(
     data: &[u8],
     cff2: bool,
@@ -69,5 +74,14 @@ pub fn rewrite_table(
         table.encoding = None;
     }
     let set = edit(&table.set)?;
+    if cff2
+        && set.charstrings != table.set.charstrings
+        && !table.top.iter().any(|e| e.op == OP_MAXSTACK)
+        && set.charstrings.iter().any(|code| deepest_stack(code) > SPEC_DEFAULT_STACK)
+    {
+        let mut raw = Vec::new();
+        crate::number::encode_dict_int(MAX_STACK as i64, "maxstack", &mut raw).map_err(|e| SubrError::Invalid(e.to_string()))?;
+        table.top.push(Entry { op: OP_MAXSTACK, raw, ints: vec![Some(MAX_STACK as i64)] });
+    }
     Ok((table.write(&set)?, removed))
 }

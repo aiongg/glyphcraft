@@ -1238,6 +1238,9 @@ fn partial_layout(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Re
             out.insert(*b"GPOS", bytes);
         }
     }
+    if let Some((deltas, keep)) = &fold {
+        otl::instantiate_math(out, Fold { deltas, keep_devices: *keep })?;
+    }
     if let Some(data) = out.get(*b"GSUB") {
         let read = read_fonts::tables::gsub::Gsub::read(FontData::new(data)).map_err(|e| bad(format!("the GSUB table cannot be read: {e}")))?;
         if read.feature_variations_offset().is_some_and(|o| !o.is_null()) {

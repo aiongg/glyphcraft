@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-color.workspace = true
+glyphcraft-features.workspace = true
 glyphcraft-geom.workspace = true
 glyphcraft-hinting.workspace = true
 glyphcraft-imagery.workspace = true

@@ -22,7 +22,8 @@
 //!
 //! The style forms take an optional font index first, like the others. Tags are four characters;
 //! [`crate::tt_styles`] applies the forms. Each keyword may be shortened to its first letter. Points and sizes are comma-separated
-//! numbers or `a-b` ranges; shifts are pixels from −1 to 1.
+//! numbers or `a-b` ranges, whose ends may be left out: `-4` starts at the first point or at 6
+//! pixels, `8-` ends at the glyph's last point or at 53 pixels. Shifts are pixels from −1 to 1.
 //!
 //! [`parse`] keeps glyph names, indexes and ranges as written; [`ControlInstructions::resolve_glyphs`]
 //! turns them into names against the glyph order of the font being hinted.
@@ -38,6 +39,10 @@ use crate::{HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_DELTA_PPM};
 pub const MAX_CONTROL_POINTS: usize = 65_536;
 /// Highest point index an entry may name (the TrueType point limit).
 const MAX_POINT_INDEX: u32 = 65_535;
+/// The sizes a range without a first or a last one takes: those ttfautohint's manual allows in
+/// control instructions.
+const FIRST_SIZE: u32 = 6;
+const LAST_SIZE: u32 = 53;
 /// Stem widths one style line may give.
 const MAX_STYLE_WIDTHS: usize = 64;
 /// Largest left or right offset, in font units (the range of a TrueType coordinate).
@@ -82,6 +87,8 @@ pub struct ControlLine {
     pub glyph: String,
     pub kind: ControlKind,
     pub points: Vec<u32>,
+    /// Every point of the glyph from this one on, for a range without an end (`8-`).
+    pub open_from: Option<u32>,
     pub ppems: Vec<u16>,
 }
 
@@ -351,6 +358,13 @@ fn tokens(text: &str) -> Vec<String> {
     out
 }
 
+/// The points of an entry.
+#[derive(Clone, Copy)]
+struct Points<'a> {
+    list: &'a [u32],
+    open_from: Option<u32>,
+}
+
 /// Adds one line per glyph to `out`, each holding `points` and `ppems`, within the line limit
 /// and the running `budget` of numbers.
 #[allow(clippy::too_many_arguments)]
@@ -361,10 +375,10 @@ fn push_lines(
     line: usize,
     font_index: u32,
     kind: &ControlKind,
-    points: &[u32],
+    points: Points<'_>,
     ppems: &[u16],
 ) -> Result<(), HintingError> {
-    let per_line = points.len().saturating_add(ppems.len());
+    let per_line = points.list.len().saturating_add(ppems.len());
     for g in glyphs {
         if out.lines.len() >= MAX_CONTROL_LINES {
             return Err(HintingError::LimitExceeded { what: "control instructions", limit: MAX_CONTROL_LINES });
@@ -372,7 +386,15 @@ fn push_lines(
         *budget = budget
             .checked_sub(per_line)
             .ok_or(HintingError::LimitExceeded { what: "points and sizes in control instructions", limit: MAX_CONTROL_NUMBERS })?;
-        out.lines.push(ControlLine { line, font_index, glyph: g.clone(), kind: kind.clone(), points: points.to_vec(), ppems: ppems.to_vec() });
+        out.lines.push(ControlLine {
+            line,
+            font_index,
+            glyph: g.clone(),
+            kind: kind.clone(),
+            points: points.list.to_vec(),
+            open_from: points.open_from,
+            ppems: ppems.to_vec(),
+        });
     }
     Ok(())
 }
@@ -416,7 +438,8 @@ fn parse_entry(text: &str, line: usize, out: &mut ControlInstructions, budget: &
                 .ok_or(HintingError::LimitExceeded { what: "points and sizes in control instructions", limit: MAX_CONTROL_NUMBERS })?;
             StyleForm::Glyphs(glyphs)
         } else {
-            let (widths, after) = numbers(rest, MAX_STYLE_WIDTHS, MAX_OFFSET).map_err(|m| err(format!("widths: {m}")))?;
+            let Numbers { list: widths, rest: after, .. } =
+                numbers(rest, MAX_STYLE_WIDTHS, MAX_OFFSET, Ends::Written).map_err(|m| err(format!("widths: {m}")))?;
             if widths.is_empty() || !after.is_empty() || widths.contains(&0) {
                 return Err(err(format!("the widths must be whole font units from 1 to {MAX_OFFSET}")));
             }
@@ -457,8 +480,10 @@ fn parse_entry(text: &str, line: usize, out: &mut ControlInstructions, budget: &
     };
     let kind_word = keyword(t.get(at).map(String::as_str).unwrap_or("")).unwrap_or("");
     let rest = t.get(at + 1..).unwrap_or_default();
-    let (points, rest) = numbers(rest, MAX_CONTROL_POINTS, MAX_POINT_INDEX).map_err(|m| err(format!("points: {m}")))?;
-    if points.is_empty() {
+    let Numbers { list: points, open_from, rest } =
+        numbers(rest, MAX_CONTROL_POINTS, MAX_POINT_INDEX, Ends::Points).map_err(|m| err(format!("points: {m}")))?;
+    let points = Points { list: &points, open_from };
+    if points.list.is_empty() && open_from.is_none() {
         return Err(err("no point is named".into()));
     }
     let kind = match kind_word {
@@ -519,50 +544,138 @@ fn parse_entry(text: &str, line: usize, out: &mut ControlInstructions, budget: &
             if rest.get(i).is_none_or(|w| w != "@") {
                 return Err(err("a correction needs `@` and its sizes".into()));
             }
-            let (ppems, after) = numbers(rest.get(i + 1..).unwrap_or_default(), usize::from(MAX_DELTA_PPM), u32::from(MAX_DELTA_PPM))
-                .map_err(|m| err(format!("sizes: {m}")))?;
+            let sizes = Ends::Sizes(FIRST_SIZE, LAST_SIZE);
+            let Numbers { list: ppems, rest: after, .. } =
+                numbers(rest.get(i + 1..).unwrap_or_default(), usize::from(MAX_DELTA_PPM), u32::from(MAX_DELTA_PPM), sizes)
+                    .map_err(|m| err(format!("sizes: {m}")))?;
             if ppems.is_empty() || !after.is_empty() || ppems.contains(&0) {
                 return Err(err(format!("the sizes must be pixel sizes from 1 to {MAX_DELTA_PPM}")));
             }
             let ppems: Vec<u16> = ppems.into_iter().filter_map(|p| u16::try_from(p).ok()).collect();
             let kind = if kind_word == "touch" { ControlKind::Touch { x_shift, y_shift } } else { ControlKind::Point { x_shift, y_shift } };
-            return push_lines(out, budget, &glyphs, line, font_index, &kind, &points, &ppems);
+            return push_lines(out, budget, &glyphs, line, font_index, &kind, points, &ppems);
         }
     };
-    push_lines(out, budget, &glyphs, line, font_index, &kind, &points, &[])
+    push_lines(out, budget, &glyphs, line, font_index, &kind, points, &[])
 }
 
-/// Reads comma-separated numbers and `a-b` ranges from the start of `t`, at most `limit` in
-/// all, each at most `max`; returns them and the tokens after them.
-fn numbers(t: &[String], limit: usize, max: u32) -> Result<(Vec<u32>, &[String]), String> {
+/// The ends a range takes when they are left out (`8-`, `-4`, `-`).
+#[derive(Clone, Copy)]
+enum Ends {
+    /// Both must be written.
+    Written,
+    /// These two.
+    Sizes(u32, u32),
+    /// 0 and the last point of whichever glyph the entry names ([`Numbers::open_from`]).
+    Points,
+}
+
+/// What [`numbers`] read.
+struct Numbers<'t> {
+    list: Vec<u32>,
+    /// Every number from this one on, for a range without an end.
+    open_from: Option<u32>,
+    /// The tokens after the numbers.
+    rest: &'t [String],
+}
+
+/// A piece of a number list.
+#[derive(Clone, Copy, PartialEq)]
+enum Piece {
+    Number(u32),
+    Dash,
+    Comma,
+}
+
+/// The pieces of a token of digits and hyphens or of a comma, or `None` for any other token.
+fn pieces(token: &str) -> Option<Vec<Piece>> {
+    if token == "," {
+        return Some(vec![Piece::Comma]);
+    }
     let mut out = Vec::new();
-    let mut i = 0;
-    while let Some(w) = t.get(i) {
-        let (a, b) = match w.split_once('-') {
-            Some((a, b)) => (a, b),
-            None => (w.as_str(), w.as_str()),
-        };
-        let (Ok(a), Ok(b)) = (a.parse::<u32>(), b.parse::<u32>()) else {
-            if out.is_empty() && i == 0 {
-                return Err(format!("`{w}` is not a number or a range"));
-            }
-            break;
-        };
-        if a > b || b > max {
-            return Err(format!("`{w}` is not a range from 0 to {max}"));
+    for (i, part) in token.split('-').enumerate() {
+        if i > 0 {
+            out.push(Piece::Dash);
         }
-        let count = usize::try_from(b - a).unwrap_or(usize::MAX).saturating_add(1);
-        if out.len().saturating_add(count) > limit {
-            return Err(format!("more than {limit} numbers"));
-        }
-        out.extend(a..=b);
-        i += 1;
-        match t.get(i) {
-            Some(c) if c == "," => i += 1,
-            _ => break,
+        if !part.is_empty() {
+            out.push(Piece::Number(part.parse().ok()?));
         }
     }
-    Ok((out, t.get(i..).unwrap_or_default()))
+    Some(out)
+}
+
+/// Reads the number list at the start of `t`, at most `limit` numbers in all, each at most `max`,
+/// in the syntax ttfautohint's manual gives for its x-height snapping exceptions: numbers and
+/// `a-b` ranges between commas, blanks and extra commas without meaning, and the ends of a range
+/// optional as `ends` allows.
+fn numbers(t: &[String], limit: usize, max: u32, ends: Ends) -> Result<Numbers<'_>, String> {
+    let read: Vec<(usize, Piece)> =
+        t.iter().map_while(|w| pieces(w)).enumerate().flat_map(|(i, list)| list.into_iter().map(move |p| (i, p))).collect();
+    if let Some(w) = t.first().filter(|_| read.is_empty()) {
+        return Err(format!("`{w}` is not a number or a range"));
+    }
+    let mut out = Numbers { list: Vec::new(), open_from: None, rest: &[] };
+    let piece = |k: usize| read.get(k).map(|(_, p)| *p);
+    let number = |k: usize| match piece(k) {
+        Some(Piece::Number(n)) => Some(n),
+        _ => None,
+    };
+    let mut k = 0;
+    // The token after the last one read.
+    let mut end = 0;
+    while let Some(p) = piece(k) {
+        if p == Piece::Comma {
+            k += 1;
+            end = read.get(k - 1).map_or(end, |(i, _)| i + 1);
+            continue;
+        }
+        let start = k;
+        let first = number(k);
+        k += usize::from(first.is_some());
+        let range = piece(k) == Some(Piece::Dash);
+        k += usize::from(range);
+        let last = if range { number(k) } else { first };
+        k += usize::from(range && last.is_some());
+        let shown = || {
+            format!(
+                "`{}{}{}`",
+                first.map_or(String::new(), |n| n.to_string()),
+                if range { "-" } else { "" },
+                if range { last.map_or(String::new(), |n| n.to_string()) } else { String::new() }
+            )
+        };
+        let (a, b) = match (first, last, ends) {
+            (Some(a), Some(b), _) => (a, Some(b)),
+            (_, _, Ends::Written) => return Err(format!("{} is not a number or a range", shown())),
+            (a, b, Ends::Sizes(low, high)) => (a.unwrap_or(low), Some(b.unwrap_or(high))),
+            (a, b, Ends::Points) => (a.unwrap_or(0), b),
+        };
+        if a > b.unwrap_or(max) || b.unwrap_or(max) > max {
+            return Err(format!("{} is not a range from 0 to {max}", shown()));
+        }
+        match b {
+            Some(b) => {
+                let count = usize::try_from(b - a).unwrap_or(usize::MAX).saturating_add(1);
+                if out.list.len().saturating_add(count) > limit {
+                    return Err(format!("more than {limit} numbers"));
+                }
+                out.list.extend(a..=b);
+            }
+            None => out.open_from = Some(out.open_from.map_or(a, |o| o.min(a))),
+        }
+        // A list goes on after a comma only, and no piece of a token is left behind.
+        end = read.get(k.saturating_sub(1)).map_or(end, |(i, _)| i + 1);
+        match read.get(k) {
+            None | Some((_, Piece::Comma)) => {}
+            Some((i, _)) if *i >= end => break,
+            Some((i, _)) => return Err(format!("`{}` is not a number or a range", t.get(*i).map_or("", String::as_str))),
+        }
+        if k == start {
+            break;
+        }
+    }
+    out.rest = t.get(end..).unwrap_or_default();
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -586,6 +699,24 @@ mod tests {
             c.styles,
             vec![StyleLine { line: 4, font_index: 0, script: "latn".into(), feature: "dflt".into(), form: StyleForm::Glyphs(vec!["e".into()]) }]
         );
+    }
+
+    #[test]
+    fn number_lists_take_open_ranges_blanks_and_extra_commas() {
+        let one = |text: &str| parse(text).map(|c| c.lines[0].clone());
+        let points = |list: &str| one(&format!("a nodir {list}")).map(|l| (l.points, l.open_from));
+        assert_eq!(points("8-").unwrap(), (vec![], Some(8)));
+        assert_eq!(points("-2, 7").unwrap(), (vec![0, 1, 2, 7], None));
+        assert_eq!(points("1, 9-, 12 -").unwrap(), (vec![1], Some(9)));
+        assert_eq!(points("2 - 4,, 6 -7,").unwrap(), (vec![2, 3, 4, 6, 7], None));
+        assert_eq!(points("-").unwrap(), (vec![], Some(0)));
+        for wrong in ["2--4", "2-3-4", "4-2", "1 2", ",", "70000", "x"] {
+            assert!(points(wrong).is_err(), "{wrong}");
+        }
+        let sizes = |list: &str| one(&format!("a touch 1 y 0.5 @ {list}")).map(|l| l.ppems);
+        assert_eq!(sizes("-7, 52-").unwrap(), [6, 7, 52, 53]);
+        assert!(sizes("0-7").is_err());
+        assert!(parse("latn dflt width 40-").is_err(), "widths are single numbers or closed ranges");
     }
 
     #[test]

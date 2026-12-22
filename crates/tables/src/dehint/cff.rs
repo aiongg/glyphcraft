@@ -2,7 +2,8 @@
 //!
 //! Every charstring is run with its subroutine calls followed and written out flat, with the
 //! stems, hint masks, counter masks and `dotsection` of the selected glyphs left out and their
-//! flex turned into plain curves. The width stays where the format expects it: when the first
+//! flex turned into plain curves; only a `CFF2` flex with blended operands stays one, which draws
+//! the same (its short forms would need negated blends). The width stays where the format expects it: when the first
 //! stack-clearing operator was a removed stem or mask, its width operand moves to the next
 //! operator written. A division (`div`) is written as its quotient; the other arithmetic operators
 //! are refused. The table is laid out again without subroutines; the name, string, charset,

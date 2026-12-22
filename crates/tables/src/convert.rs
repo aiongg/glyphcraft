@@ -52,6 +52,7 @@ use read_fonts::tables::post::{DEFAULT_GLYPH_NAMES, Post};
 use read_fonts::types::GlyphId16;
 use read_fonts::{FontData, FontRead};
 
+use crate::normalize::names::PostNames;
 use crate::sfnt::{Flavour, SfntFont, Tag, WriteOptions};
 use crate::{Result, TablesError};
 pub use glyphcraft_cff::cid::Ros as CidCollection;
@@ -1065,10 +1066,10 @@ fn post_table(old: Option<&[u8]>, format: PostFormat, names: &[String]) -> Resul
 
 /// Glyph names from `post` (format 1 or 2) only, `.notdef` first; `None` without them.
 fn post_names(font: &SfntFont, n: usize) -> Option<Vec<String>> {
-    let post = Post::read(FontData::new(font.get(*b"post")?)).ok()?;
+    let post = PostNames::new(Post::read(FontData::new(font.get(*b"post")?)).ok()?);
     let mut names = Vec::with_capacity(n);
     for gid in 0..n {
-        names.push(post.glyph_name(GlyphId16::new(u16::try_from(gid).ok()?))?.to_string());
+        names.push(post.name(GlyphId16::new(u16::try_from(gid).ok()?))?.to_string());
     }
     Some(unique_names(names))
 }
@@ -1076,10 +1077,10 @@ fn post_names(font: &SfntFont, n: usize) -> Option<Vec<String>> {
 /// One name per glyph: from `post`, then the CFF charset, then `glyphNNNNN`; `.notdef` first,
 /// repeats made unique with `#n`, characters a PostScript name cannot hold replaced by `_`.
 fn glyph_names(font: &SfntFont, n: usize, ps: Option<&PsOutlines<'_>>) -> Vec<String> {
-    let post = font.get(*b"post").and_then(|p| Post::read(FontData::new(p)).ok());
+    let post = font.get(*b"post").and_then(|p| Post::read(FontData::new(p)).ok()).map(PostNames::new);
     let names = (0..n)
         .map(|gid| {
-            let from_post = post.as_ref().and_then(|p| p.glyph_name(GlyphId16::new(u16::try_from(gid).ok()?)).map(str::to_string));
+            let from_post = post.as_ref().and_then(|p| p.name(GlyphId16::new(u16::try_from(gid).ok()?)).map(str::to_string));
             from_post.or_else(|| ps.and_then(|ps| ps.name(gid))).unwrap_or_else(|| format!("glyph{gid:05}"))
         })
         .collect();

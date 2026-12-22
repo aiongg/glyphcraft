@@ -28,7 +28,11 @@ pub const MAX_RULE_TOTAL: usize = 100_000;
 pub struct DocRule {
     /// Any of these sets; each is parallel to [`Font::axes`] in design coordinates, an open
     /// bound where a condition leaves it out or names no axis. A rule without sets holds nowhere.
+    /// Of several conditions on one axis the last counts, as varLib reads them for a variable font.
     pub sets: Vec<Vec<AxisRule>>,
+    /// The same sets for static instances, where designspaceLib asks for every condition to hold:
+    /// several on one axis leave the range they share.
+    pub static_sets: Vec<Vec<AxisRule>>,
     pub subs: Vec<(String, String)>,
 }
 
@@ -78,6 +82,7 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
         left = after;
         let mut spent = false;
         let mut sets = Vec::new();
+        let mut static_sets = Vec::new();
         let direct = r.elements().any(|e| e.name() == "condition").then_some(r);
         let set_els = || r.elements().filter(|e| e.name() == "conditionset");
         truncated |= past_cap(set_els());
@@ -88,7 +93,10 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
             };
             left = after;
             match condition_set(font, s, &mut left, &mut truncated) {
-                Read::Set(set) => sets.push(set),
+                Read::Set { last, all } => {
+                    sets.push(last);
+                    static_sets.push(all);
+                }
                 Read::Nowhere => {}
                 Read::Spent => {
                     spent = true;
@@ -109,7 +117,7 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
                 subs.push((name.to_string(), with.to_string()));
             }
         }
-        rules.push(DocRule { sets, subs });
+        rules.push(DocRule { sets, static_sets, subs });
         if spent {
             truncated = true;
             break;
@@ -120,7 +128,8 @@ pub fn document_rules(font: &Font) -> Option<DocRules> {
 
 /// What [`condition_set`] read.
 enum Read {
-    Set(Vec<AxisRule>),
+    /// The set with the last condition on each axis, and with all of them.
+    Set { last: Vec<AxisRule>, all: Vec<AxisRule> },
     /// A condition names an axis the font does not have, or a bound that is not a finite number.
     Nowhere,
     /// The document's budget ran out.
@@ -131,6 +140,7 @@ enum Read {
 /// the set is read with conditions past [`MAX_RULE_ITEMS`] left out.
 fn condition_set(font: &Font, parent: &xml::Element, left: &mut usize, truncated: &mut bool) -> Read {
     let mut set = vec![AxisRule::default(); font.axes.len()];
+    let mut all = set.clone();
     let conditions = || parent.elements().filter(|e| e.name() == "condition");
     for c in conditions().take(MAX_RULE_ITEMS) {
         let Some(after) = left.checked_sub(1) else { return Read::Spent };
@@ -145,9 +155,13 @@ fn condition_set(font: &Font, parent: &xml::Element, left: &mut usize, truncated
         let (Some(slot), Some(min), Some(max)) = (set.get_mut(axis), bound("minimum"), bound("maximum")) else { return Read::Nowhere };
         slot.min = min;
         slot.max = max;
+        if let Some(slot) = all.get_mut(axis) {
+            slot.min = slot.min.into_iter().chain(min).reduce(f64::max);
+            slot.max = slot.max.into_iter().chain(max).reduce(f64::min);
+        }
     }
     *truncated |= past_cap(conditions());
-    Read::Set(set)
+    Read::Set { last: set, all }
 }
 
 /// Whether a set holds at a design `location` (parallel to the font's axes): every bound it
@@ -165,7 +179,7 @@ pub fn swaps_at(rules: &DocRules, location: &[f64], has: impl Fn(&str) -> bool) 
     rules
         .rules
         .iter()
-        .filter(|r| r.sets.iter().any(|s| holds(s, location)))
+        .filter(|r| r.static_sets.iter().any(|s| holds(s, location)))
         .flat_map(|r| r.subs.iter())
         .filter(|(old, new)| old != new && has(old))
         .cloned()
@@ -439,6 +453,20 @@ mod tests {
         let one =
             format!(r#"<designspace format="5.0"><rules><rule name="r"><conditionset>{conditions}</conditionset></rule></rules></designspace>"#);
         assert!(document_rules(&font(&one)).unwrap().truncated, "the condition past the cap is reported");
+    }
+
+    /// Static instances need both conditions to hold (designspaceLib's `evaluateConditions`); a
+    /// variable font takes the last one (varLib).
+    #[test]
+    fn two_conditions_on_one_axis_both_hold_in_a_static_instance() {
+        let doc = r#"<designspace format="5.0"><rules><rule name="a"><conditionset>
+<condition name="Weight" minimum="600"/><condition name="Weight" maximum="700"/></conditionset><sub name="A" with="A.alt"/></rule>
+</rules></designspace>"#;
+        let rules = document_rules(&font(doc)).unwrap();
+        for (at, swaps) in [(500.0, 0), (600.0, 1), (700.0, 1), (800.0, 0)] {
+            assert_eq!(swaps_at(&rules, &[at], |n| n == "A").len(), swaps, "at {at}");
+        }
+        assert_eq!(rules.rules[0].sets, [vec![AxisRule { min: None, max: Some(700.0) }]]);
     }
 
     #[test]
