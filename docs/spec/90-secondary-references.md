@@ -395,7 +395,7 @@ to a paid licence and EULA, not read) are recalled or deduced.
    **Decided 2026-10-11:** no second stack; the delta filter and Fusion are dropped with D7. Per-node stroke width (the Thickness tool) is stored in the path's stroke attributes and node user data (M13.38).
 3. **Power guides and the undo model.** Moving a font-level power guide edits many glyphs from one
    drag. Confirm that this is one undo step and how it interacts with locked glyphs.
-   **M13 pass (ours):** one undo step for every glyph a drag reshapes; locked glyphs keep their outline, with a warning (`guide.makePowerGuide` guess).
+   **M13 pass (ours):** one undo step for every glyph a drag reshapes; locked glyphs keep their outline, with a warning (`guide.makePowerGuide` guess). Metric lines and alignment zone edges take links kept on the master, and moving one sets the metric (`guide.movePowerGuide`).
 4. **Auto-kerning and auto-spacing algorithms.** Neither FontLab nor FontForge documents its method
    beyond "optical" and a target separation. We need our own, with a stated definition of the optical
    gap, and a test corpus.

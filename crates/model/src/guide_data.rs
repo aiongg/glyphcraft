@@ -13,8 +13,8 @@ use std::collections::HashSet;
 
 use glyphcraft_plist::{Array, Dict, Number, Value};
 
-use crate::fc_keys::{GUIDE_MAGNETIC, GUIDE_MARKERS, GUIDE_THICKNESS, POWER_GUIDE_LINKS};
-use crate::{Extra, Family, Guide, MAX_COORDINATE};
+use crate::fc_keys::{GUIDE_MAGNETIC, GUIDE_MARKERS, GUIDE_THICKNESS, POWER_GUIDE_LINKS, POWER_LINE_LINKS};
+use crate::{Extra, Family, Font, Guide, MAX_COORDINATE, Master, metric};
 
 /// The key of the user-data dictionary in a `.glyphs` guide.
 const USER_DATA: &str = "userData";
@@ -253,6 +253,77 @@ pub fn set_links(g: &mut Guide, links: &[Link]) -> Result<(), String> {
         items.push(array(parts));
     }
     put(g, POWER_GUIDE_LINKS, Some(array(items)));
+    Ok(())
+}
+
+/// A master's metric line, or the far edge of its alignment zone, as something that takes
+/// power-guide links. `metric` is the index in [`Font::metrics`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MetricLine {
+    pub metric: usize,
+    pub zone: bool,
+}
+
+/// Where the line lies for `master`: the metric's position, or the far edge of its zone. `None`
+/// when there is no such line: an unknown metric, the italic angle, or a zone of size 0.
+pub fn line_position(font: &Font, master: &Master, line: MetricLine) -> Option<f64> {
+    let def = font.metrics.get(line.metric)?;
+    if def.kind == metric::ITALIC_ANGLE {
+        return None;
+    }
+    let value = master.metric_values.get(line.metric).copied().unwrap_or_default();
+    let y = match (line.zone, value.over) {
+        (false, _) => value.pos,
+        (true, over) if over == 0.0 => return None,
+        (true, over) => value.pos + over,
+    };
+    y.is_finite().then_some(y)
+}
+
+/// The nodes the master's metric lines and zones move, in stored order, repeats and unusable
+/// entries left out. Every link names its glyph.
+pub fn line_links(master: &Master) -> Vec<(MetricLine, Link)> {
+    let Some(list) = master.user_data.get(POWER_LINE_LINKS).and_then(Value::as_array) else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    for item in list.items.iter().take(MAX_POWER_LINKS) {
+        let Some([metric, zone, glyph, shape, node]) = item.as_array().map(|a| a.items.as_slice()) else { continue };
+        let (Some(metric), Some(zone @ (0 | 1)), Some(shape), Some(node)) = (as_index(metric), as_index(zone), as_index(shape), as_index(node))
+        else {
+            continue;
+        };
+        let Some(glyph) = glyph.as_str().filter(|name| !name.is_empty() && name.len() <= MAX_LINK_NAME) else { continue };
+        let entry = (MetricLine { metric, zone: zone == 1 }, Link::global(glyph, shape, node));
+        if seen.insert(entry.clone()) {
+            out.push(entry);
+        }
+    }
+    out
+}
+
+/// Replaces the links of the master's metric lines and zones; an empty list removes them.
+pub fn set_line_links(master: &mut Master, links: &[(MetricLine, Link)]) -> Result<(), String> {
+    if links.len() > MAX_POWER_LINKS {
+        return Err(format!("a master's metric lines and zones hold at most {MAX_POWER_LINKS} links, got {}", links.len()));
+    }
+    let mut items = Vec::with_capacity(links.len());
+    for (line, link) in links {
+        let name = link.glyph.as_deref().filter(|n| !n.is_empty() && n.len() <= MAX_LINK_NAME);
+        let name = name.ok_or_else(|| format!("a link's glyph name must have 1 to {MAX_LINK_NAME} bytes"))?;
+        items.push(array(vec![
+            index_value(line.metric)?,
+            index_value(usize::from(line.zone))?,
+            Value::String(name.into()),
+            index_value(link.shape)?,
+            index_value(link.node)?,
+        ]));
+    }
+    let dict = &mut master.user_data.0;
+    if !items.is_empty() {
+        dict.insert(POWER_LINE_LINKS, array(items));
+    } else if let Some(i) = dict.entries.iter().position(|(k, _)| k.as_str() == POWER_LINE_LINKS) {
+        dict.remove_at(i);
+    }
     Ok(())
 }
 

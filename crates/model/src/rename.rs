@@ -23,6 +23,7 @@ use crate::attach::used_glyph;
 use crate::cid::CID_MAP_KEY;
 use crate::fc_keys::AUDIT;
 use crate::ufo_classes::{LIB, OPENTYPE_CATEGORIES, kept_map};
+use crate::fc_keys::POWER_LINE_LINKS;
 use crate::{
     Family, Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, Master, MetricsKeys, ModelError, Params, Shape, UserData, check_name,
     guide_data, side_group,
@@ -469,10 +470,11 @@ fn update_groups(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
     }
 }
 
-/// The nodes global power guides move ([`guide_data::Link`]).
+/// The nodes global power guides, metric lines and zones move ([`guide_data::Link`]).
 fn update_power_guides(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
     let refers = |g: &crate::Guide| guide_data::stored_links(g).is_some_and(|v| strings_refer(v, map));
-    if !font.masters.iter().any(|m| m.guides.iter().any(refers)) {
+    let lines_refer = |m: &crate::Master| m.user_data.get(POWER_LINE_LINKS).is_some_and(|v| strings_refer(v, map));
+    if !font.masters.iter().any(|m| m.guides.iter().any(refers) || lines_refer(m)) {
         return;
     }
     for m in Arc::make_mut(&mut font.masters) {
@@ -482,6 +484,14 @@ fn update_power_guides(font: &mut Font, map: &Names, out: &mut Vec<GlyphReferenc
                 update_strings(&mut links, map, &|| place.clone(), out);
                 guide_data::store_links(g, links);
             }
+        }
+        // The glyph names are the only strings in the stored links.
+        if lines_refer(m)
+            && let Some(mut links) = m.user_data.get(POWER_LINE_LINKS).cloned()
+        {
+            let place = format!("metric line links of master `{}`", m.name);
+            update_strings(&mut links, map, &|| place.clone(), out);
+            m.user_data.0.insert(POWER_LINE_LINKS, links);
         }
     }
 }
