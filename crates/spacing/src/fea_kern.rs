@@ -3,19 +3,22 @@
 //! shapes written by hand. Row `fea-kern` in `spec/inventory/30-formats.toml`.
 //!
 //! Read:
-//! - class definitions `@name = [glyph … @other …];` (a class inside a class is expanded);
+//! - class definitions `@name = [glyph … @other …];`, outside features and inside a kern feature
+//!   (a class inside a class is expanded);
 //! - inside `feature kern { … } kern;` or `feature dist { … } dist;`, directly or in nested
-//!   `lookup name { … } name;` blocks: `pos a b 10;`, `enum pos @a b 10;`, `pos @a @b <10 0 10 0>;`.
-//!   The value of a value record is its x advance.
+//!   `lookup name { … } name;` blocks (either with `useExtension`): `pos a b 10;`,
+//!   `enum pos @a b 10;`, `pos @a @b <10 0 10 0>;`. The value of a value record is its x advance.
+//!   A record of its own after each glyph (`pos a <10 0 10 0> b <0 0 0 0>;`) is read while the
+//!   second one is zero or `<NULL>`.
 //! - A rule is right to left when its lookup holds `lookupflag RightToLeft;` or its name
 //!   (`kern_rtl`) says `rtl`; other rules are left to right.
 //!
 //! A class becomes a group on the side that faces the pair where the class stands in a rule
 //! ([`facing`]). The name loses an `MMK_L_` or `MMK_R_` prefix; a class with such a prefix is also
 //! a group when no rule uses it. Anything else (contextual rules, single adjustments, cursive and
-//! mark rules, inline classes `[a b]`, glyph ranges, other features, lookups referenced by name,
-//! value records that name a record or hold device tables) is skipped and counted in
-//! [`FeaKern::skipped`].
+//! mark rules, inline classes `[a b]`, classes with a glyph range, other features, lookups
+//! referenced by name, value records that name a record or hold device tables) is skipped and
+//! counted in [`FeaKern::skipped`]; `script`, `language` and `subtable` statements are passed over.
 //!
 //! Untrusted input: the text, the classes, their members and the pairs are capped
 //! ([`MAX_TEXT_BYTES`], [`MAX_CLASSES`], [`MAX_GROUP_MEMBERS`], [`MAX_PAIRS`]); a block may nest
@@ -92,6 +95,20 @@ fn tokenize(text: &str) -> Vec<Token<'_>> {
                 }
                 chars.next();
             }
+        } else if c == '"' {
+            // A quoted string (a name in another feature or table) is one word: what it holds is
+            // neither a comment nor punctuation.
+            let mut end = at + 1;
+            let first = line;
+            for (i, n) in chars.by_ref() {
+                end = i + n.len_utf8();
+                if n == '\n' {
+                    line += 1;
+                } else if n == '"' {
+                    break;
+                }
+            }
+            tokens.push(Token { kind: Kind::Word, text: text.get(at..end).unwrap_or(""), line: first });
         } else if is_punct(c) {
             tokens.push(Token { kind: Kind::Punct, text: text.get(at..at + c.len_utf8()).unwrap_or(""), line });
         } else {
@@ -202,6 +219,7 @@ impl<'a> Reader<'a> {
                 self.class_definition()?;
             } else if t.is("feature") {
                 let tag = self.next().filter(|n| n.kind == Kind::Word);
+                self.skip_use_extension();
                 let opens = self.peek().is_some_and(|n| n.is("{"));
                 match tag {
                     Some(tag) if opens && (tag.is("kern") || tag.is("dist")) => {
@@ -224,6 +242,13 @@ impl<'a> Reader<'a> {
             }
         }
         Ok(())
+    }
+
+    /// The `useExtension` that may stand between a block's name and its `{`.
+    fn skip_use_extension(&mut self) {
+        if self.peek().is_some_and(|t| t.is("useExtension")) && self.tokens.get(self.at + 1).is_some_and(|t| t.is("{")) {
+            self.at += 1;
+        }
     }
 
     /// The name and `;` after a block's `}`.
@@ -249,6 +274,7 @@ impl<'a> Reader<'a> {
             return Err(self.bad(format!("more than {MAX_CLASSES} classes")));
         }
         let mut members: Vec<String> = Vec::new();
+        let mut unread: Option<&'static str> = None;
         loop {
             let Some(t) = self.next() else { return Err(self.bad("a class is not closed")) };
             if t.is("]") {
@@ -258,11 +284,13 @@ impl<'a> Reader<'a> {
                 return Err(ReadError::Bad { line: t.line, message: format!("`{}` is not a glyph or class inside a class", t.text) });
             }
             if t.is("-") {
-                return Err(ReadError::Bad { line: t.line, message: "glyph ranges in a class are not read; name each glyph".into() });
+                unread = Some("classes with a glyph range");
+                continue;
             }
             if let Some(other) = t.text.strip_prefix('@') {
                 let Some(class) = self.classes.get(other) else {
-                    return Err(ReadError::Bad { line: t.line, message: format!("the class @{other} is used before it is defined") });
+                    unread.get_or_insert("classes that hold a class defined later or not read");
+                    continue;
                 };
                 self.members += class.members.len();
                 members.extend(class.members.iter().cloned());
@@ -278,6 +306,10 @@ impl<'a> Reader<'a> {
             return Err(self.bad("a class definition must end in `;`"));
         }
         self.next();
+        if let Some(what) = unread {
+            self.skip(what);
+            return Ok(());
+        }
         for m in &members {
             Side::parse(m).map_err(|e| ReadError::Bad { line: self.line(), message: format!("class member `{}`: {e}", clip(m)) })?;
         }
@@ -287,12 +319,13 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
-    /// The statements of a `feature` or `lookup` block whose `{` was read, up to its `}`.
-    fn body(&mut self, depth: usize, rtl: bool) -> Result<(), ReadError> {
+    /// The statements of a `feature` or `lookup` block whose `{` was read, up to its `}`. `named`:
+    /// the block's name or the block around it says right to left, whatever `lookupflag` it holds.
+    fn body(&mut self, depth: usize, named: bool) -> Result<(), ReadError> {
         if depth > MAX_DEPTH {
             return Err(self.bad(format!("blocks nest more than {MAX_DEPTH} deep")));
         }
-        let mut rtl = rtl;
+        let mut rtl = named;
         loop {
             let Some(t) = self.next() else { return Err(self.bad("a block is not closed")) };
             if t.is("}") {
@@ -308,9 +341,13 @@ impl<'a> Reader<'a> {
                         flag = true;
                     }
                 }
-                rtl = flag;
+                rtl = named || flag;
+            } else if t.kind == Kind::Word && t.text.starts_with('@') {
+                self.at -= 1;
+                self.class_definition()?;
             } else if t.is("lookup") {
                 let name = self.next();
+                self.skip_use_extension();
                 match (name, self.peek()) {
                     (Some(name), Some(open)) if open.is("{") => {
                         self.next();
@@ -327,8 +364,14 @@ impl<'a> Reader<'a> {
                 self.at -= 1;
                 self.rule(rtl)?;
             } else if !t.is(";") {
+                // Which scripts and languages the rules serve, and where subtables break, has no
+                // place in kerning.
+                let passed = matches!(t.text, "script" | "language" | "subtable");
                 self.at -= 1;
                 self.skip_statement(depth)?;
+                if !passed {
+                    self.skip("other statements in a kern feature");
+                }
             }
         }
     }
@@ -338,6 +381,9 @@ impl<'a> Reader<'a> {
         let first_line = self.line();
         let mut words: Vec<Token<'a>> = Vec::new();
         let mut value: Option<i64> = None;
+        // The value records read, and how many names stood before the first.
+        let mut records = 0usize;
+        let mut names_before_record = 0usize;
         let mut unsupported: Option<&'static str> = None;
         let mut ended = false;
         while let Some(t) = self.next() {
@@ -367,11 +413,21 @@ impl<'a> Reader<'a> {
                 if !closed {
                     return Err(ReadError::Bad { line: t.line, message: "a value record is not closed with `>`".into() });
                 }
-                match numbers.as_slice() {
-                    [a, b, c, d] if [a, b, c, d].iter().all(|n| n.text.parse::<i64>().is_ok()) => {
-                        value = Some(c.text.parse::<i64>().unwrap_or(0));
+                let record: Option<Vec<i64>> = match numbers.as_slice() {
+                    [null] if null.is("NULL") => Some(vec![0; 4]),
+                    [_, _, _, _] => numbers.iter().map(|n| n.text.parse::<i64>().ok()).collect(),
+                    _ => None,
+                };
+                records += 1;
+                match record {
+                    Some(r) if records == 1 => {
+                        value = r.get(2).copied();
+                        names_before_record = words.len();
                     }
-                    _ => unsupported = Some("value records that are not four whole numbers"),
+                    // The second glyph's own record: a pair of the kerning adjusts the first glyph.
+                    Some(r) if records == 2 && names_before_record == 1 && r.iter().all(|v| *v == 0) => {}
+                    Some(_) => unsupported = Some("rules that adjust the second glyph"),
+                    None => unsupported = Some("value records that are not four whole numbers"),
                 }
             } else if t.is("[") {
                 unsupported = Some("rules with an inline class in brackets");
@@ -393,6 +449,10 @@ impl<'a> Reader<'a> {
         }
         if !ended && self.peek().is_none() {
             return Err(ReadError::Bad { line: first_line, message: "a rule must end in `;`".into() });
+        }
+        // A quote mark marks the glyphs a contextual rule acts on (`a b' 10`).
+        if words.iter().any(|w| w.text.contains('\'')) {
+            unsupported = Some("contextual rules");
         }
         if let Some(what) = unsupported {
             self.skip(what);
@@ -503,32 +563,33 @@ pub fn read(text: &str) -> Result<FeaKern, ReadError> {
     // the side its name says.
     let mut wanted: Vec<(GroupSide, String)> = Vec::new();
     let mut seen: HashSet<(GroupSide, String)> = HashSet::new();
+    let mut used: HashMap<&str, Vec<GroupSide>> = HashMap::new();
+    for (side, class) in &r.used {
+        used.entry(class.as_str()).or_default().push(*side);
+    }
     for class in &r.class_order {
         if let Some(side) = named_side(class)
             && seen.insert((side, class.clone()))
         {
             wanted.push((side, class.clone()));
         }
-        for (side, used) in &r.used {
-            if used == class && seen.insert((*side, class.clone())) {
+        for side in used.get(class.as_str()).into_iter().flatten() {
+            if seen.insert((*side, class.clone())) {
                 wanted.push((*side, class.clone()));
             }
         }
     }
-    let mut at: HashMap<(GroupSide, String), usize> = HashMap::new();
+    // Per group, its place in the list and the members it has.
+    let mut at: HashMap<(GroupSide, String), (usize, HashSet<&str>)> = HashMap::new();
     for (side, class) in wanted {
         let Some(def) = r.classes.get(&class) else { continue };
         let name = group_name(&class).to_string();
-        let gi = *at.entry((side, name.clone())).or_insert_with(|| {
-            r.out.groups.push(GroupLine { side, name: name.clone(), members: Vec::new() });
-            r.out.groups.len() - 1
+        let (gi, has) = at.entry((side, name.clone())).or_insert_with(|| {
+            r.out.groups.push(GroupLine { side, name, members: Vec::new() });
+            (r.out.groups.len() - 1, HashSet::new())
         });
-        if let Some(g) = r.out.groups.get_mut(gi) {
-            for m in &def.members {
-                if !g.members.contains(m) {
-                    g.members.push(m.clone());
-                }
-            }
+        if let Some(g) = r.out.groups.get_mut(*gi) {
+            g.members.extend(def.members.iter().filter(|m| has.insert(m.as_str())).cloned());
         }
     }
     let mut skips: Vec<(&str, usize)> = r.skips.iter().map(|(k, v)| (*k, *v)).collect();
@@ -588,6 +649,76 @@ mod tests {
         assert_eq!(doc.ltr.len(), 1);
         assert!(doc.skipped.iter().any(|s| s.contains("features other than kern")));
         assert!(doc.skipped.iter().any(|s| s.contains("inline class")));
+    }
+
+    /// Shapes other tools write: `useExtension` on the feature and its lookups, classes defined
+    /// inside the feature, a `lookupflag` in a lookup whose name says right to left, a value record
+    /// after each glyph, and quoted text in the features around it.
+    #[test]
+    fn reads_the_shapes_other_tools_write() {
+        let text = "feature ss01 { featureNames { name \"a } # b\"; }; } ss01;
+feature kern useExtension {
+    @T = [T Tcaron];
+    @o = [o e];
+    lookup kern_rtl useExtension {
+        lookupflag IgnoreMarks;
+        pos alef lam <-12 0 -12 0>;
+    } kern_rtl;
+    lookup kern_ltr {
+        lookupflag IgnoreMarks;
+        pos @T @o -60;
+        subtable;
+        pos A <0 0 -20 0> V <0 0 0 0>;
+        pos A <0 0 -30 0> W <NULL>;
+    } kern_ltr;
+} kern;
+";
+        let doc = read(text).unwrap();
+        let pair = |l: Side, r: Side, v: f64| NewPair { left: l, right: r, value: v };
+        assert_eq!(doc.rtl, vec![pair(glyph("alef"), glyph("lam"), -12.0)]);
+        assert_eq!(doc.ltr, vec![pair(group("T"), group("o"), -60.0), pair(glyph("A"), glyph("V"), -20.0), pair(glyph("A"), glyph("W"), -30.0)]);
+        let groups: Vec<_> = doc.groups.iter().map(|g| (g.side, g.name.as_str(), g.members.len())).collect();
+        assert_eq!(groups, vec![(GroupSide::Right, "T", 2), (GroupSide::Left, "o", 2)]);
+        assert_eq!(doc.skipped, ["1 features other than kern and dist were not read"]);
+    }
+
+    /// Rules that are not plain pairs are counted, never read as pairs of other glyphs or values,
+    /// and a class with a range leaves the rest of the file readable.
+    #[test]
+    fn contextual_rules_second_values_and_ranges_are_counted() {
+        let text =
+            "@caps = [A - Z];\n@all = [@caps a];\nfeature kern { pos a b' 10; pos a <0 0 5 0> b <0 0 7 0>; ignore pos a b' c; pos A V -5; } kern;";
+        let doc = read(text).unwrap();
+        assert_eq!(doc.ltr, vec![NewPair { left: glyph("A"), right: glyph("V"), value: -5.0 }]);
+        for what in [
+            "contextual rules",
+            "adjust the second glyph",
+            "other statements in a kern feature",
+            "classes with a glyph range",
+            "hold a class defined later",
+        ] {
+            assert!(doc.skipped.iter().any(|s| s.contains(what)), "{what}: {:?}", doc.skipped);
+        }
+    }
+
+    /// Work grows with the file: many classes that rules use, and one class with many members.
+    #[test]
+    fn many_classes_and_members_read_in_linear_time() {
+        let mut text = String::new();
+        for i in 0..40_000 {
+            text.push_str(&format!("@c{i} = [g{i}];\n"));
+        }
+        let members: Vec<String> = (0..150_000).map(|i| format!("m{i}")).collect();
+        text.push_str(&format!("@MMK_L_big = [{}];\nfeature kern {{\n", members.join(" ")));
+        for i in 0..40_000 {
+            text.push_str(&format!("pos @c{i} @c{i} -5;\n"));
+        }
+        text.push_str("} kern;\n");
+        let started = std::time::Instant::now();
+        let doc = read(&text).unwrap();
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "took {:?}", started.elapsed());
+        assert_eq!(doc.groups.len(), 80_001);
+        assert_eq!(doc.groups.last().map(|g| g.members.len()), Some(150_000));
     }
 
     #[test]

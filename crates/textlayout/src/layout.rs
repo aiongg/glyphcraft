@@ -489,6 +489,8 @@ pub fn layout(font: &Font, master: &str, text: &Text, options: &Options<'_>) -> 
                 Some((name, g)) => metrics_of(name.clone(), g, at),
                 None => blank(false, missing, false),
             },
+            // The carriage return of a `\r\n` in Text Preview.
+            Item::Missing('\r') => blank(false, 0.0, true),
             Item::Missing(c) => blank(false, missing, c.is_whitespace()),
             Item::LineBreak => blank(true, 0.0, false),
         })

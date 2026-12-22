@@ -14,7 +14,7 @@
 //! | 4 or more | `group\tside\tname\tmember…` | members of the group `name` on `side` (`left`, `right`, `top`, `bottom`); several lines for one group add up |
 //! | 8 | `metrics\tglyph\tlsb\trsb\twidth\tleftKey\trightKey\twidthKey` | a glyph's metrics; an empty field has no value |
 //!
-//! Blank lines are skipped and a line may end in `\r`. Names hold no control characters (the
+//! Blank lines are skipped, a line may end in `\r` and a byte-order mark may come first. Names hold no control characters (the
 //! model forbids them), so a tab never occurs inside a field. Values are decimal numbers.
 //!
 //! Untrusted input: the text, each line and the number of pairs, group members and metrics lines
@@ -242,10 +242,13 @@ pub fn read(text: &str) -> Result<KerningText, ReadError> {
     if text.len() > MAX_TEXT_BYTES {
         return Err(ReadError::TooLarge(text.len()));
     }
+    let bytes = text.len();
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut doc = KerningText::default();
     let mut group_at: HashMap<(GroupSide, String), usize> = HashMap::new();
     let mut members = 0usize;
-    let mut offset = 0usize;
+    // Offsets count from the start of the text as given.
+    let mut offset = bytes - text.len();
     let mut first_line = true;
     for (i, raw) in text.split('\n').enumerate() {
         let line_no = i + 1;
@@ -433,6 +436,8 @@ mod tests {
         assert!(text.ends_with("@big\ta\t-40\na\t@big\t0.25\nb\tc\t-0\n"), "{text}");
         assert_eq!(read(&text).unwrap(), doc);
         assert_eq!(read(&text.replace('\n', "\r\n")).unwrap(), doc, "CRLF line ends");
+        assert_eq!(read(&format!("\u{feff}{text}")).unwrap(), doc, "a byte-order mark");
+        assert!(read("\u{feff}a\tb\tx").unwrap_err().to_string().contains("line 1, byte 7"), "offsets count the mark");
     }
 
     #[test]
