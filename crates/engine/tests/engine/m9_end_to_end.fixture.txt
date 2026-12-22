@@ -23,7 +23,8 @@
         "max": null,
         "min": 600.0
       }
-    }
+    },
+    "skipped": []
   },
   "intermediate": {
     "coordinates": {
