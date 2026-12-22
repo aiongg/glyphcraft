@@ -233,6 +233,7 @@ pub fn freeze_features(font: &SfntFont, options: &FreezeOptions) -> Result<Freez
         match lookup.subtables().map_err(|e| bad("lookup", e))? {
             SubstitutionSubtables::Single(subs) => {
                 for st in subs.iter() {
+                    budget.charge(1)?;
                     let st = st.map_err(|e| bad("subtable", e))?;
                     match &st {
                         SingleSubst::Format1(f) => {
@@ -256,6 +257,7 @@ pub fn freeze_features(font: &SfntFont, options: &FreezeOptions) -> Result<Freez
             }
             SubstitutionSubtables::Alternate(subs) => {
                 for st in subs.iter() {
+                    budget.charge(1)?;
                     let st = st.map_err(|e| bad("subtable", e))?;
                     let coverage = st.coverage().map_err(|e| bad("coverage", e))?;
                     for (g, set) in coverage.iter().zip(st.alternate_sets().iter()) {
