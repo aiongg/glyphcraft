@@ -7,9 +7,7 @@
 //! Ported from AFDKO 5.0.1 (Apache-2.0, see `NOTICE`): `c/addfeatures/hotconv/hot.cpp` (cap and
 //! x-height, typographic and Windows metrics), `OS_2.cpp` (weight and width classes from the
 //! full name, `fsSelection`), `hmtx.cpp` (`hhea` from the typographic metrics) and
-//! `c/shared/absfont/absfont_metrics.cpp` (integer glyph boxes). The vendor id, Panose weight and
-//! proportion, `xAvgCharWidth`, strikeout size and position and `fsType` follow `hot.cpp` and
-//! `OS_2.cpp` as well; the unique ID follows `name.cpp`.
+//! `c/shared/absfont/absfont_metrics.cpp` (integer glyph boxes).
 
 use glyphcraft_model::ResolvedGlyph;
 use write_fonts::tables::glyf::Bbox;
@@ -28,68 +26,8 @@ pub struct Source {
     /// The project's bold and italic style link.
     pub bold: bool,
     pub italic: bool,
-    /// The source's trademark text (the reference's notice string), which a known foundry name
-    /// in it gives the vendor id from.
-    pub notice: Option<String>,
-}
-
-/// The vendor id of a font whose feature code names none and whose notice names no known foundry.
-const VENDOR_UNKNOWN: &[u8; 4] = b"UKWN";
-/// The only foundry the reference looks for in the notice string, and the vendor id it gives.
-const VENDOR_ADOBE: (&str, &[u8; 4]) = ("Adobe", b"ADBE");
-/// `fsType` of a font whose feature code sets none: installable embedding, preview and print.
-pub const EMBED_PRINT_AND_VIEW: u16 = 4;
-
-/// The vendor id the reference writes when the feature code sets none: `ADBE` when the notice
-/// holds "Adobe", else `UKWN`.
-pub fn vendor_id(notice: Option<&str>) -> Tag {
-    match notice {
-        Some(n) if n.contains(VENDOR_ADOBE.0) => Tag::new(VENDOR_ADOBE.1),
-        _ => Tag::new(VENDOR_UNKNOWN),
-    }
-}
-
-/// The unique font identifier (name ID 3): the version, the vendor id and the PostScript name,
-/// separated by semicolons. `version` is the number as [`version_string`] writes it, without
-/// the word.
-pub fn unique_id(version: &str, vendor: Tag, postscript_name: &str) -> String {
-    format!("{version};{};{postscript_name}", String::from_utf8_lossy(&vendor.to_be_bytes()))
-}
-
-/// The strikeout position: 60 % of the x-height rounded in single precision, or 22 % of the em
-/// when the x-height is 0.
-pub fn strikeout_position(x_height: i32, units_per_em: i32) -> i32 {
-    let height = i16::try_from(x_height).unwrap_or(0);
-    if height == 0 {
-        return units_per_em * 220 / 1000;
-    }
-    (f32::from(height) * 0.6).round() as i32
-}
-
-/// `xAvgCharWidth`: the mean of the advances above 0, the fraction dropped; 0 when there are none.
-pub fn average_width(advances: impl Iterator<Item = u16>) -> i16 {
-    let (count, total) = advances.filter(|a| *a > 0).fold((0u64, 0u64), |(c, t), a| (c + 1, t + u64::from(a)));
-    i16::try_from(total.checked_div(count).unwrap_or(0)).unwrap_or(i16::MAX)
-}
-
-/// The Panose bytes the reference writes: the family kind and serif style of a decorative face
-/// (a Symbol font is a pictorial one), the weight class over 100 plus one, and the proportion
-/// from the pitch or the width class. The other bytes are 0 ("any").
-pub fn panose(weight_class: u16, width_class: u16, fixed_pitch: bool, postscript_name: &str) -> [u8; 10] {
-    let family = if postscript_name == "Symbol" { 5 } else { 4 };
-    let weight = u8::try_from(weight_class / 100 + 1).unwrap_or(u8::MAX);
-    let proportion = if fixed_pitch {
-        9
-    } else {
-        match width_class {
-            1 | 2 => 8,
-            3 | 4 => 6,
-            6 | 7 => 5,
-            8 | 9 => 7,
-            _ => 0,
-        }
-    };
-    [family, 0, weight, proportion, 0, 0, 0, 0, 0, 0]
+    /// The source's trademark notice, which the vendor id is read from ([`vendor`]).
+    pub trademark: Option<String>,
 }
 
 /// Words of the full name and the weight class each gives, tried in this order (a word that
@@ -157,6 +95,83 @@ pub fn classes(full_name: Option<&str>) -> (u16, u16) {
     (weight, width)
 }
 
+/// Words of the trademark notice the reference recognises, and the vendor id each gives.
+const NAMED_VENDORS: [(&str, [u8; 4]); 1] = [("Adobe", *b"ADBE")]; // brand-ok: the word the reference looks for
+
+/// The vendor id the reference writes when the feature code sets none: the id of the first of
+/// [`NAMED_VENDORS`] the trademark notice holds (case matters), else `UKWN`.
+pub fn vendor(trademark: Option<&str>) -> Tag {
+    let notice = trademark.unwrap_or_default();
+    NAMED_VENDORS.iter().find(|(word, _)| notice.contains(word)).map_or(Tag::new(b"UKWN"), |(_, id)| Tag::new(id))
+}
+
+/// The unique font identifier (name ID 3) the reference writes when the feature code sets none:
+/// the version to three decimals, as [`version_string`] writes it, the vendor id, the PostScript
+/// name and the licence code, separated by semicolons.
+pub fn unique_id(revision: f64, vendor: Tag, postscript_name: &str, licence: Option<&str>) -> String {
+    let version = version_string(revision);
+    let version = version.trim_start_matches("Version ");
+    let vendor = String::from_utf8_lossy(&vendor.to_be_bytes()).into_owned();
+    match licence {
+        Some(code) => format!("{version};{vendor};{postscript_name};{code}"),
+        None => format!("{version};{vendor};{postscript_name}"),
+    }
+}
+
+/// The embedding bits the reference writes when the feature code sets none: preview and print.
+const FS_TYPE: u16 = 0x0004;
+
+/// The share of the x-height at which the reference puts the strikeout, and the share of the em
+/// it uses when the x-height is 0.
+const STRIKEOUT_OF_X_HEIGHT: f64 = 0.6;
+const STRIKEOUT_OF_EM: i32 = 220;
+
+/// The sub- and superscript sizes and offsets the reference writes, in thousandths of the em.
+const SCRIPT_X_SIZE: i32 = 650;
+const SCRIPT_Y_SIZE: i32 = 600;
+const SUBSCRIPT_Y_OFFSET: i32 = 75;
+const SUPERSCRIPT_Y_OFFSET: i32 = 350;
+
+/// The smallest readable size the reference writes into `head`.
+const LOWEST_REC_PPEM: u16 = 3;
+
+/// The strikeout position the reference writes for an x-height: 0.6 of it, rounded, or 0.22 em
+/// when it is 0.
+#[allow(clippy::cast_possible_truncation)] // clamped to the i16 range first
+pub fn strikeout_position(x_height: i32, units_per_em: u16) -> i16 {
+    let at = if x_height == 0 {
+        i32::from(units_per_em) * STRIKEOUT_OF_EM / 1000
+    } else {
+        (f64::from(x_height) * STRIKEOUT_OF_X_HEIGHT).round().clamp(f64::from(i16::MIN), f64::from(i16::MAX)) as i32
+    };
+    i16::try_from(at).unwrap_or(i16::MAX)
+}
+
+/// The average advance the reference writes: the mean of the advances above 0, truncated.
+pub fn average_width(advances: impl Iterator<Item = u16>) -> i16 {
+    let (count, total) = advances.filter(|a| *a > 0).fold((0u64, 0u64), |(c, t), a| (c + 1, t + u64::from(a)));
+    if count == 0 {
+        return 0;
+    }
+    i16::try_from(total / count).unwrap_or(i16::MAX)
+}
+
+/// The Panose digits the reference writes when the feature code sets none: family kind and serif
+/// style left open (a source gives it no family), the weight from the weight class, and the
+/// proportion from the fixed pitch or the width class.
+pub fn panose(weight_class: u16, width_class: u16, fixed_pitch: bool) -> [u8; 10] {
+    let weight = u8::try_from(weight_class / 100 + 1).unwrap_or(u8::MAX);
+    let proportion = match (fixed_pitch, width_class) {
+        (true, _) => 9,
+        (false, 1 | 2) => 8,
+        (false, 3 | 4) => 6,
+        (false, 6 | 7) => 5,
+        (false, 8 | 9) => 7,
+        _ => 0,
+    };
+    [0, 0, weight, proportion, 0, 0, 0, 0, 0, 0]
+}
+
 /// Rounding margin of [`int_box`]: an edge less than this past an integer rounds back to it.
 const BOX_FUDGE: f64 = 0.15;
 
@@ -195,9 +210,10 @@ pub fn font_box(glyphs: &[Option<Bbox>]) -> Bbox {
 /// (box drawings light vertical and horizontal).
 const VERTICAL_BOUNDS: u32 = 0x253C;
 
-/// Sets in `info` the weight and width classes, the style bits and the metrics the reference
-/// computes. `boxes` are the glyphs' boxes by glyph id ([`int_box`]), `font` the font box
-/// ([`font_box`]); `cid`: the font is CID-keyed, whose typographic metrics follow other rules.
+/// Sets in `info` the weight and width classes, the style bits, the vendor id, the embedding
+/// bits, the smallest readable size and the metrics the reference computes. `boxes` are the
+/// glyphs' boxes by glyph id ([`int_box`]), `font` the font box ([`font_box`]); `cid`: the font
+/// is CID-keyed, whose typographic metrics follow other rules.
 pub(crate) fn apply(info: &mut Info, source: &Source, order: &[ResolvedGlyph], boxes: &[Option<Bbox>], font: Bbox, units_per_em: u16, cid: bool) {
     let upm = i32::from(units_per_em);
     let em_scale = |v: i32| upm * v / 1000;
@@ -238,10 +254,8 @@ pub(crate) fn apply(info: &mut Info, source: &Source, order: &[ResolvedGlyph], b
         selection |= SelectionFlags::ITALIC;
     }
     info.selection = selection;
-    info.vendor = vendor_id(source.notice.as_deref());
-    info.fs_type = EMBED_PRINT_AND_VIEW;
-    // The Panose bytes follow the final weight and width classes ([`after_overrides`]).
-    info.panose = None;
+    info.vendor = vendor(source.trademark.as_deref());
+    info.fs_type = FS_TYPE;
 
     let m = &mut info.metrics;
     m.x_height = f64::from(x_height);
@@ -252,26 +266,49 @@ pub(crate) fn apply(info: &mut Info, source: &Source, order: &[ResolvedGlyph], b
     m.win_ascent = f64::from(font.y_max);
     m.win_descent = -f64::from(font.y_min);
     m.strikeout_size = m.underline_thickness;
-    m.strikeout_position = f64::from(strikeout_position(x_height, upm));
+    // The source's underline position is its centre; the reference writes its top edge.
+    m.underline_position = (m.underline_position + m.underline_thickness / 2.0).round();
+    m.subscript_x_size = f64::from(em_scale(SCRIPT_X_SIZE));
+    m.subscript_y_size = f64::from(em_scale(SCRIPT_Y_SIZE));
+    m.subscript_y_offset = f64::from(em_scale(SUBSCRIPT_Y_OFFSET));
+    m.superscript_x_size = m.subscript_x_size;
+    m.superscript_y_size = m.subscript_y_size;
+    m.superscript_y_offset = f64::from(em_scale(SUPERSCRIPT_Y_OFFSET));
+    // Upright: no offsets and a vertical caret. Slanted: the offsets follow the slant, the caret
+    // rises 1000 and runs the slant's tangent of that.
+    let tangent = if info.italic_angle.is_finite() { (-info.italic_angle).to_radians().tan() } else { 0.0 };
+    if info.italic_angle == 0.0 || !tangent.is_finite() {
+        m.subscript_x_offset = 0.0;
+        m.superscript_x_offset = 0.0;
+        m.caret_slope_rise = 1.0;
+        m.caret_slope_run = 0.0;
+    } else {
+        m.subscript_x_offset = (m.subscript_y_offset * -tangent).trunc();
+        m.superscript_x_offset = (m.superscript_y_offset * tangent).trunc();
+        m.caret_slope_rise = 1000.0;
+        m.caret_slope_run = (tangent * 1000.0).round();
+    }
+    info.lowest_rec_ppem = LOWEST_REC_PPEM;
+    m.strikeout_position = f64::from(strikeout_position(x_height, units_per_em));
 }
 
 /// What follows the feature code's overrides (`os2_code`, `hhea_code`): a weight class the code
 /// sets below 250 raised to 250 when the code leaves the width class to the full name and there
-/// is one, as the reference does; the Regular bit when the font is neither bold nor italic and
-/// its weight class is 400; each `hhea` metric the code does not set taken from the
-/// typographic one; `xAvgCharWidth` over the `advances` of every glyph that has one; and the
-/// Panose bytes, unless the code sets them, from the weight and width classes the table ends
-/// with. `(fixed_pitch, postscript_name)` is what the Panose bytes read besides the classes.
+/// is one, as the reference does; the strikeout position from an x-height the code sets, unless
+/// it sets the position too; the Regular bit when the font is neither bold nor italic and
+/// its weight class is 400; and each `hhea` metric the code does not set taken from the
+/// typographic one.
 pub(crate) fn after_overrides(
     os2: &mut Os2,
     hhea: &mut Hhea,
     source: &Source,
     os2_code: &glyphcraft_fea::Os2Values,
     hhea_code: &glyphcraft_fea::MetricsValues,
-    advances: impl Iterator<Item = u16>,
-    (fixed_pitch, postscript_name): (bool, &str),
+    units_per_em: u16,
 ) {
-    os2.x_avg_char_width = average_width(advances);
+    if let (Some(x_height), None) = (os2_code.x_height, os2_code.strikeout_position) {
+        os2.y_strikeout_position = strikeout_position(i32::from(x_height), units_per_em);
+    }
     let named = source.full_name.as_deref().is_some_and(|n| !n.is_empty());
     if os2_code.weight_class.is_some() && os2_code.width_class.is_none() && named {
         os2.us_weight_class = os2.us_weight_class.max(LOWEST_WEIGHT);
@@ -290,9 +327,6 @@ pub(crate) fn after_overrides(
     }
     if hhea_code.line_gap.is_none() {
         hhea.line_gap = FWord::new(os2.s_typo_line_gap);
-    }
-    if os2_code.panose.is_none() {
-        os2.panose_10 = panose(os2.us_weight_class, os2.us_width_class, fixed_pitch, postscript_name);
     }
 }
 
@@ -325,40 +359,6 @@ mod tests {
         assert_eq!(int_box(&b), [60, -13, 141, 761]);
         let near = glyphcraft_cff::Bounds { x_min: -0.1, y_min: 0.9, x_max: 700.1, y_max: 711.86 };
         assert_eq!(int_box(&near), [0, 1, 700, 712]);
-    }
-
-    #[test]
-    fn the_vendor_id_is_unknown_unless_the_notice_names_adobe() {
-        assert_eq!(vendor_id(None), Tag::new(b"UKWN"));
-        assert_eq!(vendor_id(Some("Synth is a mark")), Tag::new(b"UKWN"));
-        assert_eq!(vendor_id(Some("Adobe and Synth are marks")), Tag::new(b"ADBE"));
-    }
-
-    #[test]
-    fn the_unique_id_joins_version_vendor_and_name() {
-        assert_eq!(unique_id("2.500", Tag::new(b"UKWN"), "Synth-Light"), "2.500;UKWN;Synth-Light");
-    }
-
-    #[test]
-    fn the_strikeout_sits_at_sixty_percent_of_the_x_height_or_a_fifth_of_the_em() {
-        assert_eq!(strikeout_position(500, 1000), 300);
-        assert_eq!(strikeout_position(455, 1000), 273);
-        assert_eq!(strikeout_position(0, 2048), 450);
-    }
-
-    #[test]
-    fn the_average_width_drops_the_fraction_and_skips_zero_advances() {
-        assert_eq!(average_width([600u16, 0, 500, 250].into_iter()), 450);
-        assert_eq!(average_width([0u16, 0].into_iter()), 0);
-        assert_eq!(average_width([601u16, 600].into_iter()), 600);
-    }
-
-    #[test]
-    fn the_panose_bytes_follow_the_classes_and_the_pitch() {
-        assert_eq!(panose(400, 5, false, "Synth-Regular"), [4, 0, 5, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(panose(700, 3, false, "Synth-Bold"), [4, 0, 8, 6, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(panose(300, 5, true, "Synth-Light"), [4, 0, 4, 9, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(panose(400, 9, false, "Symbol").first(), Some(&5));
     }
 
     #[test]

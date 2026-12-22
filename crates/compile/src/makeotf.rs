@@ -924,6 +924,9 @@ pub struct Finish {
     pub os2: Option<Os2Plan>,
     /// Appended to a generated unique font identifier (name ID 3) after a semicolon.
     pub licence: Option<String>,
+    /// A Mac Roman `cmap` subtable added when the font has no Macintosh subtable
+    /// ([`mac_roman_subtable`]).
+    pub mac_roman_cmap: bool,
 }
 
 /// The source as the project compile builds it, with what the compile needs to know.
@@ -1003,14 +1006,21 @@ fn listed(names: &[String]) -> String {
 /// unique ID and version string, and writes no other name the feature code does not give.
 const NAMES_READ: [u16; 6] = [1, 2, 4, 6, 16, 17];
 
+/// The copyright and trademark: kept for the CFF `Copyright` and `Notice` strings, which the
+/// reference fills from them, but left out of the name table (`Prevent Name ID`).
+const CFF_NOTICES: [u16; 2] = [0, 7];
+
 /// Takes out of `font` what the reference compiler does not read from a source, so the ordinary
-/// compile does not write it: the name records other than [`NAMES_READ`] (properties, their
+/// compile does not write it: the name records other than [`NAMES_READ`] and [`CFF_NOTICES`] (properties, their
 /// parameters, the source's own name table entries and prevented IDs), the version (it writes
 /// 1.000 unless the feature code's `head` table sets a FontRevision), the kerning and the
 /// anchors (only the feature code makes `GPOS`).
 fn leave_out_unread(font: &mut Font) {
-    let unread: Vec<(&str, &[&str])> =
-        crate::info::NAME_PROPERTIES.iter().filter(|(_, id, _, _)| !NAMES_READ.contains(id)).map(|(key, _, params, _)| (*key, *params)).collect();
+    let unread: Vec<(&str, &[&str])> = crate::info::NAME_PROPERTIES
+        .iter()
+        .filter(|(_, id, _, _)| !NAMES_READ.contains(id) && !CFF_NOTICES.contains(id))
+        .map(|(key, _, params, _)| (*key, *params))
+        .collect();
     let strip = |properties: &mut glyphcraft_model::Properties, params: &mut Params| {
         for (key, names) in &unread {
             properties.remove(key);
@@ -1051,6 +1061,12 @@ impl Project {
     /// menu names, and the switches the compile reads from parameters. `font` is not changed.
     pub fn prepare(&self, font: &Font) -> Result<Prepared> {
         let s = &self.settings;
+        // The trademark notice gives the vendor id; it is read before the names are left out.
+        let trademark = font
+            .default_target()
+            .ok()
+            .and_then(|target| crate::drawing::resolve(font, &target).ok())
+            .and_then(|resolved| property_text(&resolved, "trademarks", &["trademark"]));
         let mut font = font.clone();
         let mut warnings = Vec::new();
         let rename = s.apply_goadb && self.aliases.is_some();
@@ -1222,6 +1238,9 @@ impl Project {
             let entry = format!("{} {} {} 0x{:X}; {}", r.id, r.platform, r.encoding, r.language, r.text);
             push_master_param(&mut font, "Name Table Entry", Value::String(entry.as_str().into()));
         }
+        for id in CFF_NOTICES {
+            push_master_param(&mut font, "Prevent Name ID", Value::Number(glyphcraft_model::plist::Number::int(i64::from(id))));
+        }
         for id in [16u16, 17] {
             if !records.iter().any(|r| r.id == id) {
                 push_master_param(&mut font, "Prevent Name ID", Value::Number(glyphcraft_model::plist::Number::int(i64::from(id))));
@@ -1245,14 +1264,10 @@ impl Project {
             stub_dsig: s.stub_dsig,
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
-            metrics: Some(metrics::Source {
-                full_name,
-                bold: s.bold,
-                italic: s.italic,
-                notice: property_text(&resolved, "trademarks", &["trademark"]),
-            }),
+            metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic, trademark }),
             os2: Some(s.os2_plan()?),
             licence: s.licence.clone(),
+            mac_roman_cmap: true,
         };
         Ok(Prepared { font, subroutinize: s.subroutinize, finish, warnings })
     }
@@ -1263,10 +1278,11 @@ impl Project {
 /// The 8-byte `DSIG` of a release build: version 1, no signatures, flags 1.
 pub const STUB_DSIG: [u8; 8] = [0, 0, 0, 1, 0, 0, 0, 1];
 
-/// Adds a stub `DSIG`, replaces `cmap` by a stub and sets the `OS/2` selection bits and version,
-/// as `f` asks. Every other table is copied as it is.
+/// Adds a stub `DSIG` and a Mac Roman `cmap` subtable, replaces the Unicode `cmap` subtables by
+/// stubs and sets the `OS/2` selection bits and version, as `f` asks. Every other table is copied
+/// as it is.
 pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), crate::CompileError> {
-    if !f.stub_dsig && !f.stub_cmap4 && f.os2.is_none() {
+    if !f.stub_dsig && !f.stub_cmap4 && !f.mac_roman_cmap && f.os2.is_none() {
         return Ok(());
     }
     let table_error = |e: String| crate::CompileError::Table { table: "cmap", message: e };
@@ -1277,7 +1293,7 @@ pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), cr
     let os2 = Tag::new(b"OS/2");
     for record in font.table_directory().table_records() {
         let tag = record.tag();
-        if (tag == dsig && f.stub_dsig) || (tag == cmap && f.stub_cmap4) {
+        if (tag == dsig && f.stub_dsig) || (tag == cmap && (f.stub_cmap4 || f.mac_roman_cmap)) {
             continue;
         }
         if let Some(data) = font.table_data(tag) {
@@ -1288,8 +1304,16 @@ pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), cr
             builder.add_raw(tag, bytes);
         }
     }
-    if f.stub_cmap4 {
-        builder.add_raw(cmap, stub_cmap(&font, &mut compiled.warnings).map_err(table_error)?);
+    if f.stub_cmap4 || f.mac_roman_cmap {
+        let mut table = font.table_data(cmap).map(|d| d.as_bytes().to_vec()).unwrap_or_default();
+        if f.mac_roman_cmap {
+            table = with_mac_roman(&font, table).map_err(table_error)?;
+        }
+        if f.stub_cmap4 {
+            let stub = stub_cmap4(&font, &mut compiled.warnings).map_err(table_error)?;
+            table = if table.is_empty() { stub } else { keep_other_subtables(&table, &stub).map_err(table_error)? };
+        }
+        builder.add_raw(cmap, table);
     }
     if f.stub_dsig {
         builder.add_raw(dsig, STUB_DSIG.to_vec());
@@ -1347,19 +1371,9 @@ fn os2_finished(mut table: Vec<u8>, plan: Os2Plan, warnings: &mut Vec<String>) -
     Ok(table)
 }
 
-/// The font's `cmap` with each format 4 subtable replaced by one that maps only the space (the
-/// other BMP mapping with the lowest code point when the font has no space) and no format 12,
-/// as the reference's stub option writes it. Macintosh subtables and the variation sequences
-/// (format 14) are kept as they are.
-fn stub_cmap(font: &FontRef, warnings: &mut Vec<String>) -> std::result::Result<Vec<u8>, String> {
-    let stub = stub_cmap4(font, warnings)?;
-    match font.table_data(Tag::new(b"cmap")) {
-        Some(old) => keep_other_subtables(old.as_bytes(), &stub),
-        None => Ok(stub),
-    }
-}
-
-/// A `cmap` whose two format 4 subtables map only the character [`stub_cmap`] keeps.
+/// A `cmap` whose two format 4 subtables map only the space (the other BMP mapping with the
+/// lowest code point when the font has no space), and no format 12, as the reference's stub
+/// option writes it; [`keep_other_subtables`] puts the Macintosh and format 14 subtables back.
 fn stub_cmap4(font: &FontRef, warnings: &mut Vec<String>) -> std::result::Result<Vec<u8>, String> {
     use write_fonts::tables::cmap::Cmap;
     let charmap = font.cmap().map_err(|e| e.to_string())?;
@@ -1464,6 +1478,109 @@ fn keep_other_subtables(old: &[u8], stub: &[u8]) -> std::result::Result<Vec<u8>,
     Ok(out)
 }
 
+// ---------- the Macintosh cmap subtable ----------
+
+/// The size of a format 0 subtable: its header and one byte per code.
+const FORMAT0_LENGTH: u16 = 262;
+/// Codes the reference maps to the space when the font does not map them: tab and return.
+const SPACE_CODES: [u8; 2] = [0x09, 0x0D];
+
+/// The Unicode value of a Mac Roman code.
+fn mac_roman_char(code: u8) -> Option<char> {
+    match code {
+        0..=0x7F => Some(char::from(code)),
+        _ => MAC_ROMAN_HIGH.chars().nth(usize::from(code - 0x80)),
+    }
+}
+
+/// The Mac Roman subtable the reference writes into a name-keyed font: each code's character
+/// mapped as the Unicode subtables map it, and tab and return mapped to the space glyph when
+/// the font maps neither. A format 6 subtable when a glyph id does not fit a byte or format 6
+/// is smaller, else format 0. `None` when no code maps to a glyph.
+fn mac_roman_subtable(map: impl Fn(char) -> Option<u16>) -> Option<Vec<u8>> {
+    let mut glyphs = [0u16; 256];
+    for code in 0..=u8::MAX {
+        if let (Some(ch), Some(slot)) = (mac_roman_char(code), glyphs.get_mut(usize::from(code))) {
+            *slot = map(ch).unwrap_or(0);
+        }
+    }
+    if let Some(space) = map(' ') {
+        for code in SPACE_CODES {
+            if let Some(slot) = glyphs.get_mut(usize::from(code)).filter(|g| **g == 0) {
+                *slot = space;
+            }
+        }
+    }
+    let first = glyphs.iter().position(|g| *g != 0)?;
+    let last = glyphs.iter().rposition(|g| *g != 0)?;
+    let used = glyphs.get(first..=last)?;
+    let format6_length = 10 + 2 * used.len();
+    let mut out = Vec::new();
+    if used.iter().any(|g| *g > 0xFF) || format6_length < usize::from(FORMAT0_LENGTH) {
+        for v in [6u16, u16::try_from(format6_length).ok()?, 0, u16::try_from(first).ok()?, u16::try_from(used.len()).ok()?] {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        used.iter().for_each(|g| out.extend_from_slice(&g.to_be_bytes()));
+    } else {
+        for v in [0u16, FORMAT0_LENGTH, 0] {
+            out.extend_from_slice(&v.to_be_bytes());
+        }
+        out.extend(glyphs.iter().map(|g| u8::try_from(*g).unwrap_or(0)));
+    }
+    Some(out)
+}
+
+/// `table` (a `cmap`, empty when the font has none) with the Mac Roman subtable of
+/// [`mac_roman_subtable`] added as platform 1, encoding 0, unless it has a Macintosh subtable
+/// already (a CID-keyed build writes its own) or no code maps to a glyph.
+fn with_mac_roman(font: &FontRef, table: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
+    let bad = || "the cmap cannot be read".to_string();
+    if table.is_empty() {
+        return Ok(table);
+    }
+    let records = cmap_records(&table).ok_or_else(bad)?;
+    if records.iter().any(|r| r.0 == 1) {
+        return Ok(table);
+    }
+    let charmap = font.cmap().map_err(|e| e.to_string())?;
+    let Some(subtable) = mac_roman_subtable(|ch| charmap.map_codepoint(ch).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|g| *g != 0)) else {
+        return Ok(table);
+    };
+    // Each record and the bytes of its subtable; records that shared a subtable share it again.
+    let mut entries: Vec<(u16, u16, Option<usize>)> = records.iter().map(|r| (r.0, r.1, Some(r.2))).collect();
+    entries.push((1, 0, None));
+    entries.sort_by_key(|&(p, e, _)| (p, e));
+    let count = u16::try_from(entries.len()).map_err(|_| bad())?;
+    let body_at = 4 + 8 * entries.len();
+    let mut body: Vec<u8> = Vec::new();
+    let mut placed: Vec<(Option<usize>, usize)> = Vec::new();
+    let mut directory: Vec<u8> = Vec::new();
+    for (p, e, source) in entries {
+        let at = match placed.iter().find(|(s, _)| *s == source) {
+            Some(&(_, at)) => at,
+            None => {
+                let bytes = match source {
+                    Some(o) => subtable_bytes(&table, o).ok_or_else(bad)?,
+                    None => subtable.as_slice(),
+                };
+                let at = body_at + body.len();
+                body.extend_from_slice(bytes);
+                placed.push((source, at));
+                at
+            }
+        };
+        directory.extend_from_slice(&p.to_be_bytes());
+        directory.extend_from_slice(&e.to_be_bytes());
+        directory.extend_from_slice(&u32::try_from(at).map_err(|_| "the cmap is too large".to_string())?.to_be_bytes());
+    }
+    let mut out = Vec::with_capacity(body_at + body.len());
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out.extend_from_slice(&count.to_be_bytes());
+    out.extend(directory);
+    out.extend(body);
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -1492,7 +1609,9 @@ mod tests {
         builder.add_raw(Tag::new(b"cmap"), old);
         let bytes = builder.build();
 
-        let stub = stub_cmap(&FontRef::new(&bytes).unwrap(), &mut Vec::new()).unwrap();
+        let font = FontRef::new(&bytes).unwrap();
+        let stub4 = stub_cmap4(&font, &mut Vec::new()).unwrap();
+        let stub = keep_other_subtables(font.table_data(Tag::new(b"cmap")).unwrap().as_bytes(), &stub4).unwrap();
         let cmap = Cmap::read(read_fonts::FontData::new(&stub)).unwrap();
         let format = |r: &read_fonts::tables::cmap::EncodingRecord| match r.subtable(cmap.offset_data()).unwrap() {
             CmapSubtable::Format4(_) => 4,
@@ -1510,6 +1629,41 @@ mod tests {
             }
         }
         assert_eq!(subtable_bytes(&stub, cmap_records(&stub).unwrap()[1].2).unwrap(), &format14[..]);
+    }
+
+    /// The subtables makeotf 5.0.1 wrote into the 10 corpus UFOs it builds and 2 synthetic ones
+    /// follow this rule: Mac Roman codes as the Unicode subtables map their characters, tab and
+    /// return to the space, format 6 when a glyph id passes 255 or format 6 is smaller.
+    #[test]
+    fn the_mac_roman_subtable_follows_the_reference() {
+        let small = |ch: char| match ch {
+            ' ' => Some(1),
+            'A' => Some(2),
+            'B' => Some(3),
+            _ => None,
+        };
+        let six = mac_roman_subtable(small).unwrap();
+        // Format 6 from tab (0x09) to B (0x42): 58 entries, smaller than format 0.
+        assert_eq!(&six[..10], &[0, 6, 0, 126, 0, 0, 0, 9, 0, 58]);
+        let entry = |t: &[u8], code: usize| u16::from_be_bytes([t[10 + 2 * (code - 9)], t[11 + 2 * (code - 9)]]);
+        assert_eq!([entry(&six, 0x09), entry(&six, 0x0D), entry(&six, 0x20), entry(&six, 0x41), entry(&six, 0x0A)], [1, 1, 1, 2, 0]);
+
+        // Up to the Euro (0xDB) format 6 would be larger: format 0.
+        let wide = |ch: char| match ch {
+            ' ' => Some(1),
+            '\u{20AC}' => Some(4),
+            '\u{FB01}' => Some(5),
+            _ => None,
+        };
+        let zero = mac_roman_subtable(wide).unwrap();
+        assert_eq!((zero.len(), &zero[..6]), (262, &[0u8, 0, 1, 6, 0, 0][..]));
+        assert_eq!((zero[6 + 0xDB], zero[6 + 0xDE], zero[6 + 0x09]), (4, 5, 1));
+
+        // A glyph id past 255 needs format 6.
+        let big = |ch: char| (ch == '\u{00C4}').then_some(300);
+        let t = mac_roman_subtable(big).unwrap();
+        assert_eq!(&t[..10], &[0, 6, 0, 12, 0, 0, 0, 0x80, 0, 1]);
+        assert_eq!(mac_roman_subtable(|_| None), None);
     }
 
     #[test]

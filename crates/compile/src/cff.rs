@@ -117,9 +117,15 @@ pub(crate) fn build(
     if cff_options.warn_unhinted {
         warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.name.as_str(), cff_hints::is_unhinted(g)))));
     }
+    let mut top = top_dict(font, info, warnings);
+    if two_decimals {
+        // A project compile writes the notices as the reference's UFO reader keeps them.
+        top.notice = project_notice(text(font, "trademarks", &["trademark"]));
+        top.copyright = project_notice(text(font, "copyrights", &["copyright"]));
+    }
     let cff_font = cff::Font {
         name: font_name(info, warnings),
-        top: top_dict(font, info, warnings),
+        top,
         private,
         glyphs,
         widths: widths(font),
@@ -322,6 +328,13 @@ pub fn postscript_string(s: &str) -> String {
 /// Notice and Copyright: `©` spelt out, then [`postscript_string`]; empty when missing.
 fn notice(s: Option<&str>) -> String {
     s.map(|s| postscript_string(&s.replace('\u{a9}', "Copyright"))).unwrap_or_default()
+}
+
+/// Notice and Copyright in a project compile: `©` spelt out, the printable ASCII characters kept
+/// (brackets and parentheses too), and left out when empty, as makeotf 5.0.1 writes them.
+fn project_notice(s: Option<&str>) -> Option<String> {
+    let kept: String = s?.replace('\u{a9}', "Copyright").chars().filter(|c| (32..127).contains(&u32::from(*c))).collect();
+    (!kept.trim().is_empty()).then_some(kept)
 }
 
 pub(crate) fn top_dict(font: &Resolved, info: &Info, warnings: &mut Vec<String>) -> TopDict {
