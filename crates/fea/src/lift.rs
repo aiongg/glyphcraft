@@ -19,7 +19,7 @@
 //! | a variable value in `LigatureCaretByPos` or a `BASE` coordinate | compiled as a placeholder number, which `var_values.rs` replaces by the value with a variation index |
 //! | `locationDef <location> @name;` | written as spaces; `@name` in a later variable value is written as the location |
 //! | a glyph range with members the font lacks (`[a.sc-c.sc]`) | the members the font has, with a warning (`fea.glyphRange.missingMembers`) |
-//! | a numeric glyph range (`[g01-g03]`) | its members: fea-rs 1.0.0 leaves the last one out |
+//! | a numeric glyph range (`[g01-g03]`) | its members: fea-rs 1.0.0 leaves the last one out (`fea.glyphRange.numeric`) |
 //! | `ignore sub a, x b';` | `ignore sub a', x b';`: beside a marked pattern fea-rs gives one without a mark no input glyph, and panics on it |
 //! | in a variable font, a named anchor with a variable value (`anchorDef (120 wght=900:130) 0 TOP;`) | written as spaces; `<anchor TOP>` is written as `<anchor (120 wght=900:130) 0>` |
 //! | a comment or string right behind a name (`sub a by b# c`), a byte order mark | a space between the two; spaces |
@@ -102,6 +102,9 @@ const MAX_RANGE_MEMBERS: usize = 65_536;
 const TOO_MANY_MEMBERS: &str = "the glyph ranges of the feature code stand for too many glyphs";
 /// Most bytes of a word that holds a hyphen: every hyphen of it may be a range's.
 const MAX_HYPHENATED: usize = 256;
+/// Most digits in which the two ends of a glyph range differ, as the feature file specification
+/// has it.
+const MAX_RANGE_DIGITS: usize = 3;
 /// Most lookups in-line contextual attachment rules make, one each.
 const MAX_INLINE_LOOKUPS: usize = 16_384;
 /// The name of such a lookup, a number behind it.
@@ -615,13 +618,16 @@ pub(crate) struct RangeNames {
     pub(crate) names: Vec<String>,
     /// The range counts up a number of the same width at both ends, and has more than one name.
     counts: bool,
+    /// How many digits in a row the two ends of a range that counts differ in.
+    digits: usize,
 }
 
 /// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or one run of
 /// digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
 pub(crate) fn expand(from: &str, to: &str) -> Option<RangeNames> {
     let ends = RangeEnds::new(from, to)?;
-    Some(RangeNames { counts: ends.first < ends.last && ends.width.is_some_and(|width| width > 0), names: ends.names().collect() })
+    let counts = ends.first < ends.last && ends.width.is_some_and(|width| width > 0);
+    Some(RangeNames { counts, digits: if counts { ends.differ } else { 0 }, names: ends.names().collect() })
 }
 
 /// The names of the glyph range from `from` to `to`, as the compiler reads it; `None` when the
@@ -641,6 +647,8 @@ struct RangeEnds<'a> {
     last: usize,
     /// The width numbers are kept at, 0 for as they come; `None` when a letter counts.
     width: Option<usize>,
+    /// The length of the part of the first end that the last one does not share.
+    differ: usize,
 }
 
 impl<'a> RangeEnds<'a> {
@@ -656,7 +664,7 @@ impl<'a> RangeEnds<'a> {
             && a <= b
         {
             let (head, tail) = (from.get(..prefix)?, f.get(f.len() - suffix..)?);
-            return Some(Self { head, tail, first: usize::from(*a), last: usize::from(*b), width: None });
+            return Some(Self { head, tail, first: usize::from(*a), last: usize::from(*b), width: None, differ: 1 });
         }
         // Numbers: the part that differs, with the digits next to it on both sides.
         let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
@@ -673,11 +681,11 @@ impl<'a> RangeEnds<'a> {
             return None;
         }
         let width = Some(if nf.len() == nt.len() { nf.len() } else { 0 });
-        Some(Self { head: from.get(..start)?, tail: from.get(from.len().checked_sub(tail)?..)?, first, last, width })
+        Some(Self { head: from.get(..start)?, tail: from.get(from.len().checked_sub(tail)?..)?, first, last, width, differ: fm.len() })
     }
 
     fn names(self) -> impl ExactSizeIterator<Item = String> + use<'a> {
-        let Self { head, tail, first, last, width } = self;
+        let Self { head, tail, first, last, width, .. } = self;
         (first..last + 1).map(move |n| match width {
             Some(width) => format!("{head}{n:0width$}{tail}"),
             None => format!("{head}{}{tail}", u8::try_from(n).map_or('?', char::from)),
@@ -794,6 +802,8 @@ struct Lifter<'a> {
     inline_lookups: usize,
     /// The numbers behind `inline_attachment_` in the code as written, once looked for.
     inline_names: Option<HashSet<usize>>,
+    /// The glyphs that have a `VertOriginY` (`true`) or `VertAdvanceY` statement already.
+    vmtx_seen: HashSet<(GlyphId16, bool)>,
     out: Lifted,
 }
 
@@ -834,6 +844,7 @@ impl<'a> Lifter<'a> {
             errors: Vec::new(),
             inline_lookups: 0,
             inline_names: None,
+            vmtx_seen: HashSet::new(),
             out: Lifted {
                 files: files.clone(),
                 spliced: SpliceMap::default(),
@@ -941,7 +952,7 @@ impl Lifter<'_> {
                     };
                     if let (true, false, [keyword, tag]) = (blocks.is_empty(), label, statement.as_slice())
                         && word(text, *keyword) == "table"
-                        && let Some(name) = ["BASE", "GDEF", "OS/2", "STAT"].into_iter().find(|name| *name == word(text, *tag))
+                        && let Some(name) = ["BASE", "GDEF", "OS/2", "STAT", "head"].into_iter().find(|name| *name == word(text, *tag))
                         && !self.table_blocks.insert(name)
                     {
                         let message = format!("the code has more than one `table {name}` block; only the last one counts");
@@ -1238,7 +1249,7 @@ impl Lifter<'_> {
     /// The glyph ranges in the classes of `tokens` that are written out, in order: those with
     /// members missing from the font (`[a.sc-c.sc]`), as the members that exist, and those that
     /// count up (`[g01 - g03]`), of which fea-rs leaves out the last member. With `warn`, a
-    /// message about each that lacks members.
+    /// message about each that lacks members or whose ends differ in too many digits.
     fn ranges(&mut self, path: &str, text: &str, tokens: &[Tok], warn: bool) -> Vec<FoundRange> {
         let mut out = Vec::new();
         let mut depth = 0usize;
@@ -1263,7 +1274,7 @@ impl Lifter<'_> {
                     let next = |at: usize| tokens.get(at).map_or("", |t| word(text, *t));
                     let (range, last) = match next(i) {
                         "-" => (expand(bare, next(i + 1).trim_start_matches('\\')), i + 1),
-                        to if to.len() > 1 && to.starts_with('-') => (expand(bare, to.trim_start_matches('-')), i),
+                        to if to.len() > 1 && to.starts_with('-') && !self.order.has_name(to) => (expand(bare, to.trim_start_matches('-')), i),
                         _ if bare.contains('-') && !self.order.has_name(bare) => (self.split_range(bare), first),
                         _ => continue,
                     };
@@ -1279,6 +1290,13 @@ impl Lifter<'_> {
                     let kept: Vec<&str> = range.names.iter().map(String::as_str).filter(|n| self.order.has_name(n)).collect();
                     let missing = range.names.len() - kept.len();
                     if missing == 0 && !range.counts {
+                        continue;
+                    }
+                    if range.digits > MAX_RANGE_DIGITS {
+                        if warn {
+                            let written = text.get(span.clone()).unwrap_or(name);
+                            self.error(path, span, format!("the ends of the range {written} may differ in at most {MAX_RANGE_DIGITS} digits"));
+                        }
                         continue;
                     }
                     let with = kept.join(" ");
@@ -1369,6 +1387,9 @@ impl Lifter<'_> {
         };
         if usize::try_from(self.out.vmtx_count).map_or(true, |n| n >= MAX_VMTX_VALUES) {
             return self.error(file.path, span, format!("the vmtx block has more than {MAX_VMTX_VALUES} statements"));
+        }
+        if !self.vmtx_seen.insert((id, field == VmtxField::Origin)) {
+            self.warn(file.path, span.clone(), format!("`{name}` has a {keyword} already; this one counts"));
         }
         let place = self.out.vmtx_count;
         self.out.vmtx_count = place.saturating_add(1);
