@@ -820,6 +820,11 @@ impl Session {
 
     /// The extension state, for the commands and the app (folder sync, safe mode). It is not
     /// part of the rollback snapshot: a command that changes it does so only after it succeeds.
+    /// Whether the log setting asks for console lines (`extensions().console` writes them).
+    pub(crate) fn console_on(&self) -> bool {
+        matches!(self.settings().get(log::CONSOLE_SETTING), Ok(serde_json::Value::Bool(true)))
+    }
+
     pub fn extensions_mut(&mut self) -> &mut extensions::ExtensionState {
         &mut self.extensions
     }

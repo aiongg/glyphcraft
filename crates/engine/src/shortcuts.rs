@@ -5,6 +5,9 @@
 //! its built-in shortcut. [`Custom::of`] reads the list; an entry that cannot be read is left out and reported, and one
 //! for a command this build does not have is kept. The commands that change the list are in `cmd/shortcuts.rs`.
 //!
+//! An entry may also carry `params`, which name what the command runs ([`arg_key`]): a macro for `script.run`, a
+//! filter module for `plugin.runFilter`. Each is a shortcut of its own, so two macros have different keys.
+//!
 //! A custom shortcut is one key with at least one modifier, written in Mac notation (`Cmd+Alt+K`). Off macOS Cmd is
 //! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]).
 
@@ -20,6 +23,39 @@ pub const MAX_CUSTOM: usize = 2048;
 pub const MAX_TEXT_BYTES: usize = 64;
 /// Longest command id read, in bytes.
 pub const MAX_COMMAND_BYTES: usize = 128;
+/// Longest macro name or module id a shortcut entry holds, in bytes.
+pub const MAX_ARG_BYTES: usize = 1024;
+
+/// The parameter a shortcut of `command` may carry: `script.run {macro}` and `plugin.runFilter {id}`.
+pub fn arg_key(command: &str) -> Option<&'static str> {
+    match command {
+        "script.run" => Some("macro"),
+        "plugin.runFilter" => Some("id"),
+        _ => None,
+    }
+}
+
+/// The argument in the `params` of an entry or a request for `command`.
+pub fn read_arg(command: &str, params: &Value) -> Result<String, String> {
+    let Some(key) = arg_key(command) else {
+        return Err(format!("a shortcut of `{command}` takes no `params`: only script.run and plugin.runFilter do"));
+    };
+    let only = params.as_object().filter(|map| map.len() == 1).and_then(|map| map.get(key)).and_then(Value::as_str);
+    match only {
+        Some(arg) if !arg.is_empty() && arg.len() <= MAX_ARG_BYTES => Ok(arg.to_string()),
+        _ => Err(format!("`params` of `{command}` is {{\"{key}\": string}} of 1 to {MAX_ARG_BYTES} bytes")),
+    }
+}
+
+/// The `params` of the shortcut of `command` with `arg`.
+pub fn arg_params(command: &str, arg: &str) -> Option<Value> {
+    arg_key(command).map(|key| {
+        let mut map = serde_json::Map::new();
+        map.insert(key.to_string(), json!(arg));
+        Value::Object(map)
+    })
+}
+
 /// Most unreadable entries reported.
 const MAX_PROBLEMS: usize = 16;
 
@@ -384,7 +420,10 @@ pub fn works_in(when: Option<&str>, place: Place, tool: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Resolved {
     pub command: &'static str,
-    pub label: &'static str,
+    /// The command's label, or for a shortcut with `params` the macro's or module's name as stored.
+    pub label: String,
+    /// What to run the command with.
+    pub params: Option<Value>,
     /// Its shortcut, in Mac notation.
     pub shortcut: String,
     /// The shortcut is the user's own, not the built-in one.
@@ -417,7 +456,17 @@ pub fn resolve(chord: &Chord, custom: &Custom, place: Place, tool: &str) -> Opti
         if best.as_ref().is_some_and(|(b_own, b_rank, _)| (*b_own, *b_rank) >= (own, rank)) {
             continue;
         }
-        best = Some((own, rank, Resolved { command: spec.id, label: spec.label, shortcut: text, custom: own }));
+        best = Some((own, rank, Resolved { command: spec.id, label: spec.label.to_string(), params: None, shortcut: text, custom: own }));
+    }
+    // A macro's or a filter's shortcut is the user's own and works everywhere.
+    for (command, arg, chord) in custom.entries() {
+        let (Some(arg), Some(chord)) = (arg, chord) else { continue };
+        if chord.pressed() != pressed || best.as_ref().is_some_and(|(own, _, _)| *own) {
+            continue;
+        }
+        let Some(spec) = crate::cmd::command_specs().iter().find(|spec| spec.id == command) else { continue };
+        let found = Resolved { command: spec.id, label: arg.to_string(), params: arg_params(spec.id, arg), shortcut: chord.text(), custom: true };
+        best = Some((true, 0, found));
     }
     best.map(|(_, _, found)| found)
 }
@@ -439,10 +488,11 @@ pub struct WindowCommand {
     pub fixed: bool,
 }
 
-/// The user's own shortcuts: command id to a combination, or to none.
+/// The user's own shortcuts: a command id, with the argument of its `params` if it has one, to a combination or to
+/// none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Custom {
-    map: BTreeMap<String, Option<Chord>>,
+    map: BTreeMap<(String, Option<String>), Option<Chord>>,
     problems: Vec<String>,
 }
 
@@ -476,6 +526,16 @@ impl Custom {
                 out.problem(format!("a command id is from 1 to {MAX_COMMAND_BYTES} bytes"));
                 continue;
             }
+            let arg = match entry.get("params").filter(|params| !params.is_null()) {
+                None => None,
+                Some(params) => match read_arg(command, params) {
+                    Ok(arg) => Some(arg),
+                    Err(why) => {
+                        out.problem(format!("{command}: {why}"));
+                        continue;
+                    }
+                },
+            };
             let chord = match shortcut {
                 "" => None,
                 text => match Chord::custom(text) {
@@ -486,7 +546,7 @@ impl Custom {
                     }
                 },
             };
-            out.map.insert(command.to_string(), chord);
+            out.map.insert((command.to_string(), arg), chord);
         }
         out
     }
@@ -502,22 +562,38 @@ impl Custom {
         &self.problems
     }
 
-    /// The override of `command`: `Some(None)` when its shortcut was removed, `None` without an override.
+    /// The override of `command` without `params`: `Some(None)` when its shortcut was removed, `None` without an
+    /// override.
     pub fn get(&self, command: &str) -> Option<Option<Chord>> {
-        self.map.get(command).copied()
+        self.get_for(command, None)
+    }
+
+    /// [`Self::get`] of the shortcut with `arg`.
+    pub fn get_for(&self, command: &str, arg: Option<&str>) -> Option<Option<Chord>> {
+        self.map.get(&(command.to_string(), arg.map(str::to_string))).copied()
     }
 
     /// The shortcut of `command`, whose built-in one is `default`.
     pub fn shortcut(&self, command: &str, default: Option<&str>) -> Option<String> {
-        match self.get(command) {
+        self.shortcut_for(command, None, default)
+    }
+
+    /// [`Self::shortcut`] of the shortcut with `arg`.
+    pub fn shortcut_for(&self, command: &str, arg: Option<&str>, default: Option<&str>) -> Option<String> {
+        match self.get_for(command, arg) {
             Some(chord) => chord.map(|c| c.text()),
             None => default.map(str::to_string),
         }
     }
 
-    /// Every override, in the order of the command ids.
+    /// Every override of a command without `params`, in the order of the command ids.
     pub fn iter(&self) -> impl Iterator<Item = (&str, Option<Chord>)> {
-        self.map.iter().map(|(id, chord)| (id.as_str(), *chord))
+        self.entries().filter(|(_, arg, _)| arg.is_none()).map(|(id, _, chord)| (id, chord))
+    }
+
+    /// Every override as `(command, argument, combination)`, in the order of the command ids.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, Option<&str>, Option<Chord>)> {
+        self.map.iter().map(|((id, arg), chord)| (id.as_str(), arg.as_deref(), *chord))
     }
 
     pub fn len(&self) -> usize {
@@ -529,23 +605,33 @@ impl Custom {
     }
 
     /// Sets an override; false when there are [`MAX_CUSTOM`] already.
-    pub(crate) fn set(&mut self, command: &str, chord: Option<Chord>) -> bool {
-        if command.len() > MAX_COMMAND_BYTES || (self.map.len() >= MAX_CUSTOM && !self.map.contains_key(command)) {
+    pub(crate) fn set(&mut self, command: &str, arg: Option<&str>, chord: Option<Chord>) -> bool {
+        let key = (command.to_string(), arg.map(str::to_string));
+        if command.len() > MAX_COMMAND_BYTES
+            || arg.is_some_and(|a| a.len() > MAX_ARG_BYTES)
+            || (self.map.len() >= MAX_CUSTOM && !self.map.contains_key(&key))
+        {
             return false;
         }
-        self.map.insert(command.to_string(), chord);
+        self.map.insert(key, chord);
         true
     }
 
     /// Removes an override; whether there was one.
-    pub(crate) fn remove(&mut self, command: &str) -> bool {
-        self.map.remove(command).is_some()
+    pub(crate) fn remove(&mut self, command: &str, arg: Option<&str>) -> bool {
+        self.map.remove(&(command.to_string(), arg.map(str::to_string))).is_some()
     }
 
     /// The list as it is stored.
     pub fn to_value(&self) -> Value {
-        let entry = |(id, chord): (&str, Option<Chord>)| json!({"command": id, "shortcut": chord.map(|c| c.text()).unwrap_or_default()});
-        Value::Array(self.iter().map(entry).collect())
+        let entry = |(id, arg, chord): (&str, Option<&str>, Option<Chord>)| {
+            let mut out = json!({"command": id, "shortcut": chord.map(|c| c.text()).unwrap_or_default()});
+            if let (Some(params), Some(map)) = (arg.and_then(|arg| arg_params(id, arg)), out.as_object_mut()) {
+                map.insert("params".into(), params);
+            }
+            out
+        };
+        Value::Array(self.entries().map(entry).collect())
     }
 }
 

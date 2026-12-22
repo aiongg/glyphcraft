@@ -1822,13 +1822,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{query?: string, mode?: \"name\" | \"unicode\" | \"all\", select?: [names], insert?: bool, open?: bool (default true)} show the Find Glyphs pop-up and search the font as glyph.search does (query and mode left out keep their value; a pop-up that opens starts with an empty query; a new search selects its first result); select picks results; insert puts the selected results, in list order, into the edit view's text at the cursor and closes the pop-up. Without parameters while Font View shows, it gives the keyboard to Font View's search field instead (fontView.focusSearch)",
     ),
     window(
-        "view.showReporter",
-        "Show (reporter name)",
-        &[],
-        None,
-        "{id: reporter module id, on?: bool (omitted: toggle)} show or hide an installed reporter module's drawing in Edit View; the View menu lists one Show row per reporter module. The switch is view state, kept between runs in the user's settings",
-    ),
-    window(
         "dialog.externalChanges",
         "Review External Changes…",
         &["File"],

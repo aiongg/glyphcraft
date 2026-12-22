@@ -7,7 +7,7 @@ use glyphcraft_plugins::{Installed, Kind};
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::extensions::MAX_MACRO_FOLDER_DEPTH;
+use crate::extensions::{MAX_MACRO_FOLDER_DEPTH, shown_reporters};
 use crate::macros::natural_cmp;
 use crate::params::Params;
 
@@ -32,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Dynamic Menu Rows",
         [],
         None,
-        "{reporters?: [id] (the reporter modules shown), strike?: {ppem, depth}|null (the bitmap strike Font View shows; none: outlines), magnification?: int (default 1), targets?: [{glyph?, glyphs?, layer?, points?, …}] (what a menu command acts on now, one object per layer: the edited glyph and layer with the selected objects, Font View's selected glyphs in their master, or the text selection's glyphs grouped by layer; `[]` when no glyph is chosen)} the menu rows that come from the Macros folder and the installed modules, each with the command and `params` choosing it runs → {script: [node] (the Script menu: macros in the folder listing's order, folders as `{folder: label, children: [node]}`; a macro is `{label, command: \"script.run\", params: {macro: path}, enabled, tooltip?}`, greyed with the read error as its tooltip when the file cannot be read, else the description), filter: [row] (one `plugin.runFilter {id}` row per filter module, by name; a module that cannot run now is greyed with the reason as tooltip), view: [row] (one \"Show <name>\" row per reporter module, `view.showReporter {id, on}` with `checked` while shown), strikes: {menu: [\"View\", \"Font View Strike\"], rows: [row]} (Outlines, then one row per bitmap strike of the active font with `checked` on the shown one; no rows when the font has none)}; a row is `{label, command, params, enabled, tooltip?, checked?}`; at most 512 rows per section. With `targets`, the macro rows take the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`, each once; the filter rows take the one target object, or run once per object as one `command.batch`; with no targets a macro runs without them and a filter row is greyed out with `<label>: select a glyph first`",
+        "{reporters?: [id] (the reporter modules shown; left out: those view.showReporter switched on), strike?: {ppem, depth}|null (the bitmap strike Font View shows; none: outlines), magnification?: int (default 1), targets?: [{glyph?, glyphs?, layer?, points?, …}] (what a menu command acts on now, one object per layer: the edited glyph and layer with the selected objects, Font View's selected glyphs in their master, or the text selection's glyphs grouped by layer; `[]` when no glyph is chosen)} the menu rows that come from the Macros folder and the installed modules, each with the command and `params` choosing it runs → {script: [node] (the Script menu: macros in the folder listing's order, folders as `{folder: label, children: [node]}`; a macro is `{label, command: \"script.run\", params: {macro: path}, enabled, tooltip?}`, greyed with the read error as its tooltip when the file cannot be read, else the description), filter: [row] (one `plugin.runFilter {id}` row per filter module, by name; a module that cannot run now is greyed with the reason as tooltip), view: [row] (one \"Show <name>\" row per reporter module, `view.showReporter {id, on}` with `checked` while shown), strikes: {menu: [\"View\", \"Font View Strike\"], rows: [row]} (Outlines, then one row per bitmap strike of the active font with `checked` on the shown one; no rows when the font has none)}; a row is `{label, command, params, enabled, tooltip?, checked?}`; at most 512 rows per section. With `targets`, the macro rows take the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`, each once; the filter rows take the one target object, or run once per object as one `command.batch`; with no targets a macro runs without them and a filter row is greyed out with `<label>: select a glyph first`",
         always,
         dynamic_rows
     )]
@@ -40,7 +40,14 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn dynamic_rows(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("menus.dynamicRows", v)?;
-    let reporters: Vec<&str> = p.opt_strings("reporters")?.unwrap_or_default();
+    let stored;
+    let reporters: Vec<&str> = match p.opt_strings("reporters")? {
+        Some(given) => given,
+        None => {
+            stored = shown_reporters(s.settings());
+            stored.iter().map(String::as_str).collect()
+        }
+    };
     let magnification = p.opt_int("magnification", 1, 64)?.unwrap_or(1);
     let strike = match p.opt_object("strike")? {
         None => None,
