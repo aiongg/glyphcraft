@@ -226,7 +226,7 @@ pub(super) fn file_fix_command(id: &str) -> Option<&'static str> {
 }
 
 /// The `audit.run` parameters `audit.fix` passes through on a file.
-const RUN_KEYS: [&str; 7] = ["profile", "checks", "exclude", "groups", "glyphs", "minSeverity", "config"];
+const RUN_KEYS: [&str; 8] = ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "minSeverity", "config"];
 /// `audit.fix` parameters that only make sense on a source.
 const DOCUMENT_KEYS: [&str; 4] = ["results", "masters", "layers", "keepOriginal"];
 /// Results read from one run, whatever `maxResults` the caller gave.

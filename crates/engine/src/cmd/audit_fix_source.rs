@@ -15,10 +15,23 @@ use crate::EngineError;
 use crate::params::Params;
 
 /// The parameters of the call that choose and make the fixes, passed to the source's session.
-const FIX_KEYS: [&str; 12] =
-    ["profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config", "safeOnly", "keepOriginal", "dryRun"];
+const FIX_KEYS: [&str; 13] = [
+    "configFile",
+    "profile",
+    "checks",
+    "exclude",
+    "groups",
+    "glyphs",
+    "masters",
+    "layers",
+    "minSeverity",
+    "config",
+    "safeOnly",
+    "keepOriginal",
+    "dryRun",
+];
 /// The parameters of the call the check runs on the file take.
-const RUN_KEYS: [&str; 9] = ["profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config"];
+const RUN_KEYS: [&str; 10] = ["configFile", "profile", "checks", "exclude", "groups", "glyphs", "masters", "layers", "minSeverity", "config"];
 const SUFFIX: &str = ".fixed";
 
 fn passed(p: &Params, keys: &[&str]) -> Map<String, Value> {
