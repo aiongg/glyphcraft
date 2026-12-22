@@ -570,6 +570,11 @@ pub fn needs_instance_font(font: &Font, target: &Target) -> Option<usize> {
     if !has_alternates {
         return None;
     }
+    // A master layer with a range whose normal drawing is on a `[]` layer: the instance font holds
+    // the drawing that applies.
+    if font.glyphs.iter().any(|g| font.masters.iter().any(|m| glyphcraft_model::alternates::partner(g, &m.id).is_some())) {
+        return Some(index);
+    }
     let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
     let location = designspace.instance_location(font, index).ok()?;
     font.glyphs

@@ -343,7 +343,7 @@ impl Designspace {
         }
 
         // A virtual master that leaves a discrete axis out stands in every sub-space.
-        let entries = params::virtual_masters(font)?;
+        let entries = params::usable_virtual_masters(font)?.0;
         for (v, entry) in self.virtual_masters.iter_mut().zip(&entries) {
             for ((slot, a), keep) in v.location.0.iter_mut().zip(&self.axes).zip(&keeps) {
                 let stated = font.axes.get(a.font_axis).is_some_and(|x| entry.coordinates.iter().any(|(n, _)| n == &x.name));

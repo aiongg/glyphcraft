@@ -145,7 +145,8 @@ fn copy_kerning(from: &Kerning, from_master: &str, to: &mut Kerning, to_master: 
 /// `font` with every alternate layer removed and the ranges on master layers cleared, so an
 /// instance of it holds each glyph's main design wherever it lies; and the glyphs that had any.
 fn main_design_only(font: &Font) -> (Font, Vec<String>) {
-    let mut out = font.clone();
+    // A master layer with a range gives its place to the `[]` layer with the main design.
+    let mut out = glyphcraft_model::alternates::in_plain_form(font).unwrap_or_else(|| font.clone());
     let mut touched = Vec::new();
     for gi in 0..out.glyphs.len() {
         let has = out.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| !l.info.attrs.axis_rules.is_empty()));
