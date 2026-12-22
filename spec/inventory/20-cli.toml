@@ -415,7 +415,7 @@ options = [
   "--master-finder TEMPLATE: build the variable font from already compiled master fonts located by a path template with {stem}, {basename}, {dirname}, {ext}, {fullname}",
   "--sparse-glyphs FILE: JSON or TOML map from master to the glyph names it contributes, for sparse masters",
   "--autohint / --no-autohint: turn the export's Autohint option on or off (default off); an instance's Autohint parameter overrides it; autohinter OPTIONS are refused",
-  "--warn-unhinted / --no-warn-unhinted: refused; the compile does not report CFF glyphs without stem hints yet",
+  "--warn-unhinted / --no-warn-unhinted: add one warning per CFF or CFF2 font listing the glyphs that draw an outline but have no stem hints in the written charstrings (the first 100 names, then the count of the rest; .notdef left out), or none (default); makeotf warns by default and -shw turns it off",
   "--emit-designspace PATH, --master-dir DIR, --instance-dir DIR: keep the intermediate designspace, master UFOs and instance UFOs ('{tmp}' for a temporary folder)",
   "--ufo-structure package|zip|json, --indent-json: structure of intermediate UFOs",
   "--build-dir DIR: working directory for intermediate and debug files; default 'build'",
@@ -468,6 +468,7 @@ guesses = [
   "--exclude-table refuses head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2, without which a font cannot be read; no source says which tables the option may drop.",
   "--tables writes the raw tables beside the fonts, which are written too; fontc writes only the raw tables, which a fontc build with --tables would show.",
   "--warnings all prints the same warnings as default; the notes the reference adds for 'all' have not been listed.",
+  "--warn-unhinted is off by default, as fontmake reports no unhinted glyphs; makeotf reports them unless -shw is given. The warning lists at most 100 names; makeotf's own message format is not copied.",
   "--autohint and --no-autohint set the export's Autohint option, which an instance's Autohint parameter still overrides; fontmake's -A turns autohinting off whatever the source says.",
   "--bump-version without a value adds 0.005, as makeotf's -rev; a value N adds N thousandths and X.YYY sets the version, which no source documents for the compile.",
 ]

@@ -395,7 +395,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | makeotf | `-fp` | --project-file (or --options FILE.fpr) |  |
 | makeotf | `-sp` | --save-options |  |
 | makeotf | `-cn / -ncn` | refused: a name-keyed source is not converted; a CID-keyed source builds a CID-keyed CFF |  |
-| makeotf | `-shw / -nshw` | refused: the compile does not report CFF glyphs without stem hints |  |
+| makeotf | `-shw / -nshw` | compile --no-warn-unhinted / --warn-unhinted (font.compile `cff.warnUnhinted`; off by default, where makeotf warns by default) |  |
 | makeotf | `-swo / -nswo` | --no-optimize-widths / --optimize-widths |  |
 | makeotf | `-stubCmap4` | --stub-cmap4 |  |
 | makeotf | `-omitMacNames / -useMacNames` | --no-mac-names / --mac-names |  |
