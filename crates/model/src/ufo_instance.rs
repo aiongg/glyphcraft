@@ -4,7 +4,7 @@
 //! the embedding type and the underline take glyphsLib's values where no source states them.
 //! The compiler and `font.instantiate` both use these.
 
-use glyphcraft_plist::{Array, Number, Value};
+use glyphcraft_plist::{Array, Num, Number, Value};
 
 use crate::{Family, Font, Master, Params, Resolved};
 
@@ -53,9 +53,19 @@ pub fn shared_panose(font: &Font, default_has: bool) -> Option<Value> {
 }
 
 /// Whether `master`'s `fontinfo.plist`, as read, states `key`; false for a master that was not
-/// read from a UFO.
+/// read from a UFO. An embedding type or an underline value that the UFO format does not allow
+/// states nothing.
 pub fn file_has(master: &Master, key: &str) -> bool {
-    master.extra.get(Family::Ufo, FONTINFO).and_then(Value::as_dict).is_some_and(|d| d.get(key).is_some())
+    let stated = master.extra.get(Family::Ufo, FONTINFO).and_then(Value::as_dict).and_then(|d| d.get(key));
+    stated.is_some_and(|v| match key {
+        // The bits of `fsType` the format names.
+        "openTypeOS2Type" => {
+            let bit = |v: &Value| matches!(v.as_num(), Some(Num::Int(0..=3 | 8 | 9)));
+            v.as_array().is_some_and(|a| a.items.iter().all(bit))
+        }
+        "postscriptUnderlinePosition" | "postscriptUnderlineThickness" => v.as_num().is_some_and(|n| n.as_f64().is_finite()),
+        _ => true,
+    })
 }
 
 /// Whether `master` holds what a UFO states: `font` is a UFO or a designspace, or it was one
@@ -308,4 +318,48 @@ fn apply_key(key: &str, value: &Value, font: &mut Resolved) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use glyphcraft_plist::Dict;
+
+    use super::*;
+
+    #[test]
+    fn a_value_the_ufo_format_does_not_allow_states_nothing() {
+        let list = |items: Vec<Value>| Value::Array(Array { items, ..Default::default() });
+        let int = |i: i64| Value::Number(Number::int(i));
+        let text = || Value::String("3".into());
+        let (fs_type, position) = ("openTypeOS2Type", "postscriptUnderlinePosition");
+        let cases = [
+            ("no bits", fs_type, list(vec![]), true),
+            ("bits", fs_type, list(vec![int(2), int(8)]), true),
+            ("a reserved bit", fs_type, list(vec![int(7)]), false),
+            ("bits as text", fs_type, list(vec![text()]), false),
+            ("a number for bits", fs_type, int(3), false),
+            ("a position", position, int(-75), true),
+            ("a position as text", position, text(), false),
+            ("another key", "copyright", int(1), true),
+        ];
+        let mut wrong = Vec::new();
+        for (case, key, value, want) in cases {
+            let mut font = Font::new("Stated");
+            font.source.format = crate::SourceFormat::Ufo;
+            let mut master = font.masters[0].clone();
+            assert!(!file_has(&master, key), "{case}: not read from a UFO");
+            let mut info = Dict::new();
+            info.insert(key, value);
+            master.extra.insert(Family::Ufo, FONTINFO, Value::Dict(info));
+            if file_has(&master, key) != want {
+                wrong.push(case);
+            }
+            // An unusable embedding type gives the instance glyphsLib's default.
+            if key == fs_type {
+                let given = glyphs_defaults(&font, &Params::default(), &master).iter().any(|(param, ..)| *param == "fsType");
+                assert_eq!(given, !want, "{case}");
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:?}");
+    }
 }

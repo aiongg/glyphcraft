@@ -389,7 +389,10 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         warnings.extend(unknown_writers(setting));
     }
     let declared_without_marker: Vec<String> = first.features.iter().filter(|(_, marker)| !marker).map(|(t, _)| t.to_string()).collect();
-    let declared: Vec<&str> = declared_without_marker.iter().map(|t| t.trim_end()).filter(|t| !append.contains(t)).collect();
+    let removed = glyphcraft_features::params::removed_features(&entries, &resolved.params);
+    let mut declared: Vec<&str> = declared_without_marker.iter().map(|t| t.trim_end()).filter(|t| !append.contains(t)).collect();
+    // A feature the instance removes is not generated either.
+    declared.extend(removed.iter().map(String::as_str));
 
     // Step 4: the implicit features.
     let mut generated_lookups = glyphcraft_fea::GeneratedLookups::default();
