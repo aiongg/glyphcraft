@@ -37,6 +37,7 @@ mod layer;
 mod lenient;
 mod package;
 mod palettes;
+mod path_attributes;
 mod shape;
 mod v2;
 
@@ -72,18 +73,20 @@ pub fn read(text: &str) -> Result<Font> {
 pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
     let doc = openstep::parse(text)?;
     let Value::Dict(root) = doc.root else { return Err(bad("the file", "the top level is not a dictionary")) };
-    let mut font = read_root(root)?;
-    let warnings = lenient::repair(&mut font);
+    let (mut font, mut warnings) = read_root(root)?;
+    warnings.extend(lenient::repair(&mut font));
     font.check()?;
     Ok((font, warnings))
 }
 
 /// The document a root dictionary holds, in whichever format version it states.
-fn read_root(root: Dict) -> Result<Font> {
+fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
     let mut font = read_font(root)?;
     lenient::keep_metric_ids(&mut font);
     ds_axes::take(&mut font);
-    Ok(font)
+    let mut warnings = Vec::new();
+    path_attributes::take(&mut font, &mut warnings);
+    Ok((font, warnings))
 }
 
 /// Writes a document as a single `.glyphs` file in the format version it was read in (version 3
@@ -151,7 +154,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let root = if version == 2 { v2::write_font(font)? } else { write_font(font, version)? };
+    let font = path_attributes::with_keys(font, version);
+    let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
 
