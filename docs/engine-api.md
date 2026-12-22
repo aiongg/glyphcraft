@@ -24,7 +24,7 @@ modules, macros), the event log and the running interaction.
 | `inspect() -> Value` | the open documents: index, active, title, path, modified, revision, family name, glyph count, masters, undo and redo labels. `document.inspect` on the wire |
 | `documents()`, `active()`, `doc()`, `font()` | direct read access to the documents and the active font |
 | `settings()`, `settings_mut()` | the user settings (`crates/engine/src/settings.rs`); changing one through `settings.set` is a command |
-| `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start |
+| `set_window_commands(list)` | hands over the host's own commands (view and window state) and fixed keys, once at start; without it the shortcut commands and `commands.search` use the table of `window_commands` |
 
 `Session::edit` and `Session::one_step` exist for commands and tests. A UI never calls them: every change the
 user can make is a command, so the CLI, a macro, an agent and the UI make it the same way.
@@ -39,6 +39,12 @@ panics, a failure changes nothing, and a success leaves every open font passing 
 rule, the kinds of target it takes, the context menus it appears in, and the parameters that name files.
 `commands.list {pattern?}` returns the same as JSON. Commands take explicit targets (glyph names, a layer id,
 point addresses `[shape, node]`); none reads UI state.
+
+The commands only a window can run (zoom, tabs, the View menu's switches, its panels and dialogs) are rows of
+`glyphcraft_engine::window_commands::WINDOW_COMMANDS`, with the same label, menu, shortcut, `when` and params line,
+the command that takes a row's place while Option is held, and each on/off switch's key and first state.
+`commands.list {host: true}` returns them. In replies such a command has `host: true`: the host runs it, and
+`Session::execute` refuses its id.
 
 - **pending [H8.ref.1]**: `glyphcraft_engine::params_doc::parse(doc)` splits a params line into parameter keys
   (type, choices, default) and result keys.
@@ -137,11 +143,12 @@ code. The ones a menu or the canvas needs:
 | The Layers palette | `layers.rows`, `layers.list` | merged |
 | Font View cells and lists | `glyphs.cellMarks`, `fontView.queryGlyphs` | merged |
 | Edit View text and kerning | `editView.getText`, `editView.kerningContext` | merged |
-| The menu bar with shortcuts, Undo and Redo labels, recent files, document rows | `menus.bar` | **pending [H8.menu.1]** |
+| The menu bar with shortcuts, Undo and Redo labels, recent files, document rows; with `window` the host's own rows and their check marks | `menus.bar {window?, switches?, platform?, ...}` | **pending [H8.menu.1]** |
 | The Script and Filter menus' rows | `menus.dynamicRows` | **pending [H4.q.8]** |
 | A glyph cell's context menu | `fontView.glyphMenu` | **pending [H4.q.2]** |
 | Show All Masters | `editView.allMastersItems {glyph}` | **pending [H8.q.1]** |
-| Which command a key runs | `shortcuts.resolve {key, cmd?, ctrl?, alt?, shift?, place?, tool?}` | **pending [H8.key.1]** |
+| Every shortcut with where it works, the tools' letters and the numbered keys | `settings.listShortcuts {platform?}` | merged |
+| Which engine command a key runs | `shortcuts.resolve {key, cmd?, ctrl?, alt?, shift?, place?, tool?}` | **pending [H8.key.1]** |
 
 The other panel queries (Font Info rows, Kerning window, Space Center, Text Preview, Master Compatibility,
 hinting, Bitmap editor and more) are in the catalogue under their area's prefix. **Pending [H8.ref.4a, H8.ref.4b]**:

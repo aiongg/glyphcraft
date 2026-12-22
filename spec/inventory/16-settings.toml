@@ -1545,7 +1545,7 @@ label = "Resolve Shortcut"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{key: string, cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\"|\"editView\"|\"textMode\", tool?: string} → {command, label, shortcut, source: \"custom\"|\"builtin\", system?: {reason, blocked}} | {command: null, system?}"
+params = "{key: string, cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\"|\"editView\"|\"textMode\", tool?: string, platform?: \"mac\"|\"windows\"|\"linux\"} → {command, label, shortcut, display, source: \"custom\"|\"builtin\", system?: {reason, blocked}} | {command: null, system?}"
 area = "ui-chrome"
 milestone = "M14"
 summary = "Read-only query naming the engine command a key combination runs in a place of the app: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the current tool (crates/engine/src/shortcuts.rs works_in: a text-mode command only in textMode, a panel's or dialog's command in none of the three places). What the operating system does with the combination comes with it. Proposed for hosts without the window's keymap; headless edit.key takes menuShortcuts to run the command it names on the edit selection."
@@ -1561,10 +1561,10 @@ label = "List Shortcuts"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{scope?: \"all\"|\"customized\"|\"menu\"|\"commands\", search?: string} → {shortcuts: [{command, label, section, default, shortcut, customized, fixed?, when?, system?}], problems: [string]}"
+params = "{scope?: \"all\"|\"customized\"|\"menu\"|\"commands\", search?: string, platform?: \"mac\"|\"windows\"|\"linux\"} → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Read-only query returning each action with its section, default shortcut and current shortcut. Proposed for agents; equals the content of the list. The window's commands are listed with the engine's while it runs; the tools' letters, the keys one area takes and the numbered keys are listed as fixed. system says what the operating system does with a combination (macOS's Mission Control keys, for one)."
+summary = "Read-only query returning each action with its section, default shortcut and current shortcut. Proposed for agents; equals the content of the list. The window's commands are listed with the engine's: those the running window handed over, else the table in crates/engine/src/window_commands.rs, so a combination a window command has is a conflict without a window too. A numbered key (Cmd+1 for the first master) has the `params` it runs its command with. display is the shortcut in the symbols of `platform`; the tools' letters, the keys one area takes and the numbered keys are listed as fixed. system says what the operating system does with a combination (macOS's Mission Control keys, for one)."
 guesses = [
   "commands lists what the open document allows now; the source says only that it shows actions within the current selection.",
 ]
@@ -1590,6 +1590,10 @@ milestone = "M14"
 summary = "Shortcuts are displayed with the platform's key symbols rather than spelled-out key names."
 ref = "Settings › Shortcuts"
 status = "handbook"
+notes = "`display` in the replies of `menus.bar`, `settings.listShortcuts` and `shortcuts.resolve` (`Chord::display`, crates/engine/src/shortcuts.rs): ⌃⌥⇧⌘ in that order and symbols for the arrows, Return, Escape, Tab and the two delete keys on macOS (⌥⌘K); names joined with plus signs on Windows and Linux, with Cmd as Ctrl (Ctrl+Alt+K). `platform` picks one; the default is the platform of the build."
+guesses = [
+  "Return is shown as ↩, as macOS menus draw it; Home, End, Page Up and Page Down keep their names, which macOS menus draw as arrows.",
+]
 
 [[behavior]]
 id = "shortcuts.scopeFilters"
@@ -1634,3 +1638,4 @@ milestone = "M14"
 summary = "GlyphCraft derives the action list from the command registry: every command with a label is listed under its menu or noun prefix, and the stored override map is keyed by command id. The engine and the window read the overrides in one place, so keys, menus, tooltips, the command palette and the control channel agree."
 ref = "Settings › Shortcuts"
 status = "inferred"
+notes = "The commands that only a window can run are rows of crates/engine/src/window_commands.rs, which a UI reads through `commands.list {host: true}` and `menus.bar {window: true}`. No id is there and in the engine's registry, and `cargo xtask parity` compares the table with the tables of crates/ui."

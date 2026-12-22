@@ -5,6 +5,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::params::Params;
+use crate::window_commands::{WINDOW_COMMANDS, WindowSpec};
 
 /// Longest search text, in bytes.
 const MAX_SEARCH_TEXT: usize = 1024;
@@ -25,13 +26,58 @@ const LABEL_STARTS: u32 = 5;
 /// Added to a recently run command.
 const RECENT_BONUS: u32 = 2;
 
+/// A command a search finds.
+enum Hit {
+    Engine(&'static CommandSpec),
+    /// One of the window's, listed while no window has handed its own list over.
+    Window(&'static WindowSpec),
+}
+
+impl Hit {
+    fn id(&self) -> &'static str {
+        match self {
+            Hit::Engine(c) => c.id,
+            Hit::Window(c) => c.id,
+        }
+    }
+
+    fn label(&self) -> &'static str {
+        match self {
+            Hit::Engine(c) => c.label,
+            Hit::Window(c) => c.label,
+        }
+    }
+
+    fn menu(&self) -> &'static [&'static str] {
+        match self {
+            Hit::Engine(c) => c.menu,
+            Hit::Window(c) => c.menu,
+        }
+    }
+
+    fn shortcut(&self) -> Option<&'static str> {
+        match self {
+            Hit::Engine(c) => c.shortcut,
+            Hit::Window(c) => c.shortcut,
+        }
+    }
+
+    /// Why it cannot run now; what a window command needs is the window's to say.
+    fn refused(&self, s: &Session) -> Option<String> {
+        match self {
+            Hit::Engine(c) => (c.enabled)(s).err(),
+            Hit::Window(_) => None,
+        }
+    }
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
         query "commands.search",
         "Search Commands",
         [],
         None,
-        "{text?: string (at most 1024 bytes; empty lists the commands run last), limit?: integer 1–1000 (default 50), includeDisabled?: bool (default true)} → {results: [{id, label, menu, shortcut, enabled, reason?, score}]}: the engine commands in which every word of `text` starts a word of the label, the menu path or the id (split at dots and capital letters), ignoring case, best first. A label word counts 3, a menu word 2, an id word 1, a label that starts with the text 5, and each of the last 20 distinct commands run 2; ties go to the command run last, then the shorter label. With no text the score is 20 for the command run last, down to 1 for the twentieth. `enabled` and `reason` are the command's own enabled rule, as `commands.list` gives them, without any selection",
+        "{text?: string (at most 1024 bytes; empty lists the commands run last), limit?: integer 1–1000 (default 50), includeDisabled?: bool (default true)} → {results: [{id, label, menu, shortcut, enabled, reason?, score, host?: true}]}: the engine commands, and the window's (those commands.list {host: true} gives, marked `host`, which the window runs) while no window has handed its own list over, in which every word of `text` starts a word of the label, the menu path or the id (split at dots and capital letters), ignoring case, best first. A label word counts 3, a menu word 2, an id word 1, a label that starts with the text 5, and each of the last 20 distinct commands run 2; ties go to the command run last, then the shorter label. With no text the score is 20 for the command run last, down to 1 for the twentieth. `enabled` and `reason` are the command's own enabled rule, as `commands.list` gives them, without any selection; a window command is always enabled",
         always,
         search
     )]
@@ -49,58 +95,64 @@ fn search(s: &mut Session, v: &Value) -> Result<Value> {
     let recent = recent_commands(s);
 
     // (score, rank among the recent commands, label length, registry position)
-    let mut hits: Vec<(u32, usize, usize, &CommandSpec)> = Vec::new();
+    let mut hits: Vec<(u32, usize, usize, Hit)> = Vec::new();
     if query.is_empty() {
         for (rank, id) in recent.iter().enumerate() {
             if let Some(spec) = super::registry::find(id) {
-                hits.push(((RECENT - rank) as u32, rank, spec.label.len(), spec));
+                hits.push(((RECENT - rank) as u32, rank, spec.label.len(), Hit::Engine(spec)));
             }
         }
     } else {
         let starts = query.join(" ");
-        for spec in super::registry::command_specs() {
-            let Some(mut score) = score(spec, &query, &starts) else { continue };
-            let rank = recent.iter().position(|id| id == spec.id);
+        let window = if s.window_commands().is_empty() { WINDOW_COMMANDS } else { &[] };
+        for hit in super::registry::command_specs().iter().map(Hit::Engine).chain(window.iter().map(Hit::Window)) {
+            let Some(mut score) = score(&hit, &query, &starts) else { continue };
+            let rank = recent.iter().position(|id| id == hit.id());
             if rank.is_some() {
                 score += RECENT_BONUS;
             }
-            hits.push((score, rank.unwrap_or(usize::MAX), spec.label.len(), spec));
+            hits.push((score, rank.unwrap_or(usize::MAX), hit.label().len(), hit));
         }
         // Stable: equal keys keep the registry order.
         hits.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
     }
 
     let mut results = Vec::new();
-    for (score, _, _, spec) in hits {
+    for (score, _, _, hit) in hits {
         if results.len() >= limit {
             break;
         }
-        let enabled = (spec.enabled)(s);
-        if enabled.is_err() && !include_disabled {
+        let refused = hit.refused(s);
+        if refused.is_some() && !include_disabled {
             continue;
         }
         let mut entry = json!({
-            "id": spec.id,
-            "label": spec.label,
-            "menu": spec.menu,
-            "shortcut": spec.shortcut,
-            "enabled": enabled.is_ok(),
+            "id": hit.id(),
+            "label": hit.label(),
+            "menu": hit.menu(),
+            "shortcut": hit.shortcut(),
+            "enabled": refused.is_none(),
             "score": score,
         });
-        if let (Some(reason), Value::Object(m)) = (enabled.err(), &mut entry) {
-            m.insert("reason".into(), json!(reason));
+        if let Value::Object(m) = &mut entry {
+            if let Some(reason) = refused {
+                m.insert("reason".into(), json!(reason));
+            }
+            if matches!(hit, Hit::Window(_)) {
+                m.insert("host".into(), json!(true));
+            }
         }
         results.push(entry);
     }
     Ok(json!({ "results": results }))
 }
 
-/// The score of `spec` for the query words, or `None` when a word starts no word of its label, menu path or id.
+/// The score of `hit` for the query words, or `None` when a word starts no word of its label, menu path or id.
 /// `starts` is the query words joined by one space.
-fn score(spec: &CommandSpec, query: &[String], starts: &str) -> Option<u32> {
-    let label = words(spec.label, false);
-    let menu: Vec<String> = spec.menu.iter().flat_map(|m| words(m, false)).collect();
-    let id = words(spec.id, true);
+fn score(hit: &Hit, query: &[String], starts: &str) -> Option<u32> {
+    let label = words(hit.label(), false);
+    let menu: Vec<String> = hit.menu().iter().flat_map(|m| words(m, false)).collect();
+    let id = words(hit.id(), true);
     let mut total = 0;
     for q in query {
         let hit = |list: &[String]| list.iter().any(|w| w.starts_with(q.as_str()));

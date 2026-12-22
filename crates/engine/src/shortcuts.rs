@@ -134,6 +134,37 @@ const ALIASES: &[(&str, &str)] = &[
     ("Slash", "/"),
 ];
 
+/// The platform a shortcut is written for. It decides the symbols and whether Cmd is Ctrl.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    Mac,
+    Windows,
+    Linux,
+}
+
+impl Platform {
+    /// The platform of this build; a build for the browser counts as Linux, so a page passes the one it runs on.
+    pub const fn here() -> Platform {
+        if cfg!(target_os = "macos") {
+            Platform::Mac
+        } else if cfg!(target_os = "windows") {
+            Platform::Windows
+        } else {
+            Platform::Linux
+        }
+    }
+
+    /// `mac`, `windows` or `linux`.
+    pub fn parse(text: &str) -> Option<Platform> {
+        match text {
+            "mac" => Some(Platform::Mac),
+            "windows" => Some(Platform::Windows),
+            "linux" => Some(Platform::Linux),
+            _ => None,
+        }
+    }
+}
+
 /// A key combination.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Chord {
@@ -199,8 +230,59 @@ impl Chord {
 
     /// The keys pressed for it on this platform: off macOS Cmd is Ctrl.
     pub fn pressed(&self) -> Chord {
-        if cfg!(target_os = "macos") { *self } else { Chord { cmd: self.cmd || self.ctrl, ctrl: false, ..*self } }
+        self.pressed_on(Platform::here())
     }
+
+    /// The keys pressed for it on `platform`: off macOS Cmd is Ctrl, so a combination with both has one Ctrl.
+    pub fn pressed_on(&self, platform: Platform) -> Chord {
+        if platform == Platform::Mac { *self } else { Chord { cmd: self.cmd || self.ctrl, ctrl: false, ..*self } }
+    }
+
+    /// The combination as menus on `platform` show it: `⌥⌘K` on macOS, `Ctrl+Alt+K` elsewhere.
+    pub fn display(&self, platform: Platform) -> String {
+        let chord = self.pressed_on(platform);
+        let mac = platform == Platform::Mac;
+        // Off macOS `pressed_on` leaves Ctrl under `cmd`.
+        let modifiers = if mac {
+            [(chord.ctrl, "⌃"), (chord.alt, "⌥"), (chord.shift, "⇧"), (chord.cmd, "⌘")]
+        } else {
+            [(chord.cmd, "Ctrl+"), (chord.alt, "Alt+"), (chord.shift, "Shift+"), (false, "")]
+        };
+        let mut out: String = modifiers.iter().filter(|(held, _)| *held).map(|(_, name)| *name).collect();
+        out.push_str(if mac { mac_symbol(chord.key) } else { key_text(chord.key) });
+        out
+    }
+}
+
+/// The key as macOS menus show it.
+fn mac_symbol(key: &'static str) -> &'static str {
+    match key {
+        "Up" => "↑",
+        "Down" => "↓",
+        "Left" => "←",
+        "Right" => "→",
+        "Enter" => "↩",
+        "Backspace" => "⌫",
+        "Delete" => "⌦",
+        "Escape" => "⎋",
+        "Tab" => "⇥",
+        other => key_text(other),
+    }
+}
+
+/// The key as Windows and Linux show it.
+fn key_text(key: &'static str) -> &'static str {
+    match key {
+        "PageUp" => "Page Up",
+        "PageDown" => "Page Down",
+        other => other,
+    }
+}
+
+/// `shortcut`, in Mac notation, as menus on `platform` show it ([`Chord::display`]); text that names no key is given
+/// back as it is.
+pub fn display(shortcut: &str, platform: Platform) -> String {
+    Chord::parse(shortcut).map_or_else(|_| shortcut.to_string(), |chord| chord.display(platform))
 }
 
 fn key_named(name: &str) -> Option<&'static str> {
@@ -341,7 +423,8 @@ pub fn resolve(chord: &Chord, custom: &Custom, place: Place, tool: &str) -> Opti
 }
 
 /// A command of the window, or a key the window keeps for itself, that the shortcut commands list with the engine's
-/// own. The window hands them over when it starts (`Session::set_window_commands`); without a window there are none.
+/// own. The window hands them over when it starts (`Session::set_window_commands`); without a window the rows of
+/// [`crate::window_commands`] are listed.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WindowCommand {
     pub id: String,
@@ -485,6 +568,29 @@ mod tests {
         }
         assert!(Chord::custom(&"Cmd+".repeat(100)).is_err());
         assert_eq!(Chord::parse("+").unwrap().key, "+");
+    }
+
+    /// Modifiers in the platform's order, Cmd and Ctrl as one key off macOS, and the keys that have symbols.
+    #[test]
+    fn chords_display_as_the_platform_shows_them() {
+        for (text, mac, other) in [
+            ("Cmd+Alt+K", "⌥⌘K", "Ctrl+Alt+K"),
+            ("Cmd+Ctrl+Alt+Shift+N", "⌃⌥⇧⌘N", "Ctrl+Alt+Shift+N"),
+            ("Ctrl+Shift+Tab", "⌃⇧⇥", "Ctrl+Shift+Tab"),
+            ("Cmd+Plus", "⌘+", "Ctrl++"),
+            ("Cmd+Comma", "⌘,", "Ctrl+,"),
+            ("Cmd+Down", "⌘↓", "Ctrl+Down"),
+            ("Alt+Return", "⌥↩", "Alt+Enter"),
+            ("Shift+PageUp", "⇧Page Up", "Shift+Page Up"),
+            ("Escape", "⎋", "Escape"),
+            ("V", "V", "V"),
+        ] {
+            assert_eq!(display(text, Platform::Mac), mac);
+            assert_eq!(display(text, Platform::Windows), other);
+            assert_eq!(display(text, Platform::Linux), other);
+        }
+        assert_eq!(display("Hyper+Q", Platform::Mac), "Hyper+Q", "what cannot be read is shown as it is");
+        assert_eq!(Platform::parse("Mac"), None);
     }
 
     #[test]

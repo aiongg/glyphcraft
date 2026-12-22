@@ -1649,7 +1649,7 @@ summary = "Opens a search field over every registered command; typing part of a 
 ref = "FontLab 8 What's new › Explore & prepare › Commands & Shortcuts dialog"
 status = "docs"
 origin = "fontlab"
-notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. Not built: the shortcut editor and the help text."
+notes = "The window (`crates/ui/src/shell/command_palette.rs`) builds it on the framework's command palette: each row shows the label, the menu path and the shortcut; the empty query lists the commands run last. A pick fires the command as its menu row does. `commands.search` gives another UI the same list, window commands included. Not built: the shortcut editor and the help text."
 guesses = [
   "The palette lists the commands that have a menu row; the others take parameters and are reached through the Command Console. The secondary reference's list would settle it.",
   "The shortcut Cmd+Shift+P comes from the secondary reference; the reference app has none.",
@@ -1661,14 +1661,14 @@ label = "Search Commands"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, score}]}"
+params = "{text?: string, limit?: integer, includeDisabled?: bool} → {results: [{id, label, menu, shortcut, enabled, reason?, score, host?: true}]}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "The search behind a command palette, as a query: the engine commands in which every typed word starts a word of the label, the menu path or the id, best first, each with its shortcut and whether it can run now and why not. With no text it lists the commands run last, newest first."
+summary = "The search behind a command palette, as a query: the engine commands, and the window's while no window has handed its own list over, in which every typed word starts a word of the label, the menu path or the id, best first, each with its shortcut and whether it can run now and why not. With no text it lists the commands run last, newest first."
 ref = "GlyphCraft design (headless access)"
 status = "inferred"
 own = true
-notes = "GlyphCraft (H9.api.5, crates/engine/src/cmd/command_search.rs): the window's palette and an agent without a window get the same ranking. The text is at most 1,024 bytes and the first 16 words count; at most 1,000 results. `enabled` and `reason` are the command's own enabled rule, as commands.list gives them; what commands.availability adds for the selection is not part of it, as the query has no selection. Window commands are not listed."
+notes = "GlyphCraft (H9.api.5, crates/engine/src/cmd/command_search.rs): the window's palette and an agent without a window get the same ranking. The text is at most 1,024 bytes and the first 16 words count; at most 1,000 results. `enabled` and `reason` are the command's own enabled rule, as commands.list gives them; what commands.availability adds for the selection is not part of it, as the query has no selection. Window commands come from crates/engine/src/window_commands.rs, are marked `host` and are always enabled, since the window knows what they need."
 guesses = [
   "The score is a label word 3, a menu word 2, an id word 1 for each typed word, 5 for a label that starts with the text and 2 for a command among the last 20 run; ties go to the command run last, then the shorter label. Ours: the reference's palette ranking would settle it.",
   "Only commands that succeeded count as run; a refused command does not enter the recent list.",

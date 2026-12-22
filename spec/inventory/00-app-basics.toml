@@ -635,6 +635,7 @@ milestone = "M14"
 summary = "Shortcuts are stored in Mac notation. On Windows and Linux, Cmd maps to Ctrl and Alt stays Alt; a shortcut that already uses Ctrl together with Cmd gets a documented alternative, since the two would collide. The mapping table lives with the shortcut editor."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
+notes = "The mapping is `Chord::pressed_on` (crates/engine/src/shortcuts.rs): off macOS Cmd and Ctrl are one key, so Cmd+Ctrl+Alt+N is Ctrl+Alt+N. Not built: the documented alternatives. Three pairs of built-in shortcuts are one combination off macOS: Show Font View and Fit Curve step 1 (Ctrl+Alt+1), Invert Selection and Autohint (Ctrl+Alt+Shift+I), Macro Panel and Update Metrics for All Masters (Ctrl+Alt+M)."
 
 [[command]]
 id = "dialog.open"
@@ -747,16 +748,18 @@ label = "Get Menu Bar"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id]} → {menus: [{title, rows: [{command, label, path, shortcut, enabled, disabledReason?, params?, tooltip?, checked?, edited?, alternate?: {command, label, shortcut, enabled, disabledReason?}} | {separator: true, path}]}]}"
+params = "{view?: edit|fontView, targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?}, textMode?: bool, dialogs?: [id], window?: bool, switches?: {key: bool}, platform?: mac|windows|linux} → {menus: [{title, rows: [{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}} | {separator: true, path}]}]}"
 area = "ui-chrome"
 milestone = "M3"
-summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in registry order, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. The window's view commands are its own and not listed."
+summary = "The menu bar as a query, for a UI to draw its menus from. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help; in each, the engine commands with a menu path in registry order, with the user's shortcut where set. Each row's enabled state and reason are those of `commands.availability` for the same parameters. A command run while Option is held is the `alternate` of its base row (Tidy up Paths carries Tidy up Paths for All Masters) and has no row; rows a dialog takes (Auto Kern, Overlay Fonts…) are left out. Undo and Redo read Undo <step> and Redo <step>. File › Open Recent lists the recent files and Clear Menu; the Window menu ends with the open documents, the active one checked and an unsaved one marked edited; the Script and Filter menus end with the macros and filter modules of `menus.dynamicRows`. With `window` the window's own commands (crates/engine/src/window_commands.rs) follow the engine's in each menu, each with `host: true` because the window runs it; a switch's row is `checked` as `switches` says, else as in a new window. `display` is the shortcut in the symbols of `platform`."
 ref = "GlyphCraft design (decision 0004, item 6)"
 status = "inferred"
 own = true
 guesses = [
   "The Window menu lists 32 documents itself and the rest under More Documents, as the window does; open projects are not listed, since their rows run a window command.",
   "Menus without rows are left out.",
+  "In each menu the window's own commands follow the engine's and come before the macros, the filter modules and the documents, as in the window. The reference app's order of the View and Window menus would settle it.",
+  "A name in `switches` that no switch has is refused, so that a misspelt one is noticed.",
   "A greyed row from menus.dynamicRows gives its tooltip as the disabled reason.",
   "Separators come only before the documents and before Clear Menu, where the window draws them; separators between groups of commands are not part of the command table.",
 ]
