@@ -2993,6 +2993,7 @@ ref = "GlyphCraft"
 status = "inferred"
 notes = "Read in a static name-keyed CFF font only; a CID-keyed or variable font warns. The Private dict keeps the font's own zones and stems. Text that cannot be read is a warning and no set applies."
 guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+picker = "Override sets for PostScript autohinting at export: FDDict and GlyphSet blocks give groups of glyphs their own alignment zones and stems. Read in a static, name-keyed font with PostScript outlines."
 
 [[parameter]]
 name = "PostScript Autohint Max Segments"

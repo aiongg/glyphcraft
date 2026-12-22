@@ -3894,3 +3894,4 @@ summary = "Lists the masters and static instances of the active document that a 
 ref = "docs/spec/20-cli.md › proof"
 status = "inferred"
 notes = "GlyphCraft: crates/engine/src/cmd/proof_print.rs. It feeds the style pop-up of the Print dialog; `master` takes a style's id or name, `instance` its label."
+guesses = ["A proof can show the masters and the static instances, masters first, and starts at the default master; variable font settings are left out, since a proof shows one location."]

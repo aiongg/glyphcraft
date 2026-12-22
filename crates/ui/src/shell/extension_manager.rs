@@ -62,10 +62,10 @@ const COMMANDS: &[UiCommand] = &[
     },
     UiCommand {
         id: "pluginManager.filterByType",
-        label: "All / Filters / Reporters / Checks / Macros",
+        label: "All / Filters / Reporters / Checks / Scripts / Macros",
         menu: &[],
         shortcut: None,
-        params: "{type: \"all\" | \"filter\" | \"reporter\" | \"check\" | \"macro\"} show one kind of extension, or every kind",
+        params: "{type: \"all\" | \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\"} show one kind of extension, or every kind",
     },
     UiCommand {
         id: "pluginManager.search",
@@ -100,7 +100,7 @@ const COMMANDS: &[UiCommand] = &[
 /// The install-state filter values.
 pub const STATES: [&str; 3] = ["all", "installed", "notInstalled"];
 /// The type filter values.
-pub const KINDS: [&str; 5] = ["all", "filter", "reporter", "check", "macro"];
+pub const KINDS: [&str; 6] = ["all", "filter", "reporter", "check", "script", "macro"];
 
 /// One row of the list.
 #[derive(Clone, Debug, Default, PartialEq)]

@@ -86,7 +86,7 @@ label = "All / Filters / Reporters / Checks / Scripts / Macros"
 menu = []
 shortcut = ""
 kind = "ui"
-params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"script\"|\"format\"|\"macro\"}"
+params = "{type: \"all\"|\"filter\"|\"reporter\"|\"check\"|\"script\"|\"macro\"}"
 area = "extensions"
 milestone = "M13"
 summary = "Shows one extension type at a time: plug-ins, scripts or modules. GlyphCraft: Filters, Reporters, Checks, Scripts (script modules) or Macros; there is no modules type because each WebAssembly module is self-contained."
@@ -797,6 +797,7 @@ milestone = "M13"
 summary = "Writes the font through an installed format module to a path with one of the module's extensions; the document keeps its own file, and a module that fails writes nothing."
 ref = "Extensions › Plug-ins"
 status = "inferred"
+guesses = ["The document keeps its own file and stays modified after such an export, as after a font export; the reference app's file format plug-ins export through its Export dialog, and its handbook does not say what the document keeps."]
 
 [[behavior]]
 id = "plugin.kind.filter"

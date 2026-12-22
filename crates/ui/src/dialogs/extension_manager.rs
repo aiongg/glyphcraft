@@ -51,6 +51,7 @@ craft::ui::words! {
         filters: "glyphcraftExtensionManager.filters" = "Filters";
         reporters: "glyphcraftExtensionManager.reporters" = "Reporters";
         checks: "glyphcraftExtensionManager.checks" = "Checks";
+        scripts: "glyphcraftExtensionManager.scripts" = "Scripts";
         macros: "glyphcraftExtensionManager.macros" = "Macros";
         search: "glyphcraftExtensionManager.search" = "Search extensions";
         list: "glyphcraftExtensionManager.list" = "Extensions";
@@ -162,7 +163,8 @@ impl ManagerDialog {
             Entry::new(1, words.filters.clone()),
             Entry::new(2, words.reporters.clone()),
             Entry::new(3, words.checks.clone()),
-            Entry::new(4, words.macros.clone()),
+            Entry::new(4, words.scripts.clone()),
+            Entry::new(5, words.macros.clone()),
         ];
         let (state, kind, query) = (self.state, self.kind, self.query.clone());
         Row::new().show(ui, |ui, _| {

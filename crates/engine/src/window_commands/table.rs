@@ -1328,10 +1328,10 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "pluginManager.filterByType",
-        "All / Filters / Reporters / Checks / Macros",
+        "All / Filters / Reporters / Checks / Scripts / Macros",
         &[],
         None,
-        "{type: \"all\" | \"filter\" | \"reporter\" | \"check\" | \"macro\"} show one kind of extension, or every kind",
+        "{type: \"all\" | \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\"} show one kind of extension, or every kind",
     ),
     window(
         "pluginManager.search",

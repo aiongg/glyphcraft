@@ -1537,6 +1537,7 @@ summary = "Makes one edit of a General field or custom parameter row of the sele
 ref = "Import & Export › Projects › Setting up a Project"
 status = "inferred"
 notes = "Headless form of the project window's row edits (H11.info.1; `panels/project.rs::field_edits` and `parameter_edit`). The steps run on the project's instances as project.editInstance runs its edits."
+guesses = ["Every step runs on the project's instances or none does, and the project keeps its saved state until project.save; the reference app documents the rows of the project window, not how an edit of several instances fails."]
 
 [[command]]
 id = "project.setExportDestination"
