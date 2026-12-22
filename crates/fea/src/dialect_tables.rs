@@ -153,7 +153,15 @@ impl Dialect {
                         // A language system that no condition gives anything has only the lookups made here.
                         Some(_) if !varied.contains_key(&index) => continue,
                         Some(tag) => (*tag, Vec::new()),
-                        None => (feature.feature_tag, feature.feature.lookup_list_indices.clone()),
+                        None => {
+                            let all = &feature.feature.lookup_list_indices;
+                            let kept: Vec<u16> = all.iter().copied().filter(|lookup| !apart.contains(lookup)).collect();
+                            // A record that is there for the feature's names only.
+                            if kept.is_empty() && !all.is_empty() && !varied.contains_key(&index) {
+                                continue;
+                            }
+                            (feature.feature_tag, kept)
+                        }
                     };
                     let found = Registered { lookups, required, from: vec![index], added: false };
                     match keys.entry((tag, language, record.script_tag)) {
