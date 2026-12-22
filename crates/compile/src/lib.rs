@@ -635,25 +635,19 @@ pub fn instance_source(font: &Font, index: usize, options: &Options, warnings: &
     left_out::instance_pair(font, None, index, options, None, warnings).map(|(source, _)| source)
 }
 
-/// The instance font of the static instance at `index`, its notes added to `warnings`. An exporting
-/// glyph that cannot be interpolated fails it with `strict`, and is listed otherwise
+/// The instance font of the static instance at `index`, its notes added to `warnings`, and the
+/// glyphs that could not be interpolated
 /// ([`glyphcraft_interp::instance::instance_font_with_stand_ins`]).
 pub(crate) fn interpolated_source(
     font: &Font,
     index: usize,
-    strict: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(Font, Vec<glyphcraft_interp::instance::StandIn>), CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
     let staged = tt_hints::with_tt_values(font);
     warnings.extend(tt_hints::tt_count_note(font, index, &options));
     let staged = staged.as_ref().unwrap_or(font);
-    let (mut out, notes, stand_ins) = if strict {
-        let (out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged, index, &options)?;
-        (out, notes, Vec::new())
-    } else {
-        glyphcraft_interp::instance::instance_font_with_stand_ins(staged, index, &options)?
-    };
+    let (mut out, notes, stand_ins) = glyphcraft_interp::instance::instance_font_with_stand_ins(staged, index, &options)?;
     warnings.extend(notes);
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, Some(index), warnings);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;

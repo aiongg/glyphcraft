@@ -49,7 +49,8 @@ use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
 use glyphcraft_model::param_names::{self, ParamKey};
-use glyphcraft_model::{Font, ResolvedGlyph, Target};
+use glyphcraft_model::pinned::is_redirected;
+use glyphcraft_model::{Font, Layer, ResolvedGlyph, Shape, Target};
 use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
 
@@ -893,18 +894,19 @@ fn variable_font(font: &Font, setting: Option<usize>, options: &Options, var: &V
     Ok(VariableFont { compiled, setting, file_stem: vnames.file_stem })
 }
 
-/// Preflight (`compatibility.exportBlocked`): every exported glyph is compatible in every master
-/// of `designspace`, or the compile is refused, naming the glyphs. Gives the glyphs whose export
+/// Preflight (`compatibility.exportBlocked`): every exported glyph, and every glyph one draws as a
+/// component, is compatible in every master of `designspace`, or the compile is refused, naming the
+/// glyphs. Gives the glyphs whose export
 /// flag is set that Keep or Remove Glyphs leave out.
 pub(crate) fn refuse_incompatible(
     font: &Font,
     designspace: &glyphcraft_interp::Designspace,
     options: &Options,
 ) -> Result<HashSet<String>, CompileError> {
-    let exported = exported_glyphs(font, designspace, options)?;
-    let mut incompatible: Vec<String> = incompatible(font, designspace, &exported)?.into_iter().map(|(glyph, _)| glyph).collect();
+    let output = Output::of(font, designspace, options)?;
+    let mut incompatible: Vec<String> = incompatible(font, designspace, &output)?.into_iter().map(|(glyph, _)| glyph).collect();
     if incompatible.is_empty() {
-        return Ok(font.glyphs.iter().filter(|g| g.export && !exported.contains(&g.name)).map(|g| g.name.clone()).collect());
+        return Ok(font.glyphs.iter().filter(|g| g.export && !output.exported.contains(&g.name)).map(|g| g.name.clone()).collect());
     }
     let count = incompatible.len();
     incompatible.truncate(MAX_NAMED_GLYPHS);
@@ -912,37 +914,70 @@ pub(crate) fn refuse_incompatible(
     Err(CompileError::Incompatible(format!("{}{more}", incompatible.join(", "))))
 }
 
-/// The glyphs a compile at the origin master of `designspace` exports, after Export, Keep and
-/// Remove Glyphs: a glyph those lists leave out cannot block the export, and one Export Glyphs
-/// adds is checked.
-fn exported_glyphs(font: &Font, designspace: &glyphcraft_interp::Designspace, options: &Options) -> Result<HashSet<String>, CompileError> {
-    let target = match designspace.origin() {
-        Some(origin) => Target::Master(origin.id.clone()),
-        None => font.default_target()?,
-    };
-    crate::export_params::exported_source_names(font, &target, options)
+/// The glyphs whose drawing reaches a variable font, read at its origin master.
+struct Output {
+    /// Those it exports after Export, Keep and Remove Glyphs: a glyph those lists leave out cannot
+    /// block the export by itself, and one Export Glyphs adds is checked.
+    exported: HashSet<String>,
+    /// The exported glyphs and, at any depth, the glyphs their components draw.
+    drawn: HashSet<String>,
 }
 
-/// The glyphs of `exported` that are not compatible in every master of `designspace`, each with
-/// the differences found first.
+impl Output {
+    fn of(font: &Font, designspace: &glyphcraft_interp::Designspace, options: &Options) -> Result<Self, CompileError> {
+        let target = match designspace.origin() {
+            Some(origin) => Target::Master(origin.id.clone()),
+            None => font.default_target()?,
+        };
+        let (names, edited) = crate::export_params::exported_set(font, font.resolve(&target)?, options)?;
+        let exported: HashSet<String> = crate::left_out::exported(&names, &edited).collect();
+        let drawn = crate::left_out::reached(&names, &edited, exported.iter().cloned().collect(), |name, bases| {
+            bases.retain(|base| !drawn_into_masters(font, name, base));
+        });
+        Ok(Self { exported, drawn })
+    }
+}
+
+/// Whether [`crate::prepare_source`] writes the components of `base` in the glyph `name` as paths of
+/// each master: smart components and pinned ones. What they draw is then compared as part of `name`.
+fn drawn_into_masters(font: &Font, name: &str, base: &str) -> bool {
+    let smart = font.glyph(base).is_some_and(|g| !g.info.parts.is_empty());
+    smart
+        || font.glyph(name).is_some_and(|g| {
+            let pinned = |l: &Layer, s: &Shape| matches!(s, Shape::Component(c) if c.glyph == base && is_redirected(font, c, l));
+            g.layers.iter().any(|l| l.shapes.iter().any(|s| pinned(l, s)))
+        })
+}
+
+/// The glyphs of `output` that are not compatible in every master of `designspace`, each with the
+/// differences found first. A glyph that is only drawn in others has to match in its outline; its
+/// anchors may differ, as they may in a static instance.
 fn incompatible(
     font: &Font,
     designspace: &glyphcraft_interp::Designspace,
-    exported: &HashSet<String>,
+    output: &Output,
 ) -> Result<Vec<(String, Vec<glyphcraft_interp::Mismatch>)>, CompileError> {
+    use glyphcraft_interp::MismatchKind;
     let scope = glyphcraft_interp::MasterPairs { masters: designspace.masters().iter().map(|m| m.id.clone()).collect(), indicators: true };
     let mut out = Vec::new();
-    for g in font.glyphs.iter().filter(|g| exported.contains(&g.name)) {
+    for g in font.glyphs.iter().filter(|g| output.drawn.contains(&g.name)) {
         let sources = glyphcraft_interp::GlyphSources::of(font, designspace, &g.name)?;
         let checked = glyphcraft_interp::compat::check_glyph(font, &sources, &scope);
-        if !checked.ok {
-            out.push((g.name.clone(), checked.first_mismatch));
+        let mut mismatches = checked.first_mismatch;
+        let stops = if output.exported.contains(&g.name) {
+            !checked.ok
+        } else {
+            mismatches.retain(|m| !matches!(m.kind, MismatchKind::AnchorCount { .. } | MismatchKind::AnchorName { .. }));
+            !mismatches.is_empty()
+        };
+        if stops {
+            out.push((g.name.clone(), mismatches));
         }
     }
     Ok(out)
 }
 
-/// The exported glyphs whose layers keep the variable font of `setting` (an index into
+/// The glyphs whose layers keep the variable font of `setting` (an index into
 /// `Font::instances`; `None` for the whole designspace) from being made, each with the differences
 /// found first: what [`compile_variable`] refuses the font for with the default options (Keep
 /// and Remove Glyphs applied).
@@ -957,7 +992,7 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
     let font = drawn.as_ref().unwrap_or(font);
-    incompatible(font, &designspace, &exported_glyphs(font, &designspace, &Options::default())?)
+    incompatible(font, &designspace, &Output::of(font, &designspace, &Options::default())?)
 }
 
 /// The masters and virtual masters of `designspace`: one master and a virtual master already
