@@ -29,7 +29,7 @@ mod axis_refs;
 pub mod background;
 pub mod bitmap_edit;
 mod bitmap_region;
-mod bitmap_strikes;
+pub(crate) mod bitmap_strikes;
 mod bitmap_view;
 mod cell_marks;
 mod clipboard;

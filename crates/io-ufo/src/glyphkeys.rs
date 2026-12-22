@@ -86,7 +86,7 @@ pub(crate) const READ_AS: &str = "libReadAs";
 /// The keys of a background's GLIF lib this module and [`crate::shapekeys`] type.
 const BACKGROUND_KEYS: [&str; 3] = [CROP, LOCKED, ALPHA];
 /// glyphsLib's default image opacity, in percent.
-const DEFAULT_ALPHA: f64 = 50.0;
+pub(crate) const DEFAULT_ALPHA: f64 = 50.0;
 /// glyphsLib's default annotation width.
 const DEFAULT_ANNOTATION_WIDTH: f64 = 100.0;
 /// Passes [`read`] makes for one glyph before it gives up typing.
@@ -443,8 +443,11 @@ pub(crate) struct Written {
     pub paths_first: bool,
     /// The width is written as 0 (it is in `originalWidth`).
     pub zero_width: bool,
-    /// Identifiers given to anchors that have user data and none of their own, by anchor index.
+    /// Identifiers given to anchors that have something to keep under one and none of their own,
+    /// by anchor index.
     pub anchor_ids: Vec<(usize, String)>,
+    /// The same for shapes and nodes: the shape's index, the node's, and the identifier.
+    pub shape_ids: Vec<(usize, Option<usize>, String)>,
 }
 
 impl Written {
@@ -552,7 +555,7 @@ pub(crate) fn entries(c: &Glif<'_>) -> Written {
             w.put(crate::ttkeys::INSTRUCTIONS, v);
         }
     }
-    if let Some(img) = &l.info.image {
+    if let Some(img) = l.info.image.as_ref().or_else(|| crate::shapedata::shown_image(l, c.format)) {
         let crop = img.crop.unwrap_or_default();
         if img.crop.is_some() || c.defaults(CROP) {
             w.put(CROP, array(crop.iter().map(|v| number(*v)).collect()));
@@ -1026,7 +1029,9 @@ fn type_glyph(font: &Font, g: &Glyph, default_id: &str) -> Option<Glyph> {
             } else {
                 (w.map.get(key), orig.info.user_data.get(key))
             };
-            if got.is_none() || got.map(Value::without_spellings) != said.map(Value::without_spellings) {
+            // The object libs hold GlyphCraft's data too, which is taken out before this runs.
+            let plain = |v: &Value| if key == shapekeys::OBJECT_LIBS { crate::shapedata::without_own(v) } else { Some(v.without_spellings()) };
+            if got.is_none() || got.and_then(plain) != said.and_then(plain) {
                 bad.push(at.clone());
             }
         }
