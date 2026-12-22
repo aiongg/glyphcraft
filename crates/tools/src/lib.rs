@@ -12,6 +12,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`bitmap`], [`bitmap_driver`] | the Bitmap Glyph Editor's stroke tools, and its gestures and keys without a window |
 //! | [`hit`] | what lies under the pointer: nodes, handles, segments, anchors, components, guides |
 //! | [`selection`] | the selection and the commands' target object built from it |
 //! | [`snap`] | where a dragged point lands: nodes, then handles, guides, metric lines, alignment |
@@ -35,6 +36,7 @@ pub mod annotate;
 pub mod attachment;
 pub mod bbox;
 pub mod bitmap;
+pub mod bitmap_driver;
 pub mod cycling;
 pub mod drag_aids;
 pub mod draw;
