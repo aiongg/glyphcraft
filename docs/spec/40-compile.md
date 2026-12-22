@@ -828,6 +828,7 @@ table says otherwise. Each row is also on `crates/oracle/allow.toml` with the so
 | Full-colour paints in a separate Color layer, the reference app's usual form | ignored; only colour attributes on the master layer itself are read | read, as fontmake reads them; a master layer's own colour attributes are read too | the handbook makes full-colour glyphs with Color layers (`color.export.fullColorToColrV1`) |
 | Shapes of a colour layer without nodes (`color-and-bracket-glyph-order`) | an empty layer glyph and a paint for each | none; a colour glyph whose shapes are all empty gets no `COLR` entry | nothing is drawn either way |
 | A full-colour glyph whose shapes form one run of equal paints (`COLRv0-reordered`, `COLRv1-gradient`) | the base glyph itself is the glyph its paint draws | a layer glyph `<base>.color0`, as for every colour glyph | the base glyph stays the master layer's outline, the fallback for software without COLR (`color.fallback.masterLayerColr`) |
+| A colour glyph of a full-colour source that is a stack of solid layers (`COLRv0-reordered`) | `COLR` version 0 layer records | the same, where fontmake writes a version 1 paint | both draw the same, and more software reads version 0 |
 | Stroked paths on full-colour layers | refused | the stroke expanded with the path's width, position, caps and joins into its own layer glyph above the fill | COLR has no stroke paint (`color.export.strokeInColr`); fontmake outlines centred strokes only |
 | Paths on full-colour layers without a fill colour or gradient | refused | painted 50 % gray, the fill a new shape gets | the canvas draws them that way (`color.export.fullColorToColrV1`) |
 | Gradient bounds | the layer glyph's `glyf` box (rounded control points) | the curve bounds of the layer glyph's outline | the bounds the editor shows, and the ones a compiled font is read back against; equal for outlines without curves (`compile.colrGradientGeometry`) |
@@ -981,8 +982,9 @@ defaults the handbook's parameter descriptions give (the answer to `docs/plans/M
 question 6). fontmake writes BlueScale as 3 / (4 × the tallest zone) and BlueFuzz 0, so every
 CFF build from such a source differs in these two Private DICT entries. Where a source sets
 blueFuzz or Family Alignment Zones, GlyphCraft writes them (Family Alignment Zones as FamilyBlues
-and FamilyOtherBlues), and fontmake ignores both. The oracle compares the decoded outlines of a
-`CFF ` table, not its Private DICT, so these differences need no allow-list entry. The
+and FamilyOtherBlues), and fontmake ignores both. The oracle compares the Private DICT value by
+value, and its allow-list accepts these entries only, by the values named here: any other
+Private DICT difference is reported. The
 reference app's own export is not yet observed (`hinting.ps.blueScale`, `hinting.ps.blueFuzz`).
 
 UFO sources get the same defaults: a UFO without `postscriptBlueScale` or `postscriptBlueFuzz`
@@ -994,11 +996,12 @@ tallest zone < 240, that is BlueScale × tallest zone < 1. The default 0.037 bre
 zone of 28 units or more. GlyphCraft keeps the BlueScale it writes (the default or the source's
 value) and adds an export warning naming the zone size and the largest BlueScale it allows.
 
-**Manual PostScript hints.** No reference compiler writes a `.glyphs` source's manual hints:
+**PostScript hints.** No reference compiler writes a `.glyphs` source's manual hints:
 glyphsLib passes them through as lib keys and ufo2ft drops them. GlyphCraft writes them into the
-charstrings (`crates/compile/src/cff_hints.rs`), so a hinted glyph's charstring differs from
-fontmake's in its stem operators and masks while its outline stays the same; the oracle's
-outline comparison does not see the difference.
+charstrings (`crates/compile/src/cff_hints.rs`), and the autohinter's for an instance whose
+Autohint parameter is on, so a hinted glyph's charstring differs from fontmake's in its stems
+and masks while its outline stays the same. The oracle compares stems and masks glyph by glyph;
+its allow-list accepts those of a `.glyphs` source where fontmake's glyph has none.
 
 **CID-keyed CFF against makeotf.** A CID-keyed source builds a CID-keyed table in any CFF
 export, not only in a project compile (`compile.cidKeyedFonts`). Against makeotf 5.0.1 on the

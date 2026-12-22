@@ -20,13 +20,14 @@ const MAX_LISTED: usize = 8;
 /// The glyphs both fonts have: name, id in ours, id in theirs.
 pub(crate) type Common = [(String, GlyphId, GlyphId)];
 
-/// The differences of one comparison, at most [`MAX_KEPT`].
+/// The differences of one comparison: one more than [`MAX_KEPT`] at most, which says that some
+/// were left out, so the table does not pass as allowed.
 #[derive(Default)]
 pub(crate) struct Found(pub Vec<Difference>);
 
 impl Found {
     pub fn push(&mut self, key: String, ours: String, theirs: String) {
-        if self.0.len() < MAX_KEPT {
+        if self.0.len() <= MAX_KEPT {
             self.0.push(Difference { key, ours, theirs });
         }
     }

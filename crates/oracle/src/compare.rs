@@ -341,7 +341,7 @@ fn table(
         "CFF " | "CFF2" => {
             let (d, g) = cff(a, b, common, options, tag == "CFF2");
             glyphs = Some(g);
-            let mut notes = vec!["outlines, hints and DICT values compared; size and encoding are not".to_string()];
+            let mut notes = vec!["outlines, hints and DICT values compared; how they are stored is not".to_string()];
             notes.extend(off_by_one_note(&g));
             (d, Some(notes.join("; ")))
         }
