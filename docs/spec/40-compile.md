@@ -679,6 +679,7 @@ all five.
 | Feature variations tag | rvrn/rclt from designspace | same; Glyphs bracket layers default rvrn | designspace grammar noted in CFF2 doc | fontc rule |
 | DSIG | none | none | stub in release mode | none |
 | `meta` header's reserved third field | the offset of the data | 0 | n/a | 0, as fontc and the OpenType spec |
+| `meta` entries other than dlng and slng | ufo2ft writes a string value's UTF-8 bytes (glyphsLib passes appl and bild through) | left out with a warning | n/a | written, as fontmake; a tag that is not four printable ASCII characters is left out with a warning |
 | TrueType hinting | external ttfautohint after build | none | n/a | own, after build |
 | Variable CFF2 route | interpolatable masters merged | n/a | buildmasterotfs + buildcff2vf, or bare CFF2 + addfeatures | direct from source model |
 | Option precedence | CLI over UFO lib keys | CLI over source defaults (tri-state flags) | fontinfo < project file < CLI, left to right | export preset < per-export options |
