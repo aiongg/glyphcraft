@@ -1677,7 +1677,7 @@ milestone = "M13"
 summary = "Installed scripts appear as actions, so a script can be given a shortcut here."
 ref = "Extensions › Scripts › Run Scripts"
 status = "handbook"
-notes = "GlyphCraft: a shortcut entry carries `params`; `settings.listShortcuts` lists each macro under Script and each filter module under Filter, and `shortcuts.resolve` answers with the command and its `params`. A host has to ask `shortcuts.resolve` for its keys: the egui window looks commands up by id alone, so a macro's or module's shortcut does nothing there."
+notes = "GlyphCraft: a shortcut entry carries `params`; `settings.listShortcuts` lists each macro under Script and each filter module under Filter, and `shortcuts.resolve` answers with the command and its `params`, which is also what the keys run in the egui window. The window's Keyboard Shortcuts dialog does not list macros and modules; their shortcuts are set with `settings.setShortcut {command, params, shortcut}` and shown in their menu rows."
 
 [[behavior]]
 id = "shortcuts.oneRegistry"

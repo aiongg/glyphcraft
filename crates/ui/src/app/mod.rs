@@ -855,8 +855,15 @@ impl ShellApp for GlyphCraftApp {
     fn output(&mut self, output: FrameOutput) {
         for fired in output.fired {
             let by_key = fired.source == FireSource::Key;
-            // A numbered shortcut fires its catalog definition, whose id holds the parameters.
-            let command = craft_ext::ui::runtime::commands::fired_command(fired.command);
+            // A macro's or a filter module's shortcut and a numbered one fire a catalog definition of their own; the
+            // id of a numbered one holds the parameters.
+            let module = self.catalog.module_keys().iter().find(|key| key.is(&fired.command.id)).map(|key| (key.chord, key.command.clone()));
+            let command = match module {
+                // Another command the user gave the combination may come first.
+                Some((chord, command)) if by_key => shortcuts::pressed_command(self, &chord).unwrap_or(command),
+                Some((_, command)) => command,
+                None => craft_ext::ui::runtime::commands::fired_command(fired.command),
+            };
             // A key fires only the commands whose shortcut works where the window is (a tool's keys not in Font View).
             if by_key && !catalog::shortcut_works(&command.id, self.font_view_shows(), self.view.tool) {
                 continue;

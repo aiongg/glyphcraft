@@ -1,6 +1,8 @@
 //! `ui.menu.list` and `ui.menu.invoke`: the menu bar the window shows, read and clicked.
 
 use craft::menu::{ItemKind, Node};
+use craft::ui::runtime::commands::CommandRef;
+use glyphcraft_engine::shortcuts::read_arg;
 use serde_json::{Value, json};
 
 use super::Method;
@@ -40,17 +42,17 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
         match node {
             Node::Item(item) => {
                 let id = item.command.id.as_str();
-                let mut entry = menu_entry(app, id, &item.label, path, item.enabled, item.tooltip.as_deref());
+                let mut entry = menu_entry(app, &item.command, &item.label, path, item.enabled, item.tooltip.as_deref());
                 if let ItemKind::Check(on) | ItemKind::Radio(on) = item.kind {
                     super::set(&mut entry, "checked", json!(on));
                 }
-                let alternate = item.alternate.as_ref().map(|a| a.command.id.as_str());
+                let alternate = item.alternate.as_ref().map(|a| &a.command);
                 if let Some(alt) = alternate {
-                    super::set(&mut entry, "alternate", json!(alt));
+                    super::set(&mut entry, "alternate", json!(alt.id));
                 }
                 out.push(entry);
                 if let Some(alt) = alternate {
-                    let label = alternate_label(alt).unwrap_or(alt);
+                    let label = alternate_label(&alt.id).unwrap_or(alt.id.as_str());
                     let mut held = menu_entry(app, alt, label, path, item.enabled, item.tooltip.as_deref());
                     super::set(&mut held, "alternateOf", json!(id));
                     out.push(held);
@@ -66,12 +68,17 @@ fn flatten(app: &GlyphCraftApp, nodes: &[Node], path: &mut Vec<String>, out: &mu
     }
 }
 
-/// One item of the `ui.menu.list` reply: the command `id` under `label` at `path`, greyed out unless `enabled`; a
+/// One item of the `ui.menu.list` reply: `command` under `label` at `path`, greyed out unless `enabled`; a
 /// greyed item says why (the engine's reason, else the row's `tooltip`).
-fn menu_entry(app: &GlyphCraftApp, id: &str, label: &str, path: &[String], enabled: bool, tooltip: Option<&str>) -> Value {
+fn menu_entry(app: &GlyphCraftApp, command: &CommandRef, label: &str, path: &[String], enabled: bool, tooltip: Option<&str>) -> Value {
+    let id = command.id.as_str();
     let spec = glyphcraft_engine::find_command(id);
     let built_in = spec.and_then(|s| s.shortcut).or_else(|| crate::shell::commands::find(id).and_then(|(_, c)| c.shortcut));
-    let shortcut = app.catalog.shortcut(id, built_in);
+    // A macro's or a filter module's row has the shortcut of that macro or module.
+    let shortcut = match read_arg(id, &command.params) {
+        Ok(arg) => app.catalog.custom().shortcut_for(id, Some(&arg), None),
+        Err(_) => app.catalog.shortcut(id, built_in),
+    };
     let check = spec.map(|s| (s.enabled)(&app.session));
     let enabled = enabled && !matches!(check, Some(Err(_)));
     let mut entry = json!({"command": id, "label": label, "path": path, "shortcut": shortcut.unwrap_or_default(), "enabled": enabled});
