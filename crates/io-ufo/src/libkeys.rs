@@ -752,8 +752,8 @@ pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<Stri
     if !gone.is_empty() && !whole.settings {
         out.push(format!("the font's settings: {}", gone.join(", ")));
     }
-    // The designspace states the default source, not this older name for it.
-    if designspace && font.info.params.get(ORIGIN_BY_NAME).is_some() {
+    // The designspace states the default source, not this older name for it; our own key holds it.
+    if designspace && !whole.info && font.info.params.get(ORIGIN_BY_NAME).is_some() {
         out.push(format!("parameter `{ORIGIN_BY_NAME}`"));
     }
     let default_id = default_id(font);
