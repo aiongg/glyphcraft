@@ -2,6 +2,7 @@
 //! read from layers and outlines, `class(…)` over the font's feature classes, the Apple
 //! predicate forms (`like`, `in {…}`, `between`, `=>`) and hostile input.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::GlyphData;
@@ -180,7 +181,12 @@ fn hostile_predicates_and_classes_fail_with_a_message() {
         ("name between {1, 2}", "text attributes"),
         ("case in {huge}", "one of"),
         ("name like 3", "text"),
-        ("mastersCompatible", "not supported"),
+        ("changeCount > 1", "not supported"),
+        ("outlineHasChanges", "not supported"),
+        ("lastChange > 3", "dates take"),
+        ("lastChange > \"yesterday\"", "a date is written"),
+        ("lastChange > \"2024-13-01\"", "a date is written"),
+        ("lastChange contains \"2024\"", "dates take"),
     ] {
         let e = parse(text).unwrap_err();
         assert!(e.0.contains(needle), "{text}: {e}");
@@ -272,4 +278,48 @@ fn colour_tokens_select_glyphs_by_their_colour_layers() {
     for (text, want) in cases {
         assert_eq!(run(&font, &data, text), *want, "{text}");
     }
+}
+
+/// The glyph attributes that read the compatibility check, the last change date, alignment, the
+/// corner-component prefix and the glyph data.
+#[test]
+fn compatibility_dates_alignment_corners_and_glyph_data_attributes() {
+    let (mut font, data) = (font(), data());
+    font.add_glyph("_corner.serif", vec![], 600.0).unwrap();
+    font.add_glyph("f_i.alt", vec![], 600.0).unwrap();
+    font.glyph_mut("a").unwrap().info.last_change = Some("2023-07-06 13:12:48 +0000".into());
+    font.glyph_mut("b").unwrap().info.last_change = Some("2024-02-01 09:00:00 +0000".into());
+    font.glyph_mut("c").unwrap().info.last_change = Some("2024-02-01".into());
+
+    // `mastersCompatible` reads the same set as `masterCompatible`.
+    let incompatible: HashSet<String> = ["B".to_string()].into_iter().collect();
+    let env = Env::new(&font, &data, None).unwrap().with_incompatible(&incompatible);
+    assert_eq!(evaluate(&parse("mastersCompatible == false").unwrap(), &env).unwrap(), ["B"]);
+    assert!(!evaluate(&parse("mastersCompatible").unwrap(), &env).unwrap().contains(&"B".to_string()));
+    assert!(parse("mastersCompatible == false").unwrap().reads(&Attr::MasterCompatible));
+    assert!(!parse("name == \"B\"").unwrap().reads(&Attr::MasterCompatible));
+
+    // Dates compare in time order; a date without a time is midnight; a glyph never changed has
+    // no date.
+    assert_eq!(run(&font, &data, "lastChange > \"2024-01-01\""), ["b", "c"]);
+    assert_eq!(run(&font, &data, "lastChange >= \"2024-02-01 09:00\""), ["b"]);
+    assert_eq!(run(&font, &data, "lastChange < \"2024-01-01\""), ["a"]);
+    assert_eq!(run(&font, &data, "lastChange == \"2024-02-01\""), ["c"]);
+    assert_eq!(run(&font, &data, "lastChange != nil"), ["a", "b", "c"]);
+    let dated = parse("lastChange > \"2024-01-01\"").unwrap();
+    assert!(dated.to_string().contains("\"2024-01-01 00:00:00\""), "{dated}");
+    assert_eq!(parse(&dated.to_string()).unwrap(), dated);
+
+    assert_eq!(run(&font, &data, "isCornerGlyph"), ["_corner.serif"]);
+
+    // Aacute holds only components, aligned by default; B holds a path beside its component.
+    assert_eq!(run(&font, &data, "hasAlignedWidth"), ["Aacute"]);
+    Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
+    assert!(run(&font, &data, "hasAlignedWidth").is_empty());
+
+    assert_eq!(run(&font, &data, "baseString == \"fi\""), ["f_i.alt"]);
+    assert_eq!(run(&font, &data, "baseString == \"Á\""), ["Aacute"]);
+    assert!(run(&font, &data, "baseString == nil").contains(&"_corner.serif".to_string()));
+    assert_eq!(run(&font, &data, "glyphDataEntryString contains \"name=\\\"A\\\"\""), ["A"]);
+    assert_eq!(run(&font, &data, "glyphDataEntryString beginswith \"<glyph unicode=\\\"0041\\\" name=\\\"A\\\" category=\\\"Letter\\\"\""), ["A"]);
 }
