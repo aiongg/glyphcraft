@@ -296,7 +296,7 @@ fn compile(args: &[String]) -> Outcome {
     }
     // Several sources: one failing does not stop the others.
     let jobs = io::common_jobs()?;
-    let mut results = batch(&sources, jobs, &build)?;
+    let mut results = batch(&sources, jobs, build)?;
     settle_shared_files(&sources, &mut results, jobs, &build);
     for (source, result) in sources.iter().zip(&results) {
         match result {
@@ -396,7 +396,7 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
         return report(source, &result, as_json);
     }
     let jobs = io::common_jobs()?;
-    let mut results = batch(sources, jobs, &build)?;
+    let mut results = batch(sources, jobs, build)?;
     settle_shared_files(sources, &mut results, jobs, &build);
     for (source, result) in sources.iter().zip(&results) {
         match result {

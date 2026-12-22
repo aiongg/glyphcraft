@@ -1259,7 +1259,7 @@ mod tests {
         assert_eq!(super::expand_wildcards(&at("*.ttf")).unwrap(), [at("B.TTF"), at("a.ttf")]);
         assert_eq!(super::expand_wildcards(&at("?.otf")).unwrap(), [at("a.otf")]);
         for unchanged in [at("*.woff"), at("a.ttf"), "re:A.*".to_string(), at("none/*.ttf")] {
-            assert_eq!(super::expand_wildcards(&unchanged).unwrap(), [unchanged.clone()]);
+            assert_eq!(super::expand_wildcards(&unchanged).unwrap(), std::slice::from_ref(&unchanged));
         }
         assert!(super::matches_wildcard(&['a', '*', 'b', '*', 'c'], "axxbyybzc"));
         assert!(!super::matches_wildcard(&['a', '*', 'b'], "abc"));

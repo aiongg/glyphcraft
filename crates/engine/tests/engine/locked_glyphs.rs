@@ -74,11 +74,13 @@ fn session() -> (Session, [String; 2]) {
     (s, backups)
 }
 
+/// The parameters of a run over the glyphs given.
+type ManyParams = Box<dyn Fn(&[&str]) -> Value>;
+
 /// One command of the table.
 struct Case {
     id: &'static str,
-    /// The parameters of a run over the glyphs given.
-    many: Box<dyn Fn(&[&str]) -> Value>,
+    many: ManyParams,
     /// The parameters beside `glyph` of a call on one glyph, for a command that takes one.
     single: Option<Value>,
     /// The commands that prepare the glyphs, before one of them is locked.
