@@ -266,8 +266,7 @@ pub(crate) fn into_ufo(font: &mut Font, to: &IntoUfo<'_>, assets: &dyn AssetStor
         }
         let mut renames = HashMap::new();
         for layer in glyph.layers.iter().filter(|l| to.only.is_none_or(|only| l.master == only)) {
-            let own = layer.info.image.iter().chain(layer.info.background.iter().flat_map(|b| b.image.iter()));
-            for path in own.filter_map(|im| im.path.as_deref()) {
+            for path in crate::assets::images_of(layer).into_iter().filter_map(|im| im.path.as_deref()) {
                 if images::stored_key(font, to.files, &layer.master, path).is_some() {
                     continue;
                 }
