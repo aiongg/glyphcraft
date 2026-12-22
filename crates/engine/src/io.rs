@@ -784,13 +784,49 @@ pub(crate) fn place_files(font: &mut Font, format: SaveFormat, parked: Option<&P
     (losses, out)
 }
 
-/// `font` with its files where a save in `format` looks for them ([`place_files`]), and the losses
-/// of that; `None` when nothing moves.
+/// Spells `isFixedPitch` as `postscriptIsFixedPitch` in the font's, the masters' and the instances'
+/// parameters when a UFO or a designspace becomes a `.glyphs` file or package: the short name would
+/// there give every glyph the advance of the space. The caller then makes `font` one of `format`.
+/// Whether anything was renamed.
+pub(crate) fn keep_advances(font: &mut Font, format: SaveFormat) -> bool {
+    use glyphcraft_model::param_names::fixed_pitch_as_flag;
+    if !matches!(format, SaveFormat::Glyphs | SaveFormat::GlyphsPackage) || !glyphcraft_model::is_ufo_family(font.source.format) {
+        return false;
+    }
+    let mut renamed = false;
+    if let Some(params) = fixed_pitch_as_flag(&font.info.params) {
+        Arc::make_mut(&mut font.info).params = params;
+        renamed = true;
+    }
+    if font.masters.iter().any(|m| fixed_pitch_as_flag(&m.params).is_some()) {
+        for m in Arc::make_mut(&mut font.masters) {
+            if let Some(params) = fixed_pitch_as_flag(&m.params) {
+                m.params = params;
+            }
+        }
+        renamed = true;
+    }
+    if font.instances.iter().any(|i| fixed_pitch_as_flag(&i.params).is_some()) {
+        for i in Arc::make_mut(&mut font.instances) {
+            if let Some(params) = fixed_pitch_as_flag(&i.params) {
+                i.params = params;
+            }
+        }
+        renamed = true;
+    }
+    renamed
+}
+
+/// `font` with its files where a save in `format` looks for them ([`place_files`]) and its
+/// advances kept ([`keep_advances`]), and the losses of that; `None` when nothing changes.
 fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
-    if format == SaveFormat::Native || font.files.is_empty() || font.source.format == format.source() {
+    if format == SaveFormat::Native || font.source.format == format.source() {
         return None;
     }
     let mut font = font.clone();
+    if !keep_advances(&mut font, format) && font.files.is_empty() {
+        return None;
+    }
     let (losses, _) = place_files(&mut font, format, None);
     Some((font, losses))
 }

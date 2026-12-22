@@ -48,6 +48,7 @@ use std::sync::Arc;
 use glyphcraft_features::assemble::MORX_PREFIX;
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
+use glyphcraft_model::param_names::FIXED_PITCH;
 use glyphcraft_model::plist::{Str, Value};
 use glyphcraft_model::{Family, Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
@@ -69,7 +70,6 @@ const KEEP_GLYPH_ORDER: &str = "TrueType Keep GlyphOrder";
 const EXPORT_VMTX: &str = "Export vmtx Table";
 const GRID_SPACING: &str = "Grid Spacing";
 const EXPORT_OPENTYPE: &str = "Export OpenType";
-const FIXED_PITCH: &str = "isFixedPitch";
 /// The number value that sets the advance of a fixed-pitch export.
 const MONOSPACE_NUMBER: &str = ".monospace";
 /// Both ask for a `morx` table, which no export builds.
