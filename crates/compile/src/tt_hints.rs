@@ -678,7 +678,8 @@ fn hinting_with(
                 let Some(e) = exported(built, &[], prepared, options.remove_overlap && variable.is_none()) else { continue };
                 let control = per_glyph.get(source_name).unwrap_or(&no_control);
                 let input = AutoGlyph {
-                    glyph: &g.name,
+                    // The name its control instructions are under: that of the glyph a split one was made from.
+                    glyph: source_name,
                     layer: built,
                     settings: &settings,
                     zones: Some(&zones),
