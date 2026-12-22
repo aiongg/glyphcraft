@@ -15,7 +15,8 @@
 //! previous version as `config.toml.bak`, and leaves comments and keys of other versions in place. A file that is not
 //! TOML is kept as `config.broken-<time>.toml` and the backup takes its place; without a usable backup the defaults do.
 //! The first start that finds no `config.toml` imports `settings.json`, the settings file of earlier versions, which is
-//! left as it is. The folder's `Info/` holds the user's glyph data and groups files ([`Session::load_user_info`]).
+//! left as it is. The folder's `Info/` holds the user's glyph data and groups files ([`Session::load_user_info`]); the
+//! hosts also read the system-wide one ([`system_info_dir`]) under it.
 //! Nothing here may stop the app or a host: a file that cannot be read is reported and the defaults are used.
 
 use std::ffi::OsStr;
@@ -93,10 +94,23 @@ pub fn settings_dir() -> Option<PathBuf> {
     Place::locate(None).dir().map(Path::to_path_buf)
 }
 
+/// Where the platform keeps the glyph data and groups files shared by every user.
+pub fn system_info_dir() -> Option<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return Some(PathBuf::from("/Library/Application Support/GlyphCraft/Info"));
+    }
+    if cfg!(windows) {
+        return std::env::var_os("ProgramData").filter(|d| !d.is_empty()).map(|d| PathBuf::from(d).join("GlyphCraft").join("Info"));
+    }
+    Some(PathBuf::from("/usr/local/share/glyphcraft/Info"))
+}
+
 /// The settings folder of a session: reads the settings and the `Info` files into it, and writes the settings back
 /// when they change.
 pub struct SettingsFolder {
     place: Place,
+    /// The system-wide `Info` folder; `None` reads none.
+    system_info: Option<PathBuf>,
     writes: bool,
     /// The session's settings store; `None` until it is read.
     file: Option<SettingsFile>,
@@ -107,7 +121,14 @@ pub struct SettingsFolder {
 impl SettingsFolder {
     /// The folder at `place`; nothing is read until [`load`](Self::load).
     pub fn new(place: Place) -> SettingsFolder {
-        SettingsFolder { place, writes: true, file: None, saved_revision: 0 }
+        SettingsFolder { place, system_info: None, writes: true, file: None, saved_revision: 0 }
+    }
+
+    /// Also reads the system-wide `Info` folder `dir` ([`system_info_dir`]), under the user's
+    /// files. It is not read when the settings are kept in memory.
+    pub fn with_system_info(mut self, dir: Option<PathBuf>) -> SettingsFolder {
+        self.system_info = dir;
+        self
     }
 
     /// The folder read but never written (a dry run).
@@ -126,7 +147,7 @@ impl SettingsFolder {
         self.file = Some(file);
         *session.settings_mut() = settings;
         match &self.place {
-            Place::Dir(dir) => problems.extend(session.load_user_info(dir)),
+            Place::Dir(dir) => problems.extend(session.load_info(self.system_info.as_deref(), dir)),
             Place::Memory => {}
             Place::Unknown => problems.push("no settings folder (HOME is not set): settings are not kept".to_string()),
         }

@@ -672,3 +672,49 @@ fn master_compatible_and_special_layer_rules_and_the_incompatible_masters_filter
     let predicate = with_expr(&font, &data, None, &parse_predicate("NOT masterCompatible").unwrap());
     assert!(predicate.is_empty(), "the predicate key reads the same set, empty here");
 }
+
+#[test]
+fn a_filter_file_lists_its_entries_and_keeps_unreadable_ones() {
+    let (font, data) = (font(), data());
+    let text = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><array>
+<dict><key>name</key><string>Exported</string><key>predicate</key><string>export == 1 AND script == "cyrillic"</string></dict>
+<dict><key>name</key><string>Marks</string><key>list</key><array><string>C</string><string>B</string><string>zz</string></array></dict>
+<dict><key>name</key><string>Scripted</string><key>predicate</key><string>weight == 1</string></dict>
+<dict><key>name</key><string>Empty</string></dict>
+<dict><key>name</key><string>Marks</string><key>list</key><array/></dict>
+<dict><key>list</key><array/></dict>
+</array></plist>"#;
+    let (file, problems) = parse_filter_file("Mine", text, MAX_FILTERS).unwrap();
+    assert_eq!(file.filters.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["Exported", "Marks", "Scripted", "Empty"]);
+    // The two unreadable rules, the repeated name and the entry without one.
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    let files = vec![file];
+    let catalog = Catalog::new(Env::new(&font, &data, None).unwrap()).with_filter_files(&files);
+    let sel = |entries: &[&str]| catalog.select(&Selection { entries: entries.iter().copied().map(path).collect(), ..Selection::default() }).unwrap();
+    assert_eq!(sel(&["fileFilters/Mine/Exported"]), ["A-cy"]);
+    assert_eq!(sel(&["fileFilters/Mine/Marks"]), ["C", "B"]);
+    assert!(sel(&["fileFilters/Mine/Scripted"]).is_empty());
+    assert!(sel(&["fileFilters/Mine/Marks", "fileFilters/Mine/Exported"]).is_empty());
+    // The title is the union of the entries, in glyph order.
+    let all = sel(&["fileFilters/Mine"]);
+    assert!(all.len() == 3 && ["A-cy", "B", "C"].iter().all(|n| all.iter().any(|a| a == n)), "{all:?}");
+    assert!(catalog.resolve(&path("fileFilters/Other/Marks")).is_err());
+    assert!(catalog.resolve(&path("fileFilters")).is_err());
+
+    let sidebar = catalog.sidebar();
+    let section = sidebar.last().unwrap();
+    assert_eq!((section.path.join("/"), section.kind), ("fileFilters/Mine".to_string(), "section"));
+    let marks = &section.children[1];
+    assert_eq!((marks.kind, marks.count, marks.present, marks.expected), ("list", 2, Some(2), Some(3)));
+    assert!(section.children[2].problem.is_some() && section.children[2].count == 0);
+}
+
+#[test]
+fn a_filter_file_that_cannot_be_read_is_an_error() {
+    assert!(parse_filter_file("T", "{ name = x; }", 8).is_err());
+    assert!(parse_filter_file("T", "<plist><array>", 8).is_err());
+    assert!(parse_filter_file("T", &" ".repeat(MAX_FILTER_FILE_BYTES + 1), 8).is_err());
+    let (file, problems) = parse_filter_file("T", "({name = a; list = (A);}, {name = b; list = (B);})", 1).unwrap();
+    assert_eq!((file.filters.len(), problems.len()), (1, 1), "{problems:?}");
+}

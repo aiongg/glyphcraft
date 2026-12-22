@@ -387,6 +387,8 @@ pub struct DocState {
     pub(crate) exts: slots::DocExts,
     /// The glyph data files beside the source, merged with the user's.
     pub(crate) glyph_data: glyph_data::CustomData,
+    /// The `CustomFilter*.plist` files beside the source.
+    pub(crate) filter_files: Arc<Vec<glyphcraft_glyphquery::FilterFile>>,
 }
 
 /// A revision number no document or project has had: the counter is shared by the whole
@@ -659,6 +661,7 @@ impl Session {
             recovered: false,
             exts: slots::DocExts::default(),
             glyph_data: glyph_data::CustomData::default(),
+            filter_files: Arc::default(),
         });
         self.active = Some(self.docs.len() - 1);
     }

@@ -8,7 +8,9 @@
 //!
 //! Also here: the built-in language sets that Font View's Languages section lists
 //! ([`language_sets`]), and the user's `Groups*.plist` files with extra Categories and Languages
-//! entries ([`crate::Session::set_user_groups`]).
+//! entries ([`crate::Session::set_user_groups`]). A system-wide `Info` folder holds the same two
+//! kinds of file and gives way to the user's. The `CustomFilter*.plist` files beside a source are
+//! read here too.
 
 use std::fmt;
 use std::sync::{Arc, OnceLock};
@@ -102,6 +104,82 @@ pub(crate) fn source_files(path: &std::path::Path, problems: &mut Vec<String>) -
     out
 }
 
+/// The `CustomFilter*.plist` files beside a source, by name. Unreadable files are reported.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn filter_files_beside(path: &std::path::Path, problems: &mut Vec<String>) -> Vec<(String, Vec<u8>)> {
+    let Some(dir) = path.parent() else { return Vec::new() };
+    // A bare file name has the empty path as its parent.
+    let dir = if dir.as_os_str().is_empty() { std::path::Path::new(".") } else { dir };
+    named_files(dir, FILTER_PREFIX, ".plist", gq::MAX_FILTER_FILE_BYTES, true, problems)
+}
+
+/// The browser hands such files in with [`crate::Session::set_source_filters`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn filter_files_beside(_: &std::path::Path, _: &mut Vec<String>) -> Vec<(String, Vec<u8>)> {
+    Vec::new()
+}
+
+/// What a filter file's name starts with; the rest of its stem is the section's title.
+const FILTER_PREFIX: &str = "CustomFilter";
+/// The title of a file named `CustomFilter.plist`.
+const UNTITLED_FILTERS: &str = "CustomFilter";
+
+/// The section title a filter file's name (or path) gives.
+fn filter_title(name: &str) -> String {
+    let file = std::path::Path::new(name).file_name().and_then(|n| n.to_str()).unwrap_or(name);
+    let stem = file.strip_suffix(".plist").unwrap_or(file);
+    let title = stem.strip_prefix(FILTER_PREFIX).unwrap_or(stem).trim();
+    if title.is_empty() { UNTITLED_FILTERS.to_string() } else { title.to_string() }
+}
+
+/// Parses filter files (name, bytes) in order. A file that cannot be read, one past
+/// [`MAX_FILES`] and one repeating a title are skipped and reported; so are unusable entries.
+/// All files together hold at most as many filters as the Filters section.
+pub(crate) fn parse_filter_files(files: &[(&str, &[u8])], problems: &mut Vec<String>) -> Vec<gq::FilterFile> {
+    let mut out: Vec<gq::FilterFile> = Vec::new();
+    let mut room = gq::MAX_FILTERS;
+    for (i, (name, bytes)) in files.iter().enumerate() {
+        if i >= MAX_FILES {
+            problems.push(format!("filter file {name}: skipped, more than {MAX_FILES} files"));
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            problems.push(format!("filter file {name} is ignored: it is not UTF-8 text"));
+            continue;
+        };
+        match gq::parse_filter_file(&filter_title(name), text, room) {
+            Ok((file, found)) => {
+                problems.extend(found.into_iter().map(|p| format!("filter file {name}: {p}")));
+                if out.iter().any(|f| f.title == file.title) {
+                    problems.push(format!("filter file {name} is ignored: another file has its title"));
+                    continue;
+                }
+                room = room.saturating_sub(file.filters.len());
+                out.push(file);
+            }
+            Err(e) => problems.push(format!("filter file {name} is ignored: {e}")),
+        }
+    }
+    out
+}
+
+/// `user`'s entries after those of `system` that they do not replace by name.
+fn over_system(user: Option<Arc<Groups>>, system: Option<Arc<Groups>>, problems: &mut Vec<String>) -> Option<Arc<Groups>> {
+    let (Some(u), Some(s)) = (&user, &system) else { return user.or(system) };
+    let keep = |system: &[GroupEntry], user: &[GroupEntry]| -> Vec<GroupEntry> {
+        system.iter().filter(|e| !user.iter().any(|x| x.name == e.name)).cloned().collect()
+    };
+    let mut all = Groups { categories: keep(&s.categories, &u.categories), languages: keep(&s.languages, &u.languages) };
+    let n = [&all.categories, &all.languages, &u.categories, &u.languages].iter().fold(0usize, |n, e| n.saturating_add(count_entries(e)));
+    if n > gq::MAX_GROUP_ENTRIES {
+        problems.push(format!("the system-wide groups files are ignored: with the user's they define more than {} entries", gq::MAX_GROUP_ENTRIES));
+        return user;
+    }
+    all.categories.extend(u.categories.iter().cloned());
+    all.languages.extend(u.languages.iter().cloned());
+    Some(Arc::new(all))
+}
+
 /// The browser has no folder to list beside a source; the host hands such files in with
 /// [`crate::Session::set_source_glyph_data`].
 #[cfg(target_arch = "wasm32")]
@@ -178,6 +256,19 @@ pub fn language_sets() -> Result<Arc<Vec<LanguageSet>>> {
     }
 }
 
+/// The files that are UTF-8 text, as (name, text); the others are reported.
+#[cfg(not(target_arch = "wasm32"))]
+fn utf8_texts<'a>(files: &'a [(String, Vec<u8>)], problems: &mut Vec<String>) -> Vec<(&'a str, &'a str)> {
+    let mut out = Vec::new();
+    for (name, bytes) in files {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => out.push((name.as_str(), text)),
+            Err(_) => problems.push(format!("groups file {name} is ignored: it is not UTF-8 text")),
+        }
+    }
+    out
+}
+
 /// How many entries `entries` define at all levels.
 fn count_entries(entries: &[GroupEntry]) -> usize {
     let mut n = 0usize;
@@ -250,6 +341,11 @@ impl Session {
     /// ([`Session::set_user_glyph_data`]). Files that cannot be used are skipped; the problems are
     /// returned.
     pub fn set_user_groups(&mut self, files: &[(&str, &str)]) -> Vec<String> {
+        self.set_groups(&[], files)
+    }
+
+    /// Sets the groups of the system-wide files and the user's, whose entries win.
+    fn set_groups(&mut self, system: &[(&str, &str)], user: &[(&str, &str)]) -> Vec<String> {
         let mut problems = Vec::new();
         self.user_groups = None;
         self.glyph_data_revision += 1;
@@ -260,7 +356,9 @@ impl Session {
                 return problems;
             }
         };
-        self.user_groups = parse_groups_files(files, &data, &mut problems);
+        let user = parse_groups_files(user, &data, &mut problems);
+        let system = parse_groups_files(system, &data, &mut problems);
+        self.user_groups = over_system(user, system, &mut problems);
         problems
     }
 
@@ -269,25 +367,59 @@ impl Session {
     /// [`Session::set_user_groups`]). Files that cannot be used are skipped; the problems are returned.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_user_info(&mut self, settings: &std::path::Path) -> Vec<String> {
+        self.load_info(None, settings)
+    }
+
+    /// [`Session::load_user_info`] with the system-wide `Info` folder `system` read before the
+    /// user's: a user's record or entry replaces the system's of the same name. Of more than
+    /// [`MAX_FILES`] files of one kind, system-wide ones are left out first.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_info(&mut self, system: Option<&std::path::Path>, settings: &std::path::Path) -> Vec<String> {
         let folder = settings.join(INFO_FOLDER);
         let mut problems = Vec::new();
-        let data = named_files(&folder, "GlyphData", ".xml", xml::MAX_FILE_BYTES, false, &mut problems);
-        if !data.is_empty() {
-            let files: Vec<(&str, &[u8])> = data.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+        let read = |prefix: &str, suffix: &str, limit: usize, problems: &mut Vec<String>| {
+            let user = named_files(&folder, prefix, suffix, limit, false, problems);
+            let mut shared = system.map(|d| named_files(d, prefix, suffix, limit, false, problems)).unwrap_or_default();
+            let room = MAX_FILES.saturating_sub(user.len());
+            if shared.len() > room {
+                problems.push(format!("only {room} system-wide {prefix} files are read, {MAX_FILES} files in all"));
+                shared.truncate(room);
+            }
+            (shared, user)
+        };
+        let (shared, user) = read("GlyphData", ".xml", xml::MAX_FILE_BYTES, &mut problems);
+        let files: Vec<(&str, &[u8])> = shared.iter().chain(&user).map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
+        if !files.is_empty() {
             problems.extend(self.set_user_glyph_data(&files));
         }
-        let groups = named_files(&folder, "Groups", ".plist", MAX_GROUPS_FILE_BYTES, false, &mut problems);
-        let mut texts: Vec<(&str, &str)> = Vec::new();
-        for (name, bytes) in &groups {
-            match std::str::from_utf8(bytes) {
-                Ok(text) => texts.push((name, text)),
-                Err(_) => problems.push(format!("groups file {name} is ignored: it is not UTF-8 text")),
-            }
-        }
-        if !texts.is_empty() {
-            problems.extend(self.set_user_groups(&texts));
+        let (shared, user) = read("Groups", ".plist", MAX_GROUPS_FILE_BYTES, &mut problems);
+        let shared = utf8_texts(&shared, &mut problems);
+        let user = utf8_texts(&user, &mut problems);
+        if !shared.is_empty() || !user.is_empty() {
+            problems.extend(self.set_groups(&shared, &user));
         }
         problems
+    }
+
+    /// Sets the `CustomFilter*.plist` files that sit beside the active document's source (name,
+    /// bytes). `file.open` reads them from disk; tests and the browser build hand them in.
+    /// Unusable files and entries are reported.
+    pub fn set_source_filters(&mut self, files: &[(&str, &[u8])]) -> Result<Vec<String>> {
+        let mut problems = Vec::new();
+        let parsed = parse_filter_files(files, &mut problems);
+        self.doc_mut()?.filter_files = Arc::new(parsed);
+        self.glyph_data_revision += 1;
+        Ok(problems)
+    }
+
+    /// Reads the filter files beside `path` into the active document.
+    pub(crate) fn load_source_filters(&mut self, path: &std::path::Path, warnings: &mut Vec<String>) -> Result<()> {
+        let files = filter_files_beside(path, warnings);
+        if !files.is_empty() {
+            let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+            warnings.extend(self.set_source_filters(&refs)?);
+        }
+        Ok(())
     }
 
     /// The Categories and Languages entries of the user's `Groups*.plist` files, if there are any.
