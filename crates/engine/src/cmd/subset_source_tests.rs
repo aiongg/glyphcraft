@@ -103,8 +103,12 @@ fn a_source_subset_keeps_components_and_loses_what_names_removed_glyphs() {
     ] {
         assert!(s.execute("font.subset", &bad).is_err(), "{bad}");
     }
-    // Lists too long to work through: a repeated `*`, and tag lists compared item by item.
-    for (keep, features) in [(json!({"excludeGlyphs": vec!["*"; 400_000]}), json!([])), (json!({"glyphs": ["A"]}), json!(vec!["liga"; 5_000]))] {
+    // A repeated `*` costs no more than one; `.notdef` stays.
+    let none = json!({"font": input, "keep": {"excludeGlyphs": vec!["*"; 400_000]}, "output": d.join("none.glyphcraft")});
+    assert_eq!(s.execute("font.subset", &none).unwrap()["retained"], json!([".notdef"]));
+    // Lists too long to work through: more items than a glyph list holds, and tag lists compared item by item.
+    let many = "* ".repeat(crate::cmd::glyph_selector::MAX_ITEMS + 1);
+    for (keep, features) in [(json!({"excludeGlyphs": many}), json!([])), (json!({"glyphs": ["A"]}), json!(vec!["liga"; 5_000]))] {
         let bad = json!({"font": input, "keep": keep, "layoutFeatures": features, "output": d.join("x.glyphcraft")});
         let e = s.execute("font.subset", &bad).unwrap_err().to_string();
         assert!(e.contains("more than"), "{e}");
