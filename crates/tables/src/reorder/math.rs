@@ -176,6 +176,62 @@ pub(crate) fn jstf(bytes: &[u8], order: &Order) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// The offset fields of a priority table that point at lists of `GSUB` lookup indices, and those of `GPOS` ones.
+const JSTF_GSUB_LISTS: [usize; 4] = [0, 2, 10, 12];
+const JSTF_GPOS_LISTS: [usize; 4] = [4, 6, 14, 16];
+
+/// `JSTF` after `by` lookups went in before every `GSUB` lookup: the indices of the `GSUB` lookups it turns on and off
+/// are raised. A list `GPOS` fields share stays theirs, and the raised one goes to the end of the table.
+pub(crate) fn shift_jstf_gsub(bytes: &[u8], by: u16) -> Result<Vec<u8>> {
+    if bytes.len() > MAX_JSTF {
+        return Err(TablesError::TooLarge { what: "the JSTF table", limit: MAX_JSTF });
+    }
+    let d = Data::new(JSTF, bytes);
+    let parts = Jstf::read(d)?;
+    // Where the lists are: the fields that point at each `GSUB` one, as (priority table, field), and the `GPOS` ones.
+    let mut lists: BTreeMap<usize, Vec<(usize, usize)>> = BTreeMap::new();
+    let mut gpos: BTreeSet<usize> = BTreeSet::new();
+    for priority in &parts.priorities {
+        for field in JSTF_GSUB_LISTS {
+            let offset = usize::from(d.u16(priority + field)?);
+            if offset != 0 {
+                lists.entry(priority + offset).or_default().push((*priority, priority + field));
+            }
+        }
+        for field in JSTF_GPOS_LISTS {
+            let offset = usize::from(d.u16(priority + field)?);
+            if offset != 0 {
+                gpos.insert(priority + offset);
+            }
+        }
+    }
+    let mut out = bytes.to_vec();
+    let mut left = MAX_JSTF_OFFSETS;
+    for (at, fields) in lists {
+        let count = d.u16(at)?;
+        left = left
+            .checked_sub(usize::from(count))
+            .ok_or(TablesError::TooLarge { what: "the lookup indices of the JSTF table", limit: MAX_JSTF_OFFSETS })?;
+        let mut place = at;
+        if gpos.contains(&at) {
+            if !out.len().is_multiple_of(2) {
+                out.push(0);
+            }
+            place = out.len();
+            out.extend_from_slice(d.slice(at, 2 + 2 * usize::from(count))?);
+            for (priority, field) in fields {
+                set_u16(&mut out, field, to_u16(place.saturating_sub(priority), "an offset of the JSTF table")?)?;
+            }
+        }
+        for i in 0..usize::from(count) {
+            let index = d.u16(at + 2 + 2 * i)?;
+            let raised = index.checked_add(by).ok_or(TablesError::TooLarge { what: "the lookup count", limit: usize::from(u16::MAX) })?;
+            set_u16(&mut out, place + 2 + 2 * i, raised)?;
+        }
+    }
+    Ok(out)
+}
+
 /// A `GPOS` table without scripts and features whose lookup list is `list`.
 fn as_gpos(list: &[u8]) -> Vec<u8> {
     let mut gpos = Vec::with_capacity(14 + list.len());

@@ -148,6 +148,46 @@ fn justification_glyphs_and_lookups_follow() {
     assert_eq!(back[..28], table[..28]);
 }
 
+/// One priority whose `GSUB` and `GPOS` lists of lookups to turn on when a line shrinks are one list (lookups 0 and 3),
+/// with another `GSUB` list (lookup 1) to turn off when it grows.
+fn jstf_lookups() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut words = |values: &[u16]| values.iter().for_each(|v| put_u16(&mut out, *v));
+    words(&[1, 0, 1]);
+    words(&[0x6C61, 0x746E, 12]);
+    // The script at 12, its default language system at 18, the priority at 22, the lists at 42 and 48.
+    words(&[0, 6, 0]);
+    words(&[1, 4]);
+    words(&[20, 0, 20, 0, 0, 0, 26, 0, 0, 0]);
+    words(&[2, 0, 3]);
+    words(&[1, 1]);
+    out
+}
+
+/// The lookup indices the priority table of [`jstf_lookups`] names in its offset field `field`.
+fn jstf_list(table: &[u8], field: usize) -> Vec<u16> {
+    let d = Data::new(JSTF, table);
+    let at = 22 + usize::from(d.u16(22 + field).unwrap());
+    (0..usize::from(d.u16(at).unwrap())).map(|i| d.u16(at + 2 + 2 * i).unwrap()).collect()
+}
+
+#[test]
+fn justification_follows_lookups_put_before_the_substitutions() {
+    let table = jstf_lookups();
+    let moved = shift_jstf_gsub(&table, 2).unwrap();
+    assert_eq!((jstf_list(&moved, 0), jstf_list(&moved, 12)), (vec![2, 5], vec![3]));
+    assert_eq!(jstf_list(&moved, 4), [0, 3], "the GPOS lookups did not move");
+    assert!(shift_jstf_gsub(&table, u16::MAX).is_err(), "an index past 65,535");
+    for len in 0..table.len() {
+        let _ = shift_jstf_gsub(&table[..len], 2);
+    }
+    for at in 0..table.len() {
+        let mut bad = table.clone();
+        bad[at] = 0xFF;
+        let _ = shift_jstf_gsub(&bad, 2);
+    }
+}
+
 #[test]
 fn damaged_justification_tables_do_not_panic() {
     let table = jstf_table();
