@@ -406,7 +406,7 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request:
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
-    if request.no_clobber && !request.in_place && output.exists() {
+    if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
     crate::io::save(&scaled, &output, format)?;

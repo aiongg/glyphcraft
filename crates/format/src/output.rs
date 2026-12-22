@@ -77,7 +77,22 @@ fn state() -> MutexGuard<'static, State> {
 
 /// One spelling per place, so that a path given relative and absolute meet.
 fn key(path: &Path) -> PathBuf {
-    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+    absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Whether `path` is absolute. In the browser that is a path that starts at the root, which
+/// [`Path::is_absolute`] never says there.
+pub fn is_absolute(path: &Path) -> bool {
+    path.is_absolute() || (cfg!(target_arch = "wasm32") && path.has_root())
+}
+
+/// [`std::path::absolute`]. In the browser, where `std` refuses every path, a path that starts at
+/// the root is absolute as it stands; there is no current folder, so a relative one is refused.
+pub fn absolute(path: &Path) -> io::Result<PathBuf> {
+    if cfg!(target_arch = "wasm32") && path.has_root() {
+        return Ok(path.to_path_buf());
+    }
+    std::path::absolute(path)
 }
 
 impl State {
@@ -182,6 +197,16 @@ pub fn release_under(place: &Path) {
     let mut s = state();
     s.roots.retain(|r| !r.starts_with(&key));
     s.drop_held(&key);
+}
+
+/// Whether a file is held at `path`.
+pub fn held_file(path: &Path) -> bool {
+    has_roots() && state().held.contains_key(&key(path))
+}
+
+/// Whether something is at `path`: on the disk, or held in memory.
+pub fn exists(path: &Path) -> bool {
+    path.exists() || held_file(path) || held_dir(path)
 }
 
 /// Whether some held file lies under the folder `path`.
@@ -440,6 +465,8 @@ mod tests {
         let sibling = root.with_file_name("A.ufo2").join("metainfo.plist");
         put_held(&sibling, b"other".to_vec()).unwrap();
         assert!(held_dir(&root));
+        assert!(held_file(&root.join("metainfo.plist")) && !held_file(&root));
+        assert!(exists(&root) && exists(&root.join("metainfo.plist")) && !exists(&root.join("lib.plist")));
         assert!(!held_dir(&root.join("metainfo.plist")));
         let files = held_under(&root);
         assert_eq!(files.keys().map(String::as_str).collect::<Vec<_>>(), ["glyphs/a.glif", "metainfo.plist"]);

@@ -228,7 +228,7 @@ fn read_text(path: &std::path::Path, limit: usize) -> std::result::Result<String
 /// own absolute path.
 fn canonical(path: &std::path::Path) -> std::io::Result<PathBuf> {
     if glyphcraft_format::output::held(path).is_some() {
-        return std::path::absolute(path);
+        return glyphcraft_format::output::absolute(path);
     }
     std::fs::canonicalize(path)
 }

@@ -202,7 +202,7 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
 
 /// Whether `path` is a regular file, on disk or in the memory store.
 pub(crate) fn is_file(path: &Path) -> bool {
-    glyphcraft_format::output::held(path).is_some() || path.is_file()
+    glyphcraft_format::output::held_file(path) || path.is_file()
 }
 
 /// Whether `path` is a folder, on disk or in the memory store.
@@ -876,7 +876,7 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
         }
         SaveFormat::GlyphsPackage => {
             let files = glyphcraft_io_glyphs::write_package(font)?;
-            if path.exists() && !path.is_dir() {
+            if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
                 return Err(EngineError::Io(format!("cannot write a package to {}: it is a file", path.display())));
             }
             write_allowed(path)?;
@@ -1010,7 +1010,7 @@ pub fn export_ufos(font: &Font, masters: &[String], destination: &Path) -> Resul
 /// layer index files and standard files the document no longer has. Refuses to write into a
 /// folder that is neither empty nor a UFO.
 fn write_ufo(path: &Path, files: &BTreeMap<String, Vec<u8>>) -> Result<(usize, usize)> {
-    if path.exists() && !path.is_dir() {
+    if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: it is a file", path.display())));
     }
     if glyphcraft_format::output::held_dir(path) && !is_file(&path.join("metainfo.plist")) {
