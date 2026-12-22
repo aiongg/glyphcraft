@@ -116,6 +116,7 @@ mod designspace_layout;
 mod detect;
 mod determinism;
 mod dialog_registry;
+mod dialog_sessions;
 mod dialogs;
 mod display_aids;
 mod display_strings;

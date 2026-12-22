@@ -59,7 +59,7 @@ mod custom_params;
 mod custom_params_effective;
 mod decompose;
 mod designspace_layout;
-mod dialog;
+pub(crate) mod dialog;
 mod dimensions;
 mod edit;
 mod edit_view_input;
