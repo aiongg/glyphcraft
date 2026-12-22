@@ -224,5 +224,8 @@ fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
         })
     })?;
     let at = at.map_or(Value::Null, |q| json!([q.x, q.y]));
-    Ok(json!({ "selection": t.to_json(), "node": at, "moved": moved }))
+    // The reply selects the slid node, so a session that adopts it can slide it again.
+    let mut selected = t.clone();
+    selected.points = vec![(shape, index)];
+    Ok(json!({ "selection": selected.to_json(), "node": at, "moved": moved }))
 }

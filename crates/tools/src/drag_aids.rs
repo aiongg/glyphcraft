@@ -11,6 +11,7 @@
 //! | `Cmd` held during a move, a Tunni drag or a slide | the drag follows 1/ratio of the pointer's movement over the first [`LEVER_RAMP`] screen points, then moves as fast as the pointer (`drag.leverPrecision`, `editing.leverRatio`) |
 //! | a move with Power Nudge on | unselected smooth nodes next to a moved node follow in proportion, up to a corner node, an extreme or a locked node (`path.togglePowerNudge`) |
 //! | a move next to a declared servant | the servant follows on its axis, with Power Nudge on or off (`path.setServantNode`) |
+//! | an arrow key with sliding on and one node selected | the node slides along its outline by the font's increment (`path.slideNode`, [`slide_key`]) |
 //!
 //! Every drag is one interaction made of `selection.move` steps in `pointsOnly` mode, so the
 //! engine sees ordinary moves: grid rounding, locks and undo work as for any other move.
@@ -813,14 +814,14 @@ enum End {
 /// The points that follow a move, each with its share of the drag on x and y. Taken from the
 /// scene as it is when the drag starts: previews move what the scene shows.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Followers(Vec<((usize, usize), f64, f64)>);
+pub struct Followers(Vec<((usize, usize), f64, f64, Axis)>);
 
 impl Followers {
     /// The points that follow when `selection` moves: declared servants always, and with `power`
     /// the smooth nodes that are not extremes. Selected points are left out; they move with the
     /// selection.
     pub fn new(scene: &Scene, selection: &Selection, power: bool) -> Self {
-        let mut out: BTreeMap<(usize, usize), (f64, f64)> = BTreeMap::new();
+        let mut out: BTreeMap<(usize, usize), (f64, f64, Axis)> = BTreeMap::new();
         if selection.points.is_empty() || scene.locked {
             return Self::default();
         }
@@ -834,7 +835,7 @@ impl Followers {
                 break;
             }
         }
-        Self(out.into_iter().take(MAX_FOLLOWERS).map(|(at, (wx, wy))| (at, wx, wy)).collect())
+        Self(out.into_iter().take(MAX_FOLLOWERS).map(|(at, (wx, wy, axis))| (at, wx, wy, axis)).collect())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -846,7 +847,7 @@ impl Followers {
         if !(dx.is_finite() && dy.is_finite()) {
             return Vec::new();
         }
-        self.0.iter().map(|&(at, wx, wy)| (at, Vec2::new(dx * wx, dy * wy))).collect()
+        self.0.iter().map(|&(at, wx, wy, _)| (at, Vec2::new(dx * wx, dy * wy))).collect()
     }
 
     /// `inv`, a move of the selection by `(dx, dy)`, together with the moves of the followers as
@@ -864,7 +865,7 @@ impl Followers {
     }
 }
 
-fn path_followers(shape: usize, path: &Path, selection: &Selection, power: bool, out: &mut BTreeMap<(usize, usize), (f64, f64)>) {
+fn path_followers(shape: usize, path: &Path, selection: &Selection, power: bool, out: &mut BTreeMap<(usize, usize), (f64, f64, Axis)>) {
     let segs = segments(shape, path);
     let Some(first) = segs.first() else { return };
     let ons: Vec<usize> =
@@ -939,9 +940,9 @@ fn path_followers(shape: usize, path: &Path, selection: &Selection, power: bool,
             };
             for (&(idx, axis), (wx, wy)) in run.iter().zip(weights) {
                 let weight = match axis {
-                    Axis::X => (wx, 0.0),
-                    Axis::Y => (0.0, wy),
-                    Axis::Both => (wx, wy),
+                    Axis::X => (wx, 0.0, axis),
+                    Axis::Y => (0.0, wy, axis),
+                    Axis::Both => (wx, wy, axis),
                 };
                 let handles = owned.get(&idx).map(Vec::as_slice).unwrap_or_default();
                 for &p in std::iter::once(&idx).chain(handles) {
@@ -988,6 +989,75 @@ fn run_weights(f: Point, a: Point, run: &[(usize, Axis)], point: &impl Fn(usize)
             (share(p.x, f.x, a.x, k), share(p.y, f.y, a.y, k))
         })
         .collect()
+}
+
+// ---------------------------------------------------------------------------------------------
+// The status of each node
+// ---------------------------------------------------------------------------------------------
+
+/// What a move of the selection does to an on-curve node.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NudgeRole {
+    /// It is selected, so it moves with the selection.
+    Moved,
+    /// It follows, on these axes.
+    Servant(Axis),
+    /// It stays.
+    Static,
+}
+
+/// The status of one on-curve node.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NodeRole {
+    pub shape: usize,
+    pub node: usize,
+    pub at: Point,
+    pub role: NudgeRole,
+    /// The axis the node is declared a servant on, whether or not this move reaches it.
+    pub declared: Option<Axis>,
+}
+
+/// The status of each on-curve node of the scene's editable paths, at most `limit` of them, when
+/// `selection` moves: from the same walk as the drag ([`Followers`]).
+pub fn node_roles(scene: &Scene, selection: &Selection, power: bool, limit: usize) -> Vec<NodeRole> {
+    let followers: BTreeMap<(usize, usize), Axis> = Followers::new(scene, selection, power).0.iter().map(|&(at, _, _, axis)| (at, axis)).collect();
+    let mut out = Vec::new();
+    for (shape, path) in scene.paths() {
+        for (i, n) in path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
+            if out.len() >= limit {
+                return out;
+            }
+            let at = (shape, i);
+            let role = if !scene.locked && selection.points.contains(&at) {
+                NudgeRole::Moved
+            } else {
+                followers.get(&at).map_or(NudgeRole::Static, |&axis| NudgeRole::Servant(axis))
+            };
+            out.push(NodeRole { shape, node: i, at: n.point(), role, declared: declared_servant(n) });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------------------------
+// Sliding with the arrow keys
+// ---------------------------------------------------------------------------------------------
+
+/// `path.slideNode` for an arrow key while sliding is on: `distance` units along the outline,
+/// forward when positive. `None` unless one unlocked on-curve node is all that is selected.
+pub fn slide_key(scene: &Scene, selection: &Selection, distance: f64) -> Option<Invocation> {
+    if scene.locked || selection.len() != 1 {
+        return None;
+    }
+    let &(shape, node) = selection.points.iter().next()?;
+    let path = scene.path(shape).filter(|p| scene.shape_editable(shape) && !p.info.locked)?;
+    if !path.nodes.get(node).is_some_and(|n| n.on_curve() && !n.locked) {
+        return None;
+    }
+    let mut params = scene.target();
+    params.insert("node".into(), json!([shape, node]));
+    params.insert("distance".into(), json!(distance));
+    Some(Invocation::new("path.slideNode", Value::Object(params)))
 }
 
 #[cfg(test)]
