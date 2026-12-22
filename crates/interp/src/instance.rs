@@ -107,11 +107,13 @@ pub struct InterpOptions {
     /// ([`Designspace::for_static`] picks another one): a source of a variable font must come from
     /// the variable font's own model.
     pub keep_origin: bool,
+    /// Interpolated kerning is rounded to whole units, as fontmake rounds an instance's.
+    pub round_kerning: bool,
 }
 
 impl Default for InterpOptions {
     fn default() -> Self {
-        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true, keep_origin: false }
+        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true, keep_origin: false, round_kerning: true }
     }
 }
 
@@ -546,7 +548,7 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
     if glyphcraft_model::is_ufo_family(font.source.format) {
         ufo_instance_info(font, &inst.location, &weights.x, &mut out, &mut master);
     }
-    let mut kerning = interpolate_kerning(font, &weights.x, &origin.id)?;
+    let mut kerning = interpolate_kerning(font, &weights.x, &origin.id, options.round_kerning)?;
     // As fontmake's instancer: a source that states classes gives them to the instance on it.
     if let Some(categories) = source_categories(font, &inst.location) {
         // The glyphs hold the classes of the font's own origin.
@@ -1843,8 +1845,9 @@ pub(crate) fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
 /// math: the pair itself, then the second side's group, the first side's group, and both groups;
 /// otherwise zero. The order is the compiled kern lookup's (`compile.kernValueLookup`); fontMath
 /// tries the first side's group before the second. A kerning context a master lacks counts as
-/// zero there.
-fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> Result<Kerning, InterpError> {
+/// zero there. With `round`, the values are rounded half up.
+fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str, round: bool) -> Result<Kerning, InterpError> {
+    let stored = |v: f64| if round { ot_round(v) } else { v };
     let weighted_masters: Vec<(&str, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).map(|(id, w)| (id.as_str(), *w)).collect();
     let table = |t: &KernTable, direction: PairDirection| -> Result<KernTable, InterpError> {
         if t.0.is_empty() {
@@ -1905,7 +1908,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
             if sum == 0.0 && !exception {
                 continue;
             }
-            let sum = ot_round(sum);
+            let sum = stored(sum);
             let i = *index.entry(first.clone()).or_insert_with(|| {
                 firsts.push(KernFirst { first: first.clone(), seconds: Vec::new() });
                 firsts.len() - 1
@@ -1925,7 +1928,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
             // A context no weighted master kerns is not in the instance.
             weighted_masters.iter().find_map(|(id, _)| value(id))?;
             let v = weighted(weights, |id| Some(value(id).unwrap_or(0.0)))?;
-            Some(KernContext { values: vec![(target.to_string(), ot_round(v))], ..c.clone() })
+            Some(KernContext { values: vec![(target.to_string(), stored(v))], ..c.clone() })
         })
         .collect();
     Ok(Kerning {
@@ -2119,6 +2122,8 @@ mod tests {
     fn instances_between_and_beyond_two_masters() {
         let mut font = two(&[400.0, 1000.0], Vec::new());
         Arc::make_mut(&mut font.kerning).ltr = KernTable::new(vec![kern("thin", &[("n", "n", -100.0)]), kern("black", &[("n", "n", -200.0)])]);
+        let context = KernContext { context: "n n n".into(), values: vec![("thin".into(), -100.0), ("black".into(), -200.0)] };
+        Arc::make_mut(&mut font.kerning).context.push(context);
         let (regular, notes) = instance_font_with_notes(&font, 0, &InterpOptions::default()).unwrap();
         assert!(notes.is_empty(), "{notes:?}");
         assert_eq!(regular.masters.len(), 1);
@@ -2128,6 +2133,10 @@ mod tests {
         assert_eq!(regular.glyph("n").unwrap().layers[0].width, 575.0);
         assert_eq!(regular.glyph("n").unwrap().layers[0].id, "thin", "the origin master's layer");
         assert_eq!(regular.kerning.ltr.get("thin", "n", "n"), Some(-137.0), "rounded half up");
+        assert_eq!(regular.kerning.context[0].values, [("thin".to_string(), -137.0)]);
+        let exact = instance_font(&font, 0, &InterpOptions { round_kerning: false, ..InterpOptions::default() }).unwrap();
+        assert_eq!(exact.kerning.ltr.get("thin", "n", "n"), Some(-137.5));
+        assert_eq!(exact.kerning.context[0].values, [("thin".to_string(), -137.5)]);
         assert!(regular.resolve(&glyphcraft_model::Target::Instance(0)).is_ok(), "the instance resolves at its master");
 
         let (black, notes) = instance_font_with_notes(&font, 1, &InterpOptions::default()).unwrap();
