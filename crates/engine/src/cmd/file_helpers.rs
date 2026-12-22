@@ -12,6 +12,7 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelErro
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::paste_scale::{self, PasteScale};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -56,7 +57,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste After",
             ["Edit"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
             has_doc,
             paste_after
         )
@@ -346,6 +347,8 @@ struct Clip {
     format: String,
     version: u32,
     #[serde(default)]
+    units_per_em: Option<u16>,
+    #[serde(default)]
     masters: Vec<ClipMaster>,
     #[serde(default)]
     active_master: Option<String>,
@@ -420,6 +423,7 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
     let mut width = r.layer.width;
     let first_shape = r.layer.shapes.len();
 
+    let scale = PasteScale::new(&p, clip.units_per_em, font)?;
     let mut added: Vec<Shape> = Vec::new();
     let mut pasted = Vec::with_capacity(clip.glyphs.len());
     let mut skipped = 0usize;
@@ -431,12 +435,17 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
         if src.shapes.iter().any(|sh| matches!(sh, Shape::Component(comp) if comp.glyph == glyph)) {
             return Err(p.bad(format!("`{}` holds a component of `{glyph}`, which cannot be pasted into `{glyph}` itself", c.glyph.name)));
         }
-        let mut part = Layer::new(master_id.as_str(), 0.0);
+        let mut part = Layer::new(master_id.as_str(), src.width);
         part.shapes = src.shapes.iter().filter(|sh| is_outline(sh)).cloned().collect();
         skipped = skipped.saturating_add(src.shapes.len().saturating_sub(part.shapes.len()));
+        if let Some(scale) = &scale {
+            let what = format!("glyph `{}`", c.glyph.name);
+            scale.scaler.layer(&mut part, &what).map_err(|e| paste_scale::refused(&p, &e))?;
+        }
+        let advance = part.width;
         super::shared::shift_layer(&mut part, width, BothGuides::of(font)).map_err(|e| p.bad(format!("`{}` cannot be placed: {e}", c.glyph.name)))?;
         added.extend(part.shapes);
-        width += src.width;
+        width += advance;
         if !width.is_finite() || width.abs() > MAX_COORDINATE {
             return Err(p.bad(format!("the advance width would leave the range ±{MAX_COORDINATE}")));
         }
@@ -468,6 +477,9 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
         && let Some(o) = out.as_object_mut()
     {
         o.insert("skipped".into(), json!(skipped));
+    }
+    if let Some(scale) = &scale {
+        scale.report(&mut out);
     }
     Ok(out)
 }

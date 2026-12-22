@@ -145,7 +145,7 @@ label = "Paste Attributes"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{glyph?: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string} → {glyph, kind: path|node, changed: count, selection} | {glyphs, kind: tags, changed: count, tags}"
+params = "{glyph?: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string, scale?: bool} → {glyph, kind: path|node, changed: count, selection, scaled?: {from, to}} | {glyphs, kind: tags, changed: count, tags}"
 area = "drawing"
 milestone = "M3"
 summary = "Gives the attributes copied with Copy Attributes to every selected path, or the copied node's type and name to every selected on-curve node, as one undo step. No point moves."
@@ -153,6 +153,7 @@ ref = "Release notes 4.1 (4100), builds 3820 and 3824"
 status = "docs"
 notes = "See edit.copyAttributes. The window reads the system clipboard as Paste does; the text is checked before anything changes. Copied glyph tags go to the glyphs in `glyphs` (Font View's selection) and are added to the tags those glyphs have."
 guesses = [
+  "Stroke widths and shadows copied in a font of other units per em are scaled to this font's, as edit.paste scales outlines; `scale: false` keeps the numbers.",
   "Pasted glyph tags are added to the target glyphs' own tags, none are taken away; no source says whether the reference adds or replaces.",
   "Pasting replaces: a path without a stroke takes the target's stroke away. Colours, gradient and shadows arrive on full-colour layers only.",
   "A pasted node type changes the type alone, as Toggle Node Type with Option does; a node copied without a name leaves the target's name.",
@@ -164,7 +165,7 @@ label = "Paste"
 menu = ["Edit"]
 shortcut = "Cmd+V"
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]]} → {pasted: count, flavour: json|glif|glyphsText|svg|pdf, glyphs?: [names], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: string, selection}"
+params = "{glyph: name, layer?: id, side?: foreground|background, json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]], scale?: bool} → {pasted: count, flavour: json|glif|glyphsText|svg|pdf, glyphs?: [names], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: string, scaled?: {from, to}, warnings?: [string], selection}"
 area = "drawing"
 milestone = "M3"
 summary = "Inserts a JSON fragment, GLIF or `.glyphs` glyph text (clipboard.otherEditors), SVG or PDF into the layer at the original coordinates (or at `at`), rounds them to the grid (paste.roundsToGrid) and reports when the result lies far outside the glyph box (paste.outOfBoundsCorrection): more than half an em outside it, with the move that brings the box's bottom left to the origin as the suggested correction (our choices; the handbook gives neither). Paste Special and Paste After are separate commands (edit.pasteSpecial, edit.pasteAfter). The handbook names Edit › Paste for outlines from vector apps (paste.vectorOutlines); the flavours are our design."
@@ -172,11 +173,15 @@ ref = "Edit View › Duplicating Paths; Import & Export › Vector Drawing Appli
 status = "inferred"
 notes = "Shell (M3.8): Cmd+V in Edit View runs this with the system clipboard's text as `text` on the edited layer, as the person's run, so dialog.pastedOutlineBounds can follow. Edit › Paste asks the platform for the clipboard text first. In Font View, Cmd+V runs it with the clipboard text when that text holds copied glyphs (from this document or another); other text is not pasted there, and the status bar says why. Clipboard text over 16 MiB is refused with a message. `pdf` is a drawing app's PDF clipboard data as base64, read by `glyphcraft-io-pdf` (first page, outlines only, a stroked path's line width kept as its stroke width); over 64 MiB it is refused with a message, and io-pdf's own limits refuse hostile files. On the canvas the desktop window reads the system clipboard's PDF (`ClipboardFlavours` in `crates/ui/src/app/clipboard.rs`; the desktop app reads it in `apps/glyphcraft/src/clipboard/`, through the system clipboard's own interface on Windows and macOS, and through `wl-paste` or `xclip` on Linux and BSD) and passes it as `pdf` when the clipboard's text is neither our fragment nor SVG, and when Edit › Paste or the paste key finds no text. The read runs off the window's thread; a later frame pastes into the glyph that was edited when the read started, or pastes the text when the clipboard holds no PDF. Paste Special and Font View never read the PDF. The browser has no reader and pastes text only."
 guesses = [
+  "Outlines and glyphs copied in a font of other units per em are scaled to this font's, so they keep their size relative to the em: every length font.info.scaleToUnitsPerEm scales in a glyph (nodes, handles, anchors, guides, hints, stroke widths, shadows, advance widths, component offsets, images), rounded to the grid, with metrics keys, component scales and angles kept; `scale: false` pastes the numbers as they are. Only our own copies say what their units per em is, so GLIF, `.glyphs` text, SVG and PDF are never scaled. No source says what the reference does; copying a glyph between fonts of 1000 and 2000 units per em in it settles it.",
   "Paste reads our JSON clipboard format, SVG or PDF; which other clipboard data the reference accepts is not documented.",
   "A pasted PDF keeps one font unit per point with its page's bottom-left corner on the glyph's origin, as a pasted SVG keeps its own coordinates; pasting a PDF of known geometry from a drawing app into the reference would settle it.",
   "When several flavours are given, JSON is read first, then GLIF, `.glyphs` text, SVG and PDF, and one that cannot be read gives way to the next; which flavour the reference prefers when a drawing app offers both SVG and PDF is not documented.",
   "The desktop shell passes the clipboard's PDF only when its text cannot be pasted, so readable text wins over a PDF; copying a shape from a drawing app that offers both and pasting it into the reference would settle it.",
   "A paste made while the clipboard's PDF is still being read for the previous one is dropped with a message in the status bar; pasting twice quickly from a drawing app into the reference would settle what it does.",
+]
+observe = [
+  "Copy a stroked path with an anchor and a component from a font of 1000 units per em and paste it into one of 2000, in Edit View and as a whole glyph in Font View: note the coordinates, the stroke width, the advance width and the component's offset.",
 ]
 
 [[command]]

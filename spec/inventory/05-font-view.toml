@@ -456,13 +456,14 @@ label = "Paste Special"
 menu = ["Edit"]
 shortcut = "Cmd+Alt+V"
 kind = "engine"
-params = "{json | text: string, mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"], allMasters?: bool, targets?: [names], master?: id, background?: bool} → {mode, glyphs, added, skipped}"
+params = "{json | text: string, mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"], allMasters?: bool, targets?: [names], master?: id, background?: bool, scale?: bool} → {mode, glyphs, added, skipped, scaled?: {from, to}, warnings?: [string]}"
 area = "font-view"
 milestone = "M4"
 summary = "Pastes copied glyphs over existing ones through a dialog with three modes (Glyphs With Same Name, Selected Glyphs, As Components) and, for the first two, a choice of which parts of each glyph to transfer. The menu item appears in place of Paste while Option is held."
 ref = "Font View › Copying Glyphs Between Files"
 status = "handbook"
 guesses = [
+  "Glyphs copied in a font of other units per em are scaled to this font's as edit.paste scales them, the LSB, RSB and Width parts included; `scale: false`, the dialog's Scale to Units per Em unticked, pastes the numbers as they are. Settled by pasting between fonts of 1000 and 2000 units per em.",
   "Leaving the background out keeps the target's background on every layer the paste replaces, in All Data and Content of Active Layer alike, gives added glyphs none, and leaves the layer's background image to follow the layer. Settled by pasting in the reference with the option off.",
   "Selected Glyphs pairs the copied glyphs, in copy order, with the selected targets in glyph order. Settled by observation (05 question 18).",
   "Content of Active Layer writes into the target's layer for the master Font View shows. Settled by observation (05 question 18).",
@@ -1751,6 +1752,7 @@ controls = [
   "part: Kerning Groups",
   "part: Metric Keys",
   "parts: LSB, RSB, Width",
+  "Scale to Units per Em",
 ]
 area = "font-view"
 milestone = "M4"

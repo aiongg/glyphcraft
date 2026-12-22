@@ -216,16 +216,23 @@ fn paste_fields(_: &Session) -> Vec<Field> {
             "What each copied glyph transfers in the first two modes; with RSB and Width both ticked, RSB wins",
         ),
         Field::bool("background", "Background", true, "Paste the copied backgrounds too, in the first two modes"),
+        Field::bool(
+            "scale",
+            "Scale to Units per Em",
+            true,
+            "Scale glyphs copied in a font of other units per em to this font's, in the first two modes",
+        ),
         Field::bool("allMasters", "All Masters", false, "As Components: add the components on every master, not only the one shown"),
     ]
 }
 
-/// The parts and Background go to the first two modes and All Masters to As Components only.
+/// The parts, Background and Scale go to the first two modes and All Masters to As Components only.
 fn paste_params(values: &Map<String, Value>) -> Map<String, Value> {
     let mut m = values.clone();
     if m.get("mode").and_then(Value::as_str) == Some("asComponents") {
         m.remove("parts");
         m.remove("background");
+        m.remove("scale");
     } else {
         m.remove("allMasters");
     }
