@@ -1306,6 +1306,26 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warn
     }
 }
 
+/// [`finish_instance`] for an instance font that becomes a source: the hints that are not TrueType
+/// instructions stay as they were interpolated, so a hint without nodes keeps numbers that fit
+/// the instance.
+pub(crate) fn finish_instance_source(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
+    let others = |g: &Glyph| g.layers.iter().find(|l| l.is_master_layer()).map(|l| join_hints(&l.info.hints, &[]));
+    let interpolated: Vec<Option<Vec<Hint>>> = out.glyphs.iter().map(|g| others(g)).collect();
+    finish_instance(font, instance, out, warnings);
+    for (i, kept) in interpolated.into_iter().enumerate() {
+        let Some(kept) = kept else { continue };
+        if out.glyphs.as_arcs().get(i).and_then(|g| others(g)).is_none_or(|now| now == kept) {
+            continue;
+        }
+        if let Some(mut g) = out.glyphs.get_mut_at(i)
+            && let Some(layer) = g.layers.iter_mut().find(|l| l.is_master_layer())
+        {
+            layer.info.hints = join_hints(&kept, &layer.info.hints);
+        }
+    }
+}
+
 /// The node counts of a layer's paths.
 fn path_lengths(l: &Layer) -> Vec<usize> {
     l.shapes
