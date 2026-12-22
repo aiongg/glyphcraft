@@ -250,3 +250,67 @@ fn a_project_compile_keeps_composites_as_the_file_places_them() {
     assert!(stderr.contains("none.fpr"), "{stderr}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The bytes of the table `tag` of an sfnt file, if it has one.
+fn table(font: &[u8], tag: &[u8; 4]) -> Option<Vec<u8>> {
+    let word = |at: usize| font.get(at..at + 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize).unwrap();
+    let count = usize::from(u16::from_be_bytes(font.get(4..6).unwrap().try_into().unwrap()));
+    let record = (0..count).map(|i| 12 + 16 * i).find(|at| font.get(*at..at + 4) == Some(tag.as_slice()))?;
+    font.get(word(record + 8)..word(record + 8) + word(record + 12)).map(<[u8]>::to_vec)
+}
+
+#[test]
+fn compile_master_finder_merges_compiled_masters() {
+    let dir = temp("master-finder");
+    let masters = dir.join("masters");
+    std::fs::create_dir_all(&masters).unwrap();
+    for (name, right) in [("Light", 300), ("Bold", 500)] {
+        let mut s = Session::with_document();
+        let nodes = json!([{"x": 60, "y": 0}, {"x": right, "y": 0}, {"x": right, "y": 700}, {"x": 60, "y": 700}]);
+        s.execute("path.addPath", &json!({"glyph": "A", "nodes": nodes})).unwrap();
+        s.execute("font.compile", &json!({"formats": ["ttf"], "destination": masters.join(format!("{name}.ttf")), "timestamp": 0})).unwrap();
+    }
+    let source = |name: &str, at: u32| {
+        format!("<source filename=\"{name}.ufo\" name=\"{name}\"><location><dimension name=\"Weight\" xvalue=\"{at}\"/></location></source>")
+    };
+    let document = format!(
+        "<?xml version='1.0' encoding='UTF-8'?><designspace format=\"4.1\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"300\" default=\"300\" maximum=\"700\"/></axes><sources>{}{}</sources></designspace>",
+        source("Light", 300),
+        source("Bold", 700)
+    );
+    let input = dir.join("Family.designspace");
+    std::fs::write(&input, document).unwrap();
+    let (input, out_dir) = (input.to_str().unwrap(), dir.join("out"));
+    let out = out_dir.to_str().unwrap();
+    let finder = ["compile", input, "--master-finder", "masters/{stem}.ttf"];
+
+    let (code, stdout, stderr) = cli(&[&finder[..], &["--output-dir", out]].concat());
+    assert_eq!(code, 0, "{stderr}");
+    let path = out_dir.join("Family-VF.ttf");
+    assert_eq!(stdout.trim(), path.to_str().unwrap());
+    let font = std::fs::read(&path).unwrap();
+    for tag in [b"fvar", b"gvar", b"STAT"] {
+        assert!(table(&font, tag).is_some(), "{}", String::from_utf8_lossy(tag));
+    }
+    let light = std::fs::read(masters.join("Light.ttf")).unwrap();
+    assert_eq!(table(&font, b"glyf"), table(&light, b"glyf"), "the default master's outlines");
+
+    let one = dir.join("One.woff2");
+    let (code, _, stderr) = cli(&[&finder[..], &["--variable", "-o", one.to_str().unwrap(), "--exclude-table", "MVAR"]].concat());
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(magic(&one), b"wOF2");
+
+    // Options about compiling the sources have nothing to act on.
+    for extra in [&["--keep-overlaps"][..], &["--format", "ttf"], &["--glyphs", "A"], &["--bold"], &["--plan"]] {
+        let (code, _, stderr) = cli(&[&finder[..], extra].concat());
+        assert_eq!(code, 2, "{extra:?}: {stderr}");
+        assert!(stderr.contains("--master-finder") && stderr.contains(extra[0]), "{extra:?}: {stderr}");
+    }
+    // A missing master is a failure of the run, and nothing is written for it.
+    let nowhere = dir.join("nowhere");
+    let (code, _, stderr) = cli(&["compile", input, "--master-finder", "none/{stem}.ttf", "--output-dir", nowhere.to_str().unwrap()]);
+    assert_ne!(code, 0);
+    assert!(stderr.contains("Light"), "{stderr}");
+    assert!(!nowhere.exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
