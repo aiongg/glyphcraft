@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1843 rows to check: 3649 guesses and 1248 observe steps.**
+**1843 rows to check: 3652 guesses and 1248 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -2287,7 +2287,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `file.exportUfo` (M1, handbook, live): Export UFO
   - Guess: The export stops at a UFO of the same name that this document did not export; whether the reference asks, replaces or renames is not observed.
 - [ ] `file.open` (M1, handbook, live): Open…
-  - Guess: faces (several collection members as the masters of one document) places each member by its OS/2 weight class on a Weight axis and its width class (as the percentage the OpenType specification gives) on a Width axis, each axis made only when the members differ on it; two members with the same classes are refused. The first listed member is the default master; kerning follows each member; the OpenType features and the kerning groups are the first member's, and a member whose groups or stems differ is named in a warning. The handbook does not say how the reference app places masters it builds from collection members.
+  - Guess: faces (several collection members as the masters of one document) places each member by its OS/2 weight class on a Weight axis and its width class (as the percentage the OpenType specification gives) on a Width axis, each axis made only when the members differ on it; two members with the same classes are refused. The first listed member is the default master; kerning follows each member; the OpenType features and the kerning groups are the first member's, the pairs of a member's group that holds other glyphs there become pairs of its glyphs, and a member whose groups or stems differ is named in a warning. The handbook does not say how the reference app places masters it builds from collection members.
   - Guess: The menu label and place are our assumption, and the shortcut is the platform convention; the chapter states neither.
   - Guess: File › Open… without a path asks the system chooser for files with one filter, Fonts, that holds every extension file.open reads (gz standing for .pcf.gz and .bdf.gz); the reference app's chooser filter is not documented.
   - Guess: Several files chosen at once each open, the last one shown; when some fail, the status bar lists the failures.
@@ -3876,6 +3876,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `font.master.remove` (M7, handbook, live): Remove Master
   - Guess: Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Disable Masters, Link Metrics With Master, Get Hints From Master, Variable Font Origin, Variation Font Origin) stay, as do components pinned to it, and the command's result names them in a warning; removing such a master in the reference app settles both.
   - Guess: An instance's manual interpolation weight for a removed master is dropped with it; removing a master an instance with manual interpolation uses in the reference app settles it.
+  - Guess: When another master becomes the one hints are taken from (the first is removed or moved, or Get Hints From Master changes), TrueType instructions stay on the zone or stem of the same metric or name, and turn to automatic when the new master has none; removing the first master of a font whose masters have zones on different metrics in the reference app settles it.
   - Observe: In font B (m7-two), remove Bold, then try to remove the last master: note what happens to the instances, the brace layer and the Link Metrics With Master parameter, and whether the last removal is refused.
 - [ ] `font.master.reorder` (M7, handbook, live): Reorder Masters
   - Guess: Dragging one of several selected masters moves all of them, next to each other in list order; dragging two selected masters in the reference app settles it.
@@ -5310,11 +5311,13 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: The axes come from the weight and width classes, with the weight class value and the width class percentage as design coordinates; the secondary reference's result on fonts with weight classes 300, 400 and 700 would settle it.
   - Guess: Each font also becomes a static instance at its master, so the merged font still exports every input; the secondary reference's instance list after a merge would settle it.
   - Guess: Family name, features and the rest of Font Info are the first font's; the secondary reference's result on fonts with different family names would settle it.
+  - Guess: An intermediate or alternate layer on an axis the merged font lacks, or has at another coordinate for its font, becomes a backup layer, with a warning, and a component location there is dropped; the secondary reference's result on a font with such layers would settle it.
   - Guess: A glyph only some fonts have is kept, without layers for the other masters; the secondary reference's result on fonts with different glyph sets would settle it.
   - Observe: Open two static fonts of one family with weight classes 300 and 700, run Merge Fonts to Masters, and note the axes, the master coordinates and the instances it makes.
 - [ ] `font.addVariation` (M9, docs, live): Add Variation…
   - Guess: The other masters sit at 0 on a new axis, the value Add Axis gives them; the secondary reference's coordinates after Add Variation would settle it.
   - Guess: The copy is named after the original, the axis and the location (`Regular Width 75`); the secondary reference's name for the new master would settle it.
+  - Guess: The external coordinate a copy states in its Axis Location is read off the axis's map, and beyond the map's ends along the nearest segment; adding a variation to a font with Axis Locations in the secondary reference would settle it.
   - Guess: The commands to run are listed in the call rather than read from a saved action set; a documented action set file format would settle whether a file should be read as well.
   - Observe: Run Add Variation on a one-master font with a new Width axis at 75 and note the new master's name and both masters' coordinates.
 - [ ] `glyph.replaceWithInstance` (M9, docs, live): Adjust by Variation
