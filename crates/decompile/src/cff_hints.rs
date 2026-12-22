@@ -19,17 +19,30 @@
 //!
 //! The hints are numbers, not linked to nodes, as the handbook says of imported hints. A font
 //! whose `CFF ` table cannot be read this way keeps its outlines without hints, with a warning.
+//!
+//! A variable `CFF2` font ([`Cff2Hints`]) gets the same at each master: the Private DICT's
+//! numbers with every `blend` evaluated at the master's location give that master's zones,
+//! stems and blue parameters, and each glyph's charstring evaluated there gives that master
+//! layer's stems. The Private DICT read is the first font DICT's. A glyph's `vsindex` and its
+//! blends are followed by the charstring reader of read-fonts, which also bounds their size.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use glyphcraft_hinting::settings::FAMILY_ALIGNMENT_ZONES;
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
-use glyphcraft_model::{AlignmentZone, Font, MAX_COORDINATE, StemDef, metric};
-use skrifa::raw::FontRef;
-use skrifa::raw::types::Tag;
+use glyphcraft_model::{AlignmentZone, Font, MAX_COORDINATE, StemDef, metric, Hint};
+use skrifa::raw::{FontRef, TableProvider};
+use skrifa::raw::types::{Tag, F2Dot14, Fixed, GlyphId};
+use skrifa::raw::ps::cff::CffFontRef;
+use skrifa::raw::ps::cff::blend::BlendState;
+use skrifa::raw::ps::cff::dict::{self, Entry};
+use skrifa::raw::ps::cff::index::Index;
+use skrifa::raw::ps::cs::CommandSink;
+use skrifa::raw::ps::hinting::Blues;
 
 use crate::DecompileError;
-use crate::type1::{PrivateDict, layer_hints};
+use crate::type1::{PrivateDict, PsGlyph, PsOp, StemKind, layer_hints};
 
 /// Most stem hints read from one charstring (the Type 2 limit).
 pub const MAX_IMPORTED_STEMS: usize = 96;
@@ -73,7 +86,7 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
         warnings.push("the CFF table and the font disagree on the number of glyphs, so the glyphs' PostScript hints were not kept".into());
     }
 
-    private_dict(&ps.private, font);
+    private_dict(&ps.private, font, 0, warnings);
     font.check()?;
     Ok(())
 }
@@ -90,8 +103,10 @@ fn number(v: f64) -> Value {
     }
 }
 
-/// The Private dict as zones, stems and blue parameters of the font's first master.
-fn private_dict(p: &PrivateDict, font: &mut Font) {
+/// The Private dict as zones, stems and blue parameters of master number `index`. The first
+/// master defines the font's stems; another master's widths follow them, or are left out with a
+/// warning when its stems differ in number or direction.
+fn private_dict(p: &PrivateDict, font: &mut Font, index: usize, warnings: &mut Vec<String>) {
     let slot = |kind: &str| font.metrics.iter().position(|d| d.kind == kind && d.name.is_none() && d.filter.is_none());
     let [baseline, descender] = [slot(metric::BASELINE), slot(metric::DESCENDER)];
     let tops: Vec<usize> = [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT].into_iter().filter_map(slot).collect();
@@ -107,7 +122,7 @@ fn private_dict(p: &PrivateDict, font: &mut Font) {
     }
 
     let masters = Arc::make_mut(&mut font.masters);
-    let Some(master) = masters.first_mut() else { return };
+    let Some(master) = masters.get_mut(index) else { return };
     let pairs =
         |v: &[f64]| -> Vec<(f64, f64)> { v.as_chunks::<2>().0.iter().map(|&[a, b]| (a, b)).filter(|(a, b)| usable(*a) && usable(*b)).collect() };
     let mut zones = Vec::new();
@@ -133,9 +148,18 @@ fn private_dict(p: &PrivateDict, font: &mut Font) {
         }
     }
     master.zones.extend(zones);
-    if !stems.is_empty() && font.stems.is_empty() {
-        master.stem_values = widths;
-        font.stems = Arc::new(stems);
+    if !stems.is_empty() {
+        if index == 0 && font.stems.is_empty() {
+            master.stem_values = widths;
+            font.stems = Arc::new(stems);
+        } else if index > 0 {
+            let same = font.stems.len() == stems.len() && font.stems.iter().zip(&stems).all(|(a, b)| a.horizontal == b.horizontal);
+            if same {
+                master.stem_values = widths;
+            } else {
+                warnings.push(format!("the stem widths of master `{}` do not match the default master's stems, so they were not kept", master.name));
+            }
+        }
     }
     for (key, v) in [("blueScale", p.blue_scale), ("blueShift", p.blue_shift), ("blueFuzz", p.blue_fuzz)] {
         if let Some(v) = v.filter(|v| v.is_finite()) {
@@ -155,8 +179,114 @@ fn private_dict(p: &PrivateDict, font: &mut Font) {
             Value::Dict(zone)
         })
         .collect();
-    if !family.is_empty() {
+    // The parameter is the font's, so the default master's zones are the ones kept.
+    if index == 0 && !family.is_empty() {
         Arc::make_mut(&mut font.info).params.set(FAMILY_ALIGNMENT_ZONES, Value::Array(Array { items: family, ..Default::default() }));
+    }
+}
+
+/// The hints of a variable `CFF2` table, read at any location of the designspace.
+pub struct Cff2Hints<'a> {
+    cff: CffFontRef<'a>,
+    data: &'a [u8],
+    /// The first font DICT's Private DICT.
+    private: Option<Range<usize>>,
+}
+
+/// Collects the stems a charstring declares.
+#[derive(Default)]
+struct StemSink {
+    stems: Vec<PsOp>,
+}
+
+impl CommandSink for StemSink {
+    fn move_to(&mut self, _: Fixed, _: Fixed) {}
+    fn line_to(&mut self, _: Fixed, _: Fixed) {}
+    fn curve_to(&mut self, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed, _: Fixed) {}
+    fn close(&mut self) {}
+    // The evaluator hands over the two edges of a stem, not its width.
+    fn hstem(&mut self, y: Fixed, dy: Fixed) {
+        let (a, b) = (y.to_f64(), dy.to_f64());
+        self.stems.push(PsOp::HStem { y: a, dy: b - a, kind: StemKind::Stem });
+    }
+    fn vstem(&mut self, x: Fixed, dx: Fixed) {
+        let (a, b) = (x.to_f64(), dx.to_f64());
+        self.stems.push(PsOp::VStem { x: a, dx: b - a, kind: StemKind::Stem });
+    }
+}
+
+impl<'a> Cff2Hints<'a> {
+    /// The `CFF2` table of `sfnt`, or `None` when the font has none or it cannot be read.
+    pub fn new(sfnt: &FontRef<'a>) -> Option<Self> {
+        let data: &'a [u8] = sfnt.table_data(Tag::new(b"CFF2"))?.as_bytes();
+        let cff = CffFontRef::new_cff2(data, None).ok()?;
+        let top = sfnt.cff2().ok()?.top_dict_data();
+        let fd_array = dict::entries(top, None).filter_map(Result::ok).find_map(|e| match e {
+            Entry::FdArrayOffset(offset) => Some(offset),
+            _ => None,
+        })?;
+        let fonts = Index::new(data.get(fd_array..)?, true).ok()?;
+        let private = fonts.get(0).and_then(|font_dict| {
+            dict::entries(font_dict, None).filter_map(Result::ok).find_map(|e| match e {
+                Entry::PrivateDictRange(range) => Some(range),
+                _ => None,
+            })
+        });
+        Some(Self { cff, data, private })
+    }
+
+    /// The Private DICT with its blends evaluated at `coords` (normalized, one per axis), or
+    /// `None` when the font has no readable Private DICT.
+    pub fn private_dict(&self, coords: &[F2Dot14]) -> Option<PrivateDict> {
+        let bytes = self.data.get(self.private.clone()?)?;
+        let blend = match self.cff.var_store() {
+            Some(store) => Some(BlendState::new(store.clone(), coords, 0).ok()?),
+            None => None,
+        };
+        let pairs = |b: &Blues| -> Vec<f64> { b.values().iter().flat_map(|(lo, hi)| [lo.to_f64(), hi.to_f64()]).collect() };
+        let mut p = PrivateDict::default();
+        for entry in dict::entries(bytes, blend).filter_map(Result::ok) {
+            match entry {
+                Entry::BlueValues(b) => p.blue_values = pairs(&b),
+                Entry::OtherBlues(b) => p.other_blues = pairs(&b),
+                Entry::FamilyBlues(b) => p.family_blues = pairs(&b),
+                Entry::FamilyOtherBlues(b) => p.family_other_blues = pairs(&b),
+                // 16.16 numbers: six decimals are what the dict held.
+                Entry::BlueScale(v) => p.blue_scale = Some((v.to_f64() * 1e6).round() / 1e6),
+                Entry::BlueShift(v) => p.blue_shift = Some(v.to_f64()),
+                Entry::BlueFuzz(v) => p.blue_fuzz = Some(v.to_f64()),
+                Entry::StdHw(v) => p.std_hw = Some(v.to_f64()),
+                Entry::StdVw(v) => p.std_vw = Some(v.to_f64()),
+                Entry::StemSnapH(s) => p.stem_snap_h = s.values().iter().map(|v| v.to_f64()).collect(),
+                Entry::StemSnapV(s) => p.stem_snap_v = s.values().iter().map(|v| v.to_f64()).collect(),
+                _ => {}
+            }
+        }
+        Some(p)
+    }
+
+    /// The distinct stems glyph `gid`'s charstring declares at `coords`, as numeric layer hints
+    /// (at most [`MAX_IMPORTED_STEMS`]). A charstring that cannot be evaluated gives none.
+    pub fn glyph_hints(&self, gid: u32, coords: &[F2Dot14]) -> Vec<Hint> {
+        let id = GlyphId::new(gid);
+        let Some(index) = self.cff.subfont_index(id) else { return Vec::new() };
+        let Ok(subfont) = self.cff.subfont(index, coords) else { return Vec::new() };
+        let mut sink = StemSink::default();
+        if self.cff.evaluate_charstring(&subfont, id, coords, &mut sink).is_err() {
+            return Vec::new();
+        }
+        let mut hints = layer_hints(&PsGlyph { stems: sink.stems, ..Default::default() });
+        hints.truncate(MAX_IMPORTED_STEMS);
+        hints
+    }
+}
+
+/// Gives master number `index` of `font` the zones, stems and blue parameters its location has
+/// in the font's `CFF2` Private DICT. Run after the masters' metric values are set, since a
+/// zone is matched to a metric by position.
+pub fn import_cff2_master(hints: &Cff2Hints, coords: &[F2Dot14], font: &mut Font, index: usize, warnings: &mut Vec<String>) {
+    if let Some(p) = hints.private_dict(coords) {
+        private_dict(&p, font, index, warnings);
     }
 }
 
