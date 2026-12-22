@@ -619,6 +619,9 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let errors = found.iter().filter(|d| d.is_error()).count();
     let warning_count = found.len() - errors;
     let mut diagnostics: Vec<Value> = found.iter().map(|d| places.json(severity(d), d)).collect();
+    if all {
+        notes.extend(glyphcraft_fea::unreachable_rules(&request).iter().map(|d| places.json("note", d)));
+    }
     let note_count = notes.len();
     diagnostics.extend(notes);
     Ok(json!({
