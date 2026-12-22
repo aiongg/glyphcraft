@@ -773,7 +773,11 @@ pub(crate) fn mac_windows_menu_names(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: 
     }
 }
 
-/// FontBakery `typenetwork/family/duplicated_names`.
+/// Characters of the Macintosh compatible full name (ID 18) that old menus keep.
+const MENU_NAME_CHARS: usize = 31;
+
+/// FontBakery `typenetwork/family/duplicated_names`; comparefamily single-face test 2 for the Macintosh
+/// compatible full name (ID 18), which must differ within its first 31 characters across the fonts.
 pub(crate) fn duplicate_full_names(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
     let faces = faces(ctx, sink);
     for (id, code, what) in [(4u16, "duplicate-full-names", "full name"), (6, "duplicate-postscript-names", "PostScript name")] {
@@ -792,6 +796,31 @@ pub(crate) fn duplicate_full_names(ctx: &FamilyCtx<'_>, _: &Params<'_>, sink: &m
                         .place(Location { table: Some("name".into()), name_id: Some(id), ..among(&same) }),
                 );
             }
+        }
+    }
+    // Fonts without a Macintosh ID 18 are left out.
+    let mut seen: Vec<(String, Vec<&Face<'_>>)> = Vec::new();
+    for face in faces {
+        let Some(name) = face.mac(18).filter(|n| !n.is_empty()) else { continue };
+        let kept: String = name.chars().take(MENU_NAME_CHARS).collect();
+        match seen.iter_mut().find(|(n, _)| *n == kept) {
+            Some((_, m)) => m.push(face),
+            None => seen.push((kept, vec![face])),
+        }
+    }
+    for (kept, same) in seen {
+        if same.len() > 1 {
+            sink.push(
+                Hit::new(
+                    "duplicate-mac-compatible-names",
+                    format!(
+                        "{} fonts have a Macintosh compatible full name (ID 18) that starts with '{kept}' in its first {MENU_NAME_CHARS} characters: {}.",
+                        same.len(),
+                        list(same.iter().map(|f| f.id.to_string()))
+                    ),
+                )
+                .place(Location { table: Some("name".into()), name_id: Some(18), ..among(&same) }),
+            );
         }
     }
 }
@@ -2394,6 +2423,7 @@ mod tests {
             ("check.family.italicsHaveUprights", false, |f| f[3].weight = 800, "missing-upright", "fail"),
             ("check.family.tabularFigureWidths", false, |f| f[1].glyphs[3].1 = 610, "inconsistent-widths", "fail"),
             ("check.family.duplicateFullNames", false, |f| f[1].full = Some("Test Regular".into()), "duplicate-full-names", "fail"),
+            ("check.family.duplicateFullNames", false, |f| long_mac_names(f, "A", "B"), "duplicate-mac-compatible-names", "fail"),
         ];
         let cff_cases: Vec<(&str, Mutation, &str, &str)> = vec![
             (
@@ -2457,6 +2487,35 @@ mod tests {
         }
         let missing: Vec<&str> = family_checks().filter(|c| !covered.contains(c)).collect();
         assert!(missing.is_empty(), "no case for {missing:?}");
+    }
+
+    /// Gives the first two fonts a Macintosh ID 18 of the same 29 characters followed by `one` and `two`.
+    fn long_mac_names(f: &mut [Spec], one: &str, two: &str) {
+        let shared = "Compatible Full Name Of A Font";
+        for (s, mark) in f.iter_mut().zip([one, two]) {
+            s.extra_names.push((1, 0, 0, 18, format!("{}{mark}", shared.chars().take(29).collect::<String>())));
+        }
+    }
+
+    #[test]
+    fn mac_compatible_names_are_compared_within_31_characters() {
+        let code = "duplicate-mac-compatible-names";
+        let found = |specs: &[Spec]| run(specs, "check.family.duplicateFullNames", &Config::default()).findings.iter().any(|f| f.code == code);
+        // Both names start with 29 shared characters; each mark continues them.
+        let mut same = clean();
+        long_mac_names(&mut same, "A", "A");
+        assert!(found(&same), "equal names");
+        let mut cut = clean();
+        long_mac_names(&mut cut, "ABX", "ABY");
+        assert!(found(&cut), "the names differ only at character 32");
+        let mut at_31 = clean();
+        long_mac_names(&mut at_31, "ABX", "AAX");
+        assert!(!found(&at_31), "the names differ at character 31");
+        let mut apart = clean();
+        long_mac_names(&mut apart, "A", "B");
+        assert!(!found(&apart), "the names differ at character 30");
+        // Without Macintosh names the rule does not apply.
+        assert!(!found(&clean()));
     }
 
     #[test]
