@@ -298,7 +298,7 @@ pub(super) fn changed_since_read(doc: &crate::DocState, path: &std::path::Path) 
     if doc.path.as_deref() != Some(path) {
         return false;
     }
-    let now = crate::io::document_stamp(path, &doc.saved, doc.file_format());
+    let now = doc.stamp_now();
     now.is_some() && (doc.recovered || now != doc.stamp)
 }
 
@@ -373,7 +373,20 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     let version_note = keep_version(s, &path, written);
     // The images first: a document written without them would name files that are not there.
     crate::image_carry::write(&writes)?;
-    let mut saved = io::save(written, &path, format)?;
+    let mut ufos = Vec::new();
+    let mut saved = match io::save_naming(written, &path, format, &mut ufos) {
+        Ok(saved) => saved,
+        Err(e) => {
+            // A save that failed halfway may have written some of them: the next one asks before it
+            // writes over them, as over the document's other files.
+            let doc = s.doc_mut()?;
+            if doc.path.as_ref() == Some(&path) && !ufos.is_empty() {
+                ufos.extend_from_slice(doc.written_ufos());
+                doc.set_ext(crate::WrittenUfos(ufos));
+            }
+            return Err(e);
+        }
+    };
     saved.losses.extend(left_out);
     saved.losses.extend(smart.dropped);
     saved.losses.extend(smart.losses);
@@ -384,6 +397,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     doc.font = layered.filter(|own| !own.same_as(&font)).map_or_else(|| font.clone(), Arc::new);
     doc.saved = font;
     let unsaved = doc.modified();
+    doc.set_ext(crate::WrittenUfos(ufos));
     doc.set_file_format(format.source());
     if let Some(newer) = newer {
         doc.set_ext(crate::NewerFile { drop_accepted: newer.drop_accepted || format == io::SaveFormat::Native, ..newer });

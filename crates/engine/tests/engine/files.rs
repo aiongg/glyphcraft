@@ -578,6 +578,54 @@ fn a_designspace_saves_its_ufos_and_comes_back() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A copied master shares its original's UFO until one of them changes; the UFO the save then gives
+/// it is watched like the others, also after a save that failed halfway.
+#[test]
+fn a_ufo_of_its_own_for_a_master_that_shared_one_is_not_saved_over() {
+    let dir = temp("own-ufo");
+    let single = dir.join("Duo.glyphs");
+    std::fs::write(&single, two_masters()).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": single }));
+    let ds = dir.join("Duo.designspace");
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": ds }));
+    let copied = run(&mut s, "font.master.duplicate", json!({ "masters": ["m02"] }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["B"], "value": 555, "layer": copied["masters"][0]["id"] }));
+    let own = dir.join("TestSans-Bold-2.ufo");
+    assert!(!own.exists());
+    let refused = |s: &mut Session, why: &str| {
+        let before = tree(&dir);
+        let e = s.execute("file.save", &json!({})).unwrap_err().to_string();
+        assert!(e.contains("changed on disk"), "{why}: {e}");
+        assert_eq!(tree(&dir), before, "{why}");
+    };
+
+    // The copy's UFO is written before the save fails at Regular's.
+    let (regular, aside) = (dir.join("TestSans-Regular.ufo"), dir.join("aside"));
+    std::fs::rename(&regular, &aside).unwrap();
+    std::fs::write(&regular, "a file").unwrap();
+    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+    std::fs::remove_file(&regular).unwrap();
+    std::fs::rename(&aside, &regular).unwrap();
+    assert!(own.join("glyphs/B_.glif").is_file());
+    refused(&mut s, "after a save that failed halfway");
+    run(&mut s, "file.save", json!({ "force": true }));
+    assert_eq!(run(&mut s, "file.save", json!({}))["filesWritten"], 0);
+
+    let info = own.join("fontinfo.plist");
+    let mut changed = std::fs::read(&info).unwrap();
+    changed.extend_from_slice(b"<!-- changed elsewhere -->\n");
+    std::fs::write(&info, &changed).unwrap();
+    refused(&mut s, "changed by another program");
+    std::fs::remove_dir_all(&own).unwrap();
+    refused(&mut s, "deleted by another program");
+    run(&mut s, "file.save", json!({ "force": true }));
+    assert!(info.is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The reply of a save into another UFO layer counts glyphs, not the layers of their masters.
 #[test]
 fn a_save_into_another_layer_counts_glyphs() {

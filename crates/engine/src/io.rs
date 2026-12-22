@@ -140,20 +140,28 @@ impl Stamp {
 /// The stamp of a document's files: the file or folder at `path`, of the format `format`, and for
 /// a designspace also every UFO of `font`, the font as the files hold it.
 pub fn document_stamp(path: &Path, font: &Font, format: SourceFormat) -> Option<Stamp> {
+    stamp_with(path, font, format, &[])
+}
+
+/// [`document_stamp`], for a designspace also of the UFOs `written` names, which a save here wrote
+/// ([`save_naming`]).
+pub(crate) fn stamp_with(path: &Path, font: &Font, format: SourceFormat, written: &[String]) -> Option<Stamp> {
     let mut s = stamp(path)?;
     if format == SourceFormat::Designspace {
-        for u in designspace_ufos(path, font).iter().filter_map(|u| stamp(u)) {
+        for u in designspace_ufos(path, font, written).iter().filter_map(|u| stamp(u)) {
             s.add(u);
         }
     }
     Some(s)
 }
 
-/// The UFO folders of the designspace at `path` that holds `font`, each once. A font saved as a
-/// designspace from another format states no file names: they are the ones the save gave.
-fn designspace_ufos(path: &Path, font: &Font) -> Vec<PathBuf> {
+/// The UFO folders of the designspace at `path` that holds `font`, and those `written` names, each
+/// once. A font saved as a designspace from another format states no file names: they are the ones
+/// the save gave. Of masters that share a UFO and came to differ, only `written` has the names of
+/// their own.
+fn designspace_ufos(path: &Path, font: &Font, written: &[String]) -> Vec<PathBuf> {
     let dir = path.parent().unwrap_or(Path::new("."));
-    let names: BTreeSet<String> = glyphcraft_io_ufo::designspace::master_files(font).into_iter().collect();
+    let names: BTreeSet<String> = glyphcraft_io_ufo::designspace::master_files(font).into_iter().chain(written.iter().cloned()).collect();
     names.iter().map(|name| dir.join(name)).collect()
 }
 
@@ -896,6 +904,12 @@ fn folder_files(path: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
 /// only the files whose bytes differ from what is on disk, and removes glyph files the document
 /// no longer has. Linked glyphs and masters (Import Font, Import Master) are left out.
 pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
+    save_naming(font, path, format, &mut Vec::new())
+}
+
+/// [`save`], which for a designspace puts the names of the UFOs it writes in `ufos`, relative to
+/// `path`'s folder, before it writes the first: they are there also when it fails halfway.
+pub(crate) fn save_naming(font: &Font, path: &Path, format: SaveFormat, ufos: &mut Vec<String>) -> Result<Saved> {
     let own = crate::linked::unlinked(font);
     let (moved, dropped) = placed(&own, format).unzip();
     let font: &Font = moved.as_ref().unwrap_or(&own);
@@ -975,6 +989,7 @@ pub fn save(font: &Font, path: &Path, format: SaveFormat) -> Result<Saved> {
                 glyphcraft_format::output::check_clobber(&ufo_dir)?;
                 targets.push((ufo_dir, files));
             }
+            ufos.extend(out.ufos.keys().cloned());
             for (ufo_dir, files) in targets {
                 let (w, r) = write_ufo(&ufo_dir, files)?;
                 written += w;
@@ -1110,8 +1125,7 @@ pub fn export_ufo_paths(font: &Font, masters: &[String], destination: &Path) -> 
 }
 
 /// The UFO folders the file of `doc` consists of: the UFO it is, or those of its designspace, which
-/// are also the ones the file on disk names (a save gives masters that came to differ from the one
-/// they shared a UFO with one of their own).
+/// are also the ones the file on disk names.
 pub(crate) fn own_ufos(doc: &crate::DocState) -> Vec<PathBuf> {
     let Some(path) = &doc.path else { return Vec::new() };
     match doc.file_format() {
@@ -1120,7 +1134,7 @@ pub(crate) fn own_ufos(doc: &crate::DocState) -> Vec<PathBuf> {
             let dir = path.parent().unwrap_or(Path::new("."));
             let text = read_file(path).ok().and_then(|bytes| String::from_utf8(bytes).ok());
             let named = text.and_then(|t| glyphcraft_io_ufo::designspace::ufo_paths(&t).ok()).unwrap_or_default();
-            let mut ufos = designspace_ufos(path, &doc.saved);
+            let mut ufos = designspace_ufos(path, &doc.saved, doc.written_ufos());
             ufos.extend(named.iter().map(|name| dir.join(name)));
             ufos
         }
