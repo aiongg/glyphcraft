@@ -406,6 +406,27 @@ pub(crate) fn sign_changing_roots(a: f64, b: f64, c: f64, lo: f64, hi: f64) -> V
     roots
 }
 
+/// Most segments of a contour probed by [`encloses_points`].
+const LOBE_PROBES: usize = 256;
+/// How far from a segment, in units, [`encloses_points`] looks for enclosed points.
+const LOBE_PROBE_DISTANCE: f64 = 0.1;
+
+/// Does the outline enclose any point next to its segments? A contour that crosses itself, such as
+/// a bow tie, can have lobes whose signed areas cancel out and still draw them.
+pub(crate) fn encloses_points(bez: &BezPath) -> bool {
+    let step = bez.segments().count().div_ceil(LOBE_PROBES).max(1);
+    bez.segments().step_by(step).any(|s| {
+        let along = s.eval(0.51) - s.eval(0.49);
+        let len = along.hypot();
+        if len == 0.0 {
+            return false;
+        }
+        let aside = Vec2::new(-along.y, along.x) * (LOBE_PROBE_DISTANCE / len);
+        let middle = s.eval(0.5);
+        bez.winding(middle + aside) != 0 || bez.winding(middle - aside) != 0
+    })
+}
+
 /// A closed path with an area, for nesting questions.
 pub(crate) struct Region {
     pub shape: usize,
@@ -437,34 +458,50 @@ pub(crate) fn regions(contours: &[Contour<'_>]) -> Vec<Region> {
     out
 }
 
+/// Most segments the nesting questions of one layer pass over. Contours are compared in pairs, but
+/// only pairs whose boxes nest or overlap cost anything.
+pub(crate) const MAX_NESTING_WORK: usize = 200_000_000;
+
+/// Takes the cost of testing `inner`'s samples against `outer` from `work`; false, with `work`
+/// emptied, when it does not suffice.
+fn afford(outer: &Region, inner: &Region, work: &mut usize) -> bool {
+    let left = work.checked_sub(outer.bez.elements().len().saturating_mul(inner.samples.len()));
+    *work = left.unwrap_or(0);
+    left.is_some()
+}
+
 /// Does `outer` enclose `inner`: `inner`'s box lies within `outer`'s, and every sampled point
-/// of `inner` is inside `outer`?
-pub(crate) fn encloses(outer: &Region, inner: &Region) -> bool {
+/// of `inner` is inside `outer`? No answer counts once `work` is spent.
+fn encloses(outer: &Region, inner: &Region, work: &mut usize) -> bool {
     if outer.shape == inner.shape || outer.bbox == inner.bbox || !outer.bbox.contains_rect(inner.bbox) {
         return false;
     }
-    !inner.samples.is_empty() && inner.samples.iter().all(|p| outer.bez.winding(*p) != 0)
+    !inner.samples.is_empty() && afford(outer, inner, work) && inner.samples.iter().all(|p| outer.bez.winding(*p) != 0)
 }
 
 /// Do the outlines of the two regions cross, as overlapping shapes do: is one of them sampled
-/// both inside and outside the other?
-pub(crate) fn cross(a: &Region, b: &Region) -> bool {
-    let partly = |outer: &Region, inner: &Region| {
+/// both inside and outside the other? No answer counts once `work` is spent.
+pub(crate) fn cross(a: &Region, b: &Region, work: &mut usize) -> bool {
+    let mut partly = |outer: &Region, inner: &Region| {
+        if !afford(outer, inner, work) {
+            return false;
+        }
         let inside = inner.samples.iter().filter(|p| outer.bez.winding(**p) != 0).count();
         inside > 0 && inside < inner.samples.len()
     };
     a.shape != b.shape && overlaps(a.bbox, b.bbox) && (partly(a, b) || partly(b, a))
 }
 
-/// For every region: how many regions enclose it, and the smallest of them.
-pub(crate) fn nesting(regions: &[Region]) -> Vec<(usize, Option<usize>)> {
+/// For every region: how many regions enclose it, and the smallest of them. No answer counts once
+/// `work` is spent.
+pub(crate) fn nesting(regions: &[Region], work: &mut usize) -> Vec<(usize, Option<usize>)> {
     regions
         .iter()
         .map(|inner| {
             let mut depth = 0;
             let mut parent: Option<(usize, f64)> = None;
             for (j, outer) in regions.iter().enumerate() {
-                if encloses(outer, inner) {
+                if encloses(outer, inner, work) {
                     depth += 1;
                     let a = outer.area.abs();
                     if parent.is_none_or(|(_, best)| a < best) {

@@ -233,6 +233,12 @@ fn first_error<T>(items: impl Iterator<Item = Result<T, ReadError>>) -> Option<(
     items.enumerate().find_map(|(i, r)| r.err().map(|e| (i, e)))
 }
 
+/// Fails when a table's `count` promises more records than its data holds: the parser then gives
+/// an empty list rather than an error.
+fn complete(records: usize, count: u16) -> Result<(), ReadError> {
+    if records == usize::from(count) { Ok(()) } else { Err(ReadError::OutOfBounds) }
+}
+
 /// Parses every table the directory lists and GlyphCraft can read; tables whose data lies
 /// outside the file were reported with the directory.
 fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
@@ -251,7 +257,7 @@ fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     let simple: [(&[u8; 4], TableCheck); 13] = [
         (b"hhea", |f| f.hhea().err()),
         (b"maxp", |f| f.maxp().err()),
-        (b"hmtx", |f| f.hmtx().err()),
+        (b"hmtx", |f| f.hmtx().and_then(|t| complete(t.h_metrics().len(), f.hhea()?.number_of_h_metrics())).err()),
         (b"OS/2", |f| f.os2().err()),
         (b"post", |f| f.post().err()),
         (b"CFF ", |f| f.cff().err()),
@@ -278,17 +284,21 @@ fn check_tables(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     }
     if present(b"GSUB") {
         let r = font.gsub().and_then(|t| {
-            t.script_list()?;
-            t.feature_list()?;
-            Ok(first_error(t.lookup_list()?.lookups().iter()))
+            let (scripts, features, lookups) = (t.script_list()?, t.feature_list()?, t.lookup_list()?);
+            complete(scripts.script_records().len(), scripts.script_count())?;
+            complete(features.feature_records().len(), features.feature_count())?;
+            complete(lookups.lookup_offsets().len(), lookups.lookup_count())?;
+            Ok(first_error(lookups.lookups().iter()))
         });
         layout_result(sink, "GSUB", r);
     }
     if present(b"GPOS") {
         let r = font.gpos().and_then(|t| {
-            t.script_list()?;
-            t.feature_list()?;
-            Ok(first_error(t.lookup_list()?.lookups().iter()))
+            let (scripts, features, lookups) = (t.script_list()?, t.feature_list()?, t.lookup_list()?);
+            complete(scripts.script_records().len(), scripts.script_count())?;
+            complete(features.feature_records().len(), features.feature_count())?;
+            complete(lookups.lookup_offsets().len(), lookups.lookup_count())?;
+            Ok(first_error(lookups.lookups().iter()))
         });
         layout_result(sink, "GPOS", r);
     }
@@ -313,6 +323,9 @@ fn check_name(font: &FontRef<'_>, sink: &mut Sink) {
         Ok(n) => n,
         Err(e) => return bad_table(sink, "name", &e),
     };
+    if let Err(e) = complete(name.name_record().len(), name.count()) {
+        return bad_table(sink, "name", &e);
+    }
     let data = name.string_data();
     for (i, record) in name.name_record().iter().enumerate() {
         if let Err(e) = record.string(data) {
@@ -327,6 +340,9 @@ fn check_cmap(font: &FontRef<'_>, sink: &mut Sink) {
         Ok(c) => c,
         Err(e) => return bad_table(sink, "cmap", &e),
     };
+    if let Err(e) = complete(cmap.encoding_records().len(), cmap.num_tables()) {
+        return bad_table(sink, "cmap", &e);
+    }
     let data = cmap.offset_data();
     for (i, record) in cmap.encoding_records().iter().enumerate() {
         if let Err(e) = record.subtable(data) {
@@ -336,7 +352,8 @@ fn check_cmap(font: &FontRef<'_>, sink: &mut Sink) {
     }
 }
 
-/// Each glyph `loca` points at in `glyf` parses.
+/// Each glyph `loca` points at in `glyf` parses. Many glyph ids can point at one large glyph, so
+/// the points read are charged to the font's work budget.
 fn check_glyphs(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
     let font = &ctx.font;
     let (loca, glyf, maxp) = match (font.loca(None), font.glyf(), font.maxp()) {
@@ -347,9 +364,22 @@ fn check_glyphs(ctx: &BinaryCtx<'_>, sink: &mut Sink) {
         (_, _, Err(_)) => return,
     };
     let (mut points, mut flags) = (Vec::new(), Vec::new());
-    for gid in 0..u32::from(maxp.num_glyphs()) {
+    let total = u32::from(maxp.num_glyphs());
+    let mut left = ctx.limits.draw_work;
+    for gid in 0..total {
+        if left == 0 {
+            sink.skip(format!(
+                "the check stopped before glyph {gid} of {total}: reading the glyphs before it used up its work budget of {} points",
+                ctx.limits.draw_work
+            ));
+            break;
+        }
+        left -= 1;
         let read = loca.get_glyf(GlyphId::new(gid), &glyf).and_then(|g| match g {
-            Some(Glyph::Simple(g)) => simple_glyph_reads(&g, &mut points, &mut flags),
+            Some(Glyph::Simple(g)) => {
+                left = left.saturating_sub(g.num_points());
+                simple_glyph_reads(&g, &mut points, &mut flags)
+            }
             _ => Ok(()),
         });
         if let Err(e) = read {

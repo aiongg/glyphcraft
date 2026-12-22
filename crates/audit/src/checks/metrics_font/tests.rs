@@ -458,6 +458,13 @@ fn monospace_markers_follow_the_advances() {
     outlier.h_metrics = None;
     assert_eq!(codes(&outlier, "check.metrics.monospaceFlags"), ["number-of-hmetrics", "mono-outliers"]);
     assert_eq!(codes(&Spec { fixed_pitch: 1, ..base() }, "check.metrics.monospaceFlags"), ["bad-is-fixed-pitch"]);
+
+    // An icon font encodes private-use characters only; its glyph widths decide.
+    let mut icons = base();
+    for (i, glyph) in icons.glyphs.iter_mut().enumerate() {
+        glyph.cp = glyph.cp.map(|_| 0xE000 + i as u32);
+    }
+    assert!(codes(&icons, "check.metrics.monospaceFlags").is_empty());
 }
 
 #[test]
@@ -479,6 +486,12 @@ fn vertical_metrics_checks_fire_on_their_faults() {
     assert_eq!((f[0].code, f[0].data.get("expected")), ("ascent", Some(&780.0)));
     assert_eq!(f[0].location.field.as_deref(), Some("usWinAscent"));
     assert_eq!(codes(&Spec { win: [800, 500], ..base() }, "check.metrics.winAscentDescent"), ["descent"]);
+    // A CFF font whose lowest glyph starts above the baseline needs no Windows descent.
+    let mut raised = build(&Spec { head_bbox: Some([50, 100, 820, 780]), win: [800, 0], ..base() });
+    raised[..4].copy_from_slice(b"OTTO");
+    let ctx = BinaryCtx::new("f0", &raised, 0, &NoServices).unwrap();
+    let r = audit_binary(&ctx, &[find("check.metrics.winAscentDescent").unwrap()], &Config::default());
+    assert!(r.findings.is_empty(), "{:#?}", r.findings);
 
     let gaps = Spec { hhea: [800, -200, 90], typo: [800, -200, 90], ..base() };
     assert_eq!(codes(&gaps, "check.metrics.lineGaps"), ["hhea-line-gap", "typo-line-gap"]);
@@ -508,6 +521,7 @@ fn vertical_metrics_schemes() {
     assert_eq!(codes(&base(), id), ["hhea-range"]);
     let tall = Spec { typo: [950, -250, 0], hhea: [950, -250, 0], win: [950, 250], ..base() };
     assert!(codes(&tall, id).is_empty());
+    assert_eq!(codes(&Spec { typo: [0, -250, 0], ..tall.clone() }, id), ["typo-ascender"]);
 
     let mut ms = Config::default();
     ms.set(id, "scheme", 1.0).unwrap();
@@ -519,6 +533,8 @@ fn vertical_metrics_schemes() {
     tn.set(id, "scheme", 2.0).unwrap();
     let (f, _) = run_with(&Spec { cap_height: 600, ..base() }, id, &tn);
     assert!(f.is_empty(), "{f:#?}");
+    let (f, _) = run_with(&Spec { cap_height: 0, ..base() }, id, &tn);
+    assert!(f.is_empty(), "a font without capitals has no cap height to centre: {f:#?}");
     let (f, _) = run_with(&base(), id, &tn);
     assert_eq!(f.iter().map(|f| f.code).collect::<Vec<_>>(), ["uncentred"]);
 }

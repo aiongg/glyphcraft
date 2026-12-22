@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use glyphcraft_geom::{BezPath, Shape};
 use glyphcraft_model::glyphdata::GeneralCategory;
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionSubtables};
+use read_fonts::tables::layout::CoverageTable;
 use read_fonts::types::{GlyphId, Tag};
 use read_fonts::{FontRef, TableProvider};
 use skrifa::MetadataProvider;
@@ -25,6 +26,7 @@ use skrifa::outline::{DrawSettings, OutlineGlyphCollection, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 use skrifa::{GlyphNameSource, GlyphNames};
 
+use crate::budget::DrawBudget;
 use crate::data::chars::MATH_SIGNS;
 use crate::data::glyphs::general_category;
 use crate::{BinaryCtx, GlyphCtx, Hit, Location, Params, Sink, Threshold, num};
@@ -33,12 +35,9 @@ use crate::{BinaryCtx, GlyphCtx, Hit, Location, Params, Sink, Threshold, num};
 const MAX_CMAP_MAPPINGS: usize = 0x11_0000;
 /// Most glyph names one message lists.
 const MAX_NAMES_IN_MESSAGE: usize = 20;
-/// Most ligature substitutions `check.metrics.ligatureWidths` reads.
-const MAX_LIGATURES: usize = 100_000;
-/// Most GSUB lookups one feature contributes.
-const MAX_FEATURE_LOOKUPS: usize = 4_096;
-/// Most subtables read from one lookup.
-const MAX_SUBTABLES: usize = 4_096;
+/// Lookup indices, subtables, coverage records, ligature sets and ligatures one check reads from
+/// `GSUB`. Records can share the tables they point at, so each visit is charged.
+const MAX_GSUB_WORK: usize = 1_000_000;
 /// Most named instances `check.metrics.tabularWidths` measures the tabular figures at.
 const MAX_INSTANCES: usize = 256;
 
@@ -81,12 +80,14 @@ impl Names {
     fn new(ctx: &BinaryCtx<'_>, count: usize) -> Self {
         let own = GlyphNames::new(&ctx.font);
         let use_own = own.source() != GlyphNameSource::Synthesized;
+        // In glyph order: looking a name up by glyph id walks every `post` string before it.
+        let mut own_names = own.iter();
         let mut by_gid = Vec::with_capacity(count);
         let mut by_name = HashMap::with_capacity(count);
         for i in 0..count {
             let gid = GlyphId::new(u32::try_from(i).unwrap_or(u32::MAX));
             let name = if use_own {
-                own.get(gid).map(|n| n.as_str().to_string())
+                own_names.next().map(|(_, n)| n.as_str().to_string())
             } else {
                 ctx.source.and_then(|s| s.glyph(gid.to_u32())).map(str::to_string)
             };
@@ -122,14 +123,11 @@ fn list(names: &[String]) -> String {
     s
 }
 
-/// The glyphs `GDEF` classes as marks (class 3).
-fn gdef_marks(font: &FontRef<'_>) -> HashSet<u32> {
-    font.gdef()
-        .ok()
-        .and_then(|g| g.glyph_class_def())
-        .and_then(Result::ok)
-        .map(|cd| cd.iter().filter(|(_, class)| *class == 3).map(|(g, _)| g.to_u32()).collect())
-        .unwrap_or_default()
+/// The glyphs `GDEF` classes as marks (class 3), of the font's `count` glyphs. Each glyph is
+/// looked up once: the ranges of a damaged table can overlap without limit.
+fn gdef_marks(font: &FontRef<'_>, count: usize) -> HashSet<u32> {
+    let Some(classes) = font.gdef().ok().and_then(|g| g.glyph_class_def()).and_then(Result::ok) else { return HashSet::new() };
+    (0..u32::try_from(count).unwrap_or(u32::MAX)).filter(|g| classes.get(GlyphId::new(*g)) == 3).collect()
 }
 
 /// Every cmap mapping of the best subtable, in code point order.
@@ -153,10 +151,13 @@ fn py_round(v: f64) -> f64 {
 // ---------------------------------------------------------------------------------------------
 
 /// Characters that may draw nothing and take no width: separators, format and control
-/// characters, non-spacing marks and private-use characters (FontBakery's `is_space`).
+/// characters, non-spacing marks and private-use characters (FontBakery's `is_space`); and the
+/// conjoining Hangul vowels and final consonants, which fonts draw over the leading consonant.
 fn may_be_empty(cp: u32, category: Option<GeneralCategory>) -> bool {
     use GeneralCategory as G;
     matches!(category, Some(G::Zs | G::Zl | G::Zp | G::Cf | G::Mn | G::Cc))
+        || (0x1160..=0x11FF).contains(&cp)
+        || (0xD7B0..=0xD7FF).contains(&cp)
         || (0xE000..=0xF8FF).contains(&cp)
         || (0xF_0000..=0xF_FFFD).contains(&cp)
         || (0x10_0000..=0x10_FFFD).contains(&cp)
@@ -178,7 +179,7 @@ pub(crate) fn base_glyph_width(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
     for (cp, gid) in mappings(&ctx.font) {
         code_of.insert(gid.to_u32(), cp);
     }
-    let marks = gdef_marks(&ctx.font);
+    let marks = gdef_marks(&ctx.font, adv.len());
     let names = Names::new(ctx, adv.len());
     for (&gid, &cp) in &code_of {
         let id = GlyphId::new(gid);
@@ -241,7 +242,7 @@ fn seems_monospaced(font: &FontRef<'_>, adv: &[u16], map: &[(u32, GlyphId)]) -> 
         return top > 0 && top as f64 >= widths.len() as f64 * 0.8;
     }
     use GeneralCategory as G;
-    let marks = gdef_marks(font);
+    let marks = gdef_marks(font, adv.len());
     let mut widths = BTreeSet::new();
     for (cp, gid) in map {
         let relevant = match general_category(*cp) {
@@ -381,9 +382,19 @@ pub(crate) fn math_sign_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut S
     }
 }
 
+/// Charges `n` units of GSUB work; false once `left` is used up.
+fn spend(left: &mut usize, n: usize) -> bool {
+    *left = left.saturating_sub(n);
+    *left > 0
+}
+
+fn gsub_budget_reason() -> String {
+    format!("reading the features takes more than {MAX_GSUB_WORK} GSUB records; the rest was not read")
+}
+
 /// The lookups of the GSUB features with one of `tags`, in lookup-list order; `None` when the
-/// font has no such feature.
-fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag]) -> Option<Vec<SubstitutionLookup<'a>>> {
+/// font has no such feature. Reading is charged to `left`.
+fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag], left: &mut usize) -> Option<Vec<SubstitutionLookup<'a>>> {
     let gsub = font.gsub().ok()?;
     let features = gsub.feature_list().ok()?;
     let mut indices: BTreeSet<u16> = BTreeSet::new();
@@ -394,7 +405,11 @@ fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag]) -> Option<Vec<Substitut
         }
         found = true;
         if let Ok(feature) = rec.feature(features.offset_data()) {
-            indices.extend(feature.lookup_list_indices().iter().take(MAX_FEATURE_LOOKUPS).map(|i| i.get()));
+            let listed = feature.lookup_list_indices();
+            if !spend(left, listed.len().saturating_add(1)) {
+                break;
+            }
+            indices.extend(listed.iter().map(|i| i.get()));
         }
     }
     if !found {
@@ -404,10 +419,18 @@ fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag]) -> Option<Vec<Substitut
     Some(indices.into_iter().filter_map(|i| list.lookups().get(usize::from(i)).ok()).collect())
 }
 
-/// What one lookup's single substitutions turn `gid` into; `gid` itself when none covers it.
-fn substitute(lookup: &SubstitutionLookup<'_>, gid: GlyphId) -> GlyphId {
+/// What one lookup's single substitutions turn `gid` into; `gid` itself when none covers it or
+/// `left` runs out.
+fn substitute(lookup: &SubstitutionLookup<'_>, gid: GlyphId, left: &mut usize) -> GlyphId {
+    if !spend(left, 1) {
+        return gid;
+    }
     let Ok(SubstitutionSubtables::Single(subtables)) = lookup.subtables() else { return gid };
-    for sub in subtables.iter().filter_map(Result::ok).take(MAX_SUBTABLES) {
+    for sub in subtables.iter() {
+        if !spend(left, 1) {
+            return gid;
+        }
+        let Ok(sub) = sub else { continue };
         match sub {
             SingleSubst::Format1(t) => {
                 if t.coverage().ok().and_then(|c| c.get(gid)).is_none() {
@@ -525,9 +548,15 @@ pub(crate) fn tabular_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
 
 /// The `tnum` rule of [`tabular_widths`].
 fn tnum_widths(ctx: &BinaryCtx<'_>, names: &Names, sink: &mut Sink) {
-    let Some(lookups) = feature_lookups(&ctx.font, &[Tag::new(b"tnum")]) else { return };
+    let mut left = MAX_GSUB_WORK;
+    let Some(lookups) = feature_lookups(&ctx.font, &[Tag::new(b"tnum")], &mut left) else { return };
     let charmap = ctx.font.charmap();
-    let figures: Vec<GlyphId> = (0x30u32..=0x39).filter_map(|cp| charmap.map(cp)).map(|g| lookups.iter().fold(g, |g, l| substitute(l, g))).collect();
+    let figures: Vec<GlyphId> =
+        (0x30u32..=0x39).filter_map(|cp| charmap.map(cp)).map(|g| lookups.iter().fold(g, |g, l| substitute(l, g, &mut left))).collect();
+    if left == 0 {
+        sink.skip(gsub_budget_reason());
+        return;
+    }
     if figures.is_empty() {
         return;
     }
@@ -619,7 +648,8 @@ pub(crate) fn fixed_fraction_widths(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &
         let Some(gid) = names.gid(name) else { continue };
         let Some(width) = advance(&adv, gid).map(f64::from) else { continue };
         let expected = em * fraction;
-        if width == expected {
+        // Half an odd em falls between two widths; either will do.
+        if (width - expected).abs() <= 0.5 {
             continue;
         }
         let (code, what) = if fraction < 1.0 { ("not-half-em", "half the em") } else { ("not-em", "the em") };
@@ -668,11 +698,14 @@ impl HMetrics {
     }
 }
 
-fn h_metrics(adv: &[u16], outlines: &OutlineGlyphCollection<'_>, gid: GlyphId) -> Option<HMetrics> {
+/// The metrics of a glyph, its drawing charged to `budget`.
+fn h_metrics(adv: &[u16], outlines: &OutlineGlyphCollection<'_>, gid: GlyphId, budget: &mut DrawBudget) -> Option<HMetrics> {
     let width = f64::from(advance(adv, gid)?);
     let glyph = outlines.get(gid)?;
     let mut pen = PathPen(BezPath::new());
-    glyph.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen).ok()?;
+    let drawn = glyph.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut pen);
+    budget.charge(pen.0.elements().len(), &drawn);
+    drawn.ok()?;
     if pen.0.elements().is_empty() {
         return Some(HMetrics { width, left: 0.0, right: 0.0 });
     }
@@ -684,33 +717,49 @@ fn h_metrics(adv: &[u16], outlines: &OutlineGlyphCollection<'_>, gid: GlyphId) -
 }
 
 /// The ligature substitutions of the GSUB `liga`, `clig`, `dlig`, `hlig` and `rlig` features with
-/// two or more components: (ligature, components), each pair once.
-fn ligatures(font: &FontRef<'_>) -> Vec<(GlyphId, Vec<GlyphId>)> {
+/// two or more components: (ligature, first component, last component), each triple once. Reading
+/// is charged to `left`.
+fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<(GlyphId, GlyphId, GlyphId)> {
     let tags = [Tag::new(b"clig"), Tag::new(b"dlig"), Tag::new(b"hlig"), Tag::new(b"rlig"), Tag::new(b"liga")];
-    let Some(lookups) = feature_lookups(font, &tags) else { return Vec::new() };
-    let mut out: BTreeSet<(GlyphId, Vec<GlyphId>)> = BTreeSet::new();
-    let mut records = 0usize;
+    let mut out = BTreeSet::new();
+    let Some(lookups) = feature_lookups(font, &tags, left) else { return out };
     for lookup in &lookups {
+        if !spend(left, 1) {
+            return out;
+        }
         let Ok(SubstitutionSubtables::Ligature(subtables)) = lookup.subtables() else { continue };
-        for subtable in subtables.iter().filter_map(Result::ok).take(MAX_SUBTABLES) {
+        for subtable in subtables.iter() {
+            if !spend(left, 1) {
+                return out;
+            }
+            let Ok(subtable) = subtable else { continue };
             let Ok(coverage) = subtable.coverage() else { continue };
+            // Ranges that hold no glyph yield nothing below, so they are charged here.
+            let records = match &coverage {
+                CoverageTable::Format1(_) => 0,
+                CoverageTable::Format2(c) => c.range_records().len(),
+            };
+            if !spend(left, records) {
+                return out;
+            }
             for (first, set) in coverage.iter().zip(subtable.ligature_sets().iter()) {
+                if !spend(left, 1) {
+                    return out;
+                }
                 let Ok(set) = set else { continue };
-                for ligature in set.ligatures().iter().filter_map(Result::ok) {
-                    records += 1;
-                    if records > MAX_LIGATURES {
-                        return out.into_iter().collect();
+                for ligature in set.ligatures().iter() {
+                    if !spend(left, 1) {
+                        return out;
                     }
-                    let mut components = vec![GlyphId::from(first)];
-                    components.extend(ligature.component_glyph_ids().iter().map(|g| GlyphId::from(g.get())));
-                    if components.len() >= 2 {
-                        out.insert((GlyphId::from(ligature.ligature_glyph()), components));
+                    let Ok(ligature) = ligature else { continue };
+                    if let Some(last) = ligature.component_glyph_ids().last() {
+                        out.insert((GlyphId::from(ligature.ligature_glyph()), GlyphId::from(first), GlyphId::from(last.get())));
                     }
                 }
             }
         }
     }
-    out.into_iter().collect()
+    out
 }
 
 /// `check.metrics.ligatureWidths` (comparefamily test 22): a ligature is wider than its first
@@ -724,19 +773,30 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
     let tolerance = params.get(&TOLERANCE);
     let names = Names::new(ctx, adv.len());
     let outlines = ctx.font.outline_glyphs();
-    for (lig, components) in ligatures(&ctx.font) {
-        let (Some(first), Some(last)) = (components.first(), components.last()) else { continue };
-        let (Some(l), Some(f), Some(z)) = (h_metrics(&adv, &outlines, lig), h_metrics(&adv, &outlines, *first), h_metrics(&adv, &outlines, *last))
-        else {
-            continue;
-        };
+    let mut left = MAX_GSUB_WORK;
+    let mut budget = DrawBudget::new(ctx.limits.draw_work);
+    let mut measured: HashMap<GlyphId, Option<HMetrics>> = HashMap::new();
+    let ligatures = ligatures(&ctx.font, &mut left);
+    if left == 0 {
+        sink.skip(gsub_budget_reason());
+    }
+    for (lig, first, last) in ligatures {
         let lig_name = names.name(lig);
+        if budget.spent() {
+            sink.skip(format!(
+                "the check stopped before the ligature {lig_name}: measuring the glyphs before it used up its work budget of {} drawing operations",
+                ctx.limits.draw_work
+            ));
+            break;
+        }
+        let mut of = |gid: GlyphId| *measured.entry(gid).or_insert_with(|| h_metrics(&adv, &outlines, gid, &mut budget));
+        let (Some(l), Some(f), Some(z)) = (of(lig), of(first), of(last)) else { continue };
         let place = || glyph_place(ctx, &names, lig);
         if l.width <= f.width - tolerance {
             let msg = format!(
                 "The ligature {lig_name} is {} units wide, no wider than its first component {} ({}).",
                 num(l.width),
-                names.name(*first),
+                names.name(first),
                 num(f.width)
             );
             sink.push(Hit::new("not-wider", msg).data("width", l.width).data("expected", f.width).place(place()));
@@ -745,7 +805,7 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
             let msg = format!(
                 "The left sidebearing of the ligature {lig_name} is {} but that of its first component {} is {}.",
                 num(l.left),
-                names.name(*first),
+                names.name(first),
                 num(f.left)
             );
             sink.push(Hit::new("left-sidebearing", msg).data("value", l.left).data("expected", f.left).place(place()));
@@ -754,7 +814,7 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
             let msg = format!(
                 "The right sidebearing of the ligature {lig_name} is {} but that of its last component {} is {}.",
                 num(l.rsb()),
-                names.name(*last),
+                names.name(last),
                 num(z.rsb())
             );
             sink.push(Hit::new("right-sidebearing", msg).data("value", l.rsb()).data("expected", z.rsb()).place(place()));

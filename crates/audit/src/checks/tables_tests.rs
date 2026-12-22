@@ -48,6 +48,14 @@ fn sfnt(version: u32, mut tables: Vec<([u8; 4], Vec<u8>)>) -> Vec<u8> {
     w.0
 }
 
+/// Overwrites bytes of a built font's table.
+fn patch(font: &mut [u8], tag: &[u8; 4], at: usize, new: &[u8]) {
+    let count = u16::from_be_bytes([font[4], font[5]]) as usize;
+    let record = (0..count).map(|i| 12 + 16 * i).find(|r| &font[*r..*r + 4] == tag).unwrap();
+    let start = u32::from_be_bytes(font[record + 8..record + 12].try_into().unwrap()) as usize + at;
+    font[start..start + new.len()].copy_from_slice(new);
+}
+
 fn head(mac_style: u16, lowest_ppem: u16) -> Vec<u8> {
     let mut w = W::default();
     w.u32(0x0001_0000).u32(0x0001_0000).u32(0).u32(0x5F0F_3CF5).u16(0).u16(1000);
@@ -669,6 +677,10 @@ fn style_bits_follow_the_names_and_agree_with_mac_style() {
     let italic = Tt { names: vec![(1, "Test"), (2, "Italic")], os2: Os2 { fs_selection: 0x01, ..clean().os2 }, mac_style: 0x02, ..clean() };
     assert!(codes(&build(&italic), "check.tables.fsSelection").is_empty());
 
+    let oblique = Tt { names: vec![(1, "Test"), (2, "Oblique")], os2: Os2 { fs_selection: 0x01, ..clean().os2 }, mac_style: 0x02, ..clean() };
+    assert!(codes(&build(&oblique), "check.tables.fsSelection").is_empty());
+    assert!(codes(&build(&oblique), "check.tables.weightClassRange").is_empty(), "'Oblique' alone is weight 400");
+
     let nameless = Tt { names: vec![(1, "Test")], ..clean() };
     let r = run(&build(&nameless), "check.tables.fsSelection");
     assert!(r.findings.is_empty() && r.skipped.len() == 1);
@@ -821,6 +833,12 @@ fn cff_dictionary_and_charstring_limits() {
     let mut strings = codes(&bytes, "check.tables.cffAsciiStrings");
     strings.sort_unstable();
     assert_eq!(strings, vec!["cannot-decode", "not-ascii"]);
+    let mut top = dict_int(391);
+    top.push(1);
+    let c = Cff { charstrings: vec![plain_glyph()], top_extra: top, strings: vec![vec![0xE9; 100_000]], ..Cff::default() };
+    let r = run(&otf(&c, 0x0003_0000, 400), "check.tables.cffAsciiStrings");
+    assert!(r.findings.iter().any(|f| f.code == "not-ascii" && f.message.len() < 1_000), "a long string is cut in the message");
+
     let clean_cff = otf(&Cff { charstrings: vec![plain_glyph()], ..Cff::default() }, 0x0003_0000, 400);
     for id in [
         "check.tables.cffCharstringSize",
@@ -853,6 +871,14 @@ fn base_meta_and_stat_tables() {
     let mut found = codes(&with_base(base(&[b"romn", b"xyzw"], b"qqqq", 0, &[0, 0])), "check.tables.baseTable");
     found.sort_unstable();
     assert_eq!(found, vec!["unregistered-baseline-tag", "unregistered-script-tag"]);
+
+    // An odd em minus cap height is centred at half a unit, which no coordinate can hold; a font
+    // without capitals has no cap height to centre.
+    for (cap_height, ideo) in [(733i16, -133i16), (733, -134), (0, -120)] {
+        let mut bytes = with_base(base(&[b"romn", b"ideo"], b"latn", 0, &[0, ideo]));
+        patch(&mut bytes, b"OS/2", 88, &cap_height.to_be_bytes());
+        assert!(codes(&bytes, "check.tables.baseTable").is_empty(), "cap height {cap_height}, ideo {ideo}");
+    }
 
     let with_meta = |m: Option<Vec<u8>>| {
         let mut t = clean();
@@ -916,6 +942,67 @@ fn every_entry_matches_its_inventory_row_and_profile() {
         }
         assert!(matches!(spec.run, crate::Runner::Binary(_)), "{}", spec.id);
     }
+}
+
+#[test]
+fn shared_subtables_do_not_multiply_the_work() {
+    let skipped = |extra: ([u8; 4], Vec<u8>), check: &str| {
+        let mut t = clean();
+        t.extra.retain(|(tag, _)| *tag != extra.0);
+        t.extra.push(extra);
+        run(&build(&t), check).skipped.len()
+    };
+
+    // 2,000 BASE scripts share one list of 1,000 coordinates.
+    let mut b = W::default();
+    b.u16(1).u16(0).u16(8).u16(0).u16(4).u16(4 + 4_002).u16(1_000);
+    for _ in 0..1_000 {
+        b.bytes(b"romn");
+    }
+    b.u16(2_000);
+    for _ in 0..2_000 {
+        b.bytes(b"latn").u16(12_002);
+    }
+    b.u16(6).u16(0).u16(0).u16(0).u16(1_000);
+    for _ in 0..1_000 {
+        b.u16(2_004);
+    }
+    b.u16(1).i16(0);
+    assert_eq!(skipped((*b"BASE", b.0), "check.tables.baseTable"), 1);
+
+    // 2,000 STAT axis values share one format 4 table of 1,000 axes.
+    let mut s = W::default();
+    s.u16(1).u16(1).u16(8).u16(1).u32(20).u16(2_000).u32(28).u16(2);
+    s.bytes(b"wght").u16(256).u16(0);
+    for _ in 0..2_000 {
+        s.u16(4_000);
+    }
+    s.u16(4).u16(1_000).u16(0).u16(257);
+    for _ in 0..1_000 {
+        s.u16(0).u32(400 << 16);
+    }
+    assert_eq!(skipped((*b"STAT", s.0), "check.tables.statInStatics"), 1);
+
+    // 1,100 GSUB scripts share one script table of 1,000 language systems.
+    let mut g = W::default();
+    g.u16(1).u16(0).u16(10).u16(10 + 6_602 + 6_004).u16(10 + 6_602 + 6_004).u16(1_100);
+    for _ in 0..1_100 {
+        g.bytes(b"latn").u16(6_602);
+    }
+    g.u16(0).u16(1_000);
+    for _ in 0..1_000 {
+        g.bytes(b"DEU ").u16(0);
+    }
+    g.u16(0);
+    assert_eq!(skipped((*b"GSUB", g.0), "check.tables.unwantedTables"), 1);
+
+    // Eight format 12 subtables of one group each that maps every code point.
+    let mut twelve = W::default();
+    twelve.u16(12).u16(0).u32(28).u32(0).u32(1).u32(0).u32(0x10_FFFF).u32(1);
+    let mut t = clean();
+    t.cmap = vec![(0, 3, cmap4(&[(0x41, 1)]))];
+    t.cmap.extend((0..8).map(|_| (0, 4, twelve.0.clone())));
+    assert_eq!(run(&build(&t), "check.tables.cmapFormat12").skipped.len(), 1);
 }
 
 #[test]
