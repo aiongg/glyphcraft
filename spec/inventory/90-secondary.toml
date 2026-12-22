@@ -2453,10 +2453,11 @@ summary = "Duplicates a master as a new master on a new axis and optionally runs
 ref = "FontLab 8 What's new › Families & variation › Variation (Add Variation; Run action set)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): the copy takes the original's layers (backgrounds and special layers included) and kerning. An axis the font lacks is added first, with the other masters, instances and virtual masters at 0 on it; an axis it has is reused. The secondary reference runs a saved action set; here the commands are listed in the call, and the text `$master` in their params stands for the copy's id. Everything is one undo step, and a failing command changes nothing. The menu item opens its dialog (dialog.addVariation)."
+notes = "Documented in the secondary reference's release notes, not yet observed. Built (M9.36): the copy takes the original's layers (backgrounds and special layers included) and kerning. An axis the font lacks is added first, with the other masters, instances and virtual masters at 0 on it; an axis it has is reused. When the original has an Axis Location, the copy's holds the external coordinate of its own place, so that no two design coordinates share one; on a new axis every master with an Axis Location states its design coordinate there. The secondary reference runs a saved action set; here the commands are listed in the call, and the text `$master` in their params stands for the copy's id. Everything is one undo step, and a failing command changes nothing. The menu item opens its dialog (dialog.addVariation)."
 guesses = [
   "The other masters sit at 0 on a new axis, the value Add Axis gives them; the secondary reference's coordinates after Add Variation would settle it.",
   "The copy is named after the original, the axis and the location (`Regular Width 75`); the secondary reference's name for the new master would settle it.",
+  "The external coordinate a copy states in its Axis Location is read off the axis's map, and beyond the map's ends along the nearest segment; adding a variation to a font with Axis Locations in the secondary reference would settle it.",
   "The commands to run are listed in the call rather than read from a saved action set; a documented action set file format would settle whether a file should be read as well.",
 ]
 observe = [

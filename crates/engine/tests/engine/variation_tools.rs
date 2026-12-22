@@ -13,7 +13,8 @@ use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::variation_tools::merge_fonts;
 use glyphcraft_interp::designspace::Designspace;
 use glyphcraft_interp::doc_rules::document_rules;
-use glyphcraft_interp::params::set_axis_mappings;
+use glyphcraft_interp::params::{AxisLocationEntry, set_axis_location, set_axis_mappings};
+use glyphcraft_model::axes::master_user_value;
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
 use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Params, Path, Shape, Target};
 use serde_json::{Value, json};
@@ -259,6 +260,39 @@ fn add_variation_copies_a_master_onto_a_new_axis_in_one_undo_step() {
     );
     assert!(e.contains("commands[0]"), "{e}");
     refused(&mut s, "font.addVariation", json!({"axis": "wdth", "location": 0}));
+}
+
+/// The external coordinates of the masters on the axis `i`, in master order.
+fn externals(f: &Font, i: usize) -> Vec<f64> {
+    f.masters.iter().map(|m| master_user_value(f, i, m)).collect()
+}
+
+#[test]
+fn add_variation_gives_the_copy_its_own_external_coordinate() {
+    // External 400 at design 40 and 700 at 160, and the same turned round.
+    for (light, bold, between, beyond) in [(400.0, 700.0, 550.0, 800.0), (700.0, 400.0, 550.0, 300.0)] {
+        let mut f = two_masters(40.0, 160.0);
+        for (m, location) in Arc::make_mut(&mut f.masters).iter_mut().zip([light, bold]) {
+            m.params = set_axis_location(&m.params, &[AxisLocationEntry { axis: "Weight".into(), location }]).unwrap();
+        }
+        let mut s = session(f);
+        run(&mut s, "font.addVariation", json!({"axis": "wght", "location": 100, "from": "Regular"}));
+        assert_eq!(externals(s.font().unwrap(), 0), [light, between, bold], "the copy follows its original");
+        run(&mut s, "edit.undo", json!({}));
+        run(&mut s, "font.addVariation", json!({"axis": "wght", "location": 200, "from": "Bold"}));
+        assert_eq!(externals(s.font().unwrap(), 0), [light, bold, beyond], "past the last master");
+        run(&mut s, "edit.undo", json!({}));
+
+        // The width class of all of them stands for 100, which none of them is at.
+        run(&mut s, "font.addVariation", json!({"axis": {"tag": "wdth", "name": "Width"}, "location": 75, "from": "Bold"}));
+        let f = s.font().unwrap();
+        assert_eq!(externals(f, 0), [light, bold, bold], "on Weight the copy is where Bold is");
+        assert_eq!(externals(f, 1), [0.0, 0.0, 75.0]);
+    }
+
+    let mut s = session(two_masters(40.0, 160.0));
+    run(&mut s, "font.addVariation", json!({"axis": "wght", "location": 100}));
+    assert!(s.font().unwrap().masters.iter().all(|m| m.params.get("Axis Location").is_none()), "none is made up");
 }
 
 /// A static font of `I` with the weight class `weight` and a stem from 100 to `stem_right`.
