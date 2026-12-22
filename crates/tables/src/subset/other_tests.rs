@@ -728,6 +728,23 @@ fn subset_kern_vorg_hdmx_and_sbix_follow_the_output_glyphs() {
     assert_eq!(sbix, [None, Some(("png ".into(), b"AAAA".to_vec())), None]);
 }
 
+/// Padding inside the stored length of a kern subtable does not hide the pairs of the next one.
+#[test]
+fn subset_kern_finds_the_subtable_after_a_padded_one() {
+    let mut font = outlines(&[("A", 0x41), ("B", 0x42), ("C", 0x43)]);
+    let g = gids(&font);
+    let (a, c) = (g["A"], g["C"]);
+    let mut kern = Vec::new();
+    for v in [0u16, 2, 0, 24, 1, 1, 6, 0, 0, a, c, 10, 0, 0, 0, 20, 1, 1, 6, 0, 0, c, a, 30] {
+        be16(&mut kern, v);
+    }
+    font.insert(*b"kern", kern);
+    let out = run(&font, "AC").font;
+    let d = Data::new(*b"kern", out.get(*b"kern").unwrap());
+    let words: Vec<u16> = (0..d.bytes.len() / 2).map(|i| d.u16(2 * i).unwrap()).collect();
+    assert_eq!(words, [0, 2, 0, 20, 1, 1, 6, 0, 0, 1, 2, 10, 0, 20, 1, 1, 6, 0, 0, 2, 1, 30]);
+}
+
 #[test]
 fn subset_cblc_keeps_the_bitmaps_of_the_output_glyphs() {
     let mut font = outlines(&[("A", 0x41), ("B", 0x42), ("C", 0x43)]);

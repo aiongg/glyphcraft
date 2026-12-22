@@ -6,7 +6,7 @@
 //! old one when it fits there and goes to the end of the subtable otherwise; nothing else moves,
 //! since other offsets of the subtable count from its start.
 
-use super::be::{Data, put_u16, set_u16, to_u16, to_u32};
+use super::be::{Data, kern_pairs_length, put_u16, set_u16, to_u16, to_u32};
 use super::tables::Order;
 use crate::{Result, TablesError};
 
@@ -23,9 +23,8 @@ pub(crate) fn kern(table: &[u8], order: &Order) -> Result<Vec<u8>> {
     for i in 0..count {
         let (format, stored) = if apple { (d.u8(at + 5)?, d.u32_usize(at)?) } else { (d.u8(at + 4)?, usize::from(d.u16(at + 2)?)) };
         if format == 0 {
-            // The 16-bit length wraps for large subtables, so the pair count decides the size.
-            let used = header + 8 + 6 * usize::from(d.u16(at + header)?);
-            let len = if apple { stored.max(used) } else { used };
+            let count = d.u16(at + header)?;
+            let len = if apple { stored.max(header + 8 + 6 * usize::from(count)) } else { kern_pairs_length(table.len(), at, d.u16(at + 2)?, count) };
             pairs(Data::new(d.tag, d.slice(at, len)?), header, order, &mut out)?;
             at += len;
             continue;

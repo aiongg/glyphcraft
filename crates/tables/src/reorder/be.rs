@@ -57,6 +57,15 @@ impl<'a> Data<'a> {
     }
 }
 
+/// The length of an OpenType `kern` subtable of format 0 at `at` in a table of `table` bytes, from its `stored` length
+/// and its pair count. The 16-bit length wraps for a large subtable and is wrong in old fonts, so the pairs give the
+/// size, unless a stored length that fits the table says there is padding after them.
+pub(crate) fn kern_pairs_length(table: usize, at: usize, stored: u16, pairs: u16) -> usize {
+    let used = 14 + 6 * usize::from(pairs);
+    let stored = usize::from(stored);
+    if stored > used && at.saturating_add(stored) <= table { stored } else { used }
+}
+
 pub(crate) fn put_u16(out: &mut Vec<u8>, v: u16) {
     out.extend_from_slice(&v.to_be_bytes());
 }
