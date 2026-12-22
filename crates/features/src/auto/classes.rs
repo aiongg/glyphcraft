@@ -45,6 +45,10 @@ fn sub_is(g: &AutoGlyph, sub: &str) -> bool {
 }
 
 impl Generator for Class {
+    fn kind(&self) -> EntryKind {
+        EntryKind::Class
+    }
+
     fn names(&self) -> &'static [&'static str] {
         self.names
     }

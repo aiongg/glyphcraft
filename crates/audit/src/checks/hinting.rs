@@ -23,6 +23,7 @@ use read_fonts::tables::glyf::Glyph as TtGlyph;
 use read_fonts::tables::loca::LocaGlyph;
 use read_fonts::types::{Fixed, GlyphId, GlyphId16, NameId, Tag};
 
+use crate::budget::DrawBudget;
 use crate::name_records::{self, MAX_NAME_TEXT_BYTES};
 use crate::{BinaryCtx, Hit, Location, MAX_FINDINGS_PER_CHECK, Params, Sink, SourceCtx, Threshold, num};
 
@@ -154,7 +155,7 @@ pub(crate) fn size_impact(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
             return;
         }
     };
-    let hinted = ctx.bytes.len();
+    let hinted = face_bytes(ctx);
     let removed = removed.min(hinted);
     let dehinted = hinted.saturating_sub(removed);
     let change = if dehinted > 0 { (hinted as f64 / dehinted as f64 - 1.0) * 100.0 } else { 0.0 };
@@ -171,6 +172,17 @@ pub(crate) fn size_impact(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sink) 
         .data("increase", removed as f64)
         .data("percent", change),
     );
+}
+
+/// The size of the font as a file of its own: the file's bytes, or for a face of a collection its header, directory and
+/// padded tables, those it shares with other faces included.
+fn face_bytes(ctx: &BinaryCtx<'_>) -> usize {
+    if !ctx.bytes.starts_with(b"ttcf") {
+        return ctx.bytes.len();
+    }
+    let records = ctx.font.table_directory.table_records();
+    let tables = records.iter().map(|r| (r.length() as usize).saturating_add(3) & !3).fold(0usize, usize::saturating_add);
+    records.len().saturating_mul(16).saturating_add(12).saturating_add(tables)
 }
 
 /// The bytes dehinting a TrueType font removes: the hinting tables with their padding and
@@ -533,7 +545,12 @@ pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<CffGlyphs, String> 
     let limit = ctx.limits.charstring_events;
     let mut glyphs = Vec::with_capacity(count as usize);
     let mut events = 0usize;
+    // Charstrings that run long without drawing or hinting reach no event.
+    let mut work = DrawBudget::new(ctx.limits.draw_work);
     for gid in 0..count {
+        if work.spent() {
+            return Ok(CffGlyphs { glyphs, stopped: Some(work.stopped(gid, count)) });
+        }
         if events >= limit {
             let stopped = format!(
                 "the check stopped before glyph {gid} of {count}: the charstrings before it used up the budget of {limit} drawing and hint operations"
@@ -544,6 +561,7 @@ pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<CffGlyphs, String> 
         let Some(fd) = cff.subfont_index(g) else { continue };
         let Ok(subfont) = cff.subfont(fd, &[]) else { continue };
         let mut sink = HintSink::default();
+        work.charge_units(ctx.charstring_work(gid));
         let result = cff.evaluate_charstring(&subfont, g, &[], &mut sink);
         // A run that fails is charged too: it did the work before failing.
         events = events.saturating_add(sink.events).saturating_add(1);

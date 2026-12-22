@@ -617,7 +617,7 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
 /// Writes every generated document into `dir` ([`generated_format`]).
 #[cfg(not(target_arch = "wasm32"))]
 fn save_all(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
-    if dir.exists() && !dir.is_dir() {
+    if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }
     let format = generated_format(source);

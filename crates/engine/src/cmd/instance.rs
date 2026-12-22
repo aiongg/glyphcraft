@@ -73,7 +73,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
     let req = OutputRequest::from_params(&p)?;
     let face = p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0);
     // A UFO or a package is a folder, which no compiled font is.
-    if Path::new(path).is_dir() {
+    if crate::io::is_folder(Path::new(path)) {
         return instantiate_source(&p, Path::new(path), &req);
     }
     let input = file_io::read_input(Path::new(path))?;

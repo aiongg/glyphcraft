@@ -26,7 +26,8 @@
 //!
 //! [`read`] takes `C` and `CH` lines (`WX`, `W0X`, `W`, `W0`, `N`, `B`), `KPX`, `KP` and `KPH`
 //! lines, and the global keywords above; other keywords (composites, track kerning, `KPY`,
-//! comments) and the pairs of writing direction 1 (`StartKernPairs1`, vertical text) are skipped, as the note asks of readers. A `KPH` pair names its glyphs by their
+//! comments) and the pairs of writing direction 1 (`StartKernPairs1`, vertical text) are skipped,
+//! as the note asks of readers. A `KPH` pair names its glyphs by their
 //! codes in hex (`KPH <0041> <0056> -80 0`); the codes are looked up among the `C` and `CH` lines
 //! read before it, the first glyph with the code wins, and a pair whose code no glyph has is
 //! skipped. Lines may end in `\n`, `\r\n` or `\r`.
@@ -460,7 +461,7 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
             }
             "StartKernPairs" | "StartKernPairs0" | "EndKernPairs" => other_direction = false,
             "StartKernPairs1" => other_direction = true,
-            "KPX" | "KP" if other_direction => {}
+            "KPX" | "KP" | "KPH" if other_direction => {}
             "KPX" | "KP" => {
                 if doc.pairs.len() >= MAX_PAIRS {
                     return Err(bad(format!("more than {MAX_PAIRS} pairs")));

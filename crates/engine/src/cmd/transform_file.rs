@@ -57,7 +57,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
     let to = target(&p)?;
     let source_to = || p.bad("`to` converts compiled fonts; convert a source with font.convert");
     let table = read_glyph_table(&p)?;
-    if input.is_dir() {
+    if crate::io::is_folder(&input) {
         if to.is_some() {
             return Err(source_to());
         }
@@ -387,7 +387,6 @@ fn keep_listed(
     Ok(renamed.font)
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request: &OutputRequest) -> Result<Value> {
     use crate::io::SaveFormat;
     let named = o.matrix.is_some() || o.scale.is_some() || o.slant.is_some() || o.rotate.is_some() || o.translate.is_some() || o.scale_em;
@@ -417,11 +416,6 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, request:
         ..TransformReport::default()
     };
     Ok(result(&output, &report))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn transform_source(_: &Params<'_>, _: &Path, _: &TransformOptions, _: &OutputRequest) -> Result<Value> {
-    Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 
 #[cfg(test)]

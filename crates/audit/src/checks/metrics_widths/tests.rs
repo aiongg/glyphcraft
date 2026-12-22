@@ -535,3 +535,38 @@ fn metrics_key_out_of_sync_reports_through_the_spacing_scan() {
     assert!(b.findings[0].fix.is_none(), "an unlinked key has no update fix");
     assert!(report("space").findings.is_empty());
 }
+
+/// The first component of a right-to-left ligature stands at its right end.
+#[test]
+fn ligature_widths_compares_a_right_to_left_ligature_with_the_component_at_each_end() {
+    let mut arabic = base();
+    arabic.glyph("f").cp = Some(0x644);
+    arabic.glyph("i").cp = Some(0x627);
+    // f: 30 left, 30 right; i: 50 left, 50 right.
+    arabic.glyph("f_i").x = Some((50, 470));
+    assert!(run(&arabic, "check.metrics.ligatureWidths").is_empty());
+    arabic.glyph("f_i").x = Some((30, 450));
+    let findings = run(&arabic, "check.metrics.ligatureWidths");
+    assert_eq!(hits(&findings), vec![("left-sidebearing", "f_i"), ("right-sidebearing", "f_i")]);
+    assert!(findings[0].message.contains("last component i"), "{}", findings[0].message);
+
+    // Without characters to go by, the script that uses the lookup decides.
+    for (script, clean) in [(b"arab", true), (b"latn", false)] {
+        let mut shaped = base();
+        shaped.glyph("f").cp = None;
+        shaped.glyph("f_i").x = Some((50, 470));
+        let (f, i, lig) = (shaped.gid("f"), shaped.gid("i"), shaped.gid("f_i"));
+        let mut w = W::default();
+        // Script list at 10, feature list at 30, lookup list at 44.
+        w.u16(1).u16(0).u16(10).u16(30).u16(44);
+        w.u16(1).tag(script).u16(8).u16(4).u16(0).u16(0).u16(0xFFFF).u16(1).u16(0);
+        w.u16(1).tag(b"liga").u16(8).u16(0).u16(1).u16(0);
+        w.u16(1).u16(4).u16(4).u16(0).u16(1).u16(8);
+        w.u16(1).u16(8).u16(1).u16(14).u16(1).u16(1).u16(f);
+        w.u16(1).u16(4).u16(lig).u16(2).u16(i);
+        shaped.liga = vec![];
+        shaped.tnum = None;
+        shaped.more = vec![(*b"GSUB", w.0)];
+        assert_eq!(run(&shaped, "check.metrics.ligatureWidths").is_empty(), clean, "{}", String::from_utf8_lossy(script));
+    }
+}

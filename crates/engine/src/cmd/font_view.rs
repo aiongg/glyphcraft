@@ -300,6 +300,28 @@ impl Sources {
 
 // ── Queries ─────────────────────────────────────────────────────────────────────────────────────
 
+/// The glyphs each filter of `names` shows (a path such as `Folder/Name`, without `filters/`); `None` for a name no
+/// filter has. The catalog and the scans of the font behind it are made once for all the names.
+pub(crate) fn filters_glyphs(s: &mut Session, names: &[&str]) -> Result<Vec<Option<Vec<String>>>> {
+    let sources = Sources::read(s, true)?;
+    let (stale, invalid) = key_problems(s)?;
+    let incompatible = s.incompatible_glyphs();
+    let props = s.effective_props()?;
+    let data = s.glyph_data()?;
+    let env = Env::new(s.font()?, &data, None)
+        .map_err(|e| EngineError::Interaction(e.to_string()))?
+        .with_props(&props)
+        .with_out_of_sync(&stale)
+        .with_invalid_keys(&invalid)
+        .with_incompatible(&incompatible);
+    let catalog = sources.catalog(env)?;
+    let shown = |name: &&str| {
+        let path = gq::parse_path(&json!(format!("filters/{name}"))).ok()?;
+        catalog.select(&Selection { entries: vec![path], rules: None, search: None }).ok()
+    };
+    Ok(names.iter().map(shown).collect())
+}
+
 fn query_glyphs(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("fontView.queryGlyphs", v)?;
     let entries = match p.opt_array("entries")? {

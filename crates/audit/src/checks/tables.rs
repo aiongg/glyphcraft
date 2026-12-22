@@ -31,6 +31,7 @@ use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 
+use crate::budget::charstring_units;
 use crate::data::{code_pages, tags, unicode_ranges, vendors};
 use crate::profile::ProjectValue;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, Threshold, num};
@@ -57,6 +58,8 @@ const MAX_CALL_DEPTH: usize = 10;
 const MAX_CHARSTRING_STACK: usize = 513;
 /// Charstring bytes interpreted over all glyphs of one font before the CFF scans give up.
 const MAX_CHARSTRING_OPS: usize = 20_000_000;
+/// Charstring operations counted over all glyphs of one font to know what drawing each takes.
+const MAX_COUNTED_OPS: usize = 100_000_000;
 /// Item variation data entries read for CFF2 `blend` operand counts.
 const MAX_VARIATION_DATA: usize = 1_024;
 /// Longest charstring old interpreters accept (comparefamily test 18).
@@ -503,6 +506,12 @@ pub(crate) fn glyf_integrity(ctx: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
     if entries < wanted {
         let msg = format!("The loca table has {entries} entries; maxp.numGlyphs of {num_glyphs} needs {wanted}.");
         sink.push(Hit::new("loca-too-short", msg).data("entries", entries as f64).data("expected", wanted as f64).place(table_at(*b"loca")));
+    }
+    // A short table with an odd number of entries may hold the two bytes that pad it.
+    let padding = usize::from(!long && wanted % 2 == 1);
+    if entries > wanted.saturating_add(padding) {
+        let msg = format!("The loca table has {entries} entries; maxp.numGlyphs of {num_glyphs} needs only {wanted}.");
+        sink.push(Hit::new("loca-too-long", msg).data("entries", entries as f64).data("expected", wanted as f64).place(table_at(*b"loca")));
     }
     let offset = |i: usize| -> Option<usize> {
         let start = i.checked_mul(width)?;
@@ -1008,6 +1017,9 @@ struct CharstringScan {
     seac: bool,
     /// The deprecated `dotsection` operator.
     dotsection: bool,
+    /// The walk may have gone another way than the charstring reader does: an operator it only tracks by its stack
+    /// effect, a subroutine number that is not whole, or a recursion. The operations counted then say nothing.
+    uncertain: bool,
 }
 
 /// How a walk of one program ended.
@@ -1034,11 +1046,13 @@ struct Walker<'a> {
     stems: usize,
     chain: Vec<(bool, usize)>,
     ops: usize,
+    /// Most operations read over the whole font.
+    max_ops: usize,
     scan: CharstringScan,
 }
 
 impl<'a> Walker<'a> {
-    fn new(cff: &CffFontRef<'a>) -> Self {
+    fn new(cff: &CffFontRef<'a>, max_ops: usize) -> Self {
         let regions = cff
             .var_store()
             .map(|vs| {
@@ -1059,6 +1073,7 @@ impl<'a> Walker<'a> {
             stems: 0,
             chain: Vec::new(),
             ops: 0,
+            max_ops,
             scan: CharstringScan::default(),
         }
     }
@@ -1094,7 +1109,7 @@ impl<'a> Walker<'a> {
         let mut i = 0usize;
         while let Some(b) = byte(i) {
             self.ops = self.ops.saturating_add(1);
-            if self.ops > MAX_CHARSTRING_OPS {
+            if self.ops > self.max_ops {
                 return Flow::Budget;
             }
             i += 1;
@@ -1174,7 +1189,11 @@ impl<'a> Walker<'a> {
                     i += 1;
                     self.escape(b1);
                 }
-                _ => self.stack.clear(),
+                // The path operators clear the stack; what a reader does with an unknown one is its own business.
+                _ => {
+                    self.scan.uncertain |= !matches!(b, 4..=8 | 21 | 22 | 24..=27 | 30 | 31);
+                    self.stack.clear();
+                }
             }
         }
         Flow::Return
@@ -1183,6 +1202,7 @@ impl<'a> Walker<'a> {
     fn call(&mut self, global: bool, n: f64, depth: usize) -> Flow {
         let index = if global { Some(self.global.clone()) } else { self.local.clone() };
         let Some(index) = index else { return Flow::Return };
+        self.scan.uncertain |= n.fract() != 0.0;
         if !n.is_finite() {
             return Flow::Return;
         }
@@ -1191,6 +1211,7 @@ impl<'a> Walker<'a> {
         let Some(sub) = index.get(target) else { return Flow::Return };
         if self.chain.contains(&(global, target)) {
             self.scan.recursion = true;
+            self.scan.uncertain = true;
             return Flow::End;
         }
         self.chain.push((global, target));
@@ -1199,17 +1220,25 @@ impl<'a> Walker<'a> {
         flow
     }
 
-    /// Two-byte operators. The arithmetic operators of Type 2 are tracked by their stack effect
-    /// only (results read as 0); every other one clears the stack.
+    /// Two-byte operators. Of the arithmetic operators of Type 2, `div` gives its result and the others are tracked by
+    /// their stack effect only (results read as 0); every other one clears the stack.
     fn escape(&mut self, op: u8) {
         let len = self.stack.len();
+        // dotsection, div and the four flexes.
+        self.scan.uncertain |= !matches!(op, 0 | 12 | 34..=37);
         match op {
+            12 => {
+                let by = self.stack.pop().unwrap_or(0.0);
+                if let Some(top) = self.stack.last_mut() {
+                    *top = if by == 0.0 { 0.0 } else { *top / by };
+                }
+            }
             0 => {
                 self.scan.dotsection = true;
                 self.stack.clear();
             }
-            // and, or, add, sub, div, eq, mul: two operands, one result.
-            3 | 4 | 10 | 11 | 12 | 15 | 24 => {
+            // and, or, add, sub, eq, mul: two operands, one result.
+            3 | 4 | 10 | 11 | 15 | 24 => {
                 self.stack.truncate(len.saturating_sub(1));
                 if let Some(top) = self.stack.last_mut() {
                     *top = 0.0;
@@ -1257,12 +1286,37 @@ impl<'a> Walker<'a> {
 
 /// Walks every glyph's charstring. Returns the scans of the glyphs that have something to
 /// report, by glyph id, and whether the budget ran out before the end.
-fn scan_charstrings<'a>(cff: &CffFontRef<'a>) -> (Vec<(u32, CharstringScan)>, bool) {
-    let mut walker = Walker::new(cff);
+fn scan_charstrings(cff: &CffFontRef<'_>) -> (Vec<(u32, CharstringScan)>, bool) {
+    let mut out = Vec::new();
+    let over = walk_charstrings(cff, MAX_CHARSTRING_OPS, |gid, scan, _| {
+        if scan.max_depth > MAX_CALL_DEPTH || scan.recursion || scan.seac || scan.dotsection {
+            out.push((gid, scan));
+        }
+    });
+    (out, over)
+}
+
+/// The work units one run of each glyph's charstring takes ([`BinaryCtx::charstring_work`]), by glyph id. Glyphs past
+/// [`MAX_COUNTED_OPS`] and glyphs whose operations cannot be counted get the most a run can take.
+pub(crate) fn charstring_work(ctx: &BinaryCtx<'_>) -> Vec<usize> {
+    let Ok(cff) = cff_font(ctx) else { return Vec::new() };
+    let count = usize::try_from(cff.num_glyphs().min(u32::from(u16::MAX))).unwrap_or(0);
+    let mut out = vec![charstring_units(None); count];
+    walk_charstrings(&cff, MAX_COUNTED_OPS, |gid, scan, ops| {
+        if let Some(units) = usize::try_from(gid).ok().and_then(|i| out.get_mut(i)) {
+            *units = charstring_units((!scan.uncertain).then_some(ops));
+        }
+    });
+    out
+}
+
+/// Walks every glyph's charstring and hands `each` the glyph id, what the walk found and the operations it read. `true`
+/// when the font has more than `max_ops`, and the glyphs after that point were not walked.
+fn walk_charstrings<'a>(cff: &CffFontRef<'a>, max_ops: usize, mut each: impl FnMut(u32, CharstringScan, usize)) -> bool {
+    let mut walker = Walker::new(cff, max_ops);
     let mut locals: BTreeMap<u16, (Option<Index<'a>>, usize)> = BTreeMap::new();
     let charstrings = cff.charstrings().clone();
     let count = cff.num_glyphs().min(u32::from(u16::MAX));
-    let mut out = Vec::new();
     for gid in 0..count {
         let g = GlyphId::new(gid);
         let Some(program) = charstrings.get(gid as usize) else { continue };
@@ -1279,12 +1333,11 @@ fn scan_charstrings<'a>(cff: &CffFontRef<'a>) -> (Vec<(u32, CharstringScan)>, bo
                 Err(_) => (None, 0),
             })
             .clone();
-        let Some(scan) = walker.glyph(program, local, vs_index) else { return (out, true) };
-        if scan.max_depth > MAX_CALL_DEPTH || scan.recursion || scan.seac || scan.dotsection {
-            out.push((gid, scan));
-        }
+        let before = walker.ops;
+        let Some(scan) = walker.glyph(program, local, vs_index) else { return true };
+        each(gid, scan, walker.ops.saturating_sub(before));
     }
-    (out, false)
+    false
 }
 
 fn budget_reason() -> String {

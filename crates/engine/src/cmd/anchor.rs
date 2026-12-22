@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, name: string, amend?: true | revision (fold the name into the add: when the newest undo step is the Add Anchor that made this anchor, nothing was undone after it and, given a number, the document's revision is still that number, the rename joins that step instead of adding one)} rename an anchor. A name another anchor of the layer has is refused. A locked glyph refuses it → {anchor: name, amended: bool, selection: {glyph, layer, anchors: [name]}}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", anchor: name, name: string, amend?: true | revision (fold the name into the add: when the newest undo step is the Add Anchor that made this anchor, nothing was undone after it, the document was not saved since and, given a number, the document's revision is still that number, the rename joins that step instead of adding one)} rename an anchor. A name another anchor of the layer has is refused. A locked glyph refuses it → {anchor: name, amended: bool, selection: {glyph, layer, anchors: [name]}}",
             has_doc,
             rename
         )
@@ -280,10 +280,11 @@ pub(crate) fn amend_param(p: &Params) -> Result<Option<Option<u64>>> {
 }
 
 /// Whether a change can join the newest undo step: that step is labelled `label`, nothing was undone after it, the
-/// document still has `revision` when one is given, and `made` says the font before the step lacks the object.
+/// document still has `revision` when one is given, the document was not saved since the step (its saved state would
+/// leave the history), and `made` says the font before the step lacks the object.
 pub(crate) fn made_by_newest_add(s: &Session, label: &str, revision: Option<u64>, made: impl FnOnce(&Font) -> bool) -> bool {
     let Some((newest, before, now)) = s.newest_undo_step() else { return false };
-    newest == label && revision.is_none_or(|r| r == now) && made(before)
+    newest == label && revision.is_none_or(|r| r == now) && s.active().is_some_and(crate::DocState::modified) && made(before)
 }
 
 fn check_name_query(s: &mut Session, v: &Value) -> Result<Value> {

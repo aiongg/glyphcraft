@@ -487,7 +487,7 @@ fn build_ufos(
         let master = master.id.clone();
         let files = glyphcraft_io_ufo::ufo::write_one(&made, &master)?;
         created.push(make_parent(out)?);
-        let is_ufo = |dir: &Path| dir.join("metainfo.plist").is_file() || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
+        let is_ufo = |dir: &Path| crate::io::is_file(&dir.join("metainfo.plist")) || std::fs::read_dir(dir).is_ok_and(|mut d| d.next().is_none());
         staged.push(stage_folder(out, &files, staged.len(), is_ufo)?);
         let mut entry = json!({ "output": out.display().to_string(), "location": job.location.clone(), "static": true });
         if let Some(obj) = entry.as_object_mut() {

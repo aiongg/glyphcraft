@@ -360,7 +360,7 @@ pub(super) fn write_all(files: &[(&Path, &[u8])], req: &OutputRequest) -> Result
     let mut written: Vec<(&Path, bool)> = Vec::with_capacity(files.len());
     for &(target, bytes) in files {
         // A file held in memory is replaced like one on disk, so a failure must not remove it.
-        let existed = target.exists() || glyphcraft_format::output::held(target).is_some();
+        let existed = glyphcraft_format::output::exists(target) || glyphcraft_format::output::held(target).is_some();
         if let Err(e) = file_io::write_output(target, bytes, req) {
             let mut message = e.to_string();
             let mut removed = 0usize;
@@ -498,7 +498,7 @@ fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
     }
     if req.no_clobber {
         for target in std::iter::once(&out).chain(blocks.iter().map(|b| &b.1)) {
-            if target.exists() {
+            if glyphcraft_format::output::exists(target) {
                 return Err(EngineError::Io(format!("{} exists and noClobber is set", target.display())));
             }
         }

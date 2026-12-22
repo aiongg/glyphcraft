@@ -108,7 +108,7 @@ pub(super) const CHECKS: &[CheckSpec] = &[
     CheckSpec {
         id: "check.metrics.ligatureWidths",
         label: "Ligature widths",
-        description: "A ligature of the liga, clig, dlig, hlig or rlig feature is not wider than its first component, or its left or right sidebearing differs from that of its first or last component by more than `tolerance` units.",
+        description: "A ligature of the liga, clig, dlig, hlig or rlig feature is not wider than its first component, or its left or right sidebearing differs from that of the component at that end by more than `tolerance` units.",
         severity: Warn,
         profile: Strict,
         thresholds: &[m::TOLERANCE],
