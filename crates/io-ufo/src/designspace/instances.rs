@@ -775,15 +775,8 @@ fn has_param(p: &Params, names: &[&str]) -> bool {
 }
 
 /// Brings a kept `<instance>` to the model's instance. `kept` is what the element reads as now.
-pub(super) fn patch_static(
-    el: &mut Element,
-    kept: &Instance,
-    model: &Instance,
-    font: &Font,
-    axes: &[AxisInfo],
-    names: &[String],
-    unit: &str,
-) -> Result<()> {
+pub(super) fn patch_static(el: &mut Element, kept: &Instance, model: &Instance, font: &Font, names: &[String], ctx: &Ctx<'_>) -> Result<()> {
+    let (axes, unit) = (ctx.axes, ctx.unit);
     let level = 2;
     let (kept_family, family) = (family_of(kept, &font.family_name), family_of(model, &font.family_name));
     // The `name` attribute follows the family and style names while it was made of them.
@@ -810,7 +803,7 @@ pub(super) fn patch_static(
             super::insert_child(el, i, n, unit, level);
         }
     }
-    patch_location(el, axes, names, &model.location, unit, level);
+    patch_location(el, axes, ctx.labels, names, &model.location, unit, level);
     let (kept_ps, ps) = (ps_name_of(kept), ps_name_of(model));
     if kept_ps != ps {
         match ps {

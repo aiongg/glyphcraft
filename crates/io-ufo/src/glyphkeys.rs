@@ -663,29 +663,37 @@ impl<'a> LayerOrders<'a> {
     }
 
     /// Whether the files as read give the glyph's layers back in the model's order. Layers no UFO
-    /// layer holds do not count, nor do two whose places the files do not tell.
+    /// layer holds do not count, nor does the order of master layers, which is the masters', or
+    /// that of two layers whose places the files do not tell.
     fn hold(&self, font: &Font, g: &Glyph) -> bool {
-        let mut found: Vec<(Option<i64>, i64, Option<(usize, usize)>)> = Vec::with_capacity(g.layers.len());
+        struct Found {
+            master: bool,
+            number: Option<i64>,
+            unnumbered: i64,
+            place: Option<(usize, usize)>,
+        }
+        let mut found: Vec<Found> = Vec::with_capacity(g.layers.len());
         for l in &g.layers {
             let own = self.masters.get(l.master.as_str());
-            let (name, unnumbered) = if l.is_master_layer() {
-                let rank = font.masters.iter().position(|m| m.id == l.id).and_then(|r| i64::try_from(r).ok());
-                (own.map(|o| o.default_layer.clone()).unwrap_or_default(), rank.unwrap_or(0))
+            let master = l.is_master_layer();
+            let (name, unnumbered) = if master {
+                (own.map(|o| o.default_layer.clone()).unwrap_or_default(), 0)
             } else {
                 let Some(name) = crate::ufo::ufo_layer_name(font, l) else { continue };
                 (name, i64::MAX - 1)
             };
             let number = own.and_then(|o| o.numbers.get(name.as_str())).and_then(|n| n.get(g.name.as_str())).copied();
-            let place = own.and_then(|o| if l.is_master_layer() { Some((o.rank, 0)) } else { o.places.get(name.as_str()).map(|p| (o.rank, p + 1)) });
-            found.push((number, unnumbered, place));
+            let place = own.and_then(|o| if master { Some((o.rank, 0)) } else { o.places.get(name.as_str()).map(|p| (o.rank, p + 1)) });
+            found.push(Found { master, number, unnumbered, place });
         }
         // With a number on any layer, those without come last ([`read_layer_infos`]).
-        let any = found.iter().any(|(n, ..)| n.is_some());
-        let key = |(number, unnumbered, _): &(Option<i64>, i64, Option<(usize, usize)>)| number.unwrap_or(if any { i64::MAX } else { *unnumbered });
-        found.windows(2).all(|w| match w {
-            [a, b] => key(a) < key(b) || key(a) == key(b) && (a.2.is_none() || b.2.is_none() || a.2 <= b.2),
-            _ => true,
-        })
+        let any = found.iter().any(|f| f.number.is_some());
+        let key = |f: &Found| f.number.unwrap_or(if any { i64::MAX } else { f.unnumbered });
+        let after = |a: &Found, b: &Found| {
+            let by_place = matches!((a.place, b.place), (Some(p), Some(q)) if p > q);
+            !(a.master && b.master) && (key(a) > key(b) || key(a) == key(b) && by_place)
+        };
+        !found.iter().enumerate().any(|(i, b)| found.iter().take(i).any(|a| after(a, b)))
     }
 }
 
