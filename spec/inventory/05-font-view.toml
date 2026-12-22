@@ -4181,3 +4181,22 @@ own = true
 guesses = [
   "The layer swatches colour the layer of the master named by `master`, the first master by default; the window passes the master it shows.",
 ]
+
+[[command]]
+id = "font.glyphOutlines"
+label = "Describe Glyph Outlines"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs?: [names], from?: index, count?: 1-2000, master?: id, location?: {axis tag: internal coordinate}, since?: revision} → {revision, master, glyphs: [{name, width, outline, box, empty, missing} | {name, unchanged: true}], next}"
+area = "font-view"
+milestone = "M4"
+summary = "Query returning the filled outlines of many glyphs in one call, as SVG path data with each glyph's width and bounding box: strokes expanded, masks applied, components resolved. Pages through the glyph order (2,000 glyphs at most per call), at a master or at an interpolated location. With `since`, a glyph unchanged since that revision, together with every glyph its components use, is listed by name only. Our own command."
+ref = "Font View › Viewing Glyphs"
+status = "inferred"
+own = true
+notes = "What a grid or text view draws, in one call. H9.api.4: `crates/engine/src/cmd/glyph_outlines.rs`; the outline is `layer_display::canvas_outline`, the foreground outline `layer.display` reports. `since` accepts the current revision and those of the undo and redo steps."
+guesses = [
+  "With `since`, a change to the masters, the axes or the source format version lists every glyph in full; other font-wide settings (open corners, corner components reached through hints) are not compared.",
+  "A glyph with no layer on the master, or one that cannot be interpolated at `location`, is listed with `missing: true`, an empty outline and a null width.",
+]

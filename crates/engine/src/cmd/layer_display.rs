@@ -127,6 +127,12 @@ fn concat(parts: Vec<BezPath>) -> BezPath {
     })
 }
 
+/// What the canvas fills for the foreground of `layer`: strokes expanded, masks applied, components resolved.
+/// When the composite cannot be built, the shapes with components resolved.
+pub fn canvas_outline(font: &Font, layer: &Layer) -> BezPath {
+    layer_outline(font, layer).map(concat).unwrap_or_else(|_| resolved(font, &layer.shapes, &layer.master))
+}
+
 /// The outline of `shapes` on `master`, components resolved. Shapes that cannot be resolved (a missing component
 /// glyph, a cycle, bad coordinates) are left out.
 pub fn resolved(font: &Font, shapes: &[Shape], master: &str) -> BezPath {
