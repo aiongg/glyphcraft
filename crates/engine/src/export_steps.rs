@@ -167,7 +167,10 @@ pub(crate) fn prepare<'f>(font: &'f Font, job: &Job, ctx: &StepContext, warnings
             .flatten()
             .find_map(|p| p.get(DISABLE_AUTOMATIC).and_then(param_flag))
             .unwrap_or(false);
-        let decomposed = decompose_master(&font, &master, ctx.data, !disabled, warnings);
+        // Before the composites are drawn, which copy their bases' outlines and not their anchors.
+        let mut placed = font.into_owned();
+        bake_origin(&mut placed, &master);
+        let decomposed = decompose_master(&placed, &master, ctx.data, !disabled, warnings);
         font = Cow::Owned(run_filters(decomposed, &master, &post, warnings)?);
     }
     Ok(font)
@@ -225,7 +228,9 @@ pub(crate) fn prepare_variable<'f>(
             let drawn = decompose_special_layers(&out, &specials, &mut notes);
             for (master, _) in &specials {
                 crate::work::check()?;
-                let decomposed = decompose_master(&out, master, ctx.data, !disabled, &mut notes);
+                let mut placed = out.into_owned();
+                bake_origin(&mut placed, master);
+                let decomposed = decompose_master(&placed, master, ctx.data, !disabled, &mut notes);
                 out = Cow::Owned(run_filters(decomposed, master, &post, &mut notes)?);
             }
             for (master, layers) in &specials {
@@ -761,8 +766,12 @@ fn filter_special_layers(
 
 /// Moves the drawing of every master layer of `master` so that its `*origin` anchor lies at (0, 0)
 /// and drops the anchor, as the layer is drawn on export. Filter strings (Transformations) then
-/// act on the drawing as the compiler places it, and not on the anchor that places it.
+/// act on the drawing as the compiler places it, and not on the anchor that places it. A UFO's
+/// anchor of that name is an ordinary one, as in the compiler.
 fn bake_origin(font: &mut Font, master: &str) {
+    if glyphcraft_model::is_ufo_family(font.source.format) {
+        return;
+    }
     let with_origin: Vec<(usize, f64, f64)> = font
         .glyphs
         .iter()
