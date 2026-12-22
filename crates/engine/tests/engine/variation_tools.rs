@@ -5,12 +5,14 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
-use glyphcraft_model::plist::{Number, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Font, Glyph, GlyphTable, Instance, Layer, Path, Shape, Target};
+use glyphcraft_interp::params::set_axis_mappings;
+use glyphcraft_model::plist::{Number, Str, Value as Plist};
+use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Instance, Layer, Params, Path, Shape, Target};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -147,6 +149,48 @@ fn set_master_locations_moves_every_source_on_the_axis_through_one_map() {
     assert!(e.contains("order"), "{e}");
     refused(&mut s, "font.setMasterLocations", json!({"axis": "wght", "offset": 1_999_000}));
     refused(&mut s, "font.setMasterLocations", json!({"axis": "wght", "map": [{"from": 100, "to": 0}], "scale": 2}));
+}
+
+#[test]
+fn set_master_locations_moves_every_other_design_coordinate_of_the_font() {
+    let mut f = two_masters(40.0, 160.0);
+    let mapping = |regular: f64, bold: f64| set_axis_mappings(&Params::default(), "wght", &[(400.0, regular), (700.0, bold)]).unwrap();
+    let mut mid = Instance { name: "Mid".into(), location: vec![100.0], ..Default::default() };
+    mid.params.set("Local Interpolation", Plist::String(Str::new("120; include: I")));
+    mid.params.set("InterpolationWeightY", Plist::Number(Number::int(160)));
+    let setting = Instance { kind: Some("variable".into()), location: vec![40.0], params: mapping(40.0, 160.0), ..Default::default() };
+    f.instances = Arc::new(vec![mid, setting]);
+    let mut pinned = Component::new("I", 0.0, 0.0);
+    pinned.set_location(&BTreeMap::from([("wght".to_string(), 100.0)]));
+    let mut j = Glyph::new("J");
+    for master in ["m01", "m02"] {
+        let mut l = Layer::new(master, 300.0);
+        l.shapes.push(Shape::Component(pinned.clone()));
+        j.layers.push(l);
+    }
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(f.glyph("I").unwrap().clone()), Arc::new(j)]);
+    let mut s = session(f);
+    run(&mut s, "font.setCrossAxisMappings", json!({"mappings": [{"input": {"wght": 160}, "output": {"wght": 100}}]}));
+    let before = s.doc().unwrap().font.clone();
+
+    let r = run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "scale": 5}));
+    assert_eq!(r["axisMappings"], true, "the setting's Axis Mappings moved");
+    let f = s.font().unwrap();
+    assert_eq!(f.instances[1].params.get("Axis Mappings"), mapping(200.0, 800.0).get("Axis Mappings"));
+    assert_eq!(f.instances[0].params.get("Local Interpolation").unwrap().as_str(), Some("600; include: I"));
+    assert_eq!(f.instances[0].params.get("InterpolationWeightY").unwrap().as_num().unwrap().as_f64(), 800.0);
+    assert_eq!(glyphcraft_engine::cmd::cross_axis::mappings(f).to_json()["mappings"], json!([{"input": {"wght": 800.0}, "output": {"wght": 500.0}}]));
+    for layer in &f.glyph("J").unwrap().layers {
+        let Shape::Component(c) = &layer.shapes[0] else { panic!("a component") };
+        assert_eq!(c.location().unwrap()["wght"], 500.0);
+    }
+    run(&mut s, "edit.undo", json!({}));
+    assert!(*s.doc().unwrap().font == *before, "one undo step takes all of it back");
+
+    // A list of masters leaves the rest where it is.
+    run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "offset": 10, "masters": ["Bold"]}));
+    let f = s.font().unwrap();
+    assert_eq!((&f.instances, &f.info), (&before.instances, &before.info));
 }
 
 #[test]
