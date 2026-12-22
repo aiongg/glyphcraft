@@ -43,6 +43,11 @@ flag.
 
 Rules:
 
+- An axis edit brings along everything that names the axis, in its own undo step. By name: `Axis
+  Location`, `Virtual Master`, a designspace's rules and axis subsets. By tag: `Axis Mappings`, the
+  STAT parameters, cross-axis mappings, interpolation curves, component locations. By order:
+  locations, intermediate coordinates, alternate ranges, `Local Interpolation`. Feature code that
+  names the tag is reported, not changed.
 - The predefined list holds the registered OpenType axes and axes proposed for registration. The
   chapter does not print the list.
 - A private axis takes any name and a tag of four capital letters, e.g. `SWLN`
@@ -130,7 +135,7 @@ Variable font settings:
   (`variableFontSetting.wholeFontParameters`).
 - `Disable Masters` (names, or ids, separated by comma + space) removes masters from that export; axes the
   remaining masters do not vary on disappear (`variableFontSetting.disableMasters`,
-  `axes.unusedAxesDropped`).
+  `axes.unusedAxesDropped`). A renamed master is renamed in the list.
 
 Turning instances back into sources:
 
@@ -649,7 +654,7 @@ the check in the reference app that would settle it.
 7. Value given to existing masters, instances and special layers when an axis is added; what
    happens to them when an axis is removed or reordered.
    **Guess:** 0 on a new axis (intermediate layers inherit); removal drops the coordinate;
-   reordering permutes every list.
+   reordering permutes every list, `Local Interpolation` values included.
 8. Contents of the predefined axis list.
    **Ours:** the registered OpenType axes (ital, opsz, slnt, wdth, wght) plus the axes the
    registry lists as proposed (`font.axes.listPredefined` returns them); a guess on the extra

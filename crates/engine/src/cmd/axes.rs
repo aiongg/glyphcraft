@@ -18,7 +18,10 @@
 //! | intermediate coordinates, alternate ranges | axis order | – (a missing entry inherits / is open) | entry dropped | permuted | – |
 //! | `Axis Location` (masters, instances) | axis name | – | entry dropped | sorted | renamed |
 //! | `Virtual Master` (font) | axis name | entry at 0 | entry dropped | sorted | renamed |
-//! | `Axis Mappings` (font) | axis tag | – | entry dropped | sorted | retagged |
+//! | `Axis Mappings` (font, variable font settings) | axis tag | – | entry dropped | sorted | retagged |
+//!
+//! `axis_refs.rs` does the same for everything else that names an axis. When two axes share a
+//! name or a tag, as a file can have it, what is keyed by it stays with the axis that keeps it.
 //!
 //! Locations shorter than the axis list are read with the model's defaults
 //! ([`glyphcraft_model::axes::design_value`]) and written out in full, so an edit never changes
@@ -33,6 +36,7 @@ use glyphcraft_model::plist::{Dict, Str, Value as Plist};
 use glyphcraft_model::{Axis, AxisRule, Font, Instance, MAX_AXIS_VALUES, MAX_COORDINATE, MAX_NAME_LEN, Params as ModelParams};
 use serde_json::{Map, json};
 
+use super::axis_refs::{self, TagEdit};
 use super::*;
 use crate::params::{Params, kind};
 
@@ -86,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Axis",
             [],
             None,
-            "{axis: index|tag|name, name?: string, tag?: string, hidden?: bool} change an axis's name, tag (one to four printable ASCII characters) or Hidden flag. A predefined name given without `tag` sets the matching tag. Axis Location and Virtual Master entries follow a new name, Axis Mappings a new tag → {axis: {index, name, tag, hidden}, warnings: [string]}",
+            "{axis: index|tag|name, name?: string, tag?: string, hidden?: bool} change an axis's name, tag (one to four printable ASCII characters) or Hidden flag. A predefined name given without `tag` sets the matching tag. Everything that names the axis follows: Axis Location, Virtual Master and a designspace's rules a new name; Axis Mappings, the STAT parameters, cross-axis mappings, interpolation curves and component locations a new tag. Feature code is not changed: the warnings list what names the old tag → {axis: {index, name, tag, hidden}, warnings: [string]}",
             has_doc,
             set
         ),
@@ -95,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Axis",
             [],
             None,
-            "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, and its axis parameter entries. An alternate layer left without ranges stays an alternate layer `[]` → {removed: {index, name, tag, hidden}, warnings: [string]}",
+            "{axis: index|tag|name} delete an axis and its coordinate from every master, instance, virtual master, intermediate layer and alternate range, with its axis parameter entries, Local Interpolation values, cross-axis mapping values, interpolation curves and component locations. A cross-axis mapping whose input is away from the axis's default goes. An alternate layer left without ranges stays an alternate layer `[]`. Feature code is not changed: the warnings list what names the axis → {removed: {index, name, tag, hidden}, warnings: [string]}",
             has_doc,
             remove
         ),
@@ -104,7 +108,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reorder Axes",
             [],
             None,
-            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list is permuted with them, so no location changes → {axes: [tag]}",
+            "{order: [index|tag]} put the axes in this order, every axis once, each by its index or its tag (a tag two axes share is refused: give indexes); every location, special-layer coordinate and range list and Local Interpolation value is permuted with them, so no location changes. A Local Interpolation without a value for an axis that now comes first takes the export's coordinate there → {axes: [tag], warnings: [string]}",
             has_doc,
             reorder
         ),
@@ -470,15 +474,17 @@ enum ParamEdit<'a> {
     Add {
         name: &'a str,
     },
+    /// The name and the tag, each `None` when another axis has it too.
     Remove {
-        name: &'a str,
-        tag: &'a str,
+        name: Option<&'a str>,
+        tag: Option<&'a str>,
     },
     /// The axes' names and tags in their new order.
     Reorder {
         names: &'a [String],
         tags: &'a [String],
     },
+    /// A name or tag another axis has too is given as unchanged.
     Rename {
         from_name: &'a str,
         to_name: &'a str,
@@ -508,7 +514,7 @@ fn edit_location_list(value: &mut Plist, edit: &ParamEdit, is_virtual: bool) -> 
                 list.items.push(Plist::Dict(d));
             }
         }
-        ParamEdit::Remove { name, .. } => list.items.retain(|i| axis_of(i) != Some(*name)),
+        ParamEdit::Remove { name, .. } => list.items.retain(|i| name.is_none() || axis_of(i) != *name),
         ParamEdit::Reorder { names, .. } => {
             list.items.sort_by_key(|i| axis_of(i).and_then(|a| names.iter().position(|n| n == a)).unwrap_or(usize::MAX));
         }
@@ -534,27 +540,28 @@ fn edit_mappings(value: &mut Plist, edit: &ParamEdit) -> bool {
     let was_empty = d.entries.is_empty();
     match edit {
         ParamEdit::Add { .. } => {}
-        ParamEdit::Remove { tag, .. } => d.entries.retain(|(k, _)| k.as_str() != *tag),
+        ParamEdit::Remove { tag, .. } => d.entries.retain(|(k, _)| Some(k.as_str()) != *tag),
         ParamEdit::Reorder { tags, .. } => {
             d.entries.sort_by_key(|(k, _)| tags.iter().position(|t| t == k.as_str()).unwrap_or(usize::MAX));
         }
-        ParamEdit::Rename { from_tag, to_tag, .. } => {
-            if from_tag != to_tag {
-                for (k, _) in &mut d.entries {
-                    if k.as_str() == *from_tag {
-                        *k = Str::new(*to_tag);
-                    }
-                }
-            }
-        }
+        ParamEdit::Rename { from_tag, to_tag, .. } => axis_refs::rename_key(d, from_tag, to_tag),
     }
     !was_empty && d.entries.is_empty()
+}
+
+/// Edits a parameter whose value is an axis tag. Returns whether it goes with its axis.
+fn edit_tag(value: &mut Plist, edit: &ParamEdit) -> bool {
+    match edit {
+        ParamEdit::Remove { tag: Some(tag), .. } => axis_refs::edit_tag_value(value, TagEdit::Remove { tag }),
+        ParamEdit::Rename { from_tag, to_tag, .. } => axis_refs::edit_tag_value(value, TagEdit::Rename { tag: from_tag, to: to_tag }),
+        ParamEdit::Add { .. } | ParamEdit::Remove { tag: None, .. } | ParamEdit::Reorder { .. } => false,
+    }
 }
 
 /// `params` rewritten for `edit`, switched-off parameters included; a parameter the edit empties
 /// is removed. `None` when nothing changes.
 fn edit_params(params: &ModelParams, edit: &ParamEdit) -> Option<ModelParams> {
-    let touched = |name: &str| name == AXIS_LOCATION || name == VIRTUAL_MASTER || name == AXIS_MAPPINGS;
+    let touched = |name: &str| name == AXIS_LOCATION || name == VIRTUAL_MASTER || name == AXIS_MAPPINGS || axis_refs::is_tag_param(name);
     if !params.0.iter().any(|p| touched(&p.name)) {
         return None;
     }
@@ -566,6 +573,7 @@ fn edit_params(params: &ModelParams, edit: &ParamEdit) -> Option<ModelParams> {
             AXIS_LOCATION => edit_location_list(&mut prm.value, edit, false),
             VIRTUAL_MASTER => edit_location_list(&mut prm.value, edit, true),
             AXIS_MAPPINGS => edit_mappings(&mut prm.value, edit),
+            name if axis_refs::is_tag_param(name) => edit_tag(&mut prm.value, edit),
             _ => false,
         })
         .collect();
@@ -702,8 +710,14 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
     let changed_name = (new_name != old.name).then_some(new_name.as_str());
     let changed_tag = (new_tag != old.tag).then_some(new_tag.as_str());
     check_unique(&p, font, changed_name, changed_tag, Some(i))?;
-    let warnings = if new_tag == old.tag { Vec::new() } else { tag_warnings(&new_tag) };
-    let (old_name, old_tag) = (old.name.clone(), old.tag.clone());
+    let mut warnings = if new_tag == old.tag { Vec::new() } else { tag_warnings(&new_tag) };
+    let shares = sharing(font, i);
+    if new_tag != old.tag && !shares.tag {
+        warnings.extend(axis_refs::feature_code_warning(font, &old.tag));
+    }
+    // What is keyed by a name or tag another axis keeps stays with that axis.
+    let old_name = if shares.name { new_name.clone() } else { old.name.clone() };
+    let old_tag = if shares.tag { new_tag.clone() } else { old.tag.clone() };
     let new_hidden = hidden.unwrap_or(old.hidden);
     let next = Axis { name: new_name.clone(), tag: new_tag.clone(), hidden: new_hidden, ..old.clone() };
     let out = axis_json(i, &next);
@@ -712,9 +726,23 @@ fn set(s: &mut Session, v: &Value) -> Result<Value> {
             *a = next;
         }
         rewrite_params(font, &ParamEdit::Rename { from_name: &old_name, to_name: &new_name, from_tag: &old_tag, to_tag: &new_tag });
+        axis_refs::edit_tagged_data(font, TagEdit::Rename { tag: &old_tag, to: &new_tag }, 0.0);
+        axis_refs::edit_document(font, &old_name, Some(&new_name));
         Ok(())
     })?;
     Ok(json!({"axis": out, "warnings": warnings}))
+}
+
+/// Whether another axis has the name, and the tag, of axis `i`.
+struct Sharing {
+    name: bool,
+    tag: bool,
+}
+
+fn sharing(font: &Font, i: usize) -> Sharing {
+    let Some(axis) = font.axes.get(i) else { return Sharing { name: false, tag: false } };
+    let others = || font.axes.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, a)| a);
+    Sharing { name: others().any(|a| a.name == axis.name), tag: others().any(|a| a.tag == axis.tag) }
 }
 
 fn remove(s: &mut Session, v: &Value) -> Result<Value> {
@@ -736,16 +764,29 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         })
         .map(|g| g.name.clone())
         .collect();
-    s.edit("Remove Axis", |font| {
+    let shares = sharing(font, i);
+    let code_warning = if shares.tag { None } else { axis_refs::feature_code_warning(font, &axis.tag) };
+    let origin = axis_refs::origin_value(font, i);
+    let notes = s.edit("Remove Axis", |font| {
+        let mut notes = axis_refs::move_local_interpolation(font, &remap.0);
         apply_remap(font, &remap, true);
         let axes = Arc::make_mut(&mut font.axes);
         if i < axes.len() {
             axes.remove(i);
         }
-        rewrite_params(font, &ParamEdit::Remove { name: &axis.name, tag: &axis.tag });
-        Ok(())
+        let (name, tag) = ((!shares.name).then_some(axis.name.as_str()), (!shares.tag).then_some(axis.tag.as_str()));
+        rewrite_params(font, &ParamEdit::Remove { name, tag });
+        if let Some(tag) = tag {
+            notes.extend(axis_refs::edit_tagged_data(font, TagEdit::Remove { tag }, origin));
+        }
+        if let Some(name) = name {
+            axis_refs::edit_document(font, name, None);
+        }
+        Ok(notes)
     })?;
     let mut warnings = shared_location_warnings(s.font()?);
+    warnings.extend(notes);
+    warnings.extend(code_warning);
     if !collapsed.is_empty() {
         let mut names: Vec<String> = collapsed.iter().take(MAX_NAMED_IN_WARNING).map(|n| format!("`{n}`")).collect();
         if collapsed.len() > MAX_NAMED_IN_WARNING {
@@ -785,18 +826,19 @@ fn reorder(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let tags: Vec<String> = perm.iter().filter_map(|&i| font.axes.get(i).map(|a| a.tag.clone())).collect();
     if perm.iter().enumerate().all(|(k, &i)| k == i) {
-        return Ok(json!({"axes": tags}));
+        return Ok(json!({"axes": tags, "warnings": []}));
     }
     let names: Vec<String> = perm.iter().filter_map(|&i| font.axes.get(i).map(|a| a.name.clone())).collect();
     let remap = Remap(perm.iter().map(|&i| Some(i)).collect());
-    s.edit("Reorder Axes", |font| {
+    let warnings = s.edit("Reorder Axes", |font| {
+        let notes = axis_refs::move_local_interpolation(font, &remap.0);
         let next: Vec<Axis> = perm.iter().filter_map(|&i| font.axes.get(i).cloned()).collect();
         apply_remap(font, &remap, true);
         font.axes = Arc::new(next);
         rewrite_params(font, &ParamEdit::Reorder { names: &names, tags: &tags });
-        Ok(())
+        Ok(notes)
     })?;
-    Ok(json!({"axes": tags}))
+    Ok(json!({"axes": tags, "warnings": warnings}))
 }
 
 fn set_master_location(s: &mut Session, v: &Value) -> Result<Value> {
