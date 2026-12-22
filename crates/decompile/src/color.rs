@@ -555,6 +555,9 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
             return LayerGlyphs::new();
         }
     };
+    if colr.item_variation_store().is_some() {
+        d.warnings.push("the `COLR` paints vary along the axes, which colour layers do not: they were read at the default location".into());
+    }
     let glyphs = sfnt.color_glyphs();
     let mut calls = 0usize;
     let mut nodes = 0usize;

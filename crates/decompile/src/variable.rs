@@ -5,8 +5,9 @@
 //! Contract:
 //! - Axes come from `fvar` (tags, names, ranges, hidden flags) with their `avar` maps written as
 //!   the Axis Mappings parameter; named instances become instances, STAT labels axis labels.
-//! - One master per peak region that every varying glyph uses at a corner of the designspace;
-//!   regions that only some glyphs use become intermediate layers of those glyphs. Each source's
+//! - One master per peak region that every varying glyph uses at a corner of the designspace, and
+//!   per peak only `MVAR` or `GDEF` values (kerning, anchors, feature code) have; regions that only
+//!   some glyphs use become intermediate layers of those glyphs. Each source's
 //!   outlines and advances are the font's at that location (skrifa draws them, `HVAR` or phantom
 //!   points give the advances). CFF2 blends are read through read-fonts.
 //! - Hinting follows the masters: a TrueType master's `cvt ` is the default's plus the `cvar`
@@ -14,8 +15,10 @@
 //!   which is how the export writes `cvar` again); a `CFF2` master gets the zones, stems and blue
 //!   parameters of its Private DICT blended at its location and the stems of each glyph's
 //!   charstring there ([`crate::cff_hints::Cff2Hints`]). Intermediate layers get no hints.
-//! - What is left out (layout variations beyond kerning) is listed in
-//!   [`crate::Decompiled::warnings`].
+//! - Vertical metrics follow the masters and intermediate layers through `VVAR`; the metrics
+//!   `MVAR` varies become parameters of the masters where the export would write another value.
+//! - What is left out (`avar` version 2 mappings, values that vary where only some glyphs have a
+//!   layer) is listed in [`crate::Decompiled::warnings`].
 //! - Counts read from the file are checked before allocation: at most [`MAX_NAMED_INSTANCES`]
 //!   named instances, [`MAX_SOURCES`] masters and intermediate locations, [`MAX_OPENED_LAYERS`]
 //!   layers, [`MAX_MAPPING_POINTS`] `avar` points per axis, and per glyph the tuple and point
@@ -25,8 +28,9 @@
 //!
 //! How the designspace is rebuilt:
 //! - Design (internal) coordinates are the axis's user range laid over the normalized
-//!   coordinates after `avar`: −1 is the minimum, 0 the default, 1 the maximum. Without `avar`
-//!   they equal the user coordinates. The Axis Mappings parameter maps user to design values at
+//!   coordinates after `avar`: −1 is the minimum, 0 the default, 1 the maximum. They have three
+//!   decimals, or as many as it takes to give the normalized coordinate back
+//!   ([`design_coordinate`]). Without `avar` they equal the user coordinates. The Axis Mappings parameter maps user to design values at
 //!   each `avar` point, so normalizing a design value gives back the font's own coordinate.
 //! - The default master comes first and the Variable Font Origin parameter names it.
 //! - A peak becomes a master when every coordinate is −1, 0 or 1, or when at least half of the
@@ -40,7 +44,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
-use glyphcraft_model::plist::{Dict, Str, Value};
+use glyphcraft_model::plist::{Dict, Number, Str, Value};
 use glyphcraft_model::{
     Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning,
     Node, NodeKind, Path, Shape, Transform, metric,
@@ -54,12 +58,13 @@ use skrifa::raw::tables::gvar::{DeltaBuffers, Gvar};
 use skrifa::raw::tables::loca::LocaGlyph;
 use skrifa::raw::tables::name::{Name, NameRecord};
 use skrifa::raw::tables::stat::AxisValue;
+use skrifa::raw::tables::variations::ItemVariationStore;
 use skrifa::raw::types::{F2Dot14, Fixed, GlyphId, Point, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::{LocalizedString, StringId};
 
 use crate::cff_hints::{self, Cff2Hints};
-use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern, tt_hints};
+use crate::{CubicPen, DecompileError, Decompiled, MASTER, clean_name, gpos_kern, info, tt_hints, vertical};
 
 /// Most named instances read from `fvar` (its 16-bit count).
 pub const MAX_NAMED_INSTANCES: usize = 65_535;
@@ -78,7 +83,7 @@ const DEFAULT_ONLY: &str = "a variable font:";
 /// The start of the static reader's list of tables it left out.
 const NOT_READ: &str = "tables not read: ";
 /// Tables this module reads on top of the static reader.
-const READ_HERE: &[&str] = &["fvar", "avar", "gvar", "cvar", "HVAR", "MVAR", "STAT", "CFF2"];
+const READ_HERE: &[&str] = &["fvar", "avar", "gvar", "cvar", "HVAR", "VVAR", "MVAR", "STAT", "CFF2"];
 /// F2Dot14's one.
 const ONE: i16 = 16_384;
 
@@ -176,9 +181,7 @@ struct VarAxis {
 impl VarAxis {
     /// The design coordinate of a normalized (post-`avar`) value.
     fn design(&self, n: f64) -> f64 {
-        let n = n.clamp(-1.0, 1.0);
-        let v = if n < 0.0 { self.default + n * (self.default - self.min) } else { self.default + n * (self.max - self.default) };
-        round3(v)
+        design_coordinate(self.min, self.default, self.max, n)
     }
 
     /// The design coordinate of a user value.
@@ -205,8 +208,30 @@ impl VarAxis {
     }
 }
 
-fn round3(v: f64) -> f64 {
-    (v * 1000.0).round() / 1000.0
+/// The design coordinate of normalized `n` on an axis: the range laid over −1, 0 and 1, whose
+/// ends and default stay exact. Three decimals, or as many more as it takes for the coordinate to
+/// normalize back to the same F2Dot14 value (an axis from 0 to 1 needs five).
+pub(crate) fn design_coordinate(min: f64, default: f64, max: f64, n: f64) -> f64 {
+    let n = n.clamp(-1.0, 1.0);
+    let span = if n < 0.0 { default - min } else { max - default };
+    if n == 0.0 || span <= 0.0 {
+        return default;
+    }
+    if n.abs() == 1.0 {
+        return if n < 0.0 { min } else { max };
+    }
+    let v = default + n * span;
+    // Half a step of the F2Dot14 grid, with room for the rounding of the way back.
+    let tolerance = span * 0.45 / f64::from(ONE);
+    let mut scale = 1_000.0;
+    while scale < 1e10 {
+        let rounded = (v * scale).round() / scale;
+        if (rounded - v).abs() <= tolerance {
+            return rounded;
+        }
+        scale *= 10.0;
+    }
+    v
 }
 
 /// The rounding of fontTools' `otRound`.
@@ -341,10 +366,27 @@ fn glyph_peaks(
 
 /// The peaks of the regions in a CFF2 table's variation store.
 fn cff2_peaks(sfnt: &FontRef, axis_count: usize) -> BTreeSet<Peak> {
+    let Some(data) = sfnt.table_data(Tag::new(b"CFF2")) else { return BTreeSet::new() };
+    let Ok(cff) = skrifa::raw::ps::cff::CffFontRef::new_cff2(data.as_bytes(), None) else { return BTreeSet::new() };
+    cff.var_store().map(|store| store_peaks(store, axis_count)).unwrap_or_default()
+}
+
+/// The peaks the font's metrics (`MVAR`) and layout values (`GDEF`: kerning, anchors, carets) vary
+/// at.
+fn font_wide_peaks(sfnt: &FontRef, axis_count: usize) -> BTreeSet<Peak> {
     let mut set = BTreeSet::new();
-    let Some(data) = sfnt.table_data(Tag::new(b"CFF2")) else { return set };
-    let Ok(cff) = skrifa::raw::ps::cff::CffFontRef::new_cff2(data.as_bytes(), None) else { return set };
-    let Some(store) = cff.var_store() else { return set };
+    if let Some(Ok(store)) = sfnt.mvar().ok().and_then(|t| t.item_variation_store()) {
+        set.extend(store_peaks(&store, axis_count));
+    }
+    if let Some(Ok(store)) = sfnt.gdef().ok().and_then(|t| t.item_var_store()) {
+        set.extend(store_peaks(&store, axis_count));
+    }
+    set
+}
+
+/// The peaks of a variation store's regions, at most one more than [`MAX_SOURCES`].
+fn store_peaks(store: &ItemVariationStore, axis_count: usize) -> BTreeSet<Peak> {
+    let mut set = BTreeSet::new();
     let Ok(regions) = store.variation_region_list() else { return set };
     for region in regions.variation_regions().iter().take(MAX_SOURCES.saturating_add(1)).flatten() {
         let axes = region.region_axes();
@@ -390,13 +432,18 @@ fn read_stat(sfnt: &FontRef, axes: &mut [Axis], warnings: &mut Vec<String>, name
     }
     let Some(Ok(values)) = stat.offset_to_axis_values() else { return };
     let mut combined = 0usize;
+    // Axes STAT describes the family with and the font does not vary along.
+    let mut fixed: BTreeSet<String> = BTreeSet::new();
     for v in values.axis_values().iter().flatten() {
         let (Some(index), Some(value)) = (v.axis_index(), v.value()) else {
             combined += 1;
             continue;
         };
         let Some(tag) = design.get(usize::from(index)).map(|r| r.axis_tag().to_string()) else { continue };
-        let Some(axis) = axes.iter_mut().find(|a| a.tag == tag) else { continue };
+        let Some(axis) = axes.iter_mut().find(|a| a.tag == tag) else {
+            fixed.insert(tag);
+            continue;
+        };
         let flags = v.flags().bits();
         let mut label = AxisLabel {
             name: names.english(&[v.value_name_id()]).map(|s| clean_name(&s)).unwrap_or_default(),
@@ -414,6 +461,10 @@ fn read_stat(sfnt: &FontRef, axes: &mut [Axis], warnings: &mut Vec<String>, name
     }
     if combined > 0 {
         warnings.push(format!("{combined} STAT labels for combinations of axes were left out"));
+    }
+    if !fixed.is_empty() {
+        let tags: Vec<&str> = fixed.iter().map(String::as_str).collect();
+        warnings.push(format!("STAT labels on axes the font does not vary along were left out: {}", tags.join(", ")));
     }
 }
 
@@ -696,6 +747,31 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let corner = |p: &Peak| p.iter().all(|b| *b == -ONE || *b == 0 || *b == ONE);
     let mut master_peaks: Vec<Peak> =
         usage.iter().filter(|(p, n)| shared.is_some() || corner(p) || n.saturating_mul(2) >= varying).map(|(p, _)| p.clone()).collect();
+    // A location only the font's metrics and layout values vary at is a master too: outlines
+    // interpolate to it exactly. One that some glyphs have an intermediate layer at stays one.
+    let mut shared_with_layers = 0usize;
+    let known: BTreeSet<Peak> = master_peaks.iter().cloned().collect();
+    for p in font_wide_peaks(sfnt, axis_count) {
+        if usage.contains_key(&p) {
+            shared_with_layers += usize::from(!known.contains(&p));
+        } else {
+            master_peaks.push(p);
+        }
+    }
+    if master_peaks.len() >= MAX_SOURCES {
+        return Err(DecompileError::Unreadable(format!(
+            "the font varies at {} locations; at most {MAX_SOURCES} can be opened",
+            master_peaks.len().saturating_add(1)
+        )));
+    }
+    if shared_with_layers > 0 {
+        d.warnings.push(format!(
+            "metrics, kerning or feature code may vary at {shared_with_layers} locations where only some glyphs have a layer; they keep their values at the masters"
+        ));
+    }
+    if sfnt.avar().is_ok_and(|a| a.var_store().is_some()) {
+        d.warnings.push("the avar table maps axes together (version 2), which was not read: only each axis's own map was".into());
+    }
     master_peaks.sort_by_key(|p| (p.iter().filter(|b| **b != 0).count(), p.clone()));
     let is_master: BTreeSet<&Peak> = master_peaks.iter().collect();
 
@@ -733,7 +809,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let cff2_hints = Cff2Hints::new(sfnt);
     // The default master's stems per glyph; its layer is the static reader's.
     let mut default_hints: Vec<Vec<Hint>> = Vec::new();
-    let default_coords: &[F2Dot14] = sources.first().map_or(&[], |s| s.coords.as_slice());
+    let locations: Vec<&[F2Dot14]> = sources.iter().map(|s| s.coords.as_slice()).collect();
     let names: Vec<String> = d.font.glyphs.iter().map(|g| g.name.clone()).collect();
     // A copy whose lifetime the locations below can meet.
     let short: FontRef<'_> = sfnt.clone();
@@ -757,7 +833,9 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     for (gid, name) in names.iter().enumerate() {
         let id = GlyphId::new(u32::try_from(gid).map_err(|_| DecompileError::Unreadable("too many glyphs".into()))?);
         let tuples = per_glyph.get(gid).map_or(0, |(_, n)| *n);
-        default_hints.push(cff2_hints.as_ref().map_or_else(Vec::new, |h| h.glyph_hints(id.to_u32(), default_coords)));
+        // Each master's stems, the default's first.
+        let mut stems = cff2_hints.as_ref().map(|h| h.glyph_hints(id.to_u32(), &locations)).unwrap_or_default().into_iter();
+        default_hints.push(stems.next().unwrap_or_default());
         let tt = reader.tt.as_ref().map(|(glyf, loca)| TtGlyph::read(glyf, loca, id, &names));
         let base = d.font.glyphs.as_arcs().get(gid).and_then(|g| g.layers.first().cloned()).unwrap_or_else(|| Layer::new(MASTER, 0.0));
         let base_structure = structure(&base.shapes);
@@ -767,8 +845,8 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             let mut layer = reader.layer_at(tt.as_ref(), id, tuples, &source.coords, metrics, base.width, &mut budget)?;
             layer.id = source.master.clone();
             layer.master = source.master.clone();
-            if let Some(h) = &cff2_hints {
-                layer.info.hints = h.glyph_hints(id.to_u32(), &source.coords);
+            if let Some(hints) = stems.next().filter(|h| !h.is_empty()) {
+                layer.info.hints = hints;
             }
             compatible &= structure(&layer.shapes) == base_structure;
             layers.push(layer);
@@ -817,7 +895,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let info = Arc::make_mut(&mut font.info);
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
     info.params.set(ORIGIN, Value::String(Str::new(MASTER)));
-    vary_metrics(sfnt, font, &sources);
+    vary_metrics(sfnt, font, &sources, &mut d.warnings);
     vary_kerning(sfnt, font, &sources, &names);
     if let Some(h) = &cff2_hints {
         for (i, source) in sources.iter().enumerate() {
@@ -837,6 +915,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             g.layers.extend(layers);
         }
     }
+    vertical::vary(sfnt, font);
     font.check()?;
 
     // Warnings.
@@ -855,20 +934,67 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     Ok(d)
 }
 
-/// Each master's ascender, descender, cap height and x-height: the default's plus the `MVAR`
-/// delta at the master's location.
-fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source]) {
+/// The `MVAR` tags of the metrics a master itself holds.
+const MASTER_METRICS: [(&str, &[u8; 4]); 4] =
+    [(metric::ASCENDER, b"hasc"), (metric::DESCENDER, b"hdsc"), (metric::CAP_HEIGHT, b"cpht"), (metric::X_HEIGHT, b"xhgt")];
+/// The `vhea` parameters `MVAR` varies.
+const VERTICAL_METRICS: [(&str, &[u8; 4]); 3] = [("vheaVertAscender", b"vasc"), ("vheaVertDescender", b"vdsc"), ("vheaVertLineGap", b"vlgp")];
+
+/// Each master's metrics: the default's plus the `MVAR` delta at the master's location. The
+/// ascender, descender, cap height and x-height are the master's own; the others are parameters of
+/// a master where the font's parameter, or the value the export works out from the master, differs.
+fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source], warnings: &mut Vec<String>) {
     let Ok(mvar) = sfnt.mvar() else { return };
     let Some(base) = font.masters.first().cloned() else { return };
+    let measures = info::measures(sfnt);
+    let known = |tag: Tag| {
+        let of = |t: &[u8; 4]| Tag::new(t) == tag;
+        MASTER_METRICS.iter().any(|(_, t)| of(t)) || VERTICAL_METRICS.iter().any(|(_, t)| of(t)) || measures.iter().any(|m| m.mvar.is_some_and(of))
+    };
+    let other: BTreeSet<String> = mvar.value_records().iter().map(|r| r.value_tag()).filter(|t| !known(*t)).map(|t| t.to_string()).collect();
+    if !other.is_empty() {
+        warnings.push(format!("metrics that vary and were not read (MVAR): {}", other.into_iter().collect::<Vec<_>>().join(", ")));
+    }
+    let stated = |font: &Font, name: &str| font.info.params.get(name).and_then(Value::as_num).map(|n| n.as_f64());
     for source in sources.iter().skip(1) {
-        for (kind, tag) in [(metric::ASCENDER, b"hasc"), (metric::DESCENDER, b"hdsc"), (metric::CAP_HEIGHT, b"cpht"), (metric::X_HEIGHT, b"xhgt")] {
+        let delta = |tag: &[u8; 4]| mvar.metric_delta(Tag::new(tag), &source.coords).map_or(0.0, |d| ot_round(d.to_f64()));
+        for (kind, tag) in MASTER_METRICS {
             if font.metric(&base, kind).is_none() {
                 continue;
             }
-            let Some(delta) = mvar.metric_delta(Tag::new(tag), &source.coords) else { continue };
-            let pos = ot_round(font.metric_pos(&base, kind, 0.0) + delta.to_f64());
+            let pos = ot_round(font.metric_pos(&base, kind, 0.0) + delta(tag));
             // The definition exists (checked above), so this only sets the value.
             let _ = font.set_metric_pos(&source.master, kind, pos);
+        }
+        let Some(own) = font.masters.iter().find(|m| m.id == source.master).cloned() else { continue };
+        let basis = info::Basis {
+            units_per_em: f64::from(font.units_per_em),
+            ascender: font.metric_pos(&own, metric::ASCENDER, 0.0),
+            descender: font.metric_pos(&own, metric::DESCENDER, 0.0),
+            x_height: font.metric_pos(&own, metric::X_HEIGHT, 0.0),
+            italic_angle: -font.metric_pos(&own, metric::ITALIC_ANGLE, 0.0),
+        };
+        let mut params: Vec<(&str, f64)> = Vec::new();
+        let mut earlier: BTreeMap<&'static str, i64> = BTreeMap::new();
+        for m in &measures {
+            let value = m.value as f64 + m.mvar.map_or(0.0, &delta);
+            let makes = stated(font, m.param).unwrap_or_else(|| ot_round(info::export_default(m.param, &basis, &earlier)));
+            if value != makes {
+                params.push((m.param, value));
+            }
+            earlier.insert(m.param, value as i64);
+        }
+        for (name, tag) in VERTICAL_METRICS {
+            if let Some(v) = stated(font, name)
+                && delta(tag) != 0.0
+            {
+                params.push((name, v + delta(tag)));
+            }
+        }
+        if let Some(m) = Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == source.master) {
+            for (name, v) in params {
+                m.params.set(name, Value::Number(Number::int(v as i64)));
+            }
         }
     }
 }

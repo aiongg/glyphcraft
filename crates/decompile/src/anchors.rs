@@ -41,7 +41,7 @@
 //!
 //! In a variable font an anchor whose coordinates carry a variation index gets, on each master
 //! and intermediate layer, its default position plus the delta of `GDEF`'s item variation store
-//! at the layer's location, rounded as OpenType rounds.
+//! at the layer's location, rounded as OpenType rounds; a ligature caret does the same.
 //!
 //! Input is untrusted: at most [`MAX_ANCHOR_RULES`] anchor records (and as many `GDEF` class and
 //! caret entries) are read; the lookups past the cap stay feature code, with a warning.
@@ -175,6 +175,23 @@ enum Parsed {
     },
     /// Glyph, entry and exit.
     Cursive(Vec<(u16, Option<Pos>, Option<Pos>)>),
+}
+
+/// An anchor coordinate at a layer's location: its default plus the delta of its variation index,
+/// rounded as OpenType rounds. `unvaried` counts the ones whose delta could not be worked out.
+fn placed(base: i16, index: Option<(u16, u16)>, store: Option<&ItemVariationStore<'_>>, coords: Option<&[F2Dot14]>, unvaried: &mut usize) -> f64 {
+    let Some((outer, inner)) = index else { return f64::from(base) };
+    let delta = match (store, coords) {
+        (Some(store), Some(coords)) => store.compute_delta(DeltaSetIndex { outer, inner }, coords).map(|d| d.to_f64()),
+        _ => None,
+    };
+    match delta {
+        Some(delta) if delta.is_finite() => (f64::from(base) + delta + 0.5).floor(),
+        _ => {
+            *unvaried += 1;
+            f64::from(base)
+        }
+    }
 }
 
 struct Reader<'a> {
@@ -614,21 +631,8 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
         for layer in g.layers.iter_mut().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()) {
             let coords = normalized(&axes, &masters, layer);
             for (name, p) in &list {
-                let at = |base: i16, index: Option<(u16, u16)>, unvaried: &mut usize| -> f64 {
-                    let Some((outer, inner)) = index else { return f64::from(base) };
-                    let delta = match (&found.store, &coords) {
-                        (Some(store), Some(coords)) => store.compute_delta(DeltaSetIndex { outer, inner }, coords).map(|d| d.to_f64()),
-                        _ => None,
-                    };
-                    match delta {
-                        Some(delta) if delta.is_finite() => (f64::from(base) + delta + 0.5).floor(),
-                        _ => {
-                            *unvaried += 1;
-                            f64::from(base)
-                        }
-                    }
-                };
-                let (x, y) = (at(p.x, p.dx, &mut unvaried), at(p.y, p.dy, &mut unvaried));
+                let (store, coords) = (found.store.as_ref(), coords.as_deref());
+                let (x, y) = (placed(p.x, p.dx, store, coords, &mut unvaried), placed(p.y, p.dy, store, coords, &mut unvaried));
                 layer.anchors.push(Anchor::new(*name, x, y));
             }
         }
@@ -659,7 +663,7 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
 /// intermediate layer, else its master's. Design coordinates lay the axis range over the
 /// normalized ones (minimum −1, default 0, maximum 1), as [`crate::variable`] opens them. `None`
 /// for a font without axes.
-fn normalized(axes: &[Axis], masters: &[Master], layer: &Layer) -> Option<Vec<F2Dot14>> {
+pub(crate) fn normalized(axes: &[Axis], masters: &[Master], layer: &Layer) -> Option<Vec<F2Dot14>> {
     if axes.is_empty() {
         return None;
     }
@@ -684,13 +688,18 @@ const BASE_CLASS: u16 = 1;
 const LIGATURE_CLASS: u16 = 2;
 const MARK_CLASS: u16 = 3;
 
+/// A caret's position and the variation index (outer, inner) of one that varies.
+type Caret = (i16, Option<(u16, u16)>);
+
 /// What `GDEF` holds that the document can keep.
 #[derive(Default)]
-pub(crate) struct GdefFound {
+pub(crate) struct GdefFound<'a> {
     /// Each classed glyph's class; `None` without a class definition or when it could not be read.
     classes: Option<HashMap<u16, u16>>,
-    /// Each ligature's carets by position.
-    carets: Vec<(u16, Vec<i16>)>,
+    /// Each ligature's carets by position, with the variation index of one that varies.
+    carets: Vec<(u16, Vec<Caret>)>,
+    /// The item variation store the carets' variation indices point into.
+    store: Option<ItemVariationStore<'a>>,
     /// The caret list exists and every caret could be read as a position.
     carets_complete: bool,
     has_carets: bool,
@@ -709,7 +718,7 @@ pub(crate) struct GdefGiven {
 }
 
 /// Reads the glyph classes, carets and attachment points of `font`'s `GDEF`.
-pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound> {
+pub(crate) fn read_gdef<'a>(font: &FontRef<'a>, glyph_count: usize) -> Option<GdefFound<'a>> {
     let gdef = font.gdef().ok()?;
     let mut steps = MAX_ANCHOR_RULES;
     let mut out = GdefFound::default();
@@ -736,11 +745,12 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
                 for caret in lig.caret_values().iter() {
                     steps = steps.checked_sub(1)?;
                     match caret.ok()? {
-                        CaretValue::Format1(c) => carets.push(c.coordinate()),
+                        CaretValue::Format1(c) => carets.push((c.coordinate(), None)),
                         CaretValue::Format2(_) => return None,
                         CaretValue::Format3(c) => {
-                            out.approximate += 1;
-                            carets.push(c.coordinate());
+                            let (index, lost) = variation(Some(c.device()));
+                            out.approximate += usize::from(lost);
+                            carets.push((c.coordinate(), index));
                         }
                     }
                 }
@@ -757,6 +767,9 @@ pub(crate) fn read_gdef(font: &FontRef, glyph_count: usize) -> Option<GdefFound>
         if !out.carets_complete {
             out.carets.clear();
         }
+    }
+    if out.carets.iter().flat_map(|(_, list)| list).any(|(_, index)| index.is_some()) {
+        out.store = gdef.item_var_store().and_then(Result::ok);
     }
     if let Some(Ok(list)) = gdef.attach_list() {
         out.attach = list.attach_points().iter().any(|p| !matches!(p, Ok(p) if p.point_indices().is_empty()));
@@ -791,19 +804,26 @@ pub(crate) fn apply_gdef(gdef: &GdefFound, leaving: &LayerGlyphs, d: &mut Decomp
         d.warnings.push(format!("{} ligature carets adjusted by device tables were read as their position only", gdef.approximate));
     }
     let mut wrote = false;
+    let mut unvaried = 0usize;
+    let (axes, masters) = (Arc::clone(&d.font.axes), Arc::clone(&d.font.masters));
     for (gid, carets) in &gdef.carets {
         let Some(mut g) = d.font.glyphs.get_mut_at(usize::from(*gid)) else { continue };
         let mut sorted = carets.clone();
         sorted.sort_unstable();
         for layer in g.layers.iter_mut().filter(|l| l.is_master_layer() || !l.info.attrs.coordinates.is_empty()) {
-            for (i, x) in sorted.iter().enumerate() {
+            let coords = normalized(&axes, &masters, layer);
+            for (i, (x, index)) in sorted.iter().enumerate() {
                 let name = format!("caret_{}", i + 1);
                 if !layer.anchors.iter().any(|a| a.name == name) {
-                    layer.anchors.push(Anchor::new(name, f64::from(*x), 0.0));
+                    let x = placed(*x, *index, gdef.store.as_ref(), coords.as_deref(), &mut unvaried);
+                    layer.anchors.push(Anchor::new(name, x, 0.0));
                 }
             }
         }
         wrote = true;
+    }
+    if unvaried > 0 && !axes.is_empty() {
+        d.warnings.push(format!("{unvaried} ligature carets that vary could not be worked out at a master and keep the default position"));
     }
     if wrote {
         Arc::make_mut(&mut d.font.info).params.set(PROPAGATE_ANCHORS, Value::Bool(false));

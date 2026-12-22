@@ -353,7 +353,8 @@ fn variable_source() -> Font {
          table GDEF { GlyphClassDef [a b], [a_b], [acutecomb], ; LigatureCaretByPos a_b (300 wght=900:340); } GDEF;",
     ));
     features.features.push(entry("cpsp", "pos a <0 0 (50 wght=900:80) 0>;\npos a b <0 0 (10 wght=900:40) 0>;"));
-    features.features.push(entry("mark", "pos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
+    // A lookup flag the mark writer never uses keeps the attachment feature code.
+    features.features.push(entry("mark", "lookupflag IgnoreLigatures;\npos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
     f
 }
 
@@ -369,6 +370,9 @@ fn variable_values_in_feature_code_open_as_variable_values_at_the_masters() {
     assert!(code(&fea.features, "mark").contains("<anchor (250 wght=1n:300) 500>"), "{fea:#?}");
     assert!(code(&fea.prefixes, PREFIX).contains("LigatureCaretByPos a_b (300 wght=1n:340)"), "{fea:#?}");
     assert!(!d.warnings.iter().any(|w| w.contains("variation index") || w.contains("device table")), "{:?}", d.warnings);
+    // The caret's anchor varies with it.
+    let carets: Vec<f64> = d.font.glyph("a_b").unwrap().layers.iter().flat_map(|l| &l.anchors).filter(|a| a.name == "caret_1").map(|a| a.x).collect();
+    assert_eq!(carets, [300.0, 340.0]);
 
     // Compiled again, the code gives the same variable values.
     let again = compile_variable(&d.font, None, &Options::default(), &Default::default()).unwrap().compiled.bytes;
