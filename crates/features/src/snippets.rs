@@ -169,7 +169,7 @@ fn read_file(name: &str, bytes: &[u8]) -> Result<FileEntries, String> {
     let mut file = FileEntries { entries: Vec::new(), skipped: 0 };
     for entry in raw {
         match entry.filter(|(title, _)| usable_title(title)) {
-            Some((title, code)) => file.entries.push((title, code.replace("\r\n", "\n"))),
+            Some((title, code)) => file.entries.push((title, code.replace("\r\n", "\n").replace('\r', "\n"))),
             None => file.skipped += 1,
         }
     }
@@ -317,6 +317,12 @@ sub @SoftDotted' @TopMark by @Dotless;</string></dict>
         assert!(found.warnings.is_empty(), "{:?}", found.warnings);
         assert_eq!(found.snippets.len(), 2);
         assert!(found.snippets.iter().all(|s| !s.code.contains('\r')));
+    }
+
+    #[test]
+    fn carriage_returns_alone_end_lines_too() {
+        let found = read_user(&[("FeatureSnippetsOld.toml", b"[[snippet]]\ntitle = \"t\"\ncode = \"a\\rb\\r\\nc\"\n".as_slice())]);
+        assert_eq!(pairs(&found), [("t", "a\nb\nc", Some("Old"))]);
     }
 
     #[test]

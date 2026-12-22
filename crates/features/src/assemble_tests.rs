@@ -215,3 +215,26 @@ fn a_standalone_lookup_in_a_feature_entry_is_not_registered_in_the_feature() {
     let place = assembly.map.locate(&path, at..at + 10).unwrap();
     assert_eq!(&stored[place.range], "sub c by d");
 }
+
+#[test]
+fn a_kerning_group_with_letters_outside_ascii_is_defined() {
+    let mut font = Font::new("Groups");
+    font.glyph_mut("A").unwrap().kern_groups.right = Some("\u{410}+".into());
+    font.glyph_mut("B").unwrap().kern_groups.right = Some("\u{410}".into());
+    let mut entries = Features::default();
+    entries.features.push(snippet("kern", "pos @MMK_L_\u{410} B -40;"));
+    let text = assembled(&font, &entries).expanded_text();
+    assert!(text.starts_with("@MMK_L_\u{410} = [B];\n\n"), "{text}");
+}
+
+#[test]
+fn a_one_member_class_entry_repeats_in_a_feature() {
+    let font = Font::new("Singletons");
+    let mut entries = Features::default();
+    entries.classes.push(snippet("Many", "a b"));
+    entries.classes.push(snippet("Out", "c d"));
+    entries.classes.push(snippet("One", "e"));
+    entries.features.push(snippet("ccmp", "sub @Many by @Out @One;"));
+    let text = assembled(&font, &entries).expanded_text();
+    assert!(text.contains("sub @Many by @Out e;"), "{text}");
+}

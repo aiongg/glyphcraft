@@ -99,9 +99,10 @@ impl AnchorContexts {
 
 /// The contexts of the `*` anchors of `glyphs`, each a compiled glyph name with the source glyph
 /// it comes from: those of the glyph's layer for `master`, then those only another master layer
-/// has (an instance has no layer of its own). At most [`MAX_CONTEXTS`] anchors.
-pub fn contexts_of(font: &Font, master: &str, glyphs: &[(&str, &str)]) -> AnchorContexts {
-    let mut out = BTreeMap::new();
+/// has (an instance has no layer of its own). At most [`MAX_CONTEXTS`] anchors; a warning says when
+/// the font has more.
+pub fn contexts_of(font: &Font, master: &str, glyphs: &[(&str, &str)], warnings: &mut Vec<String>) -> AnchorContexts {
+    let mut out: BTreeMap<(String, String), String> = BTreeMap::new();
     for (compiled, source) in glyphs {
         let Some(glyph) = font.glyph(source) else { continue };
         let own = glyph.layer(master);
@@ -112,10 +113,15 @@ pub fn contexts_of(font: &Font, master: &str, glyphs: &[(&str, &str)]) -> Anchor
                     continue;
                 }
                 let Some(context) = anchor_context(anchor) else { continue };
+                let key = (compiled.to_string(), anchor.name.clone());
+                if out.contains_key(&key) {
+                    continue;
+                }
                 if out.len() >= MAX_CONTEXTS {
+                    warnings.push(format!("only the first {MAX_CONTEXTS} contextual anchors were read, the others attach nothing"));
                     return AnchorContexts(out);
                 }
-                out.entry((compiled.to_string(), anchor.name.clone())).or_insert_with(|| context.to_string());
+                out.insert(key, context.to_string());
             }
         }
     }
@@ -175,7 +181,7 @@ pub fn for_master(
     variable: Option<VariableMarks>,
     warnings: &mut Vec<String>,
 ) -> Option<ContextualMarks> {
-    let contexts = contexts_of(font, marks.master, glyphs);
+    let contexts = contexts_of(font, marks.master, glyphs, warnings);
     if contexts.is_empty() {
         return None;
     }
