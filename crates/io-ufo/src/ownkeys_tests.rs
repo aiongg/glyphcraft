@@ -286,6 +286,64 @@ fn the_older_origin_parameter_comes_back_from_a_designspace_and_is_no_loss() {
     assert_eq!(designspace::info_losses(&font), Vec::<String>::new());
 }
 
+/// Two masters, Regular at 400 and Dark at 700, and the older origin parameter naming `origin`.
+fn with_older_origin_at(origin: &str) -> Font {
+    let mut f = Font::new("Duo");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    let masters = Arc::make_mut(&mut f.masters);
+    masters.push(Master { id: "m02".into(), ..masters[0].clone() });
+    for (m, (name, at)) in masters.iter_mut().zip([("Regular", 400.0), ("Dark", 700.0)]) {
+        m.name = name.into();
+        m.location = vec![at];
+    }
+    for i in 0..f.glyphs.len() {
+        f.glyphs.get_mut_at(i).unwrap().layers.push(glyphcraft_model::Layer::new("m02", 500.0));
+    }
+    Arc::make_mut(&mut f.info).params.0.push(param(glyphcraft_model::axes::ORIGIN_BY_NAME, origin));
+    f
+}
+
+/// The older origin parameter names the default source, so it follows what another tool does to
+/// that: here the font's lib is copied to the source that becomes the default, or the default
+/// source's style is renamed.
+#[test]
+fn the_older_origin_parameter_follows_the_default_source_of_an_edited_designspace() {
+    let older = |f: &Font| f.info.params.get(glyphcraft_model::axes::ORIGIN_BY_NAME).and_then(Value::as_str).map(str::to_string);
+    let origin = |f: &Font| glyphcraft_model::axes::origin(f).map(|m| m.name.clone());
+
+    let out = designspace::write(&with_older_origin_at("Dark")).unwrap();
+    let back = designspace::read(&out.document, &out.ufos).unwrap();
+    assert_eq!((older(&back).as_deref(), origin(&back).as_deref()), (Some("Dark"), Some("Dark")));
+    let document = out.document.replacen(" default=\"700\"", " default=\"400\"", 1);
+    assert_ne!(document, out.document);
+    let mut ufos = out.ufos.clone();
+    let lib = ufos[&back_file(&ufos, "Dark")]["lib.plist"].clone();
+    ufos.get_mut(&back_file(&out.ufos, "Regular")).unwrap().insert("lib.plist".into(), lib);
+    let back = designspace::read(&document, &ufos).unwrap();
+    assert!(back.info.params.get(ORIGIN).is_none(), "the names give the new default");
+    assert_eq!((older(&back).as_deref(), origin(&back).as_deref()), (Some("Regular"), Some("Regular")));
+
+    let out = designspace::write(&with_older_origin_at("Regular")).unwrap();
+    let mut ufos = out.ufos.clone();
+    let file = back_file(&ufos, "Regular");
+    let renamed = replaced(&ufos[&file], "fontinfo.plist", "<string>Regular</string>", "<string>Book</string>");
+    ufos.insert(file, renamed);
+    let back = designspace::read(&out.document, &ufos).unwrap();
+    assert_eq!((older(&back).as_deref(), back.masters[0].name.as_str()), (Some("Book"), "Book"));
+}
+
+/// Set in an opened designspace, whose default source stays, the parameter keeps the master it names.
+#[test]
+fn the_older_origin_parameter_may_name_another_master_than_the_default_source() {
+    const OLDER: &str = glyphcraft_model::axes::ORIGIN_BY_NAME;
+    let out = designspace::write(&with_older_origin_at("Regular")).unwrap();
+    let mut font = designspace::read(&out.document, &out.ufos).unwrap();
+    Arc::make_mut(&mut font.info).params.set(OLDER, text("Dark"));
+    let out = designspace::write(&font).unwrap();
+    let back = designspace::read(&out.document, &out.ufos).unwrap();
+    assert_eq!(back.info.params.get(OLDER).and_then(Value::as_str), Some("Dark"));
+}
+
 #[test]
 fn what_another_tool_changed_wins_and_the_rest_stays() {
     let font = full();
