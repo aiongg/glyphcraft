@@ -77,7 +77,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | STAT | custom parameters `Export STAT Table`, `Style Name as STAT entry`, `Elidable STAT Axis Value Name` | `<axes elidedfallbackname>`, per-axis `<labels ordering><label name uservalue userminimum usermaximum linkeduservalue elidable oldersibling>`, top-level `<labels><label><location>` (format 4) | DS is explicit and localisable; Glyphs derives most of STAT from instance names. |
 | Glyph-local axes | glyph `partsSettings[] {name, bottomValue, topValue}`; `[4]` glyph `axes[]` | none | Smart glyphs only exist in Glyphs. |
 | Extra extremes | custom parameter `Virtual Master` (repeatable) | not needed: axis ranges are explicit | |
-| Default location | custom parameter `Variable Font Origin` (a master id); otherwise the first master | the source located at every axis default. A save puts the axes' defaults at the master the origin parameters name (else at the default source the document was read with), so a parameter set, changed or taken out in an opened document moves them | |
+| Default location | custom parameter `Variable Font Origin` (a master id); otherwise the first master | the source located at every axis default. A save puts the axes' defaults at the master the origin parameters name (else at the default source the document was read with), so a parameter set, changed or taken out in an opened document moves them. Where the user default, written with six decimals, does not lead back through the axis's map to exactly that master, the save adds a `<map>` point there. Reading takes the source at the default, else the first one within 0.001 design units of it on every axis, else the first source | |
 
 ### 2.3 Masters / sources
 
