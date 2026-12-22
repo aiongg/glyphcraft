@@ -491,3 +491,24 @@ fn units_per_em_writes_post_versions_3_and_4_as_scale_upem() {
     assert_eq!((u16_at(&post, 0), i16_at(&post, 8)), (4, -205));
     assert_eq!(post[32..], codes(&[0x41, 0x20, 0xFFFF]));
 }
+
+/// fontTools' `_h_m_t_x_test.py` (MIT License): too few long metrics are refused, bytes past the
+/// last side bearing and a count past the glyph count change nothing.
+#[test]
+fn metrics_tables_that_are_too_short_or_too_long() {
+    let good = font();
+    let expected = transform(&good, &upem(2048)).unwrap();
+    let with = |tag: &[u8; 4], edit: &dyn Fn(&mut Vec<u8>)| {
+        let mut font = good.clone();
+        let mut table = font.get(*tag).unwrap().to_vec();
+        edit(&mut table);
+        font.insert(*tag, table);
+        transform(&font, &upem(2048))
+    };
+    assert!(with(b"hmtx", &|t| t.truncate(3)).is_err());
+    let long = with(b"hmtx", &|t| t.extend([0xAA; 8])).unwrap();
+    assert_eq!(long.get(*b"hmtx"), expected.get(*b"hmtx"));
+    // The fixture has 3 glyphs, each with a long metric already.
+    let counted = with(b"hhea", &|t| t[34..36].copy_from_slice(&u16::MAX.to_be_bytes())).unwrap();
+    assert_eq!(counted.get(*b"hmtx"), expected.get(*b"hmtx"));
+}

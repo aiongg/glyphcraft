@@ -84,14 +84,14 @@ fn reverse_cmap<'a>(font: &impl TableProvider<'a>) -> HashMap<GlyphId16, u32> {
         let Ok(subtable) = record.subtable(data) else { continue };
         match subtable {
             CmapSubtable::Format4(sub) => {
-                for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
+                for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
                     if let Ok(gid) = GlyphId16::try_from(gid) {
                         add(cp, gid);
                     }
                 }
             }
             CmapSubtable::Format12(sub) => {
-                for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
+                for (cp, gid) in sub.iter().take_while(crate::limits::in_unicode).take(MAX_CODE_POINTS) {
                     if let Ok(gid) = GlyphId16::try_from(gid) {
                         add(cp, gid);
                     }

@@ -807,3 +807,57 @@ fn a_name_keyed_merge_takes_the_header_name_and_a_hint_fonts_values() {
     let e = merge(&[first(), second()], &MergeOptions { ps_name: Some("X".into()), ..MergeOptions::default() }).unwrap_err();
     assert!(e.to_string().contains("CFF"), "{e}");
 }
+
+/// fontTools' `test_merge_OS2_mixed_versions` (`merge_test.py`, MIT License): the merged `OS/2`
+/// has the higher version and its length.
+#[test]
+fn os2_tables_of_different_versions_merge_to_the_higher_one() {
+    let at_version = |mut font: SfntFont, version: u16| {
+        let mut os2 = font.get(*b"OS/2").unwrap().to_vec();
+        os2.resize(
+            match version {
+                0 => 78,
+                1 => 86,
+                2..=4 => 96,
+                _ => 100,
+            },
+            0,
+        );
+        os2[..2].copy_from_slice(&version.to_be_bytes());
+        font.insert(*b"OS/2", os2);
+        font
+    };
+    for one in 0..=5u16 {
+        for two in 0..=5u16 {
+            let merged = merge(&[at_version(first(), one), at_version(second(), two)], &MergeOptions::default()).unwrap();
+            let os2 = merged.get(*b"OS/2").unwrap();
+            assert_eq!(u16::from_be_bytes([os2[0], os2[1]]), one.max(two), "{one} and {two}");
+            assert_eq!(
+                os2.len(),
+                match one.max(two) {
+                    0 => 78,
+                    1 => 86,
+                    2..=4 => 96,
+                    _ => 100,
+                },
+                "{one} and {two}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_cmap_group_past_unicode_gives_no_code_point_past_it() {
+    let mut font = first();
+    let a = u32::from(gid(&font, "A"));
+    // One (3, 10) format 12 subtable: a group that claims every code point from U+10FFFE on.
+    let mut table: Vec<u8> = [0u16, 1, 3, 10, 0, 12, 12, 0].iter().flat_map(|w| w.to_be_bytes()).collect();
+    for word in [28u32, 0, 1, 0x10_FFFE, u32::MAX, a] {
+        table.extend(word.to_be_bytes());
+    }
+    font.insert(*b"cmap", table);
+    let merged = merge(&[font], &MergeOptions::default()).unwrap();
+    let mapped: Vec<u32> = cmap_of(&merged).into_keys().collect();
+    assert!(mapped.contains(&0x10_FFFE), "{mapped:x?}");
+    assert!(mapped.iter().all(|c| *c <= 0x10_FFFF), "{} mappings", mapped.len());
+}

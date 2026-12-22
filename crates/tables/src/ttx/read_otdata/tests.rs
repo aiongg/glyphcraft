@@ -258,3 +258,84 @@ fn an_overflow_in_another_table_names_the_table() {
     let err = import(SfntFont::new(Flavour::TrueType), &text, &ImportOptions::default()).unwrap_err().to_string();
     assert!(err.contains("'MVAR'") && err.contains("offset"), "{err}");
 }
+
+/// A layout table of one lookup of `lookup_type` holding `subtable`, over 300 glyphs.
+fn one_lookup(table: &str, lookup_type: u16, subtable: &str) -> String {
+    let order: String = (1..=300).map(|i| format!(r#"<GlyphID id="{i}" name="g{i}"/>"#)).collect();
+    format!(
+        r#"<ttFont><GlyphOrder><GlyphID id="0" name=".notdef"/>{order}</GlyphOrder><{table}><Version value="0x00010000"/><ScriptList/><FeatureList/><LookupList><Lookup index="0"><LookupType value="{lookup_type}"/><LookupFlag value="0"/>{subtable}</Lookup></LookupList></{table}></ttFont>"#
+    )
+}
+
+/// The first lookup's subtables, which must all be extension subtables of type `inner`, as
+/// offsets into the table.
+fn extended(data: &[u8], inner: usize) -> Vec<usize> {
+    let list = u16_at(data, 8);
+    let lookup = list + u16_at(data, list + 2);
+    (0..u16_at(data, lookup + 4))
+        .map(|i| {
+            let ext = lookup + u16_at(data, lookup + 6 + 2 * i);
+            assert_eq!(u16_at(data, ext + 2), inner, "the type inside the extension");
+            ext + usize::try_from(u32::from_be_bytes([data[ext + 4], data[ext + 5], data[ext + 6], data[ext + 7]])).unwrap()
+        })
+        .collect()
+}
+
+#[test]
+fn substitution_subtables_that_overflow_by_themselves_are_split_in_halves() {
+    // Every entry differs from every other, so nothing is shared, and all of them pass 65,535
+    // bytes while each half fits.
+    let multiple: String = (1..=300).map(|g| format!(r#"<Substitution in="g{g}" out="g{g}{}"/>"#, ",g1".repeat(199))).collect();
+    let alternate: String = (1..=300)
+        .map(|g| format!(r#"<AlternateSet glyph="g{g}"><Alternate glyph="g{g}"/>{}</AlternateSet>"#, r#"<Alternate glyph="g1"/>"#.repeat(199)))
+        .collect();
+    let ligature: String = (1..=300)
+        .map(|g| {
+            let ligatures: String = (1..=40).map(|l| format!(r#"<Ligature components="g{l}" glyph="g{g}"/>"#)).collect();
+            format!(r#"<LigatureSet glyph="g{g}">{ligatures}</LigatureSet>"#)
+        })
+        .collect();
+    for (name, lookup_type, entries) in [("MultipleSubst", 2, multiple), ("AlternateSubst", 3, alternate), ("LigatureSubst", 4, ligature)] {
+        let font = read(&one_lookup("GSUB", lookup_type, &format!(r#"<{name} Format="1">{entries}</{name}>"#)));
+        let data = font.get(*b"GSUB").unwrap();
+        let subtables = extended(data, usize::from(lookup_type));
+        assert_eq!(subtables.len(), 2, "{name}");
+        for at in subtables {
+            assert_eq!(u16_at(data, at + 4), 150, "{name}: the sets of one half");
+        }
+    }
+}
+
+#[test]
+fn a_mark_to_base_subtable_that_overflows_by_itself_is_split_by_mark_class() {
+    // 200 classes over 100 bases, every anchor its own: halves still overflow, quarters fit.
+    let anchor = |name: &str, extra: &str, x: u32, y: u32| {
+        format!(r#"<{name}{extra} Format="1"><XCoordinate value="{x}"/><YCoordinate value="{y}"/></{name}>"#)
+    };
+    let glyphs = |range: std::ops::RangeInclusive<u32>| range.map(|g| format!(r#"<Glyph value="g{g}"/>"#)).collect::<String>();
+    let marks: String =
+        (0..200).map(|c| format!(r#"<MarkRecord index="{c}"><Class value="{c}"/>{}</MarkRecord>"#, anchor("MarkAnchor", "", c, 1))).collect();
+    let bases: String = (0..100)
+        .map(|b| {
+            let anchors: String = (0..200).map(|c| anchor("BaseAnchor", &format!(r#" index="{c}""#), c, 100 + b)).collect();
+            format!(r#"<BaseRecord index="{b}">{anchors}</BaseRecord>"#)
+        })
+        .collect();
+    let subtable = format!(
+        r#"<MarkBasePos Format="1"><MarkCoverage>{}</MarkCoverage><BaseCoverage>{}</BaseCoverage><MarkArray>{marks}</MarkArray><BaseArray>{bases}</BaseArray></MarkBasePos>"#,
+        glyphs(1..=200),
+        glyphs(201..=300)
+    );
+    let font = read(&one_lookup("GPOS", 4, &subtable));
+    let data = font.get(*b"GPOS").unwrap();
+    let subtables = extended(data, 4);
+    assert_eq!(subtables.len(), 4);
+    for (i, at) in subtables.into_iter().enumerate() {
+        assert_eq!(u16_at(data, at + 6), 50, "classes of piece {i}");
+        // The marks of the piece: 50 glyphs from g1, g51, g101 and g151.
+        let coverage = at + u16_at(data, at + 2);
+        // Both coverage formats put their first glyph here.
+        let first = u16_at(data, coverage + 4);
+        assert_eq!(first, 1 + 50 * i);
+    }
+}
