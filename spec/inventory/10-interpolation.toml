@@ -168,7 +168,7 @@ milestone = "M9"
 summary = "Besides outlines, per-master data must interpolate between masters: advance widths, anchors, component placement, vertical metrics, kerning, and stems and number values matched by name. The chapter only says an instance has outlines and metrics; the name-matching rule for stems and numbers is in the Font Info chapter, and the rest of the list is our reading of what an instance needs."
 ref = "Interpolation › Working with Multiple Fonts; Font Info › Masters"
 status = "inferred"
-notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
+notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate stroke values (`stroke.interpolates`), a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
 guesses = [
   "A named guide matches the guide of the same name in each master; unnamed guides, hints and annotations match by index, and only when every weighted master has as many; settle by generating an instance in the reference app from masters whose guides differ in count and order.",
   "Where guides, hints or annotations do not match, the instance keeps those of its heaviest master unchanged rather than refusing the glyph; settle as above.",
@@ -215,7 +215,7 @@ kind = "engine"
 params = "{glyph: name, location: {tag: number}, coordinates?: internal|external, model?: default|variable}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: returns the interpolated layer (shapes, anchors, width) of one glyph at an arbitrary location, applying intermediate layers, alternate-layer switching and the nodes' higher-order interpolation curves as an export would. Fails with a compatibility report when the contributing layers are incompatible."
+summary = "Query: returns the interpolated layer (shapes with their stroke values, anchors, width) of one glyph at an arbitrary location, applying intermediate layers, alternate-layer switching and the nodes' higher-order interpolation curves as an export would. Fails with a compatibility report when the contributing layers are incompatible."
 ref = "Interpolation › Setting up Instances"
 status = "inferred"
 guesses = [
@@ -1066,7 +1066,8 @@ ref = "Interpolation › Switching Shapes"
 status = "handbook"
 notes = "Documented, not yet observed. Built in M9.4: bounds are inclusive, and at a master's location an alternate layer that applies replaces the master layer too, which makes the compiler build such an instance from the interpolated font. Agrees with fontmake on the corpus bracket sources except `manual_bracket_layer_and_component_has_one_too.glyphs`, where fontmake keeps the master layers at Black."
 guesses = [
-  "When several alternate sets contain the location, every one applies and the set with more bounds wins for a master both replace; settle with overlapping bracket ranges in the reference app.",
+  "When several alternate sets contain the location, the set with the most bounds applies, the later one in the glyph when they have as many; settle with overlapping bracket ranges in the reference app.",
+  "The alternate shape interpolates from the layers of its set alone, with a master layer where the set has none: intermediate layers of the normal shape do not count inside the range, and the set's own do, as in a variable font.",
 ]
 
 [[behavior]]

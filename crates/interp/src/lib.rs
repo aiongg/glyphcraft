@@ -44,6 +44,7 @@ pub mod problems;
 pub mod regions;
 pub mod rules;
 pub mod sources;
+mod stroke;
 
 pub use compat::{AngleWarning, Compat, MasterPairs, Mismatch, MismatchKind};
 pub use designspace::{AxisInfo, Designspace, Location, MasterInfo, NormLocation, Placement, Space, UserLocation, VirtualMasterInfo};

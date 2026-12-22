@@ -171,7 +171,7 @@ ref = "Reusing Shapes › Components"
 status = "handbook"
 notes = "Positions and widths follow through alignment: after every font-changing command the engine re-aligns the composites that depend on the changed glyphs, in dependency order and in the same undo step (`glyphcraft_components::metrics::realign`, M6.2). Documented, not yet observed. M6.1: the reverse component index (crates/components/src/index.rs) gives the glyphs that follow an edit of a base glyph, directly and through nesting, in dependency order; the engine's re-alignment and the canvas read it. M6.10: Edit View resolves component outlines from the font every frame, and the composite cache drops an entry holding a component whenever the document changes, so the composites in the tab text follow a base-glyph drag before the button comes up. M6.23: a component pinned to another master follows its base glyph's layer on that master."
 guesses = [
-  "Re-alignment after an edit touches only the masters whose layers the edit changed, and on other masters only the layers whose components are pinned to one of them (and the composites built on those layers), so stale stored positions on other masters stay as the file has them; editing a base on one master in the reference app and reading the other masters' composites settles it.",
+  "Re-alignment after an edit touches only the masters whose layers the edit changed, and on other masters only the layers whose components are pinned to one of them or read their base at an intermediate layer's location (and the composites built on those layers), so stale stored positions on other masters stay as the file has them; editing a base on one master in the reference app and reading the other masters' composites settles it.",
   "A locked composite is not re-aligned when its base changes, because a lock keeps the glyph's drawing; locking a composite in the reference app and editing its base settles it.",
 ]
 
@@ -788,7 +788,7 @@ milestone = "M6"
 summary = "The anchor chooser in the component Info box is hidden unless the selected attached component has more than one anchor it could attach to."
 ref = "Reusing Shapes › Components › Anchors"
 status = "handbook"
-notes = "Documented, not yet observed. M6.11: the menu lists the anchors of the components before the selected one named X or X_suffix, where _X is an attaching anchor of the component's own glyph, and shows when there are two or more; choosing one runs component.setAnchor."
+notes = "Documented, not yet observed. M6.11: the menu lists the anchors of the components before the selected one named X or X_suffix, where _X is an attaching anchor of the component's own glyph, all as the components' flips name them (a mark with _bottom flipped vertically is offered top), and shows when there are two or more; choosing one runs component.setAnchor."
 guesses = [
   "The menu shows the stored anchor, else the plain name of the anchor the component attaches to, and choosing an entry stores its name, the plain one included; the reference app's menu after choosing the plain anchor settles it.",
 ]
