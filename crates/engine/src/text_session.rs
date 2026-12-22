@@ -4,18 +4,20 @@
 //! one per tab id they choose.
 //!
 //! Sessions are document extensions ([`crate::slots`]): a failing command rolls them back with its document, undo does
-//! not touch them, closing the document drops them, and they are never saved.
+//! not bring an earlier text back, closing the document drops them, and only `editView.storeDisplayStrings` puts them
+//! where a save writes them. When an edit, undo or redo renames or removes glyphs, every session follows
+//! ([`follow_glyphs`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Renamed};
 use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::{Charmap, Direction, Item, KerningMode, MAX_ITEMS, Text, TextError, parse, tag};
 use serde_json::{Map, Value, json};
 
-use crate::{EngineError, Result, Session};
+use crate::{DocState, EngineError, Result, Session};
 
 /// Most text sessions one document keeps.
 pub const MAX_TEXT_SESSIONS: usize = 256;
@@ -102,6 +104,17 @@ pub struct TextSession {
     pub measurement_height: Option<f64>,
     /// The preview features the text is shaped with.
     pub features: TabFeatures,
+    /// The sample string chosen last (`editView.setSampleText`, `editView.stepSampleText`).
+    pub sample: Option<SampleChoice>,
+}
+
+/// A sample string a tab took its text from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SampleChoice {
+    /// Its place among the strings of all groups, counted from 0.
+    pub index: usize,
+    /// The string as the settings hold it, to find it again after they changed.
+    pub string: String,
 }
 
 /// Most features one tab keeps active.
@@ -283,6 +296,54 @@ impl TextSession {
         text.set_current_glyph(Some(name));
     }
 
+    /// The session after the glyphs `fates` names were renamed or removed, or `None` when it shows none of them. The
+    /// items kept keep their layers, and the cursor, the selection and a drag their places among them; a current glyph
+    /// that was removed gives way to the glyph next to the cursor.
+    fn followed(&self, fates: &Fates) -> Option<TextSession> {
+        let text = &self.text;
+        let named = |item: &Item| matches!(item, Item::Glyph { name, .. } if fates.contains_key(&**name));
+        let current_fate = text.current_glyph().and_then(|c| fates.get(c));
+        if current_fate.is_none() && !text.items().iter().any(named) {
+            return None;
+        }
+        let mut items = Vec::with_capacity(text.len());
+        let mut layers = Vec::new();
+        // Each place between the old items as a place between those kept.
+        let mut places = Vec::with_capacity(text.len().saturating_add(1));
+        for (i, item) in text.items().iter().enumerate() {
+            places.push(items.len());
+            let kept = match item {
+                Item::Glyph { name, typed } => match fates.get(&**name) {
+                    Some(Some(new)) => Item::Glyph { name: Arc::clone(new), typed: *typed },
+                    Some(None) => continue,
+                    None => item.clone(),
+                },
+                _ => item.clone(),
+            };
+            if let Some(layer) = text.layer(i) {
+                layers.push((items.len(), layer));
+            }
+            items.push(kept);
+        }
+        let kept = items.len();
+        let place = |at: usize| places.get(at).copied().unwrap_or(kept);
+        let mut next = self.clone();
+        // No more items than before, so the text cannot outgrow its limit.
+        next.text.replace(0..text.len(), items).ok()?;
+        for (at, layer) in layers {
+            next.text.set_layer(at, Some(layer));
+        }
+        next.text.set_current_glyph(None);
+        next.text.select(place(self.anchor()), place(text.cursor()));
+        match current_fate {
+            Some(Some(new)) => next.text.set_current_glyph(Some(new)),
+            Some(None) => {}
+            None => next.text.set_current_glyph(text.current_glyph()),
+        }
+        next.drag = self.drag.map(place);
+        Some(next)
+    }
+
     /// The session as text commands answer: items, layers, display string, cursor, selection, current glyph, direction
     /// and kerning mode.
     pub fn reply(&self, font: &Font, tab: &str) -> Value {
@@ -366,6 +427,44 @@ pub fn parse_items(font: &Font, p: &Map<String, Value>) -> std::result::Result<O
 #[derive(Clone, Debug, Default)]
 pub struct TextSessions(BTreeMap<String, Arc<TextSession>>);
 
+/// What became of the glyphs a change renamed or removed, by the name before it: the new name, or `None` when the glyph
+/// is gone.
+type Fates<'a> = HashMap<&'a str, Option<Arc<str>>>;
+
+/// Brings the text sessions of `doc` up to date after its font replaced `before`: items show the glyphs `renames` names
+/// (old name first) under their new names, and items of glyphs the font no longer has go. A name `before` had no glyph
+/// for stays as it is. A session left without items stays, empty.
+pub(crate) fn follow_glyphs(doc: &mut DocState, before: &Font, renames: &[Renamed]) {
+    let Some(sessions) = doc.ext::<TextSessions>() else { return };
+    let font = &doc.font;
+    let (old, new) = (before.glyphs.as_arcs(), font.glyphs.as_arcs());
+    if std::ptr::eq(old, new) {
+        return;
+    }
+    let mut fates: Fates = renames
+        .iter()
+        .filter(|r| r.from != r.to && before.glyph(&r.from).is_some())
+        .map(|r| (r.from.as_str(), font.glyph(&r.to).map(|g| Arc::from(g.name.as_str()))))
+        .collect();
+    for (i, g) in old.iter().enumerate() {
+        // Most glyphs keep their place, which saves looking them up.
+        let kept = new.get(i).is_some_and(|n| n.name == g.name) || font.glyph(&g.name).is_some();
+        if !kept {
+            fates.entry(g.name.as_str()).or_insert(None);
+        }
+    }
+    if fates.is_empty() {
+        return;
+    }
+    let followed: Vec<(String, TextSession)> = sessions.0.iter().filter_map(|(tab, s)| Some((tab.clone(), s.followed(&fates)?))).collect();
+    if followed.is_empty() {
+        return;
+    }
+    let mut next = sessions.clone();
+    next.0.extend(followed.into_iter().map(|(tab, s)| (tab, Arc::new(s))));
+    doc.set_ext(next);
+}
+
 /// Checks a tab id: 1 to [`MAX_TAB_ID_LEN`] bytes.
 pub fn check_tab(tab: &str) -> std::result::Result<(), String> {
     if tab.is_empty() || tab.len() > MAX_TAB_ID_LEN {
@@ -382,6 +481,9 @@ pub trait SessionTextExt {
     fn put_text_session(&mut self, tab: &str, session: TextSession) -> Result<()>;
     /// Removes tab `tab`'s text session from the active document and returns it.
     fn take_text_session(&mut self, tab: &str) -> Option<TextSession>;
+    /// The tabs of the active document that have a text session: the ids that are whole numbers first, by value, then
+    /// the others by name.
+    fn text_tabs(&self) -> Vec<String>;
 }
 
 impl SessionTextExt for Session {
@@ -407,5 +509,44 @@ impl SessionTextExt for Session {
         let taken = sessions.0.remove(tab)?;
         doc.set_ext(sessions);
         Some(Arc::unwrap_or_clone(taken))
+    }
+
+    fn text_tabs(&self) -> Vec<String> {
+        let sessions = self.doc().ok().and_then(|d| d.ext::<TextSessions>());
+        let mut tabs: Vec<String> = sessions.into_iter().flat_map(|s| s.0.keys().cloned()).collect();
+        // The map gives them by name already, and the sort is stable.
+        tabs.sort_by_key(|t| t.parse::<u64>().map_or((true, 0), |n| (false, n)));
+        tabs
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_followed_text_keeps_layers_drag_and_current_glyph_at_their_items() {
+        let font = Font::new("T");
+        let mut session = TextSession { drag: Some(3), ..TextSession::default() };
+        let glyphs = ["A", "B", "C", "B", "D"].map(|n| glyph_item(&font, n));
+        assert!(session.set_text(glyphs.to_vec()).is_ok());
+        assert!(session.text.set_layer(1, Some("gone")) && session.text.set_layer(2, Some("own")));
+        // The cursor stands before the last item, the selection reaches back to the third.
+        session.text.select(2, 4);
+        session.text.set_current_glyph(Some("A"));
+
+        let fates = Fates::from([("B", None), ("C", Some(Arc::from("C.alt")))]);
+        let next = session.followed(&fates);
+        let text = next.as_ref().map(|s| &s.text);
+        let shown: Vec<Option<&str>> = (0..4).map(|i| text.and_then(|t| t.item_glyph(i))).collect();
+        assert_eq!(shown, [Some("A"), Some("C.alt"), Some("D"), None]);
+        assert_eq!(text.map(|t| (t.layer(0), t.layer(1), t.layer(2))), Some((None, Some("own"), None)));
+        assert_eq!(text.map(|t| (t.selection(), t.cursor(), t.current_glyph())), Some((1..2, 2, Some("A"))));
+        assert_eq!(next.as_ref().and_then(|s| s.drag), Some(2));
+
+        // Without the current glyph, the glyph after the cursor takes its place.
+        let next = session.followed(&Fates::from([("A", None)]));
+        assert_eq!(next.as_ref().and_then(|s| s.text.current_glyph()), Some("D"));
+        assert!(session.followed(&Fates::from([("Z", None)])).is_none(), "a text without the glyph is left alone");
     }
 }

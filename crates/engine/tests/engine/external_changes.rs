@@ -153,3 +153,14 @@ fn an_item_that_did_not_change_is_refused_and_nothing_changes() {
     assert_ne!(width(&s, "A"), 1234.0);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_glyph_the_file_no_longer_has_leaves_the_text_tabs() {
+    let (dir, path, mut s) = saved("tabs");
+    run(&mut s, "editView.setText", json!({ "text": "ABA" }));
+    other_program(&path, &[("glyph.removeGlyph", json!({ "glyphs": ["B"] }))]);
+    run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert!(s.font().unwrap().glyph("B").is_none());
+    assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!(["A", "A"]));
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -688,17 +688,15 @@ fn replace_font(s: &mut Session, i: usize, label: &str, next: Font) -> Result<()
         next.check_changed(&doc.font)?;
         let (before, revision) = (std::mem::replace(&mut doc.font, Arc::new(next)), doc.revision);
         doc.bump_revision();
+        // The file does not say what another program renamed: such a glyph counts as removed.
+        crate::text_session::follow_glyphs(doc, &before, &[]);
         (doc.id, before, revision)
     };
     match &mut s.batch {
-        Some(batch) => {
-            if !batch.before.iter().any(|(d, ..)| *d == id) {
-                batch.before.push((id, before, revision));
-            }
-        }
+        Some(batch) => batch.changed(id, before, revision, &[]),
         None => {
             let budget = s.undo_budget();
-            let dropped = s.docs_mut().get_mut(i).and_then(|doc| crate::push_undo(doc, label.into(), before, revision, budget));
+            let dropped = s.docs_mut().get_mut(i).and_then(|doc| crate::push_undo(doc, label.into(), before, revision, Arc::default(), budget));
             if let Some(dropped) = dropped {
                 s.record_error(&dropped);
             }

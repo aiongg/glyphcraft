@@ -206,8 +206,10 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         .check()
         .map_err(|e| EngineError::Interaction(format!("the merged document would not be a consistent font ({e}): the document is unchanged")))?;
     let applied: Vec<String> = chosen.iter().map(|c| c.id.clone()).collect();
-    s.edit("Merge Changes from File", |font| {
+    let renamed = apply::renamed(base, &other, &chosen);
+    s.edit_renaming("Merge Changes from File", |font, renames| {
         *font = merged;
+        *renames = renamed;
         Ok(())
     })?;
     Ok(json!({ "applied": applied }))
