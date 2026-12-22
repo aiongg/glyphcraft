@@ -611,7 +611,7 @@ ref = "Spacing & Kerning › Spacing › Metrics Keys"
 status = "handbook"
 notes = "Documented, not yet observed: Glyph › Update Metrics (Cmd+Ctrl+M) brings the keys of the current layer in line. Keys of empty glyphs are not applied (4.0 release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html and updates.glyphsapp.com/Glyphs3.4-3434.html), build 3812; version 3, build 3235), which agrees with ours. Fired in the edit view it gets the shown layer, in a text selection each item's layer, in Font View the current master's layer of the selected glyphs (M5.50)."
 guesses = [
-  "Keys are evaluated in dependency order (the metrics a key reads, and the left sidebearings of the glyphs a composite's components show, come first), so a glyph whose reference or base was updated in the same run gets the new value; one Update Metrics on a two-step chain and on a composite of a keyed base in the reference app settles it.",
+  "Keys are evaluated in dependency order (the metrics a key reads, the left sidebearings of the glyphs a composite's components show, and on one layer the left sidebearing before the width, the top one before the vertical width and the vertical origin before the bottom one, come first), so a glyph whose reference or base was updated in the same run gets the new value; one Update Metrics on a two-step chain and on a composite of a keyed base in the reference app settles it.",
   "A key that cannot be evaluated (unlinked, in error, or on an empty layer) is skipped and the other keys are still updated; running it on a font with one unlinked key in the reference app would settle it.",
 ]
 observe = [
@@ -690,7 +690,7 @@ guesses = [
   "Spaces around the parts of a key are ignored.",
   "A key holds at most one operation; a second operator or a parenthesis makes it invalid, and it is reported, not evaluated. Every source shows one operation; none rules out more.",
   "`@` parts come last, after the operation (`=H+8@200`).",
-  "A master is named with `@` and the master's name (`=H@Bold`), the same sign as the height: an `@` followed by a digit, sign or point is a height, any other `@` text up to the next `@` is a master name. The master comes before the height (`=H@Bold@200`). The name is matched with spaces removed (keys ignore spaces), then as a master id; no master of that name is an error, not an unlinked key. No source gives the reference's syntax (08 question 20).",
+  "A master is named with `@` and the master's name (`=H@Bold`), the same sign as the height: an `@` followed by a number, a sign or a point is a height, any other `@` text up to the next `@` is a master name, also one that starts with digits (`=H@55 Roman`). The master comes before the height (`=H@Bold@200`). The name is matched with spaces removed (keys ignore spaces), then as a master id; no master of that name is an error, not an unlinked key. No source gives the reference's syntax (08 question 20).",
 ]
 observe = [
   "Enter `= n + 10` as a sidebearing: note whether it is accepted and how the field shows it.",
