@@ -598,18 +598,6 @@ pub fn open_log_file() -> Outcome {
     Ok(())
 }
 
-/// Sets the level by number, for subcommands with their own `-q` and `-v`: 0 errors only,
-/// 1 the default, 2 informational messages, 3 and up debug output.
-pub fn set_verbosity(level: u8) {
-    let level = match level {
-        0 => Level::Error,
-        1 => Level::Note,
-        2 => Level::Info,
-        _ => Level::Debug,
-    };
-    LEVEL.store(level as u8, Ordering::Relaxed);
-}
-
 /// The current level.
 pub fn level() -> Level {
     Level::from_u8(LEVEL.load(Ordering::Relaxed))

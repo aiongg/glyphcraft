@@ -51,7 +51,7 @@ pub type Translations = Vec<(u16, String)>;
 /// The translations among a designspace's `xml:lang` names; a language without a Windows id is
 /// left out with a warning.
 pub fn translations(names: &[LangName], warnings: &mut Vec<String>) -> Translations {
-    collect(names.iter().map(|n| (n.language.as_str(), n.name.as_str())), super::lang::windows_language, warnings)
+    collect(names.iter().map(|n| (n.language.as_str(), n.name.as_str())), glyphcraft_model::windows_language::windows_language, warnings)
 }
 
 fn collect<'a>(names: impl Iterator<Item = (&'a str, &'a str)>, id_of: impl Fn(&str) -> Option<u16>, warnings: &mut Vec<String>) -> Translations {

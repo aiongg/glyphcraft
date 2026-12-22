@@ -1854,7 +1854,8 @@ fn patch_location_labels(root: &mut Element, font: &Font, axes: &[AxisInfo], bef
         for el in list.elements_mut() {
             let Some(old) = el.attr("location").and_then(|n| before.get(n).filter(|old| after.get(n) != Some(*old))) else { continue };
             el.remove_attr("location");
-            if let Some(at) = el.elements().position(|e| e.name() == "location") {
+            let stated = el.elements().position(|e| e.name() == "location");
+            if let Some(at) = stated {
                 remove_child(el, at);
             }
             let mut location = Element::new("location");

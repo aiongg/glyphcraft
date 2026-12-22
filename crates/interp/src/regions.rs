@@ -188,11 +188,14 @@ struct Subset {
     maximum: Option<f64>,
 }
 
+/// The axis subsets of a document, and the indexes of the font's axes it leaves out.
+type DocumentSubsets = (Vec<Subset>, Vec<usize>);
+
 /// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`, and the font's axes
 /// the document does not have; `None` when the document has no such element. The element is the
 /// one of the setting's name, else the one at the setting's place among the settings, as the
 /// writer pairs them.
-fn document_subsets(font: &Font, setting: usize) -> Result<Option<(Vec<Subset>, Vec<usize>)>, InterpError> {
+fn document_subsets(font: &Font, setting: usize) -> Result<Option<DocumentSubsets>, InterpError> {
     let Some(text) = font.extra.get(Family::Designspace, "document").and_then(Value::as_str) else { return Ok(None) };
     let Ok(doc) = xml::parse(text) else { return Ok(None) };
     let Some(list) = doc.root.child("variable-fonts") else { return Ok(None) };

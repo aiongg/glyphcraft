@@ -766,7 +766,7 @@ fn a_face_of_a_collection_is_shaped_as_a_font_of_its_own() {
     let ctx = BinaryCtx::new("f0", &ttc, 0, &crate::NoServices).unwrap();
     let font = read_fonts::FontRef::new(ctx.shaper_bytes()).unwrap();
     let whole = read_fonts::FontRef::new(&single).unwrap();
-    for tag in [b"cmap", b"glyf", b"hmtx", b"maxp"].map(|t| Tag::new(t)) {
+    for tag in [b"cmap", b"glyf", b"hmtx", b"maxp"].map(Tag::new) {
         assert_eq!(font.table_data(tag).unwrap().as_bytes(), whole.table_data(tag).unwrap().as_bytes(), "{tag}");
     }
 }
