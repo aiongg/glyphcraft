@@ -231,7 +231,7 @@ fn scan(code: &str, limit: usize) -> Scanned {
                 depth = depth.saturating_sub(1);
                 i = i.saturating_add(1);
             }
-            b'#' => i = find(b, i, |c| c == b'\n').unwrap_or(b.len()),
+            b'#' => i = find(b, i, is_line_end).unwrap_or(b.len()),
             b'"' => i = find(b, i.saturating_add(1), |c| c == b'"').map_or(b.len(), |e| e.saturating_add(1)),
             b'$' => {
                 if tokens.len() >= limit {
@@ -262,7 +262,7 @@ fn is_metric_statement(b: &[u8], from: usize, to: usize) -> bool {
     while i < to {
         match b.get(i) {
             Some(c) if c.is_ascii_whitespace() => i = i.saturating_add(1),
-            Some(b'#') => i = find(b, i, |c| c == b'\n').unwrap_or(to),
+            Some(b'#') => i = find(b, i, is_line_end).unwrap_or(to),
             _ => break,
         }
     }
@@ -274,6 +274,11 @@ fn is_metric_statement(b: &[u8], from: usize, to: usize) -> bool {
 /// The first offset at or after `from` whose byte satisfies `stop`.
 fn find(b: &[u8], from: usize, stop: impl Fn(u8) -> bool) -> Option<usize> {
     b.get(from..)?.iter().position(|&c| stop(c)).map(|p| p.saturating_add(from))
+}
+
+/// A line feed or a carriage return: either ends a comment, as the feature compiler reads it.
+pub(crate) fn is_line_end(c: u8) -> bool {
+    matches!(c, b'\n' | b'\r')
 }
 
 fn is_name_char(c: char) -> bool {
@@ -429,8 +434,9 @@ impl<'v> Evaluator<'v> {
 
     /// For the variable font, a number token in a metric statement whose value differs between
     /// masters (`token.numberValue.variable`): `$name` stays as written, for the feature
-    /// compiler to resolve at every master; `${…}` is evaluated at each master and written as a
-    /// variable value in user coordinates. `None`: expand it to its value at the origin, as
+    /// compiler to resolve at every master; `${…}`, and a `$name` the compiler would not read as
+    /// a name (a keyword such as `mark`, or one that starts with a digit), is evaluated at each
+    /// master and written as a variable value in user coordinates. `None`: expand it to its value at the origin, as
     /// everywhere else. Glyph property tokens read the origin master.
     fn variable_text(&self, code: &str, token: &Token, metric: bool) -> Result<Option<String>, String> {
         let Some(axes) = self.axes.as_ref().filter(|_| metric) else { return Ok(None) };
@@ -448,7 +454,9 @@ impl<'v> Evaluator<'v> {
             return Ok(None);
         }
         Ok(match &token.body {
-            Body::Name(_) => Some(code.get(token.range.clone()).unwrap_or_default().to_string()),
+            Body::Name(name) if is_compiler_name(code.get(name.clone()).unwrap_or_default()) => {
+                Some(code.get(token.range.clone()).unwrap_or_default().to_string())
+            }
             _ => axes.master_scalar(&values)?,
         })
     }
@@ -493,6 +501,11 @@ impl<'v> Evaluator<'v> {
         };
         round(value)
     }
+}
+
+/// Whether the feature compiler reads `$name` as a number value of that name.
+fn is_compiler_name(name: &str) -> bool {
+    !name.starts_with(|c: char| c.is_ascii_digit()) && !crate::edit::is_keyword(name)
 }
 
 /// Rounds half away from zero and checks the range.

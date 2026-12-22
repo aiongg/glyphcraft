@@ -169,22 +169,26 @@ fn is_upper(glyph: &AutoGlyph) -> bool {
     }
 }
 
+/// `c` in upper or lower case, when that is one character.
+fn cased(c: char, upper: bool) -> Option<char> {
+    let mut other = if upper { c.to_uppercase().collect::<Vec<_>>() } else { c.to_lowercase().collect() };
+    other.pop().filter(|_| other.is_empty())
+}
+
 /// The glyph of the other case of `glyph`: by code point when it has one, else by the name with
-/// its first letter's case changed (`a` and `A`, `aacute` and `Aacute`).
-fn counterpart<'a>(cx: &'a AutoContext, by_code: &HashMap<u32, &'a AutoGlyph>, glyph: &AutoGlyph, upper: bool) -> Option<&'a AutoGlyph> {
-    if let Some(c) = glyph.codepoints.first().and_then(|&c| char::from_u32(c)) {
-        let mut other = if upper { c.to_uppercase().collect::<Vec<_>>() } else { c.to_lowercase().collect() };
-        if other.len() == 1
-            && let Some(o) = other.pop()
-            && let Some(&found) = by_code.get(&u32::from(o))
-        {
-            return Some(found);
-        }
+/// its first letter's case changed (`a` and `A`, `aacute` and `Aacute`). The flag says whether
+/// `glyph` is in turn that glyph's own other case: `s` is for `S`, the long s is not.
+fn counterpart<'a>(cx: &'a AutoContext, by_code: &HashMap<u32, &'a AutoGlyph>, glyph: &AutoGlyph, upper: bool) -> Option<(&'a AutoGlyph, bool)> {
+    if let Some(c) = glyph.codepoints.first().and_then(|&c| char::from_u32(c))
+        && let Some(o) = cased(c, upper)
+        && let Some(&found) = by_code.get(&u32::from(o))
+    {
+        return Some((found, cased(o, !upper) == Some(c)));
     }
     let mut chars = glyph.name.chars();
     let first = chars.next()?;
     let first: String = if upper { first.to_uppercase().collect() } else { first.to_lowercase().collect() };
-    cx.glyph(&format!("{first}{}", chars.as_str()))
+    cx.glyph(&format!("{first}{}", chars.as_str())).map(|g| (g, true))
 }
 
 /// Small or petite capitals: from lowercase letters (smcp, pcap) or from capitals (c2sc, c2pc).
@@ -215,9 +219,10 @@ impl Generator for Capitals {
             let Some(base) = cx.glyph(rule.source) else { continue };
             if is_upper(base) == self.from_capitals {
                 rules.push(rule);
-            } else if let Some(other) = counterpart(cx, &by_code, base, self.from_capitals) {
-                // A base of the other case ranks after every suffix of the right case.
-                let priority = rule.priority.saturating_add(16);
+            } else if let Some((other, mutual)) = counterpart(cx, &by_code, base, self.from_capitals) {
+                // A base of the other case ranks after every suffix of the right case, and one
+                // that is not the letter's own other case (longs for S, idotless for I) last.
+                let priority = rule.priority.saturating_add(if mutual { 16 } else { 32 });
                 rules.push(Rule { source: &other.name, priority, ..rule });
             }
         }
@@ -432,6 +437,22 @@ mod tests {
         assert_eq!(code(&SMCP, &cx, "smcp").unwrap(), "sub a by a.sc;\nsub b by b.sc;\nsub germandbls by germandbls.sc;\n");
         // A capital's own `.c2sc` form wins over the shared set.
         assert_eq!(code(&C2SC, &cx, "c2sc").unwrap(), "sub A by a.sc;\nsub B by B.c2sc;\n");
+    }
+
+    /// The long s and the dotless i have S and I as capitals too, and stand first here; S and I
+    /// still take the small capitals of s and i.
+    #[test]
+    fn auto_feature_c2sc_takes_the_small_capital_of_the_letters_own_lowercase() {
+        let mut glyphs = vec![
+            coded("I", 0x49, "Uppercase"),
+            coded("S", 0x53, "Uppercase"),
+            coded("i", 0x69, "Lowercase"),
+            coded("idotless", 0x131, "Lowercase"),
+            coded("longs", 0x17F, "Lowercase"),
+            coded("s", 0x73, "Lowercase"),
+        ];
+        glyphs.extend(["idotless.sc", "longs.sc", "i.sc", "s.sc"].iter().map(|n| glyph(n)));
+        assert_eq!(code(&C2SC, &context(glyphs), "c2sc").unwrap(), "sub I by i.sc;\nsub S by s.sc;\n");
     }
 
     #[test]

@@ -21,6 +21,7 @@ use serde::Serialize;
 
 use crate::attach::used_glyph;
 use crate::cid::CID_MAP_KEY;
+use crate::fc_keys::AUDIT;
 use crate::ufo_classes::{LIB, OPENTYPE_CATEGORIES, kept_map};
 use crate::{
     Family, Font, GLYPH_ORDER_PARAM, Glyph, GlyphTable, Hint, KernTable, Master, MetricsKeys, ModelError, Params, Shape, UserData, check_name,
@@ -137,6 +138,7 @@ pub fn rename_glyphs(font: &mut Font, renames: &[(String, String)]) -> Result<Re
     update_power_guides(font, &map, &mut report.updated);
     update_cid_map(font, &map, &mut report.updated);
     update_glyph_order(font, &map, &mut report.updated);
+    update_ignored_findings(font, &map, &mut report.updated);
     if font.bitmap_strikes.iter().any(|s| s.glyphs.iter().any(|g| map.contains_key(g.glyph.as_str()))) {
         crate::strike::rename_in_strikes(Arc::make_mut(&mut font.bitmap_strikes).as_mut_slice(), &map);
     }
@@ -508,6 +510,25 @@ fn update_cid_map(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
     }
 }
 
+/// The glyphs of the findings the font's audit settings ignore ([`AUDIT`]).
+fn update_ignored_findings(font: &mut Font, map: &Names, out: &mut Vec<GlyphReference>) {
+    let named = |v: &Value| v.as_dict().and_then(|d| d.get("glyph")).and_then(Value::as_str).is_some_and(|g| map.contains_key(g));
+    let list = font.info.user_data.get(AUDIT).and_then(Value::as_dict).and_then(|d| d.get("ignored")).and_then(Value::as_array);
+    if !list.is_some_and(|a| a.items.iter().any(named)) {
+        return;
+    }
+    let settings = Arc::make_mut(&mut font.info).user_data.0.get_mut(AUDIT);
+    let Some(Value::Dict(settings)) = settings else { return };
+    let Some(Value::Array(list)) = settings.get_mut("ignored") else { return };
+    for item in list.items.iter_mut().filter(|v| named(v)) {
+        if let Value::Dict(d) = item
+            && let Some(glyph) = d.get_mut("glyph")
+        {
+            update_strings(glyph, map, &|| "an ignored audit finding".to_string(), out);
+        }
+    }
+}
+
 /// The `glyphOrder` parameters (enabled or not) that name an old glyph.
 fn order_refers(params: &Params, map: &Names) -> bool {
     params.0.iter().filter(|p| p.name == GLYPH_ORDER_PARAM).any(|p| match &p.value {
@@ -627,6 +648,21 @@ mod tests {
         assert_eq!(replace_names("sub A by O;", &map).as_deref(), Some("sub X by Q;"));
         assert_eq!(mentioned("ABA /A", &map, true), ["A"]);
         assert!(mentioned("A", &map, true).is_empty());
+    }
+
+    #[test]
+    fn ignored_audit_findings_follow_their_glyph() {
+        let mut f = font();
+        let text = "{defaultProfile = A; ignored = ({check = A; glyph = A;}, {check = A;}, {check = A; glyph = B;});}";
+        let settings = glyphcraft_plist::openstep::parse_value(text).unwrap();
+        Arc::make_mut(&mut f.info).user_data.0.insert(AUDIT, settings);
+        let r = rename_glyphs(&mut f, &names(&[("A", "A.alt")])).unwrap();
+        let settings = f.info.user_data.get(AUDIT).and_then(Value::as_dict).unwrap();
+        let ignored = settings.get("ignored").and_then(Value::as_array).unwrap();
+        let of = |i: usize, key: &str| ignored.items[i].as_dict().and_then(|d| d.get(key)).and_then(Value::as_str);
+        assert_eq!([of(0, "glyph"), of(1, "glyph"), of(2, "glyph")], [Some("A.alt"), None, Some("B")]);
+        assert_eq!((of(0, "check"), settings.get("defaultProfile").and_then(Value::as_str)), (Some("A"), Some("A")), "other text is not a glyph");
+        assert_eq!(r.updated.len(), 1, "{:?}", r.updated);
     }
 
     #[test]

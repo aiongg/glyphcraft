@@ -28,7 +28,7 @@ pub const MAX_EXPR_STEPS: usize = 10_000;
 pub enum ExprError {
     /// The source is longer than [`MAX_EXPR_BYTES`].
     TooLong(usize),
-    /// A syntax error at a byte offset.
+    /// A syntax error after this many characters.
     Syntax { at: usize, message: String },
     /// Nested deeper than [`MAX_EXPR_DEPTH`].
     TooDeep,
@@ -278,7 +278,13 @@ impl Parser<'_> {
     }
 
     fn syntax(&self, message: impl Into<String>) -> ExprError {
-        ExprError::Syntax { at: self.pos, message: message.into() }
+        self.syntax_at(self.pos, message)
+    }
+
+    /// A syntax error at byte offset `pos`.
+    fn syntax_at(&self, pos: usize, message: impl Into<String>) -> ExprError {
+        let at = self.text.get(..pos).unwrap_or(self.text).chars().count();
+        ExprError::Syntax { at, message: message.into() }
     }
 
     fn enter(&mut self) -> Result<(), ExprError> {
@@ -375,7 +381,7 @@ impl Parser<'_> {
             count += digits(self);
         }
         if count == 0 {
-            return Err(ExprError::Syntax { at: start, message: "a number needs a digit".into() });
+            return Err(self.syntax_at(start, "a number needs a digit"));
         }
         if matches!(self.peek(), Some('e' | 'E')) {
             let mark = self.pos;
@@ -390,7 +396,7 @@ impl Parser<'_> {
             }
         }
         let text = self.text.get(start..self.pos).unwrap_or_default();
-        let value: f64 = text.parse().map_err(|_| ExprError::Syntax { at: start, message: format!("`{text}` is not a number") })?;
+        let value: f64 = text.parse().map_err(|_| self.syntax_at(start, format!("`{text}` is not a number")))?;
         if !value.is_finite() {
             return Err(ExprError::NotFinite);
         }
@@ -480,6 +486,10 @@ mod tests {
         assert!(matches!(value("abs()"), Err(ExprError::BadCall(_))));
         for bad in ["", "   ", "1 +", "(1", "1)", "2x", "1 2", "a b", "*3", "1,2", "#"] {
             assert!(matches!(Expr::parse(bad), Err(ExprError::Syntax { .. })), "{bad:?} is a syntax error");
+        }
+        // The place counts characters, whatever their length in bytes.
+        for (bad, place) in [("é + )", 4), ("é + .", 4), ("a )", 2)] {
+            assert!(matches!(Expr::parse(bad), Err(ExprError::Syntax { at, .. }) if at == place), "{bad:?}: {:?}", Expr::parse(bad));
         }
     }
 

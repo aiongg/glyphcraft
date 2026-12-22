@@ -11,7 +11,8 @@
 //! `Extra` too, since the model does not tell an empty one from none.
 
 use glyphcraft_model::{Localized, Param, Params, Properties, Property, PropertyValue, Settings, UserData};
-use glyphcraft_plist::{Dict, Num, Str, Value};
+use glyphcraft_plist::openstep::canonical_number;
+use glyphcraft_plist::{Dict, Str, Value};
 
 use crate::{Result, as_bool01, finish, int, into_extra, list, num, string, take};
 
@@ -20,10 +21,11 @@ fn dict(v: &Value) -> Option<Dict> {
     v.as_dict().cloned()
 }
 
-/// A string the writer would spell the same way.
-fn plain_str(v: Value) -> Option<String> {
+/// The text of a string, or of a number: a name of digits alone, written without its quotes.
+pub(crate) fn text_of(v: &Value) -> Option<String> {
     match v {
-        Value::String(s) if s.spelling().is_none() => Some(s.as_str().to_string()),
+        Value::String(s) => Some(s.as_str().to_string()),
+        Value::Number(n) => Some(n.spelling().map_or_else(|| canonical_number(n.value()), str::to_string)),
         _ => None,
     }
 }
@@ -33,9 +35,8 @@ fn plain_str(v: Value) -> Option<String> {
 /// same ([`spelled`]).
 fn text_value(d: &mut Dict, key: &str) -> Option<String> {
     let v = take(d, key)?;
-    let Value::String(s) = &v else { return None };
-    let text = s.as_str().to_string();
-    if s.spelling().is_some() {
+    let text = text_of(&v)?;
+    if !matches!(&v, Value::String(s) if s.spelling().is_none()) {
         d.entries.push((key.into(), v));
     }
     Some(text)
@@ -44,14 +45,45 @@ fn text_value(d: &mut Dict, key: &str) -> Option<String> {
 /// `text` as a value, in the spelling `extra` kept for `key` while it is still that text.
 fn spelled(text: &str, extra: &glyphcraft_model::Extra, key: &str) -> Value {
     match extra.get(glyphcraft_model::Family::Glyphs, key) {
-        Some(v @ Value::String(s)) if s.as_str() == text => v.clone(),
+        Some(v) if text_of(v).as_deref() == Some(text) => v.clone(),
         _ => string(text),
+    }
+}
+
+/// Sets `property` from `v`, a version 2 top-level name, keeping a spelling that version's writer
+/// would not use beside the text; whether `v` is a text.
+pub(crate) fn set_v2_name(properties: &mut Properties, property: &str, v: &Value, localized: bool) -> bool {
+    let Some(text) = text_of(v) else { return false };
+    properties.set(property, &text, localized);
+    if !crate::layer::same_text(&string(&text), v, 2)
+        && let Some(p) = properties.0.iter_mut().find(|p| p.key == property)
+    {
+        let extra = match &mut p.value {
+            PropertyValue::Single(_) => &mut p.extra,
+            PropertyValue::Localized(values) => match values.first_mut() {
+                Some(l) => &mut l.extra,
+                None => return true,
+            },
+        };
+        extra.insert(glyphcraft_model::Family::Glyphs, "value", v.clone());
+    }
+    true
+}
+
+/// The default-language text of a property as a value, in the spelling kept for it.
+pub(crate) fn default_text(p: &Property) -> Option<Value> {
+    match &p.value {
+        PropertyValue::Single(s) => Some(spelled(s, &p.extra, "value")),
+        PropertyValue::Localized(values) => {
+            let l = values.iter().find(|l| l.language == glyphcraft_model::DEFAULT_LANGUAGE).or_else(|| values.first())?;
+            Some(spelled(&l.value, &l.extra, "value"))
+        }
     }
 }
 
 fn read_param(v: &Value) -> Option<Param> {
     let mut d = dict(v)?;
-    let name = plain_str(take(&mut d, "name")?)?;
+    let name = text_value(&mut d, "name")?;
     let value = take(&mut d, "value")?;
     let disabled = match take(&mut d, "disabled") {
         Some(x) => as_bool01(&x, "disabled").ok()?,
@@ -77,7 +109,7 @@ pub(crate) fn take_params(d: &mut Dict) -> Params {
 
 pub(crate) fn write_param(p: &Param) -> Value {
     let value = if p.name == glyphcraft_model::axes::AXIS_MAPPINGS { number_keys(&p.value) } else { p.value.clone() };
-    let mut e = vec![("name".into(), string(&p.name)), ("value".into(), value)];
+    let mut e = vec![("name".into(), spelled(&p.name, &p.extra, "name")), ("value".into(), value)];
     if p.disabled {
         e.push(("disabled".into(), int(1)));
     }
@@ -111,14 +143,14 @@ pub(crate) fn push_params(e: &mut Vec<(Str, Value)>, p: &Params) {
 
 pub(crate) fn read_localized(v: &Value) -> Option<Localized> {
     let mut d = dict(v)?;
-    let language = plain_str(take(&mut d, "language")?)?;
+    let language = text_value(&mut d, "language")?;
     let value = text_value(&mut d, "value")?;
     Some(Localized { language, value, extra: into_extra(d) })
 }
 
 fn read_property(v: &Value) -> Option<Property> {
     let mut d = dict(v)?;
-    let key = plain_str(take(&mut d, "key")?)?;
+    let key = text_value(&mut d, "key")?;
     let value = match (take(&mut d, "value"), take(&mut d, "values")) {
         (Some(v), None) => {
             d.entries.push(("value".into(), v));
@@ -146,11 +178,14 @@ pub(crate) fn take_properties(d: &mut Dict) -> Properties {
 }
 
 pub(crate) fn write_localized(l: &Localized) -> Value {
-    Value::Dict(finish(vec![("language".into(), string(&l.language)), ("value".into(), spelled(&l.value, &l.extra, "value"))], &l.extra))
+    Value::Dict(finish(
+        vec![("language".into(), spelled(&l.language, &l.extra, "language")), ("value".into(), spelled(&l.value, &l.extra, "value"))],
+        &l.extra,
+    ))
 }
 
 fn write_property(p: &Property) -> Value {
-    let mut e = vec![("key".into(), string(&p.key))];
+    let mut e = vec![("key".into(), spelled(&p.key, &p.extra, "key"))];
     match &p.value {
         PropertyValue::Single(s) => e.push(("value".into(), spelled(s, &p.extra, "value"))),
         PropertyValue::Localized(values) => e.push(("values".into(), list(values.iter().map(write_localized).collect()))),
@@ -222,36 +257,27 @@ fn number_slot<'a>(s: &'a mut Settings, key: &str) -> Option<&'a mut Option<f64>
     })
 }
 
-/// A number the writer would spell the same way.
-fn plain_number(v: &Value) -> Option<f64> {
-    match v {
-        Value::Number(n) if n.spelling().is_none() => Some(n.value().as_f64()),
-        _ => None,
-    }
-}
-
 /// Moves the settings keys out of `d` (the `settings` dictionary, or in version 2 the root) into
-/// `s`; a key whose value the writer would spell otherwise stays.
+/// `s`. A value the writer would spell otherwise stays beside the setting ([`crate::LAYOUT_KEY`]);
+/// one of another kind stays under its key.
 pub(crate) fn take_settings_keys(d: &mut Dict, s: &mut Settings) {
     for (key, kind) in SETTINGS {
         let Some(v) = d.get(key) else { continue };
         let typed = match kind {
-            'b' => match v.as_num() {
-                Some(Num::Int(0)) if plain_number(v).is_some() => bool_slot(s, key).map(|slot| *slot = Some(false)),
-                Some(Num::Int(1)) if plain_number(v).is_some() => bool_slot(s, key).map(|slot| *slot = Some(true)),
-                _ => None,
-            },
-            'n' => plain_number(v).and_then(|n| number_slot(s, key).map(|slot| *slot = Some(n))),
-            _ => match v {
-                Value::String(t) if t.spelling().is_none() => {
-                    s.font_type = Some(t.as_str().to_string());
-                    Some(())
-                }
-                _ => None,
-            },
+            'b' => as_bool01(v, key).ok().and_then(|on| bool_slot(s, key).map(|slot| *slot = Some(on))),
+            'n' => v.as_num().and_then(|n| number_slot(s, key).map(|slot| *slot = Some(n.as_f64()))),
+            _ => v.as_str().map(|t| s.font_type = Some(t.to_string())),
         };
-        if typed.is_some() {
-            take(d, key);
+        let plain = match v {
+            Value::Number(n) => n.spelling().is_none(),
+            Value::String(t) => kind == 's' && t.spelling().is_none(),
+            _ => false,
+        };
+        if typed.is_some()
+            && let Some(source) = take(d, key)
+            && !plain
+        {
+            crate::keep_layout(d, key, source);
         }
     }
 }
@@ -332,8 +358,9 @@ pub(crate) fn settings_entries(s: &Settings) -> Result<Vec<(Str, Value)>> {
 }
 
 pub(crate) fn push_settings(e: &mut Vec<(Str, Value)>, s: &Settings) -> Result<()> {
-    if !s.is_empty() {
-        e.push(("settings".into(), Value::Dict(finish(settings_entries(s)?, &s.extra))));
+    let settings = finish(settings_entries(s)?, &s.extra);
+    if !settings.is_empty() {
+        e.push(("settings".into(), Value::Dict(settings)));
     }
     Ok(())
 }

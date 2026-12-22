@@ -235,6 +235,23 @@ fn pdf_crop_box_rotation_and_fit_em_place_the_page() {
 }
 
 #[test]
+fn a_page_in_larger_units_is_read_in_points() {
+    let page = |unit: Object, rotate: i64| {
+        let keys = dictionary! { "MediaBox" => ints(&[0, 0, 100, 50]), "UserUnit" => unit, "Rotate" => rotate };
+        save(document(&[b"0 0 10 10 re f"], Dictionary::new(), keys, false))
+    };
+    let doubled = page(Object::Real(2.0), 0);
+    let out = read_pdf(&doubled, Placement::Origin).unwrap();
+    assert_eq!(out.page_box, Some([0.0, 0.0, 200.0, 100.0]));
+    assert_eq!(nodes(&out.paths[0]), vec![(0.0, 0.0, Line), (20.0, 0.0, Line), (20.0, 20.0, Line), (0.0, 20.0, Line)]);
+    assert_eq!(page_size(&doubled).unwrap(), (200.0, 100.0));
+    assert_eq!(page_size(&page(Object::Integer(3), 90)).unwrap(), (150.0, 300.0));
+    for bad in [Object::Integer(0), Object::Integer(-2), Object::Integer(1_000_000), name("Two")] {
+        assert_eq!(page_size(&page(bad, 0)).unwrap(), (100.0, 50.0));
+    }
+}
+
+#[test]
 fn pdf_hostile_input_fails_with_a_message() {
     assert_eq!(err(b"%!PS-Adobe-3.0\n"), PdfError::NotPdf);
     assert_eq!(err(&one_page(&format!("{}0 0 10 10 re f", "q ".repeat(MAX_PDF_DEPTH + 1)))), PdfError::TooDeep);
