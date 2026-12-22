@@ -15,8 +15,8 @@
 //! | `BASE`, `STAT` | the whole table; the code's `STAT` replaces the one a variable font builds |
 //!
 //! The code's name IDs of 256 and above are moved before the compile to start above the highest
-//! ID the source's names use ([`crate::info::first_free_name_id`]), so they add names and never
-//! replace one of the source's.
+//! ID the source's names use ([`crate::info::first_free_name_id`]) and, in a variable font, above
+//! its axis, instance and `STAT` names, so they add names and never replace one of the source's.
 //!
 //! [`max_context`] is ported from fontTools' `otlLib/maxContextCalc.py` (fontTools 4.66.1, MIT
 //! License, see `NOTICE`), which fontc ports too (`fontbe/src/os2/max_context.rs`).
@@ -340,9 +340,10 @@ pub(crate) fn apply_os2(values: &glyphcraft_fea::Os2Values, os2: &mut Os2) {
 
 /// The code's `name` table (records already moved above the source's IDs) merged into
 /// `records`: a record with the same platform, encoding, language and ID is replaced, others are
-/// added, and the list is sorted. `protected` IDs (a variable font's axis and instance names,
-/// which are allocated after the layout stage) are kept: a code record with one of them is left
-/// out with a warning. A record in an encoding the writer cannot store is left out too.
+/// added, and the list is sorted. `protected` IDs (a variable font's axis and instance names) are
+/// kept: a code record with one of them is left out with a warning. The code's IDs start above
+/// them, so this happens only when the name IDs run out. A record in an encoding the writer
+/// cannot store is left out too.
 pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected: &[u16], warnings: &mut Vec<String>) {
     let name = match read_fonts::tables::name::Name::read(FontData::new(code)) {
         Ok(n) => n,

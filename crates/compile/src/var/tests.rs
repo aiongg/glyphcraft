@@ -515,6 +515,45 @@ fn touching_alternate_ranges_switch_as_the_oracles_do() {
     assert_eq!(names(variation_subs(&v, 0.75)), ["a", "c", "d"]);
 }
 
+/// `compile.nameFeaOverrides`: the axis and instance names take their IDs first and the code's
+/// stylistic set label gets the next one, referenced from the feature's parameters.
+#[test]
+fn feature_code_names_start_above_the_axis_and_instance_names() {
+    use glyphcraft_model::Snippet;
+    let mut f = two_masters();
+    Arc::make_mut(&mut f.instances).push(Instance { name: "Medium".into(), location: vec![500.0], ..Instance::default() });
+    let code = "featureNames { name \"Swash\"; };\nsub a by b;".to_string();
+    Arc::make_mut(&mut f.features).features.push(Snippet { name: "ss01".into(), code, ..Default::default() });
+    let v = build(&f, None);
+    assert!(!v.compiled.warnings.iter().any(|w| w.contains("were left out")), "{:?}", v.compiled.warnings);
+
+    let font = FontRef::new(&v.compiled.bytes).unwrap();
+    let name = font.name().unwrap();
+    let data = name.string_data();
+    let id_of = |text: &str| {
+        let ids: Vec<u16> = name
+            .name_record()
+            .iter()
+            .filter(|r| r.platform_id() == 3 && r.string(data).unwrap().chars().collect::<String>() == text)
+            .map(|r| r.name_id().to_u16())
+            .collect();
+        assert_eq!(ids.len(), 1, "{text}: {ids:?}");
+        ids[0]
+    };
+    let (weight, medium, swash) = (id_of("Weight"), id_of("Medium"), id_of("Swash"));
+    assert!(weight >= 256 && medium >= 256, "{weight} {medium}");
+    assert_eq!(swash, weight.max(medium) + 1);
+
+    let gsub = font.gsub().unwrap();
+    let list = gsub.feature_list().unwrap();
+    let record = list.feature_records().iter().find(|r| r.feature_tag() == skrifa::raw::types::Tag::new(b"ss01")).unwrap();
+    let feature = record.feature(list.offset_data()).unwrap();
+    let Some(Ok(skrifa::raw::tables::layout::FeatureParams::StylisticSet(params))) = feature.feature_params() else {
+        panic!("ss01 has no stylistic set parameters");
+    };
+    assert_eq!(params.ui_name_id().to_u16(), swash);
+}
+
 fn build_cff2(font: &Font, setting: Option<usize>) -> VariableFont {
     let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
     compile_variable(font, setting, &Options::default(), &var).unwrap()
