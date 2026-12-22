@@ -18,7 +18,7 @@ use read_fonts::tables::gsub::{SingleSubst, SubstitutionSubtables};
 use read_fonts::types::Tag as RTag;
 use read_fonts::{FontData, TableProvider};
 
-use crate::normalize::{NormalizeOptions, normalize};
+use crate::normalize::{NormalizeOptions, normalize_by_name};
 use crate::sfnt::{SfntFont, tag_str};
 use crate::{Result, TablesError};
 
@@ -58,7 +58,7 @@ pub fn layout_rules(font: &SfntFont, substitutions: bool, positioning: bool) -> 
         gsub_rules(font, &mut out)?;
     }
     if positioning && font.get(*b"GPOS").is_some() {
-        let text = normalize(font, &NormalizeOptions { tables: vec![*b"GPOS"], ..NormalizeOptions::default() })?;
+        let text = normalize_by_name(font, &NormalizeOptions { tables: vec![*b"GPOS"], ..NormalizeOptions::default() })?;
         out.positioning = gpos_rules(&text);
     }
     Ok(out)
