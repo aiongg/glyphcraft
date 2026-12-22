@@ -29,6 +29,7 @@ mod audit_modules;
 mod audit_profiles;
 mod audit_progress;
 mod audit_queries;
+mod audit_reference;
 mod audit_reports;
 mod audit_runner;
 mod audit_shaping;

@@ -29,6 +29,7 @@ mod metrics;
 mod name_records;
 mod points;
 pub mod profile;
+pub mod reference;
 mod registry;
 pub mod run;
 mod scope;

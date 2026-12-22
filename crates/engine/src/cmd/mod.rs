@@ -189,6 +189,7 @@ mod vertical_metrics;
 mod widths;
 pub(crate) use widths::color_layers_follow_master;
 // M12: whole-file tools and the audit services; file plumbing in `file_io`.
+mod audit_config_file;
 mod audit_fix_binary;
 mod audit_fix_glyph;
 mod audit_fix_info;
