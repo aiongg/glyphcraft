@@ -58,10 +58,14 @@ fn download(scheme: &str, address: &str, credentials: Option<&str>, max: usize, 
     let agent = ureq::Agent::new_with_config(config);
     let mut request = agent.get(format!("{scheme}://{address}")).header("Accept-Language", language);
     if let Some(user) = credentials {
-        request = request.header("Authorization", format!("Basic {}", base64(percent_decode(user).as_bytes())));
+        request = request.header("Authorization", format!("Basic {}", base64(user_pass(user).as_bytes())));
     }
     let failed = |e: ureq::Error| format!("{shown}: {}", e.to_string().chars().take(MAX_ERROR_CHARS).collect::<String>());
     let mut response = request.call().map_err(failed)?;
+    // With redirects off the client hands a redirect back as if it were the file.
+    if !response.status().is_success() {
+        return Err(format!("{shown}: the server answered {} instead of the file", response.status()));
+    }
     let limit = u64::try_from(max).unwrap_or(u64::MAX);
     response.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| match e {
         ureq::Error::BodyExceedsLimit(_) => format!("{shown}: larger than {max} bytes"),
@@ -99,6 +103,16 @@ fn split_credentials(rest: &str) -> (Option<&str>, &str) {
         Some(at) => (rest.get(..at), rest.get(at.saturating_add(1)..).unwrap_or_default()),
         None => (None, rest),
     }
+}
+
+/// The `user:password` a Basic `Authorization` header encodes (RFC 7617), from the URL's user information. The colon is
+/// there without a password too, as for an access token given as the user name (`https://TOKEN@host/`).
+fn user_pass(credentials: &str) -> String {
+    let mut decoded = percent_decode(credentials);
+    if !credentials.contains(':') {
+        decoded.push(':');
+    }
+    decoded
 }
 
 /// Standard base64 with padding (RFC 4648), for the Basic `Authorization` header.
@@ -151,6 +165,8 @@ mod tests {
         assert_eq!(split_credentials("u:p%40ss@host/a@b.json"), (Some("u:p%40ss"), "host/a@b.json"));
         assert_eq!(split_credentials("host/a@b.json"), (None, "host/a@b.json"));
         assert_eq!(percent_decode("u:p%40ss%zz"), "u:p@ss%zz");
+        assert_eq!(user_pass("u:p%40ss"), "u:p@ss");
+        assert_eq!(user_pass("to%2Dken"), "to-ken:", "a user name alone still has its colon");
         assert_eq!(base64(b"u:p@ss"), "dTpwQHNz");
         assert_eq!(base64(b"ab"), "YWI=");
         assert_eq!(base64(b"a"), "YQ==");
@@ -160,6 +176,11 @@ mod tests {
 
     /// Serves `body` once on a loopback port; returns the port and the request text it saw.
     fn serve(body: Vec<u8>) -> (u16, std::thread::JoinHandle<String>) {
+        serve_with("200 OK", body)
+    }
+
+    /// [`serve`] with another status line and headers.
+    fn serve_with(status: &'static str, body: Vec<u8>) -> (u16, std::thread::JoinHandle<String>) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -167,7 +188,7 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut seen = vec![0u8; 4096];
             let n = stream.read(&mut seen).unwrap();
-            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
             stream.write_all(head.as_bytes()).unwrap();
             stream.write_all(&body).unwrap();
             String::from_utf8_lossy(seen.get(..n).unwrap()).into_owned()
@@ -189,6 +210,13 @@ mod tests {
         let (port, _seen) = serve(vec![b'x'; 50]);
         let error = fetch_with(&format!("http://u:secret@127.0.0.1:{port}/big"), 10, "en", true).unwrap_err();
         assert!(error.contains("larger than 10 bytes") && !error.contains("secret"), "{error}");
+    }
+
+    #[test]
+    fn a_redirect_that_is_not_followed_is_an_error_and_not_the_file() {
+        let (port, _seen) = serve_with("302 Found\r\nLocation: http://127.0.0.1:1/elsewhere", b"moved".to_vec());
+        let error = fetch_with(&format!("http://127.0.0.1:{port}/index.json"), 100, "en", true).unwrap_err();
+        assert!(error.contains("302"), "{error}");
     }
 
     #[test]
