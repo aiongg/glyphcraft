@@ -50,8 +50,8 @@ use std::sync::Arc;
 use write_fonts_052::tables::gdef::{CaretValue, Gdef};
 use write_fonts_052::tables::layout::DeviceOrVariationIndex;
 
-use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::alias::Rewrites;
+use crate::resolve::{Loaded, byte_order_mark, skip_comment, skip_string};
 use crate::splice::{SpliceMap, Spliced};
 use crate::variations::Info;
 use crate::{AnonymousBlock, Compiled, Diagnostic, GlyphId16, GlyphOrder, Limits, Location, Metric, MetricsValues, Os2Values, Severity, Tag};

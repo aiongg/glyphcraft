@@ -29,7 +29,7 @@ use std::sync::{Arc, OnceLock};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates};
 
-pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes, MAX_CLASS_BYTES};
+pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_BYTES, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
 pub use filter_file::{FileFilter, FileRule, FilterFile, MAX_FILTER_FILE_BYTES, parse_filter_file};
 pub use filters::{
     Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, name_list_characters,
