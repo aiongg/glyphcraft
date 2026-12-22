@@ -211,7 +211,7 @@ const PROCESSED_LAYER: &str = "com.adobe.type.processedglyphs"; // brand-ok: a l
 
 /// `font`, read from a UFO, with the outlines, anchors and advances of its layer `name` on the
 /// master layers of the glyphs that have it.
-fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
+pub(super) fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     if !matches!(
         font.source.format,
         glyphcraft_model::SourceFormat::Ufo | glyphcraft_model::SourceFormat::Ufoz | glyphcraft_model::SourceFormat::Designspace

@@ -150,7 +150,7 @@ fn repaired(contours: &[Contour], options: &OutlineOptions) -> Repaired {
         OutlineAction::AddExtremes => {
             let input = po::contours_from_bez(&bez(contours)?);
             let points_before = on_curve(&input);
-            let extremes = po::ExtremesOptions { force: options.min_segment == 0.0, grid: 1.0 };
+            let extremes = po::ExtremesOptions { force: false, grid: 1.0, min_segment: options.min_segment };
             let done = limited(move || {
                 input
                     .iter()

@@ -107,8 +107,9 @@ pub struct OutlineOptions {
     pub keep_contour_order: bool,
     /// Correct direction: the convention.
     pub winding: Winding,
-    /// Add extremes: [`po::MIN_EXTREME_SEGMENT`] (the editor's) or 0 (every extreme).
-    pub min_segment: f64,
+    /// Add extremes: skip an extreme closer than this many units to a point (0 adds every one);
+    /// `None` is the editor's rule.
+    pub min_segment: Option<f64>,
     /// Round: the grid, in units.
     pub grid: f64,
     /// Round: only values within this distance of a grid position; `None` rounds every value.
@@ -132,7 +133,7 @@ impl OutlineOptions {
             min_area: DEFAULT_MIN_AREA,
             keep_contour_order: true,
             winding: Winding::Auto,
-            min_segment: po::MIN_EXTREME_SEGMENT,
+            min_segment: None,
             grid: 1.0,
             tolerance: None,
             nested_only: false,
@@ -215,14 +216,8 @@ fn check_options(o: &OutlineOptions) -> Result<()> {
     if o.tolerance.is_some_and(|t| !(t.is_finite() && t >= 0.0)) {
         return bad("the rounding tolerance must be a number of units, 0 or more");
     }
-    if !o.min_segment.is_finite() || o.min_segment < 0.0 {
+    if o.min_segment.is_some_and(|n| !(n.is_finite() && n >= 0.0)) {
         return bad("the minimum segment must be a number of units, 0 or more");
-    }
-    if o.min_segment != 0.0 && o.min_segment != po::MIN_EXTREME_SEGMENT {
-        return Err(TablesError::Unsupported(format!(
-            "a minimum segment other than {} units (the editor's) or 0 (every extreme)",
-            po::MIN_EXTREME_SEGMENT
-        )));
     }
     if o.nested_only && o.transformed_only {
         return bad("give nested-only or transformed-only, not both");
@@ -1120,7 +1115,7 @@ impl Work {
     }
 
     fn add_extremes(&mut self, selected: &[usize], options: &OutlineOptions, report: &mut Report) -> Result<()> {
-        let extremes = po::ExtremesOptions { force: options.min_segment == 0.0, grid: 1.0 };
+        let extremes = po::ExtremesOptions { force: false, grid: 1.0, min_segment: options.min_segment };
         for &gid in selected {
             let outline = match self.glyphs.get(gid).map(|g| &g.parsed) {
                 Some(Parsed::Simple { outline, .. }) if !outline.is_empty() => outline.clone(),
