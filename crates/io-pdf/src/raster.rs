@@ -1,15 +1,18 @@
-//! Drawing the painted paths of a page to RGBA pixels, with anti-aliasing.
+//! Drawing the painted paths, images and shadings of a page to RGBA pixels, with anti-aliasing.
 //!
 //! Each painted path is drawn on its own within its bounding box: its edges add signed coverage
 //! to an accumulation buffer, a running sum along each row gives the winding number at each
 //! pixel (fractional at the edges), and the fill rule turns that into coverage, which is
 //! composited over the page in the path's colour. Strokes are drawn as the union of one
 //! rectangle per flattened segment and a small octagon at each vertex (round joins and caps,
-//! approximately); the page is a template to draw over, not a proof.
+//! approximately); the page is a template to draw over, not a proof. An image is the fill of its
+//! parallelogram, coloured by sampling the image at each pixel (nearest pixel); a shading is the
+//! fill of its clipping path (the page without one), coloured by the shading at each pixel. Each
+//! picture is drawn between the paths painted before and after it.
 
 use glyphcraft_imagery::{MAX_PIXELS, MAX_SIDE, Rgba8};
 
-use crate::content::{FillRule, PageDrawing, Painted, Pt, Seg};
+use crate::content::{FillRule, Matrix, PageDrawing, Painted, Picture, PictureKind, Pt, Seg, apply};
 use crate::outline::bounds;
 use crate::{MAX_PDF_RENDER_WORK, MAX_PDF_SEGMENTS, PdfError};
 
@@ -63,16 +66,27 @@ pub(crate) fn render(page: &PageDrawing, pixels_per_point: f64, max_pixels: u64)
     let (width, height) = (width as usize, height as usize);
     let mut canvas = Canvas { width, height, pixels: vec![0; width.saturating_mul(height).saturating_mul(4)], work: 0, edges: 0 };
     let to_px = |(x, y): Pt| ((x - x0) * scale, bottom - (y - y0) * scale);
+    // The page point at the centre of a pixel, for sampling images and shadings.
+    let to_page = |col: f64, row: f64| -> Pt { (x0 + col / scale, y0 + (bottom - row) / scale) };
 
-    for p in &page.painted {
+    let mut pictures = page.pictures.iter().peekable();
+    for (i, p) in page.painted.iter().enumerate() {
+        while let Some(picture) = pictures.next_if(|picture| picture.after <= i) {
+            draw_picture(picture, &to_px, &to_page, &mut canvas)?;
+        }
         if let Some(rule) = p.fill {
-            let edges = fill_edges(p, &to_px, &mut canvas)?;
-            canvas.paint(&edges, rule, p.fill_rgb)?;
+            let edges = fill_edges(&p.segs, &to_px, &mut canvas)?;
+            let [r, g, b] = p.fill_rgb.map(|v| v as f32);
+            canvas.paint(&edges, rule, &|_, _| Some([r, g, b, 1.0]))?;
         }
         if let Some(width) = p.stroke {
             let edges = stroke_edges(p, &to_px, (width * scale).max(1.0), &mut canvas)?;
-            canvas.paint(&edges, FillRule::NonZero, p.stroke_rgb)?;
+            let [r, g, b] = p.stroke_rgb.map(|v| v as f32);
+            canvas.paint(&edges, FillRule::NonZero, &|_, _| Some([r, g, b, 1.0]))?;
         }
+    }
+    for picture in pictures {
+        draw_picture(picture, &to_px, &to_page, &mut canvas)?;
     }
 
     Ok((Rgba8 { width: width as u32, height: height as u32, pixels: canvas.pixels }, scale))
@@ -91,11 +105,11 @@ fn flatten(p0: Pt, c1: Pt, c2: Pt, p3: Pt, out: &mut Vec<Pt>) {
     }
 }
 
-/// The subpaths of a painted path as polylines in pixel space, each with whether it was closed.
-fn polylines(p: &Painted, to_px: &impl Fn(Pt) -> Pt, canvas: &mut Canvas) -> Result<Vec<(Vec<Pt>, bool)>, PdfError> {
+/// The subpaths of a path as polylines in pixel space, each with whether it was closed.
+fn polylines(segs: &[Seg], to_px: &impl Fn(Pt) -> Pt, canvas: &mut Canvas) -> Result<Vec<(Vec<Pt>, bool)>, PdfError> {
     let mut out: Vec<(Vec<Pt>, bool)> = Vec::new();
     let mut current: Vec<Pt> = Vec::new();
-    for s in &p.segs {
+    for s in segs {
         let before = current.len();
         match *s {
             Seg::Move(pt) => {
@@ -130,9 +144,9 @@ fn polylines(p: &Painted, to_px: &impl Fn(Pt) -> Pt, canvas: &mut Canvas) -> Res
     Ok(out)
 }
 
-fn fill_edges(p: &Painted, to_px: &impl Fn(Pt) -> Pt, canvas: &mut Canvas) -> Result<Vec<Edge>, PdfError> {
+fn fill_edges(segs: &[Seg], to_px: &impl Fn(Pt) -> Pt, canvas: &mut Canvas) -> Result<Vec<Edge>, PdfError> {
     let mut edges = Vec::new();
-    for (line, _) in polylines(p, to_px, canvas)? {
+    for (line, _) in polylines(segs, to_px, canvas)? {
         // A fill closes every subpath.
         for (a, b) in line.iter().zip(line.iter().skip(1).chain(line.first())) {
             edges.push((*a, *b));
@@ -163,7 +177,7 @@ fn stroke_edges(p: &Painted, to_px: &impl Fn(Pt) -> Pt, width: f64, canvas: &mut
             })
             .collect()
     };
-    for (line, closed) in polylines(p, to_px, canvas)? {
+    for (line, closed) in polylines(&p.segs, to_px, canvas)? {
         let next: Box<dyn Iterator<Item = &Pt>> =
             if closed { Box::new(line.iter().skip(1).chain(line.first())) } else { Box::new(line.iter().skip(1)) };
         for (a, b) in line.iter().zip(next) {
@@ -181,9 +195,66 @@ fn stroke_edges(p: &Painted, to_px: &impl Fn(Pt) -> Pt, width: f64, canvas: &mut
     Ok(edges)
 }
 
+/// The inverse of `m`, when it has one.
+fn invert(m: &Matrix) -> Option<Matrix> {
+    let [a, b, c, d, e, f] = *m;
+    let det = a * d - b * c;
+    if !det.is_finite() || det.abs() < 1e-12 {
+        return None;
+    }
+    let (ia, ib, ic, id) = (d / det, -b / det, -c / det, a / det);
+    Some([ia, ib, ic, id, -(e * ia + f * ic), -(e * ib + f * id)])
+}
+
+/// Draws an image or a shading. `to_page` gives the page point at a pixel position.
+fn draw_picture(picture: &Picture, to_px: &impl Fn(Pt) -> Pt, to_page: &impl Fn(f64, f64) -> Pt, canvas: &mut Canvas) -> Result<(), PdfError> {
+    match &picture.kind {
+        PictureKind::Image { image, ctm } => {
+            let (w, h) = (image.width as usize, image.height as usize);
+            let Some(inverse) = invert(ctm) else { return Ok(()) };
+            if w == 0 || h == 0 {
+                return Ok(());
+            }
+            let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)].map(|c| to_px(apply(ctm, c)));
+            let mut edges = Vec::new();
+            add_positive(&corners, &mut edges);
+            let source = |col: usize, row: usize| -> Option<[f32; 4]> {
+                let (u, v) = apply(&inverse, to_page(col as f64 + 0.5, row as f64 + 0.5));
+                // The image's top row lies along the unit square's top edge (v = 1).
+                let x = (u * w as f64).floor().clamp(0.0, (w - 1) as f64) as usize;
+                let y = ((1.0 - v) * h as f64).floor().clamp(0.0, (h - 1) as f64) as usize;
+                let at = (y * w + x) * 4;
+                match image.rgba.get(at..at + 4)? {
+                    [r, g, b, a] => Some([f32::from(*r) / 255.0, f32::from(*g) / 255.0, f32::from(*b) / 255.0, f32::from(*a) / 255.0]),
+                    _ => None,
+                }
+            };
+            canvas.paint(&edges, FillRule::NonZero, &source)
+        }
+        PictureKind::Shading { clip, ctm, shading } => {
+            let Some(inverse) = invert(ctm) else { return Ok(()) };
+            let (edges, rule) = match clip {
+                Some((segs, rule)) => (fill_edges(segs, to_px, canvas)?, *rule),
+                None => {
+                    let (w, h) = (canvas.width as f64, canvas.height as f64);
+                    let mut edges = Vec::new();
+                    add_positive(&[(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)], &mut edges);
+                    (edges, FillRule::NonZero)
+                }
+            };
+            let source = |col: usize, row: usize| -> Option<[f32; 4]> {
+                let [r, g, b] = shading.colour_at(apply(&inverse, to_page(col as f64 + 0.5, row as f64 + 0.5)))?;
+                Some([f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0])
+            };
+            canvas.paint(&edges, rule, &source)
+        }
+    }
+}
+
 impl Canvas {
-    /// Composites `edges`, filled by `rule`, over the page in `rgb`.
-    fn paint(&mut self, edges: &[Edge], rule: FillRule, rgb: [f64; 3]) -> Result<(), PdfError> {
+    /// Composites `edges`, filled by `rule`, over the page: each covered pixel takes the colour
+    /// and alpha `source` gives for its column and row (none: not painted).
+    fn paint(&mut self, edges: &[Edge], rule: FillRule, source: &dyn Fn(usize, usize) -> Option<[f32; 4]>) -> Result<(), PdfError> {
         let mut b: Option<[f64; 4]> = None;
         for (p, q) in edges {
             for (x, y) in [*p, *q] {
@@ -219,7 +290,6 @@ impl Canvas {
             let shift = |(x, y): Pt| (x - left as f64, y - top as f64);
             accumulate(&mut acc, stride, h, shift(*p), shift(*q));
         }
-        let [r, g, bl] = rgb.map(|v| v as f32);
         for row in 0..h {
             let mut winding = 0.0f32;
             for col in 0..w {
@@ -231,6 +301,11 @@ impl Canvas {
                         if m > 1.0 { 2.0 - m } else { m }
                     }
                 };
+                if cover <= 0.0 {
+                    continue;
+                }
+                let Some([r, g, bl, alpha]) = source(left + col, top + row) else { continue };
+                let cover = cover * alpha;
                 if cover <= 0.0 {
                     continue;
                 }

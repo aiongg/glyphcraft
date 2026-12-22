@@ -6,11 +6,14 @@
 //!   (and a path both filled and stroked is marked as filled too). Colour, line style, text,
 //!   images, shadings and clipping are left out, and [`Dropped`] says what was.
 //! - [`render_pdf`]: the first page drawn to RGBA pixels (filled and stroked paths in their
-//!   colours, on a transparent background), for showing a placed PDF as a template image.
+//!   colours, images and axial and radial shadings, on a transparent background), for showing a
+//!   placed PDF as a template image. Text is not drawn.
 //!
 //! What runs: path construction (`m l c v y h re`), painting (`f F f* S s B B* b b* n`), clipping
 //! (`W W*`, read and left out), the graphics state (`q Q cm w gs`, colours), form XObjects (`Do`,
-//! with their `/Matrix`), text objects and inline images (skipped). Other operators are skipped.
+//! with their `/Matrix`), images (XObjects and inline) and shadings (`sh`; drawn by [`render_pdf`]
+//! only), and text objects (skipped). Other operators are skipped. Clipping is read only to
+//! bound a shading: the last clipping path set limits it, and paths and images are not clipped.
 //! The page's `/Rotate` turns the page as a viewer shows it.
 //!
 //! Placement: a PDF's y axis points up, like a glyph's. The frame is the page's crop box, else its
@@ -22,7 +25,8 @@
 //!
 //! PDF input is untrusted. Before the parser sees the file, its size and its number of streams
 //! are checked; every stream is decoded with a bound of [`MAX_PDF_EXPANSION`] times its stored
-//! size and the [`MAX_PDF_DECOMPRESSED`] bytes the whole file may decode to; nesting, operators,
+//! size (an image's at least its declared size; an image past its bound is left undrawn) and the
+//! [`MAX_PDF_DECOMPRESSED`] bytes the whole file may decode to; nesting, operators,
 //! operands, segments, paths and pixels each have a limit below. The functions work on file
 //! contents; reading files is the caller's job, so they also run in the browser.
 //!
@@ -40,9 +44,11 @@ use glyphcraft_model::{MAX_COORDINATE, Path};
 
 mod cache;
 mod content;
+mod image;
 mod load;
 mod outline;
 mod raster;
+mod shading;
 
 pub use cache::{MAX_PDF_CACHE_BYTES, MAX_PDF_CACHE_ENTRIES};
 
@@ -84,9 +90,15 @@ pub const MAX_PDF_NUMBER: f64 = 1e9;
 pub const MAX_PDF_PATHS: usize = 10_000;
 /// Most nodes, on-curve and off-curve, one page may give.
 pub const MAX_PDF_NODES: usize = 200_000;
-/// Most pixel visits while drawing a page: each painted path costs the pixels of its bounding
-/// box.
+/// Most pixel visits while drawing a page: each painted path, image and shading costs the pixels
+/// of its bounding box.
 pub const MAX_PDF_RENDER_WORK: u64 = 1 << 30;
+/// Most pixels one image of a page may decode to.
+pub const MAX_PDF_IMAGE_PIXELS: usize = 1 << 24;
+/// Most pixels all the images of one page may decode to, together.
+pub const MAX_PDF_IMAGE_TOTAL_PIXELS: usize = 1 << 25;
+/// Most images and shadings one page may place; later ones are left undrawn.
+pub const MAX_PDF_PICTURES: usize = 10_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PdfError {
@@ -236,7 +248,7 @@ pub struct PdfRaster {
     pub pixels_per_point: f64,
     /// The first page's crop box, else its media box (see [`PdfOutlines::page_box`]).
     pub page_box: Option<[f64; 4]>,
-    /// What was not drawn: text, images and shadings.
+    /// What was not drawn: text, and images and shadings of a kind not decoded.
     pub dropped: Dropped,
 }
 
@@ -248,7 +260,7 @@ pub fn looks_like_pdf(data: &[u8]) -> bool {
 /// The outlines of the first page of a PDF, placed by `placement`. See the crate documentation
 /// for what is read.
 pub fn read_pdf(data: &[u8], placement: Placement) -> Result<PdfOutlines, PdfError> {
-    let page = load::first_page_drawing(data)?;
+    let page = load::first_page_outlines(data)?;
     let paths = outline::paths(&page, placement)?;
     Ok(PdfOutlines { paths, page_box: page.page_box, dropped: page.dropped })
 }
@@ -269,12 +281,7 @@ pub fn render_pdf_page(data: &[u8], index: usize, pixels_per_point: f64, max_pix
 
 fn raster_of(page: &content::PageDrawing, pixels_per_point: f64, max_pixels: u64) -> Result<PdfRaster, PdfError> {
     let (image, pixels_per_point) = raster::render(page, pixels_per_point, max_pixels)?;
-    let mut dropped = Dropped::default();
-    for (what, n) in &page.dropped.elements {
-        if matches!(what.as_str(), "text" | "image" | "shading") {
-            dropped.elements.insert(what.clone(), *n);
-        }
-    }
+    let dropped = Dropped { elements: page.undrawn.clone(), attributes: BTreeMap::new() };
     Ok(PdfRaster { image, pixels_per_point, page_box: page.page_box, dropped })
 }
 
@@ -283,7 +290,10 @@ fn raster_of(page: &content::PageDrawing, pixels_per_point: f64, max_pixels: u64
 /// bounds of its drawing. A PDF placed as an image maps one point to one unit of its own space,
 /// so this is the size such an image has where other formats have a pixel size.
 pub fn page_size(data: &[u8]) -> Result<(f64, f64), PdfError> {
-    let page = cache::first_page(data)?;
+    cache::first_page_size(data, frame_size)
+}
+
+fn frame_size(page: &content::PageDrawing) -> Result<(f64, f64), PdfError> {
     let [x0, y0, x1, y1] = page.frame.or_else(|| outline::bounds(&page.painted)).ok_or(PdfError::NoPage)?;
     let (w, h) = (x1 - x0, y1 - y0);
     if w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 { Ok((w, h)) } else { Err(PdfError::NoPage) }
