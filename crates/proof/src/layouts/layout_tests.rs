@@ -563,3 +563,43 @@ fn features_sheet_draws_chained_and_mark_attachment_lookups() {
     let scale = super::spot::DEFAULT_SIZE / 1000.0;
     assert!((at[1][0] - at[0][0] - 200.0 * scale).abs() < 1e-6 && (at[0][1] - at[1][1] - 100.0 * scale).abs() < 1e-6, "{at:?}");
 }
+
+#[test]
+fn a_note_is_printed_under_its_glyph_only_and_marks_its_points() {
+    let font = vec![ttf("Notes", ABC)];
+    let note = crate::GlyphNote { glyph: "A".into(), lines: vec!["thin apex".into()], points: vec![[100.0, 200.0]] };
+    let plain = layout(&font, &sheet(Sheet::Digi));
+    let noted = layout(&font, &ProofOptions { glyph_notes: vec![note], ..sheet(Sheet::Digi) });
+    for (page, name) in [".notdef", "A", "B", "I"].iter().enumerate() {
+        let has = labels(&noted, page).iter().any(|l| l == "thin apex");
+        assert_eq!(has, *name == "A", "page of {name}");
+    }
+    let lines = |doc: &Document| doc.pages[1].items.iter().filter(|it| matches!(it, Item::Line { .. })).count();
+    assert_eq!(lines(&noted), lines(&plain) + 2, "one cross for the point, on the left copy");
+}
+
+#[test]
+fn cmap_codes_in_decimal_and_one_section_per_subtable() {
+    let font = vec![ttf("Codes", ABC)];
+    let options = ProofOptions { glyphs: vec!["A".into()], decimal_codes: true, ..sheet(Sheet::Cmap) };
+    let decimal = layout(&font, &options);
+    assert!(labels(&decimal, 0).iter().any(|l| l == "A@1 65"), "{:?}", labels(&decimal, 0));
+    let split = layout(&font, &ProofOptions { cmap_subtables: true, ..options });
+    let all: Vec<String> = (0..split.pages.len()).flat_map(|p| labels(&split, p)).collect();
+    let headings = all.iter().filter(|l| l.starts_with("platform ")).count();
+    assert!(headings >= 1, "{all:?}");
+    assert_eq!(all.iter().filter(|l| *l == "A@1 65").count(), headings, "A once under each subtable");
+}
+
+#[test]
+fn small_svg_glyph_scales_keep_their_precision() {
+    let font = ttf("Scale", ABC);
+    let options = ProofOptions { sizes: vec![5.0], ..sheet(Sheet::Text { text: "A".into() }) };
+    let made = proof(&font, 0, &options).unwrap();
+    let svg = String::from_utf8(made.files[0].clone()).unwrap();
+    // The fixture's em is 1000 units; 5 pt is 0.005 points per unit.
+    assert!(svg.contains("matrix(0.005 0 0 -0.005 "), "{svg}");
+    let odd = ProofOptions { sizes: vec![5.4321], ..sheet(Sheet::Text { text: "A".into() }) };
+    let made = proof(&font, 0, &odd).unwrap();
+    assert!(String::from_utf8(made.files[0].clone()).unwrap().contains("matrix(0.0054321 0 0 -0.0054321 "));
+}

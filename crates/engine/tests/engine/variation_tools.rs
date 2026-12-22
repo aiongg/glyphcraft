@@ -59,7 +59,7 @@ fn stem(master: &str, stem_right: f64, width: f64) -> Layer {
 
 /// A weight axis with Regular at `regular` and Bold at `bold`; one glyph `I` whose stem is 100
 /// units wide in Regular and 200 in Bold.
-fn two_masters(regular: f64, bold: f64) -> Font {
+pub(crate) fn two_masters(regular: f64, bold: f64) -> Font {
     let mut f = Font::new("Vary Sans");
     f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
     let mut masters = (*f.masters).clone();
