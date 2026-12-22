@@ -909,6 +909,42 @@ pub(crate) fn with_tt_values(font: &Font) -> Option<Font> {
     Some(out)
 }
 
+/// The most glyph names one warning lists.
+const MAX_NAMED_GLYPHS: usize = 20;
+
+/// `glyphs` as "glyph `a`" or "glyphs `a`, `b` and 3 more".
+fn name_list(glyphs: &[String]) -> String {
+    let shown: Vec<String> = glyphs.iter().take(MAX_NAMED_GLYPHS).map(|g| format!("`{g}`")).collect();
+    let rest = glyphs.len().saturating_sub(MAX_NAMED_GLYPHS);
+    let noun = if glyphs.len() == 1 { "glyph" } else { "glyphs" };
+    if rest > 0 { format!("{noun} {} and {rest} more", shown.join(", ")) } else { format!("{noun} {}", shown.join(", ")) }
+}
+
+/// A warning for static instance `instance` when the masters that weigh in it state different
+/// numbers of TTFZones or TTFStems: their values then do not interpolate, and the instance keeps
+/// the origin master's (`hinting.tt.export.instanceValues`).
+pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_interp::InterpOptions) -> Option<String> {
+    if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
+        return None;
+    }
+    let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
+    let location = designspace.instance_location(font, instance).ok()?;
+    let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
+    let mut counts: Vec<(&str, usize, usize)> = Vec::new();
+    for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
+        let m = font.masters.iter().find(|m| &m.id == id)?;
+        let s = HintSettings::for_master(font, id).ok()?;
+        counts.push((m.name.as_str(), s.tt_zones.len(), s.tt_stems.len()));
+    }
+    let &(_, zones, stems) = counts.first()?;
+    if counts.iter().all(|&(_, z, s)| z == zones && s == stems) {
+        return None;
+    }
+    let count = |n: usize, word: &str| if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") };
+    let list: Vec<String> = counts.iter().map(|&(n, z, s)| format!("`{n}` has {} and {}", count(z, "zone"), count(s, "stem"))).collect();
+    Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))
+}
+
 /// The glyphs whose intermediate layer with instructions stands exactly at the location of
 /// instance `instance`: the interpolated layer is that layer, so its instructions are the
 /// glyph's.
@@ -938,8 +974,10 @@ fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
 /// intermediate layer at exactly the instance's location, and instructions on it, keeps that
 /// layer's own (`hinting.tt.export.instanceValues`); the instance master's
 /// TTFZones and TTFStems take the interpolated positions, sizes and widths
-/// (`hinting.tt.export.instanceValues`).
-pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
+/// (`hinting.tt.export.instanceValues`). A glyph whose instance paths differ from its
+/// main-master layer's keeps the hints of its interpolated layer, and `warnings` names it
+/// (`hinting.ps.masters.transferByNodeLink`).
+pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
     let main = main_master(font);
     let own = intermediate_at_instance(font, instance);
     let shape = |l: &Layer| -> Vec<usize> {
@@ -951,6 +989,7 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
             })
             .collect()
     };
+    let mut unfit: Vec<String> = Vec::new();
     for i in 0..out.glyphs.len() {
         let Some(name) = out.glyphs.as_arcs().get(i).map(|g| g.name.clone()) else { continue };
         let Some(glyph) = font.glyph(&name) else { continue };
@@ -958,6 +997,15 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
             continue;
         }
         let Some(source) = glyph.layer(&main).filter(|l| !l.info.hints.is_empty()) else { continue };
+        let differs = out
+            .glyphs
+            .as_arcs()
+            .get(i)
+            .is_some_and(|g| g.layers.iter().any(|l| l.is_master_layer() && l.info.hints != source.info.hints && shape(l) != shape(source)));
+        // Hints placed on an alternate or intermediate layer are meant for the paths that differ.
+        if differs && !glyph.layers.iter().any(|l| !l.is_master_layer() && !l.info.hints.is_empty()) {
+            unfit.push(name.clone());
+        }
         let needs = out
             .glyphs
             .as_arcs()
@@ -972,6 +1020,13 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
                 layer.info.hints.clone_from(&source.info.hints);
             }
         }
+    }
+    if !unfit.is_empty() {
+        let master = font.masters.iter().find(|m| m.id == main).map_or(main.as_str(), |m| m.name.as_str());
+        warnings.push(format!(
+            "the instance's paths differ from master `{master}`'s in {}, so their hints are not carried over from it and each keeps the hints of its interpolated layer",
+            name_list(&unfit)
+        ));
     }
 
     let masters = Arc::make_mut(&mut out.masters);

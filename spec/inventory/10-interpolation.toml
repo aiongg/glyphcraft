@@ -168,7 +168,17 @@ milestone = "M9"
 summary = "Besides outlines, per-master data must interpolate between masters: advance widths, anchors, component placement, vertical metrics, kerning, and stems and number values matched by name. The chapter only says an instance has outlines and metrics; the name-matching rule for stems and numbers is in the Font Info chapter, and the rest of the list is our reading of what an instance needs."
 ref = "Interpolation › Working with Multiple Fonts; Font Info › Masters"
 status = "inferred"
-notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names."
+notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
+guesses = [
+  "A named guide matches the guide of the same name in each master; unnamed guides, hints and annotations match by index, and only when every weighted master has as many; settle by generating an instance in the reference app from masters whose guides differ in count and order.",
+  "Where guides, hints or annotations do not match, the instance keeps those of its heaviest master unchanged rather than refusing the glyph; settle as above.",
+  "A guide's angle, an annotation's angle and text, and a hint's node references are taken from the heaviest master, not interpolated; settle by generating an instance from masters whose guides lean at different angles.",
+  "A hint's `place` numbers interpolate with the vertical weights for a horizontal stem or a ghost hint and the horizontal weights otherwise, and stay whole numbers when every master's are; settle by generating an instance with Generate Instances in the reference app and reading the hint in the instance's glyph.",
+]
+observe = [
+  "Make two masters of one glyph with a horizontal guide at y 100 and 300 and a numeric horizontal stem hint at 80/20 and 120/40; generate the instance at the midpoint with Generate Instances (Add as Master) and note the guide's y and the hint's place and width.",
+  "In the same glyph add a second unnamed guide to one master only, generate the instance again, and note which guides moved.",
+]
 
 # ───────────────────────────────────────────────────────────────────────────────
 # Instances and variable font settings (Font Info › Exports)
