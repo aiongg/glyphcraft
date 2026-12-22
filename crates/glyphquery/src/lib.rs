@@ -28,7 +28,7 @@ use std::sync::{Arc, OnceLock};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{Font, Glyph, GlyphProps, Layer, PropsCache, glyph_props, keeps_alternates};
 
-pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
+pub use classes::{ClassMembers, ClassResolver, MAX_CLASS_BYTES, MAX_CLASS_DEPTH, MAX_CLASS_GLYPH_TESTS, MAX_CLASS_MEMBERS, feature_classes};
 pub use filters::{
     Filter, INCOMPATIBLE_MASTERS_FILTER, add_filter, check_filter_name, default_filters, filter_at, list_names, move_filter, remove_filter,
     rename_filter, replace_filter, validate_filters,
@@ -223,12 +223,12 @@ impl<'a> Env<'a> {
     }
 
     /// Whether `name` is a member of `class`. Without classes from the caller, the font's
-    /// enabled feature classes are read once; when they cannot be read (a reference cycle, a cap
-    /// reached), no glyph is in any class.
+    /// enabled feature classes are read once; a class that cannot be read (a reference to a
+    /// missing class or to itself, a cap reached) has no members.
     pub(crate) fn in_class(&self, class: &str, name: &str) -> bool {
         let classes = match &self.classes {
             Some(classes) => classes,
-            None => self.font_classes.get_or_init(|| feature_classes(self.font, self.data, self.master, None).unwrap_or_default()),
+            None => self.font_classes.get_or_init(|| ClassResolver::new(self.font, self.data, self.master).readable()),
         };
         classes.get(class).is_some_and(|members| members.contains(name))
     }

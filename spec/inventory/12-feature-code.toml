@@ -666,7 +666,7 @@ ref = "Feature Code › Glyph Predicate Tokens"
 status = "handbook"
 notes = "Documented, not yet observed. A class entry is read as glyph names, `@Other` references (16 levels at most, a cycle is an error) and predicate tokens; disabled classes are left out."
 guesses = [
-  "In feature code a class name the font has no enabled class for is an error naming it, and in the Custom smart-filter rule it matches nothing; writing `class(Missing)` in the reference app would settle it.",
+  "In feature code a class name the font has no enabled class for is an error naming it, and in the Custom smart-filter rule it matches nothing, as does a class whose code cannot be read, without affecting the other classes; writing `class(Missing)` in the reference app would settle it.",
   "Predicate tokens inside a class count non-exporting glyphs as members; only the token's own result leaves them out. A class built from a predicate in a font with a non-exporting match would settle it.",
 ]
 
