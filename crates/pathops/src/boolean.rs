@@ -116,7 +116,7 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
 /// curves ([`Bottoms`]), without the points it returns twice and without contours that enclose
 /// nothing.
 fn finished(contours: impl Iterator<Item = BezPath>, inputs: [&BezPath; 2], eps: f64) -> Vec<BezPath> {
-    let mut bottoms = Bottoms::new(&inputs, eps);
+    let bottoms = Bottoms::new(&inputs, eps);
     contours.map(|c| merge_close_points(&bottoms.repair(&c).unwrap_or(c))).filter(encloses).collect()
 }
 
