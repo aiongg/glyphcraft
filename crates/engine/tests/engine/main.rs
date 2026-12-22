@@ -119,6 +119,7 @@ mod expressions;
 mod extension_indexes;
 mod external_changes;
 mod extra_census;
+mod fea_expected;
 mod feature_code_edit;
 mod feature_compile;
 mod feature_entries;

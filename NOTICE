@@ -459,5 +459,11 @@ bundled, the file says so in its header and the project is listed here with its 
   replacement, version info, removing glyph names) and remapping cmap through single and alternate
   substitutions.
 
+  The feature-file comparison (crates/engine/tests/engine/fea_expected.rs, P12.tests.5) compiles the
+  test files of two suites as the suites do: fontTools' Tests/feaLib/builder_test.py (MIT License,
+  Copyright (c) 2017 Just van Rossum), whose glyph order it reads and whose axes it repeats, and
+  fea-rs's src/util/ttx.rs (https://github.com/googlefonts/fontc, Apache License 2.0), whose file name
+  rules, test lookups and list of files left out it repeats.
+
 Product names mentioned in the documentation are trademarks of their owners and are used only to
 identify the products GlyphCraft is compared with or interoperates with.
