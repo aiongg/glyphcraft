@@ -10,6 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, value};
+use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
 
@@ -50,10 +51,6 @@ pub const MASTER_ICONS: [&str; 25] = [
 /// The name a new master gets, and the icon a master without one is drawn with.
 const DEFAULT_NAME: &str = "Regular";
 
-/// Custom parameters whose value names a master; removing that master leaves them pointing at
-/// nothing, so the removal reports them.
-const PARAMS_NAMING_A_MASTER: [&str; 3] = ["Link Metrics With Master", "Get Hints From Master", "Variable Font Origin"];
-
 /// Overshoot of the default alignment zones at 1000 units per em.
 const DEFAULT_ZONE: f64 = 16.0;
 
@@ -82,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit Master",
             [],
             None,
-            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font → {masters: [id]}",
+            "{masters: [id|name|index], name?: string, icon?: string, axes?: {tag: number}, metrics?: {metric: {position?: number, zone?: number}}, stems?: {stem: number}, numbers?: {name: number}} write the given properties on every master named, in one step. A metric is named by its name, else its kind (`ascender`, `x-height`…); `icon` is a built-in icon name or a glyph of the font. Parameters that name a master (Disable Masters, the origin, linked metrics, the source of hints) follow a new name; the warnings say where a name two masters share cannot → {masters: [id], warnings: [string]}",
             has_doc,
             set
         ),
@@ -109,7 +106,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Master",
             [],
             None,
-            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master are kept and listed → {removed: [id], warnings: [string]}",
+            "{masters: [id|name|index]} delete the masters with their layers in every glyph and their kerning; the last master is refused. Parameters that name a removed master and components pinned to one are kept and listed → {removed: [id], warnings: [string]}",
             has_doc,
             remove
         ),
@@ -376,7 +373,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("font.master.set", p)?;
     let font = s.font()?;
     let indices = targets(&p, font, None)?;
-    let name = p.opt_str("name")?;
+    let name = p.opt_str("name")?.map(str::trim);
     if let Some(n) = name {
         check_name(&p, n)?;
     }
@@ -395,13 +392,16 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let axis_count = font.axes.len();
     let ids: Vec<String> = indices.iter().filter_map(|i| font.masters.get(*i).map(|m| m.id.clone())).collect();
-    s.edit("Edit Master", |font| {
+    let warnings = s.edit("Edit Master", |font| {
+        let mut warnings = Vec::new();
+        if let Some(n) = name {
+            for &i in &indices {
+                warnings.extend(super::master_refs::rename(font, i, n));
+            }
+        }
         let masters = Arc::make_mut(&mut font.masters);
         for &i in &indices {
             let Some(m) = masters.get_mut(i) else { continue };
-            if let Some(n) = name {
-                m.name = n.to_string();
-            }
             if let Some(ic) = icon {
                 m.icon = Some(ic.to_string());
             }
@@ -435,9 +435,9 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 put(&mut m.number_values, k, v);
             }
         }
-        Ok(())
+        Ok(warnings)
     })?;
-    Ok(json!({"masters": ids}))
+    Ok(json!({"masters": ids, "warnings": warnings}))
 }
 
 fn set_icon(s: &mut Session, p: &Value) -> Result<Value> {
@@ -657,7 +657,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let gone: Vec<&Master> = indices.iter().filter_map(|i| font.masters.get(*i)).collect();
     let ids: BTreeSet<String> = gone.iter().map(|m| m.id.clone()).collect();
-    let warnings = naming_params(font, &gone);
+    let warnings = super::master_refs::naming_removed(font, &gone);
     let ordered: Vec<String> = gone.iter().map(|m| m.id.clone()).collect();
     s.edit("Remove Master", |font| {
         Arc::make_mut(&mut font.masters).retain(|m| !ids.contains(&m.id));
@@ -688,41 +688,11 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
                 inst.interpolation.retain(|(m, _)| !ids.contains(m));
             }
         }
+        // A new master may get a removed one's id, and must not find its results ignored.
+        super::axis_refs::edit_ignored(font, |entry| !entry.get("master").and_then(Plist::as_str).is_some_and(|m| ids.contains(m)));
         Ok(())
     })?;
     Ok(json!({"removed": ordered, "warnings": warnings}))
-}
-
-/// One warning for each parameter, at any level, whose value names one of `gone` by id or name.
-fn naming_params(font: &Font, gone: &[&Master]) -> Vec<String> {
-    let names_one = |prm: &glyphcraft_model::Param| -> Option<String> {
-        if !PARAMS_NAMING_A_MASTER.contains(&prm.name.as_str()) {
-            return None;
-        }
-        let text = value::text(&prm.value)?;
-        gone.iter().find(|m| m.id == text || (!m.name.is_empty() && m.name == text)).map(|m| m.name.clone())
-    };
-    let mut out = Vec::new();
-    for prm in &font.info.params.0 {
-        if let Some(m) = names_one(prm) {
-            out.push(format!("the font's parameter `{}` names the removed master `{m}`", prm.name));
-        }
-    }
-    for owner in font.masters.iter().filter(|m| !gone.iter().any(|g| g.id == m.id)) {
-        for prm in &owner.params.0 {
-            if let Some(m) = names_one(prm) {
-                out.push(format!("master `{}`'s parameter `{}` names the removed master `{m}`", owner.name, prm.name));
-            }
-        }
-    }
-    for inst in font.instances.iter() {
-        for prm in &inst.params.0 {
-            if let Some(m) = names_one(prm) {
-                out.push(format!("export `{}`'s parameter `{}` names the removed master `{m}`", inst.name, prm.name));
-            }
-        }
-    }
-    out
 }
 
 fn reorder(s: &mut Session, p: &Value) -> Result<Value> {

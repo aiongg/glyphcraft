@@ -819,10 +819,10 @@ milestone = "M9"
 summary = "Changes the name, the four-character tag or the Hidden flag of an axis. Choosing one of the predefined names also sets the matching tag."
 ref = "Font Info › Font › Axes"
 status = "handbook"
-notes = "Documented, not yet observed. The Axis Location and Virtual Master parameters name axes by name and the Axis Mappings parameter by tag, so their entries follow a rename or a new tag in the same step."
+notes = "Documented, not yet observed. The Axis Location and Virtual Master parameters name axes by name and the Axis Mappings parameter by tag, so their entries follow a rename or a new tag in the same step. So do the conditions of a designspace's rules and its axis subsets (by name), and Elidable STAT Axis Value Name, Style Name as STAT entry, cross-axis mappings, interpolation curves of nodes, component locations and ignored audit results (by tag). When two axes share the name or tag, what is keyed by it stays with the other axis. Feature code that names the tag is listed in the warnings and not changed."
 guesses = [
   "A tag must be one to four printable ASCII characters not starting with a space; a longer one is refused by the command, while a source's longer tag is kept and exports its first four characters. Settle by typing a five-character tag in the reference app's axis tag field.",
-  "Renaming an axis renames its entries in every Axis Location and Virtual Master parameter, and a new tag renames its Axis Mappings entry; settle by renaming an axis in a font with those parameters in the reference app and saving.",
+  "Renaming an axis renames its entries in every Axis Location and Virtual Master parameter, and a new tag renames everything keyed by the tag (Axis Mappings, the two STAT parameters, interpolation curves); feature code keeps the old tag. Settle by renaming an axis in a font with those parameters in the reference app and saving.",
 ]
 
 [[command]]
@@ -840,6 +840,8 @@ status = "handbook"
 guesses = [
   "Removing an axis drops its coordinate from every master, instance, virtual master, intermediate layer and alternate range; an alternate range that becomes empty on every axis stays an alternate layer `[]`. Settle in the reference app.",
   "The removed axis's entries in Axis Location, Virtual Master and Axis Mappings are dropped, and a parameter left without entries is removed; settle by removing an axis in a font with those parameters in the reference app and saving.",
+  "The removed axis's value goes from Local Interpolation, its STAT parameters are removed, and its interpolation curves and component locations are dropped; settle by removing an axis in a font with those in the reference app and saving.",
+  "A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.",
 ]
 observe = [
   "In F2 (special layers) with a second axis added, remove that axis: note the intermediate layer's coordinates and the alternate layers' ranges afterwards.",
@@ -1186,7 +1188,10 @@ milestone = "M7"
 summary = "Writes properties of one or several masters in one step; with several masters each given property is set to the same value on all of them, as editing a multi-selection in the Masters tab does."
 ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
-notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5."
+notes = "Documented, not yet observed. `axes` writes the stored coordinates; the M9 command font.master.setAxisLocation adds the axis rules. `numbers` waits for M8's number definitions and is refused until a number exists. M7 plan § 4: M7.5. A new name, here or in Font Info's name field, is followed by the parameters that name the master: Disable Masters, Variable Font Origin and Variation Font Origin, Link Metrics With Master, Get Hints From Master."
+guesses = [
+  "Parameters that name a master by its name follow a new name. When two masters share the name, one that takes ids gets the master's id, and Disable Masters keeps the shared name and adds the new one; a warning says when names alone can no longer tell masters apart. Settle by renaming a master a Disable Masters parameter names in the reference app and saving.",
+]
 
 [[command]]
 id = "font.master.add"
@@ -1281,7 +1286,7 @@ ref = "Font Info › Masters › Managing Masters"
 status = "handbook"
 notes = "Documented, not yet observed. Removing the last master is refused (the file format needs one). M7 plan § 4: M7.5."
 guesses = [
-  "Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Link Metrics With Master, Get Hints From Master, Variable Font Origin) stay and the command's result names them in a warning; removing such a master in the reference app settles both.",
+  "Removing a master removes its layers in every glyph, the special layers tied to it and its kerning; instances stay; parameters that name it (Disable Masters, Link Metrics With Master, Get Hints From Master, Variable Font Origin, Variation Font Origin) stay, as do components pinned to it, and the command's result names them in a warning; removing such a master in the reference app settles both.",
   "An instance's manual interpolation weight for a removed master is dropped with it; removing a master an instance with manual interpolation uses in the reference app settles it.",
 ]
 observe = [

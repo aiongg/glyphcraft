@@ -1071,6 +1071,67 @@ fn remove_child(parent: &mut Element, i: usize) {
     }
 }
 
+/// `document` with the axis `from` called `to` wherever a designspace names an axis: the axis
+/// itself, the locations, the rules' conditions and the variable fonts' axis subsets. `None` when
+/// nothing names it or the document does not parse.
+pub fn rename_axis(document: &str, from: &str, to: &str) -> Option<String> {
+    fn walk(el: &mut Element, from: &str, to: &str) -> bool {
+        if el.name() == "lib" {
+            return false;
+        }
+        let mut changed = matches!(el.name(), "axis" | "dimension" | "condition" | "axis-subset") && el.attr("name") == Some(from);
+        if changed {
+            el.set_attr("name", to);
+        }
+        for c in el.elements_mut() {
+            changed |= walk(c, from, to);
+        }
+        changed
+    }
+    let mut doc = xml::parse(document).ok()?;
+    walk(&mut doc.root, from, to).then(|| doc.write())
+}
+
+/// `document` without the axis `name`: the axis, its dimension in every location, its entry in the
+/// axis subsets and its conditions in the rules. A condition set left without conditions goes too,
+/// since an empty one holds everywhere. `None` when the document has no such axis or does not parse.
+pub fn remove_axis(document: &str, name: &str) -> Option<String> {
+    let mut doc = xml::parse(document).ok()?;
+    let unit = indent_unit(&doc.root);
+    let axes_el = doc.root.elements_mut().find(|e| e.name() == "axes")?;
+    if !remove_named(axes_el, "axis", name) {
+        return None;
+    }
+    let left: Vec<String> = axes_el.elements().filter(|e| e.name() == "axis").filter_map(|e| e.attr("name")).map(str::to_string).collect();
+    drop_stale_dimensions(&mut doc.root, &left, &[], &unit);
+    for rules in doc.root.elements_mut().filter(|e| e.name() == "rules") {
+        for rule in rules.elements_mut().filter(|e| e.name() == "rule") {
+            // Conditions can stand in the rule itself.
+            remove_named(rule, "condition", name);
+            let mut emptied = Vec::new();
+            for (i, set) in rule.elements_mut().enumerate() {
+                if set.name() == "conditionset" && remove_named(set, "condition", name) && !set.elements().any(|e| e.name() == "condition") {
+                    emptied.push(i);
+                }
+            }
+            for i in emptied.into_iter().rev() {
+                remove_child(rule, i);
+            }
+        }
+    }
+    Some(doc.write())
+}
+
+/// Removes the child elements `element` of `parent` whose `name` is `name`; whether there was one.
+fn remove_named(parent: &mut Element, element: &str, name: &str) -> bool {
+    let found: Vec<usize> =
+        parent.elements().enumerate().filter(|(_, e)| e.name() == element && e.attr("name") == Some(name)).map(|(i, _)| i).collect();
+    for i in found.iter().rev() {
+        remove_child(parent, *i);
+    }
+    !found.is_empty()
+}
+
 fn indent_unit(root: &Element) -> String {
     for n in &root.children {
         if let XNode::Text(t) = n
@@ -2390,6 +2451,63 @@ mod tests {
     }
 
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
+    #[test]
+    fn an_axis_is_renamed_or_taken_out_of_a_document() {
+        let text = r#"<?xml version='1.0' encoding='UTF-8'?>
+<designspace format="5.0">
+  <axes>
+    <axis tag="wght" name="Weight" minimum="400" maximum="700" default="400"/>
+    <axis tag="wdth" name="Width" minimum="75" maximum="100" default="100"/>
+  </axes>
+  <rules>
+    <rule name="narrow">
+      <conditionset>
+        <condition name="Width" maximum="90"/>
+      </conditionset>
+      <conditionset>
+        <condition name="Weight" minimum="600"/>
+        <condition name="Width" maximum="95"/>
+      </conditionset>
+      <sub name="Width" with="b"/>
+    </rule>
+  </rules>
+  <sources>
+    <source filename="A.ufo" name="Width">
+      <location>
+        <dimension name="Weight" xvalue="400"/>
+        <dimension name="Width" xvalue="75"/>
+      </location>
+    </source>
+  </sources>
+  <variable-fonts>
+    <variable-font name="Trial">
+      <axis-subsets>
+        <axis-subset name="Width"/>
+      </axis-subsets>
+    </variable-font>
+  </variable-fonts>
+</designspace>
+"#;
+        // The glyph and the source of that name keep theirs.
+        let mut renamed = text.to_string();
+        for element in ["axis tag=\"wdth\"", "condition", "dimension", "axis-subset"] {
+            renamed = renamed.replace(&format!("<{element} name=\"Width\""), &format!("<{element} name=\"Reach\""));
+        }
+        assert_eq!(rename_axis(text, "Width", "Reach").as_deref(), Some(renamed.as_str()));
+        assert_eq!(rename_axis(text, "Slant", "Reach"), None);
+        assert_eq!(rename_axis("<designspace", "Width", "Reach"), None);
+
+        let out = remove_axis(text, "Width").unwrap();
+        let root = xml::parse(&out).unwrap().root;
+        let rule = root.child("rules").unwrap().child("rule").unwrap();
+        let sets: Vec<_> = rule.elements().filter(|e| e.name() == "conditionset").collect();
+        assert_eq!(sets.len(), 1, "the set about the width alone goes: {out}");
+        assert_eq!(sets[0].elements().filter_map(|e| e.attr("name")).collect::<Vec<_>>(), ["Weight"]);
+        assert!(!out.contains("<axis-subset ") && !out.contains("xvalue=\"75\"") && !out.contains("tag=\"wdth\""), "{out}");
+        assert!(out.contains("<sub name=\"Width\"") && out.contains("name=\"Width\">"), "{out}");
+        assert_eq!(remove_axis(&out, "Width"), None);
+    }
 
     /// Every designspace document in the corpus, its UFOs or not: its axes, instances and variable
     /// fonts read, and written back unchanged.
