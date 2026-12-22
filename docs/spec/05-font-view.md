@@ -687,7 +687,8 @@ The ID column of List View shows the resulting index. Sidebar filters and search
 The tutorials "Alter the glyph order in Font view" and "Roll your own glyph data" add: the default
 orders glyphs alphabetically within their category; glyph data can set a `sortName` (and a
 `sortNameKeep` for *Keep Alternates Next to Base Glyph*); and a `glyphOrder` line written `**Title**`
-shows as a section header in Font View. From version 4 the reference sorts by script first, with the
+shows as a section header in Font View. `fontView.queryGlyphs` and `fontView.visibleGlyphs` give
+the headers as `sections` while glyph order decides what is shown. From version 4 the reference sorts by script first, with the
 numbers and the punctuation of each script in a group of their own (question 23). The published
 data has no sort names, so GlyphCraft's key is its own (`glyphOrder.default` guesses). An opened file keeps its stored order, which is also the
 order the oracles compile; a glyph added, renamed or given a sort name later takes the place the key
@@ -817,12 +818,12 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
 25. **Features of the release notes without a row.** *Built headless:* the rules Metrics Keys Invalid and
     Has Background Image (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`),
     the seventh Copy Glyph Names format (`productionNames`) and `glyph.rename {dryRun}` for the
-    dialog about uses of a renamed glyph; the rest below is still open. The detail view between grid and list
+    dialog about uses of a renamed glyph, single characters in a list filter
+    (`listFilter.contents`) and the CJK blocks (`fontView.sidebar`); the rest below is still open. The detail view between grid and list
     (build 3831), the note as a tooltip (3835), the window for the Unicode information popover (3841;
     its data is `glyphData.characterInfo`), the option
-    that hides sidebar counts (3852), CJK blocks in the sidebar (3845), the smart filter rules
-    Metrics Keys Invalid (3315) and Has Background Image (3328), single characters in a list filter
-    (3177), production names as a seventh format of Copy Glyph Names (3330; code change:
+    that hides sidebar counts (3852), the smart filter rules
+    Metrics Keys Invalid (3315) and Has Background Image (3328), production names as a seventh format of Copy Glyph Names (3330; code change:
     `COPY_FORMATS` in `crates/engine/src/cmd/glyph_info.rs` and the menu in
     `crates/ui/src/app/context_menu/glyph_menu.rs`), newly added glyphs shown whatever the filter
     (3826), the dialog about uses of a renamed glyph (3854; `rename` in
