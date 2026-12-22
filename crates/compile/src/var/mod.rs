@@ -8,7 +8,7 @@
 //! | Designspace and preflight | `glyphcraft_interp::Designspace::for_setting`, the compatibility check (`compatibility.exportBlocked`) | M9.5 |
 //! | Glyph order | the static order plus the alternate-layer glyphs ([`featvar::with_bracket_glyphs`]) | M9.5, M9.8 |
 //! | Decomposition | [`decompose`]: inconsistent component transforms, the decomposition parameters | M9.5 |
-//! | Outlines | [`glyf`]: cubic to quadratic across sources, `glyf` from the origin; [`gvar`] with phantom points, IUP and shared tuples | M9.5 |
+//! | Outlines | [`glyf`]: cubic to quadratic across sources (or kept cubic, as the curve mode asks), `glyf` from the origin; [`gvar`] with phantom points, IUP and shared tuples | M9.5 |
 //! | Interpolation curves | [`hoi`]: sources along the spans of glyphs whose nodes keep curves | M9.33 |
 //! | Axes and names | [`fvar`], [`avar`], [`names`] | M9.6 |
 //! | Metrics variations | [`hvar`] (`HVAR`, `VVAR`), [`mvar`] | M9.6, M9.38 |
@@ -54,6 +54,7 @@ pub use glyphcraft_features::var_layout::VarValue;
 use glyphcraft_features::var_layout::{VarLayout, VarMaster};
 pub use glyphcraft_geom::variation::{Region, RegionAxis};
 
+use crate::components_opt::SplitGlyphs;
 use crate::outline::Prepared;
 use crate::{CompileError, Compiled, Flavour, Options, ot_round};
 
@@ -309,6 +310,33 @@ fn source_glyphs(
     let mut resolved = crate::drawing::resolve(prepared, target)?;
     let glyphs = crate::glyph_stages(Some(font), &mut resolved, flavour, options, &mut Vec::new())?;
     Ok((glyphs, crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics))
+}
+
+/// Splits the mixed glyphs of every source alike ([`crate::components_opt::split_mixed`]) and sets
+/// `options` so that the origin's compile splits the same ones. `sources` and `options` come with
+/// the splitting off.
+fn split_sources(
+    font: &Font,
+    prepared: &Font,
+    designspace: &glyphcraft_interp::Designspace,
+    origin: &str,
+    glyph_sources: &HashMap<String, glyphcraft_interp::GlyphSources>,
+    sources: &mut [Source],
+    options: &mut Options,
+) -> Result<SplitGlyphs, CompileError> {
+    let (mut drawn, _) = source_glyphs(font, prepared, &Target::Master(origin.to_string()), Flavour::TrueType, options)?;
+    options.components.keep_mixed = decompose::unsplit_mixed(prepared, designspace, glyph_sources, &drawn, sources);
+    options.components.split_mixed = true;
+    let split = |glyphs: &mut Vec<ResolvedGlyph>| {
+        let mut expansion = crate::Expansion::new(crate::MAX_EXPANDED_ELEMENTS);
+        crate::components_opt::split_mixed(font, origin, glyphs, &options.components, &mut expansion)
+    };
+    split(&mut drawn)?;
+    for s in sources {
+        split(&mut s.glyphs)?;
+        s.index = s.glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
+    }
+    Ok(SplitGlyphs::of(prepared, &drawn))
 }
 
 /// Reads one global metric.
@@ -594,6 +622,8 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     }
 
     keep_uneven_corners(prepared, &origin.id, &glyph_sources, &mut options, &mut notes);
+    // Whether a mixed glyph can be split is known once every source is drawn (`split_sources`).
+    let split_mixed = std::mem::take(&mut options.components.split_mixed) && flavour == Flavour::TrueType;
 
     // The sources besides the origin: the other masters, then each intermediate location.
     let mut sources: Vec<Source> = Vec::new();
@@ -652,6 +682,12 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
         }
     }
 
+    let split = if split_mixed {
+        split_sources(font, prepared, &designspace, &origin.id, &glyph_sources, &mut sources, &mut options)?
+    } else {
+        SplitGlyphs::default()
+    };
+
     // The masters the generated kerning and mark positions vary with: the origin, then each
     // other master source.
     let layout_axes: Vec<Tag> = VarAxes::from_designspace(&designspace)?.axes.into_iter().map(|a| a.tag).collect();
@@ -688,6 +724,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
         sources: &sources,
         glyph_sources: &glyph_sources,
         samples: &samples,
+        split: &split,
         flavour,
         keep_implied: false,
     };
@@ -951,6 +988,9 @@ struct Outlines<'a> {
     sources: &'a [Source],
     glyph_sources: &'a HashMap<String, glyphcraft_interp::GlyphSources>,
     samples: &'a hoi::Samples,
+    /// The glyphs that hold the contours of mixed glyphs: each varies as the glyph it was split
+    /// from does.
+    split: &'a SplitGlyphs,
     /// `Cff` for a CFF2 font: every composite decomposed, cubic outlines kept.
     flavour: Flavour,
     /// Keep the on-curve points of the source that could be implied ([`interpolatable`]).
@@ -958,6 +998,11 @@ struct Outlines<'a> {
 }
 
 impl Outlines<'_> {
+    /// The glyph of the font that the final glyph `name` is drawn from.
+    fn source_name<'n>(&'n self, name: &'n str) -> &'n str {
+        self.split.source(name)
+    }
+
     /// The layer source `slot` of glyph `name` is drawn from (0 the origin, k + 1 source k), for
     /// its hints.
     fn source_layer(&self, name: &str, slot: usize) -> Option<cff2::SourceLayer> {
@@ -966,7 +1011,7 @@ impl Outlines<'_> {
         if let Some(m) = &s.master {
             return Some(cff2::SourceLayer { master: m.clone(), intermediate: None });
         }
-        let found = self.glyph_sources.get(name)?.main.iter().find(|x| !x.is_master && x.location == s.location)?;
+        let found = self.glyph_sources.get(self.source_name(name))?.main.iter().find(|x| !x.is_master && x.location == s.location)?;
         Some(cff2::SourceLayer { master: found.master.clone(), intermediate: Some(found.layer_id.clone()) })
     }
 
@@ -989,7 +1034,7 @@ impl Outlines<'_> {
         };
         if source.master.is_none()
             && let Some(cff2::SourceLayer { master, intermediate: Some(id) }) = self.source_layer(&r.name, slot)
-            && let Some(layer) = self.prepared.glyph(&r.name).and_then(|g| g.layers.iter().find(|l| l.id == id))
+            && let Some(layer) = self.prepared.glyph(self.source_name(&r.name)).and_then(|g| g.layers.iter().find(|l| l.id == id))
             && let Some(metrics) = self.master_metrics(&master, origin)
         {
             return Vertical::new(layer.info.vert_width, layer.info.vert_origin, metrics);
@@ -999,7 +1044,7 @@ impl Outlines<'_> {
 
     /// The sources besides the origin that `name` has a layer for (indices into `sources`).
     fn own_sources(&self, name: &str, warnings: &mut Vec<String>) -> Vec<usize> {
-        let Some(gs) = self.glyph_sources.get(name) else {
+        let Some(gs) = self.glyph_sources.get(self.source_name(name)) else {
             // The `.notdef` the compile draws follows each master's vertical metrics, as fontc
             // and fontmake vary it.
             if name != ".notdef" {
@@ -1017,7 +1062,7 @@ impl Outlines<'_> {
             return kept;
         };
         if gs.missing_masters.iter().any(|m| m == self.origin) {
-            if gs.main.iter().any(|s| s.is_master) {
+            if gs.main.iter().any(|s| s.is_master) && !self.split.contains(name) {
                 warnings.push(format!("glyph `{name}` has no layer for the origin master, so it does not vary"));
             }
             return Vec::new();
@@ -1077,6 +1122,7 @@ impl Outlines<'_> {
     /// origin, and their components while those do not export either). An exported component
     /// stays a component and varies on its own, so the walk stops there.
     fn inlined_sources(&self, name: &str) -> Vec<usize> {
+        let name = self.source_name(name);
         let mut out = Vec::new();
         // Each name enters `todo` once, so the walk is linear in the components it reads.
         let mut seen: HashSet<&str> = HashSet::from([name]);
@@ -1114,8 +1160,8 @@ impl Outlines<'_> {
         }
         let referenced = |name: &str| !decomposed && g.components.iter().any(|c| c.base == name);
         // Each name enters `todo` once, so the walk is linear in the components it reads.
-        let mut seen: HashSet<&str> = HashSet::from([g.name.as_str()]);
-        let mut todo: Vec<&str> = vec![g.name.as_str()];
+        let mut seen: HashSet<&str> = HashSet::from([self.source_name(&g.name)]);
+        let mut todo: Vec<&str> = vec![self.source_name(&g.name)];
         while let Some(name) = todo.pop() {
             for location in self.samples.of(name) {
                 if let Some(k) = self.sources.iter().position(|o| o.master.is_none() && o.location == *location)
@@ -1325,8 +1371,8 @@ impl Outlines<'_> {
             if settings.curves == crate::outline::CurveMode::KeepQuad {
                 crate::outline::refuse_cubic(&g.name, contours.iter().flatten())?;
             }
-            let quadratic = glyf::quadratic_sources(&g.name, &contours, settings.tolerance)?;
-            let paths: Vec<BezPath> = quadratic
+            let converted = glyf::converted_sources(&g.name, &contours, settings.tolerance, settings.curves)?;
+            let paths: Vec<BezPath> = converted
                 .into_iter()
                 .map(|list| {
                     let mut path = BezPath::new();
@@ -1334,21 +1380,31 @@ impl Outlines<'_> {
                     if settings.keep_direction { path } else { path.reverse_subpaths() }
                 })
                 .collect();
+            let has_cubic = paths.first().is_some_and(crate::cubic::has_cubic);
             // A glyph whose TrueType instructions are compiled keeps the on-curve points its
             // nodes give, so the instructions find them ([`crate::points`]).
             let keep = if self.keep_implied {
                 contours.iter().take(1).flatten().flat_map(crate::outline::on_curve_nodes).collect()
-            } else if programs {
-                crate::points::kept_nodes(self.prepared, &g.name, self.origin)
+            } else if programs && !has_cubic {
+                crate::points::kept_nodes(self.prepared, self.source_name(&g.name), self.origin)
             } else {
                 Vec::new()
             };
-            let mut simples = match Some(&keep).filter(|k| !k.is_empty()).and_then(|k| crate::points::interpolatable_glyphs(&paths, k)) {
-                Some(s) => s,
-                None => SimpleGlyph::interpolatable_glyphs_from_bezpaths(&paths).map_err(|e| CompileError::Glyph {
-                    glyph: g.name.clone(),
-                    message: format!("its sources cannot be written with the same points: {e:?}"),
-                })?,
+            let incompatible = |why: String| CompileError::Glyph {
+                glyph: g.name.clone(),
+                message: format!("its sources cannot be written with the same points: {why}"),
+            };
+            // Which points are cubic control points, for a glyph with cubic curves.
+            let mut cubic_points: Option<Vec<bool>> = None;
+            let mut simples: Vec<SimpleGlyph> = if has_cubic {
+                let mut made = crate::cubic::cubic_glyphs(&paths, &keep).ok_or_else(|| incompatible("their segments differ".into()))?;
+                cubic_points = made.first_mut().map(|c| std::mem::take(&mut c.cubic));
+                made.into_iter().map(|c| c.glyph).collect()
+            } else {
+                match Some(&keep).filter(|k| !k.is_empty()).and_then(|k| crate::points::interpolatable_glyphs(&paths, k)) {
+                    Some(s) => s,
+                    None => SimpleGlyph::interpolatable_glyphs_from_bezpaths(&paths).map_err(|e| incompatible(format!("{e:?}")))?,
+                }
             };
             let count: usize = simples.first().map_or(0, |s| s.contours.iter().map(|c| c.len()).sum());
             if count > crate::MAX_TT_POINTS {
@@ -1377,7 +1433,10 @@ impl Outlines<'_> {
             let mut origin = if simples.is_empty() { SimpleGlyph::default() } else { simples.swap_remove(0) };
             origin.overlaps = true;
             origin.recompute_bounding_box();
-            outlines.push(Prepared::Points(origin));
+            outlines.push(match cubic_points {
+                Some(cubic) => Prepared::Cubic(crate::cubic::CubicGlyph { glyph: origin, cubic }),
+                None => Prepared::Points(origin),
+            });
             per_glyph.push(gvar::SourceOutlines { glyph: g.name.clone(), locations, points, contour_ends, samples });
         }
         Ok((outlines, per_glyph, cubic))

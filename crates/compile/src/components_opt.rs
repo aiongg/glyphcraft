@@ -10,6 +10,7 @@
 //! | the *Decompose Glyphs* parameter | the composites it lists become contours |
 //! | a `decomposeComponents` entry in the source's filter list | the composites it names become contours |
 //! | [`ComponentOptions::decompose_transformed`], else a `decomposeTransformedComponents` entry | composites with a component whose 2×2 transform is not the identity become contours |
+//! | [`ComponentOptions::split_mixed`] | the contours of a glyph that has contours and components move into a new glyph, which becomes its last component ([`split_mixed`]) |
 //! | [`ComponentOptions::flatten`], else a `flattenComponents` entry | a component that points at a composite is replaced by the glyphs that composite reaches, transforms combined, so every composite is one level deep |
 //!
 //! The decomposing steps run first and flattening after them, the order both reference compilers
@@ -19,7 +20,8 @@
 //! by the same function, so it keeps its own contours first and a mirrored component's contours
 //! are reversed. Flattening stops at a glyph that has contours, or that will be decomposed
 //! anyway (mixed, or with a transform `glyf` cannot store), as both references do: that glyph is
-//! simple by the time it is written.
+//! simple by the time it is written. Splitting mixed glyphs leaves out those the other rules
+//! decompose, and flattening then goes through the split ones.
 //!
 //! The filter list is ufo2ft's (`com.github.googlei18n.ufo2ft.filters`). It is read from the
 //! built master's user data, where a UFO's lib and a `.glyphs` master's user data are kept, and
@@ -46,7 +48,7 @@ use glyphcraft_model::{
     Font, MAX_COMPONENT_DEPTH, ModelError, Resolved, ResolvedComponent, ResolvedGlyph, Shape, SourceFormat, is_ufo_family, param_flag,
 };
 
-use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose};
+use crate::outline::{Flavour, decomposed, erase_open_corners, must_decompose, overflows};
 use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_FONT_GLYPHS};
 
 /// The user-data key of ufo2ft's filter list.
@@ -84,6 +86,12 @@ pub struct ComponentOptions {
     /// Glyphs whose open corners stay whatever the settings say: in a variable font, those whose
     /// masters do not all have the same ones, which would no longer be compatible.
     pub keep_open_corners: HashSet<String>,
+    /// TrueType: keep the components of a glyph that also has contours, and move its contours into
+    /// a new glyph (`compile.mixedGlyphsBecomeSimple`). Off: such a glyph becomes contours.
+    pub split_mixed: bool,
+    /// Glyphs [`Self::split_mixed`] leaves alone: in a variable font, those whose components do
+    /// not agree in every source, which become contours.
+    pub keep_mixed: HashSet<String>,
 }
 
 /// The glyphs one filter entry applies to.
@@ -275,9 +283,94 @@ pub(crate) fn apply(
         })
         .collect();
     decompose(&mut glyphs, &forced, flavour, expansion)?;
+    if options.split_mixed {
+        split_glyphs(&mut glyphs, &options.keep_mixed)?;
+    }
     let flatten = |name: &str| options.flatten.unwrap_or_else(|| reaches(&filters.flatten, name));
     flatten_all(&mut glyphs, flatten, flavour, expansion)?;
     Ok(glyphs)
+}
+
+/// Splits the mixed glyphs of `glyphs`, which [`apply`] prepared with
+/// [`ComponentOptions::split_mixed`] off, as `apply` does with it on: `options` and the filter
+/// list of `master` say which glyphs are flattened through the split ones. TrueType only.
+pub(crate) fn split_mixed(
+    font: &Font,
+    master: &str,
+    glyphs: &mut Vec<ResolvedGlyph>,
+    options: &ComponentOptions,
+    expansion: &mut Expansion,
+) -> Result<(), CompileError> {
+    split_glyphs(glyphs, &options.keep_mixed)?;
+    let filters = source_filters(font, master, &mut Vec::new());
+    let flatten = |name: &str| options.flatten.unwrap_or_else(|| reaches(&filters.flatten, name));
+    flatten_all(glyphs, flatten, Flavour::TrueType, expansion)
+}
+
+/// Whether `g` has contours and components.
+pub(crate) fn is_mixed(g: &ResolvedGlyph) -> bool {
+    !g.contours.is_empty() && !g.components.is_empty()
+}
+
+/// Moves the contours of each mixed glyph into a new glyph at the end of `glyphs`, named after it
+/// with the first free number (`a.0`), without a code point, and puts that glyph last among its
+/// components, as fontc does with `--prefer-simple-glyphs=false` (`split_glyph` in
+/// `fontir/src/glyph.rs`, Apache-2.0). Glyphs in `keep`, and those with a component transform
+/// `glyf` cannot store, stay mixed.
+fn split_glyphs(glyphs: &mut Vec<ResolvedGlyph>, keep: &HashSet<String>) -> Result<(), CompileError> {
+    let wanted: Vec<usize> = glyphs
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| is_mixed(g) && !g.components.iter().any(overflows) && !keep.contains(&g.name))
+        .map(|(i, _)| i)
+        .collect();
+    let total = glyphs.len().saturating_add(wanted.len());
+    if total > MAX_FONT_GLYPHS {
+        return Err(CompileError::TooManyGlyphs(total));
+    }
+    let mut used: HashSet<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+    for i in wanted {
+        let Some(g) = glyphs.get_mut(i) else { continue };
+        // One of the first `used.len() + 1` names is free.
+        let Some(name) = (0..=used.len()).map(|n| format!("{}.{n}", g.name)).find(|n| !used.contains(n)) else { continue };
+        let made = ResolvedGlyph {
+            contours: std::mem::take(&mut g.contours),
+            vert_width: g.vert_width,
+            vert_origin: g.vert_origin,
+            ..ResolvedGlyph::new(name.clone(), g.width)
+        };
+        g.components.push(ResolvedComponent { base: name.clone(), transform: Affine::IDENTITY });
+        used.insert(name);
+        glyphs.push(made);
+    }
+    Ok(())
+}
+
+/// The glyphs [`split_mixed`] made, each with the glyph it was split from.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct SplitGlyphs(HashMap<String, String>);
+
+impl SplitGlyphs {
+    /// Those among `glyphs`, drawn from `font`: the last component of a glyph when it is named
+    /// after that glyph with a number and `font` has no such glyph.
+    pub(crate) fn of(font: &Font, glyphs: &[ResolvedGlyph]) -> Self {
+        let made = |g: &ResolvedGlyph| {
+            let last = g.components.last()?;
+            let number = last.base.strip_prefix(g.name.as_str())?.strip_prefix('.')?;
+            let numbered = !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit());
+            (numbered && font.glyph(&last.base).is_none()).then(|| (last.base.clone(), g.name.clone()))
+        };
+        Self(glyphs.iter().filter_map(made).collect())
+    }
+
+    /// The glyph `name` was split from, or `name` itself.
+    pub(crate) fn source<'n>(&'n self, name: &'n str) -> &'n str {
+        self.0.get(name).map_or(name, String::as_str)
+    }
+
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.0.contains_key(name)
+    }
 }
 
 /// Is the component's 2×2 transform anything but the identity? Exact, as both references test it.

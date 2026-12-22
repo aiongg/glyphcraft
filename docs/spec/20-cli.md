@@ -419,7 +419,7 @@ Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `a
 | buildcff2vf | `-o / --output` | -o |  |
 | buildcff2vf | `-k / --keep-glyph-names` | --post-format 2 |  |
 | buildcff2vf | `--omit-mac-names` | --no-mac-names |  |
-| buildcff2vf | `-c / --check-compat` | refused: no step repairs incompatible curves; --check-compatibility lists them |  |
+| buildcff2vf | `-c / --check-compat` | --check-compatibility=fix |  |
 | buildcff2vf | `-i / --include-glyphs` | refused: a sparse master is a master layer that leaves glyphs out |  |
 | buildcff2vf | `-v / --version` | -v / --version |  |
 | varLib | designspace | SOURCE with --format variable |  |

@@ -46,6 +46,7 @@ pub mod cff_hints;
 pub mod cid;
 pub mod color;
 pub mod components_opt;
+pub mod cubic;
 pub mod device_tables;
 pub mod drawing;
 pub mod export_params;
@@ -231,7 +232,7 @@ pub struct Options {
     /// What a project compile adds to the built font (`makeotf::finish`); `None` otherwise.
     pub project: Option<makeotf::Finish>,
     /// How TrueType curves are made (`compile.ttfCurveModes`): converted from cubic (the
-    /// default) or written as the source draws them.
+    /// default), or written with the source's cubic curves, all or some of them.
     pub curves: outline::CurveMode,
     /// Leave out of TrueType glyphs every on-curve point exactly halfway between two off-curve
     /// points (`compile.dropImpliedOnCurves`; on by default, as fontc writes them). Off: only the

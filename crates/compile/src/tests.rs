@@ -799,6 +799,7 @@ fn decomposition_follows_the_reference_rules() {
         Prepared::Simple(_) => "simple",
         Prepared::Composite(_) => "composite",
         Prepared::Points(_) => "points",
+        Prepared::Cubic(_) => "cubic",
     };
     assert_eq!(out.iter().map(kind).collect::<Vec<_>>(), ["simple", "composite", "composite", "simple", "simple", "composite"]);
     let cff = outline::prepare(&glyphs, &Settings { flavour: Flavour::Cff, ..settings() }, &mut Vec::new()).unwrap();
