@@ -5,8 +5,9 @@
 //! its built-in shortcut. [`Custom::of`] reads the list; an entry that cannot be read is left out and reported, and one
 //! for a command this build does not have is kept. The commands that change the list are in `cmd/shortcuts.rs`.
 //!
-//! An entry may also carry `params`, which name what the command runs ([`arg_key`]): a macro for `script.run`, a
-//! filter module for `plugin.runFilter`. Each is a shortcut of its own, so two macros have different keys.
+//! An entry may also carry `params`, which name what the command runs ([`arg_key`]): a macro or a script module for
+//! `script.run`, a filter module for `plugin.runFilter`. Each is a shortcut of its own, so two macros have different
+//! keys.
 //!
 //! A custom shortcut is one key with at least one modifier, written in Mac notation (`Cmd+Alt+K`). Off macOS Cmd is
 //! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]).
@@ -26,7 +27,21 @@ pub const MAX_COMMAND_BYTES: usize = 128;
 /// Longest macro name or module id a shortcut entry holds, in bytes.
 pub const MAX_ARG_BYTES: usize = 1024;
 
-/// The parameter a shortcut of `command` may carry: `script.run {macro}` and `plugin.runFilter {id}`.
+/// Marks an argument of `script.run` that names a script module (`{module}`) and not a macro. No macro
+/// name read from `params` starts with a NUL.
+const MODULE_MARK: &str = "\0module:";
+
+/// The module id of the argument of a script module's shortcut; `None` for any other argument.
+pub fn script_module(arg: &str) -> Option<&str> {
+    arg.strip_prefix(MODULE_MARK)
+}
+
+/// What an argument is called in labels and messages.
+pub fn arg_name(arg: &str) -> &str {
+    script_module(arg).unwrap_or(arg)
+}
+
+/// The parameter a shortcut of `command` may carry: `script.run {macro}` (or `{module}`) and `plugin.runFilter {id}`.
 pub fn arg_key(command: &str) -> Option<&'static str> {
     match command {
         "script.run" => Some("macro"),
@@ -40,10 +55,19 @@ pub fn read_arg(command: &str, params: &Value) -> Result<String, String> {
     let Some(key) = arg_key(command) else {
         return Err(format!("a shortcut of `{command}` takes no `params`: only script.run and plugin.runFilter do"));
     };
-    let only = params.as_object().filter(|map| map.len() == 1).and_then(|map| map.get(key)).and_then(Value::as_str);
-    match only {
-        Some(arg) if !arg.is_empty() && arg.len() <= MAX_ARG_BYTES => Ok(arg.to_string()),
-        _ => Err(format!("`params` of `{command}` is {{\"{key}\": string}} of 1 to {MAX_ARG_BYTES} bytes")),
+    let map = params.as_object().filter(|map| map.len() == 1);
+    let text = |key: &str| map.and_then(|map| map.get(key)).and_then(Value::as_str).filter(|a| !a.is_empty() && a.len() <= MAX_ARG_BYTES);
+    if command == "script.run"
+        && let Some(id) = text("module")
+    {
+        return Ok(format!("{MODULE_MARK}{id}"));
+    }
+    match text(key).filter(|arg| !arg.starts_with('\0')) {
+        Some(arg) => Ok(arg.to_string()),
+        None => {
+            let or = if command == "script.run" { " or {\"module\": id}" } else { "" };
+            Err(format!("`params` of `{command}` is {{\"{key}\": string}}{or} of 1 to {MAX_ARG_BYTES} bytes"))
+        }
     }
 }
 
@@ -51,7 +75,8 @@ pub fn read_arg(command: &str, params: &Value) -> Result<String, String> {
 pub fn arg_params(command: &str, arg: &str) -> Option<Value> {
     arg_key(command).map(|key| {
         let mut map = serde_json::Map::new();
-        map.insert(key.to_string(), json!(arg));
+        let key = if command == "script.run" && script_module(arg).is_some() { "module" } else { key };
+        map.insert(key.to_string(), json!(arg_name(arg)));
         Value::Object(map)
     })
 }
@@ -465,7 +490,8 @@ pub fn resolve(chord: &Chord, custom: &Custom, place: Place, tool: &str) -> Opti
             continue;
         }
         let Some(spec) = crate::cmd::command_specs().iter().find(|spec| spec.id == command) else { continue };
-        let found = Resolved { command: spec.id, label: arg.to_string(), params: arg_params(spec.id, arg), shortcut: chord.text(), custom: true };
+        let found =
+            Resolved { command: spec.id, label: arg_name(arg).to_string(), params: arg_params(spec.id, arg), shortcut: chord.text(), custom: true };
         best = Some((true, 0, found));
     }
     best.map(|(_, _, found)| found)

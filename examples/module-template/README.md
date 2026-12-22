@@ -8,6 +8,7 @@ of the kind you need and start from there.
 | `filter/` | filter | moves the outline, components and anchors by `dx`, `dy`; only the selected nodes when there is a selection |
 | `reporter/` | reporter | draws a dot on each on-curve node, a line at the x-height and the node count |
 | `check/` | check | reports open paths and nodes off a grid |
+| `script/` | script | adds an empty small-capital glyph for every lowercase letter that has none |
 
 Each crate has the same layout:
 
@@ -38,6 +39,16 @@ glyphcraft-cli run --in MyFont.glyphs \
   --cmd plugin.installFromFile --params '{"path": "target/wasm32-unknown-unknown/release/glyphcraft_filter_template.wasm"}' \
   --cmd plugin.runFilter --params '{"id": "org.example.shift", "glyphs": ["A"], "params": {"dx": 20}}' \
   --save Shifted.glyphs
+```
+
+A script also needs its commands allowed once before it runs:
+
+```sh
+glyphcraft-cli run --in MyFont.glyphs \
+  --cmd plugin.installFromFile --params '{"path": "target/wasm32-unknown-unknown/release/glyphcraft_script_template.wasm"}' \
+  --cmd script.allowCommands --params '{"module": "org.example.smallcaps"}' \
+  --cmd script.run --params '{"module": "org.example.smallcaps"}' \
+  --save SmallCaps.glyphs
 ```
 
 In the desktop app, drop the `.wasm` file on the window, or put it in the Modules folder. The

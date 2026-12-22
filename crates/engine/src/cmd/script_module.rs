@@ -1,5 +1,5 @@
-//! Script modules (`glyphcraft_plugins::script`): `script.run` with `module`, and
-//! `script.allowCommands`. Rows: `script.scope`, `script.requiresModules`, `script.allowCommands`,
+//! Script modules (`glyphcraft_plugins::script`): `script.run` with `module`, `script.allowCommands`
+//! and whether a module can run now (the Script menu and shortcuts ask). Rows: `script.scope`, `script.requiresModules`, `script.allowCommands`,
 //! `extensions.sandboxCapabilities`.
 //!
 //! A script module is untrusted. It sees the font summary built here and the layers it asks for,
@@ -17,12 +17,12 @@ use std::sync::Arc;
 use glyphcraft_model::{Font, glyph_props, keeps_alternates};
 use glyphcraft_plugins::layer_json::LayerInput;
 use glyphcraft_plugins::script::{self, AxisSummary, FontSummary, GlyphSummary, LayerRequest, MasterSummary, Selection};
-use glyphcraft_plugins::{Error as ModuleError, Kind, Manifest};
+use glyphcraft_plugins::{Error as ModuleError, Kind, Manifest, Plugin};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::*;
-use crate::extensions::MacroRun;
+use crate::extensions::{LastRun, MacroRun};
 use crate::macros::{Step, resolve_command};
 use crate::params::Params;
 use crate::settings::Reserved;
@@ -135,6 +135,24 @@ fn missing(s: &Session, man: &Manifest) -> Vec<String> {
     man.commands.iter().filter(|c| !allowed.contains(c)).cloned().collect()
 }
 
+/// The script module `id` when `script.run` would start it: installed, turned on, and every command
+/// it lists one a script may run and the user has allowed; else why not.
+pub(super) fn ready(s: &Session, id: &str) -> std::result::Result<Arc<Plugin>, String> {
+    let plugin = s.extensions().runnable(id, Kind::Script)?;
+    let man = plugin.manifest();
+    for c in &man.commands {
+        for_scripts(c).map_err(|e| format!("module {id:?} cannot run: {e}"))?;
+    }
+    let missing = missing(s, man);
+    if !missing.is_empty() {
+        return Err(format!(
+            "module {id:?} wants to run commands you have not allowed: {}. script.allowCommands {{\"module\": {id:?}}} allows them",
+            missing.join(", ")
+        ));
+    }
+    Ok(plugin)
+}
+
 /// The command a script may run under the id `id`: one that edits the open font, and neither
 /// touches files nor runs other commands. Aliases of renamed commands resolve.
 pub(crate) fn for_scripts(id: &str) -> std::result::Result<&'static str, String> {
@@ -214,18 +232,8 @@ pub(super) fn run(s: &mut Session, p: &Params) -> Result<Value> {
     if p.get("macro").is_some() {
         return Err(p.bad("give `macro` or `module`, not both"));
     }
-    let plugin = s.extensions().runnable(id, Kind::Script).map_err(|e| p.bad(e))?;
+    let plugin = ready(s, id).map_err(|e| p.bad(e))?;
     let man = plugin.manifest();
-    for c in &man.commands {
-        for_scripts(c).map_err(|e| p.bad(format!("module {id:?} cannot run: {e}")))?;
-    }
-    let missing = missing(s, man);
-    if !missing.is_empty() {
-        return Err(p.bad(format!(
-            "module {id:?} wants to run commands you have not allowed: {}. script.allowCommands {{\"module\": {id:?}}} allows them",
-            missing.join(", ")
-        )));
-    }
     let args = man.validate_params(p.get("args").unwrap_or(&Value::Null)).map_err(|e| p.bad(e.to_string()))?;
     let dry_run = p.bool_or("dryRun", false)?;
     let selection = selection(p, s.font()?)?;
@@ -256,7 +264,11 @@ pub(super) fn run(s: &mut Session, p: &Params) -> Result<Value> {
     if dry_run {
         return Ok(json!({ "title": title, "module": id, "steps": steps, "log": out.log }));
     }
-    let results = run_steps(s, &title, &steps)?;
+    let (results, outermost) = run_steps(s, &title, &steps)?;
+    if outermost {
+        work::seal()?;
+        s.extensions_mut().last_run = Some(LastRun::Module(call(p)));
+    }
     for line in &out.log {
         s.extensions_mut().log.push_module_line(id, line);
         if s.console_on() {
@@ -268,7 +280,7 @@ pub(super) fn run(s: &mut Session, p: &Params) -> Result<Value> {
 
 /// Runs the steps as one undo step labelled `title`. Inside a macro they count against the
 /// macro's step limit.
-fn run_steps(s: &mut Session, title: &str, steps: &[Step]) -> Result<Vec<Value>> {
+fn run_steps(s: &mut Session, title: &str, steps: &[Step]) -> Result<(Vec<Value>, bool)> {
     if s.batch_is_idle() {
         s.extensions_mut().running_macros.clear();
     }
@@ -284,7 +296,13 @@ fn run_steps(s: &mut Session, title: &str, steps: &[Step]) -> Result<Vec<Value>>
     if outermost {
         s.extensions_mut().macro_run = MacroRun::default();
     }
-    ran
+    ran.map(|results| (results, outermost))
+}
+
+/// The parameters of this call that say what to run and on what, for `script.rerunLast`.
+fn call(p: &Params) -> Value {
+    let kept = ["module", "args", "glyphs", "layers"].into_iter().filter_map(|key| Some((key.to_string(), p.get(key)?.clone())));
+    Value::Object(kept.collect())
 }
 
 /// The layers of one request.

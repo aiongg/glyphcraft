@@ -14,7 +14,7 @@ use std::sync::Arc;
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::extensions::{LoadedMacro, MacroRun, without_session_params};
+use crate::extensions::{LastRun, LoadedMacro, MacroRun, without_session_params};
 use crate::macros::text::{self as macro_text, ParsedText};
 use crate::macros::{
     self, BUILT_IN_ARGS, MACRO_EXTENSION, MAX_MACRO_NESTING, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, Macro, MacroError, Recording,
@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Re-run Last Script",
             ["Script"],
             Some("Cmd+Alt+R"),
-            "{glyphs?: [name], layers?: [id]} run the macro that ran last again with the same arguments; `glyphs` and `layers` replace the ones it ran with (the current selection) → as script.run",
+            "{glyphs?: [name], layers?: [id]} run the macro or script module that ran last again with the same arguments; `glyphs` and `layers` replace the ones it ran with (the current selection) → as script.run",
             has_last_macro,
             rerun_last
         ),
@@ -75,7 +75,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Repeat Actions",
             ["Script"],
             None,
-            "{glyphs?: [name], layers?: [id]} the same as script.rerunLast: run the last macro or action set again → as script.run",
+            "{glyphs?: [name], layers?: [id]} the same as script.rerunLast: run the last macro, action set or script module again → as script.run",
             has_last_macro,
             repeat_last
         ),
@@ -128,7 +128,7 @@ pub fn specs() -> Vec<CommandSpec> {
 }
 
 fn has_last_macro(s: &Session) -> std::result::Result<(), String> {
-    if s.extensions().last_macro.is_some() { Ok(()) } else { Err("no macro has run yet".into()) }
+    if s.extensions().last_run.is_some() { Ok(()) } else { Err("no macro or script has run yet".into()) }
 }
 
 fn has_macros_dir(s: &Session) -> std::result::Result<(), String> {
@@ -177,8 +177,19 @@ fn repeat_last(s: &mut Session, value: &Value) -> Result<Value> {
 }
 
 fn rerun(s: &mut Session, p: Params) -> Result<Value> {
-    let Some((path, m, args)) = s.extensions().last_macro.clone() else {
-        return Err(p.bad("no macro has run yet"));
+    let (path, m, args) = match s.extensions().last_run.clone() {
+        None => return Err(p.bad("no macro or script has run yet")),
+        Some(LastRun::Module(mut params)) => {
+            if let Value::Object(map) = &mut params {
+                for key in BUILT_IN_ARGS {
+                    if let Some(v) = p.get(key) {
+                        map.insert((*key).to_string(), v.clone());
+                    }
+                }
+            }
+            return super::script_module::run(s, &Params::new("script.run", &params)?);
+        }
+        Some(LastRun::Macro { path, m, args }) => (path, m, args),
     };
     let mut args = match args {
         Value::Object(map) => map,
@@ -189,7 +200,7 @@ fn rerun(s: &mut Session, p: Params) -> Result<Value> {
             args.insert((*key).to_string(), v.clone());
         }
     }
-    run_loaded(s, Loaded { key: None, path, m: Arc::new(m) }, Value::Object(args), false, None)
+    run_loaded(s, Loaded { key: None, path, m: Arc::new(*m) }, Value::Object(args), false, None)
 }
 
 /// The macro `spec` names: one of the Macros folder, a macro file, or the macro itself. Inside a
@@ -318,7 +329,7 @@ fn run_loaded(s: &mut Session, loaded: Loaded, args: Value, dry_run: bool, lines
     let results = ran?;
     if outermost {
         work::seal()?;
-        s.extensions_mut().last_macro = Some((path, Arc::unwrap_or_clone(m), args));
+        s.extensions_mut().last_run = Some(LastRun::Macro { path, m: Box::new(Arc::unwrap_or_clone(m)), args });
     }
     Ok(json!({ "title": label, "steps": steps.len(), "results": results }))
 }

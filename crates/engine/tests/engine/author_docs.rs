@@ -58,7 +58,7 @@ fn macro_examples_in_the_docs_are_valid_macros() {
 
 #[test]
 fn module_templates_have_valid_manifests() {
-    for kind in ["filter", "reporter", "check"] {
+    for kind in ["filter", "reporter", "check", "script"] {
         let text = repo_file(&format!("examples/module-template/{kind}/manifest.json"));
         let manifest = Manifest::parse(text.as_bytes()).unwrap_or_else(|e| panic!("{kind} template: {e}"));
         assert_eq!(manifest.kind.name(), kind);
