@@ -650,12 +650,16 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
     let timestamp = compile::timestamp(&p)?;
     let docs = s.documents();
     let mut jobs = Vec::with_capacity(chosen.len());
+    // Per document, the instances Ignore out of bounds instances leaves out.
+    let mut dropped: Vec<Vec<Value>> = Vec::with_capacity(chosen.len());
     for &i in &chosen {
         let doc = docs.get(i).ok_or(EngineError::NoDocument)?;
         if base.is_none() && doc.path.is_none() {
             return Err(p.bad(format!("`{}` has no file yet: bySource exports next to the source file, so save it first", doc.title)));
         }
-        jobs.push(compile::jobs(&doc.font, &Pick::Exportable, false, &p)?);
+        let mut left_out = Vec::new();
+        jobs.push(compile::jobs_noting(&doc.font, &Pick::Exportable, false, &p, &mut left_out)?);
+        dropped.push(left_out);
     }
     let fonts = plans.len().saturating_mul(jobs.iter().map(Vec::len).sum());
     if fonts > compile::MAX_FONTS {
@@ -721,7 +725,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
             for (k, i) in members {
                 let doc = docs.get(i).ok_or(EngineError::NoDocument)?;
                 let doc_jobs = jobs.get(k).ok_or(EngineError::NoDocument)?;
-                let mut report = Report::default();
+                let mut report = Report { skipped: dropped.get(k).cloned().unwrap_or_default(), ..Report::default() };
                 compile::build(&doc.font, &doc.title, doc.path.as_deref(), s.glyph_data_of(doc)?, doc_jobs, &req, &mut sink, &mut report).map_err(
                     |e| match export_check::subject(s, doc, Build::Static { jobs: doc_jobs, req: &req }) {
                         Ok(subject) => export_check::refusal(&[subject], Some(e)),
@@ -742,7 +746,11 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
                 }
                 file_count += report.file_count();
                 warnings.append(&mut report.warnings);
-                skipped_all.extend(report.skipped.iter().cloned());
+                for entry in &report.skipped {
+                    if !skipped_all.contains(entry) {
+                        skipped_all.push(entry.clone());
+                    }
+                }
                 documents.push(json!({
                     "title": doc.title, "destination": dest_path.to_string_lossy(),
                     "fonts": report.fonts_json(false), "skipped": report.skipped,

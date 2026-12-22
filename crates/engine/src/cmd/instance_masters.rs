@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Instances",
             ["File"],
             None,
-            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name. Every instance is interpolated before anything is opened or written. At most 256 instances per run → {documents: [{instance, title?, index?, path?, warnings}]}",
+            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
             has_doc,
             generate_instances
         )
@@ -529,8 +529,15 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("with `open: false`, give a `destination` folder: otherwise nothing is made"));
     }
     let font = Arc::clone(&s.doc()?.font);
+    let mut warnings = Vec::new();
     let indices: Vec<usize> = match p.get("instances") {
-        None => (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(|inst| inst.exports && !is_variable_setting(inst))).collect(),
+        None => {
+            let active: Vec<usize> =
+                (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(|inst| inst.exports && !is_variable_setting(inst))).collect();
+            let (kept, notes) = glyphcraft_interp::instance::without_out_of_bounds(&font, active);
+            warnings = notes;
+            kept
+        }
         Some(raw) => {
             let refs = target::parse_list(raw).map_err(|e| p.bad(e.to_string()))?;
             let found = target::instances(&font, &refs).map_err(|e| p.bad(e.to_string()))?;
@@ -540,6 +547,12 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
             found
         }
     };
+    if indices.is_empty() && !warnings.is_empty() {
+        return Err(p.bad(format!(
+            "every active static instance lies beyond the masters, and Ignore out of bounds instances leaves it out: {}",
+            warnings.join("; ")
+        )));
+    }
     if indices.is_empty() {
         return Err(p.bad("the font has no active static instance to generate"));
     }
@@ -586,7 +599,7 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
         }
         documents.push(entry);
     }
-    Ok(json!({"documents": documents}))
+    Ok(json!({"documents": documents, "warnings": warnings}))
 }
 
 /// The format generated documents of `source` are written in.
