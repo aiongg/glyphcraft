@@ -219,3 +219,53 @@ fn cid_keyed_data_survives_glyphs_and_ufo() {
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Removing a sub-font takes its glyphs' bitmaps along, and is refused while a glyph that stays has one of them in its
+/// background.
+#[test]
+fn removing_a_subfont_takes_its_bitmaps_and_sees_background_components() {
+    use glyphcraft_model::{Component, LayerSide, Shape};
+    let dir = temp_dir("remove");
+    let mut other = session("Other Han");
+    let other_path = dir.join("Other.glyphs");
+    run(&mut other, "file.saveAs", json!({"path": other_path, "version": 3}));
+    let mut s = session("Cid Sans");
+    run(&mut s, "cid.convertToCid", json!({"registry": "Test", "ordering": "Identity", "supplement": 0}));
+    run(&mut s, "cid.editSubfonts", json!({"insert": other_path}));
+    run(&mut s, "bitmap.setStrikes", json!({"add": [{"ppem": 10}], "rasterize": false}));
+    let strike = json!({"ppem": 10});
+    run(&mut s, "bitmap.setPixels", json!({"glyph": "A.001", "strike": strike, "rows": ["#"]}));
+    run(&mut s, "bitmap.setPixels", json!({"glyph": "B", "strike": strike, "rows": ["##"], "references": [{"glyph": "A.001"}]}));
+    let background = |s: &mut Session, shapes: Vec<Shape>| {
+        s.edit("background", |font| {
+            let id = font.default_master()?.id.clone();
+            let mut g = font.glyph_mut("C")?;
+            *g.layer_mut(&id).unwrap().parts_mut(LayerSide::Background).shapes = shapes;
+            Ok(())
+        })
+        .unwrap();
+    };
+    background(&mut s, vec![Shape::Component(Component::new("A.001", 0.0, 0.0))]);
+    let why = refused(&mut s, "cid.editSubfonts", json!({"remove": "OtherHan"}));
+    assert!(why.contains("`C`"), "{why}");
+    background(&mut s, Vec::new());
+    run(&mut s, "cid.editSubfonts", json!({"remove": "OtherHan"}));
+    let glyphs = &s.font().unwrap().bitmap_strikes[0].glyphs;
+    assert_eq!(glyphs.iter().map(|g| (g.glyph.as_str(), g.references.len())).collect::<Vec<_>>(), [("B", 0)]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_font_with_other_units_per_em_is_not_inserted_as_a_subfont() {
+    let mut s = session("Big Em");
+    s.edit("upem", |font| {
+        font.units_per_em = 2048;
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "file.new", json!({"familyName": "Cid Sans"}));
+    run(&mut s, "cid.convertToCid", json!({"registry": "Test", "ordering": "Identity", "supplement": 0}));
+    let title = s.documents()[0].title.clone();
+    let why = refused(&mut s, "cid.editSubfonts", json!({"insert": title}));
+    assert!(why.contains("2048 units per em"), "{why}");
+}

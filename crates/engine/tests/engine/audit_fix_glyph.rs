@@ -526,6 +526,13 @@ fn audit_fix_realigns_misaligned_components() {
     fix_one(&mut s, check, Some("C"), "component.enableAutomaticAlignment");
     assert_eq!(at(&s), (200.0, 200.0));
 
+    // A locked component stays where it is and is named; the run goes on without it.
+    place(&mut s, 150.0, Alignment::Disabled, width);
+    run(&mut s, "component.lock", json!({"glyph": "C", "components": [1]}));
+    let r = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": [check], "safeOnly": false}));
+    assert_eq!((r["applied"].clone(), at(&s)), (json!([]), (150.0, 200.0)));
+    assert!(r["skipped"].to_string().contains("component 1 is locked"), "{r}");
+
     place(&mut s, 150.0, Alignment::Disabled, width + 40.0);
     s.edit("off", |font| {
         std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);

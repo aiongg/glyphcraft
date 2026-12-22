@@ -98,7 +98,7 @@ fn a_collection_request_that_cannot_be_written_writes_nothing() {
     assert!(!otc.exists() && !dir.join("out").exists());
     // A collection to a file is checked by the file's extension, also when `collection` asks for it.
     let ttf = dir.join("x.ttf");
-    for formats in [json!(["ttf"]), json!(["ttf", "otf"])] {
+    for formats in [json!(["ttf"]), json!(["ttf", "otf"]), json!(["variable"])] {
         let e = s.execute("font.compile", &json!({"collection": true, "destination": ttf, "formats": formats})).unwrap_err().to_string();
         assert!(e.contains(".ttc"), "{e}");
         assert!(!ttf.exists());
@@ -211,4 +211,21 @@ fn device_tables_are_computed_from_the_glyph_programs_when_asked() {
         let e = s.execute("font.compile", &json!({"deviceTables": bad})).unwrap_err().to_string();
         assert!(e.contains(wanted), "{bad}: {e}");
     }
+}
+
+#[test]
+fn warnings_none_leaves_the_warnings_of_a_collection_out() {
+    let dir = temp("collection-quiet");
+    let mut s = two_masters(&dir);
+    for formats in [json!(["ttf"]), json!(["variable"])] {
+        let request = json!({"formats": formats, "collection": true, "destination": dir.join("out"), "timestamp": 0, "colrLayerReuse": true});
+        let out = run(&mut s, "font.compile", request.clone());
+        assert!(out["warnings"].to_string().contains("colrLayerReuse"), "{out}");
+        let mut quiet = request;
+        quiet["warnings"] = json!("none");
+        let out = run(&mut s, "font.compile", quiet);
+        assert_eq!(out["warnings"], json!([]), "{out}");
+        assert!(out["fonts"].as_array().unwrap().iter().all(|f| f["warnings"] == json!([])), "{out}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
 }

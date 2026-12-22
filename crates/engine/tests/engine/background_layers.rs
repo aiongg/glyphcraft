@@ -341,3 +341,14 @@ fn layer_commands_refuse_a_locked_glyph() {
     }
     assert_eq!(snapshot(&s), before);
 }
+
+/// A source glyph without outlines gives a layer that had no background none, and no undo step.
+#[test]
+fn assigning_an_empty_glyph_leaves_a_layer_without_a_background_as_it_was() {
+    let mut s = session();
+    assert!(layer(&s, "C").info.background.is_none());
+    let before = s.doc().unwrap().font.clone();
+    run(&mut s, "path.assignBackground", json!({"glyphs": ["C"]}));
+    assert!(layer(&s, "C").info.background.is_none());
+    assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().font, &before));
+}

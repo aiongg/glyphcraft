@@ -441,3 +441,50 @@ fn timestamp_now_reads_the_session_clock() {
     assert_eq!(modified, 1_791_460_800 + 2_082_844_800, "head.modified is the clock's time, counted from 1904");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// Two spellings of one place are one place: an output that is the input, or that two inputs share, is refused
+/// before anything is written.
+#[test]
+fn font_convert_sees_through_spellings_of_a_path() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-spelling-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    let mut s = Session::with_document();
+    let square = json!([{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 560, "y": 700}, {"x": 60, "y": 700}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": square}));
+    let ttf = dir.join("Font.ttf");
+    run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
+    run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf" }));
+    let original = std::fs::read(&ttf).unwrap();
+
+    let same = dir.join("sub").join("..").join("Font.ttf");
+    let e = s.execute("font.convert", &json!({ "input": ttf, "to": "ttf", "postFormat": 3, "output": same })).unwrap_err().to_string();
+    assert!(e.contains("is the input"), "{e}");
+    assert_eq!(std::fs::read(&ttf).unwrap(), original, "the input is never changed");
+
+    let inputs = json!([ttf, dir.join("sub").join("..").join("Font.otf")]);
+    let e = s.execute("font.convert", &json!({ "inputs": inputs, "to": "otf", "container": "woff2" })).unwrap_err().to_string();
+    assert!(e.contains("two inputs"), "{e}");
+    assert!(!dir.join("Font.woff2").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Converting one face of a collection over the collection would lose the other fonts.
+#[test]
+fn font_convert_does_not_replace_a_collection_with_one_of_its_fonts() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-ttc-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("TestSans.glyphs");
+    std::fs::write(&source, crate::export::TWO_MASTERS).unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": source }));
+    let ttc = dir.join("TestSans.ttc");
+    run(&mut s, "font.compile", json!({ "destination": ttc, "timestamp": 0 }));
+    let original = std::fs::read(&ttc).unwrap();
+    let e = s.execute("font.convert", &json!({ "input": ttc, "face": 1, "to": "ttf", "inPlace": true })).unwrap_err().to_string();
+    assert!(e.contains("collection"), "{e}");
+    assert_eq!(std::fs::read(&ttc).unwrap(), original);
+    run(&mut s, "font.convert", json!({ "input": ttc, "face": 1, "to": "ttf", "output": dir.join("One.ttf") }));
+    let _ = std::fs::remove_dir_all(&dir);
+}

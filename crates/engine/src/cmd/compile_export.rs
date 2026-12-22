@@ -86,7 +86,10 @@ pub(super) fn static_plan(s: &Session, p: &Params, font: &glyphcraft_model::Font
         if let Some(why) = skipped.first().and_then(|v| v.get("reason")).and_then(Value::as_str) {
             return Err(p.bad(format!("every chosen instance is left out: {why}")));
         }
-        return Err(p.bad("`instances` names no instance"));
+        return Err(p.bad(match pick {
+            Pick::Exportable => "no instance of the font exports: name the ones to build in `instances`",
+            _ => "`instances` names no instance",
+        }));
     }
     let named_several = matches!(pick, Pick::Named(_)) && jobs.len() > 1;
     if matches!(dest, Dest::File(_)) && named_several {

@@ -96,3 +96,14 @@ fn completion_refuses_a_caret_outside_the_line() {
     assert!(s.query("console.complete", &json!({"line": "ab", "caret": 3})).is_err());
     assert!(s.query("console.complete", &json!({"line": "é", "caret": 1})).is_err());
 }
+
+/// A completed `true` is the boolean, not the text "true", so the line runs as it stands.
+#[test]
+fn a_completed_bool_reads_back_as_a_bool() {
+    let mut s = session();
+    let line = "glyph.addComponent glyph=B component=A allMasters=";
+    let out = complete(&mut s, json!({ "line": format!("{line}t") }));
+    let item = out["items"].as_array().unwrap().iter().find(|i| i["text"] == "true").unwrap();
+    let parsed = parse(&mut s, &format!("{line}{}", item["insert"].as_str().unwrap()));
+    assert_eq!(parsed[0]["params"]["allMasters"], json!(true), "{parsed}");
+}
