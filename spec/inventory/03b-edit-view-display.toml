@@ -156,14 +156,14 @@ notes = "Built in M3.15: while one of the six Annotation tools is the chosen too
 
 [[command]]
 id = "glyph.openInUnicodeBrowser"
-label = "Open in UnicodeChecker"
+label = "Show Unicode Details"
 menu = []
 shortcut = ""
 kind = "ui"
 params = "{glyph?: name, unicode?: hex}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "In the Info box, the arrow button beside the Unicode field hands the current glyph's code point to an external Unicode browser (UnicodeChecker in the reference). If that app is missing the reference offers a download link, and the first use triggers an OS permission prompt. GlyphCraft needs a cross-platform target; which one is undecided."
+summary = "In the Info box, the arrow button beside the Unicode field hands the current glyph's code point to an external Unicode browser (UnicodeChecker in the reference). If that app is missing the reference offers a download link, and the first use triggers an OS permission prompt. GlyphCraft shows the details itself, from `glyphData.characterInfo`, with that query's link to the Unicode web site."
 ref = "Edit View › Info Box"
 status = "handbook"
 
@@ -369,7 +369,7 @@ guesses = [
 id = "infoBox.unicodeBrowserMissing"
 area = "ui-chrome"
 milestone = "M14"
-summary = "When the external Unicode browser is not installed, pressing the arrow button shows where to download it instead of failing silently."
+summary = "When the external Unicode browser is not installed, pressing the arrow button shows where to download it instead of failing silently. GlyphCraft uses no external browser app: the details come from `glyphData.characterInfo` and need no download."
 ref = "Edit View › Info Box"
 status = "handbook"
 

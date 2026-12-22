@@ -26,6 +26,8 @@ use crate::params::{Params, TargetKind, codepoint, kind};
 
 /// Longest glyph note, in bytes.
 const MAX_NOTE_BYTES: usize = 1 << 20;
+/// The Unicode web site's page about one character; the code point in hex follows.
+const UNICODE_CHARACTER_PAGE: &str = "https://util.unicode.org/UnicodeJsps/character.jsp?a=";
 /// Longest script id, in bytes.
 const MAX_SCRIPT_LEN: usize = 64;
 /// Most problems one refused Find and Replace lists by name.
@@ -255,7 +257,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Character Information",
             [],
             None,
-            "{char?: string, unicode?: hex | number, glyph?: name} give one: what Unicode says about a character; a glyph stands for its first code point, and one without a code point is refused. name is null where the built-in data has none, block between blocks, character for a code point that is not a character. decompositions are the canonical ones, one level and full. codePoints are the glyph's, or the one asked about; glyphs are the open font's glyphs that carry the code point → {character, codePoint: hex, codePoints: [hex], name, block, generalCategory, script, decompositions: {canonical: [hex] | null, full: [hex] | null}, glyphs: [names]}",
+            "{char?: string, unicode?: hex | number, glyph?: name} give one: what Unicode says about a character; a glyph stands for its first code point, and one without a code point is refused. name is null where the built-in data has none, block between blocks, character for a code point that is not a character. decompositions are the canonical ones, one level and full. codePoints are the glyph's, or the one asked about; glyphs are the open font's glyphs that carry the code point. assigned is false for a code point Unicode gives no character; link is the character's page on the Unicode web site, which the command itself does not fetch → {character, codePoint: hex, codePoints: [hex], assigned: bool, name, block, generalCategory, script, decompositions: {canonical: [hex] | null, full: [hex] | null}, glyphs: [names], link: url}",
             always,
             character_info
         ),
@@ -1112,6 +1114,7 @@ fn character_info(s: &mut Session, v: &Value) -> Result<Value> {
         "character": char::from_u32(cp),
         "codePoint": hex(cp),
         "codePoints": hexes(code_points.clone()),
+        "assigned": data.is_assigned(cp),
         "name": data.unicode_name(cp),
         "block": block_of(cp).map(|b| b.name),
         "generalCategory": data.general_category(cp).as_str(),
@@ -1121,6 +1124,7 @@ fn character_info(s: &mut Session, v: &Value) -> Result<Value> {
             "full": data.full_canonical_decomposition(cp).map(hexes),
         },
         "glyphs": glyphs,
+        "link": format!("{UNICODE_CHARACTER_PAGE}{}", hex(cp)),
     }))
 }
 
