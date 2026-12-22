@@ -176,11 +176,11 @@ fn location(p: &Params<'_>) -> Result<Vec<(glyphcraft_tables::Tag, AxisLimit)>> 
 /// The face `face` names: its index, or its PostScript name.
 fn read_face(p: &Params<'_>, bytes: &[u8]) -> Result<SfntFont> {
     match p.get("face") {
-        None | Some(Value::Null) => Ok(sfnt::read(bytes, 0)?),
+        None | Some(Value::Null) => file_io::input_font(bytes, 0),
         Some(Value::String(name)) => {
             let probe = MetricsOptions { glyphs: Some([0].into()), ..MetricsOptions::default() };
-            for face in 0..sfnt::face_count(bytes)? {
-                let font = sfnt::read(bytes, face)?;
+            for face in 0..file_io::input_face_count(bytes)? {
+                let font = file_io::input_font(bytes, face)?;
                 if metrics::report(&font, &probe).is_ok_and(|r| &r.info.postscript_name == name) {
                     return Ok(font);
                 }
@@ -189,7 +189,7 @@ fn read_face(p: &Params<'_>, bytes: &[u8]) -> Result<SfntFont> {
         }
         Some(v) => {
             let face = v.as_u64().and_then(|f| u32::try_from(f).ok()).ok_or_else(|| p.bad("`face` must be a face number or a PostScript name"))?;
-            Ok(sfnt::read(bytes, face)?)
+            file_io::input_font(bytes, face)
         }
     }
 }

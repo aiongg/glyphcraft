@@ -33,6 +33,30 @@ fn modified(path: &Path) -> i64 {
 }
 
 #[test]
+fn a_source_refuses_a_time_it_has_no_place_for() {
+    let (mut s, dir, _) = fixture("source");
+    let ufo = dir.join("Font.ufo");
+    run(&mut s, "file.saveAs", json!({ "path": ufo }));
+    for (id, params) in [
+        ("font.transform", json!({"font": ufo, "scale": 2})),
+        ("hints.remove", json!({"input": ufo})),
+        ("font.subset", json!({"font": ufo, "keep": {"glyphs": ["A"]}})),
+        ("outlines.decompose", json!({"inputs": [ufo]})),
+        ("outlines.convertCurves", json!({"inputs": [ufo], "to": "quadratic"})),
+    ] {
+        for (n, (time, ok)) in [(json!(100), false), (json!("soon"), false), (json!("keep"), true)].into_iter().enumerate() {
+            let out = dir.join(format!("{id}-{n}.ufo"));
+            let mut p = params.clone();
+            p["output"] = json!(out);
+            p["timestamp"] = time.clone();
+            let done = s.execute(id, &p);
+            assert_eq!((done.is_ok(), out.exists()), (ok, ok), "{id} {time}: {done:?}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_changed_font_gets_the_time_asked_for() {
     let (mut s, dir, ttf) = fixture("changed");
     for (id, params) in [("font.transform", json!({"font": ttf, "scale": 2})), ("outlines.decompose", json!({"input": ttf}))] {

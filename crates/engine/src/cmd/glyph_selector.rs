@@ -174,6 +174,14 @@ impl Roster {
                     roster.codes.entry(code - 0xF000).or_insert(gid);
                 }
             }
+            // The character map reads formats 4, 12 and 13; a Unicode subtable may have another.
+            if let Ok(lists) = glyphcraft_tables::reorder::glyph_code_points(font) {
+                for (gid, list) in (0u32..).zip(lists).take(count) {
+                    for code in list {
+                        roster.codes.entry(code).or_insert(gid);
+                    }
+                }
+            }
         }
         if wants_cids(lists)
             && let Some(cids) = glyphcraft_tables::convert::glyph_cids(font)?
@@ -603,6 +611,18 @@ mod tests {
         assert_eq!(r.pick(&["a", "b..c", "a"], Rules::REFUSE).unwrap().glyphs.len(), 3, "several strings are one list");
         assert!(r.pick(&[], Rules::REFUSE).unwrap().glyphs.is_empty());
         assert!(glyphs(&Roster::default(), "*", Rules::REFUSE).unwrap().is_empty());
+    }
+
+    #[test]
+    fn code_points_are_read_from_a_trimmed_table_cmap() {
+        // One Unicode subtable of format 6: U+0041 is glyph 1 and U+0042 glyph 2.
+        let words: [u16; 13] = [0, 1, 0, 3, 0, 12, 6, 14, 0, 0x41, 2, 1, 2];
+        let cmap: Vec<u8> = words.iter().flat_map(|w| w.to_be_bytes()).collect();
+        let tables = [(*b"cmap", cmap), (*b"maxp", vec![0, 0, 0x50, 0, 0, 3])].into_iter().collect();
+        let font = SfntFont { flavour: glyphcraft_tables::Flavour::Cff, tables, order: Vec::new() };
+        let r = Roster::of_sfnt([".notdef", "x", "y"].map(String::from).to_vec(), &font, &["U+0042"]).unwrap();
+        assert_eq!(glyphs(&r, "U+0042", Rules::REFUSE), Ok(vec![2]));
+        assert_eq!(glyphs(&r, "U+0041-0042", Rules::REFUSE), Ok(vec![1, 2]));
     }
 
     #[test]

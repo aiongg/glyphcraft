@@ -366,6 +366,10 @@ fn rewritten_fonts_take_the_timestamp_asked_for() {
         ok(&dir, &["subset", "Font.ttf", "--glyphs=space", option, "-o", out]);
         assert_eq!(modified(&dir.join(out)), EPOCH_1970, "{option}");
     }
+    // Keeping the time is not the default, so a saved run says it.
+    ok(&dir, &["subset", "Font.ttf", "--glyphs=space", "--no-recalc-timestamp", "-o", "kept3.ttf", "--save-options", "kept.toml"]);
+    ok(&dir, &["subset", "Font.ttf", "--options", "kept.toml", "-o", "kept4.ttf"]);
+    assert_eq!(modified(&dir.join("kept4.ttf")), EPOCH_1970);
     assert_eq!(cli(&dir, &["transform", "Font.ttf", "--upem", "2048", "--timestamp", "soon", "-o", "x.ttf"]).code, 2);
 }
 
@@ -403,6 +407,11 @@ fn standard_input_is_read_and_never_names_an_output() {
         let ran = cli_with(&dir, args, &font);
         assert_eq!(ran.code, 0, "{args:?}: {}", ran.stderr);
     }
+    // The second argument of freeze is its output, so `-` there is standard output.
+    std::fs::write(dir.join("set.fea"), "feature ss01 { sub A by B; } ss01;\n").unwrap();
+    ok(&dir, &["features", "compile", "set.fea", "--font", "Font.ttf", "-o", "Laid.ttf"]);
+    let ran = ok(&dir, &["features", "freeze", "Laid.ttf", "-", "-f", "ss01"]);
+    assert_eq!(ran.stdout.get(..4), Some(&[0u8, 1, 0, 0][..]), "{}", ran.stderr);
     let before = contents(&dir);
     for args in [&["glyphs", "rename", "-", "A=Alpha"][..], &["check", "-", "--fix"], &["features", "freeze", "-", "-f", "liga"]] {
         let ran = cli_with(&dir, args, &font);
@@ -412,10 +421,24 @@ fn standard_input_is_read_and_never_names_an_output() {
 }
 
 #[test]
+fn a_glyph_list_from_standard_input_reaches_the_overlap_removal() {
+    let dir = fixture("listpipe");
+    let ran = cli_with(&dir, &["outlines", "remove-overlaps", "Font.ttf", "--glyphs-file", "-", "-o", "Merged.ttf"], b"space\n");
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(dir.join("Merged.ttf").exists());
+}
+
+#[test]
 fn a_name_that_disagrees_with_the_content_is_warned_about() {
     let dir = fixture("mismatch");
     std::fs::copy(dir.join("Font.ttf"), dir.join("Font.woff")).unwrap();
-    for args in [&["info", "Font.woff"][..], &["glyphs", "list", "Font.woff"]] {
+    for args in [
+        &["info", "Font.woff"][..],
+        &["glyphs", "list", "Font.woff"],
+        &["tables", "list", "Font.woff"],
+        &["features", "list", "Font.woff"],
+        &["collection", "list", "Font.woff"],
+    ] {
         let ran = ok(&dir, args);
         assert!(ran.stderr.contains("the name ends in .woff"), "{args:?}: {}", ran.stderr);
     }
@@ -436,6 +459,18 @@ fn a_face_is_chosen_by_its_name() {
         let by_number = ok(&dir, &[args, &["--face", "1"]].concat()).text();
         assert_eq!(by_name, by_number, "{args:?}");
         assert_eq!(cli(&dir, &[args, &["--face", "Nowhere"]].concat()).code, 2, "{args:?}");
+    }
+    // A font that is not there is an unreadable input, however the face is named, and does not stop
+    // the others.
+    let ran = cli(&dir, &["glyphs", "list", "missing.ttc", "Pair.ttc", "--face", name.as_str()]);
+    assert_eq!(ran.code, 5, "{}", ran.stderr);
+    assert!(ran.text().contains("=== Pair.ttc"), "{}", ran.text());
+    assert_eq!(cli(&dir, &["dump", "missing.ttc", "--face", name.as_str()]).code, 3);
+    // Neither does a font without a face of that name.
+    for args in [&["dump", "Font.ttf", "Pair.ttc", "-t", "name"][..], &["info", "Font.ttf", "Pair.ttc"]] {
+        let ran = cli(&dir, &[args, &["--face", name.as_str()]].concat());
+        assert_eq!(ran.code, 5, "{args:?}: {}", ran.stderr);
+        assert!(!ran.text().is_empty(), "{args:?}");
     }
 }
 

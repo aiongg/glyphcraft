@@ -171,7 +171,7 @@ fn face_by_name(p: &Params<'_>, bytes: &[u8], name: &str, key: &str) -> Result<u
         return Err(p.bad(format!("`{key}` is longer than {MAX_FACE_NAME} characters")));
     }
     use skrifa::raw::{FontData, FontRead};
-    let count = glyphcraft_tables::sfnt::face_count(bytes)?;
+    let count = crate::cmd::file_io::input_face_count(bytes)?;
     for face in 0..count {
         let font = crate::cmd::file_io::input_font(bytes, face)?;
         let Some(table) = font.get(*b"name") else { continue };

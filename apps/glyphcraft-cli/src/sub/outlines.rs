@@ -121,7 +121,8 @@ fn run(args: &[String]) -> Outcome {
         "remove-overlaps" => {
             // INPUT [GLYPH...], as in the reference tool.
             let mut glyphs: Vec<String> = parsed.positional.iter().skip(1).cloned().collect();
-            glyphs.extend(glyph_list(&parsed, "glyphs")?);
+            // Read already, by `shared_params`: a list from a pipe is there once.
+            glyphs.extend(params.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
             if !glyphs.is_empty() {
                 params.insert("glyphs".into(), json!(glyphs));
             }
@@ -339,13 +340,13 @@ fn shared_params(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     Ok(params)
 }
 
-/// The items of `--{option}` and of the file `--{option}-file` names. A file without an item is
-/// refused: an empty list would stand for every glyph.
+/// The items of `--{option}` and of the file `--{option}-file` names. A `--glyphs-file`
+/// without an item is refused: an empty list would stand for every glyph.
 fn glyph_list(parsed: &Parsed, option: &str) -> Result<Vec<String>, Failure> {
     let mut glyphs = parsed.list(option).to_vec();
     if let Some(file) = parsed.value(&format!("{option}-file")).filter(|f| !f.is_empty()) {
         let listed = super::glyph_list_file(file)?;
-        if listed.is_empty() {
+        if listed.is_empty() && option == "glyphs" {
             return Err(Failure::Input(format!("{file} lists no glyph")));
         }
         glyphs.extend(listed);

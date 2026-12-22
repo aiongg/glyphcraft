@@ -108,7 +108,7 @@ pub(super) fn face_index(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
             n.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| p.bad("`face` must be a face index or a PostScript name"))
         }
         Some(Value::String(name)) => {
-            let count = glyphcraft_tables::sfnt::face_count(bytes)?;
+            let count = crate::cmd::file_io::input_face_count(bytes)?;
             for i in 0..count {
                 let Ok(font) = skrifa::FontRef::from_index(bytes, i) else { continue };
                 let ps = font.localized_strings(skrifa::string::StringId::POSTSCRIPT_NAME).english_or_first().map(|s| s.chars().collect::<String>());

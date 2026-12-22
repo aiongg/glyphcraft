@@ -147,24 +147,24 @@ pub(super) fn load(p: &Params<'_>, key: &str, face_key: &str) -> Result<Loaded> 
             (font, Wrap::Plain)
         }
         InputKind::Woff => {
-            let unwrapped = woff::decode(&input.bytes).map_err(tables_err)?;
-            let font = glyphcraft_tables::read(&unwrapped.sfnt, 0)?;
+            let unwrapped = woff::decode(&input.bytes).map_err(file_io::input_error)?;
+            let font = file_io::input_font(&unwrapped.sfnt, 0)?;
             plain_face(p, &font)?;
             let extras = Extras { version: Some(unwrapped.version), metadata: unwrapped.metadata, private: unwrapped.private };
             (font, Wrap::Woff(extras))
         }
         InputKind::Woff2 => {
-            let dir = woff2::directory(&input.bytes).map_err(tables_err)?;
+            let dir = woff2::directory(&input.bytes).map_err(file_io::input_error)?;
             let transformed = |tag: &Tag| dir.tables.iter().any(|t| &t.tag == tag && t.transformed());
             let (transform_glyf, transform_hmtx) = (transformed(b"glyf"), transformed(b"hmtx"));
-            let unwrapped = woff2::decode(&input.bytes).map_err(tables_err)?;
-            let font = glyphcraft_tables::read(&unwrapped.sfnt, 0)?;
+            let unwrapped = woff2::decode(&input.bytes).map_err(file_io::input_error)?;
+            let font = file_io::input_font(&unwrapped.sfnt, 0)?;
             plain_face(p, &font)?;
             let extras = Extras { version: Some(unwrapped.version), metadata: unwrapped.metadata, private: unwrapped.private };
             (font, Wrap::Woff2(woff2::Options { transform_glyf, transform_hmtx, extras }))
         }
         InputKind::Collection => {
-            let fonts = glyphcraft_tables::collection::unpack(&input.bytes)?;
+            let fonts = glyphcraft_tables::collection::unpack(&input.bytes).map_err(file_io::input_error)?;
             let index = member(p, face_key, &fonts)?;
             let font = fonts.get(index).cloned().ok_or_else(|| p.bad(format!("the collection has no font number {index}")))?;
             (font, Wrap::Collection(fonts, index))
@@ -555,7 +555,7 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
     if !input.kind.is_font() {
         return Err(EngineError::Input(format!("{} is not a compiled font", path.display())));
     }
-    let count = glyphcraft_tables::sfnt::face_count(&input.bytes)?;
+    let count = file_io::input_face_count(&input.bytes)?;
     let faces: Vec<u32> = match p.get("face") {
         None => (0..count).collect(),
         Some(Value::String(s)) if s == "all" => (0..count).collect(),
@@ -564,7 +564,7 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
         }
         Some(Value::String(s)) if s.parse::<u32>().is_ok() => vec![s.parse::<u32>().unwrap_or_default()],
         Some(Value::String(_)) => {
-            let fonts = glyphcraft_tables::collection::unpack(&input.bytes)?;
+            let fonts = glyphcraft_tables::collection::unpack(&input.bytes).map_err(file_io::input_error)?;
             vec![u32::try_from(member(&p, "face", &fonts)?).unwrap_or(u32::MAX)]
         }
         Some(_) => return Err(p.bad("`face` must be a member index, a PostScript name or \"all\"")),

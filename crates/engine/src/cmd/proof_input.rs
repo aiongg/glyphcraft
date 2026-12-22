@@ -60,7 +60,7 @@ pub(super) fn read(path: &str) -> Result<Read> {
 
 /// The Type 1 font or bare CFF table of `input` as an OpenType font.
 pub(super) fn postscript(input: Input) -> Result<Input> {
-    let ps = read_postscript(&input.bytes)?;
+    let ps = read_postscript(&input.bytes).map_err(super::file_io::input_error)?;
     let bytes = glyphcraft_tables::write(&ps.font, &glyphcraft_tables::WriteOptions::default())?;
     Ok(Input { path: input.path, bytes, kind: InputKind::Cff })
 }

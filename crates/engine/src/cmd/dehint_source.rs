@@ -14,6 +14,7 @@ use crate::{EngineError, Result, Session};
 const OUTPUT_SUFFIX: &str = ".dehinted";
 
 pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font_wide: bool) -> Result<Value> {
+    crate::cmd::stamp::Stamp::refuse(p, "a source")?;
     let mut session = Session::new();
     // The saved font keeps the glyph names the input gives.
     let mut open = Map::new();

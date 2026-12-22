@@ -194,7 +194,7 @@ fn read_source(p: &Params<'_>) -> Result<(Source, Vec<String>)> {
     let Some(program) = program else {
         return Ok((Source::Compiled(Box::new(load(p, "font", "face")?)), Vec::new()));
     };
-    let read = read_postscript(&input.bytes).map_err(tables_err)?;
+    let read = read_postscript(&input.bytes).map_err(file_io::input_error)?;
     match p.get("face") {
         None => {}
         Some(v) if v.as_u64() == Some(0) || v.as_str() == Some("0") => {}
@@ -224,11 +224,12 @@ impl Source {
     /// CFF) where the output parameters say; with `dry_run` only names that file.
     fn write(&self, p: &Params<'_>, font: &SfntFont, dry_run: bool) -> Result<PathBuf> {
         let req = OutputRequest::from_params(p)?;
+        let stamp = Stamp::from_params(p)?;
         match self {
             Source::Compiled(loaded) if dry_run => file_io::output_path(&loaded.path, &req, SUFFIX, None),
             Source::Compiled(loaded) => {
                 let mut font = font.clone();
-                Stamp::from_params(p)?.apply(&loaded.font, &mut font);
+                stamp.apply(&loaded.font, &mut font);
                 write_font(p, loaded, &font, TableOrder::Keep, SUFFIX)
             }
             Source::Program { path, program, .. } => {

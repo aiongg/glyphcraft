@@ -131,7 +131,7 @@ pub(in crate::cmd) fn read_designspace(input: &Path) -> Result<Font> {
         )));
     }
     let (text, stubs) = stubbed(input)?;
-    Ok(glyphcraft_io_ufo::designspace::read_sources(&text, &stubs)?)
+    glyphcraft_io_ufo::designspace::read_sources(&text, &stubs).map_err(|e| EngineError::from(e).reading())
 }
 
 /// The text of the designspace at `input`, and an empty UFO for each one it names.
@@ -139,7 +139,7 @@ fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, glyphcraft_io_ufo::
     let read = file_io::read_input(input)?;
     let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", input.display())))?;
     let mut stubs = BTreeMap::new();
-    for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text)? {
+    for rel in glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::from(e).reading())? {
         stubs.insert(rel, stub_ufo());
     }
     Ok((text, stubs))
@@ -499,7 +499,9 @@ fn open_master(p: &Params<'_>, source: &Path, finder: &str, dir: &Path) -> Resul
             InputKind::Ttx => {
                 let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))?;
                 let empty = SfntFont::new(glyphcraft_tables::sfnt::Flavour::TrueType);
-                Ok(Some(glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default())?))
+                glyphcraft_tables::ttx::import(empty, &text, &glyphcraft_tables::ttx::ImportOptions::default())
+                    .map(Some)
+                    .map_err(file_io::input_error)
             }
             k if k.is_font() => Ok(Some(crate::cmd::file_io::input_font(&read.bytes, 0)?)),
             _ => Ok(None),
