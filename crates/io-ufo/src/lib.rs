@@ -51,6 +51,7 @@ mod shapekeys;
 pub mod ttkeys;
 pub mod ufo;
 mod ufo1;
+mod uvs;
 mod valid;
 pub mod zip;
 
