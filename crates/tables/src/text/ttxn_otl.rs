@@ -809,21 +809,11 @@ impl<'m> Converter<'m> {
 
     /// `AddMarkClassDef`.
     fn add_mark_class_def(&mut self, key: (usize, usize), marks: &[(String, u16, String)], side: &'static str) {
-        let mut by_class: Vec<(u16, Vec<(String, String)>)> = Vec::new();
+        let mut by_class: BTreeMap<u16, BTreeMap<String, Vec<String>>> = BTreeMap::new();
         for (g, class, a) in marks {
-            match by_class.iter_mut().find(|(c, _)| c == class) {
-                Some((_, v)) => v.push((a.clone(), g.clone())),
-                None => by_class.push((*class, vec![(a.clone(), g.clone())])),
-            }
+            by_class.entry(*class).or_default().entry(a.clone()).or_default().push(g.clone());
         }
-        for (class, values) in by_class {
-            let mut by_anchor: Vec<(String, Vec<String>)> = Vec::new();
-            for (a, g) in values {
-                match by_anchor.iter_mut().find(|(k, _)| *k == a) {
-                    Some((_, v)) => v.push(g),
-                    None => by_anchor.push((a, vec![g])),
-                }
-            }
+        for (class, by_anchor) in by_class {
             let mut defs: Vec<(Vec<String>, String)> = by_anchor
                 .into_iter()
                 .map(|(a, mut gs)| {
@@ -1178,13 +1168,12 @@ impl<'m> Converter<'m> {
         let order = class_order(marks);
         let names: Vec<String> = order.iter().map(|c| self.mark_class(li, si, *c, side)).collect();
         let count = order.len();
-        let mut groups: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+        // A Noto-sized font has thousands of bases, most with anchors of their own. The rules are
+        // sorted at the end, so the order of the groups does not matter.
+        let mut groups: BTreeMap<Vec<String>, Vec<String>> = BTreeMap::new();
         for (g, anchors) in bases {
             let key: Vec<String> = (0..count).map(|c| anchors.get(c).cloned().unwrap_or_else(|| "<anchor NULL>".into())).collect();
-            match groups.iter_mut().find(|(k, _)| *k == key) {
-                Some((_, gs)) => gs.push(g.clone()),
-                None => groups.push((key, vec![g.clone()])),
-            }
+            groups.entry(key).or_default().push(g.clone());
         }
         let mut rules = Vec::new();
         for (key, mut glyphs) in groups {
@@ -1290,13 +1279,8 @@ impl<'m> Converter<'m> {
 
 /// Mark classes in the order they first appear in the mark coverage.
 fn class_order(marks: &[(String, u16, String)]) -> Vec<u16> {
-    let mut order = Vec::new();
-    for (_, c, _) in marks {
-        if !order.contains(c) {
-            order.push(*c);
-        }
-    }
-    order
+    let mut seen = HashSet::new();
+    marks.iter().map(|(_, c, _)| *c).filter(|c| seen.insert(*c)).collect()
 }
 
 fn sorted_set(glyphs: &[String]) -> String {

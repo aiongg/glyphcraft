@@ -4,8 +4,8 @@
 //!
 //! The tables decoded are listed in [`DECODED`]; any other table is one node with its length.
 //! Children below [`ShowOptions::depth`] are counted in [`ShowNode::more`], not built. The whole
-//! call builds at most [`MAX_SHOW_NODES`] nodes and does at most [`MAX_SHOW_WORK`] steps of work;
-//! past either limit the tables are marked truncated.
+//! call builds at most [`MAX_SHOW_NODES`] nodes with at most [`MAX_SHOW_TEXT`] bytes of values and
+//! does at most [`MAX_SHOW_WORK`] steps of work; past any of these limits the tables are marked truncated.
 
 use std::fmt::Display;
 
@@ -34,6 +34,9 @@ use crate::{Result, TablesError};
 
 /// Most steps of work one call does, counting the children of collapsed records.
 pub const MAX_SHOW_WORK: usize = 4 * MAX_SHOW_NODES;
+/// Most bytes of values one call holds: many records can point at one long string or list. This
+/// crate's tests, which reach it, get less.
+pub const MAX_SHOW_TEXT: usize = if cfg!(test) { 8 << 20 } else { 256 << 20 };
 /// Longest `--path`, in bytes.
 const MAX_PATH: usize = 1_024;
 /// Most numbers a list value (`featureIndices`, `lookupListIndices`) prints.
@@ -223,6 +226,7 @@ struct Tree<'n> {
     level: usize,
     nodes: usize,
     work: usize,
+    text: usize,
     counting: bool,
     truncated: bool,
     /// The address of the table's first byte, to turn subtable slices into offsets.
@@ -251,7 +255,13 @@ impl Tree<'_> {
         if self.counting {
             return Some(ShowNode::default());
         }
-        Some(ShowNode { name: name.into(), kind, value: Some(value.to_string()), ..ShowNode::default() })
+        let value = value.to_string();
+        self.text = self.text.saturating_add(value.len());
+        if self.text > MAX_SHOW_TEXT {
+            self.truncated = true;
+            return None;
+        }
+        Some(ShowNode { name: name.into(), kind, value: Some(value), ..ShowNode::default() })
     }
 
     fn err(&mut self, name: impl Into<String>, e: ReadError) -> Option<ShowNode> {
@@ -1728,6 +1738,27 @@ mod tests {
         };
         assert!(!unknown[0].decoded && unknown[0].root.value.as_deref() == Some("3 bytes"));
         assert!(show(&font, &ShowOptions { tables: vec![*b"nope"], ..ShowOptions::default() }).is_err());
+    }
+
+    #[test]
+    fn records_that_share_one_long_string_stop_at_the_text_limit() {
+        // 1,000 name records at one string of 30,000 characters: 30 MB of values from 72 KB.
+        let mut name = Vec::new();
+        for v in [0u16, 1_000, 12_006] {
+            name.extend_from_slice(&v.to_be_bytes());
+        }
+        for id in 0..1_000u16 {
+            for v in [3, 1, 0x409, id, 60_000, 0] {
+                name.extend_from_slice(&v.to_be_bytes());
+            }
+        }
+        name.extend([0, b'x'].repeat(30_000));
+        let mut font = SfntFont::new(crate::sfnt::Flavour::TrueType);
+        font.insert(*b"name", name);
+        let shown = show(&font, &ShowOptions::default()).unwrap();
+        assert!(shown[0].truncated);
+        let strings = child(&shown[0].root, "nameRecord").children.iter().filter(|r| r.children.iter().any(|c| c.name == "string")).count();
+        assert_eq!(strings, MAX_SHOW_TEXT / 30_000);
     }
 
     #[test]

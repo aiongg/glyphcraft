@@ -14,7 +14,7 @@
 //!
 //! Also the glyph names a compiler sees for the font, and the lint's mark-attachment note.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use read_fonts::tables::gpos::PositionSubtables;
 use read_fonts::{FontData, FontRead};
@@ -232,11 +232,20 @@ struct NameRecord {
     bytes: Vec<u8>,
 }
 
+/// Most string bytes read from one `name` table, a string counted once per record that points at
+/// it: every record may share one 64 KB string.
+const MAX_NAME_TEXT: usize = 16 << 20;
+
 /// The records and language tags (as their string bytes) of a `name` table.
 fn name_records(data: &[u8], what: &str) -> Result<(Vec<NameRecord>, Vec<Vec<u8>>)> {
     let name = read_fonts::tables::name::Name::read(FontData::new(data)).map_err(|e| read_err(what, e))?;
     let storage = name.string_data();
-    let string = |offset: usize, len: u16| -> Result<Vec<u8>> {
+    let mut read = 0usize;
+    let mut string = |offset: usize, len: u16| -> Result<Vec<u8>> {
+        read = read.saturating_add(usize::from(len));
+        if read > MAX_NAME_TEXT {
+            return Err(TablesError::TooLarge { what: "the strings of the name table's records", limit: MAX_NAME_TEXT });
+        }
         storage
             .as_bytes()
             .get(offset..offset.saturating_add(usize::from(len)))
@@ -324,8 +333,9 @@ pub(crate) fn add_english_names(existing: Option<&[u8]>, names: &[(u16, String)]
     write_name(&records, &tags)
 }
 
-/// A `name` table: version 0, or 1 when there are language tags.
-fn write_name(records: &[NameRecord], tags: &[Vec<u8>]) -> Result<Vec<u8>> {
+/// A `name` table: version 0, or 1 when there are language tags. Equal strings are stored once, as
+/// fontTools stores them.
+fn write_name<'a>(records: &'a [NameRecord], tags: &'a [Vec<u8>]) -> Result<Vec<u8>> {
     let too_large = || TablesError::TooLarge { what: "the name table", limit: usize::from(u16::MAX) };
     let count = u16::try_from(records.len()).map_err(|_| too_large())?;
     let tag_count = u16::try_from(tags.len()).map_err(|_| too_large())?;
@@ -336,10 +346,15 @@ fn write_name(records: &[NameRecord], tags: &[Vec<u8>]) -> Result<Vec<u8>> {
     let storage_offset = u16::try_from(header).map_err(|_| too_large())?;
     let mut out = Vec::with_capacity(header);
     let mut storage: Vec<u8> = Vec::new();
-    let mut place = |bytes: &[u8]| -> Result<(u16, u16)> {
-        let offset = u16::try_from(storage.len()).map_err(|_| too_large())?;
+    let mut placed: HashMap<&'a [u8], u16> = HashMap::new();
+    let mut place = |bytes: &'a [u8]| -> Result<(u16, u16)> {
         let len = u16::try_from(bytes.len()).map_err(|_| too_large())?;
+        if let Some(&offset) = placed.get(bytes) {
+            return Ok((offset, len));
+        }
+        let offset = u16::try_from(storage.len()).map_err(|_| too_large())?;
         storage.extend_from_slice(bytes);
+        placed.insert(bytes, offset);
         Ok((offset, len))
     };
     let mut record_bytes = Vec::with_capacity(records.len().saturating_mul(12));
@@ -492,6 +507,32 @@ mod tests {
         let text =
             |r: &NameRecord| String::from_utf16(&r.bytes.as_chunks::<2>().0.iter().map(|c| u16::from_be_bytes(*c)).collect::<Vec<_>>()).unwrap();
         assert_eq!(text(&records[2]), "New");
+    }
+
+    #[test]
+    fn strings_records_share_are_stored_once() {
+        // 40 records of one 2,000-byte string: 80,000 bytes apart, 2,000 shared.
+        let long = "x".repeat(1_000);
+        let records: Vec<(u16, u16, u16, u16, &str)> = (0..40).map(|i| (3, 1, 0x409, 256 + i, long.as_str())).collect();
+        let font_names = name_table(&records);
+        assert_eq!(font_names.len(), 6 + 40 * 12 + 2_000);
+        let merged = merge_names(Some(&font_names), &name_table(&[(3, 1, 0x409, 300, "New")])).unwrap();
+        let (records, _) = name_records(&merged, "merged").unwrap();
+        assert_eq!(records.len(), 41);
+        assert!(records.iter().take(40).all(|r| r.bytes.len() == 2_000));
+
+        // 5,000 records of one 60,000-byte string would read 300 MB from 120 KB.
+        let mut hostile = Vec::new();
+        for v in [0u16, 5_000, 60_006] {
+            hostile.extend_from_slice(&v.to_be_bytes());
+        }
+        for id in 0..5_000u16 {
+            for v in [3, 1, 0x409, id, 60_000, 0] {
+                hostile.extend_from_slice(&v.to_be_bytes());
+            }
+        }
+        hostile.resize(60_006 + 60_000, 0);
+        assert!(matches!(merge_names(Some(&hostile), &font_names), Err(TablesError::TooLarge { .. })));
     }
 
     #[test]

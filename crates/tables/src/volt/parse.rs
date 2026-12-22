@@ -46,7 +46,10 @@ struct Lexer<'a> {
     text: &'a [u8],
     pos: usize,
     line: usize,
-    line_start: usize,
+    /// How far into the line `column` has been counted: a project can be one long line, so each
+    /// place is counted on from the last.
+    counted: usize,
+    column: usize,
 }
 
 const fn is_name_start(b: u8) -> bool {
@@ -59,16 +62,26 @@ const fn is_name_continue(b: u8) -> bool {
 
 impl<'a> Lexer<'a> {
     fn new(text: &'a str) -> Self {
-        Self { text: text.as_bytes(), pos: 0, line: 1, line_start: 0 }
+        Self { text: text.as_bytes(), pos: 0, line: 1, counted: 0, column: 1 }
     }
 
     fn byte(&self, at: usize) -> Option<u8> {
         self.text.get(at).copied()
     }
 
-    fn loc(&self) -> Loc {
-        let column = std::str::from_utf8(self.text.get(self.line_start..self.pos).unwrap_or_default()).map_or(0, |s| s.chars().count());
-        Loc { line: self.line, column: column + 1 }
+    fn loc(&mut self) -> Loc {
+        // Every byte of a character but its first starts with the bits 10.
+        let passed = self.text.get(self.counted..self.pos).unwrap_or_default();
+        self.column += passed.iter().filter(|b| **b & 0xC0 != 0x80).count();
+        self.counted = self.pos;
+        Loc { line: self.line, column: self.column }
+    }
+
+    fn new_line(&mut self, width: usize) {
+        self.pos += width;
+        self.line += 1;
+        self.counted = self.pos;
+        self.column = 1;
     }
 
     fn slice(&self, start: usize, end: usize) -> String {
@@ -86,16 +99,8 @@ impl<'a> Lexer<'a> {
             let Some(cur) = self.byte(start) else { return Ok(None) };
             let next = self.byte(start + 1);
             match cur {
-                b'\n' => {
-                    self.pos += 1;
-                    self.line += 1;
-                    self.line_start = self.pos;
-                }
-                b'\r' => {
-                    self.pos += if next == Some(b'\n') { 2 } else { 1 };
-                    self.line += 1;
-                    self.line_start = self.pos;
-                }
+                b'\n' => self.new_line(1),
+                b'\r' => self.new_line(if next == Some(b'\n') { 2 } else { 1 }),
                 b'"' => {
                     self.pos += 1;
                     while self.byte(self.pos).is_some_and(|b| !matches!(b, b'"' | b'\r' | b'\n')) {
