@@ -4,9 +4,10 @@
 //! `filter.repeatLastFilter` (`docs/spec/11-filters.md`).
 //!
 //! A filter changes the paths of whole layers: one `glyph` or a `glyphs` list (Font View), the
-//! first master's layer unless `layer` or `layers` names others. Components and locked paths stay
-//! as they are. With `glyphs`, a locked glyph or one without the named layer is skipped and listed
-//! in `skipped`; with one `glyph` it is an error. A run over many glyphs is one undo step.
+//! first master's layer unless `layer` or `layers` names others. Components stay as they are;
+//! a locked path changes like any other and keeps its lock. With `glyphs`, a locked glyph or one
+//! without the named layer is skipped and listed in `skipped`; with one `glyph` it is an error. A
+//! run over many glyphs is one undo step.
 //!
 //! Three operations the reference documents as filters are Path menu commands: Transformations,
 //! Add Extremes and Remove Overlap. They are in the same registry under their export names, and
@@ -233,7 +234,7 @@ fn master_data(font: &Font) -> HashMap<String, MasterData> {
 /// original stays at hand (`background.usedByFilters`).
 const BACK_UP_FIRST: [&str; 1] = ["filter.hatchOutline"];
 
-/// Runs `f` on the unlocked paths of `layer`. `selected`: the node selection of a single-layer
+/// Runs `f` on the paths of `layer`, locked ones included. `selected`: the node selection of a single-layer
 /// run.
 fn filter_layer(p: &Params, layer: &mut Layer, f: &dyn Filter, args: &Args, cx: Context, selected: Option<&Targets>) -> Result<Option<String>> {
     let (contours, slots, sources) = layer_contours(layer);
@@ -241,10 +242,10 @@ fn filter_layer(p: &Params, layer: &mut Layer, f: &dyn Filter, args: &Args, cx: 
         return Ok(None);
     }
     let picked = selected.map(|t| selection(layer, t, &slots)).unwrap_or_default();
-    // Without a selection a filter changes the whole layer; one that names only handles, or nodes of
-    // locked paths, must not read as none.
+    // Without a selection a filter changes the whole layer; one that names only handles
+    // must not read as none.
     if picked.is_empty() && selected.is_some_and(Targets::has_lists) {
-        return Ok(Some("the selection has no corner of an unlocked path".into()));
+        return Ok(Some("the selection has no corner".into()));
     }
     let cx = Context { selection: &picked, ..cx };
     let out = f.apply(&contours, args, &cx).map_err(|e| p.bad(e.to_string()))?;
@@ -258,15 +259,12 @@ fn filter_layer(p: &Params, layer: &mut Layer, f: &dyn Filter, args: &Args, cx: 
     Ok(None)
 }
 
-/// The unlocked paths of `layer` as contours, the shape index of each, and the (shape, node)
+/// The paths of `layer` as contours, the shape index of each, and the (shape, node)
 /// address of every node; a node's tag is its index in that list.
 fn layer_contours(layer: &Layer) -> (Vec<Contour>, Vec<usize>, Vec<(usize, usize)>) {
     let (mut contours, mut slots, mut sources) = (Vec::new(), Vec::new(), Vec::new());
     for (si, shape) in layer.shapes.iter().enumerate() {
         let Shape::Path(path) = shape else { continue };
-        if path.info.locked {
-            continue;
-        }
         let nodes = path
             .nodes
             .iter()
@@ -305,10 +303,21 @@ fn selection(layer: &Layer, t: &Targets, slots: &[usize]) -> Vec<(usize, usize)>
     nodes.into_iter().filter_map(|(s, n)| slots.iter().position(|x| *x == s).map(|c| (c, n))).filter(|a| seen.insert(*a)).collect()
 }
 
+/// Whether a path a filter made is locked: as the path its first surviving node came from
+/// (`source`, a shape index) was; without a surviving node, when every filtered path (`slots`) was.
+pub(super) fn stays_locked(shapes: &[Shape], slots: &[usize], source: Option<usize>) -> bool {
+    let locked = |s: usize| matches!(shapes.get(s), Some(Shape::Path(p)) if p.info.locked);
+    match source {
+        Some(s) => locked(s),
+        None => !slots.is_empty() && slots.iter().all(|&s| locked(s)),
+    }
+}
+
 /// Replaces the filtered paths of `layer` with `out`. With as many results as inputs, each takes
 /// its input's place; otherwise all of them take the place of the first input. A path keeps the
-/// lock, attributes and identifier of the input its first surviving node came from (the first
-/// such result only), and a surviving node keeps its name and user data.
+/// attributes and identifier of the input its first surviving node came from (the first such
+/// result only) and its lock ([`stays_locked`]), and a surviving node keeps its name and user
+/// data.
 fn write_back(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize, usize)], out: Vec<Contour>) -> Result<()> {
     let old = |s: usize| match layer.shapes.get(s) {
         Some(Shape::Path(p)) => Some(p),
@@ -322,6 +331,9 @@ fn write_back(p: &Params, layer: &mut Layer, slots: &[usize], sources: &[(usize,
         if let Some(src) = first.filter(|s| claimed.insert(*s)).and_then(old) {
             path.info = src.info.clone();
             path.extra = src.extra.clone();
+        }
+        if stays_locked(&layer.shapes, slots, first) {
+            path.info.locked = true;
         }
         for n in &c.nodes {
             let (x, y) = (n.point.x, n.point.y);

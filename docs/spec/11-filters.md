@@ -78,9 +78,14 @@ How GlyphCraft builds them:
 | Path menu filters | same | Transformations, AddExtremes and RemoveOverlap are listed under their export names and run their Path menu commands. Transformations reads its string with the parser of `path.transformations` |
 | Export | same | `parse_filter_string` and `run_filter_string` serve the `Filter` and `PreFilter` parameters (M7) |
 
-A filter changes paths only. Components and locked paths stay as they are. A surviving node keeps
-its name and user data; a path keeps its attributes. A run over many glyphs is one undo step, and
-the result of a filter command carries the export string of the settings it ran with (`string`).
+A filter changes paths only; components stay as they are. A locked path is filtered like any
+other, from the Filter menu and in a `Filter` or `PreFilter` string alike: the lock guards a path
+against editing in Edit View, not against filters, plug-ins and scripts (`path.lockPath`). It keeps
+its lock. When a filter builds new paths, each takes the lock of the path its first surviving node
+came from, and one without a surviving node is locked when every filtered path of the layer was. A
+surviving node keeps its name and user data; a path keeps its attributes. A run over many glyphs is
+one undo step, and the result of a filter command carries the export string of the settings it ran
+with (`string`).
 
 ## Built-in filters
 
