@@ -14,6 +14,7 @@
 //!   [{"nameId", "platformId", "encodingId", "languageId", "value"}], "os2": {…} | null,
 //!   "cmap": [[codePoint, glyphId]]}`; `data` holds the manifest's `tables` the font has.
 //! - `family`: `{"fonts": [binary input, …]}`.
+//!
 //! Names follow the module id
 //! rule (`[A-Za-z0-9._-]`, at most `MAX_ID_LEN`), messages are 1 to [`MAX_MESSAGE_CHARS`]
 //! characters, positions are within the model's `MAX_COORDINATE`.

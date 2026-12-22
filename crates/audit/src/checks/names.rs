@@ -134,7 +134,6 @@ impl Names {
     }
 }
 
-/// The location of a name record.
 /// Whether the font's Windows character map is a symbol one, with no Unicode one beside it.
 fn is_symbol(ctx: &BinaryCtx<'_>) -> bool {
     let Ok(cmap) = ctx.font.cmap() else { return false };
@@ -142,6 +141,7 @@ fn is_symbol(ctx: &BinaryCtx<'_>) -> bool {
     has(&[0]) && !has(&[1, 10])
 }
 
+/// The location of a name record.
 fn at(ctx: &BinaryCtx<'_>, id: u16, key: Key) -> Location {
     Location {
         table: Some("name".into()),

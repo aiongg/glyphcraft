@@ -468,6 +468,9 @@ fn apply_ordered<T: Send + 'static>(
     Ok(Some((Picked { points, shapes: made }, more)))
 }
 
+/// Paths with their slots in the layer's path order.
+type SlottedPaths = Vec<(usize, Path)>;
+
 /// The closed result paths in the order of the closed input paths, each starting where the path it
 /// is matched to started ([`OrderRule::Unchanged`]). The k-th of them takes the slot of the k-th
 /// closed input path, and extra ones follow the last; open paths keep their slots.
@@ -475,7 +478,7 @@ fn in_earlier_order(input: &Input, paths: Vec<(usize, Path)>) -> Vec<(usize, Pat
     let slots: Vec<usize> = input.paths.iter().enumerate().filter(|(_, p)| p.closed).map(|(c, _)| c).collect();
     let Some(&last) = slots.last() else { return paths };
     let old: Vec<&Path> = input.paths.iter().filter(|p| p.closed).collect();
-    let (closed, open): (Vec<(usize, Path)>, Vec<(usize, Path)>) = paths.into_iter().partition(|(_, p)| p.closed);
+    let (closed, open): (SlottedPaths, SlottedPaths) = paths.into_iter().partition(|(_, p)| p.closed);
     let ordered = contour_order::restore_order(closed.into_iter().map(|(_, p)| p).collect(), &old, OrderRule::Unchanged);
     let mut out: Vec<(usize, Path)> = ordered.into_iter().enumerate().map(|(k, p)| (slots.get(k).copied().unwrap_or(last), p)).collect();
     out.extend(open);

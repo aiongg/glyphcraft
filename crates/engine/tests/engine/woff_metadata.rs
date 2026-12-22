@@ -49,8 +49,11 @@ fn ufo(dir: &Path, info: &str) -> PathBuf {
     ufo
 }
 
+/// The version, metadata and private data of a web font.
+type Blocks = ((u16, u16), Option<Vec<u8>>, Option<Vec<u8>>);
+
 /// The blocks of the one file in `dir` with the extension `ext`.
-fn blocks(dir: &Path, ext: &str) -> ((u16, u16), Option<Vec<u8>>, Option<Vec<u8>>) {
+fn blocks(dir: &Path, ext: &str) -> Blocks {
     let path = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|x| x == ext)).unwrap();
     let bytes = std::fs::read(path).unwrap();
     let u = if ext == "woff" { woff::decode(&bytes) } else { woff2::decode(&bytes) }.unwrap();

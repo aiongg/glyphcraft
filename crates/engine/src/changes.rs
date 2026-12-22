@@ -144,13 +144,6 @@ fn glyph_changes(old: &[Arc<Glyph>], new: &[Arc<Glyph>], out: &mut Changes) {
         }
         return;
     }
-    // Most edits keep the names and the order: then nothing needs looking up by name.
-    if old.len() == new.len() && old.iter().zip(new).all(|(o, n)| Arc::ptr_eq(o, n) || o.name == n.name) {
-        for (o, n) in old.iter().zip(new).filter(|(o, n)| !Arc::ptr_eq(o, n) && o != n) {
-            named(&n.name, out);
-        }
-        return;
-    }
     let old_by_name: HashMap<&str, &Arc<Glyph>> = old.iter().map(|g| (g.name.as_str(), g)).collect();
     let new_names: HashSet<&str> = new.iter().map(|g| g.name.as_str()).collect();
     for g in new {

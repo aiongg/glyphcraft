@@ -854,11 +854,14 @@ impl ToolSession {
     }
 }
 
+/// The camera and, when given, the canvas size of a request's `view`.
+type GivenView = (View, Option<(f64, f64)>);
+
 /// A request's `view: {scale?, origin?: [x, y], size?: [width, height], display?: {…options}}`: the canvas camera
 /// (screen points per font unit, where the font origin sits on screen; the parts not given stay as `current`), the
 /// canvas size, and the display switches, which are the same as `edit.selection`'s `options` and go into `options`.
 /// `None` when no view was given; `options` changes only when everything is valid.
-fn parse_view(method: &str, value: Option<&Value>, options: &mut Options, current: View) -> Result<Option<(View, Option<(f64, f64)>)>, String> {
+fn parse_view(method: &str, value: Option<&Value>, options: &mut Options, current: View) -> Result<Option<GivenView>, String> {
     let object = match value {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Object(object)) => object,

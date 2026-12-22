@@ -132,7 +132,7 @@ pub(in crate::cmd) fn read_designspace(input: &Path) -> Result<Font> {
 }
 
 /// The text of the designspace at `input`, and an empty UFO for each one it names.
-fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, BTreeMap<String, Vec<u8>>>)> {
+fn stubbed(input: &Path) -> Result<(String, BTreeMap<String, glyphcraft_io_ufo::Files>)> {
     let read = file_io::read_input(input)?;
     let text = String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", input.display())))?;
     let mut stubs = BTreeMap::new();

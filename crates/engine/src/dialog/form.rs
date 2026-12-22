@@ -26,9 +26,12 @@ pub struct Built {
     pub annotated: Vec<String>,
 }
 
+/// The tabs of a dialog and the position of the one shown.
+pub type ShownTab = (&'static [Tab], usize);
+
 /// The spec `id` names and its tabs; a dialog with tabs gives the tab `tab` (its id, its dialog's id or its position;
 /// the first when `None`).
-pub fn resolve(spec: DialogSpec, tab: Option<&Value>) -> Result<(DialogSpec, Option<(&'static [Tab], usize)>), String> {
+pub fn resolve(spec: DialogSpec, tab: Option<&Value>) -> Result<(DialogSpec, Option<ShownTab>), String> {
     let Fields::Tabs(list) = spec.fields else {
         return Ok((spec, super::tab_of(spec.id)));
     };

@@ -463,9 +463,9 @@ fn axis_and_instance_names_take_free_ids() {
         f
     };
     let axes = wght();
-    let instances = [VarInstance { name: "Semi".into(), postscript_name: None, coordinates: vec![600.0] }];
-    let stat_axis = StatAxis { tag: OtTag::new(b"wght"), name: "Weight".into(), ordering: 0, values: Vec::new() };
-    let input = StatInput { axes: vec![stat_axis], elided_fallback_name: None };
+    let instances = [VarInstance { name: "Semi".into(), translations: Vec::new(), postscript_name: None, coordinates: vec![600.0] }];
+    let stat_axis = StatAxis { tag: OtTag::new(b"wght"), name: "Weight".into(), translations: Vec::new(), ordering: 0, values: Vec::new() };
+    let input = StatInput { axes: vec![stat_axis], elided_fallback_name: None, warnings: Vec::new() };
     let masters = [master("Light", boxes(200.0), 0.0), master("Bold", boxes(500.0), 1.0)];
     let made = merge_masters(&masters, &MergePlan { instances: &instances, stat: Some(&input), ..plan(&axes) }).unwrap().font;
     let names = layout_install::english_names(&made).unwrap();
