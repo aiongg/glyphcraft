@@ -804,9 +804,9 @@ fn entries(v: &PValue) -> Vec<String> {
     }
 }
 
-/// Reencode Glyphs (`name=hex`, or `name=` to clear), as glyphsLib applies it: a code point
-/// another glyph has as its first is taken from that glyph with all of its code points, and
-/// becomes the first of the named glyph's.
+/// Reencode Glyphs (`name=hex` or `name=hex,hex`, or `name=` to clear), as glyphsLib applies it: a
+/// code point another glyph has as its first is taken from that glyph with all of its code points,
+/// and the entry's code points come first among the named glyph's.
 fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<String>) {
     let mut cmap: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for g in made.glyphs.as_arcs().iter() {
@@ -829,20 +829,25 @@ fn reencode(made: &mut Font, list: &[String], label: &str, warnings: &mut Vec<St
             }
             continue;
         }
-        let Some(code) = u32::from_str_radix(hex, 16).ok().filter(|c| char::from_u32(*c).is_some()) else {
+        let codes: Option<Vec<u32>> =
+            hex.split(',').map(|h| u32::from_str_radix(h.trim(), 16).ok().filter(|c| char::from_u32(*c).is_some())).collect();
+        let Some(codes) = codes else {
             warnings.push(format!("instance `{label}`: Reencode Glyphs entry `{entry}` has no code point; it was skipped"));
             continue;
         };
-        if let Some(previous) = cmap.get(&code)
-            && let Some(mut g) = made.glyphs.get_mut(previous)
-        {
-            g.unicodes.clear();
+        for code in &codes {
+            if let Some(previous) = cmap.get(code)
+                && let Some(mut g) = made.glyphs.get_mut(previous)
+            {
+                g.unicodes.clear();
+            }
         }
         if let Some(mut g) = made.glyphs.get_mut(name)
-            && g.unicodes.first() != Some(&code)
+            && !g.unicodes.starts_with(&codes)
         {
-            g.unicodes.retain(|u| *u != code);
-            g.unicodes.insert(0, code);
+            let kept: Vec<u32> = g.unicodes.iter().copied().filter(|u| !codes.contains(u)).collect();
+            g.unicodes = codes;
+            g.unicodes.extend(kept);
         }
     }
 }
@@ -1976,5 +1981,16 @@ mod tests {
         let (font, _) = crate::io::open(&out, None).unwrap();
         assert_eq!(font.glyph("A").unwrap().layers[0].info.vert_width, Some(901.0), "900.5 rounded half up");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn reencode_glyphs_gives_a_glyph_every_code_point_listed() {
+        let mut font = Font::new("Test");
+        let mut warnings = Vec::new();
+        reencode(&mut font, &["a=0061,0251".to_string(), "space=".to_string(), "b=0062,zz".to_string()], "Regular", &mut warnings);
+        assert_eq!(font.glyph("a").unwrap().unicodes, [0x61, 0x251]);
+        assert!(font.glyph("space").unwrap().unicodes.is_empty());
+        assert_eq!(font.glyph("b").unwrap().unicodes, [0x62], "an entry with a wrong code point is skipped");
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
     }
 }
