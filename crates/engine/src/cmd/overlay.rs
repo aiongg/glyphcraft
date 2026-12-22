@@ -472,6 +472,20 @@ fn masters_font(p: &Params, sources: &[Source], warnings: &mut Vec<String>) -> R
     Ok(Overlay { font, masters: listed, palette: None })
 }
 
+/// Refuses a font whose scaled widths, vertical metrics or kerning left the coordinate range
+/// (the points are checked as they are placed).
+fn check_scaled(p: &Params, font: &Font) -> Result<()> {
+    let widths = font.glyphs.iter().flat_map(|g| g.layers.iter().map(|l| l.width));
+    let metrics = font.masters.iter().flat_map(|m| m.metric_values.iter().flat_map(|v| [v.pos, v.over]));
+    let k = &font.kerning;
+    let pairs = [&k.ltr, &k.rtl, &k.vertical].into_iter().flat_map(|t| t.0.iter()).flat_map(|m| m.firsts.iter());
+    let kerning = pairs.flat_map(|f| f.seconds.iter().map(|(_, v)| *v)).chain(k.context.iter().flat_map(|c| c.values.iter().map(|(_, v)| *v)));
+    if widths.chain(metrics).chain(kerning).all(in_range) {
+        return Ok(());
+    }
+    Err(p.bad(format!("`scale` would put a width, vertical metric or kerning value beyond ±{MAX_COORDINATE}")))
+}
+
 // ---------- the commands ----------
 
 fn overlay_fonts(s: &mut Session, v: &Value) -> Result<Value> {
@@ -484,6 +498,7 @@ fn overlay_fonts(s: &mut Session, v: &Value) -> Result<Value> {
         "masters" => masters_font(&p, &sources, &mut warnings)?,
         other => return Err(p.bad(format!("`output` must be \"colorLayers\" or \"masters\", got \"{other}\""))),
     };
+    check_scaled(&p, &overlay.font)?;
     let count = overlay.font.glyphs.len();
     s.add_document(overlay.font, None)?;
     let document = s.documents().len().saturating_sub(1);
