@@ -245,6 +245,8 @@ static REPORTED: AtomicBool = AtomicBool::new(false);
 /// Standard output carries a font (`-o -`).
 static STDOUT_TAKEN: AtomicBool = AtomicBool::new(false);
 static STDIN_READ: AtomicBool = AtomicBool::new(false);
+/// A line of a script runs, whose results share standard output with the other lines'.
+static IN_SCRIPT: AtomicBool = AtomicBool::new(false);
 /// The place `-o -` writes to.
 static STDOUT_PLACE: Mutex<Option<String>> = Mutex::new(None);
 /// The inputs of the last [`batch`].
@@ -266,6 +268,11 @@ pub fn set_jobs(value: &str) {
     put(&JOBS, Some(value.to_string()));
 }
 
+/// The common `--jobs` value, when one was given.
+pub fn given_jobs() -> Option<String> {
+    get(&JOBS)
+}
+
 /// The worker threads the common `--jobs` asks for.
 pub fn common_jobs() -> Result<usize, Failure> {
     jobs(get(&JOBS).as_deref())
@@ -275,12 +282,12 @@ pub fn set_layer(name: Option<String>) {
     put(&LAYER, name);
 }
 
-/// The UFO layer `--layer` names.
 /// The UFO layer `--write-layer` names.
 pub fn write_layer() -> Option<String> {
     get(&WRITE_LAYER)
 }
 
+/// The UFO layer `--layer` names.
 pub fn layer() -> Option<String> {
     get(&LAYER)
 }
@@ -301,6 +308,11 @@ pub fn set_save_options(file: &str) {
     put(&SAVE_OPTIONS, Some(file.to_string()));
 }
 
+/// Whether a `--save-options` file waits to be written.
+pub fn wants_saved_options() -> bool {
+    get(&SAVE_OPTIONS).is_some()
+}
+
 /// The `--save-options` file, once.
 pub fn take_save_options() -> Option<String> {
     SAVE_OPTIONS.lock().ok().and_then(|mut s| s.take())
@@ -315,6 +327,56 @@ pub fn wants_json() -> bool {
     JSON.load(Ordering::Relaxed)
 }
 
+/// What one command line sets for itself. A line of a script starts with the run's and leaves the
+/// next line none of its own.
+pub struct Switches {
+    level: u8,
+    color: u8,
+    modules: Vec<(String, Level)>,
+    jobs: Option<String>,
+    layer: Option<String>,
+    write_layer: Option<String>,
+    json: bool,
+    reported: bool,
+    in_script: bool,
+}
+
+/// The switches as they are.
+pub fn switches() -> Switches {
+    Switches {
+        level: LEVEL.load(Ordering::Relaxed),
+        color: COLOR.load(Ordering::Relaxed),
+        modules: MODULES.lock().map(|m| m.clone()).unwrap_or_default(),
+        jobs: given_jobs(),
+        layer: layer(),
+        write_layer: write_layer(),
+        json: wants_json(),
+        reported: REPORTED.load(Ordering::Relaxed),
+        in_script: IN_SCRIPT.load(Ordering::Relaxed),
+    }
+}
+
+/// Puts back what [`switches`] answered.
+pub fn restore(before: Switches) {
+    LEVEL.store(before.level, Ordering::Relaxed);
+    COLOR.store(before.color, Ordering::Relaxed);
+    if let Ok(mut modules) = MODULES.lock() {
+        *modules = before.modules;
+    }
+    put(&JOBS, before.jobs);
+    put(&LAYER, before.layer);
+    put(&WRITE_LAYER, before.write_layer);
+    set_json(before.json);
+    REPORTED.store(before.reported, Ordering::Relaxed);
+    IN_SCRIPT.store(before.in_script, Ordering::Relaxed);
+}
+
+/// Starts a line of a script, until [`restore`].
+pub fn enter_script_line() {
+    IN_SCRIPT.store(true, Ordering::Relaxed);
+    REPORTED.store(false, Ordering::Relaxed);
+}
+
 /// Reads standard input into memory and answers the path that stands for it.
 pub fn stdin_place() -> Result<String, Failure> {
     const PLACE: &str = "<stdin>";
@@ -326,14 +388,18 @@ pub fn stdin_place() -> Result<String, Failure> {
 }
 
 /// The path that stands for standard output, with `extension`: what is written there goes to
-/// standard output when the run ends ([`flush_stdout`]), and messages go to stderr.
-pub fn stdout_place(extension: &str) -> String {
+/// standard output when the run ends ([`flush_stdout`]), and messages go to stderr. Refused in a
+/// script, whose standard output holds the results of all its lines.
+pub fn stdout_place(extension: &str) -> Result<String, Failure> {
+    if IN_SCRIPT.load(Ordering::Relaxed) {
+        return Err(usage("-o - cannot be used in a script, whose results share standard output: give -o a file"));
+    }
     let dot = if extension.is_empty() { "" } else { "." };
     let place = format!("<stdout>{dot}{extension}");
     output::hold(std::path::Path::new(&place));
     STDOUT_TAKEN.store(true, Ordering::Relaxed);
     put(&STDOUT_PLACE, Some(place.clone()));
-    place
+    Ok(place)
 }
 
 /// Writes what the run left at [`stdout_place`] to standard output.
@@ -365,7 +431,7 @@ pub fn report_dry_run() {
     if more > 0 {
         note(&format!("and {more} more changes"));
     }
-    if planned.is_empty() {
+    if planned.is_empty() && !STDOUT_TAKEN.load(Ordering::Relaxed) {
         note("would write nothing");
     }
 }
@@ -841,6 +907,17 @@ pub fn write_stdout_binary(bytes: &[u8]) -> Outcome {
         return Err(usage("refusing to write a binary font to the terminal: redirect stdout or give -o FILE"));
     }
     stdout.write_all(bytes).and_then(|()| stdout.flush()).map_err(|e| Failure::Failed(format!("cannot write to stdout: {e}")))
+}
+
+/// Whether the paths name one existing file.
+pub fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// With `--json`, prints the result object of the only input, which failed.
+pub fn input_failed(input: &str, failure: &Failure) {
+    report_failure(Some(input), failure);
+    REPORTED.store(true, Ordering::Relaxed);
 }
 
 /// Runs `work` on every input with up to `jobs` threads and returns the results in input order,

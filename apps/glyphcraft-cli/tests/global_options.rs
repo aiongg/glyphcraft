@@ -93,6 +93,7 @@ fn a_dry_run_writes_nothing_and_says_what_it_would_write() {
         let ran = cli(&dir, &args);
         assert_eq!(ran.code, 0, "{line:?}: {}", ran.stderr);
         assert!(ran.stderr.contains("would write"), "{line:?}: {}", ran.stderr);
+        assert!(ran.stderr.contains("run.log") && ran.stderr.contains("run.json"), "the log and the trace are listed too: {}", ran.stderr);
         assert!(contents(&dir) == before, "{line:?} changed the folder");
     }
     // A script's line keeps its own switch.
@@ -265,5 +266,53 @@ fn a_failed_input_names_its_place_in_json() {
     let line = ran.text().lines().find(|l| l.contains("\"ok\":false")).map(str::to_string).unwrap_or_default();
     let v: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {}", ran.text()));
     assert_eq!(v["file"], json!("Bad.ttf"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn options_before_the_name_reach_the_subcommand_or_are_refused() {
+    let dir = fixture("leading");
+    std::fs::write(dir.join("o.toml"), "output = \"Toml.ttf\"\nglyphs = \"space\"\n").unwrap();
+    std::fs::write(dir.join("o.txt"), "Font.ttf --glyphs=space -o Words.ttf").unwrap();
+    for (line, made) in [
+        (&["--options", "o.toml", "subset", "Font.ttf"][..], "Toml.ttf"),
+        (&["-q", "--options=o.txt", "subset"], "Words.ttf"),
+        // An abbreviated --options is one too, on either side of the name.
+        (&["subset", "Font.ttf", "--opti", "o.toml"], "Toml.ttf"),
+    ] {
+        let ran = cli(&dir, line);
+        assert_eq!(ran.code, 0, "{line:?}: {}", ran.stderr);
+        std::fs::remove_file(dir.join(made)).unwrap_or_else(|e| panic!("{line:?} did not write {made}: {e}"));
+    }
+    for line in [
+        &["--layer", "drawn", "info", "Font.ttf"][..],
+        &["--write-layer", "drawn", "info", "Font.ttf"],
+        &["--save-options", "s.toml", "commands"],
+        &["--options", "o.toml", "commands"],
+        &["control", "--save-options", "s.toml"],
+    ] {
+        let ran = cli(&dir, line);
+        assert_eq!(ran.code, 2, "{line:?}: {}", ran.stderr);
+        assert!(ran.stderr.contains("does not apply to"), "{line:?}: {}", ran.stderr);
+    }
+    assert!(!dir.join("s.toml").exists());
+    // The help and the refusal agree.
+    assert!(!cli(&dir, &["mcp", "--help"]).text().contains("--dry-run") && cli(&dir, &["subset", "--help"]).text().contains("--dry-run"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_script_line_keeps_its_switches_and_leaves_standard_output_alone() {
+    let dir = fixture("script-line");
+    // Extracting a table the font lacks is a warning, which -q hides on its own line only.
+    let line = "glyphcraft-cli tables extract Font.ttf head GPOS --output-dir";
+    std::fs::write(dir.join("s.txt"), format!("{line} a -q\n{line} b\n")).unwrap();
+    let ran = cli(&dir, &["run", "--settings-dir", "", "--script", "s.txt"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert_eq!(ran.stderr.matches("warning: ").count(), 1, "{}", ran.stderr);
+    std::fs::write(dir.join("s.txt"), "glyphcraft-cli subset Font.ttf --glyphs=space -o -\n").unwrap();
+    let ran = cli(&dir, &["run", "--settings-dir", "", "--script", "s.txt"]);
+    assert_eq!((ran.code, ran.stdout.len()), (2, 0), "{}", ran.stderr);
+    assert!(ran.stderr.contains("s.txt:1") && ran.stderr.contains("give -o a file"), "{}", ran.stderr);
     let _ = std::fs::remove_dir_all(&dir);
 }

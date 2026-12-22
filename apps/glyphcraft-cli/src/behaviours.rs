@@ -63,7 +63,7 @@ const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run", "outl
 const WRITE_LAYER: &[&str] = &["autohint", "check", "run"];
 
 /// Subcommands without an option table to fill from a file.
-const NO_OPTIONS_FILE: &[&str] = &["mcp", "oracle", "run", "commands", "completion"];
+const NO_OPTIONS_FILE: &[&str] = &["mcp", "control", "oracle", "run", "commands", "completion"];
 
 /// Whether the subcommand `name`, which accepts the long options `own`, gives `behaviour`.
 pub fn gives(name: &str, own: &[String], behaviour: &str) -> bool {

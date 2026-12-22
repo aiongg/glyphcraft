@@ -182,7 +182,8 @@ glyphcraft-cli: warning: Font.ttf: no 'GPOS' table
 `--trace FILE` writes them as Chrome trace events. An error is followed by the causes it does not
 name, one `caused by` line each. These options, with `-j`/`--jobs`, `--dry-run`, `--no-clobber`,
 `--options`, `--save-options`, `--layer`, `--backtrace` and
-`-V`/`--version`, belong to every subcommand and may also come before its name; an option of the
+`-V`/`--version`, belong to every subcommand that can give what they ask for (its `--help` lists them;
+the others refuse them) and may also come before its name; an option of the
 subcommand's own with the same long name takes precedence (`dump --version`).
 
 ### Reproducible output (`cli.global.determinism`, `.timestamp`)
@@ -211,7 +212,7 @@ place for the subcommands without an option of their own.
 `false`, a list an array; relative paths are relative to the file), for `compile` also a makeotf project
 (`.fpr`), and any other file as a response file. The options of a TOML or project file come before
 the line's, which override them. `--save-options FILE` writes the options that differ from their
-defaults.
+defaults, for `compile` in the order given.
 
 `--layer NAME|default|processed` reads another glyph layer of a UFO, for the subcommands that open one as
 a document. `docs/cli-options.md` › Shared behaviours lists what each subcommand gives.
@@ -3002,7 +3003,8 @@ glyphcraft-cli run COMMAND-ID [--params JSON | --params-file FILE | KEY=VALUE...
 ```
 
 A script file holds one step per line: `ID {JSON}` runs an engine command on the open document, and a
-complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own. The run stops at the first
+complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own, with the common options of the
+run and its own; those of one line do not reach the next, and `-o -` is refused. The run stops at the first
 failing step (exit status 5 when earlier steps succeeded) unless `--keep-going` is given.
 
 `--in` may be repeated: every file opens, and the steps run on the last one; `document.activate`
