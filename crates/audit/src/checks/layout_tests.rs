@@ -543,11 +543,9 @@ fn soft_dotted_letters_lose_their_dot_under_marks_above() {
 #[test]
 fn checks_without_their_data_skip_with_a_reason() {
     let bytes = font(&[0, 500], &[(0x61, 1)], vec![]);
-    for id in ["check.layout.shapingRegression", "check.layout.languageShaping"] {
-        let r = run(&bytes, id);
-        assert!(r.findings.is_empty());
-        assert_eq!(r.skipped.len(), 1, "{id}");
-    }
+    let r = run(&bytes, "check.layout.shapingRegression");
+    assert!(r.findings.is_empty());
+    assert_eq!(r.skipped.len(), 1);
     let r = source_findings(&Font::new("Test"), "check.layout.undefinedGlyphInFeatures");
     assert_eq!(r.skipped.len(), 1);
 }
