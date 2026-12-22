@@ -157,8 +157,13 @@ fn tools() -> Value {
         },
         {
             "name": "list_events",
-            "description": "List what happened since a point: commands run (id, ok, the active document's revision after it, error), documents opened, saved and closed, and other failures, oldest first, from a ring of the last 1,000. Pass the reply's last as since next time; dropped: true says some events after since already left the ring.",
-            "inputSchema": {"type": "object", "properties": {"since": {"type": "integer", "minimum": 0, "description": "Only events with a larger sequence number (default 0: all the ring holds)."}}}
+            "description": "List what happened since a point: commands run (id, label, ok, the active document's revision after it, error, the document changed and what changed in it), documents opened, saved and closed, and other failures, oldest first, from a ring of the last 1,000, optionally only some kinds, one document's, or a limited page. Pass the reply's last as since next time; dropped: true says some events after since already left the ring; more: true says the limit cut the page.",
+            "inputSchema": {"type": "object", "properties": {
+                "since": {"type": "integer", "minimum": 0, "description": "Only events with a larger sequence number (default 0: all the ring holds)."},
+                "kinds": {"type": "array", "items": {"type": "string"}, "maxItems": 32, "description": "Only events of these kinds: command, document, interaction, error, dialog (default: every kind)."},
+                "document": {"type": "integer", "minimum": 0, "description": "Only events about the document with this id (default: every event)."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "At most this many events; more: true says the page was cut, and last is then the last returned event's number."}
+            }}
         },
         {
             "name": "run_queries",
@@ -385,8 +390,8 @@ impl Server {
                         None => Err(self.refuse("`run_command`: `command` (a command id) is required".to_string())),
                     },
                     "inspect_document" => resources::Reader::document(self),
-                    "list_events" => match glyphcraft_engine::events::since_param(&args) {
-                        Ok(since) => self.backend.events(since),
+                    "list_events" => match glyphcraft_engine::events::list_query(&args) {
+                        Ok(query) => self.backend.events(&query),
                         Err(e) => Err(self.refuse(format!("`list_events`: {e}"))),
                     },
                     "run_queries" => self.run_queries(&args),

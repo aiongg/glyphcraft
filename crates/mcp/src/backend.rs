@@ -1,6 +1,7 @@
 //! Where the tools run: in this process, or in a running app.
 
 use glyphcraft_editing::ToolSession;
+use glyphcraft_engine::events::ListQuery;
 use glyphcraft_engine::{Session, work};
 use serde_json::{Value, json};
 
@@ -30,10 +31,11 @@ pub trait Backend {
     fn control(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` {NEEDS_APP}"))
     }
-    /// The event log's entries after sequence number `since` (`docs/control-protocol.md` § Events):
-    /// `{events, last, dropped}`. A running app answers its `events.list` method.
-    fn events(&mut self, since: u64) -> Result<Value, String> {
-        self.control("events.list", &json!({"since": since}))
+    /// The event log's entries `query` asks for (`docs/control-protocol.md` § Events): `{events, last, dropped,
+    /// more}`. A running app answers its `events.list` method, which reads only `since`; the rest of the query
+    /// filters its reply here.
+    fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
+        self.control("events.list", &json!({"since": query.since})).map(|reply| query.filter_reply(reply))
     }
     /// Empties the event log: `{cleared}`. A running app answers its `events.clear` method.
     fn clear_events(&mut self) -> Result<Value, String> {
@@ -96,8 +98,8 @@ impl Backend for Headless {
     fn inspect(&mut self) -> Result<Value, String> {
         Ok(self.0.inspect())
     }
-    fn events(&mut self, since: u64) -> Result<Value, String> {
-        Ok(self.0.events(since).to_json())
+    fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
+        Ok(self.0.events_filtered(query).to_json())
     }
     fn clear_events(&mut self) -> Result<Value, String> {
         Ok(json!({"cleared": self.0.clear_events()}))
