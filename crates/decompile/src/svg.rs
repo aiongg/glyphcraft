@@ -9,7 +9,8 @@
 //!   origin. The file is a `units_per_em` square that moves the content down by that much, with
 //!   the layer's image transform the identity. Of the root element, the namespace declarations and
 //!   the attributes that style its children are kept; its size, position and `viewBox`, which the
-//!   table's renderers ignore, are not.
+//!   table's renderers ignore, are not. The file declares those of the document's own entities that
+//!   it names, directly or through others; an entity kept outside the document is never read.
 //! - A glyph's file draws the document's `glyph<id>` element alone, as the table's specification
 //!   has it: the content is in a `defs`, followed by a `use` of that element
 //!   ([`glyphcraft_color::svg_draw::glyph_alone`] draws the document the same way). Of the other
@@ -64,6 +65,7 @@ struct Parsed {
     content: Range<usize>,
     /// The number of the glyph whose element the root is.
     root: Option<u32>,
+    entities: Entities,
     /// The content without the parts: the outermost elements below the root whose id is
     /// `glyph<number>`. The style sheets in a part are here too, at its place.
     common: String,
@@ -146,16 +148,19 @@ fn parse(text: String) -> Result<Parsed, String> {
     // The parser recurses on nested elements and expands entities without a limit on their size.
     glyphcraft_color::svg_import::check_text(&text).map_err(|e| e.to_string())?;
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
-    let (namespaces, attributes, content, root, common, parts, glyphs, links) = {
+    let (namespaces, attributes, content, root, entities, common, parts, glyphs, links) = {
         let xml = roxmltree::Document::parse_with_options(&text, options).map_err(|e| e.to_string())?;
         let root = xml.root_element();
         if root.tag_name().name() != "svg" {
             return Err("its root element is not `svg`".into());
         }
-        let content = match (root.first_child(), root.last_child()) {
-            (Some(a), Some(b)) => a.range().start..b.range().end,
-            _ => 0..0,
-        };
+        // Between the root's tags. The range of a child is no guide: that of text from an entity lies
+        // in the entity's declaration.
+        let whole = root.range();
+        let content = unquoted(&text, whole.start, b">")
+            .and_then(|open| text.get(open..whole.end)?.rfind("</").map(|len| open..open.saturating_add(len)))
+            .unwrap_or(0..0);
+        let entities = Entities::read(text.get(..whole.start).unwrap_or_default());
 
         let mut parts: Vec<Range<usize>> = Vec::new();
         let mut glyphs: HashMap<u32, usize> = HashMap::new();
@@ -262,9 +267,102 @@ fn parse(text: String) -> Result<Parsed, String> {
         }
         common.push_str(text.get(at..content.end).unwrap_or_default());
         let number = root.attribute("id").and_then(glyph_number);
-        (namespaces, attributes, content, number, common, placed, glyphs, links)
+        (namespaces, attributes, content, number, entities, common, placed, glyphs, links)
     };
-    Ok(Parsed { text, namespaces, attributes, content, root, common, parts, glyphs, links })
+    Ok(Parsed { text, namespaces, attributes, content, root, entities, common, parts, glyphs, links })
+}
+
+/// The entities a document declares with their text in it.
+struct Entities {
+    /// The place in `declared` of each name's first declaration, the one that counts.
+    names: HashMap<String, usize>,
+    /// Each declaration as it is written, with the places of those its text names.
+    declared: Vec<(String, BTreeSet<usize>)>,
+}
+
+impl Entities {
+    /// The entities of `prolog`, the text before the root element of a document the parser has read.
+    fn read(prolog: &str) -> Self {
+        let mut found: Vec<(&str, &str, &str)> = Vec::new();
+        let mut rest = prolog;
+        while let Some(tag) = rest.find('<').and_then(|at| rest.get(at..)) {
+            let past = |from: usize, end: &str| tag.get(from..)?.find(end).map(|at| from.saturating_add(at).saturating_add(end.len()));
+            let end = if tag.starts_with("<!--") {
+                past(4, "-->")
+            } else if tag.starts_with("<?") {
+                past(2, "?>")
+            } else if tag.starts_with("<!DOCTYPE") {
+                unquoted(tag, 0, b"[>")
+            } else if tag.starts_with("<!ENTITY") {
+                unquoted(tag, 0, b">")
+            } else {
+                past(2, ">")
+            };
+            let Some((whole, behind)) = end.and_then(|end| tag.split_at_checked(end)) else { break };
+            found.extend(entity(whole).map(|(name, value)| (name, whole, value)));
+            rest = behind;
+        }
+        let mut names: HashMap<String, usize> = HashMap::new();
+        for (at, (name, ..)) in found.iter().enumerate() {
+            names.entry((*name).to_string()).or_insert(at);
+        }
+        let declared = found
+            .iter()
+            .map(|(_, whole, value)| ((*whole).to_string(), references(value).filter_map(|name| names.get(name).copied()).collect()))
+            .collect();
+        Self { names, declared }
+    }
+
+    /// A document type that declares the entities `text` names, directly or through others; empty when
+    /// it names none.
+    fn for_text(&self, text: &str) -> String {
+        if self.names.is_empty() {
+            return String::new();
+        }
+        let mut needed: BTreeSet<usize> = BTreeSet::new();
+        let mut open: Vec<usize> = references(text).filter_map(|name| self.names.get(name).copied()).filter(|at| needed.insert(*at)).collect();
+        while let Some((_, named)) = open.pop().and_then(|at| self.declared.get(at)) {
+            open.extend(named.iter().copied().filter(|at| needed.insert(*at)));
+        }
+        if needed.is_empty() {
+            return String::new();
+        }
+        let declarations: String = needed.iter().filter_map(|at| self.declared.get(*at)).map(|(whole, _)| whole.as_str()).collect();
+        format!("<!DOCTYPE svg [{declarations}]>")
+    }
+}
+
+/// The name and text of an entity declaration; `None` for other tags and an entity whose text is in
+/// another file.
+fn entity(tag: &str) -> Option<(&str, &str)> {
+    let rest = tag.strip_prefix("<!ENTITY")?.trim_start();
+    let rest = rest.strip_prefix('%').map_or(rest, str::trim_start);
+    let (name, rest) = rest.split_once(|c: char| c.is_ascii_whitespace())?;
+    let rest = rest.trim_start();
+    let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let (value, _) = rest.get(1..)?.split_once(quote)?;
+    Some((name, value))
+}
+
+/// The names between each `&` of `text` and the next `;`, which are entities, or not where the `&` is
+/// in a comment or `CDATA`.
+fn references(text: &str) -> impl Iterator<Item = &str> {
+    text.split('&').skip(1).filter_map(|rest| rest.split_once(';')).map(|(name, _)| name)
+}
+
+/// The index just past the first of `ends` in `text` at or after `from`, quoted text skipped.
+fn unquoted(text: &str, from: usize, ends: &[u8]) -> Option<usize> {
+    let mut quote = None;
+    for (at, b) in text.bytes().enumerate().skip(from) {
+        match quote {
+            Some(q) if b == q => quote = None,
+            Some(_) => {}
+            None if matches!(b, b'"' | b'\'') => quote = Some(b),
+            None if ends.contains(&b) => return Some(at.saturating_add(1)),
+            None => {}
+        }
+    }
+    None
 }
 
 /// A `style` element: the node it is in, the element written anew, and its rules without comments.
@@ -373,6 +471,8 @@ impl Parsed {
             out.push_str(self.text.get(self.content.clone()).unwrap_or_default());
         }
         out.push_str("</g></svg>");
+        let doctype = self.entities.for_text(&out);
+        out.insert_str(0, &doctype);
         Some(out)
     }
 
