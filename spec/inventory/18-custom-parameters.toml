@@ -2701,6 +2701,7 @@ guesses = [
 name = "Variation Font Origin"
 scope = []
 kind = "string"
+names = "master"
 area = "interpolation"
 milestone = "M9"
 effect = "interpolation"

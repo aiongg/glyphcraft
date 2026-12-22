@@ -897,6 +897,46 @@ impl Out {
     }
 }
 
+/// Whether `code` names the axis `tag` where feature code names axes: in a `condition` statement,
+/// in the location of a variable value (`(wght:400)`, `wght=400:10`), in a `conditionset` block and
+/// in the `DesignAxis` and `location` statements of a STAT table. A glyph, class or feature of that
+/// name does not count, nor does anything in a comment or a string.
+pub fn names_axis(code: &str, tag: &str) -> bool {
+    let tag = tag.trim_end();
+    if tag.is_empty() {
+        return false;
+    }
+    let masked = mask(code);
+    let m = masked.as_bytes();
+    let conditions = conditions(m, 0..m.len());
+    let part_of_name = |c: &u8| is_name_byte(*c) || matches!(c, b'-' | b'@' | b'\\');
+    let is_number = |i: usize| number_end(m, skip_ws(m, i)).is_some();
+    let mut from = 0;
+    while let Some(at) = masked.get(from..).and_then(|rest| rest.find(tag)).map(|n| from.saturating_add(n)) {
+        let end = at.saturating_add(tag.len());
+        from = end;
+        let before = m.get(..at).unwrap_or(&[]);
+        if before.last().is_some_and(part_of_name) || m.get(end).is_some_and(part_of_name) {
+            continue;
+        }
+        let next = conditions.partition_point(|c| c.params.end <= at);
+        if conditions.get(next).is_some_and(|c| c.params.contains(&at)) {
+            return true;
+        }
+        let after = skip_ws(m, end);
+        if matches!(m.get(after), Some(b':' | b'=')) && is_number(after.saturating_add(1)) {
+            return true;
+        }
+        let head = before.trim_ascii_end();
+        let starts_statement = matches!(head.last(), Some(b'{' | b';'));
+        let word = head.rsplit(|c| !is_name_byte(*c)).next().unwrap_or(&[]);
+        if is_number(after) && (starts_statement || word == b"DesignAxis" || word == b"location") {
+            return true;
+        }
+    }
+    false
+}
+
 // ── Scanning ────────────────────────────────────────────────────────────────────────────────
 
 /// `code` with comments and strings blanked: braces and keywords in them do not count. A
