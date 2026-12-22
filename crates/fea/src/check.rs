@@ -6,15 +6,18 @@
 //! lets through and its compiler then panics on (a number outside 16 bits where it reads a
 //! signed 16-bit value, a CID over 65,535, an empty `table head`, a `size` feature whose
 //! subfamily and menu names disagree, a character variant character beyond Unicode, a Windows
-//! name string whose escapes are not valid UTF-16, a contextual rule that calls a named lookup
-//! with no rules or a substitution that calls one of positioning rules, a mark attached by a NULL
-//! anchor, a named anchor that is not two plain numbers, a `STAT` axis value without a location or
-//! for an axis the block does not list, more lookups, features, mark filtering sets or character
-//! variant entries than a 16-bit index holds). Each has a test in `rows_tests.rs`.
+//! name string whose escapes are not valid UTF-16, a name of a `STAT` or `cvParameters` block that
+//! breaks the rules it checks in the `name` table, a `STAT` value without a location or on an axis
+//! the block does not declare, more than ten Panose numbers, a device table outside 8 bits or out
+//! of order, a contextual rule that calls a named lookup with no rules or a substitution that calls
+//! one of positioning rules, a mark attached by a NULL anchor, a named anchor that is not two plain
+//! numbers, more lookups, features, mark filtering sets or character variant entries than a 16-bit
+//! index holds). Each has a test in `rows_tests.rs` or `hotconv_tests.rs`.
 //!
-//! Two things fea-rs compiles wrongly without a message are refused too: mark attachment classes
-//! that overlap (a glyph can be in one only, and fea-rs picks one at random), and a division by
-//! zero in a number expression.
+//! Mistakes fea-rs passes over are refused too: mark attachment classes that overlap (a glyph can
+//! be in one only, and fea-rs picks one at random), a division by zero in a number expression, a
+//! lookup block closed with another name, and a number that `STAT` or the `size` feature cannot
+//! hold.
 //!
 //! The tree is one tree for all files, so its offsets are not file offsets; a refusal is placed
 //! by finding the statement's text in the files.
@@ -40,6 +43,11 @@ const SNIPPET_BYTES: usize = 160;
 const MAX_INDEX: usize = 65_535;
 /// Most mark attachment classes: a lookup flag holds the class in 8 bits.
 const MAX_ATTACHMENT_CLASSES: usize = 255;
+/// Numbers in an OS/2 `Panose` statement.
+const PANOSE_NUMBERS: usize = 10;
+/// The largest design size or range end, in points, fea-rs reads from a decimal number: it
+/// goes through a signed 16-bit count of decipoints.
+const MAX_SIZE_POINTS: f64 = 3_276.7;
 
 pub(crate) fn tree(root: &Node, glyph_count: usize, limits: &Limits, files: &BTreeMap<String, Arc<str>>) -> Vec<Diagnostic> {
     let mut walk = Walk {
@@ -165,10 +173,18 @@ impl Walk<'_> {
             }
             Kind::AnchorMarkNode => self.null_anchor(node, "the anchor attached to a mark class may not be NULL"),
             Kind::GlyphsNumberValueExprNode => self.number_expression(node),
-            Kind::StatTableNode => self.stat(node),
             Kind::CvParametersKw => self.cv_parameters(node),
             Kind::NameSpecNode => self.name_spec(node),
             Kind::CharacterKw => self.character(node),
+            Kind::CvParamsNameNode => self.names_in(node),
+            Kind::StatTableNode => self.stat(node),
+            Kind::Os2NumberListNode => {
+                let numbers = node.iter_tokens().filter(|t| t.kind == Kind::Number).count();
+                if node.iter_tokens().any(|t| t.kind == Kind::PanoseKw) && numbers != PANOSE_NUMBERS {
+                    self.refuse(node, format!("Panose takes {PANOSE_NUMBERS} numbers, not {numbers}"));
+                }
+            }
+            Kind::DeviceNode => self.device(node),
             Kind::ParametersNode => self.size_parameters(node),
             Kind::NameRecordNode => {
                 if let Some(id) = node.iter_tokens().find_map(number) {
@@ -181,6 +197,7 @@ impl Walk<'_> {
                 }
             }
             Kind::LookupBlockNode => {
+                self.lookup_labels(node);
                 let holds_rule = node.iter_children().filter_map(NodeOrToken::as_node).any(|n| has_rule(n, 0));
                 let label = node.iter_children().find(|c| c.kind() == Kind::Label).and_then(NodeOrToken::token_text);
                 let substitutes = node.iter_children().any(|c| is_rule(c.kind()) && !is_gpos(c.kind()));
@@ -273,6 +290,11 @@ impl Walk<'_> {
     fn mark_class(&mut self, node: &Node) {
         self.tokens_in(node);
         self.null_anchor(node, "the anchor of a mark class may not be NULL");
+        for anchor in node.iter_children().filter_map(NodeOrToken::as_node).filter(|n| n.kind() == Kind::AnchorNode) {
+            for device in anchor.iter_children().filter_map(NodeOrToken::as_node).filter(|n| n.kind() == Kind::DeviceNode) {
+                self.device(device);
+            }
+        }
         let items: Vec<&NodeOrToken> = node.iter_children().filter(|c| is_glyph_item(c.kind())).collect();
         let (Some(glyphs), Some(name)) = (items.first(), items.last().and_then(|c| c.token_text())) else {
             return;
@@ -302,35 +324,6 @@ impl Walk<'_> {
         let zero = |t: &Token| matches!(t.kind, Kind::Number | Kind::Float) && t.text.parse::<f64>().is_ok_and(|v| v == 0.0);
         if tokens.windows(2).any(|pair| matches!(pair, &[op, value] if op.kind == Kind::Slash && zero(value))) {
             self.refuse(node, "this expression divides by zero".into());
-        }
-    }
-
-    /// A `table STAT` block: fea-rs reads its axis orders and name ids as unsigned, needs a
-    /// location in every axis value, and either panics on a location on an axis the block does
-    /// not list or drops the value.
-    fn stat(&mut self, table: &Node) {
-        let statements = || table.iter_children().filter_map(NodeOrToken::as_node);
-        let axes: HashSet<String> = statements().filter(|n| n.kind() == Kind::StatDesignAxisNode).filter_map(tag_text).collect();
-        for statement in statements() {
-            match statement.kind() {
-                Kind::StatDesignAxisNode | Kind::StatElidedFallbackNameNode => {
-                    let mut tokens = statement.iter_children().filter_map(NodeOrToken::as_token);
-                    if let Some(number) = tokens.find(|t| t.kind == Kind::Number && t.text.starts_with('-')) {
-                        self.refuse(statement, format!("the number {} may not be negative here", number.text));
-                    }
-                }
-                Kind::StatAxisValueNode => {
-                    let fields = statement.iter_children().filter_map(NodeOrToken::as_node);
-                    let tags: Vec<String> = fields.filter(|n| n.kind() == Kind::StatAxisValueLocationNode).filter_map(tag_text).collect();
-                    if tags.is_empty() {
-                        self.refuse(statement, "an AxisValue needs a location".into());
-                    }
-                    if let Some(tag) = tags.iter().find(|t| !axes.contains(*t)) {
-                        self.refuse(statement, format!("this AxisValue has a location on the axis `{tag}`, which no DesignAxis statement lists"));
-                    }
-                }
-                _ => {}
-            }
         }
     }
 
@@ -665,6 +658,10 @@ impl Walk<'_> {
         if values.iter().any(|v| *v < 0.0) {
             self.refuse(node, "the size parameters may not be negative".into());
         }
+        let too_large = |t: &Token| t.kind == Kind::Float && t.text.parse::<f64>().is_ok_and(|v| v > MAX_SIZE_POINTS);
+        if node.iter_tokens().any(too_large) {
+            self.refuse(node, format!("the size parameters may be at most {MAX_SIZE_POINTS} points"));
+        }
         if values.get(1).is_some_and(|v| *v != 0.0) && values.len() < 4 {
             self.refuse(node, "size parameters with a subfamily identifier need the range start and end".into());
         }
@@ -672,8 +669,111 @@ impl Walk<'_> {
 
     fn character(&mut self, node: &Node) {
         for token in node.iter_tokens().filter(|t| matches!(t.kind, Kind::Number | Kind::Hex | Kind::Octal)) {
-            if number(token).is_none_or(|v| v > 0x10_FFFF) {
-                self.refuse(node, format!("the character {} is beyond Unicode", token.text));
+            if number(token).and_then(char::from_u32).is_none() {
+                self.refuse(node, format!("the character {} is beyond Unicode, a surrogate, or a number that cannot be read", token.text));
+            }
+        }
+    }
+
+    /// The name records directly in a `STAT` or `cvParameters` block. fea-rs checks those of the
+    /// `name` table, `featureNames` and `sizemenuname` itself, and panics on these.
+    fn names_in(&mut self, node: &Node) {
+        for spec in node.iter_children().filter_map(NodeOrToken::as_node).filter(|n| n.kind() == Kind::NameSpecNode) {
+            let numbers: Vec<&Token> = spec.iter_tokens().filter(|t| matches!(t.kind, Kind::Number | Kind::Hex | Kind::Octal)).collect();
+            if numbers.iter().any(|t| number(t).is_none_or(|v| v > u32::from(u16::MAX))) {
+                self.refuse(spec, "a name's platform, encoding and language are numbers from 0 to 65535".into());
+                continue;
+            }
+            let platform = numbers.first().and_then(|t| number(t)).unwrap_or(3);
+            if !matches!(platform, 1 | 3) {
+                self.refuse(spec, format!("a name's platform is 1 (Macintosh) or 3 (Windows), not {platform}"));
+                continue;
+            }
+            let digits = if platform == 1 { 2 } else { 4 };
+            let escaped =
+                |text: &str| text.split('\\').skip(1).all(|rest| rest.get(..digits).is_some_and(|hex| hex.bytes().all(|b| b.is_ascii_hexdigit())));
+            if !spec.iter_tokens().filter(|t| t.kind == Kind::String).all(|t| escaped(t.text.trim_matches('"'))) {
+                self.refuse(spec, format!("a backslash in this name string stands before {digits} hexadecimal digits"));
+            }
+        }
+    }
+
+    /// What fea-rs leaves unchecked in a `STAT` block: it panics on a value without a location,
+    /// or with several of which one is on an axis the block does not declare, and leaves out a
+    /// value whose only location is on such an axis.
+    fn stat(&mut self, node: &Node) {
+        let blocks = || node.iter_children().filter_map(NodeOrToken::as_node);
+        let named = |n: &Node| n.iter_children().any(|c| c.kind() == Kind::NameSpecNode);
+        let mut axes: HashSet<String> = HashSet::new();
+        for axis in blocks().filter(|n| n.kind() == Kind::StatDesignAxisNode) {
+            self.names_in(axis);
+            let tag = tag_text(axis).unwrap_or_default();
+            if !named(axis) {
+                self.refuse(axis, format!("the design axis {tag} needs a name"));
+            }
+            if axis.iter_children().any(is_negative) {
+                self.refuse(axis, format!("the order of the design axis {tag} may not be negative"));
+            }
+            if axes.contains(&tag) {
+                self.refuse(axis, format!("the design axis {tag} is declared twice"));
+            }
+            axes.insert(tag);
+        }
+        for fallback in blocks().filter(|n| n.kind() == Kind::StatElidedFallbackNameNode) {
+            self.names_in(fallback);
+            if fallback.iter_children().any(is_negative) {
+                self.refuse(fallback, "ElidedFallbackNameID may not be negative".into());
+            }
+        }
+        for value in blocks().filter(|n| n.kind() == Kind::StatAxisValueNode) {
+            self.names_in(value);
+            if !named(value) {
+                self.refuse(value, "an AxisValue needs a name".into());
+            }
+            let mut located = false;
+            for location in value.iter_children().filter_map(NodeOrToken::as_node).filter(|n| n.kind() == Kind::StatAxisValueLocationNode) {
+                located = true;
+                let tag = tag_text(location).unwrap_or_default();
+                if !axes.contains(&tag) {
+                    self.refuse(location, format!("this location is on the axis `{tag}`, which the block has no DesignAxis for"));
+                }
+                // The table holds 16.16 numbers, and fea-rs takes the nearest one.
+                let fits = |t: &Token| t.text.parse::<f64>().is_ok_and(|v| (-32_768.0..32_768.0).contains(&v));
+                if !location.iter_tokens().filter(|t| matches!(t.kind, Kind::Float)).all(fits) {
+                    self.refuse(location, "a location's numbers are from -32768 up to 32768".into());
+                }
+            }
+            if !located {
+                self.refuse(value, "an AxisValue needs a location".into());
+            }
+        }
+    }
+
+    /// A device table's sizes are 16-bit and count up, and its adjustments are 8-bit.
+    fn device(&mut self, node: &Node) {
+        let numbers: Vec<i64> = node.iter_tokens().filter(|t| t.kind == Kind::Number).filter_map(|t| t.text.parse().ok()).collect();
+        let mut last = None;
+        for pair in numbers.chunks(2) {
+            let &[size, pixels] = pair else { continue };
+            if size < 0 || last.is_some_and(|last| size <= last) {
+                return self.refuse(node, "a device table's sizes are not negative and in ascending order".into());
+            }
+            if i8::try_from(pixels).is_err() {
+                return self.refuse(node, format!("the device adjustment {pixels} is outside -128 to 127"));
+            }
+            last = Some(size);
+        }
+    }
+
+    /// A lookup block ends with the name it starts with.
+    fn lookup_labels(&mut self, node: &Node) {
+        let mut labels = node.iter_children().filter(|c| c.kind() == Kind::Label).filter_map(NodeOrToken::token_text);
+        if let (Some(open), Some(close)) = (labels.next(), labels.next())
+            && open != close
+        {
+            let tail: Vec<&str> = node.iter_children().skip_while(|c| c.kind() != Kind::RBrace).filter_map(NodeOrToken::token_text).collect();
+            if self.refusals.len() < MAX_REFUSALS {
+                self.refusals.push((tail.concat(), format!("the lookup block `{open}` is closed as `{close}`")));
             }
         }
     }
@@ -683,10 +783,15 @@ impl Walk<'_> {
 fn number(token: &Token) -> Option<u32> {
     match token.kind {
         Kind::Number => token.text.parse().ok(),
-        Kind::Hex => token.text.get(2..).and_then(|h| u32::from_str_radix(h, 16).ok()),
+        // fea-rs reads `0X41` as no number at all.
+        Kind::Hex => token.text.strip_prefix("0x").and_then(|h| u32::from_str_radix(h, 16).ok()),
         Kind::Octal => u32::from_str_radix(&token.text, 8).ok(),
         _ => None,
     }
+}
+
+fn is_negative(item: &NodeOrToken) -> bool {
+    item.kind() == Kind::Number && item.token_text().is_some_and(|t| t.starts_with('-'))
 }
 
 pub(crate) fn is_rule(kind: Kind) -> bool {
@@ -830,7 +935,7 @@ enum System {
 /// different flags get different keys; statements with different keys may still set the same
 /// flags (a class named once by name and once by its glyphs), which only makes the lookup
 /// count higher.
-fn flag_key(node: &Node) -> Option<String> {
+pub(crate) fn flag_key(node: &Node) -> Option<String> {
     let mut key = 0u16;
     let mut classes = String::new();
     for child in node.iter_children() {
@@ -883,7 +988,7 @@ fn is_gpos(kind: Kind) -> bool {
     matches!(kind, GposType1 | GposType2 | GposType3 | GposType4 | GposType5 | GposType6 | GposType7 | GposType8 | GposIgnore)
 }
 
-fn is_glyph_item(kind: Kind) -> bool {
+pub(crate) fn is_glyph_item(kind: Kind) -> bool {
     matches!(kind, Kind::GlyphName | Kind::Cid | Kind::NamedGlyphClass | Kind::GlyphClass | Kind::GlyphRange | Kind::GlyphsPredicateNode)
 }
 

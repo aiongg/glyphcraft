@@ -24,8 +24,8 @@ use crate::resolve::{self, Loaded, MapResolver};
 use crate::var_values::Resolved;
 use crate::variations::Info;
 use crate::{
-    CompileRequest, Compiled, Diagnostic, FeaVariations, FeatureSummary, FirstPass, GeneratedLookups, GlyphClass, HeadValues, LayoutTable, Limits,
-    MetricsValues, Os2Values, STACK_SIZE, Severity,
+    CompileRequest, Compiled, Diagnostic, FeaVariations, FeatureSummary, FirstPass, GeneratedLookups, GlyphClass, GlyphOrder, HeadValues,
+    LayoutTable, Limits, MetricsValues, Os2Values, STACK_SIZE, Severity,
 };
 
 /// What fea-rs needs.
@@ -39,6 +39,7 @@ struct Job<'a> {
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     names: &'a [String],
+    order: &'a GlyphOrder,
     generated: Option<&'a GeneratedLookups>,
     variations: Option<&'a dyn FeaVariations>,
     /// The axes of the design a static font is made from, for the code's condition sets.
@@ -53,6 +54,8 @@ struct Job<'a> {
     mode: Mode,
     /// [`crate::advice`]'s warnings, placed in the parsed tree's files.
     advice: OnceLock<Vec<Diagnostic>>,
+    /// [`crate::conflicts`]'s warnings, placed likewise.
+    conflicts: OnceLock<Vec<Diagnostic>>,
 }
 
 /// How far a run goes.
@@ -127,6 +130,7 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         lifted,
         resolved,
         names: req.glyph_order.names(),
+        order: req.glyph_order,
         generated: req.generated,
         variations: req.variations,
         design: instance.map(|i| i.variations),
@@ -138,10 +142,12 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         limits,
         mode,
         advice: OnceLock::new(),
+        conflicts: OnceLock::new(),
     };
     let result = on_big_stack(|| job.run());
-    let Job { lifted, advice, .. } = job;
-    let advice = advice.into_inner().unwrap_or_default();
+    let Job { lifted, advice, conflicts, .. } = job;
+    let mut advice = advice.into_inner().unwrap_or_default();
+    advice.extend(conflicts.into_inner().unwrap_or_default());
     let max = limits.diagnostics.max(1);
     let placed = |found: Vec<Diagnostic>| -> Vec<Diagnostic> {
         // Last, so that the limit drops advice before it drops an error. A file included twice
@@ -229,6 +235,9 @@ impl Job<'_> {
         if validated.has_errors() {
             return Err(messages);
         }
+        if self.mode != Mode::FirstPass {
+            let _ = self.conflicts.set(self.advise(&tree, crate::conflicts::find(tree.root(), self.order)));
+        }
         let source = |file: &str, pos: usize| self.lifted.source(file, pos);
         // Checked and validated as written, so messages name the files; then compiled from one
         // file with the lookup breaks, its messages put back where they came from.
@@ -257,7 +266,7 @@ impl Job<'_> {
         self.finish(&tree, &glyph_map, info.as_ref(), max, messages, &|set: &DiagnosticSet| convert(&tree, set, max), &positions)
     }
 
-    /// What [`crate::advice`] found in `tree`, at its places in the files.
+    /// What [`crate::advice`] or [`crate::conflicts`] found in `tree`, at its places in the files.
     fn advise(&self, tree: &ParseTree, found: Vec<crate::advice::Found>) -> Vec<Diagnostic> {
         let remap = Remap::new(tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
         found
@@ -390,7 +399,7 @@ impl Job<'_> {
             }
             None => None,
         };
-        let gsub = dump("GSUB", c.gsub.as_ref().map(write_fonts_052::dump_table));
+        let gsub = dump("GSUB", c.gsub.as_mut().map(crate::overflow::dump_gsub));
         let gpos = dump("GPOS", c.gpos.as_ref().map(write_fonts_052::dump_table));
         let gdef = dump("GDEF", c.gdef.as_ref().map(write_fonts_052::dump_table));
         let base = dump("BASE", c.base.as_ref().map(write_fonts_052::dump_table));
@@ -497,7 +506,7 @@ fn first_pass(
     if let Some(at) = fixed {
         settle_gsub(&mut compilation.gsub, at);
     }
-    let gsub = match compilation.gsub.as_ref().map(write_fonts_052::dump_table).transpose() {
+    let gsub = match compilation.gsub.as_mut().map(crate::overflow::dump_gsub).transpose() {
         Ok(bytes) => bytes,
         Err(e) => return Err(vec![Diagnostic::request(Severity::Error, format!("the GSUB table could not be written: {e}"))]),
     };
