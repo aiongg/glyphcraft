@@ -593,6 +593,7 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             steps.push(("glyph.decomposeGlyphForAllMasters", json!({"glyphs": composites})));
         }
     }
+    let font = super::shared::with_stated_positions(font);
     let before = font.clone();
     let mut session = Session::new();
     session.push_document(font, None);
@@ -886,7 +887,7 @@ fn convert_font(mut font: glyphcraft_model::Font, glyphs: &[String], r: &CurveRe
         }
     }
     let mut session = Session::new();
-    session.push_document(font, None);
+    session.push_document(super::shared::with_stated_positions(font), None);
     let mut segments = 0u64;
     let mut failed = Vec::new();
     if !glyphs.is_empty() {

@@ -308,6 +308,12 @@ fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
     let mut s = Session::with_document();
     run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(60.0, 0.0, 560.0, 700.0)}));
     run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(80.0, -10.0, 500.0, 720.0)}));
+    // The right edge of the font: a curve that reaches exactly 649.
+    let curved = json!([
+        {"x": 0, "y": -188}, {"x": 648, "y": -188}, {"x": 650, "y": -186, "type": "offcurve"}, {"x": 649, "y": -185, "type": "offcurve"},
+        {"x": 645, "y": -186, "type": "curve"}, {"x": 645, "y": 0}, {"x": 0, "y": 0},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "C", "nodes": curved}));
     let otf = dir.join("Font.otf");
     run(&mut s, "file.exportStatic", json!({"outlines": "cff", "destination": otf, "timestamp": 0}));
     // post.isFixedPitch as the advances give it, so that only the CFF entry disagrees.
@@ -316,7 +322,7 @@ fn tables_recalculate_rewrites_the_cff_font_bbox_and_is_fixed_pitch() {
     let PatchValue::Number(post_fixed) = glyphcraft_tables::patch::read_field(&original, *b"post", "isFixedPitch").unwrap() else { panic!() };
     let fixed = i64::from(post_fixed != 0.0);
     let compiled_box = cff_top_ints(&original, CFF_FONT_BBOX).unwrap();
-    assert!(compiled_box.is_some());
+    assert_eq!(compiled_box.as_ref().map(|b| b[2]), Some(649));
 
     let broken = set_cff_top_ints(&original, CFF_FONT_BBOX, &[0, 0, 1, 1]).unwrap();
     let broken = set_cff_top_ints(&broken, CFF_IS_FIXED_PITCH, &[1 - fixed]).unwrap();

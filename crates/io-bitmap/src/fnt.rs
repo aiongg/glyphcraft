@@ -377,7 +377,8 @@ fn clamp16(value: i64) -> u16 {
 /// A glyph goes to the 8-bit code its own code stands for in the strike's Windows character set
 /// (code page 1252 for Unicode codes); glyphs without one, and later glyphs with a code an
 /// earlier one has, are left out with a warning. The cell spans every glyph's pixels and the
-/// strike's ascent and descent; each glyph is as wide as its advance, and pixels outside the
+/// strike's ascent and descent, and is at least as tall as the strike's pixels per em: a lower one
+/// gets blank rows below the descent, with a warning. Each glyph is as wide as its advance, and pixels outside the
 /// advance are left out with a warning. Codes between the first and last with no glyph show
 /// the default character.
 pub fn write_fnt(font: &BitmapFont) -> Result<Written> {
@@ -439,6 +440,23 @@ pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<(Vec<u
     }
     if ascent + descent == 0 {
         ascent = 1;
+    }
+    // The format holds the pixel size only as the cell height less the internal leading, which
+    // is not negative: a lower cell would read back as a smaller strike.
+    let short = i64::from(font.pixel_size) - (ascent + descent);
+    if short > 0 && font.pixel_size <= MAX_BITMAP_SIDE {
+        warnings.push(format!(
+            "the ascent and descent add up to {} pixels, less than the strike's {} pixels per em; {short} blank rows were added below the descent",
+            ascent + descent,
+            font.pixel_size
+        ));
+        descent += short;
+    } else if short > 0 {
+        warnings.push(format!(
+            "the strike has {} pixels per em, more than the {MAX_BITMAP_SIDE} rows a cell can have; it reads back as {} pixels per em",
+            font.pixel_size,
+            ascent + descent
+        ));
     }
     let cell = ascent + descent;
     if cell > i64::from(MAX_BITMAP_SIDE) {

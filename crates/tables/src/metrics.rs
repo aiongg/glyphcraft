@@ -761,63 +761,22 @@ fn eval_cubic(a: f64, b: f64, c: f64, d: f64, t: f64) -> f64 {
     u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
 }
 
-/// The parameters in (0, 1) where one coordinate of a cubic has a zero derivative.
-fn cubic_extremes(a: f64, b: f64, c: f64, d: f64) -> [Option<f64>; 2] {
-    let qa = -a + 3.0 * b - 3.0 * c + d;
-    let qb = 2.0 * (a - 2.0 * b + c);
-    let qc = b - a;
-    let inside = |t: f64| (t.is_finite() && t > 0.0 && t < 1.0).then_some(t);
-    if qa.abs() < 1e-12 {
-        if qb.abs() < 1e-12 {
-            return [None, None];
-        }
-        return [inside(-qc / qb), None];
-    }
-    let disc = qb * qb - 4.0 * qa * qc;
-    if disc < 0.0 {
-        return [None, None];
-    }
-    let r = disc.sqrt();
-    [inside((-qb + r) / (2.0 * qa)), inside((-qb - r) / (2.0 * qa))]
-}
-
-/// The exact bounding box of the contours: curve extremes, not control points. A contour that
-/// is only a start point counts that point.
+/// The exact bounding box of the contours: curve extremes, not control points, in the arithmetic
+/// of the CFF bounds. A contour that is only a start point counts that point.
 pub(crate) fn exact_bounds(contours: &[Contour]) -> Option<[f64; 4]> {
-    let mut b: Option<[f64; 4]> = None;
-    let mut add = |p: Pt| {
-        b = Some(match b {
-            None => [p.x, p.y, p.x, p.y],
-            Some([x0, y0, x1, y1]) => [x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y)],
-        });
-    };
+    let at = |p: Pt| (p.x, p.y);
+    let mut pen = glyphcraft_cff::BoundsPen::default();
     for c in contours {
-        add(c.start);
+        pen.move_to(at(c.start));
         for s in &c.segs {
             match *s {
-                Seg::Line(_, p1) => add(p1),
-                Seg::Quad(p0, p1, p2) => {
-                    add(p2);
-                    let tx = (p0.x - p1.x) / (p0.x - 2.0 * p1.x + p2.x);
-                    let ty = (p0.y - p1.y) / (p0.y - 2.0 * p1.y + p2.y);
-                    for t in [tx, ty] {
-                        if t.is_finite() && t > 0.0 && t < 1.0 {
-                            add(pt(eval_quad(p0.x, p1.x, p2.x, t), eval_quad(p0.y, p1.y, p2.y, t)));
-                        }
-                    }
-                }
-                Seg::Cubic(p0, p1, p2, p3) => {
-                    add(p3);
-                    let xs = cubic_extremes(p0.x, p1.x, p2.x, p3.x);
-                    let ys = cubic_extremes(p0.y, p1.y, p2.y, p3.y);
-                    for t in xs.into_iter().chain(ys).flatten() {
-                        add(pt(eval_cubic(p0.x, p1.x, p2.x, p3.x, t), eval_cubic(p0.y, p1.y, p2.y, p3.y, t)));
-                    }
-                }
+                Seg::Line(_, p) => pen.line_to(at(p)),
+                Seg::Quad(_, c, p) => pen.quad_to(at(c), at(p)),
+                Seg::Cubic(_, c1, c2, p) => pen.curve_to(at(c1), at(c2), at(p)),
             }
         }
     }
-    b
+    pen.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
 }
 
 /// Six-point Gauss–Legendre nodes and weights on [0, 1]: exact for polynomials up to degree 11,

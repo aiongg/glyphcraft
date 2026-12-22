@@ -18,6 +18,7 @@ use read_fonts::ps::string::STANDARD_STRINGS;
 use read_fonts::types::Fixed;
 
 use crate::charstrings;
+use crate::limits::MAX_GLYPHS;
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
@@ -1466,7 +1467,7 @@ fn layout(top: &TopDict, gsubrs: &[Vec<u8>], ctx: &ReadContext, cff2: bool, majo
 
 /// Hands what a charstring draws to the pen that measures it as fontTools' `BoundsPen` does.
 #[derive(Default)]
-struct BoundsSink(glyphcraft_cff::BoundsPen);
+pub(crate) struct BoundsSink(glyphcraft_cff::BoundsPen);
 
 fn point(x: Fixed, y: Fixed) -> (f64, f64) {
     let f = |v: Fixed| f64::from(v.to_bits()) / 65536.0;
@@ -1486,8 +1487,9 @@ impl read_fonts::ps::cs::CommandSink for BoundsSink {
     fn close(&mut self) {}
 }
 
-/// The bounds of every glyph of a `CFF ` or `CFF2` table, in glyph order; `None` for glyphs
-/// without outlines.
+/// The bounds of every glyph of a `CFF ` or `CFF2` table at the default location, in glyph order
+/// and as fontTools' `BoundsPen` gives them: curve extremes, not control points, and every point a
+/// move goes to. `None` for a glyph that neither draws nor moves.
 pub(crate) fn glyph_bounds(data: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
     glyph_bounds_within(data, charstrings::MAX_CHARSTRING_WORK)
 }
@@ -1498,8 +1500,10 @@ pub(crate) fn glyph_bounds_within(data: &[u8], mut work: usize) -> Result<Vec<Op
     use read_fonts::types::GlyphId;
     let cant = |e: read_fonts::ps::error::Error| TablesError::invalid(format!("the CFF charstrings could not be evaluated: {e}"));
     let font = CffFontRef::new(data, 0, None).map_err(cant)?;
-    let mut out = Vec::with_capacity(font.num_glyphs() as usize);
-    for gid in 0..font.num_glyphs() {
+    // A CFF2 INDEX can state more glyphs than a font can hold.
+    let count = font.num_glyphs().min(MAX_GLYPHS as u32);
+    let mut out = Vec::with_capacity(count as usize);
+    for gid in 0..count {
         let gid = GlyphId::new(gid);
         let index = font.subfont_index(gid).unwrap_or(0);
         let subfont = font.subfont(index, &[]).map_err(cant)?;
