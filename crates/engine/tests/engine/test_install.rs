@@ -123,3 +123,42 @@ fn web_containers_alone_and_an_unreadable_record_are_refused() {
     }
     assert!(files(&fonts).is_empty());
 }
+
+#[test]
+fn an_install_that_fails_halfway_leaves_no_temporary_files() {
+    let fonts = temp("halfway");
+    let mut s = session(&fonts);
+    install(&mut s, json!({}));
+    let name = files(&fonts).remove(0);
+    let before = std::fs::read(fonts.join(&name)).unwrap();
+    // A folder where the new record is written first: the fonts are staged by then.
+    let blocked = format!("{RECORD}.{}.tmp", std::process::id());
+    std::fs::create_dir(fonts.join(&blocked)).unwrap();
+    assert!(s.execute("file.exportStatic", &json!({"testInstall": true, "timestamp": 1})).is_err());
+    assert_eq!(files(&fonts), [blocked.clone(), name.clone()]);
+    assert_eq!(std::fs::read(fonts.join(&name)).unwrap(), before);
+
+    std::fs::remove_dir(fonts.join(&blocked)).unwrap();
+    install(&mut s, json!({}));
+    assert_eq!(files(&fonts), [name]);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_stays_on_record() {
+    let fonts = temp("unread");
+    let mut s = session(&fonts);
+    install(&mut s, json!({}));
+    let path = fonts.join(files(&fonts).remove(0));
+    let font = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    let kept = run(&mut s, "file.removeTestInstalls", json!({}));
+    assert_eq!(kept["kept"].as_array().unwrap().len(), 1, "{kept}");
+
+    // Readable again, it is known as an installed font.
+    std::fs::remove_dir(&path).unwrap();
+    std::fs::write(&path, font).unwrap();
+    let removed = run(&mut s, "file.removeTestInstalls", json!({}));
+    assert_eq!(removed["removed"].as_array().unwrap().len(), 1, "{removed}");
+    assert!(files(&fonts).is_empty());
+}
