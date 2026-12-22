@@ -440,10 +440,11 @@ fn write_point(out: &mut String, p: &TtPoint) {
     }
 }
 
-/// A zone or stem written as a quoted name, or `#index` when the name is missing or repeated.
+/// A zone or stem written as a quoted name, or `#index` when the name is missing, repeated or runs
+/// over several lines, which a program's lines cannot hold.
 fn write_reference(index: usize, names: &[&str]) -> String {
     match names.get(index) {
-        Some(n) if names.iter().filter(|m| *m == n).count() == 1 => quote(n),
+        Some(n) if names.iter().filter(|m| *m == n).count() == 1 && !n.contains('\n') => quote(n),
         _ => format!("#{index}"),
     }
 }
@@ -573,6 +574,14 @@ mod tests {
         let written = format_program(&list, &zones, &stems);
         assert_eq!(parse(&written).unwrap(), list);
         assert_eq!(format_program(&parse(&written).unwrap(), &zones, &stems), written);
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_is_written_as_its_index() {
+        let list = parse("Snap 0.0 zone \"base\"\n").unwrap();
+        let written = format_program(&list, &["x-height".to_string(), "ba\nse".to_string()], &[]);
+        assert_eq!(written, "Snap 0.0 zone #1\n");
+        assert_eq!(parse(&written).unwrap(), list);
     }
 
     #[test]

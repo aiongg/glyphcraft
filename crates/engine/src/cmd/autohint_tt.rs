@@ -164,7 +164,7 @@ fn prepare(p: &Params, font: &Font, settings: &HintSettings, out: &mut Outcome) 
     let mut prepared = settings.clone();
     let measured = prepare_settings_with(font, &mut prepared, &options, &control);
     out.warnings.extend(measured.warnings.iter().cloned());
-    let by_glyph = control.by_glyph().into_iter().map(|(name, lines)| (name.to_string(), lines)).collect();
+    let by_glyph = control.by_glyph(font, &mut out.warnings);
     Ok(Prepared { settings: prepared, options, by_glyph, measured })
 }
 
