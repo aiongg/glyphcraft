@@ -669,8 +669,9 @@ fn examine_binaries(
     facts: &audit::run::Facts,
     ex: &mut Examined,
     raw: &mut Raw,
+    beside: Option<&str>,
 ) {
-    let services = EngineServices::default();
+    let services = EngineServices::beside(beside);
     let mut ctxs = Vec::with_capacity(bins.len());
     let mut at = Vec::with_capacity(bins.len());
     for b in bins {
@@ -1134,7 +1135,10 @@ fn examine_target(t: &mut Target, run: &Run) -> Examined {
         return ex;
     }
     let base = audit::run::Facts { network: run.network, values: values.clone(), ..Default::default() };
-    examine_binaries(&t.bins, &t.ids(), &t.settings.values, run, &base, &mut ex, &mut raw);
+    // The project values are the first source's, so paths in them start from its folder.
+    let first = t.srcs.first().map(|s| s.font).or_else(|| t.bins.first().map(|b| b.font));
+    let beside = first.and_then(|i| t.fonts.get(i)).and_then(|f| f.get("path")).and_then(Value::as_str);
+    examine_binaries(&t.bins, &t.ids(), &t.settings.values, run, &base, &mut ex, &mut raw, beside);
     work::advance(1, "binary checks");
     let ignore = t.settings.ignore_index();
     finish(raw, run, &places, &ignore, true, &mut ex);
