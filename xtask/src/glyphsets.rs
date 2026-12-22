@@ -452,9 +452,12 @@ fn script_of(data: &GlyphData, characters: &[u32]) -> Option<String> {
     votes.into_iter().find(|(_, n)| *n == best).map(|(s, _)| s)
 }
 
+/// Characters, and strings of several characters.
+type Exemplars = (BTreeSet<u32>, BTreeSet<String>);
+
 /// The main exemplar set of a locale file: its characters and strings, `None` when it has none
 /// of its own.
-fn main_exemplars(xml: &str) -> Result<Option<(BTreeSet<u32>, BTreeSet<String>)>, String> {
+fn main_exemplars(xml: &str) -> Result<Option<Exemplars>, String> {
     let xml = strip_comments(xml);
     let Some((_, text)) = elements(&xml, "exemplarCharacters").into_iter().find(|(a, _)| !a.contains_key("type") && !a.contains_key("alt")) else {
         return Ok(None);

@@ -836,6 +836,7 @@ fn offset_curve_falls_back_to_keep_compatible_in_a_variable_font() {
 /// that location: the filter runs on every source of `m` with the same shift.
 #[test]
 fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
+    use glyphcraft_engine::model::{Axis, Font, Glyph, GlyphTable, Layer, Master};
     let layer = |master: &str, id: &str, shape: Shape| {
         let mut l = Layer::new(master, 600.0);
         l.id = id.into();
