@@ -182,7 +182,7 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
     if paths.len() > glyphcraft_tables::limits::MAX_COLLECTION_FONTS {
         return Err(p.bad(format!("at most {} fonts go into one collection", glyphcraft_tables::limits::MAX_COLLECTION_FONTS)));
     }
-    let output = PathBuf::from(p.str("output")?);
+    let mut output = PathBuf::from(p.str("output")?);
     let share = p.bool_or("share", true)?;
     let container = p.opt_str("container")?.unwrap_or("plain");
     if !matches!(container, "plain" | "woff2") {
@@ -248,6 +248,15 @@ fn pack(_: &mut Session, p: &Value) -> Result<Value> {
     }
     saved.retain(|_, v| *v > 0);
     let bytes = if container == "woff2" { woff2::encode(&ttc, &woff2::Options::default()).map_err(container_error)? } else { ttc };
+    // A folder gets the first input's name.
+    if let Some(first) = paths.first() {
+        let extension = match container {
+            "woff2" => "woff2",
+            _ if fonts.iter().any(SfntFont::is_cff) => "otc",
+            _ => "ttc",
+        };
+        output = file_io::in_folder(output, Path::new(first), "", extension)?;
+    }
     let req = OutputRequest { output: Some(output.clone()), no_clobber: p.bool_or("noClobber", false)?, ..OutputRequest::default() };
     let target = resolved(&output);
     if paths.iter().any(|path| resolved(Path::new(path)) == target) {
@@ -288,8 +297,12 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
             vec![face]
         }
     };
-    let output = p.opt_str("output")?.map(PathBuf::from);
-    let output_dir = p.opt_str("outputDir")?.map(PathBuf::from);
+    let mut output = p.opt_str("output")?.map(PathBuf::from);
+    let mut output_dir = p.opt_str("outputDir")?.map(PathBuf::from);
+    // `output` naming a folder is `outputDir`.
+    if output_dir.is_none() && output.as_ref().is_some_and(|o| crate::io::is_folder(o)) {
+        output_dir = output.take();
+    }
     if output.is_some() && (chosen.len() != 1 || output_dir.is_some()) {
         return Err(p.bad("`output` names one file: give it with a single `face` and without `outputDir`"));
     }

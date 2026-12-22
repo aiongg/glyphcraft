@@ -119,6 +119,11 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
         _ => None,
     };
     if let Some(out) = &output.output {
+        let extension = match p.opt_str("format")? {
+            None | Some("text") => "txt",
+            Some(other) => other,
+        };
+        let out = &file_io::in_folder(out.clone(), Path::new(path), ".metrics", extension)?;
         let bytes = match &rendered {
             Some(t) => t.clone().into_bytes(),
             None => serde_json::to_vec_pretty(&result).map_err(|e| EngineError::Io(e.to_string()))?,

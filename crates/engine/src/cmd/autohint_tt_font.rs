@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 
 use super::file_io::{self, OutputRequest};
 use super::glyph_selector::{Lists, Roster, Rules};
+use super::stamp::Stamp;
 use super::tables_file::{load, write_font};
 use super::*;
 use crate::EngineError;
@@ -51,7 +52,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint TrueType Font File",
             [],
             None,
-            "{font: path, face?: number|name, glyphs?: selector (default: every glyph), excludeGlyphs?: selector, options?: string (TTFAutohint options as long command-line options), controlInstructions?: string (control instructions; point numbers are the font's own), zones?: [{name?, position, size}] (the TT zones, in font units, size above 0 for a top zone and below 0 for a bottom one; a zone named xHeight scales the others; default: measured on the font's letters), stems?: [{name?, width}] (the standard widths of horizontal stems; default: measured), dryRun?: bool (hint and report without writing), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font and writes the font with new glyph programs, cvt, fpgm, prep, gasp and maxp limits (default output: FONT.autohinted.EXT). Points keep their places and numbers, hdmx, LTSH and VDMX are removed, and the other tables keep their bytes, except name when the options ask for version information or a family suffix. Existing hints are replaced; a glyph that is not selected keeps its program unless it needs the font programs the run replaces. Composites keep their components unless the options hold --composites; --dehint removes the hints instead. A variable font is refused, and a font whose fsType has bit 1 set needs --ignore-restrictions → {output, written, hinted: [{glyph, instructions: bytes}], skipped: [{glyph, reason}], ignoredOptions: [names], zones: [{name, position, size}] (the font's own, without those of other scripts), warnings, bytesBefore, bytesAfter (of the glyf table)}",
+            "{font: path, face?: number|name, glyphs?: selector (default: every glyph), excludeGlyphs?: selector, options?: string (TTFAutohint options as long command-line options), controlInstructions?: string (control instructions; point numbers are the font's own), zones?: [{name?, position, size}] (the TT zones, in font units, size above 0 for a top zone and below 0 for a bottom one; a zone named xHeight scales the others; default: measured on the font's letters), stems?: [{name?, width}] (the standard widths of horizontal stems; default: measured), dryRun?: bool (hint and report without writing), timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} runs the TrueType autohinter on the glyf outlines of a compiled static TrueType font and writes the font with new glyph programs, cvt, fpgm, prep, gasp and maxp limits (default output: FONT.autohinted.EXT). Points keep their places and numbers, hdmx, LTSH and VDMX are removed, and the other tables keep their bytes, except name when the options ask for version information or a family suffix. Existing hints are replaced; a glyph that is not selected keeps its program unless it needs the font programs the run replaces. Composites keep their components unless the options hold --composites; --dehint removes the hints instead. A variable font is refused, and a font whose fsType has bit 1 set needs --ignore-restrictions → {output, written, hinted: [{glyph, instructions: bytes}], skipped: [{glyph, reason}], ignoredOptions: [names], zones: [{name, position, size}] (the font's own, without those of other scripts), warnings, bytesBefore, bytesAfter (of the glyf table)}",
             always,
             run_font
         )
@@ -145,7 +146,9 @@ fn run_font(_: &mut Session, v: &Value) -> Result<Value> {
     let output = if dry_run {
         file_io::output_path(&loaded.path, &OutputRequest::from_params(&p)?, SUFFIX, None)?
     } else {
-        write_font(&p, &loaded, &hinted.font, TableOrder::Keep, SUFFIX)?
+        let mut font = hinted.font.clone();
+        Stamp::from_params(&p)?.apply(&loaded.font, &mut font);
+        write_font(&p, &loaded, &font, TableOrder::Keep, SUFFIX)?
     };
 
     let mut done: Vec<Value> = Vec::new();
