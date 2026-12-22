@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Setting",
             [],
             None,
-            "{id: string, value: any} set one preference, checked against its kind (true or false, a choice, a number in range, text); null returns it to its default. Unknown ids, and the ids other commands write, are refused; export.ttfAutohintBinary, and turning sharing.enableExternalPreview on, are refused while automation roots are in force → {id, value}",
+            "{id: string, value: any} set one preference, checked against its kind (true or false, a choice, a number in range, text); null returns it to its default. Unknown ids, and the ids other commands write, are refused; export.ttfAutohintBinary, and turning sharing.enableExternalPreview or export.testInstallFromAutomation on, are refused while automation roots are in force → {id, value}",
             always,
             set
         ),
@@ -168,6 +168,10 @@ fn confined(id: &str, value: &Value) -> std::result::Result<(), String> {
     // The trusted autohinter is a program the exports run; automation may not choose it.
     if id == crate::external_autohint::SETTING {
         return Err(format!("{id} names a program to run and cannot be set while automation roots are in force"));
+    }
+    // Test Install writes to the user's font folder, outside the automation roots.
+    if id == super::test_install::AUTOMATION_SETTING && *value == Value::Bool(true) {
+        return Err(format!("{id} lets exports write to the user's font folder and cannot be turned on while automation roots are in force"));
     }
     // External Preview sends the open font to the network; a confined agent may not turn it on.
     if id == super::sharing::ENABLE_SETTING && *value == Value::Bool(true) {

@@ -299,6 +299,7 @@ mod stem_filters;
 mod tab_previews;
 mod tabs;
 pub mod tension;
+pub mod test_install;
 mod thickness;
 pub mod tt_assembly;
 mod tt_debug;
@@ -522,6 +523,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
+    test_install::specs,
     all_masters::specs,
     export_results::specs,
     edit::specs,

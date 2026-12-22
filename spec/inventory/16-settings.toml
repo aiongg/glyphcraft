@@ -1324,6 +1324,20 @@ guesses = [
 ]
 
 [[setting]]
+id = "export.testInstallFromAutomation"
+label = "Test Install from Automation"
+kind = "bool"
+section = "Export"
+values = ""
+area = "compile"
+milestone = "M14"
+summary = "GlyphCraft: lets a caller confined to automation folders use Test Install, which writes to the user's font folder."
+ref = "Import & Export › Exporting Font Files › Export Destination"
+status = "inferred"
+notes = "GlyphCraft's own setting; off by default. settings.set refuses to turn it on while automation roots are in force."
+guesses = ["Automation may not write to the user's font folder unless the user allows it; the reference has no such callers."]
+
+[[setting]]
 id = "export.ttfAutohintBinary"
 label = "Trusted ttfautohint program"
 kind = "string"

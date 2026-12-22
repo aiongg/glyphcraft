@@ -72,7 +72,7 @@ label = "Export Static Fonts"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{instances?: [string], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool}"
+params = "{instances?: [string], outlines?: \"truetype\"|\"cff\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: string, removeOverlap?: bool, autohint?: bool, cbdt?: bool, timestamp?: number|\"now\", versionStamp?: bool, strict?: bool, useDestination?: bool, testInstall?: bool}"
 area = "compile"
 milestone = "M2"
 summary = "Compiles one static font per export instance (or one default instance derived from the first master when the font defines none) in the chosen outline flavour, writing each requested container format. Existing files with the same name are replaced. This is the headless form of the dialog's OTF tab."
@@ -86,7 +86,7 @@ label = "Export Variable Fonts"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{settings?: [names], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: path, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool}"
+params = "{settings?: [names], outlines?: \"truetype\"|\"cff2\", containers?: [\"plain\"|\"woff\"|\"woff2\"], destination?: path, optimizeDeltas?: bool, timestamp?: number|\"now\", versionStamp?: bool, useDestination?: bool, testInstall?: bool}"
 area = "compile"
 milestone = "M9"
 summary = "Compiles one variable font per variable font setting, or one from a default setting when the font defines none. Output is TrueType-flavoured unless `outlines: cff2` asks for CFF2 (an addition of ours; the dialog offers TrueType only); container formats and destination work as for static export. Headless form of the dialog's Variable Fonts tab."
@@ -485,6 +485,14 @@ milestone = "M14"
 summary = "Test Install registers the compiled fonts directly with the operating system's font system without writing files. They become usable in applications that go through the system text framework (Core Text on macOS) but not in applications with their own font handling, sidestep font-cache staleness, and are gone after a reboot. Platform-specific; needs an equivalent per OS."
 ref = "Import & Export › Exporting Font Files › Export Destination"
 status = "handbook"
+notes = "Built as testInstall on file.exportStatic and file.exportVariable: copies of the plain fonts go into the user's font folder as GlyphCraftTest-<document>-<name>, replacing the document's earlier copies; file.removeTestInstalls removes them. Only files GlyphCraft wrote and that did not change since are replaced or removed. A caller confined to automation folders needs the setting export.testInstallFromAutomation. Refused in the browser."
+guesses = [
+  "Test Install copies files into the user's font folder, where the reference registers the fonts from memory until a restart.",
+  "The same saved document replaces its own copy by its path, an unsaved one by its family name.",
+]
+observe = [
+  "On macOS and Windows, test-install a font, then look for it in a text editor that was already open: note whether it appears without a restart or cache refresh.",
+]
 
 [[behavior]]
 id = "export.promptWhenNoDestination"
@@ -1811,3 +1819,17 @@ notes = "Our design: file.save refuses to overwrite a file that changed on disk 
 guesses = [
   "The reference app asks before overwriting a file changed on disk, with Overwrite and Cancel; saving over a file another program changed in the reference app settles it.",
 ]
+
+[[command]]
+id = "file.removeTestInstalls"
+label = "Remove Test Installs"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "compile"
+milestone = "M14"
+summary = "Deletes the fonts Test Install put in the user's font folder."
+ref = "Import & Export › Exporting Font Files › Export Destination"
+status = "inferred"
+guesses = ["The reference drops its test fonts at a restart, and copies in a folder need a command to remove them."]
