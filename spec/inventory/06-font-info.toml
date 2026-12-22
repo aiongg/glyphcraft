@@ -3775,9 +3775,10 @@ milestone = "M8"
 summary = "Replaces the match that begins at a byte of one entry (Replace), or every match in one entry or in every entry (Replace All). One undo step."
 ref = "Font Info › Features"
 status = "inferred"
-notes = "Not in the handbook. With `regex` the replacement expands `$1` and `${name}`. With `code` the entry's text is the editor's unsaved text and the result is stored. Replace All over every entry leaves automatic entries alone and lists them as `skipped`; naming an automatic entry is refused, as Set Feature Code refuses it. A bad pattern, no match at `start` or a result over 4 MB in one entry is refused and changes nothing. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
+notes = "Not in the handbook. With `regex`, `\\d` and `\\w` are ASCII sets and the replacement expands `$1`, `${name}` and `\\1` (one digit; `\\\\` is one backslash, and a backslash before anything else stays); a `\\N` naming a group the pattern lacks is refused. With `code` the entry's text is the editor's unsaved text and the result is stored. Replace All over every entry leaves automatic entries alone and lists them as `skipped`; naming an automatic entry is refused, as Set Feature Code refuses it. A bad pattern, no match at `start` or a result over 4 MB in one entry is refused and changes nothing. GlyphCraft: crates/engine/src/cmd/features_find.rs (M8.27)."
 guesses = [
   "Replace All across entries skips automatic entries, since Update would write their code again.",
+  "A backslash and a digit in a regular expression's replacement name a group, so a CID in the replacement is written with two backslashes.",
 ]
 observe = [
   "In F1 (Latin features), use Replace All in the feature editor's find bar with a name that also appears in an automatic feature: note whether the automatic feature's code changes.",

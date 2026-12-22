@@ -333,7 +333,7 @@ milestone = "M8"
 summary = "The source's ufo2ft `featureWriters` setting chooses the generated features at compile. Without it every writer runs; with it only the writers it lists, so an empty list turns the generated features off. KernFeatureWriter takes `mode` (skip or append), `features` (kern, dist), `ignoreMarks` (off: one set of kern lookups, none skipping marks) and `quantization` (every kerning value rounded to a multiple of it, halves up); MarkFeatureWriter takes `mode`, `features` and `quantization` (anchor positions rounded the same way). A writer the setting names that has no generator here is left out with a warning."
 ref = "ufo2ft featureWriters/kernFeatureWriter.py, markFeatureWriter.py, baseFeatureWriter.py (MIT); fontc fontir/src/ir/feature_writers.rs; fontmake USAGE.md"
 status = "docs"
-notes = "H3.ufo.2 (`crates/features/src/writers.rs`, `kern.rs`, `resolve.rs`, `marks.rs`; the warning for unnamed writers in `crates/compile/src/layout.rs`). Quantization is ufo2ft's `quantize`: the factor times the value over the factor rounded half up, applied to each master's value after the test that drops zero group pairs, and to every anchor of the mark writer but the ligature carets. A `quantization` that is not a whole number from 1 to 32,767, or any option the writer does not take, drops the entry, so that writer does not run. The legacy `kernFeatureWriter2` and the mark writer's `groupMarkClasses` are written with the standard settings and a warning."
+notes = "H3.ufo.2 (`crates/features/src/writers.rs`, `kern.rs`, `resolve.rs`, `marks.rs`; the warning for unnamed writers in `crates/compile/src/layout.rs`). Quantization is ufo2ft's `quantize`: the factor times the value over the factor rounded half up, applied to each master's value after the test that drops zero group pairs, and to every anchor of the mark writer but the ligature carets. A `quantization` that is not a whole number from 1 to 32,767, or any option the writer does not take, drops the entry, so that writer does not run. The legacy `kernFeatureWriter2` is written with the standard settings and a warning. The mark writer's `groupMarkClasses` puts the base and the ligature lookups of mark classes that share no mark into one lookup, as ufo2ft's greedy colouring does; mark-to-mark lookups stay one a class."
 guesses = [
   "A quantization given as a whole real number (10.0) counts as the integer; ufo2ft accepts any number, a fraction here drops the entry.",
   "With `ignoreMarks` off the vertical kerning's lookup also skips no marks.",
@@ -2247,6 +2247,7 @@ ref = "Appendix › Regular Expressions"
 status = "inferred"
 guesses = [
   "Patterns use the Rust regex crate, which has no look-around and no back-references inside a pattern; the reference's engine may accept them. Settled by observation.",
+  "Inside brackets, `\\d` and `\\w` with case ignored also match the long s and the Kelvin sign, which fold into ASCII letters.",
 ]
 
 # ----------------------------------------------------------------------------
