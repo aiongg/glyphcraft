@@ -744,7 +744,7 @@ mod hangs {
     fn finishes(svg: &str) -> Vec<BezPath> {
         let paths = vec![BezPath::from_svg(svg).unwrap()];
         let prepared = prepare(&paths).unwrap();
-        assert!(!windings_agree(&topology(&prepared, &BezPath::new(), 1e-6).unwrap()), "the engine resolves this case now: {svg}");
+        assert!(!topology(&prepared, &BezPath::new(), 1e-6).unwrap().is_some_and(|t| windings_agree(&t)), "the engine resolves this case now: {svg}");
         let input = paths.clone();
         let out = crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&input)).unwrap().unwrap();
         let (a, b) = (paths.clone(), vec![glyphcraft_geom::Affine::translate((37.0, 11.0)) * paths[0].clone()]);

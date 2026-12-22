@@ -122,7 +122,7 @@ fn suite_curves(file: &Path) -> Result<Vec<CubicBez>, String> {
         .filter(|w| !w.is_empty())
         .map(|w| w.parse::<f64>().map_err(|e| format!("{w}: {e}")))
         .collect::<Result<_, _>>()?;
-    let curves: Vec<CubicBez> = numbers.chunks_exact(8).map(|n| CubicBez::new((n[0], n[1]), (n[2], n[3]), (n[4], n[5]), (n[6], n[7]))).collect();
+    let curves: Vec<CubicBez> = numbers.as_chunks::<8>().0.iter().map(|n| CubicBez::new((n[0], n[1]), (n[2], n[3]), (n[4], n[5]), (n[6], n[7]))).collect();
     ensure(numbers.len() == 8000, || format!("{} numbers in the file, not 8000", numbers.len()))?;
     Ok(curves)
 }
