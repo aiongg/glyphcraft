@@ -28,6 +28,7 @@ use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 mod convert;
 mod design;
+mod ds_axes;
 mod glyph;
 mod groups;
 mod info;
@@ -81,6 +82,7 @@ pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
 fn read_root(root: Dict) -> Result<Font> {
     let mut font = read_font(root)?;
     lenient::keep_metric_ids(&mut font);
+    ds_axes::take(&mut font);
     Ok(font)
 }
 
@@ -92,9 +94,10 @@ pub fn write(font: &Font) -> Result<String> {
 }
 
 /// What [`write`] leaves out of the document because the format version it writes has no place
-/// for it, one line each: zones beyond the overshoots (versions 3 and 4), the axis data only a
-/// designspace states, glyph metadata the version has no key for, and what versions 2 and 3 cannot
-/// hold of a version 4 `Color Palettes` dictionary.
+/// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
+/// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
+/// dictionary. The axis data only a designspace states travels in the font user data
+/// (`org.glyphcraft.designspace`).
 pub fn info_losses(font: &Font) -> Vec<String> {
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
     // The format has no booleans: user data read from a UFO or a designspace comes back with 1
@@ -130,29 +133,6 @@ pub fn info_losses(font: &Font) -> Vec<String> {
         let labelled = font.features.features.iter().filter(|f| !f.labels.is_empty()).count();
         if labelled > 0 {
             out.push(format!("feature labels ({labelled} features)"));
-        }
-    }
-    // A designspace's axis data the format has no key for. The range travels while the axis
-    // parameters give it back.
-    for (i, a) in font.axes.iter().enumerate() {
-        let mut parts = Vec::new();
-        if let Some(r) = a.range {
-            let m = glyphcraft_model::axes::mapping(font, i);
-            if (m.minimum(), m.default, m.maximum()) != (r.minimum, r.default, r.maximum) {
-                parts.push("its range");
-            }
-        }
-        if !a.values.is_empty() {
-            parts.push("its discrete values");
-        }
-        if !a.label_names.is_empty() {
-            parts.push("its name in other languages");
-        }
-        if !a.labels.is_empty() || a.ordering.is_some() {
-            parts.push("its STAT labels");
-        }
-        if !parts.is_empty() {
-            out.push(format!("axis `{}`: {}", a.name, parts.join(", ")));
         }
     }
     out
@@ -464,7 +444,7 @@ pub(crate) fn push_font_info_common(e: &mut Vec<(Str, Value)>, font: &Font, para
         e.push(("date".into(), string(d)));
     }
     info::push_params(e, params);
-    info::push_user_data(e, &groups::user_data(font));
+    info::push_user_data(e, &ds_axes::user_data(font, groups::user_data(font)));
 }
 
 fn read_font(mut root: Dict) -> Result<Font> {
