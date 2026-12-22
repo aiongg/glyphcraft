@@ -1,7 +1,9 @@
 //! Code that fea-rs 1.0.0 refuses, or compiles in another way than feaLib does (`corpus/fonttools`,
 //! commit 9d3adb44), written so that 1.0.0 compiles the same. What the text alone cannot say is put
 //! right in the tables it builds (`dialect_tables.rs`). fea-rs's later source (`corpus/fontc`, commit
-//! 4504578c) agrees with feaLib on all of this but the rows marked with a star.
+//! 4504578c) agrees with feaLib on all of this but the rows marked with a star. One difference is
+//! left: `exclude_dflt` for a declared language whose script's default language is not declared leaves
+//! out the rules before any script statement, which feaLib keeps.
 //!
 //! | Code | What is written |
 //! |---|---|
@@ -25,10 +27,17 @@
 //! on the block around them, which are those of language systems and the substitutions, stay as they
 //! are, and what is in force behind the include statement counts as unknown.
 //!
-//! Everything this module writes is counted against the size the code may have, before it is written.
+//! So is a class name whose definition is in a file included more than once: it counts where the file
+//! is included last.
+//!
+//! What this module writes is counted against the size the code may have, before it is written: all
+//! but the single characters (a `\`, a `'`, a space), and with it the lists of default lookups that
+//! fea-rs keeps for each language.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::iter::once;
 use std::ops::Range;
 use std::rc::Rc;
 
@@ -103,7 +112,6 @@ pub(crate) fn settle(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
     let survey = Survey::new(root, files);
     let size = files.values().fold(0usize, |n, text| n.saturating_add(text.len()));
     let mut pass = Pass {
-        files,
         order,
         limits,
         survey: &survey,
@@ -294,15 +302,31 @@ fn place(places: &HashMap<String, Place>, path: &str, at: usize) -> Place {
     place
 }
 
+/// An offset in the file with this number.
+type Offset = (usize, usize);
+
+/// The definition of a named glyph class: the number of the file and the bytes of the value.
+struct ClassDefinition {
+    file: usize,
+    value: Range<usize>,
+}
+
+impl ClassDefinition {
+    fn at(&self) -> Offset {
+        (self.file, self.value.start)
+    }
+}
+
 /// What the rewrites of one file need to know of all of them.
 struct Survey<'a> {
     places: HashMap<String, Place>,
     systems: Systems,
     /// The markers behind the first of their feature, by file.
     later_markers: HashMap<&'a str, Vec<usize>>,
-    /// Where each named glyph class is defined: the file and the bytes of its value; `None` for one
-    /// defined more than once.
-    classes: HashMap<&'a str, Option<(&'a str, Range<usize>)>>,
+    /// The text of each file and where it stands in the code.
+    texts: Vec<(&'a str, Place)>,
+    /// The definitions of each named glyph class, in code order.
+    classes: HashMap<&'a str, Vec<ClassDefinition>>,
     /// The language tags in the code.
     tags: HashSet<Tag>,
     /// The numbers behind [`PART`] in the code.
@@ -316,15 +340,17 @@ impl<'a> Survey<'a> {
             systems: Systems::read(files, &places),
             places,
             later_markers: HashMap::new(),
+            texts: Vec::new(),
             classes: HashMap::new(),
             tags: HashSet::new(),
             parts: HashSet::new(),
         };
         // The first marker of each feature so far.
         let mut first: HashMap<&str, (Place, &str, usize)> = HashMap::new();
-        for (path, text) in files.iter() {
+        for (file, (path, text)) in files.iter().enumerate() {
             let path = path.as_str();
             let text: &'a str = text;
+            survey.texts.push((text, survey.places.get(path).cloned().unwrap_or_default()));
             let numbers = text.split(PART).skip(1);
             survey.parts.extend(numbers.filter_map(|rest| rest.get(..rest.bytes().take_while(u8::is_ascii_digit).count())?.parse::<usize>().ok()));
             let mut depth = 0usize;
@@ -353,21 +379,44 @@ impl<'a> Survey<'a> {
                     };
                     survey.later_markers.entry(later.1).or_default().push(later.2);
                 }
-                Event::Statement(tokens, _) => survey.statement(path, text, tokens),
+                Event::Statement(tokens, _) => survey.statement(file, text, tokens),
                 Event::Include | Event::Label(..) => {}
             });
         }
+        let mut classes = std::mem::take(&mut survey.classes);
+        for definitions in classes.values_mut().filter(|d| d.len() > 1) {
+            definitions.sort_by(|a, b| survey.compare(a.at(), b.at()));
+        }
+        survey.classes = classes;
         survey
     }
 
-    fn statement(&mut self, path: &'a str, text: &'a str, tokens: &[Tok]) {
+    /// Which of two offsets comes first in the code, a file counting where it is included last.
+    fn compare(&self, a: Offset, b: Offset) -> Ordering {
+        let steps = |(file, at): Offset| self.texts.get(file).into_iter().flat_map(|(_, place)| place.iter().copied()).chain(once(at));
+        steps(a).cmp(steps(b))
+    }
+
+    /// The definitions of the class `name`, and which of them holds at `at`: the last before it, as
+    /// fea-rs reads the code. With none before it, `at` is in or behind an earlier inclusion of a file.
+    fn class(&self, name: &str, at: Offset) -> Option<(&[ClassDefinition], usize)> {
+        let definitions = self.classes.get(name)?;
+        let first = definitions.first()?;
+        let before = match definitions.partition_point(|d| self.compare(d.at(), at).is_lt()) {
+            0 => definitions.iter().take_while(|d| d.file == first.file).count(),
+            before => before,
+        };
+        Some((definitions, before.checked_sub(1)?))
+    }
+
+    fn statement(&mut self, file: usize, text: &'a str, tokens: &[Tok]) {
         match tokens {
             [keyword, tags @ ..] if matches!(word(text, *keyword), "language" | "languagesystem") => {
                 self.tags.extend(tags.iter().filter_map(|t| tag(word(text, *t))));
             }
             [name, equals, first, rest @ ..] if equals.is(b'=') && word(text, *name).starts_with('@') => {
                 let value = first.start..rest.last().map_or(first.end, |t| t.end);
-                self.classes.entry(word(text, *name)).and_modify(|known| *known = None).or_insert(Some((path, value)));
+                self.classes.entry(word(text, *name)).or_default().push(ClassDefinition { file, value });
             }
             _ => {}
         }
@@ -378,12 +427,12 @@ impl<'a> Survey<'a> {
 // Writing it
 
 struct Pass<'a> {
-    files: &'a Loaded,
     order: &'a GlyphOrder,
     limits: &'a Limits,
     survey: &'a Survey<'a>,
-    /// The glyphs of the named classes looked up so far; `None` for one that cannot be told.
-    classes: HashMap<String, Option<Rc<Vec<u16>>>>,
+    /// The glyphs of the class definitions looked up so far, of each class the first ones; `None` for
+    /// one that cannot be told.
+    classes: HashMap<Offset, Option<Rc<Vec<u16>>>>,
     /// How many more glyphs classes may be expanded to, and how many more glyphs and sequences the
     /// in-line substitutions may be made of. `check.rs` refuses code that needs more of either.
     members: usize,
@@ -425,7 +474,9 @@ struct File<'a> {
     /// How many `script` and `language` statements were read.
     systems: usize,
     /// What the in-line lookups of the contextual lookup so far make of each glyph or sequence, both
-    /// as hashes; `None` for one of which rules make different things.
+    /// as hashes; `None` for one of which rules make different things. The lookup may go on behind
+    /// `lookupflag`, a reference to a lookup and an include statement; where it does not, what is
+    /// written for a clash changes nothing.
     in_line: HashMap<u64, Option<u64>>,
     /// Whether the in-line substitutions with several glyphs are of alternates.
     alternates: Option<bool>,
@@ -708,7 +759,6 @@ impl Pass<'_> {
             Event::Marker(at) if matches!(file.blocks.as_slice(), [Block::Feature, Block::Lookup(_)]) => unmark(&mut file, at),
             Event::Marker(_) => {}
             Event::Include => {
-                file.end_in_line();
                 file.note_rule(None);
                 if let Some(feature) = &mut file.feature {
                     (feature.system, feature.flags, feature.set) = (None, None, true);
@@ -786,7 +836,6 @@ impl Pass<'_> {
             "script" if file.feature.is_some() => self.script(file, tokens, first.start..end),
             "language" if file.feature.is_some() => self.language(file, tokens, first.start..end),
             "lookupflag" => {
-                file.end_in_line();
                 if let Some(feature) = &mut file.feature {
                     feature.run = None;
                     let words = tokens.iter().map(|t| text.get(t.start..t.end).unwrap_or(""));
@@ -801,10 +850,7 @@ impl Pass<'_> {
                 }
             }
             "ignore" => file.note_rule(rule_kind(text, tokens)),
-            "lookup" => {
-                file.note_rule(None);
-                file.end_in_line();
-            }
+            "lookup" => file.note_rule(None),
             "pos" | "position" | "enum" | "enumerate" => {
                 file.note_rule(rule_kind(text, tokens));
                 file.end_in_line();
@@ -931,13 +977,13 @@ impl Pass<'_> {
         let every = includes.iter().all(|include| *include);
         let stands_in = words.languages != [DFLT_LANGUAGE] && (words.languages.len() > 1 || (every && repeated.first() == Some(&true)));
         let mut before = script_statement.clone();
+        // Each language that includes them, and each stand-in, gets a list of the default lookups.
+        let lists = if stands_in { words.languages.len().saturating_add(2) } else { 1 };
+        let listed = if includes.contains(&true) && words.languages != [DFLT_LANGUAGE] { defaults.saturating_mul(LISTED_BYTES) } else { 0 };
+        if !self.takes(file.path, span.clone(), lists.saturating_mul(listed.saturating_add(STATEMENT_BYTES))) {
+            return false;
+        }
         if stands_in {
-            // Each language and the stand-ins get a list of the default lookups.
-            let lists = words.languages.len().saturating_add(2);
-            let listed = if includes.contains(&true) { defaults.saturating_mul(LISTED_BYTES) } else { 0 };
-            if !self.takes(file.path, span.clone(), lists.saturating_mul(listed.saturating_add(STATEMENT_BYTES))) {
-                return false;
-            }
             let mut again = Vec::new();
             for ((language, include), repeated) in words.languages.iter().zip(includes).zip(&repeated) {
                 if !repeated {
@@ -1321,14 +1367,16 @@ impl Pass<'_> {
     // ---- Glyph classes ----
 
     /// The glyphs a glyph, class or class name stands for, in order; `None` when it cannot be told
-    /// (a predicate, a glyph the font lacks, a class defined twice or not at all).
+    /// (a predicate, a glyph the font lacks, a class that is not defined). `tokens` are of the file
+    /// being written.
     fn members(&mut self, text: &str, tokens: &[Tok]) -> Option<Vec<u16>> {
         let mut out = Vec::new();
-        self.collect(text, tokens, 0, &mut out)?;
+        self.collect(text, tokens, (self.file, tokens.first()?.start), 0, &mut out)?;
         Some(out)
     }
 
-    fn collect(&mut self, text: &str, tokens: &[Tok], depth: usize, out: &mut Vec<u16>) -> Option<()> {
+    /// Adds those glyphs to `out`, the class names being those in force at `from`.
+    fn collect(&mut self, text: &str, tokens: &[Tok], from: Offset, depth: usize, out: &mut Vec<u16>) -> Option<()> {
         let order = self.order;
         let id = |name: &str| order.id(name).map(|id| id.to_u16());
         let mut at = 0usize;
@@ -1339,7 +1387,7 @@ impl Pass<'_> {
             }
             let name = word(text, tok);
             if name.starts_with('@') {
-                let class = self.class(name, depth)?;
+                let class = self.class(name, from, depth)?;
                 self.members = self.members.checked_sub(class.len())?;
                 out.extend(class.iter());
                 continue;
@@ -1376,27 +1424,32 @@ impl Pass<'_> {
         Some(())
     }
 
-    /// The glyphs of the class `name`, which the code defines once.
-    fn class(&mut self, name: &str, depth: usize) -> Option<Rc<Vec<u16>>> {
-        if let Some(known) = self.classes.get(name) {
+    /// The glyphs of the class `name` at `from`.
+    fn class(&mut self, name: &str, from: Offset, depth: usize) -> Option<Rc<Vec<u16>>> {
+        let survey = self.survey;
+        let (definitions, wanted) = survey.class(name, from)?;
+        let wanted = definitions.get(..=wanted)?;
+        if let Some(known) = self.classes.get(&wanted.last()?.at()) {
             return known.clone();
         }
         if depth >= MAX_CLASS_DEPTH {
             return None;
         }
-        let (files, survey) = (self.files, self.survey);
-        let (path, value) = survey.classes.get(name)?.as_ref()?;
-        let text = files.get(*path)?;
-        let mut tokens = Vec::new();
-        let mut pos = value.start;
-        while let Some(tok) = next_token(text.as_bytes(), pos).filter(|t| t.end <= value.end && tokens.len() < MAX_STATEMENT_TOKENS) {
-            pos = tok.end.max(pos.saturating_add(1));
-            tokens.push(tok);
+        // The earlier ones first, for each may be made of the one before it.
+        let known = wanted.iter().rposition(|d| self.classes.contains_key(&d.at())).map_or(0, |i| i.saturating_add(1));
+        for definition in wanted.iter().skip(known) {
+            let (text, _) = survey.texts.get(definition.file)?;
+            let mut tokens = Vec::new();
+            let mut pos = definition.value.start;
+            while let Some(tok) = next_token(text.as_bytes(), pos).filter(|t| t.end <= definition.value.end && tokens.len() < MAX_STATEMENT_TOKENS) {
+                pos = tok.end.max(pos.saturating_add(1));
+                tokens.push(tok);
+            }
+            let mut glyphs = Vec::new();
+            let found = self.collect(text, &tokens, definition.at(), depth.saturating_add(1), &mut glyphs);
+            self.classes.insert(definition.at(), found.map(|()| Rc::new(glyphs)));
         }
-        let mut glyphs = Vec::new();
-        let glyphs = self.collect(text, &tokens, depth.saturating_add(1), &mut glyphs).map(|()| Rc::new(glyphs));
-        self.classes.insert(name.to_string(), glyphs.clone());
-        glyphs
+        self.classes.get(&wanted.last()?.at()).cloned().flatten()
     }
 }
 
