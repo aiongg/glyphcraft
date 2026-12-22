@@ -491,6 +491,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     crate::libkeys::read(&mut font, true, &default_id);
     warnings.extend(crate::colorkeys::read(&mut font));
     warnings.extend(crate::ttkeys::read_warnings(&font));
+    warnings.extend(crate::pskeys::read_warnings(&font));
     crate::gdef::strip_derived(&mut font, &default_id);
     let mut converted = intermediate.iter().any(|b| *b);
     if convert
