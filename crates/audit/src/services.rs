@@ -86,8 +86,10 @@ pub struct ShapeRequest {
     pub script: Option<String>,
     /// BCP 47 language tag.
     pub language: Option<String>,
-    /// Feature tag → on or off.
-    pub features: Vec<(String, bool)>,
+    /// `ltr`, `rtl`, `ttb`, `btt`, or `auto` to take it from the text; `None` is left to right.
+    pub direction: Option<String>,
+    /// Feature tag → its value: 0 off, 1 on, higher values pick an alternate.
+    pub features: Vec<(String, u32)>,
     /// The location of a variable font, axis tag → user value.
     pub location: Vec<(String, f64)>,
 }
@@ -101,6 +103,21 @@ pub struct ShapedGlyph {
     pub y_advance: i32,
     pub x_offset: i32,
     pub y_offset: i32,
+}
+
+/// Most shaping test files one folder holds.
+pub const MAX_SHAPING_FILES: usize = 256;
+/// Most bytes of one shaping test file.
+pub const MAX_SHAPING_FILE_BYTES: u64 = 4 << 20;
+/// Most bytes of all the shaping test files of a run together.
+pub const MAX_SHAPING_TOTAL_BYTES: u64 = 16 << 20;
+
+/// One shaping test file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShapingTestFile {
+    pub name: String,
+    /// The text, or why it cannot be had.
+    pub text: Result<String, String>,
 }
 
 /// What to rasterise.
@@ -268,6 +285,15 @@ pub trait AuditServices {
     fn shape(&self, bytes: &[u8], request: &ShapeRequest) -> Result<Vec<ShapedGlyph>, Unavailable> {
         let _ = (bytes, request);
         Err(Unavailable::new("shaping is not available here"))
+    }
+
+    /// The shaping test files at `path`: the file itself, or the `.json` files directly in the
+    /// folder, by name (at most [`MAX_SHAPING_FILES`], [`MAX_SHAPING_FILE_BYTES`] each and
+    /// [`MAX_SHAPING_TOTAL_BYTES`] together). What cannot be read is an entry with the reason;
+    /// Unavailable when files cannot be read at all here.
+    fn shaping_tests(&self, path: &str) -> Result<Vec<ShapingTestFile>, Unavailable> {
+        let _ = path;
+        Err(Unavailable::new("shaping test files cannot be read here"))
     }
 
     /// The master-compatibility report of `font`.
