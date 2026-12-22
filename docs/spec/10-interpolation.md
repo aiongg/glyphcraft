@@ -472,7 +472,10 @@ Dialog `dialog.axisMappings`: axis list; table of control points (internal left,
 right); graph. Plus adds a point (`axisMappings.addPoint`), as does a click on the blue line;
 values are edited in the table or by dragging a point up and down (`axisMappings.setPoint`);
 arrow keys move the selected point, ×10 with Shift, ×100 with Cmd (`axisMappings.nudgePoint`);
-minus deletes (`axisMappings.removePoint`). Query: `axisMappings.convertCoordinate`.
+minus deletes (`axisMappings.removePoint`). Queries: `axisMappings.convertCoordinate`;
+`axisMappings.points`, the table's points and whether they come from the setting, the font or the
+map the font implies; `axisMappings.suggestPoint`, where Plus puts a point (halfway on the internal
+axis between the selected point and the next, on the current line).
 
 Precedence used by fontc when reading Glyphs sources, worth matching: Axis Mappings, else Axis
 Location (only if every master has it), else locations of instances, else external = internal.
