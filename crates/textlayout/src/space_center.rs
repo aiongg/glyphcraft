@@ -207,6 +207,8 @@ pub fn tokens(font: &Font, map: &Charmap, text: &str, cx: &Context<'_>, limit: u
             full = true;
         }
     };
+    // How many glyphs of a list still matter: the room left, and one more that says the text was cut.
+    let room = |out: &Vec<Token>| limit.saturating_sub(out.len()).saturating_add(1);
     let at = |i: usize| chars.get(i).copied();
     // A run of name characters from `start`: its end.
     let name_end = |start: usize| (start..chars.len()).find(|&j| at(j).is_none_or(ends_name)).unwrap_or(chars.len());
@@ -235,10 +237,15 @@ pub fn tokens(font: &Font, map: &Charmap, text: &str, cx: &Context<'_>, limit: u
                         i + 2
                     }
                     Some('!') => {
-                        for name in cx.selection {
+                        for name in cx.selection.iter().take(room(&out)) {
                             push(&mut out, Token::Glyph { name: name.clone(), layer: None });
                         }
                         i + 2
+                    }
+                    // Past the limit a group is not looked up: each one reads the whole font.
+                    Some(':') if out.len() >= limit => {
+                        push(&mut out, Token::LineBreak);
+                        name_end(i + 2)
                     }
                     Some(':') => {
                         let end = name_end(i + 2);
@@ -249,6 +256,7 @@ pub fn tokens(font: &Font, map: &Charmap, text: &str, cx: &Context<'_>, limit: u
                             .iter()
                             .filter(|g| g.kern_groups.left.as_deref() == Some(group) || g.kern_groups.right.as_deref() == Some(group))
                             .map(|g| g.name.as_str())
+                            .take(room(&out))
                             .collect();
                         if members.is_empty() {
                             problems.push(format!("no glyph is in a kerning group named `{}`", quoted(group)));

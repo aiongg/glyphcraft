@@ -468,6 +468,48 @@ fn update_order_puts_a_composites_bases_first() {
     assert_eq!(names(&given), ["n.alt.left", "n.right", "n.width"]);
 }
 
+/// A key that reads a composite waits for the left sidebearings of the glyphs the composite shows,
+/// through components of components too.
+#[test]
+fn update_order_puts_the_bases_of_a_composite_a_key_reads_first() {
+    let mut f = font();
+    f.add_glyph("n.alt2", vec![], 500.0).unwrap();
+    for l in &mut f.glyph_mut("n.alt2").unwrap().layers {
+        l.shapes = vec![Shape::Component(Component::new("n.alt", 0.0, 0.0))];
+    }
+    set_glyph_key(&mut f, "A", Field::Left, "=n.alt2");
+    set_glyph_key(&mut f, "B", Field::Width, "=n.alt2");
+    set_glyph_key(&mut f, "n", Field::Left, "=o");
+    let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
+    let given = [slot("A", Field::Left), slot("B", Field::Width), slot("n", Field::Left), slot("o", Field::Left)];
+    let names: Vec<String> = update_order(&f, &given).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect();
+    assert_eq!(names, ["B.width", "o.left", "n.left", "A.left"], "the base leaves the composite's width alone");
+}
+
+/// Setting the left sidebearing changes the width, the top one the vertical width, and the
+/// vertical origin the bottom sidebearing, so the changed metric's own key is applied after them,
+/// even when it is ready first.
+#[test]
+fn update_order_puts_a_metric_after_the_ones_that_change_it_on_its_layer() {
+    let mut f = font();
+    set_glyph_key(&mut f, "A", Field::Left, "=n");
+    set_glyph_key(&mut f, "A", Field::Width, "=500");
+    for (field, text) in [(Field::Top, "=n"), (Field::VertWidth, "=900"), (Field::Bottom, "=10"), (Field::VertOrigin, "=20")] {
+        set_glyph_key(&mut f, "B", field, text);
+    }
+    let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
+    let names = |slots: &[Slot]| -> Vec<String> { update_order(&f, slots).iter().map(|s| format!("{}.{}", s.glyph, s.field.name())).collect() };
+    assert_eq!(names(&[slot("A", Field::Left), slot("A", Field::Width), slot("n", Field::Left)]), ["n.left", "A.left", "A.width"]);
+    assert_eq!(names(&[slot("B", Field::Bottom), slot("B", Field::VertOrigin)]), ["B.vertOrigin", "B.bottom"]);
+    assert_eq!(names(&[slot("B", Field::VertWidth), slot("B", Field::Top)]), ["B.top", "B.vertWidth"]);
+    // The right sidebearing and the width change each other: the given order stays.
+    assert_eq!(names(&[slot("A", Field::Right), slot("A", Field::Width)]), ["A.right", "A.width"]);
+    // A key that reads the other metric keeps its place after it.
+    set_glyph_key(&mut f, "A", Field::Left, "=|");
+    let order = update_order(&f, &[slot("A", Field::Left), slot("A", Field::Width)]);
+    assert_eq!(order.iter().map(|s| s.field).collect::<Vec<_>>(), [Field::Width, Field::Left]);
+}
+
 #[test]
 fn linked_masters_name_their_source() {
     let mut f = font();
@@ -644,6 +686,22 @@ fn a_key_can_name_the_master_it_reads() {
     assert!(parse_field("=n@", Field::Left, |_| true).is_err());
     assert!(parse_field("=n@@200", Field::Left, |_| true).is_err());
     assert!(parse_field("=n@200@Bold", Field::Left, |_| true).is_err());
+}
+
+/// A master's name or id may start with digits: only a whole number after the `@` is a height.
+#[test]
+fn a_key_can_name_a_master_that_starts_with_digits() {
+    let mut f = font();
+    Arc::make_mut(&mut f.masters)[1].name = "75 Bold".into();
+    assert_eq!(eval(&f, "=n@75 Bold", Field::Left), Ok(60.0));
+    assert_eq!(eval(&f, "=H@75 Bold@350", Field::Left), Ok(100.0));
+    assert_eq!(key(&f, "=n+5@75 Bold", Field::Left).stored(), "=n+5@75Bold");
+    assert_eq!(key(&f, "=n@3E7589AA-0B1C", Field::Left).master.as_deref(), Some("3E7589AA-0B1C"));
+    assert_eq!(key(&f, "=n@123456789012-0B1C", Field::Left).master.as_deref(), Some("123456789012-0B1C"));
+    for (text, height) in [("=n@75", 75.0), ("=n@-75", -75.0), ("=n@7.5", 7.5), ("=n@75.", 75.0), ("=n@.5", 0.5)] {
+        let k = key(&f, text, Field::Left);
+        assert_eq!((k.at, k.master), (Some(height), None), "{text}");
+    }
 }
 
 /// A key is out of sync when it differs from the metric by more than the tolerance: none on its

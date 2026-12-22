@@ -26,7 +26,8 @@
 //!
 //! [`read`] takes `C` and `CH` lines (`WX`, `W0X`, `W`, `W0`, `N`, `B`), `KPX`, `KP` and `KPH`
 //! lines, and the global keywords above; other keywords (composites, track kerning, `KPY`,
-//! comments) are skipped, as the note asks of readers. A `KPH` pair names its glyphs by their
+//! comments) and the pairs of writing direction 1 (`StartKernPairs1`, vertical text) are skipped,
+//! as the note asks of readers. A `KPH` pair names its glyphs by their
 //! codes in hex (`KPH <0041> <0056> -80 0`); the codes are looked up among the `C` and `CH` lines
 //! read before it, the first glyph with the code wins, and a pair whose code no glyph has is
 //! skipped. Lines may end in `\n`, `\r\n` or `\r`.
@@ -429,6 +430,8 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
     // lines read since the last one, so interleaved lines stay linear.
     let mut codes: HashMap<i64, usize> = HashMap::new();
     let mut coded = 0usize;
+    // Inside `StartKernPairs1`: the pairs of writing direction 1.
+    let mut other_direction = false;
     for (line_no, raw) in lines(text.strip_prefix('\u{feff}').unwrap_or(text)) {
         if raw.len() > MAX_LINE_BYTES {
             return Err(ReadError::LineTooLong { line: line_no, len: raw.len() });
@@ -456,6 +459,9 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
                 }
                 doc.chars.push(read_char(line).map_err(bad)?);
             }
+            "StartKernPairs" | "StartKernPairs0" | "EndKernPairs" => other_direction = false,
+            "StartKernPairs1" => other_direction = true,
+            "KPX" | "KP" if other_direction => {}
             "KPX" | "KP" => {
                 if doc.pairs.len() >= MAX_PAIRS {
                     return Err(bad(format!("more than {MAX_PAIRS} pairs")));
@@ -702,7 +708,8 @@ mod tests {
         let text = "\u{feff}StartFontMetrics 2.0\nComment anything ; at all\nFontName X\nStartCharMetrics 2\n\
             CH <0041> ; W 600 0 ; N A ; L A V AV ; B 1 2 3 4 ;\nC -1;WX 300;N b;\nEndCharMetrics\n\
             StartKernData\nStartTrackKern 1\nTrackKern 0 6 0 72 0\nEndTrackKern\nStartKernPairs 3\n\
-            KP A b -20 0\nKPY A b 5\nKPH <0041> <0042> -3\nEndKernPairs\nEndKernData\nStartComposites 1\n\
+            KP A b -20 0\nKPY A b 5\nKPH <0041> <0042> -3\nEndKernPairs\nStartKernPairs1 1\n\
+            KP b A 0 -70\nEndKernPairs\nEndKernData\nStartComposites 1\n\
             CC Aacute 2 ; PCC A 0 0 ; PCC acute 100 200 ;\nEndComposites\nEndFontMetrics\n";
         let doc = read(text).unwrap();
         assert_eq!(

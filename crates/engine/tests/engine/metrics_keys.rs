@@ -302,6 +302,19 @@ fn glyph_update_metrics_and_font_view_batch_update_metrics_settle_a_chain_in_one
     assert!(Arc::ptr_eq(&font_arc(&s), &now));
 }
 
+/// A width key is applied after the left sidebearing key of its layer, also when that one waits for
+/// another glyph: moving the left edge changes the width.
+#[test]
+fn glyph_update_metrics_settles_a_width_key_beside_a_waiting_left_key() {
+    let mut s = session();
+    set_key(&mut s, "a", None, "left", "=o");
+    set_key(&mut s, "a", None, "width", "=600");
+    set_key(&mut s, "o", None, "left", "=n");
+    run(&mut s, "glyph.updateMetrics", json!({"glyphs": ["a", "o"], "layer": "m01"}));
+    let m = get(&mut s, "a", "m01");
+    assert_eq!((&m["left"], &m["width"]), (&json!(50.0), &json!(600.0)), "{m}");
+}
+
 #[test]
 fn glyph_update_metrics_for_all_masters_clears_every_out_of_sync_key() {
     let mut s = session();
