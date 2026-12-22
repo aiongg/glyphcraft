@@ -150,6 +150,9 @@ fn read_stop(v: &Value, version: u32) -> Option<ColorStop> {
     }
 }
 
+/// Our key on a radial gradient whose circles stay circles in a box that is not square.
+pub(crate) const CIRCLE_KEY: &str = "com.glyphcraft.circle";
+
 pub(crate) fn read_gradient(v: &Value, version: u32) -> Option<Gradient> {
     let d = v.as_dict()?;
     let mut known = vec!["colors", "type"];
@@ -166,16 +169,24 @@ pub(crate) fn read_gradient(v: &Value, version: u32) -> Option<Gradient> {
         }
         (Some(Some("circle")), false) => {
             known.extend(["start", "end"]);
-            GradientKind::Radial { start: point(d.get("start")?)?, end: point(d.get("end")?)?, start_radius: 0.0, end_radius: 0.0, angle: 0.0 }
+            GradientKind::Radial {
+                start: point(d.get("start")?)?,
+                end: point(d.get("end")?)?,
+                start_radius: 0.0,
+                end_radius: 0.0,
+                angle: 0.0,
+                circle: false,
+            }
         }
         (Some(Some("radial")), true) => {
-            known.extend(["start", "end", "startRadius", "endRadius", "angle"]);
+            known.extend(["start", "end", "startRadius", "endRadius", "angle", CIRCLE_KEY]);
             GradientKind::Radial {
                 start: point(d.get("start")?)?,
                 end: point(d.get("end")?)?,
                 start_radius: get("startRadius", 0.0)?,
                 end_radius: get("endRadius", 0.0)?,
                 angle: get("angle", 0.0)?,
+                circle: get(CIRCLE_KEY, 0.0)? != 0.0,
             }
         }
         (Some(Some("conic")), true) => {
@@ -216,13 +227,14 @@ pub(crate) fn write_gradient(g: &Gradient, f: Form) -> Option<Value> {
             e.push(("start".into(), write_point(start)?));
             e.push(("end".into(), write_point(end)?));
         }
-        GradientKind::Radial { start, end, start_radius, end_radius, angle } => {
+        GradientKind::Radial { start, end, start_radius, end_radius, angle, circle } => {
             e.push(("start".into(), write_point(start)?));
             e.push(("end".into(), write_point(end)?));
             if f.version >= 4 {
                 opt(&mut e, "startRadius", start_radius, 0.0)?;
                 opt(&mut e, "endRadius", end_radius, 0.0)?;
                 opt(&mut e, "angle", angle, 0.0)?;
+                opt(&mut e, CIRCLE_KEY, f64::from(u8::from(circle)), 0.0)?;
                 e.push(("type".into(), string("radial")));
             } else {
                 e.push(("type".into(), string("circle")));

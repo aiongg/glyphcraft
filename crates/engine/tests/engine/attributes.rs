@@ -199,7 +199,7 @@ fn set_gradient_type_places_the_new_type_and_keeps_the_stops() {
     run(&mut s, "attributes.setGradientType", on(&[0], json!({"type": "radial"})));
     let g = attrs(&s, 0).gradient.unwrap();
     let centre = Point::new(0.5, 0.5);
-    assert_eq!(g.kind, GradientKind::Radial { start: centre, end: centre, start_radius: 0.0, end_radius: 0.5, angle: 0.0 });
+    assert_eq!(g.kind, GradientKind::Radial { start: centre, end: centre, start_radius: 0.0, end_radius: 0.5, angle: 0.0, circle: false });
     assert_eq!(stops(&s, 0), before);
     run(&mut s, "attributes.setGradientType", on(&[0], json!({"extend": "repeat"})));
     let g = attrs(&s, 0).gradient.unwrap();
@@ -480,6 +480,12 @@ fn set_gradient_geometry_sets_radii_and_angles_of_the_matching_type() {
     let r = run(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"endRadius": 0.25})));
     let g = &r["attributes"][0]["gradient"];
     assert_eq!((&g["startRadius"], &g["endRadius"], &g["angle"]), (&json!(0.1), &json!(0.25), &json!(30.0)));
+    assert_eq!(g["circle"], Value::Null);
+    let r = run(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"circle": true})));
+    assert_eq!(r["attributes"][0]["gradient"]["circle"], json!(true));
+    refused(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"circle": "yes"})));
+    let r = run(&mut s, "attributes.setGradientGeometry", on(&[0], json!({"circle": false})));
+    assert_eq!(r["attributes"][0]["gradient"]["circle"], Value::Null);
     for bad in [json!({}), json!({"endRadius": -0.1}), json!({"endRadius": 1001}), json!({"angle": 361}), json!({"angle": 10, "sweep": 10})] {
         refused(&mut s, "attributes.setGradientGeometry", on(&[0], bad));
     }

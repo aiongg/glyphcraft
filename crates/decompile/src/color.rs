@@ -21,9 +21,9 @@
 //!   they have the proportions of the layer glyph's box, which is what a radial gradient with
 //!   radii draws (`compile.colrGradientGeometry`): circles in a square box, ellipses squashed by
 //!   the box's height over its width and turned by the gradient's angle in any other. Circles in
-//!   a box that is not square open exactly as the version 3 form (a circle around the start out
-//!   to the farthest corner of the box); any others open with their radii as fractions of the
-//!   box's width, an approximation the warnings name. Other ellipses are reported.
+//!   a box that is not square open as the version 3 form (a circle around the start out to the
+//!   farthest corner of the box) where they are that; any others open with their radii as
+//!   fractions of the box's width and are marked `circle`. Other ellipses are reported.
 //! - A glyph whose paints use anything else (blends, nested clips, a fill that no glyph clips)
 //!   keeps its plain outline, and the warnings name it.
 //! - The layer glyphs a colour glyph used are removed: an export makes them again from the
@@ -563,7 +563,6 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
     let mut calls = 0usize;
     let mut nodes = 0usize;
     let mut lost: Vec<(String, &'static str)> = Vec::new();
-    let mut approximated: Vec<String> = Vec::new();
     let mut over_budget = false;
     let mut out_of_range = false;
     let mut colored: Vec<(String, Vec<Layer>)> = Vec::new();
@@ -595,8 +594,7 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
         if painter.items.is_empty() {
             continue;
         }
-        let mut exact = true;
-        let layers = match color_layers(&d.font, name, &names, &painter.items, &mut nodes, &mut exact) {
+        let layers = match color_layers(&d.font, name, &names, &painter.items, &mut nodes) {
             Ok(layers) => layers,
             Err(why) => {
                 lost.push((name.clone(), why));
@@ -606,9 +604,6 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
         let uses_rows = |i: u16| i == FOREGROUND || usize::from(i) < rows;
         if !painter.items.iter().all(|it| fill_indices(&it.fill).all(uses_rows)) {
             out_of_range = true;
-        }
-        if !exact {
-            approximated.push(name.clone());
         }
         used.extend(painter.items.iter().map(|it| it.glyph));
         colored.push((name.clone(), layers));
@@ -624,16 +619,6 @@ fn read_colr(sfnt: &FontRef, d: &mut Decompiled, rows: usize) -> LayerGlyphs {
         d.warnings.push(format!(
             "the colour of {} glyphs was not read, because their paints have no layer form: {}{}",
             lost.len(),
-            shown.join(", "),
-            if more > 0 { format!(" and {more} more") } else { String::new() }
-        ));
-    }
-    if !approximated.is_empty() {
-        let shown: Vec<String> = approximated.iter().take(5).map(|g| format!("`{g}`")).collect();
-        let more = approximated.len().saturating_sub(5);
-        d.warnings.push(format!(
-            "the circular radial gradients of {} glyphs are approximated, because the shapes they fill are not square; the circles open as ellipses of the same width: {}{}",
-            approximated.len(),
             shown.join(", "),
             if more > 0 { format!(" and {more} more") } else { String::new() }
         ));
@@ -662,8 +647,8 @@ fn palette_form(items: &[Item]) -> bool {
 }
 
 /// The colour layers of `base` for every master, made from `items`; the reason when a fill has
-/// no form on some master's outline. `exact` turns false when a fill opens as an approximation.
-fn color_layers(font: &Font, base: &str, names: &[String], items: &[Item], nodes: &mut usize, exact: &mut bool) -> Result<Vec<Layer>, &'static str> {
+/// no form on some master's outline.
+fn color_layers(font: &Font, base: &str, names: &[String], items: &[Item], nodes: &mut usize) -> Result<Vec<Layer>, &'static str> {
     let Some(glyph) = font.glyph(base) else { return Ok(Vec::new()) };
     let palette = palette_form(items);
     let mut out = Vec::new();
@@ -719,8 +704,8 @@ fn color_layers(font: &Font, base: &str, names: &[String], items: &[Item], nodes
                 let bounds = if matches!(item.fill, Fill::Solid { .. }) { [0.0; 4] } else { run_bounds(font, &master.id, &group) };
                 for s in &mut group {
                     match s {
-                        Shape::Path(p) => *exact &= set_fill(&mut p.info.attrs, &item.fill, bounds)?,
-                        Shape::Component(c) => *exact &= set_fill(&mut c.info.attrs, &item.fill, bounds)?,
+                        Shape::Path(p) => set_fill(&mut p.info.attrs, &item.fill, bounds)?,
+                        Shape::Component(c) => set_fill(&mut c.info.attrs, &item.fill, bounds)?,
                         Shape::Image(_) | Shape::Raw(_) => {}
                     }
                 }
@@ -781,10 +766,9 @@ fn fraction(p: (f64, f64), bounds: [f64; 4]) -> Node {
     Node::new(f(p.0, x0, x1), f(p.1, y0, y1), NodeKind::Line)
 }
 
-/// `fill` as the paint attributes of a shape whose group has `bounds`, and whether they draw it
-/// exactly ([`radial_shape`]); the reason when a radial gradient's ellipse has no form in that box.
-fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<bool, &'static str> {
-    let mut exact = true;
+/// `fill` as the paint attributes of a shape whose group has `bounds`; the reason when a radial
+/// gradient's ellipse has no form in that box.
+fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<(), &'static str> {
     let line = |stops: &[Stop]| stops.iter().map(|s| ColorStop { offset: s.offset, color: color(s.index, s.alpha) }).collect::<Vec<_>>();
     attrs.fill_color = None;
     attrs.gradient = None;
@@ -798,8 +782,7 @@ fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<boo
             });
         }
         Fill::Radial { c0, r0, c1, r1, ellipse, stops, extend } => {
-            let (start_radius, end_radius, angle, as_drawn) = radial_shape(*c0, *r0, *c1, *r1, *ellipse, bounds)?;
-            exact = as_drawn;
+            let (start_radius, end_radius, angle, circle) = radial_shape(*c0, *r0, *c1, *r1, *ellipse, bounds)?;
             attrs.gradient = Some(Gradient {
                 kind: GradientKind::Radial {
                     start: fraction(*c0, bounds).point(),
@@ -807,6 +790,7 @@ fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<boo
                     start_radius,
                     end_radius,
                     angle,
+                    circle,
                 },
                 stops: line(stops),
                 extend: *extend,
@@ -820,7 +804,7 @@ fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<boo
             });
         }
     }
-    Ok(exact)
+    Ok(())
 }
 
 /// How far, relative to their size, an ellipse's proportions may differ from its box's and
@@ -828,17 +812,17 @@ fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<boo
 const ELLIPSE_TOLERANCE: f64 = 5e-3;
 
 /// A radial gradient's radii as fractions of the width of `bounds`, its angle in degrees, and
-/// whether they draw it exactly:
+/// whether it is marked `circle`:
 /// circles of radii `r0` and `r1` about `c0` and `c1`, drawn through `ellipse`, in the model's
 /// form, where the circles take the box's proportions and the angle turns them
 /// (`compile.colrGradientGeometry`). Circles in a box that is not square have that form only as
 /// the version 3 gradient (both radii 0: a circle around the start out to the farthest corner);
-/// other circles there keep their radii as fractions of the width, which is not exact.
+/// other circles there keep their radii as fractions of the width and are marked.
 fn radial_shape(c0: (f64, f64), r0: f64, c1: (f64, f64), r1: f64, ellipse: Affine, bounds: [f64; 4]) -> Result<(f64, f64, f64, bool), &'static str> {
     let [x0, y0, x1, y1] = bounds;
     let (w, h) = (x1 - x0, y1 - y0);
     if w <= MIN_EXTENT {
-        return Ok((0.0, 0.0, 0.0, true));
+        return Ok((0.0, 0.0, 0.0, false));
     }
     // The semi-axes of the unit circle drawn through `ellipse`, and the major axis's direction,
     // from the eigenvalues of its matrix times its transpose.
@@ -856,9 +840,11 @@ fn radial_shape(c0: (f64, f64), r0: f64, c1: (f64, f64), r1: f64, ellipse: Affin
         let corners = [(x0, y0), (x1, y0), (x0, y1), (x1, y1)];
         let farthest = corners.iter().map(|&(x, y)| (x - c0.0).hypot(y - c0.1)).fold(0.0, f64::max);
         if r0 * major <= 0.5 && (c1.0 - c0.0).hypot(c1.1 - c0.1) <= 0.5 && (r1 * major - farthest).abs() <= 1.0 {
-            return Ok((0.0, 0.0, 0.0, true));
+            return Ok((0.0, 0.0, 0.0, false));
         }
-        return Ok((width_fraction(r0 * major), width_fraction(r1 * major), 0.0, near(w, h)));
+        // A flat box draws circles whatever the gradient says.
+        let circle = h > MIN_EXTENT && (w - h).abs() > 1e-9 * w;
+        return Ok((width_fraction(r0 * major), width_fraction(r1 * major), 0.0, circle));
     }
     // The model's ellipse spans the box's width along its angle and its height across it.
     let (along, angle) = if w >= h && near(major / minor, w / h) {
@@ -870,7 +856,7 @@ fn radial_shape(c0: (f64, f64), r0: f64, c1: (f64, f64), r1: f64, ellipse: Affin
     };
     let angle = angle.rem_euclid(180.0);
     let angle = if angle.abs() < 1e-9 || (180.0 - angle).abs() < 1e-9 { 0.0 } else { angle };
-    Ok((width_fraction(r0 * along), width_fraction(r1 * along), angle, true))
+    Ok((width_fraction(r0 * along), width_fraction(r1 * along), angle, false))
 }
 
 /// The bounding box of everything `shapes` draw on `master`, components included, which is what
@@ -1466,19 +1452,19 @@ mod tests {
         // An ellipse half as tall as it is wide, turned 30°, in a box twice as wide as it is tall.
         let wide = [0.0, 0.0, 400.0, 200.0];
         let turned = Affine::rotate(30f64.to_radians()) * Affine::scale_non_uniform(1.0, 0.5);
-        let (r0, r1, angle, exact) = radial_shape((200.0, 100.0), 0.0, (250.0, 100.0), 100.0, turned, wide).unwrap();
-        assert!(exact && r0 == 0.0 && (r1 - 0.25).abs() < 1e-9 && (angle - 30.0).abs() < 1e-6, "{r0} {r1} {angle}");
+        let (r0, r1, angle, circle) = radial_shape((200.0, 100.0), 0.0, (250.0, 100.0), 100.0, turned, wide).unwrap();
+        assert!(!circle && r0 == 0.0 && (r1 - 0.25).abs() < 1e-9 && (angle - 30.0).abs() < 1e-6, "{r0} {r1} {angle}");
         // In a tall box the ellipse's long axis runs across the gradient's angle.
         let tall = [0.0, 0.0, 200.0, 400.0];
         let (_, r1, angle, _) = radial_shape((100.0, 200.0), 0.0, (100.0, 200.0), 100.0, Affine::scale_non_uniform(1.0, 2.0), tall).unwrap();
         assert!((r1 - 0.5).abs() < 1e-9 && angle.abs() < 1e-6, "{r1} {angle}");
         // Circles open as they are in a square box, and in a wide box as the version 3 form; any
-        // other circle there keeps its radius as a fraction of the width, which is not exact.
+        // other circle there keeps its radius as a fraction of the width and is marked.
         let square = [0.0, 0.0, 200.0, 200.0];
-        assert_eq!(radial_shape((100.0, 100.0), 0.0, (100.0, 100.0), 50.0, Affine::IDENTITY, square), Ok((0.0, 0.25, 0.0, true)));
+        assert_eq!(radial_shape((100.0, 100.0), 0.0, (100.0, 100.0), 50.0, Affine::IDENTITY, square), Ok((0.0, 0.25, 0.0, false)));
         let far = 200f64.hypot(100.0);
-        assert_eq!(radial_shape((200.0, 100.0), 0.0, (200.0, 100.0), far, Affine::IDENTITY, wide), Ok((0.0, 0.0, 0.0, true)));
-        assert_eq!(radial_shape((200.0, 100.0), 0.0, (200.0, 100.0), 50.0, Affine::IDENTITY, wide), Ok((0.0, 0.125, 0.0, false)));
+        assert_eq!(radial_shape((200.0, 100.0), 0.0, (200.0, 100.0), far, Affine::IDENTITY, wide), Ok((0.0, 0.0, 0.0, false)));
+        assert_eq!(radial_shape((200.0, 100.0), 0.0, (200.0, 100.0), 50.0, Affine::IDENTITY, wide), Ok((0.0, 0.125, 0.0, true)));
         // A skewed ellipse has no box's proportions.
         let skew = Affine::new([1.0, 0.0, 0.5, 1.0, 0.0, 0.0]);
         assert!(radial_shape((200.0, 100.0), 0.0, (200.0, 100.0), 50.0, skew, wide).is_err());
@@ -1486,15 +1472,15 @@ mod tests {
     }
 
     /// A circle of any radius on a wide outline, the usual gradient of a colour font made
-    /// elsewhere, keeps its colour layer, and the warning says that it is approximated.
+    /// elsewhere, keeps its colour layer and compiles back to the same circle.
     #[test]
-    fn a_circular_gradient_on_a_wide_outline_opens_with_its_layer_and_a_warning() {
+    fn a_circular_gradient_on_a_wide_outline_stays_a_circle() {
         let mut f = Font::new("Circle Back");
         let master = f.masters[0].id.clone();
         Arc::make_mut(&mut f.info).params.set(COLOR_PALETTES, palettes_value(&[vec![[255, 0, 0, 255], [0, 0, 255, 255]]]));
         let centre = glyphcraft_geom::Point::new(0.5, 0.5);
         let to_the_corner = Gradient {
-            kind: GradientKind::Radial { start: centre, end: centre, start_radius: 0.0, end_radius: 0.0, angle: 0.0 },
+            kind: GradientKind::Radial { start: centre, end: centre, start_radius: 0.0, end_radius: 0.0, angle: 0.0, circle: false },
             stops: vec![ColorStop { offset: 0.0, color: color(0, 1.0) }, ColorStop { offset: 1.0, color: color(1, 1.0) }],
             extend: Extend::Pad,
         };
@@ -1516,20 +1502,29 @@ mod tests {
             let glyph = d.font.glyph("A").unwrap();
             let layer = glyph.layers.iter().find(|l| l.info.attrs.full_color).unwrap_or_else(|| panic!("no colour layer: {:?}", d.warnings));
             let Shape::Path(p) = &layer.shapes[0] else { panic!("a path") };
-            let Some(GradientKind::Radial { start_radius, end_radius, .. }) = p.info.attrs.gradient.as_ref().map(|g| g.kind) else {
+            let Some(GradientKind::Radial { start_radius, end_radius, circle, .. }) = p.info.attrs.gradient.as_ref().map(|g| g.kind) else {
                 panic!("{:?}", p.info.attrs)
             };
-            (start_radius, end_radius, d.warnings.iter().any(|w| w.contains("approximated") && w.contains("`A`")))
+            (start_radius, end_radius, circle, d.font)
         };
-        assert_eq!(radii(&bytes), (0.0, 0.0, false), "the version 3 form is exact");
+        let (r0, r1, circle, _) = radii(&bytes);
+        assert_eq!((r0, r1, circle), (0.0, 0.0, false), "the version 3 form is exact");
 
         // The PaintRadialGradient: x0, y0, r0, x1, y1 and r1, the corner's distance 224. A radius
-        // of 100 in its place is a circle the model has no exact form for.
+        // of 100 in its place is a circle that is not the version 3 form.
         let paint: Vec<u8> = [300u16, 200, 0, 300, 200, 224].iter().flat_map(|v| v.to_be_bytes()).collect();
         let at: Vec<usize> = (0..bytes.len()).filter(|&i| bytes[i..].starts_with(&paint)).collect();
         assert_eq!(at.len(), 1, "one radial paint");
         bytes[at[0] + 10..at[0] + 12].copy_from_slice(&100u16.to_be_bytes());
-        assert_eq!(radii(&bytes), (0.0, 0.25, true));
+        let (r0, r1, circle, opened) = radii(&bytes);
+        assert_eq!((r0, r1, circle), (0.0, 0.25, true));
+
+        // It exports as the same circle, with no transform squashing it.
+        let again = compile_ttf(&opened, &Options::default()).unwrap().bytes;
+        let circle_of_100: Vec<u8> = [300u16, 200, 0, 300, 200, 100].iter().flat_map(|v| v.to_be_bytes()).collect();
+        assert_eq!(again.windows(circle_of_100.len()).filter(|w| *w == circle_of_100.as_slice()).count(), 1);
+        let (_, r1, circle, _) = radii(&again);
+        assert!(circle && r1 == 0.25, "written without a transform: {circle} {r1}");
     }
 
     /// A version 4 radial gradient with radii on a wide path compiles to circles drawn through a
@@ -1546,6 +1541,7 @@ mod tests {
                 start_radius: 0.05,
                 end_radius: 0.4,
                 angle: 30.0,
+                circle: false,
             },
             stops: vec![ColorStop { offset: 0.0, color: color(0, 1.0) }, ColorStop { offset: 1.0, color: color(1, 1.0) }],
             extend: Extend::Pad,

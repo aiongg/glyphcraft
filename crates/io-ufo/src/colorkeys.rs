@@ -961,12 +961,16 @@ fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) ->
         GradientKind::Linear { start: frac(n("x0")?, n("y0")?).into(), end: frac(n("x1")?, n("y1")?).into() }
     } else if f == format::RADIAL {
         let s = space.radius_scale()?;
+        // The paint's circles are circles, whatever the box's proportions.
+        let square = (w - h).abs() <= 1e-9 * w;
+        let round = !square && (n("r0")? != 0.0 || n("r1")? != 0.0);
         GradientKind::Radial {
             start: frac(n("x0")?, n("y0")?).into(),
             end: frac(n("x1")?, n("y1")?).into(),
             start_radius: s * n("r0")? / w,
             end_radius: s * n("r1")? / w,
             angle: 0.0,
+            circle: round,
         }
     } else {
         let start = n("startAngle")?;

@@ -171,7 +171,14 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
             "a.color0",
             Transform::default(),
             gradient(
-                GradientKind::Radial { start: (0.5, 0.5).into(), end: (0.25, 0.5).into(), start_radius: 0.0, end_radius: 0.5, angle: 0.0 },
+                GradientKind::Radial {
+                    start: (0.5, 0.5).into(),
+                    end: (0.25, 0.5).into(),
+                    start_radius: 0.0,
+                    end_radius: 0.5,
+                    angle: 0.0,
+                    circle: true,
+                },
                 Extend::Reflect,
             ),
         ),
@@ -206,7 +213,7 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
     // A radial gradient with both radii 0 runs to the farthest corner, as the compiler paints it.
     let mut corner = plain();
     let radial = gradient(
-        GradientKind::Radial { start: (0.0, 0.0).into(), end: (0.0, 0.0).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0 },
+        GradientKind::Radial { start: (0.0, 0.0).into(), end: (0.0, 0.0).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0, circle: false },
         Extend::Pad,
     );
     corner.glyph_mut("a").unwrap().layers.push(full(&m, 0, painted("a.color0", Transform::default(), radial)));

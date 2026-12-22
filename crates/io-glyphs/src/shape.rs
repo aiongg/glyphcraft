@@ -26,8 +26,8 @@
 
 use glyphcraft_model::fc_keys::CONTOUR_NAME;
 use glyphcraft_model::{
-    Alignment, Anchor, AnchorInfo, Component, ComponentInfo, Dimension, Family, Hoi, MAX_PART_PROPERTIES, Node, NodeInfo, NodeKind, Orientation,
-    Path, PathInfo, Rare, Shape, ShapeAttrs, SmartValue, Transform, UserData,
+    Alignment, Anchor, AnchorInfo, Component, ComponentInfo, Dimension, Family, GradientKind, Hoi, MAX_PART_PROPERTIES, Node, NodeInfo, NodeKind,
+    Orientation, Path, PathInfo, Rare, Shape, ShapeAttrs, SmartValue, Transform, UserData,
 };
 use glyphcraft_plist::{Array, Dict, Layout, Num, Str, Value};
 
@@ -763,7 +763,38 @@ pub(crate) fn losses(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>], version
         },
         "contour names",
     ];
-    what.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(w, n)| format!("{w} ({n})")).collect()
+    let mut out: Vec<String> = what.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(w, n)| format!("{w} ({n})")).collect();
+    // Version 3 has no radii at all, which the counts above report.
+    if version >= 4 {
+        out.extend(circle_note(glyphs));
+    }
+    out
+}
+
+/// Names the glyphs with circular radial gradients: the file keeps them circular for
+/// GlyphCraft only.
+fn circle_note(glyphs: &[std::sync::Arc<glyphcraft_model::Glyph>]) -> Option<String> {
+    const SHOWN: usize = 5;
+    let round = |s: &Shape| {
+        let attrs = match s {
+            Shape::Path(p) => &p.info.attrs,
+            Shape::Component(c) => &c.info.attrs,
+            Shape::Image(_) | Shape::Raw(_) => return false,
+        };
+        attrs.gradient.as_ref().is_some_and(|g| matches!(g.kind, GradientKind::Radial { circle: true, .. }))
+    };
+    let names: Vec<&str> = glyphs
+        .iter()
+        .filter(|g| g.layers.iter().any(|l| l.shapes.iter().chain(l.info.background.iter().flat_map(|b| b.shapes.iter())).any(round)))
+        .map(|g| g.name.as_str())
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = names.iter().take(SHOWN).map(|n| format!("`{n}`")).collect();
+    let more = names.len().saturating_sub(SHOWN);
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    Some(format!("circular radial gradients, which other apps draw as ellipses of the same width: {}{more}", shown.join(", ")))
 }
 
 mod paint;
