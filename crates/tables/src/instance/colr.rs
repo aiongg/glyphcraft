@@ -17,10 +17,13 @@ use write_fonts::tables::variations::ItemVariationStore as WriteStore;
 use super::ivs::StoreDeltas;
 use super::ot_round;
 use crate::sfnt::SfntFont;
+use crate::subset::other::colr::MAX_PAINT_DEPTH;
 use crate::{Result, TablesError};
 
 /// Most paint tables, colour lines and clip boxes visited in one `COLR` table.
 const MAX_NODES: usize = 1 << 20;
+/// Most colour stops, counted once for each paint that leads to them.
+const MAX_STOPS: usize = 1 << 21;
 const NO_VARIATION: u32 = 0xFFFF_FFFF;
 
 fn bad(what: impl Into<String>) -> TablesError {
@@ -73,25 +76,80 @@ struct Record {
     base: usize,
 }
 
-/// Every varied record of the table, each once.
-fn var_records(data: &[u8]) -> Result<Vec<Record>> {
-    use Kind::{Fixed, Signed16 as S, Unsigned16 as U};
+/// Where the paints of the base glyphs and of the layer list start.
+fn paint_roots(data: &[u8]) -> Result<Vec<usize>> {
     let mut paints: Vec<usize> = Vec::new();
     let base_list = u32_at(data, 14)? as usize;
     if base_list != 0 {
-        let count = u32_at(data, base_list)? as usize;
-        for k in 0..count.min(MAX_NODES) {
+        let count = root_count(data, base_list)?;
+        for k in 0..count {
             let at = base_list + 4 + 6 * k;
             paints.push(add(base_list, u32_at(data, at + 2)? as usize)?);
         }
     }
     let layer_list = u32_at(data, 18)? as usize;
     if layer_list != 0 {
-        let count = u32_at(data, layer_list)? as usize;
-        for k in 0..count.min(MAX_NODES) {
+        let count = root_count(data, layer_list)?;
+        for k in 0..count {
             paints.push(add(layer_list, u32_at(data, layer_list + 4 + 4 * k)? as usize)?);
         }
     }
+    Ok(paints)
+}
+
+fn too_many_paints() -> TablesError {
+    TablesError::TooLarge { what: "the paint tables of a COLR table", limit: MAX_NODES }
+}
+
+/// The number of paints a base glyph list or layer list names.
+fn root_count(data: &[u8], list: usize) -> Result<usize> {
+    let count = u32_at(data, list)? as usize;
+    if count > MAX_NODES { Err(too_many_paints()) } else { Ok(count) }
+}
+
+/// Refuses a table whose paints nest too deep or hold too much once each paint has its own copy
+/// of what it points at, which is how the table is held to be written again. A few dozen paints
+/// that each point twice at the next would fill the memory.
+fn check_paint_trees(data: &[u8]) -> Result<()> {
+    let mut stack: Vec<(usize, usize)> = paint_roots(data)?.into_iter().map(|at| (at, 1)).collect();
+    let (mut paints, mut stops) = (0usize, 0usize);
+    while let Some((at, depth)) = stack.pop() {
+        if depth > MAX_PAINT_DEPTH {
+            return Err(bad(format!("the COLR table nests paints deeper than {MAX_PAINT_DEPTH}")));
+        }
+        paints += 1;
+        if paints > MAX_NODES {
+            return Err(too_many_paints());
+        }
+        // A null offset leads nowhere.
+        let target = |rel: usize| -> Result<Option<usize>> {
+            let offset = u24_at(data, at + rel)?;
+            if offset == 0 { Ok(None) } else { add(at, offset).map(Some) }
+        };
+        match u8_at(data, at)? {
+            4..=9 => {
+                if let Some(line) = target(1)? {
+                    stops += u16_at(data, line + 1)?;
+                    if stops > MAX_STOPS {
+                        return Err(TablesError::TooLarge { what: "the colour stops of a COLR table", limit: MAX_STOPS });
+                    }
+                }
+            }
+            10 | 12..=31 => stack.extend(target(1)?.map(|p| (p, depth + 1))),
+            32 => {
+                stack.extend(target(1)?.map(|p| (p, depth + 1)));
+                stack.extend(target(5)?.map(|p| (p, depth + 1)));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Every varied record of the table, each once.
+fn var_records(data: &[u8]) -> Result<Vec<Record>> {
+    use Kind::{Fixed, Signed16 as S, Unsigned16 as U};
+    let mut paints = paint_roots(data)?;
     let mut records: Vec<Record> = Vec::new();
     let mut seen: HashSet<usize> = HashSet::new();
     let mut lines: Vec<usize> = Vec::new();
@@ -99,7 +157,7 @@ fn var_records(data: &[u8]) -> Result<Vec<Record>> {
     let mut visit = |seen: &mut HashSet<usize>, at: usize| -> Result<bool> {
         nodes += 1;
         if nodes > MAX_NODES {
-            return Err(TablesError::TooLarge { what: "the paint tables of a COLR table", limit: MAX_NODES });
+            return Err(too_many_paints());
         }
         Ok(seen.insert(at))
     };
@@ -229,6 +287,7 @@ pub(crate) fn apply(out: &mut SfntFont, deltas: &StoreDeltas, store: Option<Writ
         Some(DeltaSetIndexMap::read(FontData::new(bytes)).map_err(|e| bad(format!("the COLR index map cannot be read: {e}")))?)
     };
     let keep = store.is_some();
+    check_paint_trees(data)?;
     for record in var_records(data)? {
         let base = u32_at(data, record.base)?;
         if base == NO_VARIATION {

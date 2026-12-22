@@ -211,6 +211,34 @@ fn deleting_a_linked_node_unlinks_postscript_ends_and_removes_instructions() {
     assert!(removed[0].as_str().unwrap().contains("Snap"), "{out}");
 }
 
+/// A stored hint that cannot be read stays as it is and does not keep the layer's other hints from
+/// following their nodes.
+#[test]
+fn an_unreadable_hint_leaves_the_others_following_their_nodes() {
+    use glyphcraft_engine::model::plist::openstep;
+    use glyphcraft_engine::model::{Family, Hint};
+    let mut s = stem();
+    let bad = |text: &str| Hint { family: Family::Glyphs, value: openstep::parse_value(text).unwrap() };
+    let (stem_hint, snap) = (bad("{horizontal = 1; place = (1); type = Stem;}"), bad("{horizontal = 1; origin = (0,1,2); type = TTSnap;}"));
+    s.edit("unreadable hints", |font| {
+        let mut g = font.glyph_mut("I")?;
+        let hints = &mut g.layer_mut("m01").unwrap().info.hints;
+        hints.insert(0, stem_hint.clone());
+        hints.push(snap.clone());
+        Ok(())
+    })
+    .unwrap();
+    run_undoable(&mut s, "path.makeNodeFirst", json!({"glyph": "I", "point": [0, 2]}));
+    let l = layer(&s);
+    let hints = &l.info.hints;
+    assert_eq!((hints.first(), hints.last()), (Some(&stem_hint), Some(&snap)));
+    let order = NodeOrder::of(&l);
+    let h = hints.iter().find_map(|h| PsHint::from_hint(0, h, &order)?.ok()).unwrap();
+    assert_eq!((h.origin, h.other), (node(0, 2), Some(node(0, 1))));
+    let t = hints.iter().find_map(|h| TtInstruction::from_hint(0, h, &order)?.ok()).unwrap();
+    assert_eq!(t.target, tt_node(0, 0));
+}
+
 #[test]
 fn reversing_a_contour_remaps_the_references() {
     let mut s = stem();

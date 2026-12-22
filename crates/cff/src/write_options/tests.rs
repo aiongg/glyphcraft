@@ -32,7 +32,7 @@ fn font() -> Font {
 }
 
 fn operators(code: &[u8]) -> Vec<u16> {
-    tokens(code).unwrap().into_iter().filter_map(|t| if let Tok::Op(op, _) = t { Some(op) } else { None }).collect()
+    tokens(code, None).unwrap().into_iter().filter_map(|t| if let Tok::Op(op, ..) = t { Some(op) } else { None }).collect()
 }
 
 #[test]
@@ -67,6 +67,31 @@ fn hint_warnings_name_glyphs_that_draw_without_stems() {
     let report = apply(&built, false, &CffWriteOptions { warn_hints: true, ..CffWriteOptions::none() }).unwrap();
     assert_eq!(report.warnings, ["glyphs that draw without stem hints: 1 (glyph ids 1)"], "an empty glyph draws nothing");
     assert_eq!(report.bytes, built);
+}
+
+#[test]
+fn hint_masks_after_blended_stems_are_read_with_their_length() {
+    // One stem from a blend of two values, so every mask takes one byte. The masks 80 and 00
+    // differ; read without the blend's results there are no stems, and the masks are empty.
+    let glyph = |head: &[u8], masks: [u8; 2]| {
+        let mut g = head.to_vec();
+        g.extend([19, masks[0], 139, 139, 21, 149, 6, 19, masks[1], 149, 7]);
+        g
+    };
+    // 0 20 0 2 2 blend hstemhm; with vsindex 1 each value has two deltas.
+    let one_region = [139, 159, 139, 141, 141, 16, 18];
+    let two_regions = [140, 15, 139, 159, 139, 139, 141, 141, 141, 16, 18];
+    let set = CharstringSet {
+        cff2: true,
+        charstrings: vec![glyph(&one_region, [0x80, 0]), glyph(&one_region, [0x80, 0x80]), glyph(&two_regions, [0x80, 0])],
+        regions: vec![1, 2],
+        max_stack: crate::subr::CFF2_DEFAULT_STACK,
+        ..CharstringSet::default()
+    };
+    assert_eq!(desubroutinize(&set).unwrap().charstrings, set.charstrings, "the charstrings are well formed");
+    assert_eq!(hint_findings(&set).unwrap(), HintFindings { unhinted: Vec::new(), repeated_masks: vec![1] });
+    let refused = rewrite_charstring(&set.charstrings[0], true, Some(CharstringForm::General), false, set.max_stack);
+    assert!(matches!(refused, Err(SubrError::Unsupported(_))), "{refused:?}");
 }
 
 #[test]

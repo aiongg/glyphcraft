@@ -271,6 +271,29 @@ fn cff_to_cff2_and_back_draws_the_same_outlines() {
     assert!(converted.left_behind.iter().any(|l| l.contains("CID-keyed")));
 }
 
+/// A bare CFF table has no `head`: its FontMatrix states the em, so reading it back gives the
+/// units per em of the TrueType font it came from.
+#[test]
+fn a_cff_table_made_from_truetype_states_its_units_per_em() {
+    let mut font = truetype_font();
+    let mut head = font.get(*b"head").unwrap().to_vec();
+    head[18..20].copy_from_slice(&be16(2048));
+    font.insert(*b"head", head);
+    let bare = convert(&font, ConvertTarget::BareCff).unwrap();
+    let back = read_postscript(&bare).unwrap().font;
+    assert_eq!(units_per_em(&back).unwrap(), 2048);
+    let same = convert(&truetype_font(), ConvertTarget::BareCff).unwrap();
+    assert_eq!(units_per_em(&read_postscript(&same).unwrap().font).unwrap(), 1000);
+}
+
+/// Sixty thousand glyphs of one name get their numbers without searching from 1 each time.
+#[test]
+fn a_name_every_glyph_shares_is_numbered() {
+    let names = unique_names(vec!["x".to_string(); 60_000]);
+    assert_eq!(names.first().map(String::as_str), Some(".notdef"));
+    assert_eq!([&names[1], &names[2], &names[59_999]], ["x", "x#1", "x#59998"]);
+}
+
 #[test]
 fn bare_tables_and_refusals() {
     let bare = convert_with(&truetype_font(), &ConvertOptions::new(ConvertTarget::BareCff)).unwrap();
@@ -439,6 +462,39 @@ fn twice(gid: u16) -> Vec<u8> {
         g.extend_from_slice(&[0; 4]);
     }
     g
+}
+
+/// `B` as `A` moved right by 50 and a second `A`, placed by `flags` and `args`.
+fn font_with_two_parts(flags: u16, args: [i16; 2]) -> SfntFont {
+    let mut font = truetype_font();
+    let mut loca = font.get(*b"loca").unwrap().to_vec();
+    let mut glyf = font.get(*b"glyf").unwrap().to_vec();
+    glyf.truncate(u32::from_be_bytes(loca[8..12].try_into().unwrap()) as usize);
+    glyf.extend_from_slice(&(-1i16).to_be_bytes());
+    [50i16, 0, 1250, 900].iter().for_each(|v| glyf.extend_from_slice(&v.to_be_bytes()));
+    // ARG_1_AND_2_ARE_WORDS | ARGS_ARE_XY_VALUES | MORE_COMPONENTS
+    for (flags, [a, b]) in [(0x0023, [50, 0]), (flags, args)] {
+        glyf.extend_from_slice(&be16(flags));
+        glyf.extend_from_slice(&be16(1));
+        glyf.extend_from_slice(&a.to_be_bytes());
+        glyf.extend_from_slice(&b.to_be_bytes());
+    }
+    loca[12..16].copy_from_slice(&(glyf.len() as u32).to_be_bytes());
+    font.insert(*b"loca", loca);
+    font.insert(*b"glyf", glyf);
+    font
+}
+
+/// Point 4 of the first part lies at (650, 0), where point 0 of the second goes.
+#[test]
+fn a_component_placed_by_point_numbers_converts_as_its_offset_does() {
+    let cff = |font: &SfntFont| convert(font, ConvertTarget::BareCff);
+    let matched = cff(&font_with_two_parts(0x0001, [4, 0])).unwrap();
+    assert_eq!(matched, cff(&font_with_two_parts(0x0003, [650, 0])).unwrap());
+    assert_ne!(matched, cff(&font_with_two_parts(0x0003, [0, 0])).unwrap());
+    for missing in [[5, 0], [4, 5]] {
+        assert!(matches!(cff(&font_with_two_parts(0x0001, missing)), Err(TablesError::Invalid(_))), "{missing:?}");
+    }
 }
 
 #[test]

@@ -441,3 +441,12 @@ fn t1_leniv_replaces_the_fonts_own_padding_length() {
     // Another padding length reads other bytes as charstrings.
     assert_ne!(bytes(&PsReadOptions { len_iv: Some(1), ..PsReadOptions::default() }), Some(own));
 }
+
+/// A glyph of 200,000 distinct stems: more than a charstring holds, so its hints are dropped
+/// without comparing every stem with all the others.
+#[test]
+fn a_glyph_of_very_many_stems_loses_its_hints_at_once() {
+    let ops: Vec<PsOp> = (0..200_000).map(|i| PsOp::HStem { y: f64::from(i), dy: 20.0, kind: StemKind::Stem }).collect();
+    let hints = hints(&ops).unwrap();
+    assert!(hints.validate("many", &[]).is_err(), "{} stems are refused", hints.h_stems.len());
+}

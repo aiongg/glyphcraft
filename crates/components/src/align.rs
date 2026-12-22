@@ -502,6 +502,13 @@ pub(crate) fn swap_names(name: &str, flip_x: bool, flip_y: bool) -> String {
     out
 }
 
+/// The name the anchor `name` of the component `c`'s glyph has where the component is placed: the
+/// side words swapped by its flips, as alignment reads it.
+pub fn placed_anchor_name(c: &Component, name: &str) -> String {
+    let [a, _, _, d, ..] = c.affine().as_coeffs();
+    swap_names(name, a < 0.0, d < 0.0)
+}
+
 fn with_translation(t: &Transform, x: f64, y: f64) -> Transform {
     match *t {
         Transform::Decomposed { scale, angle, slant, .. } => Transform::Decomposed { pos: (x, y), scale, angle, slant },

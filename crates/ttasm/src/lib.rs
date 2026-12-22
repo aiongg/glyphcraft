@@ -209,7 +209,8 @@ pub fn disassemble(bytes: &[u8]) -> Result<String, AsmError> {
 /// What one function defined in `fpgm` needs when called.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FunctionInfo {
-    /// Byte offset of the function's `FDEF` in `fpgm`.
+    /// Byte offset of the function's `FDEF` in `fpgm`, the last one when it is defined more than
+    /// once; the other values then hold for every definition.
     pub offset: usize,
     /// Values the function pops beyond those it pushes, when known.
     pub stack_effect: Option<i32>,
@@ -220,6 +221,8 @@ pub struct FunctionInfo {
     /// The analysis of the function, or of a function it calls, could not follow everything
     /// (see [`ProgramLimits::uncertain`]).
     pub uncertain: bool,
+    /// What the function does with the zone pointers and the loop count, which outlive the call.
+    pub(crate) graphics: analysis::GraphicsUse,
 }
 
 /// The functions `fpgm` defines, by number.
@@ -282,13 +285,13 @@ pub fn analyse(program: &[u8], functions: &FunctionTable) -> Result<ProgramLimit
 }
 
 /// Does a glyph program reach state that `fpgm`, `prep` and `cvt ` set up: a function call
-/// (CALL, LOOPCALL), the control values (RCVT, WCVTP, WCVTF, MIAP, MIRP, DELTAC1–3) or storage
-/// (RS)? A program that cannot be decoded, or whose analysis cannot follow it, counts as one.
+/// (CALL, LOOPCALL), the control values (RCVT, WCVTP, WCVTF, MIAP, MIRP, DELTAC1–3), storage
+/// (RS) or the twilight zone, whose points `prep` may have placed? A program that cannot be decoded, or whose analysis cannot follow it, counts as one.
 /// Such a program only works with the font programs it was written for.
 pub fn uses_font_programs(program: &[u8]) -> bool {
     let Ok(list) = decode(program) else { return true };
     list.iter().any(|i| matches!(i.opcode, 0x2A | 0x2B | 0x3E | 0x3F | 0x43 | 0x44 | 0x45 | 0x70 | 0x73..=0x75 | 0xE0..=0xFF))
-        || analyse(program, &FunctionTable::default()).map_or(true, |l| l.uncertain)
+        || analyse(program, &FunctionTable::default()).map_or(true, |l| l.uncertain || l.max_zones > 1)
 }
 
 #[cfg(test)]
@@ -304,6 +307,16 @@ mod tests {
             Err(AsmError::Syntax { line, .. }) => line,
             other => panic!("{text:?} should be refused with a line, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn programs_that_reach_the_font_programs_state_are_told_apart() {
+        for text in ["PUSHB[000] 0\nCALL[ ]", "PUSHB[001] 1 2\nMIAP[1]", "PUSHB[000] 3\nRS[ ]\nPOP[ ]"] {
+            assert!(uses_font_programs(&asm(text)), "{text}");
+        }
+        // Point 3 of the glyph measured from twilight point 0, which only `prep` can have placed.
+        assert!(uses_font_programs(&asm("PUSHB[000] 0\nSZP0[ ]\nPUSHB[001] 3 0\nSRP0[ ]\nMDRP[00000]")));
+        assert!(!uses_font_programs(&asm("PUSHB[000] 1\nSZP0[ ]\nPUSHB[001] 3 0\nSRP0[ ]\nMDRP[00000]")), "the glyph zone is its own");
     }
 
     #[test]
@@ -445,6 +458,44 @@ mod tests {
         // A function number below the call's argument stays known after the call.
         let glyph = asm("PUSHB[ ] 1 4 0\nCALL[ ]\nCALL[ ]");
         assert!(!analyse(&glyph, &table).unwrap().uncertain);
+    }
+
+    #[test]
+    fn zone_pointers_and_loop_counts_outlive_a_call() {
+        // Function 0 sets the twilight zone and returns; function 1 names its argument in the
+        // caller's zone; function 2 aligns one point per count of the caller's loop; function 3
+        // leaves everything as it was.
+        let fpgm = asm("PUSHB[ ] 0\nFDEF[ ]\n  PUSHB[ ] 0\n  SZPS[ ]\nENDF[ ]\nPUSHB[ ] 1\nFDEF[ ]\n  MDAP[1]\nENDF[ ]\n\
+                        PUSHB[ ] 2\nFDEF[ ]\n  ALIGNRP[ ]\nENDF[ ]\nPUSHB[ ] 3\nFDEF[ ]\nENDF[ ]");
+        let table = FunctionTable::from_fpgm(&fpgm).unwrap();
+        let limits = |text: &str| analyse(&asm(text), &table).unwrap();
+
+        // Point 7 is a twilight point, also after a call that keeps the zones.
+        for between in ["", "PUSHB[ ] 3\nCALL[ ]\n"] {
+            let l = limits(&format!("PUSHB[ ] 0\nCALL[ ]\n{between}PUSHB[ ] 7\nMDAP[1]"));
+            assert_eq!((l.max_twilight_points, l.uncertain), (8, false), "{between:?}");
+        }
+        // The function's own analysis cannot count a twilight point it is given.
+        assert!(!limits("PUSHB[ ] 7 1\nCALL[ ]").uncertain);
+        assert!(limits("PUSHB[ ] 7 1 0\nSZP0[ ]\nCALL[ ]").uncertain);
+        // One point is popped with the loop count at 1; with 3 the depth is no longer known.
+        assert!(!limits("PUSHB[ ] 5 2\nCALL[ ]").uncertain);
+        assert!(limits("PUSHB[ ] 5 6 7 2 3\nSLOOP[ ]\nCALL[ ]").uncertain);
+        // A count that a function leaves alone still holds after it.
+        let l = limits("PUSHB[ ] 5 6 7 3 3\nSLOOP[ ]\nCALL[ ]\nALIGNRP[ ]\nPUSHB[ ] 1 2 3 4");
+        assert_eq!((l.max_stack_elements, l.uncertain), (5, false));
+    }
+
+    #[test]
+    fn a_function_defined_twice_needs_what_either_body_needs() {
+        // The second definition is the one in force; it goes three values deeper.
+        let fpgm = asm("PUSHB[ ] 0\nFDEF[ ]\nENDF[ ]\nPUSHB[ ] 0\nFDEF[ ]\n  PUSHB[ ] 1 2 3\n  CLEAR[ ]\nENDF[ ]\n\
+                        PUSHB[ ] 1\nFDEF[ ]\nENDF[ ]\nPUSHB[ ] 1\nFDEF[ ]\n  PUSHB[ ] 1 2\n  POP[ ]\n  POP[ ]\nENDF[ ]");
+        let table = FunctionTable::from_fpgm(&fpgm).unwrap();
+        assert_eq!(table.functions.get(&0).map(|f| (f.max_stack, f.stack_effect, f.uncertain)), Some((3, None, true)));
+        assert_eq!(table.functions.get(&1).map(|f| (f.max_stack, f.stack_effect, f.uncertain)), Some((2, Some(0), false)));
+        let limits = analyse(&asm("PUSHB[ ] 9 1\nCALL[ ]"), &table).unwrap();
+        assert_eq!((limits.max_stack_elements, limits.uncertain), (3, false));
     }
 
     #[test]

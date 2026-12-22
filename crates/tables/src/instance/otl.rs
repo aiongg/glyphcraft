@@ -1,10 +1,12 @@
-//! `GDEF`, `GPOS` and `GSUB` of a full instance, as fontTools' `instantiateOTL` and
+//! `GDEF`, `GPOS`, `MATH` and `GSUB` of a full instance, as fontTools' `instantiateOTL` and
 //! `instantiateFeatureVariations` make them (MIT, Copyright (c) 2019 Google LLC and the
 //! fontTools authors):
 //!
 //! - every variation-index device of a `GPOS` value record or anchor, and of a `GDEF` ligature
 //!   caret, adds its rounded delta to the value it varies and goes away; a value the record did
 //!   not hold becomes present; the records of a subtable then share the union of their fields;
+//! - so does every variation-index device of a `MATH` value ([`instantiate_math`]); `JSTF`, which
+//!   may hold such devices too, is left as it is;
 //! - an anchor or caret left without device tables becomes format 1;
 //! - `GDEF` loses its variation store (and with it version 1.3), and goes away when nothing is
 //!   left in it;
@@ -23,6 +25,8 @@ use write_fonts::tables::gpos::{
 };
 use write_fonts::tables::gsub::Gsub;
 use write_fonts::tables::layout::{Condition, DeviceOrVariationIndex, FeatureList, FeatureVariations};
+use write_fonts::tables::math::Math;
+use write_fonts::types::FWord;
 use write_fonts::{NullableOffsetMarker, OffsetMarker};
 
 use super::ivs::StoreDeltas;
@@ -81,20 +85,48 @@ pub(super) fn instantiate_layout(font: &mut SfntFont, coords: &[f64]) -> Result<
             if let Some(deltas) = &deltas {
                 apply_gpos(&mut gpos, Fold { deltas, keep_devices: false });
             }
-            resolve_feature_variations(&mut gpos.feature_list, &mut gpos.feature_variations, coords);
+            resolve_feature_variations(&mut gpos.feature_list, &mut gpos.feature_variations, coords, deltas.as_ref());
             let bytes = write_fonts::dump_table(&gpos).map_err(|e| bad(format!("the GPOS table could not be written again: {e}")))?;
             font.insert(*b"GPOS", bytes);
         }
+    }
+    if let Some(deltas) = &deltas {
+        instantiate_math(font, Fold { deltas, keep_devices: false })?;
     }
     if let Some(data) = font.get(*b"GSUB") {
         let read = read_fonts::tables::gsub::Gsub::read(FontData::new(data)).map_err(|e| bad(format!("the GSUB table cannot be read: {e}")))?;
         if read.feature_variations_offset().is_some_and(|o| !o.is_null()) {
             crate::layout_budget::check_gsub(data)?;
             let mut gsub: Gsub = read.to_owned_table();
-            resolve_feature_variations(&mut gsub.feature_list, &mut gsub.feature_variations, coords);
+            resolve_feature_variations(&mut gsub.feature_list, &mut gsub.feature_variations, coords, deltas.as_ref());
             let bytes = write_fonts::dump_table(&gsub).map_err(|e| bad(format!("the GSUB table could not be written again: {e}")))?;
             font.insert(*b"GSUB", bytes);
         }
+    }
+    Ok(())
+}
+
+/// Adds the deltas of the variation-index devices to the values of `MATH`, and removes those
+/// devices unless `fold` keeps them. A table without any stays as it is.
+pub(super) fn instantiate_math(font: &mut SfntFont, fold: Fold<'_>) -> Result<()> {
+    let Some(data) = font.get(*b"MATH") else { return Ok(()) };
+    crate::layout_budget::check_math(data)?;
+    let read = read_fonts::tables::math::Math::read(FontData::new(data)).map_err(|e| bad(format!("the MATH table cannot be read: {e}")))?;
+    let mut math: Math = read.to_owned_table();
+    let mut varies = false;
+    crate::math_values::each_value(&mut math, &mut |v| {
+        if let Some(delta) = device_delta(&v.device, fold.deltas) {
+            varies = true;
+            v.value = FWord::new(clamp_i16(f64::from(v.value.to_i16()) + delta));
+            if !fold.keep_devices {
+                v.device = NullableOffsetMarker::new(None);
+            }
+        }
+        Ok(())
+    })?;
+    if varies {
+        let bytes = write_fonts::dump_table(&math).map_err(|e| bad(format!("the MATH table could not be written again: {e}")))?;
+        font.insert(*b"MATH", bytes);
     }
     Ok(())
 }
@@ -310,25 +342,33 @@ fn mark_mark(m: &mut MarkMarkPosFormat1, d: Fold<'_>) {
     }
 }
 
+/// Whether a feature-variation condition holds at `coords` (in F2Dot14 units), where `GDEF`'s
+/// variation store gives `deltas`. The table's nesting was checked before it was read.
+fn holds(condition: &Condition, coords: &[i32], deltas: Option<&StoreDeltas>) -> bool {
+    match condition {
+        Condition::Format1AxisRange(r) => {
+            let v = coords.get(usize::from(r.axis_index)).copied().unwrap_or(0);
+            i32::from(r.filter_range_min_value.to_bits()) <= v && v <= i32::from(r.filter_range_max_value.to_bits())
+        }
+        Condition::Format2VariableValue(v) => f64::from(v.default_value) + deltas.map_or(0.0, |d| d.get_index(v.var_index)) > 0.0,
+        Condition::Format3And(all) => all.conditions.iter().all(|c| holds(c, coords, deltas)),
+        Condition::Format4Or(any) => any.conditions.iter().any(|c| holds(c, coords, deltas)),
+        Condition::Format5Negate(not) => !holds(&not.condition, coords, deltas),
+    }
+}
+
 /// Applies the first feature-variation record whose conditions all hold at `coords` and drops
-/// the feature variations. A record without a condition set always holds; a condition other
-/// than an axis range never does (fontTools' rule).
+/// the feature variations. A record without a condition set always holds.
 pub(super) fn resolve_feature_variations(
     features: &mut OffsetMarker<FeatureList>,
     variations: &mut NullableOffsetMarker<FeatureVariations, 4>,
     coords: &[f64],
+    deltas: Option<&StoreDeltas>,
 ) {
     let Some(fv) = variations.as_ref() else { return };
     let quantized: Vec<i32> = coords.iter().map(|v| (v * 16384.0).round() as i32).collect();
     let applies = |set: Option<&write_fonts::tables::layout::ConditionSet>| -> bool {
-        let Some(set) = set else { return true };
-        set.conditions.iter().all(|c| match &**c {
-            Condition::Format1AxisRange(r) => {
-                let v = quantized.get(usize::from(r.axis_index)).copied().unwrap_or(0);
-                i32::from(r.filter_range_min_value.to_bits()) <= v && v <= i32::from(r.filter_range_max_value.to_bits())
-            }
-            _ => false,
-        })
+        set.is_none_or(|set| set.conditions.iter().all(|c| holds(c, &quantized, deltas)))
     };
     let chosen = fv.feature_variation_records.iter().find(|rec| applies(rec.condition_set.as_ref()));
     if let Some(subst) = chosen.and_then(|rec| rec.feature_table_substitution.as_ref()) {

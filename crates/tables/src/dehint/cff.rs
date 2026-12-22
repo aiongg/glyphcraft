@@ -2,9 +2,11 @@
 //!
 //! Every charstring is run with its subroutine calls followed and written out flat, with the
 //! stems, hint masks, counter masks and `dotsection` of the selected glyphs left out and their
-//! flex turned into plain curves. The width stays where the format expects it: when the first
+//! flex turned into plain curves; only a `CFF2` flex with blended operands stays one, which draws
+//! the same (its short forms would need negated blends). The width stays where the format expects it: when the first
 //! stack-clearing operator was a removed stem or mask, its width operand moves to the next
-//! operator written. The table is laid out again without subroutines; the name, string, charset,
+//! operator written. A division (`div`) is written as its quotient; the other arithmetic operators
+//! are refused. The table is laid out again without subroutines; the name, string, charset,
 //! encoding, FDSelect and variation store data are copied byte for byte, and every DICT keeps its
 //! entries except the offsets, `Subrs` and (when font-wide data goes) the Private DICT hint values
 //! pyftsubset deletes.
@@ -996,7 +998,24 @@ impl<'t> Flat<'t> {
                     _ => self.emit(&[12, op])?,
                 }
             }
-            3..=5 | 9..=12 | 14 | 15 | 18 | 20..=24 | 26..=30 => {
+            // div: the quotient is written in its place
+            12 => {
+                let (Some(Tok::Num(b)), Some(Tok::Num(a))) = (self.pending.pop(), self.pending.pop()) else {
+                    return Err(invalid("a division needs two numbers"));
+                };
+                if b == 0 {
+                    return Err(invalid("a division by zero"));
+                }
+                // To the nearest 16.16 number, halves away from zero, as rasterizers divide.
+                let quotient = (a.abs() * ONE + b.abs() / 2) / b.abs();
+                let quotient = if (a < 0) == (b < 0) { quotient } else { -quotient };
+                if i32::try_from(quotient).is_err() {
+                    return Err(invalid("a quotient does not fit in a charstring"));
+                }
+                self.pending.push(Tok::Num(quotient));
+                self.depth = self.depth.saturating_sub(1);
+            }
+            3..=5 | 9..=11 | 14 | 15 | 18 | 20..=24 | 26..=30 => {
                 return Err(TablesError::Unsupported(format!("the charstring arithmetic operator 12 {op}")));
             }
             other => return Err(invalid(format!("operator 12 {other} is reserved"))),
@@ -1081,7 +1100,7 @@ pub(super) mod build {
 
     #![allow(clippy::string_slice)]
 
-    const OPS: [(&str, &[u8]); 21] = [
+    const OPS: [(&str, &[u8]); 22] = [
         ("hstem", &[1]),
         ("vstem", &[3]),
         ("vmoveto", &[4]),
@@ -1099,6 +1118,7 @@ pub(super) mod build {
         ("hmoveto", &[22]),
         ("vstemhm", &[23]),
         ("callgsubr", &[29]),
+        ("div", &[12, 12]),
         ("hflex", &[12, 34]),
         ("flex", &[12, 35]),
         ("hflex1", &[12, 36]),

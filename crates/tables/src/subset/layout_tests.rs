@@ -590,3 +590,55 @@ fn class_pair_records_without_values_count_against_the_layout_limit() {
     assert!(e.contains("too large"), "{e}");
     assert!(started.elapsed() < std::time::Duration::from_secs(2), "refused before the records are built");
 }
+
+#[test]
+fn features_with_different_substitutions_are_not_merged() {
+    use write_fonts::from_obj::ToOwnedTable;
+    // Two empty rvrn features, the default language's and Turkish's. The variations give the
+    // first lookup 0 (a to a.sc) and the second lookup 1 (a to a.alt).
+    let mut font = outlines();
+    let ids = Ids::new(&font);
+    let single = |to: &str| {
+        let st = wsub::SingleSubst::format_2(ids.cov(&["a"]), vec![ids.g(to)]);
+        wsub::SubstitutionLookup::Single(wl::Lookup::new(wl::LookupFlag::empty(), vec![st]))
+    };
+    let features = wl::FeatureList::new(vec![feature(b"rvrn", vec![]), feature(b"rvrn", vec![])]);
+    let turkish = wl::LangSysRecord::new(WTag::new(b"TRK "), wl::LangSys::new(vec![1]));
+    let scripts = wl::ScriptList::new(vec![wl::ScriptRecord::new(WTag::new(b"latn"), wl::Script::new(system(&[0]), vec![turkish]))]);
+    let mut table = wsub::Gsub::new(scripts, features, wl::LookupList::new(vec![single("a.sc"), single("a.alt")]));
+    let substitutions = (0..2).map(|i| wl::FeatureTableSubstitutionRecord::new(i, wl::Feature::new(None, vec![i]))).collect();
+    let record = wl::FeatureVariationRecord::new(None, Some(wl::FeatureTableSubstitution::new(substitutions)));
+    table.feature_variations = Some(wl::FeatureVariations::new(vec![record])).into();
+    font.insert(*b"GSUB", dump_table(&table).unwrap());
+
+    let result = subset(&font, &SubsetOptions { text: "a".into(), ..SubsetOptions::default() }).unwrap();
+    let out: wsub::Gsub = read_fonts::tables::gsub::Gsub::read(FontData::new(result.font.get(*b"GSUB").unwrap())).unwrap().to_owned_table();
+    let script = &out.script_list.script_records[0].script;
+    assert_eq!(script.default_lang_sys.as_ref().unwrap().feature_indices, [0]);
+    assert_eq!(script.lang_sys_records.len(), 1, "Turkish keeps its language system");
+    assert_eq!(script.lang_sys_records[0].lang_sys.feature_indices, [1]);
+    let record = &out.feature_variations.as_ref().unwrap().feature_variation_records[0];
+    let got: Vec<(u16, Vec<u16>)> = record
+        .feature_table_substitution
+        .as_ref()
+        .unwrap()
+        .substitutions
+        .iter()
+        .map(|s| (s.feature_index, s.alternate_feature.lookup_list_indices.clone()))
+        .collect();
+    assert_eq!(got, [(0, vec![0]), (1, vec![1])]);
+}
+
+#[test]
+fn the_closure_is_charged_for_the_rules_it_reads() {
+    // 1,000 rules under glyph 5, visited for glyph 7: none is tried, but all are read.
+    let rules = wl::SequenceRuleSet::new((0..1_000).map(|_| wl::SequenceRule::new(vec![], vec![])).collect());
+    let context = wl::SequenceContext::format_1(wl::CoverageTable::format_1(vec![GlyphId16::new(5)]), vec![Some(rules)]);
+    let lookups = [Some(wsub::SubstitutionLookup::Contextual(wl::Lookup::new(wl::LookupFlag::empty(), vec![context.into()])))];
+    let visit = |work: usize| {
+        let glyphs = super::Bits::from_set(&std::collections::BTreeSet::from([7]));
+        super::Closure { lookups: &lookups, glyphs, done: std::collections::HashMap::new(), depth: 0, work }.close_lookup(0, None)
+    };
+    assert!(visit(2_000).is_ok());
+    assert!(visit(900).is_err());
+}

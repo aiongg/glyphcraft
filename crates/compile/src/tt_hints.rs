@@ -361,7 +361,7 @@ pub fn tt_hinting(
         let dependent = raw.drop_dependent(order);
         if !dependent.is_empty() {
             warnings.push(format!(
-                "the TrueType programs of {} call functions or use the control values or storage of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
+                "the TrueType programs of {} call functions or use the control values, storage or twilight points of the font programs they were written for, which are not exported without the cvt Table, prep Table Assembly and fpgm Table Assembly parameters, so they were left out",
                 names(&dependent)
             ));
         }
@@ -445,7 +445,7 @@ pub fn tt_hinting(
     let location = instance.map(|i| i.location.clone()).or_else(|| source.master(&settings.master).ok().map(|m| m.location.clone()));
     let delta_column = if variable { None } else { location.map(|l| delta_column_key(&l)) };
 
-    let per_glyph = auto.as_ref().map(|a| a.control.by_glyph()).unwrap_or_default();
+    let per_glyph = auto.as_ref().map(|a| a.control.by_glyph(source, warnings)).unwrap_or_default();
     let no_control = ControlInstructions::default();
     let mut limits = programs.limits;
     let mut glyphs = Vec::new();

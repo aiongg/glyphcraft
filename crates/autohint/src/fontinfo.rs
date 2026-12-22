@@ -20,9 +20,12 @@
 //! `{m,n}`, `\` escapes including `\d`, `\w`, `\s`, `\S`, `\xHH`, `\uHHHH`); groups and
 //! alternation are refused with a message.
 //!
-//! Two departures from the original, both where it would fail later or lose data: a set without
-//! DominantH or DominantV is refused (the original warns, then fails when it hints), and
-//! [`merge`] keeps the vertical stems of sets without OtherBlues (the original drops them).
+//! Departures from the original, where it would fail later or lose data: a set without
+//! DominantH or DominantV is refused (the original warns, then fails when it hints); a list
+//! without its closing bracket is refused (the original drops it and what follows); [`merge`]
+//! keeps the vertical stems of sets without OtherBlues (the original drops them); and the
+//! glyphs no set takes lose the font's OtherBlues with its BlueValues (the original clears only
+//! the latter, although none of the font's zones should act on them).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -32,10 +35,12 @@ use crate::{AutohintError, BlueValue, FdDict, MAX_COUNTER_GLYPHS, MAX_FONTINFO_B
 /// Longest glyph pattern, in characters.
 pub const MAX_PATTERN_LEN: usize = 1024;
 /// Most steps spent matching glyph patterns against glyph names in one text: each test of a
-/// pattern against a name costs the name's length times the pattern's states.
+/// pattern against a name costs the name's length times what the pattern's states compare.
 pub const MAX_MATCH_WORK: usize = 200_000_000;
 /// Most states one pattern expands to (a `{m,n}` repeat copies its atom).
 const MAX_PATTERN_STATES: usize = 4096;
+/// Most comparisons the states of one pattern hold together ([`Atom::weight`]).
+const MAX_PATTERN_WEIGHT: usize = 65_536;
 
 /// The FDDict name that gives the final font's zones and stems (`kFinalDictName`).
 pub const FINAL_DICT_NAME: &str = "FinalFont";
@@ -89,6 +94,15 @@ impl FontInfo {
     /// The dictionary glyph `name` is hinted with.
     pub fn dict_for(&self, name: &str) -> Option<&FdDict> {
         self.dicts.get(self.glyph_dict.get(name).copied().unwrap_or(0))
+    }
+
+    /// Adds the VCounterChars and HCounterChars of every set to the counter glyphs of `options`: as in
+    /// otfautohint, a name in any set's list counts whichever set the glyph is hinted with.
+    pub fn add_counter_glyphs(&self, options: &mut crate::Options) {
+        for d in self.dicts.iter().chain(&self.final_dict) {
+            options.v_counter_glyphs.extend(d.v_counter_chars.iter().cloned());
+            options.h_counter_glyphs.extend(d.h_counter_chars.iter().cloned());
+        }
     }
 }
 
@@ -251,7 +265,9 @@ impl RawDict {
 /// The words of `text` with their line numbers (from 1), comments removed.
 fn tokens(text: &str) -> Vec<(&str, usize)> {
     let mut out = Vec::new();
-    for (i, line) in text.lines().enumerate() {
+    // A line ends at a line feed, a carriage return or the two together.
+    let lines = text.split('\n').flat_map(|l| l.strip_suffix('\r').unwrap_or(l).split('\r'));
+    for (i, line) in lines.enumerate() {
         let line_text = line.split('#').next().unwrap_or("");
         out.extend(line_text.split_whitespace().map(|w| (w, i + 1)));
     }
@@ -418,6 +434,11 @@ pub fn parse(text: &str, base: &FdDict, glyph_names: &[String], max_y: f64, min_
             }
         };
     }
+    match state {
+        State::InDictValue { key, line, .. } => return Err(err(line, format!("the list of `{key}` has no closing bracket"))),
+        State::InValue => return Err(err(toks.last().map_or(0, |t| t.1), "a list outside the FDDicts has no closing bracket")),
+        State::Base | State::Dict { .. } | State::GlyphSet { .. } => {}
+    }
     finish(sets, final_raw, glyph_dict, base, max_y, min_y)
 }
 
@@ -526,6 +547,10 @@ fn write_zones(out: &mut String, pairs: &[BlueValue], keys: &[(&str, &str)], pre
 
 fn write_list(out: &mut String, key: &str, items: impl IntoIterator<Item = String>) {
     let items: Vec<String> = items.into_iter().collect();
+    // The format has no empty list.
+    if items.is_empty() {
+        return;
+    }
     out.push_str(&format!("    {key} [{}]\n", items.join(" ")));
 }
 
@@ -552,9 +577,7 @@ fn write_dict(out: &mut String, d: &FdDict, name: &str) {
     let names =
         |l: &[String]| l.iter().filter(|n| !n.is_empty() && !n.contains(char::is_whitespace) && !n.contains('#')).cloned().collect::<Vec<_>>();
     for (key, list) in [("VCounterChars", &d.v_counter_chars), ("HCounterChars", &d.h_counter_chars)] {
-        if !list.is_empty() {
-            write_list(out, key, names(list));
-        }
+        write_list(out, key, names(list));
     }
     out.push_str(&format!("end FDDict {name}\n\n"));
 }
@@ -703,6 +726,14 @@ impl Shorthand {
 }
 
 impl Atom {
+    /// How many comparisons a test of this atom takes: a class has one for each range.
+    fn weight(&self) -> usize {
+        match self {
+            Atom::Class { ranges, shorthands, .. } => 1 + ranges.len() + shorthands.len(),
+            Atom::Any | Atom::Char(_) | Atom::Short(_) => 1,
+        }
+    }
+
     fn matches(&self, c: char) -> bool {
         match self {
             Atom::Any => c != '\n',
@@ -729,6 +760,8 @@ enum Rep {
 #[derive(Clone, Debug, PartialEq)]
 struct Pattern {
     states: Vec<(Atom, Rep)>,
+    /// The comparisons of all states together.
+    weight: usize,
     start: bool,
     end: bool,
 }
@@ -765,6 +798,7 @@ impl Pattern {
         let mut chars = src.chars().peekable();
         let start = chars.next_if_eq(&'^').is_some();
         let mut states: Vec<(Atom, Rep)> = Vec::new();
+        let mut weight = 0usize;
         let mut end = false;
         while let Some(c) = chars.next() {
             if end {
@@ -801,7 +835,7 @@ impl Pattern {
                     if hi.is_some_and(|h| h < lo) {
                         return Err(format!("a bad repeat `{{{body}}}`"));
                     }
-                    push_repeat(&mut states, atom, lo, hi)?;
+                    push_repeat(&mut states, &mut weight, atom, lo, hi)?;
                     chars.next_if_eq(&'?');
                     continue;
                 }
@@ -812,14 +846,14 @@ impl Pattern {
                 // A lazy quantifier finds the same names.
                 chars.next_if_eq(&'?');
             }
-            push_repeat(&mut states, atom, min, max)?;
+            push_repeat(&mut states, &mut weight, atom, min, max)?;
         }
-        Ok(Self { states, start, end })
+        Ok(Self { states, weight, start, end })
     }
 
     /// What one test against `name` costs in [`MAX_MATCH_WORK`] units.
     fn cost(&self, name: &str) -> usize {
-        (name.chars().count() + 1).saturating_mul(self.states.len() + 1)
+        (name.chars().count() + 1).saturating_mul(self.weight + 1)
     }
 
     /// The states reachable from `set` without reading a character.
@@ -871,9 +905,11 @@ impl Pattern {
     }
 }
 
-fn push_repeat(states: &mut Vec<(Atom, Rep)>, atom: Atom, min: usize, max: Option<usize>) -> Result<(), String> {
+/// Adds `atom` to `states` as often as its repeat asks, and what the copies compare to `weight`.
+fn push_repeat(states: &mut Vec<(Atom, Rep)>, weight: &mut usize, atom: Atom, min: usize, max: Option<usize>) -> Result<(), String> {
     let copies = min.saturating_add(max.map_or(1, |m| m.saturating_sub(min)));
-    if states.len().saturating_add(copies) > MAX_PATTERN_STATES {
+    *weight = weight.saturating_add(copies.saturating_mul(atom.weight()));
+    if states.len().saturating_add(copies) > MAX_PATTERN_STATES || *weight > MAX_PATTERN_WEIGHT {
         return Err("too many repeats".into());
     }
     for _ in 0..min {
@@ -1047,6 +1083,27 @@ end GlyphSet ST_Smallcaps
     }
 
     #[test]
+    fn counter_glyphs_of_any_set_count_for_every_glyph() {
+        // `m.sc` is hinted with LM and `n.sc` with no set; ST_Smallcaps lists both.
+        let info = parse(TEXT, &base(), &names(), 800.0, -200.0).unwrap();
+        let mut options = crate::Options::default();
+        info.add_counter_glyphs(&mut options);
+        assert!(["m", "m.sc", "n.sc"].iter().all(|n| options.v_counter_glyphs.contains(*n)), "{:?}", options.v_counter_glyphs);
+        assert!(!options.h_counter_glyphs.contains("m.sc"));
+    }
+
+    #[test]
+    fn a_final_font_without_stems_and_lines_ended_by_carriage_returns_read_back() {
+        let text =
+            format!("# note\r{}begin FDDict FinalFont\r BaselineYCoord 0\r BaselineOvershoot -10\rend FDDict FinalFont\r", TEXT.replace('\n', "\r"));
+        let info = parse(&text, &base(), &names(), 800.0, -200.0).unwrap();
+        assert_eq!((info.dicts.len(), info.final_dict.is_some()), (3, true));
+        let written = write(&info);
+        assert_eq!(parse(&written, &base(), &names(), 800.0, -200.0).unwrap(), info, "{written}");
+        assert_eq!(parse(&TEXT.replace('\n', "\r\n"), &base(), &names(), 800.0, -200.0), parse(TEXT, &base(), &names(), 800.0, -200.0));
+    }
+
+    #[test]
     fn fontinfo_errors_name_the_line() {
         let line_of = |text: &str| match parse(text, &base(), &names(), 800.0, -200.0) {
             Err(AutohintError::FontInfo { line, .. }) => line,
@@ -1064,6 +1121,8 @@ end GlyphSet ST_Smallcaps
         assert_eq!(line_of("begin FDDict S\n BaselineYCoord 0\n BaselineOvershoot -10\n DominantV [60]\nend FDDict S\n"), 1, "DominantH is required");
         assert_eq!(line_of("begin FDDict S\nend FDDict T\n"), 2);
         assert_eq!(line_of("Junk"), 1);
+        assert_eq!(line_of("begin FDDict S\r\n VCounterChars [m.sc\r\n n.sc\r\nend FDDict S\r\n"), 2, "a list without its bracket");
+        assert_eq!(line_of("\rFontName [a b"), 2);
         let big = " ".repeat(MAX_FONTINFO_BYTES + 1);
         assert!(matches!(parse(&big, &base(), &names(), 0.0, 0.0), Err(AutohintError::LimitExceeded { .. })));
         let counters = format!("begin FDDict S\n VCounterChars [{}]\nend FDDict S\n", vec!["a"; MAX_COUNTER_GLYPHS + 1].join(" "));
@@ -1085,6 +1144,9 @@ end GlyphSet ST_Smallcaps
         assert!(found("^\\x23\\u0041$", "#A") && found("", "anything"));
         assert!(Pattern::compile("(a)").is_err() && Pattern::compile("a|b").is_err() && Pattern::compile("[a").is_err());
         assert!(Pattern::compile("a{0,100000}").is_err(), "repeats are capped");
+        let wide: String = ('\u{4e00}'..'\u{5100}').collect();
+        assert!(Pattern::compile(&format!("[{wide}]")).is_ok());
+        assert!(Pattern::compile(&format!("[{wide}]{{0,4000}}")).is_err(), "a repeated class counts all its ranges");
         let odd = "x y#z.[1]";
         assert!(found(&exact_pattern(odd), odd) && !found(&exact_pattern(odd), "x y#z.[1]a"));
     }

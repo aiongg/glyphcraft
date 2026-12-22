@@ -164,7 +164,7 @@ fn hostile_matrices_and_tables_are_refused() {
     let m = [2.0, 0.0, 0.0, 2.0, 0.0, 0.0];
     let glyphs = [Some(m); 4];
     let widths = [None; 4];
-    let job = MatrixJob { matrix: m, glyphs: &glyphs, widths: &widths, em_factor: None };
+    let job = MatrixJob { matrix: m, glyphs: &glyphs, widths: &widths, em: None };
     assert!(apply_matrix(&table, false, &job).is_ok());
     assert!(matches!(apply_matrix_within(&table, false, &job, 64), Err(TablesError::TooLarge { .. })), "the memory budget holds");
     let nan = [Some([f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0]); 4];
