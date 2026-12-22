@@ -2185,6 +2185,10 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     let filtered = glyphcraft_compile::source_filters::apply(&linked, &mut warnings)?;
     let font: &Font = &filtered;
     let ctx = crate::export_steps::StepContext { data: &data };
+    // Tells the fonts the build would skip for where their Export Folder leads. The fonts of a
+    // collection are packed in memory, and the web has no folder.
+    let in_memory = cfg!(target_arch = "wasm32") || p.bool_or("collection", false)?;
+    let sink = Sink::new(if in_memory { &Dest::Memory } else { &req.dest }, false, s.export_outside())?;
     let (mut outputs, mut instances, mut skipped) = (Vec::new(), Vec::new(), sel.skipped.clone());
     let prepared = glyphcraft_compile::prepare_source(font, &mut warnings);
     let mut glyph_order: Option<Vec<String>> = None;
@@ -2235,6 +2239,12 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
                 continue;
             }
         };
+        let names = |flavour: Flavour, container: Container| req.placed(folder.as_deref(), req.file_name(job, &stem, flavour, container));
+        let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| (f, c)));
+        if let Some(reason) = sink.refusal(files.map(|(f, c)| names(f, c))) {
+            skipped.push(skip(job, &reason));
+            continue;
+        }
         instances.push(json!({ "instance": job.label, "source": job.source, "master": resolved.master, "location": resolved.location }));
         for &flavour in &flavours {
             let plan_options = glyphcraft_compile::with_instance_feature_axes(&req.options, &source_job, &job.target);
@@ -2242,7 +2252,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
             let files: Vec<Value> = containers
                 .iter()
                 .map(|&c| {
-                    let name = req.placed(folder.as_deref(), req.file_name(job, &stem, flavour, c));
+                    let name = names(flavour, c);
                     match super::compile_select::plan_path(&req.dest, &name) {
                         Some(path) => json!({ "name": name, "container": c.name(), "path": path.to_string_lossy() }),
                         None => json!({ "name": name, "container": c.name() }),
@@ -2281,7 +2291,7 @@ fn compile_plan(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if !sel.formats.variable.is_empty() {
         let picks = super::compile_select::variable_picks(&p, font, &mut warnings)?;
-        outputs.extend(super::compile_select::plan_variable(font, &picks, &sel.formats.variable, &req, &mut warnings, &mut skipped)?);
+        outputs.extend(super::compile_select::plan_variable(font, &picks, &sel.formats.variable, &req, &sink, &mut warnings, &mut skipped)?);
     }
     outputs.extend(super::compile_masters::plan(font, source, &sel.formats.masters, &req)?);
     if outputs.is_empty() {

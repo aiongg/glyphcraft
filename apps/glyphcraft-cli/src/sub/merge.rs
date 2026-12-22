@@ -5,7 +5,7 @@
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
-use crate::args::{self, Kind, OptSpec};
+use crate::args::{self, Aside, Kind, OptSpec};
 use crate::io::{self, Failure, Outcome, execute, note, out, out_json, read_input, usage, warn};
 
 use super::Subcommand;
@@ -56,7 +56,9 @@ const PER_FONT: [(&str, &str); 6] =
 
 fn run(args: &[String]) -> Outcome {
     let (mut fonts, rest) = split(&args::spell_out(OPTIONS, args)?)?;
-    let parsed = args::parse(OPTIONS, &rest)?;
+    let per_font = fonts.iter().any(|f| f.keys().any(|k| k != "path"));
+    let left_out = per_font.then_some("the options that follow a FONT (--map, --glyphs, --exclude-glyphs, --fd, --exclude-fd and --face)");
+    let parsed = args::parse_aside(OPTIONS, &rest, &Aside { left_out, ..Aside::default() })?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }

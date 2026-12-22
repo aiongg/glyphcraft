@@ -308,7 +308,7 @@ fn shape(key: &str) -> Option<Shape> {
     let on = opt.flags.iter().find(|f| **f == flag).copied()?.to_string();
     if is_switch(opt.kind) {
         let off = format!("--no-{key}");
-        return Some(Shape::Switch { on, off: find(&off).map(|_| off.clone()) });
+        return Some(Shape::Switch { on, off: find(&off).map(|_| off.clone()), or_value: false });
     }
     Some(Shape::Value { name: on, path: options_file::is_path(opt.value), each: repeats(opt.kind) })
 }

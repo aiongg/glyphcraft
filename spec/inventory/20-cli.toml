@@ -119,7 +119,7 @@ milestone = "M2"
 summary = "--options FILE loads option values from a TOML file (keys are the long option names of the subcommand); an AFDKO .fpr project file is also accepted and translated. Options given on the command line override the file. --save-options FILE writes the effective option set of this run. Relative paths inside the file are resolved against the file's own directory."
 ref = "makeotf -fp / -sp project files"
 status = "docs"
-notes = "Built in M12.102: a file with the extension .toml is TOML, .fpr a makeotf project (compile only), anything else a response file. The options of a TOML or project file come before the line. --save-options writes the options that differ from their defaults. Not for mcp, control, oracle, run, commands and completion. AUD.31: a saved file keeps the order in which the options were last given, since a later one overrides an earlier one, and an array of an option that compile takes several times (--filter) gives it once per item; a file named before the subcommand is read as the subcommand's."
+notes = "Built in M12.102: a file with the extension .toml is TOML, .fpr a makeotf project (compile only), anything else a response file. The options of a TOML or project file come before the line. --save-options writes the options that differ from their defaults. Not for mcp, control, oracle, run, commands and completion. AUD.31: a saved file keeps the order in which the options were last given, since a later one overrides an earlier one, and an array of an option that compile takes several times (--filter) gives it once per item; a file named before the subcommand is read as the subcommand's. So do an array of --compare (bench) and --set (proof). A switch that also takes a value (optimize --varstore, --cff-widths) may be true, false or that value. --save-options warns about the options it cannot hold because their place on the line matters: those that follow a FONT in merge, and those after --panel in proof."
 guesses = [
   "The extension decides how an options file is read (.toml, .fpr, else a response file); no source fixes the format of an options file.",
 ]
@@ -158,7 +158,7 @@ summary = "--json switches standard output to machine-readable JSON: one object 
 ref = "ttx_diff --json; fontTools varLib.interpolatable --json"
 status = "inferred"
 own = true
-notes = "M12.102: every JSON result carries input, ok, outputs, warnings and errors beside the keys of the engine command; an input that fails gives an object with ok false after the others. compile prints text, one line per file written, unless --json or --plan is given. A failed input's object also has file (the input, else the path the message names), and line, glyph and table when the message names them."
+notes = "M12.102: every JSON result carries input, ok, outputs, warnings and errors beside the keys of the engine command; an input that fails gives an object with ok false after the others. compile prints text, one line per file written, unless --json or --plan is given. errors and warnings are lists of messages also where the engine command counts them (layout.lintFeatures: the counts are the lengths of the lists, and diagnostics has the parts). ok says that the input was worked through: findings of check and features lint leave it true and set the exit status. A failed input's object also has file (the input, else the path the message names), and line, glyph and table when the message names them."
 guesses = [
   "compile prints the files it wrote as text and JSON only with --json or --plan, like the other subcommands; scripts that read its JSON without the option would settle whether to keep it.",
 ]
@@ -439,7 +439,7 @@ options = [
   "--keep-outline-table: with a compiled OTF source opened with its CFF or CFF2 table, embed that table unchanged while the glyph order is unchanged",
   "--optimize-gvar / --no-optimize-gvar: omit deltas that interpolation of untouched points reproduces (default on)",
   "--colr-layer-reuse / --no-colr-layer-reuse: accepted and changes nothing: no variable COLR table is built",
-  "--exclude-table TAG: leave this table out of each static font; repeatable and comma-separated; head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2 are refused; not with a variable format or --collection",
+  "--exclude-table TAG: leave this table out of each static or variable font; repeatable and comma-separated; head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2 are refused, and so are the tables a variable font cannot be read without with a variable format; not with an interpolatable format or --collection",
   "--check-compatibility / --no-check-compatibility: variable fonts are always checked (--no-check-compatibility is refused with a variable format and changes nothing for static fonts); --check-compatibility=fix makes a line a curve with its handles on the line where the other masters have a curve, and reports each repair",
   "--master-finder TEMPLATE: build the variable fonts of a designspace from already compiled TrueType or CFF masters (font.mergeMasters) located by a path template with {stem}, {basename}, {dirname}, {ext}, {fullname}; goes with --variable, --format variable|variable-cff2, --container, --variable-fonts, --settings, --exclude-table, --no-optimize-gvar, --drop-implied-oncurves, --timestamp, --warnings, -o and --output-dir, and refuses every other compile option",
   "--sparse-glyphs FILE: JSON or TOML map from master to the glyph names it contributes, for sparse masters",
@@ -449,7 +449,7 @@ options = [
   "--ufo-structure package|zip|json, --indent-json: structure of intermediate UFOs",
   "--build-dir DIR: working directory for intermediate and debug files; default 'build'",
   "--emit-debug: write the intermediate representation and per-stage debug files into the build directory",
-  "--tables TAG,...: also write these tables of each static font as raw table files named after the font file with the tag as extension (<stem>.<TAG>; OS/2 as <stem>.OS_2) into the output folder; for inspecting one stage; not with -o FILE, a variable format or --collection",
+  "--tables TAG,...: also write these tables of each static or variable font as raw table files named after the font file with the tag as extension (<stem>.<TAG>; OS/2 as <stem>.OS_2) into the output folder; for inspecting one stage; not with -o FILE, an interpolatable format or --collection",
   "--plan: build nothing; print what would be built: the output files, the final glyph order with production names, the tables per output and each static output's assembled feature code (the text --debug-feature-file receives)",
   "--validate-sources: run strict source validation while reading",
   "--warnings default|all|none: none prints no warnings; all prints what default prints",
@@ -528,7 +528,7 @@ equivalents = [
 ]
 area = "compile"
 milestone = "M2"
-summary = "Development aid for differential testing: compiles each source with GlyphCraft and with a reference compiler run as a subprocess (fontc for TrueType, fontmake for CFF), both static and with the same timestamp, reads both fonts back and reports per table whether they are identical, equivalent once normalised, allowed (every difference on the allow-list with its reason) or different, with the first differences, and apart from that the differences in how the two programs read the source (glyph set, glyph order). A missing tool is reported and nothing is compared. Exit status 1 when a table differs or a build fails. With --variable or --instances, a font GlyphCraft does not build yet counts as not built and does not set the exit status; the summary ends with the counts equal, different, not built and failed. Not built yet: a prebuilt reference font and a repository cache."
+summary = "Development aid for differential testing: compiles each source with GlyphCraft and with a reference compiler run as a subprocess (fontc for TrueType, fontmake for CFF), both static and with the same timestamp, reads both fonts back and reports per table whether they are identical, equivalent once normalised, allowed (every difference on the allow-list with its reason) or different, with the first differences, and apart from that the differences in how the two programs read the source (glyph set, glyph order). A missing tool is reported and nothing is compared. Exit status 1 when a table differs or a build fails. With --variable or --instances, a font GlyphCraft does not build yet counts as not built and does not set the exit status, and sources that cannot be read are listed as unreadable and set it to 5 (3 when none can be read); the summary ends with the counts equal, different, not built and failed. Not built yet: a prebuilt reference font and a repository cache."
 ref = "fontc ttx_diff README and core.py; fontc_crater README and args.rs; fontc --help and fontmake --help (1.0.0, 3.12.1)"
 status = "observed"
 
@@ -605,7 +605,7 @@ milestone = "M1"
 summary = "Prints a one-screen description of a font or source: format and flavour, names, version, units per em, glyph count, vertical metrics, style flags, tables with sizes, cmap subtables, layout scripts and features, variation axes and named instances, colour and hinting presence, and the members of a collection. For a designspace or other source it lists masters and instances with their indices."
 ref = "AFDKO spot -T / -F, tx -dump -0, otc2otf -r, makeinstancesufo --instance_info; fontTools ttx -l"
 status = "docs"
-notes = "M12.68: text by default, one block per input: the path, then each section in the order of --section's list with its fields indented under it; a list of records prints one field=value line per record, and a section that cannot be read prints its error in place. --json prints the engine result, a list of results for several inputs. Inputs run as a batch (--jobs), printed in input order; an input that fails is reported on stderr and the others still print. The options use the shared option parser (prefixes, --no-x, @FILE)."
+notes = "M12.68: text by default, one block per input: the path, then each section in the order of --section's list with its fields indented under it; a list of records prints one field=value line per record, and a section that cannot be read prints its error in place. --json prints one object per input, on a line each when there are several. Inputs run as a batch (--jobs), printed in input order; an input that fails is reported on stderr and the others still print. The options use the shared option parser (prefixes, --no-x, @FILE)."
 guesses = ["The text layout (path line, indented key: value lines, field=value lines for records, yes/no for flags) is ours; no reference prints this summary, so a user preference would settle it."]
 
 [[cli]]
@@ -2147,7 +2147,7 @@ milestone = "M12"
 summary = "Parses and validates feature code without writing a font: syntax, unknown glyphs and classes, rules a lookup type cannot hold, unreachable rules, lookups too large for their offsets, glyphs given conflicting GDEF classes. Exit status 1 when there are errors."
 ref = "AFDKO addfeatures (-V warnings), Feature_Parser_Notes.md; fontTools feaLib (parser errors)"
 status = "inferred"
-notes = "The messages are the feature compiler's (fea-rs) and the warnings the specification asks for that fea-rs does not give (a languagesystem statement after a feature, excludeDFLT and includeDFLT, a FontRevision with fewer than three decimals, a class pair an earlier subtable shadows), each as file:line:column: severity: message, lines and columns from 1, columns in characters; a message in an included file names that file. With --font or --glyph-order the tables are also built in memory, so errors of the building stage (offset overflow) are found too. --warnings all adds notes; --json prints the result of layout.lintFeatures."
+notes = "The messages are the feature compiler's (fea-rs) and the warnings the specification asks for that fea-rs does not give (a languagesystem statement after a feature, excludeDFLT and includeDFLT, a FontRevision with fewer than three decimals, a class pair an earlier subtable shadows), each as file:line:column: severity: message, lines and columns from 1, columns in characters; a message in an included file names that file. With --font or --glyph-order the tables are also built in memory, so errors of the building stage (offset overflow) are found too. --warnings all adds notes; --json prints the result of layout.lintFeatures, with the messages in errors and warnings in place of their counts."
 guesses = [
   "Without --font or --glyph-order the compiler's messages about glyphs missing from the font are left out and hyphenated names are read as ranges; addfeatures always checks against a font. A request to check names against the code's own classes would change it.",
   "--warnings all adds two kinds of note: a glyph that one mark-to-base or mark-to-ligature subtable lists both as a mark and as a base, and a contextual or ignore rule an earlier rule of its lookup covers; running addfeatures -V on the same code would list the other notes worth adding.",
@@ -3628,7 +3628,7 @@ summary = "Installs each named entry: a file beside a local index is read by the
 ref = "Our design"
 status = "inferred"
 own = true
-guesses = ["A failed download or refused file for one ID does not stop the others; the exit status is 5 when some fail and the failure itself when all fail, as for several inputs."]
+guesses = ["A failed download or refused file for one ID does not stop the others; the exit status is 5 when some fail and the failure itself when all fail, as for several inputs. With --json each ID that failed gives an object with ok false after the others; update and remove do the same."]
 
 [[cli]]
 id = "extensions update"

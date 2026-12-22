@@ -1589,12 +1589,11 @@ fn write_ufo_files(path: &Path, files: &BTreeMap<String, Vec<u8>>, created: &mut
     Ok((written, removed))
 }
 
-/// A designspace's `filename` relative to its folder. `..` is allowed, as designspace files use
-/// it for UFOs beside their folder, except while automation roots are in force
-/// ([`crate::file_access`]); absolute paths and backslashes are not.
+/// A designspace's `filename` relative to its folder. `./` is allowed, and `..`, as designspace
+/// files use it for UFOs beside their folder, except while automation roots are in force
+/// ([`crate::file_access`]); absolute paths, backslashes and a path that ends in `.` are not.
 fn safe_join_relative(dir: &Path, rel: &str) -> Result<PathBuf> {
-    let ok =
-        !rel.is_empty() && !rel.starts_with('/') && !rel.contains('\\') && !rel.contains(':') && rel.split('/').all(|p| !p.is_empty() && p != ".");
+    let ok = !rel.starts_with('/') && !rel.contains(['\\', ':']) && rel.split('/').all(|p| !p.is_empty()) && rel.rsplit('/').next() != Some(".");
     if !ok {
         return Err(EngineError::Io(format!("refusing to write the UFO `{rel}`: not a relative path")));
     }

@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use glyphcraft_engine::format::write_atomic;
 use serde_json::{Value, json};
 
-use crate::args::{self, OptSpec};
+use crate::args::{self, Aside, OptSpec};
 use crate::io::{Failure, Outcome, note, out, out_json, usage};
 
 use super::Subcommand;
@@ -42,7 +42,7 @@ const USAGE: &str = "\
 const OPTIONS: &[OptSpec] = &[
     OptSpec::value("runs", "N", "10", "timed runs"),
     OptSpec::value("warmup", "N", "1", "untimed runs before the timed ones"),
-    OptSpec::value("compare", "COMMAND", "", "also time this reference command line (quoted); may be repeated"),
+    OptSpec::value("compare", "COMMAND", "", "also time this reference command line (quoted); may be repeated").repeat(),
     OptSpec::switch("stages", false, "add the per-stage timing the subcommand prints with --timing"),
     OptSpec::value("save", "FILE", "", "store the result as JSON"),
     OptSpec::value("baseline", "FILE", "", "compare with a stored result; exit status 1 on a slowdown"),
@@ -67,17 +67,18 @@ const POLL: Duration = Duration::from_millis(1);
 
 fn run(args: &[String]) -> Outcome {
     let (head, command) = split(args);
-    let (mut compare, rest) = take_compare(&head)?;
-    let parsed = args::parse(OPTIONS, &rest)?;
+    // Written out first, so that the command lines of a response or options file are found too.
+    let (compare, rest) = take_compare(&args::spell_out(OPTIONS, &head)?)?;
+    let mut aside = Aside::default();
+    if !compare.is_empty() {
+        aside.saved.insert("compare".into(), compare.clone().into());
+    }
+    let parsed = args::parse_aside(OPTIONS, &rest, &aside)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
     if !parsed.positional.is_empty() {
         return Err(usage("bench's options come before the subcommand it times"));
-    }
-    // A `--compare` read from a response file.
-    if let Some(c) = parsed.value("compare") {
-        compare.push(c.to_string());
     }
     if compare.len() > MAX_COMPARE {
         return Err(usage(format!("at most {MAX_COMPARE} --compare command lines")));

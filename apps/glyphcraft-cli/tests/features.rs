@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::process::Command;
 
 use glyphcraft_engine::Session;
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn cli(args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli")).args(args).output().unwrap();
@@ -126,5 +126,33 @@ fn features_never_write_over_what_they_read() {
     assert_eq!(cli(&["features", "decompile", font, "-o", text.to_str().unwrap(), "--no-clobber"]).0, 4);
     assert_eq!(cli(&["features", "compile", code_file, "--font", font, "-o", text.to_str().unwrap(), "--no-clobber"]).0, 4);
     assert_eq!(cli(&["features", "compile", code_file, "--font", dir.join("missing.ttf").to_str().unwrap()]).0, 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn lint_json_lists_its_messages_as_every_subcommand_does() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-features-lint-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ttf = dir.join("Font.ttf");
+    Session::with_document().execute("file.exportStatic", &json!({ "destination": ttf, "timestamp": 0 })).unwrap();
+    let lint = |name: &str, code: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, code).unwrap();
+        let file = file.to_str().unwrap().to_owned();
+        let (code, stdout, stderr) = cli(&["features", "lint", &file, "--font", ttf.to_str().unwrap(), "--json"]);
+        let v: Value = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}: {stdout}{stderr}"));
+        assert_eq!(v["input"], json!(file));
+        (code, v)
+    };
+    let (code, v) = lint("good.fea", "feature smcp {\n  sub a by b;\n} smcp;\n");
+    assert_eq!((code, &v["errors"]), (0, &json!([])), "{v}");
+
+    let (code, v) = lint("bad.fea", "feature smcp {\n  sub a by nosuchglyph;\n} smcp;\n");
+    assert_eq!(code, 1, "{v}");
+    let errors = v["errors"].as_array().unwrap();
+    let found = v["diagnostics"].as_array().unwrap().iter().filter(|d| d["severity"] == "error").count();
+    assert!(found > 0 && errors.len() == found, "{v}");
+    assert!(errors[0].as_str().unwrap().contains("bad.fea:2:"), "{v}");
     let _ = std::fs::remove_dir_all(&dir);
 }
