@@ -491,6 +491,36 @@ fn axis_and_instance_names_take_free_ids() {
     assert!(made.get(*b"STAT").is_some());
 }
 
+/// The translations of an axis name are written, and `STAT` shares the id `fvar` gives them.
+#[test]
+fn translated_axis_names_are_written_once() {
+    let mut axes = wght();
+    axes.axes[0].translations = vec![(0x407, "St\u{e4}rke".to_string())];
+    let stat_axis = StatAxis {
+        tag: OtTag::new(b"wght"),
+        name: "Weight".into(),
+        translations: axes.axes[0].translations.clone(),
+        ordering: 0,
+        values: Vec::new(),
+    };
+    let input = StatInput { axes: vec![stat_axis], elided_fallback_name: None, warnings: Vec::new() };
+    let masters = [master("Light", font(&[("A", 200.0, 600.0)]), 0.0), master("Bold", font(&[("A", 500.0, 600.0)]), 1.0)];
+    let made = merge_masters(&masters, &MergePlan { stat: Some(&input), ..plan(&axes) }).unwrap().font;
+    let id = u16_at(made.get(*b"fvar").unwrap(), 34).unwrap();
+    // The first design axis record: its tag, then its name id.
+    let stat = made.get(*b"STAT").unwrap();
+    let axis_at = usize::from(u16_at(stat, 10).unwrap());
+    assert_eq!(u16_at(stat, axis_at + 4), Some(id));
+    let name = read_fonts::tables::name::Name::read(FontData::new(made.get(*b"name").unwrap())).unwrap();
+    let texts: Vec<(u16, String)> = name
+        .name_record()
+        .iter()
+        .filter(|r| r.name_id().to_u16() == id)
+        .map(|r| (r.language_id(), r.string(name.string_data()).unwrap().chars().collect()))
+        .collect();
+    assert_eq!(texts, [(0x407, "St\u{e4}rke".to_string()), (0x409, "Weight".to_string())]);
+}
+
 #[test]
 fn masters_without_glyph_names_are_matched_by_id() {
     let axes = wght();

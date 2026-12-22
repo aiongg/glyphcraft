@@ -485,7 +485,8 @@ pub fn alternate_rules(font: &Font, designspace: &Designspace, warnings: &mut Ve
 /// ([`glyphcraft_interp::doc_rules`]), after the alternate layers' own: one rule per `<rule>`, its
 /// condition sets as boxes, its substitutions of exported glyphs as the payload, as varLib reads
 /// them. None for a variable font setting whose disabled masters drop an axis; on a pinned or
-/// narrowed axis a condition set holds only where it reaches the variable font's part.
+/// narrowed axis a condition set holds only where it reaches the variable font's part. A condition
+/// whose minimum is above its maximum is an error ([`refuse_reversed`]).
 fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<String>) -> Result<Vec<OverlayRule<Substitutions>>, CompileError> {
     // Rules of a setting whose disabled masters drop an axis are left out; a pinned axis is
     // checked against each condition instead.
@@ -505,6 +506,9 @@ fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<Str
         if payload.is_empty() || r.sets.is_empty() {
             continue;
         }
+        for set in &r.sets {
+            refuse_reversed(set)?;
+        }
         let boxes = r
             .sets
             .iter()
@@ -520,6 +524,19 @@ fn document_rules(font: &Font, designspace: &Designspace, warnings: &mut Vec<Str
         out.push(OverlayRule { boxes, payload });
     }
     Ok(out)
+}
+
+/// Refuses a condition set with a minimum above its maximum, as varLib does: it holds nowhere, and
+/// turned around it would cover the values the rule leaves out.
+fn refuse_reversed(set: &[glyphcraft_model::AxisRule]) -> Result<(), glyphcraft_interp::InterpError> {
+    for (i, rule) in set.iter().enumerate() {
+        if let (Some(min), Some(max)) = (rule.min, rule.max)
+            && min > max
+        {
+            return Err(glyphcraft_interp::InterpError::ReversedRange { axis: i.saturating_add(1), min, max });
+        }
+    }
+    Ok(())
 }
 
 /// The features a designspace source's own rules go to: the tags of fontTools' feature-tag lib
