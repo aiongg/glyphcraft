@@ -6,9 +6,10 @@
 
 use glyphcraft_model::MAX_NAME_LEN;
 use glyphcraft_textlayout::space_center::{
-    Context, Input, MAX_OVERLAY_LAYERS, MAX_TEXT_CHARS, Resolved, Row, WrapGlyph, breaks_after, layer_named, normalised_suffix, resolve, value, waterfall_sizes, wrap_rows, LINE_SPACE_RANGE, TRACKING_RANGE, track, x_height,
+    Context, Input, LINE_SPACE_RANGE, MAX_OVERLAY_LAYERS, MAX_TEXT_CHARS, Resolved, Row, TRACKING_RANGE, WrapGlyph, breaks_after, layer_named,
+    normalised_suffix, resolve, track, value, waterfall_sizes, wrap_rows, x_height,
 };
-use glyphcraft_textlayout::{Direction, LENGTH_RANGE, Layout, Options, Text, layout, Item};
+use glyphcraft_textlayout::{Direction, Item, LENGTH_RANGE, Layout, Options, Text, layout};
 use serde_json::{Value, json};
 
 use super::shared::master;
@@ -164,8 +165,14 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
             .filter(|h| h.is_finite())
             .map(|h| h.clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()))
     };
-    let mut options =
-        Options { direction, line_width: *LENGTH_RANGE.end(), line_height, single_line: mode != LineMode::Multi, layers: Some(&r.layers), ..Options::default() };
+    let mut options = Options {
+        direction,
+        line_width: *LENGTH_RANGE.end(),
+        line_height,
+        single_line: mode != LineMode::Multi,
+        layers: Some(&r.layers),
+        ..Options::default()
+    };
     if !kerning {
         options.kerning = glyphcraft_textlayout::KerningMode::None;
     }
