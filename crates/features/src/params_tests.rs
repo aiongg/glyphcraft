@@ -104,3 +104,42 @@ fn optical_size_writes_the_size_feature() {
     assert_eq!(sizes.len(), 1);
     assert_eq!(sizes[0].code, "parameters 120 0 0 0;");
 }
+
+/// glyphsLib's `test_remove_features` (tests/builder/custom_params_test.py at a8ceb23, Apache-2.0):
+/// `aalt` no longer lists a feature that is removed.
+#[test]
+fn a_removed_feature_leaves_aalt() {
+    let cases: [(&str, &str, &[&str], &str); 7] = [
+        ("one line each", "feature ss01;\nfeature ss02;", &["ss01"], "feature ss02;"),
+        ("on one line", "feature ss01; feature ss02; sub a by b;", &["ss01"], " feature ss02; sub a by b;"),
+        ("with a comment", "feature ss01; # one\nfeature ss02;", &["ss01"], " # one\nfeature ss02;"),
+        ("in a comment", "# feature ss01;\nfeature ss02;", &["ss01"], "# feature ss01;\nfeature ss02;"),
+        ("both", "feature ss01;\n  feature  ss02 ;\n", &["ss01", "ss02"], ""),
+        ("another tag", "feature ss011;", &["ss01"], "feature ss011;"),
+        ("no reference", "sub ss01 by b;", &["ss01"], "sub ss01 by b;"),
+    ];
+    let mut wrong = Vec::new();
+    for (case, code, removed, want) in cases {
+        let mut f = Features::default();
+        f.features.push(snippet("aalt", code));
+        f.features.push(snippet("ss01", "sub A by A.ss01;"));
+        f.features.push(snippet("calt", code));
+        let out = apply_instance_params(&f, &params(vec![(REMOVE_FEATURES, list(removed))])).unwrap();
+        let left: Vec<&str> = out.features.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(left, ["aalt", "calt"], "{case}");
+        if out.features[0].code != want {
+            wrong.push(format!("{case}: {:?}, expected {want:?}", out.features[0].code));
+        }
+        assert_eq!(out.features[1].code, code, "{case}: other code stays");
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
+fn removed_features_are_those_the_code_does_not_bring_back() {
+    let p = params(vec![(REMOVE_FEATURES, list(&["kern", "mark", "kern"])), (ADD_FEATURE, text("mark; # own"))]);
+    let out = apply_instance_params(&entries(), &p).unwrap();
+    assert_eq!(removed_features(&out, &p), ["kern"]);
+    let off = Params(vec![Param { disabled: true, ..Param::new(REMOVE_FEATURES, list(&["kern"])) }]);
+    assert!(removed_features(&entries(), &off).is_empty());
+}

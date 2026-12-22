@@ -277,8 +277,12 @@ bundled, the file says so in its header and the project is listed here with its 
   The reading cases in crates/io-glyphs/src/reader_cases_tests.rs and
   crates/engine/tests/engine/glyphs_reader_cases.rs take their expected values from the unit tests
   of fontc's glyphs-reader/src/font.rs and glyphs2fontir/src/source.rs and from glyphsLib's
-  tests/builder/axes_test.py, designspace_gen_test.py and tests/parser_test.py (both Apache
-  License 2.0).
+  tests/builder/{axes,designspace_gen,custom_params,instances,features}_test.py and
+  tests/parser_test.py (both Apache License 2.0), and crates/glyphdata/src/reader_cases_tests.rs
+  those of fontc's glyphs-reader/src/glyphdata.rs. The naming of stylistic sets in feature notes
+  (crates/model/src/feature_text.rs, noted_names) and the removal of features an instance leaves
+  out (crates/features/src/params.rs) follow glyphsLib 6.17.2's builder/features.py and
+  builder/custom_params.py.
   The generated mark attachment and GDEF table (crates/features/src/marks.rs and gdef.rs, M6.17)
   are ported from fontc at commit 4504578c3f74c2739f7e55cae133bbfe773f6d8c: the mark and cursive
   writer (fontbe/src/features/marks.rs), the anchor names (fontir/src/ir.rs), the GDEF classes

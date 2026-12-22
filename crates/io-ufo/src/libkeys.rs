@@ -251,6 +251,9 @@ fn palettes(v: &Value, color: fn(&Value) -> Option<Value>) -> Option<Value> {
 
 /// glyphsLib's `to_ufo_meta_table`: a list of `{tag, data}` as tag → list of data (`appl` and
 /// `bild` → the data itself; the last one wins).
+/// The `meta` tags whose data is a list of language tags.
+const META_LISTS: [&str; 2] = ["dlng", "slng"];
+
 fn meta_to_ufo(v: &Value) -> Option<Value> {
     let mut out = Dict::new();
     for e in &v.as_array()?.items {
@@ -258,17 +261,24 @@ fn meta_to_ufo(v: &Value) -> Option<Value> {
         let (tag, data) = (d.get("tag")?.as_str()?, d.get("data")?.as_str()?);
         if tag == "appl" || tag == "bild" {
             out.insert(tag, string(data));
+            continue;
+        }
+        // One entry may list several language tags, which the UFO holds as items of their own.
+        let items: Vec<Value> = if META_LISTS.contains(&tag) {
+            data.split(',').map(str::trim).filter(|t| !t.is_empty()).map(string).collect()
         } else {
-            match out.get_mut(tag) {
-                Some(Value::Array(a)) => a.items.push(string(data)),
-                _ => out.insert(tag, array(vec![string(data)])),
-            }
+            vec![string(data)]
+        };
+        match out.get_mut(tag) {
+            Some(Value::Array(a)) => a.items.extend(items),
+            _ => out.insert(tag, array(items)),
         }
     }
     Some(sorted_keys(Value::Dict(out)))
 }
 
-/// The reverse, each entry `{data, tag}` as the reference's format sorts it.
+/// The reverse, each entry `{data, tag}` as the reference's format sorts it; the language tags of
+/// one list in one entry, as glyphsLib writes them.
 fn meta_to_model(v: &Value) -> Option<Value> {
     let mut items = Vec::new();
     for (tag, data) in &v.as_dict()?.entries {
@@ -276,6 +286,14 @@ fn meta_to_model(v: &Value) -> Option<Value> {
             Value::Array(a) => a.items.iter().collect(),
             other => vec![other],
         };
+        if META_LISTS.contains(&tag.as_str()) && datas.len() > 1 {
+            let tags: Vec<&str> = datas.iter().map(|d| d.as_str()).collect::<Option<_>>()?;
+            let mut e = Dict::new();
+            e.insert("data", string(&tags.join(", ")));
+            e.insert("tag", string(tag.as_str()));
+            items.push(Value::Dict(e));
+            continue;
+        }
         for d in datas {
             let mut e = Dict::new();
             e.insert("data", string(d.as_str()?));
@@ -1024,11 +1042,36 @@ mod tests {
             d.insert("tag", string(tag));
             Value::Dict(d)
         };
-        let v = array(vec![entry("dlng", "de-Latn"), entry("slng", "sr-Cyrl"), entry("dlng", "en")]);
-        let ufo = meta_to_ufo(&v).unwrap();
-        let d = ufo.as_dict().unwrap();
-        assert_eq!(d.get("dlng").and_then(Value::as_array).map(|a| a.items.len()), Some(2));
-        let back = meta_to_model(&ufo).unwrap();
-        assert_eq!(back.as_array().map(|a| a.items.len()), Some(3));
+        let pairs = |v: &Value| -> Vec<(String, String)> {
+            let text = |d: &Dict, k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            v.as_array().unwrap().items.iter().map(|e| e.as_dict().unwrap()).map(|d| (text(d, "tag"), text(d, "data"))).collect()
+        };
+        // glyphsLib's `test_meta_table` and `test_meta_table_comma_separated_lists`
+        // (tests/builder/custom_params_test.py at a8ceb23, Apache-2.0).
+        type Case<'a> = (&'a [(&'a str, &'a str)], &'a [(&'a str, &'a [&'a str])], &'a [(&'a str, &'a str)]);
+        let cases: [Case<'_>; 2] = [
+            (
+                &[("dlng", "de-Latn"), ("dlng", "en-Latn"), ("slng", "sr-Cyrl"), ("appl", "...")],
+                &[("dlng", &["de-Latn", "en-Latn"]), ("slng", &["sr-Cyrl"])],
+                &[("appl", "..."), ("dlng", "de-Latn, en-Latn"), ("slng", "sr-Cyrl")],
+            ),
+            (
+                &[("dlng", "Latn, Am, Tig, Tir, sgw"), ("slng", "Latn,Ethi , ")],
+                &[("dlng", &["Latn", "Am", "Tig", "Tir", "sgw"]), ("slng", &["Latn", "Ethi"])],
+                &[("dlng", "Latn, Am, Tig, Tir, sgw"), ("slng", "Latn, Ethi")],
+            ),
+        ];
+        for (given, lists, back) in cases {
+            let ufo = meta_to_ufo(&array(given.iter().map(|(tag, data)| entry(tag, data)).collect())).unwrap();
+            for (tag, want) in lists {
+                let got: Vec<&str> =
+                    ufo.as_dict().unwrap().get(tag).and_then(Value::as_array).unwrap().items.iter().filter_map(Value::as_str).collect();
+                assert_eq!(got, *want, "{tag}");
+            }
+            let mut read = pairs(&meta_to_model(&ufo).unwrap());
+            read.sort();
+            let want: Vec<(String, String)> = back.iter().map(|(t, d)| (t.to_string(), d.to_string())).collect();
+            assert_eq!(read, want);
+        }
     }
 }

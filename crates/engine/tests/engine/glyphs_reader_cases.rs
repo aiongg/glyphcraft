@@ -1,7 +1,7 @@
 //! What a `.glyphs` source means in the font: names, style bits, embedding, metrics and alternate
 //! layers, case by case against the values fontc's own tests expect.
 //!
-//! The first two tests read the sources those tests read, from `corpus/fontc/resources/testdata`,
+//! Most tests read the sources those tests read, from `corpus/fontc/resources/testdata`,
 //! and hold the expected values of `glyphs-reader/src/font.rs` and `glyphs2fontir/src/source.rs`
 //! (<https://github.com/googlefonts/fontc> at 4504578, Apache-2.0). They are skipped when the corpus
 //! is not fetched (`cargo xtask corpus --fetch`); `GLYPHCRAFT_CORPUS` names another corpus folder.
@@ -12,8 +12,15 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_compile::info::{self, Info};
+use glyphcraft_compile::var::{VariableOptions, compile_variable};
+use glyphcraft_compile::{Flavour, Options, compile};
+use glyphcraft_features::evaluate::PairEvaluator;
 use glyphcraft_io_ufo::designspace;
 use glyphcraft_model::{Font, Target, axes};
+use skrifa::instance::Size;
+use skrifa::raw::TableProvider;
+use skrifa::raw::types::{GlyphId, Tag};
+use skrifa::{FontRef, MetadataProvider};
 
 /// The folder of fontc's test sources; `None`, with a note, when it is not there.
 fn sources() -> Option<PathBuf> {
@@ -342,6 +349,7 @@ fn values_and_metrics() {
     check("glyphs3/WghtVar1290upem.glyphs", "heights", heights("glyphs3/WghtVar1290upem.glyphs"), "800 -200 700 500");
     let m = at("glyphs3/WghtVar1290upem.glyphs").metrics;
     check("glyphs3/WghtVar1290upem.glyphs", "underline", format!("{} {}", m.underline_position, m.underline_thickness), "-100 50");
+    check("glyphs3/VheaParams.glyphs", "vertical tables", at("glyphs3/VheaParams.glyphs").vertical.to_string(), "true");
     check("glyphs3/MVAR.glyphs", "win descent", at("glyphs3/MVAR.glyphs").metrics.win_descent.to_string(), "200");
     let file = "glyphs2/os2_longform_params.glyphs";
     let m = at(file).metrics;
@@ -405,4 +413,151 @@ fn a_blank_alternate_layer_stands_for_its_master_in_a_designspace() {
     assert!(!written.document.contains("<rule "), "{}", written.document);
     assert_eq!(widths(&written, "A"), [210.0, 230.0]);
     assert!(widths(&written, "A.BRACKET.varAlt01").is_empty());
+}
+
+/// The widths of glyphs along an axis: (file, glyph, [(user weight, advance)]). fontc's
+/// `link_metrics_width_*`, `link_metrics_with_missing_master_fallback` and
+/// `link_metrics_not_applied_to_intermediate_layers`.
+#[test]
+fn linked_metrics_and_alternate_glyphs_in_a_variable_font() {
+    let Some(dir) = sources() else { return };
+    let build = |file: &str| {
+        compile_variable(&read(&dir, file), None, &Options::default(), &VariableOptions::default()).unwrap_or_else(|e| panic!("{file}: {e}")).compiled
+    };
+    let mut differences = Vec::new();
+    let widths: &[(&str, &str, &[(f32, f32)])] = &[
+        ("glyphs3/LinkMetricsWithFirstMaster.glyphs", "A", &[(400.0, 600.0), (700.0, 600.0)]),
+        ("glyphs3/LinkMetricsWithFirstMaster.glyphs", "B", &[(400.0, 650.0), (700.0, 650.0)]),
+        ("glyphs3/LinkMetricsWithMaster.glyphs", "A", &[(400.0, 600.0), (700.0, 800.0), (1000.0, 800.0)]),
+        ("glyphs3/LinkMetricsWithMissingMaster.glyphs", "A", &[(400.0, 600.0), (700.0, 800.0)]),
+        ("glyphs3/LinkMetricsWithIntermediateLayer.glyphs", "A", &[(400.0, 600.0), (550.0, 750.0), (700.0, 600.0)]),
+    ];
+    for (file, glyph, want) in widths {
+        let out = build(file);
+        let font = FontRef::new(&out.bytes).unwrap();
+        let gid = GlyphId::new(out.glyph_order.iter().position(|n| n == glyph).unwrap() as u32);
+        for (weight, advance) in *want {
+            let location = font.axes().location([("wght", *weight)]);
+            let got = font.glyph_metrics(Size::unscaled(), &location).advance_width(gid);
+            if got != Some(*advance) {
+                differences.push((format!("{file}, {glyph} at {weight}"), format!("{got:?}, expected {advance}")));
+            }
+        }
+    }
+    // The alternate glyphs follow the font's, sorted by name (`bracket_glyph_names_*`,
+    // `bracket_layer_sort_order`, `non_bracket_glyph_with_bracket_component`).
+    let orders: &[(&str, &[&str])] = &[
+        ("glyphs2/WorkSans-minimal-bracketlayer.glyphs", &["colonsign", "colonsign.BRACKET.varAlt01"]),
+        ("glyphs3/LibreFranklin-bracketlayer.glyphs", &["peso", "yen", "peso.BRACKET.varAlt01", "yen.BRACKET.varAlt01"]),
+        ("glyphs3/bracket-glyph-order.glyphs", &["peso", "peso.001", "peso.001.BRACKET.varAlt01", "peso.BRACKET.varAlt01"]),
+        ("glyphs3/glyph-with-bracket-component.glyphs", &["peso", "yen", "peso.BRACKET.varAlt01", "yen.BRACKET.varAlt01"]),
+    ];
+    for (file, want) in orders {
+        let order: Vec<String> = build(file).glyph_order.into_iter().filter(|n| n != ".notdef").collect();
+        if order != *want {
+            differences.push((format!("{file}, glyph order"), format!("{order:?}, expected {want:?}")));
+        }
+    }
+    finish(&differences, &[]);
+}
+
+/// fontc's `link_metrics_kerning_with_first_master` and `link_metrics_kerning_with_master`: the
+/// value between A and B at each master.
+#[test]
+fn linked_kerning_at_each_master() {
+    let Some(dir) = sources() else { return };
+    let mut differences = Vec::new();
+    let cases: [(&str, &[i32]); 2] =
+        [("glyphs3/LinkMetricsWithFirstMaster.glyphs", &[10, 10]), ("glyphs3/LinkMetricsWithMaster.glyphs", &[10, 20, 20])];
+    for (file, want) in cases {
+        let font = read(&dir, file);
+        for (master, want) in font.masters.iter().zip(want) {
+            let out = compile(&font, &Target::Master(master.id.clone()), Flavour::TrueType, &Options::default()).unwrap();
+            let gid = |name: &str| out.glyph_order.iter().position(|n| n == name).unwrap() as u16;
+            let got = PairEvaluator::new(&out.bytes).unwrap().value(Tag::new(b"latn"), gid("A"), gid("B"));
+            if got != *want {
+                differences.push((format!("{file}, {}", master.name), format!("{got}, expected {want}")));
+            }
+        }
+    }
+    finish(&differences, &[]);
+}
+
+/// fontc's `parse_colrv1_identify_colr_glyphs`, `unique_colors_in_source_order` and
+/// `parse_grayscale_colors`: which glyphs are painted, and the palette in the order the source
+/// uses its colours.
+#[test]
+fn painted_glyphs_and_their_palette() {
+    let Some(dir) = sources() else { return };
+    let mut differences = Vec::new();
+    let cases: &[(&str, Option<&[&str]>, &[(u8, u8, u8, u8)])] = &[
+        ("glyphs3/COLRv1-gradient.glyphs", Some(&["A", "B", "C", "D", "K", "L", "M", "N"]), &[(255, 0, 0, 255), (0, 0, 255, 255)]),
+        ("glyphs3/COLRv1-grayscale.glyphs", None, &[(64, 64, 64, 255), (0, 0, 0, 255)]),
+    ];
+    for (file, glyphs, palette) in cases {
+        let font = read(&dir, file);
+        let target = Target::Master(axes::origin(&font).unwrap().id.clone());
+        let out = compile(&font, &target, Flavour::TrueType, &Options::default()).unwrap_or_else(|e| panic!("{file}: {e}"));
+        let built = FontRef::new(&out.bytes).unwrap();
+        let painted: Vec<&str> = (0u32..)
+            .zip(&out.glyph_order)
+            .filter(|(gid, _)| built.color_glyphs().get(GlyphId::new(*gid)).is_some())
+            .map(|(_, name)| name.as_str())
+            .collect();
+        if glyphs.is_some_and(|want| painted != want) {
+            differences.push((format!("{file}, painted glyphs"), format!("{painted:?}, expected {glyphs:?}")));
+        }
+        let cpal = built.cpal().unwrap();
+        let colours: Vec<(u8, u8, u8, u8)> = cpal.color_records_array().unwrap().unwrap().iter().map(|c| (c.red, c.green, c.blue, c.alpha)).collect();
+        if colours != *palette {
+            differences.push((format!("{file}, palette"), format!("{colours:?}, expected {palette:?}")));
+        }
+    }
+    finish(&differences, &[]);
+}
+
+/// The names static instances take from their own properties and parameters: glyphsLib's
+/// `test_glyphs3_names` (tests/builder/instances_test.py) and `test_ufo_opentype_name_*`,
+/// `test_ufo_opentype_os2_selection` (tests/builder/custom_params_test.py), both at a8ceb23.
+#[test]
+fn names_of_static_instances() {
+    let Some(dir) = sources() else { return };
+    let dir = dir.join("../../../glyphslib/tests/data");
+    if !dir.is_dir() {
+        println!("skipped: {} is not there", dir.display());
+        return;
+    }
+    let mut differences = Vec::new();
+    // (file, instance, [(name id, text)]); an empty text: no such record.
+    let cases: &[(&str, usize, &[(u16, &str)])] = &[
+        ("InstanceFamilyName-G3.glyphs", 0, &[(1, "MyFamily Thin"), (16, "MyFamily"), (17, "Thin")]),
+        ("InstanceFamilyName-G3.glyphs", 1, &[(1, "MyFamily Black")]),
+        ("InstanceFamilyName-G3.glyphs", 2, &[(1, "MyFamily 12pt Thin"), (16, "MyFamily 12pt")]),
+        ("InstanceFamilyName-G3.glyphs", 3, &[(1, "MyFamily 12pt Black"), (16, "Typographic MyFamily 12pt")]),
+        ("InstanceFamilyName-G3.glyphs", 5, &[(1, "MyFamily 72pt Black"), (17, "Typographic Black")]),
+        ("UFOInstanceParametersTestV2.glyphs", 0, &[(16, "Typographic New Font"), (17, "Typographic Thin")]),
+        ("UFOInstanceParametersTestV2.glyphs", 2, &[(16, "Typographic New Font"), (17, "Typographic Black")]),
+        ("UFOInstanceParametersTestV3.glyphs", 0, &[(16, "Typographic New Font"), (17, "Typographic Thin")]),
+        ("UFOInstanceParametersTestV3.glyphs", 2, &[(16, "Typographic New Font"), (17, "Typographic Black")]),
+    ];
+    for (file, instance, names) in cases {
+        let font = read(&dir, file);
+        let info = info::derive(&font.resolve(&Target::Instance(*instance)).unwrap(), "", &mut Vec::new());
+        for (id, want) in *names {
+            let got = name(&info, *id, EN);
+            if got != *want {
+                differences.push((format!("{file}, instance {instance}, name {id}"), format!("{got:?}, expected {want:?}")));
+            }
+        }
+        // The entries of the font and of the instance add up, and so do the selection bits.
+        if file.starts_with("UFO") {
+            let entry = |id: u16| info.names.iter().find(|r| (r.platform, r.encoding, r.id) == (0, 4, id)).map(|r| r.text.clone());
+            let own = format!("{} Instance", font.instances[*instance].name);
+            let got = (entry(42), entry(43), (info.selection.bits() >> 7) & 0b11);
+            if got != (Some("File".to_string()), Some(own), 3) {
+                differences.push((format!("{file}, instance {instance}, entries and bits"), format!("{got:?}")));
+            }
+        }
+    }
+    finish(&differences, &[]);
 }
