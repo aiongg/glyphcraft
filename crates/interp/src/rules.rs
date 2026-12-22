@@ -8,7 +8,8 @@
 //! inclusive** (a guess on `alternateLayer.rangeSemantics`; the oracles agree), a missing bound
 //! open. A location is in the set when it is in every axis's range. A glyph has at most
 //! [`crate::MAX_RANGE_SETS`] distinct sets. Static instances use the alternate layers of the set
-//! that contains their location; when several do, the most specific one (smallest box) wins.
+//! that contains their location; when several do, the one with the most bounds wins
+//! ([`crate::GlyphSources::at`]).
 
 use glyphcraft_model::AxisRule;
 
@@ -75,7 +76,7 @@ impl RangeSet {
         let origin = Location(axes.iter().map(|a| a.internal.default).collect());
         let mut spans = Vec::new();
         for (i, (rule, axis)) in self.axes.iter().zip(axes).enumerate() {
-            let (axis_min, axis_max) = (axis.internal.minimum, axis.internal.maximum);
+            let (axis_min, axis_max) = axis.internal_span();
             if axis_min >= axis_max {
                 continue;
             }
