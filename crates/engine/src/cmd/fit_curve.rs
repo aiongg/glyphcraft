@@ -213,7 +213,7 @@ fn range(p: &Params, font: &Font) -> Result<(f64, f64)> {
 /// session, else the default; none without a document.
 pub(super) fn session_range(s: &Session) -> Option<[f64; 2]> {
     let doc = s.active()?;
-    if let Some((min, max)) = font_range(&doc.font) {
+    if let Some((min, max)) = stored_range(&doc.font) {
         return Some([min, max]);
     }
     let set = s.tool_state().palette.fit_curve_range.filter(|(of, _)| *of == doc.id).map(|(_, range)| range);
@@ -250,6 +250,11 @@ fn set_range(s: &mut Session, v: &Value) -> Result<Value> {
 /// The range the font's `Fit Curve Panel Settings` parameter sets, held to 1..100 and ordered;
 /// `None` when the font has no such parameter or it is not two numbers.
 pub fn font_range(font: &Font) -> Option<(f64, f64)> {
+    stored_range(font).map(|(a, b)| if a <= b { (a, b) } else { (b, a) })
+}
+
+/// [`font_range`] in the order it is written, so a field set past the other one keeps its value.
+fn stored_range(font: &Font) -> Option<(f64, f64)> {
     use glyphcraft_model::plist::Value as Plist;
     let v = font.info.params.get(RANGE_PARAMETER)?;
     let numbers: Vec<f64> = match v {
@@ -263,8 +268,7 @@ pub fn font_range(font: &Font) -> Option<(f64, f64)> {
     if !(a.is_finite() && b.is_finite()) {
         return None;
     }
-    let (a, b) = (percent_value(a), percent_value(b));
-    Some(if a <= b { (a, b) } else { (b, a) })
+    Some((percent_value(a), percent_value(b)))
 }
 
 /// The percentage of step `k` (1 to 8) in `range`.
