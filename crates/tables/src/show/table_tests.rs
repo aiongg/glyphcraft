@@ -383,3 +383,21 @@ fn a_long_ligature_shows_a_bounded_component_list() {
     assert!(text.ends_with(" … → 2"), "{text}");
     assert_eq!(text.split(' ').filter(|p| *p == "1").count(), MAX_LIST_ITEMS + 1);
 }
+
+#[test]
+fn one_broken_private_dict_named_by_every_font_dict_stops_at_the_limit() {
+    // 2,000 Font DICTs naming 200,000 bytes of operands that no operator follows.
+    const FONTS: u16 = 2_000;
+    let (size, private) = (200_000_u32, 26_023_u32);
+    let mut cff2 = B::default().u8(&[2, 0, 5]).u16(&[7]).u8(&[29]).u32(&[16]).u8(&[12, 36]).u32(&[0]).u32(&[u32::from(FONTS)]).u8(&[2]);
+    for i in 0..=FONTS {
+        cff2 = cff2.u16(&[1 + 11 * i]);
+    }
+    for _ in 0..FONTS {
+        cff2 = cff2.u8(&[29]).u32(&[size]).u8(&[29]).u32(&[private]).u8(&[18]);
+    }
+    assert_eq!(cff2.0.len(), private as usize);
+    let mut data = cff2.0;
+    data.resize(data.len() + size as usize, 139);
+    assert!(shown(b"CFF2", &data)[0].truncated);
+}
