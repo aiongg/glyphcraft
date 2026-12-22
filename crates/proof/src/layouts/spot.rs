@@ -447,7 +447,8 @@ pub(crate) fn text(
     }
     check_total(&[gids.to_vec()])?;
     let mut glyphs = Glyphs::new(doc);
-    let mut kerning = if options.palt_in_kern { crate::kern::Kerning::with_palt(&face.font) } else { crate::kern::Kerning::new(&face.font) };
+    let kerning = if options.palt_in_kern { crate::kern::Kerning::with_palt(&face.font) } else { crate::kern::Kerning::new(&face.font) };
+    let mut kerning = kerning.scaled(face.scale[0]);
     let mut flow = Flow::new(face, options.page_size, size, false);
     let mut previous: Option<u32> = None;
     for &gid in gids {
