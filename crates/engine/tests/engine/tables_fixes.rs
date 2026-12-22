@@ -637,6 +637,9 @@ fn tables_extract_writes_every_table_or_the_named_ones_and_never_the_font_itself
     assert_eq!(tree(&dir), before);
     let e = refused(&mut s, &dir, "tables.extract", json!({"font": ttf, "tables": [format!("head={}", ttf.display())]}));
     assert!(e.contains("font itself"), "{e}");
+    let spelled = out.join("..").join("Font.ttf");
+    let e = refused(&mut s, &dir, "tables.extract", json!({"font": ttf, "tables": [format!("head={}", spelled.display())]}));
+    assert!(e.contains("font itself"), "another spelling of the font's path: {e}");
     refused(&mut s, &dir, "tables.extract", json!({"font": ttf}));
     refused(&mut s, &dir, "tables.extract", json!({"font": ttf, "tables": "toolong"}));
     let r = run(&mut s, "tables.extract", json!({"font": ttf, "tables": ["GPOS"], "outputDir": dir.join("more")}));
