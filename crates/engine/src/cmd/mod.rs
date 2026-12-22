@@ -51,6 +51,7 @@ mod crash_reports;
 mod custom_params;
 mod decompose;
 mod designspace_layout;
+mod dialog;
 mod dimensions;
 mod edit;
 mod edit_view_layout;
@@ -674,6 +675,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     files_store::specs,
     file_picker::specs,
     console::specs,
+    dialog::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

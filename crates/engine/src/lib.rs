@@ -28,6 +28,7 @@ pub mod changes;
 pub mod cmd;
 pub mod color_drawing;
 pub mod crash_reports;
+pub mod dialog;
 pub mod events;
 pub(crate) mod export_steps;
 pub mod extension_index;

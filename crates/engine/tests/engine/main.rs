@@ -97,6 +97,7 @@ mod derived_glyphs;
 mod designspace_instances;
 mod detect;
 mod determinism;
+mod dialogs;
 mod display_aids;
 mod display_strings;
 mod drag_aids;
