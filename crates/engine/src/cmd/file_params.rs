@@ -132,7 +132,10 @@ mod tests {
         ("audit.export", &["target"], "only \"document\": files are not audited, so no file is read"),
         ("file.exportCheck", &["document"], "an open document's title or path; no file is read"),
         ("audit.clearCache", &["target"], "names a kept run; no file is read"),
-        ("fontView.*", &["entries", "entry", "folder", "parent", "filter"], "a sidebar entry's path, not a file"),
+        ("fontView.*", &["entries", "entry", "current", "clicked", "folder", "parent", "filter"], "a sidebar entry's path, not a file"),
+        ("rules.apply", &["path"], "a node's place in the rule tree, as indexes from the top group"),
+        ("file.classifyPath", &["path"], "only the name is looked at; no file is read"),
+        ("variations.analyzeAvar", &["output"], "inside `contour`: the tag of the output axis whose level set is given"),
         ("font.compareTable", &["fonts"], "open documents' positions, titles or paths; no file is opened"),
         ("compareFonts.*", &["left", "right", "document"], "an open document's position, title or path; no file is opened"),
         ("compareFamily.report", &["documents"], "open documents only; no file is opened"),
@@ -171,6 +174,7 @@ mod tests {
         ("pluginManager.remove", &["id"], "an installed module's id or a known macro's path or title"),
         // These run steps or open files the declarations cannot describe; a restricted MCP
         // server refuses them outright (its INDIRECT_COMMANDS).
+        ("script.readText", &["macro"], "a macro's name, or a macro file checked against the automation roots when it is read"),
         ("script.run", &["macro"], "refused whenever file access is restricted"),
         ("script.runActionSet", &["set"], "refused whenever file access is restricted"),
         ("url.open", &["files", "path"], "refused whenever file access is restricted"),
