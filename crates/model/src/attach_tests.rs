@@ -557,3 +557,38 @@ fn an_attachment_that_fails_on_one_master_takes_its_counterpart_of_another_name_
     assert_eq!(nodes[0], nodes[1], "{nodes:?}");
     assert!(nodes[0] > 4, "the round cap at the bottom is on both: {nodes:?}");
 }
+
+/// A cap or corner glyph that does not exist, on one master alone, takes along what the other master
+/// holds in its place; where every master names it, or the other holds nothing there, it is only counted.
+#[test]
+fn a_missing_glyph_on_one_master_takes_its_counterpart_along() {
+    let export = |thin: &[&str], bold: &[&str]| {
+        let mut f = stroke_font();
+        let mut g = (**f.glyph("l").unwrap()).clone();
+        for (l, tops) in g.layers.iter_mut().zip([thin, bold]) {
+            for top in tops {
+                l.info.hints.push(Attachment::Cap(cap(top, TOP, false)).to_hint());
+            }
+            l.info.hints.push(Attachment::Cap(cap("_cap.round", BOTTOM, false)).to_hint());
+        }
+        put(&mut f, g);
+        let (out, report) = insert_all(&f);
+        let layers = &out.glyph("l").unwrap().layers;
+        assert!(layers.iter().all(|l| l.info.hints.is_empty()));
+        let nodes: Vec<usize> = layers.iter().map(|l| if let Shape::Path(p) = &l.shapes[0] { p.nodes.len() } else { 0 }).collect();
+        (nodes, report)
+    };
+    let (bottom_only, _) = export(&[], &[]);
+    assert_eq!(bottom_only[0], bottom_only[1]);
+    for (thin, bold) in [("_cap.flag", "_cap.none"), ("_cap.none", "_cap.flag")] {
+        let (nodes, report) = export(&[thin], &[bold]);
+        assert_eq!(nodes, bottom_only, "{thin} {bold}");
+        assert_eq!(report.failed.len(), 1, "{:?}", report.failed);
+        assert!(report.failed[0].contains("`_cap.none` (hint 0): there is no such glyph"), "{:?}", report.failed);
+    }
+    let (nodes, report) = export(&["_cap.none"], &["_cap.none"]);
+    assert_eq!((nodes, report.missing), (bottom_only.clone(), 2));
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let (nodes, report) = export(&["_cap.none"], &[]);
+    assert_eq!((nodes, report.missing, report.failed.len()), (bottom_only, 1, 0));
+}
