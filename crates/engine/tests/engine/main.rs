@@ -5,6 +5,7 @@
 
 mod action_sets_filters;
 mod aligned_metrics;
+mod all_masters;
 mod all_masters_edits;
 mod anchor_context;
 mod anchors;
