@@ -73,6 +73,7 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("file.lossReport", p)?;
     let export = p.bool_or("exportUfo", false)?;
     let data = s.glyph_data()?;
+    let assets = s.assets();
     let doc = s.doc()?;
     let own = SaveFormat::of_source(doc.file_format());
     let format = match (export, p.opt_str("format")?) {
@@ -87,7 +88,8 @@ fn report(s: &mut Session, p: &Value) -> Result<Value> {
     let (version, left_out, outlines) = if export {
         (Some(3), super::file::parked_export_loss(doc).into_iter().collect(), p.bool_or("decomposeSmartStuff", true)?)
     } else {
-        let prepared = super::file::prepare(&p, doc, &mut font, format, version)?;
+        let images = super::file::Images { to: None, assets: assets.as_ref() };
+        let prepared = super::file::prepare(&p, doc, &mut font, format, version, &images)?;
         (prepared.version, prepared.losses, super::file::smart_outlines(&p)?)
     };
     let outlines = outlines && format.is_ufo();
