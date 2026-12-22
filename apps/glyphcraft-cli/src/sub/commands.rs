@@ -86,6 +86,8 @@ pub(super) const ENGINE_COMMANDS: &[(&str, &str)] = &[
     ("variations build-avar", "variations.buildAvar"),
     ("variations plan-avar", "variations.planAvar"),
     ("variations map", "variations.mapCoordinates"),
+    ("variations reachable", "variations.reachable"),
+    ("variations analyze", "variations.analyzeAvar"),
     ("variations build-hvar", "variations.buildHvar"),
     ("variations model", "variations.describeModel"),
     ("variations plot", "variations.plot"),

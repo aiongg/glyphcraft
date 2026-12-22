@@ -2,7 +2,8 @@
 //!
 //! A host runs work in [`with`] and says by a function whether it is still wanted; loops that can run long ask
 //! [`requested`] between their units and give up with an error of their own. Outside [`with`] nothing asks to stop.
-//! It is kept per thread, so a worker thread is not asked: work on one is bounded by its time limit.
+//! It is kept per thread. The workers of [`crate::parallel`] are asked when their caller is; a thread started another
+//! way is not, and the work on it is bounded by its time limit.
 
 use std::cell::RefCell;
 use std::rc::Rc;

@@ -2029,6 +2029,7 @@ fn gid(name: &str) -> GlyphId16 {
 fn kern_lookups() -> GeneratedLookups {
     let mut g = GeneratedLookups::default();
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: String::new(),
         flags: LookupFlags::default(),
         filter_set: None,
@@ -2065,18 +2066,21 @@ fn generated_marks_and_cursive_compile() {
     let mut g = GeneratedLookups::default();
     let anchor = |x: i16, y: i16| Anchor { x: x.into(), y: y.into() };
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "top".into(),
         flags: LookupFlags::default(),
         filter_set: None,
         rules: GeneratedRules::MarkToBase { marks: vec![(gid("acute"), anchor(0, 500))], bases: vec![(gid("a"), anchor(250, 450))] },
     });
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "top".into(),
         flags: LookupFlags::default(),
         filter_set: Some(vec![gid("acute")]),
         rules: GeneratedRules::MarkToMark { marks: vec![(gid("acute"), anchor(0, 500))], bases: vec![(gid("grave"), anchor(0, 700))] },
     });
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "top".into(),
         flags: LookupFlags::default(),
         filter_set: None,
@@ -2086,6 +2090,7 @@ fn generated_marks_and_cursive_compile() {
         },
     });
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: String::new(),
         flags: LookupFlags(LookupFlags::RIGHT_TO_LEFT),
         filter_set: None,
@@ -2093,6 +2098,7 @@ fn generated_marks_and_cursive_compile() {
     });
     // An empty lookup is left out rather than built.
     g.lookups.push(GeneratedLookup {
+        joined: false,
         class: "bottom".into(),
         flags: LookupFlags::default(),
         filter_set: None,
@@ -2108,6 +2114,27 @@ fn generated_marks_and_cursive_compile() {
     assert_eq!(gpos(&c), [3, 4, 5, 6]);
     assert!(c.gdef.is_some());
     assert!(!c.gdef_from_code);
+}
+
+#[test]
+fn joined_generated_entries_make_one_lookup() {
+    let anchor = |x: i16, y: i16| Anchor { x: x.into(), y: y.into() };
+    let entry = |class: &str, mark: &str, joined| GeneratedLookup {
+        joined,
+        class: class.into(),
+        flags: LookupFlags::default(),
+        filter_set: None,
+        rules: GeneratedRules::MarkToBase { marks: vec![(gid(mark), anchor(0, 500))], bases: vec![(gid("a"), anchor(250, 450))] },
+    };
+    let mut g = GeneratedLookups::default();
+    g.lookups = vec![entry("top", "acute", false), entry("bottom", "grave", true)];
+    g.features.insert(FeatureKey { feature: Tag::new(b"mark"), script: Tag::new(b"DFLT"), language: Tag::new(b"dflt") }, vec![0, 1]);
+    assert_eq!(gpos(&compile_with("", &g).unwrap()), [4]);
+    // The first entry has nothing to join.
+    g.lookups = vec![entry("top", "acute", true)];
+    g.features.values_mut().for_each(|v| v.truncate(1));
+    let d = compile_with("", &g).unwrap_err();
+    assert!(d[0].message.contains("cannot be part of the lookup before it"), "{d:?}");
 }
 
 #[test]
@@ -2298,7 +2325,7 @@ fn advice_is_placed_given_once_for_a_file_included_twice_and_kept_beside_errors(
     let found: Vec<&Diagnostic> = c.warnings.iter().filter(|d| d.message.contains("three decimal places")).collect();
     assert_eq!(found.len(), 1, "{:?}", c.warnings);
     assert_eq!(found[0].file, "rev.fea");
-    assert!(revision[found[0].span.clone()].starts_with("FontRevision"), "{:?}", found[0]);
+    assert!(revision.get(found[0].span.clone()).is_some_and(|t| t.starts_with("FontRevision")), "{:?}", found[0]);
     let d = fails("table head { FontRevision 1.5; } head; feature ss01 { sub nosuch by b; } ss01;");
     assert!(d[0].is_error(), "errors come first: {d:?}");
     assert!(d.iter().any(|d| d.message.contains("three decimal places")), "{d:?}");

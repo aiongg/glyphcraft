@@ -7,8 +7,9 @@
 
 use std::sync::Arc;
 
-use glyphcraft_engine::model::{AlignmentZone, metric};
+use glyphcraft_engine::model::{AlignmentZone, Path, Shape, metric};
 use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_hinting::{Direction, HintSettings, NodeRef, StemRef, TtInstruction, TtKind, TtPoint, ZoneRef, set_tt_instructions, tt_instructions};
 use glyphcraft_spacing::Field;
 use glyphcraft_testkit::{rect, snapshot};
 use serde_json::{Value, json};
@@ -221,4 +222,62 @@ fn new_fonts_take_the_default_metrics_of_their_scripts() {
     assert_eq!(kinds, [metric::ASCENDER, metric::CAP_HEIGHT, metric::X_HEIGHT, metric::BASELINE, metric::DESCENDER, metric::ITALIC_ANGLE]);
     let font = s.font().unwrap();
     assert_eq!(font.metric_pos(font.default_master().unwrap(), metric::ITALIC_ANGLE, 99.0), 0.0);
+}
+
+/// TrueType instructions name zones and stems by their place in lists made from the metrics and stems: they stay on
+/// theirs when another definition goes, and turn to Auto when their own does.
+#[test]
+fn truetype_instructions_follow_the_definitions_they_name() {
+    let mut s = Session::with_document();
+    for name in ["one", "two", "three"] {
+        run(&mut s, "font.stems.add", json!({"name": name, "orientation": "vertical", "values": {"m01": 80}}));
+    }
+    let zones = |s: &Session| -> Vec<String> {
+        HintSettings::for_master(s.font().unwrap(), "m01").unwrap().tt_zones.iter().map(|z| z.name.clone()).collect()
+    };
+    let at = |s: &Session, name: &str| zones(s).iter().position(|z| z == name).unwrap();
+    let (cap, x) = (at(&s, "capHeight"), at(&s, "xHeight"));
+    assert!(cap < x);
+    s.edit("instructions", |font| {
+        let mut g = font.glyph_mut("I")?;
+        let layer = g.layer_mut("m01").unwrap();
+        layer.shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 200.0, 700.0))];
+        let node = |n: usize| TtPoint::Node(NodeRef::new(0, n));
+        let snap = |zone: usize, n: usize| TtInstruction::new(TtKind::Snap { zone: ZoneRef::Index(zone) }, Direction::Vertical, node(n));
+        let stem = |k: usize| {
+            let mut t = TtInstruction::new(TtKind::Stem { stem: StemRef::Index(k), triple: None }, Direction::Horizontal, node(1));
+            t.origin = Some(node(0));
+            t
+        };
+        set_tt_instructions(layer, &[snap(cap, 2), snap(x, 3), stem(0), stem(2)]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let kinds = |s: &Session| -> Vec<TtKind> {
+        let layer = s.font().unwrap().glyph("I").unwrap().layer("m01").unwrap().clone();
+        tt_instructions(&layer).unwrap().into_iter().map(|(_, t)| t.kind).collect()
+    };
+    let zone = |z: ZoneRef| TtKind::Snap { zone: z };
+    let stem = |r: StemRef| TtKind::Stem { stem: r, triple: None };
+    let start = kinds(&s);
+
+    run(&mut s, "font.stems.remove", json!({"stem": "one"}));
+    assert_eq!(kinds(&s)[2..], [stem(StemRef::Auto), stem(StemRef::Index(1))]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(kinds(&s), start, "one undo step brings back the stem and the instructions");
+
+    run(&mut s, "font.metrics.remove", json!({"metric": "ascender"}));
+    assert_eq!(kinds(&s)[..2], [zone(ZoneRef::Index(at(&s, "capHeight"))), zone(ZoneRef::Index(at(&s, "xHeight")))]);
+    run(&mut s, "edit.undo", json!({}));
+
+    // A metric without a zone is not in the list.
+    for (id, p) in [
+        ("font.master.setMetric", json!({"masters": ["m01"], "metric": "Cap Height", "zone": 0})),
+        ("font.master.set", json!({"masters": ["m01"], "metrics": {"cap height": {"zone": 0}}})),
+    ] {
+        run(&mut s, id, p);
+        assert_eq!(kinds(&s)[..2], [zone(ZoneRef::Auto), zone(ZoneRef::Index(at(&s, "xHeight")))], "{id}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(kinds(&s), start, "{id}");
+    }
 }

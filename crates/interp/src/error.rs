@@ -98,4 +98,10 @@ pub enum InterpError {
     /// A function of this crate whose M9 package has not been written yet.
     #[error("{0} is not available yet")]
     NotYetImplemented(&'static str),
+    /// The calling thread was asked to stop ([`glyphcraft_geom::stop`]).
+    #[error("cancelled")]
+    Cancelled,
+    /// A glyph's worker panicked.
+    #[error("internal error (please report it): {0}")]
+    Internal(String),
 }

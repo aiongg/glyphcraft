@@ -541,7 +541,7 @@ fn lift_spliced(files: &Loaded, order: &GlyphOrder, limits: &Limits, scope: Scop
     out.values = values;
     // fea-rs takes a NUL for the end of the file and leaves out what follows it.
     if let Some((path, at)) = out.files.iter().find_map(|(path, text)| Some((path, text.find('\0')?))) {
-        let at = out.source(path, at);
+        let at = out.unrewritten(path, at);
         return Err(vec![Diagnostic::at(path.clone(), at..at.saturating_add(1), Severity::Error, "the code holds a NUL character; remove it")]);
     }
     Ok(out)

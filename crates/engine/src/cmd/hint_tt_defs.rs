@@ -24,7 +24,7 @@
 //! down. A rename leaves them as they are. Zone alignments follow a rename, and a removal clears
 //! them. Turning a stem's orientation turns the Stem instructions it no longer suits to Auto. Get
 //! PS zones and Get PS stems on the main master keep each instruction's entry by name, else turn
-//! it to Auto.
+//! it to Auto; Get PS stems also turns to Auto an instruction the new orientation does not suit.
 //!
 //! Stored form (guess on `hinting.tt.param.ttfZones`): zones `{align, deltas, filter, name,
 //! position, size}`, stems `{deltas, filter, horizontal, name, width}` as in the corpus, keys left
@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get PS stems",
             [],
             None,
-            "{master: id} replace the master's TT stems with its standard stems, keeping their names (stem 1, stem 2… for unnamed ones); horizontal stems become Y stems and vertical ones X stems. On the main master, instructions keep their stem by name, else turn to Auto → {master, stems: [stem], instructions: count}",
+            "{master: id} replace the master's TT stems with its standard stems, keeping their names (stem 1, stem 2… for unnamed ones); horizontal stems become Y stems and vertical ones X stems. On the main master, instructions keep their stem by name, else, or when the new stem's orientation does not suit them, turn to Auto → {master, stems: [stem], instructions: count}",
             has_doc,
             get_ps_stems
         ),
@@ -165,6 +165,10 @@ trait Def: Clone + Default {
     fn renamed(&mut self, _old: &str, _new: &str) {}
     /// Forgets a removed entry (zone alignments).
     fn removed(&mut self, _name: &str) {}
+    /// Whether an instruction of `direction` may name this entry.
+    fn suits(&self, _direction: Direction) -> bool {
+        true
+    }
 }
 
 impl Def for TtZone {
@@ -268,6 +272,10 @@ impl Def for TtStem {
         let changed = new != *stem;
         *stem = new;
         changed
+    }
+    /// A vertical instruction suits a horizontal stem, a horizontal instruction a vertical one.
+    fn suits(&self, direction: Direction) -> bool {
+        self.horizontal == (direction == Direction::Vertical)
     }
 }
 
@@ -682,7 +690,7 @@ fn get_ps<T: Def>(s: &mut Session, v: &Value, id: &'static str, label: &str) -> 
         } else {
             None
         };
-        let new: Vec<String> = fresh.iter().map(|d| d.name().to_string()).collect();
+        let new = fresh.clone();
         let list = List {
             master: master.to_string(),
             main,
@@ -692,7 +700,7 @@ fn get_ps<T: Def>(s: &mut Session, v: &Value, id: &'static str, label: &str) -> 
         };
         store(&p, font, list)?;
         let changed = match old {
-            Some(old) => repoint::<T>(&p, font, &|i, _| old.get(i).and_then(|n| new.iter().position(|x| x == n)))?,
+            Some(old) => repoint::<T>(&p, font, &|i, dir| old.get(i).and_then(|n| new.iter().position(|x| x.name() == n && x.suits(dir))))?,
             None => 0,
         };
         result::<T>(&p, font, master, changed)

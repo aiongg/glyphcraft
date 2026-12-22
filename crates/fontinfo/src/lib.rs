@@ -11,6 +11,7 @@
 //! | [`syntax`] | M7.21 | value lists, syntaxes and ranges from the handbook; warnings for values naming a missing master or palette |
 //! | [`editor`] | H3.q.6 | the editor kind of each Font Info row and the choices a menu offers |
 //! | [`fields`] | M7.3 | the General fields (properties) each scope offers |
+//! | [`reach`] | P12.files.11 | which kinds of export read each known custom parameter, and from which levels |
 //! | [`target`] | M7.3 | scopes, and masters and instances addressed by id, name or index |
 //! | [`rows`] | M7.3 | Font Info rows and their clipboard text (JSON and property list) |
 //! | [`tokens`] | M7.13 | `{{{token}}}` text tokens and their expansion |
@@ -35,6 +36,7 @@ pub mod error;
 pub mod fields;
 pub mod glyphset;
 pub mod names;
+pub mod reach;
 pub mod rows;
 pub mod scale;
 pub mod syntax;
