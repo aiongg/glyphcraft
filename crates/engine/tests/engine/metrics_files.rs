@@ -192,3 +192,81 @@ fn import_metrics_file_refuses_hostile_files_and_changes_nothing() {
     refused(&mut s, id, json!({"path": file, "merge": "sometimes"}));
     refused(&mut s, id, json!({"path": file, "masters": ["nope"]}));
 }
+
+/// A Type 1 font with glyphs `.notdef`, `A` (600 wide) and `V`, written in the plain-text form the
+/// reader takes after `eexec`, so no encryption is needed here.
+fn type1_text() -> String {
+    let glyph = |name: &str, width: u32| {
+        format!("/{name} ## RD {{ 0 {width} hsbw 50 0 rmoveto 500 0 rlineto 0 700 rlineto -500 0 rlineto closepath endchar }} ND\n")
+    };
+    let mut out = String::from(
+        "%!PS-AdobeFont-1.0: BesideTest-Regular 001.000\n11 dict begin\n/FontInfo 3 dict dup begin\n/FullName (Beside Test) readonly def\n\
+/FamilyName (Beside Test) readonly def\n/Weight (Regular) readonly def\nend readonly def\n/FontName /BesideTest-Regular def\n\
+/PaintType 0 def\n/FontType 1 def\n/FontMatrix [0.001 0 0 0.001 0 0] readonly def\n/Encoding StandardEncoding def\n\
+/FontBBox {0 0 700 700} readonly def\ncurrentdict end\n%currentfile eexec\n",
+    );
+    out.push_str(
+        "dup\n/Private 8 dict dup begin\n/RD{string currentfile exch readstring pop}executeonly def\n/ND{noaccess def}executeonly def\n\
+/NP{noaccess put}executeonly def\n/BlueValues [-10 0 700 710] def\n/lenIV 4 def\n/Subrs 1 array\ndup 0 ## RD { return } NP\n\
+ND\n2 index /CharStrings 3 dict dup begin\n",
+    );
+    out.push_str("/.notdef ## RD { 0 500 hsbw endchar } ND\n");
+    out.push_str(&glyph("A", 600));
+    out.push_str(&glyph("V", 600));
+    out.push_str("end\nend\nreadonly put\nnoaccess put\ndup /FontName get exch definefont pop\nmark currentfile closefile\n");
+    out.push_str(&format!("{}cleartomark\n", format!("{}\n", "0".repeat(64)).repeat(8)));
+    out
+}
+
+#[test]
+fn opening_a_type_1_font_reads_the_afm_or_pfm_beside_it() {
+    let dir = temp("beside");
+    let run_open = |s: &mut Session, name: &str| run(s, "file.open", json!({"path": dir.join(name)}));
+    let master = |s: &Session| s.font().unwrap().default_master().unwrap().id.clone();
+
+    // No metrics file: no kerning, and nothing reported.
+    std::fs::write(dir.join("Plain.pfa"), type1_text()).unwrap();
+    let mut s = Session::new();
+    let r = run_open(&mut s, "Plain.pfa");
+    assert!(r.get("metricsFrom").is_none(), "{r}");
+    assert!(s.font().unwrap().kerning.is_empty());
+
+    // An AFM with the font's stem: its pairs come in, its widths do not, and a pair naming a
+    // glyph the font lacks is told.
+    std::fs::write(dir.join("WithAfm.pfa"), type1_text()).unwrap();
+    std::fs::write(
+        dir.join("WithAfm.afm"),
+        "StartFontMetrics 4.1\nFontName BesideTest-Regular\nStartCharMetrics 1\nC 65 ; WX 999 ; N A ;\nEndCharMetrics\n\
+StartKernData\nStartKernPairs 3\nKPX A V -80\nKPX V A -30\nKPX A Missing -10\nEndKernPairs\nEndKernData\nEndFontMetrics\n",
+    )
+    .unwrap();
+    let mut s = Session::new();
+    let r = run_open(&mut s, "WithAfm.pfa");
+    assert_eq!(r["metricsFrom"], "WithAfm.afm");
+    let m = master(&s);
+    assert_eq!(pair(&s, &m, "A", "V"), Some(-80.0));
+    assert_eq!(pair(&s, &m, "V", "A"), Some(-30.0));
+    assert_eq!(s.font().unwrap().glyph("A").unwrap().layers[0].width, 600.0, "the font's own widths win");
+    assert!(
+        r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("Missing") || w.as_str().unwrap().contains("left out")),
+        "{r}"
+    );
+
+    // Without an AFM, a PFM beside it.
+    std::fs::write(dir.join("WithPfm.pfa"), type1_text()).unwrap();
+    std::fs::write(dir.join("WithPfm.pfm"), pfm_file(&[(b'A', b'V', -80)])).unwrap();
+    let mut s = Session::new();
+    let r = run_open(&mut s, "WithPfm.pfa");
+    assert_eq!(r["metricsFrom"], "WithPfm.pfm");
+    let m = master(&s);
+    assert_eq!(pair(&s, &m, "A", "V"), Some(-80.0));
+
+    // A metrics file that cannot be read does not stop the font from opening.
+    std::fs::write(dir.join("Broken.pfa"), type1_text()).unwrap();
+    std::fs::write(dir.join("Broken.afm"), "not a metrics file").unwrap();
+    let mut s = Session::new();
+    let r = run_open(&mut s, "Broken.pfa");
+    assert!(r.get("metricsFrom").is_none(), "{r}");
+    assert!(r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains("Broken.afm")), "{r}");
+    assert_eq!(s.font().unwrap().glyphs.len(), 3);
+}

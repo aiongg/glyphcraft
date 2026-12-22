@@ -224,7 +224,7 @@ mod kerning_audit;
 pub mod layer_display;
 pub mod math_base;
 pub mod measurements;
-mod metrics_files;
+pub(crate) mod metrics_files;
 mod nonlinear;
 mod overlay;
 pub mod pair_list;
