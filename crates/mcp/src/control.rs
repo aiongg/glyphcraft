@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -38,7 +38,8 @@ use crate::backend::NEEDS_APP;
 pub const MAX_LINE: u64 = 4 << 20;
 /// Most connections served at once.
 pub const MAX_CONNECTIONS: usize = 16;
-/// A connection that sends nothing for this long is closed, so idle clients cannot hold every slot.
+/// A connection that sends nothing for this long is closed, so idle clients cannot hold every slot. A subscriber
+/// (`events.subscribe`) only listens, and stays.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(300);
 /// A line the client does not take for this long closes the connection.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -190,13 +191,15 @@ struct Job {
     /// The request's `id`, put first in its reply and progress lines.
     id: Value,
     peer: Peer,
-    /// Signalled once the reply has gone to the writer, so the connection reads its next request.
+    /// Goes with the reply: signalled once it is written, so the connection reads its next request.
     done: Sender<()>,
 }
 
 /// One line for a connection's writer thread.
 enum Out {
     Line(Value),
+    /// A line whose sender waits until it is written, so a client that does not read its replies cannot pile them up.
+    Reply(Value, Sender<()>),
     /// A pushed event: counted in the connection's unsent events until it is written.
     Event(Value),
     /// Ends the writer and closes the socket, after the lines sent before it.
@@ -210,6 +213,8 @@ struct Peer {
     out: Sender<Out>,
     /// Pushed events sent to the writer and not yet written.
     unsent: Arc<AtomicUsize>,
+    /// Whether it is subscribed to events, so that sending nothing does not close it.
+    subscribed: Arc<AtomicBool>,
 }
 
 /// A connection that asked for events with `events.subscribe`.
@@ -280,12 +285,21 @@ fn subscribe(control: &mut Control, subscribers: &mut Vec<Subscriber>, peer: &Pe
     let (since, kinds) = subscription(params)?;
     let page = control.events_after(u64::MAX)?;
     let newest = page.get("last").and_then(Value::as_u64).unwrap_or(0);
-    subscribers.retain(|s| s.peer.conn != peer.conn);
+    unsubscribe(subscribers, peer);
     if subscribers.len() >= MAX_CONNECTIONS {
         return Err(format!("events.subscribe: at most {MAX_CONNECTIONS} connections can subscribe"));
     }
     subscribers.push(Subscriber { peer: peer.clone(), kinds, last: since.map_or(newest, |since| since.min(newest)) });
+    peer.subscribed.store(true, Ordering::SeqCst);
     Ok(json!({"subscribed": true, "last": newest}))
+}
+
+/// Ends the subscription of `peer`; false when it had none.
+fn unsubscribe(subscribers: &mut Vec<Subscriber>, peer: &Peer) -> bool {
+    peer.subscribed.store(false, Ordering::SeqCst);
+    let before = subscribers.len();
+    subscribers.retain(|s| s.peer.conn != peer.conn);
+    subscribers.len() < before
 }
 
 /// Sends every subscriber the events it has not had yet, reading the log once.
@@ -300,7 +314,13 @@ fn push_events(control: &mut Control, subscribers: &mut Vec<Subscriber>) {
     };
     let events = page.get("events").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let newest = page.get("last").and_then(Value::as_u64).unwrap_or(since);
-    subscribers.retain_mut(|s| s.push(events, newest));
+    subscribers.retain_mut(|s| {
+        let kept = s.push(events, newest);
+        if !kept {
+            s.peer.subscribed.store(false, Ordering::SeqCst);
+        }
+        kept
+    });
 }
 
 /// A request that `control.cancel` finds by its key, until it is dropped.
@@ -427,17 +447,14 @@ pub fn serve(mut control: Control, listener: TcpListener) -> io::Result<()> {
         } else if method == "events.subscribe" {
             reply(subscribe(&mut control, &mut subscribers, &peer, &params))
         } else if method == "events.unsubscribe" {
-            let subscribed = subscribers.iter().any(|s| s.peer.conn == peer.conn);
-            subscribers.retain(|s| s.peer.conn != peer.conn);
-            reply(Ok(json!({"unsubscribed": subscribed})))
+            reply(Ok(json!({"unsubscribed": unsubscribe(&mut subscribers, &peer)})))
         } else {
             let report = progress.then(|| reporter(peer.clone(), id.clone()));
             control.answer(&method, &params, token, report)
         };
         drop(registered);
         // The connection may have gone while the request ran.
-        let _ = peer.out.send(Out::Line(with_id(answer, &id)));
-        let _ = done.send(());
+        let _ = peer.out.send(Out::Reply(with_id(answer, &id), done));
         push_events(&mut control, &mut subscribers);
     }
     Ok(())
@@ -450,7 +467,7 @@ fn connection(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, conn
     let socket = stream.try_clone()?;
     let (out, lines) = channel::<Out>();
     let unsent = Arc::new(AtomicUsize::new(0));
-    let peer = Peer { conn, out, unsent: Arc::clone(&unsent) };
+    let peer = Peer { conn, out, unsent: Arc::clone(&unsent), subscribed: Arc::default() };
     let writer = std::thread::Builder::new().name("control-writer".into()).spawn(move || write_lines(socket, &lines, &unsent))?;
     let result = requests(stream, jobs, running, &peer);
     let _ = peer.out.send(Out::Close);
@@ -462,9 +479,10 @@ fn connection(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, conn
 /// Writes `lines` to `socket`, one JSON value per line, until [`Out::Close`] or a failed write; then closes it.
 fn write_lines(mut socket: TcpStream, lines: &Receiver<Out>, unsent: &AtomicUsize) {
     for out in lines {
-        let (line, event) = match out {
-            Out::Line(line) => (line, false),
-            Out::Event(line) => (line, true),
+        let (line, event, done) = match out {
+            Out::Line(line) => (line, false, None),
+            Out::Reply(line, done) => (line, false, Some(done)),
+            Out::Event(line) => (line, true, None),
             Out::Close => break,
         };
         let mut text = line.to_string();
@@ -476,17 +494,33 @@ fn write_lines(mut socket: TcpStream, lines: &Receiver<Out>, unsent: &AtomicUsiz
         if written.is_err() {
             break;
         }
+        if let Some(done) = done {
+            let _ = done.send(());
+        }
     }
     let _ = socket.shutdown(Shutdown::Both);
 }
 
 /// Reads one connection's requests, one line each; each reply goes out with the request's `id`.
 fn requests(stream: TcpStream, jobs: &Sender<Inbound>, running: &Running, peer: &Peer) -> io::Result<()> {
-    let write = |line: Value| peer.out.send(Out::Line(line)).map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe));
+    let write = |line: Value| {
+        let (done, written) = channel::<()>();
+        let sent = peer.out.send(Out::Reply(line, done)).is_ok() && written.recv().is_ok();
+        if sent { Ok(()) } else { Err(io::Error::from(io::ErrorKind::BrokenPipe)) }
+    };
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = Vec::new();
-        let read = (&mut reader).take(MAX_LINE + 1).read_until(b'\n', &mut line)?;
+        let read = match (&mut reader).take(MAX_LINE + 1).read_until(b'\n', &mut line) {
+            Ok(read) => read,
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                if line.is_empty() && peer.subscribed.load(Ordering::SeqCst) {
+                    continue;
+                }
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
         if read == 0 {
             return Ok(());
         }
@@ -687,7 +721,7 @@ mod tests {
     #[test]
     fn a_subscriber_that_does_not_read_is_dropped_with_one_line() {
         let (out, lines) = channel();
-        let peer = Peer { conn: 1, out, unsent: Arc::new(AtomicUsize::new(MAX_UNSENT_EVENTS)) };
+        let peer = Peer { conn: 1, out, unsent: Arc::new(AtomicUsize::new(MAX_UNSENT_EVENTS)), subscribed: Arc::default() };
         let mut subscriber = Subscriber { peer, kinds: None, last: 0 };
         assert!(!subscriber.push(&[json!({"seq": 1, "kind": "command"})], 1));
         let Ok(Out::Line(line)) = lines.try_recv() else { panic!("a dropped line") };
