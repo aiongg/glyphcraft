@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Guide, LayerSide, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Guide, LayerSide, Path, Shape};
 use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
@@ -538,4 +538,116 @@ fn transformations_follow_their_targets_and_refuse_what_they_cannot_do() {
     let e = s.execute("path.transformations", &json!({"glyphs": ["A"], "slant": 10, "cursivy": true})).unwrap_err().to_string();
     assert!(e.contains("stem"), "{e}");
     assert_eq!(font(&s), before);
+}
+
+/// `A` a rectangle from (100, 0) to (300, 700), `B` that glyph as a component at (30, 40), placed by hand.
+fn composite() -> Session {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
+    s.edit("composite", |font| {
+        let mut c = Component::new("A", 30.0, 40.0);
+        c.info.alignment = Alignment::Disabled;
+        font.glyph_mut("B")?.layers[0].shapes.push(Shape::Component(c));
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The matrix of the component of `B`.
+fn placement(s: &Session) -> [f64; 6] {
+    match &s.font().unwrap().glyph("B").unwrap().layers[0].shapes[0] {
+        Shape::Component(c) => c.affine().as_coeffs(),
+        other => panic!("not a component: {other:?}"),
+    }
+}
+
+#[test]
+fn a_string_that_scales_is_one_undo_step() {
+    let mut s = composite();
+    let start = font(&s);
+    run(&mut s, "path.transformations", json!({"glyphs": ["A"], "string": "Transformations;ScaleX:50;Origin:4;"}));
+    assert_eq!(nodes(&mut s, "A")[0][1].0 - nodes(&mut s, "A")[0][0].0, 100.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font(&s), start, "the outline and the advance come back together");
+}
+
+#[test]
+fn a_composite_and_its_base_transformed_together_are_each_transformed_once() {
+    // About (0, 0) the offset halves with the base, whichever glyph comes first.
+    for glyphs in [json!(["A", "B"]), json!(["B", "A"])] {
+        let mut s = composite();
+        run(&mut s, "path.transformations", json!({"glyphs": glyphs, "string": "Transformations;ScaleX:50;ScaleY:50;Origin:4;"}));
+        assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 15.0, 20.0], "{glyphs}");
+        // About each glyph's own box centre, the component stays where it is over the smaller base.
+        let mut s = composite();
+        run(&mut s, "transform.scale", json!({"glyphs": glyphs, "x": 50}));
+        assert_eq!(nodes(&mut s, "A")[0][0], (150.0, 175.0));
+        assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 30.0, 40.0], "{glyphs}");
+    }
+    // The composite alone takes the whole transformation.
+    let mut s = composite();
+    run(&mut s, "transform.scale", json!({"glyphs": ["B"], "x": 50, "origin": [0, 0]}));
+    assert_eq!(placement(&s), [0.5, 0.0, 0.0, 0.5, 15.0, 20.0]);
+}
+
+#[test]
+fn a_string_changes_the_sidebearings_of_a_composite_and_its_base_once() {
+    for glyphs in [json!(["A", "B"]), json!(["B", "A"])] {
+        let mut s = composite();
+        run(&mut s, "path.transformations", json!({"glyphs": glyphs, "string": "Transformations;LSB:+20;Origin:4;"}));
+        assert_eq!(nodes(&mut s, "A")[0][0].0, 120.0);
+        assert_eq!(placement(&s)[4], 30.0, "{glyphs}: the base's own move shows in the composite");
+    }
+}
+
+#[test]
+fn locked_components_anchors_and_guides_are_not_transformed() {
+    let mut s = composite();
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(0.0, 0.0, 100.0, 100.0)}));
+    s.edit("lock", |font| {
+        let mut b = font.glyph_mut("B")?;
+        let l = &mut b.layers[0];
+        if let Shape::Component(c) = &mut l.shapes[0] {
+            c.info.locked = true;
+        }
+        let mut top = Anchor::new("top", 50.0, 100.0);
+        top.info.locked = true;
+        l.anchors = vec![top, Anchor::new("bottom", 50.0, 0.0)];
+        l.info.guides.push(Guide { x: 10.0, locked: true, ..Default::default() });
+        l.info.guides.push(Guide { x: 20.0, angle: 90.0, angle_locked: true, ..Default::default() });
+        Ok(())
+    })
+    .unwrap();
+    let start = font(&s);
+    for (id, params) in [
+        ("transform.rotateClockwise", json!({"glyph": "B", "shapes": [0, 1], "angle": 90})),
+        ("transform.scale", json!({"glyph": "B", "anchors": ["top", "bottom"], "x": 50})),
+        ("transform.mirrorVertical", json!({"glyph": "B", "guides": [{"scope": "local", "index": 0}]})),
+        ("transform.rotateClockwise", json!({"glyph": "B", "guides": [{"scope": "local", "index": 1}], "angle": 10})),
+        ("transform.alignLeft", json!({"glyph": "B", "shapes": [0, 1]})),
+        ("path.alignSelection", json!({"glyph": "B", "points": [[1, 0], [1, 2], [1, 3]], "anchors": ["top"]})),
+    ] {
+        let e = s.execute(id, &params).unwrap_err().to_string();
+        assert!(e.contains("locked"), "{id}: {e}");
+        assert_eq!(font(&s), start, "{id} {params}");
+    }
+    // A guide that keeps its angle still moves, and a whole layer leaves what is locked in place.
+    run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "B", "guides": [{"scope": "local", "index": 1}], "origin": [0, 0]}));
+    run(&mut s, "transform.mirrorHorizontal", json!({"glyph": "B", "origin": [0, 0]}));
+    let l = &s.font().unwrap().glyph("B").unwrap().layers[0];
+    assert_eq!(l.info.guides[1].x, -20.0);
+    assert_eq!((l.anchors[0].x, l.anchors[1].x), (50.0, -50.0));
+    assert_eq!(placement(&s), [1.0, 0.0, 0.0, 1.0, 30.0, 40.0]);
+    assert_eq!(nodes(&mut s, "B")[1][1].0, -100.0);
+}
+
+#[test]
+fn aligning_moves_a_handle_shared_by_two_nodes_once() {
+    let mut s = Session::with_document();
+    let nodes_in = json!([{"x": 0, "y": 0}, {"x": 100, "y": 0}, {"x": 150, "y": 50, "type": "offcurve"}, {"x": 200, "y": 0, "type": "qcurve"}, {"x": 200, "y": 300}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": nodes_in}));
+    run(&mut s, "transform.alignLeft", json!({"glyph": "A", "points": [[0, 0], [0, 1], [0, 3]]}));
+    // The handle goes with the first of its nodes, which moves by -100.
+    assert_eq!(nodes(&mut s, "A")[0], [(0.0, 0.0), (0.0, 0.0), (50.0, 50.0), (0.0, 0.0), (200.0, 300.0)]);
 }
