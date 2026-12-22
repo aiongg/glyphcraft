@@ -187,7 +187,7 @@ milestone = "M11"
 summary = "Turns a layer into an iColor layer, the bitmap layer type that feeds the sbix table; chosen from the context menu of the layer entry. The layer carries a pixel size and is labelled iColor plus that size; the default size of a fresh iColor layer is not documented."
 ref = "Color Fonts › sbix Fonts › Adding Images to Glyphs"
 status = "handbook"
-notes = "Built in M11.3. Without `size` a layer that already is an iColor layer keeps its size. Documented, not yet observed."
+notes = "Built in M11.3. Without `size` a layer that already is an iColor layer keeps its size; with another `size` its image is scaled as layer.setIColorSize scales it. Documented, not yet observed."
 guesses = [
   "Without `size` a new iColor layer gets 128 pixels per em. Settled by the label of a new iColor layer in the reference.",
 ]
@@ -620,7 +620,7 @@ summary = "Query: for one instance (or all) reports which colour tables would be
 ref = "Color Fonts › Working with Color Fonts › Exporting Color Fonts"
 status = "inferred"
 own = true
-notes = "Reads the same export plan the compiler builds its tables from. Without `instance` or `master` it covers every static instance that exports, or the first master when there is none, as a plain export does. `master` describes an export of that master; `cbdt` adds the export option that writes CBDT and CBLC. Each export lists its resolved switches, its tables, the CPAL version with each palette's type bits (1 light, 2 dark) and label and the number of named colours, the COLR glyphs with the layers they are made from, the strikes, the SVG documents and their sources, and the warnings and refusals."
+notes = "Reads the same export plan the compiler builds its tables from. Without `instance` or `master` it covers every static instance that exports, or the first master of a font without static instances, as a plain export does; a font whose static instances are all switched off gives no export. `master` describes an export of that master; `cbdt` adds the export option that writes CBDT and CBLC. Each export lists its resolved switches, its tables, the CPAL version with each palette's type bits (1 light, 2 dark) and label and the number of named colours, the COLR glyphs with the layers they are made from, the strikes, the SVG documents and their sources, and the warnings and refusals."
 
 # ───────────────────────────── Panels ─────────────────────────────
 

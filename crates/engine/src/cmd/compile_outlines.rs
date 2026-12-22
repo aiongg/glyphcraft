@@ -97,8 +97,8 @@ enum Bump {
     To(u16, u16),
 }
 
-/// The raw tables taken from one built font: its job label, its format and the tables by tag.
-pub(super) type RawTables = (String, glyphcraft_compile::Flavour, TableBytes);
+/// The raw tables taken from one built font: its job, its format and the tables by tag.
+pub(super) type RawTables = (super::compile::Job, glyphcraft_compile::Flavour, TableBytes);
 
 /// What the M2.13 options ask for.
 #[derive(Clone, Default)]
@@ -278,16 +278,23 @@ impl OutputRequest {
         if self.notdef == Notdef::Replace {
             out.glyphs.remove(".notdef");
         }
-        match self.production_names {
-            None => {}
-            Some(false) => Arc::make_mut(&mut out.info).params.set(DONT_USE_PRODUCTION_NAMES, plist::Value::Bool(true)),
-            Some(true) => {
-                let info = Arc::make_mut(&mut out.info);
+        if let Some(on) = self.production_names {
+            // A master's or an instance's own parameter would win over the font's. A project compile sets the
+            // masters' itself: its glyph names come from the GlyphOrderAndAliasDB.
+            for instance in Arc::make_mut(&mut out.instances).iter_mut() {
+                instance.params.remove(DONT_USE_PRODUCTION_NAMES);
+            }
+            if !super::compile_project::requested(p) {
+                for master in Arc::make_mut(&mut out.masters).iter_mut() {
+                    master.params.remove(DONT_USE_PRODUCTION_NAMES);
+                }
+            }
+            let info = Arc::make_mut(&mut out.info);
+            if on {
                 info.params.remove(DONT_USE_PRODUCTION_NAMES);
                 info.settings.disables_nice_names = None;
-                for instance in Arc::make_mut(&mut out.instances).iter_mut() {
-                    instance.params.remove(DONT_USE_PRODUCTION_NAMES);
-                }
+            } else {
+                info.params.set(DONT_USE_PRODUCTION_NAMES, plist::Value::Bool(true));
             }
         }
         if let Some(bump) = self.bump {
@@ -346,13 +353,14 @@ pub(super) fn tag_text(tag: &Tag) -> String {
     String::from_utf8_lossy(tag).trim_end().to_string()
 }
 
-/// The name of the raw table file of `tag` for the font file `name`: its stem, a dot and the tag.
+/// The name of the raw table file of `tag` for the font file `name`: its stem, a dot and the tag, with `_` for a
+/// slash in the tag (`OS/2`), which would name a folder.
 pub(super) fn raw_name(name: &str, tag: &Tag) -> String {
     let stem = match name.rsplit_once('.') {
         Some((stem, _)) if !stem.is_empty() => stem,
         _ => name,
     };
-    format!("{stem}.{}", tag_text(tag))
+    format!("{stem}.{}", tag_text(tag).replace(['/', '\\'], "_"))
 }
 
 /// The value at `key`: true, false or absent.
@@ -609,5 +617,6 @@ mod tests {
         assert_eq!(raw_name("Font-Regular.ttf", b"CFF "), "Font-Regular.CFF");
         assert_eq!(raw_name("ttf/Font.otf", b"GPOS"), "ttf/Font.GPOS");
         assert_eq!(raw_name("noext", b"cvt "), "noext.cvt");
+        assert_eq!(raw_name("ttf/Font.ttf", b"OS/2"), "ttf/Font.OS_2");
     }
 }

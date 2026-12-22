@@ -276,3 +276,70 @@ fn compare_family_report_shows_one_attribute_per_document_with_filters() {
     assert_eq!(page["columns"][0]["document"], 1, "columns follow the order given");
     assert!(s.execute("compareFamily.report", &json!({"attribute": "colour"})).is_err());
 }
+
+/// The receiving master's special layers become the giving ones also when both have the same attributes, and a smart
+/// glyph's layer brings the property its pole names.
+#[test]
+fn compare_fonts_use_left_replaces_special_layers_whose_attributes_agree() {
+    use glyphcraft_engine::model::{Layer, PartProperty, SmartPole};
+    let colored = |f: &mut Font, right: f64| {
+        let mut l = Layer::new("m01", 600.0);
+        l.id = format!("color-{right}");
+        l.info.attrs.full_color = true;
+        l.shapes.push(Shape::Path(Path::rect(0.0, 0.0, right, 700.0)));
+        f.glyph_mut("A").unwrap().layers.push(l);
+    };
+    let mut left = Font::new("Same");
+    colored(&mut left, 500.0);
+    {
+        let mut b = left.glyph_mut("B").unwrap();
+        b.info.parts.push(PartProperty {
+            name: "Width".into(),
+            bottom_value: 100.0,
+            top_value: 300.0,
+            bottom_name: None,
+            top_name: None,
+            extra: Default::default(),
+        });
+        let mut wide = Layer::new("m01", 800.0);
+        wide.id = "wide".into();
+        wide.info.attrs.smart_poles = vec![SmartPole { property: "Width".into(), top: true }];
+        b.layers.push(wide);
+    }
+    let mut right = Font::new("Same");
+    colored(&mut right, 300.0);
+    let mut s = Session::new();
+    s.add_document(left, None).unwrap();
+    s.add_document(right, None).unwrap();
+    let mut copy =
+        |glyph: &str| run(&mut s, "compareFonts.useLeft", with(sides(), "row", json!({"category": "glyph", "key": glyph})))["changed"].clone();
+    assert_eq!((copy("A"), copy("A")), (json!(true), json!(false)), "the second copy has nothing to change");
+    assert_eq!((copy("B"), copy("B")), (json!(true), json!(false)));
+    let (l, r) = (font_of(&s, 0), font_of(&s, 1));
+    let color = |f: &Font| f.glyph("A").unwrap().layers.iter().find(|l| l.info.attrs.full_color).unwrap().shapes.clone();
+    assert_eq!(color(&r), color(&l));
+    assert_eq!(r.glyph("B").unwrap().info.parts, l.glyph("B").unwrap().info.parts);
+}
+
+/// Image paths are relative to their document's folder, so a copied layer's are rewritten for the receiving one's.
+#[test]
+fn compare_fonts_use_left_keeps_a_copied_layers_image_file() {
+    use glyphcraft_engine::model::{Image, Layer};
+    let mut left = Font::new("Same");
+    let mut svg = Layer::new("m01", 600.0);
+    svg.id = "svg-1".into();
+    svg.info.attrs.svg = true;
+    svg.info.image = Some(Image { path: Some("art/A.svg".into()), ..Default::default() });
+    left.glyph_mut("A").unwrap().layers.push(svg);
+    let mut s = Session::new();
+    s.add_document(left, Some("/fonts/left/Left.glyphcraft".into())).unwrap();
+    s.add_document(Font::new("Same"), Some("/fonts/right/Right.glyphcraft".into())).unwrap();
+    s.add_document(Font::new("Same"), None).unwrap();
+    for (document, expected) in [(1, "../left/art/A.svg"), (2, "/fonts/left/art/A.svg")] {
+        let row = json!({"category": "glyph", "key": "A"});
+        run(&mut s, "compareFonts.useLeft", json!({"left": {"document": 0}, "right": {"document": document}, "row": row}));
+        let font = font_of(&s, document);
+        let layer = font.glyph("A").unwrap().layers.iter().find(|l| l.info.attrs.svg).unwrap().clone();
+        assert_eq!(layer.info.image.as_ref().unwrap().path.as_deref(), Some(expected));
+    }
+}

@@ -9,19 +9,22 @@
 //! - The menu has a section for the object, then `canvas.path` when that object's path is wholly selected, then the
 //!   glyph (`canvas`). With no object, the section follows the selection ([`kinds`]).
 //! - An object that is not selected becomes the selection first, as a click makes it; the reply's `selection` is the one
-//!   the items were judged on.
+//!   the items were judged on. Entries of the given selection that the layer does not have are dropped.
 //! - Items are the commands whose inventory row names the section in `context`, in the order of their rows
 //!   ([`ORDER`]), plus the items of [`OBJECT_ITEMS`], [`GLYPH_ITEMS`] and [`SHELL_ITEMS`]. A command listed for several
 //!   sections appears in the first only.
-//! - Rules that hide, relabel or check an item are in `context_menu_rules`.
+//! - Rules that hide, relabel or check an item are in `context_menu_rules`. A locked glyph, a locked guide and a
+//!   background whose objects the command cannot take grey an item out ([`Menu::targets_ready`]).
 //! - Every item and submenu choice lists the `steps` choosing it runs, in order: its command, or the dialog or glyph
 //!   picker that asks first, and what follows (a new guide becomes the selection, deleted instructions leave the
 //!   instruction selection empty). Engine commands at the start that are more than one run as one `command.batch`, one
 //!   undo step. A window command the engine does not run is marked `shell`.
 //! - The glyph section starts with the colour swatches and ends with the Copy Glyph Names submenu ([`glyph`]).
 
+use std::collections::HashMap;
+
 use glyphcraft_geom::Point;
-use glyphcraft_tools::{Hit, HitResult, Item, Scene, Selection, guide_drag, segment};
+use glyphcraft_tools::{GuideRef, GuideScope, Hit, HitResult, Item, Scene, Selection, guide_drag, segment};
 use serde_json::{Map, Value, json};
 
 mod glyph;
@@ -32,7 +35,7 @@ use super::context_menu_rules as rules;
 use super::*;
 use crate::model::{LayerSide, Shape};
 use crate::params::{Params, TargetKind};
-use crate::selection_targets::{selected_paths, selection_targets};
+use crate::selection_targets::{selected_paths, selection_targets, takes_param};
 
 /// Most addresses one list of the selection or one parameter may hold.
 const MAX_LIST: usize = 100_000;
@@ -97,8 +100,14 @@ const BATCH: &str = "command.batch";
 const GLYPH_PICKER: &str = "editView.chooseGlyph";
 
 /// Commands whose registry entries list a context but that the menus leave out: the attachment anchor is chosen from
-/// the anchor menu of the component Info box.
-const HIDDEN: &[&str] = &["component.setAnchor"];
+/// the anchor menu of the component Info box, and the guide settings need a number or colour that a click does not give.
+const HIDDEN: &[&str] = &["component.setAnchor", "guide.setThickness", "guide.addMarkers", "guide.setAppearance"];
+
+/// Items that run on a locked glyph: they change no drawing of it.
+const ON_LOCKED: &[&str] = &["glyph.toggleLocked", "glyph.setExport", "guide.addGlobal"];
+
+/// Parameters that name objects of the edited side.
+const SIDE_OBJECTS: &[&str] = &["points", "segments", "shapes", "extraNodes", "corners", "caps", "segmentComponents", "brushes"];
 
 /// Items that open a dialog for their choice instead of running at once.
 const ASKS: &[&str] = &["glyph.componentFromSelection"];
@@ -402,6 +411,7 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
         Some(sel) => selection_of(&p, &scene, sel)?,
         None => Selection::new(),
     };
+    selection.retain_valid(&scene);
     let clicked = match p.get("object") {
         Some(object) => Some(clicked_of(&p, &scene, object, click)?),
         None => None,
@@ -413,6 +423,11 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
         Some(Clicked::Hit(h)) => {
             if !h.selected_in(&selection) {
                 selection = Selection::from_items(h.items());
+                let named = selection.len();
+                selection.retain_valid(&scene);
+                if selection.len() != named {
+                    return Err(p.bad("`object` names something the layer does not have"));
+                }
             }
             hit = Some(h);
             None
@@ -446,6 +461,7 @@ fn context_menu_items(s: &mut Session, v: &Value) -> Result<Value> {
         // Text mode: the click hits no object, and the menu is the glyph section.
         kinds = vec![CANVAS];
         hit = None;
+        selection = Selection::new();
     }
     if extras.instructor.is_some() && !on_knob && text_glyphs.is_empty() {
         kinds.push(TT_INSTRUCTOR);
@@ -519,12 +535,14 @@ impl Menu<'_> {
 
     /// The item as the reply lists it.
     fn item(&self, c: &Candidate, visible: bool) -> Value {
+        let params = self.params_for(c.id);
         let check = match c.spec {
             Some(spec) => (spec.enabled)(self.session)
                 .and_then(|()| rules::supplies(&self.scene, &self.selection, spec))
                 .and_then(|()| self.hint_ready(c.id))
                 .and_then(|()| self.instruction_ready(c.id))
-                .and_then(|()| self.point_ready(c.id)),
+                .and_then(|()| self.point_ready(c.id))
+                .and_then(|()| self.targets_ready(spec, &params)),
             None => self.shell_enabled(c.id),
         };
         let label = rules::label(&self.scene, &self.selection, c.id).unwrap_or(c.label);
@@ -532,7 +550,6 @@ impl Menu<'_> {
             "glyph.setExport" => self.session.font().ok().and_then(|f| f.glyph(&self.scene.glyph)).map(|g| g.export),
             _ => rules::checked(&self.scene, &self.selection, c.id),
         };
-        let params = self.params_for(c.id);
         let steps = self.steps_for(c.id, &params, label);
         let mut m = entry(c.id, label, &check, checked, params);
         m.insert("visible".into(), json!(visible));
@@ -552,6 +569,42 @@ impl Menu<'_> {
             m.insert("asks".into(), json!({"dialog": c.id}));
         }
         Value::Object(m)
+    }
+
+    /// The refusals of `spec`'s command that depend on what `params` name: objects of the background for a command that
+    /// edits the foreground only (it would change the foreground's objects at the same indices), a locked glyph, a
+    /// locked guide.
+    fn targets_ready(&self, spec: &CommandSpec, params: &Value) -> std::result::Result<(), String> {
+        let id = spec.id;
+        if self.scene.side == LayerSide::Background && !takes_param(spec, "side?") && SIDE_OBJECTS.iter().any(|key| params.get(key).is_some()) {
+            return Err("it acts on the foreground; leave the background first".into());
+        }
+        let one = params.get("guide").into_iter();
+        let list = params.get("guides").and_then(Value::as_array).into_iter().flatten();
+        let guides: Vec<GuideRef> = one.chain(list).filter_map(|g| serde_json::from_value(g.clone()).ok()).collect();
+        // Global guides belong to the master, so a locked glyph leaves them free.
+        let master_only = matches!(id, "guide.lock" | "guide.unlock" | "guide.remove" | "guide.toggleMeasurement")
+            && !guides.is_empty()
+            && guides.iter().all(|g| g.scope == GuideScope::Global);
+        if spec.journal && !master_only && !ON_LOCKED.contains(&id) {
+            self.glyphs_unlocked()?;
+        }
+        if id.starts_with("guide.")
+            && !matches!(id, "guide.lock" | "guide.unlock")
+            && let Some(g) = guides.iter().find(|g| guide_drag::guide(&self.scene, **g).is_some_and(|guide| guide.locked))
+        {
+            return Err(format!("{} guide {} is locked: unlock it first (guide.unlock)", g.scope.as_str(), g.index));
+        }
+        Ok(())
+    }
+
+    /// The refusal of a command that edits a locked glyph, when one of the glyphs the items act on is locked.
+    fn glyphs_unlocked(&self) -> std::result::Result<(), String> {
+        let Ok(font) = self.session.font() else { return Ok(()) };
+        match self.glyphs().into_iter().find(|n| font.glyph(n).is_some_and(|g| g.info.locked)) {
+            Some(name) => Err(crate::EngineError::Locked(name).to_string()),
+            None => Ok(()),
+        }
     }
 
     /// The glyphs the glyph items act on: the text selection's in text mode, else the edited glyph.
@@ -694,6 +747,13 @@ impl Menu<'_> {
                 m.insert("x".into(), json!(place.x));
                 m.insert("y".into(), json!(place.y));
             }
+            // Each moves the selected guides of the other scope only.
+            "guide.makeGlobal" | "guide.makeLocal" => {
+                let from = if id == "guide.makeGlobal" { GuideScope::Local } else { GuideScope::Global };
+                if let Some(list) = m.get_mut("guides").and_then(Value::as_array_mut) {
+                    list.retain(|g| g.get("scope").and_then(Value::as_str) == Some(from.as_str()));
+                }
+            }
             "guide.toggleMeasurement" => {
                 let guide = match hit {
                     Some(Hit::Guide { guide }) => Some(*guide),
@@ -763,18 +823,20 @@ fn selection_of(p: &Params, scene: &Scene, v: &Value) -> Result<Selection> {
         if list.len() > MAX_LIST {
             return Err(p.bad(format!("`selection.segments` holds {} entries; at most {MAX_LIST} are allowed", list.len())));
         }
+        // By shape: the node that starts the segment ending at each node.
+        let mut starts: HashMap<usize, HashMap<usize, usize>> = HashMap::new();
         for entry in list {
             let pair = entry.as_array().filter(|a| a.len() == 2).and_then(|a| {
                 let n = |i: usize| a.get(i)?.as_u64().and_then(|n| usize::try_from(n).ok());
                 Some((n(0)?, n(1)?))
             });
             let (shape, node) = pair.ok_or_else(|| p.bad("`selection.segments` holds [shape, node] pairs"))?;
-            let seg = scene
-                .path(shape)
-                .and_then(|path| segment::segments(shape, path).into_iter().find(|seg| seg.end == node))
-                .ok_or_else(|| p.bad(format!("shape {shape} has no segment ending at node {node}")))?;
-            selection.points.insert((shape, seg.start));
-            selection.points.insert((shape, seg.end));
+            let of_shape = starts.entry(shape).or_insert_with(|| {
+                scene.path(shape).map(|path| segment::segments(shape, path).into_iter().map(|seg| (seg.end, seg.start)).collect()).unwrap_or_default()
+            });
+            let start = *of_shape.get(&node).ok_or_else(|| p.bad(format!("shape {shape} has no segment ending at node {node}")))?;
+            selection.points.insert((shape, start));
+            selection.points.insert((shape, node));
         }
     }
     Ok(selection)

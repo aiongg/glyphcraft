@@ -398,7 +398,17 @@ pub(super) fn step_calls(fix: &str, font: &Font, glyph: &Glyph, layer: &Layer, f
         "flattenComponents" => on_components("component.flatten", "components"),
         "removeDuplicateComponents" => on_components("edit.delete", "shapes"),
         "decomposeComponents" => on_components("component.decompose", "components"),
-        "realignComponents" => on_components("component.enableAutomaticAlignment", "components"),
+        "realignComponents" => {
+            // The command refuses a locked component placed by hand, and a refused call would undo the whole run.
+            let locked = |i: &usize| matches!(layer.shapes.get(*i), Some(Shape::Component(c)) if c.info.locked);
+            let (held, free): (Vec<usize>, Vec<usize>) = components().into_iter().partition(locked);
+            for i in held {
+                out.skipped.push(("check.components.misaligned", format!("component {i} is locked: unlock it to align it")));
+            }
+            if !free.is_empty() {
+                out.calls.push(("component.enableAutomaticAlignment", json!({"glyph": g, "layer": l, "components": free})));
+            }
+        }
         "eraseOpenCorners" => {
             let list = points();
             if !list.is_empty() {

@@ -307,9 +307,11 @@ fn assign_background(s: &mut Session, p: &Value) -> Result<Value> {
                     out.skip(name, Some(layer.id.as_str()), format!("the source glyph has no layer for master `{from}`"));
                     continue;
                 };
+                let had = layer.info.background.is_some();
                 let b = layer.parts_mut(LayerSide::Background);
                 *b.shapes = src_layer.shapes.clone();
                 *b.anchors = src_layer.anchors.clone();
+                tidy_background(layer, had);
                 changed = true;
             }
             if changed {

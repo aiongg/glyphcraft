@@ -240,3 +240,17 @@ fn color_layers_follow_the_master_width_in_the_same_undo_step() {
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["A"], "layer": "x1", "value": 500}));
     assert_eq!(layer(&s, "A", "x1").width, 500.0);
 }
+
+#[test]
+fn converting_an_icolor_layer_to_another_size_rescales_its_image() {
+    let mut s = session();
+    run(&mut s, "layer.convertToIColor", json!({"glyph": "E", "layer": "x1", "size": 64}));
+    run(&mut s, "layer.setIColorImage", json!({"glyph": "E", "layer": "x1", "path": "Images/E 64.png"}));
+    let scale = |s: &Session| layer(s, "E", "x1").info.image.clone().unwrap().transform;
+    let at = |k: f64| Transform::Decomposed { pos: (50.0, -100.0), scale: (k, k), angle: 0.0, slant: (0.0, 0.0) };
+    assert_eq!(scale(&s), at(15.625));
+    run(&mut s, "layer.convertToIColor", json!({"glyph": "E", "layer": "x1", "size": 128}));
+    assert_eq!(scale(&s), at(7.8125), "1000 / 128 units per pixel, as layer.setIColorSize gives");
+    run(&mut s, "layer.convertToIColor", json!({"glyph": "E", "layer": "x1"}));
+    assert_eq!(scale(&s), at(7.8125), "the size is kept without `size`");
+}

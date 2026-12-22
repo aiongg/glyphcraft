@@ -443,7 +443,7 @@ impl Menu<'_> {
                 json!({"value": kind.as_str(), "label": label(kind), "checked": shared == Some(kind), "params": runs, "steps": steps})
             })
             .collect();
-        let check = crate::find_command(INTERPOLATION).map_or(Ok(()), |spec| (spec.enabled)(self.session));
+        let check = crate::find_command(INTERPOLATION).map_or(Ok(()), |spec| (spec.enabled)(self.session)).and_then(|()| self.glyphs_unlocked());
         let mut m = super::entry(INTERPOLATION, "Interpolation", &check, None, Value::Null);
         m.insert("visible".into(), json!(true));
         m.insert("choices".into(), Value::Array(choices));

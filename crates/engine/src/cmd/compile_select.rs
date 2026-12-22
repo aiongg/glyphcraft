@@ -8,8 +8,9 @@
 //! `_search_instances`, `build_variable_fonts`) and glyphsLib's `filter_instances_by_family`
 //! (both Apache-2.0, see `NOTICE`).
 
+use glyphcraft_compile::cid::CidOptions;
 use glyphcraft_compile::var::{self, VarFlavour, VariableOptions};
-use glyphcraft_compile::{Flavour, Options};
+use glyphcraft_compile::{CffOptions, Flavour, Options};
 use glyphcraft_glyphquery::Pattern;
 use glyphcraft_model::{Font, Instance};
 use serde_json::{Value, json};
@@ -405,6 +406,10 @@ fn variable_options(req: &Request) -> Options {
         stub_dsig: o.stub_dsig,
         pass_through_tables: o.pass_through_tables,
         debug_lookups: o.debug_lookups,
+        hinting: o.hinting.clone(),
+        // The other options of the two groups shape a static `CFF ` table.
+        cff: CffOptions { warn_unhinted: o.cff.warn_unhinted, ..CffOptions::default() },
+        cid: CidOptions { uvs: o.cid.uvs.clone(), ..CidOptions::default() },
         ..Options::default()
     }
 }
@@ -498,6 +503,11 @@ pub(super) fn build_variable(
                 continue;
             }
         };
+        if matches!(req.dest, Dest::File(_)) && containers != req.containers {
+            let reason = "its Webfont Formats parameter asks for other files than the one to write: give a folder as the destination";
+            report.skipped.push(json!({ "instance": pick.label, "source": "variable", "reason": reason }));
+            continue;
+        }
         let ctx = crate::export_steps::StepContext { data: build.data };
         let filtered = crate::export_steps::prepare_variable(font, pick.setting, build.output.filters(), &ctx, &mut report.warnings)?;
         let font: &Font = &filtered;

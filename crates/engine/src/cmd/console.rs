@@ -385,9 +385,11 @@ fn key_value_completion(tail: &str, base: usize, doc: Option<&'static CommandSpe
         } else {
             (glyphs.to_vec(), Kind::Glyph)
         };
+        // `true` and `false` of a bool stay unquoted: quoted, they would read back as text.
+        let plain = kind_of.trim_start().starts_with("bool");
         let items = matching(names.iter().copied(), prefix)
             .into_iter()
-            .map(|n| Item { text: n.to_string(), kind, insert: format!("{} ", key_value_text(n)) })
+            .map(|n| Item { text: n.to_string(), kind, insert: if plain { format!("{n} ") } else { format!("{} ", key_value_text(n)) } })
             .collect();
         return Completion { start: base + value_start, items, doc };
     }

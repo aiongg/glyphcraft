@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Describe Color Export",
         [],
         None,
-        "{instance?: index | name (a static instance; `#n` for an unnamed one), master?: id (an export of that master), cbdt?: bool (default false; the export option that also writes CBDT and CBLC)} which colour tables an export writes, without exporting. Without `instance` or `master`, every static instance that exports, or the first master when there is none → {exports: [{instance: name | null, master: id | null, tables: [tag], switches: {colorLayersToSvg, colorLayersToColr, colorPaletteForCpal, colorPaletteForSvg, exportColrTable, exportSbixTable, exportSvgTable, sbixToSvg: ppem | null, cbdt}, cpal: {palettes, colors, version: 0 | 1, types: [palette type bits: 1 light, 2 dark], labels: [palette name | null], colorLabels: count of named colours} | null, colr: {version: 0 | 1, glyphs: [{glyph, layers: [layer id]}]} | null, sbix: {strikes: [{ppem, glyphs: [name]}]} | null, cbdt: {strikes: [{ppem, glyphs: [name]}]} | null, svg: {documents: [{glyph, source: 'paint' | 'svgLayer' | 'bitmap', layer?, path?, ppem?}]} | null, problems: [{kind: 'warning' | 'refusal', glyph: name | null, message}], refused: bool}]}",
+        "{instance?: index | name (a static instance; `#n` for an unnamed one), master?: id (an export of that master), cbdt?: bool (default false; the export option that also writes CBDT and CBLC)} which colour tables an export writes, without exporting. Without `instance` or `master`, every static instance that exports, or the first master of a font without static instances → {exports: [{instance: name | null, master: id | null, tables: [tag], switches: {colorLayersToSvg, colorLayersToColr, colorPaletteForCpal, colorPaletteForSvg, exportColrTable, exportSbixTable, exportSvgTable, sbixToSvg: ppem | null, cbdt}, cpal: {palettes, colors, version: 0 | 1, types: [palette type bits: 1 light, 2 dark], labels: [palette name | null], colorLabels: count of named colours} | null, colr: {version: 0 | 1, glyphs: [{glyph, layers: [layer id]}]} | null, sbix: {strikes: [{ppem, glyphs: [name]}]} | null, cbdt: {strikes: [{ppem, glyphs: [name]}]} | null, svg: {documents: [{glyph, source: 'paint' | 'svgLayer' | 'bitmap', layer?, path?, ppem?}]} | null, problems: [{kind: 'warning' | 'refusal', glyph: name | null, message}], refused: bool}]}",
         has_doc,
         describe
     )]
@@ -61,12 +61,16 @@ fn jobs(p: &Params, font: &Font) -> Result<Vec<Job>> {
         }
         (None, Some(which)) => {
             let index = match which {
-                Value::String(name) => font
-                    .instances
-                    .iter()
-                    .enumerate()
-                    .position(|(i, inst)| inst.name == *name || instance_label(i, &inst.name) == *name)
-                    .ok_or_else(|| p.bad(format!("`instance`: there is no instance `{name}`")))?,
+                Value::String(name) => {
+                    // A variable font setting may share its name with a static instance: the instance is meant.
+                    let called = |statics: bool| {
+                        font.instances
+                            .iter()
+                            .enumerate()
+                            .position(|(i, inst)| inst.kind.is_none() == statics && (inst.name == *name || instance_label(i, &inst.name) == *name))
+                    };
+                    called(true).or_else(|| called(false)).ok_or_else(|| p.bad(format!("`instance`: there is no instance `{name}`")))?
+                }
                 other => other
                     .as_u64()
                     .and_then(|i| usize::try_from(i).ok())
@@ -82,13 +86,14 @@ fn jobs(p: &Params, font: &Font) -> Result<Vec<Job>> {
         (None, None) => {
             let exported: Vec<usize> =
                 font.instances.iter().enumerate().filter(|(_, inst)| inst.kind.is_none() && inst.exports).map(|(i, _)| i).collect();
-            let has_statics = !exported.is_empty();
+            let has_statics = font.instances.iter().any(|inst| inst.kind.is_none());
             let statics: Vec<Job> = glyphcraft_interp::instance::without_out_of_bounds(font, exported)
                 .0
                 .into_iter()
                 .filter_map(|i| font.instances.get(i).map(|inst| Job { instance: Some(instance_label(i, &inst.name)), target: Target::Instance(i) }))
                 .collect();
-            // Instances Ignore out of bounds instances leaves out still keep the master out, as in font.compile.
+            // Instances that do not export, and those Ignore out of bounds instances leaves out, still keep the
+            // master out, as in font.compile.
             if has_statics {
                 return Ok(statics);
             }
