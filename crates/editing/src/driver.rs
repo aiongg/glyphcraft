@@ -50,6 +50,8 @@ const SELECT_TOOL: &str = "tool.select";
 /// The Rotate and Scale tools' click: the window keeps the reference point in its Palette state, a headless session
 /// in [`Options::reference`].
 const SET_ORIGIN: &str = "transform.setOrigin";
+/// The tool that puts the edit view in text mode.
+const TEXT_TOOL: &str = "text";
 /// The tools' dialog on a Primitives click; a headless session has no dialog.
 const PRIMITIVE_DIALOG: &str = "dialog.primitiveMeasurements";
 /// Largest view width or height a request may give, in screen points.
@@ -139,6 +141,8 @@ pub struct ToolSession {
     /// The placed image and the gradient knobs, which take presses before the tool.
     handles: Handles,
     image_sizes: ImageSizes,
+    /// A request of [`ToolSession::call`] is running: it records the changes of all its steps at its end.
+    in_call: bool,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -173,6 +177,7 @@ impl ToolSession {
             dialog: None,
             handles: Handles::default(),
             image_sizes: ImageSizes::default(),
+            in_call: false,
         }
     }
 
@@ -260,8 +265,8 @@ impl ToolSession {
     /// Makes `id` the active tool; a gesture in progress is cancelled. The report names the tool before in
     /// `previous` by [`ToolSession::call`].
     pub fn select_tool(&mut self, session: &mut Session, id: &str) -> Result<Report, String> {
-        self.sync(session);
         let before = self.seen();
+        self.sync(session);
         let switch = self.toolbox.select(id)?;
         // A drag on the image or a gradient knob ends with the tool.
         let stale = self.handles.cancel();
@@ -277,11 +282,11 @@ impl ToolSession {
         if events.len() > MAX_POINTER_EVENTS {
             return Err(format!("at most {MAX_POINTER_EVENTS} events"));
         }
+        let before = self.seen();
         self.sync(session);
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
-        let before = self.seen();
         let mut errors = Vec::new();
         for ev in events {
             let open = session.interaction().is_some();
@@ -310,11 +315,11 @@ impl ToolSession {
 
     /// Hands a key to the active tool, then the Edit View keys. `handled` is false for a key no tool takes.
     pub fn key(&mut self, session: &mut Session, ev: KeyEvent) -> Result<(Report, bool), String> {
+        let before = self.seen();
         self.sync(session);
         if session.font().ok().and_then(|font| resolve(font, &self.edit)).is_none() {
             return Err("no glyph is being edited (open a font with a glyph first)".into());
         }
-        let before = self.seen();
         let out = self.run_tool(session, |toolbox, handles, cx| {
             handles.sync(cx);
             if handles.busy() && ev.pressed && ev.key == Key::Escape {
@@ -331,8 +336,8 @@ impl ToolSession {
 
     /// Replaces the selection by `selection`, keeping only the addresses the edited layer has.
     pub fn set_selection(&mut self, session: &mut Session, mut selection: Selection) -> Report {
-        self.sync(session);
         let before = self.seen();
+        self.sync(session);
         if let Ok(font) = session.font()
             && let Some(scene) = scene(font, session.glyph_data().ok().as_deref(), &self.edit, self.scene_options)
         {
@@ -356,6 +361,9 @@ impl ToolSession {
     /// does, in the session's event log. The chosen tool is the base tool: a tool held for the length of a key (the
     /// hand on Space) is not a change.
     fn record_changes(&self, session: &mut Session, before: Seen) {
+        if self.in_call {
+            return;
+        }
         let tool = self.toolbox.base_id();
         if tool != before.tool {
             session.record_host_event(HostEvent::Tool, json!({"tool": tool, "previous": before.tool}));
@@ -619,6 +627,19 @@ pub const METHODS: &[&str] = &["edit.tool.select", "edit.tool.list", "edit.point
 impl ToolSession {
     /// Answers one of [`METHODS`] with JSON params and a JSON reply; `None` when `method` is not one of them.
     pub fn call(&mut self, session: &mut Session, method: &str, params: &Value) -> Option<Result<Value, String>> {
+        if !METHODS.contains(&method) {
+            return None;
+        }
+        // One request records its changes once, at its end, however many steps it takes.
+        let before = self.seen();
+        self.in_call = true;
+        let reply = self.answer(session, method, params);
+        self.in_call = false;
+        self.record_changes(session, before);
+        reply
+    }
+
+    fn answer(&mut self, session: &mut Session, method: &str, params: &Value) -> Option<Result<Value, String>> {
         Some(match method {
             "edit.tool.select" => self.call_select(session, params),
             "edit.tool.list" => Ok(self.list()),
@@ -742,7 +763,9 @@ impl ToolSession {
         // A key the shortcuts cannot name runs nothing.
         let Ok(chord) = Chord::parse(&text) else { return Ok(None) };
         let custom = Custom::of(session.settings());
-        let Some(found) = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id()) else { return Ok(None) };
+        let tool = self.toolbox.base_id();
+        let place = if tool == TEXT_TOOL { Place::TextMode } else { Place::EditView };
+        let Some(found) = shortcuts::resolve(&chord, &custom, place, tool) else { return Ok(None) };
         self.run(session, Invocation::new(found.command, Value::Null))?;
         Ok(Some(found.command.to_string()))
     }
@@ -783,7 +806,6 @@ impl ToolSession {
         }
         let view = parse_view(M, params.get("view"), &mut options, self.view)?;
         self.sync(session);
-        let before = self.seen();
         self.options = options;
         if let Some((view, size)) = view {
             self.set_view(view, size);
@@ -792,7 +814,6 @@ impl ToolSession {
             self.edit = edit;
             self.sync(session);
         }
-        self.record_changes(session, before);
         let clear = params.get("clear").and_then(Value::as_bool).unwrap_or(false);
         if let Some(selection) = selection {
             self.set_selection(session, selection);
