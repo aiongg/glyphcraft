@@ -246,11 +246,24 @@ fn shift_click_ranges_stay_in_the_clicked_section() {
 
 #[test]
 fn info_for_selection_opens_smart_glyph_settings_or_the_panel() {
-    let mut s = session(font(vec![glyph("a", Some(500.0), None), glyph("_part.stem", Some(100.0), None)]));
+    let mut s = session(font(vec![
+        glyph("a", Some(500.0), None),
+        glyph("_part.stem", Some(100.0), None),
+        glyph("uni2F08", Some(1000.0), None),
+        glyph("kiyeokCho-ko", Some(1000.0), None),
+        glyph("ga-ko", Some(1000.0), None),
+    ]));
     let r = s.execute("selection.infoCommand", &json!({"front": "editView", "glyph": "_part.stem"})).unwrap();
     assert_eq!(r, json!({"action": "command", "command": "smartGlyph.showSettings"}));
-    let r = s.execute("selection.infoCommand", &json!({"front": "editView", "glyph": "a"})).unwrap();
-    assert_eq!(r["action"], "panel");
+    // A CJK radical and a Hangul Jamo are smart glyphs too; a syllable is not.
+    for name in ["uni2F08", "kiyeokCho-ko"] {
+        let r = s.execute("selection.infoCommand", &json!({"front": "editView", "glyph": name})).unwrap();
+        assert_eq!(r["command"], "smartGlyph.showSettings", "{name}");
+    }
+    for name in ["a", "ga-ko"] {
+        let r = s.execute("selection.infoCommand", &json!({"front": "editView", "glyph": name})).unwrap();
+        assert_eq!(r["action"], "panel", "{name}");
+    }
     let r = s.execute("selection.infoCommand", &json!({"front": "fontView"})).unwrap();
     assert_eq!(r["panel"], "selectionInfo");
 }

@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Dict, Number, Str, Value as PValue};
-use glyphcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN};
+use glyphcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN, shown_metrics};
 use serde_json::{Map, Value, json};
 
 use super::*;
@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Get Dimensions",
             [],
             None,
-            "{master?: id (default: the first master), script?: string, glyph?: name (its script, when `script` is not given)} the Dimensions values noted for a master; with a script whose fields are known, only those fields → {master, script?, fields?: [keys], values: {key: number}}",
+            "{master?: id (default: the first master), script?: string, glyph?: name (its script, as stored or as the glyph data gives it, when `script` is not given)} the Dimensions values noted for a master; with a script whose fields are known, only those fields → {master, script?, fields?: [keys], values: {key: number}}",
             has_doc,
             get_values
         ),
@@ -126,13 +126,14 @@ fn set_value(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn get_values(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("dimensions.getValues", p)?;
+    let data = s.glyph_data()?;
     let font = s.font()?;
     let master = master_id(&p, font)?;
     let (script, explicit) = match (p.opt_str("script")?, p.opt_str("glyph")?) {
         (Some(sc), _) => (Some(sc.to_lowercase()), true),
         (None, Some(g)) => {
             let glyph = font.glyph(g).ok_or_else(|| p.bad(format!("there is no glyph `{g}`")))?;
-            (glyph.info.script.as_deref().map(str::to_lowercase), false)
+            (shown_metrics::glyph_script(glyph, Some(&*data)), false)
         }
         (None, None) => (None, false),
     };
