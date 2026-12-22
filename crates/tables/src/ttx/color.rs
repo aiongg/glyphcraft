@@ -13,8 +13,6 @@
 //! - A bitmap glyph whose data cannot be read makes its whole data table hex with
 //!   `ERROR="decompilation error"`; `ttx` reads bitmap glyphs only while writing them and stops
 //!   with an error.
-//! - Bitmap images are written as hex only (`rawimagedata`); the other forms `ttx` can be asked
-//!   for (rows, bits, external files) are not written.
 
 mod bitmap;
 #[cfg(test)]
@@ -77,7 +75,8 @@ fn colr_v0(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
             layers.push((u16_at(data, pos)?, u16_at(data, pos.saturating_add(2))?));
         }
     }
-    let mut glyphs: BTreeMap<u16, Vec<(u16, u16)>> = BTreeMap::new();
+    // Slices of the layer records: every base glyph can name all of them.
+    let mut glyphs: BTreeMap<u16, &[(u16, u16)]> = BTreeMap::new();
     if layer_offset != 0 {
         if base_offset == 0 {
             return Err(TablesError::invalid("'COLR' has layers and no base glyph records"));
@@ -90,7 +89,7 @@ fn colr_v0(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
             let run = layers
                 .get(first..first.saturating_add(count))
                 .ok_or_else(|| TablesError::invalid("a 'COLR' base glyph's layers run past the layer records"))?;
-            glyphs.insert(base, run.to_vec());
+            glyphs.insert(base, run);
         }
     } else if base_offset != 0 {
         for i in 0..base_count {
@@ -101,7 +100,7 @@ fn colr_v0(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
     val(w, "version", 0);
     for (base, layers) in &glyphs {
         w.open("ColorGlyph", &[("name", &glyph_name(&order, u32::from(*base)))]);
-        for (glyph, color) in layers {
+        for (glyph, color) in *layers {
             w.simple("layer", &[("colorID", &color.to_string()), ("name", &glyph_name(&order, u32::from(*glyph)))]);
         }
         w.close("ColorGlyph");
@@ -231,11 +230,12 @@ fn svg(data: &[u8], w: &mut XmlWriter) -> Result<()> {
 
 // ── sbix ───────────────────────────────────────────────────────────────────────────────────────
 
-struct SbixGlyph {
+struct SbixGlyph<'a> {
     gid: u32,
-    /// Origin offsets, graphic type and either the image or the glyph it refers to (`dupe`).
+    /// Origin offsets, graphic type and either the image (a slice of the strike, which other
+    /// glyphs can share) or the glyph it refers to (`dupe`).
     #[allow(clippy::type_complexity)]
-    image: Option<(i16, i16, String, Result<u16, Vec<u8>>)>,
+    image: Option<(i16, i16, String, Result<u16, &'a [u8]>)>,
 }
 
 fn sbix(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
@@ -247,7 +247,7 @@ fn sbix(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
     for i in 0..count {
         offsets.push(u32_at(data, 8usize.saturating_add(4 * i))? as usize);
     }
-    let mut strikes: BTreeMap<u16, (u16, Vec<SbixGlyph>)> = BTreeMap::new();
+    let mut strikes: BTreeMap<u16, (u16, Vec<SbixGlyph<'_>>)> = BTreeMap::new();
     let mut end = data.len();
     for offset in offsets.iter().rev() {
         let strike = slice(data, *offset, end);
@@ -288,7 +288,7 @@ fn sbix(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
     Ok(())
 }
 
-fn sbix_strike(strike: &[u8]) -> Result<(u16, u16, Vec<SbixGlyph>)> {
+fn sbix_strike(strike: &[u8]) -> Result<(u16, u16, Vec<SbixGlyph<'_>>)> {
     let ppem = u16_at(strike, 0)?;
     let resolution = u16_at(strike, 2)?;
     let first = i64::from(u32_at(strike, 4)?);
@@ -320,7 +320,7 @@ fn sbix_strike(strike: &[u8]) -> Result<(u16, u16, Vec<SbixGlyph>)> {
             }
             Ok(u16_at(rest, 0)?)
         } else {
-            Err(rest.to_vec())
+            Err(rest)
         };
         glyphs.push(SbixGlyph { gid, image: Some((x, y, graphic_type, content)) });
     }

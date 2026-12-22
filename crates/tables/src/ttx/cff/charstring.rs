@@ -103,8 +103,8 @@ impl Budget {
         Budget { left: MAX_STEPS }
     }
 
-    fn spend(&mut self) -> Result<()> {
-        self.left = self.left.checked_sub(1).ok_or(TablesError::TooLarge { what: "the charstrings of one table", limit: MAX_STEPS })?;
+    fn spend(&mut self, steps: usize) -> Result<()> {
+        self.left = self.left.checked_sub(steps).ok_or(TablesError::TooLarge { what: "the charstrings of one table", limit: MAX_STEPS })?;
         Ok(())
     }
 }
@@ -159,7 +159,7 @@ impl Decompiler<'_, '_> {
                 },
             };
             i = next;
-            self.budget.spend()?;
+            self.budget.spend(1)?;
             if from_bytes {
                 program.push(tok.clone());
             }
@@ -172,6 +172,8 @@ impl Decompiler<'_, '_> {
                         self.mask_bytes = self.hint_count.div_ceil(8);
                     }
                     let n = self.mask_bytes;
+                    // A mask is as long as the hints counted, with no limit in the data.
+                    self.budget.spend(n / 16)?;
                     let mask = match &src {
                         Source::Bytes(b) => {
                             let m = b.get(i..i + n).ok_or_else(|| bad("a hint mask is cut short"))?.to_vec();

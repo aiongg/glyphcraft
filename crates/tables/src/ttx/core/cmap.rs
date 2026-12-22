@@ -2,7 +2,7 @@
 //! left out, a later mapping of a code point replaces an earlier one, format 4's last segment is
 //! never read, and formats fontTools does not read (8, 10 and unknown ones) are written as hex.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
 use crate::limits::MAX_TTX_CMAP_ENTRIES;
@@ -323,7 +323,7 @@ fn format14(body: &[u8]) -> Result<Vec<(u32, u32, Option<u32>)>> {
     let records = h.u32()?;
     let data = h.rest();
     type Records = Vec<(u32, Option<u32>)>;
-    let mut by_selector: Vec<(u32, Records)> = Vec::new();
+    let mut by_selector: BTreeMap<u32, Records> = BTreeMap::new();
     let mut r = Rd::new(data);
     let bad = || TablesError::invalid("a format 14 'cmap' subtable points before its records");
     let mut total = 0usize;
@@ -358,12 +358,8 @@ fn format14(body: &[u8]) -> Result<Vec<(u32, u32, Option<u32>)>> {
                 }
             }
         }
-        match by_selector.iter_mut().find(|(s, _)| *s == selector) {
-            Some((_, existing)) => existing.extend(list),
-            None => by_selector.push((selector, list)),
-        }
+        by_selector.entry(selector).or_default().extend(list);
     }
-    by_selector.sort_by_key(|(s, _)| *s);
     let mut out = Vec::new();
     for (selector, mut list) in by_selector {
         list.sort_by_key(|(uv, gid)| (gid.is_some(), *uv, *gid));

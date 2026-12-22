@@ -7,9 +7,9 @@
 //! `O_S_2f_2`, `_n_a_m_e`, `_p_o_s_t`, `_c_m_a_p`, `_h_m_t_x`, `_l_o_c_a`, `_g_l_y_f`, `_g_a_s_p`,
 //! `_c_v_t`, `_f_p_g_m`, `_h_d_m_x`, `ttProgram`, and `misc.timeTools`.
 //!
-//! Known differences: the character names `ttx` writes as comments after `cmap` mappings are left
-//! out (comments carry no data), and `name` records in a legacy encoding other than Mac Roman,
-//! Latin-1 and ASCII are written as escaped bytes when they hold non-ASCII bytes.
+//! Known differences: the character names `ttx` writes as comments after `cmap` mappings are
+//! written only when [`super::DumpOptions::unicode_names`] gives them, and `name` records in an East
+//! Asian encoding are written as escaped bytes when they hold non-ASCII bytes.
 
 pub(crate) mod cmap;
 mod glyf;
