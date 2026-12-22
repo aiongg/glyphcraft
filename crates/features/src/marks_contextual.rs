@@ -765,7 +765,8 @@ impl<'a> Writer<'a> {
                     ("mark2mark", bases.iter().map(|(g, p)| Attach::Mark(*g, base(p))).collect(), marks.as_slice())
                 }
                 MarkRules::MarkToLigature { marks, ligatures } => {
-                    let attach = |(g, slots): &(GlyphId16, Vec<Option<Point16>>)| Attach::Ligature(*g, slots.iter().enumerate().map(component).collect());
+                    let attach =
+                        |(g, slots): &(GlyphId16, Vec<Option<Point16>>)| Attach::Ligature(*g, slots.iter().enumerate().map(component).collect());
                     ("mark2liga", ligatures.iter().map(attach).collect(), marks.as_slice())
                 }
                 MarkRules::Cursive { .. } => return Ok(None),

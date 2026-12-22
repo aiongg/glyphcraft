@@ -64,7 +64,13 @@ pub const GLOBAL: &[OptSpec] = &[
     OptSpec::value("color", "auto|always|never", "", "colour the messages (default: auto, on a terminal unless NO_COLOR is set)"),
     OptSpec::switch("timing", false, "print the time spent in each stage when the run ends"),
     OptSpec::switch("backtrace", false, "print the stack with an internal error, for bug reports"),
-    OptSpec::value("jobs", "N", "", "worker threads for inputs worked on at once and for the glyphs of a compile: 0 every core (default), -N all but N").short('j'),
+    OptSpec::value(
+        "jobs",
+        "N",
+        "",
+        "worker threads for inputs worked on at once and for the glyphs of a compile: 0 every core (default), -N all but N",
+    )
+    .short('j'),
     OptSpec::switch("dry-run", false, "write nothing; report what would be written"),
     OptSpec::switch("no-clobber", false, "refuse to replace a file that exists"),
     OptSpec::value("options", "FILE", "", "read options from FILE: a TOML file (.toml), a compile project (.fpr) or more arguments"),

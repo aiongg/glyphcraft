@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use glyphcraft_pathops as po;
 
 use super::{
-    Anchor, CUBIC_MESSAGE, GlyphFailure, Outline, OutlineOptions, Parsed, Pt, Report, Work, area_of_bounds, from_po, limited, reversed,
-    same_ordered, same_unordered, signed_area, to_po,
+    Anchor, CUBIC_MESSAGE, GlyphFailure, Outline, OutlineOptions, Parsed, Pt, Report, Work, area_of_bounds, from_po, limited, reversed, same_ordered,
+    same_unordered, signed_area, to_po,
 };
 use crate::Result;
 

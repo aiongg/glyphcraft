@@ -58,7 +58,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::param_names::{catalogue_name, by_name};
+use glyphcraft_model::param_names::{by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
