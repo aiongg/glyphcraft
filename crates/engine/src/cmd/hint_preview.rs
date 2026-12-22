@@ -92,6 +92,8 @@ pub(super) fn build(s: &Session, p: &Params, flavour: Flavour) -> Result<Built> 
         naming: Default::default(),
         // The preview shows the outlines it was asked for.
         instance_outputs: false,
+        // One font is built: why it cannot be is the preview's error.
+        strict: false,
     };
     let mut sink = Sink::new(&req.dest, true, s.export_outside())?;
     let mut report = Report::default();

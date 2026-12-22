@@ -109,7 +109,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Fonts As…",
             ["File"],
             None,
-            "{fonts?: [title or path] (default: the active document), profiles: [name], destination?: folder, bySource?: bool, installTemporarily?: bool, timestamp?: number|\"now\"} export every listed open font through every listed export profile in one run: each profile's fonts go into its output subfolder of the destination, or with bySource: true of the folder that holds each font's source file (give one or the other). Each profile builds the font's exportable instances as file.exportAll does, in the profile's outline format and containers, with its overlap removal, when its cbdt setting is on the CBDT and CBLC bitmap tables from the iColor layers, and when its autohint is on autohinting as file.exportStatic's autohint does; instances between masters are skipped and listed. A profile with compile settings is built by font.compile's own code with the parameters they map to, so it writes what that font.compile call writes (its file names and folders included). A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. Two profiles that would write the same file are refused. A failing export writes nothing. installTemporarily (installing the fonts until the app quits) is not supported yet → {profiles: [{profile, documents: [{title, destination, fonts, skipped}]}], written, warnings}",
+            "{fonts?: [title or path] (default: the active document), profiles: [name], destination?: folder, bySource?: bool, installTemporarily?: bool, timestamp?: number|\"now\", strict?: bool} export every listed open font through every listed export profile in one run: each profile's fonts go into its output subfolder of the destination, or with bySource: true of the folder that holds each font's source file (give one or the other). Each profile builds the font's exportable instances as file.exportAll does, in the profile's outline format and containers, with its overlap removal, when its cbdt setting is on the CBDT and CBLC bitmap tables from the iColor layers, and when its autohint is on autohinting as file.exportStatic's autohint does; strict (default true): an instance whose glyphs have incompatible layers stops the whole run, naming the glyph; false skips and lists it. A profile with compile settings is built by font.compile's own code with the parameters they map to, so it writes what that font.compile call writes (its file names and folders included). A designspace without axes is refused when it states a location, or when it has two or more sources and instances to build. Two profiles that would write the same file are refused. A failing export writes nothing. installTemporarily (installing the fonts until the app quits) is not supported yet → {profiles: [{profile, documents: [{title, destination, fonts, skipped}]}], written, warnings}",
             has_doc,
             export_with_profiles
         ).files(const { &[FileParam::write("destination")] }).writes_files(),
@@ -663,6 +663,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
         (None, true) => None,
     };
     let timestamp = compile::timestamp(&p)?;
+    let strict = p.bool_or("strict", true)?;
     let docs = s.documents();
     let mut jobs = Vec::with_capacity(chosen.len());
     // Per document, the instances Ignore out of bounds instances leaves out.
@@ -695,6 +696,7 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
             autohinter: crate::external_autohint::trusted(s),
             naming: Default::default(),
             instance_outputs: true,
+            strict,
         }
     };
     // The glyph names once, with whatever else stops the first profile's fonts.
@@ -783,7 +785,10 @@ fn export_with_profiles(s: &mut Session, v: &Value) -> Result<Value> {
         for i in members {
             let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
             let (title, font) = (doc.title.clone(), doc.font.clone());
-            let params = compile_params(plan, group, &font, timestamp, &dest_path);
+            let mut params = compile_params(plan, group, &font, timestamp, &dest_path);
+            if let Value::Object(m) = &mut params {
+                m.insert("strict".into(), Value::Bool(strict));
+            }
             let result = with_active(s, i, |s| compile::compile_into(s, &params, Some(&mut sink)))
                 .map_err(|e| p.bad(format!("profile `{}`, `{title}`: {e}", plan.profile.name)))?;
             let fonts = result.get("fonts").cloned().unwrap_or(Value::Null);
