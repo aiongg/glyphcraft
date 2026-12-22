@@ -193,8 +193,7 @@ pub struct Settings {
     pub os2: Os2Settings,
     /// Text appended to the unique font identifier (name ID 3), after a semicolon.
     pub licence: Option<String>,
-    /// The Macintosh `cmap` script and language of a CID-keyed font (`MacCmapScriptID`,
-    /// `MacCmapLanguageID`).
+    /// The Macintosh `cmap` script and language (`MacCmapScriptID`, `MacCmapLanguageID`).
     pub mac_script: Option<u16>,
     pub mac_language: Option<u16>,
     seen: BTreeSet<Key>,
@@ -931,6 +930,13 @@ pub struct Finish {
     /// A Mac Roman `cmap` subtable added when the font has no Macintosh subtable
     /// ([`mac_roman_subtable`]).
     pub mac_roman_cmap: bool,
+    /// The script (the record's encoding id) and language of that subtable (makeotf's `-cs`
+    /// and `-cl`); `None`: 0. They also tell the Chinese code page bits apart.
+    pub mac_script: Option<u16>,
+    pub mac_language: Option<u16>,
+    /// A release build: TrueType outlines get `post` 3.0 unless the export or the source states
+    /// a format.
+    pub release: bool,
 }
 
 /// The source as the project compile builds it, with what the compile needs to know.
@@ -1346,6 +1352,9 @@ impl Project {
             os2: Some(s.os2_plan()?),
             licence: s.licence.clone(),
             mac_roman_cmap: true,
+            mac_script: s.mac_script,
+            mac_language: s.mac_language,
+            release: s.release,
         };
         Ok(Prepared { font, subroutinize: s.subroutinize, finish, warnings })
     }
@@ -1385,7 +1394,7 @@ pub fn finish(compiled: &mut Compiled, f: &Finish) -> std::result::Result<(), cr
     if f.stub_cmap4 || f.mac_roman_cmap {
         let mut table = font.table_data(cmap).map(|d| d.as_bytes().to_vec()).unwrap_or_default();
         if f.mac_roman_cmap {
-            table = with_mac_roman(&font, table).map_err(table_error)?;
+            table = with_mac_roman(&font, table, f.mac_script.unwrap_or(0), f.mac_language.unwrap_or(0)).map_err(table_error)?;
         }
         if f.stub_cmap4 {
             let stub = stub_cmap4(&font, &mut compiled.warnings).map_err(table_error)?;
@@ -1612,9 +1621,10 @@ fn mac_roman_subtable(map: impl Fn(char) -> Option<u16>) -> Option<Vec<u8>> {
 }
 
 /// `table` (a `cmap`, empty when the font has none) with the Mac Roman subtable of
-/// [`mac_roman_subtable`] added as platform 1, encoding 0, unless it has a Macintosh subtable
+/// [`mac_roman_subtable`] added as platform 1, encoding `script`, language `language` (the bytes
+/// stay Mac Roman, as in the reference), unless it has a Macintosh subtable
 /// already (a CID-keyed build writes its own) or no code maps to a glyph.
-fn with_mac_roman(font: &FontRef, table: Vec<u8>) -> std::result::Result<Vec<u8>, String> {
+fn with_mac_roman(font: &FontRef, table: Vec<u8>, script: u16, language: u16) -> std::result::Result<Vec<u8>, String> {
     let bad = || "the cmap cannot be read".to_string();
     if table.is_empty() {
         return Ok(table);
@@ -1624,12 +1634,17 @@ fn with_mac_roman(font: &FontRef, table: Vec<u8>) -> std::result::Result<Vec<u8>
         return Ok(table);
     }
     let charmap = font.cmap().map_err(|e| e.to_string())?;
-    let Some(subtable) = mac_roman_subtable(|ch| charmap.map_codepoint(ch).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|g| *g != 0)) else {
+    let Some(mut subtable) = mac_roman_subtable(|ch| charmap.map_codepoint(ch).and_then(|g| u16::try_from(g.to_u32()).ok()).filter(|g| *g != 0))
+    else {
         return Ok(table);
     };
+    // The language follows the format and the length in formats 0 and 6 alike.
+    if let Some(slot) = subtable.get_mut(4..6) {
+        slot.copy_from_slice(&language.to_be_bytes());
+    }
     // Each record and the bytes of its subtable; records that shared a subtable share it again.
     let mut entries: Vec<(u16, u16, Option<usize>)> = records.iter().map(|r| (r.0, r.1, Some(r.2))).collect();
-    entries.push((1, 0, None));
+    entries.push((1, script, None));
     entries.sort_by_key(|&(p, e, _)| (p, e));
     let count = u16::try_from(entries.len()).map_err(|_| bad())?;
     let body_at = 4 + 8 * entries.len();

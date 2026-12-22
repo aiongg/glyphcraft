@@ -1089,7 +1089,8 @@ These differences are ours on purpose:
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
 | feature records | one per language system, even when two point to the same lookups | one shared record where fea-rs can share it | same lookups for every script and language |
 | a CFF `FullName` with characters outside ASCII | their UTF-8 bytes | Latin-1, `?` for characters it lacks, with a warning | the CFF table's strings are read as Latin-1 |
-| `-cs` for a name-keyed font | also chooses between the Chinese code pages | not used, with a warning | the Macintosh script options are read for CID-keyed fonts only |
+| the Macintosh subtable of a name-keyed font | script, language and byte encoding follow the code pages the font supports, unless `-cs` and `-cl` give the ids | Mac Roman bytes with script and language 0, unless `cidMacScript`, `cidMacLanguage`, the project file or the `fontinfo` `Language` give the ids | Mac Roman is what every standard-encoded font gets; the other encodings are not built |
+| `post` of TrueType outlines in release mode | 2.0 with names | 3.0 unless `postFormat` or Post Table Type says 2 | released fonts need no glyph names (the owner's choice) |
 | a `lookupflag` that changes between two rules of one type in a feature block | stops: "Lookup flags different from previous rules in this block" | a new lookup with the new flags, as fea-rs and feaLib build it | a font builds where makeotf builds none; every case makeotf accepts (a flag change at a change of rule type, the same flags stated again) groups the same in both |
 | class pair subtables | classes numbered in the order the feature code names them, the first first class in class 0; `-skco` adds an empty class record at the end | sorted by size, the largest first class in class 0, as feaLib and fea-rs | every pair gets the same value; the pair positioning builder sorts its classes (`compile.kernClassOptimisation`) |
 
@@ -1290,8 +1291,9 @@ the binary only; compilation never changes the source.
 7. **CFF2 table order.** write-fonts and fontTools both pick the CFF physical order only when a
    `CFF ` table is present, so CFF2 fonts get the TrueType list. Harmless, but confirm that this is
    what fontmake-built CFF2 fonts look like before our oracle diff treats order as significant.
-8. **post 3.0 for release TrueType fonts.** fontc lists dropping glyph names as a to-do. Decide
-   whether release presets drop names and how production renaming interacts with it.
+8. **post 3.0 for release TrueType fonts.** Answered: a release project compile writes `post`
+   3.0 for TrueType outlines (§ 4a). Every other compile keeps the names unless `postFormat` or
+   Post Table Type asks for 3, production renaming applying as usual.
 9. **Subroutiniser parity.** compreffor, cffsubr and makeotf's subroutiniser produce different
    byte streams for the same outlines. The oracle can only compare decoded outlines and total size,
    not bytes; define the size budget we accept (for example within a few percent of cffsubr).

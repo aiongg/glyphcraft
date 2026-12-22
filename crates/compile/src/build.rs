@@ -763,7 +763,8 @@ pub fn assemble(
     if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) {
         // The reference reads no range bits from the source; the feature code's still win below.
         info.unicode_ranges = Some(crate::makeotf::coverage::unicode_ranges(&code_points));
-        info.code_pages = Some(crate::makeotf::coverage::code_pages(&code_points, extra.cid.as_ref().and_then(crate::cid::CidPlan::mac_script)));
+        let mac_script = extra.cid.as_ref().and_then(crate::cid::CidPlan::mac_script).or_else(|| options.project.as_ref().and_then(|p| p.mac_script));
+        info.code_pages = Some(crate::makeotf::coverage::code_pages(&code_points, mac_script));
     }
 
     let mut mac_style = MacStyle::empty();
@@ -847,7 +848,8 @@ pub fn assemble(
     let stated_post = crate::export_params::post_type(&font.params, warnings);
     let post_format = match flavour {
         _ if web.no_post_names => 3,
-        Flavour::TrueType => options.post_format.or(stated_post).unwrap_or(2),
+        // A release project compile drops the glyph names.
+        Flavour::TrueType => options.post_format.or(stated_post).unwrap_or(if options.project.as_ref().is_some_and(|p| p.release) { 3 } else { 2 }),
         Flavour::Cff => stated_post.unwrap_or(if extra.cff2.is_some() { 2 } else { 3 }),
     };
     let mut post = if post_format == 3 {
