@@ -158,6 +158,7 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
         doc.title = member_title(&doc.font).unwrap_or_else(|| format!("{} {}", doc.title, u64::from(face) + 1));
         doc.set_ext(crate::CollectionFace(face));
     }
+    super::file_questions::keep_warnings(s.doc_mut()?, &warnings);
     let doc = s.doc()?;
     let save_format = crate::io::SaveFormat::of_source(doc.file_format());
     let format = match doc.file_format() {
@@ -249,6 +250,16 @@ fn with_layer(p: &Params, mut font: Font, name: &str) -> Result<Font> {
     Ok(font)
 }
 
+/// Whether writing `path` would overwrite, in the document's own file, something it has not read:
+/// the file changed since it was read or written here, or the document was recovered from a copy.
+pub(super) fn changed_since_read(doc: &crate::DocState, path: &std::path::Path) -> bool {
+    if doc.path.as_deref() != Some(path) {
+        return false;
+    }
+    let now = crate::io::document_stamp(path, &doc.saved, doc.file_format());
+    now.is_some() && (doc.recovered || now != doc.stamp)
+}
+
 fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format: crate::io::SaveFormat, version: Option<u32>) -> Result<Value> {
     use crate::io;
     let outlines = smart_outlines(p)?;
@@ -257,13 +268,10 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     }
     let doc = s.doc()?;
     // Another program may have changed the file since it was read or last written here.
-    if doc.path.as_deref() == Some(path.as_path()) && !p.bool_or("force", false)? {
-        let now = io::document_stamp(&path, &doc.saved, doc.file_format());
-        if now.is_some() && (doc.recovered || now != doc.stamp) {
-            let why = if doc.recovered { " or holds something else than this recovered document" } else { "" };
-            let what = format!("{} changed on disk since it was opened{why}", path.display());
-            return Err(p.bad(format!("{what}; save elsewhere, or pass force: true to overwrite")));
-        }
+    if !p.bool_or("force", false)? && changed_since_read(doc, &path) {
+        let why = if doc.recovered { " or holds something else than this recovered document" } else { "" };
+        let what = format!("{} changed on disk since it was opened{why}", path.display());
+        return Err(p.bad(format!("{what}; save elsewhere, or pass force: true to overwrite")));
     }
     let mut layer_report = None;
     let mut font = match p.opt_str("layer")? {
@@ -302,6 +310,7 @@ fn write_document(s: &mut Session, p: &Params, path: std::path::PathBuf, format:
     }
     doc.recovered = false;
     doc.remove_ext::<crate::CollectionFace>();
+    super::file_questions::report_saved(doc);
     // Undo steps carry their own folder (`HistoryEntry::path`). The starting font of a running
     // batch or interaction becomes an undo step under the new folder, so it is rewritten here.
     let rebase = |font: &mut Arc<Font>| *font = crate::assets::rebased(Arc::clone(font), old_path.as_deref(), Some(&path), format.is_ufo());
@@ -660,6 +669,7 @@ fn open_recovered(s: &mut Session, p: &Value) -> Result<Value> {
         let files: Vec<(&str, &[u8])> = glyph_data.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         warnings.extend(s.set_source_glyph_data(&files)?);
     }
+    super::file_questions::keep_warnings(s.doc_mut()?, &warnings);
     let doc = s.doc()?;
     Ok(json!({
         "title": doc.title, "path": doc.path.as_ref().map(|p| p.to_string_lossy()), "glyphs": doc.font.glyphs.len(), "document": doc.id, "warnings": warnings,

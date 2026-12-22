@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "New from Glyph Sets…",
             ["File"],
             None,
-            "{scripts?: [{script, glyphSets?: [ids]}], familyName?: string} a new untitled font with one Regular master, its .notdef, and an empty glyph for every glyph of the chosen glyph sets, named and encoded through the glyph data and placed in the default sort order. Scripts are glyph data script ids (latin, cyrillic, greek, arabic); glyph set ids look like latin-core. A script without glyphSets takes its default sets; a call without scripts repeats the last picks, which are kept in the user settings. An unknown script or set is refused with the valid ids → {title, glyphs, sets: [ids], skipped: [{glyph, reason}]}",
+            "{scripts?: [{script, glyphSets?: [ids]}], familyName?: string} a new untitled font with one Regular master, its .notdef, and an empty glyph for every glyph of the chosen glyph sets, named and encoded through the glyph data and placed in the default sort order. Scripts are glyph data script ids (latin, cyrillic, greek, arabic); glyph set ids look like latin-core. A script without glyphSets takes its default sets; a call without scripts repeats the last picks, which are kept in the user settings, leaving out scripts and sets that no longer exist. An unknown script or set is refused with the valid ids → {title, glyphs, sets: [ids], skipped: [{glyph, reason}]}",
             always,
             new_from_glyph_sets
         ),
@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Glyph Sets",
             [],
             None,
-            "{script?: string} the built-in glyph sets file.newFromGlyphSets takes, by script in the built-in order: each script's id, its readable name, and its sets with their id, name, whether a script picked without naming sets takes it (default) and their number of glyphs. With script, only that script; an unknown one is refused with the valid ids → {scripts: [{script, name, sets: [{id, name, default, glyphs}]}]}",
+            "{script?: string} the built-in glyph sets file.newFromGlyphSets takes, by script in the built-in order: each script's id, its readable name, and its sets with their id, name, whether a script picked without naming sets takes it (default) and their number of glyphs. With script, only that script; an unknown one is refused with the valid ids. picks, whatever script names, is what the chooser opens with: the last picks that still exist, each with its sets, else Latin with its default sets → {scripts: [{script, name, sets: [{id, name, default, glyphs}]}], picks: [{script, glyphSets: [ids]}]}",
             always,
             glyph_sets
         ),
@@ -69,6 +69,7 @@ fn glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     {
         return Err(p.bad(format!("`script`: no glyph sets for `{}`; scripts with glyph sets: {}", clip(w), scripts.join(", "))));
     }
+    let picks = opening_picks(s, builtin);
     let data = s.glyph_data_without_document()?;
     let out: Vec<Value> = scripts
         .into_iter()
@@ -83,7 +84,60 @@ fn glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
             json!({ "script": script, "name": data.script_display_name(script), "sets": sets })
         })
         .collect();
-    Ok(json!({ "scripts": out }))
+    Ok(json!({ "scripts": out, "picks": picks }))
+}
+
+/// The script the chooser starts with when nothing was picked before.
+const FIRST_SCRIPT: &str = "latin";
+
+/// The sets a script takes when none are named: its default sets, else its first.
+fn default_sets<'d>(of_script: &[&'d GlyphSet]) -> Vec<&'d GlyphSet> {
+    let defaults: Vec<&GlyphSet> = of_script.iter().copied().filter(|g| g.default).collect();
+    if defaults.is_empty() { of_script.iter().copied().take(1).collect() } else { defaults }
+}
+
+/// Stored picks without the scripts and sets the built-in data no longer has; a script whose named
+/// sets are all gone goes too.
+fn known_picks(data: &sets::Sets, picks: Vec<Pick>) -> Vec<Pick> {
+    picks
+        .into_iter()
+        .filter_map(|mut pick| {
+            if !data.glyph_sets.iter().any(|g| g.script == pick.script) {
+                return None;
+            }
+            if let Some(ids) = &mut pick.glyph_sets {
+                let named = !ids.is_empty();
+                ids.retain(|id| data.glyph_sets.iter().any(|g| g.script == pick.script && &g.id == id));
+                if named && ids.is_empty() {
+                    return None;
+                }
+            }
+            Some(pick)
+        })
+        .collect()
+}
+
+/// What the chooser opens with, every pick naming its sets, in the built-in order.
+fn opening_picks(s: &Session, data: &sets::Sets) -> Vec<Pick> {
+    // Stored picks that cannot be read count as none.
+    let stored: Vec<Pick> =
+        s.settings().reserved::<Value>(Reserved::ChooserPicks).ok().flatten().and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+    let mut picks = known_picks(data, stored);
+    if picks.is_empty() {
+        picks.push(Pick { script: FIRST_SCRIPT.into(), glyph_sets: None });
+    }
+    data.glyph_set_scripts()
+        .into_iter()
+        .filter_map(|script| {
+            let pick = picks.iter().find(|p| p.script == script)?;
+            let of_script: Vec<&GlyphSet> = data.glyph_sets.iter().filter(|g| g.script == script).collect();
+            let chosen = match &pick.glyph_sets {
+                Some(ids) => of_script.into_iter().filter(|g| ids.contains(&g.id)).collect(),
+                None => default_sets(&of_script),
+            };
+            Some(Pick { script: script.to_string(), glyph_sets: Some(chosen.into_iter().map(|g| g.id.clone()).collect()) })
+        })
+        .collect()
 }
 
 /// At most 64 characters of untrusted text, for a message.
@@ -129,10 +183,7 @@ fn chosen<'d>(p: &Params, data: &'d sets::Sets, picks: &[Pick]) -> Result<Vec<&'
                     })
                 })
                 .collect::<Result<_>>()?,
-            None => {
-                let defaults: Vec<&GlyphSet> = of_script.iter().copied().filter(|g| g.default).collect();
-                if defaults.is_empty() { of_script.into_iter().take(1).collect() } else { defaults }
-            }
+            None => default_sets(&of_script),
         };
         for g in wanted {
             if !out.iter().any(|o| o.id == g.id) {
@@ -162,14 +213,14 @@ fn new_from_glyph_sets(s: &mut Session, v: &Value) -> Result<Value> {
     if family.trim().is_empty() {
         return Err(p.bad("`familyName` must not be empty"));
     }
+    let builtin = sets::builtin().map_err(|e| EngineError::Internal(e.to_string()))?;
     let picks = match p.get("scripts") {
         Some(v) => parse_picks(&p, v)?,
         None => match s.settings().reserved::<Value>(Reserved::ChooserPicks)? {
-            Some(stored) => parse_picks(&p, &stored)?,
+            Some(stored) => known_picks(builtin, parse_picks(&p, &stored)?),
             None => return Err(p.bad("`scripts` is required: no glyph sets were picked before")),
         },
     };
-    let builtin = sets::builtin().map_err(|e| EngineError::Internal(e.to_string()))?;
     let chosen = chosen(&p, builtin, &picks)?;
     // A new document reads the built-in data and the user's files: it has no source folder yet.
     let data = s.glyph_data_without_document()?;

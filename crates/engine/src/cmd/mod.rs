@@ -71,6 +71,7 @@ mod features_io;
 pub mod features_targets;
 mod file;
 mod file_picker;
+pub mod file_questions;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
 mod files_store;
@@ -457,6 +458,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     file::specs,
     recent::specs,
     loss_report::specs,
+    file_questions::specs,
     compile_export::specs,
     export_check::specs,
     export_settings::specs,

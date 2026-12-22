@@ -1,0 +1,272 @@
+//! What a person is asked before a file command, what a document opened with, and which open
+//! documents' files changed (`roundtrip.lossReport`, `ttc.open`, `file.openReport`,
+//! `io.watchSourceOnDisk`), as queries, so that a host can ask what the window asks.
+//!
+//! A question's answers carry the parameters of the command asked about, with the answer added.
+//! The host asks again with them until no question is left, then runs the command with them.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use serde_json::{Map, Value, json};
+
+use super::*;
+use crate::params::Params;
+
+/// Most warnings a document keeps.
+pub const MAX_WARNINGS: usize = 5_000;
+/// Longest warning kept, in characters.
+pub const MAX_WARNING: usize = 2_000;
+/// Most members of a collection the question lists.
+pub const MAX_MEMBERS: usize = 2_000;
+
+/// The commands a person is asked questions before.
+const ASKED: [&str; 4] = ["file.open", "file.save", "file.saveAs", "file.exportUfo"];
+
+/// What a document opened with, kept with it.
+struct OpenWarnings {
+    warnings: Arc<Vec<String>>,
+    /// The document was saved since: the next open reads the new file.
+    saved: bool,
+}
+
+/// Keeps the warnings `doc` opened with.
+pub(super) fn keep_warnings(doc: &mut crate::DocState, warnings: &[String]) {
+    let warnings = warnings.iter().take(MAX_WARNINGS).map(|w| w.chars().take(MAX_WARNING).collect()).collect();
+    doc.set_ext(OpenWarnings { warnings: Arc::new(warnings), saved: false });
+}
+
+/// Records that `doc` was saved.
+pub(super) fn report_saved(doc: &mut crate::DocState) {
+    if let Some(warnings) = doc.ext::<OpenWarnings>().map(|w| w.warnings.clone()) {
+        doc.set_ext(OpenWarnings { warnings, saved: true });
+    }
+}
+
+pub fn specs() -> Vec<CommandSpec> {
+    vec![
+        cmd!(
+            query "file.questions",
+            "Questions Before a File Command",
+            [],
+            None,
+            "{command: \"file.open\"|\"file.save\"|\"file.saveAs\"|\"file.exportUfo\", params?: object} what a person is asked before the command runs with params; a request that runs the command itself is not asked. changedOnDisk (file.save and file.saveAs): the file to be written is the document's own and changed since it was read, asked unless force is true. losses (file.save, file.saveAs, file.exportUfo): the format cannot hold part of the document that its file does not already leave out (the fresh entries of file.lossReport), asked unless strict is given; a UFO format with smart components also offers to draw them as outlines or keep them. collection (file.open): the file is a font collection of several fonts, one answer per member (at most 2000), asked unless face or faces is given; to open several, run each chosen answer. A command that would have nothing to write yet (a Save of a document without a file it can write) asks nothing (file.pickerRequest asks for one). Each answer has the params to run the command with, null to run nothing; ask again with them until no question is left → {command, questions: [{kind: \"changedOnDisk\"|\"losses\"|\"collection\", document?, title?, path?, file?, format?, losses?, smartComponents?, members?, answers: [{id, label, params}]}]}",
+            always,
+            questions
+        ),
+        cmd!(
+            query "document.openReport",
+            "Document Open Warnings",
+            [],
+            None,
+            "{document?: number} what the document (a session id; default the active one) opened with: the warnings of file.open or file.openRecovered (at most 5000, each at most 2000 characters; none for a document made otherwise), whether it is view-only, and obsolete once a save has written a file the warnings are not about → {document, title, warnings: [text], viewOnly, obsolete}",
+            has_doc,
+            open_report
+        ),
+        cmd!(
+            query "file.changedOnDisk",
+            "Files Changed on Disk",
+            [],
+            None,
+            "{} the open documents whose files changed since they were last read or written here, told by file count, size and modification time, without reading a file; file.reviewExternalChanges says what changed. index is the position among the open documents → {documents: [{document, index, title, path, modified}]}",
+            always,
+            changed
+        ),
+    ]
+}
+
+fn open_report(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("document.openReport", p)?;
+    let doc = match p.opt_int("document", 0, i64::MAX)? {
+        None => s.doc()?,
+        Some(id) => s
+            .documents()
+            .iter()
+            .find(|d| i64::try_from(d.id).ok() == Some(id))
+            .ok_or_else(|| p.bad(format!("`document`: no open document has the id {id}")))?,
+    };
+    let kept = doc.ext::<OpenWarnings>();
+    Ok(json!({
+        "document": doc.id,
+        "title": doc.title,
+        "warnings": kept.map(|k| k.warnings.as_slice()).unwrap_or_default(),
+        "viewOnly": doc.view_only(),
+        "obsolete": kept.is_some_and(|k| k.saved),
+    }))
+}
+
+fn changed(s: &mut Session, p: &Value) -> Result<Value> {
+    Params::new("file.changedOnDisk", p)?;
+    let documents: Vec<Value> = super::external_changes::changed_on_disk(s)
+        .into_iter()
+        .map(|c| {
+            let path = s.documents().get(c.index).and_then(|d| d.path.as_ref()).map(|p| p.to_string_lossy().into_owned());
+            json!({ "document": c.doc, "index": c.index, "title": c.title, "path": path, "modified": c.modified })
+        })
+        .collect();
+    Ok(json!({ "documents": documents }))
+}
+
+fn questions(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("file.questions", v)?;
+    let command = p.str("command")?;
+    if !ASKED.contains(&command) {
+        return Err(p.bad(format!("`command` must be one of {}", ASKED.join(", "))));
+    }
+    let given = match p.get("params") {
+        None | Some(Value::Null) => Map::new(),
+        Some(Value::Object(map)) => map.clone(),
+        Some(_) => return Err(p.bad("`params` must be an object")),
+    };
+    // The paths are inside `params`, which the check before the command does not see: they are
+    // checked here as the command asked about declares them.
+    let mut checked = Value::Object(given.clone());
+    if let Some(roots) = crate::file_access::current() {
+        let spec = super::registry::lookup(command)?;
+        checked = crate::file_access::command::check_files(s, command, spec.files, &checked, &roots).map_err(|e| p.bad(e))?;
+    }
+    let found: Vec<Value> = match command {
+        "file.open" => collection(s, &given, &checked)?.into_iter().collect(),
+        _ => saving(s, command, &given, &checked)?,
+    };
+    Ok(json!({ "command": command, "questions": found }))
+}
+
+/// A parameter that is there and not null.
+fn set<'a>(params: &'a Value, key: &str) -> Option<&'a Value> {
+    params.get(key).filter(|v| !v.is_null())
+}
+
+fn answer(id: &str, label: &str, params: Map<String, Value>) -> Value {
+    json!({ "id": id, "label": label, "params": params })
+}
+
+fn cancel() -> Value {
+    json!({ "id": "cancel", "label": "Cancel", "params": null })
+}
+
+/// `map` with `key` set to `value`.
+fn with(map: &Map<String, Value>, key: &str, value: Value) -> Map<String, Value> {
+    let mut out = map.clone();
+    out.insert(key.into(), value);
+    out
+}
+
+/// Which members of a collection to open.
+fn collection(s: &mut Session, given: &Map<String, Value>, checked: &Value) -> Result<Option<Value>> {
+    if set(checked, "face").is_some() || set(checked, "faces").is_some() {
+        return Ok(None);
+    }
+    let Some(path) = set(checked, "path").and_then(Value::as_str) else { return Ok(None) };
+    if !super::collection::is_collection_file(Path::new(path)) {
+        return Ok(None);
+    }
+    // A collection that cannot be listed goes to `file.open`, which says why it cannot be opened.
+    let Ok(reply) = s.query("collection.list", &json!({ "file": path })) else { return Ok(None) };
+    let listed = reply.get("members").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut members = Vec::new();
+    let mut answers = Vec::new();
+    for m in listed.iter().take(MAX_MEMBERS) {
+        let Some(index) = m.get("index").and_then(Value::as_u64) else { continue };
+        let text = |key: &str| m.get(key).and_then(Value::as_str).unwrap_or_default();
+        let (family, style, postscript) = (text("family"), text("style"), text("postscriptName"));
+        let label = match (family.is_empty(), postscript.is_empty()) {
+            (false, _) => format!("{family} {style}").trim_end().to_string(),
+            (true, false) => postscript.to_string(),
+            (true, true) => format!("#{index}"),
+        };
+        answers.push(answer(&format!("face:{index}"), &label, with(given, "face", json!(index))));
+        members.push(json!({ "index": index, "family": family, "style": style, "postscriptName": postscript, "glyphs": m.get("glyphs") }));
+    }
+    if members.len() < 2 {
+        return Ok(None);
+    }
+    answers.push(cancel());
+    let file = Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(Some(json!({ "kind": "collection", "file": file, "members": members, "answers": answers })))
+}
+
+/// The questions before a Save, Save As or UFO export of the active document.
+fn saving(s: &mut Session, command: &str, given: &Map<String, Value>, checked: &Value) -> Result<Vec<Value>> {
+    use crate::io::SaveFormat;
+    let p = Params::new("file.questions", checked)?;
+    let doc = s.doc()?;
+    let (id, title) = (doc.id, doc.title.clone());
+    // `file.save` refuses another document than the active one.
+    if command == "file.save"
+        && let Some(named) = set(checked, "document")
+        && named.as_u64() != Some(id)
+    {
+        return Err(p.bad(format!("`document` is not the active document ({title})")));
+    }
+    let export = command == "file.exportUfo";
+    let path = set(checked, "path").and_then(Value::as_str).map(PathBuf::from);
+    let format = match command {
+        "file.exportUfo" => Some(SaveFormat::Ufo),
+        "file.saveAs" => match p.opt_str("format")? {
+            Some(f) => Some(SaveFormat::parse(f).ok_or_else(|| p.bad(format!("`format`: unknown format `{f}`")))?),
+            None => path.as_deref().and_then(SaveFormat::of_path),
+        },
+        _ => match &path {
+            Some(path) => Some(SaveFormat::of_path(path).unwrap_or(SaveFormat::Native)),
+            None => doc.path.as_ref().and_then(|_| SaveFormat::of_source(doc.file_format())),
+        },
+    };
+    let Some(format) = format else { return Ok(Vec::new()) };
+    let mut base = given.clone();
+    if command == "file.save" {
+        base.insert("document".into(), json!(id));
+    }
+    let mut out = Vec::new();
+    let target = match command {
+        "file.save" => path.or_else(|| doc.path.clone()),
+        "file.saveAs" => path,
+        _ => None,
+    };
+    if let Some(target) = target
+        && set(checked, "force") != Some(&Value::Bool(true))
+        && super::file::changed_since_read(doc, &target)
+    {
+        out.push(json!({
+            "kind": "changedOnDisk", "document": id, "title": title, "path": target.to_string_lossy(),
+            "answers": [answer("replace", "Replace", with(&base, "force", json!(true))), cancel()],
+        }));
+    }
+    // The browser writes no files by path, so there is no report to ask about.
+    if cfg!(target_arch = "wasm32") || set(checked, "strict").is_some() {
+        return Ok(out);
+    }
+    let mut asked = Map::new();
+    let keys: &[&str] = if export { &["productionNames", "decomposeSmartStuff"] } else { &["version", "smartComponents"] };
+    for key in keys {
+        if let Some(value) = set(checked, key) {
+            asked.insert((*key).into(), value.clone());
+        }
+    }
+    if export {
+        asked.insert("exportUfo".into(), json!(true));
+    } else {
+        asked.insert("format".into(), json!(format.name()));
+    }
+    let report = s.query("file.lossReport", &Value::Object(asked))?;
+    let Some(fresh) = report.get("fresh").and_then(Value::as_array).filter(|f| !f.is_empty()) else { return Ok(out) };
+    let smart = if !export && format.is_ufo() { report.get("smartComponents").and_then(Value::as_u64).unwrap_or(0) } else { 0 };
+    let proceed = with(&base, "strict", json!(false));
+    let label = if export { "Export Anyway" } else { "Save Anyway" };
+    let mut answers = vec![answer("proceed", label, proceed.clone())];
+    if smart > 0 {
+        if set(checked, "smartComponents").and_then(Value::as_str) == Some("outlines") {
+            let params = with(&proceed, "smartComponents", json!("components"));
+            answers.push(answer("components", "Save Anyway, Keeping Smart Components", params));
+        } else {
+            let params = with(&proceed, "smartComponents", json!("outlines"));
+            answers.push(answer("outlines", "Save Anyway, Smart Components as Outlines", params));
+        }
+    }
+    answers.push(cancel());
+    out.push(json!({
+        "kind": "losses", "document": id, "title": title, "format": format.name(), "losses": fresh,
+        "smartComponents": smart, "answers": answers,
+    }));
+    Ok(out)
+}
