@@ -10,6 +10,7 @@ use std::collections::HashMap;
 
 use fontdrasil::coords::{CoordConverter, DesignCoord, NormalizedCoord, NormalizedLocation, UserCoord};
 use write_fonts_052::tables::variations::VariationRegion;
+use write_fonts_052::types::F2Dot14;
 
 use crate::{Diagnostic, MAX_AXES, MAX_DELTAS, MAX_LOCATIONS, Metric, Severity, Tag};
 
@@ -55,7 +56,8 @@ pub trait FeaVariations: Sync {
 }
 
 /// A static font made at a location of a variable design: the design's axes, and the location
-/// as a design coordinate per axis tag (axes not listed are at their default).
+/// as a design coordinate per axis tag (axes not listed are at their default). The code's
+/// variable values and `variation` blocks give the static font what the variable font has there.
 #[derive(Clone, Copy)]
 pub struct Instance<'a> {
     pub variations: &'a dyn FeaVariations,
@@ -129,13 +131,20 @@ impl<'a> Info<'a> {
         self.source.ok_or_else(|| VariationError("variable values need the font's axes".into()))
     }
 
-    /// `design` (a design coordinate per axis tag) normalised; tags the font has no axis for
-    /// and coordinates that are not finite are left out.
+    /// `location` as a coordinate per axis, in `fvar` order.
+    pub(crate) fn coordinates(&self, location: &Location) -> Vec<F2Dot14> {
+        let at = |tag: &Tag| location.0.iter().find(|(t, _)| t == tag).map_or(0.0, |(_, v)| *v);
+        self.tags.iter().map(|tag| NormalizedCoord::new(at(tag)).to_f2dot14()).collect()
+    }
+
+    /// `design` (a design coordinate per axis tag) normalised, a coordinate past the end of its
+    /// axis moved to the end, as a variable font reads it; tags the font has no axis for and
+    /// coordinates that are not finite are left out.
     pub(crate) fn normalize_design(&self, design: &[(Tag, f64)]) -> Location {
         let mut out = Vec::new();
         for axis in &self.axes {
             let Some((_, v)) = design.iter().find(|(t, v)| *t == axis.tag && v.is_finite()) else { continue };
-            let n = DesignCoord::new(*v).to_normalized(&axis.converter).to_f64();
+            let n = DesignCoord::new(*v).to_normalized(&axis.converter).to_f64().clamp(-1.0, 1.0);
             if n != 0.0 {
                 out.push((axis.tag, n));
             }
@@ -143,27 +152,47 @@ impl<'a> Info<'a> {
         Location(out)
     }
 
-    /// A variable value of a table block as written, turned into a default plus deltas.
-    pub(crate) fn resolve_scalar(&self, scalar: &crate::lift::Scalar) -> Result<Metric, String> {
+    /// The normalised coordinate `c` stands for, its nudge counted on the F2Dot14 grid.
+    pub(crate) fn normalize(&self, c: &crate::lift::Coordinate) -> Result<f64, String> {
         use crate::lift::Unit;
+        /// The steps of an F2Dot14 number in one unit.
+        const STEPS: f64 = 16_384.0;
+        let axis = self.axes.iter().find(|a| a.tag == c.tag).ok_or_else(|| format!("the font has no axis `{}`", c.tag))?;
+        let n = match c.unit {
+            Unit::User => UserCoord::new(c.value).to_normalized(&axis.converter),
+            Unit::Design => DesignCoord::new(c.value).to_normalized(&axis.converter),
+            Unit::Normalized => NormalizedCoord::new(c.value),
+        }
+        .to_f64();
+        if c.nudge == 0 {
+            return Ok(n);
+        }
+        let nudged = ((n * STEPS).round() + f64::from(c.nudge)) / STEPS;
+        if !(-1.0..=1.0).contains(&nudged) {
+            return Err(format!("a location on the axis `{}` is moved past the end of the axis", c.tag));
+        }
+        Ok(nudged)
+    }
+
+    /// A variable value as written, turned into a default plus deltas. Of two values at one
+    /// location the later holds, as fea-rs reads the values it resolves itself.
+    pub(crate) fn resolve_scalar(&self, scalar: &crate::lift::Scalar) -> Result<Metric, String> {
         let source = self.source().map_err(|e| e.0)?;
         let mut values: Vec<(Location, f64)> = Vec::with_capacity(scalar.values.len());
         for (coordinates, value) in &scalar.values {
             let mut at = Vec::with_capacity(coordinates.len());
-            for (tag, v, unit) in coordinates {
-                let axis = self.axes.iter().find(|a| a.tag == *tag).ok_or_else(|| format!("the font has no axis `{tag}`"))?;
-                let n = match unit {
-                    Unit::User => UserCoord::new(*v).to_normalized(&axis.converter),
-                    Unit::Design => DesignCoord::new(*v).to_normalized(&axis.converter),
-                    Unit::Normalized => NormalizedCoord::new(*v),
-                }
-                .to_f64();
+            for c in coordinates {
+                let n = self.normalize(c)?;
                 if n != 0.0 {
-                    at.push((*tag, n));
+                    at.push((c.tag, n));
                 }
             }
             at.sort_by_key(|(t, _)| self.tags.iter().position(|x| x == t));
-            values.push((Location(at), f64::from(*value)));
+            let at = Location(at);
+            match values.iter_mut().find(|(l, _)| *l == at) {
+                Some((_, v)) => *v = f64::from(*value),
+                None => values.push((at, f64::from(*value))),
+            }
         }
         let metric = source.resolve(&values)?;
         if metric.deltas.len() > MAX_DELTAS {

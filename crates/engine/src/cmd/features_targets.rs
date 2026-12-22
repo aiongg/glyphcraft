@@ -5,7 +5,8 @@
 //! tokens expanded with the target's values, `#ifdef VARIABLE` blocks kept or dropped, variable syntax lowered at its
 //! location. The assembled code is then compiled on its own, without generated kerning and marks; targets whose code is
 //! the same text share one compile. An instance between the masters is interpolated only when the code has a `$` token,
-//! since nothing else in the code reads its values. Each diagnostic names the targets it occurs in.
+//! since nothing else in the code reads its values. The standard variable syntax (`(10 wght=700:30)`, `variation` blocks)
+//! is read at the target's location, so targets with such code compile apart. Each diagnostic names the targets it occurs in.
 //!
 //! [`check_targets`] runs on a font and a [`CheckContext`] without the session, so the Features tab runs it on a worker.
 //!
@@ -21,7 +22,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use glyphcraft_fea::{CompileRequest, Diagnostic, FeaVariations, GlyphOrder, MAX_DIAGNOSTICS, Severity};
 use glyphcraft_features::params::apply_instance_params;
-use glyphcraft_features::var_info::VariableFeatures;
+use glyphcraft_features::var_info::{StaticLocation, VariableFeatures};
 use glyphcraft_features::{EntryDiagnostic, EntryRange, FeatureError, MasterValues, Target, TargetValues, assemble};
 use glyphcraft_fontinfo::target as lists;
 use glyphcraft_model::glyphdata::GlyphData;
@@ -29,7 +30,7 @@ use glyphcraft_model::{Features, Font, Params as FontParams};
 use serde_json::{Value, json};
 
 use super::features_check::CheckContext;
-use super::features_compile::{diagnostics_json, glyph_order, group, master_id, request_diagnostic};
+use super::features_compile::{diagnostics_json, glyph_order, group, includes_others, master_id, request_diagnostic};
 use crate::Result;
 use crate::feature_state::FeatureState;
 use crate::params::Params;
@@ -249,10 +250,18 @@ impl Run<'_> {
             path.hash(&mut hasher);
             text.hash(&mut hasher);
         }
+        // A static target's variable values and condition sets are read at its location; other code compiles alike at
+        // every location.
+        let at = if variations.is_none() { StaticLocation::of_target(made.values) } else { None };
+        let varies = |text: &str| text.contains("conditionset") || (text.contains('(') && text.contains('='));
+        if let Some(at) = at.as_ref().filter(|_| includes_others(&files) || files.iter().any(|(_, text)| varies(text))) {
+            at.hash(&mut hasher);
+        }
         let order = self.order;
         let found = self.compiled.entry(hasher.finish()).or_insert_with(|| {
             let mut request = CompileRequest::new(&files, order);
             request.variations = variations.map(|v| v as &dyn FeaVariations);
+            request.instance = at.as_ref().map(StaticLocation::instance);
             match glyphcraft_fea::compile(&request) {
                 Ok(compiled) => compiled.warnings,
                 Err(found) => found,

@@ -1,0 +1,303 @@
+//! P12.layout.1: the standard variable syntax in a static font made at a location of the design,
+//! and the location forms fea-rs does not read. A static font's code gives the tables of the same
+//! code with the numbers written out, byte for byte.
+
+use crate::*;
+
+const WGHT: Tag = Tag::new(b"wght");
+
+/// One axis, `wght` 400 to 700, with a value's locations joined by straight lines.
+struct Wght {
+    axes: Vec<Axis>,
+}
+
+impl Wght {
+    fn new() -> Self {
+        let axis = Axis { tag: WGHT, name: "Weight".into(), min: 400.0, default: 400.0, max: 700.0, hidden: false, mapping: Vec::new() };
+        Self { axes: vec![axis] }
+    }
+}
+
+impl FeaVariations for Wght {
+    fn axes(&self) -> &[Axis] {
+        &self.axes
+    }
+    fn master_locations(&self) -> &[Location] {
+        &[]
+    }
+    fn number_value(&self, _: &str, _: &Location) -> Option<f64> {
+        None
+    }
+    fn resolve(&self, values: &[(Location, f64)]) -> Result<Metric, String> {
+        let mut points: Vec<(f64, f64)> = values.iter().map(|(l, v)| (l.0.first().map_or(0.0, |(_, c)| *c), *v)).collect();
+        points.sort_by(|a, b| a.0.total_cmp(&b.0));
+        if points.iter().any(|(at, _)| !(0.0..=1.0).contains(at)) {
+            return Err("a location outside the axis".into());
+        }
+        let Some((_, default)) = points.first().copied().filter(|(at, _)| *at == 0.0) else {
+            return Err("no value at the default location".into());
+        };
+        let deltas = (1..points.len())
+            .map(|i| {
+                let end = points.get(i + 1).map_or(points[i].0, |next| next.0);
+                (Region(vec![RegionAxis { axis: WGHT, start: points[i - 1].0, peak: points[i].0, end }]), (points[i].1 - default) as i16)
+            })
+            .filter(|(_, delta)| *delta != 0)
+            .collect();
+        Ok(Metric { default: default as i16, deltas })
+    }
+}
+
+const NAMES: &str = ".notdef a b c d x y acute";
+
+fn order() -> GlyphOrder {
+    GlyphOrder::new(NAMES.split_whitespace().map(String::from).collect()).unwrap()
+}
+
+/// `code` as the static font at `wght` (user units) compiles it; `None`: a font without axes.
+fn at(code: &str, wght: Option<f64>) -> Result<Compiled, Vec<Diagnostic>> {
+    let files = VirtualFiles::new("features.fea", code).unwrap();
+    let (order, design, variations) = (order(), [(WGHT, wght.unwrap_or(0.0))], Wght::new());
+    let mut request = CompileRequest::new(&files, &order);
+    request.instance = wght.map(|_| Instance { variations: &variations, design: &design });
+    compile(&request)
+}
+
+fn variable(code: &str) -> Result<Compiled, Vec<Diagnostic>> {
+    let files = VirtualFiles::new("features.fea", code).unwrap();
+    let (order, variations) = (order(), Wght::new());
+    let mut request = CompileRequest::new(&files, &order);
+    request.variations = Some(&variations);
+    compile(&request)
+}
+
+fn good(result: Result<Compiled, Vec<Diagnostic>>) -> Compiled {
+    result.unwrap_or_else(|d| panic!("{d:#?}"))
+}
+
+/// The layout tables of `code` at `wght` are those of `plain`, a font without axes.
+fn same(code: &str, wght: f64, plain: &str) {
+    let (made, want) = (good(at(code, Some(wght))), good(at(plain, None)));
+    assert_eq!((made.gsub, made.gpos, made.gdef), (want.gsub, want.gpos, want.gdef), "{code}\nat {wght}");
+}
+
+/// The lookups of each `GSUB` and `GPOS` feature.
+fn lookups(c: &Compiled) -> Vec<(String, usize)> {
+    c.features.iter().map(|f| (f.tag.to_string(), f.lookups)).collect()
+}
+
+fn fails_with(result: Result<Compiled, Vec<Diagnostic>>, needle: &str) -> Vec<Diagnostic> {
+    let found = result.expect_err("expected an error");
+    assert!(found.iter().any(|d| d.is_error() && d.message.contains(needle)), "no `{needle}` in {found:#?}");
+    found
+}
+
+#[test]
+fn variable_values_in_rules_are_numbers_at_the_static_fonts_location() {
+    let code = "feature kern { pos a b (-40 wght=700:-80); pos a <0 0 (10 wght=1n:30) 0>; } kern;";
+    for (wght, pair, single) in [(400.0, -40, 10), (550.0, -60, 20), (700.0, -80, 30)] {
+        same(code, wght, &format!("feature kern {{ pos a b {pair}; pos a <0 0 {single} 0>; }} kern;"));
+    }
+    // An instance past the end of the axis gets what the variable font gives there.
+    same(code, 900.0, "feature kern { pos a b -80; pos a <0 0 30 0>; } kern;");
+    // No device table and no variation store is left behind, also where the value is constant.
+    let c = good(at("feature kern { pos a b (5 wght=700:5); pos a (7); } kern;", Some(550.0)));
+    assert!(c.gdef.is_none());
+}
+
+#[test]
+fn anchors_and_named_records_are_fixed_at_the_location() {
+    same(
+        "markClass acute <anchor (0 wght=700:20) 500> @TOP;\n\
+         anchorDef (<120 20> wght=700:<140 60>) TOP_B;\n\
+         valueRecordDef (<0 0 20 0> wght=700:<4 0 40 0>) WIDE;\n\
+         feature mark { pos base a <anchor (<250 500> wght=700:<300 520>)> mark @TOP; pos base b <anchor TOP_B> mark @TOP;\n\
+         pos x base c <anchor (100 wght=700:200) 500> mark @TOP' y; } mark;\n\
+         feature cpsp { pos a <WIDE>; } cpsp;",
+        550.0,
+        "markClass acute <anchor 10 500> @TOP;\n\
+         anchorDef 130 40 TOP_B;\n\
+         valueRecordDef <2 0 30 0> WIDE;\n\
+         feature mark { pos base a <anchor 275 510> mark @TOP; pos base b <anchor TOP_B> mark @TOP;\n\
+         pos x base c <anchor 150 500> mark @TOP' y; } mark;\n\
+         feature cpsp { pos a <WIDE>; } cpsp;",
+    );
+}
+
+#[test]
+fn a_value_per_location_is_a_variable_value_per_component() {
+    let names = "locationDef wght=700 @bold;\n";
+    for (whole, parts) in [
+        ("pos a (<0 0 20 0> wght=700:<0 0 40 0>);", "pos a <0 0 (20 wght=700:40) 0>;"),
+        ("pos a (<1 -2 3 4> @bold:<5 -6 7 8>);", "pos a <(1 wght=700:5) (-2 wght=700:-6) (3 wght=700:7) (4 wght=700:8)>;"),
+        ("pos a (wght = 400 : <1 0 3 0> wght=700d:<5 0 3 0>);", "pos a <(1 wght=1n:5) 0 3 0>;"),
+        ("pos cursive a <anchor (<10 20> wght=700:<30 20>)> <anchor NULL>;", "pos cursive a <anchor (10 wght=700:30) 20> <anchor NULL>;"),
+    ] {
+        let code = |rule: &str| format!("{names}feature test {{ {rule} }} test;");
+        let (whole, parts) = (good(variable(&code(whole))), good(variable(&code(parts))));
+        assert_eq!((whole.gpos, whole.gdef), (parts.gpos, parts.gdef));
+    }
+}
+
+#[test]
+fn a_nudged_location_is_the_next_one_on_the_axis() {
+    // 10 up to 600, 50 from the next step on.
+    let code = "locationDef wght=600u+ @after;\nfeature kern { pos a b (10 wght=600:10 @after:50 wght=700:50); } kern;";
+    good(variable(code));
+    same(code, 600.0, "feature kern { pos a b 10; } kern;");
+    same(code, 601.0, "feature kern { pos a b 50; } kern;");
+    // In a table block too, and downwards.
+    let table = "table OS/2 { XHeight (500 wght=0.5n-:500 wght=0.5n:520 wght=700:520); } OS/2;";
+    for (wght, height) in [(549.0, 500), (550.0, 520)] {
+        assert_eq!(good(at(table, Some(wght))).os2.x_height, Some(height), "{wght}");
+    }
+    fails_with(variable("feature kern { pos a b (10 wght=700u+:50); } kern;"), "past the end of the axis");
+    fails_with(variable("feature kern { pos a b (10 wght=600+:50); } kern;"), "a location is written");
+}
+
+const HEAVY: &str = "conditionset heavy { wght 600 700; } heavy;\n";
+
+#[test]
+fn a_variation_block_applies_where_its_conditions_hold() {
+    let code = format!(
+        "feature ss01 {{ sub c by d; }} ss01;\n{HEAVY}variation ss01 heavy {{ sub a by b; }} ss01;\nvariation rvrn heavy {{ sub x by y; }} rvrn;"
+    );
+    let on = "feature ss01 { sub c by d; } ss01;\nfeature ss01 { sub a by b; } ss01;\nfeature rvrn { sub x by y; } rvrn;";
+    // Both ends of the range count, as in the variable font.
+    for wght in [600.0, 650.0, 700.0] {
+        same(&code, wght, on);
+    }
+    for wght in [400.0, 599.0] {
+        let c = good(at(&code, Some(wght)));
+        assert_eq!(lookups(&c), [("ss01".to_string(), 1)], "{wght}");
+        assert_eq!(c.gsub.as_deref().and_then(|b| b.get(..4)), Some(&[0, 1, 0, 0][..]), "a table without feature variations");
+    }
+    let only = format!("{HEAVY}variation rvrn heavy {{ sub a by b; }} rvrn;");
+    assert!(good(at(&only, Some(400.0))).gsub.is_none());
+    same(&only, 700.0, "feature rvrn { sub a by b; } rvrn;");
+    let kern = format!("feature kern {{ pos a b -10; }} kern;\n{HEAVY}variation kern heavy {{ pos a c (-20 wght=700:-40); }} kern;");
+    same(&kern, 700.0, "feature kern { pos a b -10; } kern;\nfeature kern { pos a c -40; } kern;");
+}
+
+#[test]
+fn the_first_condition_set_that_holds_is_the_one_applied() {
+    // As a shaper reads the variable font's records, in the order the code uses the sets.
+    let code = "conditionset heavy { wght 600 700; } heavy;\nconditionset any { wght 400 700; } any;\n\
+                variation ss01 any { sub a by b; } ss01;\nvariation ss02 heavy { sub c by d; } ss02;\nvariation ss03 any { sub x by y; } ss03;";
+    assert_eq!(lookups(&good(at(code, Some(650.0)))), [("ss01".to_string(), 1), ("ss03".to_string(), 1)]);
+}
+
+#[test]
+fn a_variation_block_without_conditions_always_applies() {
+    let code = "variation ss01 NULL { sub a by b; } ss01;";
+    for wght in [None, Some(400.0), Some(700.0)] {
+        assert_eq!(good(at(code, wght)).gsub, good(at("feature ss01 { sub a by b; } ss01;", None)).gsub);
+    }
+}
+
+#[test]
+fn a_lookup_named_in_a_block_that_does_not_apply_can_be_called() {
+    let code = format!("{HEAVY}variation ss01 heavy {{ lookup swap {{ sub a by b; }} swap; }} ss01;\nfeature ss02 {{ lookup swap; }} ss02;");
+    assert_eq!(lookups(&good(at(&code, Some(400.0)))), [("ss02".to_string(), 1)]);
+}
+
+#[test]
+fn the_first_pass_reads_a_static_font_with_variable_code() {
+    // A `variation` block does not declare its feature, so the generated kerning is still made.
+    let code = format!("{HEAVY}variation kern heavy {{ pos a b (-20 wght=700:-40); }} kern;\nvariation ss01 heavy {{ sub a by b; }} ss01;");
+    let files = VirtualFiles::new("features.fea", &code).unwrap();
+    let (order, design, variations) = (order(), [(WGHT, 400.0)], Wght::new());
+    let mut request = CompileRequest::new(&files, &order);
+    request.instance = Some(Instance { variations: &variations, design: &design });
+    let first = first_pass(&request).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert!(first.features.is_empty() && first.gsub.is_none(), "{first:#?}");
+}
+
+#[test]
+fn a_font_without_axes_refuses_variable_code() {
+    for rule in [
+        "pos a b (-40 wght=700:-80);",
+        "pos a (<0 0 1 0> wght=700:<0 0 2 0>);",
+        "pos cursive a <anchor (<1 2> wght=700:<3 4>)> <anchor NULL>;",
+        "pos a b (-40 wght=600n+:-80);",
+    ] {
+        fails_with(at(&format!("feature kern {{ {rule} }} kern;"), None), "variable font");
+    }
+    fails_with(at(&format!("{HEAVY}variation ss01 heavy {{ sub a by b; }} ss01;"), None), "variable font");
+}
+
+#[test]
+fn axes_a_variable_font_cannot_have_matter_to_variable_code_only() {
+    let mut variations = Wght::new();
+    let again = variations.axes[0].clone();
+    variations.axes.push(again);
+    let run = |code: &str| {
+        let files = VirtualFiles::new("features.fea", code).unwrap();
+        let order = order();
+        let mut request = CompileRequest::new(&files, &order);
+        request.instance = Some(Instance { variations: &variations, design: &[] });
+        compile(&request)
+    };
+    assert!(run("feature kern { pos a b -40; } kern;").is_ok());
+    fails_with(run("feature kern { pos a b (-40 wght=700:-80); } kern;"), "listed twice");
+}
+
+#[test]
+fn errors_name_the_place_in_the_code_as_written() {
+    let code = "feature kern {\n pos a b (10 wght=700:30); pos c b (<1 0 0 0> wght=700:<2 0 0 0>);\n pos qqq b 5;\n} kern;\ntable hhea { CaretSlopeRise x; } hhea;";
+    // The statement pass and fea-rs both read the text with the values rewritten.
+    let found = fails_with(at(code, Some(550.0)), "CaretSlopeRise");
+    assert_eq!(code.get(found[0].span.clone()), Some("CaretSlopeRise x;"));
+    let code = code.replace("CaretSlopeRise x", "CaretSlopeRise 1");
+    let found = at(&code, Some(550.0)).expect_err("a glyph the font does not have");
+    assert!(found.iter().any(|d| code.get(d.span.clone()) == Some("qqq")), "{found:#?}");
+    for (value, needle) in [
+        ("(10 opsz=12:30)", "no axis `opsz`"),
+        ("(wght=600:10 wght=700:30)", "default location"),
+        ("(10 @heavy:30)", "no location is named `@heavy`"),
+        ("(10 wght=900:30)", "outside the axis"),
+        ("(<1 2> wght=700:<3 4>)", "a value record given per location"),
+        ("(<1 2 3 4> wght=700:5)", "a value record given per location"),
+        ("(<1 2 3 4> <5 6 7 8>)", "default value twice"),
+        ("(<1 2 3 99999>)", "outside -32768 to 32767"),
+    ] {
+        let code = format!("feature kern {{ pos a {value}; }} kern;");
+        let found = fails_with(at(&code, Some(550.0)), needle);
+        assert_eq!(code.get(found[0].span.clone()), Some(value));
+    }
+}
+
+#[test]
+fn hostile_variable_code_fails_with_a_message() {
+    let deep = format!("feature kern {{ pos a {}5; }} kern;", "(".repeat(50));
+    let locations: String = (1..=20_000).map(|i| format!("wght={}n:2 ", f64::from(i) / 20_000.0)).collect();
+    let long = format!("feature kern {{ pos a (1 {locations}); }} kern;");
+    let axes: String = (0..300).map(|i| format!("a{i:03}=1,")).collect();
+    let many_axes = format!("feature kern {{ pos a (1 {axes}wght=700:2); }} kern;");
+    for code in [
+        "feature kern { pos a (; } kern;",
+        "feature kern { pos a (); } kern;",
+        "feature kern { pos a (<); } kern;",
+        "feature kern { pos a (<>); } kern;",
+        "feature kern { pos a (<1 2 3 4> wght=700:); } kern;",
+        "feature kern { pos a (<1 2 3 4> wght=700); } kern;",
+        "feature kern { pos a (wght=1e999n+:4); } kern;",
+        "feature kern { pos a (1 wght=+:4); } kern;",
+        "feature kern { pos a <anchor (<1 2 3 4>)>; } kern;",
+        "feature kern { sub a (b) by c; } kern;",
+        "conditionset x { wght 700 600; } x; variation kern x { pos a (1 wght=700:2",
+        "conditionset x { wght 100 900; } x;",
+        "conditionset x { opsz 1 2; } x;",
+        "variation kern x { pos a 1; } kern;",
+        "locationDef wght=1e300 @x; feature kern { pos a (1 @x:2); } kern;",
+        "anchorDef (<1 2>",
+        deep.as_str(),
+        long.as_str(),
+        many_axes.as_str(),
+    ] {
+        for result in [at(code, None), at(code, Some(550.0)), variable(code)] {
+            let found = result.expect_err(code);
+            assert!(!found.iter().any(|d| d.message.contains("please report")), "{code}: {found:#?}");
+        }
+    }
+}
