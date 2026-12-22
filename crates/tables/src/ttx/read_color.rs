@@ -31,7 +31,7 @@ pub(crate) fn read_table_with(element: &Element, ctx: &ReadContext, font: &SfntF
         "COLR" => match colr_v0(element, ctx)? {
             Some(data) => (*b"COLR", data),
             // Version 1 and later: the generic compile of the `COLR` layout (M12.7c).
-            None => (*b"COLR", super::read_otdata::build::compile_layout("COLR", element, ctx, font)?),
+            None => (*b"COLR", super::read_otdata::compile("COLR", element, ctx, font)?),
         },
         "SVG" => (*b"SVG ", svg(element)?),
         _ => return Ok(None),
@@ -62,7 +62,8 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
     let (mut version, mut entries) = (0i64, 0i64);
     let mut palettes: Vec<Vec<[u8; 4]>> = Vec::new();
     let (mut types, mut labels): (Vec<i64>, Vec<i64>) = (Vec::new(), Vec::new());
-    let mut entry_labels: Vec<i64> = Vec::new();
+    // The labels of the last `paletteEntryLabels` element by entry index; a later entry count drops them.
+    let mut labelled: HashMap<i64, i64> = HashMap::new();
     for child in &element.children {
         match child.name.as_str() {
             "palette" => {
@@ -85,12 +86,11 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
                 palettes.push(colors);
             }
             "paletteEntryLabels" => {
-                let mut by_index: HashMap<i64, i64> = HashMap::new();
+                labelled.clear();
                 for l in child.children.iter().filter(|l| l.name == "label") {
                     let index = int_lit(l.attribute("index").ok_or_else(|| bad("a label without an index"))?)?;
-                    by_index.insert(index, int_lit(l.attribute("value").ok_or_else(|| bad("a label without a value"))?)?);
+                    labelled.insert(index, int_lit(l.attribute("value").ok_or_else(|| bad("a label without a value"))?)?);
                 }
-                entry_labels = (0..entries).map(|i| by_index.get(&i).copied().unwrap_or(NO_NAME_ID)).collect();
             }
             _ => {
                 if let Some(v) = child.attribute("value") {
@@ -102,7 +102,7 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
                                 return Err(bad("the number of palette entries does not fit its field"));
                             }
                             entries = v;
-                            entry_labels = vec![NO_NAME_ID; usize::try_from(v).unwrap_or(0)];
+                            labelled.clear();
                         }
                         _ => {}
                     }
@@ -110,6 +110,7 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
             }
         }
     }
+    let entry_labels: Vec<i64> = (0..entries).map(|i| labelled.get(&i).copied().unwrap_or(NO_NAME_ID)).collect();
     // Equal palettes share their colour records.
     let mut records: Vec<u8> = Vec::new();
     let mut indices = Out::default();
@@ -146,9 +147,6 @@ fn cpal(element: &Element) -> Result<Vec<u8>> {
     }
     let mut entry_out = Out::default();
     if version >= 1 && !entry_labels.iter().all(|l| *l == NO_NAME_ID) {
-        if count(entry_labels.len()) != entries {
-            return Err(bad("palette entry labels that differ in number from the palette entries"));
-        }
         for l in &entry_labels {
             entry_out.u16(*l, "a palette entry label")?;
         }
