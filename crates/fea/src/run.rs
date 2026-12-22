@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use fea_rs::compile::Compilation;
 use fea_rs::parse::{SourceLoadError, SourceResolver};
@@ -51,6 +51,8 @@ struct Job<'a> {
     debug_lookups: bool,
     limits: Limits,
     mode: Mode,
+    /// [`crate::advice`]'s warnings, placed in the parsed tree's files.
+    advice: OnceLock<Vec<Diagnostic>>,
 }
 
 /// How far a run goes.
@@ -62,6 +64,8 @@ pub(crate) enum Mode {
     FirstPass,
     /// Everything ([`crate::compile`]).
     Build,
+    /// Parse, then look for rules that can never match ([`crate::unreachable_rules`]).
+    Unreachable,
 }
 
 /// What a run gives back.
@@ -107,7 +111,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     resolve::recheck(&root, &lifted.files, &limits).map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     // The first pass compiles `GSUB` alone; validating code of a font without axes leaves the
     // refusal of its variable values to the compile.
-    let unresolved = mode == Mode::FirstPass || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
+    let unresolved =
+        matches!(mode, Mode::FirstPass | Mode::Unreachable) || (mode == Mode::Validate && req.variations.is_none() && req.instance.is_none());
     let resolved = if unresolved {
         Resolved::default()
     } else {
@@ -132,13 +137,24 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         debug_lookups: req.debug_lookups,
         limits,
         mode,
+        advice: OnceLock::new(),
     };
     let result = on_big_stack(|| job.run());
-    let Job { lifted, .. } = job;
+    let Job { lifted, advice, .. } = job;
+    let advice = advice.into_inner().unwrap_or_default();
     let max = limits.diagnostics.max(1);
     let placed = |found: Vec<Diagnostic>| -> Vec<Diagnostic> {
+        // Last, so that the limit drops advice before it drops an error. A file included twice
+        // is read twice and says everything once.
+        let mut advised: Vec<Diagnostic> = Vec::new();
+        for d in advice.into_iter().map(|d| lifted.place(d)) {
+            if !advised.contains(&d) {
+                advised.push(d);
+            }
+        }
         let mut found: Vec<Diagnostic> = found.into_iter().map(|d| lifted.place(d)).collect();
-        if mode != Mode::FirstPass {
+        found.append(&mut advised);
+        if matches!(mode, Mode::Validate | Mode::Build) {
             found.extend(lifted.warnings.iter().cloned());
         }
         if build {
@@ -189,6 +205,16 @@ impl Job<'_> {
         let glyph_map = GlyphMap::new(self.names.iter().map(String::as_str))
             .map_err(|e| vec![Diagnostic::request(Severity::Error, format!("the glyph order cannot be used: {e}"))])?;
         let (tree, mut messages) = self.parse(&self.files, &glyph_map, max)?;
+        if self.mode == Mode::Unreachable {
+            let warnings = self.advise(&tree, crate::advice::unreachable(tree.root(), max));
+            return Ok(Output::Compiled(Box::new(Compiled { warnings, ..Compiled::default() })));
+        }
+        // Before validation, so that code with errors (or checked without its font) is advised too.
+        if self.mode != Mode::FirstPass {
+            let found = self.advise(&tree, crate::advice::warnings(tree.root(), max));
+            // Set once: a job runs once.
+            let _ = self.advice.set(found);
+        }
         let generated_axes = self.generated.map_or(&[][..], |g| g.axes.as_slice());
         let info = Info::new(self.variations.or(self.design), generated_axes).map_err(|d| vec![d])?;
         if let Some(info) = &info
@@ -229,6 +255,18 @@ impl Job<'_> {
         let remap = Remap::new(&tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
         let positions = Positions { rewritten: None, locate: &|pos: usize| remap.place(pos), source: &source };
         self.finish(&tree, &glyph_map, info.as_ref(), max, messages, &|set: &DiagnosticSet| convert(&tree, set, max), &positions)
+    }
+
+    /// What [`crate::advice`] found in `tree`, at its places in the files.
+    fn advise(&self, tree: &ParseTree, found: Vec<crate::advice::Found>) -> Vec<Diagnostic> {
+        let remap = Remap::new(tree, &self.root, &self.files, Vec::new(), self.limits.text_bytes);
+        found
+            .into_iter()
+            .map(|(range, message)| match remap.place(range.start) {
+                Some((file, start)) => Diagnostic::at(file, start..start.saturating_add(range.len()), Severity::Warning, message),
+                None => Diagnostic::request(Severity::Warning, message),
+            })
+            .collect()
     }
 
     /// `files` parsed from the root file and checked against the limits.
@@ -278,7 +316,7 @@ impl Job<'_> {
         positions: &Positions<'_>,
     ) -> Result<Output, Vec<Diagnostic>> {
         match self.mode {
-            Mode::Validate => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
+            Mode::Validate | Mode::Unreachable => return Ok(Output::Compiled(Box::new(Compiled { warnings: messages, ..Compiled::default() }))),
             Mode::FirstPass => {
                 return first_pass(tree, glyph_map, info, max, messages, convert, self.fixed.as_deref()).map(|f| Output::FirstPass(Box::new(f)));
             }
