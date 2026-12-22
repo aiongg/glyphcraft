@@ -141,6 +141,14 @@ fn outlines_componentize_with_a_reference_and_by_detection() {
     assert_eq!(again["results"][0]["changed"], json!(["colon"]), "colon is a composite again");
     assert!(font.get(*b"glyf").is_some());
 
+    // A GOADB is read past its header line and a line without a second name, which is reported.
+    let goadb = dir.join("names.txt");
+    std::fs::write(&goadb, "final source codes\ncolon\nperiod period\ncolon colon\n").unwrap();
+    let r = session.execute("outlines.componentize", &json!({"font": flat, "goadb": goadb, "output": dir.join("named.ttf")})).unwrap();
+    assert_eq!(r["changed"], json!(["colon"]));
+    let warnings = r["warnings"].as_array().unwrap();
+    assert!(warnings.len() == 1 && warnings[0].as_str().unwrap().contains("line 2"), "{r}");
+
     // Without a source, matching contours: dothigh is period moved up, and colon two periods.
     let r = session.execute("outlines.componentize", &json!({"font": flat, "detect": true, "output": dir.join("detected.ttf")})).unwrap();
     assert_eq!(r["changed"], json!(["colon", "dothigh"]), "in the compiled font's glyph order");
