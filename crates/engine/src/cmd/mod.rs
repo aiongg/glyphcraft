@@ -194,6 +194,7 @@ mod transform_file;
 pub mod variation_tools;
 mod variations_file;
 // M13 command modules (M13.1 skeleton; each package fills its own file).
+mod actions_plan;
 mod attach_cap;
 mod attach_clipboard;
 mod attach_segment;
@@ -521,6 +522,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_check::specs,
     smart::specs,
     rules_schema::specs,
+    actions_plan::specs,
     snippets::specs,
     anchor_context::specs,
     anchor::specs,
