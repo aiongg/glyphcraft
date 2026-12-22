@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::base::{Axis, Base, BaseCoord, BaseScriptList, BaseTagList, MinMax};
-use write_fonts::tables::layout::CoverageTable;
+use write_fonts::tables::layout::{CoverageTable, DeviceOrVariationIndex};
 use write_fonts::tables::math::{
     MathConstants, MathGlyphConstruction, MathGlyphInfo, MathItalicsCorrectionInfo, MathKernInfo, MathKernInfoRecord, MathTopAccentAttachment,
     MathValueRecord, MathVariants,
@@ -68,7 +68,7 @@ pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTr
     let bases = present(BASE);
     if !bases.is_empty() {
         // The variation stores are concatenated, each font's variation indices moved to its
-        // part; a static result keeps the default coordinates and no devices.
+        // part; a static result keeps the default coordinates and no variation indices.
         let mut tables: Vec<Option<&[u8]>> = vec![None; fonts.len()];
         for (i, bytes) in &bases {
             if let Some(slot) = tables.get_mut(*i) {
@@ -92,7 +92,7 @@ pub(super) fn merge(fonts: &[SfntFont], which: &[usize], plan: &Plan, skip: &BTr
                                 if let Some(d) = f.device.as_mut() {
                                     stores.move_index(i, d);
                                 }
-                            } else {
+                            } else if f.device.as_ref().is_some_and(|d| matches!(d, DeviceOrVariationIndex::VariationIndex(_))) {
                                 *c = BaseCoord::format_1(f.coordinate);
                             }
                         }

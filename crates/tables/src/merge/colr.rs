@@ -365,8 +365,10 @@ fn cpal(fonts: &[SfntFont]) -> Result<Option<(Vec<u8>, Vec<u16>)>> {
     let mut colors = Vec::with_capacity(4 * usize::from(records));
     for j in 0..palettes {
         for p in inputs.iter().flatten() {
-            if let Some(c) = p.colors.get(j).or_else(|| p.colors.first()) {
-                colors.extend_from_slice(c);
+            match p.colors.get(j).or_else(|| p.colors.first()) {
+                Some(c) => colors.extend_from_slice(c),
+                // Entries without a palette: transparent black, so the other fonts' stay in place.
+                None => colors.resize(colors.len() + 4 * p.entries, 0),
             }
         }
     }
