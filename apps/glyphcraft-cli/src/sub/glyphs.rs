@@ -32,6 +32,9 @@ const USAGE: &str = "\
       glyph[GID] {FIELD,...}, under a header naming the fields.
   glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
   glyphcraft-cli glyphs reorder FONT (--order-file FILE | --goadb FILE | --sort KEY | NAME...) [-o OUT | --in-place]
+      Give glyphs other names, or put the glyphs in another order, in a compiled font or a source.
+      The output is FONT.renamed.EXT or FONT.reordered.EXT unless -o, --output-dir or --in-place
+      says otherwise.
 ";
 
 const FACE: OptSpec = OptSpec::value("face", "N", "", "the member of a collection, by number");
