@@ -14,7 +14,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_hinting::ps::is_ps;
 use glyphcraft_model::{
     Annotation, AxisRule, Background, ColorLabel, Extra, Family, Font, Glyph, Guide, Hint, Image, Layer, MetricsKeys, PartProperty, SmartPole,
-    guide_follow,
+    guide_follow::{self, Holder},
 };
 use glyphcraft_plist::Value;
 
@@ -250,8 +250,8 @@ pub(super) fn set_guides(guides: &mut [Guide], v: &Value, width: Option<f64>) ->
         // The stored distance while the guide is where it puts it: in a non-spacing mark's file the
         // width is 0. A guide another tool moved counts from the layer's edge.
         to.x = distance;
-        if place != guide_follow::placed_x(to, width) && place != guide_follow::placed_x(to, 0.0) {
-            guide_follow::place_x(to, place, width);
+        if place != guide_follow::placed_x(to, Holder::Layer, width) && place != guide_follow::placed_x(to, Holder::Layer, 0.0) {
+            guide_follow::place_x(to, place, Holder::Layer, width);
         }
     }
     true
