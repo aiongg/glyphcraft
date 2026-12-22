@@ -244,7 +244,8 @@ pub struct Built {
 }
 
 /// The `defaultWidthX` and `nominalWidthX` that make charstrings holding these advance widths
-/// smallest, by the reference's method; `None` for no widths.
+/// smallest, by the reference's method; `None` for no widths, or for widths more than 262,144
+/// units apart.
 pub fn optimize_widths(widths: &[i64]) -> Option<(i64, i64)> {
     width::optimize(widths)
 }

@@ -4,7 +4,9 @@
 //! The walk is linear in the program: it keeps an abstract stack of values that are known where
 //! they were pushed as constants, follows both branches of every `IF` and merges them at `EIF`,
 //! and accounts for a `CALL` through the callee's [`FunctionInfo`] instead of walking its body
-//! again. Function bodies start with the glyph zone in every zone pointer and a loop count of 1.
+//! again. A function body starts with the caller's zone pointers and loop count, which its analysis
+//! takes to be the glyph zone and 1; [`FunctionInfo`] says whether the body relies on them and
+//! what it leaves in them, and each `CALL` checks the first and applies the second.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -22,6 +24,106 @@ fn to_i64(n: usize) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
+/// The values a zone pointer may hold at one place in the program, as a set.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Zone(u8);
+
+impl Zone {
+    const TWILIGHT: Zone = Zone(1);
+    const GLYPH: Zone = Zone(2);
+    /// A value only known at run time.
+    const ANY: Zone = Zone(3);
+    /// In a function: what the caller left in the pointer.
+    const CALLER: Zone = Zone(4);
+
+    fn may_be(self, z: Zone) -> bool {
+        self.0 & z.0 != 0
+    }
+
+    fn or(self, other: Zone) -> Zone {
+        Zone(self.0 | other.0)
+    }
+
+    /// The pointer after a function that leaves `self` in it, called with `before` in it.
+    fn after(self, before: Zone) -> Zone {
+        let own = Zone(self.0 & !Zone::CALLER.0);
+        if self.may_be(Zone::CALLER) { own.or(before) } else { own }
+    }
+}
+
+/// A loop count the program itself set (`SLOOP`, or the reset to 1 after a looping instruction).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Count {
+    #[default]
+    Unset,
+    Known(i64),
+    Unknown,
+}
+
+/// The loop count at one place in the program.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Loop {
+    /// In a function: it may still be the caller's.
+    caller: bool,
+    own: Count,
+}
+
+impl Loop {
+    const ONE: Loop = Loop { caller: false, own: Count::Known(1) };
+    const CALLER: Loop = Loop { caller: true, own: Count::Unset };
+
+    /// The count when it is known, the caller's taken to be 1.
+    fn value(self) -> Option<i64> {
+        match (self.caller, self.own) {
+            (true, Count::Unset | Count::Known(1)) => Some(1),
+            (false, Count::Known(n)) => Some(n),
+            _ => None,
+        }
+    }
+
+    fn or(self, other: Loop) -> Loop {
+        let own = match (self.own, other.own) {
+            (Count::Unset, x) | (x, Count::Unset) => x,
+            (a, b) if a == b => a,
+            _ => Count::Unknown,
+        };
+        Loop { caller: self.caller || other.caller, own }
+    }
+
+    /// The count after a function that leaves `self`, called with the count `before`.
+    fn after(self, before: Loop) -> Loop {
+        let own = Loop { caller: false, own: self.own };
+        if self.caller { own.or(before) } else { own }
+    }
+}
+
+/// What a function does with the zone pointers and the loop count its caller left.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GraphicsUse {
+    /// Zone pointers zp0, zp1, zp2 on return.
+    zp: [Zone; 3],
+    loop_n: Loop,
+    /// The function names points through the caller's zp0, zp1, zp2.
+    caller_zones: [bool; 3],
+    /// The function has a looping instruction that runs with the caller's loop count.
+    caller_loop: bool,
+}
+
+impl GraphicsUse {
+    fn or(self, other: GraphicsUse) -> GraphicsUse {
+        let mut out = self;
+        for (z, o) in out.zp.iter_mut().zip(other.zp) {
+            *z = z.or(o);
+        }
+        for (z, o) in out.caller_zones.iter_mut().zip(other.caller_zones) {
+            *z |= o;
+        }
+        out.loop_n = self.loop_n.or(other.loop_n);
+        out.caller_loop |= other.caller_loop;
+        out
+    }
+}
+
 #[derive(Clone, Debug)]
 struct State {
     /// Values above `below`, top last; `None` where the value is not known.
@@ -34,14 +136,21 @@ struct State {
     low_known: bool,
     /// Whether the depth relative to entry is still known.
     effect_known: bool,
-    /// Zone pointers zp0, zp1, zp2: 0 twilight, 1 glyph, `None` unknown.
-    zp: [Option<u8>; 3],
-    loop_n: Option<i64>,
+    graphics: GraphicsUse,
 }
 
 impl State {
-    fn new() -> Self {
-        State { vals: Vec::new(), below: 0, low: 0, low_known: true, effect_known: true, zp: [Some(1); 3], loop_n: Some(1) }
+    fn new(in_function: bool) -> Self {
+        let (zone, loop_n) = if in_function { (Zone::CALLER, Loop::CALLER) } else { (Zone::GLYPH, Loop::ONE) };
+        let graphics = GraphicsUse { zp: [zone; 3], loop_n, ..GraphicsUse::default() };
+        State { vals: Vec::new(), below: 0, low: 0, low_known: true, effect_known: true, graphics }
+    }
+
+    /// The loop count for one looping instruction, which sets it back to 1.
+    fn take_loop(&mut self) -> Option<i64> {
+        let g = &mut self.graphics;
+        g.caller_loop |= g.loop_n.caller;
+        std::mem::replace(&mut g.loop_n, Loop::ONE).value()
     }
 
     fn depth(&self) -> i64 {
@@ -143,15 +252,21 @@ fn merge(a: State, b: State, uncertain: &mut bool) -> State {
     keep.low = keep.low.min(other.low);
     keep.low_known &= other.low_known;
     keep.effect_known &= other.effect_known;
-    for (z, o) in keep.zp.iter_mut().zip(other.zp) {
-        if *z != o {
-            *z = None;
-        }
-    }
-    if keep.loop_n != other.loop_n {
-        keep.loop_n = None;
-    }
+    keep.graphics = keep.graphics.or(other.graphics);
     keep
+}
+
+/// A function defined twice (in the two branches of an `IF`, or over again): the needs of either
+/// body.
+fn either(a: FunctionInfo, b: FunctionInfo) -> FunctionInfo {
+    FunctionInfo {
+        offset: b.offset,
+        stack_effect: a.stack_effect.filter(|e| b.stack_effect == Some(*e)),
+        max_stack: a.max_stack.max(b.max_stack),
+        consumes: a.consumes.zip(b.consumes).map(|(a, b)| a.max(b)),
+        uncertain: a.uncertain || b.uncertain || a.stack_effect != b.stack_effect,
+        graphics: a.graphics.or(b.graphics),
+    }
 }
 
 /// What one walk over a range of instructions found.
@@ -178,8 +293,8 @@ struct Resources {
 pub(crate) struct Analyser<'a> {
     ins: &'a [Instruction],
     external: Option<&'a FunctionTable>,
-    /// Functions this program defines: number → (`FDEF` offset, body range).
-    bodies: BTreeMap<u32, (usize, Range<usize>)>,
+    /// Functions this program defines: number → (`FDEF` offset, body range) of each definition.
+    bodies: BTreeMap<u32, Vec<(usize, Range<usize>)>>,
     memo: BTreeMap<u32, FunctionInfo>,
     visiting: BTreeSet<u32>,
     res: Resources,
@@ -244,6 +359,8 @@ impl<'a> Analyser<'a> {
     }
 
     fn cover_bodies(&mut self) -> Result<(), AsmError> {
+        // Calls made while the functions were being defined may have seen only some of them.
+        self.memo.clear();
         let numbers: Vec<u32> = self.bodies.keys().copied().collect();
         for n in numbers {
             if let Some(info) = self.callee(n, 0)? {
@@ -257,24 +374,31 @@ impl<'a> Analyser<'a> {
         if let Some(info) = self.memo.get(&n) {
             return Ok(Some(*info));
         }
-        if let Some((offset, body)) = self.bodies.get(&n).cloned() {
+        if self.bodies.contains_key(&n) {
             if depth >= MAX_CALL_DEPTH || self.visiting.contains(&n) {
                 return Ok(None);
             }
             self.visiting.insert(n);
-            let walk = self.run(body, true, depth + 1);
+            let bodies = self.bodies.get(&n).cloned().unwrap_or_default();
+            let mut found: Option<FunctionInfo> = None;
+            for (offset, body) in bodies {
+                let walk = self.run(body, true, depth + 1)?;
+                let clamp_u32 = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
+                let info = FunctionInfo {
+                    offset,
+                    stack_effect: walk.end.effect_known.then(|| i32::try_from(walk.end.depth().saturating_neg()).ok()).flatten(),
+                    max_stack: clamp_u32(walk.max),
+                    consumes: walk.end.low_known.then(|| clamp_u32(walk.end.low.saturating_neg())),
+                    uncertain: walk.uncertain,
+                    graphics: walk.end.graphics,
+                };
+                found = Some(found.map_or(info, |f| either(f, info)));
+            }
             self.visiting.remove(&n);
-            let walk = walk?;
-            let clamp_u32 = |v: i64| u32::try_from(v.max(0)).unwrap_or(u32::MAX);
-            let info = FunctionInfo {
-                offset,
-                stack_effect: walk.end.effect_known.then(|| i32::try_from(walk.end.depth().saturating_neg()).ok()).flatten(),
-                max_stack: clamp_u32(walk.max),
-                consumes: walk.end.low_known.then(|| clamp_u32(walk.end.low.saturating_neg())),
-                uncertain: walk.uncertain,
-            };
-            self.memo.insert(n, info);
-            return Ok(Some(info));
+            if let Some(info) = found {
+                self.memo.insert(n, info);
+            }
+            return Ok(found);
         }
         Ok(self.external.and_then(|t| t.functions.get(&n).copied()))
     }
@@ -295,7 +419,7 @@ impl<'a> Analyser<'a> {
     }
 
     fn run(&mut self, range: Range<usize>, in_function: bool, call_depth: usize) -> Result<Walk, AsmError> {
-        let mut st = State::new();
+        let mut st = State::new(in_function);
         let mut max = 0i64;
         let mut uncertain = false;
         // Per open IF: the state on entry (or, after ELSE, a placeholder), the state at the end of
@@ -321,7 +445,9 @@ impl<'a> Analyser<'a> {
                                 if !self.bodies.contains_key(&n) && self.bodies.len() >= MAX_FUNCTIONS {
                                     return Err(AsmError::TooLarge { what: "functions in a program", limit: MAX_FUNCTIONS });
                                 }
-                                self.bodies.entry(n).or_insert((ins.offset, i + 1..end));
+                                // A call already made went to the earlier definition only.
+                                uncertain |= self.memo.contains_key(&n);
+                                self.bodies.entry(n).or_default().push((ins.offset, i + 1..end));
                             }
                             None => uncertain = true,
                         }
@@ -350,7 +476,7 @@ impl<'a> Analyser<'a> {
                     if frame.1.is_some() {
                         return Err(AsmError::Unbalanced { what: "ELSE", offset: ins.offset });
                     }
-                    let entry = std::mem::replace(&mut frame.0, State::new());
+                    let entry = std::mem::replace(&mut frame.0, State::new(in_function));
                     frame.1 = Some(std::mem::replace(&mut st, entry));
                 }
                 EIF => {
@@ -372,13 +498,16 @@ impl<'a> Analyser<'a> {
     }
 
     /// Records a point index taken from the stack in zone pointer `zone` (0 to 2).
-    fn point(&mut self, st: &State, zone: usize, p: Option<i32>, uncertain: &mut bool) {
-        match st.zp.get(zone).copied().flatten() {
-            Some(1) => {}
-            Some(0) => match p {
-                Some(p) if p >= 0 => self.res.twilight = self.res.twilight.max(i64::from(p) + 1),
-                _ => *uncertain = true,
-            },
+    fn point(&mut self, st: &mut State, zone: usize, p: Option<i32>, uncertain: &mut bool) {
+        let z = st.graphics.zp.get(zone).copied().unwrap_or(Zone::ANY);
+        if z.may_be(Zone::CALLER)
+            && let Some(used) = st.graphics.caller_zones.get_mut(zone)
+        {
+            *used = true;
+        }
+        match p {
+            _ if !z.may_be(Zone::TWILIGHT) => {}
+            Some(p) if p >= 0 && z == Zone::TWILIGHT => self.res.twilight = self.res.twilight.max(i64::from(p) + 1),
             _ => *uncertain = true,
         }
     }
@@ -392,14 +521,13 @@ impl<'a> Analyser<'a> {
 
     /// Pops `SLOOP`'s count of points in zone `zone` and resets the loop count.
     fn loop_points(&mut self, st: &mut State, zone: usize, uncertain: &mut bool) {
-        let n = match st.loop_n {
+        let n = match st.take_loop() {
             Some(n) => n.max(0),
             None => {
                 *uncertain = true;
                 1
             }
         };
-        st.loop_n = Some(1);
         let tracked = n.min(to_i64(st.vals.len()));
         for _ in 0..tracked {
             let p = st.pop();
@@ -440,15 +568,15 @@ impl<'a> Analyser<'a> {
     fn set_zone(&mut self, st: &mut State, zones: Range<usize>) {
         let v = st.pop();
         let z = match v {
-            Some(0) => Some(0),
-            Some(1) => Some(1),
-            _ => None,
+            Some(0) => Zone::TWILIGHT,
+            Some(1) => Zone::GLYPH,
+            _ => Zone::ANY,
         };
-        if z != Some(1) {
+        if z != Zone::GLYPH {
             self.res.twilight_zone = true;
         }
         for k in zones {
-            if let Some(slot) = st.zp.get_mut(k) {
+            if let Some(slot) = st.graphics.zp.get_mut(k) {
                 *slot = z;
             }
         }
@@ -486,7 +614,12 @@ impl<'a> Analyser<'a> {
         };
         *uncertain |= info.uncertain;
         let base = st.depth();
-        let Some(effect) = info.stack_effect else {
+        // The second round stands for every further one: what the function leaves is then settled.
+        let mut assumed = true;
+        for _ in 0..calls.min(2) {
+            assumed &= Self::enter(&mut st.graphics, &info.graphics);
+        }
+        let Some(effect) = info.stack_effect.filter(|_| assumed) else {
             *max = (*max).max(base.saturating_add(i64::from(info.max_stack)));
             *uncertain = true;
             st.lose_track();
@@ -512,6 +645,24 @@ impl<'a> Analyser<'a> {
             }
         }
         Ok(())
+    }
+
+    /// Applies one call of a function with `callee` to the caller's zone pointers and loop count.
+    /// False when the function relies on a value its analysis did not assume: points it takes in
+    /// the caller's zone may be twilight points, or a looping instruction runs with a count other
+    /// than 1.
+    fn enter(caller: &mut GraphicsUse, callee: &GraphicsUse) -> bool {
+        let mut assumed = !callee.caller_loop || caller.loop_n.value() == Some(1);
+        caller.caller_loop |= callee.caller_loop && caller.loop_n.caller;
+        for ((zp, relied), (used, left)) in
+            caller.zp.iter_mut().zip(caller.caller_zones.iter_mut()).zip(callee.caller_zones.into_iter().zip(callee.zp))
+        {
+            assumed &= !(used && zp.may_be(Zone::TWILIGHT));
+            *relied |= used && zp.may_be(Zone::CALLER);
+            *zp = left.after(*zp);
+        }
+        caller.loop_n = callee.loop_n.after(caller.loop_n);
+        assumed
     }
 
     fn step(&mut self, ins: &Instruction, st: &mut State, u: &mut bool, call_depth: usize, max: &mut i64) -> Result<(), AsmError> {
@@ -575,7 +726,10 @@ impl<'a> Analyser<'a> {
             0x15 => self.set_zone(st, 2..3),
             0x16 => self.set_zone(st, 0..3),
             // SLOOP.
-            0x17 => st.loop_n = st.pop().map(i64::from),
+            0x17 => {
+                let own = st.pop().map_or(Count::Unknown, |n| Count::Known(i64::from(n)));
+                st.graphics.loop_n = Loop { caller: false, own };
+            }
             // JMPR, JROT, JROF: jumps are not followed.
             0x1C => {
                 st.pop();
@@ -713,14 +867,13 @@ impl<'a> Analyser<'a> {
             0x73..=0x75 => self.delta(st, false, u),
             // FLIPPT: points of the glyph zone.
             0x80 => {
-                let n = match st.loop_n {
+                let n = match st.take_loop() {
                     Some(n) => n.max(0),
                     None => {
                         *u = true;
                         1
                     }
                 };
-                st.loop_n = Some(1);
                 st.pop_n(n);
             }
             // ROLL: (c b a) → (b a c).

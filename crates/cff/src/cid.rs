@@ -359,6 +359,9 @@ fn validate(font: &CidFont) -> Result<(), Error> {
     };
     proxy.glyphs.push(Glyph { name: ".notdef".into(), ..Glyph::default() });
     super::validate(&proxy)?;
+    // Checked once: each glyph's own check starts without the Top DICT's strings.
+    proxy.top = TopDict::default();
+    proxy.name = "x".into();
     for g in &font.glyphs {
         let mut one = proxy.clone();
         one.glyphs = vec![Glyph { name: ".notdef".into(), ..g.glyph.clone() }];
