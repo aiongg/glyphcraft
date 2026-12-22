@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Unlink Power Guides",
             ["Path", "Guides"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], side?: \"foreground\" | \"background\", guides?: [{scope, index}…], nodes?: [[shape, node]…]} remove power-guide links without moving anything; the guides stay as ordinary guides. `guides` takes metric lines and zones as guide.makePowerGuide does. With `guides`, every link of those guides goes (a metric line or zone, or a global guide's links in other glyphs too); with `nodes`, only the links to those nodes; with neither, every link of each glyph's layers: its local guides' links and its entries in its masters' global guides, metric lines and zones. `guides` and `nodes` need one `glyph`. A locked guide named in `guides` refuses it; other locked guides keep their links. Locked glyphs refuse it (one `glyph`) or are skipped → {unlinked: count, glyphs, skipped}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids] (default: the first master's layer), side?: \"foreground\" | \"background\", guides?: [{scope, index}…], nodes?: [[shape, node]…]} remove power-guide links without moving anything; the guides stay as ordinary guides. `guides` takes metric lines and zones as guide.makePowerGuide does. With `guides`, every link of those guides goes (a metric line or zone, or a global guide's links in other glyphs too); with `nodes`, only the links to those nodes; with neither, every link of each glyph's named layers: its local guides' links and its entries in its masters' global guides, metric lines and zones. `guides` and `nodes` need one `glyph` and at most one `layer`. A locked guide named in `guides` refuses it; other locked guides keep their links. Locked glyphs refuse it (one `glyph`) or are skipped → {unlinked: count, glyphs, skipped}",
             has_doc,
             unlink_power_guides
         )
@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Power Guide",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, x?: number, y?: number} move a guide's knob to (x, y), or a metric line or zone edge (scope metric or zone) to height y, which sets the metric's position or its zone's size; rounded to the font's grid. Reshapes the outlines its links hold: linked nodes move with the guide, unlinked nodes between two parallel power guides of the same layer move in proportion, nodes beyond the outermost power guides stay. A global guide reshapes every glyph it links, as one undo step; locked glyphs keep their outline and are listed in `skipped`. A locked guide refuses it, and a locked glyph refuses a move of its local guide → {guide: {scope, index}, distance, glyphs, skipped: [{glyph, reason}], nodes: moved}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, x?: number, y?: number} move a guide's knob to (x, y), or a metric line or zone edge (scope metric or zone) to height y, which sets the metric's position or its zone's size; rounded to the font's grid. Reshapes the outlines its links hold: linked nodes move with the guide, unlinked nodes between two parallel power guides of the same layer move in proportion, nodes beyond the outermost power guides stay; moved nodes are rounded to the grid. A global guide reshapes every glyph it links, as one undo step; locked glyphs keep their outline and are listed in `skipped`. A locked guide refuses it, and a locked glyph refuses a move of its local guide → {guide: {scope, index}, distance, glyphs, skipped: [{glyph, reason}], nodes: moved}",
             has_doc,
             move_power_guide
         )
@@ -133,10 +133,12 @@ fn knob(g: &Guide) -> Point {
     Point::new(g.x, g.y)
 }
 
-/// The guide's unit direction.
+/// The guide's unit direction, exact for an upright or level guide, so that a move across it leaves the other
+/// coordinate alone.
 fn direction(g: &Guide) -> Vec2 {
     let a = if g.angle.is_finite() { g.angle.to_radians() } else { 0.0 };
-    Vec2::new(a.cos(), a.sin())
+    let exact = |v: f64| if v.abs() < 1e-12 { 0.0 } else { v };
+    Vec2::new(exact(a.cos()), exact(a.sin()))
 }
 
 /// The guide's unit normal: its direction turned a quarter turn counter-clockwise.
@@ -216,9 +218,9 @@ fn spaced(bounds: &[(f64, f64)], u: f64) -> f64 {
 }
 
 /// Moves the nodes of the unlocked paths in `shapes` for a guide move along `n`, measured from
-/// `origin`. The first anchor is the moved guide: its links win over the others'. Returns how
-/// many nodes moved.
-fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor]) -> std::result::Result<usize, String> {
+/// `origin`. The first anchor is the moved guide: its links win over the others'. Moved nodes are
+/// rounded to the grid `step`. Returns how many nodes moved.
+fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor], step: f64) -> std::result::Result<usize, String> {
     let mut linked: HashMap<(usize, usize), f64> = HashMap::new();
     for a in anchors {
         for key in &a.nodes {
@@ -253,7 +255,12 @@ fn reshape(shapes: &mut [Shape], origin: Point, n: Vec2, anchors: &[Anchor]) -> 
             if d == 0.0 {
                 continue;
             }
-            let (x, y) = (node.x + n.x * d, node.y + n.y * d);
+            // Along an axis the guide does not cross the node keeps its coordinate, on the grid or not.
+            let moved_to = |v: f64, by: f64| if by == 0.0 { v } else { round_to_grid(v + by, step) };
+            let (x, y) = (moved_to(node.x, n.x * d), moved_to(node.y, n.y * d));
+            if (x, y) == (node.x, node.y) {
+                continue;
+            }
             if !(in_range(x) && in_range(y)) {
                 return Err(format!("a node would move to ({x}, {y}), beyond the coordinate limit of {MAX_COORDINATE}"));
             }
@@ -313,13 +320,14 @@ fn node_list(p: &Params, key: &str) -> Result<Option<Vec<(usize, usize)>>> {
     }
     let index = |v: &Value| v.as_u64().and_then(|n| usize::try_from(n).ok());
     let mut out = Vec::with_capacity(list.len());
+    let mut seen = HashSet::with_capacity(list.len());
     for v in list {
         let pair = match v.as_array().map(Vec::as_slice) {
             Some([s, n]) => index(s).zip(index(n)),
             _ => None,
         };
         let pair = pair.ok_or_else(|| p.bad(format!("`{key}` must hold [shape, node] pairs, found {}", kind(v))))?;
-        if !out.contains(&pair) {
+        if seen.insert(pair) {
             out.push(pair);
         }
     }
@@ -525,13 +533,14 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             return Err(p.bad(format!("no node lies on {} guide {}: give `nodes`", r.scope.as_str(), r.index)));
         }
         let mut links = guide_data::links(&g);
+        let mut held: HashSet<Link> = links.iter().cloned().collect();
         let before = links.len();
         for (si, ni) in picked {
             let link = match r.scope {
                 GuideScope::Local => Link::local(si, ni),
                 GuideScope::Global => Link::global(t.glyph.as_str(), si, ni),
             };
-            if !links.contains(&link) {
+            if held.insert(link.clone()) {
                 links.push(link);
             }
         }
@@ -617,9 +626,10 @@ fn add_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                 };
                 let Some(g) = list.get_mut(index) else { continue };
                 let mut held = guide_data::links(g);
+                let mut seen: HashSet<Link> = held.iter().cloned().collect();
                 for (si, ni) in on {
                     let link = Link::local(si, ni);
-                    if !held.contains(&link) {
+                    if seen.insert(link.clone()) {
                         held.push(link);
                         links += 1;
                     }
@@ -654,12 +664,15 @@ fn drop_links(g: &mut Guide, p: &Params, drop: impl Fn(&Link) -> bool) -> Result
 fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
     let (rest, lines) = split_lines("guide.unlinkPowerGuides", v)?;
     let p = Params::new("guide.unlinkPowerGuides", &rest)?;
-    let nodes = node_list(&p, "nodes")?;
+    let nodes: Option<HashSet<(usize, usize)>> = node_list(&p, "nodes")?.map(|list| list.into_iter().collect());
     let named = p.get("guides").is_some() || !lines.is_empty() || nodes.is_some();
     let mut unlinked = 0usize;
     let mut glyphs: Vec<String> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
     if named {
+        if p.get("layers").is_some() {
+            return Err(p.bad("`guides` and `nodes` name things in one layer: give `layer`, not `layers`"));
+        }
         let t = Targets::parse(&p)?;
         if !(t.points.is_empty() && t.segments.is_empty() && t.shapes.is_empty() && t.anchors.is_empty() && t.annotations.is_empty()) {
             return Err(p.bad("takes `guides` and `nodes` only"));
@@ -920,8 +933,8 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             }
             let mut g = font.glyph_mut(&name)?;
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == layer_id) else { continue };
-            let count =
-                reshape(layer.parts_mut(side).shapes, knob(&here), normal(&here), &anchors).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            let count = reshape(layer.parts_mut(side).shapes, knob(&here), normal(&here), &anchors, step)
+                .map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             moved_nodes += count;
             done.push(name);
         }
@@ -951,7 +964,8 @@ fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
     }
     let master = rt.master;
     let old = line_at(font, master, line, p)?;
-    let y = round_to_grid(y, grid(font));
+    let step = grid(font);
+    let y = round_to_grid(y, step);
     let value = master.metric_values.get(line.metric).copied().unwrap_or_default();
     let new = if line.zone { MetricValue { pos: value.pos, over: y - value.pos } } else { MetricValue { pos: y, over: value.over } };
     if !(in_range(y) && in_range(new.pos) && in_range(new.over)) {
@@ -1002,7 +1016,7 @@ fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
             }
             let mut g = font.glyph_mut(&name)?;
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == master_id) else { continue };
-            let count = reshape(layer.parts_mut(LayerSide::Foreground).shapes, Point::new(0.0, old), Vec2::new(0.0, 1.0), &anchors)
+            let count = reshape(layer.parts_mut(LayerSide::Foreground).shapes, Point::new(0.0, old), Vec2::new(0.0, 1.0), &anchors, step)
                 .map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             moved_nodes += count;
             done.push(name);

@@ -1093,7 +1093,7 @@ summary = "Removes all node links from the given power guides, or from every gui
 ref = "FontLab 7 manual › Power Guides (Removing links); FontLab 8 What's new › Test & adjust"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft adds `nodes` (the Magnet tool's drag of a linked node into empty space unlinks that node only). Without `guides` or `nodes` it removes each glyph's links from its local guides and its entries from its masters' global guides."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft adds `nodes` (the Magnet tool's drag of a linked node into empty space unlinks that node only). Without `guides` or `nodes` it removes each glyph's links from the local guides of the named layers (default: the first master's) and its entries from those layers' masters' global guides, metric lines and zones."
 guesses = [
   "Unlinking with nothing to unlink fails with a message instead of adding an empty undo step.",
 ]
@@ -1112,7 +1112,7 @@ summary = "Moves a guide's knob and reshapes the outlines its links hold: linked
 ref = "FontLab 7 manual › Power Guides (Scaling with Power guides)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
+notes = "Documented in the secondary reference's manual, not yet observed. GlyphCraft runs this command for a move of a power guide; a global guide reshapes every glyph it links as one undo step, and locked glyphs keep their outline and are listed in `skipped`. Moved nodes are rounded to the font's grid. A metric line moves by `y` alone: the metric's position is set and its zone goes with it; a zone edge sets the zone's size. The links are kept on their nodes through other edits (`guide.makePowerGuide`). The Select tool's guide drag calls it."
 guesses = [
   "Unlinked nodes beyond the outermost power guides stay where they are; the manual speaks only of nodes between power guides.",
   "Links to guides that are not parallel to the moved one play no part in the move, so nodes held by them move like unlinked nodes.",
