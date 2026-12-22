@@ -654,16 +654,28 @@ const SESSION_PARAMS: &[(&str, &str)] = &[
     ("pluginManager.install", "dataBase64"),
 ];
 
-/// `params` without the [`SESSION_PARAMS`] of `command`.
+/// Parameters that hold the location of an index, which may have a user name and password: logged without them.
+const INDEX_PARAMS: &[(&str, &str)] = &[("pluginManager.install", "index")];
+
+/// `params` without the [`SESSION_PARAMS`] of `command` and the passwords of its [`INDEX_PARAMS`].
 pub(crate) fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::Cow<'a, Value> {
     let keys: Vec<&str> = SESSION_PARAMS.iter().filter(|(c, k)| *c == command && params.get(k).is_some()).map(|(_, k)| *k).collect();
-    if keys.is_empty() {
+    let location = |key: &str| params.get(key).and_then(Value::as_str);
+    let shown: Vec<(&str, String)> = INDEX_PARAMS
+        .iter()
+        .filter(|(c, _)| *c == command)
+        .filter_map(|(_, k)| location(k).map(|at| (*k, crate::extension_index::redact(at))).filter(|(k, clean)| location(k) != Some(clean.as_str())))
+        .collect();
+    if keys.is_empty() && shown.is_empty() {
         return std::borrow::Cow::Borrowed(params);
     }
     let mut kept = params.clone();
     if let Some(map) = kept.as_object_mut() {
         for k in keys {
             map.remove(k);
+        }
+        for (k, clean) in shown {
+            map.insert(k.to_string(), json!(clean));
         }
     }
     std::borrow::Cow::Owned(kept)

@@ -427,6 +427,9 @@ pub(crate) fn install_from_index(s: &mut Session, v: &Value) -> Result<Value> {
     let version = p.opt_str("version")?;
     let (entry, source) = match p.opt_str("index")? {
         Some(path) => {
+            if crate::extension_index::scheme(path).is_some() || redact(path) != path {
+                return Err(p.bad(format!("`index` is the path of an index file on this computer, not {}", redact(path))));
+            }
             let bytes = super::plugin_manager::read_index_file(Path::new(path)).map_err(|e| p.bad(e))?;
             let index = crate::extension_index::Index::parse(&bytes).map_err(|e| p.bad(format!("{path}: {e}")))?;
             let entry = find_entry(std::slice::from_ref(&index), id, version).cloned();
@@ -552,6 +555,10 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let Some(path) = ext.find_macro(id).map(|(path, _)| path.to_string()) else {
         return Err(p.bad(format!("no module or macro {id:?} is installed")));
     };
+    // The title of a macro may be the id of an extension that is not installed: only its path is sure to mean the macro.
+    if path != id && path != extension_sync::macro_file(id) && extension_sync::find_entry(ext, id, None).is_some() {
+        return Err(p.bad(format!("the extension {id:?} is not installed; the macro of that title is {path:?}: name it by that path")));
+    }
     crate::work::seal()?;
     let moved = match &ext.macros_dir {
         Some(dir) if dir.join(&path).exists() => Some(extensions::move_out_of_folder(dir, &path).map_err(EngineError::Io)?),
@@ -618,7 +625,9 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
                     }
                 }
                 let installed = if e.kind == EntryKind::Macro {
-                    let found = ext.find_macro(&e.id).map(|(path, _)| path);
+                    // The file an install makes: another macro with the entry's id as its title is the user's own.
+                    let file = extension_sync::macro_file(&e.id);
+                    let found = ext.macro_files.contains_key(&file).then_some(file.as_str());
                     if let Some(path) = found {
                         covered.insert(path.to_string());
                         let update = extension_sync::macro_to_update(ext, e);
