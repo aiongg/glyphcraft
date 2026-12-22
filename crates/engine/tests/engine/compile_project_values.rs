@@ -434,6 +434,61 @@ fn bump_version_raises_the_font_revision_of_the_feature_code() {
     assert!(result.to_string().contains("40000.000"), "{result}");
 }
 
+/// makeotf 5.0.1 writes 32767.25 for 32768.25, 40000.25 and 70000.25 alike.
+#[test]
+fn a_font_revision_above_the_highest_keeps_its_decimals() {
+    let mut ufo = Ufo::new(&[".notdef", "a"]);
+    for (code, revision, warned) in [
+        ("table head {\n  FontRevision 32767.250;\n} head;\n", 32767.25, false),
+        ("table head {\n  FontRevision 32768.250; # FontRevision 5.000\n} head;\n", 32767.25, true),
+        ("table head {\n  FontRevision 70000.000;\n} head;\n", 32767.0, true),
+    ] {
+        ufo.features = code;
+        let (bytes, result) = ufo.project("revision", &[]);
+        assert_eq!(FontRef::new(&bytes).unwrap().head().unwrap().font_revision().to_f64(), revision, "{code}");
+        assert_eq!(result.to_string().contains("is above 32767"), warned, "{code}: {result}");
+    }
+}
+
+/// An opened font states the top of its underline, as `post` does, and one with TrueType outlines
+/// has contours that run the TrueType way already.
+#[test]
+fn a_compiled_source_keeps_its_underline_and_its_contours() {
+    let dir = temp("compiled-source");
+    let mut ufo = Ufo::new(&[".notdef", "a"]);
+    ufo.info.insert("postscriptUnderlinePosition", "<integer>-100</integer>".into());
+    let build = |source: &Path, file: &str, params: Value| {
+        let mut s = Session::new();
+        s.execute("file.open", &json!({ "path": source, "keepGlyphNames": true })).unwrap();
+        let out = dir.join(file);
+        let mut all = json!({"formats": [file.rsplit_once('.').unwrap().1], "destination": out, "timestamp": 0});
+        for (k, v) in params.as_object().unwrap() {
+            all[k] = v.clone();
+        }
+        s.execute("font.compile", &all).unwrap_or_else(|e| panic!("{all}: {e}"));
+        (std::fs::read(&out).unwrap(), out)
+    };
+    let source = ufo.write(&dir);
+    let table = |bytes: &[u8], tag: &[u8; 4]| FontRef::new(bytes).unwrap().table_data(Tag::new(tag)).map(|d| d.as_bytes().to_vec());
+    let (truetype, ttf) = build(&source, "source.ttf", json!({}));
+    let (cff, otf) = build(&source, "source.otf", json!({}));
+    assert_eq!((underline(&truetype).0, underline(&cff).0), (-100, -100));
+    assert_eq!(underline(&build(&otf, "again.otf", json!({"projectOptions": []})).0).0, -100);
+
+    let (again, _) = build(&ttf, "again.ttf", json!({"projectOptions": []}));
+    assert_eq!(underline(&again).0, -100);
+    assert_eq!(table(&again, b"glyf"), table(&truetype, b"glyf"));
+    let (turned, _) = build(&ttf, "turned.ttf", json!({"projectOptions": [], "outlines": {"keepDirection": false}}));
+    assert_ne!(table(&turned, b"glyf"), table(&truetype, b"glyf"), "the parameter decides when it is given");
+
+    // The reference leaves the stub `DSIG` of a release build out of a TrueType source's font.
+    let (release, _) = build(&ttf, "release.ttf", json!({"projectOptions": ["release"]}));
+    assert_eq!(table(&release, b"DSIG"), None);
+    let (asked, _) = build(&ttf, "asked.ttf", json!({"projectOptions": ["release", "stub-dsig"]}));
+    assert_eq!(table(&asked, b"DSIG").as_deref(), Some(&[0, 0, 0, 1, 0, 0, 0, 0][..]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn a_missing_notdef_is_empty_and_a_vmtx_block_brings_the_vertical_tables() {
     let mut ufo = Ufo::new(&["a", "b"]);

@@ -180,8 +180,9 @@ pub(super) fn output_path(p: &Params) -> Result<Option<PathBuf>> {
 }
 
 /// Applies `project` to `font` and sets the compile options it decides: the finishing steps,
-/// subroutinising unless `subroutinize` or `cff.optimize` has decided it, and overlaps kept, as the reference never
-/// removes them, unless `outlines.removeOverlaps` is given.
+/// subroutinising unless `subroutinize` or `cff.optimize` has decided it, overlaps kept, as the reference never
+/// removes them, unless `outlines.removeOverlaps` is given, and the contour direction of a TrueType source unless
+/// `outlines.keepDirection` is.
 pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut glyphcraft_compile::Options) -> Result<Prepared> {
     let prepared = project.prepare(font).map_err(|e| p.bad(e.to_string()))?;
     options.project = Some(prepared.finish.clone());
@@ -217,8 +218,12 @@ pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut 
     if options.subroutinize.is_none() {
         options.subroutinize = Some(prepared.subroutinize);
     }
-    if !p.get("outlines").and_then(|o| o.get("removeOverlaps")).is_some_and(|v| !v.is_null()) {
+    let chosen = |key: &str| p.get("outlines").and_then(|o| o.get(key)).is_some_and(|v| !v.is_null());
+    if !chosen("removeOverlaps") {
         options.remove_overlap = false;
+    }
+    if !chosen("keepDirection") {
+        options.keep_direction = prepared.keep_direction;
     }
     Ok(prepared)
 }
