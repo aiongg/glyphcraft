@@ -44,6 +44,15 @@ const STDIN: &[&str] = &[
     "variations",
     "convert",
     "compile",
+    "metrics",
+    "merge",
+    "diff",
+    "glyphs",
+    "autohint",
+    "stems",
+    "check",
+    "features",
+    "collection",
 ];
 
 /// Subcommands that write one font to standard output with `-o -`.
@@ -69,7 +78,8 @@ const STDOUT: &[&str] = &[
 const OWN_STDOUT: &[&str] = &["dump", "stems"];
 
 /// Subcommands that work on several inputs at once.
-const JOBS: &[&str] = &["compile", "info", "tables", "subset", "optimize", "woff", "outlines", "autohint", "stems", "dehint", "check", "metrics"];
+const JOBS: &[&str] =
+    &["compile", "transform", "info", "tables", "subset", "optimize", "woff", "outlines", "autohint", "stems", "dehint", "check", "metrics"];
 
 /// Subcommands that open a UFO as a document, so `--layer` can choose its glyph layer.
 const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run", "outlines"];
@@ -94,6 +104,27 @@ pub fn gives(name: &str, own: &[String], behaviour: &str) -> bool {
         "layer" => LAYER.contains(&name),
         "write-layer" => WRITE_LAYER.contains(&name),
         option => has(option),
+    }
+}
+
+/// The places among the positional arguments of `name` that hold input files: the action of a
+/// subcommand with actions, output names, glyph names and `NAME=VALUE` items are left out. Empty
+/// for a subcommand whose arguments are not files.
+pub fn inputs(name: &str, positional: &[String]) -> Vec<usize> {
+    let action = positional.first().map(String::as_str).unwrap_or_default();
+    let all = 0..positional.len();
+    match name {
+        "info" | "dump" | "optimize" | "woff" | "outlines" | "autohint" | "stems" | "dehint" | "metrics" | "transform" | "merge" | "diff"
+        | "proof" | "check" => all.collect(),
+        "subset" | "instance" | "convert" => all.take(1).collect(),
+        "tables" if action == "list" => all.skip(1).collect(),
+        "tables" | "variations" => all.skip(1).take(1).collect(),
+        "collection" if matches!(action, "list" | "pack" | "unpack") => all.skip(1).collect(),
+        "collection" => all.collect(),
+        "sources" => all.skip(1).collect(),
+        "features" if matches!(action, "list" | "freeze" | "normalize" | "decompile" | "lint") => all.skip(1).take(1).collect(),
+        "features" if matches!(action, "compile" | "convert") => all.skip(1).collect(),
+        _ => Vec::new(),
     }
 }
 

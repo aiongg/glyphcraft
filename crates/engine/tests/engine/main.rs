@@ -174,6 +174,7 @@ mod font_view_rows;
 mod format_modules;
 mod format_warnings;
 mod geometry_helpers;
+mod global_output;
 mod glyph_artwork;
 mod glyph_data;
 mod glyph_data_file;

@@ -46,7 +46,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("split", "WHAT", "", "tables: one file per table beside the main file (needs -o or --output-dir)"),
     OptSpec::value("output", "PATH", "", "the file to write; - or none for standard output").short('o'),
     OptSpec::value("output-dir", "DIR", "", "the folder to write FONT.ttx (or .json, .txt) into"),
-    OptSpec::value("face", "N", "0", "the font of a collection"),
+    OptSpec::value("face", "N|NAME", "0", "the font of a collection"),
     OptSpec::value(
         "bitmap-format",
         "raw|row|bitwise|extfile",
@@ -102,12 +102,10 @@ fn run(args: &[String]) -> Outcome {
     if output.is_some() && parsed.positional.len() > 1 {
         return Err(usage("-o names one file: give --output-dir to dump several fonts"));
     }
-    let face: u64 = parsed.value("face").unwrap_or("0").parse().map_err(|_| usage("--face takes a number"))?;
     let mut base = Map::new();
     base.insert("tables".into(), Value::Array(tags(parsed.list("table"))));
     base.insert("excludeTables".into(), Value::Array(tags(parsed.list("exclude-table"))));
     base.insert("format".into(), json!(parsed.value("format").unwrap_or("ttx")));
-    base.insert("face".into(), json!(face));
     base.insert("disassemble".into(), json!(parsed.switch("disassemble")));
     base.insert("bitmapFormat".into(), json!(parsed.value("bitmap-format").unwrap_or("raw")));
     base.insert("strict".into(), json!(parsed.switch("strict")));
@@ -162,7 +160,7 @@ fn run(args: &[String]) -> Outcome {
     // One font at a time: a dump can be large, and each is printed as soon as it is made.
     let mut results: Vec<Outcome> = Vec::with_capacity(fonts.len());
     for font in fonts {
-        let result = io::with_input(font, || dump(&base, font));
+        let result = io::with_input(font, || dump(&base, font, parsed.value("face").unwrap_or("0")));
         if let Err(Failure::Usage(_)) = &result {
             return result;
         }
@@ -173,8 +171,9 @@ fn run(args: &[String]) -> Outcome {
 }
 
 /// Dumps `font` with the parameters of the line.
-fn dump(base: &Map<String, Value>, font: &str) -> Outcome {
+fn dump(base: &Map<String, Value>, font: &str, face: &str) -> Outcome {
     let mut params = base.clone();
+    params.insert("face".into(), json!(io::face_number(font, face)?));
     params.insert("font".into(), json!(font));
     let result = Session::new().execute("font.dumpTables", &Value::Object(params)).map_err(|e| match e {
         EngineError::Io(m) => io_failure(m),

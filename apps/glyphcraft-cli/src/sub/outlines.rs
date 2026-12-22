@@ -8,7 +8,7 @@ use glyphcraft_engine::io::SaveFormat;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, layer, out, out_json_line, set_json, usage};
+use crate::io::{Failure, Outcome, batch, batch_outcome, execute, face_number, layer, out, out_json_line, set_json, usage};
 
 use super::Subcommand;
 use super::autohint::{derived_output, judged, one_of, place, refuse_shared_outputs, refuse_unnamed_output, refuse_unused};
@@ -45,7 +45,8 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("output-dir", "DIR", "", "the folder outputs go into, under the inputs' names"),
     OptSpec::switch("in-place", false, "replace each input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
-    OptSpec::value("face", "N", "", "the font of a collection to read"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection to read"),
+    super::TIMESTAMP,
     OptSpec::list("glyphs", "SELECTOR", "", "only these glyphs: names, glyph ids, /CID, U+XXXX, ranges (A..Z, 3-9), re:PATTERN, *"),
     OptSpec::value("glyphs-file", "FILE", "", "read glyphs to work on from FILE, separated by commas or white space, with # comments"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "leave these glyphs alone"),
@@ -108,6 +109,12 @@ fn run(args: &[String]) -> Outcome {
     let list = parsed.switch("list") && !parsed.switch("json");
     set_json(!list);
     let mut params = shared_params(&parsed)?;
+    // A name stands for its own number in each collection: looked up per input, and once for a run
+    // over all of them.
+    let face = parsed.value("face");
+    if let Some(number) = face.and_then(|f| f.parse::<u32>().ok()) {
+        params.insert("face".into(), json!(number));
+    }
     // The actions whose command takes `inputs` and answers `results`; the others take `input`.
     let listed = matches!(action.as_str(), "to-quadratic" | "to-cubic" | "decompose");
     match action.as_str() {
@@ -123,6 +130,7 @@ fn run(args: &[String]) -> Outcome {
             params.insert("keepContourOrder".into(), json!(parsed.switch("keep-contour-order")));
             params.insert("minArea".into(), json!(number(&parsed, "min-area")?));
             params.insert("input".into(), json!(first));
+            insert_face(&mut params, first, face)?;
             let result = execute(&mut Session::new(), command, &Value::Object(params)).map_err(|f| judged(&[first.as_str()], f))?;
             return out_json_line(&result);
         }
@@ -141,6 +149,7 @@ fn run(args: &[String]) -> Outcome {
             params.insert("detect".into(), json!(parsed.switch("detect")));
             params.insert("allowTransforms".into(), json!(parsed.switch("allow-transforms")));
             params.insert("font".into(), json!(first));
+            insert_face(&mut params, first, face)?;
             let result = execute(&mut Session::new(), command, &Value::Object(params)).map_err(|f| judged(&read, f))?;
             return out_json_line(&result);
         }
@@ -181,6 +190,8 @@ fn run(args: &[String]) -> Outcome {
     // that no two of them would be written to one file: both are one run, written whole or not at all.
     if parsed.switch("interpolatable") || parsed.positional.iter().any(|i| is_font_folder(i)) {
         params.insert("inputs".into(), json!(parsed.positional));
+        // One run takes one number.
+        insert_face(&mut params, first, face)?;
         let read: Vec<&str> = parsed.positional.iter().filter(|i| !is_font_folder(i)).map(String::as_str).collect();
         let result = execute(&mut Session::new(), command, &Value::Object(params)).map_err(|f| judged(&read, f))?;
         let rows: Vec<&Value> = result.get("results").and_then(Value::as_array).into_iter().flatten().collect();
@@ -195,6 +206,7 @@ fn run(args: &[String]) -> Outcome {
         } else {
             p.insert("input".into(), json!(input));
         }
+        insert_face(&mut p, input, face)?;
         execute(&mut Session::new(), command, &Value::Object(p)).map_err(|f| judged(&[input], f))
     })?;
     for (input, r) in parsed.positional.iter().zip(&results) {
@@ -210,10 +222,29 @@ fn run(args: &[String]) -> Outcome {
     batch_outcome(&results)
 }
 
+/// `--face` as the number of that font in `input`.
+fn insert_face(params: &mut Map<String, Value>, input: &str, face: Option<&str>) -> Outcome {
+    if let Some(face) = face {
+        params.insert("face".into(), json!(face_number(input, face)?));
+    }
+    Ok(())
+}
+
 /// The options `action` reads.
 fn options_of(action: &str) -> Vec<&'static str> {
-    let mut used =
-        vec!["output", "output-dir", "in-place", "no-clobber", "face", "glyphs", "glyphs-file", "exclude-glyphs", "exclude-glyphs-file", "json"];
+    let mut used = vec![
+        "output",
+        "output-dir",
+        "in-place",
+        "no-clobber",
+        "face",
+        "glyphs",
+        "glyphs-file",
+        "exclude-glyphs",
+        "exclude-glyphs-file",
+        "json",
+        "timestamp",
+    ];
     if action != "componentize" {
         used.push("ignore-errors");
     }
@@ -298,10 +329,7 @@ fn shared_params(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     if let Some(layer) = layer() {
         params.insert("layer".into(), json!(layer));
     }
-    if let Some(face) = parsed.value("face") {
-        let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;
-        params.insert("face".into(), json!(n));
-    }
+    super::timestamp(parsed, &mut params)?;
     for (option, key) in [("glyphs", "glyphs"), ("exclude-glyphs", "excludeGlyphs")] {
         let glyphs = glyph_list(parsed, option)?;
         if !glyphs.is_empty() {

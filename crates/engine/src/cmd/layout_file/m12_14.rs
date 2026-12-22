@@ -346,6 +346,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         )));
     }
     let mut font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+    let original = font.clone();
 
     let mut texts = Vec::with_capacity(sources.len());
     let mut font_order: Option<Vec<String>> = None;
@@ -483,6 +484,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         } else {
             Some("ttf")
         };
+        super::super::stamp::Stamp::from_params(&p)?.apply(&original, &mut font);
         (glyphcraft_tables::write(&font, &WriteOptions::default())?, extension)
     };
     let out = file_io::output_path(&font_path, &req, ".features", extension)?;

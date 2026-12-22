@@ -44,6 +44,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "replace each input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection"),
+    super::TIMESTAMP,
     OptSpec::switch("json", false, "print one JSON result per input"),
 ];
 
@@ -94,6 +95,7 @@ fn run(args: &[String]) -> Outcome {
     if let Some(face) = parsed.value("face") {
         params.insert("face".into(), face.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(face)));
     }
+    super::timestamp(&parsed, &mut params)?;
     let jobs = parsed.jobs()?;
     let as_json = parsed.switch("json");
     let results = batch(&parsed.positional, jobs, |input| {
