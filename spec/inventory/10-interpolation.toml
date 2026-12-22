@@ -333,7 +333,7 @@ milestone = "M9"
 summary = "One document may export several variable fonts (e.g. retail and reduced trial versions) through several variable font settings. A family may also be split over several documents, e.g. upright and italic, when glyph sets or features differ a lot."
 ref = "Interpolation › Working with Multiple Fonts › Grouping Fonts into Families"
 status = "handbook"
-notes = "glyphsLib turns each variable font setting into a designspace variable font and fontmake builds one file per setting; fontc 1.0.0 builds one variable font only."
+notes = "glyphsLib turns each variable font setting into a designspace variable font and fontmake builds one file per setting; fontc 1.0.0 builds one variable font only. A designspace's variable fonts take their `<axis-subsets>` and one value of each discrete axis; without a setting, a font with discrete axes exports one variable font per combination of values."
 
 [[behavior]]
 id = "family.groupingByFamilyName"
@@ -862,7 +862,7 @@ milestone = "M9"
 summary = "A virtual master's coordinates count when computing each axis's range, so an axis on which all real masters share one value still gets a real extent. A variable font then stores deltas for the affected glyphs only, which keeps the file small."
 ref = "Interpolation › Intermediate Layers › Virtual Masters; Appendix › Custom Parameters › Virtual Master"
 status = "handbook"
-notes = "Observed with fontc 1.0.0 and fontmake 3.12.1 on fontc's `glyphs3/IntermediateLayer.glyphs`: both extend the axis to the virtual masters' coordinates (CPHT 600 to 800) and give gvar data on that axis only to the glyphs with intermediate layers there."
+notes = "Observed with fontc 1.0.0 and fontmake 3.12.1 on fontc's `glyphs3/IntermediateLayer.glyphs`: both extend the axis to the virtual masters' coordinates (CPHT 600 to 800) and give gvar data on that axis only to the glyphs with intermediate layers there. One master and a virtual master make a variable font, as both build it."
 
 [[panel]]
 id = "dialog.virtualMaster"

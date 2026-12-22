@@ -351,16 +351,18 @@ impl Subject<'_> {
             Build::Variable { settings } => {
                 let mut warnings = Vec::new();
                 let font = crate::export_steps::linked(self.font, self.path, &mut warnings)?;
+                let own = glyphcraft_compile::var::with_subspace_settings(&font)?;
+                let font = own.as_ref().unwrap_or(&font);
                 for &setting in settings.iter().take(limit) {
                     crate::work::check()?;
                     let label = setting.and_then(|i| font.instances.get(i)).map(|i| i.name.as_str());
-                    match glyphcraft_compile::var::incompatible_glyphs(&font, setting) {
+                    match glyphcraft_compile::var::incompatible_glyphs(font, setting) {
                         Ok(list) => list.iter().for_each(|(glyph, mismatches)| incompatible(found, label, glyph, mismatches)),
                         Err(e) => found.add("font", e.to_string(), label, Value::Null),
                     }
                 }
-                codepoints(&font, found);
-                self.variable_feature_code(&font, found)?;
+                codepoints(font, found);
+                self.variable_feature_code(font, found)?;
                 Ok(Checked { warnings, ..Checked::default() })
             }
         }
