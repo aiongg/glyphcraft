@@ -220,6 +220,22 @@ fn kerning_audit_and_match_refuse_hostile_pair_counts() {
     assert!(refused(&mut s, "kerning.auditExceptions", json!({"masters": ["m01"]})).contains("more than"));
     assert!(refused(&mut s, "kerning.auditExceptions", json!({"pairs": [["@L", "@R"]], "fix": true})).contains("more than"));
     assert!(refused(&mut s, "kerning.matchAcrossMasters", json!({})).contains("more than"));
+
+    // 1,000 glyph–group pairs in one master and 900 group–glyph pairs in the other, all of different values, need an
+    // exception for each of 900,000 glyph pairs.
+    s.edit("kern", |font| {
+        let k = Arc::make_mut(&mut font.kerning);
+        *k = Default::default();
+        for i in 0..1_000 {
+            k.ltr.set("m01", &format!("l{i}"), "@MMK_R_R", -1.0 - f64::from(i));
+        }
+        for i in 0..900 {
+            k.ltr.set("m02", "@MMK_L_L", &format!("r{i}"), -1.0 - f64::from(i));
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert!(refused(&mut s, "kerning.matchAcrossMasters", json!({})).contains("would add more than"));
 }
 
 fn corpus() -> PathBuf {
