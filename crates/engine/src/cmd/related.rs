@@ -1,5 +1,5 @@
 //! Dependencies, related glyphs and component transform copy. Rows:
-//! `glyph.listDependencies`, `palette.relatedGlyphs` (the engine query [`related_glyphs`]),
+//! `glyph.listDependencies`, `glyph.related` (`palette.relatedGlyphs`'s lists, [`related_glyphs`]),
 //! `component.copyTransformation` (`spec/inventory/90-secondary.toml`).
 //!
 //! - Show Dependencies walks the reverse component index level by level, so a glyph used
@@ -31,6 +31,7 @@ use crate::params::{MAX_TARGETS, Params, TargetKind as K, Targets, kind};
 
 const LIST: &str = "glyph.listDependencies";
 const COPY: &str = "component.copyTransformation";
+const RELATED: &str = "glyph.related";
 
 /// Most entries one section of [`RelatedGlyphs`] holds.
 pub const MAX_RELATED: usize = 1000;
@@ -52,6 +53,16 @@ pub fn specs() -> Vec<CommandSpec> {
             "{glyph: name, kind?: \"components\" | \"substitutions\" | \"both\" = \"both\"} lists the glyphs that use the glyph as a component, directly (depth 1) or through other composites (depth 2 and more, `via` naming the glyph they contain on the way), nearest first and in font order within a depth. `substitutions` compiles the font's feature code in memory and lists the glyphs the glyph's substitutions lead to: through a single, multiple, alternate or ligature rule that has the glyph among its inputs (depth 1), or through the glyphs those lead to (depth 2 and more), `via` naming the glyph a substitution starts from and `feature` its feature tag; contextual lookups are counted in `skippedLookups`. At most 1000 glyphs are listed. When the feature code does not compile, `substitutions` is null and `note` says why (`kind: \"substitutions\"` alone answers the same way) → {glyph, kind, components?: [{glyph, depth, via}], substitutions?: [{glyph, depth, via, feature}] | null, skippedLookups?, truncated?, note?}",
             has_doc,
             list_dependencies
+        )
+        .targets(&[K::Layer]),
+        cmd!(
+            query "glyph.related",
+            "List Related Glyphs",
+            [],
+            None,
+            "{glyph: name} what is connected to the glyph: `alternates` share its name before the first dot; `components` are the glyphs it is built from and `usedBy` the glyphs built directly from it, on any layer; `decomposesInto` are the characters its code points canonically decompose into and `decomposedFrom` the characters whose decomposition holds one of them, each with the font's glyph for it (null when the font has none). Each list holds at most 1000 entries → {glyph, alternates: [names], components: [names], usedBy: [names], decomposesInto: [{codePoint, glyph}], decomposedFrom: [{codePoint, glyph}]}",
+            has_doc,
+            list_related
         )
         .targets(&[K::Layer]),
         cmd!(
@@ -346,6 +357,22 @@ fn reverse_decompositions(data: &GlyphData) -> &'static HashMap<u32, Vec<u32>> {
         }
         table
     })
+}
+
+fn list_related(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new(RELATED, v)?;
+    let glyph = p.str("glyph")?;
+    let data = s.glyph_data()?;
+    let found = related_glyphs(s.font()?, &data, glyph).ok_or_else(|| p.bad(format!("there is no glyph `{glyph}`")))?;
+    let chars = |list: &[RelatedChar]| Value::Array(list.iter().map(|c| json!({"codePoint": c.code_point, "glyph": c.glyph})).collect());
+    Ok(json!({
+        "glyph": found.glyph,
+        "alternates": found.alternates,
+        "components": found.components,
+        "usedBy": found.used_by,
+        "decomposesInto": chars(&found.decomposes_into),
+        "decomposedFrom": chars(&found.decomposed_from),
+    }))
 }
 
 // ── Copy Component Transformation ───────────────────────────────────────────────────────────────

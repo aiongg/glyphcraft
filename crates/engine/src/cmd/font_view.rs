@@ -239,12 +239,12 @@ fn opt_list_names(p: &Params) -> Result<Option<Vec<String>>> {
 // ── The stored filters and scripts ──────────────────────────────────────────────────────────────
 
 /// The Filters section; until the user changes it, the built-in filters.
-fn stored_filters(s: &Session) -> Result<Vec<Filter>> {
+pub(super) fn stored_filters(s: &Session) -> Result<Vec<Filter>> {
     Ok(s.settings().reserved::<Vec<Filter>>(Reserved::Filters)?.unwrap_or_else(gq::default_filters))
 }
 
 /// Checks the whole tree and stores it; a refused tree changes nothing.
-fn store_filters(s: &mut Session, p: &Params, items: &[Filter]) -> Result<()> {
+pub(super) fn store_filters(s: &mut Session, p: &Params, items: &[Filter]) -> Result<()> {
     gq::validate_filters(items).map_err(|e| p.bad(e.to_string()))?;
     s.settings_mut().set_reserved(Reserved::Filters, items)?;
     Ok(())
