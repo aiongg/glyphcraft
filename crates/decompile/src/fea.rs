@@ -30,7 +30,8 @@
 //! (contextual kerning), or later lookups follow it, a `kern` entry keeps them with an
 //! `# Automatic Code` line where the pair lookups were, so the kerning generated at export lands
 //! there. When the kerning cannot give every pair lookup back (values other than the first
-//! glyph's advance, device tables, other lookup flags, kerning read only in part), the document's
+//! glyph's advance, device tables, other lookup flags, kerning read only in part, a script or
+//! language that kerns differently from the others), the document's
 //! kerning is cleared and the `kern` feature stays code, so export does not kern twice.
 //!
 //! `GSUB` feature variations that open turns into alternate layers ([`crate::feature_variations`])
@@ -100,7 +101,8 @@ const MAX_PLAN_ROUNDS: usize = 16;
 const MAX_LISTED: usize = 10;
 
 /// The kerning reader's warnings that mean the document's kerning does not give back every pair.
-const PARTIAL_KERNING: [&str; 3] = ["kerning was read only in part", "kerning class tables with more than", "damaged kerning lookups"];
+const PARTIAL_KERNING: [&str; 4] =
+    ["kerning was read only in part", "kerning class tables with more than", "damaged kerning lookups", crate::gpos_kern::DIFFERS];
 /// The kerning reader's note on contextual kerning, which the `kern` feature's code keeps.
 const CONTEXTUAL_NOT_READ: &str = "(contextual kerning) were not read";
 /// The start of the readers' list of tables left out.

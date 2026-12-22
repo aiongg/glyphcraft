@@ -51,7 +51,7 @@ mod vertical;
 pub use anchors::MAX_ANCHOR_RULES;
 pub use gpos_kern::{LegacyPairs, MAX_CLASS_RECORDS, MAX_KERN_PAIRS, legacy_pairs};
 
-use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
+use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
     Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
     SourceFormat, Transform, metric,
@@ -236,6 +236,8 @@ fn cut(s: &str, max: usize) -> &str {
 }
 
 const MASTER: &str = "m01";
+/// The parameter that writes a legacy `kern` table beside `GPOS` (`glyphcraft_compile::kern_table`).
+const EXPORT_KERN_TABLE: &str = "Export kern Table";
 
 fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut warnings = Vec::new();
@@ -268,8 +270,9 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let vertical = vertical::Vertical::new(font, f64::from(typo_ascender), f64::from(typo_descender));
     let mut recovered = gpos_kern::read(font, &glyph_names, MASTER, &mut warnings);
     let gpos_kerning = !recovered.kerning.is_empty();
-    // A font with no GPOS kerning may still kern through the legacy table.
-    let legacy_kern = !gpos_kerning && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
+    // A font with no GPOS kern feature may still kern through the legacy table, which shapers leave
+    // alone when there is one, contextual kerning alone included.
+    let legacy_kern = !gpos_kern::has_feature(font) && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
@@ -422,6 +425,10 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut info = info::read(font, &basics, &mut warnings);
     if let Some(v) = &vertical {
         v.read_params(Arc::make_mut(&mut info));
+    }
+    if legacy_kern && glyf.is_some() {
+        // An export writes the kerning to GPOS, and to a kern table again only when asked to.
+        Arc::make_mut(&mut info).params.set(EXPORT_KERN_TABLE, Value::Number(Number::int(1)));
     }
     let sfnt: &FontRef = font;
     let mut font = Font {
