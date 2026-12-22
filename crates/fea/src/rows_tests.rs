@@ -269,11 +269,16 @@ fn fea_glyph_range_cid_without_a_cid_map() {
 fn fea_glyph_range_missing_members() {
     // The specification leaves a missing member out; fea-rs refuses the range, so the range
     // is written as the members the font has.
-    let order = GlyphOrder::new([".notdef", "a", "b", "c", "a.sc", "c.sc", "g01", "g03", "h01", "h02", "h03"].map(String::from).to_vec()).unwrap();
+    const GLYPHS: [&str; 12] = [".notdef", "a", "b", "c", "a.sc", "c.sc", "g01", "g03", "h01", "h03", "i01", "i02"];
+    let order = GlyphOrder::new(GLYPHS.map(String::from).to_vec()).unwrap();
     let files = files("feature smcp { sub [a c] by [a.sc-c.sc]; } smcp; feature ss01 { sub [g01-g03] by [h01-h03]; } ss01;");
     let c = compile(&CompileRequest::new(&files, &order)).unwrap_or_else(|d| panic!("{d:#?}"));
     assert_eq!(gsub(&c), [1, 1]);
     assert!(warns(&c, "leaves out 1 glyph"));
+    // The members that are left must still pair up.
+    let files = self::files("feature ss01 { sub [i01-i02] by [g01 g03 h01]; } ss01;");
+    let d = compile(&CompileRequest::new(&files, &order)).unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("needs the same number of glyphs")), "{d:#?}");
     // A range with every member present is left alone, as is a name that holds a hyphen.
     assert!(!warns(&ok("feature case { sub [a-c] by [A-C]; sub x-y by a; } case;"), "leaves out"));
     let files = self::files("feature smcp { sub [a c] by [a.sc - c.sc]; } smcp;");
