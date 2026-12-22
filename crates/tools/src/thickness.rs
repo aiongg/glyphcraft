@@ -230,11 +230,13 @@ impl Tool for ThicknessTool {
                 Output::default()
             }
             PointerKind::Down => {
+                // A drag whose release was lost ends first.
+                let out = self.cancel_with_handled();
                 self.state = match hit(&self.shown, cx, ev.pos) {
                     Some(grab) => State::Pressed { grab, start: ev.pos },
                     None => State::Marquee(Marquee { start: ev.pos, current: ev.pos, add: ev.mods.shift, dragged: false }),
                 };
-                Output::handled()
+                out
             }
             PointerKind::Drag => self.drag(cx, ev),
             PointerKind::Up => self.release(cx, ev),
@@ -617,6 +619,17 @@ mod tests {
             (inv.params["steps"][1]["params"]["left"].clone(), inv.params["steps"][1]["params"]["right"].clone()),
             (json!([35.0]), json!([10.0]))
         );
+    }
+
+    #[test]
+    fn a_press_after_a_lost_release_cancels_the_drag_and_keeps_the_picks() {
+        let layer = layer(None);
+        let mut tool = ThicknessTool::default();
+        event(&mut tool, &layer, PointerKind::Down, 0.0, 10.0, Modifiers::NONE);
+        event(&mut tool, &layer, PointerKind::Drag, 0.0, 25.0, Modifiers::NONE);
+        let out = event(&mut tool, &layer, PointerKind::Down, 0.0, 10.0, Modifiers::NONE);
+        assert_eq!(out.actions, [Action::Cancel]);
+        assert_eq!(tool.picked(), [ControlPoint { shape: 0, node: 0, side: Side::Left }]);
     }
 
     #[test]

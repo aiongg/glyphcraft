@@ -252,3 +252,24 @@ fn an_instructor_badge_selects_on_a_click_moves_on_a_drop_and_delete_removes_it(
     shell.settings.tt_direction = crate::tt_instructor::TtDirection::Horizontal;
     assert!(shell.pointer(tool, Down, 84.0, 0.0, NONE).is_none());
 }
+
+#[test]
+fn a_scale_drag_from_beside_the_centre_line_keeps_that_side() {
+    let mut shell = Shell::new((300.0, 0.0));
+    shell.pointer("select", Down, 320.0, 20.0, NONE);
+    shell.pointer("select", Up, 320.0, 20.0, NONE);
+    assert!(shell.handles.image_selected());
+    // The centre is (400, 50): the press is 80 units right of it and 1 above.
+    shell.drag("scale", (480.0, 51.0), (496.0, 60.0), NONE);
+    let step = shell.last_preview().unwrap();
+    assert_eq!((step.params["width"].as_f64(), step.params["height"].as_f64()), (Some(240.0), Some(100.0)));
+}
+
+#[test]
+fn a_press_during_a_tools_gesture_goes_to_the_toolbox() {
+    let mut shell = Shell::new((300.0, 0.0));
+    let press = PointerEvent::new(Down, 350.0, 50.0, NONE);
+    assert!(shell.with(|h, cx| h.pointer(cx, "select", &press, true)).is_none());
+    assert!(!shell.handles.busy());
+    assert!(shell.with(|h, cx| h.pointer(cx, "select", &press, false)).is_some());
+}

@@ -422,7 +422,8 @@ fn press(app: &mut GlyphCraftApp, ev: PointerEvent) -> Option<Vec<String>> {
 
 fn start(app: &mut GlyphCraftApp, kind: DragKind, pos: Point, geom: ImageGeom, target: Target) {
     let view = apply::tools_view(&apply::camera(app));
-    let drag = ImageDrag::new(kind, pos, geom, command_targets(&target));
+    let mut drag = ImageDrag::new(kind, pos, geom, command_targets(&target));
+    drag.reach = view.units(f64::from(ToolTokens::standard().drag_threshold));
     app.images.drag = Some(Dragging { drag, target, from: view.to_screen(pos), began: false });
 }
 

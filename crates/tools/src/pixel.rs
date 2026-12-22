@@ -50,11 +50,14 @@ impl Tool for PixelTool {
         }
         match ev.kind {
             PointerKind::Down => {
+                // A stroke whose release was lost ends first.
+                let mut out = self.cancel();
+                out.handled = true;
                 if cx.scene.locked {
-                    return Output::handled();
+                    return out;
                 }
                 let stroke = vec![ev.pos];
-                let mut out = Output::with(Action::Begin { label: "Pixel".into() });
+                out.push(Action::Begin { label: "Pixel".into() });
                 out.push(Action::Preview { invocation: Self::invocation(cx, &stroke) });
                 self.stroke = Some(stroke);
                 out
@@ -154,6 +157,12 @@ mod tests {
         assert_eq!(drag.actions.first().map(stroke_of), Some(json!([[0.0, 0.0], [120.0, 0.0]])));
         let up = tool.pointer(&cx, &event(PointerKind::Up, 120.0, 80.0));
         assert_eq!(up.actions.get(1).map(stroke_of), Some(json!([[0.0, 0.0], [120.0, 0.0], [120.0, 80.0]])));
+
+        // A press after a lost release ends the stroke before it.
+        tool.pointer(&cx, &event(PointerKind::Down, 0.0, 0.0));
+        let again = tool.pointer(&cx, &event(PointerKind::Down, 50.0, 0.0));
+        assert!(matches!(again.actions.as_slice(), [Action::Cancel, Action::Begin { .. }, Action::Preview { .. }]), "{again:?}");
+        tool.cancel();
 
         // Escape ends a gesture without painting.
         tool.pointer(&cx, &event(PointerKind::Down, 0.0, 0.0));

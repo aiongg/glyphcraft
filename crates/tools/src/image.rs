@@ -12,7 +12,7 @@
 //! | drag a knob (Select tool, Show Bounding Box on) | `image.setTransform` with `x`, `y`, `width`, `height`, about the opposite knob; a side knob scales one axis; `Shift`: the same factor on both axes; `Alt`: about the centre |
 //! | `Ctrl+Alt` drag a knob | `image.setCrop`: the knob's edges follow the pointer, in whole pixels, within the image |
 //! | drag with the Rotate tool | `image.setTransform` with `x`, `y`, `rotation`, about the centre of the shown part; `Shift`: steps of 90° |
-//! | drag with the Scale tool | `image.setTransform` with `x`, `y`, `width`, `height`, about the centre of the shown part; `Shift`: the same factor on both axes |
+//! | drag with the Scale tool | `image.setTransform` with `x`, `y`, `width`, `height`, about the centre of the shown part; `Shift`: the same factor on both axes; an axis on which the press lies within the drag threshold of the centre keeps its size |
 //!
 //! Spaces: the image's own space is in its pixels (for a PDF, its points), y up from the image's
 //! bottom-left corner, as crops are stored; the image's transform maps it into font units. Knobs
@@ -218,11 +218,14 @@ pub struct ImageDrag {
     pub geom: ImageGeom,
     /// The command's targets: `glyph`, `layer` and `side`.
     pub target: Map<String, Value>,
+    /// A Scale tool drag keeps the size along an axis on which the press lies within this many font units of the
+    /// centre: the drag threshold, as for an outline. 0 until the caller sets it.
+    pub reach: f64,
 }
 
 impl ImageDrag {
     pub fn new(kind: DragKind, down: Point, geom: ImageGeom, target: Map<String, Value>) -> Self {
-        Self { kind, down, geom, target }
+        Self { kind, down, geom, target, reach: 0.0 }
     }
 
     /// The undo step's name.
@@ -265,7 +268,10 @@ impl ImageDrag {
             }
             DragKind::Scale => {
                 let fixed = g.center()?;
-                let (fx, fy) = scale_factors(fixed, g.to_image(self.down)?, g.to_image(pos)?, (true, true), mods.shift, 0.0);
+                let from = g.to_image(self.down)?;
+                let far = |along: Vec2| g.linear(along).hypot() > self.reach;
+                let axes = (far(Vec2::new(from.x - fixed.x, 0.0)), far(Vec2::new(0.0, from.y - fixed.y)));
+                let (fx, fy) = scale_factors(fixed, from, g.to_image(pos)?, axes, mods.shift, 0.0);
                 self.scaled(fixed, fx, fy)
             }
             DragKind::Rotate => {
