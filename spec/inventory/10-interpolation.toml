@@ -235,6 +235,7 @@ milestone = "M9"
 summary = "Query: returns axes with internal and external ranges, masters and virtual masters with locations, the origin master, instances with an inside/extrapolated flag, mappings, the glyphs carrying intermediate or alternate layers, and the problems of the set-up, each with a code."
 ref = "Interpolation › Setting up Axes; Setting up Masters; Setting up Instances"
 status = "inferred"
+notes = "With discrete axes the reply lists each sub-space with its masters, and each variable font setting its axis ranges."
 guesses = [
   "A query of ours: one reply with axes (internal and external ranges, mapping), masters, virtual masters, the origin, instances with an extrapolated flag and the glyphs with special layers; the reference app spreads these facts over Font Info and the glyph windows.",
 ]
@@ -246,6 +247,7 @@ milestone = "M9"
 summary = "An instance holds one coordinate per axis, so a Weight × Width font can define styles such as Thin Condensed or Bold Expanded at any combination."
 ref = "Interpolation › Interpolation Applications"
 status = "handbook"
+notes = "An instance interpolates only the masters with its discrete axis values; a value the axis does not list is refused."
 
 [[behavior]]
 id = "instances.extrapolatedExcludedFromVariable"
@@ -333,7 +335,7 @@ milestone = "M9"
 summary = "One document may export several variable fonts (e.g. retail and reduced trial versions) through several variable font settings. A family may also be split over several documents, e.g. upright and italic, when glyph sets or features differ a lot."
 ref = "Interpolation › Working with Multiple Fonts › Grouping Fonts into Families"
 status = "handbook"
-notes = "glyphsLib turns each variable font setting into a designspace variable font and fontmake builds one file per setting; fontc 1.0.0 builds one variable font only."
+notes = "glyphsLib turns each variable font setting into a designspace variable font and fontmake builds one file per setting; fontc 1.0.0 builds one variable font only. A designspace's variable fonts take their `<axis-subsets>` and one value of each discrete axis; without a setting, a font with discrete axes exports one variable font per combination of values."
 
 [[behavior]]
 id = "family.groupingByFamilyName"
@@ -395,6 +397,7 @@ milestone = "M9"
 summary = "Compatibility is tested only between masters that are both needed to interpolate some defined instance. Adding Enforce Compatibility Check and leaving it on widens the test to all masters; adding it unchecked hides the red indicators altogether, for fonts whose masters differ on purpose such as colour fonts."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines; Appendix › Custom Parameters › Enforce Compatibility Check"
 status = "handbook"
+notes = "Masters at different values of a discrete axis are never compared."
 guesses = [
   "Masters needed by an instance are those with a non-zero scalar at the instance's location in the variation model; variable font settings count as needing every master they do not disable. Settle by observing the indicators with an instance between two of three masters.",
   "The scope is the union of the masters of every instance that needs two or more masters, rather than the pairs each instance needs; as compatibility is an equivalence the two differ only when two groups of masters share no instance. Settle with two instances, each between a different pair of four masters, and one pair incompatible with the other.",
@@ -830,7 +833,11 @@ milestone = "M9"
 summary = "In a variable font an intermediate layer adds variation data only for its own glyph; static instances interpolate that glyph with the extra support point. Components that reference a glyph with intermediate layers are decomposed in variable export by default (Decompose Brace Layers, appendix)."
 ref = "Interpolation › Intermediate Layers; Appendix › Custom Parameters › Decompose Brace Layers"
 status = "handbook"
-notes = "Observed with both oracles on a probe (fontc's `IntermediateLayer.glyphs` plus a composite of `H`): a composite whose base glyph has intermediate layers stays a composite with no variation data of its own. GlyphCraft keeps such composites as the oracles do, and decomposes them only when Decompose Brace Layers is on (docs/plans/M9.md § 7, question 4 (a), decided by the orchestrator on the owner's behalf); the handbook's default is to decompose them (docs/spec/40-compile.md § 4a). M9.39b, settled with fontc 1.0.0 and fontmake 3.12.1 on fontc's `NonExportWithBraceLayer.glyphs`: a composite that inlines a glyph that does not export takes that glyph's own intermediate layers as sources (the composite drawn at each location from the font there), but not those of its exported components; a composite decomposed for another reason (contours beside components, a non-exported component with contours) takes the intermediate layers of every glyph it decomposes. The composite's advance at such a source is its own, interpolated."
+notes = "Observed with both oracles on a probe (fontc's `IntermediateLayer.glyphs` plus a composite of `H`): a composite whose base glyph has intermediate layers stays a composite with no variation data of its own. GlyphCraft keeps such composites as the oracles do, and decomposes them only when Decompose Brace Layers is on (docs/plans/M9.md § 7, question 4 (a), decided by the orchestrator on the owner's behalf); the handbook's default is to decompose them (docs/spec/40-compile.md § 4a). M9.39b, settled with fontc 1.0.0 and fontmake 3.12.1 on fontc's `NonExportWithBraceLayer.glyphs`: a composite that inlines a glyph that does not export takes that glyph's own intermediate layers as sources (the composite drawn at each location from the font there), but not those of its exported components; a composite decomposed for another reason (contours beside components, a non-exported component with contours) takes the intermediate layers of every glyph it decomposes. The composite's advance at such a source is its own, interpolated. P12.compile.2: the anchors of the glyph vary at the layer's location too (mark positions, ligature carets, contextual anchors); an anchor the layer does not have interpolates between the other sources. P12.compile.7: up to 1,024 locations in one font, the most sources a designspace may have; each draws only the glyphs with a layer there, the composites that take them in and their components (`crates/compile/src/var/reduce.rs`), for variable fonts and interpolatable masters alike."
+guesses = [
+  "The anchors a composite takes from a component with an intermediate layer have a position at that location, though the composite has no layer there, so marks stay on the component as it is drawn; whether the reference compilers give the composite such a position has not been measured.",
+  "A composite that some master has no layer for keeps the anchor positions of its own layers.",
+]
 
 [[behavior]]
 id = "virtualMaster.concept"
@@ -858,7 +865,7 @@ milestone = "M9"
 summary = "A virtual master's coordinates count when computing each axis's range, so an axis on which all real masters share one value still gets a real extent. A variable font then stores deltas for the affected glyphs only, which keeps the file small."
 ref = "Interpolation › Intermediate Layers › Virtual Masters; Appendix › Custom Parameters › Virtual Master"
 status = "handbook"
-notes = "Observed with fontc 1.0.0 and fontmake 3.12.1 on fontc's `glyphs3/IntermediateLayer.glyphs`: both extend the axis to the virtual masters' coordinates (CPHT 600 to 800) and give gvar data on that axis only to the glyphs with intermediate layers there."
+notes = "Observed with fontc 1.0.0 and fontmake 3.12.1 on fontc's `glyphs3/IntermediateLayer.glyphs`: both extend the axis to the virtual masters' coordinates (CPHT 600 to 800) and give gvar data on that axis only to the glyphs with intermediate layers there. One master and a virtual master make a variable font, as both build it."
 
 [[panel]]
 id = "dialog.virtualMaster"

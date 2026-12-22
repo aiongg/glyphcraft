@@ -34,7 +34,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN};
+use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
@@ -77,35 +77,12 @@ struct AxisInfo {
 
 impl AxisInfo {
     fn to_design(&self, user: f64) -> f64 {
-        piecewise(&self.map, user)
+        piecewise_linear_map(user, &self.map)
     }
 
     fn design_default(&self) -> f64 {
         self.to_design(self.user_default)
     }
-}
-
-/// Piecewise-linear interpolation through `(input, output)` points, sorted by input; outside them,
-/// the nearest end's output (as designspaceLib maps).
-fn piecewise(map: &[(f64, f64)], v: f64) -> f64 {
-    let mut pts: Vec<(f64, f64)> = map.to_vec();
-    pts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (Some(first), Some(last)) = (pts.first(), pts.last()) else { return v };
-    if v <= first.0 {
-        return first.1;
-    }
-    if v >= last.0 {
-        return last.1;
-    }
-    for w in pts.windows(2) {
-        if let [(x0, y0), (x1, y1)] = w
-            && v >= *x0
-            && v <= *x1
-        {
-            return if x1 == x0 { *y0 } else { y0 + (v - x0) * (y1 - y0) / (x1 - x0) };
-        }
-    }
-    v
 }
 
 fn number(el: &Element, attr: &str) -> Result<Option<f64>> {
@@ -116,6 +93,21 @@ fn number(el: &Element, attr: &str) -> Result<Option<f64>> {
             _ => Err(bad(DOC, format!("`<{} {attr}=\"{v}\">` is not a number", el.name()))),
         },
     }
+}
+
+/// Refuses a map that gives one input two outputs; a point written twice is one point.
+fn check_map_inputs(axis: &str, map: &[(f64, f64)]) -> Result<()> {
+    let mut points = map.to_vec();
+    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for w in points.windows(2) {
+        if let [(i, first), (j, second)] = w
+            && i == j
+            && first != second
+        {
+            return Err(bad(DOC, format!("axis `{axis}` maps the value {i} to both {first} and {second}")));
+        }
+    }
+    Ok(())
 }
 
 fn read_axes(root: &Element) -> Result<Vec<AxisInfo>> {
@@ -137,6 +129,7 @@ fn read_axes(root: &Element) -> Result<Vec<AxisInfo>> {
                 map.push((i, o));
             }
         }
+        check_map_inputs(&name, &map)?;
         out.push(AxisInfo { tag: a.attr("tag").unwrap_or("").to_string(), name, user_default, map });
     }
     Ok(out)
@@ -2378,11 +2371,29 @@ mod tests {
 
     #[test]
     fn maps_are_piecewise_linear() {
-        let m = [(300.0, 0.0), (500.0, 500.0), (700.0, 1000.0)];
-        assert_eq!(piecewise(&m, 400.0), 250.0);
-        assert_eq!(piecewise(&m, 600.0), 750.0);
-        assert_eq!(piecewise(&m, 100.0), 0.0);
-        assert_eq!(piecewise(&[], 5.0), 5.0);
+        let axis =
+            AxisInfo { name: "Weight".into(), tag: "wght".into(), user_default: 100.0, map: vec![(700.0, 1000.0), (300.0, 0.0), (500.0, 500.0)] };
+        assert_eq!(axis.to_design(400.0), 250.0);
+        assert_eq!(axis.to_design(600.0), 750.0);
+        // Outside the map a value keeps the nearest end's offset (piecewiseLinearMap).
+        assert_eq!(axis.to_design(100.0), -200.0);
+        assert_eq!(axis.to_design(900.0), 1200.0);
+        assert_eq!(axis.design_default(), -200.0);
+    }
+
+    #[test]
+    fn a_map_input_with_two_outputs_is_refused() {
+        let doc = |second: u32| {
+            format!(
+                "<designspace format=\"5.0\"><axes><axis tag=\"wght\" name=\"Weight\" minimum=\"100\" default=\"400\" maximum=\"900\">\
+                 <map input=\"900\" output=\"1000\"/><map input=\"400\" output=\"450\"/><map input=\"100\" output=\"100\"/>\
+                 <map input=\"400\" output=\"{second}\"/></axis></axes></designspace>"
+            )
+        };
+        let read = |text: String| read_axes(&xml::parse(&text).unwrap().root);
+        let refused = read(doc(500)).err().unwrap().to_string();
+        assert!(refused.contains("Weight") && refused.contains("400") && refused.contains("450") && refused.contains("500"), "{refused}");
+        assert_eq!(read(doc(450)).unwrap().len(), 1, "the same point twice is one point");
     }
 
     // ── intermediate and alternate layers ─────────────────────────────────────────────────

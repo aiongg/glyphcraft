@@ -131,10 +131,16 @@ pub struct OtherMaster<'a> {
 }
 
 /// What a variable font's layout stage reads beyond the origin: the masters and their model,
-/// the other masters' glyphs for their anchors, and the alternate layers' feature variations.
+/// the other masters' glyphs and each glyph's sources for the anchors, and the alternate layers'
+/// feature variations.
 pub struct VariableLayout<'a> {
     pub layout: &'a glyphcraft_features::var_layout::VarLayout,
     pub masters: Vec<OtherMaster<'a>>,
+    pub designspace: &'a glyphcraft_interp::Designspace,
+    /// The sources of each glyph of the source font, by name.
+    pub glyph_sources: &'a std::collections::HashMap<String, glyphcraft_interp::GlyphSources>,
+    /// Where glyphs have intermediate layers, in the order of `layout`'s intermediate locations.
+    pub locations: Vec<glyphcraft_interp::Location>,
     pub alternates: Option<&'a crate::var::featvar::AlternateRules>,
     /// The first name ID above the axis, instance and `STAT` names, which are allocated before
     /// the layout stage as fontc allocates them: the code's own names start at or above it.
@@ -379,8 +385,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
             _ => None,
         };
         let systems: Vec<(String, String)> = first.language_systems.iter().map(|(s, l)| (s.to_string(), l.to_string())).collect();
-        let others = input.variable.map_or(&[][..], |v| v.masters.as_slice());
-        let mark_input = crate::marks::input(input.font, input.data, resolved, input.order, systems, others, warnings);
+        let mark_input = crate::marks::input(input.font, input.data, resolved, input.order, &sources, systems, input.variable, warnings);
         let any_anchor = mark_input.glyphs.iter().any(|g| g.anchors.iter().any(|m| !m.anchors.is_empty()));
         let mark_tags = match input.font {
             Some(font) => crate::marks::tags(font, &resolved.master, any_anchor, &declared, warnings),
@@ -389,7 +394,7 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         let mut mark_request =
             MarkRequest { input: &mark_input, master: &resolved.master, tags: mark_tags, limits: MarkLimits::default(), gsub: first.gsub.as_deref() };
         // Contextual anchors (M8.21): the mark writer's features become code appended to the file;
-        // in a variable font with an anchor value per master (H2.ot.5).
+        // in a variable font with an anchor value per source (H2.ot.5).
         if let Some(font) = input.font.filter(|_| opts.gpos) {
             let pairs: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), sources.get(n.as_str()).copied().unwrap_or(n.as_str()))).collect();
             let classes = contextual_marks::classes_in(&files);
@@ -403,13 +408,8 @@ pub fn build(input: &LayoutInput, opts: &LayoutOptions, warnings: &mut Vec<Strin
         if let Some(found) = &contextual {
             mark_request.tags = found.tags_left(mark_request.tags);
         }
-        // A variable font's mark positions: the writer runs for each other master too.
-        let other_marks: Vec<MarkRequest> = input
-            .variable
-            .map(|v| v.layout.masters().iter().skip(1).map(|m| MarkRequest { master: &m.id, ..mark_request }).collect())
-            .unwrap_or_default();
-        let master_marks = input.variable.map(|v| (v.layout, other_marks.as_slice()));
-        let implicit = generated(&ImplicitRequest { kern: kern_request.as_ref(), marks: Some(&mark_request), master_marks });
+        let variable = input.variable.map(|v| v.layout);
+        let implicit = generated(&ImplicitRequest { kern: kern_request.as_ref(), marks: Some(&mark_request), variable });
         warnings.extend(implicit.warnings);
         generated_lookups = implicit.lookups;
         generated_lookups.axes = input.variable.map(|v| v.layout.axes().to_vec()).unwrap_or_default();

@@ -161,6 +161,10 @@ fn normalized_side(font: &Font, designspace: &Designspace, filler: &Location, si
         let mut location = filler.clone();
         let Some(slot) = location.0.get_mut(k) else { return Ok(None) };
         *slot = v;
+        // A mapping at a value a narrowed axis no longer reaches is left out with the pinned ones.
+        if !designspace.admits(|i| (i == font_axis).then_some(v)) {
+            return Err(());
+        }
         let Some(n) = designspace.to_normalized(&location).ok().and_then(|n| n.0.get(k).copied()) else { return Ok(None) };
         if let Some(slot) = out.get_mut(k) {
             *slot = Some(n.clamp(-1.0, 1.0));

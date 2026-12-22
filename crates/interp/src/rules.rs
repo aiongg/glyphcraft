@@ -45,7 +45,11 @@ impl RangeSet {
                 return Err(InterpError::ReversedRange { axis: i + 1, min, max });
             }
             let bounded = r.min.is_some() || r.max.is_some();
-            if bounded && designspace.setting().is_none() && !designspace.axes().iter().any(|a| a.font_axis == i) {
+            if bounded
+                && designspace.setting().is_none()
+                && !designspace.axes().iter().any(|a| a.font_axis == i)
+                && !designspace.pinned().iter().any(|p| p.0 == i)
+            {
                 return Err(InterpError::UnknownAxis((i + 1).to_string()));
             }
         }

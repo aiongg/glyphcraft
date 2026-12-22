@@ -671,8 +671,17 @@ pub(super) fn variable_element(font: &Font, inst: &Instance, names: &[String]) -
     let mut el = Element::new("variable-font").with_attr("name", &inst.name).with_attr("filename", filename);
     // fontTools refuses a variable font without the list; an empty one passes.
     let mut subsets = Element::new("axis-subsets");
-    for n in names {
-        subsets = subsets.with_child(Element::new("axis-subset").with_attr("name", n));
+    for (i, n) in names.iter().enumerate() {
+        let mut subset = Element::new("axis-subset").with_attr("name", n);
+        // A discrete axis takes one value: fontTools refuses a subset that names no value.
+        if let Some(axis) = font.axes.get(i).filter(|a| !a.values.is_empty()) {
+            let value = match inst.location.get(i) {
+                Some(&design) => glyphcraft_model::axes::mapping(font, i).to_user(design),
+                None => axis.range.map_or_else(|| axis.values.first().copied().unwrap_or(0.0), |r| r.default),
+            };
+            subset.set_attr("uservalue", value.to_string());
+        }
+        subsets = subsets.with_child(subset);
     }
     el = el.with_child(subsets);
     let mut bare = inst.clone();

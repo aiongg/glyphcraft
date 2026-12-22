@@ -40,6 +40,7 @@ pub mod hvar;
 pub mod interpolatable;
 pub mod mvar;
 pub mod names;
+pub(crate) mod reduce;
 pub mod stat;
 
 use std::collections::{HashMap, HashSet};
@@ -142,6 +143,37 @@ pub struct VariableFont {
     pub file_stem: String,
 }
 
+/// `font` with a variable font setting per combination of its discrete axes' values, when it has
+/// several and no setting of its own: designspaceLib's default variable fonts, named after the
+/// family and the values (`Family-VF-ital0`). `None` when the font needs none.
+pub fn with_subspace_settings(font: &Font) -> Result<Option<Font>, CompileError> {
+    if !glyphcraft_interp::designspace::variable_settings(font).is_empty() {
+        return Ok(None);
+    }
+    let combinations = glyphcraft_interp::regions::discrete_combinations(font)?;
+    if combinations.len() < 2 {
+        return Ok(None);
+    }
+    let maps: Vec<_> = (0..font.axes.len()).map(|i| glyphcraft_model::axes::mapping(font, i)).collect();
+    let mut out = font.clone();
+    let instances = std::sync::Arc::make_mut(&mut out.instances);
+    for values in combinations {
+        let mut location: Vec<f64> = maps.iter().map(|m| m.to_design(m.default)).collect();
+        let mut suffix = String::from("VF");
+        for (i, value) in values {
+            if let (Some(slot), Some(map), Some(axis)) = (location.get_mut(i), maps.get(i), font.axes.get(i)) {
+                *slot = map.to_design(value);
+                suffix.push_str(&format!("-{}{value}", axis.tag));
+            }
+        }
+        let mut setting = glyphcraft_model::Instance { name: suffix.clone(), location, kind: Some("variable".into()), ..Default::default() };
+        let file = format!("{}-{suffix}", font.family_name).replace(' ', "");
+        setting.params.set(names::VARIABLE_FILE_NAME, glyphcraft_model::plist::Value::String(glyphcraft_model::plist::Str::new(file)));
+        instances.push(setting);
+    }
+    Ok(Some(out))
+}
+
 /// The variable fonts `font` exports: each variable font setting, or one default font when there
 /// is none.
 pub fn variable_targets(font: &Font) -> Vec<Option<usize>> {
@@ -149,9 +181,8 @@ pub fn variable_targets(font: &Font) -> Vec<Option<usize>> {
     if settings.is_empty() { vec![None] } else { settings.into_iter().map(Some).collect() }
 }
 
-/// Most distinct intermediate-layer locations one variable font is built from; each is drawn as a
-/// whole font interpolated there.
-pub const MAX_INTERMEDIATE_LOCATIONS: usize = 64;
+pub use reduce::MAX_INTERMEDIATE_LOCATIONS;
+
 /// Most incompatible glyphs a refusal names.
 const MAX_NAMED_GLYPHS: usize = 10;
 
@@ -321,7 +352,7 @@ fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Resul
             masters.push((s.normalized.as_slice(), &s.metrics));
         }
     }
-    let mut locations = vec![vec![0.0; masters.first().map_or(0, |m| m.0.len())]];
+    let mut locations = vec![vec![0.0; sources.first().map_or(0, |s| s.normalized.len())]];
     locations.extend(masters.iter().map(|m| m.0.to_vec()));
     let mut models = gvar::Models::default();
     let bad = |e: String| CompileError::Table { table: "MVAR", message: e };
@@ -348,7 +379,8 @@ fn mvar_values(origin: &crate::info::GlobalMetrics, sources: &[Source]) -> Resul
 /// `font` interpolated at `location` (internal coordinates of `designspace`), as a font with one
 /// master there. The glyphs in `left_out` (those Keep or Remove Glyphs leave out of the export)
 /// are interpolated as glyphs that do not export, so incompatible layers give their nearest layer
-/// instead of an error; their export flags are kept.
+/// instead of an error; their export flags are kept. A designspace's own rules do not apply: the
+/// variable font switches those glyphs itself.
 fn font_at(
     font: &Font,
     designspace: &glyphcraft_interp::Designspace,
@@ -368,6 +400,9 @@ fn font_at(
     }
     let mut probe = font.clone();
     set_export(&mut probe, left_out, false);
+    if font.extra.get(glyphcraft_model::Family::Designspace, "document").is_some() {
+        std::sync::Arc::make_mut(&mut probe.extra).remove(glyphcraft_model::Family::Designspace, "document");
+    }
     std::sync::Arc::make_mut(&mut probe.instances).push(glyphcraft_model::Instance {
         name: "intermediate".into(),
         location: at,
@@ -469,8 +504,8 @@ fn horizontal_advance(points: &[(f64, f64)]) -> f64 {
 /// The origin master's id, and the axes and masters feature code is compiled with, in the variable font of the whole
 /// designspace: for checking the code on its own. Refused where [`compile_variable`] refuses the designspace.
 pub fn feature_layout(font: &Font) -> Result<(String, VarLayout), CompileError> {
-    let designspace = glyphcraft_interp::Designspace::new(font)?;
-    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
+    let designspace = glyphcraft_interp::Designspace::for_discrete(font, &[])?;
+    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
     }
     designspace.check_variable_origin()?;
@@ -556,45 +591,22 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
         add(Some(m.id.clone()), m.location.clone(), source_glyphs(font, prepared, &Target::Master(m.id.clone()), flavour, &options)?)?;
     }
     let samples = hoi::Samples::plan(prepared, &designspace, &glyph_sources, &mut notes)?;
-    let mut intermediate: Vec<glyphcraft_interp::Location> = Vec::new();
-    for s in glyph_sources.values().flat_map(|g| g.main.iter()).filter(|s| !s.is_master) {
-        if !intermediate.contains(&s.location) {
-            if intermediate.len() >= MAX_INTERMEDIATE_LOCATIONS {
-                return Err(glyphcraft_interp::InterpError::LimitExceeded {
-                    what: "intermediate layer locations",
-                    limit: MAX_INTERMEDIATE_LOCATIONS,
-                }
-                .into());
-            }
-            intermediate.push(s.location.clone());
-        }
-    }
-    intermediate.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-    let mut drawn: Vec<glyphcraft_interp::Location> = Vec::with_capacity(intermediate.len());
-    for location in intermediate {
+    // At each location only the glyphs with a source there, and what they are drawn with.
+    let places = reduce::places(&designspace, prepared.glyphs.iter().filter_map(|g| glyph_sources.get(&g.name)))?;
+    let outside = places.iter().filter(|p| !p.inside);
+    notes.extend(outside.map(|p| format!("intermediate layers at {:?} lie outside the axes of this variable font and were left out", p.location.0)));
+    let mut drawn: Vec<(glyphcraft_interp::Location, Vec<String>)> =
+        places.into_iter().filter(|p| p.inside).map(|p| (p.location, p.glyphs)).collect();
+    let curved: Vec<glyphcraft_interp::Location> = samples.locations.iter().filter(|l| !drawn.iter().any(|(d, _)| d == *l)).cloned().collect();
+    drawn.extend(curved.into_iter().map(|l| (l, Vec::new())));
+    let mut reducer = reduce::Reducer::new(prepared);
+    for (location, glyphs) in drawn {
         crate::check_stop()?;
-        // An intermediate layer beyond the axes of this font (a setting that disables masters
-        // can narrow them) is no source of it.
-        if designspace.to_normalized(&location)?.0.iter().any(|v| !(-1.0..=1.0).contains(v)) {
-            notes.push(format!("intermediate layers at {:?} lie outside the axes of this variable font and were left out", location.0));
-            continue;
-        }
-        let mut at = font_at(prepared, &designspace, &location, &left_out)?;
+        let reduced = reducer.reduced(glyphs.iter().map(String::as_str).chain(samples.drawn_at(&location)))?;
+        let mut at = font_at(&reduced, &designspace, &location, &left_out)?;
         samples.place(&mut at, &location);
         let target = at.default_target()?;
-        drawn.push(location.clone());
         add(None, location, source_glyphs(&at, &at, &target, flavour, &options)?)?;
-    }
-    // Where only curves need a source, only the glyphs they reach are drawn.
-    let curved: Vec<glyphcraft_interp::Location> = samples.locations.iter().filter(|l| !drawn.contains(*l)).cloned().collect();
-    if !curved.is_empty() {
-        let reduced = samples.reduced(prepared);
-        for location in curved {
-            let mut at = font_at(&reduced, &designspace, &location, &left_out)?;
-            samples.place(&mut at, &location);
-            let target = at.default_target()?;
-            add(None, location, source_glyphs(&at, &at, &target, flavour, &options)?)?;
-        }
     }
 
     // The masters the generated kerning and mark positions vary with: the origin, then each
@@ -602,7 +614,16 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let layout_axes: Vec<Tag> = VarAxes::from_designspace(&designspace)?.axes.into_iter().map(|a| a.tag).collect();
     let mut layout_masters = vec![VarMaster { id: origin.id.clone(), location: vec![0.0; layout_axes.len()] }];
     layout_masters.extend(sources.iter().filter_map(|s| Some(VarMaster { id: s.master.clone()?, location: s.normalized.clone() })));
-    let var_layout = VarLayout::new(layout_axes, layout_masters).map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
+    // The locations of intermediate layers, where the anchors of the glyphs with a layer vary too.
+    let places = || sources.iter().filter(|s| s.master.is_none());
+    let mut prefix = String::from("intermediate ");
+    while layout_masters.iter().any(|m| m.id.starts_with(&prefix)) {
+        prefix.push(' ');
+    }
+    let intermediate = places().enumerate().map(|(k, s)| VarMaster { id: format!("{prefix}{k}"), location: s.normalized.clone() }).collect();
+    let var_layout = VarLayout::new(layout_axes, layout_masters)
+        .and_then(|l| l.with_intermediate(intermediate))
+        .map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
     let mut resolved = crate::drawing::resolve(prepared, &Target::Master(origin.id.clone()))?;
     resolved.family_name.clone_from(&vnames.family);
@@ -619,6 +640,9 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
                 Some(crate::layout::OtherMaster { id: s.master.as_deref()?, glyphs: s.glyphs.iter().map(|g| (g.name.as_str(), g)).collect() })
             })
             .collect(),
+        designspace: &designspace,
+        glyph_sources: &glyph_sources,
+        locations: places().map(|s| s.location.clone()).collect(),
         alternates: alternates.as_ref(),
         first_name_id: first_name_id_after(&named.names),
     };
@@ -778,7 +802,7 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     let font: &Font = &font;
     let designspace = match setting {
         Some(s) => glyphcraft_interp::Designspace::for_setting(font, s)?,
-        None => glyphcraft_interp::Designspace::new(font)?,
+        None => glyphcraft_interp::Designspace::for_discrete(font, &[])?,
     };
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
     let drawn = glyphcraft_interp::sources::with_inactive_interpolated(font, &designspace, &linear);
@@ -786,13 +810,20 @@ pub fn incompatible_glyphs(font: &Font, setting: Option<usize>) -> Result<Vec<(S
     incompatible(font, &designspace, &exported_glyphs(font, &designspace, &Options::default())?)
 }
 
+/// The masters and virtual masters of `designspace`: one master and a virtual master already
+/// span an axis, whose outlines the glyphs' intermediate layers give (as fontc and fontmake
+/// build it).
+fn source_count(designspace: &glyphcraft_interp::Designspace) -> usize {
+    designspace.masters().len() + designspace.virtual_masters().len()
+}
+
 /// The designspace of the variable font of `setting`, refused when no variable font can be built from it.
 pub(crate) fn variable_designspace(font: &Font, setting: Option<usize>) -> Result<glyphcraft_interp::Designspace, CompileError> {
     let designspace = match setting {
         Some(s) => glyphcraft_interp::Designspace::for_setting(font, s)?,
-        None => glyphcraft_interp::Designspace::new(font)?,
+        None => glyphcraft_interp::Designspace::for_discrete(font, &[])?,
     };
-    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || designspace.masters().len() < 2 {
+    if !designspace.axes().iter().any(|a| a.external.minimum < a.external.maximum) || source_count(&designspace) < 2 {
         return Err(CompileError::Table { table: "fvar", message: "a variable font needs two masters and an axis with a range".into() });
     }
     designspace.check_variable_origin()?;
@@ -1061,22 +1092,11 @@ impl Outlines<'_> {
         out
     }
 
-    /// The outline of each glyph of `glyphs` (the origin's final order) and its points at each of
-    /// its sources; for CFF2 the points are the advances' phantoms only and the cubic outlines of
-    /// each source come third. `programs`: glyph programs are compiled for the font. `vertical`:
-    /// the origin's metrics, when the font has vertical metrics; `code` the feature code's
-    /// vertical metrics, which then replace the glyphs' own.
-    fn build(
-        &self,
-        glyphs: &[ResolvedGlyph],
-        settings: &crate::outline::Settings,
-        programs: bool,
-        vertical: Option<&crate::info::GlobalMetrics>,
-        code: Option<&CodeVmtx<'_>>,
-        warnings: &mut Vec<String>,
-    ) -> Result<BuiltOutlines, CompileError> {
-        let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
-        let own: Vec<Vec<usize>> = glyphs.iter().map(|g| self.own_sources(&g.name, warnings)).collect();
+    /// Per glyph of `glyphs` (`index` by name), whether it is drawn as contours instead of
+    /// components, and the sources (indices into `sources`) it varies with besides the origin,
+    /// those that only sample curves left out.
+    fn varying(&self, glyphs: &[ResolvedGlyph], index: &HashMap<&str, usize>, warnings: &mut Vec<String>) -> (Vec<bool>, Vec<Vec<usize>>) {
+        let mut own: Vec<Vec<usize>> = glyphs.iter().map(|g| self.own_sources(&g.name, warnings)).collect();
         let mut decompose = vec![false; glyphs.len()];
         for (i, g) in glyphs.iter().enumerate() {
             if g.components.is_empty() {
@@ -1095,21 +1115,39 @@ impl Outlines<'_> {
         // intermediate layers too, as a kept composite does through its components. A kept
         // composite takes the intermediate layers of the glyphs inlined into it because they do
         // not export, as both oracles build it (fontc's NonExportWithBraceLayer tests).
-        let mut own = own;
         for (i, g) in glyphs.iter().enumerate() {
             let extra =
-                if decompose.get(i).copied().unwrap_or(false) { self.component_sources(g, glyphs, &index) } else { self.inlined_sources(&g.name) };
+                if decompose.get(i).copied().unwrap_or(false) { self.component_sources(g, glyphs, index) } else { self.inlined_sources(&g.name) };
+            let Some(list) = own.get_mut(i) else { continue };
             // A TrueType glyph without sources of its own does not vary, and gains none here.
-            if let Some(list) = own.get_mut(i)
-                && (self.flavour == Flavour::Cff || !list.is_empty())
-            {
+            if self.flavour == Flavour::Cff || !list.is_empty() {
                 for k in extra {
-                    if !list.contains(&k) && self.sources.get(k).is_some_and(|o| o.index.contains_key(&g.name)) {
+                    if !list.contains(&k) {
                         list.push(k);
                     }
                 }
             }
+            list.retain(|&k| self.sources.get(k).is_some_and(|s| s.index.contains_key(&g.name)));
         }
+        (decompose, own)
+    }
+
+    /// The outline of each glyph of `glyphs` (the origin's final order) and its points at each of
+    /// its sources; for CFF2 the points are the advances' phantoms only and the cubic outlines of
+    /// each source come third. `programs`: glyph programs are compiled for the font. `vertical`:
+    /// the origin's metrics, when the font has vertical metrics; `code` the feature code's
+    /// vertical metrics, which then replace the glyphs' own.
+    fn build(
+        &self,
+        glyphs: &[ResolvedGlyph],
+        settings: &crate::outline::Settings,
+        programs: bool,
+        vertical: Option<&crate::info::GlobalMetrics>,
+        code: Option<&CodeVmtx<'_>>,
+        warnings: &mut Vec<String>,
+    ) -> Result<BuiltOutlines, CompileError> {
+        let index: HashMap<&str, usize> = glyphs.iter().enumerate().map(|(i, g)| (g.name.as_str(), i)).collect();
+        let (decompose, own) = self.varying(glyphs, &index, warnings);
         // Each source's flags, by name, for nested decomposition.
         let source_flags: Vec<Vec<bool>> = self
             .sources
@@ -1136,7 +1174,6 @@ impl Outlines<'_> {
         for (i, g) in glyphs.iter().enumerate() {
             let decomposed = decompose.get(i).copied().unwrap_or(false);
             let mut ks: Vec<usize> = own.get(i).cloned().unwrap_or_default();
-            ks.retain(|&k| self.sources.get(k).is_some_and(|s| s.index.contains_key(&g.name)));
             let own_count = ks.len();
             if own_count > 0 {
                 for k in self.sample_sources(g, decomposed) {

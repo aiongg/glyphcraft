@@ -182,6 +182,34 @@ pub(crate) fn master_anchors(font: &Font, data: Option<&GlyphData>, master: &str
     Ok(MasterAnchors { anchors, failed: run.failed, smart_fallbacks: run.smart_fallbacks })
 }
 
+/// The effective anchors of the layers `wanted` (glyph, layer id), worked out together so each
+/// base is read once, within the limits of a whole master. A layer whose anchors cannot be worked
+/// out keeps its own.
+pub fn effective_anchors_of_layers(font: &Font, data: Option<&GlyphData>, wanted: &[(&str, &str)]) -> LayerAnchors {
+    let mut run = Run::new(font, data);
+    run.whole_master = true;
+    let mut anchors = Vec::with_capacity(wanted.len());
+    for &(glyph, layer) in wanted {
+        anchors.push(match run.layer_anchors(glyph, layer) {
+            Ok(list) => list.to_vec(),
+            Err(e) => {
+                run.failed.push((glyph.to_string(), e));
+                font.glyph(glyph).and_then(|g| g.layers.iter().find(|l| l.id == layer)).map(own_anchors).unwrap_or_default()
+            }
+        });
+    }
+    LayerAnchors { anchors, failed: run.failed }
+}
+
+/// What [`effective_anchors_of_layers`] works out.
+#[derive(Debug, Default, PartialEq)]
+pub struct LayerAnchors {
+    /// The effective anchors of each layer asked for, in order.
+    pub anchors: Vec<Vec<EffectiveAnchor>>,
+    /// The glyphs with a layer whose anchors could not be worked out, with the reason.
+    pub failed: Vec<(String, ComponentsError)>,
+}
+
 /// What [`effective_anchors_for_master`] works out for one master.
 #[derive(Debug, Default, PartialEq)]
 pub struct MasterAnchors {
