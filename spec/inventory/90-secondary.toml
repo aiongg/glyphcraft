@@ -1139,15 +1139,18 @@ label = "Set Guide Thickness"
 menu = ["Path", "Guides"]
 shortcut = ""
 kind = "engine"
-params = "{guide: guideRef, thickness: number, glyph: name, layer?: id, side?: \"foreground\"}"
+params = "{guide: guideRef, thickness?: number, toHint?: bool, glyph: name, layer?: id, side?: \"foreground\"}"
 area = "guides-metrics"
 milestone = "M13"
 summary = "Gives a guide a second edge at the given distance so it shows as a band; bands offer centreline snapping and a negative thickness converts to a hint of negative direction. On canvas, Shift-dragging a guide pulls out the band."
 ref = "FontLab 8 What's new › Consistency & precision › Snapping suggestions (Centerline snapping); Ghost hints (Guide conversion)"
 status = "docs"
 origin = "fontlab"
-notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The Magnet tool's Shift+drag from a guide sets the thickness to the pointer's distance from it. The conversion to a hint is not built yet."
+notes = "Documented in the secondary reference's release notes, not yet observed. GlyphCraft stores the thickness in the guide's `.glyphs` user data (`com.glyphcraft.guideThickness`) and draws the second edge and a dashed centre line. A dragged point snaps to the second edge and to the centre line as to the guide itself (`glyphcraft_tools::snap_guides`). The Magnet tool's Shift+drag from a guide sets the thickness to the pointer's distance from it. `toHint: true` turns a negative thickness into a PostScript stem hint at the band's place, at the end of the layer's hint list, and takes the band off the guide."
 guesses = [
+  "A negative thickness stays a band until `toHint` asks for the hint: the sources say that it converts, not when.",
+  "The hint runs from the band's upper or right edge to the other one, so its size is negative for either direction of the guide; the export makes sizes positive, so the compiled hint is the band.",
+  "The guide stays, without its band. A global guide, a guide of the background and one that is neither horizontal nor vertical refuse the conversion.",
   "A positive thickness puts the second edge on the left of the guide's direction, a negative one on the right.",
   "The second edge snaps as well as the centre line, each with the guide's own snap distance.",
   "Shift+drag works in the Magnet tool only, since Shift has the primary reference's meaning in the Select tool; the thickness is a whole number of units, and a node under the pointer goes before the guide.",
