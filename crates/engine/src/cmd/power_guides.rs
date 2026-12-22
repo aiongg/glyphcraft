@@ -19,7 +19,7 @@
 //! metric line sets the metric's position, which takes its zone along; moving a zone edge sets the
 //! zone's size. The `guides.powerGuideKinds` setting limits which kinds take new links.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
@@ -795,21 +795,43 @@ fn drop_line_links(m: &mut Master, p: &Params, drop: impl Fn(MetricLine, &Link) 
 /// A linked metric line or zone as one glyph sees it: the line, its height and the nodes.
 type HeldLine = (MetricLine, f64, Vec<(usize, usize)>);
 
-/// The linked nodes of `glyph` on each of the master's metric lines and zones.
-fn line_anchors(font: &Font, master: &Master, glyph: &str) -> Vec<HeldLine> {
-    let mut by_line: BTreeMap<MetricLine, Vec<(usize, usize)>> = BTreeMap::new();
+/// The linked nodes on each of the master's metric lines and zones, by glyph.
+fn lines_by_glyph(font: &Font, master: &Master) -> BTreeMap<String, Vec<HeldLine>> {
+    let mut nodes: BTreeMap<String, BTreeMap<MetricLine, Vec<(usize, usize)>>> = BTreeMap::new();
     for (line, link) in guide_data::line_links(master) {
-        if link.glyph.as_deref() == Some(glyph) {
-            by_line.entry(line).or_default().push((link.shape, link.node));
+        if let Some(glyph) = link.glyph {
+            nodes.entry(glyph).or_default().entry(line).or_default().push((link.shape, link.node));
         }
     }
-    by_line.into_iter().filter_map(|(line, nodes)| guide_data::line_position(font, master, line).map(|y| (line, y, nodes))).collect()
+    let held = |lines: BTreeMap<MetricLine, Vec<(usize, usize)>>| {
+        lines.into_iter().filter_map(|(line, nodes)| guide_data::line_position(font, master, line).map(|y| (line, y, nodes))).collect()
+    };
+    nodes.into_iter().map(|(glyph, lines)| (glyph, held(lines))).collect()
+}
+
+/// The nodes that global guides hold, by glyph: each guide's index in the master with its nodes.
+type GlobalNodes = HashMap<String, Vec<(usize, Vec<(usize, usize)>)>>;
+
+/// The nodes held by the guides of `global` that are parallel to `moved`.
+fn global_nodes(global: &[Guide], moved: &Guide) -> GlobalNodes {
+    let mut out = GlobalNodes::new();
+    for (index, g) in global.iter().enumerate().filter(|(_, g)| parallel(g, moved)) {
+        for link in guide_data::links(g) {
+            let Some(glyph) = link.glyph else { continue };
+            let list = out.entry(glyph).or_default();
+            match list.last_mut() {
+                Some((i, nodes)) if *i == index => nodes.push((link.shape, link.node)),
+                _ => list.push((index, vec![(link.shape, link.node)])),
+            }
+        }
+    }
+    out
 }
 
 /// The power guides a layer holds that are parallel to `moved` (before the move), as anchors of
 /// a move of `delta` along `moved`'s normal. `moved_ref` is the moved guide's place among them;
 /// it comes first. `moved` is placed in the layer, which is `width` wide; `local` and `global` are
-/// as stored.
+/// as stored, and `held` is what [`global_nodes`] gives for `global`.
 #[allow(clippy::too_many_arguments)]
 fn anchors_for(
     moved: &Guide,
@@ -817,33 +839,26 @@ fn anchors_for(
     moved_links: Vec<(usize, usize)>,
     local: &[Guide],
     global: &[Guide],
+    held: &GlobalNodes,
     width: f64,
     glyph: &str,
     skip: Option<GuideRef>,
 ) -> Vec<Anchor> {
     let (origin, n) = (knob(moved), normal(moved));
     let mut out = vec![Anchor { at: 0.0, delta, nodes: moved_links }];
-    let lists = [(GuideScope::Local, local), (GuideScope::Global, global)];
-    for (scope, list) in lists {
-        for (index, g) in list.iter().enumerate() {
-            if skip == Some(GuideRef { scope, index }) || !parallel(g, moved) {
-                continue;
-            }
-            let nodes: Vec<(usize, usize)> = guide_data::links(g)
-                .into_iter()
-                .filter(|l| match scope {
-                    GuideScope::Local => l.glyph.is_none(),
-                    GuideScope::Global => l.glyph.as_deref() == Some(glyph),
-                })
-                .map(|l| (l.shape, l.node))
-                .collect();
-            if nodes.is_empty() {
-                continue;
-            }
-            let at = (knob(&placed(g, scope.into(), width)) - origin).dot(n);
-            if at.is_finite() {
-                out.push(Anchor { at, delta: 0.0, nodes });
-            }
+    let own = local.iter().enumerate().filter(|(_, g)| parallel(g, moved)).map(|(index, g)| {
+        let nodes: Vec<(usize, usize)> = guide_data::links(g).into_iter().filter(|l| l.glyph.is_none()).map(|l| (l.shape, l.node)).collect();
+        (GuideScope::Local, index, g, nodes)
+    });
+    let shared = held.get(glyph).into_iter().flatten();
+    let shared = shared.filter_map(|(index, nodes)| Some((GuideScope::Global, *index, global.get(*index)?, nodes.clone())));
+    for (scope, index, g, nodes) in own.chain(shared) {
+        if skip == Some(GuideRef { scope, index }) || nodes.is_empty() {
+            continue;
+        }
+        let at = (knob(&placed(g, scope.into(), width)) - origin).dot(n);
+        if at.is_finite() {
+            out.push(Anchor { at, delta: 0.0, nodes });
         }
     }
     out
@@ -886,9 +901,11 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             layers.push((t.glyph.clone(), rt.layer.id.clone(), t.side, nodes));
         }
         GuideScope::Global => {
+            let mut places: HashMap<&str, usize> = HashMap::new();
             for l in links.iter() {
                 let Some(name) = &l.glyph else { continue };
-                match layers.iter_mut().find(|(g, ..)| g == name) {
+                let at = *places.entry(name).or_insert(layers.len());
+                match layers.get_mut(at) {
                     Some(entry) => entry.3.push((l.shape, l.node)),
                     None => layers.push((name.clone(), master.clone(), LayerSide::Foreground, vec![(l.shape, l.node)])),
                 }
@@ -898,16 +915,10 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     let mut done: Vec<String> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
     let mut moved_nodes = 0usize;
-    // A metric line or zone that holds nodes of these glyphs: glyph, height, nodes.
-    type HeldLine = (String, f64, Vec<(usize, usize)>);
-    let mut lines_held: Vec<HeldLine> = Vec::new();
-    if let Ok(m) = font.master(&master) {
-        for (name, ..) in &layers {
-            lines_held.extend(line_anchors(font, m, name).into_iter().map(|(_, y, nodes)| (name.clone(), y, nodes)));
-        }
-    }
+    let lines_held = font.master(&master).map(|m| lines_by_glyph(font, m)).unwrap_or_default();
     s.edit("Move Power Guide", |font| {
         let global: Vec<Guide> = font.master(&master).map(|m| m.guides.clone()).unwrap_or_default();
+        let held = global_nodes(&global, &old);
         for (name, layer_id, side, nodes) in layers {
             let Some(glyph) = font.glyph(&name) else {
                 skipped.push(json!({"glyph": name, "reason": "there is no such glyph"}));
@@ -925,10 +936,10 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             let global_here: &[Guide] = if layer.is_master_layer() && side == LayerSide::Foreground { &global } else { &[] };
             // A global guide has its own place in each glyph.
             let here = placed(&stored, r.scope.into(), layer.width);
-            let mut anchors = anchors_for(&here, delta, nodes, &local, global_here, layer.width, &name, Some(r));
+            let mut anchors = anchors_for(&here, delta, nodes, &local, global_here, &held, layer.width, &name, Some(r));
             if layer.is_master_layer() && side == LayerSide::Foreground && parallel(&here, &level(0.0)) {
                 let (origin, n) = (knob(&here), normal(&here));
-                anchors.extend(lines_held.iter().filter(|(g, ..)| *g == name).map(|(_, y, nodes)| Anchor {
+                anchors.extend(lines_held.get(&name).into_iter().flatten().map(|(_, y, nodes)| Anchor {
                     at: (Point::new(origin.x, *y) - origin).dot(n),
                     delta: 0.0,
                     nodes: nodes.clone(),
@@ -983,19 +994,21 @@ fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
     let delta = y - old;
     // A metric takes its zone's far edge along; a zone edge moves alone.
     let moves = |l: MetricLine| l.metric == line.metric && (l.zone || !line.zone);
-    let names: BTreeSet<String> = guide_data::line_links(master).into_iter().filter(|(l, _)| moves(*l)).filter_map(|(_, link)| link.glyph).collect();
     let master_id = master.id.clone();
+    let held_by_guides = global_nodes(&master.guides, &level(old));
     // Per glyph, the anchors of its move, measured from the line's old height: the moved lines first.
-    let mut plan: Vec<(String, Vec<Anchor>)> = Vec::with_capacity(names.len());
-    for name in names {
-        let mut held = line_anchors(font, master, &name);
+    let mut plan: Vec<(String, Vec<Anchor>)> = Vec::new();
+    for (name, mut held) in lines_by_glyph(font, master) {
+        if !held.iter().any(|(l, ..)| moves(*l)) {
+            continue;
+        }
         held.sort_by_key(|(l, ..)| !moves(*l));
         let mut anchors: Vec<Anchor> =
             held.into_iter().map(|(l, at, nodes)| Anchor { at: at - old, delta: if moves(l) { delta } else { 0.0 }, nodes }).collect();
         if let Some(layer) = font.glyph(&name).and_then(|g| g.layers.iter().find(|l| l.id == master_id)) {
             // Guides parallel to the line stay, and space the nodes between them and it. The
             // first anchor is the line itself, which `anchors` already holds.
-            let guides = anchors_for(&level(old), 0.0, Vec::new(), &layer.info.guides, &master.guides, layer.width, &name, None);
+            let guides = anchors_for(&level(old), 0.0, Vec::new(), &layer.info.guides, &master.guides, &held_by_guides, layer.width, &name, None);
             anchors.extend(guides.into_iter().skip(1));
         }
         plan.push((name, anchors));
