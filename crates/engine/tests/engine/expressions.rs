@@ -88,19 +88,26 @@ fn a_locked_anchor_keeps_its_expressions() {
     for name in ["top", "bottom"] {
         run(&mut s, "anchor.setExpressions", json!({"glyph": "n", "anchor": name, "x": "width/2"}));
     }
-    s.edit("lock", |f| {
-        let mut g = f.glyph_mut("n")?;
-        let a = g.layers[0].anchors.iter_mut().find(|a| a.name == "top").unwrap();
-        a.info.locked = true;
-        Ok(())
-    })
-    .unwrap();
+    let lock = |s: &mut Session, locked: bool| {
+        s.edit("lock", |f| {
+            let mut g = f.glyph_mut("n")?;
+            let a = g.layers[0].anchors.iter_mut().find(|a| a.name == "top").unwrap();
+            a.info.locked = locked;
+            Ok(())
+        })
+        .unwrap();
+    };
+    lock(&mut s, true);
     refused(&mut s, "anchor.removeExpressions", json!({"glyph": "n", "anchors": ["top"]}), "locked");
     let r = run(&mut s, "anchor.removeExpressions", json!({}));
     assert_eq!((r["glyphs"].clone(), r["removed"].clone()), (json!(["n"]), json!(1)), "{r}");
     assert!(r["skipped"][0]["reason"].as_str().unwrap().contains("`top` is locked"), "{r}");
     run(&mut s, "spacing.setWidth", json!({"glyphs": ["n"], "value": 400}));
-    assert_eq!((anchor(s.font().unwrap(), "n", "top").0, anchor(s.font().unwrap(), "n", "bottom").0), (200.0, 300.0));
+    let x = |s: &Session| (anchor(s.font().unwrap(), "n", "top").0, anchor(s.font().unwrap(), "n", "bottom").0);
+    assert_eq!(x(&s), (300.0, 300.0), "a locked anchor stays where it is");
+    lock(&mut s, false);
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["n"], "value": 500}));
+    assert_eq!(x(&s), (250.0, 300.0), "unlocked, it follows its expression again");
 }
 
 #[test]
