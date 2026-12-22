@@ -352,7 +352,8 @@ fn variable_source() -> Font {
          table GDEF { GlyphClassDef [a b], [a_b], [acutecomb], ; LigatureCaretByPos a_b (300 wght=900:340); } GDEF;",
     ));
     features.features.push(entry("cpsp", "pos a <0 0 (50 wght=900:80) 0>;\npos a b <0 0 (10 wght=900:40) 0>;"));
-    features.features.push(entry("mark", "pos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
+    // A lookup flag the mark writer never uses keeps the attachment feature code.
+    features.features.push(entry("mark", "lookupflag IgnoreLigatures;\npos base a <anchor (250 wght=900:300) 500> mark @TOP;"));
     f
 }
 
