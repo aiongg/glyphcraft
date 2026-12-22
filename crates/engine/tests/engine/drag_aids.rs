@@ -172,3 +172,23 @@ fn slide_node_moves_a_node_along_its_curve_and_extends_an_open_end() {
     refused(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 3], "distance": 0}));
     refused(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 30], "distance": 10}));
 }
+
+#[test]
+fn slide_node_goes_the_way_the_distance_says_on_a_two_node_shape() {
+    // Two half ellipses from (0,0) over (200,0) and back: seen from either node, both curves run to
+    // the same node and mirror each other.
+    let mut s = Session::with_document();
+    let nodes = json!([
+        {"x": 0, "y": 0, "type": "curve"},
+        {"x": 0, "y": 100, "type": "offcurve"}, {"x": 200, "y": 100, "type": "offcurve"}, {"x": 200, "y": 0, "type": "curve"},
+        {"x": 200, "y": -100, "type": "offcurve"}, {"x": 0, "y": -100, "type": "offcurve"},
+    ]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "closed": true, "nodes": nodes}));
+    // Further than the segment is long: the node stops short of the other one, on the side asked for.
+    for (distance, above) in [(1000, true), (-1000, false)] {
+        let r = run(&mut s, "path.slideNode", json!({"glyph": "A", "node": [0, 0], "distance": distance}));
+        let (x, y) = (r["node"][0].as_f64().unwrap(), r["node"][1].as_f64().unwrap());
+        assert!(x > 190.0 && x < 200.0 && (y > 0.0) == above && y != 0.0, "{distance}: ({x}, {y})");
+        run(&mut s, "edit.undo", json!({}));
+    }
+}

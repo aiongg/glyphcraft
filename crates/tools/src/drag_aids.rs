@@ -431,53 +431,99 @@ pub type PointMove = ((usize, usize), Point, Point);
 /// it can to `target`: `(address, from, to)` for every point that moves. `None` when the node
 /// cannot slide.
 pub fn slide_moves(shape: usize, path: &Path, node: usize, target: Point) -> Option<Vec<PointMove>> {
-    let n = path.nodes.get(node)?;
-    if !n.on_curve() || !finite(target) {
+    if !finite(target) {
         return None;
     }
-    let segs = segments(shape, path);
-    let next = segs.iter().find(|s| s.start == node && s.end != node);
-    let prev = segs.iter().find(|s| s.end == node && s.start != node);
-    let sides = [next.and_then(|s| Side::of(s, node)), prev.and_then(|s| Side::of(s, node))];
-    // An open end may slide past the end only where nothing joins it.
-    let joined = [prev.is_some(), next.is_some()];
+    let sliding = Sliding::of(shape, path, node)?;
     let mut best: Option<(f64, usize, f64)> = None;
-    for (k, side) in sides.iter().enumerate() {
+    for (k, side) in sliding.sides.iter().enumerate() {
         let Some(side) = side else { continue };
-        let lo = if joined.get(k).copied().unwrap_or(true) { 0.0 } else { -SLIDE_EXTEND };
-        let (d, t) = nearest_param(side.curve, target, lo, 1.0 - SLIDE_MARGIN);
+        let (d, t) = nearest_param(side.curve, target, sliding.least(k), 1.0 - SLIDE_MARGIN);
         if d.is_finite() && best.is_none_or(|b| d < b.0) {
             best = Some((d, k, t));
         }
     }
     let (_, k, t) = best?;
-    let into = sides.get(k).copied().flatten()?;
-    let other = sides.get(1 - k).copied().flatten();
-    let from = n.point();
-    let to = into.curve.eval(t);
-    let mut moves = vec![((shape, node), from, to)];
-    if let (Curve::Cubic(c), Some([near, far])) = (into.curve, into.handles) {
-        let rest = c.subsegment(t..1.0);
-        moves.push(((shape, near), c.p1, rest.p1));
-        moves.push(((shape, far), c.p2, rest.p2));
+    sliding.moves(k, t)
+}
+
+/// As [`slide_moves`], to a given place: the parameter `t` of the segment after the node
+/// (`forward`) or of the one before it, from 0 at the node to 1 at the segment's other node, and
+/// negative past an open end. `t` is brought within the range a slide may reach.
+pub fn slide_moves_at(shape: usize, path: &Path, node: usize, forward: bool, t: f64) -> Option<Vec<PointMove>> {
+    if !t.is_finite() {
+        return None;
     }
-    if let Some(Side { curve: Curve::Cubic(o), handles: Some([near, far]) }) = other {
-        // The other segment and the slid-over piece become one curve. The handle lengths at the
-        // node give where the piece would have been cut from that curve; the merge is exact when
-        // the two segments were cut from one cubic.
-        let merged = match into.curve {
-            Curve::Cubic(c) if n.smooth => merge(o, c.subsegment(0.0..t)),
-            _ => None,
-        };
-        match merged {
-            Some((on, of)) => {
-                moves.push(((shape, near), o.p1, on));
-                moves.push(((shape, far), o.p2, of));
-            }
-            None => moves.push(((shape, near), o.p1, o.p1 + (to - from))),
+    let sliding = Sliding::of(shape, path, node)?;
+    let k = usize::from(!forward);
+    sliding.moves(k, t.max(sliding.least(k)).min(1.0 - SLIDE_MARGIN))
+}
+
+/// A node that may slide, with the segments after and before it seen from it (`None` where there
+/// is none, or none it can slide along).
+struct Sliding {
+    at: (usize, usize),
+    from: Point,
+    smooth: bool,
+    sides: [Option<Side>; 2],
+    /// Whether anything joins the node on the other side of each segment.
+    joined: [bool; 2],
+}
+
+impl Sliding {
+    fn of(shape: usize, path: &Path, node: usize) -> Option<Sliding> {
+        let n = path.nodes.get(node)?;
+        if !n.on_curve() {
+            return None;
         }
+        let segs = segments(shape, path);
+        let next = segs.iter().find(|s| s.start == node && s.end != node);
+        let prev = segs.iter().find(|s| s.end == node && s.start != node);
+        Some(Sliding {
+            at: (shape, node),
+            from: n.point(),
+            smooth: n.smooth,
+            sides: [next.and_then(|s| Side::of(s, node)), prev.and_then(|s| Side::of(s, node))],
+            joined: [prev.is_some(), next.is_some()],
+        })
     }
-    moves.iter().all(|m| usable(m.2)).then_some(moves)
+
+    /// The least parameter of side `k`: an open end may slide past the end only where nothing
+    /// joins it.
+    fn least(&self, k: usize) -> f64 {
+        if self.joined.get(k).copied().unwrap_or(true) { 0.0 } else { -SLIDE_EXTEND }
+    }
+
+    /// The moves that put the node at `t` of side `k`.
+    fn moves(&self, k: usize, t: f64) -> Option<Vec<PointMove>> {
+        let into = self.sides.get(k).copied().flatten()?;
+        let other = self.sides.get(usize::from(k == 0)).copied().flatten();
+        let ((shape, _), from) = (self.at, self.from);
+        let to = into.curve.eval(t);
+        let mut moves = vec![(self.at, from, to)];
+        if let (Curve::Cubic(c), Some([near, far])) = (into.curve, into.handles) {
+            let rest = c.subsegment(t..1.0);
+            moves.push(((shape, near), c.p1, rest.p1));
+            moves.push(((shape, far), c.p2, rest.p2));
+        }
+        if let Some(Side { curve: Curve::Cubic(o), handles: Some([near, far]) }) = other {
+            // The other segment and the slid-over piece become one curve. The handle lengths at the
+            // node give where the piece would have been cut from that curve; the merge is exact when
+            // the two segments were cut from one cubic.
+            let merged = match into.curve {
+                Curve::Cubic(c) if self.smooth => merge(o, c.subsegment(0.0..t)),
+                _ => None,
+            };
+            match merged {
+                Some((on, of)) => {
+                    moves.push(((shape, near), o.p1, on));
+                    moves.push(((shape, far), o.p2, of));
+                }
+                None => moves.push(((shape, near), o.p1, o.p1 + (to - from))),
+            }
+        }
+        moves.iter().all(|m| usable(m.2)).then_some(moves)
+    }
 }
 
 /// The two handles, near the node first, of the curve that runs from the far end of `o` through
