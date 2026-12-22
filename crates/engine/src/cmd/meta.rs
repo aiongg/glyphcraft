@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Inspect Documents",
             [],
             None,
-            "{} the open documents, the running interaction and the open projects → {documents: [{index, id (the `document` of the events), active, title, path, modified, revision, familyName, glyphs: number, masters: [{id, name}], undo: [labels], redo: [labels] (at most the newest 100 of each), undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active: index|null, interaction: {label, document}|null, projects: [as project.list gives them], activeProject: id|null}",
+            "{} the open documents, the running interaction and the open projects → {documents: [{index, id (the `document` of the events), active, title, path, modified, revision, familyName, glyphs: number, masters: [{id, name}], undo: [labels], redo: [labels] (at most the newest 100 of each), undoCount, redoCount, canUndo, canRedo, viewOnly, format, face}], active: index|null, interaction: {label, document}|null, dialog: {session, id, title, document}|null (the open dialog), projects: [as project.list gives them], activeProject: id|null}",
             always,
             inspect
         ),
