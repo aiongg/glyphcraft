@@ -426,12 +426,10 @@ fn a_baseline_from_base_needs_a_base_table() {
 }
 
 #[test]
-fn lenient_selection_lists_the_glyphs_the_font_lacks() {
+fn known_glyphs_are_told_from_those_the_font_lacks() {
     let font = ttf("Lenient", ABC);
     let selection = crate::Selection { glyphs: vec!["A".into(), "Z".into(), "I".into()], ..Default::default() };
     assert!(crate::select_glyphs(&font, 0, &selection).is_err());
-    let (names, skipped) = crate::select_glyphs_lenient(&font, 0, &selection).unwrap();
-    assert_eq!((names, skipped), (vec!["A".to_string(), "I".to_string()], vec!["Z".to_string()]));
     let (known, unknown) = crate::known_glyphs(&font, 0, &["I".into(), "q".into(), "A".into()]).unwrap();
     assert_eq!((known, unknown), (vec!["I".to_string(), "A".to_string()], vec!["q".to_string()]));
 }

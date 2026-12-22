@@ -102,8 +102,7 @@ fn options(p: &Params<'_>, fonts: &[&Font]) -> Result<Options> {
             })
             .collect::<Result<BTreeSet<_>>>()?,
     };
-    let items = super::font::selector_items(p, "glyphs")?;
-    let glyphs = super::font::selected_names(p, "glyphs", items.as_deref(), fonts)?;
+    let glyphs = super::font::selected_names(p, "glyphs", fonts)?;
     let tolerance = tolerance(p)?.unwrap_or(0.0);
     Ok(Options { parts, glyphs, tolerance })
 }

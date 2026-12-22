@@ -95,6 +95,7 @@ mod glyph_info;
 mod glyph_menu;
 mod glyph_properties;
 mod glyph_search;
+pub mod glyph_selector;
 mod glyph_set;
 pub mod glyph_sources;
 mod glyph_sources_query;
