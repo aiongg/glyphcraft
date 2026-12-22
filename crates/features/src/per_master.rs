@@ -10,7 +10,9 @@
 //! - A variable font has one feature file. [`merge`] compares the masters' files token by token,
 //!   without comments and white space. Where they differ only in the numbers of value records,
 //!   anchors and ligature carets, each such number becomes a variable value with one number per
-//!   master. Any other difference leaves the default source's code, with a warning.
+//!   master. Any other difference leaves the code of the variable font's origin, with a warning.
+//!   The origin has a file of its own when it is not the font's default source: the italic one of
+//!   a font with a discrete italic axis.
 
 use std::collections::BTreeMap;
 
@@ -231,46 +233,56 @@ fn differences(base: &[Token<'_>], varies: &[bool], own: &[Token<'_>]) -> Result
     Ok(out)
 }
 
-/// A master with the code of its own file; `None` for one that uses the font's.
-type OwnCode<'a> = Option<(&'a Master, &'a str)>;
+/// A place, the master there and the code of its own file; `None` for one that uses the font's.
+type Placed<'a> = (&'a [f64], &'a Master, Option<&'a str>);
 
-/// The variable font's feature code from the files of the masters of `layout`. A master made of
-/// a UFO layer has no file of its own and takes no part in the values.
+/// The variable font's feature code from the files of the masters of `layout`, whose first is the
+/// origin. A master made of a UFO layer has no file of its own and takes no part in the values.
 pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
     let mut merged = Merged::default();
     // One master per location, with its own code where it has some.
-    let mut masters: Vec<(&[f64], OwnCode)> = Vec::new();
-    for m in layout.masters() {
+    let mut masters: Vec<Placed> = Vec::new();
+    // The origin's own code, which the others are compared with in place of the font's.
+    let mut own_base: Option<&str> = None;
+    for (i, m) in layout.masters().iter().enumerate() {
         let Ok(master) = font.master(&m.id) else { continue };
-        if master.extra.get(Family::Designspace, "layer").is_some() || masters.iter().any(|(at, _)| *at == m.location.as_slice()) {
+        if master.extra.get(Family::Designspace, "layer").is_some() || masters.iter().any(|(at, ..)| *at == m.location.as_slice()) {
             continue;
         }
         let own = match master_code(font, master) {
-            MasterCode::Own(code) => Some((master, code)),
+            MasterCode::Own(code) => Some(code),
             MasterCode::Outdated => {
                 merged.warnings.push(outdated_warning(master));
                 None
             }
             MasterCode::Shared => None,
         };
-        masters.push((&m.location, own));
+        if i == 0 {
+            own_base = own;
+        }
+        masters.push((&m.location, master, own));
     }
-    if masters.iter().all(|(_, own)| own.is_none()) {
+    if masters.iter().all(|(.., own)| own.is_none()) {
         return merged;
     }
+    merged.code = own_base.map(str::to_string);
 
     let limit = glyphcraft_fea::Limits::default().text_bytes;
-    let base_code = write(&font.features);
+    let shared = write(&font.features);
+    let base_code = own_base.unwrap_or(&shared);
     if base_code.len() > limit {
         return merged;
     }
-    let base = tokens(&base_code);
+    let base = tokens(base_code);
     let varies = variable_positions(&base);
-    // Per differing token, each master's number where it is not the default's.
+    // Per differing token, each master's number where it is not the origin's.
     let mut changed: BTreeMap<usize, BTreeMap<usize, i32>> = BTreeMap::new();
     let mut refused = false;
-    for (slot, (_, own)) in masters.iter().enumerate() {
-        let Some((master, code)) = own else { continue };
+    for (slot, (_, master, own)) in masters.iter().enumerate() {
+        let code = own.unwrap_or(&shared);
+        if code == base_code {
+            continue;
+        }
         let found = if code.len() > limit { Err(1) } else { differences(&base, &varies, &tokens(code)) };
         match found {
             Ok(found) => {
@@ -293,7 +305,7 @@ pub fn merge(font: &Font, layout: &VarLayout) -> Merged {
 
     let locations: Vec<String> = masters
         .iter()
-        .map(|(at, _)| layout.axes().iter().zip(*at).map(|(tag, v)| format!("{}={v}n", tag.to_string().trim_end())).collect::<Vec<_>>().join(","))
+        .map(|(at, ..)| layout.axes().iter().zip(*at).map(|(tag, v)| format!("{}={v}n", tag.to_string().trim_end())).collect::<Vec<_>>().join(","))
         .collect();
     let mut code = String::with_capacity(base_code.len());
     let mut copied = 0usize;

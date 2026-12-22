@@ -767,6 +767,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     let shares = sharing(font, i);
     let code_warning = if shares.tag { None } else { axis_refs::feature_code_warning(font, &axis.tag) };
     let origin = axis_refs::origin_value(font, i);
+    let user_default = glyphcraft_model::axes::mapping(font, i).default;
     let notes = s.edit("Remove Axis", |font| {
         let mut notes = axis_refs::move_local_interpolation(font, &remap.0);
         apply_remap(font, &remap, true);
@@ -778,6 +779,7 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
         rewrite_params(font, &ParamEdit::Remove { name, tag });
         if let Some(tag) = tag {
             notes.extend(axis_refs::edit_tagged_data(font, TagEdit::Remove { tag }, origin));
+            notes.extend(axis_refs::remove_location_labels(font, tag, user_default));
         }
         if let Some(name) = name {
             axis_refs::edit_document(font, name, None);

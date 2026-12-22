@@ -8,6 +8,7 @@
 //! | cross-axis mappings (font) | axis tag | value dropped; a mapping away from the origin on the axis goes | – | retagged |
 //! | interpolation curves of nodes | axis tag | curve dropped | – | retagged |
 //! | component locations | axis tag | value dropped | – | retagged |
+//! | location labels (`STAT` format 4) | axis tag | label away from the origin on the axis dropped, else its value dropped | – | retagged |
 //! | ignored audit results | exported axis tag | entry dropped | – | retagged |
 //! | the kept designspace document | axis name | axis, dimensions, conditions, subsets dropped | – | renamed |
 //! | feature code | axis tag | reported | – | reported |
@@ -268,9 +269,40 @@ pub(super) fn edit_tagged_data(font: &mut Font, edit: TagEdit, origin: f64) -> V
     if gone > 0 {
         notes.push(format!("{gone} cross-axis mapping(s) that moved only the removed axis, or sat away from its default, went with it"));
     }
+    if let TagEdit::Rename { tag, to } = edit {
+        retag_location_labels(font, tag, to);
+    }
     edit_ignored_results(font, edit);
     edit_glyphs(font, edit);
     notes
+}
+
+fn retag_location_labels(font: &mut Font, tag: &str, to: &str) {
+    if !font.info.location_labels.iter().any(|l| l.location.iter().any(|(t, _)| t == tag)) {
+        return;
+    }
+    for (t, _) in Arc::make_mut(&mut font.info).location_labels.iter_mut().flat_map(|l| l.location.iter_mut()) {
+        if t == tag {
+            *t = to.to_string();
+        }
+    }
+}
+
+/// Takes the removed axis out of the location labels: a label away from `home`, the axis's user
+/// default, goes with it, and the others lose the value. Returns what the caller should tell the
+/// user.
+pub(super) fn remove_location_labels(font: &mut Font, tag: &str, home: f64) -> Option<String> {
+    if !font.info.location_labels.iter().any(|l| l.location.iter().any(|(t, _)| t == tag)) {
+        return None;
+    }
+    let labels = &mut Arc::make_mut(&mut font.info).location_labels;
+    let count = labels.len();
+    labels.retain(|l| l.location.iter().all(|(t, v)| t != tag || (v - home).abs() <= SAME_COORDINATE));
+    for l in labels.iter_mut() {
+        l.location.retain(|(t, _)| t != tag);
+    }
+    let gone = count - labels.len();
+    (gone > 0).then(|| format!("{gone} location label(s) that sat away from the removed axis's default went with it"))
 }
 
 /// Returns how many mappings went with the axis.

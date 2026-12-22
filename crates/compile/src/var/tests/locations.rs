@@ -217,3 +217,46 @@ fn more_intermediate_locations_than_a_designspace_has_sources_are_refused() {
     let seen: Vec<(&[String], bool)> = found.iter().map(|p| (p.glyphs.as_slice(), p.inside)).collect();
     assert_eq!(seen, [(&["g0".to_string(), "again".to_string()][..], true), (&["g1".to_string()][..], false)]);
 }
+
+/// A variable font that narrows an axis: the font still states the wider range, which the masters
+/// left do not reach, and a location is drawn from the variable font's origin all the same.
+#[test]
+fn a_location_in_a_narrowed_range_is_drawn_from_the_variable_fonts_origin() {
+    let axis = |name: &str, tag: &str, minimum: f64, default: f64, maximum: f64| Axis {
+        name: name.into(),
+        tag: tag.into(),
+        range: Some(glyphcraft_model::AxisRange { minimum, default, maximum }),
+        ..Axis::default()
+    };
+    let places = [
+        ("regular", 400.0, 75.0, 100.0),
+        ("thin", 100.0, 75.0, 60.0),
+        ("bold", 900.0, 75.0, 200.0),
+        ("middle", 400.0, 90.0, 160.0),
+        ("wide", 400.0, 100.0, 300.0),
+        ("boldwide", 900.0, 100.0, 400.0),
+    ];
+    let mut f = two_masters();
+    f.axes = Arc::new(vec![axis("Weight", "wght", 100.0, 400.0, 900.0), axis("Width", "wdth", 75.0, 75.0, 100.0)]);
+    let masters =
+        places.iter().map(|&(id, wght, wdth, _)| Master { id: id.into(), name: id.into(), location: vec![wght, wdth], ..Master::default() });
+    f.masters = Arc::new(masters.collect());
+    let layers = places.iter().map(|&(id, _, _, w)| layer(id, 500.0, vec![rect(w)])).collect();
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(glyph("n", 0x6E, layers))]);
+    f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), ..Instance::default() }]);
+    let document = "<designspace format=\"5.0\"><axes>\
+<axis tag=\"wght\" name=\"Weight\" minimum=\"100\" default=\"400\" maximum=\"900\"/>\
+<axis tag=\"wdth\" name=\"Width\" minimum=\"75\" default=\"75\" maximum=\"100\"/></axes>\
+<variable-fonts><variable-font name=\"VF\"><axis-subsets>\
+<axis-subset name=\"Weight\" userminimum=\"400\"/><axis-subset name=\"Width\"/>\
+</axis-subsets></variable-font></variable-fonts></designspace>";
+    Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Value::String(Str::new(document)));
+
+    let designspace = variable_designspace(&f, Some(0)).unwrap();
+    assert_eq!(designspace.origin().unwrap().id, "regular");
+    let at = font_at(&f, &designspace, &Location(vec![900.0, 90.0]), &HashSet::new()).unwrap();
+    let Some(Shape::Path(path)) = at.glyph("n").unwrap().layers[0].shapes.first() else { panic!("no path") };
+    let right = path.nodes.iter().map(|n| n.x).fold(f64::MIN, f64::max);
+    // From Regular: Bold's 100 and Middle's 60. From Bold, Middle would have no part here.
+    assert!((right - 260.0).abs() < 1e-6, "{right}");
+}

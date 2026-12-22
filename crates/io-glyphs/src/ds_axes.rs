@@ -26,13 +26,16 @@
 
 use std::borrow::Cow;
 
-use glyphcraft_model::{Axis, AxisLabel, AxisRange, Font, LangName, UserData};
+use glyphcraft_model::{Axis, AxisLabel, AxisRange, Font, LangName, LocationLabel, MAX_LOCATION_LABELS, UserData};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
 
 use crate::{int, list, string};
 
 /// The font user data key that holds the axis data.
 pub(crate) const KEY: &str = "org.glyphcraft.designspace";
+
+/// The font user data key that holds the location labels (`STAT` format 4).
+pub(crate) const LABELS_KEY: &str = "org.glyphcraft.locationLabels";
 
 /// The range written for axis `i`: the stated one, when the axis parameters give back another.
 fn range_to_keep(font: &Font, i: usize) -> Option<AxisRange> {
@@ -112,27 +115,72 @@ fn axis_entry(font: &Font, i: usize, a: &Axis) -> Value {
     dict(e)
 }
 
-/// The user data as written: with the key holding the axis data when an axis has any (at its
-/// sorted place, or in place of the one there).
-pub(crate) fn user_data<'a>(font: &Font, user: Cow<'a, UserData>) -> Cow<'a, UserData> {
-    let axes: Vec<Value> = font.axes.iter().enumerate().filter(|(i, _)| has_data(font, *i)).map(|(i, a)| axis_entry(font, i, a)).collect();
-    if axes.is_empty() {
-        return user;
+/// A location label as a dictionary, keys sorted byte-wise.
+fn location_label(l: &LocationLabel) -> Value {
+    let mut e = Vec::new();
+    if l.elidable {
+        e.push(("elidable", int(1)));
     }
-    let value = dict(vec![("axes", list(axes))]);
-    let mut out = user.into_owned();
-    let entries = &mut out.0.entries;
-    match entries.iter().position(|(k, _)| k.as_str() == KEY) {
+    let mut location: Vec<&(String, f64)> = l.location.iter().collect();
+    location.sort_by(|a, b| a.0.cmp(&b.0));
+    e.push(("location", dict(location.into_iter().filter_map(|(t, v)| Some((t.as_str(), number(*v)?))).collect())));
+    e.push(("name", string(&l.name)));
+    if !l.names.is_empty() {
+        e.push(("names", names(&l.names)));
+    }
+    if l.older_sibling {
+        e.push(("olderSibling", int(1)));
+    }
+    dict(e)
+}
+
+fn read_location_label(v: &Value) -> Option<LocationLabel> {
+    let d = v.as_dict()?;
+    let location =
+        d.get("location")?.as_dict()?.entries.iter().map(|(k, v)| Some((k.as_str().to_string(), finite(v)?))).collect::<Option<Vec<_>>>()?;
+    Some(LocationLabel {
+        name: d.get("name")?.as_str()?.to_string(),
+        location,
+        elidable: flag(d.get("elidable"))?,
+        older_sibling: flag(d.get("olderSibling"))?,
+        names: read_names(d.get("names"))?,
+    })
+}
+
+/// Puts `value` under `key` of the user data, at its sorted place or in place of the one there.
+fn put(user: &mut UserData, key: &str, value: Value) {
+    let entries = &mut user.0.entries;
+    match entries.iter().position(|(k, _)| k.as_str() == key) {
         Some(i) => {
             if let Some(slot) = entries.get_mut(i) {
                 slot.1 = value;
             }
         }
         None => {
-            let at = entries.iter().position(|(k, _)| k.as_str().as_bytes() > KEY.as_bytes()).unwrap_or(entries.len());
-            entries.insert(at, (Str::new(KEY), value));
+            let at = entries.iter().position(|(k, _)| k.as_str().as_bytes() > key.as_bytes()).unwrap_or(entries.len());
+            entries.insert(at, (Str::new(key), value));
         }
     }
+}
+
+/// The user data as written: with the keys holding the axis data and the location labels, when
+/// the font has any.
+pub(crate) fn user_data<'a>(font: &Font, user: Cow<'a, UserData>) -> Cow<'a, UserData> {
+    let labels = &font.info.location_labels;
+    let user = if labels.is_empty() {
+        user
+    } else {
+        let mut out = user.into_owned();
+        put(&mut out, LABELS_KEY, list(labels.iter().map(location_label).collect()));
+        Cow::Owned(out)
+    };
+    let axes: Vec<Value> = font.axes.iter().enumerate().filter(|(i, _)| has_data(font, *i)).map(|(i, a)| axis_entry(font, i, a)).collect();
+    if axes.is_empty() {
+        return user;
+    }
+    let value = dict(vec![("axes", list(axes))]);
+    let mut out = user.into_owned();
+    put(&mut out, KEY, value);
     Cow::Owned(out)
 }
 
@@ -230,8 +278,35 @@ fn matched(font: &Font, v: &Value) -> Option<Vec<(usize, Entry)>> {
 }
 
 /// Moves the axis data out of the font user data into the axes, when the key holds data this
-/// module reads and every entry names an axis.
+/// module reads and every entry names an axis. The location labels move likewise.
 pub(crate) fn take(font: &mut Font) {
+    take_location_labels(font);
+    take_axes(font);
+}
+
+fn take_location_labels(font: &mut Font) {
+    let Some(at) = font.info.user_data.0.entries.iter().position(|(k, _)| k.as_str() == LABELS_KEY) else { return };
+    let Some(mut labels) = font
+        .info
+        .user_data
+        .0
+        .entries
+        .get(at)
+        .and_then(|(_, v)| v.as_array())
+        .and_then(|a| (a.items.len() <= MAX_LOCATION_LABELS).then(|| a.items.iter().map(read_location_label).collect::<Option<Vec<_>>>())?)
+    else {
+        return;
+    };
+    // The dictionary lists the axes by tag; the model lists them in axis order.
+    for l in &mut labels {
+        l.location.sort_by_key(|(t, _)| font.axes.iter().position(|a| a.tag == *t));
+    }
+    let info = std::sync::Arc::make_mut(&mut font.info);
+    info.location_labels = labels;
+    info.user_data.0.remove_at(at);
+}
+
+fn take_axes(font: &mut Font) {
     let Some(at) = font.info.user_data.0.entries.iter().position(|(k, _)| k.as_str() == KEY) else { return };
     let Some(entries) = font.info.user_data.0.entries.get(at).and_then(|(_, v)| matched(font, v)) else { return };
     let axes = std::sync::Arc::make_mut(&mut font.axes);

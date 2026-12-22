@@ -255,7 +255,7 @@ mod native {
         let instances = fvar::named_instances(font, &ds, &mut warnings)?;
         // The labels a designspace states win over the default master's own table.
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
-        let labelled = font.axes.iter().any(|a| !a.labels.is_empty());
+        let labelled = !font.info.location_labels.is_empty() || font.axes.iter().any(|a| !a.labels.is_empty());
         let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(font, &ds)? } else { None };
         warnings.extend(stat.iter().flat_map(|s| s.warnings.iter().cloned()));
         let rules = rules(p, font, &ds, &mut warnings)?;

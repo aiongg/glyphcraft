@@ -293,6 +293,7 @@ mod rules_schema;
 mod script;
 mod segment_reshape;
 mod selections;
+mod stat_labels;
 pub mod status;
 mod stem_filters;
 mod tab_previews;
@@ -770,6 +771,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     file_picker::specs,
     console::specs,
     dialog::specs,
+    stat_labels::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when
