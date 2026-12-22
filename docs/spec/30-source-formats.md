@@ -932,7 +932,7 @@ the file without losing what the newer one added (`crates/format/src/unknown.rs`
 - **A higher version.** `file.open` reads the file as far as this build understands it and opens it
   view-only, with a warning naming both versions; a file that does not parse or check that way is
   refused. Save As to a `.glyphcraft` file drops the unknown keys and needs `dropNewer`; no save
-  writes over a file of a higher version. Every other reader (commands that take a font path, linked
+  of such a document writes over a file of a higher version. Every other reader (commands that take a font path, linked
   fonts, review of external changes) refuses it.
 - **Reading.** The deserialisers report each key they skip (the `serde_ignored` crate). A file with none
   is read in one pass. Otherwise each skipped key is folded into the `extra` of its object, as an
