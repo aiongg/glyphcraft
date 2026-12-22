@@ -183,3 +183,15 @@ fn overlay_fonts_refuses_bad_sources() {
     refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 0, "offset": [0, 2e6]}], "output": "masters"}), "offset");
     refused(&mut s, "font.overlayPreview", json!({"layers": sources(), "glyphs": []}), "empty");
 }
+
+#[test]
+fn overlay_fonts_refuses_a_scaled_width_beyond_the_coordinate_range() {
+    let mut s = family();
+    let mut wide = Font::new("Wide");
+    wide.glyph_mut("A").unwrap().layer_mut("m01").unwrap().width = 20_000.0;
+    s.add_document(wide, None).unwrap();
+    for output in ["colorLayers", "masters"] {
+        refused(&mut s, "font.overlayFonts", json!({"layers": [{"font": 2, "scale": 100}], "output": output}), "width");
+    }
+    run(&mut s, "font.overlayFonts", json!({"layers": [{"font": 2, "scale": 10}], "output": "masters"}));
+}
