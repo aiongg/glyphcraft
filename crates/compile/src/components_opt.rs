@@ -5,6 +5,7 @@
 //! | Asked by | Effect |
 //! |---|---|
 //! | [`ComponentOptions::erase_open_corners`], else the source ([`OpenCorners`]) | small open corners are erased ([`crate::outline::erase_open_corners`]) |
+//! | the font parameter [`UNFILLED_LOOPS`] | outward loops closed by a straight segment are erased, whatever their size, in every glyph |
 //! | [`ComponentOptions::decompose_all`], the *Decompose Components* parameter | every composite becomes contours |
 //! | the *Decompose Glyphs* parameter | the composites it lists become contours |
 //! | a `decomposeComponents` entry in the source's filter list | the composites it names become contours |
@@ -52,6 +53,9 @@ use crate::{CompileError, Expansion, MAX_COMPONENTS, MAX_FONT_GLYPHS};
 pub const FILTERS_KEY: &str = "com.github.googlei18n.ufo2ft.filters";
 /// The filter that erases invisible open corners, spelled as [`filter_key`] gives it.
 const ERASE_OPEN_CORNERS: &str = "eraseOpenCorners";
+/// The yes-or-no font parameter that leaves loops unfilled: every outward loop closed by a straight segment is erased,
+/// whatever its size and whatever the open-corner settings say.
+pub const UNFILLED_LOOPS: &str = "unfilledLoops";
 /// The yes-or-no parameter that decomposes every composite.
 pub const DECOMPOSE_COMPONENTS: &str = "Decompose Components";
 /// The parameter that lists composites to decompose.
@@ -108,6 +112,8 @@ impl Scope {
 #[derive(Clone, Debug)]
 pub struct OpenCorners {
     by_master: HashMap<String, Vec<Scope>>,
+    /// [`UNFILLED_LOOPS`] is on.
+    loops: bool,
     /// The work left for [`Self::filled`].
     work: Rc<Cell<usize>>,
 }
@@ -121,7 +127,7 @@ const MAX_FILL_WORK: usize = 500_000;
 impl OpenCorners {
     pub fn of(font: &Font) -> Self {
         let by_master = font.masters.iter().map(|m| (m.id.clone(), open_corner_scopes(font, &m.id))).collect();
-        Self { by_master, work: Rc::new(Cell::new(MAX_FILL_WORK)) }
+        Self { by_master, loops: unfilled_loops(font), work: Rc::new(Cell::new(MAX_FILL_WORK)) }
     }
 
     /// Those of `font`, another font of the same drawing, which shares the work that is left.
@@ -136,7 +142,7 @@ impl OpenCorners {
 
     /// Whether the open corners of `glyph` in `master` are erased.
     pub fn erased(&self, master: &str, glyph: &str) -> bool {
-        self.by_master.get(master).is_some_and(|scopes| reaches(scopes, glyph))
+        self.loops || self.by_master.get(master).is_some_and(|scopes| reaches(scopes, glyph))
     }
 
     /// `outline` (of `glyph`, in `master`) as it is filled, without the invisible open corners a
@@ -147,24 +153,30 @@ impl OpenCorners {
         }
         let allowed = self.work.get().min(MAX_GLYPH_FILL_WORK);
         let mut left = allowed;
-        let filled = glyphcraft_pathops::erase_invisible_corners_within(outline, &mut left);
+        let erase = if self.loops { glyphcraft_pathops::erase_unfilled_loops_within } else { glyphcraft_pathops::erase_invisible_corners_within };
+        let filled = erase(outline, &mut left);
         self.work.set(self.work.get().saturating_sub(allowed.saturating_sub(left)));
         filled
     }
 }
 
+fn unfilled_loops(font: &Font) -> bool {
+    font.info.params.get(UNFILLED_LOOPS).and_then(param_flag).unwrap_or(false)
+}
+
 /// Erases the invisible open corners of `glyphs`, resolved at `master`, as the options and the
-/// source ask.
+/// source ask, and with [`UNFILLED_LOOPS`] their loops.
 pub(crate) fn erase_corners(font: Option<&Font>, master: &str, glyphs: &mut [ResolvedGlyph], options: &ComponentOptions) -> Result<(), CompileError> {
     let scopes = match (options.erase_open_corners, font) {
         (Some(true), _) => vec![Scope::All],
         (None, Some(font)) => open_corner_scopes(font, master),
         (Some(false), _) | (None, None) => Vec::new(),
     };
-    if scopes.is_empty() {
+    let loops = font.is_some_and(unfilled_loops);
+    if scopes.is_empty() && !loops {
         return Ok(());
     }
-    erase_open_corners(glyphs, |name| reaches(&scopes, name) && !options.keep_open_corners.contains(name))
+    erase_open_corners(glyphs, loops, |name| (loops || reaches(&scopes, name)) && !options.keep_open_corners.contains(name))
 }
 
 /// The glyphs of a variable font with the default master `origin` that the options and the source
@@ -179,14 +191,14 @@ pub(crate) fn uneven_open_corners<'a>(
     let mut out = HashSet::new();
     let corners = OpenCorners::of(font);
     for source in sources {
-        if !options.erase_open_corners.unwrap_or_else(|| corners.erased(origin, &source.glyph)) {
+        if !(corners.loops || options.erase_open_corners.unwrap_or_else(|| corners.erased(origin, &source.glyph))) {
             continue;
         }
         let Some(glyph) = font.glyph(&source.glyph) else { continue };
         let mut first: Option<Vec<Vec<bool>>> = None;
         for layer in source.main.iter().filter_map(|s| glyph.layers.iter().find(|l| l.id == s.layer_id)) {
             let mut work = glyphcraft_pathops::MAX_CORNER_WORK;
-            let kept: Vec<Vec<bool>> = layer.shapes.iter().map(|shape| kept_points(shape, &mut work)).collect();
+            let kept: Vec<Vec<bool>> = layer.shapes.iter().map(|shape| kept_points(shape, corners.loops, &mut work)).collect();
             if *first.get_or_insert_with(|| kept.clone()) != kept {
                 out.insert(source.glyph.clone());
                 break;
@@ -198,10 +210,11 @@ pub(crate) fn uneven_open_corners<'a>(
 
 /// Which on-curve points of a path are left when its invisible open corners are erased; empty
 /// when it has none.
-fn kept_points(shape: &Shape, work: &mut usize) -> Vec<bool> {
+fn kept_points(shape: &Shape, loops: bool, work: &mut usize) -> Vec<bool> {
     let Shape::Path(path) = shape else { return Vec::new() };
     let Ok(contour) = path.to_contour() else { return Vec::new() };
-    let Some(erased) = glyphcraft_pathops::erase_invisible_corners_within(&contour, work) else { return Vec::new() };
+    let erase = if loops { glyphcraft_pathops::erase_unfilled_loops_within } else { glyphcraft_pathops::erase_invisible_corners_within };
+    let Some(erased) = erase(&contour, work) else { return Vec::new() };
     let key = |p: Point| (p.x.to_bits(), p.y.to_bits());
     let left: HashSet<(u64, u64)> = erased.elements().iter().filter_map(PathEl::end_point).map(key).collect();
     contour.elements().iter().filter_map(PathEl::end_point).map(|p| left.contains(&key(p))).collect()

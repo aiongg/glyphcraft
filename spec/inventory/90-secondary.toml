@@ -468,12 +468,29 @@ summary = "Replaces each selected corner node with a small loop that extends bot
 ref = "FontLab 8 What's new › Edit & refine › Scissors tool (Loop Corner)"
 status = "docs"
 origin = "fontlab"
-notes = "Geometry as Open Corner with the same reach in every direction. The reference's font-level option that renders a loop outside the filled area as unfilled is a display and export matter not covered here. Documented in the reference's help; not yet observed."
+notes = "Geometry as Open Corner with the same reach in every direction. The reference's font-level option that renders a loop outside the filled area as unfilled is the font parameter `unfilledLoops`. Documented in the reference's help; not yet observed."
 guesses = [
   "Each segment goes on past the corner by `size`, which defaults to half the master's first vertical stem (4% of the em without stems); the reference does not say how far its loops reach, so measuring one would settle it.",
 ]
 observe = [
   "Loop Corner on a rectangle corner in a master with a 100-unit vertical stem: measure how far each segment goes past the corner.",
+]
+
+[[parameter]]
+name = "unfilledLoops"
+scope = ["font"]
+kind = "bool"
+area = "path-ops"
+milestone = "M13"
+effect = "export-filter"
+summary = "Leaves loops unfilled: at export and in the previews, every outward loop closed by a straight segment is erased, whatever its size."
+ref = "FontLab 8 What's new › Edit & refine › Scissors tool (Loop Corner)"
+status = "docs"
+origin = "fontlab"
+notes = "Our own parameter for the reference's unnamed font-level option. `glyphcraft_compile::components_opt`: the open-corner erasing without its size test, applied to export, Fill Preview and preview.render."
+guesses = [
+  "A loop counts as outside the filled area when the path before and after its straight closing segment lies to the right of it, as for open corners; a loop inside stays.",
+  "The parameter erases loops in every glyph, whatever the open-corner settings say; in a variable font a glyph whose masters do not all have the same loops keeps them all, with a note.",
 ]
 
 [[command]]
