@@ -136,6 +136,11 @@ impl<'a> Scene<'a> {
         }
     }
 
+    /// The document's font, for a scene built from one.
+    pub(crate) fn font(&self) -> Option<&'a Font> {
+        self.font
+    }
+
     /// The scene of a glyph's layer in `font`: the layer by id, or the first master's layer when
     /// `layer_id` is `None`. `None` when the glyph or the layer does not exist.
     pub fn from_font(font: &'a Font, glyph: &str, layer_id: Option<&str>) -> Option<Self> {

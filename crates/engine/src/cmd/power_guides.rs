@@ -12,24 +12,30 @@
 //!
 //! Local guides link nodes of their own layer side. Global guides link nodes of the master
 //! layers (foreground) of any glyph, so one move reshapes every linked glyph, as one undo step;
-//! a locked glyph keeps its outline and the result names it. Metric lines and alignment zones
-//! take no links.
+//! a locked glyph keeps its outline and the result names it.
+//!
+//! A master's metric lines and the far edges of their alignment zones take links as global
+//! guides do, addressed as `{scope: "metric" | "zone", index}` with the metric's index. Moving a
+//! metric line sets the metric's position, which takes its zone along; moving a zone edge sets the
+//! zone's size. The `guides.powerGuideKinds` setting limits which kinds take new links.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
-use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_MAGNETISM};
+use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_MAGNETISM, MetricLine};
 use glyphcraft_model::guide_follow::{can_place, place_x, placed};
-use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Path, Shape};
+use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, MetricValue, Path, Shape};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, in_range, scope};
 use super::guide::guide_ref;
+use super::metric_defs::misfit;
 use super::*;
 use crate::EngineError;
 use crate::params::{GuideRef, GuideScope, MAX_TARGETS, Params, TargetKind, Targets, kind};
+use crate::settings::POWER_GUIDE_KINDS;
 
 /// A node lies on a guide when it is at most this far from it, in font units.
 pub const LINK_TOLERANCE: f64 = 0.5;
@@ -47,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Make Power Guide",
             ["Path", "Guides"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\", index}…], nodes?: [[shape, node]…]} link nodes to each guide, making it a power guide: the nodes given, else every on-curve node of an unlocked path lying on the guide (within 0.5 units). Moving a power guide (guide.movePowerGuide) moves its linked nodes with it. A global guide links nodes of a master layer's foreground only. A locked guide or a locked glyph refuses it, and so does a guide on which no node lies → {guides: [{scope, index, links, added}]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", guides: [{scope: \"local\" | \"global\" | \"metric\" | \"zone\", index}…], nodes?: [[shape, node]…]} link nodes to each guide, making it a power guide: the nodes given, else every on-curve node of an unlocked path lying on it (within 0.5 units). `metric` is the metric line of that index and `zone` the far edge of its alignment zone, both of the layer's master. The guides.powerGuideKinds setting limits the kinds. Moving a power guide (guide.movePowerGuide) moves its linked nodes with it. A global guide, metric line or zone links nodes of a master layer's foreground only. A locked guide or a locked glyph refuses it, and so does a guide on which no node lies → {guides: [{scope, index, links, added}]}",
             has_doc,
             make_power_guide
         )
@@ -68,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Unlink Power Guides",
             ["Path", "Guides"],
             None,
-            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], side?: \"foreground\" | \"background\", guides?: [{scope, index}…], nodes?: [[shape, node]…]} remove power-guide links without moving anything; the guides stay as ordinary guides. With `guides`, every link of those guides goes (a global guide's links in other glyphs too); with `nodes`, only the links to those nodes; with neither, every link of each glyph's layers: its local guides' links and its entries in its masters' global guides. `guides` and `nodes` need one `glyph`. A locked guide named in `guides` refuses it; other locked guides keep their links. Locked glyphs refuse it (one `glyph`) or are skipped → {unlinked: count, glyphs, skipped}",
+            "{glyph: name | glyphs: [names], layer?: id | layers?: [ids], side?: \"foreground\" | \"background\", guides?: [{scope, index}…], nodes?: [[shape, node]…]} remove power-guide links without moving anything; the guides stay as ordinary guides. `guides` takes metric lines and zones as guide.makePowerGuide does. With `guides`, every link of those guides goes (a metric line or zone, or a global guide's links in other glyphs too); with `nodes`, only the links to those nodes; with neither, every link of each glyph's layers: its local guides' links and its entries in its masters' global guides, metric lines and zones. `guides` and `nodes` need one `glyph`. A locked guide named in `guides` refuses it; other locked guides keep their links. Locked glyphs refuse it (one `glyph`) or are skipped → {unlinked: count, glyphs, skipped}",
             has_doc,
             unlink_power_guides
         )
@@ -79,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move Power Guide",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, x?: number, y?: number} move a guide's knob to (x, y), rounded to the font's grid, and reshape the outlines its links hold: linked nodes move with the guide, unlinked nodes between two parallel power guides of the same layer move in proportion, nodes beyond the outermost power guides stay. A global guide reshapes every glyph it links, as one undo step; locked glyphs keep their outline and are listed in `skipped`. A locked guide refuses it, and a locked glyph refuses a move of its local guide → {guide: {scope, index}, distance, glyphs, skipped: [{glyph, reason}], nodes: moved}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", guide: {scope, index}, x?: number, y?: number} move a guide's knob to (x, y), or a metric line or zone edge (scope metric or zone) to height y, which sets the metric's position or its zone's size; rounded to the font's grid. Reshapes the outlines its links hold: linked nodes move with the guide, unlinked nodes between two parallel power guides of the same layer move in proportion, nodes beyond the outermost power guides stay. A global guide reshapes every glyph it links, as one undo step; locked glyphs keep their outline and are listed in `skipped`. A locked guide refuses it, and a locked glyph refuses a move of its local guide → {guide: {scope, index}, distance, glyphs, skipped: [{glyph, reason}], nodes: moved}",
             has_doc,
             move_power_guide
         )
@@ -364,12 +370,94 @@ fn data_error<'p>(p: &'p Params<'_>) -> impl Fn(String) -> EngineError + 'p {
     move |e| p.bad(e)
 }
 
+// ── metric lines and zones ──────────────────────────────────────────────────────────────────────
+
+fn scope_name(line: MetricLine) -> &'static str {
+    if line.zone { "zone" } else { "metric" }
+}
+
+/// The metric line or zone `v` addresses; `None` for anything else.
+fn line_ref(p: &Params, v: Option<&Value>) -> Result<Option<MetricLine>> {
+    let Some(o) = v.and_then(Value::as_object) else { return Ok(None) };
+    let zone = match o.get("scope").and_then(Value::as_str) {
+        Some("metric") => false,
+        Some("zone") => true,
+        _ => return Ok(None),
+    };
+    let metric = o.get("index").and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+    let metric = metric.ok_or_else(|| p.bad(format!("a guide address is {GUIDE_DOC}")))?;
+    Ok(Some(MetricLine { metric, zone }))
+}
+
+/// The parameters with the metric lines and zones taken out of `guides`, and those, repeats
+/// dropped. A `guides` list that empties is removed.
+fn split_lines(command: &'static str, v: &Value) -> Result<(Value, Vec<MetricLine>)> {
+    let p = Params::new(command, v)?;
+    let mut lines = Vec::new();
+    let mut rest = v.clone();
+    let Some(list) = v.get("guides").and_then(Value::as_array) else { return Ok((rest, lines)) };
+    if list.len() > MAX_TARGETS {
+        return Err(p.bad(format!("`guides` holds {} entries; at most {MAX_TARGETS} are allowed", list.len())));
+    }
+    let mut seen = HashSet::new();
+    let mut guides = Vec::new();
+    for item in list {
+        match line_ref(&p, Some(item))? {
+            Some(line) => {
+                if seen.insert(line) {
+                    lines.push(line);
+                }
+            }
+            None => guides.push(item.clone()),
+        }
+    }
+    if let Some(o) = rest.as_object_mut()
+        && !lines.is_empty()
+    {
+        if guides.is_empty() {
+            o.remove("guides");
+        } else {
+            o.insert("guides".into(), Value::Array(guides));
+        }
+    }
+    Ok((rest, lines))
+}
+
+/// Where the line lies for `master`, or why there is none.
+fn line_at(font: &Font, master: &Master, line: MetricLine, p: &Params) -> Result<f64> {
+    guide_data::line_position(font, master, line).ok_or_else(|| {
+        let what = if line.zone { "alignment zone" } else { "metric line" };
+        p.bad(format!("metric {} has no {what} in master `{}`", line.metric, master.name))
+    })
+}
+
+/// A horizontal guide at height `y`.
+fn level(y: f64) -> Guide {
+    Guide { y, ..Guide::default() }
+}
+
+fn master_mut<'f>(font: &'f mut Font, id: &str, p: &Params) -> Result<&'f mut Master> {
+    Arc::make_mut(&mut font.masters).iter_mut().find(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`")))
+}
+
+/// Refuses a kind of line the `guides.powerGuideKinds` setting leaves out.
+fn check_kind(s: &Session, p: &Params, kind: &str) -> Result<()> {
+    let setting = s.settings().get(POWER_GUIDE_KINDS).ok();
+    let allowed = setting.as_ref().and_then(Value::as_str).unwrap_or_default();
+    if allowed.split(',').any(|k| k.trim().eq_ignore_ascii_case(kind)) {
+        Ok(())
+    } else {
+        Err(p.bad(format!("{kind} lines take no power-guide links: the setting {POWER_GUIDE_KINDS} is \"{allowed}\"")))
+    }
+}
+
 // ── commands ────────────────────────────────────────────────────────────────────────────────────
 
 fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("guide.makePowerGuide", v)?;
+    let (rest, lines) = split_lines("guide.makePowerGuide", v)?;
+    let p = Params::new("guide.makePowerGuide", &rest)?;
     let t = Targets::parse(&p)?;
-    if t.guides.is_empty() {
+    if t.guides.is_empty() && lines.is_empty() {
         return Err(p.bad(format!("`guides` is required: [{GUIDE_DOC}…]")));
     }
     if !(t.points.is_empty() && t.segments.is_empty() && t.shapes.is_empty() && t.anchors.is_empty() && t.annotations.is_empty()) {
@@ -387,6 +475,39 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     let master_layer = rt.layer.is_master_layer() && t.side == LayerSide::Foreground;
+    for &r in &t.guides {
+        check_kind(s, &p, r.scope.as_str())?;
+    }
+    for &line in &lines {
+        check_kind(s, &p, scope_name(line))?;
+    }
+    if !lines.is_empty() && !master_layer {
+        return Err(p.bad("a metric line or zone links nodes of a master layer's foreground only"));
+    }
+    let mut line_links = guide_data::line_links(rt.master);
+    let mut held: HashSet<(MetricLine, Link)> = line_links.iter().cloned().collect();
+    let mut line_out = Vec::with_capacity(lines.len());
+    for &line in &lines {
+        let y = line_at(font, rt.master, line, &p)?;
+        let picked = match &nodes {
+            Some(list) => list.clone(),
+            None => nodes_on(rt.parts.shapes, &level(y)),
+        };
+        if picked.is_empty() {
+            return Err(p.bad(format!("no node lies on {} {}: give `nodes`", scope_name(line), line.metric)));
+        }
+        let mut added = 0usize;
+        for (si, ni) in picked {
+            let entry = (line, Link::global(t.glyph.as_str(), si, ni));
+            if held.insert(entry.clone()) {
+                line_links.push(entry);
+                added += 1;
+            }
+        }
+        let links = line_links.iter().filter(|(l, _)| *l == line).count();
+        line_out.push(json!({"scope": scope_name(line), "index": line.metric, "links": links, "added": added}));
+    }
+    let master = rt.master.id.clone();
     let mut plan = Vec::with_capacity(t.guides.len());
     for &r in &t.guides {
         let (g, _) = read_guide(font, &t, r, &p)?;
@@ -421,15 +542,20 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
         for (r, links, _) in &plan {
             change_guide(font, &t, *r, &p, |g| guide_data::set_links(g, links).map_err(data_error(&p)))?;
         }
+        if !lines.is_empty() {
+            guide_data::set_line_links(master_mut(font, &master, &p)?, &line_links).map_err(data_error(&p))?;
+        }
         Ok(())
     })?;
-    let out: Vec<Value> =
+    let mut out: Vec<Value> =
         plan.iter().map(|(r, links, added)| json!({"scope": r.scope.as_str(), "index": r.index, "links": links.len(), "added": added})).collect();
+    out.extend(line_out);
     Ok(json!({ "guides": out }))
 }
 
 fn add_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("guide.addPowerGuides", v)?;
+    check_kind(s, &p, "local")?;
     let sc = scope(&p, s.font()?)?;
     let (mut guides, mut links) = (0usize, 0usize);
     let out = s.edit("Add Power Guides", |font| {
@@ -526,9 +652,10 @@ fn drop_links(g: &mut Guide, p: &Params, drop: impl Fn(&Link) -> bool) -> Result
 }
 
 fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("guide.unlinkPowerGuides", v)?;
+    let (rest, lines) = split_lines("guide.unlinkPowerGuides", v)?;
+    let p = Params::new("guide.unlinkPowerGuides", &rest)?;
     let nodes = node_list(&p, "nodes")?;
-    let named = p.get("guides").is_some() || nodes.is_some();
+    let named = p.get("guides").is_some() || !lines.is_empty() || nodes.is_some();
     let mut unlinked = 0usize;
     let mut glyphs: Vec<String> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
@@ -541,7 +668,7 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
         let rt = t.resolve(font)?;
         crate::check_unlocked(rt.glyph)?;
         let master_layer = rt.layer.is_master_layer() && t.side == LayerSide::Foreground;
-        let explicit = !t.guides.is_empty();
+        let explicit = !t.guides.is_empty() || !lines.is_empty();
         let refs: Vec<GuideRef> = if explicit {
             t.guides.clone()
         } else {
@@ -549,6 +676,7 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
             let global = (0..if master_layer { rt.master.guides.len() } else { 0 }).map(|index| GuideRef { scope: GuideScope::Global, index });
             local.chain(global).collect()
         };
+        let master = rt.master.id.clone();
         let mut bare = t.clone();
         bare.guides.clear();
         let glyph = t.glyph.clone();
@@ -566,6 +694,16 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                         Some(list) => mine(l) && list.contains(&(l.shape, l.node)),
                         None => explicit || mine(l),
                     })
+                })?;
+            }
+            if master_layer {
+                unlinked += drop_line_links(master_mut(font, &master, &p)?, &p, |line, l| {
+                    let mine = l.glyph.as_deref() == Some(glyph.as_str());
+                    let picked = !explicit || lines.contains(&line);
+                    match &nodes {
+                        Some(list) => picked && mine && list.contains(&(l.shape, l.node)),
+                        None => picked && (explicit || mine),
+                    }
                 })?;
             }
             if unlinked == 0 {
@@ -610,6 +748,7 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                         for guide in m.guides.iter_mut().filter(|g| !g.locked) {
                             count += drop_links(guide, &p, |l| l.glyph.as_deref() == Some(name.as_str()))?;
                         }
+                        count += drop_line_links(m, &p, |_, l| l.glyph.as_deref() == Some(name.as_str()))?;
                     }
                 }
                 if count > 0 {
@@ -624,6 +763,32 @@ fn unlink_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
         })?;
     }
     Ok(json!({"unlinked": unlinked, "glyphs": glyphs, "skipped": skipped}))
+}
+
+/// Removes from the master's metric lines and zones the links `drop` picks; how many went.
+fn drop_line_links(m: &mut Master, p: &Params, drop: impl Fn(MetricLine, &Link) -> bool) -> Result<usize> {
+    let mut links = guide_data::line_links(m);
+    let before = links.len();
+    links.retain(|(line, link)| !drop(*line, link));
+    let gone = before - links.len();
+    if gone > 0 {
+        guide_data::set_line_links(m, &links).map_err(data_error(p))?;
+    }
+    Ok(gone)
+}
+
+/// A linked metric line or zone as one glyph sees it: the line, its height and the nodes.
+type HeldLine = (MetricLine, f64, Vec<(usize, usize)>);
+
+/// The linked nodes of `glyph` on each of the master's metric lines and zones.
+fn line_anchors(font: &Font, master: &Master, glyph: &str) -> Vec<HeldLine> {
+    let mut by_line: BTreeMap<MetricLine, Vec<(usize, usize)>> = BTreeMap::new();
+    for (line, link) in guide_data::line_links(master) {
+        if link.glyph.as_deref() == Some(glyph) {
+            by_line.entry(line).or_default().push((link.shape, link.node));
+        }
+    }
+    by_line.into_iter().filter_map(|(line, nodes)| guide_data::line_position(font, master, line).map(|y| (line, y, nodes))).collect()
 }
 
 /// The power guides a layer holds that are parallel to `moved` (before the move), as anchors of
@@ -671,6 +836,9 @@ fn anchors_for(
 
 fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("guide.movePowerGuide", v)?;
+    if let Some(line) = line_ref(&p, p.get("guide"))? {
+        return move_line(s, &p, line);
+    }
     let (t, r) = single_guide(&p)?;
     let (x, y) = (p.opt_f64("x")?, p.opt_f64("y")?);
     if x.is_none() && y.is_none() {
@@ -715,6 +883,13 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     let mut done: Vec<String> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
     let mut moved_nodes = 0usize;
+    // Metric lines and zones that hold nodes of these glyphs: (glyph, height, nodes).
+    let mut lines_held: Vec<(String, f64, Vec<(usize, usize)>)> = Vec::new();
+    if let Ok(m) = font.master(&master) {
+        for (name, ..) in &layers {
+            lines_held.extend(line_anchors(font, m, name).into_iter().map(|(_, y, nodes)| (name.clone(), y, nodes)));
+        }
+    }
     s.edit("Move Power Guide", |font| {
         let global: Vec<Guide> = font.master(&master).map(|m| m.guides.clone()).unwrap_or_default();
         for (name, layer_id, side, nodes) in layers {
@@ -734,7 +909,15 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             let global_here: &[Guide] = if layer.is_master_layer() && side == LayerSide::Foreground { &global } else { &[] };
             // A global guide has its own place in each glyph.
             let here = placed(&stored, layer.width);
-            let anchors = anchors_for(&here, delta, nodes, &local, global_here, layer.width, &name, Some(r));
+            let mut anchors = anchors_for(&here, delta, nodes, &local, global_here, layer.width, &name, Some(r));
+            if layer.is_master_layer() && side == LayerSide::Foreground && parallel(&here, &level(0.0)) {
+                let (origin, n) = (knob(&here), normal(&here));
+                anchors.extend(lines_held.iter().filter(|(g, ..)| *g == name).map(|(_, y, nodes)| Anchor {
+                    at: (Point::new(origin.x, *y) - origin).dot(n),
+                    delta: 0.0,
+                    nodes: nodes.clone(),
+                }));
+            }
             let mut g = font.glyph_mut(&name)?;
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == layer_id) else { continue };
             let count =
@@ -749,6 +932,92 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
         })
     })?;
     Ok(json!({"guide": guide_json(r), "distance": delta, "glyphs": done, "skipped": skipped, "nodes": moved_nodes}))
+}
+
+/// `guide.movePowerGuide` of a metric line or zone edge.
+fn move_line(s: &mut Session, p: &Params, line: MetricLine) -> Result<Value> {
+    let t = Targets::parse(p)?;
+    if t.has_lists() {
+        return Err(p.bad(format!("takes one `guide`: {GUIDE_DOC}, not target lists")));
+    }
+    if p.get("x").is_some() {
+        return Err(p.bad("a metric line or zone moves by `y` only"));
+    }
+    let y = p.f64("y")?;
+    let font = s.font()?;
+    let rt = t.resolve(font)?;
+    if !(rt.layer.is_master_layer() && t.side == LayerSide::Foreground) {
+        return Err(p.bad("a metric line or zone moves from a master layer's foreground only"));
+    }
+    let master = rt.master;
+    let old = line_at(font, master, line, p)?;
+    let y = round_to_grid(y, grid(font));
+    let value = master.metric_values.get(line.metric).copied().unwrap_or_default();
+    let new = if line.zone { MetricValue { pos: value.pos, over: y - value.pos } } else { MetricValue { pos: y, over: value.over } };
+    if !(in_range(y) && in_range(new.pos) && in_range(new.over)) {
+        return Err(p.bad(format!("`y` must be within the coordinate limit of {MAX_COORDINATE}")));
+    }
+    if line.zone && new.over == 0.0 {
+        return Err(p.bad("a zone cannot end on its own metric line"));
+    }
+    if let Some(problem) = font.metrics.get(line.metric).and_then(|d| misfit(&d.kind, new.pos, line.zone.then_some(new.over))) {
+        return Err(p.bad(problem));
+    }
+    let delta = y - old;
+    // A metric takes its zone's far edge along; a zone edge moves alone.
+    let moves = |l: MetricLine| l.metric == line.metric && (l.zone || !line.zone);
+    let names: BTreeSet<String> = guide_data::line_links(master).into_iter().filter(|(l, _)| moves(*l)).filter_map(|(_, link)| link.glyph).collect();
+    let master_id = master.id.clone();
+    // Per glyph, the anchors of its move, measured from the line's old height: the moved lines first.
+    let mut plan: Vec<(String, Vec<Anchor>)> = Vec::with_capacity(names.len());
+    for name in names {
+        let mut held = line_anchors(font, master, &name);
+        held.sort_by_key(|(l, ..)| !moves(*l));
+        let mut anchors: Vec<Anchor> =
+            held.into_iter().map(|(l, at, nodes)| Anchor { at: at - old, delta: if moves(l) { delta } else { 0.0 }, nodes }).collect();
+        if let Some(layer) = font.glyph(&name).and_then(|g| g.layers.iter().find(|l| l.id == master_id)) {
+            // Guides parallel to the line stay, and space the nodes between them and it. The
+            // first anchor is the line itself, which `anchors` already holds.
+            let guides = anchors_for(&level(old), 0.0, Vec::new(), &layer.info.guides, &master.guides, layer.width, &name, None);
+            anchors.extend(guides.into_iter().skip(1));
+        }
+        plan.push((name, anchors));
+    }
+    let mut done: Vec<String> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut moved_nodes = 0usize;
+    s.edit("Move Power Guide", |font| {
+        for (name, anchors) in plan {
+            let Some(glyph) = font.glyph(&name) else {
+                skipped.push(json!({"glyph": name, "reason": "there is no such glyph"}));
+                continue;
+            };
+            if glyph.info.locked {
+                skipped.push(json!({"glyph": name, "reason": "the glyph is locked: its outline is kept"}));
+                continue;
+            }
+            if !glyph.layers.iter().any(|l| l.id == master_id) {
+                skipped.push(json!({"glyph": name, "reason": format!("the glyph has no layer `{master_id}`")}));
+                continue;
+            }
+            let mut g = font.glyph_mut(&name)?;
+            let Some(layer) = g.layers.iter_mut().find(|l| l.id == master_id) else { continue };
+            let count = reshape(layer.parts_mut(LayerSide::Foreground).shapes, Point::new(0.0, old), Vec2::new(0.0, 1.0), &anchors)
+                .map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            moved_nodes += count;
+            done.push(name);
+        }
+        let m = master_mut(font, &master_id, p)?;
+        if m.metric_values.len() <= line.metric {
+            m.metric_values.resize(line.metric + 1, MetricValue::default());
+        }
+        if let Some(v) = m.metric_values.get_mut(line.metric) {
+            *v = new;
+        }
+        Ok(())
+    })?;
+    let guide = json!({"scope": scope_name(line), "index": line.metric});
+    Ok(json!({"guide": guide, "distance": delta, "glyphs": done, "skipped": skipped, "nodes": moved_nodes}))
 }
 
 fn set_thickness(s: &mut Session, v: &Value) -> Result<Value> {

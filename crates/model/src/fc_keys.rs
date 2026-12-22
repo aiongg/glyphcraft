@@ -18,6 +18,7 @@ pub enum Owner {
     Anchor,
     Component,
     Guide,
+    Master,
     /// The user settings store, not a document.
     Settings,
 }
@@ -52,6 +53,10 @@ pub const GUIDE_MAGNETIC: &str = "com.glyphcraft.guideMagnetic";
 /// A power guide's links: an array of `[shape, node]` it moves, `[glyph, shape, node]` for a
 /// global guide (M13.36, `guide.makePowerGuide`; `crate::guide_data`).
 pub const POWER_GUIDE_LINKS: &str = "com.glyphcraft.powerGuideLinks";
+/// The links of a master's metric lines and alignment zones: an array of
+/// `[metric, zone, glyph, shape, node]`, `zone` 0 for the line and 1 for its zone's far edge
+/// (`guide.makePowerGuide`; `crate::guide_data`).
+pub const POWER_LINE_LINKS: &str = "com.glyphcraft.powerLineLinks";
 /// A glyph's status: the integer code of one of the font's status definitions (M13.39,
 /// `glyph.setStatus`).
 pub const GLYPH_STATUS: &str = "com.glyphcraft.status";
@@ -92,6 +97,7 @@ pub const ALL: &[(&str, Owner)] = &[
     (GUIDE_APPEARANCE, Owner::Guide),
     (GUIDE_MAGNETIC, Owner::Guide),
     (POWER_GUIDE_LINKS, Owner::Guide),
+    (POWER_LINE_LINKS, Owner::Master),
     (GLYPH_STATUS, Owner::Glyph),
     (STATUS_DEFINITIONS, Owner::Font),
     (EXPORT_PROFILES, Owner::Settings),

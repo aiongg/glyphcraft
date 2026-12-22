@@ -4,10 +4,14 @@
 //! glyph's foreground layer for the guide's master. A node is found again by the steps of
 //! [`crate::remap`]; a link whose node is gone, or whose glyph is removed, is dropped and
 //! reported. A guide whose links the command itself set is left as it set them.
+//!
+//! The links of a master's metric lines and zones are followed as a global guide's are, and
+//! their metric indices follow the font's metric list.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
-use glyphcraft_model::guide_data::{self, Link};
+use glyphcraft_model::guide_data::{self, Link, MetricLine};
 use glyphcraft_model::{Font, Glyph, Guide, LayerSide, Shape};
 
 use crate::remap::{RemapReport, ShapeNode, changed_from, node_moves};
@@ -29,6 +33,75 @@ struct SideEdit {
 pub(crate) fn remap_guide_links(old: &Font, new: &mut Font, report: &mut RemapReport) {
     remap_global(old, new, report);
     remap_local(old, new, report);
+}
+
+/// Keeps each metric line's links with its metric when the font's metric list changes; the links
+/// of a removed metric go with it. A definition edited where it stands keeps its links.
+pub(crate) fn renumber_line_links(old: &Font, new: &mut Font) {
+    if Arc::ptr_eq(&old.metrics, &new.metrics) {
+        return;
+    }
+    let same_length = old.metrics.len() == new.metrics.len();
+    let place = |i: usize| {
+        let was = old.metrics.get(i)?;
+        if new.metrics.get(i) == Some(was) {
+            return Some(i);
+        }
+        new.metrics.iter().position(|d| d == was).or_else(|| same_length.then_some(i))
+    };
+    let mut edits = Vec::new();
+    for (mi, master) in new.masters.iter().enumerate() {
+        let links = guide_data::line_links(master);
+        // Links the command itself set are left as it set them.
+        if links.is_empty() || !old.masters.iter().any(|m| m.id == master.id && guide_data::line_links(m) == links) {
+            continue;
+        }
+        let next: Vec<(MetricLine, Link)> =
+            links.iter().filter_map(|(line, link)| place(line.metric).map(|metric| (MetricLine { metric, zone: line.zone }, link.clone()))).collect();
+        if next != links {
+            edits.push((mi, next));
+        }
+    }
+    if edits.is_empty() {
+        return;
+    }
+    let masters = Arc::make_mut(&mut new.masters);
+    for (mi, links) in edits {
+        if let Some(master) = masters.get_mut(mi) {
+            // No longer than the list just read, so storing it cannot fail.
+            let _ = guide_data::set_line_links(master, &links);
+        }
+    }
+}
+
+/// What holds a list of links that name their glyphs.
+#[derive(Clone, Copy)]
+enum Holder {
+    /// The master's global guide of this index.
+    Guide(usize),
+    /// One of the master's metric lines or zones.
+    Line(MetricLine),
+}
+
+impl Holder {
+    fn describe(self, font: &Font) -> String {
+        match self {
+            Holder::Guide(k) => format!("power guide {k}"),
+            Holder::Line(line) => {
+                let kind = font.metrics.get(line.metric).map_or("metric", |d| d.name.as_deref().unwrap_or(&d.kind));
+                format!("the {kind} {}", if line.zone { "zone" } else { "line" })
+            }
+        }
+    }
+}
+
+/// The links of each metric line and zone.
+fn by_line(links: Vec<(MetricLine, Link)>) -> BTreeMap<MetricLine, Vec<Link>> {
+    let mut out: BTreeMap<MetricLine, Vec<Link>> = BTreeMap::new();
+    for (line, link) in links {
+        out.entry(line).or_default().push(link);
+    }
+    out
 }
 
 /// Whether the links of `guide`, at index `k` of its list, are the ones it had before the edit
@@ -148,11 +221,11 @@ fn remap_local(old: &Font, new: &mut Font, report: &mut RemapReport) {
 }
 
 fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
-    // (master index, guide index, links).
-    let mut edits: Vec<(usize, usize, Vec<Link>)> = Vec::new();
+    // Per master: the new links of its guides and lines.
+    let mut edits: Vec<(usize, Vec<(Holder, Vec<Link>)>)> = Vec::new();
     for (mi, master) in new.masters.iter().enumerate() {
         let Some(before) = old.masters.iter().find(|m| m.id == master.id) else { continue };
-        let held: Vec<(usize, Vec<Link>)> = master
+        let mut held: Vec<(Holder, Vec<Link>)> = master
             .guides
             .iter()
             .enumerate()
@@ -160,8 +233,13 @@ fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
             .filter(|(k, guide, links)| {
                 !links.is_empty() && carried(&before.guides, guide, *k, || old.masters.iter().any(|m| m.id != master.id && m.guides.contains(guide)))
             })
-            .map(|(k, _, links)| (k, links))
+            .map(|(k, _, links)| (Holder::Guide(k), links))
             .collect();
+        let lines = by_line(guide_data::line_links(master));
+        if !lines.is_empty() {
+            let had = by_line(guide_data::line_links(before));
+            held.extend(lines.into_iter().filter(|(line, links)| had.get(line) == Some(links)).map(|(line, links)| (Holder::Line(line), links)));
+        }
         // The linked nodes of each named glyph.
         let mut wanted: BTreeMap<&str, BTreeSet<ShapeNode>> = BTreeMap::new();
         for link in held.iter().flat_map(|(_, links)| links) {
@@ -177,7 +255,7 @@ fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
                 changes.insert(name, None);
                 continue;
             };
-            if std::sync::Arc::ptr_eq(was, now) {
+            if Arc::ptr_eq(was, now) {
                 continue;
             }
             let layer = |g: &Glyph| g.layers.iter().position(|l| l.id == master.id);
@@ -191,52 +269,68 @@ fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
         if changes.is_empty() {
             continue;
         }
-        for (k, links) in &held {
+        let mut lists = Vec::new();
+        for (holder, links) in &held {
             let mut out = links.clone();
             let mut changed = false;
             for (name, change) in &changes {
                 let mine = |l: &Link| l.glyph.as_deref() == Some(*name);
-                match change {
+                let (gone, why) = match change {
                     None => {
                         let had = out.len();
                         out.retain(|l| !mine(l));
-                        let gone = had - out.len();
-                        if gone > 0 {
-                            changed = true;
-                            report.removed.push(format!(
-                                "glyph `{name}`: {} of power guide {k} of master `{}` removed: the glyph is gone",
-                                count(gone),
-                                master.name
-                            ));
-                        }
+                        (had - out.len(), "the glyph is gone")
                     }
                     Some(moves) => {
                         let Some((next, gone)) = moved(&out, mine, moves) else { continue };
                         out = next;
                         changed = true;
-                        if gone > 0 {
-                            report.removed.push(format!(
-                                "glyph `{name}`: {} of power guide {k} of master `{}` removed: the node is gone",
-                                count(gone),
-                                master.name
-                            ));
-                        }
+                        (gone, "the node is gone")
                     }
+                };
+                if gone > 0 {
+                    changed = true;
+                    report.removed.push(format!(
+                        "glyph `{name}`: {} of {} of master `{}` removed: {why}",
+                        count(gone),
+                        holder.describe(new),
+                        master.name
+                    ));
                 }
             }
             if changed {
-                edits.push((mi, *k, out));
+                lists.push((*holder, out));
             }
+        }
+        if !lists.is_empty() {
+            edits.push((mi, lists));
         }
     }
     if edits.is_empty() {
         return;
     }
-    let masters = std::sync::Arc::make_mut(&mut new.masters);
-    for (mi, k, links) in edits {
-        if let Some(guide) = masters.get_mut(mi).and_then(|m| m.guides.get_mut(k)) {
-            // No longer than the list just read, so storing it cannot fail.
-            let _ = guide_data::set_links(guide, &links);
+    let masters = Arc::make_mut(&mut new.masters);
+    for (mi, lists) in edits {
+        let Some(master) = masters.get_mut(mi) else { continue };
+        let mut lines = by_line(guide_data::line_links(master));
+        let mut lines_changed = false;
+        for (holder, links) in lists {
+            match holder {
+                Holder::Guide(k) => {
+                    if let Some(guide) = master.guides.get_mut(k) {
+                        // No longer than the list just read, so storing it cannot fail.
+                        let _ = guide_data::set_links(guide, &links);
+                    }
+                }
+                Holder::Line(line) => {
+                    lines.insert(line, links);
+                    lines_changed = true;
+                }
+            }
+        }
+        if lines_changed {
+            let all: Vec<(MetricLine, Link)> = lines.into_iter().flat_map(|(line, links)| links.into_iter().map(move |l| (line, l))).collect();
+            let _ = guide_data::set_line_links(master, &all);
         }
     }
 }
