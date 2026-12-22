@@ -16,9 +16,10 @@ use super::closure::is_unicode;
 use super::{Plan, cs};
 use crate::limits::MAX_CODE_POINTS;
 use crate::reorder::be::{Data, put_u16, put_u32, set_u16, to_u16, to_u32};
-use crate::reorder::cmap::{covers, fit_format4, format12_encoding, write_format12};
+use crate::reorder::cmap::{covers, fit_format4, format12_encoding, write_format2, write_format12};
 use crate::reorder::{cff, names};
 use crate::sfnt::{SfntFont, Tag};
+use crate::ttx::core::cmap::wide_mappings;
 use crate::{Result, TablesError};
 
 /// Tables this module writes or copies.
@@ -405,11 +406,13 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
         match &sub {
             CmapSubtable::Format0(_) => continue,
             CmapSubtable::Format2(_) | CmapSubtable::Format8(_) => {
-                plan.warnings.borrow_mut().push(format!(
-                    "the 'cmap' subtable for platform {}, encoding {encoding} is dropped: format {format} is not read",
-                    platform as u16
-                ));
-                continue;
+                for (u, g) in wide_mappings(bytes.get(at..).unwrap_or_default())? {
+                    budget = budget.checked_sub(1).ok_or(TablesError::TooLarge { what: "the cmap mappings", limit: MAX_CODE_POINTS })?;
+                    let kept = if unicode { keep(u, g) } else { plan.requested.contains(&g) };
+                    if kept && plan.in_output(g) {
+                        out.map.insert(u, g);
+                    }
+                }
             }
             CmapSubtable::Format14(t) => {
                 for selector in t.var_selector() {
@@ -497,7 +500,8 @@ fn subset_cmap(plan: &Plan, bytes: &[u8]) -> Result<Vec<u8>> {
             let map: Vec<(u32, u16)> = s.map.iter().map(|(u, g)| Ok((*u, new(*g)?))).collect::<Result<_>>()?;
             let bmp = s.map.last_key_value().is_none_or(|(u, _)| *u <= 0xFFFF);
             match s.format {
-                4 | 6 | 2 if bmp => match s.format {
+                2 if bmp => write_format2(s.language as u16, &map)?,
+                4 | 6 if bmp => match s.format {
                     6 => write_format6(s.language as u16, &map)?,
                     _ => match fit_format4(s.language as u16, &map) {
                         Err(e @ TablesError::TooLarge { .. }) => {

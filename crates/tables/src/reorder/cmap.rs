@@ -1,9 +1,10 @@
 //! `cmap` in a new glyph order. Every subtable keeps its format and encoding record: formats
-//! 0, 6, 13 and 14 have their glyph ids rewritten in place, formats 4 and 12 are encoded again
-//! from their mappings. A format 4 subtable that outgrows its 16-bit length is written with fewer
-//! segments, and when that is still too long format 12 takes its place, as in a merge
-//! ([`format12_encoding`]). Formats 2, 8 and 10 are refused. [`remap`] does the same with any glyph
-//! map; the feature freezer uses it.
+//! 0, 6, 10, 13 and 14 have their glyph ids rewritten in place, formats 2, 4, 8 and 12 are encoded
+//! again from their mappings (format 8 keeps its `is32` bits, and a format 2 subtable that maps
+//! nothing stays as it is). A format 4 subtable that outgrows its 16-bit length is written with
+//! fewer segments, and when that is still too long format 12 takes its place, as in a merge
+//! ([`format12_encoding`]). [`remap`] does the same with any glyph map; the feature freezer uses
+//! it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,6 +14,7 @@ use read_fonts::{FontData, FontRead};
 use super::be::{Data, put_u16, put_u32, search_params, set_u16, to_u16, to_u32};
 use super::tables::Order;
 use crate::limits::MAX_CODE_POINTS;
+use crate::ttx::core::cmap::wide_mappings;
 use crate::{Result, TablesError};
 
 const TAG: [u8; 4] = *b"cmap";
@@ -235,8 +237,47 @@ fn subtable(d: Data<'_>, at: usize, map: &dyn Fn(u16) -> Result<u16>, keep_unfit
             }
             Ok(Sub::Table(sub))
         }
+        2 => {
+            let original = d.slice(at, usize::from(d.u16(at + 2)?))?;
+            let language = d.u16(at + 4)?;
+            let mappings = remapped(original, map, budget)?;
+            if mappings.is_empty() {
+                return Ok(Sub::Table(original.to_vec()));
+            }
+            Ok(Sub::Table(write_format2(language, &mappings)?))
+        }
+        8 => {
+            let original = d.slice(at, d.u32_usize(at + 4)?)?;
+            let mappings = remapped(original, map, budget)?;
+            // Format, reserved, length, language and `is32`.
+            let mut sub = original.get(..12 + 8192).ok_or_else(|| d.bad("has a cut format 8 subtable"))?.to_vec();
+            put_groups(&mut sub, &mappings)?;
+            let length = to_u32(sub.len(), "a format 8 cmap subtable")?.to_be_bytes();
+            if let Some(slot) = sub.get_mut(4..8) {
+                slot.copy_from_slice(&length);
+            }
+            Ok(Sub::Table(sub))
+        }
+        10 => {
+            let mut sub = d.slice(at, d.u32_usize(at + 4)?)?.to_vec();
+            let count = capped(d.u32_usize(at + 16)?)?;
+            budget.charge(count)?;
+            for i in 0..count {
+                let old = d.u16(at + 20 + 2 * i)?;
+                set_u16(&mut sub, 20 + 2 * i, map(old)?)?;
+            }
+            Ok(Sub::Table(sub))
+        }
         f => Err(TablesError::Unsupported(format!("a cmap subtable of format {f}"))),
     }
+}
+
+/// The mappings of a format 2 or 8 subtable with their glyph ids passed through `map`.
+fn remapped(sub: &[u8], map: &dyn Fn(u16) -> Result<u16>, budget: &mut Budget) -> Result<Vec<(u32, u16)>> {
+    let read = wide_mappings(sub)?;
+    budget.charge(read.len())?;
+    let past = || TablesError::invalid("a 'cmap' subtable maps to a glyph id past 65535");
+    read.into_iter().map(|(cp, old)| Ok((cp, map(u16::try_from(old).map_err(|_| past())?)?))).collect()
 }
 
 /// A count read from a subtable, refused past [`MAX_CODE_POINTS`].
@@ -396,6 +437,21 @@ fn encode_format4(language: u16, segments: &[Vec<(u32, u16)>]) -> Result<Vec<u8>
 
 /// A format 12 subtable: one group per run of consecutive code points and glyph ids.
 pub(crate) fn write_format12(language: u32, map: &[(u32, u16)]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    put_u16(&mut out, 12);
+    put_u16(&mut out, 0);
+    put_u32(&mut out, 0);
+    put_u32(&mut out, language);
+    put_groups(&mut out, map)?;
+    let length = to_u32(out.len(), "a format 12 cmap subtable")?.to_be_bytes();
+    if let Some(slot) = out.get_mut(4..8) {
+        slot.copy_from_slice(&length);
+    }
+    Ok(out)
+}
+
+/// The group count and the groups of a format 8 or 12 subtable holding `map`.
+fn put_groups(out: &mut Vec<u8>, map: &[(u32, u16)]) -> Result<()> {
     let mut groups: Vec<(u32, u32, u32)> = Vec::new();
     for (cp, gid) in map {
         let gid = u32::from(*gid);
@@ -404,25 +460,212 @@ pub(crate) fn write_format12(language: u32, map: &[(u32, u16)]) -> Result<Vec<u8
             _ => groups.push((*cp, *cp, gid)),
         }
     }
-    let len = 16 + 12 * groups.len();
-    let mut out = Vec::with_capacity(len);
-    put_u16(&mut out, 12);
-    put_u16(&mut out, 0);
-    put_u32(&mut out, to_u32(len, "a format 12 cmap subtable")?);
-    put_u32(&mut out, language);
-    put_u32(&mut out, to_u32(groups.len(), "a format 12 cmap subtable")?);
+    put_u32(out, to_u32(groups.len(), "the groups of a cmap subtable")?);
     for (start, end, gid) in groups {
-        put_u32(&mut out, start);
-        put_u32(&mut out, end);
-        put_u32(&mut out, gid);
+        put_u32(out, start);
+        put_u32(out, end);
+        put_u32(out, gid);
+    }
+    Ok(())
+}
+
+/// A format 2 sub-header: first code, entry count, delta, range offset and its glyph indices.
+struct SubHeader {
+    first: i64,
+    count: i64,
+    delta: i64,
+    range_offset: i64,
+    glyphs: Vec<i64>,
+}
+
+impl SubHeader {
+    fn empty(range_offset: i64) -> Self {
+        Self { first: 0, count: 0, delta: 0, range_offset, glyphs: Vec::new() }
+    }
+
+    /// `cmap_format_2.setIDDelta`: glyph indices stored less a delta when all exceed one.
+    fn set_delta(&mut self) {
+        self.delta = 0;
+        let Some(&first) = self.glyphs.first() else { return };
+        let min = self.glyphs.iter().copied().filter(|g| *g != 0).fold(first, i64::min);
+        if min > 1 {
+            self.delta = if min > 0x8000 { -(0x10000 - min) - 1 } else { min - 1 };
+            let delta = self.delta;
+            for g in self.glyphs.iter_mut().take(usize::try_from(self.count).unwrap_or(0)) {
+                if *g > 0 {
+                    *g = (*g - delta) & 0xFFFF;
+                }
+            }
+        }
+    }
+}
+
+/// A format 2 subtable of `map` (codes to 65,535, sorted, one mapping each), as fontTools'
+/// `cmap_format_2.compile` writes it: one sub-header per high byte, the single-byte codes in
+/// sub-header 0, equal glyph arrays shared. When every code is a single byte, fontTools leaves
+/// their sub-header keys pointing past them; here they point at sub-header 0.
+pub(crate) fn write_format2(language: u16, map: &[(u32, u16)]) -> Result<Vec<u8>> {
+    const EMPTY: i64 = -1;
+    const WHAT: &str = "a format 2 cmap subtable";
+    let mut keys = [EMPTY; 256];
+    let mut headers: Vec<SubHeader> = Vec::new();
+    if map.first().is_none_or(|m| m.0 > 255) {
+        headers.push(SubHeader::empty(0));
+    }
+    let mut last_high = -1i64;
+    let mut current: Option<usize> = headers.len().checked_sub(1);
+    for &(code, gid) in map {
+        if gid == 0 {
+            continue;
+        }
+        let code =
+            i64::from(u16::try_from(code).map_err(|_| TablesError::invalid(format!("the code {code} does not fit a cmap format 2 subtable")))?);
+        let gid = i64::from(gid);
+        let (high, low) = (code >> 8, code & 0xFF);
+        if high != last_high {
+            if last_high > -1
+                && let Some(h) = current.and_then(|i| headers.get_mut(i))
+            {
+                h.set_delta();
+                if last_high == 0 {
+                    single_byte_keys(&mut keys, h);
+                }
+            }
+            headers.push(SubHeader { first: low, count: 1, delta: 0, range_offset: 0, glyphs: vec![gid] });
+            current = Some(headers.len() - 1);
+            if let Some(k) = usize::try_from(high).ok().and_then(|h| keys.get_mut(h)) {
+                *k = i64::try_from(headers.len() - 1).unwrap_or(EMPTY);
+            }
+            last_high = high;
+        } else if let Some(h) = current.and_then(|i| headers.get_mut(i)) {
+            let gap = low - (h.first + h.count);
+            for _ in 0..gap.max(0) {
+                h.glyphs.push(0);
+            }
+            h.glyphs.push(gid);
+            h.count += gap + 1;
+        }
+    }
+    match current.and_then(|i| headers.get_mut(i)) {
+        Some(h) => {
+            h.set_delta();
+            if last_high == 0 {
+                single_byte_keys(&mut keys, h);
+            }
+        }
+        // fontTools stops here too: every code maps to glyph 0 and no sub-header was made.
+        None => return Err(TablesError::invalid("a cmap format 2 subtable maps no code to a glyph")),
+    }
+    headers.push(SubHeader::empty(2));
+    let empty = i64::try_from(headers.len() - 1).unwrap_or(0);
+    for k in keys.iter_mut().filter(|k| **k == EMPTY) {
+        *k = empty;
+    }
+    let shared = headers.len() - 1;
+    let mut range_offset = i64::try_from(shared).unwrap_or(0) * 8 + 2;
+    for index in 0..shared {
+        let earlier = headers.get(..index).unwrap_or_default();
+        let Some(this) = headers.get(index) else { break };
+        let found = earlier.iter().enumerate().find(|(_, p)| p.glyphs == this.glyphs).map(|(j, p)| p.range_offset - (index - j) as i64 * 8);
+        let Some(h) = headers.get_mut(index) else { break };
+        h.range_offset = 0;
+        if let Some(offset) = found {
+            h.range_offset = offset;
+            h.glyphs.clear();
+        }
+        if h.range_offset == 0 {
+            h.range_offset = range_offset;
+            range_offset = range_offset - 8 + h.count * 2;
+        } else {
+            range_offset -= 8;
+        }
+    }
+    let arrays: usize = headers.iter().take(shared).map(|h| h.glyphs.len() * 2).sum();
+    let length = 6 + 512 + 8 * headers.len() + arrays;
+    let mut out = Vec::new();
+    put_u16(&mut out, 2);
+    put_u16(&mut out, to_u16(length, WHAT)?);
+    put_u16(&mut out, language);
+    for k in keys {
+        put_u16(&mut out, to_u16(usize::try_from(k * 8).map_err(|_| TablesError::invalid("a cmap format 2 sub-header key is negative"))?, WHAT)?);
+    }
+    let word = |v: i64| u16::try_from(v).map_err(|_| TablesError::TooLarge { what: WHAT, limit: usize::from(u16::MAX) });
+    for h in &headers {
+        put_u16(&mut out, word(h.first)?);
+        put_u16(&mut out, word(h.count)?);
+        let delta = i16::try_from(h.delta).map_err(|_| TablesError::TooLarge { what: WHAT, limit: usize::from(u16::MAX) })?;
+        put_u16(&mut out, u16::from_be_bytes(delta.to_be_bytes()));
+        put_u16(&mut out, word(h.range_offset)?);
+    }
+    for h in headers.iter().take(shared) {
+        for g in &h.glyphs {
+            put_u16(&mut out, word(*g)?);
+        }
     }
     Ok(out)
+}
+
+/// The keys of the codes sub-header 0 spans.
+fn single_byte_keys(keys: &mut [i64; 256], h: &SubHeader) {
+    for i in 0..h.count {
+        if let Some(k) = usize::try_from(h.first + i).ok().and_then(|c| keys.get_mut(c)) {
+            *k = 0;
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
     use super::*;
+
+    /// The mappings of a format 2 subtable written from `map` and read again.
+    fn format2_back(map: &[(u32, u16)]) -> Vec<(u32, u16)> {
+        let bytes = write_format2(0, map).unwrap();
+        wide_mappings(&bytes).unwrap().into_iter().map(|(c, g)| (c, g as u16)).collect()
+    }
+
+    /// Single bytes only, two bytes only, both, and two rows that share their glyph array.
+    #[test]
+    fn format2_mappings_survive_encoding() {
+        for map in [
+            vec![(0x20, 3), (0x41, 1)],
+            vec![(0x8432, 20), (0x8434, 7)],
+            vec![(0x34, 17), (0x35, 56), (0x8432, 20), (0x9232, 23), (0x9233, 2)],
+            vec![(0x8141, 9), (0x8142, 4), (0x8241, 9), (0x8242, 4)],
+        ] {
+            assert_eq!(format2_back(&map), map);
+        }
+    }
+
+    /// Formats 2, 8 and 10 with their glyphs in reverse order.
+    #[test]
+    fn formats_2_8_and_10_follow_the_new_order() {
+        let map = vec![(0x34, 1), (0x8432, 2), (0x8433, 3)];
+        let two = write_format2(0, &map).unwrap();
+        let mut eight = vec![0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        eight.resize(12 + 8192, 0);
+        put_groups(&mut eight, &[(0x34, 1), (0x10_0001, 2), (0x10_0002, 3)]).unwrap();
+        let length = (eight.len() as u32).to_be_bytes();
+        eight[4..8].copy_from_slice(&length);
+        let mut ten = Vec::new();
+        for v in [10u16, 0] {
+            put_u16(&mut ten, v);
+        }
+        for v in [26u32, 0, 0x10_0000, 3] {
+            put_u32(&mut ten, v);
+        }
+        for g in [1u16, 0, 3] {
+            put_u16(&mut ten, g);
+        }
+        let order = Order::new(vec![0, 3, 2, 1]);
+        for (sub, expected) in [(two, vec![(0x34u32, 3u32), (0x8432, 2), (0x8433, 1)]), (eight, vec![(0x34, 3), (0x10_0001, 2), (0x10_0002, 1)])] {
+            let out = cmap(&table_of(&[((3, 1), sub)]), &order).unwrap();
+            assert_eq!(wide_mappings(&out[12..]).unwrap(), expected);
+        }
+        let out = cmap(&table_of(&[((3, 10), ten)]), &order).unwrap();
+        assert_eq!(&out[12 + 20..12 + 26], &[0, 3, 0, 0, 0, 1]);
+    }
 
     #[test]
     fn format4_mappings_survive_encoding() {
