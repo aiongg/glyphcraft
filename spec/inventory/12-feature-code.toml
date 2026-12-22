@@ -2179,7 +2179,7 @@ status = "handbook"
 # ----------------------------------------------------------------------------
 notes = "Documented, not yet observed. M7 plan § 4: M7.13; the same property names as M8's glyph property tokens in feature code (layout__tokens), of which M7 implements width, LSB, RSB, anchors.<name>.x and .y, TSB and BSB (as feature-code tokens measure them), and the bounds as bounds.origin.x, bounds.origin.y, bounds.size.width and bounds.size.height. An instance reads its interpolated layer; anchors are the layer's own."
 guesses = [
-  "In a font or instance context the token reads the first master's layer (an instance does not interpolate the value yet); the reference app with `{{{H:width}}}` in an instance's name settles it.",
+  "In a font context, without a master or an instance, the token reads the first master's layer; the reference app with `{{{H:width}}}` in the family name settles it.",
   "LSB and RSB of an empty layer name nothing and stay as written; the reference app with `{{{space:LSB}}}` settles it.",
   "Numbers are written without a fraction when whole and with at most three decimals otherwise; a glyph with a fractional width in the reference app settles it.",
   "The bounds are spelled as the reference's scripting object names them (`bounds.origin.x`, `bounds.size.width`); the reference app with those tokens settles it.",
