@@ -900,8 +900,8 @@ fn exported_glyphs(font: &Font, designspace: &glyphcraft_interp::Designspace, op
     crate::export_params::exported_source_names(font, &target, options)
 }
 
-/// The glyphs of `exported` that are not compatible in every master of `designspace`, each with
-/// the differences found first.
+/// The glyphs of `exported` whose shapes are not compatible in every master of `designspace`, each
+/// with the differences found first.
 fn incompatible(
     font: &Font,
     designspace: &glyphcraft_interp::Designspace,
@@ -911,7 +911,7 @@ fn incompatible(
     let mut out = Vec::new();
     for g in font.glyphs.iter().filter(|g| exported.contains(&g.name)) {
         let sources = glyphcraft_interp::GlyphSources::of(font, designspace, &g.name)?;
-        let checked = glyphcraft_interp::compat::check_glyph(font, &sources, &scope);
+        let checked = glyphcraft_interp::compat::check_outlines(font, &sources, &scope);
         if !checked.ok {
             out.push((g.name.clone(), checked.first_mismatch));
         }
