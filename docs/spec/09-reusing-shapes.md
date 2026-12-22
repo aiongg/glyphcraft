@@ -382,7 +382,7 @@ neither cannot be resized by its bounding box.
 |---|---|---|
 | name | `cornerComponent.setGlyph` | click to choose another corner glyph |
 | arrow button | `cornerComponent.editGlyph` | opens the corner glyph in the tab |
-| horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`) |
+| horizontal / vertical scale | `cornerComponent.setScale` | negative flips (−100 mirrors); Palette mirror buttons do the same (`corner.mirrorViaPalette`), for caps too; with Fit on a horizontal flip leaves a cap's outline as it is (ours) |
 | alignment mode | `cornerComponent.setAlignment` | see below |
 
 Alignment modes, relevant on diagonal stems:
