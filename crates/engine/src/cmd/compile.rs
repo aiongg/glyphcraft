@@ -827,7 +827,7 @@ fn build_with(
                 Err(e) => {
                     if req.strict && is_incompatible(&e) {
                         let Some(found) = found.as_deref_mut() else { return Err(e.into()) };
-                        super::export_check::add_incompatible(found, whole, job, incompatible);
+                        super::export_check::add_incompatible(found, whole, job, e, incompatible);
                         continue;
                     }
                     report.skipped.push(skip_interpolated(job, &e, whole, incompatible));

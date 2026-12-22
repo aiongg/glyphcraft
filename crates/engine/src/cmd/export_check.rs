@@ -217,10 +217,15 @@ pub(super) fn skipped_glyphs(font: &Font) -> Vec<Value> {
         .collect()
 }
 
-/// The incompatible glyphs that stop a strict export from building `job` of `font`. `known`
-/// keeps them, as they are the font's, for the other jobs.
-pub(super) fn add_incompatible(found: &mut Problems, font: &Font, job: &Job, known: &mut Option<Vec<Value>>) {
-    for glyph in known.get_or_insert_with(|| skipped_glyphs(font)) {
+/// The incompatible glyphs that stop a strict export from building `job` of `font`, or the
+/// failure `e` itself when none of them is listed (a glyph Remove Glyphs leaves out stops the
+/// interpolation too). `known` keeps them, as they are the font's, for the other jobs.
+pub(super) fn add_incompatible(found: &mut Problems, font: &Font, job: &Job, e: CompileError, known: &mut Option<Vec<Value>>) {
+    let glyphs = known.get_or_insert_with(|| skipped_glyphs(font));
+    if glyphs.is_empty() {
+        add_error(found, font, Some(job), &EngineError::Compile(e));
+    }
+    for glyph in glyphs {
         let message = glyph.get("message").and_then(Value::as_str).unwrap_or_default().to_string();
         let details = json!({ "glyph": glyph.get("glyph"), "layer": glyph.get("layer") });
         found.add("incompatible", message, Some(job.label.as_str()), details);
