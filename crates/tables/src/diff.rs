@@ -6,7 +6,8 @@
 //!
 //! 1. A table on one side only is [`DiffStatus::OnlyFirst`] or [`DiffStatus::OnlySecond`].
 //! 2. Tables with equal bytes are [`DiffStatus::Same`] without being decoded, unless
-//!    [`DiffOptions::compare_identical`] is set.
+//!    [`DiffOptions::compare_identical`] is set. In the compiler normalisation, equal `GPOS` tables
+//!    are decoded when the `GDEF` tables, which hold the deltas of their values, differ.
 //! 3. The rest are compared in the form [`DiffOptions::mode`] asks for: bytes (the first
 //!    differing offset), a line diff of hex dumps, or a line diff of the decoded text. The text is
 //!    the table's TTX ([`crate::ttx`]); a table no TTX writer reads is compared as its TTX hex, as
@@ -265,7 +266,9 @@ fn compare(a: &SfntFont, b: &SfntFont, tag: Tag, options: &DiffOptions, ctx: Opt
             }
         }
         DiffMode::Text | DiffMode::NormalizeCompiler | DiffMode::NormalizeDump => {
-            if bytes_equal && !options.compare_identical {
+            // The compiler form of `GPOS` holds the deltas its values name in `GDEF`.
+            let through_gdef = options.mode == DiffMode::NormalizeCompiler && tag == *b"GPOS" && a.get(*b"GDEF") != b.get(*b"GDEF");
+            if bytes_equal && !through_gdef && !options.compare_identical {
                 entry.similarity = Some(1.0);
                 return Ok(entry);
             }
