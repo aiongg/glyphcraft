@@ -31,10 +31,14 @@
 //!   a `#exit` anchor and this base has `#entry`, is put so the two coincide. A base flipped
 //!   horizontally is shifted by its advance so it stays inside its box. A base keeps its stored
 //!   vertical position when it is flipped vertically, and sits on y = 0 otherwise.
+//! - Bases joined by `#exit` and `#entry` are one *chain*. One that joins towards the left (a
+//!   right-to-left ligature) is moved right, with its marks, until its leftmost advance box starts
+//!   where the bases before the chain end. The next base follows the chain's rightmost box.
 //! - Anchors are read with the component's flips applied: a vertical flip swaps names containing
 //!   `top` and `bottom`, a horizontal one `left`/`right` and `entry`/`exit`.
 //! - Components that are not aligned keep their stored transform but still take part: their
-//!   anchors serve later marks, and a base among them moves the pen to where it stands.
+//!   anchors serve later marks, and a base among them moves the pen to where it stands and starts a
+//!   chain of its own, which is not moved: the bases joined to it stay joined.
 //! - The width is the pen after the last base, plus the `=+N` / `=-N` offsets of the layer's
 //!   metrics keys (the left offset also shifts every component). It is written only on layers
 //!   without paths; forced components on a layer with paths are placed, and the width stays.
@@ -294,8 +298,38 @@ pub(crate) fn plan_layer(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut 
     layout(font, glyph, layer, cache, false)
 }
 
+/// Bases joined by `#exit` and `#entry`, each to the one before it.
+struct Chain {
+    /// Where its leftmost advance box belongs.
+    start: f64,
+    /// Where its leftmost advance box starts as laid out.
+    left: f64,
+    /// Its first base is not aligned, so the chain stays with it.
+    fixed: bool,
+}
+
 /// [`plan_layer`]; with `always` also for a layer none of whose components is aligned.
 fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, always: bool) -> Result<Option<LayerPlan>, ComponentsError> {
+    let Some((plan, chains)) = lay_out(font, glyph, layer, cache, always, &[])? else { return Ok(None) };
+    // How far a chain reaches left of its start is known once it is laid out. What attaches or
+    // joins to what depends on names alone, so the second run finds the same chains.
+    let shifts: Vec<f64> = chains.iter().map(|c| if c.fixed { 0.0 } else { (c.start - c.left).max(0.0) }).collect();
+    if shifts.iter().all(|s| *s <= SAME) {
+        return Ok(Some(plan));
+    }
+    Ok(lay_out(font, glyph, layer, cache, always, &shifts)?.map(|(plan, _)| plan))
+}
+
+/// One run of [`layout`], with the chains it found; the first base of chain `i` is put `shifts[i]`
+/// to the right of where the bases before it end.
+fn lay_out(
+    font: &Font,
+    glyph: &Glyph,
+    layer: &Layer,
+    cache: &mut AnchorCache,
+    always: bool,
+    shifts: &[f64],
+) -> Result<Option<(LayerPlan, Vec<Chain>)>, ComponentsError> {
     if alignment_off(font) {
         return Ok(None);
     }
@@ -321,6 +355,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
 
     let mut anchors_of: HashMap<(&str, &str), Arc<[EffectiveAnchor]>> = HashMap::new();
     let mut clusters: Vec<Cluster> = Vec::new();
+    let mut chains: Vec<Chain> = Vec::new();
     let mut targets = 0usize;
     let mut work = 0usize;
     let mut pen = left;
@@ -393,7 +428,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
                 let x = match (mode, joined) {
                     (None, _) => stored_x,
                     (Some(_), Some((exit, entry))) => exit.x - entry.x,
-                    (Some(_), None) => pen + (-a * width).max(0.0),
+                    (Some(_), None) => pen + shifts.get(chains.len()).copied().unwrap_or(0.0) + (-a * width).max(0.0),
                 };
                 let y = match (mode, joined) {
                     (Some(AlignMode::Full), Some((exit, entry))) => exit.y - entry.y,
@@ -401,7 +436,17 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
                     _ => stored_y,
                 };
                 let box_start = x + (a * width).min(0.0);
-                pen = box_start + width * a.hypot(b);
+                let box_end = box_start + width * a.hypot(b);
+                match chains.last_mut().filter(|_| mode.is_some() && joined.is_some()) {
+                    Some(chain) => {
+                        chain.left = chain.left.min(box_start);
+                        pen = pen.max(box_end);
+                    }
+                    None => {
+                        chains.push(Chain { start: pen, left: box_start, fixed: mode.is_none() });
+                        pen = box_end;
+                    }
+                }
                 clusters.push(Cluster::new());
                 (x, y, Some(clusters.len().saturating_sub(1)), true)
             }
@@ -433,7 +478,7 @@ fn layout(font: &Font, glyph: &Glyph, layer: &Layer, cache: &mut AnchorCache, al
     } else {
         None
     };
-    Ok(Some(LayerPlan { parts, width }))
+    Ok(Some((LayerPlan { parts, width }, chains)))
 }
 
 /// The anchor a component attaches to: (cluster index, the component's own underscore anchor
