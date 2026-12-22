@@ -1165,15 +1165,20 @@ status = "docs"
 id = "roundtrip.nativeVersioned"
 area = "import-export"
 milestone = "M1"
-summary = "A .glyphcraft file starts with `format`, `version` (integer) and `generator` (the application and its version). Older versions are upgraded in memory and written back in the current version only on an explicit save; a file with a higher version than the application knows is refused with a message that names both versions. A key an older build can ignore is added without raising the version (`roundtrip.unknownKeysPreserved`)."
+summary = "A .glyphcraft file starts with `format`, `version` (integer) and `generator` (the application and its version). Older versions are upgraded in memory and written back in the current version only on an explicit save; a file with a higher version than the application knows is read as far as it can be and opens view-only with a message that names both versions; one that does not read that way is refused with the same two versions. A key an older build can ignore is added without raising the version (`roundtrip.unknownKeysPreserved`)."
 ref = "docs/spec/30-source-formats.md › Recommended model"
 status = "inferred"
+guesses = [
+  "Only file.open (and recovery) reads a newer file; commands that read a font from a path, linked fonts and external-change review refuse it, so none of them can write it back.",
+  "Writing a newer document as .glyphcraft drops the keys this version does not know, once dropNewer says so: under a higher version their meaning may have changed.",
+  "No save from such a document writes over a file of a newer version.",
+]
 
 [[behavior]]
 id = "roundtrip.nativeGzip"
 area = "import-export"
 milestone = "M1"
-summary = "A .glyphcraft file may be gzip-compressed; the reader looks at the first two bytes rather than the file name. The writer keeps the state the file had when opened, writes a new file uncompressed whatever its size, and always writes gzip with a zeroed timestamp and no file name so equal documents give equal bytes."
+summary = "A .glyphcraft file may be gzip-compressed; the reader looks at the first two bytes rather than the file name. The writer keeps the state the file had when opened, writes a new file uncompressed unless the setting files.compressNativeAbove is on and the file is larger, and always writes gzip with a zeroed timestamp and no file name so equal documents give equal bytes."
 ref = "docs/spec/30-source-formats.md › Recommended model"
 status = "inferred"
 

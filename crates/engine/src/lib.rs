@@ -464,6 +464,16 @@ fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct SavedAs(pub glyphcraft_model::SourceFormat);
 
+/// A document read from a native file of a newer format version than this build writes. It
+/// stays on the document after Save As, so later native saves leave the newer keys out too.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Copy)]
+pub(crate) struct NewerFile {
+    pub version: u32,
+    /// The person accepted that a native file written from the document drops those keys.
+    pub drop_accepted: bool,
+}
+
 /// The collection member a document was opened from ([`DocState::collection_face`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct CollectionFace(pub u32);
@@ -1475,7 +1485,11 @@ impl Session {
                     "canUndo": !d.history.undo.is_empty(),
                     "canRedo": !d.history.redo.is_empty(),
                     "viewOnly": d.view_only(),
-                    "format": format_name(d.file_format()),
+                    "format": format_name(if d.view_only() && d.ext::<NewerFile>().is_some() {
+                        glyphcraft_model::SourceFormat::Native
+                    } else {
+                        d.file_format()
+                    }),
                     "face": d.collection_face(),
                 })
             })
