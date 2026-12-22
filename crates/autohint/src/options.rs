@@ -12,9 +12,13 @@ pub struct Options {
     /// their hints in the dimensions that have some.
     pub hint_all: bool,
     /// Let the hinter read nearly straight curves as lines, and a line that is a curve in another
-    /// master as a curve (`allowChanges`). The original also reorders subpaths, which needs an
-    /// outline written in the new order; this port keeps their order.
+    /// master as a curve (`allowChanges`). The original also reorders subpaths:
+    /// [`Options::reorder_contours`].
     pub allow_changes: bool,
+    /// With [`Options::allow_changes`], reorder the subpaths of a glyph hinted in one master to
+    /// reduce hint substitution. A mask holds in drawing order, so this is only for a caller that
+    /// writes the outline in the order of [`crate::GlyphHints::order`].
+    pub reorder_contours: bool,
     /// No flex hints (`noFlex`).
     pub no_flex: bool,
     /// No hint substitution: one set of stems that do not overlap for the whole glyph
@@ -66,6 +70,7 @@ impl Default for Options {
         Self {
             hint_all: false,
             allow_changes: false,
+            reorder_contours: false,
             no_flex: false,
             no_hint_sub: false,
             allow_no_blues: false,

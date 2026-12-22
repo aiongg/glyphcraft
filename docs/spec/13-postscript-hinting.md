@@ -222,7 +222,7 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | `-a` | `autohint.ps.hintAll` | off | Re-hint glyphs even if unchanged (UFO, by the id in the hint dictionary) |
 | `-w` | `autohint.ps.writeToDefaultLayer` | off | Write into the default layer (UFO) |
 | `-k` | `autohint.ps.variable.keepConflicts` | off | Keep stems whose order inverts in the design space |
-| `-c` | `autohint.ps.allowChanges` | off | May reorder contours and flatten near-straight curves; GlyphCraft keeps the contour order |
+| `-c` | `autohint.ps.allowChanges` | off | May reorder contours and flatten near-straight curves; GlyphCraft reorders the contours of a compiled CFF font, not of a source |
 | `--report-only` | `autohint.ps.output` | off | Analyse, change nothing; exclusive with `-c` |
 | `-d` | `autohint.ps.decimalCoordinates` | off | Keep fractional coordinates |
 | `--no-flex` | `autohint.ps.noFlex` | flex on | No flex |
@@ -253,6 +253,10 @@ otfautohint keeps its result in the GLIF lib, and so does GlyphCraft (`crates/io
 
 The hints are used only while the id is the outline's. The model keeps the stems as PostScript
 hints and the dictionary beside them; an edit of the outline or of the hints ends the dictionary.
+
+**Compiled and font-program input** (`autohint.ps.runFont`): an OpenType `CFF ` or `CFF2` font
+keeps every other table. A bare CFF table is written bare. A Type 1 font is written as a bare CFF
+table, because Type 1 is read and not written. `-c` changes the outlines of a `CFF ` table only.
 
 ### Concepts
 

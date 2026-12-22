@@ -39,8 +39,10 @@ const USAGE: &str = "\
       CFF or CFF2 font (OTF) every glyph's charstring is hinted again, as with --all, and the
       font is written with its other tables unchanged; in a variable CFF2 font the masters of
       each glyph are hinted together and the stems written as blends, by default as if their
-      overlapping contours were merged. The overlap options change the hints of a compiled
-      CFF or CFF2 font, never its outlines. A compiled
+      overlapping contours were merged. A bare CFF table or a Type 1 font is hinted the same way
+      and written as a bare CFF table (INPUT.autohinted.cff for Type 1, which is not written).
+      The overlap options change the hints of a compiled CFF or CFF2 font, never its outlines;
+      --allow-changes writes the contour order and straightened curves of a CFF font. A compiled
       static TrueType font gets new glyph programs, cvt, fpgm, prep and gasp on its own points,
       from the TrueType autohinter with --tt-options and --tt-control; its other tables are
       unchanged, and existing hints are replaced, as with --all. A variable TrueType font is refused.
@@ -110,7 +112,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch(
         "allow-changes",
         false,
-        "let the autohinter reorder contours and straighten nearly straight curves while it works (outlines are kept)",
+        "let the autohinter straighten nearly straight curves and, in a compiled CFF font, reorder contours (a source keeps its outlines)",
     )
     .short('c'),
     OptSpec::switch("report-only", false, "hint and report without writing anything"),
@@ -418,6 +420,24 @@ fn is_truetype_font(path: &Path) -> bool {
     tag == [0, 1, 0, 0] || tag == b"true"
 }
 
+/// The first four bytes of the file at `path`; zeros when it cannot be read.
+fn magic(path: &Path) -> [u8; 4] {
+    use std::io::Read as _;
+    let mut head = [0u8; 4];
+    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
+    if read.is_err() { [0; 4] } else { head }
+}
+
+/// A Type 1 font (PFA or PFB), by its first bytes.
+fn is_type1_font(path: &Path) -> bool {
+    matches!(magic(path), [b'%', b'!', ..] | [0x80, 1, ..])
+}
+
+/// A bare CFF table or a Type 1 font, by its first bytes.
+fn is_font_program(path: &Path) -> bool {
+    matches!(magic(path), [1, 0, 4.., 1..=4]) || is_type1_font(path)
+}
+
 /// The outlines of a compiled font.
 struct Compiled {
     /// The autohinter that takes them: PostScript with a `CFF ` or `CFF2` table, TrueType with a
@@ -427,8 +447,12 @@ struct Compiled {
 }
 
 /// The outlines of the compiled font `input` (plain, in WOFF or WOFF2, or the collection member
-/// `face`). `None` for a source, and for a file that is no font.
+/// `face`), or of a bare CFF table or a Type 1 font. `None` for a source, and for a file that is
+/// no font.
 fn compiled_outlines(input: &str, face: Option<&str>) -> Option<Compiled> {
+    if is_font_program(Path::new(input)) {
+        return Some(Compiled { hinter: Hinter::PostScript, variable: false });
+    }
     let mut params = Map::new();
     params.insert("font".into(), json!(input));
     if let Some(n) = face.and_then(|f| f.parse::<u32>().ok()) {
@@ -492,7 +516,9 @@ pub(super) fn target(parsed: &Parsed, input: &str, named: Option<&str>, suffix: 
         Some(o) => PathBuf::from(o),
         None => {
             let stem = input_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "output".into());
-            let name = match input_path.extension() {
+            // A Type 1 font is read, not written: its hinted outlines are a bare CFF table.
+            let extension = if is_type1_font(input_path) { Some(std::ffi::OsStr::new("cff")) } else { input_path.extension() };
+            let name = match extension {
                 Some(ext) => format!("{stem}{suffix}.{}", ext.to_string_lossy()),
                 None => format!("{stem}{suffix}"),
             };
