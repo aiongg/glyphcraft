@@ -12,9 +12,10 @@ use glyphcraft_compile::{Flavour, Options, compile};
 use glyphcraft_engine::Session;
 use glyphcraft_engine::cmd::variation_tools::merge_fonts;
 use glyphcraft_interp::designspace::Designspace;
+use glyphcraft_interp::doc_rules::document_rules;
 use glyphcraft_interp::params::set_axis_mappings;
 use glyphcraft_model::plist::{Number, Str, Value as Plist};
-use glyphcraft_model::{Axis, AxisRule, Component, Font, Glyph, GlyphTable, Instance, Layer, Params, Path, Shape, Target};
+use glyphcraft_model::{Axis, AxisRule, Component, Family, Font, Glyph, GlyphTable, Instance, Layer, Params, Path, Shape, Target};
 use serde_json::{Value, json};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -193,6 +194,35 @@ fn set_master_locations_moves_every_other_design_coordinate_of_the_font() {
     run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "offset": 10, "masters": ["Bold"]}));
     let f = s.font().unwrap();
     assert_eq!((&f.instances, &f.info), (&before.instances, &before.info));
+}
+
+#[test]
+fn set_master_locations_moves_the_rules_of_a_designspace() {
+    let mut f = two_masters(40.0, 160.0);
+    let axis = f.axes[0].name.clone();
+    let document = format!(
+        "<designspace format=\"5.0\"><axes><axis tag=\"wght\" name=\"{axis}\" minimum=\"40\" maximum=\"160\" default=\"40\"/></axes>\
+         <rules><rule name=\"heavy\"><conditionset><condition name=\"{axis}\" minimum=\"100\"/></conditionset><sub name=\"I\" with=\"J\"/></rule>\
+         </rules></designspace>"
+    );
+    Arc::make_mut(&mut f.extra).insert(Family::Designspace, "document", Plist::String(Str::new(document)));
+    let range = |s: &Session| {
+        let rule = document_rules(s.font().unwrap()).unwrap().rules[0].sets[0][0];
+        (rule.min, rule.max)
+    };
+    let mut s = session(f);
+
+    run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "offset": 10, "masters": ["Bold"]}));
+    assert_eq!(range(&s), (Some(100.0), None), "a list of masters leaves the rules where they are");
+    run(&mut s, "edit.undo", json!({}));
+
+    run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "map": [{"from": 40, "to": 100}, {"from": 160, "to": 900}]}));
+    assert_eq!(range(&s), (Some(500.0), None), "still from halfway between the masters");
+    run(&mut s, "font.setMasterLocations", json!({"axis": "wght", "scale": -1}));
+    assert_eq!(range(&s), (None, Some(-500.0)), "the heavy side of an axis turned round");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(range(&s), (Some(100.0), None));
 }
 
 #[test]

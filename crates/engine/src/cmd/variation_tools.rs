@@ -15,8 +15,8 @@
 //! moves through the same map, so every source keeps its place relative to the masters: the
 //! virtual masters, the intermediate layers, the alternate layers' ranges, the component
 //! locations, the internal side of the axis's Axis Mappings (the font's and those of the variable
-//! font settings), the cross-axis mappings, and the Local Interpolation and
-//! InterpolationWeightY values.
+//! font settings), the cross-axis mappings, the conditions of a designspace's rules, and the Local
+//! Interpolation and InterpolationWeightY values.
 //!
 //! Merge Fonts to Masters places each font by its weight class (`wght`, the class value) and its
 //! width class (`wdth`, the percentage the class stands for). An axis is made only for a class
@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Master Locations…",
             ["Font"],
             None,
-            "{axis: tag|name, map?: [{from: number, to: number}] (at most 1024), scale?: number, offset?: number, masters?: [id|name|index], instances?: [id|name|index]} change the design coordinates on one axis in one step. `map` is a table: a coordinate equal to a `from` becomes its `to`, one between two entries is placed proportionally, one beyond the ends follows the nearest pair (a single entry shifts every coordinate); the `to` values must rise, or fall, with `from`. Otherwise each coordinate becomes coordinate × scale + offset (scale 1 and offset 0 when left out). Without `masters` and `instances` every master and instance moves, and so do the virtual masters, the intermediate layers, the alternate layers' ranges, the component locations, the internal values of the axis's Axis Mappings (the font's and the variable font settings'), the cross-axis mappings and the Local Interpolation and InterpolationWeightY values; with either list only the masters and instances named move. A coordinate pushed beyond ±1000000 is refused → {axis, masters: [id], instances: [index], virtualMasters: number, layers: number, axisMappings: bool}",
+            "{axis: tag|name, map?: [{from: number, to: number}] (at most 1024), scale?: number, offset?: number, masters?: [id|name|index], instances?: [id|name|index]} change the design coordinates on one axis in one step. `map` is a table: a coordinate equal to a `from` becomes its `to`, one between two entries is placed proportionally, one beyond the ends follows the nearest pair (a single entry shifts every coordinate); the `to` values must rise, or fall, with `from`. Otherwise each coordinate becomes coordinate × scale + offset (scale 1 and offset 0 when left out). Without `masters` and `instances` every master and instance moves, and so do the virtual masters, the intermediate layers, the alternate layers' ranges, the component locations, the internal values of the axis's Axis Mappings (the font's and the variable font settings'), the cross-axis mappings, the conditions of the rules of the designspace the font was read from, and the Local Interpolation and InterpolationWeightY values; with either list only the masters and instances named move. A coordinate pushed beyond ±1000000 is refused → {axis, masters: [id], instances: [index], virtualMasters: number, layers: number, axisMappings: bool}",
             has_doc,
             set_master_locations
         ),
@@ -420,6 +420,9 @@ fn set_master_locations(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         move_cross_axis_mappings(&p, &map, font, &tag)?;
+        super::axis_refs::move_document_rules(font, &axis_name, reverses, |v| {
+            move_value(&p, &map, v, || "a condition of a designspace rule".to_string())
+        })?;
 
         for gi in 0..font.glyphs.len() {
             let touched =
