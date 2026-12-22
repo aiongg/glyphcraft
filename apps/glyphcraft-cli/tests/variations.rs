@@ -152,3 +152,39 @@ fn variations_model_tools_run_from_the_command_line() {
     assert_eq!(code, 2, "a pin needs FROM:TO");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn variations_read_standard_input_and_refuse_what_they_do_not_read() {
+    use std::io::Write as _;
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-variations-lines-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let font = variable_font(&dir);
+    let piped = |args: &[&str]| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_glyphcraft-cli"))
+            .args(args)
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A refused line may close the pipe before the font is through.
+        let _ = child.stdin.take().unwrap().write_all(&std::fs::read(&font).unwrap());
+        let out = child.wait_with_output().unwrap();
+        (out.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (code, stderr) = piped(&["variations", "build-hvar", "-", "--replace", "-o", "Out.ttf"]);
+    assert_eq!(code, 0, "{stderr}");
+    assert!(dir.join("Out.ttf").exists());
+    assert_eq!(piped(&["variations", "build-hvar", "-", "--replace"]).0, 2, "no name for the output");
+
+    let font_s = font.to_str().unwrap();
+    assert_eq!(cli(&["variations", "model", "--locations", "0", "1", "-o", "x.txt"]).0, 2, "model writes no file");
+    assert_eq!(cli(&["variations", "map", font_s, "wght=500", "--replace"]).0, 2);
+    assert_eq!(cli(&["variations", "map", dir.join("missing.ttf").to_str().unwrap(), "wght=500"]).0, 3);
+    let before = std::fs::read(&font).unwrap();
+    assert_eq!(cli(&["variations", "plot", font_s, "-o", font_s]).0, 2);
+    assert_eq!(std::fs::read(&font).unwrap(), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -1,10 +1,12 @@
 //! `glyphcraft-cli compile`.
 
 use super::{Subcommand, compile_opts};
+use crate::args;
 use crate::io::{self, Failure, Outcome, batch, batch_outcome, error, execute, open, out, out_json_line, stage, usage, warn, with_input};
 use crate::options_file;
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};
+use std::path::Path;
 
 /// The user setting that opens UFO and designspace sources without aligning their composites.
 const DISABLE_ALIGNMENT_FOR_IMPORTED: &str = "user.disableAutomaticAlignmentForImportedFiles";
@@ -69,7 +71,8 @@ const USAGE: &str = "\
       the reference compiler's folders: master_ttf or master_otf for a font built from its first
       master, instance_ttf or instance_otf for instances and masters built as instances,
       variable_ttf or variable_otf for variable fonts. -o names the one file a single SOURCE
-      builds. Overlapping contours are merged in static fonts unless --keep-overlaps is given.
+      builds, or an existing folder. A SOURCE is never replaced by what is built from it; when two
+      SOURCEs give a file one name, the later one's is kept, with a warning. Overlapping contours are merged in static fonts unless --keep-overlaps is given.
       CFF charstrings are subroutinised unless --no-subroutinize is given or the source
       sets Disable Subroutines. --ttfautohint PATH names the trusted ttfautohint program: a source whose TTFAutohint
       binary path parameter names that same file is autohinted by it (default: none runs).
@@ -178,8 +181,8 @@ const USAGE: &str = "\
       the script --mac-script N (-cs; default: from the ordering) and the language
       --mac-language N (-cl; default 0). --uvs FILE (-ci) adds the Unicode Variation Sequences
       the file lists, for any SOURCE, as a cmap format 14 subtable.
-      Long options also take their value as --opt=VALUE and may be shortened to a prefix of one
-      option only. One line per file written, the warnings on stderr; with --json, and for --plan,
+      Long options also take their value as --opt=VALUE (--instances only so) and may be shortened
+      to a prefix of one option only. One line per file written, the warnings on stderr; with --json, and for --plan,
       one JSON line per SOURCE. -o - writes the one font to standard output. Several SOURCEs are
       built with -j threads.
 ";
@@ -240,7 +243,15 @@ fn compile(args: &[String]) -> Outcome {
     let destination = match (output, output_dir) {
         (Some(_), Some(_)) => return Err(usage("use either -o or --output-dir")),
         (Some(_), None) if sources.len() > 1 => return Err(usage("-o names one file; with several sources use --output-dir")),
-        (Some(file), None) if file == "-" => Some(io::stdout_place(&extension(&params))),
+        // A plan writes nothing there: standard output carries the plan.
+        (Some(file), None) if file == "-" && plan => Some(format!("<stdout>.{}", extension(&params))),
+        (Some(file), None) if file == "-" => Some(io::stdout_place(&extension(&params))?),
+        (Some(file), None) if !names_a_font_or_folder(&file) => {
+            return Err(usage(format!(
+                "-o names a font file ({}) or an existing folder, not `{file}`; --output-dir makes a new folder",
+                FONT_EXTENSIONS.map(|e| format!(".{e}")).join(", ")
+            )));
+        }
         (Some(file), None) => Some(file),
         (None, Some(dir)) => Some(dir),
         // The compile writes where the project file's OutputFontPath says.
@@ -250,12 +261,16 @@ fn compile(args: &[String]) -> Outcome {
     if let Some(destination) = destination {
         params.insert("destination".into(), json!(destination));
     }
+    if sources.len() > 1 && params.get("features").is_some_and(|f| f.get("debugFile").is_some()) {
+        return Err(usage("--debug-feature-file is one file: compile the sources one by one"));
+    }
     let command = if plan { "font.compilePlan" } else { "font.compile" };
     if plan {
         params.remove("timestamp");
     }
     let params = Value::Object(params);
     let build = |source: &str| -> Result<Value, Failure> {
+        check_debug_file(source, &params)?;
         let mut session = Session::new();
         if let Some(path) = &autohinter {
             session
@@ -269,15 +284,20 @@ fn compile(args: &[String]) -> Outcome {
             session.settings_mut().set(DISABLE_ALIGNMENT_FOR_IMPORTED, json!(true)).map_err(|e| usage(e.to_string()))?;
         }
         open(&mut session, source)?;
+        if !plan {
+            check_own_source(&mut session, source, &params)?;
+        }
         let result = stage("compile", || execute(&mut session, command, &params))?;
         Ok(result)
     };
     if let [source] = sources.as_slice() {
-        let result = build(source)?;
+        let result = build(source).inspect_err(|e| io::input_failed(source, e))?;
         return report(source, &result, as_json);
     }
     // Several sources: one failing does not stop the others.
-    let results = batch(&sources, io::common_jobs()?, build)?;
+    let jobs = io::common_jobs()?;
+    let mut results = batch(&sources, jobs, &build)?;
+    settle_shared_files(&sources, &mut results, jobs, &build);
     for (source, result) in sources.iter().zip(&results) {
         match result {
             Ok(result) => report(source, result, as_json)?,
@@ -295,6 +315,9 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
     }
     if sources.is_empty() {
         return Err(usage("--master-finder needs a designspace"));
+    }
+    if io::layer().is_some() {
+        return Err(usage("--layer reads another layer of a UFO, and --master-finder reads compiled masters instead of the UFOs"));
     }
     let as_json = cli.get("json") == Some(&Value::Bool(true));
     let quiet = params.remove("warnings").is_some_and(|w| w == json!("none"));
@@ -339,7 +362,7 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
             if cff {
                 named.insert("formats".into(), json!(["variable-cff2"]));
             }
-            let place = io::stdout_place(&extension(&named));
+            let place = io::stdout_place(&extension(&named))?;
             merge.insert("output".into(), json!(place));
         }
         (Some(file), None) => {
@@ -363,9 +386,12 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
         Ok(result)
     };
     if let [source] = sources {
-        return report(source, &build(source)?, as_json);
+        let result = build(source).inspect_err(|e| io::input_failed(source, e))?;
+        return report(source, &result, as_json);
     }
-    let results = batch(sources, io::common_jobs()?, build)?;
+    let jobs = io::common_jobs()?;
+    let mut results = batch(sources, jobs, &build)?;
+    settle_shared_files(sources, &mut results, jobs, &build);
     for (source, result) in sources.iter().zip(&results) {
         match result {
             Ok(result) => report(source, result, as_json)?,
@@ -373,6 +399,92 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
         }
     }
     batch_outcome(&results)
+}
+
+/// The extensions of the files `-o` can name.
+const FONT_EXTENSIONS: [&str; 6] = ["ttf", "otf", "woff", "woff2", "ttc", "otc"];
+
+/// The extension of `path`, in lower case.
+fn lower_extension(path: &str) -> String {
+    Path::new(path).extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+fn names_a_font_or_folder(path: &str) -> bool {
+    Path::new(path).is_dir() || FONT_EXTENSIONS.contains(&lower_extension(path).as_str())
+}
+
+/// Refuses a `--debug-feature-file` that is one of the files the build reads.
+fn check_debug_file(source: &str, params: &Value) -> Outcome {
+    let features = params.get("features");
+    let Some(debug) = features.and_then(|f| f.get("debugFile")).and_then(Value::as_str) else { return Ok(()) };
+    let group = ["file", "mtiSource"].iter().filter_map(|k| features.and_then(|f| f.get(*k)));
+    let own = ["featureFile", "goadb", "menuNames", "fontinfo", "projectFile", "uvsFile"].iter().filter_map(|k| params.get(*k));
+    let mut read = std::iter::once(source).chain(group.chain(own).filter_map(Value::as_str));
+    match read.find(|input| io::same_file(Path::new(input), Path::new(debug))) {
+        Some(input) => Err(usage(format!("--debug-feature-file would replace {input}, which the build reads"))),
+        None => Ok(()),
+    }
+}
+
+/// Refuses a build that would write over `source`, the open document. Only a compiled font can
+/// have the name of a file that is built.
+fn check_own_source(session: &mut Session, source: &str, params: &Value) -> Outcome {
+    let extension = lower_extension(source);
+    if !FONT_EXTENSIONS.contains(&extension.as_str()) {
+        return Ok(());
+    }
+    let destination = params.get("destination").and_then(Value::as_str);
+    let mut written: Vec<String> = destination.map(str::to_string).into_iter().collect();
+    let collection = params.get("collection") == Some(&Value::Bool(true));
+    if collection && let (Some(folder), Some(name)) = (destination, Path::new(source).file_name()) {
+        // A collection is named after its source.
+        let packed = if params.as_object().is_some_and(|p| self::extension(p) == "otf") { "otc" } else { "ttc" };
+        if extension == packed {
+            written.push(Path::new(folder).join(name).to_string_lossy().into_owned());
+        }
+    }
+    if !collection {
+        let mut plan = params.clone();
+        if let Some(plan) = plan.as_object_mut() {
+            plan.remove("timestamp");
+            plan.insert("sections".into(), json!(["outputs"]));
+        }
+        // A plan that fails is left to the build, which says why.
+        let plan = session.execute("font.compilePlan", &plan).unwrap_or_default();
+        let outputs = plan.get("outputs").and_then(Value::as_array).into_iter().flatten();
+        let files = outputs.filter_map(|o| o.get("files").and_then(Value::as_array)).flatten();
+        written.extend(files.filter_map(|f| f.get("path").and_then(Value::as_str)).map(str::to_string));
+    }
+    match written.iter().find(|path| io::same_file(Path::new(path), Path::new(source))) {
+        Some(path) => Err(usage(format!("the build would replace its source {path}: give another file with -o or another folder with --output-dir"))),
+        None => Ok(()),
+    }
+}
+
+/// Two sources can give a file one name. The later source's file is kept, as within one source,
+/// with a warning. With several threads the earlier source may have finished last: the later one
+/// is built again, so that the files do not depend on `--jobs`.
+fn settle_shared_files(sources: &[String], results: &mut [Result<Value, Failure>], jobs: usize, build: &impl Fn(&str) -> Result<Value, Failure>) {
+    let ignores_case = cfg!(any(windows, target_os = "macos"));
+    let mut writers: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    let mut again = std::collections::BTreeSet::new();
+    for (i, result) in results.iter().enumerate() {
+        for file in result.iter().flat_map(built_files) {
+            let key = if ignores_case { file.to_lowercase() } else { file.clone() };
+            let Some(earlier) = writers.insert(key, i).filter(|earlier| *earlier != i) else { continue };
+            let name = |i: usize| sources.get(i).map(String::as_str).unwrap_or_default();
+            warn(&format!("{file} is built from {} and from {}: the later one is kept (give each its own --output-dir)", name(earlier), name(i)));
+            again.insert(i);
+        }
+    }
+    if jobs < 2 {
+        return;
+    }
+    for i in again {
+        if let (Some(source), Some(result)) = (sources.get(i), results.get_mut(i)) {
+            *result = with_input(source, || build(source));
+        }
+    }
 }
 
 /// The refusal of the option that set `path` to `value`, with `--master-finder`.
@@ -448,8 +560,8 @@ fn extension(params: &serde_json::Map<String, Value>) -> String {
 /// The `InputFontPath` and `OutputFontPath` a project file names, relative to its folder: one
 /// `Key value` per line, `#` lines skipped. The compile reads the rest of the file.
 fn project_paths(file: &str) -> Result<(Option<std::path::PathBuf>, Option<std::path::PathBuf>), Failure> {
-    let text = std::fs::read_to_string(file).map_err(|e| usage(format!("--project-file: cannot read {file}: {e}")))?;
-    let folder = std::path::Path::new(file).parent().unwrap_or_else(|| std::path::Path::new(""));
+    let text = args::read_small(file)?;
+    let folder = Path::new(file).parent().unwrap_or_else(|| Path::new(""));
     let (mut input, mut output) = (None, None);
     for line in text.lines().map(str::trim).filter(|l| !l.starts_with('#')) {
         let Some((key, value)) = line.split_once(char::is_whitespace) else { continue };

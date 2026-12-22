@@ -1,5 +1,5 @@
 //! `glyphcraft-cli compile` and `convert` to compiled fonts, run as a user runs them.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -246,8 +246,71 @@ fn a_project_compile_keeps_composites_as_the_file_places_them() {
     assert_eq!(&bytes[at..at + 2], &[0, 4]);
     assert_eq!(&bytes[at + 62..at + 64], &[0x01, 0x40]);
     let (code, _, stderr) = cli(&["compile", "--project-file", dir.join("none.fpr").to_str().unwrap()]);
-    assert_ne!(code, 0);
+    assert_eq!(code, 3, "an input that cannot be read");
     assert!(stderr.contains("none.fpr"), "{stderr}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_build_never_replaces_what_it_reads_and_says_when_two_sources_share_a_file() {
+    let dir = temp("compile-own");
+    let src = source(&dir);
+    let src = src.to_str().unwrap();
+    let out = dir.join("out");
+    let out_s = out.to_str().unwrap();
+    assert_eq!(cli(&["compile", src, "--output-dir", out_s, "--timestamp", "0"]).0, 0);
+    let font = std::fs::read_dir(&out).unwrap().next().unwrap().unwrap().path();
+    let (font_s, bytes) = (font.to_str().unwrap(), std::fs::read(&font).unwrap());
+    // The source is a compiled font: under its own name, or in the folder where its name leads.
+    let (code, _, stderr) = cli(&["compile", font_s, "-o", font_s]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("would replace its source"), "{stderr}");
+    cli(&["compile", font_s, "--output-dir", out_s]);
+    assert_eq!(std::fs::read(&font).unwrap(), bytes, "the source is as it was");
+    // The feature code read is not the place for the debug file.
+    let fea = dir.join("f.fea");
+    std::fs::write(&fea, "feature liga { sub A by B; } liga;\n").unwrap();
+    let fea_s = fea.to_str().unwrap();
+    assert_eq!(cli(&["compile", src, "--features", fea_s, "--debug-feature-file", fea_s, "--output-dir", out_s]).0, 2);
+    assert!(std::fs::read_to_string(&fea).unwrap().starts_with("feature liga"));
+    let debug = dir.join("debug.fea");
+    assert_eq!(cli(&["compile", src, src, "--debug-feature-file", debug.to_str().unwrap(), "--output-dir", out_s]).0, 2, "one file for two");
+    // -o names a font file: any other name would make a folder.
+    let odd = dir.join("Font.tmp");
+    assert_eq!(cli(&["compile", src, "-o", odd.to_str().unwrap()]).0, 2);
+    assert!(!odd.exists());
+
+    // A second source of the same name, with one more glyph: its font is kept, whatever the threads.
+    let other = dir.join("Other.glyphcraft");
+    let mut s = Session::new();
+    s.execute("file.open", &json!({"path": src})).unwrap();
+    s.execute("glyph.newGlyph", &json!({"name": "Q.alt"})).unwrap();
+    s.execute("file.saveAs", &json!({"path": other})).unwrap();
+    let other = other.to_str().unwrap();
+    let alone = dir.join("Alone.ttf");
+    assert_eq!(cli(&["compile", other, "-o", alone.to_str().unwrap(), "--timestamp", "0"]).0, 0);
+    for jobs in ["1", "8"] {
+        let (code, _, stderr) = cli(&["compile", src, other, "--output-dir", out_s, "--timestamp", "0", "-j", jobs]);
+        assert_eq!(code, 0, "{stderr}");
+        assert!(stderr.contains("the later one is kept"), "{stderr}");
+        assert!(std::fs::read(&font).unwrap() == std::fs::read(&alone).unwrap(), "-j {jobs}");
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_plan_for_standard_output_and_a_failed_source_print_their_json() {
+    let dir = temp("compile-json");
+    let src = source(&dir);
+    let (code, stdout, stderr) = cli(&["compile", src.to_str().unwrap(), "--plan", "-o", "-"]);
+    assert_eq!(code, 0, "{stderr}");
+    let plan: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert!(plan["result"]["outputs"].as_array().is_some_and(|o| !o.is_empty()), "{stdout}");
+    let missing = dir.join("missing.glyphcraft");
+    let (code, stdout, _) = cli(&["compile", missing.to_str().unwrap(), "--json"]);
+    assert_eq!((code, stdout.lines().count()), (3, 1), "{stdout}");
+    let line: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!((&line["input"], &line["ok"]), (&json!(missing), &json!(false)));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

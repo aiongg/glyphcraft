@@ -514,6 +514,12 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     glyphs.retain(|g| !o.exclude_glyphs.contains(g));
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
+    if o.action == OutlineAction::RemoveOverlaps && o.min_area != OutlineOptions::new(o.action).min_area {
+        return Err(p.bad(format!("`minArea` applies to compiled fonts; {} is a source, whose merged contours all stay", input.display())));
+    }
+    if o.action == OutlineAction::Round && !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
+        return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
+    }
     match o.action {
         OutlineAction::Clean { .. } => {
             return Err(EngineError::Unsupported("the outline check's repairs on a source are audit.checkOutlines".into()));
@@ -538,9 +544,6 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             steps.push(("path.addExtremes", params));
         }
         OutlineAction::Round if o.tolerance.is_some() => {
-            if !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
-                return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
-            }
             if o.tolerance.is_some_and(|t| !(t.is_finite() && t >= 0.0)) {
                 return Err(p.bad("`tolerance` is a number of units, 0 or more"));
             }
@@ -751,7 +754,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 /// converted together, new points not rounded.
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
-    let (font, _) = crate::io::open(input, face)?;
+    let (mut font, _) = crate::io::open(input, face)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
@@ -822,7 +825,10 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     super::master_set::check_count(p, inputs.len())?;
     let mut fonts = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let font = super::master_set::open(input)?;
+        let mut font = super::master_set::open(input)?;
+        if let Some(name) = p.opt_str("layer")? {
+            font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name)?);
+        }
         if font.source.format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
             return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
         }

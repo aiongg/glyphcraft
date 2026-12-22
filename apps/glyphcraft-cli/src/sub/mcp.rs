@@ -1,7 +1,6 @@
 //! `glyphcraft-cli mcp`.
 
 use super::Subcommand;
-use crate::args;
 use crate::io::{Failure, Outcome, usage};
 use crate::user_settings::KeptSettings;
 use std::path::Path;
@@ -27,6 +26,10 @@ pub const SPELLINGS: &[&str] = &[
     "--recovery",
 ];
 
+/// Those of them that take a value ([`crate::args::own_args`]).
+pub const VALUED: &[&str] =
+    &["--connect", "--transport", "--listen", "--allow", "--deny", "--automation-read-root", "--automation-write-root", "--settings-dir"];
+
 const USAGE: &str = "\
   glyphcraft-cli mcp [--connect ADDR | --headless] [--transport stdio|http] [--listen ADDR]
                     [--automation-read-root DIR] [--automation-write-root DIR] [--read-only]
@@ -48,7 +51,8 @@ const USAGE: &str = "\
       macros are refused. Refused commands are tool errors; they change nothing.
       --settings-dir DIR: the settings folder of a headless session, whose settings, glyph data
       and groups apply and where changed settings are written (default: GLYPHCRAFT_SETTINGS_DIR,
-      else the app's folder; an empty DIR keeps them in memory). A running app uses its own.
+      else the app's folder; an empty DIR keeps them in memory). A running app uses its own, so
+      it implies --headless, as --recovery does.
       --recovery: a headless session keeps copies of its unsaved documents in the app's folder
       of copies (beside the settings folder when --settings-dir names one). After each request a
       document changed since its last copy is copied once 30 seconds have passed since then; the
@@ -68,12 +72,7 @@ fn mcp(args: &[String]) -> Outcome {
     let mut recovery = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
-        let arg = args::spell_long(SPELLINGS, arg)?;
-        // The roots also come as `--flag=DIR`.
-        let (flag, inline) = match arg.split_once('=') {
-            Some((f, v)) if f.starts_with("--automation-") => (f, Some(v.to_string())),
-            _ => (arg.as_str(), None),
-        };
+        let flag = arg.as_str();
         match flag {
             "--connect" => connect = Some(it.next().ok_or_else(|| usage("--connect needs an address"))?.clone()),
             "--headless" => headless = true,
@@ -89,7 +88,7 @@ fn mcp(args: &[String]) -> Outcome {
             }
             "--deny" => policy = policy.deny(it.next().ok_or_else(|| usage("--deny needs a pattern"))?).map_err(|e| usage(format!("--deny: {e}")))?,
             "--automation-read-root" | "--automation-write-root" => {
-                let dir = inline.or_else(|| it.next().cloned()).ok_or_else(|| usage(format!("{flag} needs a folder")))?;
+                let dir = it.next().cloned().ok_or_else(|| usage(format!("{flag} needs a folder")))?;
                 let slot = if flag == "--automation-read-root" { &mut read_root } else { &mut write_root };
                 if slot.replace(dir).is_some() {
                     return Err(usage(format!("{flag} is given twice: it takes one folder")));
@@ -109,6 +108,8 @@ fn mcp(args: &[String]) -> Outcome {
     if recovery && connect.is_some() {
         return Err(usage("--recovery is for a headless session; a running app keeps its own copies"));
     }
+    // Neither would do anything in a running app.
+    let headless = headless || settings_dir.is_some() || recovery;
     if listen.is_some() && !transport_http {
         return Err(usage("--listen is the address of the HTTP transport: add --transport http"));
     }

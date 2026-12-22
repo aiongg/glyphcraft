@@ -72,3 +72,11 @@ fn a_headless_server_runs_the_pointer_tools_and_live_previews() {
     assert_eq!(replies.len(), 3, "{out}");
     assert!(replies.iter().all(|r| r["result"]["isError"] == false), "{out}");
 }
+
+/// The options of a headless session start one, whether or not the app runs.
+#[test]
+fn the_options_of_a_headless_session_ask_for_one() {
+    let (code, _, err) = mcp(&["--settings-dir="], "");
+    assert_eq!(code, 0, "{err}");
+    assert!(!err.contains("no app at"), "the app was not looked for: {err}");
+}

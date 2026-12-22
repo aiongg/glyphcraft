@@ -10,9 +10,10 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, out, usage};
+use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::collection::{io_failure, keep_inputs};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "glyphs",
@@ -31,6 +32,9 @@ const USAGE: &str = "\
       glyph[GID] {FIELD,...}, under a header naming the fields.
   glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
   glyphcraft-cli glyphs reorder FONT (--order-file FILE | --goadb FILE | --sort KEY | NAME...) [-o OUT | --in-place]
+      Give glyphs other names, or put the glyphs in another order, in a compiled font or a source.
+      The output is FONT.renamed.EXT or FONT.reordered.EXT unless -o, --output-dir or --in-place
+      says otherwise.
 ";
 
 const FACE: OptSpec = OptSpec::value("face", "N", "", "the member of a collection, by number");
@@ -110,13 +114,13 @@ fn execute(command: &str, params: Map<String, Value>) -> Result<Value, Failure> 
     let mut session = Session::new();
     session.execute(command, &Value::Object(params)).map_err(|e| match e {
         glyphcraft_engine::EngineError::BadParams { .. } => usage(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) => Failure::Input(e.to_string()),
+        glyphcraft_engine::EngineError::Io(_) => io_failure(e.to_string()),
         _ => Failure::Failed(e.to_string()),
     })
 }
 
-fn print_json(result: &Value) -> Outcome {
-    out(&serde_json::to_string_pretty(result).map_err(|e| Failure::Failed(e.to_string()))?)
+fn print_json(font: &str, result: &Value) -> Outcome {
+    io::with_input(font, || io::out_json(result))
 }
 
 /// `--face N` as a number when it is one.
@@ -169,7 +173,7 @@ fn list(parsed: &Parsed) -> Outcome {
     }
     let result = execute("font.listGlyphs", params)?;
     if json_out {
-        return print_json(&result);
+        return print_json(font, &result);
     }
     let glyphs = result.get("glyphs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     let text = if !columns.is_empty() { rows(glyphs, columns) } else { names(glyphs, parsed.switch("one-per-line")) };
@@ -258,11 +262,14 @@ fn rename(parsed: &Parsed) -> Outcome {
         let mut renames = Map::new();
         for pair in pairs {
             let Some((old, new)) = pair.split_once('=') else { return Err(usage(format!("`{pair}` is not OLD=NEW"))) };
-            renames.insert(old.to_string(), json!(new));
+            if renames.insert(old.to_string(), json!(new)).is_some() {
+                return Err(usage(format!("the glyph `{old}` is given two new names")));
+            }
         }
         params.insert("renames".into(), Value::Object(renames));
     }
-    print_json(&execute("font.renameGlyphs", params)?)
+    let _inputs = keep_inputs(parsed, std::iter::once(font.as_str()).chain(parsed.value("goadb")).chain(parsed.value("map")));
+    print_json(font, &execute("font.renameGlyphs", params)?)
 }
 
 fn reorder(parsed: &Parsed) -> Outcome {
@@ -276,7 +283,8 @@ fn reorder(parsed: &Parsed) -> Outcome {
     if !order.is_empty() {
         params.insert("order".into(), json!(order));
     }
-    print_json(&execute("font.reorderGlyphs", params)?)
+    let _inputs = keep_inputs(parsed, std::iter::once(font.as_str()).chain(parsed.value("goadb")).chain(parsed.value("order-file")));
+    print_json(font, &execute("font.reorderGlyphs", params)?)
 }
 
 #[cfg(test)]

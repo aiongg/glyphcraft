@@ -17,9 +17,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::format::output;
+use glyphcraft_engine::io::SaveFormat;
 use serde_json::{Map, Value, json};
 
-use crate::args::{self, OptSpec, Parsed};
+use crate::args::{self, OptSpec, OptValue, Parsed};
 use crate::io::{self, Failure, Outcome, batch, batch_outcome, detail, execute, note, out, out_json_line, usage, warn};
 
 use super::Subcommand;
@@ -167,6 +169,16 @@ pub(super) enum Target {
     File(PathBuf),
 }
 
+impl Target {
+    /// The file `input`'s result is written to.
+    fn path(&self, input: &str) -> PathBuf {
+        match self {
+            Target::InPlace => PathBuf::from(input),
+            Target::File(path) => path.clone(),
+        }
+    }
+}
+
 /// One input done.
 struct Done {
     input: String,
@@ -192,6 +204,7 @@ fn run(raw: &[String]) -> Outcome {
         return print_fd_dicts(&parsed, selection.as_ref(), &fontinfo);
     }
     refuse_conflicts(&parsed)?;
+    refuse_layers_of_fonts(&parsed)?;
     let hinter = choose_hinter(&parsed)?;
     let params = hint_params(&parsed, hinter)?;
     let overlaps = Selection::overlaps(&parsed)?;
@@ -209,20 +222,32 @@ fn run(raw: &[String]) -> Outcome {
     let write = !parsed.switch("report-only");
     let jobs = parsed.jobs()?;
     let as_json = parsed.switch("json");
+    let targets = parsed
+        .positional
+        .iter()
+        .enumerate()
+        .map(|(i, input)| target(&parsed, input, outputs.get(i).map(String::as_str), OUTPUT_SUFFIX))
+        .collect::<Result<Vec<_>, _>>()?;
+    if write {
+        let written: Vec<PathBuf> = parsed.positional.iter().zip(&targets).map(|(input, t)| t.path(input)).collect();
+        refuse_shared_outputs(&parsed.positional, &written)?;
+    }
     let extra = Extra { selection: selection.as_ref(), overlaps: overlaps.as_ref(), fontinfo: (hinter == Hinter::PostScript).then_some(&fontinfo) };
 
     let results = batch(&parsed.positional, jobs, |input| {
         let index = parsed.positional.iter().position(|p| p == input).unwrap_or(0);
-        let target = target(&parsed, input, outputs.get(index).map(String::as_str), OUTPUT_SUFFIX)?;
-        hint_one(&parsed, input, &target, hinter, &params, &extra, write)
+        let target = targets.get(index).ok_or_else(|| Failure::Failed("an input without an output".into()))?;
+        hint_one(&parsed, input, target, hinter, &params, &extra, write)
     })?;
     for r in &results {
         match r {
             Ok(done) if as_json => out_json_line(&json!({
                 "input": done.input,
                 "output": done.output,
+                "outputs": done.output.iter().filter(|_| done.written).collect::<Vec<_>>(),
                 "written": done.written,
                 "hinter": done.hinter.name(),
+                "warnings": done.result.get("warnings").cloned().unwrap_or(json!([])),
                 "result": done.result,
             }))?,
             Ok(done) => print_done(done, parsed.switch("report-only"))?,
@@ -233,7 +258,7 @@ fn run(raw: &[String]) -> Outcome {
 }
 
 /// The reference refuses an input given twice; here the outputs are matched to inputs by name.
-fn refuse_repeats(inputs: &[String]) -> Outcome {
+pub(super) fn refuse_repeats(inputs: &[String]) -> Outcome {
     let mut seen = std::collections::HashSet::new();
     match inputs.iter().find(|i| !seen.insert(i.as_str())) {
         Some(again) => Err(usage(format!("{again} is given twice"))),
@@ -241,20 +266,118 @@ fn refuse_repeats(inputs: &[String]) -> Outcome {
     }
 }
 
-/// The message level from `stems`' own -q and -v.
-pub(super) fn set_verbosity(parsed: &Parsed) {
-    io::set_verbosity(if parsed.switch("quiet") {
-        0
-    } else if parsed.switch("verbose") {
-        2
-    } else {
-        1
-    });
+/// Refuses, before anything is written, two inputs whose results would go to one file and a result
+/// that would replace another input. `outputs` holds one path per input; an input's own path is
+/// allowed (`--in-place`).
+pub(super) fn refuse_shared_outputs(inputs: &[String], outputs: &[PathBuf]) -> Outcome {
+    if inputs.len() < 2 {
+        return Ok(());
+    }
+    let sources: Vec<PathBuf> = inputs.iter().map(|i| place(Path::new(i))).collect();
+    let mut owner: HashMap<&Path, usize> = HashMap::new();
+    for (i, source) in sources.iter().enumerate() {
+        owner.entry(source).or_insert(i);
+    }
+    let name = |i: usize| inputs.get(i).map(String::as_str).unwrap_or_default();
+    let mut taken: HashMap<PathBuf, usize> = HashMap::new();
+    for (i, output) in outputs.iter().enumerate() {
+        let there = place(output);
+        if let Some(&other) = owner.get(there.as_path()).filter(|&&other| other != i) {
+            return Err(usage(format!("the output of {} would replace the input {}: name another output or folder", name(i), name(other))));
+        }
+        if let Some(other) = taken.insert(there, i) {
+            return Err(usage(format!("{} and {} would both be written to {}", name(other), name(i), output.display())));
+        }
+    }
+    Ok(())
 }
 
-/// `stems`' own --jobs.
-pub(super) fn jobs(parsed: &Parsed) -> Result<usize, Failure> {
-    parsed.value("jobs").map_or(Ok(1), str::parse::<usize>).map_err(|_| usage("--jobs needs a number"))
+/// Refuses an output that is one of the files the run reads. A path that is not given is `None`.
+pub(super) fn refuse_inputs_as_outputs(inputs: &[&str], outputs: &[Option<&str>]) -> Outcome {
+    for output in outputs.iter().flatten().filter(|o| !o.is_empty()) {
+        let there = place(Path::new(output));
+        if inputs.iter().any(|i| place(Path::new(i)) == there) {
+            return Err(usage(format!("the output {output} is an input: name another file")));
+        }
+    }
+    Ok(())
+}
+
+/// The file an engine command writes for `input` when no output is named: the input's name with
+/// `suffix` before its extension, in the folder `dir` or beside the input. A font in a WOFF, WOFF2
+/// or collection file comes out as a plain font, `.ttf` or `.otf` by its outlines.
+pub(super) fn derived_output(input: &str, face: Option<&str>, dir: Option<&str>, suffix: &str) -> PathBuf {
+    let path = Path::new(input.trim_end_matches(['/', '\\']));
+    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let extension = if matches!(&magic(path), b"wOFF" | b"wOF2" | b"ttcf") {
+        let postscript = compiled_outlines(input, face).is_some_and(|c| c.hinter == Hinter::PostScript);
+        if postscript { "otf".to_string() } else { "ttf".to_string() }
+    } else {
+        path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default()
+    };
+    let dot = if extension.is_empty() { "" } else { "." };
+    let folder = dir.map(PathBuf::from).or_else(|| path.parent().map(Path::to_path_buf)).unwrap_or_default();
+    folder.join(format!("{stem}{suffix}{dot}{extension}"))
+}
+
+/// Refuses standard input without `-o` for a subcommand that writes a file per input: there is no
+/// name to derive the output's from.
+pub(super) fn refuse_unnamed_output(parsed: &Parsed) -> Outcome {
+    let piped = parsed.positional.iter().any(|i| output::held_file(Path::new(i)));
+    if piped && parsed.value("output").is_none() {
+        return Err(usage("the font from standard input has no name to write under: give -o FILE"));
+    }
+    Ok(())
+}
+
+/// Refuses `-` as an output of a subcommand that writes only files.
+pub(super) fn refuse_stdout<'a>(outputs: impl IntoIterator<Item = &'a str>) -> Outcome {
+    if outputs.into_iter().any(|o| o == "-") {
+        return Err(usage("the output is a file, not standard output: give a path"));
+    }
+    Ok(())
+}
+
+/// Refuses a value of `option` that is not one of `choices`.
+pub(super) fn one_of(parsed: &Parsed, option: &str, choices: &[&str]) -> Outcome {
+    match parsed.value(option) {
+        Some(v) if !choices.contains(&v) => Err(usage(format!("--{option} takes {}, not `{v}`", choices.join(", ")))),
+        _ => Ok(()),
+    }
+}
+
+/// Refuses the options of `specs` that were set and that `what` (an action), which takes `used`,
+/// does not read.
+pub(super) fn refuse_unused(parsed: &Parsed, specs: &[OptSpec], what: &str, used: &[&str]) -> Outcome {
+    let set = |spec: &OptSpec| match parsed.values.get(spec.name) {
+        None => false,
+        Some(OptValue::Switch(on)) => *on != (spec.default == "true"),
+        Some(OptValue::Value(v)) => v != spec.default,
+        Some(OptValue::List(items)) => !items.is_empty(),
+    };
+    match specs.iter().find(|spec| !used.contains(&spec.name) && set(spec)) {
+        Some(spec) => Err(usage(format!("--{} does not apply to {what}", spec.name))),
+        None => Ok(()),
+    }
+}
+
+/// `failure` with the exit status its cause has: 3 when one of the files `inputs` cannot be read as
+/// a font or source, 4 when they all can and the work itself failed. Other failures stay.
+pub(super) fn judged(inputs: &[&str], failure: Failure) -> Failure {
+    let message = match failure {
+        Failure::Failed(message) | Failure::Input(message) => message,
+        other => return other,
+    };
+    let unreadable = |input: &str| Session::new().execute("font.inspect", &json!({"input": input, "sections": ["format"]})).is_err();
+    if inputs.iter().any(|i| unreadable(i)) { Failure::Input(message) } else { Failure::Failed(message) }
+}
+
+/// One spelling per file, whether or not it exists: links followed as far as the path exists. Where
+/// file names usually ignore letter case, so does this.
+pub(super) fn place(path: &Path) -> PathBuf {
+    let whole = output::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let found = whole.canonicalize().ok().or_else(|| Some(whole.parent()?.canonicalize().ok()?.join(whole.file_name()?))).unwrap_or(whole);
+    if cfg!(any(target_os = "macos", windows)) { PathBuf::from(found.to_string_lossy().to_lowercase()) } else { found }
 }
 
 /// `--reference`: the inputs hinted compatibly with the reference source (`autohint.ps.referenceFont`).
@@ -318,12 +441,42 @@ fn hint_with_reference(
         params.insert("layer".into(), json!(layer));
     }
     let mut session = Session::new();
-    let result = execute(&mut session, "autohint.ps.referenceFont", &Value::Object(params))?;
+    let result = execute(&mut session, "autohint.ps.referenceFont", &Value::Object(params)).map_err(|f| {
+        let read: Vec<&str> = std::iter::once(reference).chain(parsed.positional.iter().map(String::as_str)).collect();
+        judged(&read, f)
+    })?;
+    let mut warnings: Vec<&str> = result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
     if parsed.switch("json") {
-        return out_json_line(&result);
+        // One line per file, the reference first; a warning goes with the file it names, else with
+        // the reference.
+        let files: Vec<&Value> = result.get("files").and_then(Value::as_array).into_iter().flatten().collect();
+        let name = |file: &Value| file.get("input").and_then(Value::as_str).unwrap_or_default().to_string();
+        let mut lines = Vec::with_capacity(files.len());
+        for file in files.iter().rev() {
+            let own = format!("{}: ", name(file));
+            let (mine, rest): (Vec<&str>, Vec<&str>) = warnings.into_iter().partition(|w| w.starts_with(&own));
+            warnings = rest;
+            lines.push((*file, mine));
+        }
+        if let Some((_, first)) = lines.last_mut() {
+            first.append(&mut warnings);
+        }
+        for (file, warnings) in lines.into_iter().rev() {
+            let output = file.get("output").filter(|_| !report_only);
+            out_json_line(&json!({
+                "input": name(file),
+                "output": file.get("output"),
+                "outputs": output.into_iter().collect::<Vec<_>>(),
+                "written": !report_only,
+                "hinter": Hinter::PostScript.name(),
+                "warnings": warnings,
+                "result": file,
+            }))?;
+        }
+        return Ok(());
     }
-    for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten() {
-        note(w.as_str().unwrap_or_default());
+    for w in warnings {
+        warn(w);
     }
     for file in result.get("files").and_then(Value::as_array).into_iter().flatten() {
         let text = |k: &str| file.get(k).and_then(Value::as_str).map(str::to_string);
@@ -374,10 +527,29 @@ fn refuse_conflicts(parsed: &Parsed) -> Outcome {
     if parsed.switch("write-to-default-layer") && io::write_layer().is_some() {
         return Err(usage("--write-to-default-layer and --write-layer name two layers for the hints: give one"));
     }
+    let named = !parsed.list("output").is_empty() || parsed.value("reference-out").is_some();
+    if parsed.switch("in-place") && (named || parsed.value("output-dir").is_some()) {
+        return Err(usage("--in-place writes over the inputs: leave out -o, --output-dir and --reference-out"));
+    }
+    if !parsed.list("output").is_empty() && parsed.value("output-dir").is_some() {
+        return Err(usage("-o names the outputs and --output-dir their folder: give one"));
+    }
+    refuse_stdout(parsed.list("output").iter().map(String::as_str).chain(parsed.value("reference-out")))?;
     if parsed.switch("allow-changes") && parsed.switch("report-only") {
         return Err(usage("--allow-changes changes what is written, and --report-only writes nothing: give one"));
     }
     Ok(())
+}
+
+/// Refuses --layer and --write-layer with a compiled font among the inputs, which has no layers.
+fn refuse_layers_of_fonts(parsed: &Parsed) -> Outcome {
+    let Some(option) = [("write-layer", io::write_layer()), ("layer", io::layer())].into_iter().find_map(|(name, layer)| layer.map(|_| name)) else {
+        return Ok(());
+    };
+    match parsed.positional.iter().find(|i| compiled_outlines(i, parsed.value("face")).is_some()) {
+        Some(font) => Err(usage(format!("--{option} names a layer of a UFO; {font} is a compiled font"))),
+        None => Ok(()),
+    }
 }
 
 /// The TrueType autohinter when its options or control instructions are given, or when the
@@ -491,6 +663,7 @@ fn hint_params(parsed: &Parsed, hinter: Hinter) -> Result<Map<String, Value>, Fa
             }
         }
         Hinter::TrueType => {
+            params.insert("hintAll".into(), json!(parsed.switch("all")));
             if let Some(options) = parsed.value("tt-options") {
                 params.insert("options".into(), json!(options));
             }
@@ -512,9 +685,11 @@ pub(super) fn target(parsed: &Parsed, input: &str, named: Option<&str>, suffix: 
         }
         return Ok(Target::InPlace);
     }
+    // A folder that is no source (a UFO is a folder too) gets the file under its default name.
+    let into = named.map(Path::new).filter(|o| o.is_dir() && SaveFormat::of_path(o).is_none());
     let path = match named {
-        Some(o) => PathBuf::from(o),
-        None => {
+        Some(o) if into.is_none() => PathBuf::from(o),
+        _ => {
             let stem = input_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "output".into());
             // A Type 1 font is read, not written: its hinted outlines are a bare CFF table.
             let extension = if is_type1_font(input_path) { Some(std::ffi::OsStr::new("cff")) } else { input_path.extension() };
@@ -522,7 +697,11 @@ pub(super) fn target(parsed: &Parsed, input: &str, named: Option<&str>, suffix: 
                 Some(ext) => format!("{stem}{suffix}.{}", ext.to_string_lossy()),
                 None => format!("{stem}{suffix}"),
             };
-            let dir = parsed.value("output-dir").map(PathBuf::from).or_else(|| input_path.parent().map(Path::to_path_buf)).unwrap_or_default();
+            let dir = into
+                .or(parsed.value("output-dir").map(Path::new))
+                .map(Path::to_path_buf)
+                .or_else(|| input_path.parent().map(Path::to_path_buf))
+                .unwrap_or_default();
             dir.join(name)
         }
     };
@@ -677,7 +856,7 @@ fn hint_compiled(
     let (command, keys): (&str, &[&str]) = match hinter {
         Hinter::PostScript => (
             "autohint.ps.runFont",
-            &["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "verbose"],
+            &["flex", "hintSubstitution", "allowChanges", "decimal", "maxSegments", "overlap", "looseOverlapMapping", "keepConflicts", "verbose"],
         ),
         Hinter::TrueType => ("autohint.tt.runFont", &["options", "controlInstructions"]),
     };
@@ -759,7 +938,7 @@ fn print_done(done: &Done, list_glyphs: bool) -> Outcome {
     let hinted = entries("hinted");
     let skipped = entries("skipped");
     for w in entries("warnings") {
-        note(&format!("{}: {}", done.input, w.as_str().map_or_else(|| w.to_string(), str::to_string)));
+        warn(&format!("{}: {}", done.input, w.as_str().map_or_else(|| w.to_string(), str::to_string)));
     }
     for s in &skipped {
         detail(&format!("{}: {} skipped: {}", done.input, entry_name(s), s.get("reason").and_then(Value::as_str).unwrap_or("no reason given")));

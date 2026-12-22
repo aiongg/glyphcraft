@@ -96,3 +96,33 @@ fn proof_draws_the_dumper_sheets_with_shown_and_hidden_elements() {
     assert!(!refused.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn proof_lists_its_files_and_keeps_its_inputs() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-cli-proof-outputs-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    let (a, b) = (dir.join("A.ttf"), dir.join("B.ttf"));
+    s.execute("file.exportStatic", &json!({"destination": a, "timestamp": 0})).unwrap();
+    std::fs::copy(&a, &b).unwrap();
+    let (a_s, b_s) = (a.to_str().unwrap(), b.to_str().unwrap());
+    let before = std::fs::read(&b).unwrap();
+    assert_eq!(cli(&["proof", a_s, b_s, "--layout", "compare", "-o", b_s]).0, 2);
+    assert_eq!(cli(&["proof", a_s, "--error-log", a_s]).0, 2);
+    assert_eq!(std::fs::read(&b).unwrap(), before);
+
+    // A list of missing glyphs that cannot be written stops the run before the proofs.
+    let (out, log) = (dir.join("out.pdf"), dir.join("log.txt"));
+    std::fs::write(&log, "kept").unwrap();
+    let line = ["proof", a_s, "-o", out.to_str().unwrap(), "--json"];
+    assert_eq!(cli(&[&line[..], &["--error-log", log.to_str().unwrap(), "--no-clobber"]].concat()).0, 4);
+    assert!(!out.exists());
+
+    let (code, stdout, stderr) = cli(&line);
+    assert_eq!(code, 0, "{stderr}");
+    let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!((&doc["outputs"], &doc["input"]), (&json!([out]), &json!(a_s)));
+    assert_eq!(cli(&["proof", dir.join("missing.ttf").to_str().unwrap()]).0, 3);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
