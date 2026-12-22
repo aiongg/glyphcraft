@@ -249,18 +249,15 @@ id = "url.show"
 label = "Show Glyphs in New Tab"
 menu = []
 shortcut = ""
-kind = "ui"
+kind = "engine"
 params = "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]}"
 area = "automation"
 milestone = "M13"
 summary = "Opens each listed file unless it is already open and adds a new Edit tab to it containing the listed glyph layers in order. Proposed target of `glyphcraft://show/`."
 ref = "Appendix › URL Scheme"
 status = "inferred"
-notes = "Follows the reference handbook's URL Scheme page (documented, not yet observed); GlyphCraft's scheme is `glyphcraft://` (docs/plans/M13.md, M13.13). Runs `url.open`, then adds one tab per file to that file's document; a file the URL opened also gets the tabs of its display strings, as File › Open gives it. The last file's document comes to the front. Registering the scheme with the operating system is packaging work for M14."
-guesses = [
-  "A tab holds one layer per glyph, so a glyph listed in several layers appears once per listing but every copy draws in the first layer given, with a warning; the reference shows each listed layer. Per-item layers in tabs would remove the difference.",
-  "The new tab draws in the master of its first listed layer. Opening a show URL whose first glyph names a second master's layer in the reference app would settle it.",
-]
+notes = "Follows the reference handbook's URL Scheme page (documented, not yet observed); GlyphCraft's scheme is `glyphcraft://` (docs/plans/M13.md, M13.13). Runs `url.open`, then adds one tab per file to that file's document; a file the URL opened also gets the tabs of its display strings, as File › Open gives it. The last file's document comes to the front. Registering the scheme with the operating system is packaging work for M14. In the engine each listed layer shows, as a layer of its text item; the window in `crates/ui` draws every copy of a glyph in the first layer listed."
+guesses = ["The new tab draws in the master of its first listed layer. Opening a show URL whose first glyph names a second master's layer in the reference app would settle it."]
 
 # ----------------------------------------------------------------------------
 # Behaviours: Feature editor

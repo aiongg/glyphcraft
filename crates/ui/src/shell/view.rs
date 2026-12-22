@@ -64,13 +64,6 @@ const COMMANDS: &[UiCommand] = &[
         None,
         "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
     ),
-    command(
-        "path.editBackground",
-        "Edit Background",
-        &["Path"],
-        Some("Cmd+B"),
-        "{on?: bool} edit the background of the layer instead of its foreground (omitted: switch sides)",
-    ),
 ];
 
 /// The parameters of one command, with errors that name it.
@@ -112,7 +105,7 @@ impl Args<'_> {
     }
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let args = Args { id: &command.id, params: &command.params };
     if command.id == "path.editBackground" {
         let on = args.toggle(app.view.edit_background)?;

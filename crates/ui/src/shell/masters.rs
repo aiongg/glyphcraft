@@ -29,20 +29,6 @@ const MAX_HOMES: usize = 100_000;
 
 const COMMANDS: &[UiCommand] = &[
     UiCommand {
-        id: "layers.select",
-        label: "Select Layer",
-        menu: &[],
-        shortcut: None,
-        params: "{glyphs?: [names] (default: the glyphs the Layers panel lists: the text selection's, else the shown glyph), layer: id, extend?: \"range\" | \"toggle\"} show these glyphs in the layer; for the shown glyph it becomes the active layer, which the canvas draws and edits. A master layer switches only these glyphs to that master. Without `glyphs` the layer is a row of the Layers panel, and each further glyph takes the layer that row stands for; with Font View in front it only becomes the selected row. `extend` changes the Layers panel's row selection instead, as Shift+click (range from the active layer) and Cmd+click (add or remove one row) do",
-    },
-    UiCommand {
-        id: "view.selectMaster",
-        label: "Select Master",
-        menu: &[],
-        shortcut: None,
-        params: "{master: index (0 is the first master) | id | name} draw every glyph in this master; layers picked for single glyphs and the row selection are dropped. A text item with its own layer keeps it, except the edited one, which shows this master",
-    },
-    UiCommand {
         id: "layers.onlyShowLayersFromCurrentMaster",
         label: "Only Show Layers from Current Master",
         menu: &[],
@@ -162,7 +148,7 @@ pub fn panel_master<'f>(font: &'f Font, view: &ViewState) -> Option<&'f Master> 
     }
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let params = &command.params;
     match command.id.as_str() {
         "layers.select" => select_layer(app, params),

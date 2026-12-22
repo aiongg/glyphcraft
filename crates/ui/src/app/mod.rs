@@ -530,6 +530,8 @@ impl GlyphCraftApp {
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
         match msg {
             Msg::Run(command) if command.id == crate::dialogs::form::OPEN => self.apply_now(Msg::Shell(command), ask_files, origin),
+            // The window runs these on its own tabs, whoever asks.
+            Msg::Run(command) if crate::shell::commands::own(&command.id).is_some() => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.
@@ -578,7 +580,11 @@ impl GlyphCraftApp {
                     }
                 };
                 crate::shell::switches::mirror(self);
-                let reply = if command.id == "view.getDisplayOptions" { crate::shell::getters::display_options(self, reply) } else { reply };
+                let reply = match command.id.as_str() {
+                    "view.getDisplayOptions" => crate::shell::getters::display_options(self, reply),
+                    "tabs.list" => crate::shell::getters::tabs(self),
+                    _ => reply,
+                };
                 let switched = crate::shell::tabs::follow_document(self);
                 crate::shell::tabs::upkeep::after_command(self, &command.id, &params, &reply, before, switched);
                 // A file opened anew brings back its tabs from its display strings.

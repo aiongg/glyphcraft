@@ -152,6 +152,46 @@ impl<P> TabSet<P> {
         Ok(id)
     }
 
+    /// Adds a tab with an id of the caller's choosing at the end of the strip and leaves the showing one. Ids that
+    /// [`TabSet::open`] gives later are higher.
+    pub fn add(&mut self, id: u64, payload: P) -> Result<(), TabError> {
+        if self.shown.tabs.len() >= MAX_TABS {
+            return Err(TabError::TooMany);
+        }
+        self.next_id = self.next_id.max(id.saturating_add(1));
+        self.shown.tabs.push(Tab { id, payload });
+        Ok(())
+    }
+
+    /// The id [`TabSet::open`] gives next: higher than that of any tab the strip had.
+    pub fn next_id(&self) -> u64 {
+        self.next_id
+    }
+
+    /// The tabs in strip order, to change their payloads.
+    pub fn payloads_mut(&mut self) -> impl Iterator<Item = (u64, &mut P)> {
+        self.shown.tabs.iter_mut().map(|t| (t.id, &mut t.payload))
+    }
+
+    /// Takes the tab `id` out of the strip without keeping it for reopening; Font View shows when it was showing.
+    pub fn remove(&mut self, id: u64) -> Option<P> {
+        let at = self.index(id)?;
+        if self.shown.active == Some(id) {
+            self.shown.active = None;
+        }
+        Some(self.shown.tabs.remove(at).payload)
+    }
+
+    /// The closed tabs, to change their payloads.
+    pub fn closed_mut(&mut self) -> impl Iterator<Item = (u64, &mut P)> {
+        self.shown.closed.iter_mut().map(|(_, t)| (t.id, &mut t.payload))
+    }
+
+    /// Forgets the closed tabs whose payload `keep` refuses; `keep` may change a payload it keeps.
+    pub fn retain_closed(&mut self, mut keep: impl FnMut(&mut P) -> bool) {
+        self.shown.closed.retain_mut(|(_, tab)| keep(&mut tab.payload));
+    }
+
     /// Shows the tab `to` (`None`: Font View); an id that is no tab shows Font View.
     pub fn show(&mut self, to: Option<u64>) {
         self.shown.active = to.filter(|id| self.index(*id).is_some());

@@ -174,6 +174,7 @@ mod tests {
         ("script.run", &["macro"], "refused whenever file access is restricted"),
         ("script.runActionSet", &["set"], "refused whenever file access is restricted"),
         ("url.open", &["files", "path"], "refused whenever file access is restricted"),
+        ("url.show", &["files", "path"], "refused whenever file access is restricted"),
     ];
 
     fn not_a_path(id: &str, key: &str) -> bool {

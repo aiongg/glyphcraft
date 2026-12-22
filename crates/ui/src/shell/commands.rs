@@ -34,7 +34,6 @@ pub const MODULES: &[Module] = &[
     super::window::MODULE,
     super::view::MODULE,
     super::font_view::MODULE,
-    super::tabs::MODULE,
     super::font_info::MODULE,
     super::font_info_tabs::MODULE,
     super::reference_font::MODULE,
@@ -63,7 +62,6 @@ pub const MODULES: &[Module] = &[
     super::images::MODULE,
     super::settings::MODULE,
     crate::dialogs::settings_shortcuts::MODULE,
-    super::url::MODULE,
     super::table_viewer::MODULE,
     super::compare_fonts::MODULE,
     super::compare_family::MODULE,
@@ -103,6 +101,33 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
     MODULES.iter().find_map(|module| module.commands.iter().find(|c| c.id == id).map(|c| (module, c)))
 }
 
+/// The handler of an engine command the window runs on state of its own: its Edit View tabs, with the master, the layers
+/// and the side each shows, and its previews' settings. The engine keeps those for hosts without this window
+/// (`glyphcraft_engine::edit_tabs`), whose strip stays empty here.
+pub fn own(id: &str) -> Option<Handler> {
+    Some(match id {
+        "view.newTab"
+        | "view.showTab"
+        | "view.showNextTab"
+        | "view.showPreviousTab"
+        | "view.closeTab"
+        | "view.closeOtherTabs"
+        | "view.reopenLastClosedTab" => super::tabs::run,
+        "fontView.show" | "view.editSelectedGlyphs" => super::font_view::run,
+        "view.selectMaster" | "layers.select" => super::masters::run,
+        "path.editBackground" => super::view::run,
+        "url.show" => super::url::run,
+        "preview.setInstance"
+        | "preview.showAllInstances"
+        | "preview.invert"
+        | "preview.flip"
+        | "preview.setBlur"
+        | "preview.alwaysCenterActiveGlyph"
+        | "preview.setOffset" => super::preview::run,
+        _ => return None,
+    })
+}
+
 /// Runs the shell command `command`.
 pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     // The text commands the edit view ran as shell commands are the engine's now; they run on the live tab's text.
@@ -115,19 +140,20 @@ pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
     if super::switches::is_engines(&command.id) {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
     }
+    if let Some(run) = own(&command.id) {
+        return run(app, command);
+    }
     let (module, _) = find(&command.id).ok_or_else(|| format!("no shell command `{}`", command.id))?;
     (module.run)(app, command)
 }
 
-/// Keys the window takes for a shell command in one place only, or as the first of a numbered series
-/// ([`super::numbered_keys`]). A command's own `shortcut` is bound everywhere, so these stay out of it; the inventory
+/// Keys the window takes for a shell command in one place only. A command's own `shortcut` is bound everywhere, so these stay out of it; the inventory
 /// check reads them through [`shown_shortcut`].
 ///
 /// - Escape: text mode and edit mode in the edit view (`canvas::text::input`).
 /// - Comma, period and X: the TrueType Instructor's keys, run through the tool (`glyphcraft_tools::tt_instructor`).
 /// - Up and Down: the Kerning window's list moves its lead row, and the panel selects that row and shows its pair,
 ///   as the commands do.
-/// - Cmd+1 and Cmd+Alt+2: the first keys of the master and tab series.
 pub const SCOPED_KEYS: &[(&str, &str)] = &[
     ("editView.toggleTextMode", "Escape"),
     ("hint.tt.decreasePixelSize", ","),
@@ -135,8 +161,6 @@ pub const SCOPED_KEYS: &[(&str, &str)] = &[
     ("hint.tt.toggleDirection", "X"),
     ("kerning.selectNextPair", "Down"),
     ("kerning.selectPreviousPair", "Up"),
-    ("view.selectMaster", "Cmd+1"),
-    ("view.showTab", "Cmd+Alt+2"),
 ];
 
 /// The shortcut people know `command` by: its own, else its key from [`SCOPED_KEYS`].
@@ -146,8 +170,7 @@ pub fn shown_shortcut(command: &UiCommand) -> Option<&'static str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{SCOPED_KEYS, find};
-    use crate::shell::numbered_keys;
+    use super::{SCOPED_KEYS, find, own};
 
     #[test]
     fn scoped_keys_name_shell_commands_without_a_global_shortcut() {
@@ -155,11 +178,13 @@ mod tests {
             let found = find(id).map(|(_, command)| command.shortcut);
             assert_eq!(found, Some(None), "{id}: a shell command with no shortcut of its own");
         }
-        let numbered = numbered_keys::all();
-        for id in ["view.selectMaster", "view.showTab"] {
-            let first = numbered.iter().find(|key| key.command.id == id).map(|key| key.shortcut.as_str());
-            let scoped = SCOPED_KEYS.iter().find(|(scoped, _)| *scoped == id).map(|(_, key)| *key);
-            assert_eq!(scoped, first, "{id}: the first key of its numbered series");
+    }
+
+    #[test]
+    fn the_window_runs_its_tab_commands_itself_and_they_are_the_engines() {
+        for id in ["view.newTab", "view.selectMaster", "path.editBackground", "url.show", "preview.invert"] {
+            assert!(own(id).is_some() && find(id).is_none(), "{id}");
+            assert!(glyphcraft_engine::find_command(id).is_some(), "{id}");
         }
     }
 }

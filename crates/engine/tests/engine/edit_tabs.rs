@@ -1,0 +1,304 @@
+//! The Edit View tabs in the session (P12.surfaces.16): opening, closing and reopening, the master, layers and side each
+//! shows, its preview settings, and what follows the document.
+// Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+use glyphcraft_engine::Session;
+use glyphcraft_engine::prelude::*;
+use serde_json::{Value, json};
+
+fn run(s: &mut Session, id: &str, params: Value) -> Value {
+    s.execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
+}
+
+fn refused(s: &mut Session, id: &str, params: Value) -> String {
+    let before = tabs(s);
+    let error = s.execute(id, &params).expect_err("refused").to_string();
+    assert_eq!(tabs(s), before, "{id} {params}: a refused command changes nothing");
+    error
+}
+
+fn tabs(s: &mut Session) -> Value {
+    s.query("tabs.list", &json!({})).unwrap()
+}
+
+/// The ids in strip order, and the showing one.
+fn strip(s: &mut Session) -> (Vec<u64>, Option<u64>) {
+    let list = tabs(s);
+    (list["tabs"].as_array().unwrap().iter().map(|t| t["id"].as_u64().unwrap()).collect(), list["active"].as_u64())
+}
+
+fn tab(s: &mut Session, id: u64) -> Value {
+    tabs(s)["tabs"].as_array().unwrap().iter().find(|t| t["id"] == id).cloned().unwrap_or_else(|| panic!("tab {id}"))
+}
+
+/// The id of the first layer of `glyph`.
+fn first_layer(s: &Session, glyph: &str) -> String {
+    s.font().unwrap().glyph(glyph).unwrap().layers[0].id.clone()
+}
+
+/// Regular and Bold, with rectangles of different heights on A, B and C.
+fn two_masters() -> (Session, String, String) {
+    let mut s = Session::with_document();
+    run(&mut s, "font.master.add", json!({"name": "Bold"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    for (at, glyph) in ["A", "B", "C"].iter().enumerate() {
+        let height = 100 * (at + 1);
+        run(&mut s, "path.addRectangle", json!({"glyph": glyph, "x": 0, "y": 0, "width": 50, "height": height}));
+    }
+    (s, ids[0].clone(), ids[1].clone())
+}
+
+#[test]
+fn tabs_open_show_close_and_come_back_with_their_text() {
+    let mut s = Session::with_document();
+    assert_eq!(strip(&mut s), (vec![], None));
+    assert!(refused(&mut s, "view.newTab", json!({})).contains("no glyph is selected"));
+    assert_eq!(run(&mut s, "view.newTab", json!({"glyphs": ["A", "B"]})), json!({"tab": 1, "position": 2}));
+    run(&mut s, "view.newTab", json!({"text": "Hamburg"}));
+    // Without glyphs: the glyph the showing tab edits.
+    run(&mut s, "view.newTab", json!({}));
+    let second = tab(&mut s, 2);
+    assert_eq!((&second["title"], &second["more"], &second["glyph"]), (&json!("H a m b"), &json!(true), &json!("H")));
+    assert_eq!(tab(&mut s, 3)["title"], "H");
+
+    // The text commands work on the showing tab.
+    run(&mut s, "view.showTab", json!({"index": 2}));
+    run(&mut s, "editView.insertText", json!({"glyphs": ["C"], "at": 2}));
+    assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!(["A", "B", "C"]));
+    assert_eq!(run(&mut s, "editView.getText", json!({"tab": 3}))["items"], json!(["H"]));
+
+    run(&mut s, "view.showTab", json!({"index": 3}));
+    let closed = run(&mut s, "view.closeTab", json!({}));
+    assert_eq!(closed, json!({"closed": [2], "tab": 1, "position": 2}), "the tab to the left shows");
+    assert!(s.text_session("2").is_none());
+    run(&mut s, "view.showNextTab", json!({}));
+    run(&mut s, "view.showNextTab", json!({}));
+    assert_eq!(strip(&mut s), (vec![1, 3], None), "after the last tab comes Font View");
+    assert_eq!(run(&mut s, "view.reopenLastClosedTab", json!({})), json!({"tab": 2, "position": 3}));
+    assert_eq!(strip(&mut s), (vec![1, 2, 3], Some(2)));
+    assert_eq!(run(&mut s, "editView.getText", json!({}))["items"].as_array().unwrap().len(), 7);
+
+    run(&mut s, "view.closeOtherTabs", json!({}));
+    assert_eq!(strip(&mut s), (vec![2], Some(2)));
+    assert_eq!(tabs(&mut s)["closed"], 2);
+    // An id is never given again.
+    assert_eq!(run(&mut s, "view.newTab", json!({"glyphs": ["Z"]}))["tab"], 4);
+    assert_eq!(run(&mut s, "fontView.show", json!({})), json!({"tab": null, "position": 1}));
+    for (id, params) in [
+        ("view.closeTab", json!({})),
+        ("view.closeTab", json!({"index": 9})),
+        ("view.showTab", json!({"index": 0})),
+        ("view.showTab", json!({"index": -1})),
+        ("view.newTab", json!({"glyphs": ["nowhere"]})),
+        ("view.newTab", json!({"glyphs": []})),
+    ] {
+        refused(&mut s, id, params);
+    }
+}
+
+#[test]
+fn editing_glyphs_shows_the_tab_that_holds_exactly_them() {
+    let mut s = Session::with_document();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    assert_eq!(run(&mut s, "view.editSelectedGlyphs", json!({"glyphs": ["A", "B"]}))["tab"], 1);
+    assert_eq!(run(&mut s, "view.editSelectedGlyphs", json!({"glyphs": ["B", "A"]}))["tab"], 3, "another order is another text");
+}
+
+#[test]
+fn a_new_tab_does_not_take_the_text_an_agent_keeps() {
+    let mut s = Session::with_document();
+    run(&mut s, "editView.setText", json!({"text": "agent"}));
+    run(&mut s, "editView.setText", json!({"tab": "7", "text": "seven"}));
+    assert_eq!(run(&mut s, "view.newTab", json!({"glyphs": ["A"]}))["tab"], 8);
+    assert_eq!(run(&mut s, "editView.getText", json!({"tab": "1"}))["text"], "agent");
+}
+
+#[test]
+fn each_tab_keeps_its_master_layers_and_side() {
+    let (mut s, regular, bold) = two_masters();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    run(&mut s, "view.selectMaster", json!({"master": 1}));
+    run(&mut s, "view.newTab", json!({"glyphs": ["C"]}));
+    assert_eq!(tab(&mut s, 2)["master"], bold.as_str(), "a new tab draws in the master it was opened from");
+    run(&mut s, "view.selectMaster", json!({"master": regular}));
+    run(&mut s, "path.editBackground", json!({}));
+    let list = tabs(&mut s);
+    assert_eq!((&list["tabs"][0]["master"], &list["tabs"][1]["master"]), (&json!(bold), &json!(regular)));
+    assert_eq!((&list["tabs"][0]["side"], &list["tabs"][1]["side"]), (&json!("foreground"), &json!("background")));
+
+    // One glyph in another layer; the others stay in the tab's master.
+    run(&mut s, "view.showTab", json!({"index": 2}));
+    assert_eq!(run(&mut s, "layers.select", json!({"layer": regular})), json!({"layers": {"A": regular}}));
+    let first = tab(&mut s, 1);
+    assert_eq!((&first["layer"], &first["layers"]), (&json!(regular), &json!({"A": regular})));
+    let layout = s.query("editView.layout", &json!({})).unwrap();
+    assert_eq!((&layout["master"], &layout["items"][0]["layer"], &layout["items"][1]["layer"]), (&json!(bold), &json!(regular), &json!(bold)));
+    // Choosing a master drops it.
+    run(&mut s, "view.selectMaster", json!({"master": "Bold"}));
+    assert_eq!(tab(&mut s, 1)["layers"], json!({}));
+
+    // Font View draws in the master of the tab shown last, also once that tab is closed.
+    run(&mut s, "fontView.show", json!({}));
+    run(&mut s, "view.closeTab", json!({"index": 2}));
+    assert_eq!(tabs(&mut s)["master"], bold.as_str());
+    for (id, params) in [
+        ("view.selectMaster", json!({"master": 2})),
+        ("view.selectMaster", json!({"master": "Black"})),
+        ("view.selectMaster", json!({})),
+        ("layers.select", json!({"glyphs": ["A"], "layer": "gone"})),
+    ] {
+        refused(&mut s, id, params);
+    }
+}
+
+#[test]
+fn a_deleted_layer_falls_back_to_its_master_and_undo_brings_it_back() {
+    let (mut s, regular, bold) = two_masters();
+    let backup = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"], "name": "Backup"}))["layer"].as_str().unwrap().to_string();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "view.selectMaster", json!({"master": bold}));
+    run(&mut s, "layers.select", json!({"layer": backup}));
+    assert_eq!(tab(&mut s, 1)["layer"], backup.as_str());
+    run(&mut s, "layers.delete", json!({"glyphs": ["A"], "layers": [backup]}));
+    assert_eq!(tab(&mut s, 1)["layer"], regular.as_str(), "the backup's master, not the tab's");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(tab(&mut s, 1)["layer"], backup.as_str());
+}
+
+#[test]
+fn undo_leaves_the_tabs_and_a_failed_batch_puts_them_back() {
+    let (mut s, _, bold) = two_masters();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    let (revision, steps) = (s.doc().unwrap().revision, s.doc().unwrap().history.undo.len());
+    run(&mut s, "view.selectMaster", json!({"master": bold}));
+    run(&mut s, "preview.invert", json!({}));
+    assert_eq!((s.doc().unwrap().revision, s.doc().unwrap().history.undo.len()), (revision, steps), "no undo step");
+    let before = tabs(&mut s);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(tabs(&mut s), before);
+
+    let steps = json!([
+        {"command": "view.closeTab", "params": {}},
+        {"command": "view.newTab", "params": {"glyphs": ["B"]}},
+        {"command": "view.showTab", "params": {"index": 40}},
+    ]);
+    assert!(s.execute("command.batch", &json!({"steps": steps})).is_err());
+    assert_eq!(tabs(&mut s), before);
+    assert_eq!(run(&mut s, "editView.getText", json!({}))["items"], json!(["A"]));
+
+    s.begin("Move").unwrap();
+    assert!(s.preview("view.newTab", &json!({"glyphs": ["B"]})).is_err());
+    s.cancel().unwrap();
+}
+
+#[test]
+fn removed_glyphs_leave_the_tabs() {
+    let mut s = Session::with_document();
+    let backup = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"], "name": "Backup"}))["layer"].clone();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    run(&mut s, "layers.select", json!({"glyphs": ["A"], "layer": backup}));
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "view.closeTab", json!({}));
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "glyph.removeGlyph", json!({"glyphs": ["A"]}));
+    let list = tabs(&mut s);
+    assert_eq!((&list["active"], &list["closed"]), (&Value::Null, &json!(0)), "the showing tab lost its glyphs, the closed one is forgotten");
+    assert_eq!(strip(&mut s).0, [1]);
+    assert_eq!((&list["tabs"][0]["glyph"], &list["tabs"][0]["layers"]), (&json!("B"), &json!({})));
+    assert!(s.text_session("3").is_none());
+
+    let own = first_layer(&s, "B");
+    run(&mut s, "layers.select", json!({"glyphs": ["B"], "layer": own}));
+    run(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "B.alt"}));
+    let first = tab(&mut s, 1);
+    assert_eq!((&first["glyph"], first["layers"].get("B.alt").is_some()), (&json!("B.alt"), true), "a renamed glyph stays: {first}");
+}
+
+/// Every document has its own strip; closing it drops the strip, and the other's stays.
+#[test]
+fn a_document_keeps_its_own_tabs_and_takes_them_along() {
+    let mut s = Session::with_document();
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "file.new", json!({}));
+    assert_eq!(strip(&mut s), (vec![], None), "a document opens on Font View");
+    run(&mut s, "view.newTab", json!({"glyphs": ["B"]}));
+    run(&mut s, "view.newTab", json!({"glyphs": ["C"]}));
+    let last = s.events(0).last;
+    let second = s.doc().unwrap().id;
+    run(&mut s, "file.close", json!({"discard": [second]}));
+    assert_eq!(strip(&mut s), (vec![1], Some(1)));
+    assert_eq!(tab(&mut s, 1)["glyph"], "A");
+    assert!(!s.events(last).events.iter().any(|e| e["area"] == "tabs"), "the other document's tabs did not change");
+}
+
+#[test]
+fn a_change_of_tabs_is_a_session_event() {
+    let mut s = Session::with_document();
+    let id = s.doc().unwrap().id;
+    let last = s.events(0).last;
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    run(&mut s, "view.showTab", json!({"index": 2}));
+    run(&mut s, "preview.flip", json!({}));
+    run(&mut s, "fontView.show", json!({}));
+    let events: Vec<Value> = s.events(last).events.into_iter().filter(|e| e["kind"] == "session").collect();
+    let shown: Vec<(&Value, &Value, &Value)> = events.iter().map(|e| (&e["area"], &e["document"], &e["tab"])).collect();
+    let (area, doc, one) = (json!("tabs"), json!(id), json!(1));
+    assert_eq!(shown, [(&area, &doc, &one), (&area, &doc, &one), (&area, &doc, &Value::Null)], "showing the showing tab is no change");
+}
+
+/// The previews of a tab: each parameter `preview.line` and `preview.render` leave out comes from the showing tab.
+#[test]
+fn previews_draw_what_the_showing_tab_says() {
+    let (mut s, regular, bold) = two_masters();
+    assert!(s.query("preview.line", &json!({})).is_err(), "nothing to draw without a tab");
+    run(&mut s, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    run(&mut s, "view.selectMaster", json!({"master": bold}));
+    let line = |s: &mut Session, params: Value| s.query("preview.line", &params).unwrap();
+    let glyphs = |reply: &Value| reply["items"].as_array().unwrap().iter().map(|i| i["glyph"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    let own = line(&mut s, json!({}));
+    assert_eq!((glyphs(&own), &own["items"][0]["source"]), (vec!["A".into(), "B".into()], &json!(bold)));
+    let told = line(&mut s, json!({"glyphs": ["C"], "master": regular}));
+    assert_eq!((glyphs(&told), &told["items"][0]["source"]), (vec!["C".into()], &json!(regular)));
+
+    let settings = run(&mut s, "preview.setBlur", json!({"amount": 40}));
+    assert_eq!(settings["blur"], 10.0, "held to the range");
+    run(&mut s, "preview.setBlur", json!({"amount": 0}));
+    run(&mut s, "preview.setOffset", json!({"x": 5}));
+    assert_eq!(run(&mut s, "preview.setOffset", json!({"dx": -7.5}))["offset"], -2.5);
+    let render = |s: &mut Session, params: Value| s.query("preview.render", &params).unwrap()["svg"].as_str().unwrap().to_string();
+    let plain = render(&mut s, json!({"format": "svg"}));
+    run(&mut s, "preview.invert", json!({}));
+    run(&mut s, "preview.flip", json!({"target": "panel"}));
+    let inverted = render(&mut s, json!({"format": "svg"}));
+    assert_ne!(plain, inverted);
+    assert_eq!(render(&mut s, json!({"format": "svg", "invert": false})), plain, "a parameter that is given wins");
+    assert_eq!(
+        render(&mut s, json!({"format": "svg", "settings": "panel"})),
+        render(&mut s, json!({"format": "svg", "invert": false, "flip": true}))
+    );
+
+    // Another tab has settings of its own.
+    run(&mut s, "view.newTab", json!({"glyphs": ["A", "B"]}));
+    assert_eq!(render(&mut s, json!({"format": "svg"})), plain);
+    for (id, params) in [
+        ("preview.setInstance", json!({"instance": "Nowhere"})),
+        ("preview.setInstance", json!({"instance": "location"})),
+        ("preview.setOffset", json!({"x": 1, "dx": 1})),
+        ("preview.setBlur", json!({})),
+        ("preview.invert", json!({"target": "strip"})),
+    ] {
+        refused(&mut s, id, params);
+    }
+}
+
+/// Display strings open as tabs behind Font View.
+#[test]
+fn display_strings_open_in_the_strip() {
+    let mut s = Session::with_document();
+    run(&mut s, "document.setDisplayStrings", json!({"strings": ["AB", "C"]}));
+    run(&mut s, "editView.openDisplayStrings", json!({}));
+    assert_eq!(strip(&mut s), (vec![1, 2], None));
+    assert_eq!(tab(&mut s, 2)["glyph"], "C");
+}
