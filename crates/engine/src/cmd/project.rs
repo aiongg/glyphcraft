@@ -108,6 +108,15 @@ pub fn specs() -> Vec<CommandSpec> {
             edit_instance
         ),
         cmd!(
+            "project.editRow",
+            "Edit Project Row",
+            [],
+            None,
+            "{project?: id|path|title, instances: [id|name|index], row: {kind: 'field'|'param', key: string, occurrence?: integer}, edit: {kind: 'value'|'enabled'|'remove'|'addLanguage'|'removeLanguage'|'changeLanguage', value?, language?, to?, entry?}, dryRun?: bool} one edit of a General field or custom parameter row of the selected project instances, as font.info.editRow makes it on a font's exports (the same edit kinds and value rules) → {project, changed: bool, steps: [{command, params}], warnings: [text]}",
+            has_project,
+            edit_row
+        ),
+        cmd!(
             "project.setExportDestination",
             "Export Destination",
             [],
@@ -274,14 +283,8 @@ fn link(p: &Params, data: &mut ProjectData, path: PathBuf) -> Result<(Arc<Font>,
     Ok((Arc::new(font), copied, warnings))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_font(path: &Path) -> Result<(Font, Vec<String>)> {
     crate::project::read_font(path)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_font(_: &Path) -> Result<(Font, Vec<String>)> {
-    Err(EngineError::Unsupported("reading a linked font file in the browser".into()))
 }
 
 // ---------- commands ----------
@@ -536,6 +539,39 @@ fn edit_instance(s: &mut Session, v: &Value) -> Result<Value> {
     with_project(s, i, out)
 }
 
+fn edit_row(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("project.editRow", v)?;
+    let i = project_index(s, &p)?;
+    let doc = s.project_at(i)?;
+    let ks = picked(&p, doc, "instances")?;
+    if ks.is_empty() {
+        return Err(p.bad("`instances` names no instance"));
+    }
+    let steps = super::info_edit_row::steps(&p, &carrier(doc), glyphcraft_fontinfo::Scope::Instance, &ks)?;
+    let listed = super::info_edit_row::listed(&steps);
+    let mut out = Map::new();
+    out.insert("steps".into(), json!(listed));
+    if p.bool_or("dryRun", false)? {
+        out.insert("changed".into(), json!(false));
+        out.insert("warnings".into(), json!([]));
+        return with_project(s, i, out);
+    }
+    let (instances, outputs) = on_carrier("project.editRow", doc, |t| {
+        let mut outputs = Vec::with_capacity(steps.len());
+        for (id, params) in &steps {
+            outputs.push(t.execute(id, params)?);
+        }
+        Ok(Value::Array(outputs))
+    })?;
+    let warnings = super::info_edit_row::warnings_of(outputs.as_array().map_or(&[][..], Vec::as_slice));
+    let mut data = ProjectData::clone(&doc.data);
+    data.instances = instances;
+    s.update_project(i, data, None)?;
+    out.insert("changed".into(), json!(!steps.is_empty()));
+    out.insert("warnings".into(), json!(warnings));
+    with_project(s, i, out)
+}
+
 /// The commands and parameters of General field edit `n` on the instances `ks`.
 fn field_steps(p: &Params, n: usize, edit: &Value, ks: &[usize]) -> Result<Vec<(&'static str, Value)>> {
     let Value::Object(edit) = edit else { return Err(p.bad(format!("field edit #{n} is not an object"))) };
@@ -642,7 +678,9 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     warnings.extend(axis_warning(&font, &instances));
     font.instances = instances;
     // Only the project's own instances: a project without one exports nothing, not a master.
-    let jobs: Vec<compile::Job> = compile::jobs(&font, &Pick::Exportable, false, &p)?.into_iter().filter(|j| j.source == "instance").collect();
+    let mut dropped = Vec::new();
+    let jobs: Vec<compile::Job> =
+        compile::jobs_noting(&font, &Pick::Exportable, false, &p, &mut dropped)?.into_iter().filter(|j| j.source == "instance").collect();
     let mut settings: Vec<VariablePick> = Vec::new();
     for k in glyphcraft_interp::designspace::variable_settings(&font) {
         let Some(setting) = font.instances.get(k).filter(|setting| setting.exports) else { continue };
@@ -650,13 +688,16 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
         settings.push(VariablePick { setting: Some(k), label: setting.name.clone(), stem });
     }
     if jobs.is_empty() && settings.is_empty() {
+        if !dropped.is_empty() {
+            return Err(compile::nothing_built(&Report { skipped: dropped, ..Report::default() }));
+        }
         return Err(p.bad("the project has no active instance or variable font setting to export"));
     }
     compile::check_size(&req, jobs.len().saturating_add(settings.len()))?;
     req.naming.split_outlines = req.flavours.len() > 1;
     let data = s.glyph_data_beside(&font, &font_path, &mut warnings)?;
     let title = font_path.file_stem().map(|t| t.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut report = Report { warnings, ..Report::default() };
+    let mut report = Report { warnings, skipped: dropped, ..Report::default() };
     let mut sink = Sink::new(&req.dest, false, s.export_outside())?;
     let picked: Vec<Option<usize>> = settings.iter().map(|pick| pick.setting).collect();
     let subject = Subject {

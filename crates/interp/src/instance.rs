@@ -15,8 +15,9 @@
 //! a pair a master lacks and the cleanup of pairs that come out zero.
 //!
 //! Contract:
-//! - [`interpolate_layer`] interpolates paths, component transforms, anchors, the width and
-//!   smart-component values at an internal location, through the glyph's own sub-model (its
+//! - [`interpolate_layer`] interpolates paths, component transforms, anchors, the width,
+//!   smart-component values, and guides, numeric hints and annotations where they match
+//!   ([`combine_extras`]) at an internal location, through the glyph's own sub-model (its
 //!   sources, without missing masters), switching alternate layers by inclusive ranges. The
 //!   sources must be compatible ([`crate::compat`]); otherwise [`InterpError::Incompatible`].
 //! - [`instance_font`] returns a copy of the font with a single master at the instance's location:
@@ -251,7 +252,7 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             MasterWeights { x, y }
         }
     };
-    let master = interpolate_master(font, origin, &weights, &inst.location)?;
+    let master = interpolate_master(font, origin, &weights, &inst.location, &mut notes)?;
 
     // Glyphs.
     let local = local_interpolation(font, &designspace, inst, &location)?;
@@ -340,6 +341,27 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     Ok((out, notes))
 }
 
+/// The master-bound values of `font` at the design coordinates `location` (one per font axis): the
+/// origin master with its metrics, stems, alignment zones, Family Alignment Zones and numeric
+/// parameters interpolated as an instance there would have them ([`instance_font_with_notes`]).
+/// The second value lists what was kept from the origin because the masters differ (zone counts).
+pub fn master_at(font: &Font, location: &[f64], options: &InterpOptions) -> Result<(Master, Vec<String>), InterpError> {
+    let designspace = Designspace::new(font)?;
+    let origin_info = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
+    let origin = font.master(&origin_info.id).map_err(|_| InterpError::UnknownMaster(origin_info.id.clone()))?;
+    let x_at = designspace.location_from_design(location)?;
+    let at = At { y: y_location(&designspace, &x_at, options), x: x_at };
+    let mut cache = ModelCache::new();
+    let x = master_weights_cached(&designspace, &at.x, options, &mut cache)?;
+    let y = match &at.y {
+        Some(y) => master_weights_cached(&designspace, y, options, &mut cache)?,
+        None => x.clone(),
+    };
+    let mut notes = Vec::new();
+    let master = interpolate_master(font, origin, &MasterWeights { x, y }, location, &mut notes)?;
+    Ok((master, notes))
+}
+
 /// Whether `location` lies beyond the masters on some axis: outside the axis ranges, or inside a
 /// range an axis mapping widened past the masters. Either way the model extrapolates there.
 fn beyond_masters(designspace: &Designspace, location: &Location) -> bool {
@@ -402,6 +424,42 @@ pub fn instances_beyond_masters(font: &Font, instances: &[usize]) -> Vec<Vec<usi
             })
         })
         .collect()
+}
+
+/// The instances among `instances` that a static export leaves out under the font's Ignore out
+/// of bounds instances parameter: those beyond the masters ([`instances_beyond_masters`]), each
+/// with the reason, naming the axes. Empty while the parameter is off and for a font with fewer
+/// than two masters, whose single location spans nothing.
+pub fn out_of_bounds(font: &Font, instances: &[usize]) -> Vec<(usize, String)> {
+    if font.masters.len() < 2 || !crate::params::ignores_out_of_bounds(font) {
+        return Vec::new();
+    }
+    instances
+        .iter()
+        .zip(instances_beyond_masters(font, instances))
+        .filter(|(_, beyond)| !beyond.is_empty())
+        .map(|(&i, beyond)| {
+            let tags: Vec<&str> = beyond.iter().filter_map(|&k| font.axes.get(k)).map(|a| a.tag.as_str()).collect();
+            (i, format!("it lies beyond the masters on {}, and Ignore out of bounds instances is on", tags.join(", ")))
+        })
+        .collect()
+}
+
+/// `indices` without the instances [`out_of_bounds`] names, and one warning for each left out.
+pub fn without_out_of_bounds(font: &Font, indices: Vec<usize>) -> (Vec<usize>, Vec<String>) {
+    let dropped = out_of_bounds(font, &indices);
+    if dropped.is_empty() {
+        return (indices, Vec::new());
+    }
+    let kept = indices.into_iter().filter(|i| !dropped.iter().any(|(d, _)| d == i)).collect();
+    let warnings = dropped
+        .iter()
+        .map(|(i, why)| {
+            let name = font.instances.get(*i).map_or("", |inst| inst.name.as_str());
+            format!("instance `{name}` is not exported: {why}")
+        })
+        .collect();
+    (kept, warnings)
 }
 
 /// An internal location for horizontal values and, with InterpolationWeightY, another for
@@ -825,7 +883,170 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<L
         }
         seen.insert(name.clone());
     }
+    combine_extras(layers, weights, round, &mut out);
     Ok(Some(out))
+}
+
+/// The guides, numeric hints and annotations of `out` (a copy of the template layer) moved to
+/// `layers` combined with `weights`. A named guide matches the guide of that name in each layer;
+/// unnamed guides, hints and annotations match by index, and only when every weighted layer has
+/// as many. A hint interpolates its `place` numbers when every layer's hint has the same kind,
+/// direction and number of them; an annotation its position and width when the kinds agree.
+/// Whatever does not match keeps the template's values, so the layers stay compatible however
+/// these differ.
+fn combine_extras(layers: &[&Layer], weights: &Weights, round: bool, out: &mut Layer) {
+    let active: Vec<(&Layer, f64, f64)> = layers
+        .iter()
+        .enumerate()
+        .filter_map(|(k, l)| {
+            let (wx, wy) = (weights.x.get(k).copied().unwrap_or(0.0), weights.y.get(k).copied().unwrap_or(0.0));
+            (wx != 0.0 || wy != 0.0).then_some((*l, wx, wy))
+        })
+        .collect();
+    if active.is_empty() {
+        return;
+    }
+    let r = |v: f64| if round { ot_round(v) } else { v };
+
+    let guide_count = out.info.guides.len();
+    if guide_count > 0 && guide_count <= MAX_LAYER_NUMBERS {
+        let same_count = active.iter().all(|(l, ..)| l.info.guides.len() == guide_count);
+        let named: Vec<HashMap<&str, &glyphcraft_model::Guide>> = active
+            .iter()
+            .map(|(l, ..)| {
+                let mut by_name = HashMap::new();
+                for g in l.info.guides.iter().take(MAX_LAYER_NUMBERS) {
+                    if let Some(n) = &g.name {
+                        by_name.entry(n.as_str()).or_insert(g);
+                    }
+                }
+                by_name
+            })
+            .collect();
+        let moved: Vec<Option<(f64, f64)>> = out
+            .info
+            .guides
+            .iter()
+            .enumerate()
+            .map(|(i, g)| {
+                let pick = |k: usize, l: &Layer| -> Option<(f64, f64)> {
+                    let other = match &g.name {
+                        Some(n) => named.get(k).and_then(|m| m.get(n.as_str()).copied()),
+                        None if same_count => l.info.guides.get(i),
+                        None => None,
+                    };
+                    other.map(|o| (o.x, o.y))
+                };
+                let x = sum_over(&active, false, |k, l| pick(k, l).map(|p| p.0))?;
+                let y = sum_over(&active, true, |k, l| pick(k, l).map(|p| p.1))?;
+                Some((r(x), r(y)))
+            })
+            .collect();
+        if moved.iter().any(Option::is_some) {
+            for (g, m) in out.info.guides.iter_mut().zip(moved) {
+                if let Some((x, y)) = m {
+                    g.x = x;
+                    g.y = y;
+                }
+            }
+        }
+    }
+
+    let hint_count = out.info.hints.len();
+    if hint_count > 0 && hint_count <= MAX_LAYER_NUMBERS && active.iter().all(|(l, ..)| l.info.hints.len() == hint_count) {
+        let placed: Vec<Option<Vec<Value>>> = out
+            .info
+            .hints
+            .iter()
+            .enumerate()
+            .map(|(i, h)| {
+                let (place, vertical) = hint_place(h)?;
+                let len = place.len();
+                let mut items = Vec::with_capacity(len);
+                for j in 0..len {
+                    let mut whole = true;
+                    let sum = sum_over(&active, vertical, |_, l| {
+                        let other = l.info.hints.get(i)?;
+                        if other.kind() != h.kind() {
+                            return None;
+                        }
+                        let (p, v) = hint_place(other)?;
+                        if v != vertical || p.len() != len {
+                            return None;
+                        }
+                        let n = p.get(j)?.as_num()?;
+                        whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
+                        Some(n.as_f64())
+                    })?;
+                    #[allow(clippy::cast_possible_truncation)]
+                    let number = if whole { Number::int(ot_round(sum) as i64) } else { Number::float(r(sum))? };
+                    items.push(Value::Number(number));
+                }
+                Some(items)
+            })
+            .collect();
+        if placed.iter().any(Option::is_some) {
+            for (h, p) in out.info.hints.iter_mut().zip(placed) {
+                if let (Some(items), Value::Dict(d)) = (p, &mut h.value)
+                    && let Some(Value::Array(a)) = d.get_mut("place")
+                {
+                    a.items = items;
+                }
+            }
+        }
+    }
+
+    let note_count = out.info.annotations.len();
+    if note_count > 0 && note_count <= MAX_LAYER_NUMBERS && active.iter().all(|(l, ..)| l.info.annotations.len() == note_count) {
+        let moved: Vec<Option<(f64, f64, f64)>> = out
+            .info
+            .annotations
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let pick = |l: &Layer| l.info.annotations.get(i).filter(|o| o.kind == a.kind).map(|o| (o.x, o.y, o.width));
+                let x = sum_over(&active, false, |_, l| pick(l).map(|p| p.0))?;
+                let y = sum_over(&active, true, |_, l| pick(l).map(|p| p.1))?;
+                let width = sum_over(&active, false, |_, l| pick(l).map(|p| p.2))?;
+                Some((r(x), r(y), r(width)))
+            })
+            .collect();
+        if moved.iter().any(Option::is_some) {
+            for (a, m) in out.info.annotations.iter_mut().zip(moved) {
+                if let Some((x, y, width)) = m {
+                    a.x = x;
+                    a.y = y;
+                    a.width = width;
+                }
+            }
+        }
+    }
+}
+
+/// `Σ weight · value` over `active` (each layer with its x and y weight), the y weights for a
+/// vertical value; `None` when a layer has no value or the sum is no usable coordinate. `value`
+/// gets each layer's position in `active`.
+fn sum_over<'l>(active: &[(&'l Layer, f64, f64)], vertical: bool, mut value: impl FnMut(usize, &'l Layer) -> Option<f64>) -> Option<f64> {
+    let mut sum = 0.0;
+    for (k, &(l, wx, wy)) in active.iter().enumerate() {
+        sum += if vertical { wy } else { wx } * value(k, l)?;
+    }
+    (sum.is_finite() && sum.abs() <= MAX_COORDINATE).then_some(sum)
+}
+
+/// A hint's `place` numbers (at most four), and whether they are measured vertically: a
+/// horizontal stem or a ghost hint. `None` for a hint without numbers in `place`.
+fn hint_place(hint: &glyphcraft_model::Hint) -> Option<(&[Value], bool)> {
+    let d = hint.value.as_dict()?;
+    let items = d.get("place")?.as_array()?.items.as_slice();
+    if items.is_empty() || items.len() > 4 || items.iter().any(|v| v.as_num().is_none()) {
+        return None;
+    }
+    let flag = |v: &Value| v.as_bool().unwrap_or_else(|| v.as_num().is_some_and(|n| n.as_f64() != 0.0));
+    let ghost = d.get("type").is_some_and(|t| {
+        matches!(t.as_str(), Some("TopGhost" | "BottomGhost")) || t.as_num().is_some_and(|n| n.as_f64() == 1.0 || n.as_f64() == -1.0)
+    });
+    Some((items, ghost || d.get("horizontal").is_some_and(flag)))
 }
 
 /// `Σ weight · value` over the masters with a weight; `None` when a weighted master has no value.
@@ -841,8 +1062,16 @@ fn weighted(weights: &[(String, f64)], mut value: impl FnMut(&str) -> Option<f64
 }
 
 /// The instance font's master: the origin master with every value that is a number on each
-/// weighted master interpolated, at the instance's location.
-fn interpolate_master(font: &Font, origin: &Master, weights: &MasterWeights, location: &[f64]) -> Result<Master, InterpError> {
+/// weighted master interpolated, at the instance's location. Alignment zones and Family
+/// Alignment Zones whose number differs between the weighted masters stay the origin master's,
+/// with a note in `notes`.
+fn interpolate_master(
+    font: &Font,
+    origin: &Master,
+    weights: &MasterWeights,
+    location: &[f64],
+    notes: &mut Vec<String>,
+) -> Result<Master, InterpError> {
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
     let get = |id: &str| masters.get(id).copied();
     let mut out = origin.clone();
@@ -873,6 +1102,24 @@ fn interpolate_master(font: &Font, origin: &Master, weights: &MasterWeights, loc
     }
     let zone_count = origin.zones.len();
     let same_zones = weights.y.iter().filter(|(_, w)| *w != 0.0).all(|(id, _)| get(id).is_some_and(|m| m.zones.len() == zone_count));
+    if !same_zones {
+        let differing: Vec<String> = weights
+            .y
+            .iter()
+            .filter(|(_, w)| *w != 0.0)
+            .filter_map(|(id, _)| get(id))
+            .filter(|m| m.zones.len() != zone_count)
+            .map(|m| format!("`{}` has {}", m.name, m.zones.len()))
+            .collect();
+        if !differing.is_empty() {
+            notes.push(format!(
+                "the masters' alignment zones differ in number (`{}` has {zone_count}, {}), so the instance keeps the zones of `{}`",
+                origin.name,
+                differing.join(", "),
+                origin.name
+            ));
+        }
+    }
     if same_zones {
         for (i, z) in out.zones.iter_mut().enumerate() {
             let zone = |id: &str| get(id).and_then(|m| m.zones.get(i).copied());
@@ -884,6 +1131,7 @@ fn interpolate_master(font: &Font, origin: &Master, weights: &MasterWeights, loc
         }
     }
     out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
+    interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
     // carries the instance's user location, read through the whole font's map.
     if crate::params::axis_location(&origin.params)?.is_some() {
@@ -899,6 +1147,108 @@ fn interpolate_master(font: &Font, origin: &Master, weights: &MasterWeights, loc
         out.params = crate::params::set_axis_location(&out.params, &entries)?;
     }
     Ok(out)
+}
+
+/// The master parameter holding a family's zones: (position, size) pairs, `{position, size}`
+/// strings or dictionaries with `pos` (or `position`) and `size`.
+const FAMILY_ZONES: &str = "Family Alignment Zones";
+
+/// The most Family Alignment Zones read from one master; a longer list is not interpolated.
+const MAX_FAMILY_ZONES: usize = 64;
+
+/// A zone of a zone list: its position and size.
+fn zone_numbers(v: &Value) -> Option<(f64, f64)> {
+    let (p, s) = match v {
+        Value::Array(a) => match a.items.as_slice() {
+            [p, s] => (p.as_num()?.as_f64(), s.as_num()?.as_f64()),
+            _ => return None,
+        },
+        Value::Dict(d) => (d.get("pos").or_else(|| d.get("position"))?.as_num()?.as_f64(), d.get("size")?.as_num()?.as_f64()),
+        Value::String(t) => {
+            let inner = t.as_str().trim().strip_prefix('{')?.strip_suffix('}')?;
+            let (p, s) = inner.split_once(',')?;
+            (p.trim().parse::<f64>().ok()?, s.trim().parse::<f64>().ok()?)
+        }
+        _ => return None,
+    };
+    (p.is_finite() && s.is_finite()).then_some((p, s))
+}
+
+/// A master's Family Alignment Zones, when it states a list that can be read.
+fn family_zones(m: &Master) -> Option<Vec<(f64, f64)>> {
+    let items = &m.params.0.iter().find(|p| !p.disabled && p.name == FAMILY_ZONES)?.value.as_array()?.items;
+    if items.len() > MAX_FAMILY_ZONES {
+        return None;
+    }
+    items.iter().map(zone_numbers).collect()
+}
+
+/// A number written whole when it is whole.
+#[allow(clippy::cast_possible_truncation)]
+fn plist_number(v: f64) -> Option<Number> {
+    if v.fract() == 0.0 && v.abs() <= MAX_COORDINATE { Some(Number::int(v as i64)) } else { Number::float(v) }
+}
+
+/// `params` (the origin master's, in the instance) with the Family Alignment Zones of the
+/// weighted masters interpolated with the vertical `weights`, zone by zone, each kept in the form
+/// it is written in. When a weighted master states a different number of zones, or none, the
+/// origin master's stay, with a note naming the masters.
+fn interpolate_family_zones<'a>(
+    params: &mut Params,
+    origin: &Master,
+    weights: &[(String, f64)],
+    get: impl Fn(&str) -> Option<&'a Master>,
+    notes: &mut Vec<String>,
+) {
+    let Some(own) = family_zones(origin) else { return };
+    let mut lists: Vec<(Vec<(f64, f64)>, f64)> = Vec::new();
+    let mut differing: Vec<String> = Vec::new();
+    for (id, w) in weights.iter().filter(|(_, w)| *w != 0.0) {
+        let Some(m) = get(id) else { return };
+        match family_zones(m) {
+            Some(list) if list.len() == own.len() => lists.push((list, *w)),
+            Some(list) => differing.push(format!("`{}` has {}", m.name, list.len())),
+            None => differing.push(format!("`{}` has none that can be read", m.name)),
+        }
+    }
+    if !differing.is_empty() {
+        notes.push(format!(
+            "the masters' Family Alignment Zones differ (`{}` has {}, {}), so the instance keeps those of `{}`",
+            origin.name,
+            own.len(),
+            differing.join(", "),
+            origin.name
+        ));
+        return;
+    }
+    let mut zones: Vec<(f64, f64)> = Vec::with_capacity(own.len());
+    for i in 0..own.len() {
+        let (mut p, mut s) = (0.0, 0.0);
+        for (list, w) in &lists {
+            let Some(&(lp, ls)) = list.get(i) else { return };
+            p += w * lp;
+            s += w * ls;
+        }
+        if !(p.is_finite() && s.is_finite() && p.abs() <= MAX_COORDINATE && s.abs() <= MAX_COORDINATE) {
+            return;
+        }
+        zones.push((p, s));
+    }
+    let Some(param) = params.0.iter_mut().find(|p| !p.disabled && p.name == FAMILY_ZONES) else { return };
+    let Value::Array(a) = &mut param.value else { return };
+    for (item, (p, s)) in a.items.iter_mut().zip(zones) {
+        let (Some(pn), Some(sn)) = (plist_number(p), plist_number(s)) else { continue };
+        match item {
+            Value::Array(pair) => pair.items = vec![Value::Number(pn), Value::Number(sn)],
+            Value::Dict(d) => {
+                let key = if d.get("pos").is_some() { "pos" } else { "position" };
+                d.insert(key, Value::Number(pn));
+                d.insert("size", Value::Number(sn));
+            }
+            Value::String(t) => *t = format!("{{{p}, {s}}}").into(),
+            _ => {}
+        }
+    }
 }
 
 /// Font-information numbers fontMath does not interpolate: ufo2ft copies them from the default
@@ -1280,6 +1630,17 @@ mod tests {
     }
 
     #[test]
+    fn ignore_out_of_bounds_instances_leaves_out_only_those_beyond_the_masters() {
+        let mut font = two(&[400.0, 1000.0], Vec::new());
+        assert_eq!(without_out_of_bounds(&font, vec![0, 1]), (vec![0, 1], Vec::new()), "the parameter is off");
+        Arc::make_mut(&mut font.info).params.set(crate::params::IGNORE_OUT_OF_BOUNDS, Value::Bool(true));
+        let (kept, warnings) = without_out_of_bounds(&font, vec![0, 1]);
+        assert_eq!(kept, vec![0]);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].contains("`I1000`") && warnings[0].contains("wght"), "{warnings:?}");
+    }
+
+    #[test]
     fn a_vertical_advance_a_master_leaves_at_its_default_still_interpolates() {
         // The UFO reader drops a height equal to the default, so Thin states none.
         let mut black = layer("black", "black", vec![rect(300.0)]);
@@ -1492,5 +1853,105 @@ mod tests {
         assert!(close(node(0), (200.0, 100.0)), "on the curve's span: {:?}", node(0));
         assert!(close(node(1), (200.0, 50.0)), "halfway to the straight span: {:?}", node(1));
         assert!(close(node(2), (200.0, 0.0)), "on the span without a curve: {:?}", node(2));
+    }
+
+    /// A horizontal stem hint with `place` = [pos, width].
+    fn stem_hint(pos: i64, width: i64) -> glyphcraft_model::Hint {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("horizontal", Value::Bool(true));
+        d.insert(
+            "place",
+            Value::Array(Array { items: vec![Value::Number(Number::int(pos)), Value::Number(Number::int(width))], ..Default::default() }),
+        );
+        glyphcraft_model::Hint { family: Family::Glyphs, value: Value::Dict(d) }
+    }
+
+    fn guide(name: Option<&str>, y: f64) -> glyphcraft_model::Guide {
+        glyphcraft_model::Guide { y, name: name.map(str::to_string), ..glyphcraft_model::Guide::default() }
+    }
+
+    fn circle(at: f64, width: f64) -> glyphcraft_model::Annotation {
+        glyphcraft_model::Annotation { kind: "Circle".into(), x: at, y: at, angle: 0.0, text: None, width, extra: glyphcraft_model::Extra::new() }
+    }
+
+    fn place(layer: &Layer, i: usize) -> Vec<f64> {
+        let items = &layer.info.hints[i].value.as_dict().unwrap().get("place").unwrap().as_array().unwrap().items;
+        items.iter().map(|v| v.as_num().unwrap().as_f64()).collect()
+    }
+
+    #[test]
+    fn guides_hints_and_annotations_interpolate_and_keep_the_template_where_counts_differ() {
+        // At 400 Thin weighs 0.625 and Black 0.375, so Thin's layer is the template.
+        let mut thin = layer("thin", "thin", vec![rect(100.0)]);
+        thin.info.guides = vec![guide(None, 100.0), guide(Some("xh"), 400.0)];
+        thin.info.hints = vec![stem_hint(80, 20)];
+        thin.info.annotations = vec![circle(100.0, 10.0)];
+        let mut black = layer("black", "black", vec![rect(300.0)]);
+        black.info.guides = vec![guide(None, 300.0), guide(Some("xh"), 600.0)];
+        black.info.hints = vec![stem_hint(120, 40)];
+        black.info.annotations = vec![circle(300.0, 30.0)];
+        let g = glyph("g", vec![thin.clone(), black.clone()]);
+
+        // `h`: Black has only the named guide and no hint.
+        black.info.guides = vec![guide(Some("xh"), 600.0)];
+        black.info.hints.clear();
+        let h = glyph("h", vec![thin, black]);
+
+        let out = instance_font(&two(&[400.0], vec![g, h]), 0, &InterpOptions::default()).unwrap();
+        let g = &out.glyph("g").unwrap().layers[0];
+        let ys: Vec<f64> = g.info.guides.iter().map(|x| x.y).collect();
+        assert_eq!(ys, [175.0, 475.0]);
+        assert_eq!(place(g, 0), [95.0, 28.0], "whole numbers stay whole, rounded half up");
+        let a = &g.info.annotations[0];
+        assert_eq!((a.x, a.y, a.width), (175.0, 175.0, 17.5));
+
+        let h = &out.glyph("h").unwrap().layers[0];
+        let ys: Vec<f64> = h.info.guides.iter().map(|x| x.y).collect();
+        assert_eq!(ys, [100.0, 475.0], "the unnamed guide keeps the template's place; the named one matches by name");
+        assert_eq!(place(h, 0), [80.0, 20.0], "hint counts differ: the template's hint");
+    }
+
+    fn pair_zones(zones: &[(i64, i64)]) -> Value {
+        let pair = |&(p, s): &(i64, i64)| {
+            Value::Array(Array { items: vec![Value::Number(Number::int(p)), Value::Number(Number::int(s))], ..Default::default() })
+        };
+        Value::Array(Array { items: zones.iter().map(pair).collect(), ..Default::default() })
+    }
+
+    fn dict_zones(zones: &[(i64, i64)]) -> Value {
+        let dict = |&(p, s): &(i64, i64)| {
+            let mut d = glyphcraft_model::plist::Dict::new();
+            d.insert("pos", Value::Number(Number::int(p)));
+            d.insert("size", Value::Number(Number::int(s)));
+            Value::Dict(d)
+        };
+        Value::Array(Array { items: zones.iter().map(dict).collect(), ..Default::default() })
+    }
+
+    #[test]
+    fn family_alignment_zones_interpolate_and_differing_zone_counts_are_noted() {
+        let with_zones = |black: Value| {
+            let mut font = two(&[500.0], Vec::new());
+            let masters = Arc::make_mut(&mut font.masters);
+            masters[0].params.set(FAMILY_ZONES, pair_zones(&[(0, -16), (500, 16)]));
+            masters[1].params.set(FAMILY_ZONES, black);
+            font
+        };
+        let zones_of = |font: &Font| family_zones(&font.masters[0]).unwrap();
+
+        let (out, notes) = instance_font_with_notes(&with_zones(dict_zones(&[(0, -20), (540, 20)])), 0, &InterpOptions::default()).unwrap();
+        assert!(notes.is_empty(), "{notes:?}");
+        assert_eq!(zones_of(&out), [(0.0, -18.0), (520.0, 18.0)], "midway, in the origin master's pair form");
+        assert!(out.masters[0].params.get(FAMILY_ZONES).unwrap().as_array().unwrap().items[0].as_array().is_some());
+
+        let (out, notes) = instance_font_with_notes(&with_zones(dict_zones(&[(0, -20)])), 0, &InterpOptions::default()).unwrap();
+        assert_eq!(zones_of(&out), [(0.0, -16.0), (500.0, 16.0)], "the origin master's zones");
+        assert!(notes.iter().any(|n| n.contains("Family Alignment Zones differ") && n.contains("`Black` has 1")), "{notes:?}");
+
+        let mut font = two(&[500.0], Vec::new());
+        Arc::make_mut(&mut font.masters)[0].zones = vec![glyphcraft_model::AlignmentZone { pos: -100.0, size: -10.0 }];
+        let (out, notes) = instance_font_with_notes(&font, 0, &InterpOptions::default()).unwrap();
+        assert_eq!(out.masters[0].zones, font.masters[0].zones);
+        assert!(notes.iter().any(|n| n.contains("alignment zones differ in number") && n.contains("`Black` has 0")), "{notes:?}");
     }
 }

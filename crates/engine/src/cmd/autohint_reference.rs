@@ -26,7 +26,7 @@ use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::autohint::{Hinted, MasterDicts, Outcome as Hints, glyph_dict, layer_hints, overlap_free, store};
+use super::autohint::{Hinted, MasterDicts, Outcome as Hints, glyph_dict, layer_hints, note_near_misses, overlap_free, store};
 use super::file_io;
 use super::*;
 use crate::EngineError;
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint PostScript Against a Reference Font",
             [],
             None,
-            "{reference: path, fonts: [path], referenceOutput?: path, outputs?: [path] (one per font), outputDir?: path, inPlace?: bool, noClobber?: bool, glyphs?: [names] (default: every exporting glyph of the reference), excludeGlyphs?: [names], hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false: such a glyph is left as it is in every font), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (default and at most 100), allowChanges?: bool, keepConflicts?: bool, decimal?: bool, overlap?: \"auto\"|\"all\"|\"none\" (default auto: hinted on the outline with overlaps removed), overlapGlyphs?: [names], looseOverlapMapping?: bool, fontinfo?: text (override sets read against the reference), dryRun?: bool, layer?: string (the UFO layer every font is read from: a layer name, default or processed), writeLayer?: string (a UFO layer name, or processed: write the hints on that layer of each UFO and leave its default layer as it is)} hint the source fonts compatibly with a reference source: the reference is the main master and each font another master of one design, matched by glyph name, hinted together on their default masters, and each written with its own hints (default outputs: FONT.autohinted.EXT; the reference is written to referenceOutput, else beside itself the same way; inPlace replaces every file). A font may lack glyphs of the reference. A glyph whose outlines do not match in every font that has it is hinted in none, and listed under skipped with the reason. Nothing is written when a path is refused or a file cannot be read → {written, files: [{role: \"reference\"|\"font\", input, output, hinted: [{glyph, horizontal, vertical}], skipped: [{glyph, reason}]}], warnings}",
+            "{reference: path, fonts: [path], referenceOutput?: path, outputs?: [path] (one per font), outputDir?: path, inPlace?: bool, noClobber?: bool, glyphs?: [names] (default: every exporting glyph of the reference), excludeGlyphs?: [names], hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false: such a glyph is left as it is in every font), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (default and at most 100), allowChanges?: bool, keepConflicts?: bool, decimal?: bool, overlap?: \"auto\"|\"all\"|\"none\" (default auto: hinted on the outline with overlaps removed), overlapGlyphs?: [names], looseOverlapMapping?: bool, fontinfo?: text (override sets read against the reference), dryRun?: bool, layer?: string (the UFO layer every font is read from: a layer name, default or processed), writeLayer?: string (a UFO layer name, or processed: write the hints on that layer of each UFO and leave its default layer as it is), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex; each glyph's are listed with the first file that has it)} hint the source fonts compatibly with a reference source: the reference is the main master and each font another master of one design, matched by glyph name, hinted together on their default masters, and each written with its own hints (default outputs: FONT.autohinted.EXT; the reference is written to referenceOutput, else beside itself the same way; inPlace replaces every file). A font may lack glyphs of the reference. A glyph whose outlines do not match in every font that has it is hinted in none, and listed under skipped with the reason. Nothing is written when a path is refused or a file cannot be read → {written, files: [{role: \"reference\"|\"font\", input, output, hinted: [{glyph, horizontal, vertical}], skipped: [{glyph, reason}], nearMisses?: [{glyph, message}] (with verbose)}], warnings}",
             always,
             run
         )
@@ -73,6 +73,7 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("`fonts`: at most {} fonts are hinted with one reference", MAX_MASTERS - 1)));
     }
     let dry_run = p.bool_or("dryRun", false)?;
+    let verbose = p.bool_or("verbose", false)?;
     let outputs = output_paths(&p, &reference, &fonts)?;
 
     let mut members = Vec::with_capacity(outputs.len());
@@ -88,7 +89,7 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
 
     let mut files = Vec::with_capacity(members.len());
     for (member, found) in members.iter_mut().zip(hints) {
-        let Hints { hinted, skipped, warnings: more } = found;
+        let Hints { hinted, skipped, warnings: more, near_misses, .. } = found;
         warnings.extend(more.into_iter().map(|w| format!("{}: {w}", member.input.display())));
         let list: Vec<Value> = hinted.iter().map(|h| json!({"glyph": h.glyph, "horizontal": h.counts.0, "vertical": h.counts.1})).collect();
         let reasons: Vec<Value> = skipped
@@ -96,9 +97,13 @@ fn run(_: &mut Session, v: &Value) -> Result<Value> {
             .map(|s| json!({"glyph": s.get("glyph").cloned().unwrap_or(Value::Null), "reason": s.get("reason").cloned().unwrap_or(Value::Null)}))
             .collect();
         if !dry_run {
-            store(&mut member.session, "Autohint PostScript", Hints { hinted, skipped, warnings: Vec::new() })?;
+            store(&mut member.session, "Autohint PostScript", Hints { hinted, skipped, ..Hints::default() })?;
         }
-        files.push(json!({"role": member.role, "input": member.input, "output": member.output, "hinted": list, "skipped": reasons}));
+        let mut file = json!({"role": member.role, "input": member.input, "output": member.output, "hinted": list, "skipped": reasons});
+        if let (true, Some(o)) = (verbose, file.as_object_mut()) {
+            o.insert("nearMisses".into(), Value::Array(near_misses));
+        }
+        files.push(file);
     }
     if !dry_run {
         let layer = p.opt_str("writeLayer")?;
@@ -289,9 +294,14 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
             .collect();
         match hint_masters(&inputs) {
             Ok(list) => {
-                for ((i, _, _), h) in layers.iter().zip(list) {
+                for (k, ((i, _, _), h)) in layers.iter().zip(list).enumerate() {
                     let (Some(member), Some(font), Some(slot)) = (members.get(*i), fonts.get(*i), found.get_mut(*i)) else { continue };
                     let Some(layer) = font.glyph(name).and_then(|g| g.layer(&member.master)) else { continue };
+                    // The fonts are hinted together and share one report list: it goes with the
+                    // first font that has the glyph, the reference when it does.
+                    if k == 0 {
+                        note_near_misses(&mut slot.near_misses, name, None, &h.info);
+                    }
                     if h.is_empty() {
                         slot.skipped.push(json!({"glyph": name, "reason": "the autohinter found no stems"}));
                         continue;
@@ -302,7 +312,13 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
                         slot.skipped.push(json!({"glyph": name, "reason": e.to_string()}));
                         continue;
                     }
-                    slot.hinted.push(Hinted { glyph: name.clone(), master: member.master.clone(), hints: stems, counts: (h.h.len(), h.v.len()) });
+                    slot.hinted.push(Hinted {
+                        glyph: name.clone(),
+                        master: member.master.clone(),
+                        layer: None,
+                        hints: stems,
+                        counts: (h.h.len(), h.v.len()),
+                    });
                 }
             }
             Err(e) => {

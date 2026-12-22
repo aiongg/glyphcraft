@@ -57,6 +57,7 @@ pub(crate) fn call(server: &mut Server, name: &str, args: &Value) -> Option<Resu
 
 fn definition(name: &str) -> Value {
     let mods = json!({"type": "array", "items": {"type": "string", "enum": ["shift", "alt", "cmd", "ctrl"]}, "description": "Modifier keys held."});
+    let view = json!({"type": "object", "description": "The canvas camera the tools measure with; kept for later requests. scale: screen points per font unit (hit and snap distances are screen points, default scale 1); origin: [x, y] where the font origin sits on screen; size: [width, height] of the canvas in screen points (Zoom to a rectangle needs it); display: the same switches as edit_selection's options."});
     let (description, properties, required): (&str, Value, &[&str]) = match name {
         "edit_tool_select" => (
             "Make a pointer tool current (edit_tool_list names them); a gesture in progress is cancelled. Returns the tools' state and the tool before in previous.",
@@ -71,15 +72,17 @@ fn definition(name: &str) -> Value {
                 "x": {"type": "number"},
                 "y": {"type": "number"},
                 "mods": mods
-            }}}}),
+            }}}, "view": view}),
             &["events"],
         ),
         "edit_key" => (
-            "Press a key for the active pointer tool and the Edit View keys: tool letters, arrows, Delete, Escape. Returns the tools' state and handled (false for a key no tool takes).",
+            "Press a key for the active pointer tool and the Edit View keys: tool letters, arrows, Delete, Escape. Returns the tools' state, handled (false for a key no tool takes) and command (the command a menu shortcut ran, else null).",
             json!({
                 "key": {"type": "string", "description": "A key name such as v, ArrowLeft, Delete or Escape."},
                 "mods": mods,
-                "action": {"type": "string", "enum": ["tap", "press", "release"], "description": "Default tap."}
+                "action": {"type": "string", "enum": ["tap", "press", "release"], "description": "Default tap."},
+                "menuShortcuts": {"type": "boolean", "description": "A pressed key no tool takes runs the command whose shortcut it is in the edit view (the user's own, else the built-in one), on the selection. Default false."},
+                "view": view
             }),
             &["key"],
         ),
@@ -92,7 +95,8 @@ fn definition(name: &str) -> Value {
                 "side": {"type": "string", "enum": ["foreground", "background"]},
                 "selection": {"type": "object", "description": "The new selection, as the commands take targets: points, shapes, anchors, guides, annotations."},
                 "clear": {"type": "boolean", "description": "Empty the selection."},
-                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal), showHints (true or false: PostScript hint marks can be picked and dragged with the Select tool), hoiAxis (an axis tag: the Higher-Order Interpolation tool's axis)."}
+                "options": {"type": "object", "description": "View switches the tools read; the ones not named stay: lockOutline (the tools' outline edits are dropped and errors say so), tunniLines, boundingBox (true or false), reference ([x, y] font units or null: the Rotate and Scale reference point), ttDirection (vertical or horizontal), showHints (true or false: PostScript hint marks can be picked and dragged with the Select tool), hoiAxis (an axis tag: the Higher-Order Interpolation tool's axis), showImage (true or false, true at the start: placed images take presses), masterCompatibility (true or false: compatibility line ends can be dragged to swap shapes)."},
+                "view": view
             }),
             &[],
         ),

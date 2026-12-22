@@ -1,5 +1,6 @@
 //! Resources (`resources/list`, `resources/templates/list`, `resources/read`) and argument
-//! completion (`completion/complete`): an agent reads one glyph, command, custom parameter or
+//! completion (`completion/complete`): an agent reads the font info, the masters, the exports, the
+//! glyph list, the feature list, one master's kerning, or one glyph, command, custom parameter or
 //! feature instead of the whole font, and completes names as it types them.
 //!
 //! Every read goes through query commands, so the server's policy applies to resources as it
@@ -16,6 +17,8 @@ pub const MAX_COMPLETION_VALUES: usize = 100;
 pub const MAX_COMPLETION_INPUT: usize = 1024;
 /// Most master layers a glyph resource includes.
 pub const MAX_GLYPH_LAYERS: usize = 64;
+/// Most kerning pairs a kerning resource includes; a longer list is cut and marked `truncated`.
+pub const MAX_KERNING_PAIRS: usize = 10_000;
 
 const JSON: &str = "application/json";
 
@@ -40,9 +43,15 @@ pub(crate) trait Reader {
 }
 
 /// A resource the server can read.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Resource {
     Document,
+    FontInfo,
+    Masters,
+    Instances,
+    Glyphs,
+    Features,
+    Kerning(String),
     Glyph(String),
     Command(String),
     Parameter(String),
@@ -91,18 +100,70 @@ const TEMPLATES: &[Template] = &[
         description: "One feature of the active font: its code, whether it is generated automatically, its notes and labels.",
         source: Source::FeatureTags,
     },
+    Template {
+        prefix: "kerning/",
+        uri_template: "glyphcraft://kerning/{master}",
+        variable: "master",
+        name: "kerning",
+        description: "The kerning pairs of one master of the active font, named by its name or id, in stored order; at most 10,000 pairs, with `truncated` set when the list is longer.",
+        source: Source::MasterNames,
+    },
 ];
 
-/// The `resources/list` result: the fixed resources. Glyphs, commands, parameters and features are
-/// templates, so a large font does not make a long list.
+struct Fixed {
+    path: &'static str,
+    resource: Resource,
+    title: &'static str,
+    description: &'static str,
+}
+
+const FIXED: &[Fixed] = &[
+    Fixed {
+        path: "document",
+        resource: Resource::Document,
+        title: "Open documents",
+        description: "The open fonts: title, file path, unsaved changes, revision, family name, glyph count, masters, and the undo and redo steps.",
+    },
+    Fixed {
+        path: "font/info",
+        resource: Resource::FontInfo,
+        title: "Font info",
+        description: "The Font Info of the active font: family name, units per em, version, date, the masters' main metrics, the glyph count, added fields and custom parameters.",
+    },
+    Fixed {
+        path: "masters",
+        resource: Resource::Masters,
+        title: "Masters",
+        description: "The masters of the active font in list order: index, id, name, icon and axis positions.",
+    },
+    Fixed {
+        path: "instances",
+        resource: Resource::Instances,
+        title: "Exports",
+        description: "The export entries of the active font in list order: type, name, whether active, weight and width class, axis positions, style linking and warnings.",
+    },
+    Fixed {
+        path: "glyphs",
+        resource: Resource::Glyphs,
+        title: "Glyphs",
+        description: "The glyphs of the active font in glyph order: id, name, code points, export, advance, shape count and bounds.",
+    },
+    Fixed {
+        path: "features",
+        resource: Resource::Features,
+        title: "Feature entries",
+        description: "The prefixes, classes and features of the active font in order, with whether each is automatic, disabled or had errors in the last compile.",
+    },
+];
+
+/// The `resources/list` result: the fixed resources. One glyph, command, parameter, feature or
+/// master's kerning is a template, so a large font does not make a long list.
 pub(crate) fn list() -> Value {
-    json!({"resources": [{
-        "uri": "glyphcraft://document",
-        "name": "document",
-        "title": "Open documents",
-        "description": "The open fonts: title, file path, unsaved changes, revision, family name, glyph count, masters, and the undo and redo steps.",
-        "mimeType": JSON,
-    }]})
+    let list: Vec<Value> = FIXED
+        .iter()
+        .map(|f| json!({"uri": format!("{SCHEME}{}", f.path), "name": f.path, "title": f.title, "description": f.description, "mimeType": JSON}))
+        .collect();
+    json!({"resources": list})
 }
 
 /// The `resources/templates/list` result.
@@ -119,8 +180,8 @@ pub(crate) fn parse_uri(uri: &str) -> Result<Resource, String> {
     let Some(rest) = uri.strip_prefix(SCHEME) else {
         return Err(format!("unknown resource {uri}: GlyphCraft resources start with {SCHEME}"));
     };
-    if rest == "document" {
-        return Ok(Resource::Document);
+    if let Some(fixed) = FIXED.iter().find(|f| f.path == rest) {
+        return Ok(fixed.resource.clone());
     }
     let unknown = || format!("unknown resource {uri}");
     let template = TEMPLATES.iter().find(|t| rest.starts_with(t.prefix)).ok_or_else(unknown)?;
@@ -133,7 +194,7 @@ pub(crate) fn parse_uri(uri: &str) -> Result<Resource, String> {
         Source::CommandIds => Resource::Command(value),
         Source::ParameterNames => Resource::Parameter(value),
         Source::FeatureTags => Resource::Feature(value),
-        Source::MasterNames => return Err(unknown()),
+        Source::MasterNames => Resource::Kerning(value),
     })
 }
 
@@ -141,12 +202,22 @@ pub(crate) fn parse_uri(uri: &str) -> Result<Resource, String> {
 pub(crate) fn read(uri: &str, resource: &Resource, r: &mut dyn Reader) -> Result<Value, String> {
     let body = match resource {
         Resource::Document => r.document()?,
+        Resource::FontInfo => r.query("font.info.get", json!({}))?,
+        Resource::Masters => r.query("font.master.list", json!({}))?,
+        Resource::Instances => r.query("font.instance.list", json!({}))?,
+        Resource::Glyphs => r.query("font.listGlyphs", json!({}))?,
+        Resource::Features => r.query("font.features.list", json!({}))?,
+        Resource::Kerning(master) => kerning(master, r)?,
         Resource::Glyph(name) => glyph(name, r)?,
-        Resource::Command(id) => r
-            .admitted_commands()?
-            .into_iter()
-            .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
-            .ok_or_else(|| format!("no command `{id}` (or this server does not offer it)"))?,
+        Resource::Command(id) => {
+            let mut entry = r
+                .admitted_commands()?
+                .into_iter()
+                .find(|c| c.get("id").and_then(Value::as_str) == Some(id))
+                .ok_or_else(|| format!("no command `{id}` (or this server does not offer it)"))?;
+            glyphcraft_engine::params_doc::add_detail(&mut entry);
+            entry
+        }
         Resource::Parameter(name) => {
             let found = r.query("font.customParameters.describe", json!({"query": name}))?;
             let wanted = name.to_lowercase();
@@ -166,6 +237,30 @@ pub(crate) fn read(uri: &str, resource: &Resource, r: &mut dyn Reader) -> Result
         Resource::Feature(tag) => r.query("font.features.get", json!({"kind": "feature", "name": tag}))?,
     };
     Ok(json!({"contents": [{"uri": uri, "mimeType": JSON, "text": body.to_string()}]}))
+}
+
+/// The kerning of the master named or identified by `master`, cut at [`MAX_KERNING_PAIRS`].
+fn kerning(master: &str, r: &mut dyn Reader) -> Result<Value, String> {
+    let masters = r.query("font.master.list", json!({}))?;
+    let list = masters.get("masters").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let field = |m: &Value, key: &str| m.get(key).and_then(Value::as_str) == Some(master);
+    let id = list
+        .iter()
+        .find(|m| field(*m, "id"))
+        .or_else(|| list.iter().find(|m| field(*m, "name")))
+        .and_then(|m| m.get("id").and_then(Value::as_str))
+        .ok_or_else(|| format!("the active font has no master named `{master}`"))?
+        .to_string();
+    let mut body = r.query("kerning.listPairs", json!({"master": id}))?;
+    let mut truncated = false;
+    if let Some(pairs) = body.get_mut("pairs").and_then(Value::as_array_mut) {
+        truncated = pairs.len() > MAX_KERNING_PAIRS;
+        pairs.truncate(MAX_KERNING_PAIRS);
+    }
+    if let Some(object) = body.as_object_mut() {
+        object.insert("truncated".to_string(), Value::Bool(truncated));
+    }
+    Ok(body)
 }
 
 fn glyph(name: &str, r: &mut dyn Reader) -> Result<Value, String> {
@@ -249,7 +344,24 @@ mod tests {
         assert_eq!(parse_uri("glyphcraft://glyph/A.alt"), Ok(Resource::Glyph("A.alt".into())));
         assert_eq!(parse_uri("glyphcraft://glyph/%C3%9C"), Ok(Resource::Glyph("Ü".into())));
         assert_eq!(parse_uri("glyphcraft://feature/liga"), Ok(Resource::Feature("liga".into())));
-        for bad in ["http://x/glyph/A", "glyphcraft://glyph/", "glyphcraft://nope/A", "glyphcraft://glyph/%G1", "glyphcraft://glyph/%FF"] {
+        assert_eq!(parse_uri("glyphcraft://font/info"), Ok(Resource::FontInfo));
+        assert_eq!(parse_uri("glyphcraft://masters"), Ok(Resource::Masters));
+        assert_eq!(parse_uri("glyphcraft://instances"), Ok(Resource::Instances));
+        assert_eq!(parse_uri("glyphcraft://glyphs"), Ok(Resource::Glyphs));
+        assert_eq!(parse_uri("glyphcraft://features"), Ok(Resource::Features));
+        assert_eq!(parse_uri("glyphcraft://kerning/Bold%20Italic"), Ok(Resource::Kerning("Bold Italic".into())));
+        assert_eq!(template_source("glyphcraft://kerning/{master}", "master"), Some(Source::MasterNames));
+        assert_eq!(list()["resources"].as_array().map(Vec::len), Some(FIXED.len()));
+        for bad in [
+            "http://x/glyph/A",
+            "glyphcraft://glyph/",
+            "glyphcraft://nope/A",
+            "glyphcraft://glyph/%G1",
+            "glyphcraft://glyph/%FF",
+            "glyphcraft://kerning/",
+            "glyphcraft://font",
+            "glyphcraft://font/info/x",
+        ] {
             assert!(parse_uri(bad).is_err(), "{bad}");
         }
         assert!(parse_uri(&format!("glyphcraft://glyph/{}", "a".repeat(MAX_URI_LEN))).is_err());

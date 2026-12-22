@@ -467,6 +467,105 @@ mod tests {
         assert_eq!(read("").unwrap(), KerningText::default());
     }
 
+    #[test]
+    fn every_limit_holds_at_the_limit_and_one_past() {
+        let pairs = |n: usize| "a\tb\t1\n".repeat(n);
+        assert_eq!(read(&pairs(MAX_PAIRS)).unwrap().pairs.len(), MAX_PAIRS);
+        assert!(read(&pairs(MAX_PAIRS + 1)).unwrap_err().to_string().contains("more than"));
+
+        let metrics = |n: usize| "metrics\ta\t\t\t\t\t\t\n".repeat(n);
+        assert_eq!(read(&metrics(MAX_METRICS_LINES)).unwrap().metrics.len(), MAX_METRICS_LINES);
+        assert!(read(&metrics(MAX_METRICS_LINES + 1)).unwrap_err().to_string().contains("metrics lines"));
+
+        // Group lines of 2,040 members each: the member count is over all lines.
+        let line = format!("group\tleft\tg{}\n", "\ta".repeat(2040));
+        let lines = MAX_GROUP_MEMBERS / 2040;
+        let rest = MAX_GROUP_MEMBERS - lines * 2040;
+        let at_limit = format!("{}group\tleft\th{}\n", line.repeat(lines), "\ta".repeat(rest));
+        assert_eq!(read(&at_limit).unwrap().groups.iter().map(|g| g.members.len()).sum::<usize>(), MAX_GROUP_MEMBERS);
+        let past = format!("{at_limit}group\tright\tg\ta\n");
+        assert!(read(&past).unwrap_err().to_string().contains("group members"));
+
+        // A line of exactly the limit is read, one byte more is refused.
+        let fill = |n: usize| format!("group\tleft\tg{}", "\ta".repeat(n));
+        assert_eq!(fill(MAX_LINE_BYTES / 2 - 6).len(), MAX_LINE_BYTES);
+        assert!(read(&fill(MAX_LINE_BYTES / 2 - 6)).is_ok());
+        assert!(matches!(read(&format!("{}x", fill(MAX_LINE_BYTES / 2 - 6))), Err(ReadError::LineTooLong { line: 1, .. })));
+        assert!(read(&format!("{}\r", fill(MAX_LINE_BYTES / 2 - 6))).is_ok(), "the carriage return is not part of the line");
+
+        // Names: 255 bytes pass, 256 do not.
+        assert!(read(&format!("{}\tb\t1", "n".repeat(MAX_NAME_LEN))).is_ok());
+        assert!(read(&format!("{}\tb\t1", "n".repeat(MAX_NAME_LEN + 1))).unwrap_err().to_string().contains("at most"));
+        assert!(read(&format!("master\t{}", "n".repeat(MAX_NAME_LEN + 1))).is_err());
+    }
+
+    #[test]
+    fn odd_numbers_and_lines_give_a_message() {
+        for (text, says) in [
+            ("a\tb\t32768", "outside"),
+            ("a\tb\t-32769", "outside"),
+            ("a\tb\t1e5", "outside"),
+            ("a\tb\t1e999", "too large"),
+            ("a\tb\t-1e999", "too large"),
+            ("a\tb\t", "not a number"),
+            ("a\tb\t-", "not a number"),
+            ("a\tb\t.", "not a number"),
+            ("a\tb\te", "not a number"),
+            ("a\tb\t1 2", "not a number"),
+            ("a\tb\t१२", "not a number"),
+            ("a\tb\tnan", "not a number"),
+            ("a\tb\tinf", "not a number"),
+            ("a\t\t1", "empty"),
+            ("\tb\t1", "empty"),
+            ("a\tb", "not a line kind"),
+            ("a", "1 fields"),
+            ("a\tb\tc\td", "4 fields"),
+            ("metrics\ta\tb\tc", "8 fields"),
+            ("group\tleft\tg\t", "empty"),
+            ("group\tmiddle\tg\ta", "left, right"),
+            ("group\tleft\t\ta", ""),
+            ("kerning-text\t2", "version"),
+            ("a\tb\t1\nkerning-text\t1", "first line"),
+            ("direction\tdiagonal", "ltr, rtl or vertical"),
+            ("direction\tltr\ndirection\trtl", "second direction"),
+            ("a\u{0}\tb\t1", "control"),
+        ] {
+            let e = read(text).unwrap_err().to_string();
+            assert!(e.contains(says), "{text:?}: {e}");
+        }
+        // The digits of a number with hundreds of places make infinity, not a hang or a panic.
+        assert!(read(&format!("a\tb\t{}", "9".repeat(400))).unwrap_err().to_string().contains("too large"));
+        // The byte offset counts bytes of the text, not characters.
+        assert!(read("é\tb\tx").unwrap_err().to_string().contains("byte 5"));
+    }
+
+    /// Every character of a good text replaced in turn by awkward ones: the reader answers, whatever it says.
+    #[test]
+    fn a_good_text_with_any_character_replaced_never_panics() {
+        let doc = KerningText {
+            master: Some("Regular".into()),
+            direction: Some(Direction::Ltr),
+            groups: vec![GroupLine { side: GroupSide::Left, name: "g".into(), members: vec!["a".into(), "b".into()] }],
+            metrics: vec![MetricsLine { glyph: "a".into(), lsb: Some(1.5), width: Some(500.0), left_key: Some("=n".into()), ..Default::default() }],
+            pairs: vec![pair("@g", "a", -40.0), pair("a", "b", 12.5)],
+        };
+        let text = write(&doc).unwrap();
+        let replacements = ["\0", "\n", "\r", "\t", "@", " ", "-", "e", "9", "é", "\u{10FFFF}", "\u{feff}", "\u{85}"];
+        let mut answered = 0usize;
+        for (at, c) in text.char_indices() {
+            for r in replacements {
+                let mut changed = String::with_capacity(text.len() + 4);
+                changed.push_str(text.get(..at).unwrap_or_default());
+                changed.push_str(r);
+                changed.push_str(text.get(at + c.len_utf8()..).unwrap_or_default());
+                let _ = read(&changed);
+                answered += 1;
+            }
+            let _ = read(text.get(..at).unwrap_or_default());
+        }
+        assert!(answered > 500, "{answered}");
+    }
+
     /// Names that are hard to write: whatever `write` accepts, `read` gives back unchanged.
     #[test]
     fn what_write_gives_always_reads_back() {

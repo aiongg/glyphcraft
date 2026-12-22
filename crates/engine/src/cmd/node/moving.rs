@@ -33,8 +33,9 @@ use glyphcraft_model::corner::is_corner;
 use glyphcraft_model::guide_follow::{place_x, placed_x};
 use glyphcraft_model::{Component, Font, Guide, Hint, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform};
 
+use super::matching::Plan;
 use super::ops::{EPS, handle_owner, keep_tangents, next, on, prev};
-use crate::params::{GuideRef, GuideScope, ResolvedTargets, Targets};
+use crate::params::{GuideRef, GuideScope, Params, ResolvedTargets, Targets};
 use crate::{EngineError, Result};
 
 /// How far off the line of its node a handle may lie and still count as in line, in font units.
@@ -491,6 +492,22 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
         out.annotations = copies.annotations;
     }
     Ok(out)
+}
+
+/// The move of `t` repeated on the layers `plan` matched (`matchLayers`), after it was made on the
+/// edited layer: the same nodes, whole shapes and anchors by the same addresses and offset. Each
+/// layer runs the mode's rules on its own outline, so its handles follow its own smooth nodes;
+/// components keep the rule the edited layer's components follow. Guides and annotations belong
+/// to one layer and stay.
+pub(super) fn apply_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Targets, d: Vec2, mode: Mode, step: f64) -> Result<()> {
+    let (points, held) = {
+        let r = t.resolve(font)?;
+        (points_by_shape(t, r.parts), held_components(font, t, &r))
+    };
+    let mut outline = t.clone();
+    outline.guides.clear();
+    outline.annotations.clear();
+    plan.apply(font, p, |_, parts| move_in(parts, &outline, &points, &held, d, mode, step).map_err(|e| e.to_string()))
 }
 
 fn move_in(

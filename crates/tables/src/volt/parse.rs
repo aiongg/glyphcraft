@@ -5,6 +5,9 @@
 //! accepts and refuses with the same messages; where voltLib would stop with an internal
 //! error (an assertion, a missing key), this reader returns an error that names the place.
 
+use std::collections::{HashMap, HashSet};
+
+use crate::keyed::Keyed;
 use crate::{Result, TablesError};
 
 /// Deepest nesting of `ENUM` inside `ENUM`.
@@ -286,10 +289,12 @@ struct Parser<'a> {
     cur: Option<(Tok, Loc)>,
     next: Option<(Tok, Loc)>,
     cur_loc: Loc,
-    groups: Vec<String>,
-    scripts: Vec<String>,
-    lookups: Vec<String>,
-    anchors: std::collections::HashMap<String, Vec<(String, i64)>>,
+    /// Names defined so far, lower-cased: VOLT compares them without case.
+    groups: HashSet<String>,
+    scripts: HashSet<String>,
+    lookups: HashSet<String>,
+    /// Anchors defined so far by glyph, as (lower-cased name, component).
+    anchors: HashMap<String, HashSet<(String, i64)>>,
 }
 
 /// Parses a VOLT project into its statements, in the order written.
@@ -299,10 +304,10 @@ pub(super) fn parse(text: &str) -> Result<Vec<Statement>> {
         cur: None,
         next: None,
         cur_loc: Loc::default(),
-        groups: Vec::new(),
-        scripts: Vec::new(),
-        lookups: Vec::new(),
-        anchors: std::collections::HashMap::new(),
+        groups: HashSet::new(),
+        scripts: HashSet::new(),
+        lookups: HashSet::new(),
+        anchors: HashMap::new(),
     };
     p.advance()?;
     let mut statements = Vec::new();
@@ -337,8 +342,9 @@ pub(super) fn parse(text: &str) -> Result<Vec<Statement>> {
     Ok(statements)
 }
 
-fn eq_ignore_case(a: &str, b: &str) -> bool {
-    a == b || a.to_lowercase() == b.to_lowercase()
+/// The form names are compared in: VOLT treats names that differ only in case as the same.
+fn fold(name: &str) -> String {
+    name.to_lowercase()
 }
 
 impl Parser<'_> {
@@ -453,10 +459,10 @@ impl Parser<'_> {
             items = Some(self.parse_enum(0)?);
         }
         self.expect_keyword("END_GROUP")?;
-        if self.groups.iter().any(|g| eq_ignore_case(g, &name)) {
+        if self.groups.contains(&fold(&name)) {
             return Err(error_at(loc, format!("Glyph group \"{name}\" already defined, group names are case insensitive")));
         }
-        self.groups.push(name.clone());
+        self.groups.insert(fold(&name));
         Ok(GroupDef { name, items })
     }
 
@@ -468,16 +474,17 @@ impl Parser<'_> {
         }
         self.expect_keyword("TAG")?;
         let tag = self.expect_string()?;
-        if self.scripts.iter().any(|s| eq_ignore_case(s, &tag)) {
+        if self.scripts.contains(&fold(&tag)) {
             return Err(error_at(loc, format!("Script \"{tag}\" already defined, script tags are case insensitive")));
         }
         let mut langs: Vec<LangSysDef> = Vec::new();
+        let mut lang_tags: HashSet<String> = HashSet::new();
         while !self.next_is("END_SCRIPT") {
             self.not_at_end("END_SCRIPT")?;
             self.advance()?;
             let lang = self.langsys()?;
             self.expect_keyword("END_LANGSYS")?;
-            if langs.iter().any(|l| eq_ignore_case(&l.tag, &lang.tag)) {
+            if !lang_tags.insert(fold(&lang.tag)) {
                 return Err(error_at(
                     loc,
                     format!("Language \"{}\" already defined in script \"{tag}\", language tags are case insensitive", lang.tag),
@@ -486,7 +493,7 @@ impl Parser<'_> {
             langs.push(lang);
         }
         self.expect_keyword("END_SCRIPT")?;
-        self.scripts.push(tag.clone());
+        self.scripts.insert(fold(&tag));
         Ok(ScriptDef { tag, langs, loc })
     }
 
@@ -532,7 +539,7 @@ impl Parser<'_> {
         if !name.chars().next().is_some_and(char::is_alphabetic) {
             return Err(error_at(loc, format!("Lookup name \"{name}\" must start with a letter")));
         }
-        if self.lookups.iter().any(|l| eq_ignore_case(l, &name)) {
+        if self.lookups.contains(&fold(&name)) {
             return Err(error_at(loc, format!("Lookup \"{name}\" already defined, lookup names are case insensitive")));
         }
         let mut process_base = true;
@@ -600,7 +607,7 @@ impl Parser<'_> {
             "AS_POSITION" => Body::Pos(self.position()?),
             _ => return Err(error_at(loc, format!("Expected AS_SUBSTITUTION or AS_POSITION. Got {kind}"))),
         };
-        self.lookups.push(name.clone());
+        self.lookups.insert(fold(&name));
         Ok(LookupDef { name, process_base, process_marks, mark_glyph_set, direction, reversal, comments, context, body, loc })
     }
 
@@ -691,7 +698,7 @@ impl Parser<'_> {
                     self.advance()?;
                     second.push(self.coverage(0)?);
                 }
-                let mut pairs: Vec<((i64, i64), (Pos, Pos))> = Vec::new();
+                let mut pairs: Keyed<(i64, i64), (Pos, Pos)> = Keyed::default();
                 while !self.next_is("END_ADJUST") {
                     let a = self.expect_number()?;
                     let b = self.expect_number()?;
@@ -699,13 +706,10 @@ impl Parser<'_> {
                     let p1 = self.pos()?;
                     let p2 = self.pos()?;
                     // A repeated pair replaces the earlier values in place, as a dictionary does.
-                    match pairs.iter_mut().find(|(k, _)| *k == (a, b)) {
-                        Some(entry) => entry.1 = (p1, p2),
-                        None => pairs.push(((a, b), (p1, p2))),
-                    }
+                    pairs.insert((a, b), (p1, p2));
                 }
                 self.expect_keyword("END_ADJUST")?;
-                Position::Pair { first, second, pairs }
+                Position::Pair { first, second, pairs: pairs.into_vec() }
             }
             "ADJUST_SINGLE" => {
                 let mut items = Vec::new();
@@ -733,10 +737,9 @@ impl Parser<'_> {
         self.expect_keyword("COMPONENT")?;
         let component = self.expect_number()?;
         let known = self.anchors.entry(glyph.clone()).or_default();
-        if known.iter().any(|(n, c)| *c == component && eq_ignore_case(n, &name)) {
+        if !known.insert((fold(&name), component)) {
             return Err(error_at(loc, format!("Anchor \"{name}\" already defined, anchor names are case insensitive")));
         }
-        known.push((name.clone(), component));
         if self.next_is("LOCKED") {
             self.advance()?;
         }
@@ -759,15 +762,12 @@ impl Parser<'_> {
 
     /// Device adjustments keyed by size; a repeated size replaces the earlier one in place.
     fn adjustments(&mut self) -> Result<Vec<(i64, i64)>> {
-        let mut out: Vec<(i64, i64)> = Vec::new();
+        let mut out: Keyed<i64, i64> = Keyed::default();
         while self.next_is("ADJUST_BY") {
             let (size, adjustment) = self.adjust_by()?;
-            match out.iter_mut().find(|(s, _)| *s == size) {
-                Some(entry) => entry.1 = adjustment,
-                None => out.push((size, adjustment)),
-            }
+            out.insert(size, adjustment);
         }
-        Ok(out)
+        Ok(out.into_vec())
     }
 
     fn pos(&mut self) -> Result<Pos> {

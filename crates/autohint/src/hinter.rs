@@ -165,6 +165,8 @@ pub struct DimState {
     pub bottom_pairs: Vec<BlueValue>,
     /// Warnings for [`crate::GlyphHints::warnings`].
     pub warnings: Vec<String>,
+    /// Near-miss reports for [`crate::GlyphHints::info`].
+    pub info: Vec<String>,
     /// The non-tiny neighbours of the elements of [`DimHinter::seg_glyph`], kept while
     /// [`DimHinter::gen_segs`] walks it.
     pub tiny_skip: Option<TinySkip>,
@@ -188,6 +190,7 @@ impl DimState {
             top_pairs: Vec::new(),
             bottom_pairs: Vec::new(),
             warnings: Vec::new(),
+            info: Vec::new(),
             tiny_skip: None,
         }
     }
@@ -195,6 +198,13 @@ impl DimState {
     /// The main master's dictionary (`fddict`).
     pub fn fddict(&self) -> Option<&FdDict> {
         self.fddicts.first().map(|d| d.as_ref())
+    }
+
+    /// Keeps a near-miss report once, up to [`crate::MAX_INFO`] per dimension.
+    pub fn note(&mut self, msg: String) {
+        if self.info.len() < crate::MAX_INFO && !self.info.contains(&msg) {
+            self.info.push(msg);
+        }
     }
 
     /// Prepares for a new glyph (`setGlyph`).

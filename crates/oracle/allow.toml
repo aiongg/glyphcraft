@@ -836,3 +836,133 @@ keys = ["glyf * bounds"]
 oracle = "fontmake"
 sources = ["manual_bracket_layer_and_component_has_one_too.glyphs › Black"]
 reason = "Known difference: two overlapping bracket ranges swap a glyph twice in fontmake, so e and estroke keep their master outlines (see hmtx; docs/spec/40-compile.md § 4a)."
+
+# --- Variable fonts: what the two references do not agree on, and what follows from the origin (H.out.2) ---
+# fontc and fontmake disagree on these sources (docs/spec/40-compile.md § 4, "Variable fonts: fontc
+# against fontmake"). GlyphCraft follows the reference named in each reason, so only the other one differs.
+
+[[allow]]
+table = "STAT"
+key = "STAT axis ital"
+keys = ["STAT value ital=*", "STAT elided fallback name"]
+oracle = "fontc"
+sources = ["glyphs3/IntermediateLayer.glyphs", "/NonExportWithBraceLayer.glyphs", "/PreferableNames.glyphs", "/StatAxisMappings.glyphs", "/StatLabels.glyphs", "/WghtVarInstancePanose.glyphs", "/bracket-rules-processed-in-glyph-order.glyphs", "/manual_bracket_layer_and_component_has_one_too.glyphs"]
+reason = "fontc writes no `ital` axis in `STAT` for a source with italic or upright instances; fontmake (glyphsLib) does, with a Roman value linked to Italic or an Italic value, and GlyphCraft follows it. Equal to fontmake in these sources."
+
+[[allow]]
+table = "STAT"
+key = "STAT value *"
+oracle = "fontc"
+sources = ["glyphs3/IntermediateLayer.glyphs", "/StatAxisMappings.glyphs", "/StatLabels.glyphs", "/WghtVarInstancePanose.glyphs", "/bracket-rules-processed-in-glyph-order.glyphs", "/manual_bracket_layer_and_component_has_one_too.glyphs"]
+reason = "Follows from the `ital` axis (see above): fontc's `STAT` has no values for the instances glyphsLib derives them from. GlyphCraft follows fontmake, which equals it in these sources."
+
+[[allow]]
+table = "fvar"
+key = "fvar instance Black"
+oracle = "fontc"
+sources = ["glyphs3/StatLabels.glyphs"]
+reason = "fontc writes an instance Black that fontmake does not; GlyphCraft follows fontmake (docs/spec/40-compile.md § 4)."
+
+[[allow]]
+table = "fvar"
+key = "fvar instance *"
+oracle = "fontc"
+sources = ["glyphs2/AxisLocationInstanceWithout.glyphs", "glyphs2/AxisLocationBeyondMasters.glyphs", "glyphs2/AxisLocationNonMonotonic.glyphs"]
+reason = "Instances without an Axis Location (InstanceWithout): fontc puts them at `opsz` 1 and 2, fontmake and GlyphCraft at 16 and 36. An Axis Location beyond the masters (BeyondMasters) or a map that neither rises nor falls (NonMonotonic, ignored with a warning): fontc keeps the instance, GlyphCraft does not extend the axis to it. fontmake differs from both in BeyondMasters and does not build NonMonotonic (docs/spec/40-compile.md § 4)."
+
+[[allow]]
+table = "avar"
+key = "avar table"
+oracle = "fontc"
+sources = ["glyphs2/AxisLocationInstanceWithout.glyphs", "glyphs2/AxisLocationBeyondMasters.glyphs", "glyphs2/AxisLocationNonMonotonic.glyphs"]
+reason = "Follows from the instances (see the fvar entry above): fontc writes an `avar` for the instance locations it keeps."
+
+[[allow]]
+table = "fvar"
+key = "fvar axis * wdth"
+oracle = "fontc"
+sources = ["glyphs2/BadIndexing.glyphs"]
+reason = "An axis on which every master sits at 100: fontc leaves it out of the font, GlyphCraft keeps it as an axis without extent. fontmake does not build the source."
+
+[[allow]]
+table = "STAT"
+key = "STAT axis wdth"
+oracle = "fontc"
+sources = ["glyphs2/BadIndexing.glyphs"]
+reason = "Follows from the axis (see the fvar entry above)."
+
+[[allow]]
+table = "STAT"
+key = "STAT value wght=*"
+oracle = "fontmake"
+sources = ["glyphs3/bracket-rules-processed-in-glyph-order.glyphs"]
+reason = "An italic family: fontmake names the weight values with the word Italic kept (`Thin Italic`); GlyphCraft and fontc remove it (`Thin`), as `strip_italic` does."
+
+[[allow]]
+table = "outlines"
+key = ".notdef outline at *"
+oracle = "fontmake"
+sources = ["glyphs2/MasterNames.glyphs", "glyphs2/MasterNames-Italic.glyphs", "glyphs3/TheBestV2NamesInAV3File.glyphs"]
+reason = "A generated `.notdef` and the metrics of masters that state none: fontmake varies them with the masters (up to 800 units); fontc and GlyphCraft keep them the same at every location (docs/spec/40-compile.md § 4)."
+
+[[allow]]
+table = "MVAR"
+key = "* delta at *"
+oracle = "fontmake"
+sources = ["glyphs2/MasterNames.glyphs", "glyphs3/TheBestV2NamesInAV3File.glyphs"]
+reason = "See the generated `.notdef` above: fontmake's metrics vary with the masters; fontc's and GlyphCraft's do not."
+
+[[allow]]
+table = "outlines"
+key = ".notdef outline at midpoint *"
+oracle = "fontmake"
+sources = ["/wght_var.designspace", "/wght_var_wide_axis.designspace"]
+reason = "A generated `.notdef` at a midpoint: fontmake's value is one unit off fontc's and GlyphCraft's (docs/spec/40-compile.md § 4)."
+
+# A master of a designspace that leaves out the metrics its default source states: the references
+# take the library's defaults for it, GlyphCraft keeps the font's value.
+[[allow]]
+table = "MVAR"
+key = "* delta at *"
+sources = ["/WghtVarOS2.designspace"]
+reason = "Decided difference: the Bold master states no ascender, descender or line gap, and GlyphCraft's master keeps the default source's values (a master states only what differs); both references take their own default for the missing metric, so `hasc`, `hcla`, `hcld`, `hdsc` and `hlgp` vary."
+
+[[allow]]
+table = "advances"
+key = "* advance at *"
+sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
+reason = "Decided difference: a UFO that glyphsLib wrote stores a non-spacing mark's width as 0 in the GLIF and its drawn width in the `com.schriftgestaltung.Glyphs.originalWidth` lib key; GlyphCraft reads the drawn width (see the `hmtx` entry of the static comparison), the references the 0."
+
+[[allow]]
+table = "phantom"
+key = "* phantom advance at *"
+sources = ["designspace_from_glyphs/IntermediateLayer", "designspace_from_glyphs/WghtVar_Anchors"]
+reason = "Follows from the advances (see above): the phantom points carry the advance."
+
+# Oswald's origin (see the fvar entry): the default master differs, so the other masters' values are
+# the default plus a rounded delta and a quadratic's implied point lands a unit away.
+[[allow]]
+table = "outlines"
+key = "* outline at master *"
+keys = ["* outline at midpoint *"]
+sources = ["oswald/sources/Oswald.glyphs"]
+reason = "Follows from the origin (see fvar): a master other than the default is the default's coordinates plus rounded deltas, so a coordinate at a half unit lands a unit away from the references' (their default is the Regular master). Default master and structure agree."
+
+[[allow]]
+table = "advances"
+key = "* advance at midpoint *"
+sources = ["oswald/sources/Oswald.glyphs"]
+reason = "Follows from the origin, as the outlines at masters and midpoints do (see outlines)."
+
+[[allow]]
+table = "phantom"
+key = "* phantom advance at midpoint *"
+sources = ["oswald/sources/Oswald.glyphs"]
+reason = "Follows from the origin, as the advances at midpoints do."
+
+[[allow]]
+table = "outlines"
+key = "* outline at instance *"
+oracle = "fontmake"
+sources = ["/WghtVar_Avar.glyphs", "/WghtVar_Avar.glyphspackage"]
+reason = "Follows from the origin (see the fvar entry of these sources): in a CFF2 font an instance between masters is computed around a different default, which moves a coordinate at a half unit by one unit. The masters agree."

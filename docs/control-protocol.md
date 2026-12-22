@@ -84,23 +84,54 @@ glyphcraft-cli control --listen 7985 --automation-read-root /work/fonts --automa
 ```
 
 `glyphcraft-cli control` serves the same protocol over an engine session in the CLI process, with no window.
-It answers `engine.execute`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
-`control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window), with the request keys, limits and replies described above: one JSON
+It answers `engine.execute`, `engine.queries`, `engine.commands`, `document.inspect`, `events.list`, `events.clear`,
+`events.subscribe`, `events.unsubscribe` ([pushed events](#pushed-events)), the [live previews](#live-previews-without-a-window)
+(`interaction.*`), `control.cancel`, `control.methods` and the [`edit.*` methods](#editing-without-a-window) (`edit.tool.select`,
+`edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection`), with the request keys, limits and replies described above: one JSON
 object per line with a string `method`, lines of at most 4 MiB, 16 connections, `cancelKey` and `progress`.
 A `ui.*` method answers that it needs the running app. The session starts with a new font; open files with
 `file.open`. `--listen` takes a port (loopback) or an address; the default is 7985, so `mcp --connect` finds
 it. `--read-only`, `--allow`, `--deny` and the two root flags are those of
-[`mcp`](mcp.md#permissions) and apply to `engine.execute` and `engine.commands`. Requests run one at a time;
+[`mcp`](mcp.md#permissions) and apply to `engine.execute`, `engine.queries` and `engine.commands`. Requests run one at a time;
 `control.cancel` on another connection stops a running command, as for the window. There is no
 authentication. Code: `crates/mcp/src/control.rs`.
+
+`engine.queries {queries: [{command, params?}]}` runs up to 64 read-only queries in one request, from one state, so
+a panel reads everything it shows in one round trip: `{revision, document, results: [{ok: true, result} | {ok:
+false, error}]}`, one result per query in order; `document` is the active document's index and `revision` its
+revision. A command that changes something, an unknown id or a query the restrictions refuse fails in its own
+result and the others still run. MCP's `run_queries` tool takes the same.
+
+`control.methods` answers `{methods: [{name, params, result, headless: true}], names: [name], later: []}`: every
+method the server answers, with its params and result in one line each as this page gives them, and `names`, the
+bare names. A method the host adds beyond these has null `params` and `result`.
+
+### Live previews without a window
+
+A client previews a command the way a dialog or a drag does: the font changes on screen with each new value, and
+only the last value becomes an undo step.
+
+| Method | Params | Result |
+|---|---|---|
+| `interaction.begin` | `{label}` | starts an interaction on the active document; `label` names its undo step. One runs at a time |
+| `interaction.preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction.begin`, replacing the previous preview, with no undo step: `{result}`. A failed preview changes nothing. Undo, redo and commands that open, close or switch documents cannot be previewed |
+| `interaction.commit` | | ends it, keeping the last preview as one undo step: `{changed}`, false when the font ended as it began |
+| `interaction.cancel` | | ends it and puts the font back as it was at `interaction.begin`: `{cancelled}` |
+| `interaction.state` | | `{running, label, document, revision}` |
+
+Every reply also holds `running`, `label`, and the active document's index (`document`) and `revision`. The
+revision changes with each preview, so a client knows to redraw. The restrictions check a preview's command as they
+check `engine.execute`; a read-only server refuses every method but `interaction.state`. A connection that closes
+while an interaction it began is running cancels it. MCP offers the same as the tools `interaction_begin`,
+`interaction_preview`, `interaction_commit` and `interaction_cancel`, headless only.
 
 ## Methods today
 
 | Method | Params | Result |
 |---|---|---|
 | `engine.execute` | `{command, params?}` | runs any engine or UI command; the command's own result |
-| `engine.commands` | | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true` |
-| `document.inspect` | | `{documents: [{index, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo}], active}` |
+| `engine.commands` | `{pattern?, detail?}` | `{commands: [{id, label, menu, shortcut, params, query, enabled, disabled_reason?}]}`; UI commands carry `ui: true`. With `detail: true` each entry also has `paramKeys: [{name, optional, type, choices?, default?}]`, `resultKeys: [{name, optional}]` and `inputSchema` (JSON Schema, draft 2020-12; `required` lists the keys without `?`, `additionalProperties` is true) |
+| `document.inspect` | | `{documents: [{index, id, active, title, path, modified, revision, familyName, glyphs, masters, undo, redo, canUndo, canRedo, viewOnly, format, face}], active, interaction: {label, document} \| null, projects, activeProject}`: `id` is the `document` of the events; `format` is `glyphcraft`, `glyphs`, `glyphspackage`, `ufo`, `ufoz`, `designspace` or `binary` (as `file.open` gives it); `viewOnly` is true when Save has no format to write back (a compiled font); `face` is the collection member a document was opened from, else null; `interaction` is the running live preview or drag; `projects` and `activeProject` are `project.list`'s `projects` and `active` |
 | `ui.inspect` | | the UI state: `selected_glyphs`, `tabs` (each `{id, glyphs, edited, view: {scale, center}, selection, focus, selection_glyph}`: `selection` and the path `focus` belong to the glyph `selection_glyph`), `active_tab` (an index into `tabs`; `null` while Font View shows), `editing` (the edited glyph's name), `closed_tabs`, `display` (the View toggles), `show_palette`, `canvas_size`, `status`, `pendingInput` (window input events not yet drawn), `windows` (the app's OS windows with their rects in main-window points; see [Window input](#window-input)) |
 | `ui.menu.list` | | the menu tree: `[{title, items: [{command, label, path, shortcut, enabled, disabled_reason?, checked?, alternate?, alternateOf?}]}]`. A row with an Option alternate names its command in `alternate`; the alternate follows as an item of its own, with `alternateOf` naming the row: what the row reads and runs while Alt is held |
 | `ui.menu.invoke` | `{command, params?}` | runs a menu item as a click on it does, and returns the command's result: a command with a dialog fired without parameters opens the dialog on the selection and returns `{dialog}`; Close and Quit with unsaved work ask about it and return null; the follow-up question its result asks (a pasted outline outside the glyph, imported files without a glyph) opens as a dialog; an Option alternate (`alternateOf` in `ui.menu.list`) is invoked by its own id, as a click with Alt held; an id that is in no menu is an error |
@@ -133,7 +164,7 @@ authentication. Code: `crates/mcp/src/control.rs`.
 | `ui.contextMenu.invoke` | `{command, value?}` | runs an item of the open canvas context menu as a click on it does, and closes the menu; the item's result. A submenu item (one `ui.contextMenu.list` shows with `choices`) needs `value`, one of its choices' values; a plain item takes none. The item is checked as the menu would show it now: a disabled or missing item is refused and the menu stays open; a menu whose tab, glyph, layer or side changed, or that a dialog covers, closes and the request is refused. Refused while the question about unsaved changes is open |
 | `ui.wait` | `{frames?, idle?, timeoutMs?}` | the reply waits until `frames` frames (at most 3,600) have been drawn, or until the window is idle, or both: `{frames, idle, timedOut, elapsedMs}`. Without `frames` it waits for idle; with `frames` alone only for the frames. Idle means no window input queued or running, no screenshot or input reply waiting, and at least two frames drawn since the request, so what the request before it fired has been applied and drawn. `timeoutMs` (default 5,000, at most 30,000) ends the wait with `timedOut: true`. Headless hosts answer with an error |
 | `control.cancel` | `{key}` | cancels the request with that `cancelKey`: `{cancelled}`; see the top of this page. Headless hosts answer with an error |
-| `events.list` | `{since?}` | what happened, oldest first: `{events: [{seq, kind, …}], last, dropped}`; see [Events](#events) |
+| `events.list` | `{since?}` | what happened, oldest first: `{events: [{seq, kind, …}], last, dropped}`; see [Events](#events). The window reads only `since`; the headless server and MCP also take `kinds`, `document` and `limit` |
 | `events.clear` | | empties the event ring: `{cleared}`. Sequence numbers keep counting |
 | `control.methods` | | this table |
 
@@ -225,9 +256,9 @@ against an engine session, so a gesture and the command it stands for give the s
 |---|---|---|
 | `edit.tool.select` | `{tool}` | the state below, and `previous` (the tool before); a gesture in progress is cancelled |
 | `edit.tool.list` | `{}` | `{active, tools: [{id, label, shortcut, group}]}` |
-| `edit.pointer` | `{events: [{kind, x, y, mods?}]}`, at most 10,000, positions in font units of the edited glyph | the state below |
-| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?}` as `ui.key`, without the menu shortcuts | the state, and `handled` |
-| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?}` | the state |
+| `edit.pointer` | `{events: [{kind, x, y, mods?}], view?}`, at most 10,000, positions in font units of the edited glyph | the state below |
+| `edit.key` | `{key, mods?, shift?, alt?, cmd?, ctrl?, action?, menuShortcuts?, view?}` as `ui.key`; with `menuShortcuts: true` a pressed key no tool takes runs the command whose shortcut it is in the edit view (`shortcuts.resolve` with `place: editView` and the current tool), with the selection's targets | the state, `handled`, and `command`: the command a menu shortcut ran, else `null` |
+| `edit.selection` | `{glyph?, layer?, master?, side?, selection?, clear?, options?, view?}` | the state |
 
 `edit.selection` names what is edited: the glyph (the font's first when none was named), its layer (default the
 glyph's layer of the master), the master and `side` (`foreground`, `background`). `selection` replaces the
@@ -238,7 +269,10 @@ gesture. Without parameters it reads the state.
 `options` sets the view switches the tools read, which a window keeps in its view state; the ones not named stay.
 `lockOutline`, `tunniLines` and `boundingBox` are true or false (all false at the start). `reference` is the
 Rotate and Scale tools' reference point, `[x, y]` in font units, or null. `ttDirection` is `vertical` (the start) or
-`horizontal`, the TrueType Instructor's direction. `showHints` (false at the start) puts the layer's PostScript hint
+`horizontal`, the TrueType Instructor's direction. `showImage` (true at the start) is View › Show Image: while it is
+off, a placed image takes presses only on a side with no paths and no components. `masterCompatibility` (false at
+the start) is View › Show Master Compatibility: while it is on, the line ends of the layers beside the edited one
+can be dragged. `showHints` (false at the start) puts the layer's PostScript hint
 marks in the scene; `hoiAxis` is the axis tag the Higher-Order Interpolation tool works along (the first axis when null or
 unknown), whose picked knobs the state lists in `hoiPicks`. `suggest` is an object of true/false switches, `handles`, `lines`,
 `distance` and `stems` (all off at the start; the ones not named stay), the View menu's Suggest switches: with them on,
@@ -248,15 +282,35 @@ components are dropped and `errors` says so; commands run by name (`engine.execu
 a drag on a Tunni line or point act, `boundingBox` makes the selection's knobs take presses. The state reports them
 in `options`.
 
-The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks, errors}` as for
-`ui.pointer`, plus the `target`. A drag is one interaction: one undo step when it ends, and `Escape` or another
+`view` is the canvas camera, kept for later requests: `scale` (screen points per font unit, 1 at the start),
+`origin` (`[x, y]`, where the font origin sits on screen), `size` (`[width, height]` of the canvas in screen points;
+the Zoom tool's rectangle needs it, and without it that zoom does nothing) and `display` (the same switches as
+`options`). The tools measure their hit distance (6 points), snap distance (4 points) and drag threshold (3 points)
+on screen at that scale. A click with the Rotate or Scale tool places the reference point (`options.reference`), as
+the window's Palette does.
+
+Before the tool, the pointer reaches the edited side's placed image and the gradient knobs of selected full-colour
+paths, as in the window: a Select-tool press on a knob drags it (`attributes.setGradientPosition`); a press on the
+image where no other object lies selects it alone and a drag moves it; with Show Bounding Box on, its knobs scale it
+and `Ctrl+Alt` on a knob crops it; the Rotate and Scale tools turn and scale a selected image; arrows and `Delete`
+move and remove it (`image: true`). `imageSelected` in the state says the image is selected. With
+`masterCompatibility` on and the Select tool, a line end dragged onto another shape's end of the same layer (within
+3 end radii, 3.5 points each) runs `glyph.swapShapes` there; `Escape` ends the drag. With the TrueType Instructor, a
+click on a badge of the current direction selects its instruction (`Shift` toggles), a badge dropped on a node or
+handle runs `hint.tt.moveInstruction`, and `Delete` runs `hint.tt.deleteInstructions` on the selected ones;
+`instructions` in the state lists them.
+
+The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
+imageSelected, instructions, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
+bar after the request (Lock Outline refusing an edit), else null. `dialog` is a dialog a tool asked for, else null:
+a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
+`command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
+(`defaults` are the dialog's opening values). A drag is one interaction: one undo step when it ends, and `Escape` or another
 tool puts the font and the selection back as they were. A command a tool runs without parameters takes the
 selection's targets, as a shortcut does in the window (`Delete` removes the selected points).
 
-The scale is one screen point per font unit, so the hit distance of 6 points and the snap distance of 4 points
-are 6 and 4 font units. Smart-component handles and sizes, PostScript-hint marks (with `showHints`) and interpolation knobs (with the Higher-Order Interpolation tool current) are in the scene as the window has them. A hint mark stands 18 points to the left of the glyph's origin (horizontal hints) or 18 points below the master's descender (vertical hints), so a drag on it starts at that point. Not available
-headless: the parallel outlines Suggest Distance draws, and text mode. The Primitives tool's click asks for a size in a dialog there;
-headless it answers with an error that names `path.addRectangle` and `path.addEllipse`. Code:
+Smart-component handles and sizes, PostScript-hint marks (with `showHints`) and interpolation knobs (with the Higher-Order Interpolation tool current) are in the scene as the window has them. A hint mark stands 18 points to the left of the glyph's origin (horizontal hints) or 18 points below the master's descender (vertical hints), so a drag on it starts at that point. Not available
+headless: the parallel outlines Suggest Distance draws, and text mode. Code:
 `crates/editing/src/driver.rs` (`ToolSession::call`).
 
 ### Window input
@@ -595,26 +649,64 @@ and a `kind`:
 
 | `kind` | Fields | When |
 |---|---|---|
-| `command` | `command`, `ok`, `revision`, `error?` | a command ran, from any source: a request, a menu, a key, a panel. `revision` is the active document's after it. Read-only queries are left out |
-| `document` | `action` (`opened`, `saved`, `closed`), `document`, `title`, `path` | a document was opened, saved (also under a new path) or closed |
+| `command` | `command`, `label`, `ok`, `revision`, `error?`, `document`, `changes?`, `documents?` | a command ran, from any source: a request, a menu, a key, a panel. `revision` is the active document's after it. `document` is the id of the document the command changed, else the active one. A command that succeeded has `changes` (see below); one that changed several documents (a batch) has `documents: [{document, changes}]` instead. Read-only queries are left out |
+| `document` | `action` (`opened`, `saved`, `closed`, `activated`), `document`, `title`, `path`, `previous?` | a document was opened, saved (also under a new path) or closed, or another document became the active one. `activated` follows the `opened` or `closed` that caused it and carries `previous`, the id of the document active before (null if none); when the last document closes, its `document`, `title` and `path` are null |
+| `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
+| `settings` | `keys`, `revision` | the user's settings changed, by a command or the host: `keys` lists the ids whose stored values were set, changed or removed, sorted, and `revision` is the settings' revision after. The recent documents are the reserved id `file.recentDocuments`, so opening and saving a file records one, and a host refreshes its Open Recent menu from it |
+| `session` | `area` (`extensions`, `glyphData`) | the installed modules, the macros or safe mode changed (`extensions`, for example after `app.loadExtensions`), or the user's glyph data, a document's source glyph data or the user's groups were set (`glyphData`) |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
+| `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |
+| `selection` | `glyph`, `layer`, `master`, `nodes`, `paths`, `anchors`, `components`, `guides`, `hints`, `total` | the edit selection differs after an `edit.*` request (headless); the counts are by kind, `total` counts every item |
 
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
 `Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
-query, an interaction's commit, and the documents found opened, saved or closed before and after each of them and
-when the ring is read; `dialog` events stay the window's. MCP's `list_events` tool reads it headless.
+query, interactions (begun, previewed, committed, cancelled), and the documents found opened, saved, closed or made active, and the settings,
+extensions and glyph data found changed, before and after each of them and when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
+kinds are a closed list; the headless tool driver (`crates/editing/src/driver.rs`) records them after each request. MCP's `list_events` tool reads it headless.
+
+`changes` says what a command changed in its document, so a host re-reads only that: `{areas, glyphs,
+glyphsTruncated?, glyphOrder?}`. `areas` names the parts of the font that differ from before the command, in this
+order: `glyphs`, `axes`, `metrics`, `stems`, `numbers`, `masters`, `instances`, `info`, `kerning`, `features`,
+`groups`, `displayStrings`, `files`, `bitmapStrikes`, `extra`, `names` (family name, units per em, version, note and
+source format). `glyphs` lists the glyphs changed, added or removed, at most 1,000; `glyphsTruncated: true` says more
+changed. `glyphOrder: true` says the glyphs both states have are in a new order. A command that changed nothing has
+empty lists. Undo and redo carry the same summary, and an interaction's commit compares with the font the
+interaction began from. Documents a command opened or closed have no `changes`: their `document` events say so.
+The window's ring does not carry `label`, `document`, `changes` and `activated`, nor `interaction`, `settings` and
+`session` events yet; the engine session's does.
+
+Without a window, `events.list` takes `{since?, kinds?: [kind], document?: id, limit?: 1..1000}` and answers
+`{events, last, dropped, more}`. `kinds` keeps only the kinds named (at most 32); `document` keeps the events about
+that document: its `document` events, and the `command` and `interaction` events whose `document`, or one of whose
+`documents`, is that id. `limit` cuts the page; `more: true` then says events are left, and `last` is the number of
+the last event returned, so passing it as `since` reads the next page. MCP's `list_events` takes the same; attached
+to the window, the MCP server filters the window's reply itself.
 
 Pass the reply's `last` as `since` next time to read only newer events. `dropped: true` says that events after
 `since` have already left the ring. Error texts are cut at 2,000 bytes.
 
-## Planned, in the order the milestones need them
+### Pushed events
 
-The names and shapes follow the sibling apps so their agents' habits carry over.
+`glyphcraft-cli control` also pushes events, so a client need not poll `events.list`:
 
-| Method | Params | Milestone |
+| Method | Params | Result |
 |---|---|---|
-| `app.open` / `app.save` / `app.export` / `app.quit` | `{path}` … through the host (file dialogs, the browser's download) | M1 |
+| `events.subscribe` | `{since?, kinds?}` | `{subscribed: true, last}`: from now on this connection gets a line for every new event. `kinds` (a list of at most 32 kind names) keeps only those kinds. With `since`, the events after it that the ring still holds follow the reply. A second subscribe replaces the first |
+| `events.unsubscribe` | | `{unsubscribed}`: false when the connection had not subscribed |
+
+After every request any connection makes, each subscriber gets the new events, oldest first, one line each:
+`{"event": {seq, kind, …}}`, with no `id`. Such a line can come between a request and its reply. A subscriber that
+lets more than 10,000 pushed lines wait unwritten gets `{"event": null, "dropped": true}` and no more events; it can
+subscribe again with `since` set to the last `seq` it read. Closing the connection ends the subscription. The window
+app does not push events yet.
+
+## Files and quitting
+
+The sibling apps' `app.open`, `app.save`, `app.export` and `app.quit` methods have no counterpart here: they are
+commands, run through `engine.execute` (or `ui.menu.invoke` for the click with its file dialog): `file.open`,
+`file.save`, `file.saveAs`, `file.exportStatic`, `file.exportVariable`, `file.close`. Quitting is the window's;
+`ui.menu.invoke` on its Quit row asks about unsaved work as a click does.
 
 Check drawing with `ui.screenshot` on the running app, or with a headless frame test
 (`crates/ui/src/testing.rs`). Without a display the app runs on a virtual one

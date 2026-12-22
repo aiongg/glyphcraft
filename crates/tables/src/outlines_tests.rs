@@ -143,6 +143,38 @@ fn remove_overlaps_matches_the_oracle() {
     assert!(matches!(&w.glyphs[2].parsed, Parsed::Simple { instructions, .. } if instructions == &[0xb0, 0x01]));
 }
 
+/// An `o` (outer contour and counter) with a bar over its right side: the merged glyph keeps the
+/// counter second with its start point, and a glyph of two separate squares stays as it was.
+/// With keep_contour_order off the same contours come back in the engine's order.
+#[test]
+fn remove_overlaps_keeps_the_contour_order() {
+    let pt = |list: &[(f64, f64)]| list.iter().map(|&(x, y)| Pt { x, y, on: true }).collect::<Vec<Pt>>();
+    // Clockwise outer contour and bar, counter-clockwise counter starting at its top right.
+    let counter = pt(&[(400.0, 400.0), (100.0, 400.0), (100.0, 100.0), (400.0, 100.0)]);
+    let bar = pt(&[(450.0, 200.0), (450.0, 300.0), (700.0, 300.0), (700.0, 200.0)]);
+    let font = font_with(vec![
+        (".notdef", Vec::new()),
+        ("o", encode_simple(&[square(0.0, 0.0, 500.0), counter, bar], &[]).unwrap()),
+        ("u", encode_simple(&[square(300.0, 0.0, 100.0), square(0.0, 0.0, 100.0)], &[]).unwrap()),
+    ]);
+    let report = repair_report(&font, &OutlineOptions::new(OutlineAction::RemoveOverlaps)).unwrap();
+    assert_eq!(report.result.changed, ["o"]);
+    let w = read_back(&report.result.font);
+    let o = points(&w, 1);
+    assert_eq!(o.len(), 2);
+    assert_eq!(o[0].first(), Some(&(0, 0, true)), "the merged outline starts where the outer contour started");
+    assert_eq!(o[1], pts(&[(400, 400), (100, 400), (100, 100), (400, 100)]), "the counter keeps its place and start point");
+    assert_eq!(points(&w, 2), vec![pts(&[(300, 0), (300, 100), (400, 100), (400, 0)]), pts(&[(0, 0), (0, 100), (100, 100), (100, 0)])]);
+
+    let off = OutlineOptions { keep_contour_order: false, ..OutlineOptions::new(OutlineAction::RemoveOverlaps) };
+    let w = read_back(&repair(&font, &off).unwrap().font);
+    let mut engine_order: Vec<BTreeSet<(i64, i64, bool)>> = points(&w, 1).iter().map(|c| as_set(c)).collect();
+    let mut kept: Vec<BTreeSet<(i64, i64, bool)>> = o.iter().map(|c| as_set(c)).collect();
+    engine_order.sort();
+    kept.sort();
+    assert_eq!(engine_order, kept);
+}
+
 #[test]
 fn decompose_matches_the_oracle() {
     let input = oracle_font();

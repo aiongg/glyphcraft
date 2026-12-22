@@ -8,6 +8,7 @@
 //! parameters through [`crate::params::Params`] and changes fonts only through
 //! [`crate::Session::edit`], which makes the change one undo step.
 
+mod all_masters;
 mod anchor;
 mod anchor_context;
 mod annotation;
@@ -26,9 +27,12 @@ mod bitmap_strikes;
 mod bitmap_view;
 mod cell_marks;
 mod clipboard;
+mod clipboard_route;
 mod clipboard_scale;
+mod close_plan;
 mod color_export;
 mod color_layer;
+mod command_search;
 mod common;
 mod compare;
 mod compat_view;
@@ -43,13 +47,19 @@ mod compile_outlines;
 mod compile_project;
 mod compile_select;
 mod component;
+mod contour_order;
 mod crash_reports;
+mod custom_param_editor;
 mod custom_params;
 mod decompose;
-#[cfg(not(target_arch = "wasm32"))]
 mod designspace_layout;
+mod dialog;
 mod dimensions;
 mod edit;
+mod edit_view_input;
+mod edit_view_layout;
+mod edit_view_text;
+mod feature_code_edit;
 mod features;
 pub mod features_check;
 pub(crate) mod features_compile;
@@ -60,14 +70,17 @@ mod features_highlight;
 mod features_io;
 pub mod features_targets;
 mod file;
+mod file_picker;
 #[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
+mod files_store;
 pub mod filter;
 pub mod fit_curve;
 mod font;
 mod font_fields;
 mod font_info_rows;
 mod font_view;
+mod font_view_rows;
 pub(crate) mod format_warnings;
 mod glyph;
 mod glyph_info;
@@ -86,12 +99,13 @@ mod hint_preview;
 mod hint_ps;
 mod hint_tt;
 mod hint_tt_defs;
+mod hint_tt_dialogs;
 mod hint_tt_more;
 mod hoi;
 mod hoi_describe;
 mod image;
-#[cfg(not(target_arch = "wasm32"))]
 mod import_naming;
+mod info_edit_row;
 mod inspect;
 mod instance_masters;
 pub mod instance_names;
@@ -99,6 +113,7 @@ mod instance_preview;
 mod instances;
 mod interpolation;
 mod kerning;
+mod kerning_batch_plan;
 mod kerning_context;
 mod kerning_groups;
 mod kerning_maintain;
@@ -106,12 +121,14 @@ mod kerning_views;
 mod kerning_window;
 mod layer;
 mod layers;
+pub mod layers_menu;
 pub mod layers_rows;
 mod loss_report;
 pub mod masters;
 mod match_masters;
 mod measure;
 mod measure_line;
+mod menu_bar;
 mod menus;
 mod meta;
 mod metric_defs;
@@ -130,9 +147,11 @@ pub mod preview_line;
 mod project;
 mod recent;
 mod recovery;
+mod result_notice;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;
+mod selection_edits;
 mod session;
 mod settings;
 mod shape_order_view;
@@ -146,8 +165,10 @@ mod spacing;
 mod spacing_shared;
 mod special_layers;
 pub mod stroke;
+mod targets;
 mod text;
 mod text_preview;
+mod text_preview_find;
 mod tokens;
 pub mod transform;
 mod transform_metrics;
@@ -164,7 +185,6 @@ mod audit_profiles;
 mod audit_reports;
 pub mod audit_services;
 pub mod collection;
-#[cfg(not(target_arch = "wasm32"))]
 mod collection_masters;
 mod convert_file;
 mod dehint;
@@ -172,6 +192,7 @@ mod diff;
 mod dump;
 pub mod file_io;
 mod file_params;
+mod freeze;
 mod glyph_data_file;
 mod glyph_order_file;
 mod instance;
@@ -181,16 +202,19 @@ mod metrics_report;
 mod optimize;
 mod outlines_file;
 pub mod proof;
+mod proof_print;
 mod sources;
 mod subset;
 #[cfg(not(target_arch = "wasm32"))]
 mod subset_source;
+mod table_tree;
 mod tables_file;
 mod tables_import;
 mod transform_file;
 pub mod variation_tools;
 mod variations_file;
 // M13 command modules (M13.1 skeleton; each package fills its own file).
+mod actions_plan;
 mod attach_cap;
 mod attach_clipboard;
 mod attach_segment;
@@ -201,6 +225,7 @@ mod autotrace;
 mod cid;
 mod component_describe;
 mod component_instance;
+mod console;
 mod construction;
 mod context_menu;
 mod context_menu_rules;
@@ -210,21 +235,24 @@ pub mod cross_axis;
 mod derived_glyphs;
 mod detect;
 mod display_aids;
+mod display_strings;
 mod drag_aids;
 pub mod encodings;
 mod export_check;
 pub mod export_profiles;
+mod export_results;
 pub mod export_settings;
 mod expressions;
 pub mod external_changes;
 mod file_helpers;
 mod find_outline;
 mod geometry_helpers;
+mod glyph_outlines;
 mod kerning_audit;
 pub mod layer_display;
 pub mod math_base;
 pub mod measurements;
-mod metrics_files;
+pub(crate) mod metrics_files;
 mod nonlinear;
 mod overlay;
 pub mod pair_list;
@@ -235,6 +263,7 @@ mod power_guides;
 pub mod registry;
 pub mod related;
 mod reporter_draw;
+mod rules_schema;
 mod script;
 mod segment_reshape;
 mod selections;
@@ -253,6 +282,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub use self::file_params::{FileAccess, FileForm, FileParam};
+pub use self::image::file_pixel_size;
 pub use self::registry::{CommandTable, Hooks, Install, SlotInit};
 use crate::params::TargetKind;
 use crate::{Result, Session};
@@ -314,6 +344,15 @@ pub struct CommandInfo {
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub disabled_reason: Option<String>,
+    /// `[{name, optional, type, choices?, default?}]` from the params doc; only in detailed listings.
+    #[serde(rename = "paramKeys", skip_serializing_if = "Option::is_none")]
+    pub param_keys: Option<Vec<serde_json::Value>>,
+    /// `[{name, optional}]`, the top-level keys of the result; only in detailed listings.
+    #[serde(rename = "resultKeys", skip_serializing_if = "Option::is_none")]
+    pub result_keys: Option<Vec<serde_json::Value>>,
+    /// A JSON Schema (draft 2020-12) for the parameters; only in detailed listings.
+    #[serde(rename = "inputSchema", skip_serializing_if = "Option::is_none")]
+    pub input_schema: Option<serde_json::Value>,
 }
 
 impl CommandSpec {
@@ -363,7 +402,20 @@ impl CommandSpec {
             writes_files: self.writes_files,
             enabled: e.is_ok(),
             disabled_reason: e.err(),
+            param_keys: None,
+            result_keys: None,
+            input_schema: None,
         }
+    }
+
+    /// [`CommandSpec::info`] with the parameter keys, result keys and JSON Schema read from the params doc.
+    pub fn info_detailed(&self, s: &Session) -> CommandInfo {
+        let mut info = self.info(s);
+        let doc = crate::params_doc::parse(self.params);
+        info.param_keys = Some(doc.param_keys_json());
+        info.result_keys = Some(doc.result_keys_json());
+        info.input_schema = Some(doc.input_schema());
+        info
     }
 }
 
@@ -408,8 +460,11 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compile_export::specs,
     export_check::specs,
     export_settings::specs,
+    all_masters::specs,
+    export_results::specs,
     edit::specs,
     clipboard::specs,
+    clipboard_route::specs,
     attributes_clipboard::specs,
     context_menu::specs,
     corner::specs,
@@ -424,17 +479,20 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     spacing_shared::specs,
     glyph_properties::specs,
     selection_describe::specs,
+    selection_edits::specs,
     transform_metrics::specs,
     kerning::specs,
     kerning_context::specs,
     kerning_groups::specs,
     kerning_maintain::specs,
     kerning_window::specs,
+    kerning_batch_plan::specs,
     kerning_views::specs,
     metrics_io::specs,
     font::specs,
     compile::specs,
     meta::specs,
+    command_search::specs,
     session::specs,
     inspect::specs,
     layer::specs,
@@ -442,11 +500,13 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     background::specs,
     layers::specs,
     layers_rows::specs,
+    layers_menu::specs,
     transform::specs,
     guide::specs,
     measure::specs,
     measure_line::specs,
     text_preview::specs,
+    text_preview_find::specs,
     bitmap_view::specs,
     dimensions::specs,
     node::specs,
@@ -458,22 +518,27 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     audit::specs,
     recovery::specs,
     crash_reports::specs,
-    #[cfg(not(target_arch = "wasm32"))]
     file_versions::specs,
     settings::specs,
     shortcuts::specs,
     sharing::specs,
     glyph_info::specs,
     font_view::specs,
+    font_view_rows::specs,
     new_document::specs,
     glyph_search::specs,
     glyph_data_file::specs,
     text::specs,
+    edit_view_layout::specs,
+    edit_view_input::specs,
+    edit_view_text::specs,
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,
+    custom_param_editor::specs,
     font_fields::specs,
     font_info_rows::specs,
+    info_edit_row::specs,
     scale_upm::specs,
     masters::specs,
     metric_defs::specs,
@@ -487,10 +552,13 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     features_entries::specs,
     features_find::specs,
     features_highlight::specs,
+    feature_code_edit::specs,
     numbers::specs,
     features_compile::specs,
     features_check::specs,
     smart::specs,
+    rules_schema::specs,
+    actions_plan::specs,
     snippets::specs,
     anchor_context::specs,
     anchor::specs,
@@ -500,6 +568,10 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     menus::specs,
     availability::specs,
     glyph_menu::specs,
+    menu_bar::specs,
+    targets::specs,
+    close_plan::specs,
+    result_notice::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,
@@ -514,8 +586,10 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     compare::specs,
     preview::specs,
     preview_compare::specs,
+    preview_line::specs,
     hint_ps::specs,
     hint_tt_defs::specs,
+    hint_tt_dialogs::specs,
     hint_tt::specs,
     hint_tt_more::specs,
     hint_points::specs,
@@ -535,6 +609,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     image::specs,
     color_export::specs,
     tables_file::specs,
+    table_tree::specs,
     tables_import::specs,
     dump::specs,
     collection::specs,
@@ -550,10 +625,12 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     transform_file::specs,
     optimize::specs,
     dehint::specs,
+    freeze::specs,
     outlines_file::specs,
     diff::specs,
     variations_file::specs,
     proof::specs,
+    proof_print::specs,
     sources::specs,
     audit_services::specs,
     audit_profiles::specs,
@@ -591,7 +668,9 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     attach_cap::specs,
     component_describe::specs,
     layer_display::specs,
+    glyph_outlines::specs,
     display_aids::specs,
+    display_strings::specs,
     component_instance::specs,
     attach_segment::specs,
     export_profiles::specs,
@@ -608,6 +687,10 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     metrics_files::specs,
     component::specs,
     overlay::specs,
+    files_store::specs,
+    file_picker::specs,
+    console::specs,
+    dialog::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

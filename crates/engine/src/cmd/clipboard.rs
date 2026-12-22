@@ -1,11 +1,11 @@
 //! Edit menu: Cut, Copy and Paste; File › Import › Outlines.
 //!
-//! The engine never touches the system clipboard. Copy and Cut return the clipboard text in two
-//! flavours (our JSON fragment and an SVG document for other apps), Paste takes clipboard text in
-//! its parameters (and a drawing app's PDF flavour as base64), and the desktop shell moves the
-//! data to and from the system clipboard.
+//! The engine never touches the system clipboard. Copy and Cut return the clipboard text in three
+//! flavours (our JSON fragment, an SVG document for drawing apps and a GLIF document for other
+//! font editors), Paste takes clipboard text in its parameters (and a drawing app's PDF flavour as
+//! base64), and the desktop shell moves the data to and from the system clipboard.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -13,8 +13,13 @@ use glyphcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
 use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
 use glyphcraft_io_svg::{Placement, glyph_name_for_file, looks_like_eps, looks_like_svg, read_eps, read_svg, shapes_to_svg};
+use glyphcraft_io_ufo::glif;
 use glyphcraft_model::guide_follow::{place_x, placed_x};
-use glyphcraft_model::{Component, Font, MAX_COORDINATE, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric};
+use glyphcraft_model::plist::openstep::{self, Dialect};
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
+use glyphcraft_model::{
+    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
+};
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
@@ -28,6 +33,13 @@ const MAX_IMPORT_FILES: usize = 4096;
 const MAX_IMPORT_NODES: usize = 2_000_000;
 /// Largest PDF `edit.paste` reads from the clipboard, in bytes.
 const MAX_PASTED_PDF_BYTES: usize = 64 << 20;
+/// Largest GLIF or `.glyphs` text `edit.paste` reads, in bytes.
+const MAX_PASTED_TEXT: usize = 4 << 20;
+/// The master id of the minimal document a pasted `.glyphs` layer is read through, and of the
+/// layer a GLIF is read into.
+const PASTED_MASTER: &str = "m01";
+/// Keys that make a `.glyphs` dictionary without a `glyphname` a layer.
+const LAYER_KEYS: &[&str] = &["shapes", "paths", "components", "anchors", "width", "layerId"];
 
 const COPY_TARGETS: &[TargetKind] =
     &[TargetKind::Layer, TargetKind::Points, TargetKind::Segments, TargetKind::Shapes, TargetKind::Anchors, TargetKind::Guides];
@@ -39,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cut",
             ["Edit"],
             Some("Cmd+X"),
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} copies the targets as edit.copy does, then deletes them with edit.delete, as one undo step. Without a target list it cuts what edit.copy copies. A locked glyph refuses it, and so do `corners`, `caps`, `segmentComponents` and `brushes`: attachments are copied, not cut → {json: string, svg: string, selection}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} copies the targets as edit.copy does, then deletes them with edit.delete, as one undo step. Without a target list it cuts what edit.copy copies. A locked glyph refuses it, and so do `corners`, `caps`, `segmentComponents` and `brushes`: attachments are copied, not cut → {json: string, svg: string, glif?: string, selection}",
             has_doc,
             cut
         )
@@ -49,7 +61,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy",
             ["Edit"],
             Some("Cmd+C"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} the targets as clipboard text, at their own coordinates. A path is copied whole when it is in `shapes` or every on-curve node of it is in `points`; otherwise each run of its selected segments (both end nodes in `points`, or the segment in `segments`) becomes an open path. Without a target list the whole side of the layer is copied with its local guides. Images, annotations and shapes the model keeps unread are not copied. With a Point To Unit Ratio parameter on the master (else the font), the SVG is written in points, that many font units to the point, with its size in pt. With `glyphs: [names]` (and `master?: id`, the master shown) it copies those glyphs whole instead, for edit.paste and edit.pasteSpecial; with `corners: [hint index]` it copies those corner components without their nodes, for edit.paste onto other nodes; with `caps`, `segmentComponents` or `brushes: [hint index]` (one of them) it copies those attachments without their segments, for edit.paste onto other segments → {json: our clipboard fragment, svg: an SVG document for other apps, skipped?: shapes left out} | {json: the copied glyphs, glyphs: [names]} | {json: the copied corners, corners: count} | {json: the copied attachments, caps | segmentComponents | brushes: count}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} the targets as clipboard text, at their own coordinates. A path is copied whole when it is in `shapes` or every on-curve node of it is in `points`; otherwise each run of its selected segments (both end nodes in `points`, or the segment in `segments`) becomes an open path. Without a target list the whole side of the layer is copied with its local guides. Images, annotations and shapes the model keeps unread are not copied. `glif` holds the copied outlines, components, anchors and local guides as a GLIF document (format 2) for other font editors; it is left out when they cannot be written as one. With a Point To Unit Ratio parameter on the master (else the font), the SVG is written in points, that many font units to the point, with its size in pt. With `glyphs: [names]` (and `master?: id`, the master shown) it copies those glyphs whole instead, for edit.paste and edit.pasteSpecial; with `corners: [hint index]` it copies those corner components without their nodes, for edit.paste onto other nodes; with `caps`, `segmentComponents` or `brushes: [hint index]` (one of them) it copies those attachments without their segments, for edit.paste onto other segments → {json: our clipboard fragment, svg: an SVG document for other apps, glif?: a GLIF document, skipped?: shapes left out} | {json: the copied glyphs, glyphs: [names]} | {json: the copied corners, corners: count} | {json: the copied attachments, caps | segmentComponents | brushes: count}",
             has_doc,
             copy
         )
@@ -59,7 +71,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste",
             ["Edit"],
             Some("Cmd+V"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]]} adds clipboard contents to the layer. `json` is our fragment, `svg` a drawing read at one font unit per SVG unit with SVG y = 0 on the baseline, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's bottom-left corner on the origin, `text` either `json` or `svg`, told apart by its content. `json` wins, then `svg`, then `pdf`: a flavour that cannot be read gives way to the next one given. Pasted things keep their coordinates, or with `at` the bottom left of their box lands there. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]]} adds clipboard contents to the layer. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit with SVG y = 0 on the baseline, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's bottom-left corner on the origin, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Pasted things keep their coordinates, or with `at` the bottom left of their box lands there. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, selection}",
             has_doc,
             paste
         )
@@ -86,6 +98,7 @@ struct Copied {
     skipped: usize,
     json: String,
     svg: String,
+    glif: Option<String>,
 }
 
 fn copy(s: &mut Session, p: &Value) -> Result<Value> {
@@ -101,10 +114,13 @@ fn copy(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let c = gather(s.font()?, &p)?;
     let mut out = json!({"json": c.json, "svg": c.svg});
-    if c.skipped > 0
-        && let Some(o) = out.as_object_mut()
-    {
-        o.insert("skipped".into(), json!(c.skipped));
+    if let Some(o) = out.as_object_mut() {
+        if let Some(glif) = c.glif {
+            o.insert("glif".into(), json!(glif));
+        }
+        if c.skipped > 0 {
+            o.insert("skipped".into(), json!(c.skipped));
+        }
     }
     Ok(out)
 }
@@ -131,7 +147,11 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let selection =
         deleted.get("selection").cloned().unwrap_or_else(|| Targets::new("edit.cut", c.targets.glyph.clone(), c.targets.layer.clone()).to_json());
-    Ok(json!({"json": c.json, "svg": c.svg, "selection": selection}))
+    let mut out = json!({"json": c.json, "svg": c.svg, "selection": selection});
+    if let (Some(glif), Some(o)) = (c.glif, out.as_object_mut()) {
+        o.insert("glif".into(), json!(glif));
+    }
+    Ok(out)
 }
 
 /// The targets of `p` as a clipboard fragment and its two flavours.
@@ -208,7 +228,28 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
     let master = r.layer.master.as_str();
     let svg = shapes_to_svg(&shapes, &|c: &Component| font.component_outline(c, master).ok(), None).map_err(|e| p.bad(e.to_string()))?;
     let svg = super::clipboard_scale::scale_copy(font, master, &shapes, svg).map_err(|e| p.bad(e.to_string()))?;
-    Ok(Copied { targets: copied, skipped, json, svg })
+    let glif = glif_text(&t.glyph, r.layer.width, &fragment);
+    Ok(Copied { targets: copied, skipped, json, svg, glif })
+}
+
+/// A fragment as a GLIF document (format 2) for other font editors: its outlines, components,
+/// anchors and local guides in a layer `width` wide. `None` when the writer refuses something in
+/// it, so that the other flavours still go out.
+fn glif_text(glyph: &str, width: f64, f: &Fragment) -> Option<String> {
+    let mut layer = Layer::new(PASTED_MASTER, width);
+    layer.shapes = f.shapes.iter().cloned().map(FragmentShape::into_shape).collect();
+    layer.anchors = f.anchors.clone();
+    layer.info.guides = f.guides.iter().filter(|g| g.scope == FragmentScope::Local).map(|g| g.guide.clone()).collect();
+    let head = glif::Head {
+        name: glyph,
+        unicodes: &[],
+        note: "",
+        mark_color: glif::MarkColor::Keep,
+        vertical_origin: None,
+        height: None,
+        lib_keys: &glif::NO_KEYS,
+    };
+    glif::write(head, &layer, 2, &glif::Style::fonttools()).ok()
 }
 
 /// The selected part of `path`: the whole path when every on-curve node is in `nodes` or every
@@ -270,31 +311,58 @@ fn open_path(path: &Path, run: &[&Segment]) -> Option<Path> {
 
 // ── Paste ───────────────────────────────────────────────────────────────────────────────────────
 
-/// The pasted contents, the flavour they came in, and what the SVG or PDF reader left out.
-type Incoming = (Fragment, &'static str, Option<String>);
+/// The pasted contents for the target layer, the flavour they came in, and what the reader left
+/// out.
+type Pasted = (Fragment, &'static str, Option<String>);
 
-/// Reads the clipboard data in `json`, `svg`, `pdf` or `text`.
-fn incoming(p: &Params) -> Result<Incoming> {
+/// What clipboard text brings.
+enum Incoming {
+    /// Things for the target layer.
+    Fragment(Pasted),
+    /// Whole glyphs from a list of `.glyphs` glyph dictionaries, and the master ids their layers
+    /// name, master layers' first.
+    Glyphs(Vec<Glyph>, Vec<String>),
+}
+
+/// Reads the clipboard data in `json`, `glif`, `glyphs`, `svg`, `pdf` or `text`. A `.glyphs`
+/// text is read as part of a document with `units_per_em`.
+fn incoming(p: &Params, units_per_em: u16) -> Result<Incoming> {
     let from_json = |text: &str| -> Result<Incoming> {
         let f = clipboard::decode(text).map_err(|e| p.bad(format!("the clipboard fragment cannot be pasted: {e}")))?;
-        Ok((f, "json", None))
+        Ok(Incoming::Fragment((f, "json", None)))
+    };
+    let from_glif = |text: &str| -> Result<Incoming> {
+        let read = pasted_glif(text).map_err(|why| p.bad(format!("the GLIF cannot be pasted: {why}")))?;
+        Ok(Incoming::Fragment(read))
+    };
+    let from_glyphs = |text: &str| -> Result<Incoming> {
+        pasted_glyphs_text(text, units_per_em).map_err(|why| p.bad(format!("the .glyphs text cannot be pasted: {why}")))
     };
     let from_svg = |text: &str| -> Result<Incoming> {
         let read = read_svg(text.as_bytes(), Placement::Unscaled { top: 0.0 }).map_err(|e| p.bad(format!("the SVG cannot be pasted: {e}")))?;
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
-        Ok((Fragment { shapes, ..Fragment::default() }, "svg", read.dropped.summary()))
+        Ok(Incoming::Fragment((Fragment { shapes, ..Fragment::default() }, "svg", read.dropped.summary())))
     };
     let from_pdf = |data: &str| -> Result<Incoming> {
         let read = pasted_pdf(data).map_err(|why| p.bad(format!("the PDF cannot be pasted: {why}")))?;
         let shapes = read.paths.into_iter().map(FragmentShape::Path).collect();
-        Ok((Fragment { shapes, ..Fragment::default() }, "pdf", read.dropped.summary()))
+        Ok(Incoming::Fragment((Fragment { shapes, ..Fragment::default() }, "pdf", read.dropped.summary())))
     };
     // Each flavour given is tried in turn; the last one's error is reported when none reads.
     let mut failed = None;
-    for (flavour, data) in [("json", p.opt_str("json")?), ("svg", p.opt_str("svg")?), ("pdf", p.opt_str("pdf")?)] {
+    let given = [
+        ("json", p.opt_str("json")?),
+        ("glif", p.opt_str("glif")?),
+        ("glyphs", p.opt_str("glyphs")?),
+        ("svg", p.opt_str("svg")?),
+        ("pdf", p.opt_str("pdf")?),
+    ];
+    for (flavour, data) in given {
         let Some(data) = data else { continue };
         let read = match flavour {
             "json" => from_json(data),
+            "glif" => from_glif(data),
+            "glyphs" => from_glyphs(data),
             "svg" => from_svg(data),
             _ => from_pdf(data),
         };
@@ -308,10 +376,167 @@ fn incoming(p: &Params) -> Result<Incoming> {
     }
     match p.opt_str("text")? {
         Some(text) if clipboard::looks_like_fragment(text) => from_json(text),
+        Some(text) if looks_like_glif(text) => from_glif(text),
+        Some(text) if looks_like_glyphs_text(text) => from_glyphs(text),
         Some(text) if looks_like_svg(text) => from_svg(text),
-        Some(_) => Err(p.bad("the text is neither a clipboard fragment nor an SVG document")),
-        None => Err(p.bad("give the clipboard data as `json`, `svg`, `pdf` or `text`")),
+        Some(_) => Err(p.bad("the text is neither a clipboard fragment, a GLIF document, .glyphs text nor an SVG document")),
+        None => Err(p.bad("give the clipboard data as `json`, `glif`, `glyphs`, `svg`, `pdf` or `text`")),
     }
+}
+
+/// Whether text is XML with a `<glyph>` element and no `<svg>` one (an SVG font has glyphs too).
+pub(super) fn looks_like_glif(text: &str) -> bool {
+    let t = text.trim_start_matches('\u{feff}').trim_start();
+    t.starts_with('<') && t.contains("<glyph") && !looks_like_svg(t)
+}
+
+/// Whether text opens like a `.glyphs` dictionary or list. Our own fragment and copied glyphs,
+/// which open with `{` as well, are recognised before this is asked.
+pub(super) fn looks_like_glyphs_text(text: &str) -> bool {
+    let t = text.trim_start_matches('\u{feff}').trim_start();
+    t.starts_with('{') || t.starts_with('(')
+}
+
+fn too_long(text: &str) -> Option<String> {
+    (text.len() > MAX_PASTED_TEXT).then(|| format!("it is {} bytes; at most {} MiB are read", text.len(), MAX_PASTED_TEXT >> 20))
+}
+
+/// The things a layer holds, as a fragment: outlines, components, anchors and local guides.
+/// Images and shapes the model keeps unread are left out and counted in the note.
+fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
+    let shapes: Vec<FragmentShape> = layer.shapes.iter().filter_map(FragmentShape::from_shape).collect();
+    let left_out = layer.shapes.len().saturating_sub(shapes.len());
+    let guides = layer.info.guides.iter().map(|g| FragmentGuide { scope: FragmentScope::Local, guide: g.clone() }).collect();
+    let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
+    (Fragment { shapes, anchors: layer.anchors.clone(), guides }, flavour, notes)
+}
+
+/// A pasted GLIF document's layer as a fragment.
+fn pasted_glif(text: &str) -> std::result::Result<Pasted, String> {
+    if let Some(why) = too_long(text) {
+        return Err(why);
+    }
+    let g = glif::read(text, "the clipboard", PASTED_MASTER, PASTED_MASTER).map_err(|e| e.to_string())?;
+    Ok(layer_fragment(&g.layer, "glif"))
+}
+
+fn plist_str(s: &str) -> PlistValue {
+    PlistValue::String(Str::new(s))
+}
+
+fn plist_array(items: Vec<PlistValue>) -> PlistValue {
+    PlistValue::Array(Array { items, ..Array::default() })
+}
+
+/// Pasted `.glyphs` text, read through a minimal document around it: the masters its layers
+/// name, the glyphs, and `units_per_em`. A glyph dictionary or a layer gives the first master
+/// layer as a fragment; a list gives the glyphs whole.
+fn pasted_glyphs_text(text: &str, units_per_em: u16) -> std::result::Result<Incoming, String> {
+    if let Some(why) = too_long(text) {
+        return Err(why);
+    }
+    let value = openstep::parse_value(text).map_err(|e| e.to_string())?;
+    let (items, list) = match value {
+        PlistValue::Array(a) => (a.items, true),
+        PlistValue::Dict(d) if d.get("glyphname").is_some() => (vec![PlistValue::Dict(d)], false),
+        PlistValue::Dict(mut d) if LAYER_KEYS.iter().any(|k| d.get(k).is_some()) => {
+            // A bare layer becomes the master layer of a glyph of its own.
+            if let Some(i) = d.entries.iter().position(|(k, _)| k.as_str() == "associatedMasterId") {
+                d.remove_at(i);
+            }
+            d.insert("layerId", plist_str(PASTED_MASTER));
+            let mut g = Dict::new();
+            g.insert("glyphname", plist_str("clipboard"));
+            g.insert("layers", plist_array(vec![PlistValue::Dict(d)]));
+            (vec![PlistValue::Dict(g)], false)
+        }
+        _ => return Err("it is neither a glyph, a list of glyphs nor a layer".into()),
+    };
+    if items.is_empty() {
+        return Err("the list holds no glyphs".into());
+    }
+    if items.len() > MAX_GLYPHS {
+        return Err(format!("it holds {} glyphs; at most {MAX_GLYPHS} are allowed", items.len()));
+    }
+    // Every layer must belong to a master of the document: master layers name theirs in
+    // `layerId`, the others in `associatedMasterId`.
+    let mut masters: Vec<String> = Vec::new();
+    let (mut shapes_key, mut v2_keys) = (false, false);
+    for pass in ["layerId", "associatedMasterId"] {
+        for item in &items {
+            let Some(glyph) = item.as_dict().filter(|g| g.get("glyphname").is_some()) else {
+                return Err("an entry of the list is not a glyph".into());
+            };
+            let layers = glyph.get("layers").and_then(PlistValue::as_array).map(|a| a.items.as_slice()).unwrap_or_default();
+            for layer in layers.iter().filter_map(PlistValue::as_dict) {
+                let associated = layer.get("associatedMasterId").is_some();
+                let id = match (pass, associated) {
+                    ("layerId", false) => layer.get("layerId").and_then(PlistValue::as_str),
+                    ("associatedMasterId", true) => layer.get("associatedMasterId").and_then(PlistValue::as_str),
+                    _ => None,
+                };
+                if let Some(id) = id
+                    && !masters.iter().any(|m| m == id)
+                {
+                    masters.push(id.to_string());
+                }
+                shapes_key |= layer.get("shapes").is_some();
+                v2_keys |= layer.get("paths").is_some() || layer.get("components").is_some();
+            }
+        }
+    }
+    if masters.is_empty() {
+        masters.push(PASTED_MASTER.to_string());
+    }
+    // Layers with `paths` or `components` and no `shapes` are written in format version 2.
+    let v2 = v2_keys && !shapes_key;
+    let mut root = Dict::new();
+    if !v2 {
+        root.insert(".formatVersion", PlistValue::Number(Number::int(3)));
+    }
+    let font_masters = masters
+        .iter()
+        .map(|id| {
+            let mut m = Dict::new();
+            m.insert("id", plist_str(id));
+            PlistValue::Dict(m)
+        })
+        .collect();
+    root.insert("fontMaster", plist_array(font_masters));
+    root.insert("glyphs", plist_array(items));
+    root.insert("unitsPerEm", PlistValue::Number(Number::int(i64::from(units_per_em))));
+    let mut doc = String::new();
+    openstep::write_value(&mut doc, &PlistValue::Dict(root), if v2 { Dialect::Glyphs2 } else { Dialect::Glyphs3 });
+    let font = glyphcraft_io_glyphs::read(&doc).map_err(|e| e.to_string())?;
+    let glyphs: Vec<Glyph> = font.glyphs.iter().map(|g| g.as_ref().clone()).collect();
+    if list {
+        return Ok(Incoming::Glyphs(glyphs, masters));
+    }
+    let first_master = masters.first().map_or(PASTED_MASTER, String::as_str);
+    let layer = glyphs.first().and_then(|g| g.layers.iter().find(|l| l.id == first_master)).ok_or("the glyph has no master layer")?;
+    Ok(Incoming::Fragment(layer_fragment(layer, "glyphsText")))
+}
+
+/// Pasted master id → the font's master id: the same id, else the first master not used yet.
+fn pasted_master_map(ids: &[String], font: &Font) -> HashMap<String, String> {
+    let mut map = HashMap::new();
+    let mut used: HashSet<&str> = HashSet::new();
+    for id in ids {
+        if let Some(m) = font.masters.iter().find(|m| &m.id == id) {
+            used.insert(m.id.as_str());
+            map.insert(id.clone(), id.clone());
+        }
+    }
+    for id in ids {
+        if map.contains_key(id) {
+            continue;
+        }
+        if let Some(m) = font.masters.iter().find(|m| !used.contains(m.id.as_str())) {
+            used.insert(m.id.as_str());
+            map.insert(id.clone(), m.id.clone());
+        }
+    }
+    map
 }
 
 /// The outlines of a pasted PDF given as base64: one unit per point, the page's bottom-left
@@ -404,12 +629,24 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(pasted) = super::attach_clipboard::paste(s, &p)? {
         return Ok(pasted);
     }
-    let mut t = Targets::parse(&p)?;
+    // The errors keep their order: target parameters first, then the clipboard data. A list of
+    // `.glyphs` glyphs needs no target: its glyphs are added to the font.
+    let targets = Targets::parse(&p);
+    let units_per_em = s.font().map_or(1000, |f| f.units_per_em);
+    let read = match incoming(&p, units_per_em) {
+        Ok(Incoming::Glyphs(glyphs, masters)) => {
+            let map = pasted_master_map(&masters, s.font()?);
+            return super::glyph_set::add_pasted_glyphs(s, glyphs, &map, "glyphsText");
+        }
+        Ok(Incoming::Fragment(read)) => Ok(read),
+        Err(e) => Err(e),
+    };
+    let mut t = targets?;
     if t.has_lists() {
         return Err(p.bad("takes no target lists: it adds to the layer"));
     }
     let at = opt_point(&p, "at")?;
-    let (mut fragment, flavour, notes) = incoming(&p)?;
+    let (mut fragment, flavour, notes) = read?;
     if fragment.is_empty() {
         return Err(p.bad("nothing to paste: the clipboard text holds no outline, anchor or guide"));
     }
@@ -514,14 +751,8 @@ struct ImportJob {
     notes: Option<String>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_bytes(path: &str) -> Result<Vec<u8>> {
     crate::io::read_file(std::path::Path::new(path))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_bytes(_: &str) -> Result<Vec<u8>> {
-    Err(EngineError::Unsupported("reading a file by path in the browser".into()))
 }
 
 /// Why `name` cannot be a new glyph's name, by the model's rule.

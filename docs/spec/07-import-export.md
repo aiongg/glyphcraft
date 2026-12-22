@@ -179,6 +179,15 @@ add formats (`open.compiledFormats`).
   500,000,000 delta applications (points times tuples). A font over any of them opens as its
   default instance, with a warning that gives the reason. Every region of a CFF2 font becomes a master, so a CFF2 font with
   65,535 glyphs keeps its variations only with at most 30 regions.
+- `GSUB` feature variations that switch glyphs (how a variable export carries alternate layers)
+  open as alternate layers of the glyphs they replace, one per master, with the box around the
+  records' regions as axis ranges in design coordinates; a bound at an axis end stays open. The
+  substitute glyph is removed with its lookups, kerning pairs and glyph-order entry, and its
+  components name the parent glyphs. It stays a glyph, and its whole record stays feature code
+  with a warning, when it has a code point, is reached from two glyphs, a glyph that stays uses it
+  as a component, or other feature code names it (mark attachment, for one). Features other than
+  `rvrn` go into the Feature for Feature Variations parameter. Limits: 4,096 records and
+  2,000,000 lookups, subtables and coverage entries read; past them nothing is converted.
 - PostScript hints: glyph-level stem hints (mostly), alignment zones and standard stems are
   kept. Glyph hints arrive detached from nodes; for multi-master work each hint's two handles
   (blue circle, blue triangle) are dragged onto fitting nodes (`open.postscriptHintsPreserved`).

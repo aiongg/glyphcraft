@@ -85,6 +85,10 @@ Managed in Font Info › Masters (`font.master.add`, `font.master.setAxisLocatio
 What interpolates: outlines, and by implication everything else an instance needs (widths,
 anchors, component placement, vertical metrics, kerning, named stems and number values). Only
 "outlines and metrics" is stated in this chapter (`masters.metricsInterpolate`, inferred).
+GlyphCraft's static instances also interpolate each layer's guides (a named guide matches by
+name, unnamed ones by index), the `place` numbers of its hints and its annotations' positions,
+each only where every weighted master has a counterpart; otherwise the heaviest master's are kept
+unchanged. fontmake carries none of these into an instance, so no oracle checks the rule.
 
 The Font Info chapter adds a per-font choice between two interpolation models for static
 instances: Default (the Adobe Multiple Master style model, used for new documents) and Variable
@@ -468,7 +472,10 @@ Dialog `dialog.axisMappings`: axis list; table of control points (internal left,
 right); graph. Plus adds a point (`axisMappings.addPoint`), as does a click on the blue line;
 values are edited in the table or by dragging a point up and down (`axisMappings.setPoint`);
 arrow keys move the selected point, ×10 with Shift, ×100 with Cmd (`axisMappings.nudgePoint`);
-minus deletes (`axisMappings.removePoint`). Query: `axisMappings.convertCoordinate`.
+minus deletes (`axisMappings.removePoint`). Queries: `axisMappings.convertCoordinate`;
+`axisMappings.points`, the table's points and whether they come from the setting, the font or the
+map the font implies; `axisMappings.suggestPoint`, where Plus puts a point (halfway on the internal
+axis between the selected point and the next, on the current line).
 
 Precedence used by fontc when reading Glyphs sources, worth matching: Axis Mappings, else Axis
 Location (only if every master has it), else locations of instances, else external = internal.
@@ -687,6 +694,12 @@ the check in the reference app that would settle it.
     **Decided** (`docs/plans/M9.md` § 7, question 6 (a), decided by the orchestrator on the
     owner's behalf): GlyphCraft extrapolates, and the difference from fontmake is in
     `40-compile.md` § 4a. With more masters, the variation model's outermost regions extend.
+    The font parameter `Ignore out of bounds instances` turns extrapolation off for export: an
+    instance beyond the masters is left out of every static export that chooses instances itself
+    (exportable or pattern-matched instances in font.compile and file.export, Generate Instances,
+    instancing a source, the colour export, the feature check targets), listed as skipped or
+    warned about, and the `instance-extrapolated` problem is not reported. An instance the
+    request names is still built.
 19. Compare Fonts: whether identical rows are listed, how outline differences are shown, what
     Use Left/Right copies for a glyph row (outline only, or metrics and anchors too), undo scope
     across two documents.

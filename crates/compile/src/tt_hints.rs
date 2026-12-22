@@ -78,6 +78,8 @@ pub struct TtHinting {
     pub limits: ProgramLimits,
     /// Appended to the version string (name ID 5): the autohinter's Detailed info.
     pub version_suffix: Option<String>,
+    /// The autohinter's family suffix, which [`add_family_suffix`] adds to the names.
+    pub family_suffix: Option<String>,
     /// The TTFA table the autohinter's TTFA table option asks for: its options and control
     /// instructions as text.
     pub ttfa: Option<Vec<u8>>,
@@ -133,6 +135,40 @@ pub(crate) fn autohinted(settings: &HintSettings, options: &Options) -> bool {
     settings.autohint.unwrap_or(options.hinting.autohint)
 }
 
+/// What the autohinter's Detailed info appends to the version string (name ID 5).
+fn suffix_of(options: &TtAutohintOptions) -> Option<String> {
+    options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", options.to_text()))
+}
+
+/// The text a TrueType build of `resolved` appends to the version string, as [`tt_hinting`]
+/// gives it in [`TtHinting::version_suffix`], found without hinting a glyph: `None` when the
+/// build writes no TrueType hints, is not autohinted, or the autohinter's Detailed info is off.
+/// `fs_type` is the build's `OS/2` `fsType`.
+pub fn version_suffix(source: &Font, resolved: &Resolved, options: &Options, fs_type: u16) -> Option<String> {
+    if options.hinting.strip {
+        return None;
+    }
+    let settings = settings_for(source, resolved, &mut Vec::new())?;
+    if !settings.export_tt_hints || !autohinted(&settings, options) {
+        return None;
+    }
+    let auto = AutoSetup::new(&settings, &mut Vec::new())?;
+    if restricted(fs_type, &auto.options) {
+        return None;
+    }
+    suffix_of(&auto.options)
+}
+
+/// Appends `suffix` to every version string of `info`, as the assembly of a hinted build does:
+/// a record the suffix would take past [`crate::info::MAX_NAME_CHARS`] is left as it is.
+pub(crate) fn add_version_suffix(info: &mut crate::info::Info, suffix: &str) {
+    for r in info.names.iter_mut().filter(|r| r.id == 5) {
+        if r.text.chars().count() + suffix.chars().count() <= crate::info::MAX_NAME_CHARS {
+            r.text.push_str(suffix);
+        }
+    }
+}
+
 /// The TTFAutohint options and control instructions of an autohinted build.
 pub(crate) struct AutoSetup {
     pub(crate) options: TtAutohintOptions,
@@ -171,6 +207,20 @@ impl AutoSetup {
             }
         };
         Some(Self { options, control, control_text: settings.tt_autohint_control.clone().unwrap_or_default() })
+    }
+
+    /// Turns the glyph indexes and ranges of the control instructions into the names of `order`,
+    /// the font's final glyph order. Instructions that grow past their limits are left out, with
+    /// a warning.
+    pub(crate) fn resolve(&mut self, order: &[ResolvedGlyph], warnings: &mut Vec<String>) {
+        let names: Vec<&str> = order.iter().map(|g| g.name.as_str()).collect();
+        match self.control.resolve_glyphs(&names) {
+            Ok(found) => warnings.extend(found),
+            Err(e) => {
+                warnings.push(format!("the TTFAutohint control instructions cannot be read ({e}); they were left out"));
+                self.control = ControlInstructions::default();
+            }
+        }
     }
 
     /// The TTFA table: the options, then the control instructions, as text.
@@ -275,7 +325,8 @@ pub fn tt_hinting(
     let mut raw = Imported::default();
     let mut measured = glyphcraft_hinting::MeasuredZones::default();
     let auto = if autohinted(&settings, options) {
-        let Some(auto) = AutoSetup::new(&settings, warnings) else { return Ok(None) };
+        let Some(mut auto) = AutoSetup::new(&settings, warnings) else { return Ok(None) };
+        auto.resolve(order, warnings);
         if restricted(fs_type, &auto.options) {
             warnings.push("the TrueType autohinter was not run, since bit 1 of fsType (restricted license embedding) is set; the TTFAutohint option Ignore Restrictions lets it run".to_string());
             return Ok(None);
@@ -534,13 +585,21 @@ pub fn tt_hinting(
     let composites = std::mem::take(&mut raw.composites);
     finish(&mut limits, warnings);
     let (version_suffix, ttfa) = match &auto {
-        Some(a) => (
-            a.options.detailed_info.then(|| format!("; GlyphCraft TrueType autohinter ({})", a.options.to_text())),
-            a.options.ttfa_table.then(|| a.ttfa()),
-        ),
+        Some(a) => (suffix_of(&a.options), a.options.ttfa_table.then(|| a.ttfa())),
         None => (None, None),
     };
-    Ok(Some(TtHinting { cvt: programs.cvt, fpgm: programs.fpgm, prep: programs.prep, glyphs, composites, limits, version_suffix, ttfa }))
+    let family_suffix = auto.as_ref().map(|a| a.options.family_suffix.clone()).filter(|s| !s.is_empty());
+    Ok(Some(TtHinting {
+        cvt: programs.cvt,
+        fpgm: programs.fpgm,
+        prep: programs.prep,
+        glyphs,
+        composites,
+        limits,
+        version_suffix,
+        family_suffix,
+        ttfa,
+    }))
 }
 
 /// A copy of `layer` whose shapes are the closed contours of `outline` (the layer's outline with
@@ -648,8 +707,55 @@ fn imported_tables(
         composites: std::mem::take(&mut imported.composites),
         limits,
         version_suffix: None,
+        family_suffix: None,
         ttfa: None,
     })
+}
+
+/// Adds the autohinter's family `suffix` to `names` as the ttfautohint manual describes its
+/// `--family-suffix`: after the family name in name IDs 1, 4, 16 and 21, and without its spaces
+/// after the family name without spaces in ID 6 (family `Foo`, suffix ` 1`: `Foo 1`,
+/// `Foo 1 Bold`, `Foo1-Bold`). A record's family name is the ID 1 text of its platform, encoding
+/// and language, else the ID 16 text. A full name that does not start with it gets the suffix at
+/// its end; a PostScript name, before its first hyphen, else at its end. A name that would grow
+/// past [`crate::info::MAX_NAME_CHARS`] stays as it is.
+pub(crate) fn add_family_suffix(names: &mut [crate::info::NameRecord], suffix: &str) {
+    if suffix.is_empty() {
+        return;
+    }
+    let compact: String = suffix.chars().filter(|c| *c != ' ').collect();
+    let families: Vec<Option<String>> = names
+        .iter()
+        .map(|r| {
+            [1, 16]
+                .iter()
+                .find_map(|id| names.iter().find(|n| n.id == *id && n.platform == r.platform && n.encoding == r.encoding && n.language == r.language))
+        })
+        .map(|n| n.map(|n| n.text.clone()).filter(|t| !t.is_empty()))
+        .collect();
+    for (r, family) in names.iter_mut().zip(families) {
+        let text = match r.id {
+            1 | 16 | 21 => format!("{}{suffix}", r.text),
+            4 => match family.filter(|f| r.text.starts_with(f.as_str())) {
+                Some(f) => format!("{f}{suffix}{}", r.text.get(f.len()..).unwrap_or_default()),
+                None => format!("{}{suffix}", r.text),
+            },
+            6 => {
+                let family: Option<String> = family.map(|f| f.chars().filter(|c| *c != ' ').collect());
+                match family.filter(|f| !f.is_empty() && r.text.starts_with(f.as_str())) {
+                    Some(f) => format!("{f}{compact}{}", r.text.get(f.len()..).unwrap_or_default()),
+                    None => match r.text.split_once('-') {
+                        Some((head, tail)) => format!("{head}{compact}-{tail}"),
+                        None => format!("{}{compact}", r.text),
+                    },
+                }
+            }
+            _ => continue,
+        };
+        if text.chars().count() <= crate::info::MAX_NAME_CHARS {
+            r.text = text;
+        }
+    }
 }
 
 /// A master's user-data key with the `maxp` values its UFO states for its programs
@@ -909,6 +1015,42 @@ pub(crate) fn with_tt_values(font: &Font) -> Option<Font> {
     Some(out)
 }
 
+/// The most glyph names one warning lists.
+const MAX_NAMED_GLYPHS: usize = 20;
+
+/// `glyphs` as "glyph `a`" or "glyphs `a`, `b` and 3 more".
+fn name_list(glyphs: &[String]) -> String {
+    let shown: Vec<String> = glyphs.iter().take(MAX_NAMED_GLYPHS).map(|g| format!("`{g}`")).collect();
+    let rest = glyphs.len().saturating_sub(MAX_NAMED_GLYPHS);
+    let noun = if glyphs.len() == 1 { "glyph" } else { "glyphs" };
+    if rest > 0 { format!("{noun} {} and {rest} more", shown.join(", ")) } else { format!("{noun} {}", shown.join(", ")) }
+}
+
+/// A warning for static instance `instance` when the masters that weigh in it state different
+/// numbers of TTFZones or TTFStems: their values then do not interpolate, and the instance keeps
+/// the origin master's (`hinting.tt.export.instanceValues`).
+pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_interp::InterpOptions) -> Option<String> {
+    if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
+        return None;
+    }
+    let designspace = glyphcraft_interp::Designspace::new(font).ok()?;
+    let location = designspace.instance_location(font, instance).ok()?;
+    let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
+    let mut counts: Vec<(&str, usize, usize)> = Vec::new();
+    for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
+        let m = font.masters.iter().find(|m| &m.id == id)?;
+        let s = HintSettings::for_master(font, id).ok()?;
+        counts.push((m.name.as_str(), s.tt_zones.len(), s.tt_stems.len()));
+    }
+    let &(_, zones, stems) = counts.first()?;
+    if counts.iter().all(|&(_, z, s)| z == zones && s == stems) {
+        return None;
+    }
+    let count = |n: usize, word: &str| if n == 1 { format!("1 {word}") } else { format!("{n} {word}s") };
+    let list: Vec<String> = counts.iter().map(|&(n, z, s)| format!("`{n}` has {} and {}", count(z, "zone"), count(s, "stem"))).collect();
+    Some(format!("the masters' TTFZones and TTFStems differ in number ({}), so the instance keeps the origin master's values", list.join(", ")))
+}
+
 /// The glyphs whose intermediate layer with instructions stands exactly at the location of
 /// instance `instance`: the interpolated layer is that layer, so its instructions are the
 /// glyph's.
@@ -938,8 +1080,10 @@ fn intermediate_at_instance(font: &Font, instance: usize) -> HashSet<String> {
 /// intermediate layer at exactly the instance's location, and instructions on it, keeps that
 /// layer's own (`hinting.tt.export.instanceValues`); the instance master's
 /// TTFZones and TTFStems take the interpolated positions, sizes and widths
-/// (`hinting.tt.export.instanceValues`).
-pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
+/// (`hinting.tt.export.instanceValues`). A glyph whose instance paths differ from its
+/// main-master layer's keeps the hints of its interpolated layer, and `warnings` names it
+/// (`hinting.ps.masters.transferByNodeLink`).
+pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font, warnings: &mut Vec<String>) {
     let main = main_master(font);
     let own = intermediate_at_instance(font, instance);
     let shape = |l: &Layer| -> Vec<usize> {
@@ -951,6 +1095,7 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
             })
             .collect()
     };
+    let mut unfit: Vec<String> = Vec::new();
     for i in 0..out.glyphs.len() {
         let Some(name) = out.glyphs.as_arcs().get(i).map(|g| g.name.clone()) else { continue };
         let Some(glyph) = font.glyph(&name) else { continue };
@@ -958,6 +1103,15 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
             continue;
         }
         let Some(source) = glyph.layer(&main).filter(|l| !l.info.hints.is_empty()) else { continue };
+        let differs = out
+            .glyphs
+            .as_arcs()
+            .get(i)
+            .is_some_and(|g| g.layers.iter().any(|l| l.is_master_layer() && l.info.hints != source.info.hints && shape(l) != shape(source)));
+        // Hints placed on an alternate or intermediate layer are meant for the paths that differ.
+        if differs && !glyph.layers.iter().any(|l| !l.is_master_layer() && !l.info.hints.is_empty()) {
+            unfit.push(name.clone());
+        }
         let needs = out
             .glyphs
             .as_arcs()
@@ -972,6 +1126,13 @@ pub(crate) fn finish_instance(font: &Font, instance: usize, out: &mut Font) {
                 layer.info.hints.clone_from(&source.info.hints);
             }
         }
+    }
+    if !unfit.is_empty() {
+        let master = font.masters.iter().find(|m| m.id == main).map_or(main.as_str(), |m| m.name.as_str());
+        warnings.push(format!(
+            "the instance's paths differ from master `{master}`'s in {}, so their hints are not carried over from it and each keeps the hints of its interpolated layer",
+            name_list(&unfit)
+        ));
     }
 
     let masters = Arc::make_mut(&mut out.masters);

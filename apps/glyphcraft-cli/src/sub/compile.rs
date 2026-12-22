@@ -112,13 +112,18 @@ const USAGE: &str = "\
       also writes each font's tables as raw files named <stem>.<TAG> into the output folder.
       --autohint and --no-autohint set the export's Autohint option. --optimize-gvar /
       --no-optimize-gvar keep or drop the deltas interpolation gives. --warnings none prints no
-      warnings. --filter STRING (repeatable) runs a filter (a name and its values joined by
-      semicolons) on the outlines; --propagate-anchors and --no-propagate-anchors decide whether
-      composites get their components' anchors; --validate-sources changes nothing, since every
-      source is checked. --no-prefer-simple-glyphs, --cid-keyed, --warn-unhinted,
+      warnings; --warn-unhinted adds one warning per CFF or CFF2 font naming the glyphs that
+      have an outline but no stem hints. --filter STRING (repeatable) runs a filter (a name and
+      its values joined by semicolons) on the outlines; --propagate-anchors and
+      --no-propagate-anchors decide whether composites get their components' anchors;
+      --validate-sources changes nothing, since every source is checked. --cid-keyed[=R-O-S]
+      writes each static CFF font of a source without a character collection CID-keyed, glyph n
+      as CID n (default collection Identity, supplement 0). --no-prefer-simple-glyphs,
       --check-compatibility=fix and the options with no counterpart (--master-finder,
       --sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
-      --round-instances, --debug-lookups, --keep-mvar, --designspace) are refused with the reason.
+      --round-instances, --keep-mvar, --designspace) are refused with the reason.
+      --debug-lookups adds a Debg table recording, for each GSUB and GPOS lookup, where its
+      code is, its name and a feature that uses it.
       --interpolate-binary-layout [DIR] gives each instance the GPOS interpolated from the
       compiled masters in DIR (default master_ttf, or master_otf for otf, beside the source),
       named as the source's master UFOs are, and the GDEF and GSUB of the default master; masters
@@ -174,14 +179,6 @@ fn compile(args: &[String]) -> Outcome {
             *slot = io::stdin_place()?;
         }
     }
-    // The compile writes name-keyed CFF; `--cid-keyed` converts each written CFF font afterwards.
-    let cid_keyed = match params.get_mut("cff") {
-        Some(Value::Object(cff)) => cff.remove("cidKeyed").filter(|v| !v.is_null() && v != &Value::Bool(false)),
-        _ => None,
-    };
-    if matches!(params.get("cff"), Some(Value::Object(cff)) if cff.is_empty()) {
-        params.remove("cff");
-    }
     let cli = match params.remove("cli") {
         Some(Value::Object(m)) => m,
         _ => serde_json::Map::new(),
@@ -231,9 +228,6 @@ fn compile(args: &[String]) -> Outcome {
     if let Some(destination) = destination {
         params.insert("destination".into(), json!(destination));
     }
-    if cid_keyed.is_some() && destination_is_stdout(&params) {
-        return Err(usage("--cid-keyed converts the written files: it cannot go to standard output"));
-    }
     let command = if plan { "font.compilePlan" } else { "font.compile" };
     if plan {
         params.remove("timestamp");
@@ -254,9 +248,6 @@ fn compile(args: &[String]) -> Outcome {
         }
         open(&mut session, source)?;
         let result = stage("compile", || execute(&mut session, command, &params))?;
-        if let (Some(keyed), false) = (&cid_keyed, plan) {
-            key_cid(&result, keyed)?;
-        }
         Ok(result)
     };
     if let [source] = sources.as_slice() {
@@ -272,25 +263,6 @@ fn compile(args: &[String]) -> Outcome {
         }
     }
     batch_outcome(&results)
-}
-
-/// Whether the compile's output goes to a held place (standard output) and not to a file.
-fn destination_is_stdout(params: &serde_json::Map<String, Value>) -> bool {
-    params.get("destination").and_then(Value::as_str).is_some_and(|d| glyphcraft_engine::format::output::held(std::path::Path::new(d)).is_some())
-}
-
-/// Makes each name-keyed CFF font a compile wrote CID-keyed, in place (`makeotf -cn`).
-fn key_cid(result: &Value, keyed: &Value) -> Result<(), Failure> {
-    for file in built_files(result) {
-        let lower = file.to_ascii_lowercase();
-        if !(lower.ends_with(".otf") || lower.ends_with(".cff")) {
-            continue;
-        }
-        let to = if lower.ends_with(".cff") { "cff" } else { "otf" };
-        let params = json!({"inputs": [file], "to": to, "inPlace": true, "cid": {"keyed": keyed}});
-        execute(&mut Session::new(), "font.convert", &params)?;
-    }
-    Ok(())
 }
 
 /// The paths of the files a compile result lists.

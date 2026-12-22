@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::model::{NodeKind, Shape};
+use glyphcraft_geom::Shape as _;
 use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
@@ -165,4 +167,61 @@ fn a_vertical_distance_left_out_is_the_horizontal_one() {
     let mut from_string = fixture();
     run(&mut from_string, "filter.apply", json!({"glyphs": ["B", "O", "S"], "string": "OffsetCurve;12"}));
     assert_eq!(font(&from_string), font(&given));
+}
+
+/// The node kinds, the area and the perimeter of the paths of `glyph`'s first master layer.
+fn measure(s: &Session, glyph: &str) -> (Vec<NodeKind>, f64, f64) {
+    let font = s.font().unwrap();
+    let layer = font.glyph(glyph).unwrap().layer("m01").unwrap();
+    let (mut kinds, mut area, mut perimeter) = (Vec::new(), 0.0, 0.0);
+    for shape in &layer.shapes {
+        let Shape::Path(p) = shape else { continue };
+        kinds.extend(p.nodes.iter().map(|n| n.kind));
+        let bez = p.to_bez().unwrap();
+        area += bez.area();
+        perimeter += bez.perimeter(0.1);
+    }
+    (kinds, area, perimeter)
+}
+
+/// A circle of radius 200 about (300, 300) as four quadratic splines of two off-curve points each,
+/// counter-clockwise.
+fn quadratic_circle() -> Value {
+    let corner = 200.0 / 22.5_f64.to_radians().cos();
+    let at = |degrees: f64, r: f64| (300.0 + r * degrees.to_radians().cos(), 300.0 + r * degrees.to_radians().sin());
+    let mut nodes = Vec::new();
+    for k in 0..4 {
+        let base = 90.0 * f64::from(k);
+        let (x, y) = at(base + 22.5, 200.0);
+        nodes.push(json!({"x": x, "y": y, "type": "qcurve", "smooth": true}));
+        for d in [45.0, 90.0] {
+            let (x, y) = at(base + d, corner);
+            nodes.push(json!({"x": x, "y": y, "type": "offcurve"}));
+        }
+    }
+    Value::Array(nodes)
+}
+
+/// Offset Curve and Make Stroke on a quadratic outline give quadratic splines only. The circle is
+/// convex, so the grown area is A + P·d + π·d² and a stroke d to each side covers 2·P·d; the
+/// result stays within half a unit of that all round.
+#[test]
+fn a_quadratic_outline_stays_quadratic() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "O", "nodes": quadratic_circle()}));
+    let (_, a0, p0) = measure(&s, "O");
+    let check = |s: &Session, expected: f64, what: &str| {
+        let (kinds, area, perimeter) = measure(s, "O");
+        assert!(!kinds.contains(&NodeKind::Curve), "{what}: {kinds:?}");
+        assert!(kinds.contains(&NodeKind::QCurve), "{what}: {kinds:?}");
+        assert!((area - expected).abs() <= 0.5 * perimeter, "{what}: area {area}, expected {expected}");
+    };
+    run(&mut s, "filter.offsetCurve", json!({"glyph": "O", "horizontal": 20}));
+    check(&s, a0 + 20.0 * p0 + std::f64::consts::PI * 400.0, "grown");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "filter.offsetCurve", json!({"glyph": "O", "horizontal": 10, "makeStroke": true}));
+    check(&s, 20.0 * p0, "stroked");
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "filter.offsetCurve", json!({"glyph": "O", "horizontal": 10, "makeStroke": true, "keepCompatible": true}));
+    check(&s, 20.0 * p0, "stroked, compatible");
 }

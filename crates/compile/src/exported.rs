@@ -95,8 +95,17 @@ impl<'a> ExportedNames<'a> {
     }
 
     /// The `name` table block the feature code of `source` writes, when its code can write one. The code is
-    /// compiled against the names of the exported glyphs, with no kerning or mark positioning added.
-    fn code_names(&self, source: &Font, resolved: &Resolved, style: &str, options: &Options, warnings: &mut Vec<String>) -> Option<Vec<u8>> {
+    /// compiled against the names of the exported glyphs, with no kerning or mark positioning added. Its own
+    /// name IDs start at `first_name_id` or above the source's names, whichever is higher.
+    fn code_names(
+        &self,
+        source: &Font,
+        resolved: &Resolved,
+        style: &str,
+        first_name_id: u16,
+        options: &Options,
+        warnings: &mut Vec<String>,
+    ) -> Option<Vec<u8>> {
         if options.skip_features {
             return None;
         }
@@ -138,7 +147,7 @@ impl<'a> ExportedNames<'a> {
             resolved,
             order: &order,
             edits: &edits,
-            first_name_id: info::first_free_name_id(resolved, style),
+            first_name_id: info::first_free_name_id(resolved, style).max(first_name_id),
             include_dir: options.feature_dir.as_deref(),
             include_check: options.include_check.as_ref(),
             variable: None,
@@ -167,10 +176,14 @@ impl<'a> ExportedNames<'a> {
         let mut named = resolved.clone();
         info::expand_tokens(Some(&source), &mut named, &mut warnings);
         let mut info = info::derive(&named, &options.style_name, &mut warnings);
-        let code = self.code_names(&source, &named, &options.style_name, options, &mut warnings);
+        let code = self.code_names(&source, &named, &options.style_name, var::names::FIRST_FONT_NAME_ID, options, &mut warnings);
         crate::build::merge_code_names(&mut info.names, code.as_deref(), &[], &mut warnings);
         if options.version_stamp {
             info::stamp_version(&mut info, &named);
+        }
+        // As a TrueType export writes it, the autohinter's Detailed info included.
+        if let Some(suffix) = crate::tt_hints::version_suffix(&source, &named, options, info.fs_type) {
+            crate::tt_hints::add_version_suffix(&mut info, &suffix);
         }
         if has_color_layers(self.font) {
             let plan = crate::color::plan(Some(self.font), &resolved, options);
@@ -196,10 +209,13 @@ impl<'a> ExportedNames<'a> {
         info::expand_tokens(Some(font), &mut resolved, &mut warnings);
         let mut info = info::derive(&resolved, &names.style, &mut warnings);
         info::add_names(&mut info, &tables.names);
-        let code = self.code_names(font, &resolved, &names.style, options, &mut warnings);
+        let code = self.code_names(font, &resolved, &names.style, var::first_name_id_after(&tables.names), options, &mut warnings);
         crate::build::merge_code_names(&mut info.names, code.as_deref(), &tables.names, &mut warnings);
         if options.version_stamp {
             info::stamp_version(&mut info, &resolved);
+        }
+        if let Some(suffix) = crate::tt_hints::version_suffix(font, &resolved, options, info.fs_type) {
+            crate::tt_hints::add_version_suffix(&mut info, &suffix);
         }
         if has_color_layers(self.font) {
             let switches = Switches { cbdt: options.cbdt, ..Switches::from_params(&resolved.params) };

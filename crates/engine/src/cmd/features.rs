@@ -76,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Class",
             [],
             None,
-            "{name: string (letters, digits, `_`, `.`, `-`, at most 63, not starting with a digit or `-`; a leading @ is dropped), code?: string, glyphs?: [glyph names] (written as the class body, one space apart; not with `code`), automatic?: bool (default: false; true asks Update's generators for the code, as for the All class)} add a class at the end of the Classes group. A name another class has is refused → {kind: \"class\", name, index}",
+            "{name?: string (letters, digits, `_`, `.`, `-`, at most 63, not starting with a digit or `-`; a leading @ is dropped; default: the first free of `NewClass`, `NewClass1`, `NewClass2`…), code?: string, glyphs?: [glyph names] (written as the class body, one space apart; not with `code`), automatic?: bool (default: false; true asks Update's generators for the code, as for the All class)} add a class at the end of the Classes group. A name another class has is refused → {kind: \"class\", name, index}",
             has_doc,
             add_class
         ),
@@ -510,7 +510,17 @@ fn add_prefix(s: &mut Session, raw: &Value) -> Result<Value> {
 
 fn add_class(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("font.features.addClass", raw)?;
-    let name = bare(EntryKind::Class, p.str("name")?).to_string();
+    let name = match p.opt_str("name")? {
+        Some(n) => bare(EntryKind::Class, n).to_string(),
+        None => {
+            let taken: HashSet<&str> = s.font()?.features.classes.iter().map(|e| e.name.as_str()).collect();
+            // At most MAX_ENTRIES names are taken, so a free one comes within that many steps.
+            (0..=MAX_ENTRIES)
+                .map(|n| if n == 0 { "NewClass".to_string() } else { format!("NewClass{n}") })
+                .find(|c| !taken.contains(c.as_str()))
+                .unwrap_or_else(|| "NewClass".to_string())
+        }
+    };
     let glyphs = p.opt_glyphs("glyphs", s.font()?)?;
     let code = match (p.opt_str("code")?, glyphs) {
         (Some(_), Some(_)) => return Err(p.bad("give the class body as `code` or as `glyphs`, not both")),

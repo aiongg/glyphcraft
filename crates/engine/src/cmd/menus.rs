@@ -21,6 +21,10 @@ const SHOW_REPORTER: &str = "view.showReporter";
 const SET_STRIKE: &str = "view.setFontViewStrike";
 /// Most rows one menu section lists; the rest are left out.
 pub const MAX_ROWS: usize = 512;
+/// Most target sets `targets` may hold.
+const MAX_TARGET_SETS: usize = 4_096;
+/// What runs several commands as one undo step.
+const BATCH: &str = "command.batch";
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -28,7 +32,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Dynamic Menu Rows",
         [],
         None,
-        "{reporters?: [id] (the reporter modules shown), strike?: {ppem, depth}|null (the bitmap strike Font View shows; none: outlines), magnification?: int (default 1)} the menu rows that come from the Macros folder and the installed modules, each with the command and `params` choosing it runs → {script: [node] (the Script menu: macros in the folder listing's order, folders as `{folder: label, children: [node]}`; a macro is `{label, command: \"script.run\", params: {macro: path}, enabled, tooltip?}`, greyed with the read error as its tooltip when the file cannot be read, else the description), filter: [row] (one `plugin.runFilter {id}` row per filter module, by name; a module that cannot run now is greyed with the reason as tooltip), view: [row] (one \"Show <name>\" row per reporter module, `view.showReporter {id, on}` with `checked` while shown), strikes: {menu: [\"View\", \"Font View Strike\"], rows: [row]} (Outlines, then one row per bitmap strike of the active font with `checked` on the shown one; no rows when the font has none)}; a row is `{label, command, params, enabled, tooltip?, checked?}`; at most 512 rows per section",
+        "{reporters?: [id] (the reporter modules shown), strike?: {ppem, depth}|null (the bitmap strike Font View shows; none: outlines), magnification?: int (default 1), targets?: [{glyph?, glyphs?, layer?, points?, …}] (what a menu command acts on now, one object per layer: the edited glyph and layer with the selected objects, Font View's selected glyphs in their master, or the text selection's glyphs grouped by layer; `[]` when no glyph is chosen)} the menu rows that come from the Macros folder and the installed modules, each with the command and `params` choosing it runs → {script: [node] (the Script menu: macros in the folder listing's order, folders as `{folder: label, children: [node]}`; a macro is `{label, command: \"script.run\", params: {macro: path}, enabled, tooltip?}`, greyed with the read error as its tooltip when the file cannot be read, else the description), filter: [row] (one `plugin.runFilter {id}` row per filter module, by name; a module that cannot run now is greyed with the reason as tooltip), view: [row] (one \"Show <name>\" row per reporter module, `view.showReporter {id, on}` with `checked` while shown), strikes: {menu: [\"View\", \"Font View Strike\"], rows: [row]} (Outlines, then one row per bitmap strike of the active font with `checked` on the shown one; no rows when the font has none)}; a row is `{label, command, params, enabled, tooltip?, checked?}`; at most 512 rows per section. With `targets`, the macro rows take the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`, each once; the filter rows take the one target object, or run once per object as one `command.batch`; with no targets a macro runs without them and a filter row is greyed out with `<label>: select a glyph first`",
         always,
         dynamic_rows
     )]
@@ -45,12 +49,102 @@ fn dynamic_rows(s: &mut Session, v: &Value) -> Result<Value> {
             Some((field("ppem")?, field("depth")?))
         }
     };
+    let targets = match p.get("targets") {
+        None => None,
+        Some(Value::Array(list)) if list.len() > MAX_TARGET_SETS => {
+            return Err(p.bad(format!("`targets` holds {} objects; at most {MAX_TARGET_SETS} are allowed", list.len())));
+        }
+        Some(Value::Array(list)) => Some(
+            list.iter()
+                .map(|set| set.as_object().cloned().ok_or_else(|| p.bad("`targets` holds target objects")))
+                .collect::<Result<Vec<Map<String, Value>>>>()?,
+        ),
+        Some(_) => return Err(p.bad("`targets` is a list of target objects")),
+    };
+    let mut script = script_nodes(s);
+    let mut filter = filter_rows(s);
+    if let Some(sets) = &targets {
+        let given = macro_targets(sets);
+        for node in &mut script {
+            add_macro_targets(node, &given, 0);
+        }
+        for row in &mut filter {
+            fill_filter(row, sets);
+        }
+    }
     Ok(json!({
-        "script": script_nodes(s),
-        "filter": filter_rows(s),
+        "script": script,
+        "filter": filter,
         "view": reporter_rows(s, &reporters),
         "strikes": {"menu": ["View", "Font View Strike"], "rows": strike_rows(s, strike, magnification)},
     }))
+}
+
+/// The arguments a macro gets from the targets: the edited glyph and its layer as one-item lists, or the selected
+/// glyphs alone, each once.
+fn macro_targets(sets: &[Map<String, Value>]) -> Map<String, Value> {
+    let mut out = Map::new();
+    if let Some(one) = sets.first()
+        && let Some(glyph) = one.get("glyph")
+    {
+        out.insert("glyphs".into(), json!([glyph]));
+        if let Some(layer) = one.get("layer") {
+            out.insert("layers".into(), json!([layer]));
+        }
+        return out;
+    }
+    let named = sets.iter().filter_map(|set| set.get("glyphs").and_then(Value::as_array)).flatten();
+    let mut seen = std::collections::HashSet::new();
+    let glyphs: Vec<&str> = named.filter_map(Value::as_str).filter(|name| seen.insert(*name)).collect();
+    if !glyphs.is_empty() {
+        out.insert("glyphs".into(), json!(glyphs));
+    }
+    out
+}
+
+/// `given` into the parameters of every macro row under `node`. `depth` counts the folders passed.
+fn add_macro_targets(node: &mut Value, given: &Map<String, Value>, depth: usize) {
+    if depth > MAX_MACRO_FOLDER_DEPTH {
+        return;
+    }
+    if let Some(Value::Array(children)) = node.get_mut("children") {
+        for child in children {
+            add_macro_targets(child, given, depth.saturating_add(1));
+        }
+        return;
+    }
+    if let Some(Value::Object(params)) = node.get_mut("params") {
+        for (k, v) in given {
+            params.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
+}
+
+/// A filter row's command with the targets: the one target object merged into its parameters, or one run per object as
+/// a `command.batch`; greyed out with no targets.
+fn fill_filter(row: &mut Value, sets: &[Map<String, Value>]) {
+    let label = crate::find_command(RUN_FILTER).map_or(RUN_FILTER, |spec| spec.label);
+    let Some(m) = row.as_object_mut() else { return };
+    let base = m.get("params").and_then(Value::as_object).cloned().unwrap_or_default();
+    let with = |set: &Map<String, Value>| {
+        let mut params = base.clone();
+        params.extend(set.clone());
+        params
+    };
+    match sets {
+        [] => {
+            m.insert("enabled".into(), json!(false));
+            m.insert("tooltip".into(), json!(format!("{label}: select a glyph first")));
+        }
+        [one] => {
+            m.insert("params".into(), Value::Object(with(one)));
+        }
+        several => {
+            let steps: Vec<Value> = several.iter().map(|set| json!({"command": RUN_FILTER, "params": with(set)})).collect();
+            m.insert("command".into(), json!(BATCH));
+            m.insert("params".into(), json!({"label": label, "steps": steps}));
+        }
+    }
 }
 
 /// A row of a menu: the label, what choosing it runs, whether it can be chosen and its tooltip.

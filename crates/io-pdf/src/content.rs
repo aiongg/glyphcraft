@@ -1,13 +1,29 @@
-//! Running a page's content stream: the path, painting and graphics state operators, and form
-//! XObjects. Everything else is skipped, and what is not geometry is counted in [`Dropped`].
+//! Running a page's content stream: the path, painting and graphics state operators, form
+//! XObjects, images (XObjects and inline) and shadings. Everything else is skipped, and what is
+//! not geometry is counted in [`Dropped`]; what is geometry but cannot be drawn is counted in
+//! [`PageDrawing::undrawn`].
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
+use std::sync::Arc;
 
-use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
+use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
 
+use crate::image::Decoded;
 use crate::load::{Budget, deref, dict, number};
-use crate::{Dropped, MAX_PDF_DEPTH, MAX_PDF_NUMBER, MAX_PDF_OPERANDS, MAX_PDF_OPERATORS, MAX_PDF_SCANNED_BYTES, MAX_PDF_SEGMENTS, PdfError};
+use crate::shading::Shading;
+use crate::{
+    Dropped, MAX_PDF_DEPTH, MAX_PDF_IMAGE_TOTAL_PIXELS, MAX_PDF_NUMBER, MAX_PDF_OPERANDS, MAX_PDF_OPERATORS, MAX_PDF_PICTURES, MAX_PDF_SCANNED_BYTES,
+    MAX_PDF_SEGMENTS, PdfError,
+};
+
+/// What running a page left.
+pub(crate) struct Finished {
+    pub(crate) painted: Vec<Painted>,
+    pub(crate) pictures: Vec<Picture>,
+    pub(crate) dropped: Dropped,
+    pub(crate) undrawn: BTreeMap<String, usize>,
+}
 
 pub(crate) type Pt = (f64, f64);
 /// `[a b c d e f]`: a point `(x, y)` maps to `(a x + c y + e, b x + d y + f)`.
@@ -39,9 +55,28 @@ pub(crate) struct Painted {
     pub(crate) stroke_rgb: [f64; 3],
 }
 
+/// An image or a shading, painted after the first `after` of the page's [`Painted`] paths.
+pub(crate) struct Picture {
+    pub(crate) after: usize,
+    pub(crate) kind: PictureKind,
+}
+
+pub(crate) enum PictureKind {
+    /// The unit square of `ctm` holds the image, its top row along the top edge.
+    Image { image: Arc<Decoded>, ctm: Matrix },
+    /// The shading in the space of `ctm`, painted through the clipping path in force (the whole
+    /// page when there is none).
+    Shading { clip: Option<(Vec<Seg>, FillRule)>, ctm: Matrix, shading: Shading },
+}
+
 /// The first page, ready to be placed or drawn.
 pub(crate) struct PageDrawing {
     pub(crate) painted: Vec<Painted>,
+    /// Images and shadings, in painting order among `painted`.
+    pub(crate) pictures: Vec<Picture>,
+    /// What the page paints that the drawing leaves out (`text`, and `image` and `shading` of a
+    /// kind not decoded), by name, with how many.
+    pub(crate) undrawn: BTreeMap<String, usize>,
     /// The page's box in the shown space, when it has one.
     pub(crate) frame: Option<[f64; 4]>,
     pub(crate) page_box: Option<[f64; 4]>,
@@ -182,6 +217,20 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn skip_space(&mut self) {
+        loop {
+            match self.peek() {
+                Some(b) if is_space(b) => self.pos += 1,
+                Some(b'%') => {
+                    while self.peek().is_some_and(|c| c != b'\n' && c != b'\r') {
+                        self.pos += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+    }
+
     /// Skips an inline image after `BI`: its dictionary up to `ID`, then its data up to an `EI`
     /// standing alone between white space (or the end).
     fn skip_inline_image(&mut self) -> Result<(), PdfError> {
@@ -191,6 +240,13 @@ impl<'a> Lexer<'a> {
             }
         }
         self.pos += 1;
+        self.seek_ei();
+        Ok(())
+    }
+
+    /// Moves past the next `EI` that stands alone between white space (or delimiters) and gives
+    /// the offset of its `E`; `None`, with the position at the end, when there is none.
+    fn seek_ei(&mut self) -> Option<usize> {
         while self.pos < self.src.len() {
             let here = self.pos;
             let ei = self.src.get(here..here + 2) == Some(b"EI".as_slice());
@@ -198,13 +254,230 @@ impl<'a> Lexer<'a> {
             let after = self.src.get(here + 2).is_none_or(|c| is_space(*c) || is_delimiter(*c));
             if ei && before && after {
                 self.pos = here + 2;
-                return Ok(());
+                return Some(here);
             }
             self.pos += 1;
         }
-        Ok(())
+        None
+    }
+
+    /// Reads an inline image after `BI`: its dictionary (keys as written, abbreviated or not)
+    /// and its data. A dictionary this cannot read is skipped as [`Lexer::skip_inline_image`]
+    /// does, giving `None`.
+    fn read_inline_image(&mut self) -> Result<Option<(Dictionary, Vec<u8>)>, PdfError> {
+        let start = self.pos;
+        let mut raw = Dictionary::new();
+        let found_id = loop {
+            self.skip_space();
+            match self.peek() {
+                Some(b'/') => {
+                    self.pos += 1;
+                    let key = decode_name(self.regular_run());
+                    match self.read_object(0) {
+                        Some(value) if raw.len() < MAX_INLINE_ENTRIES => raw.set(key, value),
+                        _ => break false,
+                    }
+                }
+                Some(b'I') if self.src.get(self.pos..self.pos + 2) == Some(b"ID".as_slice()) => {
+                    self.pos += 2;
+                    break true;
+                }
+                _ => break false,
+            }
+        };
+        if !found_id {
+            self.pos = start;
+            self.skip_inline_image()?;
+            return Ok(None);
+        }
+        // One white-space byte follows `ID` (two when it is CR LF).
+        if self.peek() == Some(b'\r') && self.src.get(self.pos + 1) == Some(&b'\n') {
+            self.pos += 2;
+        } else {
+            self.pos += 1;
+        }
+        let data_start = self.pos.min(self.src.len());
+        // Data without a filter has the length its dictionary gives, whatever bytes it holds.
+        let known = crate::image::inline_data_len(&raw).and_then(|len| data_start.checked_add(len)).filter(|end| *end <= self.src.len());
+        if let Some(end) = known {
+            self.pos = end;
+        }
+        let found = self.seek_ei();
+        let end = match (known, found) {
+            (Some(end), _) => end,
+            (None, Some(at)) => at.saturating_sub(1).max(data_start),
+            (None, None) => self.src.len(),
+        };
+        if found.is_none()
+            && let Some(end) = known
+        {
+            self.pos = end;
+        }
+        let data = self.src.get(data_start..end).unwrap_or_default().to_vec();
+        Ok(Some((raw, data)))
+    }
+
+    /// An object of an inline image's dictionary: numbers, names, booleans, strings, arrays and
+    /// dictionaries, nested at most [`MAX_INLINE_DEPTH`] deep.
+    fn read_object(&mut self, depth: usize) -> Option<Object> {
+        if depth > MAX_INLINE_DEPTH {
+            return None;
+        }
+        self.skip_space();
+        match self.peek()? {
+            b'/' => {
+                self.pos += 1;
+                Some(Object::Name(decode_name(self.regular_run())))
+            }
+            b'[' => {
+                self.pos += 1;
+                let mut items = Vec::new();
+                loop {
+                    self.skip_space();
+                    if self.peek()? == b']' {
+                        self.pos += 1;
+                        return Some(Object::Array(items));
+                    }
+                    if items.len() >= MAX_INLINE_ITEMS {
+                        return None;
+                    }
+                    items.push(self.read_object(depth + 1)?);
+                }
+            }
+            b'<' if self.src.get(self.pos + 1) == Some(&b'<') => {
+                self.pos += 2;
+                let mut entries = Dictionary::new();
+                loop {
+                    self.skip_space();
+                    match self.peek()? {
+                        b'>' => {
+                            if self.src.get(self.pos + 1) != Some(&b'>') {
+                                return None;
+                            }
+                            self.pos += 2;
+                            return Some(Object::Dictionary(entries));
+                        }
+                        b'/' => {
+                            self.pos += 1;
+                            let key = decode_name(self.regular_run());
+                            if entries.len() >= MAX_INLINE_ENTRIES {
+                                return None;
+                            }
+                            let value = self.read_object(depth + 1)?;
+                            entries.set(key, value);
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'<' => {
+                self.pos += 1;
+                let mut bytes = Vec::new();
+                let mut high: Option<u8> = None;
+                loop {
+                    let c = self.peek()?;
+                    self.pos += 1;
+                    if c == b'>' {
+                        if let Some(h) = high {
+                            bytes.push(h << 4);
+                        }
+                        return Some(Object::String(bytes, StringFormat::Hexadecimal));
+                    }
+                    if let Some(d) = (c as char).to_digit(16) {
+                        match high.take() {
+                            Some(h) => bytes.push((h << 4) | d as u8),
+                            None => high = Some(d as u8),
+                        }
+                    } else if !is_space(c) {
+                        return None;
+                    }
+                    if bytes.len() > MAX_INLINE_STRING {
+                        return None;
+                    }
+                }
+            }
+            b'(' => {
+                self.pos += 1;
+                let mut bytes = Vec::new();
+                let mut open = 1usize;
+                loop {
+                    let c = self.peek()?;
+                    self.pos += 1;
+                    match c {
+                        b'\\' => {
+                            let e = self.peek()?;
+                            self.pos += 1;
+                            match e {
+                                b'n' => bytes.push(b'\n'),
+                                b'r' => bytes.push(b'\r'),
+                                b't' => bytes.push(b'\t'),
+                                b'b' => bytes.push(8),
+                                b'f' => bytes.push(12),
+                                b'\r' => {
+                                    if self.peek() == Some(b'\n') {
+                                        self.pos += 1;
+                                    }
+                                }
+                                b'\n' => {}
+                                b'0'..=b'7' => {
+                                    let mut v = u32::from(e - b'0');
+                                    for _ in 0..2 {
+                                        match self.peek() {
+                                            Some(d @ b'0'..=b'7') => {
+                                                v = v * 8 + u32::from(d - b'0');
+                                                self.pos += 1;
+                                            }
+                                            _ => break,
+                                        }
+                                    }
+                                    bytes.push((v & 0xFF) as u8);
+                                }
+                                other => bytes.push(other),
+                            }
+                        }
+                        b'(' => {
+                            open += 1;
+                            bytes.push(c);
+                        }
+                        b')' => {
+                            open -= 1;
+                            if open == 0 {
+                                return Some(Object::String(bytes, StringFormat::Literal));
+                            }
+                            bytes.push(c);
+                        }
+                        _ => bytes.push(c),
+                    }
+                    if bytes.len() > MAX_INLINE_STRING {
+                        return None;
+                    }
+                }
+            }
+            _ => {
+                let word = self.regular_run();
+                match word {
+                    b"" => None,
+                    b"true" => Some(Object::Boolean(true)),
+                    b"false" => Some(Object::Boolean(false)),
+                    b"null" => Some(Object::Null),
+                    _ => {
+                        let v = std::str::from_utf8(word).ok()?.parse::<f64>().ok().filter(|v| v.is_finite())?;
+                        Some(if v.fract() == 0.0 && v.abs() < 1e15 { Object::Integer(v as i64) } else { Object::Real(v as f32) })
+                    }
+                }
+            }
+        }
     }
 }
+
+/// Most entries read from one inline image dictionary.
+const MAX_INLINE_ENTRIES: usize = 32;
+/// Most items read from one array of an inline image dictionary.
+const MAX_INLINE_ITEMS: usize = 4_096;
+/// Longest string read from an inline image dictionary.
+const MAX_INLINE_STRING: usize = 4_096;
+/// Deepest nesting of arrays and dictionaries in an inline image dictionary.
+const MAX_INLINE_DEPTH: usize = 4;
 
 /// A name with its `#xx` escapes decoded.
 fn decode_name(raw: &[u8]) -> Vec<u8> {
@@ -233,6 +506,9 @@ struct GState {
     line_width: f64,
     fill_rgb: [f64; 3],
     stroke_rgb: [f64; 3],
+    /// The last clipping path set, which a shading is painted through. Intersecting clips are
+    /// not combined: a new one replaces the old.
+    clip: Option<Rc<(Vec<Seg>, FillRule)>>,
 }
 
 pub(crate) struct Interp<'d> {
@@ -245,7 +521,16 @@ pub(crate) struct Interp<'d> {
     start: Option<Pt>,
     /// The path ends with `W` or `W*` pending: it clips (which is left out) as well as paints.
     clipping: bool,
+    clip_rule: FillRule,
     painted: Vec<Painted>,
+    pictures: Vec<Picture>,
+    undrawn: BTreeMap<String, usize>,
+    /// Whether images and shadings are decoded and kept; outline readers have no use for them.
+    pictures_wanted: bool,
+    /// Pixels the images of the page may still decode to.
+    pixels_left: usize,
+    /// Decoded image XObjects (`None`: not drawn), so one drawn many times is decoded once.
+    images: HashMap<ObjectId, Option<Arc<Decoded>>>,
     segments: usize,
     operators: usize,
     scanned: usize,
@@ -266,13 +551,19 @@ impl<'d> Interp<'d> {
         Interp {
             doc,
             budget,
-            gs: GState { ctm, line_width: 1.0, fill_rgb: [0.0; 3], stroke_rgb: [0.0; 3] },
+            gs: GState { ctm, line_width: 1.0, fill_rgb: [0.0; 3], stroke_rgb: [0.0; 3], clip: None },
             saved: Vec::new(),
             path: Vec::new(),
             current: None,
             start: None,
             clipping: false,
+            clip_rule: FillRule::NonZero,
             painted: Vec::new(),
+            pictures: Vec::new(),
+            undrawn: BTreeMap::new(),
+            pictures_wanted: true,
+            pixels_left: MAX_PDF_IMAGE_TOTAL_PIXELS,
+            images: HashMap::new(),
             segments: 0,
             operators: 0,
             scanned: 0,
@@ -282,12 +573,22 @@ impl<'d> Interp<'d> {
         }
     }
 
+    /// Leaves images and shadings undecoded: only the paths are wanted.
+    pub(crate) fn outlines_only(&mut self) {
+        self.pictures_wanted = false;
+    }
+
     pub(crate) fn decode(&mut self, stream: &Stream) -> Result<Vec<u8>, PdfError> {
         self.budget.decode(stream)
     }
 
-    pub(crate) fn finish(self) -> (Vec<Painted>, Dropped) {
-        (self.painted, self.dropped)
+    pub(crate) fn finish(self) -> Finished {
+        Finished { painted: self.painted, pictures: self.pictures, dropped: self.dropped, undrawn: self.undrawn }
+    }
+
+    fn undrawn(&mut self, what: &str) {
+        let n = self.undrawn.entry(what.into()).or_default();
+        *n = n.saturating_add(1);
     }
 
     pub(crate) fn run_page(&mut self, content: &[u8], resources: Option<&'d Dictionary>) -> Result<(), PdfError> {
@@ -308,8 +609,14 @@ impl<'d> Interp<'d> {
                         return Err(PdfError::TooMuchWork);
                     }
                     if op == b"BI" {
-                        lexer.skip_inline_image()?;
                         self.dropped.element("image");
+                        match lexer.read_inline_image()? {
+                            Some((raw, data)) => {
+                                let stream = crate::image::inline_stream(&raw, data);
+                                self.draw_image(&stream, None, resources)?;
+                            }
+                            None => self.undrawn("image"),
+                        }
                     } else {
                         self.operator(op, resources)?;
                     }
@@ -495,15 +802,28 @@ impl<'d> Interp<'d> {
                 if self.path.iter().any(|s| !matches!(s, Seg::Move(_) | Seg::Close)) && !self.clipping {
                     self.dropped.element("unpainted path");
                 }
+                if self.clipping && self.path.iter().any(|s| !matches!(s, Seg::Move(_) | Seg::Close)) {
+                    self.gs.clip = Some(Rc::new((self.path.clone(), self.clip_rule)));
+                }
                 self.end_path();
             }
             b"W" | b"W*" => {
                 self.clipping = true;
+                self.clip_rule = if op == b"W" { FillRule::NonZero } else { FillRule::EvenOdd };
                 self.dropped.element("clipping path");
             }
             // ── Other content ──
-            b"BT" => self.dropped.element("text"),
-            b"sh" => self.dropped.element("shading"),
+            b"BT" => {
+                self.dropped.element("text");
+                self.undrawn("text");
+            }
+            b"sh" => {
+                self.dropped.element("shading");
+                match self.last_name().map(<[u8]>::to_vec) {
+                    Some(name) => self.shading(&name, resources)?,
+                    None => self.undrawn("shading"),
+                }
+            }
             b"Do" => {
                 if let Some(name) = self.last_name().map(<[u8]>::to_vec) {
                     self.xobject(&name, resources)?;
@@ -511,6 +831,71 @@ impl<'d> Interp<'d> {
             }
             _ => {}
         }
+        Ok(())
+    }
+
+    /// Decodes `stream` as an image and places it in the unit square of the current matrix; one
+    /// that cannot be decoded is counted as undrawn. `id` lets an image drawn again be reused.
+    fn draw_image(&mut self, stream: &Stream, id: Option<ObjectId>, resources: Option<&'d Dictionary>) -> Result<(), PdfError> {
+        if !self.pictures_wanted {
+            return Ok(());
+        }
+        let mask = stream.dict.get(b"ImageMask").ok().and_then(|o| o.as_bool().ok()).unwrap_or(false);
+        // A mask takes the fill colour of each use, so it is decoded each time.
+        let cached = if mask { None } else { id.and_then(|id| self.images.get(&id).cloned()) };
+        let image = match cached {
+            Some(done) => done,
+            None => {
+                let decoded = if self.pictures.len() >= MAX_PDF_PICTURES {
+                    None
+                } else {
+                    crate::image::decode(self.doc, &mut self.budget, stream, resources, self.gs.fill_rgb, &mut self.pixels_left)?.map(Arc::new)
+                };
+                if let (false, Some(id)) = (mask, id) {
+                    self.images.insert(id, decoded.clone());
+                }
+                decoded
+            }
+        };
+        match image {
+            Some(image) if self.pictures.len() < MAX_PDF_PICTURES => {
+                self.pictures.push(Picture { after: self.painted.len(), kind: PictureKind::Image { image, ctm: self.gs.ctm } });
+            }
+            _ => self.undrawn("image"),
+        }
+        Ok(())
+    }
+
+    /// `sh`: paints the named shading through the clipping path in force.
+    fn shading(&mut self, name: &[u8], resources: Option<&'d Dictionary>) -> Result<(), PdfError> {
+        if !self.pictures_wanted {
+            return Ok(());
+        }
+        let doc = self.doc;
+        let parsed = resources
+            .and_then(|r| r.get(b"Shading").ok())
+            .and_then(|s| dict(doc, s))
+            .and_then(|s| s.get(name).ok())
+            .and_then(|o| crate::shading::parse(doc, o, resources));
+        let Some(shading) = parsed else {
+            self.undrawn("shading");
+            return Ok(());
+        };
+        if self.pictures.len() >= MAX_PDF_PICTURES {
+            self.undrawn("shading");
+            return Ok(());
+        }
+        let clip = match &self.gs.clip {
+            Some(c) => {
+                self.segments = self.segments.saturating_add(c.0.len());
+                if self.segments > MAX_PDF_SEGMENTS {
+                    return Err(PdfError::TooMuchData);
+                }
+                Some((c.0.clone(), c.1))
+            }
+            None => None,
+        };
+        self.pictures.push(Picture { after: self.painted.len(), kind: PictureKind::Shading { clip, ctm: self.gs.ctm, shading } });
         Ok(())
     }
 
@@ -540,8 +925,12 @@ impl<'d> Interp<'d> {
 
     fn paint(&mut self, fill: Option<FillRule>, stroke: bool) {
         let segs = std::mem::take(&mut self.path);
+        let has_geometry = segs.iter().any(|s| !matches!(s, Seg::Move(_) | Seg::Close));
+        if self.clipping && has_geometry {
+            self.gs.clip = Some(Rc::new((segs.clone(), self.clip_rule)));
+        }
         self.end_path();
-        if !segs.iter().any(|s| !matches!(s, Seg::Move(_) | Seg::Close)) {
+        if !has_geometry {
             return;
         }
         let [a, b, c, d, ..] = self.gs.ctm;
@@ -568,6 +957,7 @@ impl<'d> Interp<'d> {
             Some(b"Form") => {}
             Some(b"Image") => {
                 self.dropped.element("image");
+                self.draw_image(stream, id, resources)?;
                 return Ok(());
             }
             _ => return Ok(()),
@@ -608,7 +998,7 @@ impl<'d> Interp<'d> {
 }
 
 /// A colour from its components: grey, RGB or CMYK by their number, each clamped to 0–1.
-fn colour(c: &[f64]) -> Option<[f64; 3]> {
+pub(crate) fn colour(c: &[f64]) -> Option<[f64; 3]> {
     let k = |v: f64| v.clamp(0.0, 1.0);
     match *c {
         [g] => Some([k(g); 3]),

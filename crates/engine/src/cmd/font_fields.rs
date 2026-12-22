@@ -130,6 +130,15 @@ pub fn specs() -> Vec<CommandSpec> {
             settings_get
         ),
         cmd!(
+            query "font.settings.schema",
+            "Get Font Settings Schema",
+            [],
+            None,
+            "{} what each Other Settings key takes, for a settings screen → {settings: [{key, kind: \"bool\"|\"choice\"|\"number\", integer?: true (a whole number), min?, max?, minExclusive?: true (the value must be above min), choices? (a choice), default, value (the open font's)}]}: the nine keys of font.settings.get, with the bounds font.settings.set checks",
+            has_doc,
+            settings_schema
+        ),
+        cmd!(
             "font.settings.set",
             "Set Font Settings",
             [],
@@ -1137,6 +1146,47 @@ fn settings_get(s: &mut Session, p: &Value) -> Result<Value> {
         out.insert(key.to_string(), value.clone());
     }
     Ok(Value::Object(out))
+}
+
+fn settings_schema(s: &mut Session, p: &Value) -> Result<Value> {
+    Params::new("font.settings.schema", p)?;
+    let value = settings_json(s.font()?);
+    // The bounds `settings_set` checks: spacing 0..=MAX, subdivision 1..=MAX_SUBDIVISION, increments above 0 up to MAX.
+    let number = |min: f64, max: f64, exclusive: bool, integer: bool, default: f64| {
+        let mut m = json!({"kind": "number", "min": min, "max": max, "default": default});
+        if let Value::Object(o) = &mut m {
+            if exclusive {
+                o.insert("minExclusive".into(), json!(true));
+            }
+            if integer {
+                o.insert("integer".into(), json!(true));
+            }
+        }
+        m
+    };
+    let flag = || json!({"kind": "bool", "default": false});
+    let entries = [
+        ("gridSpacing", number(0.0, MAX_GRID_OR_INCREMENT, false, false, 1.0)),
+        ("gridSubdivision", number(1.0, MAX_SUBDIVISION as f64, false, true, 1.0)),
+        ("keyboardIncrementShift", number(0.0, MAX_GRID_OR_INCREMENT, true, false, 10.0)),
+        ("keyboardIncrementCmd", number(0.0, MAX_GRID_OR_INCREMENT, true, false, 100.0)),
+        ("useCustomNaming", flag()),
+        ("disableAutomaticAlignment", flag()),
+        ("keepAlternatesNextToBase", flag()),
+        ("fileFormatVersion", json!({"kind": "choice", "choices": [2, 3, 4], "default": 3})),
+        ("fontType", json!({"kind": "choice", "choices": ["default", "variable"], "default": "default"})),
+    ];
+    let settings: Vec<Value> = entries
+        .into_iter()
+        .map(|(key, mut entry)| {
+            if let Value::Object(o) = &mut entry {
+                o.insert("key".into(), json!(key));
+                o.insert("value".into(), value.get(key).cloned().unwrap_or(Value::Null));
+            }
+            entry
+        })
+        .collect();
+    Ok(json!({ "settings": settings }))
 }
 
 /// Stores `value` unless it is what the font already has, stated or by default.

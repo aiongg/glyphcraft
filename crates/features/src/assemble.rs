@@ -229,7 +229,8 @@ fn wrap(kind: EntryKind, entry: &Snippet, code: &str, map: &OffsetMap) -> (Strin
 
 /// The `featureNames` block of a feature's labels, one line each: the default language without
 /// a platform, the others as Windows names in their language. Empty labels and languages
-/// without a Windows id are left out; no labels, no block.
+/// without a Windows id are left out; no labels, no block. The labels' text tokens are expanded
+/// before this, by the compiler, which knows the master and instance being built.
 fn feature_names(labels: &[Localized]) -> Vec<String> {
     let mut lines = Vec::new();
     for label in labels.iter().filter(|l| !l.value.is_empty()) {

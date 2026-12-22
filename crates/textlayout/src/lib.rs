@@ -112,17 +112,20 @@
 //!          extra: Vec<(Arc<str>, f64, f64)>, cursive: bool }
 //! Line { items: Range<usize>, baseline: f64, length: f64 }
 //! Layout::hit(&self, x: f64, y: f64) -> usize;  Layout::caret(&self, index: usize) -> (f64, f64);  Layout::step(&self, index: usize, forward: bool) -> usize
+//! edit_view::{band, full_height, item_box, item_at, far_half, caret, kerned, selection, text_rect}  (Edit View boxes, cursor and hit test; Rect = [x0, y0, x1, y1])
 //! ```
 #![forbid(unsafe_code)]
 
 pub mod bidi;
 pub mod cursive;
+pub mod edit_view;
 pub mod layout;
 pub mod line_shape;
 pub mod linebreak;
 mod live;
 pub mod measure;
 pub mod preview;
+pub mod preview_find;
 pub mod shape;
 pub mod space_center;
 pub mod text;

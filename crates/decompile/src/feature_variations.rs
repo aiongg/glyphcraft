@@ -1,0 +1,415 @@
+//! `GSUB` feature variations opened as alternate layers.
+//!
+//! Rows: `variable-ttf.open`, `cff2.open`, `alternateLayer.variableExport`.
+//!
+//! A variable export turns each alternate layer set of a glyph into a glyph of its own and
+//! switches to it through `GSUB` feature variations (`glyphcraft_compile::var::featvar`). Opening
+//! the font undoes that where it can:
+//!
+//! - A record converts when every condition is an axis range on an axis of the font, at least one
+//!   condition narrows the space, and every lookup of its substituted features that the feature
+//!   list itself does not use is a single substitution.
+//! - A substitute glyph `g'` converts when it has no code point, is reached from one glyph `g`
+//!   only, is no glyph's substitute source, and no glyph that stays uses it as a component. The
+//!   feature code made from the layout tables must not name it outside those lookups either
+//!   ([`crate::fea`] drops a record from the plan when it does, and the record stays code with
+//!   the usual note).
+//! - `g` gets, per master layer of `g'`, a copy of it as an alternate layer of the same master.
+//!   Its axis ranges are the box around the regions of the records that substitute `g'` for `g`
+//!   (the overlay of `featvar` cuts one range into several records; the box gives it back),
+//!   turned from normalized into design coordinates as [`crate::variable`] places masters: a
+//!   bound at the end of an axis is left open. Components naming a converted glyph name its
+//!   parent instead, as the export switches them back.
+//! - `g'` is removed, with its kerning pairs and its name in the recorded glyph order. The
+//!   lookups are not written as feature code. When the records substitute under features other
+//!   than `rvrn`, the Feature for Feature Variations parameter names them.
+//!
+//! Input is untrusted: at most [`MAX_RECORDS`] records and [`MAX_WORK`] coverage entries and
+//! lookups are read; a font past either opens with its feature variations as they were.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
+
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{AxisRule, Family, Font, Layer, Shape};
+use skrifa::raw::tables::gsub::{Gsub, SingleSubst, SubstitutionSubtables};
+use skrifa::raw::tables::layout::{Condition, FeatureVariationRecord, FeatureVariations};
+use skrifa::raw::{FontRef, TableProvider};
+
+use crate::Decompiled;
+
+/// Most feature variation records read.
+pub const MAX_RECORDS: usize = 4_096;
+/// Most lookups, subtables and coverage entries read across every record.
+pub const MAX_WORK: usize = 2_000_000;
+/// The feature the export switches alternate layers with when the font names none.
+const DEFAULT_FEATURE: &str = "rvrn";
+/// The font parameter naming the features for feature variations.
+const FEATURE_PARAMETER: &str = "Feature for Feature Variations";
+
+/// One record that converts.
+#[derive(Clone, Debug)]
+struct Record {
+    /// Per axis, the normalized range the record holds in.
+    region: Vec<(f64, f64)>,
+    /// The tags of the features it substitutes.
+    tags: BTreeSet<String>,
+    /// `(g, g')` by glyph id.
+    pairs: Vec<(u16, u16)>,
+    /// The lookups it adds to its features.
+    lookups: BTreeSet<u16>,
+}
+
+/// The `GSUB` feature variations an opened font turns into alternate layers.
+#[derive(Debug, Default)]
+pub struct Alternates {
+    records: Vec<Record>,
+    /// Lookups records that stay use; always written.
+    kept_lookups: BTreeSet<u16>,
+    /// How many records the table has.
+    total: usize,
+}
+
+impl Alternates {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.records.is_empty()
+    }
+
+    /// How many records convert.
+    pub(crate) fn len(&self) -> usize {
+        self.records.len()
+    }
+
+    /// Every record of the table converts.
+    pub(crate) fn complete(&self) -> bool {
+        !self.records.is_empty() && self.records.len() == self.total
+    }
+
+    /// The lookups that are not written as feature code.
+    pub(crate) fn lookups(&self) -> BTreeSet<u16> {
+        self.records.iter().flat_map(|r| r.lookups.iter().copied()).filter(|l| !self.kept_lookups.contains(l)).collect()
+    }
+
+    /// The substitute glyphs that are removed.
+    pub(crate) fn glyphs(&self) -> HashSet<u16> {
+        self.records.iter().flat_map(|r| r.pairs.iter().map(|(_, alt)| *alt)).collect()
+    }
+
+    /// Keeps as they are the records that substitute any of `glyphs`.
+    pub(crate) fn keep(&mut self, glyphs: &HashSet<u16>) {
+        let (stay, convert): (Vec<Record>, Vec<Record>) =
+            std::mem::take(&mut self.records).into_iter().partition(|r| r.pairs.iter().any(|(_, alt)| glyphs.contains(alt)));
+        for r in stay {
+            self.kept_lookups.extend(r.lookups);
+        }
+        self.records = convert;
+    }
+
+    /// Converts nothing.
+    pub(crate) fn clear(&mut self) {
+        let glyphs = self.glyphs();
+        self.keep(&glyphs);
+    }
+}
+
+/// The records of `font`'s `GSUB` feature variations that convert, for the opened font `d`.
+pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
+    let mut out = Alternates::default();
+    let axes: Vec<(f64, f64, f64)> = d.font.axes.iter().filter_map(|a| a.range.as_ref().map(|r| (r.minimum, r.default, r.maximum))).collect();
+    let count = font.maxp().map(|m| usize::from(m.num_glyphs())).unwrap_or(0);
+    if axes.is_empty() || axes.len() != d.font.axes.len() || d.font.glyphs.len() != count {
+        return out;
+    }
+    let Ok(gsub) = font.gsub() else { return out };
+    let Some(Ok(fv)) = gsub.feature_variations() else { return out };
+    let records = fv.feature_variation_records();
+    out.total = records.len();
+    if records.len() > MAX_RECORDS {
+        return out;
+    }
+    // Lookups the feature list uses: the substituted features repeat them.
+    let mut regular: BTreeSet<u16> = BTreeSet::new();
+    let mut work = 0usize;
+    if let Ok(list) = gsub.feature_list() {
+        for r in list.feature_records() {
+            let Ok(f) = r.feature(list.offset_data()) else { continue };
+            work = work.saturating_add(f.lookup_list_indices().len());
+            if work > MAX_WORK {
+                return out;
+            }
+            regular.extend(f.lookup_list_indices().iter().map(|i| i.get()));
+        }
+    }
+    let mut converts: Vec<Record> = Vec::new();
+    for record in records {
+        match read_record(&gsub, &fv, record, &regular, axes.len(), count, &mut work) {
+            Read::Converts(r) => converts.push(r),
+            Read::Stays(lookups) => out.kept_lookups.extend(lookups),
+            Read::TooMuch => return Alternates { total: out.total, ..Alternates::default() },
+        }
+    }
+    out.records = converts;
+
+    // Glyph checks, repeated until no record drops: a record that stays keeps its substitute
+    // glyphs, and the components they use, as glyphs.
+    let glyphs = d.font.glyphs.as_arcs();
+    let index: HashMap<&str, u16> = glyphs.iter().enumerate().filter_map(|(i, g)| Some((g.name.as_str(), u16::try_from(i).ok()?))).collect();
+    for _ in 0..=out.records.len() {
+        let mut parent: HashMap<u16, u16> = HashMap::new();
+        let mut bad: HashSet<u16> = HashSet::new();
+        let sources: HashSet<u16> = out.records.iter().flat_map(|r| r.pairs.iter().map(|(g, _)| *g)).collect();
+        for (g, alt) in out.records.iter().flat_map(|r| r.pairs.iter().copied()) {
+            let encoded = glyphs.get(usize::from(alt)).is_none_or(|x| !x.unicodes.is_empty());
+            if alt == 0 || alt == g || encoded || sources.contains(&alt) || parent.insert(alt, g).is_some_and(|p| p != g) {
+                bad.insert(alt);
+            }
+        }
+        let alts: HashSet<u16> = parent.keys().copied().collect();
+        for (i, g) in glyphs.iter().enumerate() {
+            if u16::try_from(i).is_ok_and(|i| alts.contains(&i)) {
+                continue;
+            }
+            for l in &g.layers {
+                for s in &l.shapes {
+                    if let Shape::Component(c) = s
+                        && let Some(id) = index.get(c.glyph.as_str())
+                        && alts.contains(id)
+                    {
+                        bad.insert(*id);
+                    }
+                }
+            }
+        }
+        if bad.is_empty() {
+            break;
+        }
+        out.keep(&bad);
+    }
+    out
+}
+
+enum Read {
+    Converts(Record),
+    /// The lookups the record adds, which stay feature code.
+    Stays(BTreeSet<u16>),
+    TooMuch,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_record(
+    gsub: &Gsub,
+    fv: &FeatureVariations,
+    record: &FeatureVariationRecord,
+    regular: &BTreeSet<u16>,
+    axis_count: usize,
+    glyph_count: usize,
+    work: &mut usize,
+) -> Read {
+    let mut lookups: BTreeSet<u16> = BTreeSet::new();
+    let mut tags: BTreeSet<String> = BTreeSet::new();
+    let features = gsub.feature_list().ok();
+    if let Some(Ok(subst)) = record.feature_table_substitution(fv.offset_data()) {
+        for s in subst.substitutions() {
+            let Ok(alt) = s.alternate_feature(subst.offset_data()) else { continue };
+            *work = work.saturating_add(alt.lookup_list_indices().len());
+            if *work > MAX_WORK {
+                return Read::TooMuch;
+            }
+            lookups.extend(alt.lookup_list_indices().iter().map(|i| i.get()).filter(|i| !regular.contains(i)));
+            if let Some(tag) = features.as_ref().and_then(|l| l.feature_records().get(usize::from(s.feature_index()))) {
+                tags.insert(tag.feature_tag().to_string());
+            }
+        }
+    }
+    let mut region = vec![(-1.0, 1.0); axis_count];
+    let mut narrows = false;
+    let Some(Ok(set)) = record.condition_set(fv.offset_data()) else { return Read::Stays(lookups) };
+    for c in set.conditions().iter() {
+        *work = work.saturating_add(1);
+        if *work > MAX_WORK {
+            return Read::TooMuch;
+        }
+        let Ok(Condition::Format1AxisRange(r)) = c else { return Read::Stays(lookups) };
+        let (lo, hi) = (r.filter_range_min_value().to_f32(), r.filter_range_max_value().to_f32());
+        let Some(slot) = region.get_mut(usize::from(r.axis_index())) else { return Read::Stays(lookups) };
+        let (lo, hi) = (f64::from(lo).max(slot.0), f64::from(hi).min(slot.1));
+        if !(lo.is_finite() && hi.is_finite()) || lo > hi {
+            return Read::Stays(lookups);
+        }
+        narrows |= lo > -1.0 || hi < 1.0;
+        *slot = (lo, hi);
+    }
+    if !narrows || lookups.is_empty() {
+        return Read::Stays(lookups);
+    }
+    let Ok(list) = gsub.lookup_list() else { return Read::Stays(lookups) };
+    let mut pairs: Vec<(u16, u16)> = Vec::new();
+    let wanted: Vec<u16> = lookups.iter().copied().collect();
+    for li in wanted {
+        let Ok(lookup) = list.lookups().get(usize::from(li)) else { return Read::Stays(lookups) };
+        let Ok(SubstitutionSubtables::Single(subtables)) = lookup.subtables() else { return Read::Stays(lookups) };
+        for sub in subtables.iter() {
+            *work = work.saturating_add(1);
+            let Ok(sub) = sub else { return Read::Stays(lookups) };
+            let read = match &sub {
+                SingleSubst::Format1(f) => f.coverage().map(|cov| {
+                    cov.iter().map(|g| (g.to_u16(), (i32::from(g.to_u16()) + i32::from(f.delta_glyph_id())).rem_euclid(65_536))).collect::<Vec<_>>()
+                }),
+                SingleSubst::Format2(f) => f.coverage().map(|cov| {
+                    cov.iter().zip(f.substitute_glyph_ids()).map(|(g, to)| (g.to_u16(), i32::from(to.get().to_u16()))).collect::<Vec<_>>()
+                }),
+            };
+            let Ok(read) = read else { return Read::Stays(lookups) };
+            *work = work.saturating_add(read.len());
+            if *work > MAX_WORK {
+                return Read::TooMuch;
+            }
+            for (g, to) in read {
+                let Ok(to) = u16::try_from(to) else { return Read::Stays(lookups) };
+                if usize::from(g) >= glyph_count || usize::from(to) >= glyph_count {
+                    return Read::Stays(lookups);
+                }
+                // The first subtable that covers a glyph is the one applied.
+                if !pairs.iter().any(|(x, _)| *x == g) {
+                    pairs.push((g, to));
+                }
+            }
+        }
+    }
+    if pairs.is_empty() {
+        return Read::Stays(lookups);
+    }
+    Read::Converts(Record { region, tags, pairs, lookups })
+}
+
+/// The design coordinate of normalized `n` on an axis `(minimum, default, maximum)`, as
+/// [`crate::variable`] places masters.
+fn design((min, default, max): (f64, f64, f64), n: f64) -> f64 {
+    let n = n.clamp(-1.0, 1.0);
+    let v = if n < 0.0 { default + n * (default - min) } else { default + n * (max - default) };
+    (v * 1000.0).round() / 1000.0
+}
+
+/// Carries out `plan` on the opened font `d`. A result the model refuses changes nothing but a
+/// warning.
+pub fn apply(plan: Alternates, d: &mut Decompiled) {
+    if plan.is_empty() {
+        return;
+    }
+    let names: Vec<String> = d.font.glyphs.iter().map(|g| g.name.clone()).collect();
+    let name = |id: u16| names.get(usize::from(id)).cloned();
+    let axes: Vec<(f64, f64, f64)> = d.font.axes.iter().filter_map(|a| a.range.as_ref().map(|r| (r.minimum, r.default, r.maximum))).collect();
+    // Per substitute glyph, its parent and the box around its records' regions.
+    let mut boxes: BTreeMap<u16, (u16, Vec<(f64, f64)>)> = BTreeMap::new();
+    let mut tags: BTreeSet<String> = BTreeSet::new();
+    for r in &plan.records {
+        tags.extend(r.tags.iter().cloned());
+        for (g, alt) in &r.pairs {
+            let entry = boxes.entry(*alt).or_insert_with(|| (*g, r.region.clone()));
+            for (b, (lo, hi)) in entry.1.iter_mut().zip(&r.region) {
+                b.0 = b.0.min(*lo);
+                b.1 = b.1.max(*hi);
+            }
+        }
+    }
+    let renames: HashMap<String, String> = boxes.iter().filter_map(|(alt, (g, _))| Some((name(*alt)?, name(*g)?))).collect();
+
+    let mut font = d.font.clone();
+    let mut converted: Vec<String> = Vec::new();
+    let mut left_out = 0usize;
+    for (alt, (g, region)) in &boxes {
+        let (Some(alt_name), Some(g_name)) = (name(*alt), name(*g)) else { continue };
+        let Some(source) = font.glyph(&alt_name).cloned() else { continue };
+        let rules: Vec<AxisRule> = region
+            .iter()
+            .zip(&axes)
+            .map(|((lo, hi), axis)| AxisRule { min: (*lo > -1.0).then(|| design(*axis, *lo)), max: (*hi < 1.0).then(|| design(*axis, *hi)) })
+            .collect();
+        let mut layers: Vec<Layer> = Vec::new();
+        for l in &source.layers {
+            if !l.is_master_layer() {
+                left_out += 1;
+                continue;
+            }
+            let mut layer = l.clone();
+            layer.info.attrs.axis_rules = rules.clone();
+            for s in &mut layer.shapes {
+                if let Shape::Component(c) = s
+                    && let Some(parent) = renames.get(&c.glyph)
+                {
+                    c.glyph = parent.clone();
+                }
+            }
+            layers.push(layer);
+        }
+        let Ok(mut parent) = font.glyph_mut(&g_name) else { continue };
+        for mut layer in layers {
+            let mut n = parent.layers.len();
+            layer.id = format!("{}.alt{n}", layer.master);
+            while parent.layers.iter().any(|l| l.id == layer.id) {
+                n = n.saturating_add(1);
+                layer.id = format!("{}.alt{n}", layer.master);
+            }
+            parent.layers.push(layer);
+        }
+        drop(parent);
+        converted.push(alt_name);
+    }
+    for alt in &converted {
+        // The glyph was found above.
+        let _ = font.remove_glyph(alt);
+    }
+    let gone: HashSet<&str> = converted.iter().map(String::as_str).collect();
+    forget_glyphs(&mut font, &gone);
+    if tags.iter().any(|t| t != DEFAULT_FEATURE) {
+        let list: Vec<&str> = tags.iter().map(String::as_str).collect();
+        Arc::make_mut(&mut font.info).params.set(FEATURE_PARAMETER, Value::String(Str::new(list.join(", "))));
+    }
+    if let Err(e) = font.check() {
+        d.warnings.push(format!("the GSUB feature variations could not be turned into alternate layers ({e}); they were left out"));
+        return;
+    }
+    d.font = font;
+    let shown: Vec<&str> = converted.iter().take(10).map(String::as_str).collect();
+    d.warnings.push(format!(
+        "{} glyphs that only GSUB feature variations reach became alternate layers of the glyphs they replace: {}",
+        converted.len(),
+        shown.join(", ")
+    ));
+    if left_out > 0 {
+        d.warnings.push(format!("{left_out} intermediate layers of glyphs turned into alternate layers were left out"));
+    }
+}
+
+/// Drops `gone` from the kerning and from the glyph order recorded at open time.
+fn forget_glyphs(font: &mut Font, gone: &HashSet<&str>) {
+    if !font.kerning.is_empty() {
+        let kerning = Arc::make_mut(&mut font.kerning);
+        for table in [&mut kerning.ltr, &mut kerning.rtl, &mut kerning.vertical] {
+            for master in &mut table.0 {
+                master.firsts.retain(|f| !gone.contains(f.first.as_str()));
+                for f in &mut master.firsts {
+                    f.seconds.retain(|(s, _)| !gone.contains(s.as_str()));
+                }
+                master.firsts.retain(|f| !f.seconds.is_empty());
+            }
+        }
+    }
+    let extra = Arc::make_mut(&mut font.extra);
+    if let Some(Value::Array(mut params)) = extra.get(Family::Glyphs, "customParameters").cloned() {
+        for p in &mut params.items {
+            if let Value::Dict(d) = p
+                && d.get("name").and_then(Value::as_str) == Some("glyphOrder")
+                && let Some(Value::Array(mut order)) = d.get("value").cloned()
+            {
+                order.items.retain(|v| v.as_str().is_none_or(|n| !gone.contains(n)));
+                d.insert("value", Value::Array(order));
+            }
+        }
+        extra.insert(Family::Glyphs, "customParameters", Value::Array(params));
+    }
+}
+
+#[cfg(test)]
+#[path = "feature_variations_tests.rs"]
+mod tests;

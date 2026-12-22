@@ -23,7 +23,8 @@ const USAGE: &str = "\
       record per glyph; --glyph-detail medium or long adds the path with its hints).
       A table without a view in text format is listed field by field as stored (-t head --format text):
       cmap, head, hhea, vhea, hmtx, vmtx, maxp, post, OS/2, gasp, loca, LTSH, hdmx, trak, fvar,
-      VORG, kern, BASE, GSUB and name.
+      VORG, kern, BASE, GSUB, GDEF, glyf, CFF (its font information), CFF2, EBLC, META, SING,
+      feat, fdsc and name.
       Table listings: -t cmap=hex-gid|dec-gid|hex-name|dec-name|summary, -t hmtx=advances|advances-lsb,
       -t name=raw|lines|described, -t GSUB=raw|names|features, -t GPOS=features|pairs, -t glyf=points,
       -t VORG=names, -t kern=headers|indices|names|pairs, -t BASE=list|friendly;

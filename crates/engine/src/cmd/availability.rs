@@ -1,6 +1,7 @@
 //! Which commands a menu bar shows greyed out, as a query: the engine's own `enabled` rule, then what the chosen glyphs
-//! and selected objects give the command as targets. A pure function of the document and the parameters; the window's
-//! live state (check marks of view switches, open dialogs) stays in the shell.
+//! and selected objects give the command as targets. A pure function of the document, the settings and the parameters.
+//! The reply also lists the menu's on/off switches ([`SWITCHES`]), with the check mark of each one whose state the
+//! engine holds; the view switches' state stays in the window.
 
 use serde_json::{Value, json};
 
@@ -23,7 +24,7 @@ const PICKER_ROWS: &[&str] =
 const WHOLE_LAYER_WITHOUT_TARGETS: &[&str] = &["edit.copy", "edit.cut", "path.expandOutline", "path.expandOutlineForAllMasters"];
 
 /// Commands that run once for each glyph they are given although their `targets` do not list `glyphs`.
-const PER_GLYPH: &[&str] = &["glyph.addComponent", "glyph.addComponentAllMasters"];
+pub(super) const PER_GLYPH: &[&str] = &["glyph.addComponent", "glyph.addComponentAllMasters"];
 
 /// The target lists a selection can fill: kind, key, and what to select for it.
 const OBJECT_TARGETS: &[(TargetKind, &str, &str)] = &[
@@ -38,6 +39,63 @@ const OBJECT_TARGETS: &[(TargetKind, &str, &str)] = &[
 /// Selected attachments reach a command under their own keys (Delete takes `hints`, the mirrors `corners`…).
 const ATTACHMENT_KEYS: &[&str] = &["hints", "corners", "caps", "segmentComponents", "brushes", "extraNodes"];
 
+/// The menu commands that flip an on/off switch: each row shows a check mark while its switch is on. A command that
+/// only opens a window (its row never closes it) is not a switch.
+pub const SWITCHES: &[&str] = &[
+    "audit.toggleLiveAudit",
+    "view.showNodes",
+    "view.showNodesInForeground",
+    "view.showNodesInBackground",
+    "view.showExtraNodes",
+    "view.showMetrics",
+    "view.showMetricsNames",
+    "view.showInfo",
+    "view.showBackground",
+    "view.showGuides",
+    "view.showBoundingBox",
+    "view.showAnnotations",
+    "view.showAnchors",
+    "view.fillPreview",
+    "view.showImage",
+    "view.showOutlineAtLocation",
+    "view.showMasterCompatibility",
+    "edit.keepLayerSelectionInSync",
+    "edit.toggleMatchWhenEditing",
+    "view.showGroupMembers",
+    "view.showHints",
+    "view.showTunniLines",
+    "view.showCurveTension",
+    "view.showCurveLength",
+    "view.showIndexes",
+    "view.showDetailsAcrossGlyphs",
+    "view.lockOutline",
+    "view.showMetricsBeam",
+    "view.suggestHandles",
+    "view.suggestLines",
+    "view.suggestDistance",
+    "view.suggestStems",
+    "view.showStemWidths",
+    "view.showCounterWidths",
+    "view.showCornerAngles",
+    "view.showQuickMeasurement",
+    "view.showMeasurementLine",
+    "view.setSpacingCutOff",
+    "path.editBackground",
+    "path.togglePowerNudge",
+    "window.palette",
+    "window.previewPanel",
+    "view.animateAxis",
+    "audit.showPanel",
+];
+
+/// The state of switch `id` when the engine holds it: Power Nudge is a user setting. `None` for a view switch.
+fn switch_state(s: &Session, id: &str) -> Option<bool> {
+    match id {
+        "path.togglePowerNudge" => Some(s.settings().get_bool(super::drag_aids::POWER_NUDGE_SETTING).unwrap_or(false)),
+        _ => None,
+    }
+}
+
 /// Every key the `targets` object may hold.
 const TARGET_KEYS: &[&str] = &["glyphs", "layer", "points", "segments", "shapes", "anchors", "guides", "annotations", "image"];
 
@@ -47,7 +105,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Command Availability",
         [],
         None,
-        "{ids?: [id], view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?: [name] (the glyph shown, or the glyphs selected in Font View), layer?: id, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?: [entries] (what is selected on the canvas), image?: bool (a placed image is selected)}, textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {commands: [{id, enabled, reason?}]}: whether each command (those named in `ids`, else every command with a menu row) can be chosen now, and why not. A command is disabled when its own enabled rule refuses (the reason `commands.list` gives), else when it takes targets and none are supplied: `<label>: select a glyph first` with no glyphs, `edit a glyph first` or `edit a glyph and select nodes first` in Font View, `select nodes first` in the edit view. Never disabled for the targets: the clipboard rows of the Edit menu, the component pickers, `edit.delete` in text mode, and the commands in `dialogs`. The window's view switches are not part of it",
+        "{ids?: [id], view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?: [name] (the glyph shown, or the glyphs selected in Font View), layer?: id, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?: [entries] (what is selected on the canvas), image?: bool (a placed image is selected)}, textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing)} → {commands: [{id, enabled, reason?}], switches: [{id, checked?}]}: whether each command (those named in `ids`, else every command with a menu row) can be chosen now, and why not. A command is disabled when its own enabled rule refuses (the reason `commands.list` gives), else when it takes targets and none are supplied: `<label>: select a glyph first` with no glyphs, `edit a glyph first` or `edit a glyph and select nodes first` in Font View, `select nodes first` in the edit view. Never disabled for the targets: the clipboard rows of the Edit menu, the component pickers, `edit.delete` in text mode, and the commands in `dialogs`. `switches` lists the menu commands that flip an on/off switch, whose rows show a check mark while it is on; `checked` is given where the engine holds the state (Power Nudge, a setting) and left out for the view switches, whose state is the window's",
         always,
         availability
     )]
@@ -55,14 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 fn availability(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("commands.availability", v)?;
-    let font_view = match p.opt_str("view")? {
-        None | Some("edit") => false,
-        Some("fontView") => true,
-        Some(other) => return Err(p.bad(format!("`view` must be \"edit\" or \"fontView\", got \"{other}\""))),
-    };
-    let text_mode = p.bool_or("textMode", false)?;
-    let dialogs = p.opt_strings("dialogs")?.unwrap_or_default();
-    let targets = Supplied::read(&p, s)?;
+    let ctx = Context::read(&p, s)?;
     let specs: Vec<&CommandSpec> = match p.opt_strings("ids")? {
         Some(ids) => {
             if ids.len() > MAX_IDS {
@@ -72,26 +123,56 @@ fn availability(s: &mut Session, v: &Value) -> Result<Value> {
         }
         None => super::registry::command_specs().iter().filter(|c| !c.menu.is_empty()).collect(),
     };
-    let have_doc = s.font().is_ok();
-    let mode = Mode { font_view, text_mode, dialogs: &dialogs };
     let commands: Vec<Value> = specs
         .into_iter()
-        .map(|spec| {
-            let refused = (spec.enabled)(s).err().or_else(|| if have_doc { refusal(spec, &targets, &mode).err() } else { None });
-            match refused {
-                Some(reason) => json!({"id": spec.id, "enabled": false, "reason": reason}),
-                None => json!({"id": spec.id, "enabled": true}),
-            }
+        .map(|spec| match refused(s, spec, &ctx) {
+            Some(reason) => json!({"id": spec.id, "enabled": false, "reason": reason}),
+            None => json!({"id": spec.id, "enabled": true}),
         })
         .collect();
-    Ok(json!({ "commands": commands }))
+    let session: &Session = s;
+    let switches: Vec<Value> = SWITCHES
+        .iter()
+        .map(|&id| match switch_state(session, id) {
+            Some(on) => json!({"id": id, "checked": on}),
+            None => json!({"id": id}),
+        })
+        .collect();
+    Ok(json!({ "commands": commands, "switches": switches }))
+}
+
+/// Where the window is and what it has selected, as a query's `view`, `targets`, `textMode` and `dialogs` say.
+/// `menus.bar` reads the same parameters.
+pub(super) struct Context<'a> {
+    mode: Mode<'a>,
+    targets: Supplied,
+    have_doc: bool,
+}
+
+impl<'a> Context<'a> {
+    pub(super) fn read(p: &Params<'a>, s: &Session) -> Result<Self> {
+        let font_view = match p.opt_str("view")? {
+            None | Some("edit") => false,
+            Some("fontView") => true,
+            Some(other) => return Err(p.bad(format!("`view` must be \"edit\" or \"fontView\", got \"{other}\""))),
+        };
+        let text_mode = p.bool_or("textMode", false)?;
+        let dialogs = p.opt_strings("dialogs")?.unwrap_or_default();
+        let targets = Supplied::read(p, s)?;
+        Ok(Self { mode: Mode { font_view, text_mode, dialogs }, targets, have_doc: s.font().is_ok() })
+    }
+}
+
+/// Why `spec` cannot be chosen now: its own enabled rule, then the targets `ctx` gives it. `None`: it can.
+pub(super) fn refused(s: &Session, spec: &CommandSpec, ctx: &Context) -> Option<String> {
+    (spec.enabled)(s).err().or_else(|| if ctx.have_doc { refusal(spec, &ctx.targets, &ctx.mode).err() } else { None })
 }
 
 /// What the window says about where it is.
 struct Mode<'a> {
     font_view: bool,
     text_mode: bool,
-    dialogs: &'a [&'a str],
+    dialogs: Vec<&'a str>,
 }
 
 /// The targets the caller says are chosen: which lists have entries.
@@ -109,9 +190,7 @@ impl Supplied {
         }
         // Without a document nothing is chosen; the enabled rule says so.
         let glyphs = match s.font() {
-            Ok(font) => {
-                !Params::new("commands.availability", &Value::Object(map.clone()))?.opt_glyphs("glyphs", font)?.unwrap_or_default().is_empty()
-            }
+            Ok(font) => !Params::new(p.command(), &Value::Object(map.clone()))?.opt_glyphs("glyphs", font)?.unwrap_or_default().is_empty(),
             Err(_) => false,
         };
         let image = match map.get("image") {

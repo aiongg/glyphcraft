@@ -805,7 +805,7 @@ fn zones_beyond_the_overshoots_are_lost_only_after_version_2() {
 }
 
 #[test]
-fn designspace_axis_data_is_reported_lost() {
+fn designspace_axis_data_travels_in_the_font_user_data() {
     use glyphcraft_model::{AxisLabel, AxisRange, LangName};
     let mut font = read(&v3_design()).unwrap();
     assert!(crate::info_losses(&font).is_empty());
@@ -814,13 +814,43 @@ fn designspace_axis_data_is_reported_lost() {
         AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
     };
     std::sync::Arc::make_mut(&mut font.axes)[0].range = Some(range);
-    assert!(crate::info_losses(&font).is_empty(), "a range the axis parameters give back travels");
+    assert!(!write(&font).unwrap().contains(crate::ds_axes::KEY), "a range the axis parameters give back is not repeated");
     let a = &mut std::sync::Arc::make_mut(&mut font.axes)[0];
     a.range = Some(AxisRange { maximum: range.maximum + 100.0, ..range });
+    a.values = vec![range.minimum, range.maximum + 100.0];
+    a.ordering = Some(2);
     a.label_names.push(LangName { language: "de".into(), name: "Gewicht".into() });
+    a.label_names.push(LangName { language: "fa-IR".into(), name: "وزن".into() });
     a.labels.push(AxisLabel { name: "Regular".into(), user_value: 400.0, elidable: true, ..Default::default() });
-    let name = a.name.clone();
-    assert_eq!(crate::info_losses(&font), [format!("axis `{name}`: its range, its name in other languages, its STAT labels")]);
+    a.labels.push(AxisLabel {
+        name: "Bold".into(),
+        user_value: 700.0,
+        user_minimum: Some(650.0),
+        user_maximum: Some(750.0),
+        linked_user_value: Some(400.0),
+        older_sibling: true,
+        names: vec![LangName { language: "de".into(), name: "Fett".into() }],
+        ..Default::default()
+    });
+    assert!(crate::info_losses(&font).is_empty(), "{:?}", crate::info_losses(&font));
+    let out = write(&font).unwrap();
+    assert!(out.contains("\"org.glyphcraft.designspace\" = {"), "{out}");
+    let back = read(&out).unwrap();
+    assert_eq!(back.axes[0], font.axes[0]);
+    assert!(back.info.user_data.get(crate::ds_axes::KEY).is_none(), "taken out of the user data");
+    assert_eq!(back.info.user_data, font.info.user_data);
+    assert_eq!(write(&back).unwrap(), out);
+}
+
+#[test]
+fn designspace_axis_data_naming_no_axis_stays_in_the_user_data() {
+    let text = v3_design().replace(
+        "unitsPerEm = 1000;",
+        "unitsPerEm = 1000;\nuserData = {\n\"org.glyphcraft.designspace\" = {\naxes = (\n{\ntag = XXXX;\nvalues = (\n1,\n2\n);\n}\n);\n};\n};",
+    );
+    let font = read(&text).unwrap();
+    assert!(font.info.user_data.get(crate::ds_axes::KEY).is_some(), "kept as read");
+    assert!(font.axes.iter().all(|a| a.values.is_empty()));
 }
 
 /// A version 4 file with contextual kerning.
@@ -1377,4 +1407,85 @@ fn image_shapes_are_written_as_the_layer_image_before_version_4() {
     assert!(lines[0].ends_with("left out (1)"), "{lines:?}");
     assert_eq!(font.glyphs.iter().next().unwrap().layers.first().unwrap().info.image.as_ref().and_then(|i| i.path.as_deref()), Some("own.png"));
     assert!(crate::images_to_layer_images(&mut font).is_empty());
+}
+
+#[test]
+fn display_strings_are_left_out_when_write_display_strings_is_off() {
+    let mut font = read(V3).unwrap();
+    font.display_strings = Arc::new(vec!["AB".into()]);
+    assert!(write(&font).unwrap().contains("DisplayStrings = (\nAB\n);"));
+    assert!(write_package(&font).unwrap().contains_key("UIState.plist"));
+
+    Arc::make_mut(&mut font.info).params.set("Write DisplayStrings", Value::Bool(false));
+    assert!(!write(&font).unwrap().contains("DisplayStrings = ("));
+    assert!(!write_package(&font).unwrap().contains_key("UIState.plist"));
+    assert_eq!(*font.display_strings, ["AB"], "the font keeps them");
+}
+
+/// A source as [`write`] gives it, with two masters, a component, anchors, kerning and feature
+/// code, read back after truncation at every character and after junk at every 7th character:
+/// each is a font or an error, never a panic, and syntax errors carry a line and column.
+#[test]
+fn a_written_source_cut_short_or_corrupted_reads_or_fails_cleanly() {
+    let source = V3
+        .replace("name = Regular;\n}\n);", "name = Regular;\n},\n{\naxesValues = (\n700\n);\nid = m02;\nname = Bold;\n}\n);")
+        .replace("width = 600;\n},\n{\nassociatedMasterId", "width = 600;\n},\n{\nlayerId = m02;\nwidth = 640;\n},\n{\nassociatedMasterId")
+        .replace("width = 500.5;\n}\n);", "width = 500.5;\n},\n{\nlayerId = m02;\nwidth = 540;\n}\n);")
+        .replace("fontMaster = (", "features = (\n{\ncode = \"sub A by B;\\012pos A B -20;\";\ntag = liga;\n}\n);\nfontMaster = (")
+        .replace("metrics = (", "kerningLTR = {\nm01 = {\nA = {\nB = -40;\n};\n};\nm02 = {\nA = {\nB = -60;\n};\n};\n};\nmetrics = (");
+    let font = read(&source).unwrap();
+    assert_eq!(font.masters.len(), 2);
+    let text = write(&font).unwrap();
+    for part in ["id = m02;", "ref = B;", "name = top;", "kerningLTR", "tag = liga;"] {
+        assert!(text.contains(part), "{part} in {text}");
+    }
+    let lines = text.lines().count() + 1;
+    let check = |t: &str| {
+        if let Err(GlyphsError::Syntax(e)) = read(t) {
+            assert!(e.line >= 1 && e.line <= lines && e.column >= 1, "{e}");
+        }
+    };
+    for (i, _) in text.char_indices() {
+        if let Some(prefix) = text.get(..i) {
+            check(prefix);
+        }
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for i in (0..chars.len()).step_by(7) {
+        for junk in ['"', '\\', '(', '{', ';', '\u{0}'] {
+            let mut c = chars.clone();
+            if let Some(slot) = c.get_mut(i) {
+                *slot = junk;
+            }
+            check(&c.into_iter().collect::<String>());
+        }
+    }
+}
+
+/// Nesting past the property-list limit inside a source, a 10 MB glyph name, and numbers out of
+/// range in coordinates and widths.
+#[test]
+fn hostile_values_inside_a_source_are_errors_or_read() {
+    let worker = std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(|| {
+            let deep =
+                V3.replace("unitsPerEm = 1000;\n", &format!("userData = {{\nx = {}{};\n}};\nunitsPerEm = 1000;\n", "(".repeat(300), ")".repeat(300)));
+            match read(&deep) {
+                Err(GlyphsError::Syntax(e)) => assert!(e.message.contains("nested"), "{e}"),
+                other => panic!("{other:?}"),
+            }
+        })
+        .unwrap();
+    worker.join().unwrap();
+
+    let big = V3.replace("glyphname = B;", &format!("glyphname = \"{}\";", "b".repeat(10 << 20)));
+    let _ = read(&big);
+    for number in ["1e400", "-0", "nan", "99999999999999999999999999999", "-9223372036854775808"] {
+        let t = V3.replace("(300,700,l)", &format!("({number},{number},l)")).replace("width = 600;", &format!("width = {number};"));
+        if let Ok(font) = read(&t) {
+            let a = font.glyph("A").unwrap();
+            assert!(a.layers.iter().all(|l| l.width.is_finite()), "{number}");
+        }
+    }
 }

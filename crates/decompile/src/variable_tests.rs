@@ -538,3 +538,123 @@ fn a_variable_font_opens_with_the_kerning_of_every_master() {
     assert_eq!(pair(100.0, "V", "A"), Some(-30.0));
     assert_eq!(pair(900.0, "V", "A"), Some(-30.0));
 }
+
+/// Hinting at each master (H7.open.5).
+mod hinting {
+    use std::sync::Arc;
+
+    use glyphcraft_compile::Compiled;
+    use glyphcraft_compile::var::{VarFlavour, VariableOptions, compile_variable};
+    use glyphcraft_hinting::settings::CVT_TABLE;
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, PsHintKind, ps_hints, set_ps_hints};
+    use glyphcraft_model::plist::{Str, Value};
+    use glyphcraft_model::{AlignmentZone, Axis, Font, Path, Shape};
+    use skrifa::MetadataProvider;
+    use skrifa::raw::ps::cff::CffFontRef;
+    use skrifa::raw::types::Tag;
+    use skrifa::raw::{FontRef, TableProvider};
+
+    use super::*;
+
+    /// Two masters on a weight axis (m01 at 100, m02 at 200); `H` is a box 100 wide in the first and
+    /// 300 in the second, the only glyph that varies.
+    fn two_masters() -> Font {
+        let mut f = Font::new("Hint Var");
+        f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+        let masters = Arc::make_mut(&mut f.masters);
+        masters[0].location = vec![100.0];
+        let mut bold = masters[0].clone();
+        bold.id = "m02".into();
+        bold.name = "Bold".into();
+        bold.location = vec![200.0];
+        masters.push(bold);
+        for i in 0..f.glyphs.len() {
+            let mut g = f.glyphs.get_mut_at(i).unwrap();
+            let mut layer = g.layers[0].clone();
+            layer.id = "m02".into();
+            layer.master = "m02".into();
+            g.layers.push(layer);
+        }
+        let mut h = f.glyph_mut("H").unwrap();
+        h.layers[0].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 100.0, 700.0))];
+        h.layers[1].shapes = vec![Shape::Path(Path::rect(0.0, 0.0, 300.0, 700.0))];
+        drop(h);
+        f
+    }
+
+    fn table(c: &Compiled, tag: &[u8; 4]) -> Option<Vec<u8>> {
+        FontRef::new(&c.bytes).unwrap().table_data(Tag::new(tag)).map(|t| t.as_bytes().to_vec())
+    }
+
+    #[test]
+    fn each_master_of_an_opened_truetype_font_keeps_its_control_values() {
+        let mut f = two_masters();
+        let masters = Arc::make_mut(&mut f.masters);
+        masters[0].params.set(CVT_TABLE, Value::String(Str::new("100, 50, -10")));
+        masters[1].params.set(CVT_TABLE, Value::String(Str::new("121, 50, -20")));
+        let first = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap().compiled;
+        assert!(table(&first, b"cvar").is_some(), "{:?}", first.warnings);
+
+        let d = decompile(&first.bytes, None).unwrap();
+        let cvt = |id: &str| d.font.master(id).unwrap().params.get(CVT_TABLE).and_then(Value::as_str).map(str::to_owned);
+        assert_eq!(cvt("m01").as_deref(), Some("100, 50, -10"));
+        assert_eq!(cvt("m02").as_deref(), Some("121, 50, -20"));
+        assert!(!d.warnings.iter().any(|w| w.contains("cvar")), "{:?}", d.warnings);
+
+        let second = compile_variable(&d.font, None, &Options::default(), &VariableOptions::default()).unwrap().compiled;
+        assert_eq!(table(&second, b"cvt "), table(&first, b"cvt "));
+        assert_eq!(table(&second, b"cvar"), table(&first, b"cvar"), "{:?}", second.warnings);
+    }
+
+    /// The BlueValues zones of the `CFF2` Private DICT of `c` at `wght`.
+    fn blues(c: &Compiled, wght: f32) -> Vec<(i32, i32)> {
+        let font = FontRef::new(&c.bytes).unwrap();
+        let data = font.table_data(Tag::new(b"CFF2")).unwrap();
+        let cff = CffFontRef::new_cff2(data.as_bytes(), None).unwrap();
+        let location = font.axes().location([("wght", wght)]);
+        let (_, params) = cff.subfont_hinted(0, location.coords()).unwrap();
+        params.blues.values().iter().map(|(lo, hi)| (lo.to_i32(), hi.to_i32())).collect()
+    }
+
+    #[test]
+    fn each_master_of_an_opened_cff2_font_keeps_its_zones_and_stems() {
+        let node = |p, n| Edge::Node(NodeRef::new(p, n));
+        let mut f = two_masters();
+        for (i, (pos, size)) in [(600.0, 10.0), (610.0, 12.0)].into_iter().enumerate() {
+            Arc::make_mut(&mut f.masters)[i].zones = vec![AlignmentZone { pos, size }];
+        }
+        {
+            // A stem from the bottom left node up to 80 and one across the box.
+            let hints = [PsHint::stem(true, node(0, 0), Edge::Value(80.0)), PsHint::stem(false, node(0, 0), node(0, 1))];
+            let mut h = f.glyph_mut("H").unwrap();
+            set_ps_hints(&mut h.layers[0], &hints).unwrap();
+        }
+        let options = Options { subroutinize: Some(false), ..Options::default() };
+        let var = VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() };
+        let first = compile_variable(&f, None, &options, &var).unwrap().compiled;
+        assert_ne!(blues(&first, 100.0), blues(&first, 200.0), "the zones vary in the source");
+
+        let d = decompile(&first.bytes, None).unwrap();
+        assert!(!d.warnings.iter().any(|w| w.contains("hints were not kept")), "{:?}", d.warnings);
+        // Each master layer's stems, as numbers.
+        let h = d.font.glyph("H").unwrap();
+        for (master, width) in [("m01", 100.0), ("m02", 300.0)] {
+            let layer = h.layers.iter().find(|l| l.master == master).unwrap().clone();
+            let got: Vec<(bool, PsHintKind, (f64, f64))> =
+                ps_hints(&layer).unwrap().into_iter().map(|(_, hint)| (hint.horizontal, hint.kind, hint.edges(&layer).unwrap())).collect();
+            for want in [(true, PsHintKind::Stem, (0.0, 80.0)), (false, PsHintKind::Stem, (0.0, width))] {
+                assert!(got.contains(&want), "{master}: {got:?}");
+            }
+        }
+        // Each master's zones.
+        for (master, pos, size) in [("m01", 600.0, 10.0), ("m02", 610.0, 12.0)] {
+            let zones = &d.font.master(master).unwrap().zones;
+            assert!(zones.iter().any(|z| z.pos == pos && z.size == size), "{master}: {zones:?}");
+        }
+
+        let second = compile_variable(&d.font, None, &options, &var).unwrap().compiled;
+        for wght in [100.0, 150.0, 200.0] {
+            assert_eq!(blues(&second, wght), blues(&first, wght), "at {wght}");
+        }
+    }
+}

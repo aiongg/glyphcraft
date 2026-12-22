@@ -102,6 +102,13 @@ pub(crate) fn source_files(path: &std::path::Path, problems: &mut Vec<String>) -
     out
 }
 
+/// The browser has no folder to list beside a source; the host hands such files in with
+/// [`crate::Session::set_source_glyph_data`].
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn source_files(_: &std::path::Path, _: &mut Vec<String>) -> Vec<(String, Vec<u8>)> {
+    Vec::new()
+}
+
 /// The folder of custom glyph data and groups files, beside a source and in the settings folder.
 #[cfg(not(target_arch = "wasm32"))]
 const INFO_FOLDER: &str = "Info";

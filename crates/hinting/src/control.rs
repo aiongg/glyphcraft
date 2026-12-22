@@ -8,8 +8,9 @@
 //!
 //! The grammar is the one ttfautohint's manual gives (read as user documentation): entries end at
 //! a semicolon or a line end, a backslash at the end of a line continues it, `#` starts a
-//! comment. An entry is an optional font index, one or more comma-separated glyph names or
-//! indexes, then one of
+//! comment. An entry is an optional font index, one or more comma-separated glyph names,
+//! indexes (decimal, octal after `0`, hexadecimal after `0x`) or `first-last` ranges of them,
+//! then one of
 //!
 //! | Form | Meaning |
 //! |---|---|
@@ -22,6 +23,9 @@
 //! The style forms take an optional font index first, like the others. Tags are four characters;
 //! [`crate::tt_styles`] applies the forms. Each keyword may be shortened to its first letter. Points and sizes are comma-separated
 //! numbers or `a-b` ranges; shifts are pixels from −1 to 1.
+//!
+//! [`parse`] keeps glyph names, indexes and ranges as written; [`ControlInstructions::resolve_glyphs`]
+//! turns them into names against the glyph order of the font being hinted.
 
 use crate::{HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_DELTA_PPM};
 
@@ -115,6 +119,98 @@ impl ControlInstructions {
         }
         out
     }
+
+    /// Replaces the glyph indexes and ranges the lines name with the glyph names of `order`
+    /// (glyph 0 first), one line per glyph. A name of `order` stays a name even when it looks
+    /// like an index or a range; any other word stays as written, for the glyph lookup to report.
+    /// Returns a warning for each index or range that names no glyph, which is left out.
+    pub fn resolve_glyphs(&mut self, order: &[&str]) -> Result<Vec<String>, HintingError> {
+        let position: std::collections::HashMap<&str, usize> = order.iter().enumerate().rev().map(|(i, n)| (*n, i)).collect();
+        let mut warnings = Vec::new();
+        let mut budget = MAX_CONTROL_NUMBERS;
+        let too_many = || HintingError::LimitExceeded { what: "points and sizes in control instructions", limit: MAX_CONTROL_NUMBERS };
+        let mut lines = Vec::with_capacity(self.lines.len());
+        for l in std::mem::take(&mut self.lines) {
+            let names = match glyph_ids(&l.glyph, order, &position) {
+                Ok(names) => names,
+                Err(why) => {
+                    warnings.push(format!("control instructions, line {}: {why}; the entry was left out", l.line));
+                    continue;
+                }
+            };
+            let per_line = l.points.len().saturating_add(l.ppems.len());
+            for name in names {
+                if lines.len() >= MAX_CONTROL_LINES {
+                    return Err(HintingError::LimitExceeded { what: "control instructions", limit: MAX_CONTROL_LINES });
+                }
+                budget = budget.checked_sub(per_line).ok_or_else(too_many)?;
+                lines.push(ControlLine { glyph: name, ..l.clone() });
+            }
+        }
+        self.lines = lines;
+        for s in &mut self.styles {
+            let StyleForm::Glyphs(ids) = &mut s.form else { continue };
+            let mut names = Vec::with_capacity(ids.len());
+            for id in ids.iter() {
+                match glyph_ids(id, order, &position) {
+                    Ok(found) => {
+                        budget = budget.checked_sub(found.len()).ok_or_else(too_many)?;
+                        names.extend(found);
+                    }
+                    Err(why) => warnings.push(format!("control instructions, line {}: {why}; it was left out", s.line)),
+                }
+            }
+            *ids = names;
+        }
+        Ok(warnings)
+    }
+}
+
+/// The glyph order glyph indexes refer to when the font is not being compiled: the font's
+/// glyph order without the glyphs that do not export, `.notdef` first (a font without one gets
+/// one drawn at index 0, named here too).
+pub fn font_order(font: &glyphcraft_model::Font) -> Vec<&str> {
+    let all: &[std::sync::Arc<glyphcraft_model::Glyph>] = &font.glyphs;
+    let mut out: Vec<&str> = vec![NOTDEF];
+    out.extend(
+        glyphcraft_model::glyph_order(font).into_iter().filter_map(|i| all.get(i)).filter(|g| g.export && g.name != NOTDEF).map(|g| g.name.as_str()),
+    );
+    out
+}
+
+const NOTDEF: &str = ".notdef";
+
+/// A glyph index as the manual writes one: decimal, octal after a leading `0`, hexadecimal
+/// after `0x`.
+fn glyph_index(word: &str) -> Option<usize> {
+    let (digits, radix) = match word.strip_prefix("0x").or_else(|| word.strip_prefix("0X")) {
+        Some(hex) => (hex, 16),
+        None if word.len() > 1 && word.starts_with('0') => (word.get(1..)?, 8),
+        None => (word, 10),
+    };
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(radix)) {
+        return None;
+    }
+    u32::from_str_radix(digits, radix).ok().and_then(|i| usize::try_from(i).ok())
+}
+
+/// The glyph names `id` stands for: a name of `order`, the glyph at an index, the glyphs of a
+/// range `first-last` whose ends are names or indexes, or else `id` itself.
+fn glyph_ids(id: &str, order: &[&str], position: &std::collections::HashMap<&str, usize>) -> Result<Vec<String>, String> {
+    if position.contains_key(id) {
+        return Ok(vec![id.to_string()]);
+    }
+    let at = |w: &str| position.get(w).copied().or_else(|| glyph_index(w));
+    if let Some(i) = glyph_index(id) {
+        return order.get(i).map(|n| vec![(*n).to_string()]).ok_or_else(|| format!("the font has no glyph {i}"));
+    }
+    let Some((first, last)) = id.split_once('-').and_then(|(a, b)| Some((at(a)?, at(b)?))) else {
+        return Ok(vec![id.to_string()]);
+    };
+    if first > last {
+        return Err(format!("`{id}` is not a range: its first glyph comes after its last"));
+    }
+    order.get(first..=last).map(|names| names.iter().map(|n| (*n).to_string()).collect()).ok_or_else(|| format!("`{id}` reaches past the last glyph"))
 }
 
 /// Parses control-instruction text.
@@ -439,6 +535,29 @@ mod tests {
         for text in ["latn dflt @", "latn dflt @ a b", "latn dflt width", "latn dflt width 0", "latn dflt width 40 @ a", "latn dflt width 40000"] {
             assert!(matches!(parse(text), Err(HintingError::Control { line: 1, .. })), "{text}");
         }
+    }
+
+    /// Glyph indexes (decimal, octal, hexadecimal) and ranges of names or indexes name the same
+    /// glyphs as their names; an index or range that names no glyph is warned about and left out.
+    #[test]
+    fn glyph_indexes_and_ranges_name_glyphs_of_the_order() {
+        let order = [".notdef", "space", "a", "b", "c", "a.sc", "b.sc", "10"];
+        let mut by_index = parse("2 touch 1 @ 12\n0x3, 04 nodir 1\nlatn smcp @ a.sc-6, 1\n1 2-b left 3").unwrap();
+        assert!(by_index.resolve_glyphs(&order).unwrap().is_empty());
+        let mut by_name = parse("a touch 1 @ 12\nb, c nodir 1\nlatn smcp @ a.sc, b.sc, space\n1 a, b left 3").unwrap();
+        assert!(by_name.resolve_glyphs(&order).unwrap().is_empty());
+        assert_eq!(by_index, by_name);
+
+        let mut named = parse("10 nodir 1\nlatn smcp @ x.sc-y.sc").unwrap();
+        assert!(named.resolve_glyphs(&order).unwrap().is_empty());
+        assert_eq!(named.lines[0].glyph, "10", "a glyph's name wins over the index it looks like");
+        assert_eq!(named.styles[0].form, StyleForm::Glyphs(vec!["x.sc-y.sc".into()]), "an unknown name is left for the lookup");
+
+        let mut missing = parse("9 nodir 1\nc-a nodir 1\nb-99 nodir 1\nlatn smcp @ a, 0x20").unwrap();
+        let warnings = missing.resolve_glyphs(&order).unwrap();
+        assert_eq!(warnings.len(), 4, "{warnings:?}");
+        assert!(missing.lines.is_empty());
+        assert_eq!(missing.styles[0].form, StyleForm::Glyphs(vec!["a".into()]));
     }
 
     #[test]

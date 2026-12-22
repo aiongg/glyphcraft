@@ -220,8 +220,8 @@ fn add_gradient_stop_takes_the_gradient_colour_at_its_offset() {
     assert_eq!(r["stops"], json!([1]));
     assert_eq!(stops(&s, 0).len(), 4);
     refused(&mut s, "attributes.addGradientStop", on(&[0], json!({"offset": 2})));
-    refused(&mut s, "attributes.addGradientStop", on(&[0], json!({})));
     refused(&mut s, "attributes.addGradientStop", on(&[1], json!({"offset": 0.5})));
+    refused(&mut s, "attributes.addGradientStop", on(&[1], json!({})));
 }
 
 #[test]
@@ -313,4 +313,32 @@ fn attributes_describe_gives_the_shared_fill_and_marks_a_differing_stroke_mixed(
     let one = s.query("attributes.describe", &json!({"glyph": "A", "layer": "color", "shapes": [1]})).unwrap();
     assert_eq!(one["shared"]["strokeWidth"], 20.0);
     assert!(s.query("attributes.describe", &json!({"glyph": "A", "layer": "m01"})).is_err(), "a layer that is not full-colour is refused");
+}
+
+#[test]
+fn set_gradient_stops_replaces_the_list_in_one_undo_step() {
+    let mut s = colour_session();
+    run(&mut s, "attributes.addGradient", on(&[0], json!({})));
+    let before = stops(&s, 0);
+    // One stop moved, one recoloured and one added, as one gradient bar edit.
+    let edited = json!([{"offset": 0.25, "color": "#000000"}, {"offset": 1, "color": "#FF0000"}, {"offset": 0.5, "color": "#FFFFFF"}]);
+    run(&mut s, "attributes.setGradientStops", on(&[0], json!({"stops": edited})));
+    let offsets: Vec<f64> = stops(&s, 0).iter().map(|(o, _)| *o).collect();
+    assert_eq!(offsets, vec![0.25, 0.5, 1.0], "sorted by offset");
+    assert_eq!(stops(&s, 0)[2].1, RED);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(stops(&s, 0), before, "one undo puts every stop back");
+    refused(&mut s, "attributes.setGradientStops", on(&[1], json!({"stops": edited})));
+    refused(&mut s, "attributes.setGradientStops", on(&[0], json!({"stops": [{"offset": 0, "color": "#000000"}]})));
+}
+
+#[test]
+fn a_gradient_stop_added_without_an_offset_goes_into_the_widest_gap() {
+    let mut s = colour_session();
+    let given = json!([{"offset": 0, "color": "#000000"}, {"offset": 0.2, "color": "#FF0000"}, {"offset": 1, "color": "#FFFFFF"}]);
+    run(&mut s, "attributes.addGradient", on(&[0], json!({"stops": given})));
+    let r = run(&mut s, "attributes.addGradientStop", on(&[0], json!({})));
+    assert_eq!(r["stops"], json!([2]), "{r}");
+    let offsets: Vec<f64> = stops(&s, 0).iter().map(|(o, _)| *o).collect();
+    assert!((offsets[2] - 0.6).abs() < 1e-9, "halfway between 0.2 and 1: {offsets:?}");
 }

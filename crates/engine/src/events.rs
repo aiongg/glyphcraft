@@ -4,12 +4,15 @@
 //! whether it succeeded or not, and an interaction's commit records the command it kept. Documents opened, saved
 //! and closed are found by comparing the open documents with what [`EventLog::observe`] saw last, so they are
 //! caught whichever path changed them; the session compares before and after each recorded command and when the
-//! ring is read. A host records its own failures that are not command runs with
+//! ring is read. A change of the active document is found the same way, and so are changes to the user's settings,
+//! the extensions and the glyph data ([`EventLog::observe_session`]), whether a command or the host made them. A
+//! host records its own failures that are not command runs with
 //! [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window and are not seen here.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
+use glyphcraft_engine_core::settings::UserSettings;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -49,6 +52,17 @@ impl SeenDocument {
     }
 }
 
+/// The session-wide state [`EventLog::observe_session`] compares.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SessionMarks {
+    /// The user's settings: a clone shares the stored values until either side changes them.
+    pub(crate) settings: UserSettings,
+    /// The extensions' revision (modules and macros) and whether safe mode is on.
+    pub(crate) extensions: (u64, bool),
+    /// The glyph data revision ([`crate::Session::glyph_data_revision`]).
+    pub(crate) glyph_data: u64,
+}
+
 /// The ring and the documents [`EventLog::observe`] saw last.
 #[derive(Debug, Default)]
 pub struct EventLog {
@@ -56,21 +70,29 @@ pub struct EventLog {
     /// The sequence number of the last entry pushed; 0 before the first.
     last: u64,
     documents: Vec<SeenDocument>,
+    /// The id of the active document [`EventLog::observe`] saw last.
+    active: Option<u64>,
+    /// What [`EventLog::observe_session`] saw last.
+    marks: SessionMarks,
 }
 
 /// What [`EventLog::after`] returns: the entries, oldest first, the newest sequence number, and whether entries
 /// after the asked-for one already left the ring.
+///
+/// `more` is true when a [`ListQuery`]'s `limit` cut the page; `last` is then the last returned entry's number, so
+/// passing it as the next `since` reads on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EventPage {
     pub events: Vec<Value>,
     pub last: u64,
     pub dropped: bool,
+    pub more: bool,
 }
 
 impl EventPage {
-    /// The page as the reply of `events.list`: `{events, last, dropped}`.
+    /// The page as the reply of `events.list`: `{events, last, dropped, more}`.
     pub fn to_json(&self) -> Value {
-        json!({"events": self.events, "last": self.last, "dropped": self.dropped})
+        json!({"events": self.events, "last": self.last, "dropped": self.dropped, "more": self.more})
     }
 }
 
@@ -84,9 +106,10 @@ impl EventLog {
         self.ring.push_back(Event { seq: self.last, kind, data });
     }
 
-    /// A command ran: its id, whether it succeeded, the active document's revision after it, and its error.
-    pub(crate) fn command(&mut self, id: &str, result: std::result::Result<(), String>, revision: Option<u64>) {
-        let mut data = Map::new();
+    /// A command ran: its id, whether it succeeded, the active document's revision after it, its error, and
+    /// `fields` about what it changed ([`crate::changes::command_fields`]) and its label.
+    pub(crate) fn command(&mut self, id: &str, result: std::result::Result<(), String>, revision: Option<u64>, fields: Map<String, Value>) {
+        let mut data = fields;
         data.insert("command".into(), json!(clip(id)));
         data.insert("ok".into(), json!(result.is_ok()));
         data.insert("revision".into(), json!(revision));
@@ -96,14 +119,30 @@ impl EventLog {
         self.push("command", Value::Object(data));
     }
 
+    /// An interaction (a drag, a dialog's live preview) `begun`, `previewed`, `committed` or `cancelled`, on
+    /// `document`, with `fields` of its own. A `previewed` entry takes the place of the newest entry when that is a
+    /// `previewed` one too (of the same interaction: every interaction starts with `begun`), so a long drag keeps
+    /// one entry, with a new sequence number each time.
+    pub(crate) fn interaction(&mut self, action: &'static str, label: &str, document: u64, fields: Map<String, Value>) {
+        let replaces = |e: &Event| e.kind == "interaction" && e.data.get("action").and_then(Value::as_str) == Some("previewed");
+        if action == "previewed" && self.ring.back().is_some_and(replaces) {
+            self.ring.pop_back();
+        }
+        let mut data = fields;
+        data.insert("action".into(), json!(action));
+        data.insert("label".into(), json!(clip(label)));
+        data.insert("document".into(), json!(document));
+        self.push("interaction", Value::Object(data));
+    }
+
     /// Something failed that was not a command run.
     pub(crate) fn error(&mut self, message: &str) {
         self.push("error", json!({"message": clip(message)}));
     }
 
     /// Compares `docs` with what it saw last and records each document closed, opened and saved (a new saved font
-    /// or a new path), in that order.
-    pub(crate) fn observe(&mut self, docs: &[DocState]) {
+    /// or a new path), in that order, then a change of the active document (`active`, a position in `docs`).
+    pub(crate) fn observe(&mut self, docs: &[DocState], active: Option<usize>) {
         let now: Vec<SeenDocument> = docs.iter().map(SeenDocument::of).collect();
         let before = std::mem::replace(&mut self.documents, now);
         let mut found = Vec::new();
@@ -117,14 +156,44 @@ impl EventLog {
                 Some(_) => {}
             }
         }
+        let active_id = active.and_then(|i| docs.get(i)).map(|d| d.id);
+        if active_id != self.active {
+            // No active document left (the last one closed) is an activation of none: `document` and `title` null.
+            let now = active_id.and_then(|id| self.documents.iter().find(|d| d.id == id));
+            let mut event =
+                now.map_or_else(|| json!({"action": "activated", "document": null, "title": null, "path": null}), |d| d.describe("activated"));
+            if let Value::Object(map) = &mut event {
+                map.insert("previous".into(), json!(self.active));
+            }
+            found.push(event);
+            self.active = active_id;
+        }
         for event in found {
             self.push("document", event);
         }
     }
 
-    /// Takes `docs` as seen without recording anything.
-    pub(crate) fn seen(&mut self, docs: &[DocState]) {
+    /// Compares the session-wide state with what it saw last and records a `settings` entry with the ids whose
+    /// stored values changed, then a `session` entry for the extensions and one for the glyph data if they changed.
+    pub(crate) fn observe_session(&mut self, now: SessionMarks) {
+        let before = std::mem::replace(&mut self.marks, now);
+        let keys = self.marks.settings.changed_keys(&before.settings);
+        if !keys.is_empty() {
+            let keys: Vec<&str> = keys.iter().map(|k| clip(k)).collect();
+            self.push("settings", json!({"keys": keys, "revision": self.marks.settings.revision()}));
+        }
+        if before.extensions != self.marks.extensions {
+            self.push("session", json!({"area": "extensions"}));
+        }
+        if before.glyph_data != self.marks.glyph_data {
+            self.push("session", json!({"area": "glyphData"}));
+        }
+    }
+
+    /// Takes `docs` and the active one (a position in `docs`) as seen without recording anything.
+    pub(crate) fn seen(&mut self, docs: &[DocState], active: Option<usize>) {
         self.documents = docs.iter().map(SeenDocument::of).collect();
+        self.active = active.and_then(|i| docs.get(i)).map(|d| d.id);
     }
 
     /// The entries after sequence number `since`, oldest first.
@@ -143,7 +212,13 @@ impl EventLog {
                 Value::Object(map)
             })
             .collect();
-        EventPage { events, last: self.last, dropped }
+        EventPage { events, last: self.last, dropped, more: false }
+    }
+
+    /// The entries `query` asks for: [`EventLog::after`] its `since`, filtered and cut at its `limit`.
+    pub fn after_filtered(&self, query: &ListQuery) -> EventPage {
+        let page = self.after(query.since);
+        query.page(page.events, page.last, page.dropped)
     }
 
     /// The newest sequence number; 0 before the first entry.
@@ -156,6 +231,42 @@ impl EventLog {
         let cleared = self.ring.len();
         self.ring.clear();
         cleared
+    }
+}
+
+/// The kinds of entry a host records itself ([`Session::record_host_event`](crate::Session::record_host_event)): what
+/// the engine cannot see from its commands. A closed list, so hosts cannot invent kinds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostEvent {
+    /// The active tool changed: `{tool, previous}`.
+    Tool,
+    /// The edit selection changed: `{glyph, layer, master, nodes, paths, anchors, components, guides, hints, total}`.
+    Selection,
+}
+
+impl HostEvent {
+    /// The entry's `kind`.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Tool => "tool",
+            Self::Selection => "selection",
+        }
+    }
+}
+
+impl EventLog {
+    /// A host's own entry. `data` that is not a JSON object is dropped; its top-level texts are cut at
+    /// [`MAX_EVENT_TEXT`] bytes.
+    pub(crate) fn host(&mut self, kind: HostEvent, data: Value) {
+        let Value::Object(mut data) = data else { return };
+        for value in data.values_mut() {
+            if let Value::String(text) = value
+                && text.len() > MAX_EVENT_TEXT
+            {
+                *text = clip(text).to_string();
+            }
+        }
+        self.push(kind.kind(), Value::Object(data));
     }
 }
 
@@ -185,9 +296,114 @@ pub fn since_param(params: &Value) -> Result<u64> {
     }
 }
 
+/// Most kinds one `events.list` request may name.
+pub const MAX_QUERY_KINDS: usize = 32;
+
+/// What an `events.list` request asks for: the entries after `since`, of the `kinds` named (every kind when empty),
+/// about `document` (every entry when `None`), at most `limit` of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListQuery {
+    pub since: u64,
+    pub kinds: Vec<String>,
+    pub document: Option<u64>,
+    pub limit: usize,
+}
+
+impl Default for ListQuery {
+    fn default() -> Self {
+        Self { since: 0, kinds: Vec::new(), document: None, limit: EVENT_RING }
+    }
+}
+
+impl ListQuery {
+    /// Every entry after `since`.
+    pub fn since(since: u64) -> Self {
+        Self { since, ..Self::default() }
+    }
+
+    /// Whether `event`, as `events.list` gives it, is after `since` and passes the kind and document filters. An
+    /// entry is about a document when its `document` is that id, or one of its `documents` (a command that changed
+    /// several) is.
+    pub fn matches(&self, event: &Value) -> bool {
+        let id_of = |v: &Value| v.get("document").and_then(Value::as_u64);
+        let after = event.get("seq").and_then(Value::as_u64).is_some_and(|seq| seq > self.since);
+        let kind = self.kinds.is_empty() || event.get("kind").and_then(Value::as_str).is_some_and(|k| self.kinds.iter().any(|w| w == k));
+        let document = match self.document {
+            None => true,
+            Some(id) => {
+                id_of(event) == Some(id)
+                    || event.get("documents").and_then(Value::as_array).is_some_and(|list| list.iter().any(|d| id_of(d) == Some(id)))
+            }
+        };
+        after && kind && document
+    }
+
+    /// The page made of the matching `events` (oldest first) up to `limit`; `last` and `dropped` are the ring's.
+    pub fn page(&self, events: Vec<Value>, last: u64, dropped: bool) -> EventPage {
+        let mut kept = Vec::new();
+        let mut more = false;
+        for event in events.into_iter().filter(|e| self.matches(e)) {
+            if kept.len() >= self.limit {
+                more = true;
+                break;
+            }
+            kept.push(event);
+        }
+        let last = if more { kept.last().and_then(|e| e.get("seq")).and_then(Value::as_u64).unwrap_or(last) } else { last };
+        EventPage { events: kept, last, dropped, more }
+    }
+
+    /// Filters a reply of an `events.list` that reads only `since` (`{events, last, dropped}`, the window's): the
+    /// reply as this query would have given it. A reply of another shape is returned as it is.
+    pub fn filter_reply(&self, reply: Value) -> Value {
+        let Some(Value::Array(events)) = reply.get("events") else { return reply };
+        let last = reply.get("last").and_then(Value::as_u64).unwrap_or(0);
+        let dropped = reply.get("dropped").and_then(Value::as_bool).unwrap_or(false);
+        self.page(events.clone(), last, dropped).to_json()
+    }
+}
+
+/// The parameters of an `events.list` request: `{since?, kinds?: [kind], document?: id, limit?: 1..1000}`.
+pub fn list_query(params: &Value) -> Result<ListQuery> {
+    let bad = |why: String| EngineError::BadParams { command: "events.list".into(), message: why };
+    let since = since_param(params)?;
+    let Value::Object(map) = params else { return Ok(ListQuery::since(since)) };
+    let kinds = match map.get("kinds") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(list)) if list.len() <= MAX_QUERY_KINDS => list
+            .iter()
+            .map(|k| k.as_str().map(|k| clip(k).to_string()).ok_or_else(|| bad("`kinds` is a list of event kinds (texts)".into())))
+            .collect::<Result<Vec<_>>>()?,
+        Some(Value::Array(_)) => return Err(bad(format!("`kinds` names at most {MAX_QUERY_KINDS} kinds"))),
+        Some(_) => return Err(bad("`kinds` is a list of event kinds (texts)".into())),
+    };
+    let document = match map.get("document") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(v.as_u64().ok_or_else(|| bad("`document` is a document id (a whole number)".into()))?),
+    };
+    let limit = match map.get("limit") {
+        None | Some(Value::Null) => EVENT_RING,
+        Some(v) => v
+            .as_u64()
+            .and_then(|n| usize::try_from(n).ok())
+            .filter(|n| (1..=EVENT_RING).contains(n))
+            .ok_or_else(|| bad(format!("`limit` is a whole number from 1 to {EVENT_RING}")))?,
+    };
+    Ok(ListQuery { since, kinds, document, limit })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_events_keep_their_kind_and_drop_data_that_is_not_an_object() {
+        let mut log = EventLog::default();
+        log.host(HostEvent::Tool, json!({"tool": "pen", "previous": "select"}));
+        log.host(HostEvent::Selection, json!([1, 2]));
+        let page = log.after(0);
+        assert_eq!(page.events, vec![json!({"seq": 1, "kind": "tool", "tool": "pen", "previous": "select"})]);
+    }
 
     #[test]
     fn texts_are_cut_at_a_character_boundary() {

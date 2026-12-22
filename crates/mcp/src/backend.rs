@@ -1,6 +1,7 @@
 //! Where the tools run: in this process, or in a running app.
 
 use glyphcraft_editing::ToolSession;
+use glyphcraft_engine::events::ListQuery;
 use glyphcraft_engine::{Session, work};
 use serde_json::{Value, json};
 
@@ -11,6 +12,11 @@ pub const DEFAULT_ADDR: &str = "127.0.0.1:7985";
 pub trait Backend {
     /// Runs a command; `Err` is the message shown to the agent.
     fn execute(&mut self, command: &str, params: &Value) -> Result<Value, String>;
+    /// Runs a read-only query (a command that changes nothing). The default runs it as a command; the caller has
+    /// checked that it is a query.
+    fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.execute(command, params)
+    }
     /// The command catalogue, optionally filtered.
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String>;
     fn inspect(&mut self) -> Result<Value, String>;
@@ -25,10 +31,11 @@ pub trait Backend {
     fn control(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` {NEEDS_APP}"))
     }
-    /// The event log's entries after sequence number `since` (`docs/control-protocol.md` § Events):
-    /// `{events, last, dropped}`. A running app answers its `events.list` method.
-    fn events(&mut self, since: u64) -> Result<Value, String> {
-        self.control("events.list", &json!({"since": since}))
+    /// The event log's entries `query` asks for (`docs/control-protocol.md` § Events): `{events, last, dropped,
+    /// more}`. A running app answers its `events.list` method, which reads only `since`; the rest of the query
+    /// filters its reply here.
+    fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
+        self.control("events.list", &json!({"since": query.since})).map(|reply| query.filter_reply(reply))
     }
     /// Empties the event log: `{cleared}`. A running app answers its `events.clear` method.
     fn clear_events(&mut self) -> Result<Value, String> {
@@ -42,6 +49,12 @@ pub trait Backend {
     /// `edit.selection`; `docs/control-protocol.md`). A running app answers the window's `ui.*` methods instead.
     fn edit(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
         Err(format!("`{method}` needs a headless session: use `mcp --headless`, or `pointer` and `key` with the running app"))
+    }
+    /// Calls one of the live-preview methods (`interaction.begin`, `interaction.preview`, `interaction.commit`,
+    /// `interaction.cancel`, `interaction.state`; `docs/control-protocol.md`). Only a session in this process has them:
+    /// the running app drives its own previews from its dialogs and drags.
+    fn interaction(&mut self, method: &str, _params: &Value) -> Result<Value, String> {
+        Err(format!("`{method}` needs a headless session: the running app drives its own previews from its dialogs and drags"))
     }
     /// Records a failure that was not a command run in the event log. A running app keeps its own
     /// log of what reaches it, so only the in-process session records here.
@@ -82,14 +95,17 @@ impl Backend for Headless {
             other => other.to_string(),
         })
     }
+    fn query(&mut self, command: &str, params: &Value) -> Result<Value, String> {
+        self.0.query(command, params).map_err(|e| e.to_string())
+    }
     fn commands(&mut self, pattern: Option<&str>) -> Result<Value, String> {
         self.execute("commands.list", &json!({"pattern": pattern}))
     }
     fn inspect(&mut self) -> Result<Value, String> {
         Ok(self.0.inspect())
     }
-    fn events(&mut self, since: u64) -> Result<Value, String> {
-        Ok(self.0.events(since).to_json())
+    fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
+        Ok(self.0.events_filtered(query).to_json())
     }
     fn clear_events(&mut self) -> Result<Value, String> {
         Ok(json!({"cleared": self.0.clear_events()}))
@@ -104,9 +120,51 @@ impl Backend for Headless {
         let Headless(session, tools) = self;
         tools.call(session, method, params).unwrap_or_else(|| Err(format!("unknown editing method `{method}`")))
     }
+    fn interaction(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        let session = &mut self.0;
+        let error = |e: glyphcraft_engine::EngineError| format!("{method}: {e}");
+        let mut reply = match method {
+            "interaction.begin" => {
+                let label = params.get("label").and_then(Value::as_str).filter(|l| !l.trim().is_empty() && l.chars().count() <= MAX_LABEL);
+                let label = label.ok_or_else(|| format!("{method}: `label` (the undo step's name, at most {MAX_LABEL} characters) is required"))?;
+                session.begin(label).map_err(error)?;
+                json!({})
+            }
+            "interaction.preview" => {
+                let command =
+                    params.get("command").and_then(Value::as_str).ok_or_else(|| format!("{method}: `command` (a command id) is required"))?;
+                let inner = params.get("params").cloned().filter(|p| !p.is_null()).unwrap_or_else(|| json!({}));
+                json!({"result": session.preview(command, &inner).map_err(error)?})
+            }
+            "interaction.commit" => json!({"changed": session.commit().map_err(error)?}),
+            "interaction.cancel" => {
+                session.cancel().map_err(error)?;
+                json!({"cancelled": true})
+            }
+            "interaction.state" => json!({}),
+            other => return Err(format!("unknown interaction method `{other}`")),
+        };
+        if let (Value::Object(reply), Value::Object(state)) = (&mut reply, interaction_state(session)) {
+            reply.extend(state);
+        }
+        Ok(reply)
+    }
     fn describe(&self) -> String {
         "headless session".into()
     }
+}
+
+/// Longest interaction label, in characters.
+const MAX_LABEL: usize = 200;
+
+/// `{running, label, document, revision}`: whether an interaction runs and its label, and the active document's
+/// index and revision (a running interaction's document is the active one).
+fn interaction_state(session: &Session) -> Value {
+    let inspect = session.inspect();
+    let document = inspect.get("active").cloned().unwrap_or(Value::Null);
+    let revision =
+        document.as_u64().and_then(|i| inspect.get("documents")?.get(usize::try_from(i).ok()?)?.get("revision").cloned()).unwrap_or(Value::Null);
+    json!({"running": session.interaction().is_some(), "label": session.interaction(), "document": document, "revision": revision})
 }
 
 /// A running app, over its control port (`docs/control-protocol.md`).

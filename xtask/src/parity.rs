@@ -207,70 +207,10 @@ pub struct ParamKey {
     pub optional: bool,
 }
 
-/// The top-level keys of the first `{…}` object of a params doc. Braces, brackets and
-/// parentheses nest, quoted text is skipped, and `,`, `|` or ` or ` at the top level start a
-/// new piece, so `glyph?: name | glyphs?: [names]` and `target?: id or targets?: [id]` give two keys. A piece is a key when it starts
-/// with `name:` or `name?`; a bare `name` is a value (`name|"@group"`).
+/// The top-level keys of the first `{…}` object of a params doc, read by
+/// `glyphcraft_engine::params_doc` (the rules are in its header).
 pub fn param_keys(doc: &str) -> Vec<ParamKey> {
-    let Some(start) = doc.find('{') else { return Vec::new() };
-    if !doc.get(..start).is_some_and(|p| p.trim().is_empty()) {
-        return Vec::new();
-    }
-    let mut pieces: Vec<String> = vec![String::new()];
-    let (mut depth, mut quote, mut escaped) = (0usize, false, false);
-    for c in doc.get(start..).unwrap_or("").chars() {
-        if quote {
-            if escaped {
-                escaped = false;
-            } else if c == '\\' {
-                escaped = true;
-            } else if c == '"' {
-                quote = false;
-            }
-            if depth == 1
-                && let Some(p) = pieces.last_mut()
-            {
-                p.push(c);
-            }
-            continue;
-        }
-        match c {
-            '"' => quote = true,
-            '{' | '[' | '(' => depth += 1,
-            '}' | ']' | ')' => {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    break;
-                }
-            }
-            ',' | '|' if depth == 1 => {
-                pieces.push(String::new());
-                continue;
-            }
-            _ => {}
-        }
-        if depth >= 1
-            && !(depth == 1 && c == '{')
-            && let Some(p) = pieces.last_mut()
-        {
-            p.push(c);
-        }
-    }
-    pieces.iter().flat_map(|p| p.split(" or ")).filter_map(|p| piece_key(p.trim())).collect()
-}
-
-fn piece_key(piece: &str) -> Option<ParamKey> {
-    let name: String = piece.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-    if !name.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
-        return None;
-    }
-    let rest = piece.get(name.len()..)?;
-    let (optional, rest) = match rest.strip_prefix('?') {
-        Some(r) => (true, r),
-        None => (false, rest),
-    };
-    let ok = rest.starts_with(':') || (optional && (rest.is_empty() || rest.starts_with(' ') || rest.starts_with('(')));
-    ok.then_some(ParamKey { name, optional })
+    glyphcraft_engine::params_doc::parse(doc).params.into_iter().map(|k| ParamKey { name: k.name, optional: k.optional }).collect()
 }
 
 /// One line per difference between the keys a command's row lists and the keys its params doc

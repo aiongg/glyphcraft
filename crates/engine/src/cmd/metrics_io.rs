@@ -249,18 +249,12 @@ fn default_file_name(font: &Font, master: &str) -> String {
     if clean.trim().is_empty() || clean.starts_with('.') { "Metrics".to_string() } else { clean }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
+pub(super) fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
     glyphcraft_format::write_atomic(path, text.as_bytes())?;
     Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn write_text(_: &std::path::Path, _: &str) -> Result<()> {
-    Err(EngineError::Unsupported("writing a file by path in the browser; leave out `path` and `destination` to get the text".into()))
 }
 
 // ---------- file.importMetrics ----------
@@ -337,10 +331,9 @@ fn font_source(font: Arc<Font>) -> Source {
 /// A file by its content: text that does not open like a `.glyphs` file, a native file or a
 /// designspace (`{`, `<`) is AFM when it starts with `StartFontMetrics`, else kerning-text; a
 /// folder or anything else is a font source.
-#[cfg(not(target_arch = "wasm32"))]
 fn read_file(p: &Params, path: &str) -> Result<Source> {
     let path = std::path::Path::new(path);
-    if !path.is_dir() {
+    if !crate::io::is_folder(path) {
         let bytes = crate::io::read_file(path)?;
         if let Ok(text) = std::str::from_utf8(&bytes) {
             let body = text.trim_start_matches('\u{feff}').trim_start();
@@ -351,11 +344,6 @@ fn read_file(p: &Params, path: &str) -> Result<Source> {
     }
     let (font, _) = crate::io::open(path, None)?;
     Ok(font_source(Arc::new(font)))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_file(_: &Params, _: &str) -> Result<Source> {
-    Err(EngineError::Unsupported("reading a file by path in the browser; pass the file's contents as `text`".into()))
 }
 
 fn load_source(s: &Session, p: &Params) -> Result<Source> {

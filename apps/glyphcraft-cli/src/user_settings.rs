@@ -7,6 +7,7 @@ use std::ffi::OsStr;
 use std::time::Instant;
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::events::ListQuery;
 use glyphcraft_engine::format::output;
 use glyphcraft_engine::recovery::{self, Copies};
 use glyphcraft_engine::settings_file::{Place, SettingsFolder};
@@ -86,8 +87,8 @@ impl Backend for KeptSettings {
         self.session.inspect()
     }
 
-    fn events(&mut self, since: u64) -> Result<Value, String> {
-        self.session.events(since)
+    fn events(&mut self, query: &ListQuery) -> Result<Value, String> {
+        self.session.events(query)
     }
 
     fn record_error(&mut self, message: &str) {

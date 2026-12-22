@@ -5,7 +5,8 @@
 //! unchanged; `gasp` becomes the gasp Table parameter of the font (`docs/plans/M10.md` § 3 ›
 //! Imported hinting).
 //!
-//! Rows: `hinting.tt.import.glyphPrograms`, `hinting.tt.param.controlValueProgram` (import).
+//! Rows: `hinting.tt.import.glyphPrograms`, `hinting.tt.param.controlValueProgram` (import),
+//! `variable-ttf.open` (hinting at each master: [`import_variable`]).
 //!
 //! | What the font holds | What the document gets |
 //! |---|---|
@@ -27,15 +28,19 @@ use glyphcraft_hinting::imported::set_imported_program;
 use glyphcraft_hinting::settings::{CVT_TABLE, FPGM_TABLE_ASSEMBLY, GASP_TABLE, MAX_GASP_RANGES, PREP_TABLE_ASSEMBLY};
 use glyphcraft_model::plist::{Dict, Number, Str, Value};
 use glyphcraft_model::{Font, Layer, Shape};
+use skrifa::raw::tables::cvar::Cvar;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
-use skrifa::raw::types::{GlyphId, Tag};
-use skrifa::raw::{FontRef, TableProvider};
+use skrifa::raw::types::{F2Dot14, GlyphId, Tag};
+use skrifa::raw::{FontData, FontRead, FontRef, TableProvider};
 
 use crate::DecompileError;
 use crate::type1::list;
 
 /// The tables [`import`] reads, which `lib.rs` leaves out of its "tables not read" warning.
 pub const TABLES: &[&str] = &["cvt ", "fpgm", "prep", "gasp"];
+
+/// Most control values `cvar` is applied to: its deltas are read for every one at every master.
+const MAX_CVAR_ENTRIES: usize = 30_000;
 
 /// Most assembly text kept for all glyph programs together. Past it the remaining programs are
 /// dropped with a warning.
@@ -79,6 +84,65 @@ pub fn import(sfnt: &FontRef, font: &mut Font, warnings: &mut Vec<String>) -> Re
     }
     import_glyph_programs(sfnt, font, has_tables, warnings);
     Ok(())
+}
+
+/// Gives the masters after the first the hinting of their location. `masters` lists each
+/// master's id and normalized coordinates, the first being the default master `import` filled.
+/// Every other master gets the default's `fpgm` and `prep`, and a cvt Table parameter: the
+/// default's `cvt ` plus the `cvar` deltas at its location, rounded to whole units, which is
+/// the form the variable export reads back to write `cvar`. A font without `cvar` gives every
+/// master the default's values.
+pub fn import_variable(sfnt: &FontRef, font: &mut Font, masters: &[(&str, &[F2Dot14])], warnings: &mut Vec<String>) {
+    let Some(base) = font.masters.first().cloned() else { return };
+    let text = base.params.get(CVT_TABLE).and_then(Value::as_str).map(str::to_owned);
+    let values: Option<Vec<i16>> = sfnt.cvt().ok().map(|v| v.iter().map(|x| x.get()).collect());
+    let mut cvar = None;
+    if let (Some(data), Some(values)) = (sfnt.table_data(Tag::new(b"cvar")), &values) {
+        if values.len() > MAX_CVAR_ENTRIES {
+            warnings.push(format!(
+                "the cvar table varies {} control values, more than the {MAX_CVAR_ENTRIES} read; every master keeps the default's",
+                values.len()
+            ));
+        } else {
+            match Cvar::read(FontData::new(data.as_bytes())) {
+                Ok(table) => cvar = Some(table),
+                Err(e) => warnings.push(format!("the cvar table cannot be read ({e}), so every master keeps the default master's control values")),
+            }
+        }
+    }
+    let axis_count = sfnt.fvar().map_or(0, |f| f.axis_count());
+    let mut varied = 0usize;
+    let all = Arc::make_mut(&mut font.masters);
+    for m in all.iter_mut().skip(1) {
+        for name in [FPGM_TABLE_ASSEMBLY, PREP_TABLE_ASSEMBLY] {
+            if let Some(v) = base.params.get(name) {
+                m.params.set(name, v.clone());
+            }
+        }
+        let Some(default_text) = &text else { continue };
+        let at = masters.iter().find(|(id, _)| *id == m.id).map(|(_, coords)| *coords);
+        let mut own = default_text.clone();
+        if let (Some(table), Some(values), Some(coords)) = (&cvar, &values, at) {
+            let mut deltas = vec![0i32; values.len()];
+            if table.deltas(axis_count, coords, &mut deltas).is_some() && deltas.iter().any(|d| *d != 0) {
+                varied += 1;
+                own = values
+                    .iter()
+                    .zip(&deltas)
+                    .map(|(v, d)| {
+                        // 16.16 deltas, rounded to the nearest unit.
+                        let moved = i64::from(*v) + ((i64::from(*d) + 0x8000) >> 16);
+                        moved.clamp(i64::from(i16::MIN), i64::from(i16::MAX)).to_string()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
+        }
+        m.params.set(CVT_TABLE, Value::String(Str::new(own.as_str())));
+    }
+    if cvar.is_some() && varied == 0 && all.len() > 1 {
+        warnings.push("the cvar table changes no control value at any master".into());
+    }
 }
 
 /// `cvt `, `fpgm` and `prep` as parameter text, or why they cannot be kept.

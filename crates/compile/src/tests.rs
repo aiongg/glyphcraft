@@ -1140,6 +1140,31 @@ fn vertical_tables_come_with_the_vhea_parameters() {
     assert!(FontRef::new(&compile_sample(&sample()).bytes).unwrap().vhea().is_err(), "none without vertical data");
 }
 
+/// `fea.table.vmtx`: a glyph a `vrt2` substitution gives, with no vertical advance of its own and
+/// none in the `vmtx` block, takes the horizontal advance of the upright glyph it replaces.
+#[test]
+fn a_vrt2_target_takes_the_horizontal_advance_of_the_glyph_it_replaces() {
+    let mut f = sample();
+    f.glyph_mut("O").unwrap().layers[0].info.vert_width = Some(900.0);
+    for name in ["A.vert", "O.vert", "B.vert", "x1"] {
+        f.add_glyph(name, Vec::new(), 1000.0).unwrap();
+    }
+    f.glyph_mut("O.vert").unwrap().layers[0].info.vert_width = Some(800.0);
+    let code = "feature vrt2 { sub A by A.vert; sub O by O.vert; sub B by B.vert; } vrt2;\ntable vmtx { VertAdvanceY B.vert 1100; } vmtx;";
+    std::sync::Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Vertical".into(),
+        code: code.into(),
+        ..Default::default()
+    });
+    let out = compile_sample(&f);
+    let font = FontRef::new(&out.bytes).unwrap();
+    let vmtx = font.vmtx().unwrap();
+    assert_eq!(vmtx.advance(gid_of(&out, "A.vert")), Some(620), "A's horizontal advance");
+    assert_eq!(vmtx.advance(gid_of(&out, "O.vert")), Some(800), "its own vertical width");
+    assert_eq!(vmtx.advance(gid_of(&out, "B.vert")), Some(1100), "the vmtx block");
+    assert_eq!(vmtx.advance(gid_of(&out, "x1")), Some(1000), "no vrt2 substitution: the typographic ascender to descender");
+}
+
 #[test]
 fn stated_non_spacing_marks_have_no_advance() {
     let mut f = sample();
@@ -1535,44 +1560,25 @@ fn overlapping_contours_merge_in_both_flavours_unless_kept() {
     }
 }
 
-// The smallest input found on which the boolean engine loops forever (docs/plans/M3.md › M3.6,
-// spike result). Export must give up on the glyph, keep its overlaps and say so.
+// A glyph whose overlap removal runs out of time keeps its overlaps, and export says so. A zero
+// limit takes the timeout path for any input (`run_with_time_limit` does not start the
+// operation), so the test does not depend on finding an input the boolean engine cannot finish.
 #[test]
-#[ignore = "cycle 2: H.path.1 removes this glyph's overlaps in time, so no warning; needs an input that still runs out of time"]
 fn a_glyph_whose_overlap_removal_runs_out_of_time_keeps_its_overlaps_with_a_warning() {
     let mut f = Font::new("Hang Sans");
-    let n = Node::new;
-    let (on, off, line) = (NodeKind::Curve, NodeKind::OffCurve, NodeKind::Line);
-    let q = NodeKind::QCurve;
-    let first = vec![
-        n(648.0, -423.0, line),
-        n(162.0, 713.0, off),
-        n(-615.0, -1.0, off),
-        n(983.0, -825.0, on),
-        n(-978.0, 621.0, off),
-        n(216.0, -353.0, off),
-        n(-245.0, 468.0, on),
-        n(493.0, 57.0, off),
-        n(-673.0, -576.0, q),
-    ];
-    let second = vec![
-        n(-902.0, 239.0, line),
-        n(-219.0, -93.0, off),
-        n(-41.0, 59.0, off),
-        n(169.0, -315.0, on),
-        n(254.0, -315.0, line),
-        n(-374.0, -844.0, off),
-        n(273.0, 247.0, q),
-    ];
     let mut a = f.glyph_mut("A").unwrap();
-    a.layers[0].shapes.push(path(true, first));
-    a.layers[0].shapes.push(path(true, second));
+    a.layers[0].shapes = vec![Shape::Path(Path::rect(100.0, 0.0, 400.0, 600.0)), Shape::Path(Path::rect(250.0, 300.0, 550.0, 700.0))];
     drop(a);
-    let options = Options { overlap_time_limit: std::time::Duration::from_millis(200), ..Default::default() };
+    let options = Options { overlap_time_limit: std::time::Duration::ZERO, ..Default::default() };
     let out = compile_ttf(&f, &options).unwrap();
     assert!(out.warnings.iter().any(|w| w.contains("`A` keeps its overlapping contours") && w.contains("longer than")), "{:?}", out.warnings);
     let font = FontRef::new(&out.bytes).unwrap();
     assert_eq!(drawn(&font, gid_of(&out, "A")).len(), 2);
+    // The same glyph with time to finish merges into one contour, so the count above shows the
+    // overlaps were kept.
+    let merged = compile_ttf(&f, &Options::default()).unwrap();
+    let font = FontRef::new(&merged.bytes).unwrap();
+    assert_eq!(drawn(&font, gid_of(&merged, "A")).len(), 1, "{:?}", merged.warnings);
 }
 
 #[test]
@@ -1687,6 +1693,25 @@ fn kern_font() -> Font {
     });
     features.features.push(Snippet { name: "liga".into(), code: "sub f i by f_i;".into(), ..Default::default() });
     f
+}
+
+#[test]
+fn debug_lookups_write_the_debg_table_only_when_asked() {
+    use skrifa::raw::TableProvider as _;
+    let f = kern_font();
+    let plain = compile_ttf(&f, &Options::default()).unwrap();
+    assert!(FontRef::new(&plain.bytes).unwrap().data_for_tag(skrifa::raw::types::Tag::new(b"Debg")).is_none());
+
+    let out = compile_ttf(&f, &Options { debug_lookups: true, ..Options::default() }).unwrap();
+    let font = FontRef::new(&out.bytes).unwrap();
+    let debg = font.data_for_tag(skrifa::raw::types::Tag::new(b"Debg")).expect("a Debg table");
+    let json = std::str::from_utf8(debg.as_bytes()).unwrap();
+    assert!(json.contains("com.github.fonttools.feaLib"), "{json}");
+    // The liga lookup is placed in the assembled code and used by the liga feature.
+    assert!(json.contains("\"GSUB\": {\"0\": [\"features.fea:"), "{json}");
+    assert!(json.contains("liga"), "{json}");
+    // The generated kerning lookup is in GPOS, with no place.
+    assert!(json.contains("\"GPOS\": {\"0\": [\"None\""), "{json}");
 }
 
 #[test]

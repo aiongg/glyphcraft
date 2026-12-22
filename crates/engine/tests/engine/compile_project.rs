@@ -604,9 +604,10 @@ fn a_project_compile_places_nested_scaled_and_mirrored_components_in_single_prec
     let points = &jjm[0];
     let near = |x: f32, y: f32| points.iter().any(|(px, py)| (px - x).abs() < 0.001 && (py - y).abs() < 0.001);
     assert!(near(446.0, 0.0) && near(446.0, 375.0) && near(409.0, 375.0) && near(409.0, 0.0), "{points:?}");
-    // `j` runs clockwise; so does its mirrored, reversed copy.
+    // `j` runs clockwise; its mirrored copy keeps the point order, as the reference writes it, so
+    // it runs counter-clockwise.
     let area: f32 = points.iter().zip(points.iter().cycle().skip(1)).map(|((x0, y0), (x1, y1))| x0 * y1 - x1 * y0).sum();
-    assert!(area < 0.0, "{points:?}");
+    assert!(area > 0.0, "{points:?}");
 }
 
 #[test]
@@ -724,6 +725,7 @@ fn the_licence_code_ends_the_unique_identifier() {
     let (plain, _) = build(&dir, json!({"projectOptions": []}));
     let (coded, _) = build(&dir, json!({"licenseCode": "ABC"}));
     let id3 = win(&names(&plain), 3).unwrap().to_string();
+    assert!(id3.starts_with("1.000;UKWN;"), "{id3}");
     assert_eq!(win(&names(&coded), 3), Some(format!("{id3};ABC").as_str()));
 }
 
@@ -748,4 +750,85 @@ fn the_menu_name_db_is_read_by_the_expanded_postscript_name() {
     let n = names(&std::fs::read(&out).unwrap());
     assert_eq!((win(&n, 1), win(&n, 6)), (Some("Found"), Some(name.as_str())), "{r}");
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The glyph class of each glyph, by name, as the `GDEF` table gives it.
+fn glyph_classes(bytes: &[u8]) -> BTreeMap<String, u16> {
+    let font = FontRef::new(bytes).unwrap();
+    let classes = font.gdef().unwrap().glyph_class_def().unwrap().unwrap();
+    font.glyph_names().iter().map(|(gid, name)| (name.to_string(), classes.get(gid))).filter(|(_, c)| *c != 0).collect()
+}
+
+/// makeotf makes its own `GDEF` glyph classes when the code has a mark class or a lookup flag
+/// other than right-to-left: marks, bases of mark-to-base, ligatures and their components.
+#[test]
+fn a_project_compile_makes_the_glyph_classes_of_marks_ligatures_and_components() {
+    let attach = "languagesystem DFLT dflt;\nmarkClass acutecomb <anchor 0 600> @TOP;\n\
+                  feature mark { pos base O <anchor 350 700> mark @TOP; } mark;\n\
+                  feature liga { sub d o by bar; } liga;\n";
+    let classes = glyph_classes(&build_metrics("gdef-marks", attach));
+    assert_eq!(
+        classes,
+        BTreeMap::from([("acutecomb".to_string(), 3), ("O".to_string(), 1), ("bar".to_string(), 2), ("d".to_string(), 4), ("o".to_string(), 4),])
+    );
+    let flagged = "languagesystem DFLT dflt;\nfeature liga { lookupflag IgnoreMarks; sub d o by bar; } liga;\n";
+    let classes = glyph_classes(&build_metrics("gdef-flag", flagged));
+    assert_eq!(classes, BTreeMap::from([("bar".to_string(), 2), ("d".to_string(), 4), ("o".to_string(), 4)]));
+    let plain = build_metrics("gdef-none", "languagesystem DFLT dflt;\nfeature liga { sub d o by bar; } liga;\n");
+    assert!(FontRef::new(&plain).unwrap().gdef().is_err(), "no mark class and no flag: no GDEF");
+}
+
+/// The `OS/2` values, unique identifier and Mac Roman `cmap` subtable makeotf 5.0.1 works out
+/// for a UFO (H.out.4): vendor `UKWN` without a recognised trademark, embedding bits 4, the
+/// truncated mean advance, the strikeout at 0.6 of the x-height and as thick as the underline,
+/// Panose weight and proportion from the classes.
+#[test]
+fn a_project_compile_works_out_the_os2_values_and_unique_identifier_as_the_reference_does() {
+    let bytes = build_metrics("os2-values", "languagesystem DFLT dflt;\n");
+    let font = FontRef::new(&bytes).unwrap();
+    let os2 = font.os2().unwrap();
+    assert_eq!(os2.ach_vend_id(), skrifa::Tag::new(b"UKWN"));
+    assert_eq!(os2.fs_type(), 4, "the source's embedding bits are not read");
+    // 4030 over 8 advances above 0 is 503.75.
+    assert_eq!(os2.x_avg_char_width(), 503);
+    assert_eq!(os2.y_strikeout_position(), 300, "0.6 of the x-height 500");
+    let post = font.post().unwrap();
+    assert_eq!(os2.y_strikeout_size(), post.underline_thickness().to_i16());
+    // Weight class 300 gives Panose weight 4; width class 5 leaves the proportion open.
+    assert_eq!(os2.panose_10(), &[0, 0, 4, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(win(&names(&bytes), 3), Some("1.000;UKWN;Synth-Light"));
+    // The source's sub- and superscript values are not read; an upright font has no sideways
+    // offsets and a vertical caret.
+    let scripts = (os2.y_subscript_x_size(), os2.y_subscript_y_size(), os2.y_subscript_y_offset(), os2.y_superscript_y_offset());
+    assert_eq!(scripts, (650, 600, 75, 350));
+    assert_eq!((os2.y_subscript_x_offset(), os2.y_superscript_x_offset()), (0, 0));
+    let hhea = font.hhea().unwrap();
+    assert_eq!((hhea.caret_slope_rise(), hhea.caret_slope_run()), (1, 0));
+    assert_eq!(font.head().unwrap().lowest_rec_ppem(), 3);
+
+    // Mac Roman: O is 0x4F, Oacute 0xEE; tab and return give the space.
+    let gid = |name: &str| font.glyph_names().iter().find(|(_, n)| n.as_str() == name).unwrap().0;
+    let cmap = font.cmap().unwrap();
+    let mac = cmap.encoding_records().iter().find(|r| r.platform_id() == skrifa::raw::tables::cmap::PlatformId::Macintosh).unwrap();
+    assert_eq!(mac.encoding_id(), 0);
+    let subtable = mac.subtable(cmap.offset_data()).unwrap();
+    assert_eq!(subtable.map_codepoint(0x4Fu32), Some(gid("O")));
+    assert_eq!(subtable.map_codepoint(0xEEu32), Some(gid("Oacute")));
+    assert_eq!(subtable.map_codepoint(0x09u32), Some(gid("space")));
+    assert_eq!(subtable.map_codepoint(0x0Du32), Some(gid("space")));
+}
+
+/// The feature code's vendor id and version also go into the unique identifier; its Panose and
+/// embedding bits are written as given.
+#[test]
+fn the_feature_codes_vendor_panose_and_embedding_bits_win() {
+    let code = "languagesystem DFLT dflt;\ntable head { FontRevision 2.02; } head;\ntable OS/2 { Vendor \"TEST\"; Panose 2 0 0 0 0 0 0 0 0 1; FSType 8; } OS/2;\n";
+    let bytes = build_metrics("os2-code", code);
+    let font = FontRef::new(&bytes).unwrap();
+    let os2 = font.os2().unwrap();
+    assert_eq!((os2.ach_vend_id(), os2.fs_type()), (skrifa::Tag::new(b"TEST"), 8));
+    assert_eq!(os2.panose_10(), &[2, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(win(&names(&bytes), 3), Some("2.020;TEST;Synth-Light"));
+    // 2.02 × 65536 is 132382.72, truncated as the reference writes it.
+    assert_eq!(font.head().unwrap().font_revision().to_bits(), 132_382);
 }

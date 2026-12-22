@@ -161,7 +161,7 @@ fn now_name() -> String {
 }
 
 /// `secs` after the Unix epoch as `YYYY-MM-DD HH:MM`, UTC.
-fn date_time(secs: i64) -> String {
+pub(super) fn date_time(secs: i64) -> String {
     // Years 1970 to 9999 keep every step below in range.
     let secs = secs.clamp(0, 253_402_300_799);
     let (days, rest) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));

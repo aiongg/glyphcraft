@@ -195,7 +195,7 @@ fn options_are_checked_whole_and_read_back() {
     assert_eq!(
         reply["options"],
         json!({"lockOutline": false, "tunniLines": true, "boundingBox": false, "reference": [10.0, 20.0], "ttDirection": "horizontal", "showHints": false, "hoiAxis": null,
-            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}})
+            "suggest": {"handles": false, "lines": false, "distance": false, "stems": false}, "showImage": true, "masterCompatibility": false})
     );
     for bad in [json!({"tunniLines": 1}), json!({"reference": [1]}), json!({"ttDirection": "diagonal"}), json!({"lockOutline": true, "nope": 1})] {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
@@ -345,4 +345,234 @@ fn suggest_stems_snaps_a_dragged_edge_to_a_declared_stem_only_when_on() {
         let err = tools.call(&mut s, "edit.selection", &json!({"options": bad})).unwrap().unwrap_err();
         assert!(err.contains("options.suggest"), "{err}");
     }
+}
+
+/// The entries of `kind` the session's event log recorded after sequence number `since`.
+fn host_events(s: &mut Session, since: u64, kind: &str) -> Vec<Value> {
+    s.events(since).events.into_iter().filter(|e| e["kind"] == kind).collect()
+}
+
+#[test]
+fn a_marquee_over_two_nodes_records_one_selection_event() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "H", "x": 100, "y": 0, "width": 200, "height": 200}));
+    let since = s.events(0).last;
+    // From empty space below the outline over the two bottom corners.
+    drag(&mut tools, &mut s, (50.0, -50.0), (350.0, 100.0));
+    let found = host_events(&mut s, since, "selection");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["nodes"], 2, "{found:?}");
+    assert_eq!(found[0]["glyph"], "H");
+    assert_eq!(found[0]["total"], 2);
+    // The same selection again changes nothing.
+    let since = s.events(0).last;
+    let selection = tools.selection().clone();
+    tools.set_selection(&mut s, selection);
+    assert!(host_events(&mut s, since, "selection").is_empty());
+}
+
+#[test]
+fn selecting_the_same_tool_twice_records_one_tool_event() {
+    let (mut s, mut tools) = session();
+    let since = s.events(0).last;
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let found = host_events(&mut s, since, "tool");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["tool"], "rectangle");
+    assert_eq!(found[0]["previous"], "select");
+}
+
+#[test]
+fn edit_key_runs_a_menu_shortcut_on_the_edited_glyph_only_when_asked() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "O"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "O", "x": 60, "y": 0, "width": 480, "height": 700}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "O", "x": 160, "y": 100, "width": 280, "height": 500}));
+    let outline = |s: &Session| s.font().unwrap().glyph("O").unwrap().layers[0].shapes.clone();
+    let before = outline(&s);
+    // Correct Path Direction's built-in shortcut.
+    let chord = json!({"key": "r", "cmd": true, "shift": true});
+    let reply = call(&mut tools, &mut s, "edit.key", chord.clone());
+    assert_eq!(reply["command"], Value::Null, "{reply}");
+    assert_eq!(outline(&s), before, "without menuShortcuts nothing runs");
+    let mut asked = chord;
+    asked["menuShortcuts"] = json!(true);
+    let reply = call(&mut tools, &mut s, "edit.key", asked);
+    assert_eq!(reply["command"], "path.correctPathDirection", "{reply}");
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_ne!(outline(&s), before, "the counter turns");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(outline(&s), before, "one undo takes it back");
+}
+
+/// A click with the Select tool at `at`, with the canvas at `scale` screen points per font unit.
+fn click_at_scale(tools: &mut ToolSession, s: &mut Session, at: (f64, f64), scale: f64) -> Value {
+    let mut params = events(&[("down", at.0, at.1), ("up", at.0, at.1)]);
+    params["view"] = json!({"scale": scale});
+    call(tools, s, "edit.pointer", params)
+}
+
+#[test]
+fn the_hit_tolerance_is_six_screen_points_at_the_views_scale() {
+    let (mut s, mut tools) = lock_session();
+    let (x, y) = first_node(&s);
+    // About 10 font units from the corner, outside the rectangle: 40 points zoomed in, 2.5 zoomed out.
+    let near = (x - 7.0, y - 7.0);
+    let reply = click_at_scale(&mut tools, &mut s, near, 4.0);
+    assert_eq!(reply["view"]["scale"], 4.0, "{reply}");
+    assert_eq!(reply["selection"]["points"].as_array().map(Vec::len).unwrap_or(0), 0, "zoomed in, the click misses: {reply}");
+    let reply = click_at_scale(&mut tools, &mut s, near, 0.25);
+    assert_eq!(reply["selection"]["points"].as_array().map(Vec::len), Some(1), "zoomed out, the click takes the corner: {reply}");
+    // The view stays for the next request.
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({}));
+    assert_eq!(reply["view"]["scale"], 0.25);
+    for bad in [json!({"scale": 0}), json!({"scale": "big"}), json!({"origin": [1]}), json!({"size": [0, 10]}), json!({"zoom": 2})] {
+        let err = tools.call(&mut s, "edit.selection", &json!({"view": bad})).unwrap().unwrap_err();
+        assert!(err.contains("view"), "{err}");
+    }
+    assert_eq!(tools.view().scale, 0.25, "a bad view changes nothing");
+}
+
+#[test]
+fn a_locked_outline_drag_gives_the_status_message() {
+    let (mut s, mut tools) = lock_session();
+    let at = first_node(&s);
+    let mut params = events(&[("down", at.0, at.1), ("drag", at.0 - 20.0, at.1), ("drag", at.0 - 50.0, at.1), ("up", at.0 - 50.0, at.1)]);
+    params["view"] = json!({"display": {"lockOutline": true}});
+    let reply = call(&mut tools, &mut s, "edit.pointer", params);
+    assert_eq!(reply["options"]["lockOutline"], true, "display switches pass through the view: {reply}");
+    assert!(reply["status"].as_str().is_some_and(|m| m.contains("Lock Outline")), "{reply}");
+    assert_eq!(first_node(&s), at);
+    // The message belongs to that request only.
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({}));
+    assert_eq!(reply["status"], Value::Null, "{reply}");
+}
+
+#[test]
+fn a_scale_tool_click_places_the_reference_point_the_drag_scales_about() {
+    let (mut s, mut tools) = lock_session();
+    let min_x = |s: &Session| match s.font().unwrap().glyph("H").unwrap().layers[0].shapes.first() {
+        Some(Shape::Path(p)) => p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min),
+        _ => f64::NAN,
+    };
+    assert_eq!(min_x(&s), 100.0);
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "scale"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 0.0, 0.0), ("up", 0.0, 0.0)]));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(reply["options"]["reference"], json!([0.0, 0.0]), "{reply}");
+    // Twice as wide about x = 0: the left edge moves from 100 to 200 (about the box's centre it would go to -200).
+    let reply = drag(&mut tools, &mut s, (300.0, 300.0), (600.0, 300.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert!((min_x(&s) - 200.0).abs() < 1e-6, "{}", min_x(&s));
+}
+
+#[test]
+fn a_primitives_click_asks_for_the_size_instead_of_failing() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", 50.0, 60.0), ("up", 50.0, 60.0)]));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    let dialog = &reply["dialog"];
+    assert_eq!(dialog["id"], "dialog.primitiveMeasurements", "{reply}");
+    assert_eq!(dialog["command"], "path.addRectangle");
+    assert_eq!(dialog["params"]["x"], 50.0);
+    assert_eq!(dialog["params"]["y"], 60.0);
+    assert!(dialog["params"].get("shape").is_none(), "{dialog}");
+    let mut params = dialog["params"].clone();
+    params["width"] = dialog["defaults"]["width"].clone();
+    params["height"] = dialog["defaults"]["height"].clone();
+    run(&mut s, "path.addRectangle", params);
+    assert_eq!(shapes(&s, "H"), 1);
+}
+
+#[test]
+fn zoom_to_a_rectangle_fits_it_to_the_canvas_size() {
+    let mut tools = ToolSession::new();
+    let mut s = Session::with_document();
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"view": {"size": [800, 600], "origin": [0, 0]}}));
+    assert_eq!(reply["view"]["size"], json!([800.0, 600.0]), "{reply}");
+    tools.change_view(glyphcraft_tools::ViewChange::ZoomToRect { x: 0.0, y: 0.0, width: 400.0, height: 100.0 });
+    let view = tools.view();
+    assert_eq!(view.scale, 2.0, "the width fits");
+    // The rectangle's centre (200, 50) is the canvas's centre (400, 300).
+    let centre = view.to_screen(glyphcraft_geom::Point::new(200.0, 50.0));
+    assert!((centre.x - 400.0).abs() < 1e-9 && (centre.y - 300.0).abs() < 1e-9, "{centre:?}");
+}
+
+/// The header of a `width × height` PNG: all that placing an image reads.
+fn png_header(width: u32, height: u32) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut chunk = |kind: &[u8], data: &[u8]| {
+        b.extend((data.len() as u32).to_be_bytes());
+        b.extend(kind);
+        b.extend(data);
+        b.extend([0; 4]);
+    };
+    let mut ihdr = width.to_be_bytes().to_vec();
+    ihdr.extend(height.to_be_bytes());
+    ihdr.extend([8, 6, 0, 0, 0]);
+    chunk(b"IHDR", &ihdr);
+    chunk(b"IEND", &[]);
+    b
+}
+
+#[test]
+fn the_select_tool_drags_nudges_and_deletes_a_placed_image() {
+    let (mut s, mut tools) = session();
+    let dir = std::env::temp_dir().join(format!("glyphcraft-editing-image-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("scan.png");
+    std::fs::write(&file, png_header(200, 100)).unwrap();
+    run(&mut s, "glyph.addImage", json!({"files": [file.to_string_lossy()], "glyphs": ["H"]}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    let image = |s: &mut Session| s.execute("image.getInfo", &json!({"glyph": "H"})).unwrap()["image"].clone();
+
+    let reply = drag(&mut tools, &mut s, (150.0, 50.0), (170.0, 50.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(reply["imageSelected"], true, "{reply}");
+    assert_eq!(image(&mut s)["x"], 20.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(image(&mut s)["x"], 0.0, "the drag is one undo step");
+    run(&mut s, "edit.redo", json!({}));
+
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowUp"}));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(image(&mut s)["y"], 1.0);
+    let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "Delete"}));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    assert_eq!(image(&mut s), Value::Null, "Delete removes the selected image");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_gradient_knob_drag_runs_set_gradient_position_through_the_driver() {
+    let mut s = Session::with_document();
+    let mut tools = ToolSession::new();
+    s.edit("Add Color Layer", |font| {
+        let mut g = font.glyph_mut("A")?;
+        let mut l = glyphcraft_engine::model::Layer::new("m01", 600.0);
+        l.id = "color".into();
+        l.info.attrs.full_color = true;
+        g.layers.push(l);
+        Ok(())
+    })
+    .unwrap();
+    run(&mut s, "path.addRectangle", json!({"glyph": "A", "layer": "color", "x": 0, "y": 0, "width": 100, "height": 200}));
+    let on = json!({"glyph": "A", "layer": "color", "shapes": [0]});
+    run(&mut s, "attributes.addGradient", on);
+    // The default linear gradient runs across the middle: knobs at (0, 100) and (100, 100).
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A", "layer": "color", "selection": {"points": [[0, 0]]}}));
+    let reply = drag(&mut tools, &mut s, (100.0, 100.0), (100.0, 150.0));
+    assert_eq!(reply["errors"], json!([]), "{reply}");
+    let font = s.font().unwrap();
+    let layer = font.glyph("A").unwrap().layers.iter().find(|l| l.id == "color").unwrap();
+    let Shape::Path(p) = &layer.shapes[0] else { panic!("no path") };
+    let kind = &p.info.attrs.gradient.as_ref().unwrap().kind;
+    assert_eq!(
+        kind,
+        &glyphcraft_engine::model::GradientKind::Linear { start: glyphcraft_geom::Point::new(0.0, 0.5), end: glyphcraft_geom::Point::new(1.0, 0.75) }
+    );
 }

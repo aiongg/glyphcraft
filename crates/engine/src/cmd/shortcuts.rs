@@ -1,5 +1,5 @@
 //! The user's keyboard shortcuts: `settings.listShortcuts`, `settings.setShortcut`, `settings.removeShortcut` and
-//! `settings.resetShortcut` (`crate::shortcuts`). A combination another command has, or the system keeps, is answered
+//! `settings.resetShortcut` (`crate::shortcuts`), and `shortcuts.resolve`, which names the command a key combination runs. A combination another command has, or the system keeps, is answered
 //! with data and changes nothing, so a person or an agent can decide.
 
 use serde_json::{Map, Value, json};
@@ -8,12 +8,11 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::settings::Reserved;
-use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, meet, system};
+use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, meet, system};
 
 /// Longest search text, in characters.
 const MAX_SEARCH_CHARS: usize = 128;
 /// Largest file of shortcuts read, in bytes.
-#[cfg(not(target_arch = "wasm32"))]
 const MAX_FILE_BYTES: usize = 1 << 20;
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -72,7 +71,65 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             export
         ).files(const { &[FileParam::write("path")] }).writes_files(),
+        cmd!(
+            query "shortcuts.resolve",
+            "Resolve Shortcut",
+            [],
+            None,
+            "{key: a key name (S, Return, Left, F5, +), cmd?: bool, ctrl?: bool, alt?: bool, shift?: bool, place?: \"fontView\" | \"editView\" | \"textMode\" (default editView), tool?: tool id (default select)} the engine command a key combination runs there: the one whose shortcut, the user's own or else the built-in one, is that combination and whose when allows the place and the tool. A shortcut of the user's own comes before a built-in one, then the command whose when is narrowest. source says whose shortcut it is; system says what the operating system does with the combination, and blocked that no application receives it → {command, label, shortcut, source: \"custom\" | \"builtin\", system?: {reason, blocked}} or {command: null, system?}",
+            always,
+            resolve_shortcut
+        ),
     ]
+}
+
+/// Longest tool id `shortcuts.resolve` takes, in bytes.
+const MAX_TOOL_BYTES: usize = 64;
+
+/// The key combination of a `shortcuts.resolve` request.
+fn requested_chord(p: &Params) -> Result<Chord> {
+    let key = p.str("key")?.trim();
+    if key.len() > 1 && key.contains('+') {
+        return Err(p.bad("`key` is one key; give the modifiers as cmd, ctrl, alt and shift"));
+    }
+    let mut text = String::new();
+    for (flag, name) in [("cmd", "Cmd+"), ("ctrl", "Ctrl+"), ("alt", "Alt+"), ("shift", "Shift+")] {
+        if p.bool_or(flag, false)? {
+            text.push_str(name);
+        }
+    }
+    text.push_str(key);
+    Chord::parse(&text).map_err(|e| p.bad(e))
+}
+
+fn resolve_shortcut(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("shortcuts.resolve", v)?;
+    let chord = requested_chord(&p)?;
+    let place = match p.opt_str("place")? {
+        None => Place::EditView,
+        Some(text) => Place::parse(text).ok_or_else(|| p.bad("`place` is fontView, editView or textMode"))?,
+    };
+    let tool = p.opt_str("tool")?.unwrap_or("select");
+    if tool.len() > MAX_TOOL_BYTES {
+        return Err(p.bad(format!("`tool` is a tool id of at most {MAX_TOOL_BYTES} bytes")));
+    }
+    let custom = Custom::of(s.settings());
+    let mut out = Map::new();
+    match crate::shortcuts::resolve(&chord, &custom, place, tool) {
+        Some(found) => {
+            out.insert("command".into(), json!(found.command));
+            out.insert("label".into(), json!(found.label));
+            out.insert("shortcut".into(), json!(found.shortcut));
+            out.insert("source".into(), json!(if found.custom { "custom" } else { "builtin" }));
+        }
+        None => {
+            out.insert("command".into(), Value::Null);
+        }
+    }
+    if let Some(found) = system(&chord) {
+        out.insert("system".into(), json!({"reason": found.reason, "blocked": found.blocked}));
+    }
+    Ok(Value::Object(out))
 }
 
 /// A command that can have a shortcut, or a key the window keeps.
@@ -308,10 +365,8 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// What the exported file holds under its one key.
-#[cfg(not(target_arch = "wasm32"))]
 const FILE_KEY: &str = "shortcuts";
 
-#[cfg(not(target_arch = "wasm32"))]
 fn read_set(path: &str) -> Result<Value> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     if bytes.len() > MAX_FILE_BYTES {
@@ -319,11 +374,6 @@ fn read_set(path: &str) -> Result<Value> {
     }
     let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Io(format!("{path} is no file of shortcuts: {e}")))?;
     file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Io(format!("{path} is no file of shortcuts")))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn read_set(_: &str) -> Result<Value> {
-    Err(EngineError::Unsupported("reading a file by path in the browser; give `shortcuts`".into()))
 }
 
 fn import(s: &mut Session, v: &Value) -> Result<Value> {
@@ -367,7 +417,6 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "imported": custom.len(), "problems": problems }))
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("settings.exportShortcuts", v)?;
     let path = p.str("path")?;
@@ -375,11 +424,6 @@ fn export(s: &mut Session, v: &Value) -> Result<Value> {
     let text = serde_json::to_string_pretty(&json!({ FILE_KEY: custom.to_value() })).map_err(|e| p.bad(e.to_string()))?;
     glyphcraft_format::write_atomic(std::path::Path::new(path), text.as_bytes())?;
     Ok(json!({ "path": path, "exported": custom.len() }))
-}
-
-#[cfg(target_arch = "wasm32")]
-fn export(_: &mut Session, _: &Value) -> Result<Value> {
-    Err(EngineError::Unsupported("writing a file by path in the browser; settings.listShortcuts lists them".into()))
 }
 
 #[cfg(test)]

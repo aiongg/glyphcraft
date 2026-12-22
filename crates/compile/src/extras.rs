@@ -3,7 +3,7 @@
 //!
 //! | Table | When | Source |
 //! |---|---|---|
-//! | `meta` | the meta Table parameter names design or supported languages | [`meta_table`]; both reference compilers write it from the same parameter |
+//! | `meta` | the meta Table parameter has entries (design and supported languages, `appl`, `bild`, private tags) | [`meta_table`]; both reference compilers write it from the same parameter |
 //! | `VORG` | a CFF font with vertical metrics | [`vorg_table`], as ufo2ft's `setupTable_VORG` builds it (MIT) |
 //! | `hdmx`, `LTSH`, `VDMX` | [`crate::Options::device_tables`] and a static TrueType font with instructions | [`crate::device_tables`]: computed by running the font's programs at each size |
 //! | `DSIG` | [`crate::Options::stub_dsig`] | the empty table of a project compile ([`crate::makeotf::STUB_DSIG`]) |
@@ -20,7 +20,7 @@
 //! The `VORG` and `meta` rules follow ufo2ft's `outlineCompiler.py` (MIT) and glyphsLib's meta Table
 //! conversion (Apache-2.0); see `NOTICE`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use glyphcraft_model::plist::{Data, Str, Value};
@@ -68,37 +68,66 @@ pub fn is_script_lang_tag(tag: &str) -> bool {
         && tag.split('-').all(|s| (1..=8).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
 
-/// The `meta` table of the meta Table parameter in `params`: a `dlng` and an `slng` record, each
-/// the data of every entry with that tag joined by commas, in entry order, as both reference
-/// compilers write it (`compile.meta`). The text is written as it is given; a comma-separated
-/// piece that is not a well-formed tag ([`is_script_lang_tag`]) gives a warning. Entries with
-/// another tag are left out with a warning. `None` when no entry is left.
+/// The meta Table parameter entry's tag as a table tag: four printable ASCII characters.
+fn meta_tag(tag: &str) -> Option<Tag> {
+    let bytes = <[u8; 4]>::try_from(tag.as_bytes()).ok()?;
+    bytes.iter().all(|b| (0x20..=0x7e).contains(b)).then(|| Tag::new(&bytes))
+}
+
+/// The `meta` table of the meta Table parameter in `params`, one record per tag, in tag order as
+/// fontTools writes them (`compile.meta`):
+/// - `dlng` and `slng`: the data of every entry with that tag joined by commas, in entry order, as
+///   both reference compilers write it. The text is written as it is given; a comma-separated
+///   piece that is not a well-formed tag ([`is_script_lang_tag`]) gives a warning.
+/// - any other tag (`appl`, `bild`, a private one): the entry's text as UTF-8 bytes, or its bytes
+///   when the value is plist data. A later entry with the same tag replaces an earlier one, as
+///   glyphsLib's tag-to-data dictionary does.
+///
+/// An entry whose tag is not four printable ASCII characters is left out with a warning. `None`
+/// when no entry is left.
 pub fn meta_table(params: &Params, warnings: &mut Vec<String>) -> Result<Option<Vec<u8>>, CompileError> {
     let Some(value) = params.get(META_PARAM) else { return Ok(None) };
     let Some(entries) = value.as_array() else {
         warnings.push(format!("the {META_PARAM} parameter is not a list of entries, so no meta table was written"));
         return Ok(None);
     };
-    let mut lists: [(Tag, Vec<String>); 2] = [(Tag::new(b"dlng"), Vec::new()), (Tag::new(b"slng"), Vec::new())];
+    let (dlng, slng) = (Tag::new(b"dlng"), Tag::new(b"slng"));
+    let mut lists: BTreeMap<Tag, Vec<String>> = BTreeMap::new();
+    let mut other: BTreeMap<Tag, Vec<u8>> = BTreeMap::new();
     let mut bad: Vec<String> = Vec::new();
     for entry in entries.items.iter().take(MAX_META_ENTRIES) {
         let Some(dict) = entry.as_dict() else { continue };
-        let (Some(tag), Some(data)) = (dict.get("tag").and_then(Value::as_str), dict.get("data").and_then(Value::as_str)) else { continue };
-        let Some((_, list)) = lists.iter_mut().find(|(t, _)| t.to_be_bytes().as_slice() == tag.as_bytes()) else {
-            warnings
-                .push(format!("the {META_PARAM} entry `{}` was left out: only dlng and slng are written", tag.chars().take(8).collect::<String>()));
+        let (Some(name), Some(data)) = (dict.get("tag").and_then(Value::as_str), dict.get("data")) else { continue };
+        let data: &[u8] = match (data.as_str(), data) {
+            (Some(text), _) => text.as_bytes(),
+            (None, Value::Data(d)) => d.bytes(),
+            _ => continue,
+        };
+        let Some(tag) = meta_tag(name) else {
+            warnings.push(format!(
+                "the {META_PARAM} entry `{}` was left out: a tag is four printable ASCII characters",
+                name.chars().take(8).collect::<String>()
+            ));
             continue;
         };
         if data.len() > MAX_META_DATA {
             warnings.push(format!("a {META_PARAM} entry longer than {MAX_META_DATA} bytes was left out"));
             continue;
         }
-        for piece in data.split(',').map(str::trim) {
+        if tag != dlng && tag != slng {
+            other.insert(tag, data.to_vec());
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(data) else {
+            warnings.push(format!("a {META_PARAM} {tag} entry is not text, so it was left out"));
+            continue;
+        };
+        for piece in text.split(',').map(str::trim) {
             if !is_script_lang_tag(piece) && bad.len() < 10 {
                 bad.push(format!("`{}`", piece.chars().take(MAX_META_TAG_LEN).collect::<String>()));
             }
         }
-        list.push(data.to_string());
+        lists.entry(tag).or_default().push(text.to_string());
     }
     if entries.items.len() > MAX_META_ENTRIES {
         warnings.push(format!("the {META_PARAM} parameter has more than {MAX_META_ENTRIES} entries; the rest were left out"));
@@ -106,18 +135,16 @@ pub fn meta_table(params: &Params, warnings: &mut Vec<String>) -> Result<Option<
     if !bad.is_empty() {
         warnings.push(format!("the {META_PARAM} parameter holds text that is not a language tag, written as it is: {}", bad.join(", ")));
     }
-    let records: Vec<DataMapRecord> = lists
-        .into_iter()
-        .filter(|(_, list)| !list.is_empty())
-        .map(|(tag, list)| {
-            // write-fonts joins the items with commas.
-            let items = list.into_iter().filter_map(|t| ScriptLangTag::new(t).ok()).collect();
-            DataMapRecord::new(tag, Metadata::ScriptLangTags(items))
-        })
-        .collect();
+    let mut records: BTreeMap<Tag, Metadata> = other.into_iter().map(|(tag, bytes)| (tag, Metadata::Other(bytes))).collect();
+    for (tag, list) in lists {
+        // write-fonts joins the items with commas.
+        let items = list.into_iter().filter_map(|t| ScriptLangTag::new(t).ok()).collect();
+        records.insert(tag, Metadata::ScriptLangTags(items));
+    }
     if records.is_empty() {
         return Ok(None);
     }
+    let records: Vec<DataMapRecord> = records.into_iter().map(|(tag, data)| DataMapRecord::new(tag, data)).collect();
     write_fonts::dump_table(&Meta::new(records)).map(Some).map_err(|e| CompileError::Table { table: "meta", message: e.to_string() })
 }
 

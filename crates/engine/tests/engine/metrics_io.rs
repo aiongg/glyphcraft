@@ -415,6 +415,39 @@ fn hostile_files_and_bad_requests_fail_with_a_message_and_change_nothing() {
     assert!(linked.contains("master\tBold\n") && linked.contains("\nA\tV\t-80.5\n"), "a linked master exports what it shows: {linked}");
 }
 
+#[test]
+fn a_kerning_text_of_many_unknown_glyphs_and_groups_lists_a_thousand_and_undoes_in_one_step() {
+    let mut s = session();
+    let before = s.font().unwrap().clone();
+    let mut text = String::new();
+    for i in 0..30_000 {
+        text.push_str(&format!("nope{i}\tnada{i}\t-10\n@G{i}\t@H{i}\t5\n"));
+    }
+    let r = run(&mut s, "file.importMetrics", json!({"text": text, "importKerningGroups": false}));
+    assert_eq!(r["kerning"]["unknownGlyphs"].as_array().unwrap().len(), 1000, "the list is cut, not the import");
+    assert_eq!(r["kerning"]["unknownGroups"].as_array().unwrap().len(), 1000);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(*s.font().unwrap(), before);
+}
+
+#[test]
+fn files_that_are_not_metrics_are_refused_and_change_nothing() {
+    let dir = temp("not-metrics");
+    let mut s = session();
+    let cases: [(&str, Vec<u8>); 3] = [
+        ("binary.bin", vec![0xFF; 4096]),
+        ("nul.txt", vec![0; 4096]),
+        ("cut.afm", b"StartFontMetrics 4.1\nFontName X\nStartCharMetrics 3\nC 65 ; WX 600 ; N".to_vec()),
+    ];
+    for (name, bytes) in cases {
+        let path = dir.join(name);
+        std::fs::write(&path, bytes).unwrap();
+        let e = refused(&mut s, "file.importMetrics", json!({"file": path}));
+        assert!(!e.is_empty(), "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---------- the § 5 AFM measure ----------
 
 fn python() -> PathBuf {

@@ -1,12 +1,13 @@
 //! `glyph.setAnchorsForAllMasters` across several glyphs and masters (H5.test.5). The node commands
-//! "in All Masters" are covered with their skipped layers in `match_layers.rs`.
+//! "in All Masters" are covered with their skipped layers in `match_layers.rs`. Match Moves
+//! (`matchLayers` of `selection.move` and of the corner add command) is covered at the end.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Font, Layer, Path, Shape};
+use glyphcraft_engine::model::{Font, Layer, Node, NodeKind, Path, Shape};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -90,4 +91,72 @@ fn set_anchors_for_all_masters_refuses_a_locked_glyph_named_alone_and_a_layer_ch
     let e = s.execute("glyph.setAnchorsForAllMasters", &json!({"glyph": "Nope"})).unwrap_err().to_string();
     assert!(!e.is_empty());
     assert_eq!(font_json(&s), before, "a refused command changes nothing");
+}
+
+/// Glyph `A` on three masters: `m01` and `m02` with the same rectangle, `m03` with a triangle.
+/// Returns the session and the first master's id.
+fn three_masters() -> (Session, String) {
+    let mut s = session();
+    let first = s.font().unwrap().default_master().unwrap().id.clone();
+    s.edit("third master", |f: &mut Font| {
+        let mut m = f.default_master()?.clone();
+        m.id = "m03".into();
+        m.name = "Black".into();
+        Arc::make_mut(&mut f.masters).push(m);
+        let mut g = f.glyph_mut("A")?;
+        let mut l = Layer::new("m03", 600.0);
+        let nodes = vec![Node::new(0.0, 0.0, NodeKind::Line), Node::new(300.0, 0.0, NodeKind::Line), Node::new(150.0, 300.0, NodeKind::Line)];
+        l.shapes.push(Shape::Path(Path::new(true, nodes)));
+        g.layers.push(l);
+        Ok(())
+    })
+    .unwrap();
+    (s, first)
+}
+
+fn node_at(s: &Session, layer: &str, shape: usize, node: usize) -> (f64, f64) {
+    let g = s.font().unwrap().glyph("A").unwrap();
+    let l = g.layers.iter().find(|l| l.id == layer).unwrap();
+    let Shape::Path(p) = &l.shapes[shape] else { panic!("shape {shape} is not a path") };
+    (p.nodes[node].x, p.nodes[node].y)
+}
+
+#[test]
+fn match_moves_moves_a_node_on_every_compatible_master_in_one_undo_step() {
+    let (mut s, first) = three_masters();
+    let before = font_json(&s);
+    let (x1, y1) = node_at(&s, &first, 0, 1);
+    let (x2, y2) = node_at(&s, "m02", 0, 1);
+    let triangle = node_at(&s, "m03", 0, 1);
+    let r = run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 10, "dy": 0, "matchLayers": true}));
+    assert_eq!(node_at(&s, &first, 0, 1), (x1 + 10.0, y1));
+    assert_eq!(node_at(&s, "m02", 0, 1), (x2 + 10.0, y2));
+    assert_eq!(node_at(&s, "m03", 0, 1), triangle, "the incompatible master stays");
+    assert_eq!(r["matched"], json!([{"glyph": "A", "layer": "m02"}]));
+    let skipped = r["skipped"].as_array().unwrap();
+    assert_eq!(skipped.len(), 1, "{r}");
+    assert_eq!(skipped[0]["layer"], "m03");
+
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(font_json(&s), before, "one undo restores both masters");
+    run(&mut s, "selection.move", json!({"glyph": "A", "points": [[0, 1]], "dx": 10, "dy": 0}));
+    assert_eq!(node_at(&s, "m02", 0, 1), (x2, y2), "without matchLayers only the edited master moves");
+    assert!(
+        s.execute("selection.move", &json!({"glyph": "A", "points": [[0, 1]], "dx": 10, "dy": 0, "matchLayers": true, "duplicate": true})).is_err()
+    );
+}
+
+#[test]
+fn match_layers_puts_a_corner_on_every_compatible_master() {
+    let (mut s, first) = three_masters();
+    run(&mut s, "glyph.newGlyph", json!({"name": "_corner.one"}));
+    let r = run(&mut s, "cornerComponent.add", json!({"glyph": "A", "points": [[0, 1]], "corner": "_corner.one", "matchLayers": true}));
+    assert_eq!(r["matched"], json!([{"glyph": "A", "layer": "m02"}]));
+    let hints = |layer: &str| {
+        let g = s.font().unwrap().glyph("A").unwrap();
+        g.layers.iter().find(|l| l.id == layer).unwrap().info.hints.clone()
+    };
+    assert_eq!(hints(&first).len(), 1);
+    assert_eq!(hints("m02"), hints(&first), "the same corner on the same node");
+    assert!(hints("m03").is_empty());
 }

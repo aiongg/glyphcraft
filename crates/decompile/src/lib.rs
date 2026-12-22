@@ -4,10 +4,11 @@
 //! Opening a compiled font is a reconstruction, not a load (`open.compiledIsLossy`): the result is
 //! a document with the outlines, advance widths, code points, glyph names, vertical metrics and
 //! names of the font. A static font opens with one master; a variable font (one with `fvar`)
-//! opens with its axes, masters, intermediate layers and named instances ([`variable`]). TrueType outlines stay quadratic and composite glyphs stay
+//! opens with its axes, masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
 //! components (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`); CFF outlines come
 //! back cubic. Pair kerning and kerning groups come back from the GPOS `kern` feature
-//! (`gpos_kern`), and the rest of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
+//! (`gpos_kern`), mark, mark-to-mark and cursive attachment as anchors (`anchors`), and the rest
+//! of the layout comes back as feature code ([`fea`]). Hinting comes back too: CFF stems, zones and stems ([`cff_hints`]), and
 //! TrueType `cvt `, `fpgm`, `prep`, `gasp` and glyph programs ([`tt_hints`]). Colour palettes and
 //! `COLR` glyphs come back as the `Color Palettes` parameter and colour layers ([`color`]), and
 //! `EBLC`/`EBDT` (or `bloc`/`bdat`) bitmaps as the font's bitmap strikes ([`strikes`]). `MATH` comes back as
@@ -27,14 +28,17 @@ pub use glyphcraft_container::woff2::Woff2Directory;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+mod anchors;
 pub mod bare_cff;
 mod bitmap;
 mod cbdt;
 pub mod cff_hints;
 pub mod color;
 pub mod fea;
+pub mod feature_variations;
 mod gpos_kern;
 pub mod info;
+mod kern_table;
 pub mod math;
 pub mod meta;
 mod sbix;
@@ -44,7 +48,8 @@ pub mod tt_hints;
 pub mod type1;
 pub mod variable;
 mod vertical;
-pub use gpos_kern::{MAX_CLASS_RECORDS, MAX_KERN_PAIRS};
+pub use anchors::MAX_ANCHOR_RULES;
+pub use gpos_kern::{LegacyPairs, MAX_CLASS_RECORDS, MAX_KERN_PAIRS, legacy_pairs};
 
 use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
 use glyphcraft_model::{
@@ -157,7 +162,11 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     meta::import(&font, &mut d);
     color::import(&font, &mut d);
     strikes::import(&font, &mut d);
-    fea::import(&font, &mut d);
+    // The plan is made before the feature code, which leaves out what it turns into layers, and
+    // carried out after it, while glyph ids still match the font's.
+    let mut alternates = feature_variations::plan(&font, &d);
+    fea::import(&font, &mut d, &mut alternates);
+    feature_variations::apply(alternates, &mut d);
     Ok(d)
 }
 
@@ -255,6 +264,9 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         font.os2().ok().map_or((metrics.ascent, metrics.descent), |o| (f32::from(o.s_typo_ascender()), f32::from(o.s_typo_descender())));
     let vertical = vertical::Vertical::new(font, f64::from(typo_ascender), f64::from(typo_descender));
     let mut recovered = gpos_kern::read(font, &glyph_names, MASTER, &mut warnings);
+    let gpos_kerning = !recovered.kerning.is_empty();
+    // A font with no GPOS kerning may still kern through the legacy table.
+    let legacy_kern = !gpos_kerning && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
@@ -371,6 +383,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .chain(vertical::TABLES.iter().copied())
         .chain(math::TABLES.iter().copied())
         .chain(meta::TABLES.iter().copied())
+        .chain(legacy_kern.then_some("kern"))
         .collect();
     let mut left_out: Vec<String> = font
         .table_directory
@@ -379,7 +392,7 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .map(|r| r.tag())
         .filter(|t| !read_tables.iter().any(|r| Tag::new_checked(r.as_bytes()).ok() == Some(*t)))
         .map(|t| t.to_string().trim_end().to_string())
-        .map(|t| if t == "GPOS" && !recovered.kerning.is_empty() { "GPOS (all but pair kerning)".to_string() } else { t })
+        .map(|t| if t == "GPOS" && gpos_kerning { "GPOS (all but pair kerning)".to_string() } else { t })
         .collect();
     left_out.sort();
     if !left_out.is_empty() {

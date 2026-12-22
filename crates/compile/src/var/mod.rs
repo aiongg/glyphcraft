@@ -495,6 +495,7 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     let font: &Font = &font;
     let designspace = variable_designspace(font, setting)?;
     notes.extend(designspace.warnings().iter().cloned());
+    let cross_axis = avar::cross_axis_mappings(font, &designspace, &mut notes);
     // Layers left out of interpolation are no sources of their glyph; where another glyph draws
     // it at that master, its interpolated drawing stands in.
     let linear = glyphcraft_interp::InterpOptions { hoi: false, ..glyphcraft_interp::InterpOptions::default() };
@@ -603,6 +604,13 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
     layout_masters.extend(sources.iter().filter_map(|s| Some(VarMaster { id: s.master.clone()?, location: s.normalized.clone() })));
     let var_layout = VarLayout::new(layout_axes, layout_masters).map_err(|e| CompileError::Table { table: "GPOS", message: e.to_string() })?;
 
+    let mut resolved = crate::drawing::resolve(prepared, &Target::Master(origin.id.clone()))?;
+    resolved.family_name.clone_from(&vnames.family);
+    let gvar_options = gvar::GvarOptions { optimize: var.optimize_deltas.unwrap_or_else(|| optimize_deltas(font)) };
+    let static_names = static_names(&resolved, &options.style_name);
+    // The axis, instance and `STAT` names take their IDs before the layout stage, so the feature
+    // code's names start above them, as in fontc.
+    let named = name_tables(font, &designspace, &VarAxes::from_designspace(&designspace)?, &vnames, static_names)?;
     let variable_layout = crate::layout::VariableLayout {
         layout: &var_layout,
         masters: sources
@@ -612,12 +620,8 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             })
             .collect(),
         alternates: alternates.as_ref(),
+        first_name_id: first_name_id_after(&named.names),
     };
-
-    let mut resolved = crate::drawing::resolve(prepared, &Target::Master(origin.id.clone()))?;
-    resolved.family_name.clone_from(&vnames.family);
-    let gvar_options = gvar::GvarOptions { optimize: var.optimize_deltas.unwrap_or_else(|| optimize_deltas(font)) };
-    let static_names = static_names(&resolved, &options.style_name);
     // The masters `cvar` varies with: each master source and its normalized location.
     let cvar_masters: Vec<(String, Vec<f64>)> = sources.iter().filter_map(|s| Some((s.master.clone()?, s.normalized.clone()))).collect();
     let ctx = Outlines {
@@ -651,7 +655,14 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, font_dicts.as_ref(), warnings)?;
             let cff2_font =
                 cff2::cff2_font(axis_count, &cubic, &masters, origin_resolved.units_per_em, hints.as_ref(), font_dicts.as_ref(), warnings)?;
-            extra.cff2 = Some(cff2::write(&cff2_font, warnings)?);
+            let built = cff2::write(&cff2_font, warnings)?;
+            if options.cff.warn_unhinted {
+                let unhinted = |g: &glyphcraft_cff::cff2::Cff2Glyph| {
+                    !g.path.is_empty() && (g.hints.as_ref().is_none_or(glyphcraft_cff::cff2::Cff2Hints::is_empty) || built.unhinted.contains(&g.name))
+                };
+                warnings.extend(crate::cff_hints::unhinted_warning(cff2_font.glyphs.iter().map(|g| (g.name.as_str(), unhinted(g)))));
+            }
+            extra.cff2 = Some(built);
         } else {
             let gvar = gvar::build_gvar(axis_count, &per_glyph, &gvar_options)?;
             extra.cvar = Some(cvar::CvarMasters { axis_count, origin: origin_resolved.master.clone(), masters: cvar_masters.clone() });
@@ -661,12 +672,21 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             ));
         }
         let advances = metric_values(&per_glyph, "HVAR", horizontal_advance)?;
-        let NameTables { fvar, stat, names, .. } = name_tables(font, &designspace, &axes, &vnames, static_names.clone())?;
+        let NameTables { fvar, stat, names, .. } = &named;
         let dump = |tag: &'static str, r: Result<Vec<u8>, write_fonts::error::Error>| {
             r.map_err(|e| CompileError::Table { table: tag, message: e.to_string() })
         };
-        extra.tables.push((Tag::new(b"fvar"), dump("fvar", write_fonts::dump_table(&fvar))?));
-        if let Some(avar) = avar::build_avar(&axes)? {
+        extra.tables.push((Tag::new(b"fvar"), dump("fvar", write_fonts::dump_table(fvar))?));
+        // Cross-axis mappings make the table version 2; when they cannot be written, version 1
+        // still is and the reason joins the warnings.
+        let avar = match avar::build_avar_with(&axes, &cross_axis) {
+            Ok(avar) => avar,
+            Err(e) => {
+                warnings.push(format!("the cross-axis mappings are left out of avar: {e}"));
+                avar::build_avar(&axes)?
+            }
+        };
+        if let Some(avar) = avar {
             extra.tables.push((Tag::new(b"avar"), dump("avar", write_fonts::dump_table(&avar))?));
         }
         if advances.iter().any(|a| !a.deltas.is_empty()) {
@@ -687,9 +707,9 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             extra.tables.push((Tag::new(b"MVAR"), dump("MVAR", write_fonts::dump_table(&mvar))?));
         }
         if let Some(stat) = stat {
-            extra.tables.push((Tag::new(b"STAT"), dump("STAT", write_fonts::dump_table(&stat))?));
+            extra.tables.push((Tag::new(b"STAT"), dump("STAT", write_fonts::dump_table(stat))?));
         }
-        extra.names = names;
+        extra.names.clone_from(names);
         Ok((outlines, extra))
     };
     let mut compiled = crate::compile_stages_with(Some(font), resolved, flavour, &options, Some(&mut stage), Some(&variable_layout))?;
@@ -819,6 +839,17 @@ pub(crate) fn name_tables(
         names.push((25, prefix.clone()));
     }
     Ok(NameTables { fvar, stat, instances, stat_input, names })
+}
+
+/// The first name ID above the font-specific IDs (256 and above) of `names`, else 256; never
+/// above 32,767.
+pub(crate) fn first_name_id_after(names: &[(u16, String)]) -> u16 {
+    names
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| *id >= names::FIRST_FONT_NAME_ID)
+        .max()
+        .map_or(names::FIRST_FONT_NAME_ID, |id| id.saturating_add(1).min(names::LAST_FONT_NAME_ID))
 }
 
 /// Optimize Variable Deltas, or its second name; on unless one is off.

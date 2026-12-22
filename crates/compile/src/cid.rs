@@ -19,6 +19,13 @@
 //! | `cmap` | with a Unicode CMap file (makeotf's `-ch`), each glyph gets the code points the file maps to its CID and nothing else; without one, the source's own code points |
 //! | Macintosh `cmap` | with a Macintosh CMap file (`-cm`), a format 6 subtable (platform 1) for one-byte codes, or a format 2 subtable laid out as makeotf lays it out for two-byte codes, with the script `-cs` names, else the ordering's (Japan 1, CNS 2, GB 25, Korea 3, else Roman 0), and the language `-cl` names, else 0; without one, a stub format 6 subtable that maps code 0 to glyph 0, as makeotf writes it |
 //!
+//! A font without a character collection is made CID-keyed when the export asks for it
+//! ([`CidOptions::convert`], makeotf's `-cn`, which uses Adobe-Identity-0): glyph n becomes
+//! CID n, with one sub-font named after the font that holds the font's hinting values, and
+//! the CFF build is the one above. makeotf converts the finished font with its `tx` and
+//! `mergefonts` tools (`python/afdko/convertfonttocid.py`); building the table CID-keyed gives
+//! the same glyph order and sub-font.
+//!
 //! The CMap options and the script heuristic follow AFDKO's `python/afdko/makeotf.py` 5.0.1
 //! (Apache-2.0, see `NOTICE`).
 //!
@@ -70,6 +77,10 @@ pub struct CidOptions {
     /// A Unicode Variation Sequences file (`-ci`), written as a format 14 subtable ([`uvs`]);
     /// used by every font, CID-keyed or not.
     pub uvs: Option<Vec<u8>>,
+    /// Make a font without a character collection CID-keyed with this one (makeotf's `-cn`, with
+    /// Adobe-Identity-0): CID n for glyph n and one sub-font with the font's hinting values. A
+    /// font with its own collection keeps it.
+    pub convert: Option<Ros>,
 }
 
 impl CidOptions {
@@ -188,7 +199,8 @@ fn cids_from_names(glyphs: &[ResolvedGlyph], unicode: Option<&CMap>) -> Vec<(Str
 /// into CID order, their code points taken from the Unicode CMap when there is one, and the plan
 /// the table build follows. The font is CID-keyed when it holds CID-keyed data or the export's
 /// `ROS` parameter (`params`) names a collection; the parameter's collection replaces the stored
-/// one. An ordinary font keeps its glyphs and has no plan.
+/// one. An ordinary font keeps its glyphs and has no plan, unless [`CidOptions::convert`] names a
+/// collection: then glyph n takes CID n.
 pub(crate) fn plan(
     font: &Font,
     params: &Params,
@@ -198,6 +210,14 @@ pub(crate) fn plan(
 ) -> Result<(Vec<ResolvedGlyph>, Option<CidPlan>), CompileError> {
     let stored = CidFont::read(font).map_err(|e| cid_error(format!("the CID-keyed data of the font cannot be read: {e}")))?;
     let param = ros_param(params, warnings);
+    // Asking for the Identity ordering asks for no collection in particular, so only another
+    // collection is worth a warning.
+    if let (Some(asked), Some(own)) = (&options.convert, param.as_ref().or(stored.as_ref().map(|s| &s.ros)))
+        && asked != own
+        && !asked.is_identity()
+    {
+        warnings.push(format!("the font is CID-keyed as {} already, so it is not made CID-keyed as {}", own.text(), asked.text()));
+    }
     let mut from_param = false;
     let mut state = match (stored, param) {
         (Some(mut state), Some(ros)) => {
@@ -212,12 +232,23 @@ pub(crate) fn plan(
             from_param = true;
             CidFont { ros, font_name: None, cids: Vec::new(), subfonts: Vec::new() }
         }
-        (None, None) => {
-            if !options.is_empty() {
-                warnings.push("the font is not CID-keyed, so the CMap files and Macintosh cmap ids are not used".into());
+        (None, None) => match &options.convert {
+            // Glyph n becomes CID n; `.notdef` is glyph 0 in the final order.
+            Some(ros) => {
+                let cids = glyphs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(gid, g)| u32::try_from(gid).ok().filter(|c| *c <= MAX_CID).map(|c| (g.name.clone(), c)))
+                    .collect();
+                CidFont { ros: ros.clone(), font_name: None, cids, subfonts: Vec::new() }
             }
-            return Ok((glyphs, None));
-        }
+            None => {
+                if !options.is_empty() {
+                    warnings.push("the font is not CID-keyed, so the CMap files and Macintosh cmap ids are not used".into());
+                }
+                return Ok((glyphs, None));
+            }
+        },
     };
     let unicode = match &options.unicode_cmap {
         Some(bytes) => Some(read_cmap(bytes, CodeKind::Unicode, "Unicode CMap", &state.ros, warnings)?),
@@ -400,7 +431,8 @@ pub(crate) fn private_from(dict: &Dict, warnings: &mut Vec<String>, sub: &str) -
 }
 
 /// Builds the CID-keyed `CFF ` table for `order` as `plan` says; the arguments are those of
-/// [`crate::cff::build`]. The returned widths are sub-font 0's.
+/// [`crate::cff::build`], and `warn_unhinted` reports the glyphs without stem hints. The returned
+/// widths are sub-font 0's.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
     plan: &CidPlan,
@@ -412,6 +444,7 @@ pub(crate) fn build(
     synthesised_notdef: bool,
     hinting: &HintingOptions,
     rounding: Rounding,
+    warn_unhinted: bool,
     warnings: &mut Vec<String>,
 ) -> Result<cff::Built, CompileError> {
     let settings = source.and_then(|s| hint_settings(s, font, warnings));
@@ -464,6 +497,9 @@ pub(crate) fn build(
             _ => None,
         };
         glyphs.push(cff::cid::CidGlyph { cid: *cid, fd, glyph: cff::Glyph { name: g.name.clone(), advance: g.width, path, hints } });
+    }
+    if warn_unhinted {
+        warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.glyph.name.as_str(), cff_hints::is_unhinted(&g.glyph)))));
     }
     let supplement = i64::from(plan.ros.supplement);
     let cid_font = cff::cid::CidFont {

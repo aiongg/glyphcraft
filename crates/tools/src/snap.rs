@@ -138,7 +138,7 @@ pub fn snap(scene: &Scene, view: &View, p: Point, moving: &Moving, distance: f64
 
     // The background's points, then guides and their crossings, each only while it is showing.
     let background = scene.background_shown.then(|| crate::snap_guides::background(scene, p, tol)).flatten();
-    if let Some(s) = background.or_else(|| scene.guides_shown.then(|| crate::snap_guides::guides(scene, p, tol)).flatten()) {
+    if let Some(s) = background.or_else(|| scene.guides_shown.then(|| crate::snap_guides::guides(scene, view, p, distance)).flatten()) {
         return s;
     }
 
@@ -286,10 +286,19 @@ pub fn snap_along(scene: &Scene, view: &View, p: Point, axis: HoldAxis, moving: 
             return Snap { point: at(u), kind: Some(kind), node, marker: Some(at(u)), lines: Vec::new() };
         }
     }
-    if scene.guides_shown
-        && let Some(u) = nearest_value(along, crate::snap_guides::crossings(scene, p, axis).map(|q| axis.split(q).0), tol)
-    {
-        return Snap { point: at(u), kind: Some(SnapKind::Guide), node: None, marker: Some(at(u)), lines: Vec::new() };
+    if scene.guides_shown {
+        // Each guide line catches the point within its own distance (its guide's magnetism).
+        let mut best: Option<(f64, f64)> = None;
+        for (q, line_tol) in crate::snap_guides::crossings(scene, view, p, axis, distance) {
+            let u = axis.split(q).0;
+            let d = (u - along).abs();
+            if u.is_finite() && d <= line_tol && best.is_none_or(|b| d < b.0) {
+                best = Some((d, u));
+            }
+        }
+        if let Some((_, u)) = best {
+            return Snap { point: at(u), kind: Some(SnapKind::Guide), node: None, marker: Some(at(u)), lines: Vec::new() };
+        }
     }
     let width = if scene.layer.width.is_finite() { scene.layer.width } else { 0.0 };
     let metric = match axis {

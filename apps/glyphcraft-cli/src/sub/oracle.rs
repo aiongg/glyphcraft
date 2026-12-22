@@ -43,6 +43,7 @@ pub const SPELLINGS: &[&str] = &[
     "--no-unwrap-extensions",
     "--report",
     "--html-only",
+    "--filter-param",
 ];
 
 const USAGE: &str = "\
@@ -81,6 +82,9 @@ const USAGE: &str = "\
       --off-by-one-budget PERCENT lets that share of the reference's outline points differ by
       up to one unit without counting (default 0). Extension lookup wrappers are removed before
       comparing (--unwrap-extensions, the default); --no-unwrap-extensions compares them.
+      --filter-param STRING (static comparison, .glyphs sources, fontmake): both sides build a
+      copy of each source with STRING added as a font-level Filter parameter
+      (`Transformations;OffsetX:10`), GlyphCraft through its export step, fontmake through ufo2ft.
       Reports:
       --report json|html writes oracle-report.json (and for html oracle-report.html) to
       --output-dir, else --cache. --html-only renders oracle-report.html again from the
@@ -118,6 +122,7 @@ fn oracle(args: &[String]) -> Outcome {
     let mut options = glyphcraft_oracle::RunOptions::default();
     let (mut mode, mut gftools_bin, mut cache, mut rebuild) = (None, None, None, None);
     let (mut report, mut html_only) = (None, false);
+    let mut filter_param: Option<String> = None;
     let (mut production, mut overlaps, mut unwrap): (Option<bool>, Option<bool>, Option<bool>) = (None, None, None);
     let mut it = args.iter().peekable();
     let number = |opt: &str, v: Option<&String>, max: u64| -> Result<u64, Failure> {
@@ -202,6 +207,7 @@ fn oracle(args: &[String]) -> Outcome {
                 report = Some(glyphcraft_oracle::report::Report::parse(v).ok_or_else(|| usage(format!("--report must be json or html, got `{v}`")))?);
             }
             "--html-only" => html_only = true,
+            "--filter-param" => filter_param = Some(it.next().ok_or_else(|| usage("--filter-param needs a filter string"))?.clone()),
             other if other.starts_with("--") => return Err(usage(format!("unknown oracle option `{other}`"))),
             source => sources.push(source.to_string()),
         }
@@ -270,13 +276,19 @@ fn oracle(args: &[String]) -> Outcome {
     if variable && flavour == Some(Flavour::Cff) && against == Some(Oracle::Fontc) {
         return Err(usage("fontc builds no CFF2 font; --variable --format otf compares with fontmake"));
     }
+    if filter_param.is_some() && (variable || instances || gftools) {
+        return Err(usage("--filter-param applies to the plain static comparison; leave out --variable, --instances and --mode gftools"));
+    }
     let flavour = flavour.unwrap_or(Flavour::TrueType);
-    let against = against.unwrap_or(if flavour == Flavour::Cff || instances { Oracle::Fontmake } else { Oracle::Fontc });
+    let against = against.unwrap_or(if flavour == Flavour::Cff || instances || filter_param.is_some() { Oracle::Fontmake } else { Oracle::Fontc });
     if instances && against != Oracle::Fontmake {
         return Err(usage("--instances compares with fontmake; fontc builds no static instance between masters"));
     }
     if !against.builds(flavour) {
         return Err(usage(format!("{} cannot build .{} fonts; use --against fontmake", against.name(), flavour.extension())));
+    }
+    if filter_param.is_some() && against != Oracle::Fontmake {
+        return Err(usage("fontc runs no ufo2ft filters; compare --filter-param with --against fontmake"));
     }
     if overlaps == Some(true) && against == Oracle::Fontc {
         return Err(usage("fontc does not remove overlaps; compare with --against fontmake, or leave out --remove-overlaps"));
@@ -292,6 +304,16 @@ fn oracle(args: &[String]) -> Outcome {
     }
     if let Some(f) = &filter {
         jobs.retain(|(_, label)| label.contains(f.as_str()));
+    }
+    // With --filter-param each source is compared from a copy that has the parameter.
+    let scratch = std::env::temp_dir().join(format!("glyphcraft-oracle-filter-{}", std::process::id()));
+    if let Some(value) = &filter_param {
+        let mut copies = Vec::with_capacity(jobs.len());
+        for (i, (path, label)) in jobs.iter().enumerate() {
+            let copy = glyphcraft_oracle::filter_param::write_copy(path, value, &scratch.join(i.to_string())).map_err(Failure::Input)?;
+            copies.push((copy, label.clone()));
+        }
+        jobs = copies;
     }
     if jobs.is_empty() {
         return Err(usage("oracle needs SOURCE... or --corpus (and --match must leave something)"));
@@ -353,12 +375,19 @@ fn oracle(args: &[String]) -> Outcome {
             let master = match origin {
                 Some(m) => m,
                 None => font.default_master().map_err(|e| e.to_string())?,
-            };
+            }
+            .clone();
             let mut warnings = warnings;
             if font.masters.first().is_some_and(|first| first.id != master.id) {
                 warnings.push(format!("compiled master `{}`, the variable font origin, instead of the first", master.name));
             }
             let hint = glyphcraft_oracle::Hint { family: font.family_name.clone(), style: master.name.clone() };
+            // The export's PreFilter and Filter parameters, which fontmake runs through ufo2ft.
+            let font = if filter_param.is_some() {
+                glyphcraft_engine::filtered_master(&font, &master.id, &mut warnings).map_err(|e| e.to_string())?
+            } else {
+                font
+            };
             let options = compile_options(path, &settings, settings.removes_overlaps());
             // fontc builds the variable font of a .glyphs source with several masters: compare
             // GlyphCraft's at the same default location.
@@ -403,6 +432,7 @@ fn oracle(args: &[String]) -> Outcome {
         out("")?;
         out(glyphcraft_oracle::render_summary(&summary).trim_end())?;
     }
+    let _ = std::fs::remove_dir_all(&scratch);
     write_report(files.as_ref(), &doc, as_json)?;
     use glyphcraft_oracle::Outcome;
     let differing = reports.iter().filter(|r| r.has_differences() || !matches!(r.outcome, Outcome::Compared | Outcome::Unchanged)).count();

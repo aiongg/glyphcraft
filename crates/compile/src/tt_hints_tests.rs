@@ -679,3 +679,77 @@ fn a_variable_export_warns_that_an_intermediate_layer_s_instructions_are_left_ou
     let plain = crate::var::compile_variable(&two_masters(), None, &Options::default(), &crate::var::VariableOptions::default()).unwrap();
     assert!(!plain.compiled.warnings.iter().any(|w| w.contains("intermediate layers")));
 }
+
+#[test]
+fn an_instance_whose_paths_differ_from_the_main_master_warns_that_its_hints_stay_behind() {
+    let warned = |f: &Font| {
+        let out = compile(f, &Target::Instance(0), crate::Flavour::TrueType, &Options::default()).unwrap();
+        out.warnings.into_iter().filter(|w| w.contains("hints are not carried over")).collect::<Vec<_>>()
+    };
+    assert!(warned(&two_masters()).is_empty(), "same paths: the hints carry over");
+    let mut f = two_masters();
+    {
+        // From weight 140 both masters draw `o` as a rectangle, so the instance at 150 does too.
+        let mut o = f.glyph_mut("o").unwrap();
+        for master in ["m01", "m02"] {
+            let mut alt = glyphcraft_model::Layer::new(master, 600.0);
+            alt.id = format!("{master}-alt");
+            alt.shapes.push(Shape::Path(Path::rect(50.0, 0.0, 550.0, 500.0)));
+            alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: Some(140.0), max: None }];
+            o.layers.push(alt);
+        }
+    }
+    let about = warned(&f);
+    assert_eq!(about.len(), 1, "{about:?}");
+    assert!(about[0].contains("glyph `o`"), "{about:?}");
+}
+
+#[test]
+fn masters_with_different_tt_zone_counts_warn_at_an_instance_between_them() {
+    let zone = |pos: i64| {
+        let mut d = glyphcraft_model::plist::Dict::new();
+        d.insert("position", Value::Number(Number::int(pos)));
+        d.insert("size", Value::Number(Number::int(16)));
+        Value::Dict(d)
+    };
+    let mut f = two_masters();
+    let masters = std::sync::Arc::make_mut(&mut f.masters);
+    masters[0].params.0.push(Param::new("TTFZones", Value::Array(Array { items: vec![zone(0), zone(500)], ..Default::default() })));
+    masters[1].params.0.push(Param::new("TTFZones", Value::Array(Array { items: vec![zone(0)], ..Default::default() })));
+    let out = compile(&f, &Target::Instance(0), crate::Flavour::TrueType, &Options::default()).unwrap();
+    let about: Vec<&String> = out.warnings.iter().filter(|w| w.contains("TTFZones and TTFStems differ")).collect();
+    assert_eq!(about.len(), 1, "{:?}", out.warnings);
+    assert!(about[0].contains("`Bold` has 1 zone and"), "{about:?}");
+}
+
+/// The TTFAutohint family suffix renames the autohinted font: the family names (IDs 1, 16, 21)
+/// end with it, the full name has it after the family, and the PostScript name has it without
+/// spaces after the family without spaces.
+#[test]
+fn the_family_suffix_renames_an_autohinted_export() {
+    let names = |options: &str, id: u16| -> Vec<String> {
+        let out = compile_ttf(&x_and_h(options, ""), &autohinted()).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        font.localized_strings(skrifa::string::StringId::new(id)).map(|s| s.to_string()).collect()
+    };
+    let family = names("--family-suffix=\" Hinted\"", 1);
+    assert!(!family.is_empty() && family.iter().all(|n| n == "Scale Sans Hinted"), "{family:?}");
+    let full = names("-F \" Hinted\"", 4);
+    assert!(!full.is_empty() && full.iter().all(|n| n.starts_with("Scale Sans Hinted")), "{full:?}");
+    let postscript = names("-F \" Hinted\"", 6);
+    assert!(!postscript.is_empty() && postscript.iter().all(|n| n.starts_with("ScaleSansHinted")), "{postscript:?}");
+    assert!(names("", 1).iter().all(|n| !n.contains("Hinted")));
+
+    let record = |id: u16, text: &str| crate::info::NameRecord { platform: 3, encoding: 1, language: 0x409, id, text: text.into() };
+    let mut list = vec![
+        record(1, "Foo Light"),
+        record(4, "Foo Light Italic"),
+        record(6, "Foo-LightItalic"),
+        record(16, "Foo"),
+        record(21, "Foo"),
+        record(2, "Italic"),
+    ];
+    crate::tt_hints::add_family_suffix(&mut list, " 1");
+    let texts: Vec<&str> = list.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(texts, ["Foo Light 1", "Foo Light 1 Italic", "Foo1-LightItalic", "Foo 1", "Foo 1", "Italic"]);
+}

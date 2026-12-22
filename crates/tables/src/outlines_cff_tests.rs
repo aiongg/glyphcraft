@@ -220,3 +220,27 @@ fn removing_overlaps_on_static_cff2() {
         assert_eq!(input.get(tag), r.result.font.get(tag));
     }
 }
+
+fn square(x0: f64, y0: f64, size: f64, start_corner: usize) -> Contour {
+    let corners = [(x0 + size, y0 + size), (x0, y0 + size), (x0, y0), (x0 + size, y0)];
+    let at = |i: usize| corners.get((start_corner + i) % 4).copied().unwrap_or_default();
+    Contour { start: at(0), segs: (1..=4).map(|i| Seg::Line(at(i))).collect() }
+}
+
+/// keepContourOrder on a CFF glyph: a square drawn first and left alone keeps first place and its
+/// start point, whatever order the merge gives the contours back in.
+#[test]
+fn removing_overlaps_on_cff_keeps_the_contour_order() {
+    let drawn = vec![square(500.0, 500.0, 50.0, 3), square(0.0, 0.0, 200.0, 0), square(100.0, 100.0, 200.0, 0)];
+    let options = OutlineOptions::new(OutlineAction::RemoveOverlaps);
+    assert!(options.keep_contour_order);
+    let (ops, _) = repaired(&drawn, &options).unwrap().unwrap();
+    assert_eq!(ops.first(), Some(&PathOp::MoveTo((550.0, 500.0))), "{ops:?}");
+    let moves: Vec<&PathOp> = ops.iter().filter(|op| matches!(op, PathOp::MoveTo(_))).collect();
+    assert_eq!(moves.len(), 2, "{ops:?}");
+
+    let rotated = started_at(square(0.0, 0.0, 10.0, 0), 2);
+    assert_eq!(rotated.start, (0.0, 0.0));
+    assert_eq!(order_view(&rotated).points.len(), 4, "the closing point is not counted twice");
+    assert_eq!(rotated.segs.last(), Some(&Seg::Line((0.0, 0.0))), "still closed explicitly");
+}

@@ -11,6 +11,7 @@
 //! |---|---|
 //! | Union, difference, intersection of paths | [`union`], [`difference`], [`intersection`], [`binary`] |
 //! | Booleans and Remove Overlap on contours, results as nodes | [`boolean`], [`remove_overlap`] |
+//! | Contour order and start points put back after Remove Overlap | [`contour_order`] |
 //! | Correct Path Direction | [`correct_direction`] |
 //! | Add Extremes, Force Extremes | [`add_extremes`] |
 //! | Add Inflections | [`add_inflections`] |
@@ -21,6 +22,7 @@
 //! | Cursivy: the optical correction of a slanted outline | [`cursivy`] |
 //! | Coverage comparison | [`coverage_difference`] |
 //! | Stroke outlines | [`stroke_outline`] |
+//! | Cubic segments as quadratic splines | [`make_quadratic`] |
 //! | A layer's shapes in order: strokes expanded, masks applied | [`composite`] |
 //! | One operation on a worker thread with a time limit | [`run_with_time_limit`] |
 //!
@@ -31,6 +33,7 @@
 
 mod boolean;
 mod contour;
+mod contour_order;
 mod corner;
 pub mod corner_helpers;
 mod cursivy;
@@ -45,6 +48,7 @@ mod limit;
 mod mask;
 pub mod matcher;
 mod open_corners;
+mod quadratic;
 pub mod stem_filters;
 pub mod stems;
 mod stroke;
@@ -60,6 +64,7 @@ use glyphcraft_geom::{BezPath, CubicBez, ParamCurve, PathEl, Point, Rect, Shape}
 
 pub use boolean::{BoolOp, OpenPaths, OverlapOptions, SMOOTH_MAX_DEGREES, binary, boolean, difference, intersection, remove_overlap};
 pub use contour::{Contour, MAX_NODES, MIN_GRID, Node, NodeKind, contours_from_bez, round_to_grid};
+pub use contour_order::{MAX_ORDER_WORK, OrderContour, OrderRule, contour_order};
 pub use corner::{MAX_RECONNECT_NODES, Opened, Reconnection, open_corners, reconnect_nodes, reconnect_nodes_paired, reconnect_pairs};
 pub use cursivy::{CursivyOptions, cursivy};
 pub use cut::{Cuts, cut_at, cut_with_line, find_cuts};
@@ -75,6 +80,7 @@ pub use mask::{LayerShape, MAX_MASKS, MaskMode, composite};
 pub use open_corners::{
     MAX_CORNER_WORK, OpenCorner, erase_invisible_corners, erase_invisible_corners_in, erase_invisible_corners_within, find_open_corners,
 };
+pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
 pub use stroke::{
     Cap, CapAxis, Join, MAX_PEN_RATIO, MAX_STROKE_SEGMENTS, MAX_STROKE_WIDTH, MITER_LIMIT, STROKE_TOLERANCE, StrokeStyle, position_from_stored,
     position_to_stored, stroke_outline,

@@ -6,6 +6,7 @@
 mod autohint;
 mod bench;
 mod check;
+mod check_cache;
 mod collection;
 mod commands;
 mod compile;
@@ -29,6 +30,7 @@ mod oracle;
 mod outlines;
 mod proof;
 mod run;
+mod run_session;
 mod sources;
 mod stems;
 mod subset;

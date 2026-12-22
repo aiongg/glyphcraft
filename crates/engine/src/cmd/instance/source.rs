@@ -125,7 +125,7 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     }
     refuse_without_axes(p, &font)?;
     let designspace = Designspace::new(&font).map_err(|e| p.bad(e.to_string()))?;
-    let jobs = jobs(p, &mut font, &designspace, clamp)?;
+    let jobs = jobs(p, &mut font, &designspace, clamp, &mut warnings)?;
     if jobs.len() > 1 && req.output.is_some() {
         return Err(p.bad("`output` names one file, and this run builds several instances: give `outputDir`"));
     }
@@ -235,8 +235,9 @@ fn kind(p: &Params<'_>, req: &OutputRequest) -> Result<Kind> {
 
 /// The instances the parameters ask for. `location` (or `static` alone, for the default
 /// location) adds an instance to `font`; otherwise `named`, `all` or `indices` choose among the
-/// source's static instances, and nothing chooses every exporting one.
-pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool) -> Result<Vec<Job>> {
+/// source's static instances, and nothing chooses every exporting one but those Ignore out of
+/// bounds instances leaves out, each with a warning.
+pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: bool, warnings: &mut Vec<String>) -> Result<Vec<Job>> {
     let pattern = p.opt_str("named")?;
     let all = p.bool_or("all", false)?;
     let indices = p.opt_array("indices")?;
@@ -276,8 +277,20 @@ pub(super) fn jobs(p: &Params<'_>, font: &mut Font, ds: &Designspace, clamp: boo
             }
         }
         out
+    } else if all {
+        (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(is_static)).collect()
     } else {
-        (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(|inst| is_static(inst) && (all || inst.exports))).collect()
+        let exporting: Vec<usize> =
+            (0..font.instances.len()).filter(|&i| font.instances.get(i).is_some_and(|inst| is_static(inst) && inst.exports)).collect();
+        let (kept, notes) = glyphcraft_interp::instance::without_out_of_bounds(font, exporting);
+        if kept.is_empty() && !notes.is_empty() {
+            return Err(p.bad(format!(
+                "every exporting static instance lies beyond the masters, and Ignore out of bounds instances leaves it out: {}",
+                notes.join("; ")
+            )));
+        }
+        warnings.extend(notes);
+        kept
     };
     if picked.is_empty() {
         return Err(match chosen {

@@ -35,10 +35,15 @@ Other clients take the same command in their configuration:
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `list_commands` | `{pattern?}` | every command (or those whose id or label contains `pattern`): id, label, menu path, shortcut, a description of its parameters and result, whether it is enabled |
+| `list_commands` | `{pattern?, detail?}` | every command (or those whose id or label contains `pattern`): id, label, menu path, shortcut, a description of its parameters and result, whether it is enabled. With `detail: true` each entry also has `paramKeys`, `resultKeys` and `inputSchema` (JSON Schema for the parameters); the resource `glyphcraft://command/{id}` always has them |
 | `run_command` | `{command, params?}` | the command's JSON result. A failed command is a result with `isError: true` and the reason; it changes nothing |
 | `inspect_document` | `{}` | the open fonts: title, path, unsaved changes, revision, family name, glyph count, masters, undo and redo steps |
-| `list_events` | `{since?}` | `{events, last, dropped}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests. Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
+| `list_events` | `{since?, kinds?, document?, limit?}` | `{events, last, dropped, more}`: what happened after sequence number `since` (default 0), oldest first: commands run, documents opened, saved and closed, refused requests; only the `kinds` named, only events about the `document` with that id, at most `limit` (1 to 1,000; `more: true` says the page was cut and `last` is its last event). Pass `last` as `since` next time. Headless, the session keeps the ring; attached, the app's `events.list` answers (`docs/control-protocol.md`, Events) |
+| `run_queries` | `{queries: [{command, params?}]}` | up to 64 read-only queries from one state, in order: `{revision, document, results: [{ok: true, result} \| {ok: false, error}]}`, where `document` is the active document's index and `revision` its revision. A failing query, one the server's restrictions refuse, or a command that changes something fails in its own result; the others still run |
+| `interaction_begin` | `{label}` | headless only: starts a live preview on the active document, as a dialog or a drag does; `label` names the undo step. Every interaction tool's reply holds `running`, `label`, and the active document's index and `revision` |
+| `interaction_preview` | `{command, params?}` | runs an editing command on the font as it was at `interaction_begin`, replacing the previous preview, with no undo step: `{result}`. The restrictions check the command as for `run_command` |
+| `interaction_commit` | `{}` | keeps the last preview as one undo step: `{changed}` |
+| `interaction_cancel` | `{}` | puts the font back as it was at `interaction_begin`. A read-only server neither lists nor runs the interaction tools; attached to the app they answer that the window drives its own previews (`docs/control-protocol.md`, Live previews without a window) |
 
 ### Task tools
 
@@ -73,7 +78,7 @@ here. Headless, they are not listed, and a call answers that the tool needs the 
 
 A headless server (`mcp --headless`) offers five tools that drive the pointer tools without a window. Each calls
 the `edit.*` method of [the same name](control-protocol.md#editing-without-a-window): `edit_tool_select`
-`{tool}`, `edit_tool_list` `{}`, `edit_pointer` `{events}`, `edit_key` `{key, mods?, action?}` and
+`{tool}`, `edit_tool_list` `{}`, `edit_pointer` `{events}`, `edit_key` `{key, mods?, action?, menuShortcuts?}` and
 `edit_selection` `{glyph?, layer?, master?, side?, selection?, clear?}`. Under `--read-only`, `--allow` or
 `--deny`, `edit_pointer` and `edit_key` are not listed and are refused, for the reason `pointer` and `key` are.
 
@@ -263,19 +268,25 @@ the task, in order; when the server refuses some of them, the text says which.
 | URI | Contents (JSON) |
 |---|---|
 | `glyphcraft://document` | the open documents, as `inspect_document` returns them |
+| `glyphcraft://font/info` | the active font's Font Info (`font.info.get`) |
+| `glyphcraft://masters` | the masters in list order (`font.master.list`) |
+| `glyphcraft://instances` | the export entries in list order (`font.instance.list`) |
+| `glyphcraft://glyphs` | the glyphs in glyph order (`font.listGlyphs`) |
+| `glyphcraft://features` | the prefixes, classes and features in order (`font.features.list`) |
+| `glyphcraft://kerning/{master}` | the stored pairs of the master, named by its id or name (`kerning.listPairs`), at most 10,000; `truncated` is true when the master has more |
 | `glyphcraft://glyph/{name}` | the glyph's properties (`glyph.getInfo`) and, for each master (at most 64), its layer as `layer.inspect` returns it |
 | `glyphcraft://command/{id}` | the command's catalogue entry: label, menu, shortcut, parameters, `query` |
 | `glyphcraft://parameter/{name}` | the custom parameter's catalogue entry (name or another spelling, any case) |
 | `glyphcraft://feature/{tag}` | the feature's code, notes and labels (`font.features.get`) |
 
-`resources/list` lists `glyphcraft://document`; the others are templates in
+`resources/list` lists the six fixed resources; the others are templates in
 `resources/templates/list`. Names in URIs are percent-encoded. A resource that does not exist,
 or that the server's rules refuse, is error `-32002`.
 
 ### Subscriptions
 
-`resources/subscribe {uri}` asks to hear of changes of `glyphcraft://document` or of a glyph; the
-other resources cannot be subscribed to. The resource must be readable. `resources/unsubscribe
+`resources/subscribe {uri}` asks to hear of changes of a resource. Every resource can be subscribed
+to except `command/…` and `parameter/…`, which do not change. The resource must be readable. `resources/unsubscribe
 {uri}` ends it. A client has at most 64 subscriptions.
 
 `notifications/resources/updated {uri}` says that the resource reads differently than before. It
@@ -288,7 +299,7 @@ accepts a stream.
 ## Completion
 
 `completion/complete` completes the variables of the resource templates (glyph names, command
-ids, custom parameter names, feature tags) and the prompt arguments that name glyphs or masters.
+ids, custom parameter names, feature tags, master names) and the prompt arguments that name glyphs or masters.
 Matches start with the typed text, ignoring case, in font or catalogue order, at most 100. A value
 with spaces completes its last word. With no document open, or when the needed query is refused,
 the list is empty.

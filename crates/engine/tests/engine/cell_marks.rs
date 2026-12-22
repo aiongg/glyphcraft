@@ -112,6 +112,26 @@ fn badges_colours_the_unicode_mark_and_the_note_of_each_cell() {
 }
 
 #[test]
+fn the_custom_info_badge_compares_the_glyph_with_the_glyph_database() {
+    let mut plain = glyph("a", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
+    plain.unicodes = vec![0x61];
+    let mut symbol = glyph("c", vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)]);
+    symbol.unicodes = vec![0x63];
+    symbol.info.category = Some("Symbol".into());
+    let mut s = session(font(vec![plain, symbol]));
+    let r = marks(&mut s, json!({}));
+    assert!(!has(&r, "a", "customInfo"), "{r}");
+    assert!(has(&r, "c", "customInfo"), "{r}");
+
+    s.edit("category", |f| {
+        f.glyph_mut("a")?.info.category = Some("Number".into());
+        Ok(())
+    })
+    .unwrap();
+    assert!(has(&marks(&mut s, json!({"glyphs": ["a"]})), "a", "customInfo"));
+}
+
+#[test]
 fn a_large_font_answers_with_pending_and_the_next_call_finishes_it() {
     let glyphs: Vec<Glyph> = (0..5_000).map(|i| glyph(&format!("g{i}"), vec![rect(0.0, 100.0)], vec![rect(0.0, 300.0)])).collect();
     let mut s = session(font(glyphs));

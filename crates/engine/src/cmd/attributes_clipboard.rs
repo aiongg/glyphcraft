@@ -6,16 +6,19 @@
 //! - Pasting replaces what was copied: a path's attributes on every named path (a point names its path), colours,
 //!   gradient and shadows on full-colour layers only; a node's type on every named on-curve node, and its name when it
 //!   had one. No point moves.
-//! - The text is untrusted: its numbers, colours, stroke and name are checked before anything changes.
+//! - Copying a glyph's tags (`tags: true`) takes its tag list; pasting adds the tags to every glyph in `glyphs`, keeping the
+//!   tags those glyphs have.
+//! - The text is untrusted: its numbers, colours, stroke, name and tags are checked before anything changes.
 
 use std::collections::BTreeSet;
 
 use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Family, LayerParts, MAX_NAME_LEN, Node, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{Family, LayerParts, MAX_GLYPH_TAGS, MAX_NAME_LEN, Node, Path, Shape, ShapeAttrs};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::attributes::is_full_color;
+use super::glyph_info::{sorted_tags, tag};
 use super::stroke::{CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, stroke_style};
 use super::*;
 use crate::params::{Params, TargetKind as K, Targets};
@@ -35,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Attributes",
             ["Edit"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index]} the attributes of the first path in `shapes`, or of the first path whose on-curve nodes are all in `points`: stroke, fill, colours, gradient, shadows and mask. Else, with one on-curve node in `points`, the node's type and name; else the attributes of the first point's path → {text: string (for edit.pasteAttributes), kind: \"path\" | \"node\"}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], tags?: bool} the attributes of the first path in `shapes`, or of the first path whose on-curve nodes are all in `points`: stroke, fill, colours, gradient, shadows and mask. Else, with one on-curve node in `points`, the node's type and name; else the attributes of the first point's path. With `tags: true` (and no `points`, `shapes`, `layer` or `side`) the glyph's tags instead → {text: string (for edit.pasteAttributes), kind: \"path\" | \"node\" | \"tags\", tags?: [string]}",
             has_doc,
             copy
         )
@@ -45,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Attributes",
             ["Edit"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], text: string (from edit.copyAttributes)} gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colours, gradient and shadows on a full-colour layer only), a node's type to every on-curve node in `points`, with its name when it has one. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], shapes?: [index], glyphs?: [names], text: string (from edit.copyAttributes)} with copied tags and `glyphs`, adds the tags to every glyph in `glyphs` (those it has stay; no `points` or `shapes`) → {glyphs, kind: \"tags\", changed: count of glyphs that gained a tag, tags}. Otherwise gives the copied attributes to what the targets name, replacing what it has: a path's to every path in `shapes` and of `points` (colours, gradient and shadows on a full-colour layer only), a node's type to every on-curve node in `points`, with its name when it has one. No point moves → {glyph, kind: \"path\" | \"node\", changed: count, selection}",
             has_doc,
             paste
         )
@@ -62,6 +65,8 @@ struct Clip {
     path: Option<ShapeAttrs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     node: Option<NodeAttrs>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tags: Option<Vec<String>>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -138,10 +143,13 @@ fn whole_path<'f>(parts: LayerParts<'f>, t: &Targets) -> Option<&'f Path> {
 
 fn copy(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("edit.copyAttributes", v)?;
+    if p.bool_or("tags", false)? {
+        return copy_tags(s, &p);
+    }
     let t = targets(&p)?;
     let r = t.resolve(s.font()?)?;
     let on_curve: Vec<&Node> = t.points.iter().filter_map(|&(i, k)| r.parts.node(i, k)).filter(|n| n.on_curve()).collect();
-    let mut clip = Clip { format: ATTRIBUTES_FORMAT.into(), version: ATTRIBUTES_VERSION, path: None, node: None };
+    let mut clip = Clip { format: ATTRIBUTES_FORMAT.into(), version: ATTRIBUTES_VERSION, path: None, node: None, tags: None };
     if let (None, [node]) = (whole_path(r.parts, &t), on_curve.as_slice()) {
         clip.node = Some(NodeAttrs { smooth: node.smooth, name: node.info.name.clone() });
     } else {
@@ -161,6 +169,20 @@ fn copy(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"text": text, "kind": kind}))
 }
 
+/// `edit.copyAttributes` with `tags`: the tags of `glyph`.
+fn copy_tags(s: &mut Session, p: &Params) -> Result<Value> {
+    if let Some(key) = ["points", "shapes", "layer", "side"].into_iter().find(|k| p.get(k).is_some()) {
+        return Err(p.bad(format!("`tags` copies a glyph's tags: leave out `{key}`")));
+    }
+    let name = p.str("glyph")?;
+    let font = s.font()?;
+    let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("the font has no glyph `{name}`")))?;
+    let tags = glyph.info.tags.clone();
+    let clip = Clip { format: ATTRIBUTES_FORMAT.into(), version: ATTRIBUTES_VERSION, path: None, node: None, tags: Some(tags.clone()) };
+    let text = serde_json::to_string(&clip).map_err(|e| p.bad(format!("the tags cannot be written as text: {e}")))?;
+    Ok(json!({"text": text, "kind": "tags", "tags": tags}))
+}
+
 /// The attributes in `text`, checked.
 fn read(p: &Params, text: &str) -> Result<Clip> {
     if text.len() > MAX_ATTRIBUTES_TEXT {
@@ -174,7 +196,18 @@ fn read(p: &Params, text: &str) -> Result<Clip> {
     if header.version.is_none_or(|v| v > ATTRIBUTES_VERSION) {
         return Err(p.bad("the copied attributes are from a newer version"));
     }
-    let clip: Clip = serde_json::from_str(text).map_err(|e| p.bad(format!("the copied attributes cannot be read: {e}")))?;
+    let mut clip: Clip = serde_json::from_str(text).map_err(|e| p.bad(format!("the copied attributes cannot be read: {e}")))?;
+    if let Some(tags) = &clip.tags {
+        if clip.path.is_some() || clip.node.is_some() {
+            return Err(none());
+        }
+        if tags.len() > MAX_GLYPH_TAGS {
+            return Err(p.bad(format!("the copied tags are more than the {MAX_GLYPH_TAGS} a glyph may have")));
+        }
+        let cleaned = tags.iter().map(|t| tag(p, t)).collect::<Result<Vec<String>>>()?;
+        clip.tags = Some(sorted_tags(cleaned));
+        return Ok(clip);
+    }
     match (&clip.path, &clip.node) {
         (Some(attrs), None) => {
             attrs.check().map_err(|m| p.bad(m))?;
@@ -193,10 +226,45 @@ fn read(p: &Params, text: &str) -> Result<Clip> {
     Ok(clip)
 }
 
+/// `edit.pasteAttributes` of copied tags: adds `tags` to every glyph of `glyphs`, as one undo step.
+fn paste_tags(s: &mut Session, p: &Params, tags: &[String]) -> Result<Value> {
+    if let Some(key) = ["points", "shapes"].into_iter().find(|k| p.get(k).is_some()) {
+        return Err(p.bad(format!("the copied text holds glyph tags: they go to `glyphs`, so leave out `{key}`")));
+    }
+    let names = p.opt_glyphs("glyphs", s.font()?)?.ok_or_else(|| p.bad("the copied text holds glyph tags: give the glyphs to tag in `glyphs`"))?;
+    if names.is_empty() {
+        return Err(p.bad("`glyphs` is empty"));
+    }
+    let font = s.font()?;
+    let lacking = |name: &String| font.glyph(name).map(|g| tags.iter().filter(|t| !g.info.tags.contains(t)).count());
+    if let Some(full) =
+        names.iter().find(|n| lacking(n).is_some_and(|new| new > 0 && font.glyph(n).is_some_and(|g| g.info.tags.len() + new > MAX_GLYPH_TAGS)))
+    {
+        return Err(p.bad(format!("glyph `{full}` would have more than {MAX_GLYPH_TAGS} tags")));
+    }
+    let changed: Vec<String> = names.iter().filter(|n| lacking(n).is_some_and(|new| new > 0)).cloned().collect();
+    if !changed.is_empty() {
+        s.edit("Paste Tags", |font| {
+            for name in &changed {
+                let mut g = font.glyph_mut(name)?;
+                let mut all = g.info.tags.clone();
+                all.extend(tags.iter().cloned());
+                g.info.tags = sorted_tags(all);
+                g.info.tidy();
+            }
+            Ok(())
+        })?;
+    }
+    Ok(json!({"glyphs": names, "kind": "tags", "changed": changed.len(), "tags": tags}))
+}
+
 fn paste(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("edit.pasteAttributes", v)?;
-    let t = targets(&p)?;
     let clip = read(&p, p.str("text")?)?;
+    if let Some(tags) = &clip.tags {
+        return paste_tags(s, &p, tags);
+    }
+    let t = targets(&p)?;
     let changed = s.edit("Paste Attributes", |font| {
         t.edit_layer(font, |layer| {
             let color = is_full_color(layer);

@@ -179,6 +179,11 @@ Rows: `hinting.ps.masters.mainMasterOnly`, `.transferByNodeLink`, `.fallbackToOt
   takes node *n*'s coordinate in the interpolated outline. Requires compatible paths. Unlinked hints
   only carry main-master numbers.
 - Hints on a non-main master are ignored unless the main master's layer has none.
+- GlyphCraft: a static instance whose glyph paths differ from the main master's (an alternate
+  layer applies there, for one) keeps the hints of its interpolated layer, and the export warns,
+  naming the glyphs. Alignment zones and per-master Family Alignment Zones interpolate zone by
+  zone; when the weighted masters state different numbers of them, the instance keeps the origin
+  master's and the export warns, naming the masters. TTFZones and TTFStems do the same.
 - Alternate and Intermediate layers: put hints on the special layer that replaces the hint-carrying
   master layer.
 - Variable CFF2 (from otfautohint, not the handbook): one hint list and one mask set per glyph for

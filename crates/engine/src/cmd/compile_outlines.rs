@@ -5,7 +5,8 @@
 //!
 //! Three kinds of step, in build order:
 //! - Compile options ([`OutputRequest::read`] sets them): open corners, the CFF rounding tolerance, operators,
-//!   subroutine cap and widths, `USE_MY_METRICS`, the autohint switch.
+//!   subroutine cap and widths, the report of glyphs without stem hints, `USE_MY_METRICS`, the
+//!   autohint switch.
 //! - A copy of the font before the build ([`OutputRequest::font`]): the glyph subset (every other
 //!   glyph stops exporting, so the feature code is compiled against the reduced set, as the
 //!   assembly leaves non-exporting glyphs out), a replaced `.notdef`, the production-name
@@ -46,14 +47,13 @@ pub(super) const OUTLINE_KEYS: [&str; 5] = ["preferSimpleGlyphs", "eraseOpenCorn
 const CFF_KEYS: [&str; 6] = ["roundTolerance", "optimize", "maxSubrs", "optimizeWidths", "cidKeyed", "warnUnhinted"];
 
 /// The parameters of options with no counterpart, each with why it is refused.
-const REFUSED: [(&str, &str); 10] = [
+const REFUSED: [(&str, &str); 9] = [
     ("masterFinder", "variable fonts are built from the source's masters, not from compiled master files"),
     ("sparseGlyphs", "a sparse master is a master layer that leaves glyphs out, read from the source itself"),
     (
         "roundInstances",
         "an instance's coordinates are rounded where the outlines are written, to whole units unless `cff.roundTolerance` or Grid Spacing 0 keeps decimals",
     ),
-    ("debugLookups", "the compiled features carry no lookup names; `features.debugFile` writes the code they come from"),
     ("emitDesignspace", "the build reads the source directly and writes no intermediate designspace"),
     ("ufoStructure", "the build writes no intermediate master or instance sources"),
     ("buildDir", "the build keeps nothing in a working folder"),
@@ -160,6 +160,7 @@ impl OutputRequest {
             Some(n) => u8::try_from(n).ok(),
         };
         options.post_format = out.post_format;
+        options.debug_lookups = flag(p, "debugLookups")?.unwrap_or(false);
         out.bump = bump(p)?;
         out.exclude = tags(p, "excludeTables")?;
         if let Some(tag) = out.exclude.iter().find(|t| REQUIRED_TABLES.contains(t)) {
@@ -429,13 +430,9 @@ fn read_cff(p: &Params, options: &mut Options) -> Result<()> {
     if let Some(on) = group_flag(p, group, "cff", "optimizeWidths")? {
         options.cff.optimize_widths = on;
     }
-    if group.get("cidKeyed").is_some_and(|v| !v.is_null() && v != &Value::Bool(false)) {
-        return Err(EngineError::Unsupported(
-            "`cff.cidKeyed`: a name-keyed source is not converted; a source with a Registry-Ordering-Supplement and a glyph-to-CID map builds a CID-keyed CFF by itself".into(),
-        ));
-    }
-    if group_flag(p, group, "cff", "warnUnhinted")? == Some(true) {
-        return Err(EngineError::Unsupported("`cff.warnUnhinted`: the compile does not report CFF glyphs without stem hints yet".into()));
+    // `cidKeyed` is read with the CID-keyed parameters (`compile_cid`).
+    if let Some(on) = group_flag(p, group, "cff", "warnUnhinted")? {
+        options.cff.warn_unhinted = on;
     }
     Ok(())
 }

@@ -105,3 +105,13 @@ fn without_an_instance_between_the_masters_nothing_is_incompatible() {
     assert!(s.glyph_compat("e").unwrap().ok, "no instance needs both masters (compatibility.checkScope)");
     assert!(!s.shows_incompatible("e"));
 }
+
+/// The predicate attribute `mastersCompatible`, as the text of a Custom rule, reads the same
+/// check as the Master Compatible rule.
+#[test]
+fn the_masters_compatible_predicate_filters_font_view_by_the_check() {
+    let mut s = session();
+    let custom = |text: &str| json!({"rules": {"all": [{"property": "custom", "value": text}]}});
+    assert_eq!(query(&mut s, custom("mastersCompatible == false")), ["e"]);
+    assert_eq!(query(&mut s, custom("mastersCompatible == true")), ["o"]);
+}
