@@ -48,6 +48,8 @@ pub struct StrikeGlyph {
     pub image: String,
     /// Where the image sits on the layer, in font units (the image's transform).
     pub placement: Transform,
+    /// The part of the image shown: x, y, width and height in image pixels from the bottom-left.
+    pub crop: Option<[f64; 4]>,
 }
 
 /// The strikes of `master_id`'s iColor layers. A glyph contributes the first iColor layer of
@@ -114,7 +116,7 @@ fn icolor_entries(font: &Font, master_id: &str) -> Vec<Entry> {
                 out.push(Entry::BadSize { glyph: name, ppem });
                 continue;
             }
-            let Some((image, placement)) = layer.info.image.as_ref().and_then(|i| Some((i.path.clone()?, i.transform))) else {
+            let Some((image, placement, crop)) = layer.info.image.as_ref().and_then(|i| Some((i.path.clone()?, i.transform, i.crop))) else {
                 out.push(Entry::NoImage { glyph: name, ppem });
                 continue;
             };
@@ -123,7 +125,7 @@ fn icolor_entries(font: &Font, master_id: &str) -> Vec<Entry> {
             } else if !seen.insert(ppem) {
                 out.push(Entry::SecondOfSize { glyph: name, ppem });
             } else {
-                out.push(Entry::Exported { ppem, glyph: StrikeGlyph { glyph: name, layer: layer.id.clone(), image, placement } });
+                out.push(Entry::Exported { ppem, glyph: StrikeGlyph { glyph: name, layer: layer.id.clone(), image, placement, crop } });
             }
         }
     }
@@ -141,18 +143,18 @@ pub fn pick_size(sizes: &[u16], wanted: u16) -> Option<u16> {
 }
 
 /// A warning for each glyph whose images in `strikes` differ in width ÷ height. `image_size`
-/// gives an image's pixel size by stored path (`None` when it cannot be read).
+/// gives the pixel size a strike glyph's image is exported at (`None` when it is not exported).
 ///
 /// Two images have the same ratio when the smaller one's width is within one pixel of the
 /// larger one's ratio at the smaller one's height, which allows for rounding when the sizes were
 /// made.
-pub fn aspect_problems(strikes: &[Strike], image_size: &dyn Fn(&str) -> Option<(u32, u32)>) -> Vec<Problem> {
+pub fn aspect_problems(strikes: &[Strike], image_size: &dyn Fn(&StrikeGlyph) -> Option<(u32, u32)>) -> Vec<Problem> {
     // Per glyph, in the order glyphs first appear: (ppem, width, height) of each readable image.
     let mut order: Vec<&str> = Vec::new();
     let mut sizes: BTreeMap<&str, Vec<(u16, u32, u32)>> = BTreeMap::new();
     for strike in strikes {
         for g in &strike.glyphs {
-            let Some((w, h)) = image_size(&g.image) else { continue };
+            let Some((w, h)) = image_size(g) else { continue };
             if w == 0 || h == 0 {
                 continue;
             }
@@ -235,8 +237,13 @@ mod tests {
 
     #[test]
     fn aspect_problems_name_glyphs_whose_sizes_differ_in_shape() {
-        let glyph =
-            |name: &str, image: &str| StrikeGlyph { glyph: name.into(), layer: "l".into(), image: image.into(), placement: Transform::default() };
+        let glyph = |name: &str, image: &str| StrikeGlyph {
+            glyph: name.into(),
+            layer: "l".into(),
+            image: image.into(),
+            placement: Transform::default(),
+            crop: None,
+        };
         let strikes = [
             Strike { ppem: 64, glyphs: vec![glyph("A", "a64"), glyph("B", "b64"), glyph("C", "c64")] },
             Strike { ppem: 128, glyphs: vec![glyph("A", "a128"), glyph("B", "b128"), glyph("C", "missing")] },
@@ -244,7 +251,7 @@ mod tests {
         let sizes: HashMap<&str, (u32, u32)> =
             // B's 43 × 64 rounds 85 × 128 scaled to half: the same ratio within a pixel.
             [("a64", (64, 64)), ("a128", (128, 96)), ("b64", (43, 64)), ("b128", (85, 128)), ("c64", (10, 20))].into_iter().collect();
-        let problems = aspect_problems(&strikes, &|p| sizes.get(p).copied());
+        let problems = aspect_problems(&strikes, &|g| sizes.get(g.image.as_str()).copied());
         assert_eq!(problems.len(), 1, "{problems:?}");
         let p = problems.first().unwrap();
         assert_eq!(p.glyph.as_deref(), Some("A"));

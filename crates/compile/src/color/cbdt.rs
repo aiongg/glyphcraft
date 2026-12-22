@@ -31,6 +31,7 @@ use glyphcraft_color::{AssetStore, MAX_STRIKES};
 use glyphcraft_imagery::{ImageFormat, MAX_PIXELS, decode_rgba, sniff, to_png};
 
 use super::GlyphOrder;
+use super::crop::{Sheets, shown};
 use crate::CompileError;
 
 /// Largest `CBDT` table written. Its offsets are 32-bit; this keeps a font that holds it well
@@ -95,6 +96,7 @@ pub fn build(
         return Err(table_error("the font has 0 units per em".into()));
     }
     let mut strikes = Vec::new();
+    let mut sheets = Sheets::default();
     for s in plan.strikes.iter().take(MAX_STRIKES) {
         let Some(ppem) = u8::try_from(s.ppem).ok().filter(|p| *p > 0) else {
             warnings.push(format!("the iColor {} strike is left out of CBDT, which holds sizes from 1 to {MAX_BYTE} pixels per em", s.ppem));
@@ -104,7 +106,7 @@ pub fn build(
         for g in &s.glyphs {
             let Some(gid) = order.gid(&g.glyph) else { continue };
             let advance = order.glyphs.get(usize::from(gid)).map_or(0.0, |r| r.width);
-            if let Some(r) = record(g, gid, ppem, units_per_em, advance, assets, warnings) {
+            if let Some(r) = record(g, gid, ppem, units_per_em, advance, assets, &mut sheets, warnings) {
                 records.push(r);
             }
         }
@@ -128,6 +130,7 @@ fn record(
     units_per_em: u16,
     advance: f64,
     assets: &dyn AssetStore,
+    sheets: &mut Sheets,
     warnings: &mut Vec<String>,
 ) -> Option<Record> {
     let mut left_out = |why: String| {
@@ -142,14 +145,22 @@ fn record(
         Ok(i) => i,
         Err(e) => return left_out(format!("the image `{}` cannot be used: {e}", g.image)),
     };
+    let Some(area) = shown(g.crop, info.width, info.height) else {
+        return left_out(format!("the crop of the image `{}` shows nothing of it", g.image));
+    };
     // Checked before any conversion, which keeps converted images small.
-    let (Ok(width), Ok(height)) = (u8::try_from(info.width), u8::try_from(info.height)) else {
+    let (Ok(width), Ok(height)) = (u8::try_from(area.width), u8::try_from(area.height)) else {
         return left_out(format!(
-            "the image `{}` is {} × {} pixels, and CBDT holds images up to {MAX_BYTE} pixels wide and high",
-            g.image, info.width, info.height
+            "the image `{}` shows {} × {} pixels, and CBDT holds images up to {MAX_BYTE} pixels wide and high",
+            g.image, area.width, area.height
         ));
     };
+    let cropped = (area.width, area.height) != (info.width, info.height);
     let png = match info.format {
+        ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff if cropped => match sheets.crop(&g.image, &bytes, area) {
+            Ok(png) => Arc::from(png),
+            Err(e) => return left_out(format!("the image `{}` cannot be cropped: {e}", g.image)),
+        },
         ImageFormat::Png => bytes,
         ImageFormat::Jpeg | ImageFormat::Tiff => match decode_rgba(&bytes, MAX_PIXELS).and_then(|image| to_png(&image)) {
             Ok(png) => Arc::from(png),
@@ -157,9 +168,10 @@ fn record(
         },
         _ => return left_out(format!("`{}` is not a PNG, JPEG or TIFF image", g.image)),
     };
-    let (w, h) = (f64::from(info.width), f64::from(info.height));
+    let (left, bottom) = (f64::from(area.x), f64::from(area.y));
+    let (right, top) = (left + f64::from(area.width), bottom + f64::from(area.height));
     let [a, b, c, d, e, f] = g.placement.affine().as_coeffs();
-    let corners = [(0.0, 0.0), (w, 0.0), (0.0, h), (w, h)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
+    let corners = [(left, bottom), (right, bottom), (left, top), (right, top)].map(|(x, y)| (a * x + c * y + e, b * x + d * y + f));
     let min_x = corners.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
     let min_y = corners.iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
     let pixels = f64::from(ppem) / f64::from(units_per_em);
@@ -432,6 +444,7 @@ mod tests {
             layer: "l".into(),
             image: image.into(),
             placement: Transform::Decomposed { pos, scale: (scale, scale), angle: 0.0, slant: (0.0, 0.0) },
+            crop: None,
         };
         let plan = CbdtPlan {
             strikes: vec![glyphcraft_color::Strike {

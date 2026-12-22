@@ -23,6 +23,7 @@ use glyphcraft_model::{Font, Glyph, Image, MAX_OUTLINE_ELEMENTS, Shape};
 use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
 
 use super::GlyphOrder;
+use super::crop::{Sheets, shown};
 use crate::CompileError;
 use crate::drawing::shapes_outline;
 
@@ -47,6 +48,7 @@ pub fn build(
             paints.entry(doc.glyph.as_str()).or_insert(paint);
         }
     }
+    let mut sheets = Sheets::default();
     for doc in &plan.documents {
         // A glyph that is not exported has no glyph id and so no document.
         let Some(gid) = order.gid(&doc.glyph) else { continue };
@@ -57,7 +59,7 @@ pub fn build(
         let made = match &doc.source {
             SvgSource::Paint(paint) => paint_document(font, &doc.glyph, paint, &paints, gid, &plan.palette, warnings),
             SvgSource::SvgLayer { layer, path } => svg_layer_document(font, &doc.glyph, layer, path, gid, assets, warnings),
-            SvgSource::Bitmap { layer, ppem } => bitmap_layer_document(font, &doc.glyph, layer, *ppem, gid, assets),
+            SvgSource::Bitmap { layer, ppem } => bitmap_layer_document(font, &doc.glyph, layer, *ppem, gid, assets, &mut sheets),
         };
         match made {
             Ok(text) => {
@@ -150,13 +152,32 @@ fn svg_layer_document(
 }
 
 /// The document of `name` showing the image of its iColor layer `layer` (SBIX to SVG at `ppem`
-/// pixels per em), placed as the layer places it, or why it cannot be made.
-fn bitmap_layer_document(font: &Font, name: &str, layer: &str, ppem: u16, gid: u16, assets: &dyn AssetStore) -> Result<String, String> {
+/// pixels per em), cropped and placed as the layer shows it, or why it cannot be made.
+fn bitmap_layer_document(
+    font: &Font,
+    name: &str,
+    layer: &str,
+    ppem: u16,
+    gid: u16,
+    assets: &dyn AssetStore,
+    sheets: &mut Sheets,
+) -> Result<String, String> {
     let image = layer_image(font, name, layer)?.ok_or_else(|| format!("its iColor layer of {ppem} pixels per em has no image"))?;
     let path = image.path.as_deref().ok_or_else(|| format!("its iColor layer of {ppem} pixels per em has no image"))?;
     let mut bytes = assets.read(path).map_err(|e| e.to_string())?;
+    let mut transform = image.transform.affine();
+    let info = sniff(&bytes).ok().filter(|i| matches!(i.format, ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::Tiff));
+    let mut cropped = false;
+    if let Some(info) = &info {
+        let area = shown(image.crop, info.width, info.height).ok_or_else(|| format!("the crop of the image `{path}` shows nothing of it"))?;
+        if (area.width, area.height) != (info.width, info.height) {
+            bytes = sheets.crop(path, &bytes, area).map_err(|e| format!("the image `{path}` cannot be cropped: {e}"))?.into();
+            transform *= Affine::translate((f64::from(area.x), f64::from(area.y)));
+            cropped = true;
+        }
+    }
     // SVG renderers draw PNG and JPEG only, so a TIFF goes in as PNG.
-    if sniff(&bytes).is_ok_and(|info| matches!(info.format, ImageFormat::Tiff)) {
+    if !cropped && info.is_some_and(|i| matches!(i.format, ImageFormat::Tiff)) {
         let png = decode_rgba(&bytes, MAX_PIXELS)
             .and_then(|image| to_png(&image))
             .map_err(|e| format!("the TIFF image `{path}` cannot be converted to PNG: {e}"))?;
@@ -164,7 +185,7 @@ fn bitmap_layer_document(font: &Font, name: &str, layer: &str, ppem: u16, gid: u
     }
     let (width, height) =
         bitmap_size(&bytes).ok_or_else(|| format!("the image `{path}` is not PNG or JPEG data, which is all SBIX to SVG writes"))?;
-    let placement = BitmapPlacement { transform: image.transform.affine(), width, height };
+    let placement = BitmapPlacement { transform, width, height };
     bitmap_document(&bytes, &placement, gid).map_err(|e| e.to_string())
 }
 

@@ -488,7 +488,8 @@ Locking makes an image unselectable; unlock from its context menu (`image.unlock
 (`image.setCropToLayerBounds`) and Reset Crop (`image.resetCrop`).
 
 **Display and export.** `view.showImage` toggles display, except that empty glyphs always show
-their image. Images are skipped at export unless a bitmap colour font (sbix) is built.
+their image. Images are skipped at export unless a bitmap colour font (sbix) is built; an iColor
+layer's image is then exported as its crop shows it.
 
 ## Previewing and testing
 

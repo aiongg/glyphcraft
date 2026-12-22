@@ -219,6 +219,8 @@ Export:
 
 - sbix is written whenever iColor layers exist (`color.export.sbixAutomatic`).
 - `Export sbix Table`, unchecked, omits it (`color.export.exportSbixTableOff`).
+- A cropped image is exported as the pixels its crop shows, placed where the layer shows them, to
+  sbix, CBDT and SBIX to SVG (ours).
 - `SBIX to SVG` = pixel size also writes those bitmaps into an SVG table
   (`color.export.sbixToSvg`). Per glyph the layer picked is: exact size, else the smallest larger
   one, else the largest smaller one (`color.export.sbixToSvgSizeChoice`).
