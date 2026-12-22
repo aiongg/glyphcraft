@@ -214,6 +214,9 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - Commands that run steps or open files no parameter names (`script.run` and the other macro
     commands, `file.openRecent`, `url.open`, `url.show`) are refused, and `list_commands` leaves
     them out. Run the steps one by one, or with `command.batch`.
+  - `app.recoverDocuments` is refused and left out too: the copies of unsaved work lie in the
+    app's own folder and name the files they came from. The person at the computer answers for
+    them.
 - How a path is compared:
   - It is made absolute against the server's working directory, and its links are followed. A
     file or folder link that leads out of a root is outside it.

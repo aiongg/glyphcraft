@@ -133,3 +133,36 @@ fn a_spacing_shortcut_acts_in_the_layer_the_call_shows_the_item_in() {
         "{r}"
     );
 }
+
+/// Every spacing and kerning command of text mode runs by the shortcut the list gives it on this platform, whichever
+/// name the host has for the Ctrl key off macOS.
+#[test]
+fn every_text_mode_shortcut_runs_its_command() {
+    let mut s = av();
+    for glyph in ["A", "V"] {
+        run(&mut s, "path.addRectangle", json!({"glyph": glyph, "x": 50, "y": 0, "width": 100, "height": 700}));
+    }
+    // V has a glyph on each side.
+    run(&mut s, "editView.setText", json!({"chars": "AVA"}));
+    run(&mut s, "editView.setCursor", json!({"index": 1}));
+    let list = run(&mut s, "settings.listShortcuts", json!({}));
+    let rows: Vec<(String, String)> = list["shortcuts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["when"] == "textMode")
+        .map(|r| (r["command"].as_str().unwrap().to_string(), r["shortcut"].as_str().unwrap().to_string()))
+        .collect();
+    assert_eq!(rows.len(), 20, "{rows:?}");
+    for (command, shortcut) in rows {
+        let mut mods: Vec<String> = shortcut.split('+').map(str::to_lowercase).collect();
+        let key = mods.pop().unwrap();
+        let r = run(&mut s, "editView.key", json!({"key": key, "mods": mods}));
+        assert_eq!(r["command"]["id"], json!(command), "{shortcut}: {r}");
+        if !cfg!(target_os = "macos") {
+            let other: Vec<&str> = mods.iter().map(|m| if m == "cmd" { "ctrl" } else { m.as_str() }).collect();
+            let r = run(&mut s, "editView.key", json!({"key": key, "mods": other}));
+            assert_eq!(r["command"]["id"], json!(command), "{shortcut} as {other:?}: {r}");
+        }
+    }
+}

@@ -12,7 +12,11 @@
 //! 3. A `longs` component: hlig.
 //! 4. The handbook's default list (`f_f_i`, `f_f_l`, `f_f`, `fi`, `fl`, and the two Thai
 //!    lakkhangyao ligatures): liga.
-//! 5. Everything else: dlig.
+//! 5. Everything else: dlig, but for the conjuncts of the Indic scripts, which `indic` writes
+//!    (akhn, rkrf, cjct); one goes to dlig only with the suffix `.dlig`.
+//!
+//! A dlig ligature with a mark among its components gets no rule: the feature ignores marks, so
+//! the rule would never apply.
 //!
 //! The rules of a feature come after `lookupflag IgnoreMarks;`, longest component sequence
 //! first, then in glyph order, as the reference's stored code has them.
@@ -23,6 +27,7 @@ use icu_properties::CodePointMapData;
 use icu_properties::props::JoiningType;
 
 use super::fractions::FIGURES;
+use super::indic;
 use super::joining::joining_script;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
@@ -230,11 +235,22 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
         }
         components.push(component);
     }
-    let all_marks = components.iter().all(|c| cx.glyph(c).and_then(|g| g.category.as_deref()) == Some("Mark"));
-    if all_marks {
+    let categories: Vec<Option<&str>> = components.iter().map(|c| cx.glyph(c).and_then(|g| g.category.as_deref())).collect();
+    if categories.iter().all(|c| *c == Some("Mark")) {
+        return None;
+    }
+    if tag == LigatureTag::Dlig && (categories.contains(&Some("Mark")) || (routed.is_none() && is_conjunct(glyph, &categories))) {
         return None;
     }
     Some(Ligature { tag, components })
+}
+
+/// Whether the ligature `glyph`, of components of these categories, is a conjunct: the glyph's
+/// subcategory says so, or it joins letters of a script `indic` writes features for. A component
+/// without a category counts as a letter.
+fn is_conjunct(glyph: &AutoGlyph, categories: &[Option<&str>]) -> bool {
+    glyph.sub_category.as_deref() == Some("Conjunct")
+        || (indic::parse(&glyph.name).is_some() && categories.iter().all(|c| matches!(c, None | Some("Letter"))))
 }
 
 /// The component names a ligature's base name joins, with its script suffix spread to each
@@ -481,6 +497,43 @@ mod tests {
                  sub alef-ar.fina lam-ar.init lam-ar.medi heh-ar.fina by alef_lam_lam_heh-ar.fina;\n"
             )
         );
+    }
+
+    /// Marks are ignored in the feature, and the Indic features form the conjuncts. A ligature of
+    /// punctuation is no conjunct, and the suffix `.dlig` keeps one that is.
+    #[test]
+    fn dlig_leaves_out_ligatures_with_a_mark_and_conjuncts() {
+        let of = |name: &str, category: &str| AutoGlyph { category: Some(category.to_string()), ..glyph(name) };
+        let mut glyphs: Vec<AutoGlyph> = ["n", "t", "n_t", "n_dieresiscomb", "n_t_dieresiscomb.dlig", "k-deva", "ya-deva", "ssa-deva", "ka-deva"]
+            .iter()
+            .map(|n| of(n, "Letter"))
+            .collect();
+        glyphs.extend(["k_ya-deva", "k_ssa-deva", "ka_iMatra-deva", "k_ssa_ya-deva.dlig", "ka-khmer", "ta-khmer"].iter().map(|n| of(n, "Letter")));
+        glyphs.push(AutoGlyph { sub_category: Some("Conjunct".to_string()), ..of("ka_ta-khmer", "Letter") });
+        glyphs.extend(["dieresiscomb", "iMatra-deva"].iter().map(|n| of(n, "Mark")));
+        glyphs.extend(["danda-deva", "danda_danda-deva"].iter().map(|n| of(n, "Punctuation")));
+        // Without glyph data the names alone tell.
+        glyphs.extend(["t-beng", "ta-beng", "t_ta-beng"].iter().map(|n| glyph(n)));
+        let entries = LIGATURES.generate(&context(glyphs)).unwrap();
+        assert_eq!(
+            code_of(&entries, "dlig"),
+            Some(
+                "lookupflag IgnoreMarks;\nsub k-deva ssa-deva ya-deva by k_ssa_ya-deva.dlig;\nsub n t by n_t;\n\
+                 sub danda-deva danda-deva by danda_danda-deva;\n"
+            )
+        );
+        assert_eq!(entries.len(), 1);
+    }
+
+    /// The other ligature features keep a ligature with a mark that its suffix sends there.
+    #[test]
+    fn a_ligature_with_a_mark_stays_in_the_feature_its_suffix_names() {
+        let mut glyphs = vec![glyph("n"), glyph("n_dieresiscomb.liga"), glyph("n_dieresiscomb.rlig")];
+        glyphs.push(AutoGlyph { category: Some("Mark".to_string()), ..glyph("dieresiscomb") });
+        let entries = LIGATURES.generate(&context(glyphs)).unwrap();
+        assert_eq!(code_of(&entries, "liga"), Some("lookupflag IgnoreMarks;\nsub n dieresiscomb by n_dieresiscomb.liga;\n"));
+        assert_eq!(code_of(&entries, "rlig"), Some("lookupflag IgnoreMarks;\nsub n dieresiscomb by n_dieresiscomb.rlig;\n"));
+        assert_eq!(code_of(&entries, "dlig"), None);
     }
 
     /// Without positional forms both lam-alef glyphs would need the same input; the first wins.

@@ -16,7 +16,7 @@ use super::edit_view_layout::{apply_layers, chosen_master, item_layer, lay_out_t
 use super::text::tab;
 use super::*;
 use crate::params::Params;
-use crate::shortcuts::Custom;
+use crate::shortcuts::{Custom, Platform};
 use crate::text_session::{SessionTextExt, Step, TextSession, WritingDirection};
 
 /// Where the engine's commands say a shortcut works in text mode.
@@ -44,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Text Tool Key",
             [],
             None,
-            "{tab?: id (default: the showing tab's, else \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow that is a spacing or kerning shortcut of text mode (the user's own, else the built-in one; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). In a tab with lines of both directions (editView.setWritingDirection) the arrows keep the tab's direction and go through the text in its own order, and a kerning key takes the pair and the kerning direction of the run the current glyph stands in; between two runs there is no pair to kern. A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
+            "{tab?: id (default: the showing tab's, else \"1\"), key: key name (as ui.key spells it: a character, Left, Right, Up, Down, Return, Delete, Backspace, Tab, Escape, Space, Home, End), mods?: [\"shift\" | \"alt\" | \"cmd\" | \"ctrl\"], listed?: [names] (Shift+Home and Shift+End: the glyphs as Font View lists them; default the glyph order), master?, width?, layers? (as editView.layout)} one key pressed in text mode: a character or Space types it (Shift: upper case), Return a line break, Backspace and Delete delete, Cmd+A selects the whole text, Escape asks to leave text mode, Home and End step the current glyph (with Shift through `listed`). The arrows move the cursor along the line by writing direction (right to left: Left goes forward; top to bottom: Down does), across lines to the nearest place (Up and Down; columns with Left and Right), with Alt by word, with Cmd to the text's start or end; Shift extends the selection. An arrow, or Home or End with Cmd, Ctrl or Alt, that is a spacing or kerning shortcut of text mode (the user's own, else this platform's built-in one, as settings.listShortcuts gives it; on Windows and Linux cmd and ctrl are one key; Up and Down stand for Left and Right in top-to-bottom text) runs that command instead: a spacing key on the current glyph in its item's layer (off in locked kerning mode), a kerning key on the pair on the current glyph's left or right as the text shows it, in the master the line kerns that pair in (off without kerning). In a tab with lines of both directions (editView.setWritingDirection) the arrows keep the tab's direction and go through the text in its own order, and a kerning key takes the pair and the kerning direction of the run the current glyph stands in; between two runs there is no pair to kern. A character or Space with Cmd or Ctrl is not the Text tool's (`handled` false) → {handled, cursor, selection: [start, end], current, mode: \"edit\" | null, command: {id, params, result} | null}",
             has_doc,
             key
         ),
@@ -194,7 +194,7 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
                 session.step_glyph(&font, forward).map_err(|e| p.bad(e))?;
             }
         }
-        Key::Left | Key::Right | Key::Up | Key::Down => {
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End => {
             let custom = Custom::of(s.settings());
             let direction = session.direction;
             match shortcut_key(direction, key).and_then(|k| text_mode_command(&custom, k, m)) {
@@ -209,6 +209,8 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
                     let result = s.execute(id, &params)?;
                     command = Some(json!({"id": id, "params": params, "result": result}));
                 }
+                // Home and End have no other use with Cmd, Ctrl or Alt.
+                None if matches!(key, Key::Home | Key::End) => {}
                 None if plain => match along_line(direction, key) {
                     Some(forward) => session.move_cursor(Step::Item, forward, m.shift),
                     None => {
@@ -233,7 +235,7 @@ fn key(s: &mut Session, v: &Value) -> Result<Value> {
                 None => {}
             }
         }
-        Key::Return | Key::Backspace | Key::Delete | Key::Home | Key::End | Key::Tab | Key::Escape => {}
+        Key::Return | Key::Backspace | Key::Delete | Key::Tab | Key::Escape => {}
     }
     let reply = reply(&session, handled, leave, command);
     s.put_text_session(&tab, session).map_err(|e| p.bad(e.to_string()))?;
@@ -268,22 +270,27 @@ fn type_char(font: &Font, session: &mut TextSession, c: char) -> std::result::Re
     session.insert(vec![Charmap::new(font).item(c)], None, None)
 }
 
-/// The arrow a spacing or kerning shortcut is written with when `key` is pressed in `direction`: in top-to-bottom text
+/// The key a spacing or kerning shortcut is written with when `key` is pressed in `direction`: in top-to-bottom text
 /// Up stands for Left and Down for Right, as the top sidebearing stands for the left one. `None` for an arrow across
-/// the line, which has no such shortcut.
+/// the line, which has no such shortcut. Home and End are the same in every direction.
 fn shortcut_key(direction: WritingDirection, key: Key) -> Option<Key> {
     match (direction, key) {
         (WritingDirection::Ttb, Key::Up) => Some(Key::Left),
         (WritingDirection::Ttb, Key::Down) => Some(Key::Right),
-        (WritingDirection::Ttb, _) => None,
-        (WritingDirection::Ltr | WritingDirection::Rtl, key) => Some(key),
+        (WritingDirection::Ttb, Key::Left | Key::Right) => None,
+        (_, key) => Some(key),
     }
 }
 
-/// The engine command whose text-mode shortcut (the user's own, else its built-in one) is `key` with `mods`.
+/// The engine command whose text-mode shortcut (the user's own, else its built-in one) is `key` with `mods`; one
+/// of the user's own comes before a built-in one.
 pub(crate) fn text_mode_command(custom: &Custom, key: Key, mods: Modifiers) -> Option<&'static str> {
+    // Off macOS Cmd and Ctrl are one key.
+    let held = |m: Modifiers| if Platform::here() == Platform::Mac { m } else { Modifiers { cmd: m.cmd || m.ctrl, ctrl: false, ..m } };
     let shortcut = |c: &CommandSpec| custom.shortcut(c.id, c.shortcut).as_deref().and_then(parse_shortcut);
-    command_specs().iter().filter(|c| c.when == Some(TEXT_MODE)).find(|c| shortcut(c) == Some((key, mods))).map(|c| c.id)
+    let runs = |c: &CommandSpec| c.when == Some(TEXT_MODE) && shortcut(c).is_some_and(|(k, m)| k == key && held(m) == held(mods));
+    let own = command_specs().iter().find(|c| runs(c) && custom.get(c.id).is_some());
+    own.or_else(|| command_specs().iter().find(|c| runs(c))).map(|c| c.id)
 }
 
 /// A shortcut such as `Cmd+Ctrl+Shift+Left` as a key and its modifiers.

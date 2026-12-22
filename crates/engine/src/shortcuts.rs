@@ -10,7 +10,8 @@
 //! keys.
 //!
 //! A custom shortcut is one key with at least one modifier, written in Mac notation (`Cmd+Alt+K`). Off macOS Cmd is
-//! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]).
+//! Ctrl, so `Cmd+K` and `Ctrl+K` are one combination there ([`Chord::pressed`]), and a command whose built-in shortcut
+//! would then be another command's has one of its own there ([`built_in`]).
 
 use std::collections::BTreeMap;
 
@@ -223,6 +224,39 @@ impl Platform {
             "linux" => Some(Platform::Linux),
             _ => None,
         }
+    }
+}
+
+/// The built-in shortcuts, in Mac notation, that commands have off macOS because their own one is another command's
+/// there. In text mode the arrows with Ctrl are the left side's; Home stands for Left and End for Right on the right
+/// side, and with Alt alone they shift the outline.
+const OFF_MAC: &[(&str, &str)] = &[
+    ("spacing.increaseRightSidebearing", "Cmd+End"),
+    ("spacing.increaseRightSidebearingBy10", "Cmd+Shift+End"),
+    ("spacing.decreaseRightSidebearing", "Cmd+Home"),
+    ("spacing.decreaseRightSidebearingBy10", "Cmd+Shift+Home"),
+    ("spacing.shiftOutlineLeft", "Alt+Home"),
+    ("spacing.shiftOutlineLeftBy10", "Alt+Shift+Home"),
+    ("spacing.shiftOutlineRight", "Alt+End"),
+    ("spacing.shiftOutlineRightBy10", "Alt+Shift+End"),
+    ("kerning.increaseRight", "Cmd+Alt+End"),
+    ("kerning.increaseRightBy10", "Cmd+Alt+Shift+End"),
+    ("kerning.decreaseRight", "Cmd+Alt+Home"),
+    ("kerning.decreaseRightBy10", "Cmd+Alt+Shift+Home"),
+    ("fitCurve.applyStep", "Cmd+Alt+Shift+1"),
+    ("glyph.createComposite", "Cmd+Shift+K"),
+    ("glyph.updateMetricsForAllMasters", "Cmd+Alt+Shift+M"),
+    ("hint.tt.autohintGlyph", "Cmd+Alt+Shift+H"),
+    ("path.reverseContours", "Cmd+Alt+Shift+V"),
+    ("path.swapWithBackground", "Cmd+Shift+J"),
+];
+
+/// The built-in shortcut of `command` on `platform`; `shortcut` is the one of its row in the command table, which is
+/// written for macOS.
+pub fn built_in<'a>(command: &str, shortcut: &'a str, platform: Platform) -> &'a str {
+    match OFF_MAC.iter().find(|(id, _)| platform != Platform::Mac && *id == command) {
+        Some(&(_, own)) => own,
+        None => shortcut,
     }
 }
 
@@ -599,7 +633,8 @@ impl Custom {
         self.map.get(&(command.to_string(), arg.map(str::to_string))).copied()
     }
 
-    /// The shortcut of `command`, whose built-in one is `default`.
+    /// The shortcut of `command` on this platform; `default` is the built-in one of its row in the command table
+    /// ([`built_in`]).
     pub fn shortcut(&self, command: &str, default: Option<&str>) -> Option<String> {
         self.shortcut_for(command, None, default)
     }
@@ -608,7 +643,7 @@ impl Custom {
     pub fn shortcut_for(&self, command: &str, arg: Option<&str>, default: Option<&str>) -> Option<String> {
         match self.get_for(command, arg) {
             Some(chord) => chord.map(|c| c.text()),
-            None => default.map(str::to_string),
+            None => default.map(|text| built_in(command, text, Platform::here()).to_string()),
         }
     }
 
@@ -703,6 +738,54 @@ mod tests {
         }
         assert_eq!(display("Hyper+Q", Platform::Mac), "Hyper+Q", "what cannot be read is shown as it is");
         assert_eq!(Platform::parse("Mac"), None);
+    }
+
+    /// No two built-in shortcuts are one key press on a platform where both commands could get it. A tool's own key
+    /// comes before the edit view's ([`resolve`]), so those pairs are meant.
+    #[test]
+    fn no_built_in_shortcut_is_another_commands_on_any_platform() {
+        use crate::window_commands::{WINDOW_COMMANDS, numbered_keys};
+
+        let specs = crate::cmd::command_specs();
+        for (id, own) in OFF_MAC {
+            let spec = specs.iter().find(|c| c.id == *id).unwrap_or_else(|| panic!("no command {id}"));
+            assert_eq!(Chord::custom(own).unwrap().text(), *own, "{id}");
+            let table = Chord::parse(spec.shortcut.unwrap()).unwrap();
+            assert_ne!(Chord::parse(own).unwrap().pressed_on(Platform::Linux), table.pressed_on(Platform::Linux), "{id}: no row needed");
+        }
+        for platform in [Platform::Mac, Platform::Windows, Platform::Linux] {
+            let engine = specs.iter().filter_map(|c| Some((c.id.to_string(), c.when, built_in(c.id, c.shortcut?, platform).to_string())));
+            let window = WINDOW_COMMANDS.iter().filter_map(|c| Some((c.id.to_string(), c.when, built_in(c.id, c.shortcut?, platform).to_string())));
+            let numbered = numbered_keys().into_iter().map(|n| (n.label, None, n.shortcut));
+            let keys: Vec<(String, Option<&str>, Chord)> = engine
+                .chain(window)
+                .chain(numbered)
+                .map(|(id, when, text)| {
+                    let chord = Chord::parse(&text).unwrap_or_else(|e| panic!("{id}: {e}"));
+                    (id, when, chord.pressed_on(platform))
+                })
+                .collect();
+            assert!(keys.len() > 100, "{}", keys.len());
+            let tool = |when: Option<&str>| when.is_some_and(|w| w.starts_with("tool:"));
+            let mut clashes = Vec::new();
+            for (at, (a, a_when, a_chord)) in keys.iter().enumerate() {
+                for (b, b_when, b_chord) in keys.iter().skip(at + 1) {
+                    if a_chord == b_chord && meet(*a_when, *b_when) && tool(*a_when) == tool(*b_when) {
+                        clashes.push(format!("{}: {a} and {b}", a_chord.display(platform)));
+                    }
+                }
+            }
+            assert!(clashes.is_empty(), "{platform:?}: {clashes:#?}");
+        }
+    }
+
+    #[test]
+    fn a_command_has_the_built_in_shortcut_of_its_platform() {
+        let of = |platform| built_in("kerning.increaseRight", "Cmd+Alt+Right", platform);
+        assert_eq!([of(Platform::Mac), of(Platform::Windows), of(Platform::Linux)], ["Cmd+Alt+Right", "Cmd+Alt+End", "Cmd+Alt+End"]);
+        assert_eq!(built_in("edit.undo", "Cmd+Z", Platform::Linux), "Cmd+Z");
+        let own = Custom::read(&json!([{"command": "kerning.increaseRight", "shortcut": "Cmd+Alt+Right"}]));
+        assert_eq!(own.shortcut("kerning.increaseRight", Some("Cmd+Alt+Right")).as_deref(), Some("Cmd+Alt+Right"), "the user's own stays as set");
     }
 
     #[test]
