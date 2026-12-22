@@ -1551,7 +1551,7 @@ interpolated: outlines, components, anchors, metrics, kerning, font info and lib
 instances are written as UFOs to the paths recorded in the designspace, rounded, PostScript-autohinted and
 normalised; overlap removal is opt-in. `--to ttf|otf` compiles them in the same run, which is `compile
 --instances`. Glyphs whose masters are not compatible are skipped with a warning, or stop the run with
-`--strict`.
+`--strict`. A compiled instance in which another glyph draws such a glyph as a component is refused.
 
 **Layout only.** `--layout-only` reads only the designspace (not its UFOs), or a `.glyphs` or `.glyphspackage` source, and the compiled masters. A designspace source names its master font or TTX file, or `--master-finder` turns the source's file name into the master's (`{fullname}`, `{dirname}`, `{basename}`, `{stem}`, `{ext}`; default `master_ttf_interpolatable/{stem}.ttf`, relative to the source's folder). For a `.glyphs` source the file names are those glyphsLib gives the master UFOs when fontmake builds its designspace: `master_ufo/` beside the source, the master's `UFO Filename` parameter, else `Family-Master.ufo` with the spaces taken out. The result is the base master with its `GPOS` interpolated at the location, as fontTools' `varLib.interpolate_layout` makes it; `GDEF`, `GSUB` and every other table stay the base master's. Masters whose `GPOS` tables differ in structure are refused.
 

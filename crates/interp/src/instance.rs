@@ -36,9 +36,9 @@
 //!   not export keeps the layer of its heaviest source, or its origin master's layer when its
 //!   sources cannot be read, with a note ([`instance_font_with_notes`]). Only the sources with a
 //!   weight at the location have to be compatible.
-//! - [`instance_font_with_stand_ins`] draws an exporting glyph that cannot interpolate the same way
-//!   and lists it with its error, for a caller that then finds out whether the glyph reaches the
-//!   font it writes (Keep and Remove Glyphs apply after interpolation).
+//! - [`instance_font_with_stand_ins`] draws every glyph that cannot interpolate that way, whether
+//!   it exports or not, and lists it with its error, for a caller that then finds out whether the
+//!   glyph reaches the font it writes (Export, Keep and Remove Glyphs apply after interpolation).
 //! - Manual master weights apply to the masters a glyph has: the weights of masters it lacks go
 //!   to the others in proportion, so a sparse glyph keeps its size.
 //! - Nodes with higher-order interpolation curves follow them inside their span ([`crate::hoi`],
@@ -296,12 +296,12 @@ struct Built {
     glyph: Option<Arc<Glyph>>,
     notes: Vec<String>,
     issues: stroke::Issues,
-    /// Why an exporting glyph has a stand-in layer ([`StandIn`]).
+    /// Why the glyph has a stand-in layer ([`StandIn`]).
     failed: Option<InterpError>,
 }
 
-/// An exporting glyph of an instance font that could not be interpolated: its drawing is a layer of
-/// one source ([`instance_font_with_stand_ins`]).
+/// A glyph of an instance font that could not be interpolated: its drawing is a layer of one source
+/// ([`instance_font_with_stand_ins`]).
 #[derive(Debug, PartialEq)]
 pub struct StandIn {
     /// The glyph of the instance font that holds the drawing: the name after a designspace's rules
@@ -322,15 +322,17 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     build_instance(font, instance, options, true).map(|(font, notes, _)| (font, notes))
 }
 
-/// [`instance_font_with_notes`] where an exporting glyph that cannot be interpolated does not fail
-/// the instance: it takes the layer a glyph that does not export takes and is listed, in glyph
-/// order, without a note. Such a drawing is wrong at the instance, so the caller refuses the
-/// instance when the font it writes needs one. A limit still fails the instance.
+/// [`instance_font_with_notes`] where no glyph that cannot be interpolated fails the instance: an
+/// exporting one takes the layer a glyph that does not export takes, and each is listed, in glyph
+/// order, whatever its export flag. Such a drawing is wrong at the instance, so the caller refuses
+/// the instance when the font it writes needs one. Only a glyph that does not export has a note.
+/// A limit still fails the instance.
 pub fn instance_font_with_stand_ins(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
     build_instance(font, instance, options, false)
 }
 
-/// The instance font; with `strict`, an exporting glyph that cannot be interpolated fails it.
+/// The instance font; with `strict`, an exporting glyph that cannot be interpolated fails it, and
+/// without, every glyph that cannot be interpolated is listed.
 fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict: bool) -> Result<(Font, Vec<String>, Vec<StandIn>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
@@ -396,21 +398,23 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
         let sources = match GlyphSources::of(font, designspace, &g.name) {
             Ok(sources) => sources,
             Err(e) if !must_interpolate && !matches!(e, InterpError::LimitExceeded { .. }) => {
-                if g.export {
-                    let layer = g.layer(&origin.id).cloned().unwrap_or_else(|| Layer::new(&origin.id, 0.0));
-                    out.layers = vec![as_master_layer(layer, &origin.id)];
-                    return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default(), failed: Some(e) });
+                let layer = g.layer(&origin.id).cloned();
+                if !g.export {
+                    notes.push(match &layer {
+                        Some(_) => format!(
+                            "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
+                            g.name
+                        ),
+                        None => format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name),
+                    });
                 }
-                let Some(layer) = g.layer(&origin.id) else {
-                    notes.push(format!("glyph `{}` has no layer in the origin master, so the instance leaves it out", g.name));
-                    return Ok(Built { glyph: None, notes, issues: stroke::Issues::default(), failed: None });
-                };
-                notes.push(format!(
-                    "glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its layer in the origin master",
-                    g.name
-                ));
-                out.layers = vec![as_master_layer(layer.clone(), &origin.id)];
-                return Ok(Built { glyph: Some(Arc::new(out)), notes, issues: stroke::Issues::default(), failed: None });
+                // A listed glyph stays in the font, where the export lists can still name it.
+                let layer = layer.or_else(|| (!strict).then(|| Layer::new(&origin.id, 0.0)));
+                let glyph = layer.map(|layer| {
+                    out.layers = vec![as_master_layer(layer, &origin.id)];
+                    Arc::new(out)
+                });
+                return Ok(Built { glyph, notes, issues: stroke::Issues::default(), failed: (!strict).then_some(e) });
             }
             Err(e) => return Err(e),
         };
@@ -448,25 +452,26 @@ fn build_instance(font: &Font, instance: usize, options: &InterpOptions, strict:
                 if must_interpolate {
                     return Err(incompatible(font, &sources));
                 }
-                if g.export {
+                if !strict {
                     failed = Some(incompatible(font, &sources));
-                } else {
+                }
+                if !g.export {
                     notes.push(format!("glyph `{}` does not export and its layers are not compatible; the instance takes its nearest layer", g.name));
                 }
                 fallback.ok_or_else(|| incompatible(font, &sources))?
             }
             Err(e) if !must_interpolate && !matches!(e, InterpError::LimitExceeded { .. }) => {
                 let first = sources.main.first().and_then(|s| g.layers.iter().find(|l| l.id == s.layer_id)).cloned();
-                if g.export {
-                    let Some(layer) = first else { return Err(e) };
-                    failed = Some(e);
-                    layer
-                } else {
+                if !g.export {
                     notes.push(format!("glyph `{}` does not export and cannot be interpolated ({e}); the instance takes its first layer", g.name));
-                    match first {
-                        Some(layer) => layer,
-                        None => return Ok(Built { glyph: None, notes, issues, failed: None }),
+                }
+                match first {
+                    Some(layer) => {
+                        failed = (!strict).then_some(e);
+                        layer
                     }
+                    None if g.export => return Err(e),
+                    None => return Ok(Built { glyph: None, notes, issues, failed: (!strict).then_some(e) }),
                 }
             }
             Err(e) => return Err(e),
@@ -2471,8 +2476,8 @@ mod tests {
         assert!(matches!(&refused, Err(InterpError::Incompatible { glyph, .. }) if glyph == "odd"), "{refused:?}");
     }
 
-    /// An exporting glyph that cannot interpolate gets its nearest layer and is listed with its
-    /// error; one that does not export keeps its note, and the rest interpolate.
+    /// A glyph that cannot interpolate gets its nearest layer and is listed with its error, whether
+    /// it exports or not; only one that does not export has a note, and the rest interpolate.
     #[test]
     fn stand_ins_are_listed_and_the_other_glyphs_interpolate() {
         let odd = |name: &str| glyph(name, vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0), rect(10.0)])]);
@@ -2481,9 +2486,11 @@ mod tests {
         let font = two(&[800.0], vec![odd("odd"), hidden]);
         let (out, notes, stand_ins) = instance_font_with_stand_ins(&font, 0, &InterpOptions::default()).unwrap();
         let names: Vec<&str> = stand_ins.iter().map(|s| s.glyph.as_str()).collect();
-        assert_eq!(names, ["odd"], "{stand_ins:?}");
-        assert!(matches!(&stand_ins[0].error, InterpError::Incompatible { glyph, .. } if glyph == "odd"), "{stand_ins:?}");
-        assert_eq!(out.glyph("odd").unwrap().layers[0].shapes.len(), 2, "Black is the nearest");
+        assert_eq!(names, ["odd", "hidden"], "{stand_ins:?}");
+        for s in &stand_ins {
+            assert!(matches!(&s.error, InterpError::Incompatible { glyph, .. } if *glyph == s.glyph), "{stand_ins:?}");
+            assert_eq!(out.glyph(&s.glyph).unwrap().layers[0].shapes.len(), 2, "Black is the nearest");
+        }
         assert!(notes.iter().any(|n| n.contains("`hidden`")) && !notes.iter().any(|n| n.contains("`odd`")), "{notes:?}");
         let width = rect_width(&out, "n");
         assert!(width > 100.0 && width < 300.0, "n is interpolated: {width}");
