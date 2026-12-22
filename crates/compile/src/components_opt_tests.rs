@@ -305,3 +305,72 @@ fn invisible_open_corners_are_erased_where_the_source_asks() {
     master_filters(&mut f, "({name = flattenComponents;})");
     assert!(ears(&f, ComponentOptions::default()).0);
 }
+
+#[test]
+fn splitting_keeps_components_and_moves_contours_into_a_new_glyph() {
+    let mut f = font();
+    let split = || ComponentOptions { split_mixed: true, ..Default::default() };
+    let out = build(&f, split());
+    let glyphs = stored(&out);
+    assert_eq!(glyphs["H"], composite(&[("A", 1.0, 0, 0), ("H.0", 1.0, 0, 0)]));
+    assert_eq!(glyphs["H.0"], Stored::Simple);
+    assert_eq!(glyphs["I"], composite(&[("H", 1.0, 5, 0)]));
+    assert_eq!(out.glyph_order.last().map(String::as_str), Some("H.0"), "after the font's own glyphs");
+    let read = FontRef::new(&out.bytes).unwrap();
+    let gid = |name: &str| GlyphId::new(out.glyph_order.iter().position(|n| n == name).unwrap() as u32);
+    assert_eq!(read.hmtx().unwrap().advance(gid("H.0")), Some(600));
+    assert!(read.charmap().mappings().all(|(_, g)| g != gid("H.0")), "no code point");
+    // The same drawing as the decomposed glyph, whose own contour comes first.
+    let sorted = |out: &Compiled, name: &str| {
+        let mut p: Vec<(i32, i32)> = drawn(out, name).into_iter().map(|(x, y)| (x as i32, y as i32)).collect();
+        p.sort_unstable();
+        p
+    };
+    let plain = build(&f, ComponentOptions::default());
+    assert_eq!(stored(&plain)["H"], Stored::Simple);
+    assert!(!plain.glyph_order.contains(&"H.0".to_string()));
+    for name in ["H", "I"] {
+        assert_eq!(sorted(&out, name), sorted(&plain, name), "{name}");
+    }
+
+    // Flattening goes through the split glyph.
+    let flat = stored(&build(&f, ComponentOptions { flatten: Some(true), ..split() }));
+    assert_eq!(flat["I"], composite(&[("A", 1.0, 5, 0), ("H.0", 1.0, 5, 0)]));
+
+    // A name the font has is not taken.
+    let mut g = glyphcraft_model::Glyph::new("H.0");
+    g.layers.push(glyphcraft_model::Layer::new("m01", 100.0));
+    f.glyphs.insert(3, g);
+    let out = build(&f, split());
+    let glyphs = stored(&out);
+    assert_eq!((&glyphs["H.0"], &glyphs["H.1"]), (&Stored::Empty, &Stored::Simple));
+    assert_eq!(glyphs["H"], composite(&[("A", 1.0, 0, 0), ("H.1", 1.0, 0, 0)]));
+
+    // The plan names the glyphs the build writes.
+    let options = Options { remove_overlap: false, components: split(), ..Default::default() };
+    let plan = crate::plan::plan(&f, &f.default_target().unwrap(), crate::Flavour::TrueType, &options).unwrap();
+    assert_eq!(plan.glyph_order, out.glyph_order);
+}
+
+/// A glyph another rule decomposes is written as contours, and leaves no glyph behind.
+#[test]
+fn splitting_leaves_out_the_glyphs_other_rules_decompose() {
+    let split = ComponentOptions { split_mixed: true, ..Default::default() };
+    let mut large = font();
+    large.glyph_mut("H").unwrap().layers[0].shapes.push(scaled("E", 3.0));
+    let mut turned = font();
+    turned.glyph_mut("H").unwrap().layers[0].shapes.push(scaled("E", 0.5));
+    let mut listed = font();
+    font_param(&mut listed, DECOMPOSE_GLYPHS, Value::String(Str::new("H")));
+    let cases = [
+        (large, split.clone()),
+        (turned, ComponentOptions { decompose_transformed: Some(true), ..split.clone() }),
+        (listed, split.clone()),
+        (font(), ComponentOptions { decompose_all: true, ..split }),
+    ];
+    for (i, (f, options)) in cases.into_iter().enumerate() {
+        let out = build(&f, options);
+        assert_eq!(stored(&out)["H"], Stored::Simple, "case {i}");
+        assert!(!out.glyph_order.iter().any(|n| n.starts_with("H.")), "case {i}: {:?}", out.glyph_order);
+    }
+}

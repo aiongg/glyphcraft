@@ -699,6 +699,10 @@ milestone = "M9"
 summary = "Before building a variable font every glyph is checked: all masters must use the same component sequence and path structures that convert to the same point counts; a glyph that fails stops the build with a per-glyph error. fontmake has --check-compatibility / --no-check-compatibility to run or skip the same check up front."
 ref = "fontc fontbe/src/glyphs.rs (CheckedGlyph); fontmake Lib/fontmake/__main__.py"
 status = "docs"
+notes = "checkCompatibility \"fix\" (CLI --check-compatibility=fix, P12.cli.9) follows the purpose of AFDKO buildcff2vf -c: a line in one master becomes a curve where the other masters have one (crates/interp/src/repair.rs). It runs on a copy of the font before every format is built, so static instances, variable fonts and interpolatable masters all use the repaired outlines, and each repaired shape is one warning. Only the kind of a segment is repaired: another number of shapes, on-curve nodes or anchors is still refused."
+guesses = [
+  "The handles of a repaired cubic curve lie at the thirds of the line, those of a quadratic one evenly over it. A segment that is drawn as two different kinds of curve is left alone, and the font is refused as without the option.",
+]
 
 [[behavior]]
 id = "compile.instanceInterpolation"
@@ -745,6 +749,11 @@ milestone = "M2"
 summary = "A glyph with both contours and components cannot be stored in glyf. By default (fontc --prefer-simple-glyphs=true, and fontmake's DecomposeComponents for TTF) its components are converted to contours; with the preference off fontc instead moves the contours into a new glyph named <base>.<n> and makes the original a pure composite."
 ref = "fontc fontc/src/args.rs, fontir/src/glyph.rs; fontmake USAGE.md (DecomposeComponents); runs of fontc 1.0.0 on the corpus (M2.1)"
 status = "observed"
+notes = "The preference is font.compile's outlines.preferSimpleGlyphs (CLI --prefer-simple-glyphs, --no-prefer-simple-glyphs; P12.cli.9), for TrueType outlines: a CFF font decomposes every component. As in fontc's split_glyph, the new glyph takes the first free number from 0, has the glyph's advance, no code point and the last place in the glyph order, and becomes the glyph's last component. A glyph that another rule decomposes (a transform glyf cannot store, transforms that differ between masters, the decompose options and parameters) becomes contours as before."
+guesses = [
+  "Overlap removal merges the contours of the new glyph with each other, not with the components, which stay components; fontc removes no overlaps.",
+  "The TrueType instructions of a split glyph go with its contours to the new glyph. A program stored for the whole glyph is left out with a warning, since it numbers the points of the mixed outline.",
+]
 
 [[behavior]]
 id = "compile.otfDecomposesAllComponents"
@@ -881,10 +890,13 @@ status = "docs"
 id = "compile.ttfCurveModes"
 area = "compile"
 milestone = "M12"
-summary = "fontmake --ttf-curves has four modes: cu2qu (default, everything quadratic), mixed (convert only when cheaper; needs draft glyf version 1), keep-quad and keep-cubic (no conversion). fontc always converts to quadratic. We ship cu2qu and keep-quad; the cubic-in-glyf modes wait for the format to be final."
+summary = "fontmake --ttf-curves has four modes: cu2qu (default, everything quadratic), mixed (convert only when cheaper; needs draft glyf version 1), keep-quad and keep-cubic (no conversion). fontc always converts to quadratic."
 ref = "fontmake Lib/fontmake/__main__.py (--ttf-curves), font_project.py (CurveConversion)"
 status = "docs"
-notes = "Built in M12.42: font.compile's outlines.curves (CLI --ttf-curves) takes cu2qu (the default) or keep-quad; mixed and keep-cubic are refused as not available. keep-quad converts nothing and stops the build at a glyph with a cubic curve, as ufo2ft raises an error for cubic curves in glyf format 0; CFF outlines are not affected. A variable TrueType build applies the same check to every source."
+notes = "Built in M12.42 and P12.cli.9: font.compile's outlines.curves (CLI --ttf-curves) takes the four modes, cu2qu by default. mixed replaces a cubic curve by one quadratic curve where that is within the conversion error in every source, else keeps it cubic, as cu2qu's all_quadratic=False does; keep-cubic converts nothing. Cubic control points carry bit 7 of their flags (the public glyf1-cubicOutlines draft), head.glyphDataFormat is 1, and a warning says that few programs read the font; a cubic glyph gets no TrueType instructions, with a warning when it had some. Implied on-curve points between two cubic curves are left out as between quadratic ones, except a contour's first point, since readers refuse a contour that starts with a cubic control point. keep-quad converts nothing and stops the build at a glyph with a cubic curve, as ufo2ft raises an error for cubic curves in glyf format 0; CFF outlines are not affected. A variable TrueType build applies the same check to every source."
+guesses = [
+  "A font built with mixed or keep-cubic that ends up with no cubic curve keeps glyphDataFormat 0, as outlines to-quadratic --mixed writes it; fontmake writes 1 for these modes whatever the outlines hold.",
+]
 
 [[behavior]]
 id = "compile.reverseContourDirection"

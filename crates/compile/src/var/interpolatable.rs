@@ -35,6 +35,8 @@ use write_fonts::tables::glyf::{Contour, SimpleGlyph};
 use write_fonts::types::Tag;
 
 use super::{MAX_INTERMEDIATE_LOCATIONS, Outlines, Source, cff2, font_at, gvar};
+use crate::components_opt::SplitGlyphs;
+use crate::cubic::CubicGlyph;
 use crate::outline::{self, Prepared, Settings};
 use crate::{CompileError, Compiled, Flavour, Options, i16_of};
 
@@ -155,7 +157,8 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
         glyph_sources.insert(g.name.clone(), GlyphSources::of(prepared, &designspace, &g.name)?);
     }
     super::keep_uneven_corners(prepared, &origin.id, &glyph_sources, &mut options, &mut notes);
-    let options = &options;
+    // Whether a mixed glyph can be split is known once every source is drawn.
+    let split_mixed = std::mem::take(&mut options.components.split_mixed) && flavour == Flavour::TrueType;
 
     // The sources besides the origin, masters first, as the variable compile lists them.
     let mut sources: Vec<Source> = Vec::new();
@@ -163,7 +166,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     let mut gather = |drawn: &Font, target: &Target, master: Option<String>, location: Location| -> Result<Resolved, CompileError> {
         let mut resolved = crate::drawing::resolve(drawn, target)?;
         let source_font = if master.is_some() { font } else { drawn };
-        let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, options, &mut Vec::new())?;
+        let glyphs = crate::glyph_stages(Some(source_font), &mut resolved, flavour, &options, &mut Vec::new())?;
         let metrics = crate::info::derive(&resolved, &options.style_name, &mut Vec::new()).metrics;
         let normalized = designspace.to_normalized(&location)?.0;
         let index = glyphs.iter().enumerate().map(|(i, g)| (g.name.clone(), i)).collect();
@@ -183,6 +186,13 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
     }
     notes.extend(outside.iter().map(|l| format!("intermediate layers at {:?} lie outside the axes and were left out", l.0)));
 
+    let split = if split_mixed {
+        super::split_sources(font, prepared, &designspace, &origin.id, &glyph_sources, &mut sources, &mut options)?
+    } else {
+        SplitGlyphs::default()
+    };
+    let options = &options;
+
     // The masters are the sources a build interpolates, so no curve is sampled.
     let samples = super::hoi::Samples::default();
     let ctx = Outlines {
@@ -192,6 +202,7 @@ pub fn compile_masters(font: &Font, flavour: Flavour, options: &Options) -> Resu
         sources: &sources,
         glyph_sources: &glyph_sources,
         samples: &samples,
+        split: &split,
         flavour,
         keep_implied: true,
     };
@@ -363,6 +374,10 @@ impl Shared {
             Prepared::Points(simple) => {
                 let values: Vec<Vec<f64>> = made.points.iter().map(|ps| ps.iter().flat_map(|p| [p.0, p.1]).collect()).collect();
                 Prepared::Points(with_points(simple, &pairs(at_slot(&values))))
+            }
+            Prepared::Cubic(c) => {
+                let values: Vec<Vec<f64>> = made.points.iter().map(|ps| ps.iter().flat_map(|p| [p.0, p.1]).collect()).collect();
+                Prepared::Cubic(CubicGlyph { glyph: with_points(&c.glyph, &pairs(at_slot(&values))), cubic: c.cubic.clone() })
             }
             Prepared::Simple(path) => Prepared::Simple(path.clone()),
         })

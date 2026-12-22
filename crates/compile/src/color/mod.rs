@@ -43,10 +43,11 @@ use crate::drawing::{format_version, has_strokes_or_masks, shapes_outline};
 use crate::order::{MadeFrom, MadeGlyph, append_made};
 use crate::{CompileError, MAX_FONT_GLYPHS, Options};
 
-/// The final glyph order with glyph ids by name: the source glyphs, then the made glyphs.
+/// The final glyph order with glyph ids by name: the source glyphs, the made glyphs, then the
+/// glyphs split from mixed ones ([`crate::components_opt::ComponentOptions::split_mixed`]).
 pub struct GlyphOrder<'a> {
     pub glyphs: &'a [ResolvedGlyph],
-    /// The made glyphs, which are the last `made.len()` of [`GlyphOrder::glyphs`].
+    /// The colour layer glyphs among [`GlyphOrder::glyphs`].
     pub made: &'a [MadeGlyph],
     ids: HashMap<&'a str, u16>,
 }

@@ -18,7 +18,7 @@ const USAGE: &str = "\
                         [--name-by filename|postscript-name] [--instances[=NAME,...|=REGEX]]
                         [--masters-as-instances] [--variable-fonts REGEX | --settings NAME,...]
                         [--family-name NAME] [--keep-overlaps] [--keep-direction] [--conversion-error EM]
-                        [--no-subroutinize] [--ttf-curves cu2qu|keep-quad]
+                        [--no-subroutinize] [--ttf-curves cu2qu|mixed|keep-quad|keep-cubic]
                         [--drop-implied-oncurves | --keep-implied-oncurves]
                         [--subset | --no-subset] [--dsig] [--pass-through-tables] [--keep-outline-table] [--device-tables]
                         [--collection]
@@ -32,11 +32,12 @@ const USAGE: &str = "\
                         [--feature-writer NAME,...|none|...]... [--no-generate-gdef]
                         [--debug-feature-file FILE] [--stub-gsub] [--feature-names-override]
                         [--flatten-components] [--decompose-components] [--decompose-transformed-components]
-                        [--no-auto-use-my-metrics] [--cff-round-tolerance F] [--optimize-cff 0|1|2]
+                        [--no-prefer-simple-glyphs] [--no-auto-use-my-metrics]
+                        [--check-compatibility=fix] [--cff-round-tolerance F] [--optimize-cff 0|1|2]
                         [--max-subrs N] [--optimize-widths] [--glyphs NAME,...] [--notdef auto|replace|allow-missing]
                         [--glyph-data FILE]... [--production-names | --no-production-names]
                         [--bump-version[=N|X.YYY]] [--post-format 2|3] [--exclude-table TAG]... [--tables TAG,...]
-                        [--autohint | --no-autohint] [--no-optimize-gvar] [--warnings default|all|none]
+                        [--autohint[=OPTIONS] | --no-autohint] [--no-optimize-gvar] [--warnings default|all|none]
   glyphcraft-cli compile --project-file FILE [options]
       Compile each SOURCE to fonts, once per format and container (default plain). --format
       (repeatable, comma-separated): ttf and otf build static fonts with TrueType or CFF outlines;
@@ -71,7 +72,9 @@ const USAGE: &str = "\
       binary path parameter names that same file is autohinted by it (default: none runs).
       --cbdt also writes CBDT and CBLC bitmap tables from the iColor layers.
       --ttf-curves: cu2qu (default) converts cubic curves to quadratic ones for TrueType;
-      keep-quad converts nothing, and a glyph with a cubic curve stops the build.
+      keep-quad converts nothing, and a glyph with a cubic curve stops the build. mixed converts
+      only the curves that one quadratic curve replaces, and keep-cubic none; the cubic curves
+      left are written into glyf (glyphDataFormat 1), which few programs read.
       On-curve points halfway between two off-curve points are left out of TrueType glyphs;
       --keep-implied-oncurves keeps every on-curve node and leaves out only the points the
       conversion and quadratic splines imply (--drop-implied-oncurves: the default).
@@ -99,7 +102,9 @@ const USAGE: &str = "\
       feature code the first font compiled. --stub-gsub writes an empty GSUB when the font gets
       none. --no-variable-features and --expand-features-to-instances are refused.
       --flatten-components, --decompose-components and --decompose-transformed-components change
-      how composites are written; --no-auto-use-my-metrics sets USE_MY_METRICS on no component.
+      how composites are written; --no-prefer-simple-glyphs keeps the components of a glyph
+      that also has contours and moves the contours into a new glyph; --no-auto-use-my-metrics
+      sets USE_MY_METRICS on no component.
       --cff-round-tolerance F rounds a CFF coordinate only when that moves it by at most F (0 to
       0.5, default 0.5). --optimize-cff 1 writes no subroutines, 0 also no specialised operators.
       --max-subrs N caps the subroutines of one index (0: the format's limit). --optimize-widths
@@ -110,7 +115,8 @@ const USAGE: &str = "\
       version by 0.005, by N thousandths, or sets it to X.YYY. --post-format 3
       writes post without glyph names; --exclude-table TAG leaves a table out; --tables TAG,...
       also writes each font's tables as raw files named <stem>.<TAG> into the output folder.
-      --autohint and --no-autohint set the export's Autohint option. --optimize-gvar /
+      --autohint and --no-autohint set the export's Autohint option; --autohint=OPTIONS also
+      gives the TrueType autohinter's options, in place of the source's. --optimize-gvar /
       --no-optimize-gvar keep or drop the deltas interpolation gives. --warnings none prints no
       warnings; --warn-unhinted adds one warning per CFF or CFF2 font naming the glyphs that
       have an outline but no stem hints. --filter STRING (repeatable) runs a filter (a name and
@@ -118,8 +124,9 @@ const USAGE: &str = "\
       --no-propagate-anchors decide whether composites get their components' anchors;
       --validate-sources changes nothing, since every source is checked. --cid-keyed[=R-O-S]
       writes each static CFF font of a source without a character collection CID-keyed, glyph n
-      as CID n (default collection Identity, supplement 0). --no-prefer-simple-glyphs,
-      --check-compatibility=fix and the options with no counterpart (--master-finder,
+      as CID n (default collection Identity, supplement 0). --check-compatibility=fix makes a
+      line a curve where the other masters have one, so that they interpolate, and reports each
+      repair. The options with no counterpart (--master-finder,
       --sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
       --round-instances, --keep-mvar, --designspace) are refused with the reason.
       --debug-lookups adds a Debg table recording, for each GSUB and GPOS lookup, where its
