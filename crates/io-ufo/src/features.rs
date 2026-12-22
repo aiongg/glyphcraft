@@ -533,6 +533,29 @@ mod tests {
         assert_eq!(write(&Features::default()), "");
     }
 
+    /// glyphsLib's `test_feature_names`, `test_feature_names_notes` and `test_feature_names_full`
+    /// (tests/builder/features_test.py at a8ceb23, Apache-2.0): a name in the notes is written as
+    /// the feature's names, and the other notes stay notes.
+    #[test]
+    fn a_name_in_the_notes_is_written_as_a_name() {
+        let cases = [
+            ("a name", "Name: Alternate g", "featureNames {\n  name \"Alternate g\";\n};\n"),
+            ("a name and notes", "Name: Alternate g\nfoo", "# notes:\n# foo\nfeatureNames {\n  name \"Alternate g\";\n};\n"),
+            ("a block", "featureNames {\n    name 1 \"Alternate g\";\n};", "featureNames {\n    name 1 \"Alternate g\";\n};\n"),
+            ("notes alone", "foo", "# notes:\n# foo\n"),
+        ];
+        let mut wrong = Vec::new();
+        for (case, notes, names) in cases {
+            let features = vec![Snippet { automatic: true, notes: notes.into(), ..snippet("ss01", "sub g by g.ss01;\n") }];
+            let got = write(&Features { features, ..Default::default() });
+            let want = format!("feature ss01 {{\n{names}# automatic\nsub g by g.ss01;\n\n}} ss01;\n");
+            if got != want {
+                wrong.push(format!("{case}: {got:?}, expected {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     #[test]
     fn glyphslib_text_reads_back_into_snippets() {
         let f = read(GLYPHSLIB);

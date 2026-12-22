@@ -574,3 +574,19 @@ fn a_deep_tree_of_composites_of_an_empty_glyph_is_refused_in_time() {
     let error = compile_ttf(&f, &Options { skip_features: true, ..Options::default() }).unwrap_err().to_string();
     assert!(error.contains("`t3`"), "the first glyph past the limit: {error}");
 }
+
+/// glyphsLib's `test_remove_features_of_feature_writers` (tests/builder/custom_params_test.py at
+/// a8ceb23, Apache-2.0): a removed `kern` is not generated from the kerning either.
+#[test]
+fn remove_features_also_stops_the_generated_kerning() {
+    let latn = Tag::new(b"latn");
+    let value = |out: &Compiled| {
+        let id = |n: &str| gid(out, n).to_u32() as u16;
+        PairEvaluator::new(&out.bytes).unwrap().value(latn, id("g.single"), id("T"))
+    };
+    let mut f = g_font();
+    set(&mut f, "Export Glyphs", list(&["g.single"]));
+    assert_ne!(value(&compile(&f)), 0);
+    set(&mut f, "Remove Features", list(&["kern"]));
+    assert_eq!(value(&compile(&f)), 0);
+}

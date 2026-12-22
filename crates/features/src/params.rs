@@ -170,7 +170,52 @@ fn remove(entries: &mut Features, list: List, param: &str, value: &Value) -> Res
     };
     let names: HashSet<String> = names.iter().map(|n| key(n)).collect();
     list.of(entries).retain(|e| !names.contains(&key(&e.name)));
+    if matches!(list, List::Features) {
+        // `aalt` lists features by tag, and may list only those the font has.
+        for entry in entries.features.iter_mut().filter(|e| e.name == "aalt") {
+            entry.code = without_feature_references(&entry.code, &names);
+        }
+    }
     Ok(())
+}
+
+/// The features the Remove Features parameters of `params` name and `entries`, the code after
+/// every parameter, does not have: nothing is generated for them (glyphsLib's `builder/
+/// custom_params.py`, `RemoveFeaturesParamHandler`). Values that are no list of names are skipped;
+/// [`apply_instance_params`] refuses them.
+pub fn removed_features(entries: &Features, params: &Params) -> Vec<String> {
+    let mut out: Vec<String> = params
+        .0
+        .iter()
+        .filter(|p| !p.disabled && p.name == REMOVE_FEATURES)
+        .filter_map(|p| name_list(REMOVE_FEATURES, &p.value).ok())
+        .flatten()
+        .filter(|name| !entries.features.iter().any(|e| !e.disabled && e.name == *name))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// `code` without the `feature <tag>;` statements that name one of `tags`; a line that held
+/// nothing else goes with them. Comments stay.
+fn without_feature_references(code: &str, tags: &HashSet<String>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in code.split('\n') {
+        let (statements, comment) = line.split_at(line.find('#').unwrap_or(line.len()));
+        let names_a_tag = |s: &str| {
+            s.trim().strip_prefix("feature").filter(|rest| rest.starts_with(char::is_whitespace)).is_some_and(|tag| tags.contains(tag.trim()))
+        };
+        if !statements.contains(';') || !statements.split(';').any(names_a_tag) {
+            out.push(line.to_string());
+            continue;
+        }
+        let kept: String = statements.split_inclusive(';').filter(|s| !names_a_tag(s.trim_end_matches(';'))).collect();
+        if !kept.trim().is_empty() || !comment.is_empty() {
+            out.push(format!("{kept}{comment}"));
+        }
+    }
+    out.join("\n")
 }
 
 /// The names of a list parameter: an array of names, or one text with the names separated by
