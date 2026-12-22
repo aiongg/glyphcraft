@@ -22,11 +22,15 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
     Ok(())
 }
 
-/// The browser has no file system to save to. Commands refuse before they get here; this keeps a
-/// stray call from reaching `std`, whose process id panics on this target.
+/// The browser has no file system: a write to a held place (the session holds `/` there, so every
+/// absolute path) goes to the memory store, and any other write is refused before it reaches
+/// `std`, whose process id panics on this target.
 #[cfg(target_arch = "wasm32")]
-pub fn write_atomic(path: &Path, _bytes: &[u8]) -> Result<(), FormatError> {
-    Err(FormatError::Io(format!("cannot save {}: the browser has no file system", path.display())))
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), FormatError> {
+    if crate::output::diverted(path) {
+        return crate::output::plan_write(path, bytes);
+    }
+    Err(FormatError::Io(format!("cannot save {}: the browser has no file system outside the memory store", path.display())))
 }
 
 #[cfg(test)]

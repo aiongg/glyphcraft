@@ -23,6 +23,8 @@ use crate::FormatError;
 pub const MAX_PLANNED: usize = 100_000;
 /// Most bytes held in memory at once.
 pub const MAX_HELD: usize = 1 << 30;
+/// Most files held in memory at once.
+pub const MAX_HELD_FILES: usize = 200_000;
 
 /// What a dry run left undone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -160,10 +162,69 @@ pub fn hold(place: &Path) {
     }
 }
 
-/// Puts `bytes` at the held `place`, as a write there would.
+/// Puts `bytes` at `place`, as a write there would, holding `place` unless a folder above it is
+/// held already.
 pub fn put_held(place: &Path, bytes: Vec<u8>) -> Result<(), FormatError> {
-    hold(place);
-    store(&mut state(), &key(place), bytes)
+    let key = key(place);
+    let mut s = state();
+    store(&mut s, &key, bytes)?;
+    if !s.is_held(&key) {
+        HAS_ROOTS.store(true, Ordering::Relaxed);
+        s.roots.push(key);
+    }
+    Ok(())
+}
+
+/// Drops what is held at `place` and under it, and ends every [`hold`] at or under it. A hold
+/// above `place` stays, so a later write there is kept in memory again.
+pub fn release_under(place: &Path) {
+    let key = key(place);
+    let mut s = state();
+    s.roots.retain(|r| !r.starts_with(&key));
+    s.drop_held(&key);
+}
+
+/// Whether some held file lies under the folder `path`.
+pub fn held_dir(path: &Path) -> bool {
+    if !has_roots() {
+        return false;
+    }
+    let key = key(path);
+    let s = state();
+    // Paths order by component, so what lies under `key` follows it without a gap.
+    s.held.range(key.clone()..).find(|(k, _)| **k != key).is_some_and(|(k, _)| k.starts_with(&key))
+}
+
+/// The files held under the folder `root`, by path relative to it with `/`. Names that are not
+/// UTF-8 are left out.
+pub fn held_under(root: &Path) -> BTreeMap<String, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    if !has_roots() {
+        return out;
+    }
+    let key = key(root);
+    let s = state();
+    for (k, bytes) in s.held.range(key.clone()..).take_while(|(k, _)| k.starts_with(&key)) {
+        let Ok(rel) = k.strip_prefix(&key) else { continue };
+        if rel.as_os_str().is_empty() {
+            continue;
+        }
+        let Some(rel) = rel.to_str() else { continue };
+        out.insert(rel.replace('\\', "/"), bytes.clone());
+    }
+    out
+}
+
+/// Every held file at or under `prefix` (all of them without one), with its size, in path order.
+pub fn held_files(prefix: Option<&Path>) -> Vec<(PathBuf, usize)> {
+    if !has_roots() {
+        return Vec::new();
+    }
+    let s = state();
+    match prefix.map(key) {
+        None => s.held.iter().map(|(k, b)| (k.clone(), b.len())).collect(),
+        Some(key) => s.held.range(key.clone()..).take_while(|(k, _)| k.starts_with(&key)).map(|(k, b)| (k.clone(), b.len())).collect(),
+    }
 }
 
 /// Ends [`hold`] and drops what it kept.
@@ -183,7 +244,11 @@ pub fn held(path: &Path) -> Option<Vec<u8>> {
 }
 
 fn store(s: &mut State, key: &Path, bytes: Vec<u8>) -> Result<(), FormatError> {
-    let before = s.held.get(key).map_or(0, Vec::len);
+    let before = s.held.get(key).map(Vec::len);
+    if before.is_none() && s.held.len() >= MAX_HELD_FILES {
+        return Err(FormatError::Io(format!("cannot keep {}: more than {MAX_HELD_FILES} files are held in memory", key.display())));
+    }
+    let before = before.unwrap_or(0);
     let total = s.held_bytes.saturating_sub(before).saturating_add(bytes.len());
     if total > MAX_HELD {
         return Err(FormatError::TooLarge(total));
@@ -360,4 +425,30 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let bytes = std::fs::metadata(from).ok().and_then(|m| usize::try_from(m.len()).ok());
     remove_file(from)?;
     plan_whole(to, bytes).map_err(|e| io::Error::other(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_held_folder_lists_its_files_and_forgets_them() {
+        let root = std::env::temp_dir().join(format!("glyphcraft-held-{}", std::process::id())).join("A.ufo");
+        put_held(&root.join("metainfo.plist"), b"meta".to_vec()).unwrap();
+        put_held(&root.join("glyphs/a.glif"), b"glif".to_vec()).unwrap();
+        // A sibling whose name starts with the folder's is not inside it.
+        let sibling = root.with_file_name("A.ufo2").join("metainfo.plist");
+        put_held(&sibling, b"other".to_vec()).unwrap();
+        assert!(held_dir(&root));
+        assert!(!held_dir(&root.join("metainfo.plist")));
+        let files = held_under(&root);
+        assert_eq!(files.keys().map(String::as_str).collect::<Vec<_>>(), ["glyphs/a.glif", "metainfo.plist"]);
+        assert_eq!(held_files(Some(&root)).len(), 2);
+        assert!(diverted(&root.join("metainfo.plist")));
+        release_under(&root);
+        assert!(!held_dir(&root));
+        assert!(held(&root.join("metainfo.plist")).is_none());
+        assert_eq!(held(&sibling).as_deref(), Some(&b"other"[..]));
+        release_under(&sibling);
+    }
 }
