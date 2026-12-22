@@ -152,6 +152,10 @@ pub(super) fn translate(font: &Font, raw: &Value) -> Result<Value> {
     }
     if has_text {
         let shown = if text.trim().is_empty() && layout == "glyphWaterfall" { characters(font, &glyphs) } else { text.to_string() };
+        // Without a text the waterfall would show every character of the font.
+        if layout == "glyphWaterfall" && !glyphs.is_empty() && shown.trim().is_empty() {
+            return Err(p.bad("none of the named glyphs has a character to show in the waterfall: give `text`"));
+        }
         if !shown.trim().is_empty() {
             out.insert("text".into(), json!(shown));
         }

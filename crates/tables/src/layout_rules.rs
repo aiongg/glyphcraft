@@ -116,12 +116,20 @@ fn gsub_rules(font: &SfntFont, out: &mut LayoutRules) -> Result<()> {
 /// the font's features use, once per feature tag and lookup. Returns the number of contextual,
 /// chaining and reverse chaining lookups, which name glyphs only through contexts and are not
 /// visited. `visit` is called at most [`MAX_RULES`] times plus the call that fails.
-pub fn gsub_substitutions(font: &SfntFont, mut visit: impl FnMut(SubstRule) -> Result<()>) -> Result<usize> {
+pub fn gsub_substitutions(font: &SfntFont, visit: impl FnMut(SubstRule) -> Result<()>) -> Result<usize> {
+    if font.get(*b"GSUB").is_none() {
+        return Ok(0);
+    }
+    gsub_substitutions_named(font, &crate::reorder::names::glyph_names(font)?, visit)
+}
+
+/// [`gsub_substitutions`] with the rules naming glyphs by `names`, one for each glyph id: the names a compiled
+/// font's source has for its glyphs, where the font itself holds production names.
+pub fn gsub_substitutions_named(font: &SfntFont, names: &[String], mut visit: impl FnMut(SubstRule) -> Result<()>) -> Result<usize> {
     let mut skipped = 0usize;
     if font.get(*b"GSUB").is_none() {
         return Ok(0);
     }
-    let names = crate::reorder::names::glyph_names(font)?;
     let name = |g: u32| names.get(g as usize).cloned().unwrap_or_else(|| format!("glyph{g}"));
     let gsub = Provider(font).gsub().map_err(|e| bad("table", e))?;
     let features = gsub.feature_list().map_err(|e| bad("feature list", e))?;

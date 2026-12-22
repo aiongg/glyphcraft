@@ -28,7 +28,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Store Selection",
             ["Edit", "Selection"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", name: string, points?: [[shape, node]], shapes?: [index], anchors?: [name]} keep the given nodes, components and anchors under `name` in the glyph's data, replacing an entry of that name; every address must resolve in the layer and at least one must be given. A glyph keeps at most 256 entries. Refused while another entry the file holds has more than 100000 items in a list: writing the entries back would cut it → {glyph, name, replaced: bool, count: entries, warnings: [text]}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", name: string, points?: [[shape, node]], shapes?: [index], anchors?: [name]} keep the given nodes, components and anchors under `name` in the glyph's data, replacing an entry of that name; every address must resolve in the layer and at least one must be given. A glyph keeps at most 256 entries; other entries the file holds stay as they are → {glyph, name, replaced: bool, count: entries, warnings: [text]}",
             has_doc,
             store
         )
@@ -38,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove Stored Selection",
             [],
             None,
-            "{glyph: name, name: string} delete the stored selection called `name` from the glyph's data. Refused while another entry the file holds has more than 100000 items in a list: writing the entries back would cut it → {glyph, name, count: entries left, warnings: [text]}",
+            "{glyph: name, name: string} delete the stored selection called `name` from the glyph's data; other entries the file holds stay as they are → {glyph, name, count: entries left (at most 256), warnings: [text]}",
             has_doc,
             remove
         ),
@@ -62,7 +62,7 @@ pub struct Stored {
     pub anchors: Vec<String>,
     pub components: Vec<usize>,
     /// The file held more than [`MAX_TARGETS`] items in one of the lists, and the rest were left
-    /// out. Not written back.
+    /// out. Not stored.
     pub truncated: bool,
 }
 
@@ -197,18 +197,6 @@ fn truncation_warnings<'a>(list: impl IntoIterator<Item = &'a Stored>, kept: &st
         .collect()
 }
 
-/// Refuses to write `list` back while an entry the file held is longer than [`MAX_TARGETS`]
-/// items in a list: only the first ones were read, so writing it would lose the rest.
-fn refuse_cut(p: &Params<'_>, list: &[Stored]) -> Result<()> {
-    match list.iter().find(|e| e.truncated) {
-        Some(e) => Err(p.bad(format!(
-            "stored selection `{}` holds more than {MAX_TARGETS} items in a list, which cannot be written back; store a smaller selection under its name or remove it first",
-            e.name
-        ))),
-        None => Ok(()),
-    }
-}
-
 fn selection_name<'a>(p: &Params<'a>) -> Result<&'a str> {
     let name = p.str("name")?;
     if !usable_name(name) {
@@ -217,16 +205,30 @@ fn selection_name<'a>(p: &Params<'a>) -> Result<&'a str> {
     Ok(name)
 }
 
-/// Writes `list` as the glyph's stored selections; an empty list removes the key.
-fn write(font: &mut Font, glyph: &str, list: &[Stored]) -> Result<()> {
+/// Puts `entry` in place of the glyph's stored selection `name`, or after the others when there is none of that name;
+/// without an entry, removes it. The other items of the list stay as the file holds them, those [`stored`] does not
+/// read included. An empty list removes the key.
+fn write(font: &mut Font, glyph: &str, name: &str, entry: Option<&Stored>) -> Result<()> {
+    let named = |v: &PValue| v.as_dict().and_then(|d| d.get("name")).and_then(PValue::as_str) == Some(name);
     let mut g = font.glyph_mut(glyph)?;
     let data = &mut g.info.user_data.0;
+    let mut items = match data.get_mut(STORED_SELECTIONS) {
+        Some(PValue::Array(a)) => std::mem::take(&mut a.items),
+        _ => Vec::new(),
+    };
+    match entry {
+        Some(entry) => match items.iter_mut().find(|v| named(v)) {
+            Some(item) => *item = entry.to_plist(),
+            None => items.push(entry.to_plist()),
+        },
+        None => items.retain(|v| !named(v)),
+    }
     match data.entries.iter().position(|(k, _)| k.as_str() == STORED_SELECTIONS) {
-        Some(i) if list.is_empty() => {
+        Some(i) if items.is_empty() => {
             data.remove_at(i);
         }
-        _ if list.is_empty() => {}
-        _ => data.insert(STORED_SELECTIONS, PValue::Array(Array { items: list.iter().map(Stored::to_plist).collect(), ..Array::default() })),
+        _ if items.is_empty() => {}
+        _ => data.insert(STORED_SELECTIONS, PValue::Array(Array { items, ..Array::default() })),
     }
     g.info.tidy();
     Ok(())
@@ -244,25 +246,15 @@ fn store(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let font = s.font()?;
     t.resolve(font)?;
-    let mut list = stored(font, &t.glyph);
+    let list = stored(font, &t.glyph);
     let entry = Stored { name: name.clone(), nodes: dedup(&t.points), anchors: dedup(&t.anchors), components: dedup(&t.shapes), truncated: false };
-    let replaced = match list.iter_mut().find(|e| e.name == name) {
-        Some(e) => {
-            *e = entry;
-            true
-        }
-        None => {
-            if list.len() >= MAX_STORED_SELECTIONS {
-                return Err(p.bad(format!("glyph `{}` already keeps {MAX_STORED_SELECTIONS} stored selections; remove one first", t.glyph)));
-            }
-            list.push(entry);
-            false
-        }
-    };
-    refuse_cut(&p, &list)?;
-    let count = list.len();
+    let replaced = list.iter().any(|e| e.name == name);
+    if !replaced && list.len() >= MAX_STORED_SELECTIONS {
+        return Err(p.bad(format!("glyph `{}` already keeps {MAX_STORED_SELECTIONS} stored selections; remove one first", t.glyph)));
+    }
     let warnings: Vec<String> = Vec::new();
-    s.edit("Store Selection", |font| write(font, &t.glyph, &list))?;
+    s.edit("Store Selection", |font| write(font, &t.glyph, &name, Some(&entry)))?;
+    let count = stored(s.font()?, &t.glyph).len();
     Ok(json!({"glyph": t.glyph, "name": name, "replaced": replaced, "count": count, "warnings": warnings}))
 }
 
@@ -280,16 +272,12 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
     if font.glyph(glyph).is_none() {
         return Err(p.bad(format!("there is no glyph `{glyph}`")));
     }
-    let mut list = stored(font, glyph);
-    let before = list.len();
-    list.retain(|e| e.name != name);
-    if list.len() == before {
+    if !stored(font, glyph).iter().any(|e| e.name == name) {
         return Err(p.bad(format!("glyph `{glyph}` has no stored selection `{name}`")));
     }
-    refuse_cut(&p, &list)?;
-    let count = list.len();
     let warnings: Vec<String> = Vec::new();
-    s.edit("Remove Stored Selection", |font| write(font, glyph, &list))?;
+    s.edit("Remove Stored Selection", |font| write(font, glyph, name, None))?;
+    let count = stored(s.font()?, glyph).len();
     Ok(json!({"glyph": glyph, "name": name, "count": count, "warnings": warnings}))
 }
 

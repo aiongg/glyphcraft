@@ -16,10 +16,18 @@ use crate::{CommandSpec, EngineError, Result, Session};
 /// Most paths checked for one command (one step of a batch).
 pub const MAX_PATHS: usize = 100_000;
 
-/// Commands that run other commands or open files no parameter names (macro files, recent
-/// documents, URLs). They are refused while roots are in force.
-pub const INDIRECT_COMMANDS: &[&str] =
-    &["script.run", "script.rerunLast", "script.runActionSet", "script.repeatLastAction", "file.openRecent", "url.open", "url.show"];
+/// Commands that run other commands or open files no parameter names (macro files, macro text,
+/// recent documents, URLs). They are refused while roots are in force.
+pub const INDIRECT_COMMANDS: &[&str] = &[
+    "script.run",
+    "script.runText",
+    "script.rerunLast",
+    "script.runActionSet",
+    "script.repeatLastAction",
+    "file.openRecent",
+    "url.open",
+    "url.show",
+];
 
 /// Where a command writes, or what it reads, without a parameter naming the place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
