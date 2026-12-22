@@ -163,7 +163,7 @@ How GlyphCraft runs it (our design, documented behaviour not yet observed):
   times a side factor. Vertical edges move by `horizontal`, horizontal edges by `vertical`, and equal
   values give the usual parallel curve. Outward is away from the filled side, read from nesting.
 - Corners stay sharp: the offset lines meet in a mitre, bevelled beyond 4 times the offset.
-- Exact mode (the default): curves are offset as cubics within 0.25 units of the true offset, split
+- Exact mode (the default): curves are offset as cubics within 0.1 units of the true offset, split
   where needed. The outline is united with the stroke of its own paths (positive) or reduced by it
   (negative), so overlaps, loops and stems thinner than the offset resolve. A curve that turns
   tighter than the offset is also stroked stretch by stretch, so no part of its stroke cancels
