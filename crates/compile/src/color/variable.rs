@@ -125,8 +125,9 @@ pub fn interpolate_color_layers(
     }
     let Some(instance) = font.instances.get(index) else { return Ok(()) };
     // The instance font is made in the sub-space of the discrete axes the instance is in.
-    let designspace = Designspace::for_discrete(font, &instance.location)?;
-    let (Some(origin), Some(target)) = (designspace.origin().map(|m| m.id.clone()), out.masters.first().map(|m| m.id.clone())) else {
+    let (designspace, declared) = Designspace::for_static(font, &instance.location)?;
+    let origin = declared.or_else(|| designspace.origin().map(|m| m.id.clone()));
+    let (Some(origin), Some(target)) = (origin, out.masters.first().map(|m| m.id.clone())) else {
         return Ok(());
     };
     let location = designspace.instance_location(font, index)?;

@@ -1169,7 +1169,7 @@ pub(crate) fn tt_count_note(font: &Font, instance: usize, options: &glyphcraft_i
     if !font.masters.iter().any(|m| m.params.get(TTF_ZONES).is_some() || m.params.get(TTF_STEMS).is_some()) {
         return None;
     }
-    let designspace = glyphcraft_interp::Designspace::for_discrete(font, &font.instances.get(instance)?.location).ok()?;
+    let (designspace, _) = glyphcraft_interp::Designspace::for_static(font, &font.instances.get(instance)?.location).ok()?;
     let location = designspace.instance_location(font, instance).ok()?;
     let weights = glyphcraft_interp::instance::master_weights(&designspace, &location, options).ok()?;
     let mut counts: Vec<(&str, usize, usize)> = Vec::new();

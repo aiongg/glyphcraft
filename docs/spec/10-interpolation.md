@@ -82,7 +82,8 @@ Managed in Font Info › Masters (`font.master.add`, `font.master.setAxisLocatio
   weights 300/400/700 and widths 50/80/150 is the chapter's large example
   (`masters.cornerAndIntermediateSetups`).
 - The origin is a user choice only for variable fonts; static interpolation finds its own
-  (`masters.originAutomaticForStatic`).
+  (`masters.originAutomaticForStatic`): where the chosen origin cannot start a variable font, the
+  model is anchored at the first master that can, if there is one.
 - `font.master.addFromOtherFont` copies a master out of another open document (Masters tab plus
   menu). This chapter labels the menu entry Add Other Master; the Font Info chapter's row labels
   it Add Other Font.

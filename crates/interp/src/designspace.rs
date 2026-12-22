@@ -222,7 +222,14 @@ impl Designspace {
     /// finite and counts beyond the limits.
     pub fn new(font: &Font) -> Result<Designspace, InterpError> {
         let all: Vec<usize> = (0..font.masters.len()).collect();
-        build(font, &all)
+        build(font, &all, None)
+    }
+
+    /// The designspace of the whole font with the master at `origin` (an index into
+    /// `Font::masters`) as its origin, whatever the font declares.
+    pub(crate) fn with_origin(font: &Font, origin: usize) -> Result<Designspace, InterpError> {
+        let all: Vec<usize> = (0..font.masters.len()).collect();
+        build(font, &all, Some(origin))
     }
 
     /// The designspace of the variable font setting at `setting` (an index into
@@ -255,7 +262,7 @@ impl Designspace {
         if let Some(value) = instance.params.get(params::AXIS_MAPPINGS) {
             Arc::make_mut(&mut lite.info).params.set(params::AXIS_MAPPINGS, value.clone());
         }
-        let mut ds = build(&lite, &keep)?;
+        let mut ds = build(&lite, &keep, None)?;
         ds.setting = Some(setting);
         warnings.append(&mut ds.warnings);
         ds.warnings = warnings;
@@ -454,11 +461,24 @@ impl Designspace {
     /// on that axis alone. The refusal names the first axis and side that has none.
     pub fn check_variable_origin(&self) -> Result<(), InterpError> {
         let Some(origin) = self.origin() else { return Err(InterpError::BadMasterSetup("the font has no masters".into())) };
-        let o = &origin.location.0;
+        match self.unreached_from(&origin.location.0, false) {
+            None => Ok(()),
+            Some((axis, label)) => Err(InterpError::BadMasterSetup(format!(
+                "no master lies {label} the origin `{}` on the {axis} axis alone; add one, or choose another origin",
+                origin.name
+            ))),
+        }
+    }
+
+    /// The first axis, and the side of `o` on it ("below", "above"), that the axis range reaches
+    /// but no master or virtual master differing from `o` on that axis alone does. With
+    /// `as_default`, `o` is taken as the default of every axis in place of the origin.
+    pub(crate) fn unreached_from(&self, o: &[f64], as_default: bool) -> Option<(&str, &'static str)> {
         let sources: Vec<&Location> = self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).collect();
         for (k, a) in self.axes.iter().enumerate() {
             let Some(&ok) = o.get(k) else { continue };
             let (lo, def, hi) = a.oriented();
+            let def = if as_default { a.sign() * ok } else { def };
             for (needed, side, label) in [(lo < def, -1.0, "below"), (hi > def, 1.0, "above")] {
                 if !needed {
                     continue;
@@ -469,14 +489,11 @@ impl Designspace {
                     only_here && (a.sign() * (here - ok)) * side > 0.0
                 });
                 if !reached {
-                    return Err(InterpError::BadMasterSetup(format!(
-                        "no master lies {label} the origin `{}` on the {} axis alone; add one, or choose another origin",
-                        origin.name, a.name
-                    )));
+                    return Some((&a.name, label));
                 }
             }
         }
-        Ok(())
+        None
     }
 }
 
@@ -485,7 +502,8 @@ pub(crate) fn same(a: f64, b: f64) -> bool {
 }
 
 /// The designspace of `font`, whose masters are the font's masters at `indices` (in order).
-fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
+/// `origin` (an index into those masters) stands in for the origin the font declares.
+fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Designspace, InterpError> {
     if font.axes.len() > MAX_AXES {
         return Err(InterpError::LimitExceeded { what: "axes", limit: MAX_AXES });
     }
@@ -497,7 +515,10 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
         return Err(InterpError::LimitExceeded { what: "masters and virtual masters", limit: MAX_SOURCES });
     }
     let master_refs: Vec<&Master> = font.masters.iter().collect();
-    let origin = origin_index(font, &master_refs)?;
+    let origin = match origin {
+        Some(i) => Some(i),
+        None => origin_index(font, &master_refs)?,
+    };
 
     let mut masters = Vec::with_capacity(master_refs.len());
     for (n, m) in master_refs.iter().enumerate() {

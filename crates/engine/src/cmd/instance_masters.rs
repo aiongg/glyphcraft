@@ -224,7 +224,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     // sub-space of the discrete axes.
     let whole = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
     let full = whole.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
-    let designspace = Designspace::for_discrete(font, &inst.location).map_err(|e| interp_error(&p, e))?;
+    let (designspace, _) = Designspace::for_static(font, &inst.location).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
         return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.name)));
