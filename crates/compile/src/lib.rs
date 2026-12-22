@@ -691,6 +691,7 @@ pub(crate) fn glyph_stages(
     info::expand_tokens(font, resolved, warnings);
     export_params::without_subset_lists(resolved, options.subset);
     export_params::apply(font, resolved, warnings)?;
+    export_params::fixed_pitch(font, resolved, warnings);
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), warnings)?;
     let glyphs = order::final_order(glyphs, resolved, flavour, warnings)?;
     let mut expansion = Expansion::new(MAX_EXPANDED_ELEMENTS);
@@ -712,6 +713,7 @@ pub(crate) fn compile_stages_with(
     export_params::without_subset_lists(&mut resolved, options.subset);
     let edits = export_params::apply(font, &mut resolved, &mut warnings)?;
     export_params::warn_aat(&resolved.params, &mut warnings);
+    export_params::fixed_pitch(font, &mut resolved, &mut warnings);
     // From here on the glyphs have their exported names, and so has the source.
     let data = font.filter(|_| !edits.renamed.is_empty()).and_then(|_| compile_glyph_data(options));
     let renamed = match font {

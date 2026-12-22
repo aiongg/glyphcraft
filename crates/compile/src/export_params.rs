@@ -38,7 +38,8 @@
 //! `Use Arabic Presentation Form Unicodes` (M7.9); `Post Table Type`, `Remove post names for
 //! webfonts`, `Webfont Only`, `TrueType Curve Error`, `TrueType Keep GlyphOrder`, `Export vmtx
 //! Table`, `Grid Spacing`, `DisableAllAutomaticBehaviour`, `fontInfo.grid.fractionalCff` (M2.10);
-//! `Export OpenType`, `Export AAT`, `Export morx Table` (P12.files.15).
+//! `Export OpenType`, `Export AAT`, `Export morx Table` (P12.files.15); `isFixedPitch`
+//! ([`fixed_pitch`], P12.files.14).
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -68,6 +69,9 @@ const KEEP_GLYPH_ORDER: &str = "TrueType Keep GlyphOrder";
 const EXPORT_VMTX: &str = "Export vmtx Table";
 const GRID_SPACING: &str = "Grid Spacing";
 const EXPORT_OPENTYPE: &str = "Export OpenType";
+const FIXED_PITCH: &str = "isFixedPitch";
+/// The number value that sets the advance of a fixed-pitch export.
+const MONOSPACE_NUMBER: &str = ".monospace";
 /// Both ask for a `morx` table, which no export builds.
 const AAT_SWITCHES: [&str; 2] = ["Export AAT", "Export morx Table"];
 /// The parameter that turns automatic export steps off ([`automatic_disabled`]).
@@ -266,6 +270,28 @@ pub(crate) fn vertical_table(params: &Params) -> Option<bool> {
 /// TrueType Curve Error: the cubic to quadratic tolerance in font units, at most one em.
 pub(crate) fn curve_error(params: &Params, units_per_em: f64) -> Option<f64> {
     params.get(CURVE_ERROR).and_then(float).filter(|v| *v > 0.0).map(|v| v.min(units_per_em))
+}
+
+/// `isFixedPitch` as a side effect gives every glyph one advance: the master's `.monospace`
+/// number value when it is positive, else the width of `space`. Outlines stay where they are.
+/// Only the parameter spelled so does this, in a source other than a UFO: a UFO, and a compiled
+/// font that was opened (which keeps `postscriptIsFixedPitch`), state their advances as they are.
+pub(crate) fn fixed_pitch(font: Option<&Font>, resolved: &mut Resolved, warnings: &mut Vec<String>) {
+    if glyphcraft_model::is_ufo_family(resolved.format) || !on(&resolved.params, FIXED_PITCH) {
+        return;
+    }
+    let number = font.and_then(|f| {
+        let index = f.numbers.iter().position(|n| n.name == MONOSPACE_NUMBER)?;
+        f.master(&resolved.master).ok()?.number_values.get(index).copied()
+    });
+    let space = || resolved.glyphs.iter().find(|g| g.name == "space").map(|g| g.width);
+    let Some(width) = number.filter(|w| *w > 0.0).or_else(space) else {
+        warnings.push(format!("`{FIXED_PITCH}` did not change the widths: there is no `space` glyph and no `{MONOSPACE_NUMBER}` number"));
+        return;
+    };
+    for g in &mut resolved.glyphs {
+        g.width = width;
+    }
 }
 
 /// Whether Export OpenType is off, which leaves out `GSUB`, `GPOS` and `GDEF`.
