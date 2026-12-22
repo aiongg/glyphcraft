@@ -319,9 +319,14 @@ status = "inferred"
 id = "script.scope"
 area = "extensions"
 milestone = "M13"
-summary = "Scripts are Python files that can automate every part of the app through its Python API. GlyphCraft: everything a script could do is a command, so a script is either a macro (a stored list of command invocations with parameters, the same file as an action set) or an external program in any language calling the CLI, control channel or MCP server."
+summary = "Scripts are Python files that can automate every part of the app through its Python API. GlyphCraft: everything a script could do is a command, so a script is a macro (a stored list of command invocations with parameters, the same file as an action set), a script module (sandboxed WebAssembly that reads a font summary and the layers it asks for, and returns command steps) or an external program in any language calling the CLI, control channel or MCP server."
 ref = "Extensions › Scripts"
 status = "inferred"
+guesses = [
+  "A script module run is at most 16 rounds, 128 MiB of input over all rounds, 60 seconds in all, and 100,000 steps or layer requests with 2,000,000 JSON values per output; past any of them it changes nothing. Our own limits.",
+  "The font summary holds the family name, units per em, axes, masters with their metric positions, each glyph's name, code points, export and lock state, category, subcategory, case and script, and the selection; kerning, features and font info are left out.",
+  "A script does not see the results of its steps, and each round starts it afresh with every layer it has been given.",
+]
 
 [[command]]
 id = "script.run"
@@ -329,16 +334,34 @@ label = "(script name)"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool}"
+params = "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "Each installed script is a Script menu item; choosing it runs the script. GlyphCraft: each macro in the macros folder is a Script menu item; script.run checks every step's command id and placeholders first, then runs the steps in order as one transaction and one undo step, and on the first failing step changes nothing and names the step. Arguments fill the macro's placeholders; the shell passes the Font View or Edit View selection as `glyphs`."
+summary = "Each installed script is a Script menu item; choosing it runs the script. GlyphCraft: `module` names a script module, whose returned steps run the same way; each macro in the macros folder is a Script menu item; script.run checks every step's command id and placeholders first, then runs the steps in order as one transaction and one undo step, and on the first failing step changes nothing and names the step. Arguments fill the macro's placeholders; the shell passes the Font View or Edit View selection as `glyphs`."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 notes = "The command has no static menu item: the Script menu lists each macro of the Macros folder as an item that runs script.run with its path. Arguments the macro does not declare are refused, and steps are counted from 1 in error messages."
 guesses = [
   "A macro runs as one undo step that is undone as a whole, like command.batch; the reference undoes script edits per glyph and does not say how a script's changes group.",
   "One top-level macro run executes at most 1,000,000 steps, the steps of the macros it runs included, and reads at most 256 MiB of macro files; past either it fails as a whole. Our own limit; no source describes one for scripts in the reference.",
+]
+
+[[command]]
+id = "script.allowCommands"
+label = "Allow Script Commands"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{module: string, commands?: [command id]}"
+area = "extensions"
+milestone = "M13"
+summary = "The reference runs scripts with no permission model. GlyphCraft: a script module lists in its manifest the commands its steps may run, and runs only once the user has allowed every one of them. The permission is kept per module in the user settings, asked for again when a new version lists more, taken back with an empty list and dropped when the module is removed. Commands that touch files, settings, extensions or other documents, or that run other commands, cannot be allowed."
+ref = "Extensions › Scripts"
+status = "inferred"
+own = true
+notes = "A macro cannot run it, a recording leaves it out, and it is refused while automation roots are in force. It needs a prompt in the window, which shows the module's list before the first run."
+guesses = [
+  "Permission is given per module and command id, not per run; no source describes a permission model for scripts.",
 ]
 
 [[panel]]
@@ -522,7 +545,7 @@ guesses = [
 id = "script.requiresModules"
 area = "extensions"
 milestone = "M13"
-summary = "Some scripts only work after particular modules have been installed from the Modules tab. GlyphCraft: a macro calls only commands; when it calls a filter, reporter or check module, its `requires` list names the module ids, the Extension Manager installs them with it, and running it without them refuses before any step runs."
+summary = "Some scripts only work after particular modules have been installed from the Modules tab. GlyphCraft: a script module is self-contained; a macro calls only commands; when it calls a module, its `requires` list names the module ids, the Extension Manager installs them with it, and running it without them refuses before any step runs."
 ref = "Extensions › Scripts"
 status = "inferred"
 
@@ -872,7 +895,7 @@ notes = "Author documentation: docs/plugins.md (modules), docs/macros.md (macros
 id = "extensions.sandboxCapabilities"
 area = "extensions"
 milestone = "M13"
-summary = "The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. ABI version 1 grants no capabilities; the manifest's `capabilities` list must be empty."
+summary = "The chapter mentions no permission model for extensions beyond the operating system's check on installed plug-ins. GlyphCraft: a module may import nothing (no files, network, clock, randomness or interface) and sees only the JSON passed to it; each run has an instruction budget, a memory cap and a time limit, and a module that breaks a limit fails with a message and changes nothing. No ABI version grants capabilities; the manifest's `capabilities` list must be empty. A script module (ABI version 2) also sees the font summary and changes the document only through command steps: its manifest lists the commands, the user allows them once per module with `script.allowCommands`, and a command that touches files, settings, extensions or other documents, or runs other commands, can never be allowed."
 ref = "Extensions › Plug-ins"
 status = "inferred"
 

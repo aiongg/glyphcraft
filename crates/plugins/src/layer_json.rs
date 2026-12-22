@@ -136,7 +136,7 @@ struct FilterOut<'a> {
 
 /// The first [`MAX_LOG_LINES`] entries of a log list, each cut at [`MAX_LOG_LINE_CHARS`]
 /// characters; an entry that is not a string is shown as its JSON text.
-fn log_lines<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
+pub(crate) fn log_lines<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Vec<String>, D::Error> {
     struct V;
     impl<'de> Visitor<'de> for V {
         type Value = Vec<String>;

@@ -88,14 +88,22 @@ pub const COMMAND_ALIASES: &[(&str, &str)] = &[("element.copyTransformation", "c
 pub const PARAM_ALIASES: &[(&str, &str, &str)] = &[];
 
 /// Commands a macro cannot run as a step: undo and redo act on history outside the macro's own
-/// undo step, a recording is not part of an edit, and re-running the last macro would make the
-/// macro depend on what ran before it.
-pub const NOT_STEPS: &[&str] = &["edit.undo", "edit.redo", "script.recordMacro", "script.rerunLast", "script.repeatLastAction"];
+/// undo step, a recording is not part of an edit, re-running the last macro would make the
+/// macro depend on what ran before it, and only the user allows a script its commands.
+pub const NOT_STEPS: &[&str] =
+    &["edit.undo", "edit.redo", "script.recordMacro", "script.rerunLast", "script.repeatLastAction", "script.allowCommands"];
 
-/// Commands a recording leaves out: they change the history, the recording, the macro list or
-/// the folder, not the font.
-const NOT_RECORDED: &[&str] =
-    &["edit.undo", "edit.redo", "script.recordMacro", "script.saveActionSet", "script.openScriptsFolder", "script.reloadScripts"];
+/// Commands a recording leaves out: they change the history, the recording, the macro list, the
+/// folder or a permission, not the font.
+const NOT_RECORDED: &[&str] = &[
+    "edit.undo",
+    "edit.redo",
+    "script.recordMacro",
+    "script.saveActionSet",
+    "script.openScriptsFolder",
+    "script.reloadScripts",
+    "script.allowCommands",
+];
 
 /// Why a macro cannot be read or run.
 #[derive(Clone, Debug, PartialEq, thiserror::Error)]
@@ -508,8 +516,8 @@ impl Recording {
         Self::default()
     }
 
-    /// Records one successful font-changing command. Commands that change only the history,
-    /// the recording or the Macros folder are left out.
+    /// Records one successful font-changing command. The commands of [`NOT_RECORDED`] are left
+    /// out.
     pub fn record(&mut self, command: &str, params: &Value) {
         if self.full || NOT_RECORDED.contains(&command) {
             return;

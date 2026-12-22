@@ -1,13 +1,13 @@
 //! The module manifest (`fc_manifest`) and its parameter schema.
 //!
 //! Ported from VectorCraft's `crates/plugins/src/manifest.rs` (MIT OR Apache-2.0, the same
-//! owner; see `NOTICE`), with GlyphCraft's three kinds, the `capabilities` list and range checks
+//! owner; see `NOTICE`), with GlyphCraft's kinds, the `capabilities` list and range checks
 //! on defaults.
 //!
 //! The manifest is UTF-8 JSON of at most [`MAX_MANIFEST_BYTES`]:
 //! `{"id", "name", "version", "kind", "author", "description", "params": {name: spec, …},
 //! "capabilities": []}`. `params` keeps declaration order (the form shows them in it); each spec
-//! is one of the sibling apps' four types ([`ParamSpec`]). `capabilities` must be empty in ABI v1.
+//! is one of the sibling apps' four types ([`ParamSpec`]). `capabilities` must be empty.
 //! The rows served: `extensions.sandboxCapabilities`, `plugin.kind.filter`,
 //! `plugin.kind.reporter`, `plugin.kind.check`.
 
@@ -32,6 +32,8 @@ pub const MAX_INT_PARAM: i64 = 1 << 53;
 /// Most checks a check module lists, and most tables it asks for.
 pub const MAX_MODULE_CHECKS: usize = 256;
 pub const MAX_MODULE_TABLES: usize = 64;
+/// Most commands a script module lists.
+pub const MAX_MODULE_COMMANDS: usize = 256;
 
 /// What a module does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -45,6 +47,9 @@ pub enum Kind {
     Reporter,
     /// Findings out (`audit.run`); [`Scope`] says what goes in.
     Check,
+    /// A summary of the font and the layers it asks for in, command steps out
+    /// ([`crate::script`]). ABI version 2.
+    Script,
 }
 
 /// What a check module reads.
@@ -72,12 +77,13 @@ pub struct ModuleCheck {
 }
 
 impl Kind {
-    /// The manifest's spelling: `filter`, `reporter` or `check`.
+    /// The manifest's spelling: `filter`, `reporter`, `check` or `script`.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Filter => "filter",
             Kind::Reporter => "reporter",
             Kind::Check => "check",
+            Kind::Script => "script",
         }
     }
 }
@@ -187,7 +193,7 @@ pub struct Manifest {
     /// Parameters in declaration (form) order; a JSON object `{"name": spec, …}` in the manifest.
     #[serde(default, deserialize_with = "ordered_params", serialize_with = "params_as_object")]
     pub params: Vec<(String, ParamSpec)>,
-    /// Requested host capabilities. ABI v1 grants none, so a non-empty list is refused.
+    /// Requested host capabilities. No ABI version grants any, so a non-empty list is refused.
     #[serde(default)]
     pub capabilities: Vec<String>,
     /// What a check module reads; layer when omitted. Other kinds leave it out.
@@ -200,6 +206,10 @@ pub struct Manifest {
     /// Tags of the tables a binary or family module receives as bytes.
     #[serde(default)]
     pub tables: Vec<String>,
+    /// The ids of the commands a script module's steps may run; a step with another one fails the
+    /// script. The user allows them before it runs.
+    #[serde(default)]
+    pub commands: Vec<String>,
 }
 
 impl Manifest {
@@ -228,6 +238,7 @@ impl Manifest {
             scope: Scope::Layer,
             checks: Vec::new(),
             tables: Vec::new(),
+            commands: Vec::new(),
         }
     }
 
@@ -243,9 +254,10 @@ impl Manifest {
             return Err(Error::Manifest("`version`, `author` or `description` is too long".into()));
         }
         if let Some(c) = self.capabilities.first() {
-            return Err(Error::Manifest(format!("the module asks for the capability {c:?}, but ABI version 1 grants none")));
+            return Err(Error::Manifest(format!("the module asks for the capability {c:?}, but the host grants none")));
         }
         self.validate_check_fields()?;
+        self.validate_commands()?;
         for (k, spec) in &self.params {
             if !valid_key(k) {
                 return Err(Error::Manifest(format!("invalid parameter name {k:?}")));
@@ -287,6 +299,21 @@ impl Manifest {
         if let Some(t) = self.tables.iter().find(|t| t.len() != 4 || !t.bytes().all(|b| (0x20..0x7f).contains(&b))) {
             let t: String = t.chars().take(16).collect();
             return bad(format!("{t:?} is not a table tag (four printable ASCII characters)"));
+        }
+        Ok(())
+    }
+
+    /// The rules of `commands`.
+    fn validate_commands(&self) -> Result<()> {
+        if self.kind != Kind::Script && !self.commands.is_empty() {
+            return Err(Error::Manifest("`commands` belongs to script modules".into()));
+        }
+        if self.commands.len() > MAX_MODULE_COMMANDS {
+            return Err(Error::Manifest(format!("too many commands (limit {MAX_MODULE_COMMANDS})")));
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        if !self.commands.iter().all(|c| valid_id(c) && seen.insert(c.as_str())) {
+            return Err(Error::Manifest("`commands` lists distinct command ids, such as `glyph.newGlyph`".into()));
         }
         Ok(())
     }
@@ -455,6 +482,26 @@ mod tests {
         ] {
             let text = format!(r#"{{"id":"a","name":"x",{bad}}}"#);
             assert!(matches!(Manifest::parse(text.as_bytes()), Err(Error::Manifest(_))), "{text}");
+        }
+    }
+
+    #[test]
+    fn script_modules_list_their_commands() {
+        let of = |rest: &str| Manifest::parse(format!(r#"{{"id":"a","name":"x",{rest}}}"#).as_bytes());
+        let m = of(r#""kind":"script","commands":["glyph.newGlyph","font.info.set"]"#).unwrap();
+        assert_eq!((m.kind, m.commands.len()), (Kind::Script, 2));
+        assert_eq!(Manifest::parse(&serde_json::to_vec(&m).unwrap()).unwrap(), m);
+        assert!(of(r#""kind":"script""#).unwrap().commands.is_empty());
+        let many = (0..=MAX_MODULE_COMMANDS).map(|i| format!(r#""c{i}""#)).collect::<Vec<_>>().join(",");
+        for bad in [
+            r#""kind":"filter","commands":["glyph.newGlyph"]"#.to_string(),
+            r#""kind":"script","commands":["glyph.*"]"#.to_string(),
+            r#""kind":"script","commands":["a","a"]"#.to_string(),
+            r#""kind":"script","commands":[""]"#.to_string(),
+            r#""kind":"script","scope":"source","checks":[{"name":"a"}]"#.to_string(),
+            format!(r#""kind":"script","commands":[{many}]"#),
+        ] {
+            assert!(matches!(of(&bad), Err(Error::Manifest(_))), "{bad}");
         }
     }
 

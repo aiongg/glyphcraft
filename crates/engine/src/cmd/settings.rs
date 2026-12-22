@@ -146,6 +146,7 @@ fn writers(r: crate::settings::Reserved) -> &'static [&'static str] {
         Reserved::ShownReporters => &["view.showReporter"],
         Reserved::ExportSettings => &["file.exportStatic", "file.exportVariable"],
         Reserved::Shortcuts => &["settings.setShortcut", "settings.removeShortcut", "settings.resetShortcut", "settings.importShortcuts"],
+        Reserved::ScriptCommands => &["script.allowCommands"],
     }
 }
 
