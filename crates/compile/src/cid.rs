@@ -11,7 +11,7 @@
 //!
 //! | Part | What is written |
 //! |---|---|
-//! | glyph order | `.notdef` as CID 0, then the glyphs in CID order; glyphs the map leaves out, and a second glyph on a CID already taken, follow the highest CID in glyph order, with a warning |
+//! | glyph order | `.notdef` as CID 0, in a source without one the glyph the map gives CID 0 (under its own name, as AFDKO's `tx` keeps `cid00000`), then the glyphs in CID order; glyphs the map leaves out, and a second glyph on a CID already taken, follow the highest CID in glyph order, with a warning |
 //! | font name | the CID font name, else the PostScript name |
 //! | sub-fonts | one Font DICT per sub-font, named by its `FontName`; a glyph in no group goes to sub-font 0, with a warning, and a colour layer's glyph with its glyph; a source without sub-fonts has one, named after the font |
 //! | Private DICTs | a sub-font's own hinting values under their UFO font-info names, each as given (stem snaps sorted, no StdHW or StdVW), CFF defaults for the rest; a sub-font without a `PrivateDict` takes the font's values; `defaultWidthX` and `nominalWidthX` chosen per sub-font |
@@ -218,7 +218,46 @@ fn cids_from_names(glyphs: &[ResolvedGlyph], unicode: Option<&CMap>) -> Vec<(Str
         .collect()
 }
 
-/// The CID stage: for a CID-keyed `font`, `glyphs` (in their final order, `.notdef` first) put
+/// Where in `glyphs` the glyph a CID-keyed `font` has on CID 0 is: the first the stored map puts
+/// there, or with the `ROS` parameter alone the first named so.
+fn glyph_on_cid_0(font: &Font, params: &Params, glyphs: &[ResolvedGlyph]) -> Option<usize> {
+    // What cannot be read is reported by [`plan`].
+    match CidFont::read(font).ok()? {
+        Some(stored) => {
+            let names: HashSet<&str> = stored.cids.iter().filter(|(_, c)| *c == 0).map(|(n, _)| n.as_str()).collect();
+            glyphs.iter().position(|g| names.contains(g.name.as_str()))
+        }
+        None => {
+            ros_param(params, &mut Vec::new())?;
+            glyphs.iter().position(|g| cid_in_name(&g.name) == Some(0))
+        }
+    }
+}
+
+/// [`crate::order::final_order`], but in a source without `.notdef` whose CID-keyed data (`keyed`
+/// is the source of a CID-keyed build, if this is one) puts a glyph on CID 0, that glyph is glyph
+/// 0 and no `.notdef` is drawn. Also returns whether `.notdef` was drawn.
+pub(crate) fn final_order(
+    keyed: Option<&Font>,
+    mut glyphs: Vec<ResolvedGlyph>,
+    font: &Resolved,
+    flavour: crate::Flavour,
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<ResolvedGlyph>, bool), CompileError> {
+    let missing = !glyphs.iter().any(|g| g.name == crate::order::NOTDEF);
+    let on_cid_0 = keyed.filter(|_| missing).and_then(|source| glyph_on_cid_0(source, &font.params, &glyphs));
+    if let Some(i) = on_cid_0 {
+        if glyphs.len() > crate::MAX_FONT_GLYPHS {
+            return Err(CompileError::TooManyGlyphs(glyphs.len()));
+        }
+        let first = glyphs.remove(i);
+        glyphs.insert(0, first);
+        return Ok((glyphs, false));
+    }
+    Ok((crate::order::final_order(glyphs, font, flavour, warnings)?, missing))
+}
+
+/// The CID stage: for a CID-keyed `font`, `glyphs` (in their final order, `.notdef` or the glyph on CID 0 first) put
 /// into CID order, their code points taken from the Unicode CMap when there is one, and the plan
 /// the table build follows. The font is CID-keyed when it holds CID-keyed data or the export's
 /// `ROS` parameter (`params`) names a collection; the parameter's collection replaces the stored
@@ -287,14 +326,14 @@ pub(crate) fn plan(
     let mut mapped: Vec<(u32, ResolvedGlyph)> = Vec::with_capacity(glyphs.len());
     let mut unmapped: Vec<ResolvedGlyph> = Vec::new();
     let (mut twice, mut zero) = (Vec::new(), Vec::new());
-    for g in glyphs {
+    for (gid, g) in glyphs.into_iter().enumerate() {
         let stored = map.get(g.name.as_str()).copied();
         let cid = if g.name == crate::order::NOTDEF {
             if stored.is_some_and(|c| c != 0) {
                 warnings.push(format!("`.notdef` is always CID 0, not CID {}", stored.unwrap_or(0)));
             }
             Some(0)
-        } else if stored == Some(0) {
+        } else if stored == Some(0) && gid > 0 {
             zero.push(g.name.clone());
             None
         } else {
@@ -533,7 +572,11 @@ pub(crate) fn build(
             }
             _ => None,
         };
-        glyphs.push(cff::cid::CidGlyph { cid: *cid, fd, glyph: cff::Glyph { name: g.name.clone(), advance: g.width, path, hints } });
+        glyphs.push(cff::cid::CidGlyph {
+            cid: *cid,
+            fd,
+            glyph: cff::Glyph { name: g.name.clone(), advance: crate::charstring_advance(g.width), path, hints },
+        });
     }
     if warn_unhinted {
         warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.glyph.name.as_str(), cff_hints::is_unhinted(&g.glyph)))));

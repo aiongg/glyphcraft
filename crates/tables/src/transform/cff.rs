@@ -23,7 +23,7 @@
 use super::glyf::ot_round;
 use crate::dehint::cff::{Entry, Table, encode_dict};
 use crate::instance::cff2::{dict_number, dict_real, font_bbox, glyph_bounds, put_cs_number, read_dict_number};
-use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT};
+use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING_MEMORY, MAX_SFNT, max_charstring};
 use crate::{Result, TablesError};
 
 const OP_FONT_BBOX: u16 = 5;
@@ -74,8 +74,8 @@ pub(super) fn scale_upem_within(data: &[u8], cff2: bool, factor: f64, upem: u16,
         }
         let mut cs = Charstring { cff2, regions: &table.regions, vsindex: private.vsindex, factor, ..Charstring::default() };
         cs.run(code).map_err(|e| in_glyph(e, gid))?;
-        if cs.out.len() > MAX_CHARSTRING {
-            return Err(TablesError::TooLarge { what: "a scaled charstring", limit: MAX_CHARSTRING });
+        if cs.out.len() > max_charstring(cff2) {
+            return Err(TablesError::TooLarge { what: "a scaled charstring", limit: max_charstring(cff2) });
         }
         memory.charge(cs.out.len().saturating_add(std::mem::size_of::<Vec<u8>>()))?;
         seacs += usize::from(cs.seac);

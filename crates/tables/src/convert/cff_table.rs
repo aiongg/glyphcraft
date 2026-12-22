@@ -580,7 +580,8 @@ fn parse_program(code: &[u8], cff2: bool, memory: &mut CharstringMemory) -> Resu
         memory.charge(program.push(op, &args, mask)?)?;
         args.clear();
     }
-    if !args.is_empty() {
+    // Numbers after the last operator of a CFF2 charstring draw nothing: `tx` reads past them.
+    if !cff2 && !args.is_empty() {
         return Err(invalid("operands are left at the end of the charstring"));
     }
     if !cff2 && !ended {
