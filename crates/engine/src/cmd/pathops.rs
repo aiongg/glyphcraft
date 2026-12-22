@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 use super::common::{Outcome, each_layer, grid, in_range, scope};
 use super::contour_order;
 use super::corner_helpers::handles_of;
-use super::node::{Plan, undo_label, with_matched};
+use super::node::{Plan, group, segments_of_handles, undo_label, with_matched};
 use super::*;
 use crate::EngineError;
 use crate::interp_cache::InterpCache;
@@ -179,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Corner",
             [],
             None,
-            "{glyph: name, layer?: id, side?, points?: [[shape, node]] (corner nodes), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default half the master's first vertical and first horizontal stem; 4% of the em without stems)} turns each corner node into two nodes whose segments go on past the corner and cross in a small triangle. Smooth nodes, open path ends and nearly straight corners are left alone → {selection: {glyph, layer, points}} (the new nodes)",
+            "{glyph: name, layer?: id, side?, points?: [[shape, node]] (corner nodes; a handle stands for its segment), segments?: [[shape, node]] (both end nodes), overlap?: number | [x, y] (default half the master's first vertical and first horizontal stem; 4% of the em without stems)} turns each corner node into two nodes whose segments go on past the corner and cross in a small triangle. Smooth nodes, open path ends and nearly straight corners are left alone → {selection: {glyph, layer, points}} (the new nodes)",
             has_doc,
             open_corner
         )
@@ -1049,9 +1049,12 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
         let r = t.resolve(font)?;
         let overlap = corner_overlap(&p, font, r.master)?;
         let mut corners = Corners::new();
-        for &(shape, node) in &t.points {
-            if r.parts.path(shape).is_some_and(|path| path.nodes.get(node).is_some_and(Node::on_curve)) {
-                corners.entry(shape).or_default().insert(node);
+        for (shape, points) in group(&t.points) {
+            let Some(path) = r.parts.path(shape) else { continue };
+            let mut nodes: BTreeSet<usize> = points.iter().copied().filter(|&n| path.nodes.get(n).is_some_and(Node::on_curve)).collect();
+            nodes.extend(segments_of_handles(&path.segments(), &points).flat_map(|g| [g.start, g.end]));
+            if !nodes.is_empty() {
+                corners.insert(shape, nodes);
             }
         }
         for &(shape, node) in &t.segments {
@@ -1063,7 +1066,7 @@ pub(super) fn open_corner_as(s: &mut Session, v: &Value, command: &'static str) 
         (overlap, corners)
     };
     if corners.values().all(BTreeSet::is_empty) {
-        return Err(p.bad("give corner nodes in `points`, or segments in `segments`"));
+        return Err(p.bad("give corner nodes or handles of a segment in `points`, or segments in `segments`"));
     }
     let plan = Plan::of(font, &p, &t)?;
     let mut overlaps: HashMap<String, Vec2> = HashMap::new();

@@ -170,6 +170,12 @@ fn kept_runs<'a>(path: &Path, segs: &'a [Segment], removed: &[bool]) -> Vec<Vec<
     runs
 }
 
+/// The segments of `segs` with a handle in `points`: a selected handle selects its segment
+/// (`selection.segmentCountsAsSelected`).
+pub(in crate::cmd) fn segments_of_handles<'a>(segs: &'a [Segment], points: &'a BTreeSet<usize>) -> impl Iterator<Item = &'a Segment> {
+    segs.iter().filter(|g| g.handles.iter().any(|h| points.contains(h)))
+}
+
 /// `path.deleteAndBreak` on one path: each node of `nodes` goes with the segments on both sides
 /// of it, each segment that ends at a node of `segment_ends` goes alone, and what is left
 /// becomes open paths. `None` when nothing is removed; an empty list when nothing is left.

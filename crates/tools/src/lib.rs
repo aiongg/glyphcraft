@@ -16,7 +16,7 @@
 //! | [`selection`] | the selection and the commands' target object built from it |
 //! | [`snap`] | where a dragged point lands: nodes, then handles, guides, metric lines, alignment |
 //! | [`snap_guides`] | snapping to the background's points, guides and their crossings |
-//! | [`select`], [`lasso`], [`hand`], [`zoom`], [`knife`], [`rotate`], [`scale`], [`measure`], [`annotate`] | the tools, as state machines |
+//! | [`select`], [`lasso`], [`hand`], [`zoom`], [`erase`], [`knife`], [`rotate`], [`scale`], [`measure`], [`annotate`] | the tools, as state machines |
 //! | [`guide_drag`] | the Select tool's guide drags and double-clicks |
 //! | [`bbox`] | the selection's bounding box, its knobs, and the freehand transform drags |
 //! | [`draw`], [`pencil`], [`primitives`], [`rapid`], [`spiro`], [`pixel`] | the drawing tools |
@@ -38,6 +38,7 @@ pub mod bitmap;
 pub mod cycling;
 pub mod drag_aids;
 pub mod draw;
+pub mod erase;
 pub mod event;
 pub mod extra_nodes;
 pub mod geometry;

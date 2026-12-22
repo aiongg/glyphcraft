@@ -134,6 +134,58 @@ fn the_select_tool_selects_and_a_key_acts_on_the_selection() {
     assert_eq!(reply["selection"], json!({}));
 }
 
+/// The first path of H: whether it is closed, and its nodes' places.
+fn first_path(s: &Session) -> (bool, Vec<(f64, f64)>) {
+    let font = s.font().unwrap();
+    let Shape::Path(p) = &font.glyph("H").unwrap().layers[0].shapes[0] else { panic!("no path") };
+    (p.closed, p.nodes.iter().map(|n| (n.x, n.y)).collect())
+}
+
+#[test]
+fn the_erase_tool_takes_a_node_or_with_alt_a_segment() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "H", "x": 100, "y": 0, "width": 200, "height": 300}));
+    let square = first_path(&s);
+    assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e"}))["tool"], "erase");
+    assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e", "mods": ["shift"]}))["tool"], "knife");
+    assert_eq!(call(&mut tools, &mut s, "edit.key", json!({"key": "e", "mods": ["shift"]}))["tool"], "erase");
+    let click = |tools: &mut ToolSession, s: &mut Session, x: f64, y: f64, mods: Value| {
+        let events: Vec<Value> = ["down", "up"].iter().map(|kind| json!({"kind": kind, "x": x, "y": y, "mods": mods})).collect();
+        let reply = call(tools, s, "edit.pointer", json!({"events": events}));
+        assert_eq!((&reply["errors"], &reply["selection"], &reply["busy"]), (&json!([]), &json!({}), &json!(false)), "{reply}");
+    };
+
+    // A node: a closed triangle of the other three, and one undo brings it back.
+    click(&mut tools, &mut s, 300.0, 300.0, json!([]));
+    assert_eq!(first_path(&s), (true, vec![(100.0, 0.0), (300.0, 0.0), (100.0, 300.0)]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(first_path(&s), square);
+
+    // Alt on the right side: an open path of the other three sides.
+    click(&mut tools, &mut s, 300.0, 150.0, json!(["alt"]));
+    assert_eq!(first_path(&s), (false, vec![(300.0, 300.0), (100.0, 300.0), (100.0, 0.0), (300.0, 0.0)]));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(first_path(&s), square);
+
+    // A locked path stays as it is.
+    run(&mut s, "path.lockPath", json!({"glyph": "H", "shapes": [0]}));
+    click(&mut tools, &mut s, 300.0, 300.0, json!([]));
+    click(&mut tools, &mut s, 300.0, 150.0, json!(["alt"]));
+    assert_eq!(first_path(&s), square);
+}
+
+#[test]
+fn lock_outline_refuses_the_erase_tool() {
+    let (mut s, mut tools) = lock_session();
+    let (before, at) = (first_path(&s), first_node(&s));
+    call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": true}}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "erase"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("down", at.0, at.1), ("up", at.0, at.1)]));
+    assert!(reply["errors"].to_string().contains("Lock Outline"), "{reply}");
+    assert_eq!(first_path(&s), before);
+}
+
 #[test]
 fn unknown_tools_and_methods_are_refused() {
     let (mut s, mut tools) = session();
