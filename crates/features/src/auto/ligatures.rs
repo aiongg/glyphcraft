@@ -19,6 +19,9 @@
 
 use std::collections::HashSet;
 
+use icu_properties::CodePointMapData;
+use icu_properties::props::JoiningType;
+
 use super::fractions::FIGURES;
 use super::{AutoContext, AutoEntry, AutoGlyph, Generator, MAX_GENERATED_BYTES};
 use crate::FeatureError;
@@ -115,17 +118,52 @@ enum Position {
 }
 
 impl Position {
-    /// The positional suffix of component `i` of `n`.
-    fn component_suffix(self, i: usize, n: usize) -> &'static str {
-        let first = i == 0;
-        let last = i.saturating_add(1) == n;
-        match self {
-            Position::Isolated if first => "init",
-            Position::Isolated | Position::Final if last => "fina",
-            Position::Initial if first => "init",
-            _ => "medi",
-        }
+    /// Whether the letter before the ligature joins it.
+    fn joined_before(self) -> bool {
+        matches!(self, Position::Medial | Position::Final)
     }
+
+    /// Whether the ligature joins the letter after it.
+    fn joined_after(self) -> bool {
+        matches!(self, Position::Initial | Position::Medial)
+    }
+}
+
+/// Whether the letter `name` joins the letter before it and the letter after it, by its code
+/// point; a glyph without one is taken to join both. An alef or a reh joins only the letter
+/// before it, so what follows it starts anew.
+fn joins(cx: &AutoContext, name: &str) -> (bool, bool) {
+    let Some(&cp) = cx.glyph(name).and_then(|g| g.codepoints.first()) else { return (true, true) };
+    let joining = CodePointMapData::<JoiningType>::new().get32(cp);
+    if joining == JoiningType::NonJoining {
+        (false, false)
+    } else if joining == JoiningType::RightJoining {
+        (true, false)
+    } else if joining == JoiningType::LeftJoining {
+        (false, true)
+    } else {
+        (true, true)
+    }
+}
+
+/// The positional form each of `parts` takes in a ligature at `position`; `None` for the
+/// isolated form, which has no suffix.
+fn positional_suffixes(cx: &AutoContext, parts: &[String], position: Position) -> Vec<Option<&'static str>> {
+    let joining: Vec<(bool, bool)> = parts.iter().map(|p| joins(cx, p)).collect();
+    let mut open = position.joined_before();
+    let mut out = Vec::with_capacity(parts.len());
+    for (i, &(before, after)) in joining.iter().enumerate() {
+        let next_joins = joining.get(i.saturating_add(1)).map_or(position.joined_after(), |&(before, _)| before);
+        let (joined, continues) = (open && before, after && next_joins);
+        out.push(match (joined, continues) {
+            (false, true) => Some("init"),
+            (true, true) => Some("medi"),
+            (true, false) => Some("fina"),
+            (false, false) => None,
+        });
+        open = continues;
+    }
+    out
 }
 
 /// One ligature rule: the feature it goes to and the glyphs it joins.
@@ -178,14 +216,17 @@ fn ligature(cx: &AutoContext, glyph: &AutoGlyph) -> Option<Ligature> {
     } else {
         None
     };
-    let n = parts.len();
-    let mut components = Vec::with_capacity(n);
+    let forms = position.map(|p| positional_suffixes(cx, &parts, p));
+    let mut components = Vec::with_capacity(parts.len());
     for (i, part) in parts.into_iter().enumerate() {
-        let component = match position {
-            Some(position) => {
-                let positional = format!("{part}.{}", position.component_suffix(i, n));
-                if cx.has(&positional) { positional } else { part }
-            }
+        let component = match &forms {
+            Some(forms) => match forms.get(i).copied().flatten() {
+                Some(form) => {
+                    let positional = format!("{part}.{form}");
+                    if cx.has(&positional) { positional } else { part }
+                }
+                None => part,
+            },
             None if suffixes.is_empty() => part,
             None => format!("{part}.{}", suffixes.join(".")),
         };
@@ -419,6 +460,27 @@ mod tests {
         assert_eq!(
             code_of(&entries, "rlig"),
             Some("lookupflag IgnoreMarks;\nsub lam-ar.init alef-ar.fina by lam_alef-ar;\nsub lam-ar.medi alef-ar.fina by lam_alef-ar.fina;\n")
+        );
+    }
+
+    /// The first alef does not join the lam after it: alef keeps its isolated form and the lam
+    /// is initial, as a shaper has them when it reaches dlig.
+    #[test]
+    fn arabic_components_after_a_letter_that_does_not_join_start_anew() {
+        let mut glyphs = Vec::new();
+        for (name, cp) in [("alef-ar", 0x627), ("lam-ar", 0x644), ("heh-ar", 0x647)] {
+            glyphs.push(AutoGlyph { script: Some("arabic".to_string()), codepoints: vec![cp], ..glyph(name) });
+        }
+        for name in ["alef-ar.fina", "lam-ar.init", "lam-ar.medi", "heh-ar.fina", "alef_lam_lam_heh-ar", "alef_lam_lam_heh-ar.fina"] {
+            glyphs.push(AutoGlyph { script: Some("arabic".to_string()), ..glyph(name) });
+        }
+        let entries = LIGATURES.generate(&context(glyphs)).unwrap();
+        assert_eq!(
+            code_of(&entries, "dlig"),
+            Some(
+                "lookupflag IgnoreMarks;\nsub alef-ar lam-ar.init lam-ar.medi heh-ar.fina by alef_lam_lam_heh-ar;\n\
+                 sub alef-ar.fina lam-ar.init lam-ar.medi heh-ar.fina by alef_lam_lam_heh-ar.fina;\n"
+            )
         );
     }
 

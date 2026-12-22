@@ -64,7 +64,7 @@ impl ScriptDirection {
             "Zyyy" => ScriptDirection::Auto,
             "Arab" | "Hebr" | "Syrc" | "Thaa" | "Cprt" | "Khar" | "Phnx" | "Nkoo" | "Lydi" | "Avst" | "Armi" | "Phli" | "Prti" | "Sarb" | "Orkh"
             | "Samr" | "Mand" | "Merc" | "Mero" | "Mani" | "Mend" | "Nbat" | "Narb" | "Palm" | "Phlp" | "Hatr" | "Hung" | "Adlm" | "Rohg"
-            | "Sogo" | "Sogd" | "Elym" | "Chrs" | "Yezi" | "Ougr" => ScriptDirection::RightToLeft,
+            | "Sogo" | "Sogd" | "Elym" | "Chrs" | "Yezi" | "Ougr" | "Gara" | "Sidt" => ScriptDirection::RightToLeft,
             _ => ScriptDirection::LeftToRight,
         }
     }
@@ -324,3 +324,20 @@ static USE_SCRIPTS: &[&str] = &[
     "Shrd", "Sidd", "Sind", "Sogd", "Sogo", "Soyo", "Sund", "Sylo", "Tagb", "Takr", "Tale", "Tavt", "Tfng", "Tglg", "Tibt", "Tirh", "Tnsa", "Toto",
     "Vith", "Wcho", "Yezi", "Zanb",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Garay (Unicode 16) and Sidetic (Unicode 17) run right to left, as their letters'
+    /// Bidi_Class says; the kern writer moves the glyph as well for those scripts.
+    #[test]
+    fn the_newest_right_to_left_scripts_agree_with_their_letters() {
+        for (cp, script) in [(0x10D50, b"Gara"), (0x10940, b"Sidt"), (0x05D0, b"Hebr")] {
+            assert_eq!(unicode_script_extensions(cp).collect::<Vec<_>>(), [sc(script)]);
+            assert_eq!(unicode_bidi_type(cp), Some(Bidi::RightToLeft), "{cp:04X}");
+            assert_eq!(ScriptDirection::for_script(&sc(script)), ScriptDirection::RightToLeft, "{cp:04X}");
+        }
+        assert_eq!(ScriptDirection::for_script(&sc(b"Latn")), ScriptDirection::LeftToRight);
+    }
+}
