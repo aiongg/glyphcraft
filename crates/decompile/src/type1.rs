@@ -1806,7 +1806,8 @@ fn metrics(ps: &PsFont, glyphs: &[Glyph]) -> (Vec<MetricDef>, Vec<MetricValue>, 
     }
     if ps.top.italic_angle != 0.0 {
         defs.push(MetricDef::new(metric::ITALIC_ANGLE));
-        values.push(MetricValue { pos: ps.top.italic_angle, over: 0.0 });
+        // PostScript counts counter-clockwise; the metric is positive for a slant to the right.
+        values.push(MetricValue { pos: -ps.top.italic_angle, over: 0.0 });
     }
     (defs, values, zones)
 }
