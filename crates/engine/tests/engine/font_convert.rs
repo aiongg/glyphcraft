@@ -422,3 +422,22 @@ fn font_convert_writes_svg_fonts_ufoz_archives_and_the_save_options() {
     assert!(s.execute("font.convert", &both).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn timestamp_now_reads_the_session_clock() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-convert-clock-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": [{"x": 60, "y": 0}, {"x": 560, "y": 0}, {"x": 560, "y": 700}, {"x": 60, "y": 700}]}));
+    let ttf = dir.join("Font.ttf");
+    run(&mut s, "file.exportStatic", json!({ "destination": ttf, "timestamp": 0 }));
+    s.set_clock(Some(glyphcraft_engine::clock::fixed_clock(1_791_460_800)));
+    let r = run(&mut s, "font.convert", json!({ "input": ttf, "to": "otf", "timestamp": "now" }));
+    let otf = PathBuf::from(r["results"][0]["output"].as_str().unwrap());
+    let font = glyphcraft_tables::read(&std::fs::read(&otf).unwrap(), 0).unwrap();
+    let head = font.get(*b"head").unwrap();
+    let modified = i64::from_be_bytes(head[28..36].try_into().unwrap());
+    assert_eq!(modified, 1_791_460_800 + 2_082_844_800, "head.modified is the clock's time, counted from 1904");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

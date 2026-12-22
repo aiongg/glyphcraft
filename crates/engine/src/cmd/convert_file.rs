@@ -113,7 +113,7 @@ impl Output {
     }
 }
 
-fn convert_fonts(_: &mut Session, v: &Value) -> Result<Value> {
+fn convert_fonts(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("font.convert", v)?;
     for key in NOT_YET {
         if p.get(key).is_some() {
@@ -145,7 +145,7 @@ fn convert_fonts(_: &mut Session, v: &Value) -> Result<Value> {
         other => return Err(p.bad(format!("`container` must be plain, woff or woff2, not `{other}`"))),
     };
     let request = OutputRequest::from_params(&p)?;
-    let settings = Settings::read(&p, to)?;
+    let settings = Settings::read(&p, to)?.with_clock(s.clock.as_ref());
     if container != Container::Plain && matches!(to, "cff" | "cff2" | "ufo" | "ufoz" | "svg-font") {
         return Err(p.bad("a bare CFF or CFF2 table, a UFO or an SVG font cannot be wrapped in WOFF"));
     }
@@ -271,6 +271,17 @@ enum Timestamp {
 }
 
 impl Settings {
+    /// `timestamp: now` as the session's clock tells it, when the host gave the session one;
+    /// otherwise the system's clock is read when the font is written.
+    fn with_clock(mut self, clock: Option<&crate::Clock>) -> Self {
+        if matches!(self.timestamp, Timestamp::Now)
+            && let Some(t) = clock.and_then(|c| c())
+        {
+            self.timestamp = Timestamp::At(t);
+        }
+        self
+    }
+
     fn read(p: &Params<'_>, to: &str) -> Result<Self> {
         // `ufoz` is a UFO written as a UFOZ.
         let zip_target = to == "ufoz";
@@ -896,9 +907,11 @@ fn now() -> Result<i64> {
     i64::try_from(since.as_secs()).map_err(|_| EngineError::Io("the clock is out of range".into()))
 }
 
+/// The browser has no system clock to read: `timestamp: now` there needs the session's clock
+/// (`Session::set_clock`).
 #[cfg(target_arch = "wasm32")]
 fn now() -> Result<i64> {
-    Err(EngineError::Unsupported("the current time in the browser".into()))
+    Err(EngineError::Unsupported("the current time in the browser when the host gave the session no clock".into()))
 }
 
 fn units_per_em(font: &SfntFont) -> f64 {
