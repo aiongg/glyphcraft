@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_tables::instance::{self, AxisLimit, InstanceOptions, NamedInstance};
+use glyphcraft_tables::optimize::{DeltaMode, OptimizeOptions, optimize};
 use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
 use glyphcraft_tables::{TableOrder, WriteOptions};
@@ -111,7 +112,6 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         downgrade_cff2: p.bool_or("downgradeCff2", false)?,
         recalc_bounds: p.bool_or("recalcBounds", true)?,
     };
-    let _ = p.bool_or("optimizeGvar", true)?;
     let stamp = timestamp(&p)?;
     let jobs = jobs(&p, &font)?;
     if jobs.len() > 1 && req.output.is_some() {
@@ -123,7 +123,8 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
 
     let created = file_io::create_output_dir(&req)?;
     let mut staged: Vec<Staged> = Vec::with_capacity(jobs.len());
-    let finish = Finish { remove_overlaps, ignore_overlap_errors, stamp, extension };
+    let every_delta = !p.bool_or("optimizeGvar", true)?;
+    let finish = Finish { remove_overlaps, ignore_overlap_errors, every_delta, stamp, extension };
     let results = build_all(&p, &font, &input.path, &req, &options, &finish, jobs, &mut staged).and_then(|results| commit(&staged).map(|()| results));
     match results {
         Ok(results) => Ok(json!({ "results": results })),
@@ -139,6 +140,8 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
 struct Finish<'a> {
     remove_overlaps: bool,
     ignore_overlap_errors: bool,
+    /// `optimizeGvar: false`: the `gvar` of a partial instance lists every point's delta.
+    every_delta: bool,
     /// `head.modified`, in Unix seconds; `None` keeps it.
     stamp: Option<i64>,
     extension: Option<&'a str>,
@@ -168,6 +171,17 @@ fn build_all(
                 ..OutlineOptions::new(OutlineAction::RemoveOverlaps)
             };
             result = glyphcraft_tables::outlines::repair(&result, &outline)?.font;
+        }
+        if finish.every_delta && result.get(*b"gvar").is_some() {
+            let options = OptimizeOptions {
+                cff_widths: false,
+                subroutines: false,
+                variation_store: false,
+                gvar: Some(DeltaMode::All),
+                colr_layer_reuse: false,
+                ..OptimizeOptions::default()
+            };
+            result = optimize(&result, &options)?.font;
         }
         if let Some(t) = finish.stamp {
             set_modified(&mut result, t);
