@@ -108,6 +108,23 @@ fn a_font_with_only_a_kern_table_opens_with_its_pairs_added_up_across_subtables(
     assert_eq!(kerning.get(MASTER, "T", "o"), None);
     assert!(d.warnings.iter().any(|w| w.starts_with("3 kern table subtables were not read")), "{:?}", d.warnings);
     assert!(!d.warnings.iter().any(|w| w.starts_with("tables not read") && w.contains("kern")), "{:?}", d.warnings);
+    // An export has the kern table again.
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert!(FontRef::new(&again).unwrap().table_data(Tag::new(b"kern")).is_some());
+}
+
+/// Shapers leave the kern table alone when GPOS has a `kern` feature, even one that kerns only in
+/// context.
+#[test]
+fn a_contextual_kern_feature_wins_over_the_kern_table() {
+    let (a, v, ..) = glyph_ids();
+    let mut font = Font::new("Kern Test");
+    let code = glyphcraft_model::Snippet { name: "kern".into(), code: "pos A' -20 V;".into(), ..Default::default() };
+    Arc::make_mut(&mut font.features).features.push(code);
+    let (bytes, _) = with_kern(&font, ms_table(&[ms_subtable(HORIZONTAL, &[(a, v, -50)])]));
+    let d = decompile(&bytes, None).unwrap();
+    assert!(d.font.kerning.is_empty(), "{:?}", d.font.kerning);
+    assert!(d.warnings.iter().any(|w| w.starts_with("tables not read") && w.contains("kern")), "{:?}", d.warnings);
 }
 
 #[test]

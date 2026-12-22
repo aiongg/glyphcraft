@@ -217,3 +217,73 @@ fn a_truncated_os2_table_reads_without_error() {
     assert!(d.font.info.params.get("winAscent").is_none());
     assert!(d.font.info.properties.get("vendorID").is_none());
 }
+
+#[test]
+fn an_italic_font_keeps_its_angle_and_its_stated_metrics() {
+    use glyphcraft_model::metric;
+    let mut f = source();
+    Arc::make_mut(&mut f.metrics).push(glyphcraft_model::MetricDef::new(metric::ITALIC_ANGLE));
+    f.set_metric_pos("m01", metric::ITALIC_ANGLE, 9.5).unwrap();
+    // Values other than the defaults, each different.
+    let stated = [
+        ("subscriptXSize", 610),
+        ("subscriptYSize", 590),
+        ("subscriptXOffset", -21),
+        ("subscriptYOffset", 81),
+        ("superscriptXSize", 620),
+        ("superscriptYSize", 580),
+        ("superscriptXOffset", 41),
+        ("superscriptYOffset", 341),
+        ("strikeoutSize", 61),
+        ("strikeoutPosition", 291),
+        ("openTypeHheaCaretSlopeRise", 999),
+        ("openTypeHheaCaretSlopeRun", 171),
+        ("openTypeHheaCaretOffset", -7),
+    ];
+    for (name, v) in stated {
+        set_param(&mut f, name, number(v));
+    }
+    set_param(&mut f, "openTypeOS2FamilyClass", bit_values(&[8, 2]));
+    let bytes = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    let d = decompile(&bytes, None).unwrap();
+    let m = d.font.default_master().unwrap();
+    assert_eq!(d.font.metric(m, metric::ITALIC_ANGLE).map(|v| v.pos), Some(9.5), "positive to the right, as the source has it");
+    for (name, v) in stated {
+        assert_eq!(d.font.info.params.get(name).and_then(|v| v.as_num()).map(|n| n.as_f64()), Some(v as f64), "{name}");
+    }
+
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    let (a, b) = (FontRef::new(&bytes).unwrap(), FontRef::new(&again).unwrap());
+    assert_eq!(b.post().unwrap().italic_angle().to_f64(), -9.5);
+    assert_eq!(a.os2().unwrap().s_family_class(), 0x0802);
+    assert_eq!(b.os2().unwrap().s_family_class(), 0x0802);
+    let values = |f: &FontRef| super::info::measures(f).into_iter().map(|m| (m.param, m.value)).collect::<Vec<_>>();
+    assert_eq!(values(&a), values(&b));
+}
+
+fn bit_values(v: &[i64]) -> glyphcraft_model::plist::Value {
+    glyphcraft_model::plist::Value::Array(glyphcraft_model::plist::Array { items: v.iter().map(|n| number(*n)).collect(), ..Default::default() })
+}
+
+#[test]
+fn family_names_in_other_languages_come_back_and_lost_names_are_reported() {
+    let base = compile_ttf(&source(), &Options::default()).unwrap().bytes;
+    let records = vec![
+        (3, 0x409, 1, "Info Sans".to_string()),
+        (3, 0x409, 2, "Regular".to_string()),
+        (3, 0x409, 4, "InfoSans full".to_string()),
+        (3, 0x409, 20, "InfoSans-CID".to_string()),
+        (3, 0x409, 21, "Info Sans WWS".to_string()),
+        (3, 0x411, 1, "インフォ; Sans".to_string()),
+        (3, 0x411, 16, "インフォ".to_string()),
+        (1, 0, 1, "Info Sans".to_string()),
+    ];
+    let d = decompile(&with_names(&base, &records), None).unwrap();
+    assert!(d.warnings.iter().any(|w| w.ends_with("name IDs 4, 20")), "{:?}", d.warnings);
+    let again = compile_ttf(&d.font, &Options::default()).unwrap().bytes;
+    assert_eq!(record(&again, 0x411, 1).as_deref(), Some("インフォ; Sans"));
+    assert_eq!(record(&again, 0x411, 16).as_deref(), Some("インフォ"));
+    assert_eq!(record(&again, 0x409, 21).as_deref(), Some("Info Sans WWS"));
+    let font = FontRef::new(&again).unwrap();
+    assert!(font.name().unwrap().name_record().iter().any(|r| r.platform_id() == 1 && r.name_id().to_u16() == 1), "Macintosh names stay");
+}

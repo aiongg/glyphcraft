@@ -350,10 +350,11 @@ pub struct Writer<'a> {
     /// The axis tags of those locations, in `fvar` order.
     axis_tags: Vec<String>,
     /// `GSUB` lookups reached only through feature variations that open turns into alternate
-    /// layers; they are not written ([`Writer::leave_out_variations`]).
+    /// layers; they are not written ([`Writer::leave_out`]).
     variation_lookups: BTreeSet<u16>,
-    /// The glyphs those lookups substitute in, which open removes: left out of `GDEF`.
-    variation_glyphs: HashSet<u16>,
+    /// The glyphs those lookups substitute in and the layer glyphs of colour glyphs, which open
+    /// removes: left out of `GDEF`.
+    leaving_glyphs: HashSet<u16>,
     /// Every `GSUB` feature variation becomes alternate layers: no note on them.
     variations_done: bool,
 }
@@ -377,7 +378,7 @@ impl<'a> Writer<'a> {
             masters: Vec::new(),
             axis_tags: Vec::new(),
             variation_lookups: BTreeSet::new(),
-            variation_glyphs: HashSet::new(),
+            leaving_glyphs: HashSet::new(),
             variations_done: false,
         }
     }
@@ -403,10 +404,10 @@ impl<'a> Writer<'a> {
     /// Leaves out the `GSUB` lookups `lookups`, which only feature variations reach, and the
     /// glyphs `glyphs` from the `GDEF` block; `all`: these are every feature variation of `GSUB`,
     /// so no note on them is written. Open turns them into alternate layers
-    /// (`crate::feature_variations`).
-    pub fn leave_out_variations(&mut self, lookups: BTreeSet<u16>, glyphs: HashSet<u16>, all: bool) {
+    /// (`crate::feature_variations`). `glyphs` also holds the layer glyphs colour layers replace.
+    pub fn leave_out(&mut self, lookups: BTreeSet<u16>, glyphs: HashSet<u16>, all: bool) {
         self.variation_lookups = lookups;
-        self.variation_glyphs = glyphs;
+        self.leaving_glyphs = glyphs;
         self.variations_done = all;
     }
 
@@ -1468,7 +1469,7 @@ impl<'a> Writer<'a> {
                     pieces.push(Piece::Text(", ".into()));
                 }
                 let mut glyphs = classes.glyphs(class);
-                glyphs.retain(|g| !self.variation_glyphs.contains(g));
+                glyphs.retain(|g| !self.leaving_glyphs.contains(g));
                 if !glyphs.is_empty() {
                     pieces.push(self.set_piece(glyphs, true));
                 }
@@ -1483,7 +1484,7 @@ impl<'a> Writer<'a> {
                 let point = point.map_err(|e| read_err("GDEF attachment list", e))?;
                 let ids = point.point_indices();
                 self.budget.charge(ids.len())?;
-                if ids.is_empty() || self.variation_glyphs.contains(&glyph) {
+                if ids.is_empty() || self.leaving_glyphs.contains(&glyph) {
                     continue;
                 }
                 let nums: Vec<String> = ids.iter().map(|i| i.get().to_string()).collect();
@@ -1495,7 +1496,7 @@ impl<'a> Writer<'a> {
             let cov = self.coverage(list.coverage(), "GDEF ligature caret list")?;
             for (glyph, lig) in cov.into_iter().zip(list.lig_glyphs().iter()) {
                 let lig = lig.map_err(|e| read_err("GDEF ligature caret list", e))?;
-                if self.variation_glyphs.contains(&glyph) {
+                if self.leaving_glyphs.contains(&glyph) {
                     continue;
                 }
                 let mut by_pos = Vec::new();

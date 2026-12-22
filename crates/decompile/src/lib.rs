@@ -34,6 +34,7 @@ mod bitmap;
 mod cbdt;
 pub mod cff_hints;
 pub mod color;
+mod composite;
 pub mod fea;
 pub mod feature_variations;
 mod gpos_kern;
@@ -52,7 +53,7 @@ mod vertical;
 pub use anchors::MAX_ANCHOR_RULES;
 pub use gpos_kern::{LegacyPairs, MAX_CLASS_RECORDS, MAX_KERN_PAIRS, legacy_pairs};
 
-use glyphcraft_model::plist::{Array, Dict, Layout, Str, Value};
+use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
 use glyphcraft_model::{
     Component, Family, Font, Glyph, GlyphTable, Layer, MAX_NAME_LEN, Master, MetricDef, MetricValue, Node, NodeKind, Path, Shape, Source,
     SourceFormat, Transform, metric,
@@ -60,7 +61,7 @@ use glyphcraft_model::{
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
-use skrifa::raw::tables::glyf::{Anchor, Glyph as RawGlyph};
+use skrifa::raw::tables::glyf::Glyph as RawGlyph;
 use skrifa::raw::types::{GlyphId, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::StringId;
@@ -161,13 +162,16 @@ pub fn decompile(bytes: &[u8], face: Option<u32>) -> Result<Decompiled, Decompil
     // Before anything that adds or removes glyphs: `MATH` names glyphs by their place in the font.
     math::import(&font, &mut d);
     meta::import(&font, &mut d);
-    color::import(&font, &mut d);
+    // Glyphs leave the document only after everything that reads the font by glyph id: the
+    // bitmaps, the feature code and the anchors.
+    let mut layer_glyphs = color::import(&font, &mut d);
     strikes::import(&font, &mut d);
     // The plan is made before the feature code, which leaves out what it turns into layers, and
-    // carried out after it, while glyph ids still match the font's.
+    // carried out after it.
     let mut alternates = feature_variations::plan(&font, &d);
-    fea::import(&font, &mut d, &mut alternates);
+    fea::import(&font, &mut d, &mut alternates, &mut layer_glyphs);
     feature_variations::apply(alternates, &mut d);
+    color::remove_layer_glyphs(&mut d.font, &layer_glyphs);
     Ok(d)
 }
 
@@ -243,6 +247,8 @@ fn cut(s: &str, max: usize) -> &str {
 }
 
 const MASTER: &str = "m01";
+/// The parameter that writes a legacy `kern` table beside `GPOS` (`glyphcraft_compile::kern_table`).
+const EXPORT_KERN_TABLE: &str = "Export kern Table";
 
 fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut warnings = Vec::new();
@@ -276,11 +282,14 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let mut recovered = gpos_kern::read(font, &glyph_names, MASTER, &mut warnings);
     let gpos_kerning = !recovered.kerning.is_empty();
     // Shapers use the legacy table only when GPOS has no `kern` feature, whatever that feature holds.
-    let legacy_kern = !gpos_kern::has_kern_feature(font) && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
+    let legacy_kern = !gpos_kern::has_feature(font) && kern_table::read(font, &glyph_names, MASTER, &mut recovered.kerning, &mut warnings);
 
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
     let mut skipped_anchored = 0usize;
+    let mut points = glyf.as_ref().map(|(glyf, loca)| composite::Points::new(glyf, loca));
+    // Matched points move with the outlines, so in a variable font no one offset fits every master.
+    let match_points = font.fvar().is_err();
     let mut glyphs = Vec::with_capacity(glyph_names.len());
     for (gid, name) in (0..count).zip(&glyph_names) {
         let id = GlyphId::new(gid);
@@ -303,14 +312,18 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
                     }
                 }
                 Some(skrifa::raw::tables::loca::LocaGlyph::Glyph(RawGlyph::Composite(c))) => {
-                    for comp in c.components() {
-                        let Anchor::Offset { x, y } = comp.anchor else {
+                    let offsets = match &mut points {
+                        Some(points) if match_points => points.offsets(&c),
+                        _ => c.components().map(|comp| composite::offset(&comp)).collect(),
+                    };
+                    for (comp, at) in c.components().zip(offsets) {
+                        let Some((x, y)) = at else {
                             skipped_anchored += 1;
                             continue;
                         };
                         let Some(base) = glyph_names.get(comp.glyph.to_u32() as usize) else { continue };
                         let t = comp.transform;
-                        let m = [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64(), f64::from(x), f64::from(y)];
+                        let m = [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64(), x, y];
                         layer.shapes.push(Shape::Component(Component {
                             glyph: base.clone(),
                             transform: Transform::Matrix(m),
@@ -339,7 +352,8 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         glyphs.push(Arc::new(g));
     }
     if skipped_anchored > 0 {
-        warnings.push(format!("{skipped_anchored} components placed by point matching were left out"));
+        let why = if match_points { "whose points cannot be found" } else { "which vary with the outlines" };
+        warnings.push(format!("{skipped_anchored} components placed by point matching, {why}, were left out"));
     }
 
     let family_name = english(font, &[StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]).map(|s| clean_name(&s)).unwrap_or_default();
@@ -361,11 +375,15 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         .to_vec();
     if metrics.italic_angle != 0.0 {
         defs.push(MetricDef::new(metric::ITALIC_ANGLE));
-        values.push(MetricValue { pos: f64::from(metrics.italic_angle), over: 0.0 });
+        // `post` counts counter-clockwise; the metric is positive for a slant to the right. Five
+        // decimals are what a 16.16 number holds.
+        values.push(MetricValue { pos: -(f64::from(metrics.italic_angle) * 1e5).round() / 1e5, over: 0.0 });
     }
     let revision = head.font_revision().to_f64();
-    let version_major = revision.trunc().clamp(0.0, f64::from(u16::MAX)) as u16;
-    let version_minor = ((revision.fract() * 1000.0).round()).clamp(0.0, f64::from(u16::MAX)) as u16;
+    // Whole thousandths, so 1.9999 is 2.000 and not 1.1000.
+    let thousandths = (revision * 1000.0).round().max(0.0);
+    let version_major = (thousandths / 1000.0).floor().min(f64::from(u16::MAX)) as u16;
+    let version_minor = (thousandths % 1000.0) as u16;
 
     // The glyph order, as the reference records it for an opened binary.
     let mut extra = glyphcraft_model::Extra::new();
@@ -414,13 +432,21 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         style: &style,
         major: version_major,
         minor: version_minor,
-        ascender: f64::from(ascent),
-        descender: f64::from(descent),
-        units_per_em,
+        measures: info::Basis {
+            units_per_em: f64::from(units_per_em),
+            ascender: f64::from(ascent),
+            descender: f64::from(descent),
+            x_height: f64::from(metrics.x_height.unwrap_or(0.0)),
+            italic_angle: f64::from(metrics.italic_angle),
+        },
     };
     let mut info = info::read(font, &basics, &mut warnings);
     if let Some(v) = &vertical {
         v.read_params(Arc::make_mut(&mut info));
+    }
+    if legacy_kern && glyf.is_some() {
+        // An export writes the kerning to GPOS, and to a kern table again only when asked to.
+        Arc::make_mut(&mut info).params.set(EXPORT_KERN_TABLE, Value::Number(Number::int(1)));
     }
     let sfnt: &FontRef = font;
     let mut font = Font {
