@@ -31,6 +31,10 @@ pub struct Source {
     pub trademark: Option<String>,
     /// The CFF `version` string: the source's version numbers, which no other table gets.
     pub version: Option<String>,
+    /// The CFF `FamilyName`: the source's family, not the menu names'.
+    pub family: Option<String>,
+    /// `CIDFontVersion` of a CID-keyed source: its version numbers, the minor one in thousandths.
+    pub cid_version: Option<(u16, u16)>,
 }
 
 /// Words of the full name and the weight class each gives, tried in this order (a word that
@@ -293,6 +297,21 @@ pub(crate) fn apply(info: &mut Info, source: &Source, order: &[ResolvedGlyph], b
     }
     info.lowest_rec_ppem = LOWEST_REC_PPEM;
     m.strikeout_position = f64::from(strikeout_position(x_height, units_per_em));
+}
+
+/// Turns on the vertical tables, which the reference writes for a CID-keyed source and for one
+/// whose feature code has a `table vmtx` block: `vhea` centred on the em with a horizontal caret.
+/// The advances and origins follow the typographic metrics.
+pub(crate) fn vertical(info: &mut Info, units_per_em: u16) {
+    let upm = f64::from(units_per_em);
+    info.vertical = true;
+    let m = &mut info.metrics;
+    m.vhea_ascender = (upm / 2.0).trunc();
+    m.vhea_descender = -m.vhea_ascender;
+    m.vhea_line_gap = upm;
+    m.vhea_caret_slope_rise = 0.0;
+    m.vhea_caret_slope_run = 1.0;
+    m.vhea_caret_offset = 0.0;
 }
 
 /// What follows the feature code's overrides (`os2_code`, `hhea_code`): a weight class the code

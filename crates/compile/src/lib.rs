@@ -733,10 +733,14 @@ pub(crate) fn compile_stages_with(
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
     let keyed = font.filter(|_| flavour == Flavour::Cff && var.is_none());
     let (glyphs, synthesised_notdef) = cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
-    let (glyphs, cid_plan) = match font {
+    let (glyphs, mut cid_plan) = match font {
         Some(font) if flavour == Flavour::Cff && var.is_none() => cid::plan(font, &resolved.params, glyphs, &options.cid, &mut warnings)?,
         _ => (glyphs, None),
     };
+    if let (Some(plan), true) = (cid_plan.as_mut().filter(|p| p.converted()), options.project.is_some()) {
+        // The converted font keeps the Mac Roman subtable of the name-keyed one.
+        plan.without_mac();
+    }
     preflight::check_cmap(&glyphs)?;
     let glyph_data = font.and_then(|_| compile_glyph_data(options));
     let mut color_plan = if var.is_some() {

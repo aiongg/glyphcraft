@@ -478,7 +478,6 @@ guesses = [
   "--exclude-table refuses head, maxp, hhea, hmtx, glyf, loca, CFF and CFF2, without which a font cannot be read; no source says which tables the option may drop.",
   "--tables writes the raw tables beside the fonts, which are written too; fontc writes only the raw tables, which a fontc build with --tables would show.",
   "--warnings all prints the same warnings as default; the notes the reference adds for 'all' have not been listed.",
-  "--cid-keyed writes one Font DICT for every glyph; makeotf -cn splits the glyphs into sub-fonts by the FDDict groups of the project's fontinfo file, which a makeotf build with such groups would compare.",
   "--cid-keyed on a CID-keyed source keeps the source's collection, with a warning when the option names a collection other than an Identity one; makeotf's documentation does not say what -cn does to a CID-keyed source.",
   "--warn-unhinted is off by default, as fontmake reports no unhinted glyphs; makeotf reports them unless -shw is given. The warning lists at most 100 names; makeotf's own message format is not copied.",
   "--autohint and --no-autohint set the export's Autohint option, which an instance's Autohint parameter still overrides; fontmake's -A turns autohinting off whatever the source says.",

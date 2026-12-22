@@ -240,6 +240,7 @@ mod m6_end_to_end;
 mod m7_end_to_end;
 mod m9_end_to_end;
 mod macros;
+mod makeotf_expected;
 mod masters;
 mod match_layers;
 mod match_masters;
