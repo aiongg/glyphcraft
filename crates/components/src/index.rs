@@ -13,6 +13,8 @@
 //!   and the glyphs that use them, are left out of it and named in [`ComponentIndex::cycles`].
 //! - The index is a snapshot. [`ComponentIndex::is_current`] tells whether a font still has the
 //!   same glyphs (by `Arc` pointer); the engine rebuilds the index when it does not.
+//! - Corner, cap, segment and brush glyphs are used through hints, not components: the glyphs that
+//!   use them are in an [`AttachmentIndex`] and count in none of the above.
 //! - Work is linear in glyphs plus components (the order uses a heap: times a logarithm);
 //!   nothing recurses.
 
@@ -20,6 +22,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
+use glyphcraft_model::attach::used_glyph;
 use glyphcraft_model::{Font, Glyph, Shape};
 
 /// See the module doc.
@@ -149,6 +152,34 @@ impl ComponentIndex {
         out
     }
 
+    /// [`ComponentIndex::users`], following corner, cap, segment and brush components
+    /// (`attachments`) as well as components at every step.
+    pub fn users_with(&self, attachments: &AttachmentIndex, glyph: &str) -> Vec<String> {
+        let mut found: HashSet<&str> = HashSet::new();
+        let mut queue: VecDeque<&str> = VecDeque::from([glyph]);
+        while let Some(g) = queue.pop_front() {
+            let attached = attachments.direct_users(g).iter().map(|u| u.glyph.as_str());
+            for u in self.direct_users(g).iter().map(String::as_str).chain(attached) {
+                if found.insert(u) {
+                    queue.push_back(u);
+                }
+            }
+        }
+        let mut out: Vec<String> = found.into_iter().map(str::to_string).collect();
+        out.sort_by_key(|n| self.sort_key(n));
+        out
+    }
+
+    /// The glyphs that use `glyph` as a component, a corner, a cap, a segment component or a brush,
+    /// each once, in font order.
+    pub fn direct_users_with(&self, attachments: &AttachmentIndex, glyph: &str) -> Vec<String> {
+        let attached = attachments.direct_users(glyph).iter().map(|u| &u.glyph);
+        let mut out: Vec<String> = self.direct_users(glyph).iter().chain(attached).cloned().collect();
+        out.sort_by_key(|n| self.font_pos.get(n).copied().unwrap_or(usize::MAX));
+        out.dedup();
+        out
+    }
+
     /// Every glyph not in or above a cycle, each after its bases.
     pub fn dependency_order(&self) -> &[String] {
         &self.order
@@ -176,6 +207,42 @@ impl ComponentIndex {
             Some(&r) => (0, r),
             None => (1, self.font_pos.get(name).copied().unwrap_or(usize::MAX)),
         }
+    }
+}
+
+/// A glyph that uses another as a corner, cap, segment component or brush.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AttachmentUser {
+    pub glyph: String,
+    /// `corner`, `cap`, `segment` or `brush`.
+    pub kind: &'static str,
+}
+
+/// For each corner, cap, segment and brush glyph, the glyphs that use it on any layer
+/// (backgrounds left out, as for components). A name that is no glyph of the font is listed too.
+#[derive(Clone, Debug, Default)]
+pub struct AttachmentIndex {
+    users: HashMap<String, Vec<AttachmentUser>>,
+}
+
+impl AttachmentIndex {
+    /// The index of `font`.
+    pub fn new(font: &Font) -> Self {
+        let mut users: HashMap<String, Vec<AttachmentUser>> = HashMap::new();
+        for g in font.glyphs.iter() {
+            let mut seen: HashSet<(&str, &str)> = HashSet::new();
+            for (kind, name) in g.layers.iter().flat_map(|l| &l.info.hints).filter_map(used_glyph) {
+                if seen.insert((kind, name)) {
+                    users.entry(name.to_string()).or_default().push(AttachmentUser { glyph: g.name.clone(), kind });
+                }
+            }
+        }
+        AttachmentIndex { users }
+    }
+
+    /// The glyphs that use `glyph`, in font order, once for each kind of use.
+    pub fn direct_users(&self, glyph: &str) -> &[AttachmentUser] {
+        self.users.get(glyph).map(Vec::as_slice).unwrap_or(&[])
     }
 }
 
