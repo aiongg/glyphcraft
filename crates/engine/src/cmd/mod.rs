@@ -183,6 +183,7 @@ mod metrics_report;
 mod optimize;
 mod outlines_file;
 pub mod proof;
+mod proof_print;
 mod sources;
 mod subset;
 #[cfg(not(target_arch = "wasm32"))]
@@ -585,6 +586,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     diff::specs,
     variations_file::specs,
     proof::specs,
+    proof_print::specs,
     sources::specs,
     audit_services::specs,
     audit_profiles::specs,
