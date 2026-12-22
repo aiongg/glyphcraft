@@ -514,6 +514,16 @@ pub(super) fn apply_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Target
     plan.apply(font, p, |_, parts| move_in(parts, &outline, &points, &held, d, mode, step).map_err(|e| e.to_string()))
 }
 
+/// The copy of `t` repeated on the layers `plan` matched, after it was made on the edited layer: the same nodes, whole
+/// shapes and anchors, with the attachments that sit on them. Guides and annotations are copied on the edited layer only.
+pub(super) fn duplicate_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Targets, d: Vec2, step: f64) -> Result<()> {
+    let mut outline = t.clone();
+    outline.guides.clear();
+    outline.annotations.clear();
+    plan.apply_targets(font, p, &outline, |font, at| apply(font, at, d, Mode::Normal, true, step, false).map(|_| ()))?;
+    plan.check(font, p)
+}
+
 fn move_in(
     parts: &mut LayerPartsMut,
     t: &Targets,

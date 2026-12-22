@@ -728,3 +728,54 @@ fn without_slide_an_arrow_moves_and_lock_outline_stops_a_slide() {
     assert_ne!(reply["errors"], json!([]), "{reply}");
     assert_eq!(path_points(&s), before);
 }
+
+/// The place of the corner of layer `layer` of `A` that is `index` in the first path.
+fn corner(s: &Session, layer: &str, index: usize) -> (f64, f64) {
+    let g = s.font().unwrap().glyph("A").unwrap();
+    let Shape::Path(p) = &g.layers.iter().find(|l| l.id == layer).unwrap().shapes[0] else { panic!("no path") };
+    (p.nodes[index].x, p.nodes[index].y)
+}
+
+/// The Select All Layers tool on a glyph with two alike masters (rectangles 100 and 300 wide) and a third drawn
+/// differently.
+#[test]
+fn select_all_layers_moves_a_point_on_the_masters_that_match_and_names_the_one_left_alone() {
+    let (mut s, mut tools) = two_masters();
+    run(&mut s, "font.master.add", json!({"name": "Black"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    let triangle = json!([{"x": 0, "y": 0}, {"x": 200, "y": 0}, {"x": 100, "y": 400}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "layer": ids[2], "closed": true, "nodes": triangle}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A"}));
+    assert_eq!(call(&mut tools, &mut s, "edit.selection", json!({}))["layers"], Value::Null, "only this tool reports layers");
+    call(&mut tools, &mut s, "edit.key", json!({"key": "v", "shift": true}));
+    let state = call(&mut tools, &mut s, "edit.key", json!({"key": "v", "shift": true}));
+    assert_eq!((&state["tool"], &state["layers"]["matched"]), (&json!("selectAllLayers"), &json!([ids[1]])), "{state}");
+    assert_eq!((state["layers"]["skipped"].as_array().map(Vec::len), &state["layers"]["skipped"][0]["layer"]), (Some(1), &json!(ids[2])), "{state}");
+
+    let places = |s: &Session| -> Vec<(f64, f64)> { ids.iter().map(|id| corner(s, id, 2)).collect() };
+    assert_eq!(places(&s), [(100.0, 500.0), (340.0, 500.0), (100.0, 400.0)]);
+    // Ctrl suspends snapping.
+    let pointer = |list: &[(&str, f64, f64)]| json!({"events": list.iter().map(|(kind, x, y)| json!({"kind": kind, "x": x, "y": y, "mods": ["ctrl"]})).collect::<Vec<_>>()});
+    let start = Arc::clone(&s.active().unwrap().font);
+    let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 160.0, 470.0)]));
+    assert_eq!((&state["busy"], places(&s)), (&json!(true), vec![(160.0, 470.0), (400.0, 470.0), (100.0, 400.0)]), "{state}");
+    call(&mut tools, &mut s, "edit.key", json!({"key": "Escape"}));
+    assert!(Arc::ptr_eq(&start, &s.active().unwrap().font), "Escape puts every layer back");
+
+    let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 130.0, 480.0), ("up", 130.0, 480.0)]));
+    assert_eq!((&state["errors"], &state["selection"]), (&json!([]), &json!({"points": [[0, 2]]})), "{state}");
+    assert_eq!(places(&s), [(130.0, 480.0), (370.0, 480.0), (100.0, 400.0)]);
+    let status = state["status"].as_str().unwrap_or_default();
+    assert!(status.starts_with("Layers left alone: Black: "), "{state}");
+    let state = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert!(state["status"].is_string(), "a key names it too: {state}");
+    assert_eq!(places(&s), [(131.0, 480.0), (371.0, 480.0), (100.0, 400.0)]);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(places(&s), [(100.0, 500.0), (340.0, 500.0), (100.0, 400.0)], "one undo step for the drag, one for the key");
+
+    // The Select tool, on the same press, moves the edited layer alone.
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "select"}));
+    let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 130.0, 480.0), ("up", 130.0, 480.0)]));
+    assert_eq!((places(&s), &state["status"]), (vec![(130.0, 480.0), (340.0, 500.0), (100.0, 400.0)], &Value::Null), "{state}");
+}

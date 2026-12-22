@@ -37,8 +37,8 @@ pub const MAX_NOTICE_TEXT: usize = 500;
 pub const MAX_COMMAND_ID_BYTES: usize = 256;
 
 /// The commands whose reply lists, under `skipped`, the glyphs, layers or components they left alone. The last
-/// four report it only when they ran with `matchLayers`.
-const REPORTS_SKIPPED: [&str; 10] = [
+/// six report it only when they ran with `matchLayers`.
+const REPORTS_SKIPPED: [&str; 12] = [
     "glyph.matchMasters",
     "glyph.relocateStartPoints",
     "hint.tt.autohintGlyph",
@@ -49,6 +49,8 @@ const REPORTS_SKIPPED: [&str; 10] = [
     "edit.delete",
     "path.makeNodeFirst",
     "path.reverseContours",
+    "selection.move",
+    "path.reshapeSegment",
 ];
 
 /// The commands whose reply lists, under `incompatible`, the glyphs the run left incompatible across masters.

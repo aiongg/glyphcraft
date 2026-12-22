@@ -19,6 +19,7 @@
 //! | [`snap_guides`] | snapping to the background's points, guides and their crossings |
 //! | [`magnetic`] | magnetic guides for everything a drag moves |
 //! | [`select`], [`lasso`], [`hand`], [`zoom`], [`erase`], [`knife`], [`rotate`], [`scale`], [`measure`], [`annotate`] | the tools, as state machines |
+//! | [`all_layers`] | the Select All Layers tool: the Select tool's edits on every matching layer (M3.28) |
 //! | [`guide_drag`] | the Select tool's guide drags and double-clicks |
 //! | [`bbox`] | the selection's bounding box, its knobs, and the freehand transform drags |
 //! | [`draw`], [`pencil`], [`primitives`], [`rapid`], [`spiro`], [`pixel`] | the drawing tools |
@@ -33,6 +34,7 @@
 #![forbid(unsafe_code)]
 
 pub mod aids;
+pub mod all_layers;
 pub mod annotate;
 pub mod attachment;
 pub mod bbox;

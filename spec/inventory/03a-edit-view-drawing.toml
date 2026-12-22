@@ -724,7 +724,7 @@ id = "editView.toolbar"
 label = "Edit View Toolbar"
 location = "toolbar"
 controls = [
-  "one button per tool, or per group of tools sharing a key (Select/Lasso, the two Primitives modes, Erase/Knife, the annotation tools)",
+  "one button per tool, or per group of tools sharing a key (Select/Lasso/Select All Layers, the two Primitives modes, Erase/Knife, the annotation tools)",
   "the active tool's button highlighted",
   "a shared button shows the group's tool used last and carries a small corner triangle; click-and-hold opens a menu of the group's tools",
   "hover text: the tool's name and key, e.g. Knife (E)",
@@ -864,7 +864,7 @@ gestures = [
   "click an anchor: select it; double-click an anchor: rename it",
   "click a guide: select it; drag its knob: move it; drag the guide elsewhere: change its angle; double-click the knob: turn it by 90°",
   "right-click or Ctrl+click: open the context menu for the item under the pointer",
-  "Shift+V or click-and-hold on the toolbar icon › Lasso Select: switch to the Lasso tool",
+  "Shift+V or click-and-hold on the toolbar icon › Lasso Select: switch to the Lasso tool (Shift+V again: Select All Layers)",
 ]
 area = "drawing"
 milestone = "M3"
@@ -883,7 +883,7 @@ shortcut = "V"
 group = "select"
 gestures = [
   "drag: draw a free-form outline; the points inside it become the selection",
-  "Shift+V: switch back to the Select tool",
+  "Shift+V: step on to Select All Layers, then back to the Select tool",
 ]
 area = "drawing"
 milestone = "M3"
@@ -1211,13 +1211,13 @@ label = "Reshape Segment"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y]} → {changed, selection}"
+params = "{glyph: name, layer?: id, side?, segment: [shape, node], t: number, to: [x, y], matchLayers?: bool} → {changed, selection, matched?, skipped?}"
 area = "drawing"
 milestone = "M3"
 summary = "Changes the lengths of a curve segment's first and last handles, keeping both end nodes and each handle's direction, so that the segment's point at t lands on a given position. It is what an Option-drag on a curve segment runs."
 ref = "Edit View › Moving Selected Nodes and Paths"
 status = "handbook"
-notes = "Documented gesture (move.dragSegment), not yet observed; the construction is ours. t runs from 0.01 to 0.99. A line segment is left as it is and returns changed: false, as a curve does when no handle moves; a quadratic segment is reshaped as move.dragSegment says. The selection afterwards is the segment's two end nodes, as the press selected them."
+notes = "Documented gesture (move.dragSegment), not yet observed; the construction is ours. t runs from 0.01 to 0.99. A line segment is left as it is and returns changed: false, as a curve does when no handle moves; a quadratic segment is reshaped as move.dragSegment says. The selection afterwards is the segment's two end nodes, as the press selected them. `matchLayers` (sent by the Select All Layers tool): on every layer with the same shapes and node types the segment's point at t moves by the same offset; a layer whose handles cannot take it keeps its curve."
 guesses = [
   "A handle that lies on its node takes the direction towards the other handle, else towards the other end node.",
 ]
@@ -3470,15 +3470,57 @@ notes = "GlyphCraft differs on purpose (decision 0004 item 4, open decision D4):
 [[tool]]
 id = "selectAllLayers"
 label = "Select All Layers"
-shortcut = "Shift+V"
+shortcut = "V"
 group = "select"
-gestures = ["as the Select tool, acting on the visible layers of the glyph at once (details not documented)"]
+gestures = [
+  "Shift+V: step to it from the other tools on the Select button",
+  "click, Shift+click, marquee, double-click, Tab: as the Select tool, on the edited layer; the same points are selected on every matching layer",
+  "drag, Alt+drag (copy), Ctrl+Alt+drag (nudge), arrow keys: the same offset on every matching layer",
+  "Alt+drag a curve segment: reshape it on every matching layer",
+  "double-click a node, Return, Alt+click a line, Delete, Shift+Delete: the same edit on every matching layer",
+]
 area = "drawing"
-milestone = "fidelity"
-summary = "A variant of the Select tool sharing its toolbar button, named only in the appendix with its shortcut. What exactly it selects across layers must be observed."
+milestone = "M3"
+summary = "A variant of the Select tool sharing its toolbar button. It shows the outlines of the masters over one another, each in its Master Stroke Color, and selects and moves the same points on all layers with the same structure."
 ref = "Appendix › Custom Parameters (mention only)"
-status = "handbook"
-notes = "Deferred to the interaction-fidelity pass: no source describes what the tool does; its behaviour has to be seen in the running app or a tutorial video first."
+status = "inferred"
+notes = "M3.28 (owner decision Q1, 22 Dec 2026: build it on recorded guesses). The handbook's appendix gives the name, the shortcut, and that the masters' outlines show in their Master Stroke Color; nothing describes the selection. `crates/tools/src/all_layers.rs` turns the Select tool's commands into their form for all layers (`matchLayers`, or the command in All Masters); `layer.displayAllLayers` gives the outlines, colours and selected points to draw. A headless session's state lists the layers that follow and the ones left alone in `layers`, and `status` names the latter after an edit. The egui window has the tool and its edits but does not draw the other layers. It changes no export."
+guesses = [
+  "The edits reach the master, intermediate and alternate layers with the edited layer's shapes and node types; one that differs stays as it is, and a master or intermediate layer is then named in the status line.",
+  "Only the edited layer's objects can be clicked or caught by a marquee; the same addresses are selected on the other layers.",
+  "A drag moves every layer's points by the same offset in font units, not in proportion to each layer's own size; snapping follows the edited layer.",
+  "Points that follow a move (Power Nudge, servant nodes) move on the other layers by the edited layer's offsets.",
+  "Shift+V steps from Select to Lasso Select to Select All Layers and round again.",
+  "Guides, annotations, PostScript hints and smart handles are changed on the edited layer only.",
+  "An open end dropped on another open end moves there without joining, because the ends need not meet on the other layers.",
+  "The bounding-box knobs, Tunni lines and sliding along the curve are not in this tool.",
+  "On the background, or on a backup layer, the tool edits that layer alone.",
+]
+observe = [
+  "In a two-master font, choose Select All Layers and drag one node: note whether the node of the other master moves too, and by the same distance or in proportion.",
+  "With the tool, click a node of a master that is not the current one: note whether it is selected, and what a drag then moves.",
+  "Drag a marquee over nodes of two masters that lie in different places: note which nodes are selected on each.",
+  "Give one master an extra node and drag another node: note whether that master moves or stays, and whether a message appears.",
+  "Press Shift+V several times from the Select tool and note the order of the tools.",
+]
+
+[[command]]
+id = "layer.displayAllLayers"
+label = "Describe All Layers Display"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]]} → {glyph, layer, side, complete, layers: [{layer, master, title, kind, edited, matched, reason, stroke, strokeDark, width, outline, points}]}"
+area = "drawing"
+milestone = "M3"
+summary = "Query returning what the canvas draws while the Select All Layers tool is in use: the outline of the edited layer and of every master, intermediate and alternate layer of the glyph, the stroke colour of each one's master, whether the tool's edits change the layer too or why not, and where the given points lie on it. Our own command."
+ref = "Appendix › Custom Parameters (mention only)"
+status = "inferred"
+own = true
+notes = "M3.28: `crates/engine/src/cmd/all_layers.rs`. Whether a layer follows is the decision `matchLayers` makes (`crates/engine/src/cmd/node/matching.rs`). At most 256 layers; `complete` is false when there are more."
+guesses = [
+  "Intermediate and alternate layers are shown beside the masters, in the stroke colour of their master.",
+]
 
 # ── plan36 H11.ev.1: the Edit View text layout and hit test as engine queries. ──
 

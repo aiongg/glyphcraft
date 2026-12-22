@@ -194,7 +194,7 @@ Headless: `path.addRectangle`, `path.addEllipse` (inferred).
 
 Tools sharing a button share a shortcut letter; `Shift`+letter switches to the other one, and
 click-and-hold on the button lists them. Groups seen in this chapter: Select/Lasso (`V`), the two
-Primitives modes (`F`), Erase/Knife (`E`).
+Primitives modes (`F`), Erase/Knife (`E`). The appendix adds Select All Layers to the Select button.
 
 **The toolbar in GlyphCraft (`editView.toolbar`, M3.2).** A row above the canvas with one button
 per toolbar group of `tool.list`, in its order; an ungrouped tool has a button of its own.
@@ -249,7 +249,7 @@ follow the handbook.
 
 ## 6. Selecting
 
-Tools: `select` (`V`), `lasso` (`V` / `Shift+V`).
+Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 
 - Marquee drag selects nodes **and** handles inside it; `Alt` restricts it to nodes
   (`selection.marqueeSelectsNodesAndHandles`).
@@ -278,6 +278,27 @@ These commands, `edit.recallSelection`, `annotation.selectAll` and the path focu
 state, which the engine does not hold. The window runs them as shell commands; a headless tool session
 (`crates/editing/src/commands.rs`) takes the same ids, parameters and messages from tool keys, menu shortcuts and
 `edit.command`.
+
+### Select All Layers (`selectAllLayers`, M3.28)
+
+The handbook names the tool only in its appendix: `Shift+V`, with every master's outline drawn in its
+`Master Stroke Color`. What it selects is our guess (question 32). It is the Select tool with its edits made
+on every layer that matches the edited one, in one undo step (`crates/tools/src/all_layers.rs`).
+
+- A press, a marquee, `Tab` and the selection commands work on the edited layer. The selection holds its
+  addresses, which are the same points on the matching layers.
+- The matching layers are those of `matchLayers` and the "in All Masters" commands (§ 11): master,
+  intermediate and alternate layers with the edited layer's shapes and node types. The others stay as they
+  are; a master or intermediate layer among them is named in the status line after each edit.
+- Moves, copies, nudges and the arrow keys use the same offset on every layer. Each layer's handles follow
+  its own smooth nodes. Reshaping a segment moves its point at the same `t` by the same offset.
+- Toggling a node, converting a line, deleting, and deleting with a break run the forms for all masters.
+- On the edited layer only: guides, annotations, PostScript hints, smart handles. Not in this tool: the
+  bounding-box knobs, Tunni lines, sliding, and joining an open end to another by dropping it there.
+- On the background or a backup layer it edits that layer alone.
+
+`layer.displayAllLayers` gives a canvas what to draw: each layer's outline, its master's stroke colour,
+whether it follows or why not, and where the selected points lie on it.
 
 ### Canvas context menu
 
@@ -362,7 +383,7 @@ Construction details where the handbook is silent (our design, `inferred`):
 - `mirror` puts the opposite handle of a smooth node at the moved handle's mirror image through
   the node. A corner node's other handle stays. When the other side is straight, the handle
   slides along that line as in `normal`.
-- `path.reshapeSegment {segment, t, to}` keeps the end nodes and both handle directions. The
+- `path.reshapeSegment {segment, t, to, matchLayers?}` keeps the end nodes and both handle directions. The
   point at `t` is linear in the two handle lengths, so it solves a 2×2 system for them; with
   parallel handles it takes the smallest change that gets nearest to `to`. Each length stays
   between 1 unit and 10 times the larger of the end nodes' distance and the current lengths;
@@ -1117,3 +1138,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     the canvas context menu with corner nodes, a segment or a path selected, below Open Corner, but
     never run it. The handbook does not describe it. The name suggests it turns an opened or
     rounded corner back into one sharp corner.
+32. **Select All Layers**: what does it select across the layers, does a drag move every layer by the
+    same distance or in proportion, can a node of a master other than the current one be clicked, and
+    what happens to a layer drawn differently? The appendix gives only the name, `Shift+V` and the
+    colours. **Built on guesses (§ 6, M3.28)**, listed in the row `selectAllLayers` with the checks to
+    make in the reference app.

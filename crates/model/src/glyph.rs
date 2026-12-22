@@ -72,6 +72,15 @@ impl Layer {
     pub fn is_master_layer(&self) -> bool {
         self.id == self.master
     }
+
+    /// Whether the layer's outline is a source of the glyph: a master layer, or an intermediate or alternate layer that
+    /// is not a colour, bitmap or smart-glyph layer.
+    pub fn is_source_layer(&self) -> bool {
+        let a = &self.info.attrs;
+        let special = !a.coordinates.is_empty() || !a.axis_rules.is_empty();
+        let outline = a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty();
+        self.is_master_layer() || (special && outline)
+    }
 }
 
 impl Glyph {

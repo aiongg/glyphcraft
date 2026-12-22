@@ -1,7 +1,8 @@
 //! The same edit, by the same addresses, on the other layers of the glyph that interpolate with the
-//! edited one, in the edit's undo step: `matchLayers` of Insert Node, Delete, Make Node First and
-//! Reverse Contours (M9.35, row `edit.toggleMatchWhenEditing`), and the "in All Masters" commands
-//! (M3.52, [`super::masters`]).
+//! edited one, in the edit's undo step: `matchLayers` of Insert Node, Delete, Make Node First,
+//! Reverse Contours (M9.35, row `edit.toggleMatchWhenEditing`), Move and Reshape Segment, and the
+//! "in All Masters" commands (M3.52, [`super::masters`]). The Select All Layers tool sends both
+//! forms (`glyphcraft_tools::all_layers`).
 //!
 //! - A layer takes part when it is a master, intermediate or alternate layer and the edited side of
 //!   it has the edited layer's shapes and node types ([`super::signature`]). With `matchLayers`, a
@@ -17,7 +18,7 @@
 //!   otherwise, as when one layer refuses the edit, the whole edit is refused.
 
 use glyphcraft_interp::labels::layer_title;
-use glyphcraft_model::{Font, Layer, LayerPartsMut, LayerSide, Shape};
+use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, Shape};
 use serde_json::{Value, json};
 
 use super::{Sig, signature};
@@ -50,12 +51,48 @@ pub(in crate::cmd) struct Plan {
     skipped: Vec<Value>,
 }
 
-/// Whether `layer` takes part in interpolation.
-fn is_source(layer: &Layer) -> bool {
-    let a = &layer.info.attrs;
-    let special = !a.coordinates.is_empty() || !a.axis_rules.is_empty();
-    let outline = a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty();
-    layer.is_master_layer() || (special && outline)
+/// Why a layer whose edited side is `parts` does not take the edits of a layer with the shapes `sig` that name
+/// `anchors`; `None` when it does.
+fn difference(parts: LayerParts, sig: &[Sig], anchors: &[String]) -> Option<String> {
+    if signature(parts) != sig {
+        return Some("its shapes or node types differ from the edited layer's".into());
+    }
+    anchors.iter().find(|a| parts.anchor(a).is_none()).map(|name| format!("it has no anchor `{name}`"))
+}
+
+/// Whether a layer that does not match is named to the user: a master or intermediate layer with shapes.
+fn is_named(layer: &Layer, side: LayerSide) -> bool {
+    layer.info.attrs.axis_rules.is_empty() && !layer.parts(side).shapes.is_empty()
+}
+
+/// What `matchLayers` does with a layer when another one of its glyph is edited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayerMatch {
+    /// It is the edited layer.
+    Edited,
+    /// It takes the same edits.
+    Matched,
+    /// It is left alone, for `reason`; `named` when a command lists it in `skipped`.
+    LeftAlone { reason: String, named: bool },
+}
+
+/// What `matchLayers` does with `layer` while `side` of `edited`, a layer of the same glyph, is edited.
+pub fn layer_match(layer: &Layer, edited: &Layer, side: LayerSide) -> LayerMatch {
+    let left = |reason: &str, named: bool| LayerMatch::LeftAlone { reason: reason.into(), named };
+    if layer.id == edited.id {
+        LayerMatch::Edited
+    } else if side != LayerSide::Foreground {
+        left("the background is edited on its own", false)
+    } else if !edited.is_source_layer() {
+        left("the edited layer is not a master, intermediate or alternate layer", false)
+    } else if !layer.is_source_layer() {
+        left("it is not a master, intermediate or alternate layer", false)
+    } else {
+        match difference(layer.parts(side), &signature(edited.parts(side)), &[]) {
+            None => LayerMatch::Matched,
+            Some(reason) => LayerMatch::LeftAlone { reason, named: is_named(layer, side) },
+        }
+    }
 }
 
 impl Plan {
@@ -68,21 +105,16 @@ impl Plan {
         }
         let r = t.resolve(font)?;
         let mut plan = Plan { glyph: r.glyph.name.clone(), side: t.side, source: r.layer.id.clone(), ..Plan::default() };
-        if !all && (t.side != LayerSide::Foreground || !is_source(r.layer)) {
+        if !all && (t.side != LayerSide::Foreground || !r.layer.is_source_layer()) {
             return Ok(Some(plan));
         }
         let sig = signature(r.parts);
-        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && is_source(l)) {
-            let parts = layer.parts(t.side);
-            let reason = if signature(parts) != sig {
-                "its shapes or node types differ from the edited layer's".to_string()
-            } else if let Some(name) = t.anchors.iter().find(|a| parts.anchor(a).is_none()) {
-                format!("it has no anchor `{name}`")
-            } else {
+        for layer in r.glyph.layers.iter().filter(|l| l.id != plan.source && l.is_source_layer()) {
+            let Some(reason) = difference(layer.parts(t.side), &sig, &t.anchors) else {
                 plan.layers.push(layer.id.clone());
                 continue;
             };
-            if layer.info.attrs.axis_rules.is_empty() && !parts.shapes.is_empty() {
+            if is_named(layer, t.side) {
                 let name = layer_title(font, layer);
                 plan.skipped.push(json!({"glyph": plan.glyph, "layer": layer.id, "reason": format!("{name}: {reason}")}));
             }
@@ -112,7 +144,8 @@ impl Plan {
         font.glyph(&self.glyph).map(|g| g.layers.iter().filter(|l| self.layers.contains(&l.id)).collect()).unwrap_or_default()
     }
 
-    /// Makes the edit `f`, which changes no structure, on every matched layer: `f` gets `t` naming that layer.
+    /// Makes the edit `f` on every matched layer: `f` gets `t` naming that layer. An edit that changes shapes is
+    /// followed by [`Plan::check`].
     pub(in crate::cmd) fn apply_targets(
         &self,
         font: &mut Font,
@@ -152,10 +185,20 @@ impl Plan {
             let Some(layer) = g.layers.iter_mut().find(|l| l.id == id) else { continue };
             f(&id, &mut layer.parts_mut(self.side)).map_err(|m| p.bad(format!("matching layer {name}: {m}")))?;
             if Some(signature(layer.parts(self.side))) != edited {
-                return Err(p.bad(format!("the edit would leave layer {name} incompatible with the edited one; edit the layers one at a time")));
+                return Err(incompatible(p, &name));
             }
         }
         Ok(())
+    }
+
+    /// Refuses the edit when a matched layer no longer has the edited layer's shapes and node types.
+    pub(in crate::cmd) fn check(&self, font: &Font, p: &Params) -> Result<()> {
+        let Some(g) = font.glyph(&self.glyph) else { return Ok(()) };
+        let edited: Option<Vec<Sig>> = g.layers.iter().find(|l| l.id == self.source).map(|l| signature(l.parts(self.side)));
+        match self.layers(font).into_iter().find(|l| Some(signature(l.parts(self.side))) != edited) {
+            Some(layer) => Err(incompatible(p, &layer_title(font, layer))),
+            None => Ok(()),
+        }
     }
 
     /// The matched and skipped layers, added to the reply.
@@ -165,6 +208,10 @@ impl Plan {
         out.insert("matched".into(), Value::Array(matched));
         out.insert("skipped".into(), Value::Array(plans.into_iter().flat_map(|plan| plan.skipped).collect()));
     }
+}
+
+fn incompatible(p: &Params, layer: &str) -> EngineError {
+    p.bad(format!("the edit would leave layer {layer} incompatible with the edited one; edit the layers one at a time"))
 }
 
 /// What `e` says, without the name of the command.
