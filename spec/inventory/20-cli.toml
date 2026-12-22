@@ -245,7 +245,7 @@ milestone = "M2"
 summary = "-j/--jobs N sets the number of worker threads; the default is the number of cores, 0 means the same, and a negative N means that many fewer than the core count with a minimum of one. Results never depend on N."
 ref = "otfautohint -p; cu2qu -j"
 status = "docs"
-notes = "M12.67 adds -j/--jobs N to every subcommand and the shared reading of the value (unset or 0 every core, -N all but N, at least 1, at most 256); a value that is not a whole number is a usage error. Subcommands that work on several inputs adopt it in their own packages; the ones that declared --jobs before keep their own option with the default 1. M12.102: compile builds several sources with -j threads."
+notes = "M12.67 adds -j/--jobs N to every subcommand and the shared reading of the value (unset or 0 every core, -N all but N, at least 1, at most 256); a value that is not a whole number is a usage error. Subcommands that work on several inputs adopt it in their own packages; autohint and stems keep the option they declared before, with the default 1. M12.102: compile builds several sources with -j threads."
 
 [[behavior]]
 id = "cli.global.timing"

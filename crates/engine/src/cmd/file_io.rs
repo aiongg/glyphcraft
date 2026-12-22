@@ -186,11 +186,16 @@ fn is_plain_folder(path: &Path) -> bool {
     !font && crate::io::is_folder(path) && !output::exists(&path.join("metainfo.plist"))
 }
 
+/// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
+pub fn designspace_ufos(path: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
+    glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))
+}
+
 /// Refuses to write the designspace `output` where its UFOs would replace those of the designspace
 /// `input`: the copy names them as `input` does, each relative to its own folder.
 pub fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
-    let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
-    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
+    let ufos = designspace_ufos(input)?;
     let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
     for ufo in &ufos {
         if resolved(&from.join(ufo)) == resolved(&to.join(ufo)) {
