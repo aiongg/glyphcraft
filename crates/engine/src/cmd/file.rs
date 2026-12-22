@@ -561,10 +561,17 @@ fn write_document(
     // The images first: a document written without them would name files that are not there.
     let mut carried = io::Created::default();
     let mut ufos = save.ufos();
-    let mut saved = match crate::image_carry::write(&writes, &mut carried).and_then(|()| save.write(&path)) {
+    let (outcome, put) = match crate::image_carry::write(&writes, &mut carried) {
+        Ok(()) => glyphcraft_format::written::collect(|| save.write(&path)),
+        Err(e) => (Err(e), Default::default()),
+    };
+    let mut saved = match outcome {
         Ok(saved) => saved,
         Err(e) => {
-            carried.remove();
+            // A package is written file by file: those in place may name the images.
+            if put.count == 0 {
+                carried.remove();
+            }
             // A save that failed halfway may have written some of them: the next one asks before it
             // writes over them, as over the document's other files.
             let doc = s.doc_mut()?;

@@ -70,6 +70,57 @@ fn master_dir_keeps_two_ufos_of_the_same_name_apart_and_their_files() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A layer source goes to the new place of its master's UFO, also when it spells the UFO in another way and comes first.
+#[test]
+fn master_dir_takes_a_layer_source_with_its_ufo() {
+    let dir = temp("layer-source");
+    let mut font = Font::new("Duo");
+    let axis = glyphcraft_engine::model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() };
+    Arc::make_mut(&mut font.axes).push(axis);
+    let mut heavy = font.masters[0].clone();
+    heavy.id = "m02".into();
+    heavy.name = "Heavy".into();
+    heavy.location = vec![1000.0];
+    let list = Arc::make_mut(&mut font.masters);
+    list[0].location = vec![400.0];
+    list.push(heavy);
+    let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+    for name in names {
+        font.glyph_mut(&name).unwrap().layers.push(Layer::new("m02", 700.0));
+    }
+    let mut middle = Layer::new("m01", 610.0);
+    middle.id = "middle".into();
+    middle.info.attrs.coordinates = vec![Some(550.0)];
+    font.glyph_mut("A").unwrap().layers.push(middle);
+    let path = dir.join("Duo.designspace");
+    run(&mut open_font(font), "file.saveAs", json!({ "path": path }));
+
+    let text = std::fs::read_to_string(&path).unwrap();
+    let tag = "<source filename=\"Duo-Regular.ufo\" name=\"m01 {550}\"";
+    let (before, rest) = text.split_once(tag).unwrap_or_else(|| panic!("{text}"));
+    let (inside, after) = rest.split_once("</source>").unwrap();
+    let first = format!("<sources>\n    <source filename=\"./Duo-Regular.ufo\" name=\"mid\"{inside}</source>");
+    let text = format!("{before}{after}").replacen("<sources>", &first, 1);
+    std::fs::write(&path, text).unwrap();
+
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let out = dir.join("out");
+    std::fs::create_dir_all(&out).unwrap();
+    run(&mut s, "file.saveAs", json!({ "path": out.join("Duo.designspace"), "masterDir": "masters" }));
+    let saved = std::fs::read_to_string(out.join("Duo.designspace")).unwrap();
+    assert_eq!(saved.matches("filename=\"masters/Duo-Regular.ufo\"").count(), 2, "{saved}");
+    let mut ufos: Vec<String> =
+        std::fs::read_dir(out.join("masters")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    ufos.sort();
+    assert_eq!(ufos, ["Duo-Heavy.ufo", "Duo-Regular.ufo"]);
+    let mut again = Session::new();
+    run(&mut again, "file.open", json!({ "path": out.join("Duo.designspace") }));
+    let a = again.font().unwrap().glyph("A").unwrap().clone();
+    assert_eq!(a.layers.iter().find(|l| l.master == "mid").map(|l| l.width), Some(610.0));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn instance_dir_gives_every_instance_a_file_in_that_folder() {
     let dir = temp("instances");

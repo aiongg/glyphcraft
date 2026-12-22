@@ -3,9 +3,12 @@
 use std::sync::Arc;
 
 use glyphcraft_color::layers::{ColorLayerKind, kind};
+use glyphcraft_color::paint::{ColorRef, Paint};
+use glyphcraft_color::svg_draw;
 use glyphcraft_color::{AssetStore, MAX_SVG_FILE_BYTES, MemoryAssets};
 use glyphcraft_compile::{AssetsRef, Options, compile_ttf};
 use glyphcraft_container::gzip::gzip;
+use glyphcraft_geom::{Affine, BezPath, Shape as _};
 use glyphcraft_model::{Font, Image, Layer, Path, Shape, Transform};
 use skrifa::raw::FontRef;
 use skrifa::raw::types::Tag;
@@ -167,6 +170,79 @@ fn what_the_root_element_says_about_its_children_is_kept() {
     let path = group.first_element_child().unwrap();
     assert_eq!((path.tag_name().name(), path.tag_name().namespace()), ("path", Some("http://www.w3.org/2000/svg")));
     assert_eq!(path.attribute(("https://example.test/a&b", "kind")), Some("box"));
+}
+
+/// What a layer file draws: each shape's box (x0, y0, x1, y1; font units, y up) and its paint.
+fn drawn(file: &str) -> Vec<([i64; 4], Paint)> {
+    let shapes = svg_draw::shapes(file.as_bytes(), Affine::IDENTITY).unwrap_or_else(|e| panic!("{e}: {file}"));
+    let box_of = |o: &BezPath| {
+        let b = o.bounding_box();
+        [b.x0, b.y0, b.x1, b.y1].map(|v| v.round() as i64)
+    };
+    shapes.into_iter().map(|s| (box_of(&s.outline), s.paint)).collect()
+}
+
+fn solid(paint: &Paint, rgb: [u8; 3]) -> bool {
+    matches!(paint, Paint::Solid(ColorRef::Rgba(c)) if c[..3].iter().zip(rgb).all(|(v, want)| (v * 255.0).round() == f64::from(want)))
+}
+
+/// A glyph's layer draws its element alone, with what the element refers to wherever that is.
+#[test]
+fn a_layer_draws_the_glyphs_element_alone_with_what_it_refers_to() {
+    let font = base();
+    let (a, b, c) = (gid(&font, "A"), gid(&font, "B"), gid(&font, "C"));
+    let doc = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1000 1000" fill="#ff0000">
+        <style>/* .sky */ g .far {{ fill: url(#far) }} .sky {{ fill: url(#sky) }}</style>
+        <rect id="loose" x="0" y="-1000" width="1000" height="1000"/>
+        <linearGradient id="sky" xlink:href="#far"/>
+        <g transform="translate(500 0)" fill="#123456"><g id="glyph{a}"><rect id="one" y="-300" width="200" height="300"/><use xlink:href="#part"/></g></g>
+        <g id="glyph{b}"><style>.own {{ fill: #00ff00 }}</style><rect id="part" x="300" y="-50" width="40" height="50" class="sky"/></g>
+        <g id="glyph{c}"><linearGradient id="far"><stop offset="0" stop-color="#0000ff"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+        <rect id="three" class="own" x="10" y="-70" width="60" height="70"/></g></svg>"##
+    );
+    // One record for the three; one each, all of the same bytes; and a copy of the document each.
+    let one = svg_table(&[(a, c, doc.clone().into_bytes())]);
+    let copies = svg_table(&[a, b, c].map(|g| (g, g, doc.clone().into_bytes())));
+    let mut same = copies.clone();
+    for record in [1, 2] {
+        same.copy_within(16..24, 16 + 12 * record);
+    }
+    for (what, table) in [("a range", one), ("one place", same), ("copies", copies)] {
+        let d = crate::decompile(&with_svg(&font, table), None).unwrap();
+        assert!(d.warnings.iter().all(|w| !w.contains("SVG")), "{what}: {:?}", d.warnings);
+        let [fa, fb, fc] = ["A", "B", "C"].map(|g| svg_layer_of(&d, g).unwrap());
+
+        // Not at x 500 and not dark blue: what lies around the element says nothing about it.
+        let shapes = drawn(&fa);
+        assert_eq!(shapes.iter().map(|s| s.0).collect::<Vec<_>>(), [[0, 0, 200, 300], [300, 0, 340, 50]], "{what}: {fa}");
+        assert!(solid(&shapes[0].1, [255, 0, 0]) && matches!(shapes[1].1, Paint::Linear { .. }), "{what}: {shapes:?}");
+        let shapes = drawn(&fb);
+        assert!(matches!(shapes[..], [([300, 0, 340, 50], Paint::Linear { .. })]), "{what}: {shapes:?}");
+        // The style sheet that colours it is in another glyph's element, which is not in the file.
+        let shapes = drawn(&fc);
+        assert!(matches!(&shapes[..], [([10, 0, 70, 70], paint)] if solid(paint, [0, 255, 0])), "{what}: {shapes:?}");
+        assert!(!fc.contains("id=\"part\"") && !fc.contains("id=\"one\"") && !fb.contains("id=\"one\""), "{what}: {fb} {fc}");
+    }
+}
+
+/// An element's number is written without zeros before it, an element may lie in another glyph's, and of two with one id the first counts.
+#[test]
+fn a_glyphs_element_is_the_first_with_exactly_its_id() {
+    let font = base();
+    let (a, b, c) = (gid(&font, "A"), gid(&font, "B"), gid(&font, "C"));
+    let doc = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg"><rect id="glyph0{a}" y="-10" width="10" height="10"/>
+        <g id="glyph{a}"><rect y="-20" width="20" height="20"/><rect id="glyph{b}" y="-30" width="30" height="30"/></g>
+        <rect id="glyph{b}" y="-40" width="40" height="40"/></svg>"##
+    );
+    let d = crate::decompile(&with_svg(&font, svg_table(&[(a, c, doc.into_bytes())])), None).unwrap();
+    let boxes = |g: &str| svg_layer_of(&d, g).map(|f| drawn(&f).into_iter().map(|s| s.0).collect::<Vec<_>>());
+    assert_eq!(boxes("A"), Some(vec![[0, 0, 20, 20], [0, 0, 30, 30]]));
+    assert_eq!(boxes("B"), Some(vec![[0, 0, 30, 30]]));
+    // Nothing in the document says what `C` is.
+    assert_eq!(boxes("C"), None);
+    assert!(d.warnings.iter().any(|w| w.starts_with("1 glyphs share a document")), "{:?}", d.warnings);
 }
 
 /// The XML parser recurses on nested elements, and copies an entity's text at every reference.

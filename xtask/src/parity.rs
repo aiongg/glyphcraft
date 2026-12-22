@@ -167,7 +167,7 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&'static str>) -> String {
     out
 }
 
-pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
+pub fn run(root: &Path, check: bool) -> Result<(), String> {
     let inv = spec::load(root).map_err(|e| format!("{} problem(s) in spec/ (run `cargo xtask spec`)", e.len()))?;
     let live = live_ids();
     let known: BTreeSet<&str> = inv.rows.iter().filter(|r| r.kind == "command").map(|r| r.key.as_str()).collect();
@@ -228,20 +228,15 @@ pub fn run(root: &Path, check: bool, params: bool) -> Result<(), String> {
         ));
     }
     help_text()?;
-    // Report only until H5.spec.2 fixes the drift: the gate prints the count, `--params` the list.
     let docs: Vec<(&str, &str)> =
         glyphcraft_engine::command_specs().iter().map(|c| (c.id, c.params)).chain(ui_commands().map(|c| (c.id, c.params))).collect();
     let params_drift = params_drift(&inv, &docs);
-    if params {
+    if !params_drift.is_empty() {
         for d in &params_drift {
-            println!("{d}");
+            eprintln!("  {d}");
         }
+        return Err(format!("{} params difference(s) between inventory rows and code: change one so they agree", params_drift.len()));
     }
-    println!(
-        "parity: {} params difference(s) between rows and code{}",
-        params_drift.len(),
-        if params { "" } else { " (list them with `cargo xtask parity --params`)" }
-    );
     let text = render(&inv, &live);
     let path = root.join("docs/parity.md");
     if check {
