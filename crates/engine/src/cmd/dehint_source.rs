@@ -72,7 +72,7 @@ pub(super) fn dehint(p: &Params<'_>, input: &Path, request: &OutputRequest, font
         if let Some(dir) = output.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
             crate::format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
         }
-        session.execute("file.saveAs", &json!({"path": output}))?;
+        session.execute("file.saveAs", &json!({"path": output, "force": "path"}))?;
     }
 
     let mut changed: Vec<&str> = ps

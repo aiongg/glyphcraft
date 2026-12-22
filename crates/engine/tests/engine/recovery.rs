@@ -101,15 +101,105 @@ fn a_hostile_copy_is_listed_refused_and_removed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A record of the format module that makes no sense is left out; the rest of what the sidecar says stays.
+/// The files `Font.<extension>` of the source formats, by the name `file.open` gives each.
+const FORMATS: [&str; 6] = ["glyphs", "glyphspackage", "ufo", "ufoz", "designspace", "glyphcraft"];
+
+fn remove(path: &Path) {
+    let removed = if path.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+    removed.unwrap();
+}
+
+/// Opens a font of one format, saves it as another and undoes past that save, so the font's own format is the first
+/// again; then recovers the work and forces a save, which has to write the second format.
+fn recover_after_undo(dir: &Path, from: &str, to: &str, original: &str, recorded: bool) {
+    let what = format!("{from} saved as {to}, {original}, record {recorded}");
+    let dir = dir.join(format!("{from}-{to}-{original}-{recorded}"));
+    let (source, copies) = (dir.join("source"), dir.join("copies"));
+    std::fs::create_dir_all(&source).unwrap();
+    let (first, second) = (source.join(format!("First.{from}")), dir.join(format!("Second.{to}")));
+    let run = |s: &mut Session, id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{what}: {id} {p}: {e}"));
+    run(&mut Session::with_document(), "file.saveAs", json!({"path": first}));
+
+    let mut s = Session::new();
+    s.recovery_start(Some(Box::new(Copies::at(&copies).unwrap())));
+    run(&mut s, "file.open", json!({"path": first}));
+    run(&mut s, "glyph.newGlyph", json!({"name": "mine"}));
+    run(&mut s, "file.saveAs", json!({"path": second}));
+    run(&mut s, "edit.undo", json!({}));
+    copy_now(&mut s);
+    drop(s);
+    let sidecars: Vec<PathBuf> =
+        std::fs::read_dir(&copies).unwrap().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    assert_eq!(sidecars.len(), 1, "{what}");
+    let mut sidecar: Value = serde_json::from_slice(&std::fs::read(&sidecars[0]).unwrap()).unwrap();
+    let record = sidecar.as_object_mut().unwrap().remove("format");
+    assert!(record.is_some(), "{what}: {sidecar}");
+    if !recorded {
+        std::fs::write(&sidecars[0], sidecar.to_string()).unwrap();
+    }
+    match original {
+        "gone" => remove(&second),
+        "changed" => std::fs::write(&second, "something else").unwrap(),
+        _ => {}
+    }
+
+    let mut s = Session::new();
+    s.recovery_start(Some(Box::new(Copies::at(&copies).unwrap())));
+    run(&mut s, "app.recoverDocuments", json!({"answer": "recover"}));
+    let doc = s.doc().unwrap();
+    assert!(doc.modified() && !doc.view_only() && doc.path.as_deref() == Some(second.as_path()), "{what}");
+    if original == "kept" {
+        let review = run(&mut s, "file.reviewExternalChanges", json!({}));
+        assert_eq!((&review["changed"], &review["saveNeedsForce"]), (&json!(false), &json!(true)), "{what}: {review}");
+    }
+    // The UFO of a designspace that is gone may hold something else too.
+    if original != "gone" || to == "designspace" {
+        assert!(s.execute("file.save", &json!({})).is_err(), "{what}");
+    }
+    let saved = run(&mut s, "file.save", json!({"force": true}));
+    assert_eq!(saved["format"], to, "{what}");
+    let mut s = Session::new();
+    let opened = run(&mut s, "file.open", json!({"path": second}));
+    assert_eq!(opened["format"], to, "{what}");
+    assert!(s.font().unwrap().glyph("mine").is_none() && s.font().unwrap().glyph("A").is_some(), "{what}: the recovered work, not the old file");
+}
+
+/// Recovered work is saved in the format its file has, also when the font is older than the last Save As.
 #[test]
-fn a_bad_module_record_keeps_the_original_and_the_title() {
+fn recovered_work_is_saved_in_the_format_of_its_file() {
+    let dir = folder("formats");
+    for from in FORMATS {
+        for to in FORMATS.into_iter().filter(|to| *to != from) {
+            recover_after_undo(&dir, from, to, "kept", true);
+        }
+    }
+    // A copy that does not say goes by the file's name.
+    for to in FORMATS {
+        let from = if to == "glyphs" { "ufo" } else { "glyphs" };
+        recover_after_undo(&dir, from, to, "kept", false);
+        for recorded in [true, false] {
+            recover_after_undo(&dir, from, to, "gone", recorded);
+            if !matches!(to, "ufo" | "glyphspackage") {
+                recover_after_undo(&dir, from, to, "changed", recorded);
+            }
+        }
+    }
+    let copy = dir.join("glyphs-ufo-kept-true/Second.ufo");
+    assert!(Session::new().execute("file.openRecovered", &json!({"path": copy, "format": "docx"})).unwrap_err().to_string().contains("docx"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A record of the format or the format module that makes no sense is left out; the rest of what the sidecar says stays.
+#[test]
+fn a_bad_format_or_module_record_keeps_the_original_and_the_title() {
     let dir = folder("module-record");
     std::fs::create_dir_all(&dir).unwrap();
     let through = [json!(5), json!({"params": {"on": 1}}), json!({"module": "org.test.toy", "params": 3}), json!({"module": "org.test.toy"})];
-    for (i, through) in through.iter().enumerate() {
+    let formats = [json!(5), json!("docx"), Value::Null, json!("designspace")];
+    for (i, (through, format)) in through.iter().zip(&formats).enumerate() {
         std::fs::write(dir.join(format!("doc-x-{i}.glyphcraft")), b"{}").unwrap();
-        let sidecar = json!({"name": "Work", "original": "/x/Font.toy", "extension": "glyphcraft", "revision": 1, "through": through});
+        let sidecar =
+            json!({"name": "Work", "original": "/x/Font.toy", "extension": "glyphcraft", "revision": 1, "through": through, "format": format});
         std::fs::write(dir.join(format!("doc-x-{i}.json")), sidecar.to_string()).unwrap();
     }
     let mut found = Copies::at(&dir).unwrap().leftovers();
@@ -118,6 +208,8 @@ fn a_bad_module_record_keeps_the_original_and_the_title() {
     assert!(found.iter().all(|l| l.title == "Work" && l.original.as_deref() == Some(Path::new("/x/Font.toy"))), "{found:?}");
     let modules: Vec<_> = found.iter().map(|l| l.through.as_ref().map(|t| t.module.as_str())).collect();
     assert_eq!(modules, [None, None, None, Some("org.test.toy")]);
+    let formats: Vec<_> = found.iter().map(|l| l.format).collect();
+    assert_eq!(formats, [None, None, None, Some(glyphcraft_model::SourceFormat::Designspace)]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
