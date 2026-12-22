@@ -59,6 +59,7 @@ mod edit;
 mod edit_view_input;
 mod edit_view_layout;
 mod feature_code_edit;
+mod edit_view_text;
 mod features;
 pub mod features_check;
 pub(crate) mod features_compile;
@@ -530,6 +531,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     text::specs,
     edit_view_layout::specs,
     edit_view_input::specs,
+    edit_view_text::specs,
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,

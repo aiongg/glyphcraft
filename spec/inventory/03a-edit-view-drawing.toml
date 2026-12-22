@@ -3493,3 +3493,106 @@ guesses = [
   "A refused shortcut (spacing keys in locked mode, kerning keys without kerning, a pair missing a glyph) fails the command, which changes nothing; the window shows the same text as an error.",
   "Without `master` the shortcuts kern and space in the first master, as editView.getText lays out; the window uses the tab's current master.",
 ]
+
+# ── plan36 H11.ev.3: a tab's text clipboard, preview features and pair display, headless. ──
+
+[[command]]
+id = "editView.copyText"
+label = "Copy Tab Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id}"
+area = "edit-text"
+milestone = "M5"
+summary = "Query giving a tab's selected items as clipboard text: characters as typed, a glyph without one as `/name`."
+ref = "Edit View › Entering Text › Text Tool"
+status = "inferred"
+notes = "plan36 H11.ev.3, ported from the window's `canvas/text/edit.rs` (`selected_text`). The display-string writer (`Text::to_display_string`) makes the text, so editView.pasteText reads it back into the same items. Cut is this query followed by editView.delete."
+
+[[command]]
+id = "editView.pasteText"
+label = "Paste Tab Text"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, text: string}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command pasting clipboard text into a tab's text in place of the selection, `/name` read as a glyph name."
+ref = "Edit View › Entering Text › Text Tool"
+status = "inferred"
+notes = "plan36 H11.ev.3, ported from the window's `canvas/text/edit.rs` (`paste`): at most 1 MiB, `\\r\\n` and `\\r` become line breaks, text holding copied glyphs (JSON with a `format` key) is refused so it can go to edit.paste instead."
+
+[[command]]
+id = "editView.setFeature"
+label = "Set Tab Feature"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, tag: tag, mode?: \"toggle\" | \"add\" | \"remove\" | \"replace\"}"
+area = "features"
+milestone = "M8"
+summary = "Command turning one OpenType preview feature of a tab's text on or off; the tab's text is then shaped with its active features."
+ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
+status = "inferred"
+notes = "plan36 H11.ev.3, ported from the window's `canvas/text/features.rs` (`editView.toggleFeature`). The features live in the tab's text session; editView.layout and editView.getText {shaped} shape with them through the master's GSUB-only preview font. The window's `editView.toggleFeature`, `editView.clearFeatures` and `editView.setLocalizedForms` keep acting on the window's own tabs until the window is replaced (owner decision 4 open), so the engine commands have their own ids."
+guesses = [
+  "`mode: replace` (only this feature on) is ours; the reference menu toggles one entry at a time.",
+]
+
+[[command]]
+id = "editView.clearTabFeatures"
+label = "Clear Tab Features"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id}"
+area = "features"
+milestone = "M8"
+summary = "Command turning off every preview feature of a tab's text, and Localized Forms."
+ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
+status = "inferred"
+notes = "plan36 H11.ev.3, the engine counterpart of the window's `editView.clearFeatures` (the menu's dash entry) for a tab's text session."
+
+[[command]]
+id = "editView.setTabLocalizedForms"
+label = "Tab Localized Forms"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, on?: bool, script?: tag, language?: tag}"
+area = "features"
+milestone = "M8"
+summary = "Command turning Localized Forms of a tab's text on or off and choosing the script and language `locl` is evaluated for."
+ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
+status = "inferred"
+notes = "plan36 H11.ev.3, ported from the window's `editView.setLocalizedForms`: omitted `on` means on when a script or language is given, else the other state; turned on without either and none chosen before, the first pair the compiled locl feature has (default language left out)."
+
+[[command]]
+id = "editView.featureList"
+label = "Tab Features"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id}"
+area = "features"
+milestone = "M8"
+summary = "Query listing what the Features menu offers for a tab: the compiled features with their table and whether the tab has them on, the language systems Localized Forms offers, and the tab's active features."
+ref = "Edit View › Previewing & Testing › Previewing OpenType Features"
+status = "inferred"
+notes = "plan36 H11.ev.3, ported from the window's `canvas/text/features.rs` (`menu`, `compiled_features`, `localized_pairs`). Lists the last feature compile, not the code as it is now; `current` says whether the font changed since. At most 512 entries of each list."
+
+[[command]]
+id = "editView.showPairInTab"
+label = "Show Pair in Tab"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, left: glyph or @group, right: glyph or @group, direction?: \"ltr\" | \"rtl\" | \"ttb\"}"
+area = "spacing-kerning"
+milestone = "M5"
+summary = "Command putting a kerning pair in a tab's text in place of the current glyph and the glyph before it, the cursor between the two; a group side shows its first member."
+ref = "Spacing and Kerning › Kerning"
+status = "inferred"
+notes = "plan36 H11.ev.3, ported from the window's `kerning.showPairInEditView` (`canvas/text/commands.rs` `show_pair_of`, `side_glyph`) without the part that opens or brings forward a tab, which is view state: with no glyph before the current one the pair goes in at the cursor, in an empty tab it is the whole text. The group member is the first in glyph order on the side facing the pair in the tab's (or the given) direction."
