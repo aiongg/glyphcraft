@@ -734,7 +734,9 @@ pub(crate) fn compile_stages_with(
     let keyed = font.filter(|_| flavour == Flavour::Cff && var.is_none());
     let (glyphs, synthesised_notdef) = cid::final_order(keyed, glyphs, &resolved, flavour, &mut warnings)?;
     let (glyphs, mut cid_plan) = match font {
-        Some(font) if flavour == Flavour::Cff && var.is_none() => cid::plan(font, &resolved.params, glyphs, &options.cid, &mut warnings)?,
+        Some(font) if flavour == Flavour::Cff && var.is_none() => {
+            cid::plan(font, &resolved.params, glyphs, &options.cid, options.project.is_some(), &mut warnings)?
+        }
         _ => (glyphs, None),
     };
     if let (Some(plan), true) = (cid_plan.as_mut().filter(|p| p.converted()), options.project.is_some()) {

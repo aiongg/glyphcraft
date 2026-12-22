@@ -193,8 +193,7 @@ pub struct Settings {
     pub os2: Os2Settings,
     /// Text appended to the unique font identifier (name ID 3), after a semicolon.
     pub licence: Option<String>,
-    /// The Macintosh `cmap` script and language of a CID-keyed font (`MacCmapScriptID`,
-    /// `MacCmapLanguageID`).
+    /// The Macintosh `cmap` script and language (`MacCmapScriptID`, `MacCmapLanguageID`).
     pub mac_script: Option<u16>,
     pub mac_language: Option<u16>,
     seen: BTreeSet<Key>,
@@ -940,9 +939,13 @@ pub struct Finish {
     /// A Mac Roman `cmap` subtable added when the font has no Macintosh subtable
     /// ([`mac_roman_subtable`]).
     pub mac_roman_cmap: bool,
-    /// The script and language ids of that subtable; `None`: 0.
+    /// The script (the record's encoding id) and language of that subtable (makeotf's `-cs`
+    /// and `-cl`); `None`: 0. They also tell the Chinese code page bits apart.
     pub mac_script: Option<u16>,
     pub mac_language: Option<u16>,
+    /// A release build: TrueType outlines get `post` 3.0 unless the export or the source states
+    /// a format.
+    pub release: bool,
     /// The typographic style (name ID 17) is only a Macintosh name, as the reference writes one
     /// it takes from the PostScript name.
     pub no_windows_style: bool,
@@ -1439,6 +1442,7 @@ impl Project {
             mac_script: s.mac_script,
             mac_language: s.mac_language,
             no_windows_style,
+            release: s.release,
         };
         Ok(Prepared { font, subroutinize: s.subroutinize, finish, cid_keyed, warnings })
     }
@@ -1722,6 +1726,10 @@ fn with_mac_roman(font: &FontRef, table: Vec<u8>, script: u16, language: u16) ->
         return Ok(table);
     };
     // The language follows the format and the length in formats 0 and 6.
+    if let Some(slot) = subtable.get_mut(4..6) {
+        slot.copy_from_slice(&language.to_be_bytes());
+    }
+    // The language follows the format and the length in formats 0 and 6 alike.
     if let Some(slot) = subtable.get_mut(4..6) {
         slot.copy_from_slice(&language.to_be_bytes());
     }
