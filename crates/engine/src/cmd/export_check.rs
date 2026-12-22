@@ -430,13 +430,29 @@ impl Subject<'_> {
                 _ => None,
             })
             .collect();
+        let place = |d: &EntryDiagnostic| d.place.as_ref().map(|p| (p.entry, p.range.start));
         for d in check.found.iter().filter(|d| d.targets.first() == Some(&0)) {
-            let hit: Vec<&str> = d.targets.iter().filter_map(|t| t.checked_sub(1).and_then(|i| masters.get(i).copied())).collect();
+            // A token read at every master names in its message the first one it fails at; the
+            // masters' own code gives the message without the name.
+            let message = d.found.message();
+            let named = masters.iter().position(|m| message.contains(&at_master(m)));
+            let own = named.and_then(|i| masters.get(i)).map(|m| message.replacen(&at_master(m), "", 1));
+            let same = own.and_then(|own| check.found.iter().find(|e| e.found.message() == own && place(&e.found) == place(&d.found)));
+            let met = |i: &usize| {
+                let target = i.saturating_add(1);
+                named == Some(*i) || d.targets.contains(&target) || same.is_some_and(|e| e.targets.contains(&target))
+            };
+            let hit: Vec<&str> = (0..masters.len()).filter(met).filter_map(|i| masters.get(i).copied()).collect();
             let named = if hit.len() < masters.len() { hit } else { Vec::new() };
             features_at(found, font, None, std::slice::from_ref(&d.found), &named);
         }
         Ok(())
     }
+}
+
+/// How the message about a token of variable feature code names the master it fails at.
+fn at_master(name: &str) -> String {
+    format!("in master `{name}`: ")
 }
 
 /// Document `doc` as an export of `build` reads it.
