@@ -897,7 +897,8 @@ fn said<'a>(code: &'a str, masked: &str, range: Range<usize>) -> Vec<(Says, &'a 
     let mut start = range.start;
     // Behind a closing brace comes the block's name, which may look like a keyword.
     let mut name = false;
-    for (offset, byte) in masked.get(range.clone()).unwrap_or("").bytes().enumerate() {
+    // The end of the range ends a statement too: an include statement needs no semicolon.
+    for (offset, byte) in masked.get(range.clone()).unwrap_or("").bytes().chain(std::iter::once(b'{')).enumerate() {
         if !matches!(byte, b';' | b'{' | b'}') {
             continue;
         }
@@ -905,10 +906,17 @@ fn said<'a>(code: &'a str, masked: &str, range: Range<usize>) -> Vec<(Says, &'a 
         let span = start..at.saturating_add(1);
         start = span.end;
         let label = std::mem::replace(&mut name, byte == b'}');
+        let mut rest = masked.get(span.start..at).unwrap_or("").trim_start();
+        // An included file may hold rules, and they stand ahead of the statement.
+        while let Some((_, after)) = rest.strip_prefix("include").and_then(|r| r.trim_start().strip_prefix('(')).and_then(|r| r.split_once(')')) {
+            out.push((Says::Rule, ""));
+            rest = after.trim_start_matches(|c: char| c.is_whitespace() || c == ';');
+        }
         if byte != b';' || label {
             continue;
         }
-        let mut words = masked.get(span.start..at).unwrap_or("").split_whitespace();
+        let from = at.saturating_sub(rest.len());
+        let mut words = rest.split_whitespace();
         let Some(keyword) = words.next() else { continue };
         let says = match keyword {
             "script" => Says::Script(words.next().unwrap_or("").to_string()),
@@ -924,7 +932,6 @@ fn said<'a>(code: &'a str, masked: &str, range: Range<usize>) -> Vec<(Says, &'a 
             _ => continue,
         };
         // From the keyword: comments before it are not part of the statement.
-        let from = masked.get(span.clone()).and_then(|s| s.find(keyword)).map_or(span.start, |i| span.start.saturating_add(i));
         out.push((says, code.get(from..span.end).unwrap_or("")));
     }
     out
@@ -967,19 +974,19 @@ impl InForce {
 fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Result<Surroundings, VariableSyntaxError> {
     let said: Vec<Vec<(Says, &str)>> = placed.iter().map(|p| said(code, masked, p.range.clone())).collect();
     let condition = |p: &Placed| code.get(p.statement.clone()).unwrap_or("").trim().to_string();
-    // The languages the ordinary rules name, and whether with the default rules.
+    // The languages the ordinary rules name, and whether with the default rules in the end.
     let mut named: HashMap<(Option<String>, String), bool> = HashMap::new();
     let mut now = InForce::default();
     for (_, statements) in placed.iter().zip(&said).filter(|(p, _)| !p.conditional) {
         for (says, _) in statements {
             now.apply(says);
             if let Says::Language { tag, include } = says {
-                *named.entry((now.script.clone(), tag.clone())).or_default() |= *include;
+                named.insert((now.script.clone(), tag.clone()), *include);
             }
         }
     }
     // The `language` statements from each stretch on that take default rules, with their scripts.
-    let mut later: Vec<String> = Vec::new();
+    let mut later: Vec<(Option<&str>, &str)> = Vec::new();
     let mut later_from: Vec<usize> = vec![0; placed.len()];
     let mut script: Option<&str> = None;
     let mut scripts: Vec<Vec<Option<&str>>> = Vec::with_capacity(said.len());
@@ -1000,10 +1007,7 @@ fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Resul
         }
         let languages = statements.iter().filter(|(says, _)| matches!(says, Says::Language { include: true, .. }));
         for ((_, text), script) in languages.rev().zip(scripts.get(index).into_iter().flatten().rev()) {
-            later.push(match script {
-                Some(script) => format!("{script} {text}"),
-                None => (*text).to_string(),
-            });
+            later.push((*script, *text));
         }
     }
 
@@ -1011,6 +1015,9 @@ fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Resul
     let mut now = InForce::default();
     // The statements of the ordinary rules so far.
     let mut before: Vec<String> = Vec::new();
+    // The last `script` statement among them, and their bytes.
+    let mut before_script: Option<&str> = None;
+    let mut before_bytes = 0usize;
     // The conditions after whose rules the script, the language, the flags are not known.
     let (mut script_of, mut language_of, mut flags_of): (Option<&Placed>, Option<&Placed>, Option<&Placed>) = (None, None, None);
     // A condition that names a language of its own, and its script.
@@ -1063,9 +1070,13 @@ fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Resul
             {
                 let system = (now.script.clone(), language.clone());
                 match named.get(&system).copied() {
-                    Some(ordinary) if ordinary || !*include => {}
+                    Some(ordinary) if ordinary == *include => {}
                     None if *include => {
-                        let script = script_statement.or_else(|| before.iter().rev().map(String::as_str).find(|s| s.starts_with("script")));
+                        let script = script_statement.or(before_script);
+                        size = size.saturating_add(script.map_or(0, str::len)).saturating_add(text.len());
+                        if size > MAX_CODE_BYTES {
+                            return Err(too_long());
+                        }
                         out.base.extend(script.map(str::to_string));
                         out.base.push((*text).to_string());
                         own = Some((place, now.script.clone()));
@@ -1087,12 +1098,19 @@ fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Resul
         if place.conditional {
             // The default rules of this block go to the languages named behind it, as in one block.
             let behind = later_from.get(index).copied().filter(|_| default_rules).unwrap_or(0);
-            let around = Around { before: before.clone(), after: later.iter().take(behind).rev().cloned().collect() };
-            size = around.before.iter().chain(&around.after).fold(size, |n, s| n.saturating_add(s.len()));
+            // Counted before they are written: a script statement is repeated for each language behind it.
+            let behind = later.get(..behind).unwrap_or_default();
+            size = behind.iter().fold(size.saturating_add(before_bytes), |n, (script, text)| {
+                n.saturating_add(script.map_or(0, str::len)).saturating_add(text.len()).saturating_add(1)
+            });
             if size > MAX_CODE_BYTES {
                 return Err(too_long());
             }
-            out.blocks.push(around);
+            let after = behind.iter().rev().map(|(script, text)| match script {
+                Some(script) => format!("{script} {text}"),
+                None => (*text).to_string(),
+            });
+            out.blocks.push(Around { before: before.clone(), after: after.collect() });
             if now.script != entry.script {
                 script_of = Some(place);
             }
@@ -1104,7 +1122,13 @@ fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Resul
             }
             now = entry;
         } else {
-            before.extend(statements.iter().filter(|(says, _)| !matches!(says, Says::Rule)).map(|(_, text)| (*text).to_string()));
+            for (says, text) in statements.iter().filter(|(says, _)| !matches!(says, Says::Rule)) {
+                if matches!(says, Says::Script(_)) {
+                    before_script = Some(text);
+                }
+                before_bytes = before_bytes.saturating_add(text.len());
+                before.push((*text).to_string());
+            }
         }
     }
     Ok(out)
