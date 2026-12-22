@@ -734,8 +734,9 @@ fn keep_backgrounds(layers: &mut [Layer], before: &[Layer]) {
     }
 }
 
-/// Applies the chosen parts of `o` to `target`; returns why a part was left out on a master.
-fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, shown: &str, both: BothGuides) -> Vec<String> {
+/// Applies the chosen parts of `o` to `target`; returns why a part was left out on a master. Without
+/// `background` the layers it replaces keep the target's backgrounds, which then move with a changed LSB.
+fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, background: bool, shown: &str, both: BothGuides) -> Vec<String> {
     let mut notes = Vec::new();
     let src = &o.source;
     if parts.all {
@@ -745,7 +746,10 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, shown: &str, both: Bo
                 layers.push(l.clone());
             }
         }
-        target.layers = layers;
+        let before = std::mem::replace(&mut target.layers, layers);
+        if !background {
+            keep_backgrounds(&mut target.layers, &before);
+        }
         target.kern_groups = src.kern_groups.clone();
         target.export = src.export;
         let locked = target.info.locked;
@@ -758,10 +762,14 @@ fn apply(target: &mut Glyph, o: &Overwrite, parts: &Parts, shown: &str, both: Bo
     if parts.active_layer {
         match (&o.active, target.layer_mut(shown)) {
             (Some(from), Some(to)) => {
+                let own = to.info.background.clone();
                 to.width = from.width;
                 to.shapes = from.shapes.clone();
                 to.anchors = from.anchors.clone();
                 to.info = from.info.clone();
+                if !background && to.info.background != own {
+                    to.info.background = own;
+                }
                 to.extra = from.extra.clone();
             }
             _ => notes.push("the layer shown when copying has no counterpart".to_string()),
@@ -1055,12 +1063,8 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         let mut notes = Vec::new();
         for o in &writes {
             let mut g = font.glyph_mut(&o.target)?;
-            let before = (!background).then(|| g.layers.clone());
-            for reason in apply(&mut g, o, &parts, &shown, both) {
+            for reason in apply(&mut g, o, &parts, background, &shown, both) {
                 notes.push(json!({"glyph": o.target, "reason": reason}));
-            }
-            if let Some(before) = before {
-                keep_backgrounds(&mut g.layers, &before);
             }
         }
         insert_by_sort_key(font, &data, new_glyphs)?;
