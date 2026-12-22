@@ -213,7 +213,7 @@ canvas draws for the tool (marquee, snapping lines, hover), `errors` the message
 failed. Use `space: "screen"` with the Hand tool: it scrolls by the pointer's movement on screen.
 
 `ui.key` resolves a key as the keyboard does: first the Edit View keys of the tools (tool letters
-`V` Select, `Shift+V` Lasso Select, `P` Draw, `B` Pencil, `F` Primitives, `H` Hand, `Z` Zoom,
+`V` Select, `Shift+V` Lasso Select, then Select All Layers, `P` Draw, `B` Pencil, `F` Primitives, `H` Hand, `Z` Zoom,
 `E` Erase, `Shift+E` Knife, `R` Rotate, `S` Scale, `L` Measurement, `A` Annotation; a letter shared by several
 tools keeps the one in use, else picks the one used last, and `Shift` with it steps to the next; `Space` held for the Hand tool; arrows with the font's increments;
 `Return`, `Delete`, `Tab`, `Escape`), then the menu shortcuts. `key` is a character or a name:
@@ -321,9 +321,15 @@ click on a badge of the current direction selects its instruction (`Shift` toggl
 handle runs `hint.tt.moveInstruction`, and `Delete` runs `hint.tt.deleteInstructions` on the selected ones;
 `instructions` in the state lists them.
 
+The Select All Layers tool (`selectAllLayers`) is the Select tool with its edits made on every layer of the glyph that
+has the edited layer's shapes and node types. With it, `layers` in the state is `{matched: [layer id], skipped:
+[{layer, reason}]}`: the layers its edits reach, and the master and intermediate layers left alone because they are
+drawn differently. It is null with any other tool. `layer.displayAllLayers {glyph, layer, side, points}` gives the
+outlines and colours to draw and where the selected points lie on each layer.
+
 The state is `{tool, busy, interaction, target: {glyph, layer, side}, selection, overlays, options, hoiPicks,
-imageSelected, instructions, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
-bar after the request (Lock Outline refusing an edit), else null. `dialog` is a dialog a tool asked for, else null:
+imageSelected, instructions, layers, view, status, dialog, errors}` as for `ui.pointer`, plus the `target`. `status` is what the window would show in its status
+bar after the request (Lock Outline refusing an edit, the layers Select All Layers left alone), else null. `dialog` is a dialog a tool asked for, else null:
 a Primitives click gives `{id: "dialog.primitiveMeasurements", command, params, defaults}`, and the caller runs
 `command` (`path.addRectangle` or `path.addEllipse`) with `params` plus the `width` and `height` it asked for
 (`defaults` are the dialog's opening values). A drag is one interaction: one undo step when it ends, and `Escape` or another

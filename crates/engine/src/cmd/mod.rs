@@ -8,6 +8,7 @@
 //! parameters through [`crate::params::Params`] and changes fonts only through
 //! [`crate::Session::edit`], which makes the change one undo step.
 
+pub mod all_layers;
 mod all_masters;
 mod anchor;
 mod anchor_context;
@@ -710,6 +711,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_artwork::specs,
     glyph_outlines::specs,
     display_aids::specs,
+    all_layers::specs,
     display_strings::specs,
     component_instance::specs,
     attach_segment::specs,

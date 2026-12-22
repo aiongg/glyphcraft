@@ -405,8 +405,8 @@ Nothing here reaches the exported font.
 In GlyphCraft the canvas paints the active master's Master Background Color over the Appearance
 canvas colour while the canvas is drawn light, and its Dark form while it is drawn dark, with no
 fallback between the two (`crates/ui/src/canvas/tokens.rs`). A master without an icon of its own
-shows the glyph its Master Icon Glyph Name names (`crates/ui/src/app/models/layers.rs`). Master
-Stroke Color waits on the Select All Layers tool.
+shows the glyph its Master Icon Glyph Name names (`crates/ui/src/app/models/layers.rs`). `layer.displayAllLayers`
+gives the outlines the Select All Layers tool shows, with each master's Master Stroke Color and its Dark form.
 | `Master Stroke Color Dark` | M | Outline colour for this master in dark mode. | - |
 
 ### Editing defaults

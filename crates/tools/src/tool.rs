@@ -149,6 +149,7 @@ pub struct ToolInfo {
 pub const TOOLS: &[ToolInfo] = &[
     ToolInfo { id: "select", label: "Select", shortcut: "V", group: "select" },
     ToolInfo { id: "lasso", label: "Lasso Select", shortcut: "V", group: "select" },
+    ToolInfo { id: crate::all_layers::ID, label: "Select All Layers", shortcut: "V", group: "select" },
     ToolInfo { id: "draw", label: "Draw", shortcut: "P", group: "" },
     ToolInfo { id: "pencil", label: "Pencil", shortcut: "B", group: "pencil" },
     ToolInfo { id: "pixel", label: "Pixel", shortcut: "X", group: "pencil" },
@@ -181,6 +182,7 @@ pub fn make_tool(id: &str) -> Option<Box<dyn Tool>> {
     let tool: Box<dyn Tool> = match id {
         "select" => Box::new(SelectTool::default()),
         "lasso" => Box::new(LassoTool::default()),
+        crate::all_layers::ID => Box::new(SelectTool::all_layers()),
         "text" => Box::new(crate::text::TextTool),
         "hand" => Box::new(HandTool::default()),
         "zoom" => Box::new(ZoomTool::default()),
