@@ -5,7 +5,7 @@
 //! The new table has format 4 subtables for (0, 3) and (3, 1), format 12 subtables for (0, 4)
 //! and (3, 10) when a code point lies beyond the Basic Multilingual Plane, and the format 14
 //! variation sequences (0, 5) copied byte for byte. Other subtables (Macintosh, symbol) are
-//! left out.
+//! left out; a font that has only those is refused, since it would lose every mapping.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -53,6 +53,7 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
     let mut conflicts: Vec<Option<CmapConflict>> = Vec::new();
     let mut slot: HashMap<u32, usize> = HashMap::new();
     let mut variations: Option<Vec<u8>> = None;
+    let mut has_mapping = false;
     let mut read = 0usize;
     for (platform, encoding, offset) in records {
         let unicode = platform == 0 || (platform == 3 && matches!(encoding, 1 | 10));
@@ -67,6 +68,7 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
             variations.get_or_insert_with(|| bytes.to_vec());
             continue;
         }
+        has_mapping = true;
         let sub = read_fonts::tables::cmap::CmapSubtable::read(FontData::new(data.get(at..).ok_or_else(|| invalid("an offset is past the end"))?))
             .map_err(invalid)?;
         for (cp, gid) in sub.iter().take(MAX_CODE_POINTS) {
@@ -87,6 +89,9 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
                 conflicts.push(Some(CmapConflict { codepoint: cp, kept: gid, dropped: old }));
             }
         }
+    }
+    if !has_mapping {
+        return Err(TablesError::Unsupported("the cmap has no Unicode subtable to rebuild it from (a symbol or Macintosh font)".into()));
     }
     let format4 = format_4(&map)?;
     let beyond = map.keys().any(|cp| *cp > 0xFFFF);
