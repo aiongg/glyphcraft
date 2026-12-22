@@ -283,12 +283,20 @@ Edit › Paste (Cmd+V) onto the current glyph accepts outlines from common vecto
 
 GlyphCraft's clipboard (`edit.copy`, `edit.cut`, `edit.paste`):
 
-- Copy returns two flavours: our JSON fragment (format `glyphcraft-clipboard`, with a version) and
-  an SVG document. The engine never touches the system clipboard; the desktop shell does.
+- Copy returns two flavours: our JSON fragment (format `glyphcraft-clipboard`, with a version and
+  the font's units per em) and an SVG document. The engine never touches the system clipboard; the desktop shell does.
 - A path is copied whole when it is a target shape or all its on-curve nodes are target points.
   Otherwise each run of its selected segments becomes an open path.
 - Paste prefers the fragment and falls back to SVG. SVG is read at one unit per SVG unit with
   SVG y = 0 on the baseline, so our own SVG flavour pastes back at the copied coordinates.
+- Things copied in a font of other units per em are scaled to the target's (a guess of ours, in
+  the `edit.paste` row). `edit.paste`, `edit.pasteSpecial`, `edit.pasteAfter` and
+  `edit.pasteAttributes` share the rule: every length is multiplied by target ÷ source and rounded
+  to the target's grid (nodes, handles, anchors, guides, hints, stroke widths, advance widths, side
+  bearings, component offsets, images); metrics keys, component scales and angles are kept.
+  `scale: false` pastes the numbers as they are. A result past ±32768 units is refused. The reply
+  says `scaled: {from, to}`. GLIF, `.glyphs` text, SVG and PDF name no units per em and are not
+  scaled. Copied corners, caps, segment components and brushes hold no lengths.
 - "Far outside" means more than half an em outside the glyph box (advance width by descender to
   ascender). The suggested correction moves the pasted box's bottom left to the origin. Both
   are our choices; the dialog (`dialog.pastedOutlineBounds`) offers that move as `selection.move`

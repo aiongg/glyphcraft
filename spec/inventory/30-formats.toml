@@ -813,7 +813,7 @@ milestone = "M3"
 summary = "Copy places three flavours on the clipboard: our own JSON fragment of the model (shapes, anchors, whole layers or glyphs, or kerning pairs, with every attribute), an SVG path for drawing applications, and plain text. Paste prefers our JSON, then SVG, then PDF, as vector applications offer them; pasted artwork far outside the glyph box triggers the bounds-correction prompt and coordinates are rounded to the grid unless the grid is zero."
 ref = "Import & Export › Vector Drawing Applications"
 status = "inferred"
-notes = "The PDF flavour waits for M11 with PDF import; M3 builds the JSON and SVG flavours."
+notes = "The PDF flavour waits for M11 with PDF import; M3 builds the JSON and SVG flavours. The JSON of copied shapes, glyphs and path attributes states the `unitsPerEm` of the font they come from, which a paste into another font scales by; text without it is pasted as it is."
 
 # ───────────────────────────── Kerning and metrics interchange ─────────────────────────────
 

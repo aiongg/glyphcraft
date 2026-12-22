@@ -188,6 +188,9 @@ suffix `.001`, or `.002` when that is taken, and so on; the copies become the se
 `edit.copy` / `edit.paste` in Font View transfer whole glyphs.
 
 - Name clash on paste: the incoming glyph is renamed with the first free `.001`, `.002`, … suffix.
+- Glyphs copied in a font of other units per em are scaled to the target's, in Paste Special and
+  Paste After too, unless `scale` is false (`docs/spec/07-import-export.md`, GlyphCraft's
+  clipboard).
 - Components are re-pointed by name at the target font's glyphs. A missing base leaves an
   unresolved component drawn as the *no base glyph* triangle.
 
