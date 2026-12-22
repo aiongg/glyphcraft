@@ -43,7 +43,7 @@ use glyphcraft_geom::{Affine, BezPath, Point};
 
 use glyphcraft_glyphdata::GlyphData;
 
-use crate::param_names::{self, ParamKey, canonical_params};
+use crate::param_names::{self, ParamKey, STYLE_FLAGS, canonical_params};
 use crate::{AlignmentZone, Font, Glyph, Layer, Master, ModelError, Params, Properties, Shape, SourceFormat, metric, param_flag};
 
 /// The parameter that keeps source glyph names in compiled fonts.
@@ -349,6 +349,9 @@ impl Font {
                 }
             }
             overlay(&mut properties, &mut params, &inst.properties, &inst.params);
+        }
+        if instance.is_some() || master.params.get(STYLE_FLAGS).is_none() {
+            params.remove(STYLE_FLAGS);
         }
         let style_name = match instance {
             Some(inst) if !inst.name.is_empty() => inst.name.clone(),

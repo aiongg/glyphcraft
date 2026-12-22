@@ -69,6 +69,11 @@ pub fn catalogue_name(name: &str) -> Cow<'_, str> {
 /// this one, which opening a compiled font writes, only sets the flag of `post` and `CFF `.
 pub const FIXED_PITCH_FLAG: &str = "postscriptIsFixedPitch";
 
+/// The master parameter that states the style bits of `fsSelection` as bit numbers, in place of the
+/// ones the export takes from the style name and the italic angle. Only the font of the master
+/// itself, or a variable font whose origin it is, has them: an instance has a style of its own.
+pub const STYLE_FLAGS: &str = "Style Flags";
+
 /// `params` with each enabled parameter under its catalogue name, but for [`FIXED_PITCH_FLAG`],
 /// which keeps its spelling. Where one list has a parameter under the catalogue's name and under
 /// another spelling, the catalogue's (the short name) wins, as in glyphsLib; of two other

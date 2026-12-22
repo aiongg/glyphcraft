@@ -2077,6 +2077,20 @@ ref = "Appendix › Custom Parameters"
 status = "handbook"
 
 [[parameter]]
+name = "Style Flags"
+scope = ["master"]
+kind = "list"
+values = ["0", "1", "2", "3", "4", "5", "6", "9"]
+area = "compile"
+milestone = "M2"
+effect = "table-value"
+summary = "List of bit numbers: the style bits of OS/2.fsSelection of this master's own font (0 italic, 1 underscore, 2 negative, 3 outlined, 4 strikeout, 5 bold, 6 regular, 9 oblique), in place of the ones the style name and italic angle give. Bold and italic also decide head.macStyle and the style-linked names; bits 7 and 8 have parameters of their own. An instance follows its style linking instead."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Opening a compiled font sets it on the (default) master when the font's bits differ from the ones an export would set, so a re-export keeps them; an empty list means no style bit. A value that is not a list of bit numbers from 0 to 9 gives a warning and changes nothing. A UFO master's stated bits go into the font too, but its names keep following its style-map names."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own (decided, Q68)."]
+
+[[parameter]]
 name = "Style Name as STAT entry"
 scope = ["instance"]
 kind = "string"

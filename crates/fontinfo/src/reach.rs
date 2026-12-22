@@ -261,6 +261,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
     // Hinting read outside the merged levels.
     (&["Get Hints From Master"], split(Use::First(FONT), Use::First(FONT_EXPORT))),
     (&["TTFStems"], when(both(Use::First(MASTER)), TRUETYPE)),
+    (&["Style Flags"], when(both(Use::First(MASTER)), "in the font of the master itself, or a variable font whose origin it is")),
     // The font's zones are the family's; they stand beside the master's.
     (&["TTFZones"], when(split(Use::Every(FONT_MASTER), Use::Every(EVERY_LEVEL)), TRUETYPE)),
     // Colour, spacing, components and glyph order.

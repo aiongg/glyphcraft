@@ -588,6 +588,7 @@ mod tests {
             ("unitsPerEm", json!(2048), json!(20_000)),
             ("Scale to UPM", json!(1000), json!(8)),
             ("Post Table Type", json!(3), json!(1)),
+            ("Style Flags", json!([0, "9"]), json!([7])),
             ("Webfont Formats", json!(["woff2", "TTF"]), json!(["OTF"])),
             ("Elidable STAT Axis Value Name", json!("wght"), json!("weight")),
             ("Feature for Feature Variations", json!("rvrn"), json!("rv")),

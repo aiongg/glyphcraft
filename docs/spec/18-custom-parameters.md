@@ -24,7 +24,7 @@ keys and are spelled exactly as in the reference; GlyphCraft must read and write
 - Type words used by the source map to row kinds as boolean = bool, integer and float = number.
 
 
-## Table values (`effect = "table-value"`, 39)
+## Table values (`effect = "table-value"`, 40)
 
 Each parameter overrides one field (or a small set of fields) of an output table.
 
@@ -38,6 +38,7 @@ Each parameter overrides one field (or a small set of fields) of an output table
 | `panose` | ? | The ten PANOSE classification numbers. | OS/2.panose |
 | `strikeoutPosition` | ? | Where the upper edge of the strikeout line sits, measured from the baseline. | OS/2.yStrikeoutPosition |
 | `strikeoutSize` | ? | Thickness of the strikeout stroke. | OS/2.yStrikeoutSize |
+| `Style Flags` | master | GlyphCraft's own: the style bits of this master's font, stated in place of the ones its name and angle give; opening a compiled font sets it where they differ. | OS/2.fsSelection bits 0-6 and 9, head.macStyle |
 | `subscriptXOffset` | ? | Horizontal offset for synthesised subscripts. | OS/2.ySubscriptXOffset |
 | `subscriptXSize` | ? | Horizontal size for synthesised subscripts. | OS/2.ySubscriptXSize |
 | `subscriptYOffset` | ? | Vertical offset for synthesised subscripts. | OS/2.ySubscriptYOffset |

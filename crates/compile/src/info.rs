@@ -28,7 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_model::param_names::ITALIC_ANGLE;
+use glyphcraft_model::param_names::{ITALIC_ANGLE, STYLE_FLAGS};
 use glyphcraft_model::plist::{Num, Value};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Params, PropertyValue, Resolved, is_ufo_family, language_id};
 use write_fonts::tables::head::Flags;
@@ -170,6 +170,9 @@ const MAX_LIST: usize = 256;
 pub(crate) fn param<T>(params: &Params, names: &[&str], read: impl Fn(&Value) -> Option<T>) -> Option<T> {
     names.iter().find_map(|n| params.get(n).and_then(&read))
 }
+
+/// The highest bit of `fsSelection` with a meaning (oblique).
+const LAST_SELECTION_BIT: i64 = 9;
 
 /// The value of a set of bits given as their numbers, bits beyond `max` left out.
 fn bits(list: &[i64], max: i64) -> u64 {
@@ -642,6 +645,17 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         }
         if !selection.intersects(SelectionFlags::ITALIC | SelectionFlags::BOLD) {
             selection |= SelectionFlags::REGULAR;
+        }
+    }
+
+    if let Some(stated) = params.get(STYLE_FLAGS) {
+        match ints(stated).filter(|list| list.iter().all(|b| (0..=LAST_SELECTION_BIT).contains(b))) {
+            Some(list) => {
+                let own = SelectionFlags::from_bits_truncate(u16::try_from(bits(&list, LAST_SELECTION_BIT)).unwrap_or(0));
+                selection = own | (selection & (SelectionFlags::USE_TYPO_METRICS | SelectionFlags::WWS));
+            }
+            None => warnings
+                .push(format!("the {STYLE_FLAGS} parameter was not used: its value is not a list of bit numbers from 0 to {LAST_SELECTION_BIT}")),
         }
     }
 
