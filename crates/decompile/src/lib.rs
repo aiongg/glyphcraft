@@ -34,6 +34,7 @@ mod bitmap;
 mod cbdt;
 pub mod cff_hints;
 pub mod color;
+mod composite;
 pub mod fea;
 pub mod feature_variations;
 mod gpos_kern;
@@ -59,7 +60,7 @@ use glyphcraft_model::{
 use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
-use skrifa::raw::tables::glyf::{Anchor, Glyph as RawGlyph};
+use skrifa::raw::tables::glyf::Glyph as RawGlyph;
 use skrifa::raw::types::{GlyphId, Tag};
 use skrifa::raw::{FileRef, FontRef, TableProvider};
 use skrifa::string::StringId;
@@ -277,6 +278,9 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
     let glyf = font.glyf().ok().zip(font.loca(None).ok());
     let outlines = font.outline_glyphs();
     let mut skipped_anchored = 0usize;
+    let mut points = glyf.as_ref().map(|(glyf, loca)| composite::Points::new(glyf, loca));
+    // Matched points move with the outlines, so in a variable font no one offset fits every master.
+    let match_points = font.fvar().is_err();
     let mut glyphs = Vec::with_capacity(glyph_names.len());
     for (gid, name) in (0..count).zip(&glyph_names) {
         let id = GlyphId::new(gid);
@@ -299,14 +303,18 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
                     }
                 }
                 Some(skrifa::raw::tables::loca::LocaGlyph::Glyph(RawGlyph::Composite(c))) => {
-                    for comp in c.components() {
-                        let Anchor::Offset { x, y } = comp.anchor else {
+                    let offsets = match &mut points {
+                        Some(points) if match_points => points.offsets(&c),
+                        _ => c.components().map(|comp| composite::offset(&comp)).collect(),
+                    };
+                    for (comp, at) in c.components().zip(offsets) {
+                        let Some((x, y)) = at else {
                             skipped_anchored += 1;
                             continue;
                         };
                         let Some(base) = glyph_names.get(comp.glyph.to_u32() as usize) else { continue };
                         let t = comp.transform;
-                        let m = [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64(), f64::from(x), f64::from(y)];
+                        let m = [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64(), x, y];
                         layer.shapes.push(Shape::Component(Component {
                             glyph: base.clone(),
                             transform: Transform::Matrix(m),
@@ -335,7 +343,8 @@ fn read(font: &FontRef) -> Result<Decompiled, DecompileError> {
         glyphs.push(Arc::new(g));
     }
     if skipped_anchored > 0 {
-        warnings.push(format!("{skipped_anchored} components placed by point matching were left out"));
+        let why = if match_points { "whose points cannot be found" } else { "which vary with the outlines" };
+        warnings.push(format!("{skipped_anchored} components placed by point matching, {why}, were left out"));
     }
 
     let family_name = english(font, &[StringId::TYPOGRAPHIC_FAMILY_NAME, StringId::FAMILY_NAME]).map(|s| clean_name(&s)).unwrap_or_default();

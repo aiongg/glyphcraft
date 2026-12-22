@@ -53,7 +53,7 @@ use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
 use skrifa::outline::DrawSettings;
 use skrifa::prelude::{LocationRef, Size};
-use skrifa::raw::tables::glyf::{Anchor, Glyph as RawGlyph, PointFlags};
+use skrifa::raw::tables::glyf::{Glyph as RawGlyph, PointFlags};
 use skrifa::raw::tables::gvar::{DeltaBuffers, Gvar};
 use skrifa::raw::tables::loca::LocaGlyph;
 use skrifa::raw::tables::name::{Name, NameRecord};
@@ -530,10 +530,10 @@ impl TtGlyph {
             Some(LocaGlyph::Glyph(RawGlyph::Composite(c))) => TtGlyph::Composite(
                 c.components()
                     .map(|comp| {
-                        let Anchor::Offset { x, y } = comp.anchor else { return None };
+                        let at = crate::composite::offset(&comp)?;
                         let base = names.get(comp.glyph.to_u32() as usize)?;
                         let t = comp.transform;
-                        Some((base.clone(), [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64()], (f64::from(x), f64::from(y))))
+                        Some((base.clone(), [t.xx.to_f64(), t.yx.to_f64(), t.xy.to_f64(), t.yy.to_f64()], at))
                     })
                     .collect(),
             ),
