@@ -3218,7 +3218,8 @@ mod tests {
         let out = write(&font).unwrap();
         assert_eq!(out.keys().collect::<Vec<_>>(), files.keys().collect::<Vec<_>>());
         for (path, bytes) in files {
-            assert_eq!(s(bytes), s(&out[path]), "{path}");
+            // Not every file is UTF-8 text.
+            assert!(*bytes == out[path], "{path}: {}\nwritten as {}", String::from_utf8_lossy(bytes), String::from_utf8_lossy(&out[path]));
         }
         (font, warnings)
     }
