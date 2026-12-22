@@ -13,7 +13,7 @@ pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "compile", summary: "Compile sources to static or variable fonts", usage: USAGE, options: &[], actions: &[], run: compile };
 
 const USAGE: &str = "\
-  glyphcraft-cli compile X.designspace --master-finder TEMPLATE [--variable] [--container C]... [-o FILE | --output-dir DIR]
+  glyphcraft-cli compile X.designspace --master-finder TEMPLATE [--variable | --format variable-cff2] [--container C]... [-o FILE | --output-dir DIR]
                         [--variable-fonts REGEX | --settings NAME,...] [--exclude-table TAG]... [--no-optimize-gvar]
                         [--drop-implied-oncurves] [--timestamp SECS|now] [--json]
   glyphcraft-cli compile SOURCE... [--format ttf|otf|variable|variable-cff2]... [--variable]
@@ -124,13 +124,15 @@ const USAGE: &str = "\
       as CID n (default collection Identity, supplement 0). --no-prefer-simple-glyphs,
       --check-compatibility=fix and the options with no counterpart (--sparse-glyphs, --emit-designspace, --ufo-structure, --build-dir, --emit-debug,
       --round-instances, --keep-mvar, --designspace) are refused with the reason.
-      --master-finder TEMPLATE builds the variable TrueType fonts of a designspace from compiled
-      masters, without reading its UFOs. TEMPLATE names each master's font or TTX file from the
+      --master-finder TEMPLATE builds the variable fonts of a designspace from compiled TrueType
+      or CFF masters, without reading its UFOs; --format variable or variable-cff2 refuses
+      masters of the other kind. TEMPLATE names each master's font or TTX file from the
       source's file name ({stem}, {basename}, {dirname}, {ext}, {fullname}), relative to the
       designspace, for example master_ttf_interpolatable/{stem}.ttf; a source that names a font
-      or TTX file is that master. The masters' outlines must match, and their GDEF, GPOS, GSUB
-      and BASE tables must be the same: --exclude-table GPOS builds without a table that is not.
-      The file is <designspace>-VF.ttf unless the designspace names its variable fonts.
+      or TTX file is that master. The masters' outlines must match. GPOS and GDEF values that
+      differ are made variable; their GSUB and BASE tables must be the same: --exclude-table GSUB
+      builds without a table that is not. The file is <designspace>-VF.ttf (CFF masters: .otf)
+      unless the designspace names its variable fonts.
       --debug-lookups adds a Debg table recording, for each GSUB and GPOS lookup, where its
       code is, its name and a feature that uses it.
       --interpolate-binary-layout [DIR] gives each instance the GPOS interpolated from the
@@ -290,10 +292,14 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
     let as_json = cli.get("json") == Some(&Value::Bool(true));
     let quiet = params.remove("warnings").is_some_and(|w| w == json!("none"));
     let mut merge = serde_json::Map::new();
-    match params.remove("formats") {
-        None => {}
-        Some(f) if f == json!(["variable"]) => {}
-        Some(_) => return Err(usage("--master-finder builds variable TrueType fonts: leave --format out, or give --format variable")),
+    let format = match params.remove("formats") {
+        None => None,
+        Some(f) if f == json!(["variable"]) => Some("variable"),
+        Some(f) if f == json!(["variable-cff2"]) => Some("variable-cff2"),
+        Some(_) => return Err(usage("--master-finder builds variable fonts: leave --format out, or give --format variable or variable-cff2")),
+    };
+    if let Some(format) = format {
+        merge.insert("format".into(), json!(format));
     }
     if let Some(Value::Object(mut outlines)) = params.remove("outlines") {
         if let Some(drop) = outlines.remove("dropImpliedOnCurves") {
@@ -320,7 +326,13 @@ fn merge_masters(sources: &[String], mut params: serde_json::Map<String, Value>,
         (Some(_), Some(_)) => return Err(usage("use either -o or --output-dir")),
         (Some(_), None) if sources.len() > 1 => return Err(usage("-o names one file; with several sources use --output-dir")),
         (Some("-"), None) => {
-            let place = io::stdout_place(&extension(&merge));
+            // The outlines are the masters', which --format or the finder's extension tells.
+            let cff = format == Some("variable-cff2") || merge.get("masterFinder").and_then(Value::as_str).is_some_and(|f| f.ends_with(".otf"));
+            let mut named = merge.clone();
+            if cff {
+                named.insert("formats".into(), json!(["variable-cff2"]));
+            }
+            let place = io::stdout_place(&extension(&named));
             merge.insert("output".into(), json!(place));
         }
         (Some(file), None) => {
