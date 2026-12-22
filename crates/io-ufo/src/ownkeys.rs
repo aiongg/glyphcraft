@@ -1493,5 +1493,6 @@ pub(crate) fn kerning_losses(font: &Font, designspace: bool) -> Vec<String> {
 }
 
 #[cfg(test)]
+#[allow(clippy::string_slice)]
 #[path = "ownkeys_tests.rs"]
 mod tests;
