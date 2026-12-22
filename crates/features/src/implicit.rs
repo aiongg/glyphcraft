@@ -82,6 +82,7 @@ pub fn from_marks(marks: &GeneratedMarks) -> GeneratedLookups {
             flags: LookupFlags(lookup.flags.to_bits() & !LookupFlags::USE_MARK_FILTERING_SET),
             filter_set: lookup.filter_set.clone(),
             rules: rules(&lookup.rules),
+            joined: lookup.joined,
         });
         for (script, language) in &marks.language_systems {
             let key = glyphcraft_fea::FeatureKey { feature: lookup.feature, script: *script, language: *language };

@@ -91,3 +91,33 @@ fn replace_one_match_expands_groups_and_refuses_what_it_cannot_do() {
     );
     refused(&mut s, "font.features.replace", json!({"query": "a", "replacement": "b"}), "start");
 }
+
+#[test]
+fn replace_takes_backslash_groups_beside_dollar_groups() {
+    let mut s = font_with_entries();
+    let code = |s: &mut Session, query: &str, replacement: &str| {
+        run(s, "font.features.addFeature", json!({"tag": "calt", "code": "sub g12 by \\sub; # 3\u{663}"}));
+        let r = run(
+            s,
+            "font.features.replace",
+            json!({"query": query, "regex": true, "replacement": replacement, "kind": "feature", "name": "calt", "all": true}),
+        );
+        let after = code_of(s, "feature", "calt");
+        run(s, "edit.undo", json!({}));
+        run(s, "edit.undo", json!({}));
+        (r["replaced"].as_u64().unwrap(), after)
+    };
+    assert_eq!(code(&mut s, r"g(\d)(\d)", r"g\2\1"), (1, "sub g21 by \\sub; # 3\u{663}".to_string()));
+    assert_eq!(code(&mut s, r"g(\d)(\d)", r"g$2\1$$"), (1, "sub g21$ by \\sub; # 3\u{663}".to_string()));
+    assert_eq!(code(&mut s, r"g(\d)\d", r"\0_${1}"), (1, "sub g12_1 by \\sub; # 3\u{663}".to_string()));
+    // A backslash before a glyph name stays; a doubled one is one, also before a digit.
+    assert_eq!(code(&mut s, "by", r"by \two \\1"), (1, "sub g12 by \\two \\1 \\sub; # 3\u{663}".to_string()));
+    assert_eq!(code(&mut s, r"\d", "x").0, 3, "the Arabic-Indic three is no digit");
+    run(&mut s, "font.features.addFeature", json!({"tag": "calt", "code": "sub a by b;"}));
+    refused(
+        &mut s,
+        "font.features.replace",
+        json!({"query": "(a)", "regex": true, "replacement": r"\2", "kind": "feature", "name": "calt", "all": true}),
+        "group \\2",
+    );
+}

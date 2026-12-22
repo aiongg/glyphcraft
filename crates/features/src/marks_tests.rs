@@ -284,8 +284,8 @@ fn the_feature_writer_setting_and_the_tags_turn_generated_features_off() {
     );
     assert_eq!(
         tags(Some("({class = MarkFeatureWriter; options = {groupMarkClasses = 1;};})")),
-        (MarkTags { mark: true, mkmk: true, abvm: true, blwm: true, ..MarkTags::NONE }, 1),
-        "an option fontc refuses is written with the standard settings and a warning"
+        (MarkTags { mark: true, mkmk: true, abvm: true, blwm: true, group_classes: true, ..MarkTags::NONE }, 0),
+        "mark classes are grouped"
     );
 
     // With mark off, only the stacking and the cursive lookups are left; without gdef, no
@@ -421,4 +421,57 @@ fn mark_writer_quantization_rounds_anchor_positions_to_a_multiple_halves_up() {
     // Carets are not anchors of the mark writer: the ligature caret keeps its position.
     let gdef = out.gdef.as_ref().unwrap();
     assert!(gdef.lig_caret_list.is_some());
+}
+
+/// ufo2ft's `groupMarkClasses`: `ringcomb` has `_center` and `_top`, so those two stay apart;
+/// `bottom` shares a lookup with `center` on bases and with `top` on ligatures.
+#[test]
+fn grouped_mark_classes_share_a_lookup_unless_a_mark_has_both() {
+    let letter = Some("Letter");
+    let mark = (Some("Mark"), Some("Nonspacing"));
+    let input = MarkInput {
+        glyphs: vec![
+            glyph(".notdef", &[], None, None, &[]),
+            glyph("A", &[0x41], letter, Some("Uppercase"), &[("top", 300.0, 700.0), ("bottom", 300.0, 0.0), ("center", 300.0, 350.0)]),
+            glyph("f_i", &[], letter, Some("Ligature"), &[("top_1", 150.0, 700.0), ("bottom_2", 450.0, 0.0)]),
+            glyph("acutecomb", &[0x301], mark.0, mark.1, &[("_top", 100.0, 500.0), ("top", 100.0, 800.0)]),
+            glyph("dotbelowcomb", &[0x323], mark.0, mark.1, &[("_bottom", 100.0, 0.0)]),
+            glyph("ringcomb", &[0x30A], mark.0, mark.1, &[("_top", 90.0, 500.0), ("_center", 90.0, 300.0)]),
+        ],
+        ..Default::default()
+    };
+    let entries = |out: &MarkFeatures| out.generated.lookups.iter().map(|l| (l.feature.to_string(), l.class.clone(), l.joined)).collect::<Vec<_>>();
+    let entry = |f: &str, c: &str, joined: bool| (f.to_string(), c.to_string(), joined);
+
+    let plain = write(&input, MarkTags::default());
+    assert!(entries(&plain).iter().all(|(_, _, joined)| !joined));
+    assert_eq!(plain.lookups, 7);
+
+    let out = write(&input, MarkTags { group_classes: true, ..MarkTags::default() });
+    assert_eq!(
+        entries(&out),
+        [
+            entry("abvm", "top", false),
+            // `top` before the set with `bottom`, which comes last to win.
+            entry("mark", "top", false),
+            entry("mark", "bottom", false),
+            entry("mark", "center", true),
+            entry("mark", "bottom", false),
+            entry("mark", "top", true),
+            entry("mkmk", "top", false),
+        ]
+    );
+    let gpos = out.gpos.as_ref().unwrap();
+    assert_eq!((out.lookups, gpos.lookup_list.lookups.len()), (5, 5));
+    let lookups: Vec<&PositionLookup> = gpos.lookup_list.lookups.iter().map(|l| &**l).collect();
+    let PositionLookup::MarkToBase(bases) = lookups[2] else { panic!("{:?}", lookups[2]) };
+    let subtable = &bases.subtables[0];
+    let mut classes: Vec<u16> = subtable.mark_array.mark_records.iter().map(|r| r.mark_class).collect();
+    classes.sort_unstable();
+    assert_eq!(classes, [0, 1], "dotbelowcomb and ringcomb");
+    assert_eq!(subtable.base_array.base_records[0].base_anchors.iter().filter(|a| a.as_deref().is_some()).count(), 2, "both anchors of A");
+    let PositionLookup::MarkToLig(ligatures) = lookups[3] else { panic!("{:?}", lookups[3]) };
+    let components = &ligatures.subtables[0].ligature_array.ligature_attaches[0].component_records;
+    let present: Vec<usize> = components.iter().map(|c| c.ligature_anchors.iter().filter(|a| a.as_deref().is_some()).count()).collect();
+    assert_eq!(present, [1, 1], "each component keeps its own class's anchor");
 }
