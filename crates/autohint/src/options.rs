@@ -11,11 +11,14 @@ pub struct Options {
     /// Hint glyphs that already carry hints, replacing them (`hintAll`). Off: such glyphs keep
     /// their hints in the dimensions that have some.
     pub hint_all: bool,
-    /// Let the hinter reorder subpaths to reduce hint substitution (`allowChanges`).
+    /// Let the hinter read nearly straight curves as lines, and a line that is a curve in another
+    /// master as a curve (`allowChanges`). The original also reorders subpaths, which needs an
+    /// outline written in the new order; this port keeps their order.
     pub allow_changes: bool,
     /// No flex hints (`noFlex`).
     pub no_flex: bool,
-    /// No hint substitution: one set of hints for the whole glyph (`noHintSub`).
+    /// No hint substitution: one set of stems that do not overlap for the whole glyph
+    /// (`noHintSub`).
     pub no_hint_sub: bool,
     /// Hint even when the zones or stems are missing (`allowNoBlues`).
     pub allow_no_blues: bool,
@@ -26,7 +29,8 @@ pub struct Options {
     /// A direction with more segments than this is left unhinted (`maxSegments`), capped at
     /// [`crate::MAX_SEGMENTS`]. Applies only when the glyphs were not named explicitly.
     pub max_segments: usize,
-    /// The glyphs were named explicitly (`explicitGlyphs`): [`Options::max_segments`] is ignored.
+    /// The glyphs were named explicitly (`explicitGlyphs`): [`Options::max_segments`] is ignored, but
+    /// [`crate::MAX_SEGMENTS`] still holds, where the original has no limit for them.
     pub explicit_glyphs: bool,
     /// Remove overlaps before hinting: `Some(true)` always, `Some(false)` never, `None` for the
     /// glyphs in [`Options::overlap_list`] and glyphs hinted in several masters

@@ -27,6 +27,11 @@
 //! [`parse`] keeps glyph names, indexes and ranges as written; [`ControlInstructions::resolve_glyphs`]
 //! turns them into names against the glyph order of the font being hinted.
 
+use std::collections::HashMap;
+
+use glyphcraft_model::{Font, glyph_props};
+
+use crate::settings::glyph_data;
 use crate::{HintingError, MAX_CONTROL_LINES, MAX_CONTROL_TEXT, MAX_DELTA_PPM};
 
 /// Points one entry may name, ranges expanded.
@@ -111,11 +116,31 @@ pub struct ControlInstructions {
 }
 
 impl ControlInstructions {
-    /// The instructions split by glyph name, so a run over many glyphs looks each one up once.
-    pub fn by_glyph(&self) -> std::collections::HashMap<&str, ControlInstructions> {
-        let mut out: std::collections::HashMap<&str, ControlInstructions> = std::collections::HashMap::new();
+    /// The instructions of the first font split by glyph, under the names the glyphs have in `font`
+    /// ([`GlyphNames`]), so a run over many glyphs looks each one up once. Lines for another font
+    /// index or a glyph the font lacks are left out and reported.
+    pub fn by_glyph(&self, font: &Font, warnings: &mut Vec<String>) -> HashMap<String, ControlInstructions> {
+        let mut out: HashMap<String, ControlInstructions> = HashMap::new();
+        let mut names = GlyphNames::new(font);
+        let mut reports = Vec::new();
         for l in &self.lines {
-            out.entry(l.glyph.as_str()).or_default().lines.push(l.clone());
+            if l.font_index != 0 {
+                reports
+                    .push(format!("control instructions, line {}: font index {} is not the first font; the line was left out", l.line, l.font_index));
+                continue;
+            }
+            let Some(glyph) = names.find(&l.glyph) else {
+                reports.push(format!("control instructions, line {}: there is no glyph `{}`", l.line, l.glyph));
+                continue;
+            };
+            out.entry(glyph.clone()).or_default().lines.push(ControlLine { glyph, ..l.clone() });
+        }
+        // One entry for several glyphs gives several lines with one number.
+        reports.dedup();
+        let more = reports.len().saturating_sub(MAX_REPORTED_LINES);
+        warnings.extend(reports.into_iter().take(MAX_REPORTED_LINES));
+        if more > 0 {
+            warnings.push(format!("control instructions: {more} more entries name another font or a glyph the font does not have"));
         }
         out
     }
@@ -211,6 +236,42 @@ fn glyph_ids(id: &str, order: &[&str], position: &std::collections::HashMap<&str
         return Err(format!("`{id}` is not a range: its first glyph comes after its last"));
     }
     order.get(first..=last).map(|names| names.iter().map(|n| (*n).to_string()).collect()).ok_or_else(|| format!("`{id}` reaches past the last glyph"))
+}
+
+/// Entries of the control instructions reported one by one; the rest are counted.
+const MAX_REPORTED_LINES: usize = 20;
+
+/// The glyphs of a font by the names control instructions use: the glyph's own name, else its
+/// production name (`uni0430` for `a-cy`), which is what the handbook asks for.
+pub(crate) struct GlyphNames<'a> {
+    font: &'a Font,
+    /// Production name to name, built when a name is first not found.
+    production: Option<HashMap<String, String>>,
+}
+
+impl<'a> GlyphNames<'a> {
+    pub(crate) fn new(font: &'a Font) -> Self {
+        Self { font, production: None }
+    }
+
+    /// The font's own name of the glyph called `name`.
+    pub(crate) fn find(&mut self, name: &str) -> Option<String> {
+        if self.font.glyph(name).is_some() {
+            return Some(name.to_string());
+        }
+        let font = self.font;
+        let production = self.production.get_or_insert_with(|| {
+            let mut map = HashMap::new();
+            let Some(data) = glyph_data() else { return map };
+            for g in font.glyphs.iter() {
+                if let Some(p) = glyph_props(g, data, false).production_name.value {
+                    map.entry(p).or_insert_with(|| g.name.clone());
+                }
+            }
+            map
+        });
+        production.get(name).cloned()
+    }
 }
 
 /// Parses control-instruction text.
@@ -384,11 +445,14 @@ fn parse_entry(text: &str, line: usize, out: &mut ControlInstructions, budget: &
             }
         }
     };
-    let (font_index, glyphs, at) = match glyph_list(0) {
-        Some((g, at)) => (0, g, at),
-        None => match (t.first().and_then(|w| w.parse::<u32>().ok()), glyph_list(1)) {
-            (Some(f), Some((g, at))) => (f, g, at),
-            _ => return Err(err(format!("expected glyphs and then left, right, nodir, touch or point in `{}`", text.trim()))),
+    // The font index is tried first: in `0 l nodir 1` the glyph is `l`, and read without an index
+    // the `l` would be the instruction and `nodir` its points, which cannot be.
+    let indexed = t.first().and_then(|w| w.parse::<u32>().ok()).zip(glyph_list(1));
+    let (font_index, glyphs, at) = match indexed {
+        Some((f, (g, at))) => (f, g, at),
+        None => match glyph_list(0) {
+            Some((g, at)) => (0, g, at),
+            None => return Err(err(format!("expected glyphs and then left, right, nodir, touch or point in `{}`", text.trim()))),
         },
     };
     let kind_word = keyword(t.get(at).map(String::as_str).unwrap_or("")).unwrap_or("");
@@ -558,6 +622,33 @@ mod tests {
         assert_eq!(warnings.len(), 4, "{warnings:?}");
         assert!(missing.lines.is_empty());
         assert_eq!(missing.styles[0].form, StyleForm::Glyphs(vec!["a".into()]));
+    }
+
+    #[test]
+    fn a_glyph_called_like_a_keyword_may_follow_a_font_index() {
+        for text in ["l n 1", "0 l n 1", "0 l l 1", "0, l n 1", "5 l 1"] {
+            assert!(parse(text).is_ok(), "{text}: {:?}", parse(text));
+        }
+        let line = |text: &str| parse(text).unwrap().lines.remove(0);
+        assert_eq!((line("0 l n 1").glyph.as_str(), line("0 l n 1").kind), ("l", ControlKind::NoDir));
+        assert_eq!((line("2 l l 1").font_index, line("2 l l 1").glyph.as_str()), (2, "l"));
+        assert_eq!(line("5 l 1").glyph, "5", "glyph 5, left");
+    }
+
+    #[test]
+    fn glyphs_are_found_by_production_name_and_missing_ones_are_reported() {
+        let mut font = Font::new("Names");
+        let mut g = glyphcraft_model::Glyph::new("a-cy");
+        g.unicodes.push(0x430);
+        font.glyphs.push(g);
+        let c = parse("uni0430, A nodir 1\na-cy left 2\nnothere nodir 1\n1 A nodir 3").unwrap();
+        let mut warnings = Vec::new();
+        let by = c.by_glyph(&font, &mut warnings);
+        assert_eq!(by.len(), 2, "{by:?}");
+        assert_eq!(by["a-cy"].lines.iter().map(|l| (l.line, l.glyph.as_str())).collect::<Vec<_>>(), [(1, "a-cy"), (2, "a-cy")]);
+        assert_eq!(by["A"].lines.len(), 1);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("line 3") && warnings[0].contains("nothere") && warnings[1].contains("line 4"), "{warnings:?}");
     }
 
     #[test]
