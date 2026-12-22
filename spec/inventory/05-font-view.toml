@@ -1066,6 +1066,63 @@ guesses = [
 notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1)."
 
 [[command]]
+id = "fontView.cellEditor"
+label = "Describe List View Cell Editor"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{column, glyphs: [names], master?: id} → {column, kind: \"text\"|\"choice\"|\"toggle\"|\"none\", current, mixed, choices?: [{value, label}]}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless description of how a List View cell is edited for a set of glyphs: a text field, a pop-up with its entries, a check box, or not editable, with the value it shows and whether the glyphs differ."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Category, Case, Direction, Color and Status are pop-ups; Exports a check box; ID, Char and Last Changed are not editable; Name is a field only for one glyph; a Note of several lines is edited in Info for Selection, not in the cell.",
+  "The first pop-up entry returns to the glyph data's value and reads Automatic, with that value in brackets when every glyph takes the same one; a stored value outside the list keeps an entry of its own.",
+  "The Status pop-up's current entry is the stored status; a glyph that only shows the default status shows No Status.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2), ported from the window's List View editing."
+
+[[command]]
+id = "fontView.setCell"
+label = "Set List View Cell"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], column, text, master?: id} → {column, command: id | null, changed, result}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless List View edit: runs the property, metric, tag, component, colour, export, status or rename command the cell runs, on every glyph named, in one undo step."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Tags split on commas; Unicode values on spaces and commas; Components on commas and spaces, applied to each glyph's layer in the master.",
+  "Empty text or Automatic returns a property to the glyph data's value; an empty metric sets nothing; Case and Direction also take their labels (Uppercase, Small Caps).",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2)."
+
+[[command]]
+id = "fontView.nextCell"
+label = "Next List View Cell"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{column, glyph, direction: \"tab\"|\"backtab\"|\"return\", columns?: [column], order?: [names], selected?: [names]} → {glyph, column} | null"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless rule for the cell that takes the keyboard after a List View edit: Tab and Shift+Tab step through the row's text cells, Return goes one row down in the same column."
+ref = "Font View › List View"
+status = "inferred"
+guesses = [
+  "Return moves down only while at most one glyph is selected; Tab skips pop-ups, check boxes and the Name cell; neither wraps.",
+]
+observe = [
+  "In List View edit a Width cell and press Tab, then Return: note which cell takes the keyboard each time, and whether Tab at the last cell wraps to the next row.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2)."
+
+[[command]]
 id = "fontView.queryGlyphs"
 label = "Query Glyphs"
 menu = []

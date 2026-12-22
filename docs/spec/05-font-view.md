@@ -66,6 +66,10 @@ Headless, `fontView.listRows` gives the rows of a page as text per column, in th
 numbers and text lowercased; a glyph without a value goes last in either direction, and ties keep
 glyph order.
 
+Editing headless: `fontView.cellEditor` says whether a cell is a field, a pop-up (with its entries)
+or a check box for a set of glyphs; `fontView.setCell` runs the command the cell runs on all of
+them in one undo step; `fontView.nextCell` names the cell Tab, Shift+Tab or Return moves to.
+
 The chapter says every glyph property has a column but does not enumerate the rest (behaviour row
 `fontView.column.otherProperties`).
 

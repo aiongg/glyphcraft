@@ -115,3 +115,81 @@ fn visible_glyphs_follow_the_search_and_the_sort() {
     let searched = s.execute("fontView.visibleGlyphs", &json!({"query": {"search": "b"}, "sort": {"column": "name", "ascending": false}})).unwrap();
     assert!(searched["glyphs"].as_array().unwrap().contains(&json!("b")));
 }
+
+fn width_of(s: &Session, name: &str) -> f64 {
+    s.font().unwrap().glyph(name).unwrap().layer("m").unwrap().width
+}
+
+#[test]
+fn a_width_typed_into_two_selected_rows_sets_both_in_one_undo_step() {
+    let mut s = four();
+    let r = s.execute("fontView.setCell", &json!({"glyphs": ["a", "b"], "column": "width", "text": " 500 "})).unwrap();
+    assert_eq!(r["command"], "spacing.setWidth");
+    assert_eq!(r["changed"], true);
+    assert_eq!((width_of(&s, "a"), width_of(&s, "b")), (500.0, 500.0));
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!((width_of(&s, "a"), width_of(&s, "b")), (300.0, 500.0));
+    // An empty metric sets nothing.
+    let r = s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "width", "text": ""})).unwrap();
+    assert_eq!(r["command"], Value::Null);
+    assert_eq!(r["changed"], false);
+}
+
+#[test]
+fn tags_split_on_commas_and_choices_take_labels() {
+    let mut s = four();
+    s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "tags", "text": "round, base,"})).unwrap();
+    assert_eq!(s.font().unwrap().glyph("a").unwrap().info.tags, ["base", "round"]);
+    s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "case", "text": "Small Caps"})).unwrap();
+    let r = s.execute("fontView.listRows", &json!({"glyphs": ["a"], "columns": ["case", "tags"]})).unwrap();
+    assert_eq!(r["rows"][0]["cells"], json!(["smallCaps", "base, round"]));
+    assert!(s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "id", "text": "4"})).is_err());
+}
+
+#[test]
+fn the_category_cell_is_a_pop_up_naming_the_automatic_value() {
+    let mut s = four();
+    let e = s.execute("fontView.cellEditor", &json!({"glyphs": ["a"], "column": "category"})).unwrap();
+    assert_eq!(e["kind"], "choice");
+    assert_eq!(e["current"], "");
+    assert_eq!(e["mixed"], false);
+    let choices = e["choices"].as_array().unwrap();
+    assert_eq!(choices[0], json!({"value": "", "label": "Automatic (Letter)"}));
+    assert_eq!(choices[1], json!({"value": "Letter", "label": "Letter"}));
+    assert_eq!(choices.len(), 9);
+    // A stored value shows as the current entry; differing glyphs are mixed.
+    s.execute("fontView.setCell", &json!({"glyphs": ["a"], "column": "category", "text": "Symbol"})).unwrap();
+    let e = s.execute("fontView.cellEditor", &json!({"glyphs": ["a"], "column": "category"})).unwrap();
+    assert_eq!(e["current"], "Symbol");
+    let e = s.execute("fontView.cellEditor", &json!({"glyphs": ["a", "b"], "column": "width"})).unwrap();
+    assert_eq!((e["kind"].as_str(), e["mixed"].as_bool()), (Some("text"), Some(true)));
+    let e = s.execute("fontView.cellEditor", &json!({"glyphs": ["a", "b"], "column": "name"})).unwrap();
+    assert_eq!(e["kind"], "none");
+}
+
+#[test]
+fn a_components_cell_builds_the_composite() {
+    let mut s = session(font(vec![glyph("A", Some(600.0), Some(0x41)), glyph("acutecomb", Some(0.0), None), glyph("Aacute", Some(600.0), None)]));
+    // The test glyph's own rectangle is a path; the components come in beside it.
+    let r = s.execute("fontView.setCell", &json!({"glyphs": ["Aacute"], "column": "components", "text": "A acutecomb"})).unwrap();
+    assert_eq!(r["command"], "glyph.setComponents");
+    let rows = s.execute("fontView.listRows", &json!({"glyphs": ["Aacute"], "columns": ["components"]})).unwrap();
+    assert_eq!(rows["rows"][0]["cells"], json!(["A, acutecomb"]));
+}
+
+#[test]
+fn tab_moves_between_text_cells_and_return_moves_down_the_shown_order() {
+    let mut s = four();
+    let columns = json!(["name", "category", "width", "tags"]);
+    let next = |s: &mut Session, params: Value| s.execute("fontView.nextCell", &params).unwrap();
+    assert_eq!(
+        next(&mut s, json!({"glyph": "a", "column": "width", "direction": "tab", "columns": columns})),
+        json!({"glyph": "a", "column": "tags"})
+    );
+    assert_eq!(next(&mut s, json!({"glyph": "a", "column": "width", "direction": "backtab", "columns": columns})), Value::Null);
+    assert_eq!(
+        next(&mut s, json!({"glyph": "a", "column": "width", "direction": "return", "order": ["c", "a", "b"]})),
+        json!({"glyph": "b", "column": "width"})
+    );
+    assert_eq!(next(&mut s, json!({"glyph": "a", "column": "width", "direction": "return", "selected": ["a", "b"]})), Value::Null);
+}
