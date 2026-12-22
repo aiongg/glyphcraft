@@ -277,6 +277,17 @@ impl VariableNames {
             }
         }
     }
+
+    /// `post.italicAngle` of a variable font of a UFO-family source with a `slnt` axis: the
+    /// axis's default, within -90 to 90, as fontTools' `varLib` sets it
+    /// (`set_default_weight_width_slant`, MIT). `CFF ` and the caret slope keep the origin's.
+    pub(crate) fn post_italic_angle(&self, designspace: &Designspace, resolved: &Resolved) -> Option<f64> {
+        if !is_ufo_family(resolved.format) {
+            return None;
+        }
+        let slant = designspace.axes().iter().find(|a| a.tag.as_str() == "slnt" && a.external.minimum < a.external.maximum)?;
+        Some(slant.external.default.clamp(-90.0, 90.0))
+    }
 }
 
 /// A text parameter's value, trimmed; `None` when absent, not text, or empty.

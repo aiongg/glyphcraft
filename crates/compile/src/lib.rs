@@ -638,6 +638,8 @@ pub fn compile_resolved_from(font: &Font, resolved: Resolved, flavour: Flavour, 
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Extra {
     pub tables: Vec<(Tag, Vec<u8>)>,
+    /// `post.italicAngle` in place of the origin's: a variable font's slant axis default.
+    pub post_italic_angle: Option<f64>,
     pub names: Vec<(u16, String)>,
     /// Records of [`Self::names`] in other languages: ID, Windows language id, text.
     pub localized_names: Vec<(u16, u16, String)>,

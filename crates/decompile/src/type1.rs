@@ -176,8 +176,9 @@ pub enum PsOp {
     Move(f64, f64),
     Line(f64, f64),
     Curve([f64; 6]),
-    /// Two curves (their six points) and the flex depth.
-    Flex([f64; 12], f64),
+    /// Two curves (their six points) and the flex depth. Boxed so that the rare flex does not
+    /// double the size of every other operation.
+    Flex(Box<[f64; 12]>, f64),
     /// An accented glyph: the accent's offset from the base and the two standard codes.
     Seac {
         adx: f64,
@@ -305,6 +306,7 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
         }
     }
     let mut failed = Vec::new();
+    let mut uncountered = 0usize;
     let mut budget = FontBudget::with_limits(max_ops.min(MAX_FONT_OPS), MAX_FONT_WORK);
     for i in order {
         let Some((name, cs)) = charstrings.get(i) else { continue };
@@ -314,7 +316,8 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
         if let Err(e) = result.and(finished) {
             failed.push(format!("{name} ({e})"));
         }
-        budget.charge(run.ops.len(), run.work)?;
+        budget.charge(op_cost(&run.ops), run.work)?;
+        uncountered += usize::from(run.counters);
         font.glyphs.push(PsGlyph {
             name: name.clone(),
             codes: codes.get(name.as_str()).cloned().unwrap_or_default(),
@@ -325,6 +328,9 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
     }
     if !failed.is_empty() {
         warnings.push(format!("{} glyphs could not be read in full: {}", failed.len(), list(&failed)));
+    }
+    if uncountered > 0 {
+        warnings.push(format!("the counter hints of {uncountered} glyphs were not kept"));
     }
     Ok(font)
 }
@@ -817,9 +823,22 @@ fn parse_clear(text: &[u8], font: &mut PsFont) -> (Encoding, Vec<f64>) {
     (encoding, weights)
 }
 
+/// The value of `/Encoding`: a predefined encoding's name, a literal array of names, or an array
+/// filled with `dup code /name put`, whose codes may be radix numbers.
 fn parse_encoding(lx: &mut Lexer) -> Encoding {
     match lx.peek() {
-        Some(Tok::Word(b"StandardEncoding")) => return Encoding::Standard,
+        Some(Tok::Word(b"ISOLatin1Encoding")) => return Encoding::Custom(iso_latin1()),
+        Some(Tok::Open) => {
+            lx.next();
+            let mut map = BTreeMap::new();
+            let mut code = 0usize;
+            while let Some(Tok::Name(name)) = lx.next() {
+                let Ok(at) = u8::try_from(code) else { break };
+                map.insert(at, latin1(name));
+                code += 1;
+            }
+            return Encoding::Custom(map);
+        }
         Some(Tok::Num(_)) => {}
         _ => return Encoding::Standard,
     }
@@ -830,14 +849,53 @@ fn parse_encoding(lx: &mut Lexer) -> Encoding {
             break;
         }
         if t == Tok::Word(b"put")
-            && let [Some(Tok::Word(b"dup")), Some(Tok::Num(code)), Some(Tok::Name(name))] = &last
-            && (0.0..=255.0).contains(code)
+            && let [Some(Tok::Word(b"dup")), Some(code), Some(Tok::Name(name))] = &last
+            && let Some(code) = character_code(code)
         {
-            map.insert(*code as u8, latin1(name));
+            map.insert(code, latin1(name));
         }
         last = [last[1].take(), last[2].take(), Some(t)];
     }
     Encoding::Custom(map)
+}
+
+/// A code from 0 to 255, written as a number or in PostScript's radix form (`8#101`).
+fn character_code(t: &Tok) -> Option<u8> {
+    match t {
+        Tok::Num(v) => (v.fract() == 0.0 && (0.0..=255.0).contains(v)).then_some(*v as u8),
+        Tok::Word(w) => {
+            let (base, digits) = std::str::from_utf8(w).ok()?.split_once('#')?;
+            let base = base.parse::<u32>().ok().filter(|b| (2..=36).contains(b))?;
+            u8::from_str_radix(digits, base).ok()
+        }
+        _ => None,
+    }
+}
+
+/// PostScript's `ISOLatin1Encoding` (PostScript Language Reference, appendix E), the names of the
+/// codes from 32 up in order; `.notdef` elsewhere.
+const ISO_LATIN1: [(u8, &str); 3] = [
+    (
+        32,
+        "space exclam quotedbl numbersign dollar percent ampersand quoteright parenleft parenright asterisk plus comma minus period slash \
+         zero one two three four five six seven eight nine colon semicolon less equal greater question at \
+         A B C D E F G H I J K L M N O P Q R S T U V W X Y Z bracketleft backslash bracketright asciicircum underscore quoteleft \
+         a b c d e f g h i j k l m n o p q r s t u v w x y z braceleft bar braceright asciitilde",
+    ),
+    (144, "dotlessi grave acute circumflex tilde macron breve dotaccent dieresis .notdef ring cedilla .notdef hungarumlaut ogonek caron"),
+    (
+        160,
+        "space exclamdown cent sterling currency yen brokenbar section dieresis copyright ordfeminine guillemotleft logicalnot hyphen registered macron \
+         degree plusminus twosuperior threesuperior acute mu paragraph periodcentered cedilla onesuperior ordmasculine guillemotright onequarter onehalf threequarters questiondown \
+         Agrave Aacute Acircumflex Atilde Adieresis Aring AE Ccedilla Egrave Eacute Ecircumflex Edieresis Igrave Iacute Icircumflex Idieresis \
+         Eth Ntilde Ograve Oacute Ocircumflex Otilde Odieresis multiply Oslash Ugrave Uacute Ucircumflex Udieresis Yacute Thorn germandbls \
+         agrave aacute acircumflex atilde adieresis aring ae ccedilla egrave eacute ecircumflex edieresis igrave iacute icircumflex idieresis \
+         eth ntilde ograve oacute ocircumflex otilde odieresis divide oslash ugrave uacute ucircumflex udieresis yacute thorn ydieresis",
+    ),
+];
+
+fn iso_latin1() -> BTreeMap<u8, String> {
+    ISO_LATIN1.iter().flat_map(|&(first, names)| (first..=255).zip(names.split_whitespace().map(str::to_string))).collect()
 }
 
 type Charstrings = Vec<(String, Vec<u8>)>;
@@ -1053,6 +1111,12 @@ impl Hints {
 
 pub(crate) const TOO_MANY_OPS: &str = "too many operations";
 
+/// What `ops` count towards [`MAX_FONT_OPS`]: a flex keeps its points in an allocation of its
+/// own, about twice an operation's size.
+pub(crate) fn op_cost(ops: &[PsOp]) -> usize {
+    ops.len().saturating_add(2 * ops.iter().filter(|o| matches!(o, PsOp::Flex(..))).count())
+}
+
 /// What a whole font has spent so far, charged after each glyph: the font is refused once it
 /// passes either limit.
 pub(crate) struct FontBudget {
@@ -1136,6 +1200,8 @@ struct T1Run<'a> {
     hints: Hints,
     ops: Vec<PsOp>,
     work: usize,
+    /// Whether the glyph gave counter hints (other subroutines 12 and 13), which are not kept.
+    counters: bool,
 }
 
 impl<'a> T1Run<'a> {
@@ -1155,6 +1221,7 @@ impl<'a> T1Run<'a> {
             hints: Hints::default(),
             ops: Vec::new(),
             work: 0,
+            counters: false,
         }
     }
 
@@ -1405,7 +1472,7 @@ impl<'a> T1Run<'a> {
             (0, &[depth, ex, ey]) => {
                 let points = self.flex.take().unwrap_or_default();
                 if let [_, (x1, y1), (x2, y2), (x3, y3), (x4, y4), (x5, y5), (x6, y6)] = points.as_slice() {
-                    self.emit(PsOp::Flex([*x1, *y1, *x2, *y2, *x3, *y3, *x4, *y4, *x5, *y5, *x6, *y6], depth))?;
+                    self.emit(PsOp::Flex(Box::new([*x1, *y1, *x2, *y2, *x3, *y3, *x4, *y4, *x5, *y5, *x6, *y6]), depth))?;
                 } else {
                     self.emit(PsOp::Line(ex, ey))?;
                 }
@@ -1418,6 +1485,10 @@ impl<'a> T1Run<'a> {
                 self.ps.clear();
             }
             (2, _) => self.ps.clear(),
+            (12 | 13, _) => {
+                self.counters = true;
+                self.ps = args.iter().rev().copied().collect();
+            }
             (3, &[subr]) => {
                 if self.hints.emitted {
                     self.hints.replacing = true;
@@ -1806,8 +1877,13 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
 
     let top = &ps.top;
     let units_per_em = ps.units_per_em();
-    if top.font_matrix.is_some() && units_per_em == 1000 && top.font_matrix != Some([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]) {
-        warnings.push("the font matrix is not a plain scale: outlines were read untransformed at 1000 units per em".into());
+    if let Some([a, b, c, d, e, f]) = top.font_matrix {
+        if units_per_em == 1000 && ((a - 0.001).abs() > 1e-9 || b != 0.0 || c != 0.0 || (d - 0.001).abs() > 1e-9) {
+            warnings.push("the font matrix is not a plain scale: outlines were read untransformed at 1000 units per em".into());
+        }
+        if e != 0.0 || f != 0.0 {
+            warnings.push(format!("the font matrix moves every glyph by ({}, {}) em: outlines were read without the move", fmt_num(e), fmt_num(f)));
+        }
     }
     let family_name = [&top.family_name, &top.full_name]
         .into_iter()
@@ -1840,6 +1916,12 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         if v != default && usable(v) {
             info.params.set(key, number(v));
         }
+    }
+    // The PostScript value is the centre of the line; `post` states its top, which an export
+    // takes from this key.
+    let line_top = top.underline_position + top.underline_thickness / 2.0;
+    if usable(line_top) {
+        master.user_data.0.insert("public.openTypePostUnderlinePosition", number(line_top));
     }
     if top.is_fixed_pitch {
         info.params.set("isFixedPitch", Value::Number(Number::int(1)));
@@ -1985,6 +2067,58 @@ mod tests {
         let mut run = T1Run::new(&[], &[]);
         run.run(&cs, 0).unwrap();
         assert_eq!(run.ops, vec![PsOp::Move(0.0, 0.0)]);
+    }
+
+    #[test]
+    fn encodings_written_in_other_forms_give_their_codes() {
+        let codes = |text: &str, code: u8| match parse_encoding(&mut Lexer::new(text.as_bytes())) {
+            Encoding::Custom(map) => map.get(&code).cloned(),
+            Encoding::Standard => Some("standard".into()),
+        };
+        assert_eq!(codes("[/.notdef /B /A] readonly def", 2).as_deref(), Some("A"));
+        assert_eq!(codes("256 array dup 8#101 /alpha put readonly def", 65).as_deref(), Some("alpha"));
+        assert_eq!(codes("256 array dup 16#42 /beta put def", 66).as_deref(), Some("beta"));
+        assert_eq!(codes("ISOLatin1Encoding def", 45).as_deref(), Some("minus"));
+        assert_eq!(codes("ISOLatin1Encoding def", 122).as_deref(), Some("z"));
+        assert_eq!(codes("ISOLatin1Encoding def", 158).as_deref(), Some("ogonek"));
+        assert_eq!(codes("ISOLatin1Encoding def", 233).as_deref(), Some("eacute"));
+        assert_eq!(codes("ISOLatin1Encoding def", 255).as_deref(), Some("ydieresis"));
+        assert_eq!(codes("ISOLatin1Encoding def", 128), None);
+        assert_eq!(codes("StandardEncoding def", 65).as_deref(), Some("standard"));
+    }
+
+    #[test]
+    fn a_flex_does_not_grow_every_operation_and_counts_as_three() {
+        assert!(std::mem::size_of::<PsOp>() <= 56, "{}", std::mem::size_of::<PsOp>());
+        let flex = PsOp::Flex(Box::new([0.0; 12]), 50.0);
+        assert_eq!(op_cost(&[flex, PsOp::Line(1.0, 1.0)]), 4);
+    }
+
+    #[test]
+    fn counter_hints_and_a_moving_font_matrix_are_reported() {
+        // `0 12 callothersubr`, then `endchar`.
+        let mut run = T1Run::new(&[], &[]);
+        run.run(&[139, 151, 12, 16, 14], 0).unwrap();
+        assert!(run.counters);
+        let font = PsFont {
+            top: TopDict { font_matrix: Some([1.0 / 2048.0, 0.0, 0.0, 1.0 / 2048.0, 0.1, 0.0]), ..TopDict::default() },
+            glyphs: vec![PsGlyph { name: ".notdef".into(), ..PsGlyph::default() }],
+            ..PsFont::default()
+        };
+        let read = to_font(&font, Vec::new()).unwrap();
+        assert!(read.warnings.iter().any(|w| w.contains("moves every glyph by (0.1, 0)")), "{:?}", read.warnings);
+        assert!(!read.warnings.iter().any(|w| w.contains("not a plain scale")));
+    }
+
+    #[test]
+    fn the_top_of_the_underline_is_kept_for_post() {
+        let glyphs = vec![PsGlyph { name: ".notdef".into(), ..PsGlyph::default() }];
+        for (position, thickness, top) in [(-100.0, 50.0, -75.0), (-133.0, 20.0, -123.0)] {
+            let dict = TopDict { underline_position: position, underline_thickness: thickness, ..TopDict::default() };
+            let read = to_font(&PsFont { top: dict, glyphs: glyphs.clone(), ..PsFont::default() }, Vec::new()).unwrap();
+            let kept = read.font.masters[0].user_data.get("public.openTypePostUnderlinePosition").and_then(Value::as_num);
+            assert_eq!(kept.map(|n| n.as_f64()), Some(top));
+        }
     }
 
     #[test]

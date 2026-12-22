@@ -360,6 +360,7 @@ impl Table {
         let mut font_dicts = Vec::with_capacity(fds.len());
         let mut privates = Vec::with_capacity(fds.len());
         let mut local_subrs: Vec<Vec<Vec<u8>>> = Vec::with_capacity(fds.len());
+        let (mut private_bytes, mut subr_bytes) = (0usize, 0usize);
         for fd in fds {
             let entries = parse_dict(fd, None, &mut items, &mut budget)?;
             if entries.iter().any(|e| e.blended) {
@@ -375,6 +376,7 @@ impl Table {
                 None => (0, 0),
             };
             let bytes = blob(data, at, size)?;
+            crate::limits::charge_private(&mut private_bytes, bytes.len())?;
             let vsindex = private_vsindex(bytes)?;
             let blend_with = if datas.is_empty() {
                 None
@@ -390,7 +392,13 @@ impl Table {
                 if rel.v < 0.0 || rel.v > MAX_SFNT as f64 {
                     return Err(invalid("a Subrs offset is out of range"));
                 }
-                subrs = read_index(data, at + rel.v as usize, true)?.items.into_iter().map(<[u8]>::to_vec).collect();
+                let shared = read_index(data, at + rel.v as usize, true)?.items;
+                // Font dicts may name one INDEX, and each keeps its own copy.
+                subr_bytes = shared.iter().fold(subr_bytes, |n, s| n.saturating_add(s.len()));
+                if subr_bytes > MAX_SFNT {
+                    return Err(TablesError::TooLarge { what: "the local subroutines of a CFF2 table's font dicts", limit: MAX_SFNT });
+                }
+                subrs = shared.into_iter().map(<[u8]>::to_vec).collect();
             }
             privates.push(Private { entries: entries_p, vsindex });
             local_subrs.push(subrs);

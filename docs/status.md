@@ -1539,7 +1539,8 @@ atomic failure; WebAssembly plug-ins and no Python; no compiled fonts in the rep
   attributes (`crates/io-ufo/src/pathkeys.rs`) but no gradient or shadow (a save reports them), and cap code 4 and the forced cap axis are unconfirmed against the reference's
   files.
 - **The boolean engine refuses rare inputs** on which linesweeper's sweep never finishes (plan
-  § M3.6 "Spike result"): our copy stops at a step limit, and the glyph stays as it was, with a message
+  § M3.6 "Spike result"): our copy stops at a step limit and the input is tried turned; when every turn
+  stops, the glyph stays as it was, with a message
   (at export, it keeps its overlaps, with a warning). The path-operation commands and export also
   run each glyph on a worker thread under a time limit, with the same outcome; a worker that runs
   out of time cannot be stopped and runs on detached until its operation ends. The 10,000-case random-path test in `crates/pathops`

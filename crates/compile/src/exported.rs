@@ -210,7 +210,7 @@ impl<'a> ExportedNames<'a> {
         names.apply(&designspace, &mut resolved);
         warnings.extend(crate::drawing::public_info_note(public.apply(&mut resolved)));
         let axes = VarAxes::from_designspace(&designspace)?;
-        let tables = var::name_tables(font, &designspace, &axes, &names, var::static_names(&resolved, &names.style))?;
+        let tables = var::name_tables(font, &designspace, &axes, &names, var::static_names(&resolved, &names.style), &resolved)?;
         info::expand_tokens(Some(font), &mut resolved, &mut warnings);
         let mut info = info::derive(&resolved, &names.style, &mut warnings);
         info::add_names(&mut info, &tables.names);

@@ -1290,7 +1290,7 @@ on, so the engine track, where oracles prove correctness, goes first.
   caps), masks, and a coverage comparison. Input is checked and capped before linesweeper sees it.
   Union matches skia-pathops' coverage on all 2,368 corpus layers with closed paths (`cargo
   xtask overlap`). linesweeper 0.5.0 is carried in `vendor/linesweeper` with a step limit, so an
-  input on which its sweep never finishes is refused; the rule for callers that run without a person waiting (export, batch
+  input on which its sweep never finishes is tried turned, and refused if no turn finishes; the rule for callers that run without a person waiting (export, batch
   commands) is a time limit per glyph (`docs/plans/M3.md` › M3.6, rule 8). The path-operation
   commands and export run each glyph on a worker thread under that limit; the commands carry
   node names, identifiers, locks and user data through each operation.
@@ -2390,7 +2390,7 @@ on, so the engine track, where oracles prove correctness, goes first.
     and a topology whose windings do not fit together is rebuilt from the input turned by a tiny angle; the remaining
     sweep hang was left open (closed by P12.lib.linesweeper).
   - P12.lib.linesweeper: linesweeper is carried in `vendor/linesweeper` with a step limit in its sweep, so an input on
-    which the sweep never finished is refused with a message instead of looping and allocating.
+    which the sweep never finished is tried turned, and refused with a message if no turn finishes.
   - H.int.1: static instances interpolate a vertical advance a master leaves at its default and keep the default
     source's vertical origin, as fontmake does, so vmtx and vhea follow; two glyphsLib differences are allow-listed.
   - H4.io.1: metrics.importKerning reads a fea-kern file (groups and ltr/rtl pairs) into a master.
