@@ -15,7 +15,7 @@
 
 use glyphcraft_plist::{Num, Value};
 
-use crate::{Axis, Font, Instance, Master, Params, StyleClass};
+use crate::{Axis, AxisRange, Family, Font, Instance, Master, Params, StyleClass};
 
 /// The font parameter that holds the user-to-design map of every axis.
 pub const AXIS_MAPPINGS: &str = "Axis Mappings";
@@ -29,6 +29,12 @@ pub const ORIGIN: &str = "Variable Font Origin";
 pub const MAX_MAPPING_POINTS: usize = 256;
 /// The older name of [`ORIGIN`], which names the master by name.
 pub const ORIGIN_BY_NAME: &str = "Variation Font Origin";
+/// The key of the font's `extra` (designspace family) with the id of the default source the document
+/// had when it was read.
+pub const DEFAULT_SOURCE: &str = "defaultSource";
+/// The key of the font's `extra` (designspace family) that says the reader named that source in an
+/// [`ORIGIN`] parameter, so a font without one had it taken out.
+pub const ORIGIN_READ: &str = "originRead";
 
 /// The reference's weight names and the user value of each.
 const WEIGHT_CODES: &[(&str, f64)] = &[
@@ -215,21 +221,37 @@ fn base_style(names: &[&str]) -> String {
     base.join(" ")
 }
 
+/// The master the origin parameters name: `Variable Font Origin` by id (or by name, as the variable
+/// font export reads it too), else, in a font without that one, the older `Variation Font Origin`
+/// by name.
+pub fn named_origin(font: &Font) -> Option<&Master> {
+    let masters = font.masters.as_slice();
+    let by_name = |n: &str| masters.iter().find(|m| m.name == n);
+    match font.info.params.get(ORIGIN) {
+        Some(id) => id.as_str().and_then(|id| masters.iter().find(|m| m.id == id).or_else(|| by_name(id))),
+        None => font.info.params.get(ORIGIN_BY_NAME).and_then(Value::as_str).and_then(by_name),
+    }
+}
+
+/// The master whose source is the default one of the font's designspace: the one the origin
+/// parameters name, else the default source of the document that was read, else the origin. An
+/// [`ORIGIN`] parameter that was read and taken out since takes the document's default source with
+/// it.
+pub fn default_source(font: &Font) -> Option<&Master> {
+    let read = |key: &str| font.extra.get(Family::Designspace, key);
+    let cleared = read(ORIGIN_READ).is_some() && font.info.params.get(ORIGIN).is_none();
+    let stated = || read(DEFAULT_SOURCE).filter(|_| !cleared).and_then(Value::as_str);
+    named_origin(font).or_else(|| stated().and_then(|id| font.masters.iter().find(|m| m.id == id))).or_else(|| origin(font))
+}
+
 /// The origin master by glyphsLib's rules, which `heuristic` alone ignores the origin
-/// parameters for: the master the `Variable Font Origin` parameter names by id (or the older
-/// `Variation Font Origin` by name), else the master named by the words all master names share
+/// parameters for: the master they name ([`named_origin`]), else the master named by the words all master names share
 /// (`Regular` when none), else one with that name once `Regular` is left out of it, else the
 /// first.
 fn origin_by(font: &Font, heuristic: bool) -> Option<&Master> {
     let masters = font.masters.as_slice();
-    if !heuristic {
-        if let Some(id) = font.info.params.get(ORIGIN) {
-            if let Some(m) = id.as_str().and_then(|id| masters.iter().find(|m| m.id == id)) {
-                return Some(m);
-            }
-        } else if let Some(m) = font.info.params.get(ORIGIN_BY_NAME).and_then(Value::as_str).and_then(|n| masters.iter().find(|m| m.name == n)) {
-            return Some(m);
-        }
+    if !heuristic && let Some(m) = named_origin(font) {
+        return Some(m);
     }
     let names: Vec<&str> = masters.iter().map(|m| font.master_name(m)).collect();
     let base = base_style(&names);
@@ -581,13 +603,34 @@ pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
         .collect()
 }
 
-/// The user range of axis `i`: the one the source states, else the one [`mapping`] derives.
-pub fn range(font: &Font, i: usize) -> crate::AxisRange {
-    if let Some(r) = font.axes.get(i).and_then(|a| a.range) {
+/// The stated range `r` of axis `i`, its default moved to the default source ([`default_source`])
+/// where that is not the one the document was read with.
+fn with_default(font: &Font, i: usize, r: AxisRange) -> AxisRange {
+    /// Design coordinates closer than this are the same.
+    const SAME_PLACE: f64 = 0.001;
+    let read = font.extra.get(Family::Designspace, DEFAULT_SOURCE).and_then(Value::as_str);
+    let Some(m) = default_source(font).filter(|m| Some(m.id.as_str()) != read) else { return r };
+    let design = design_value(&m.location, i);
+    // A stated range is in the user coordinates of the parameter's map, or of the identity.
+    let map = font.axes.get(i).and_then(|a| mapping_parameter(font, &a.tag)).unwrap_or_default();
+    if (piecewise_linear_map(r.default, &map) - design).abs() <= SAME_PLACE {
         return r;
     }
+    let default = piecewise_linear_map(design, &as_sorted_map(map.iter().map(|(u, d)| (*d, *u))));
+    if !default.is_finite() {
+        return r;
+    }
+    AxisRange { minimum: r.minimum.min(default), default, maximum: r.maximum.max(default) }
+}
+
+/// The user range of axis `i`: the one the source states, its default at the font's default source,
+/// else the one [`mapping`] derives.
+pub fn range(font: &Font, i: usize) -> AxisRange {
+    if let Some(r) = font.axes.get(i).and_then(|a| a.range) {
+        return with_default(font, i, r);
+    }
     let m = mapping(font, i);
-    crate::AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
+    AxisRange { minimum: m.minimum(), default: m.default, maximum: m.maximum() }
 }
 
 /// The integer form of a whole number, for map keys and the like.

@@ -34,7 +34,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::axes::{AXIS_MAPPINGS, ORIGIN, piecewise_linear_map};
+use glyphcraft_model::axes::{AXIS_MAPPINGS, DEFAULT_SOURCE, ORIGIN, ORIGIN_READ, default_source, named_origin, piecewise_linear_map};
 use glyphcraft_model::fc_keys::CROSS_AXIS_MAPPINGS;
 use glyphcraft_model::{
     Extra, Family, FileStore, Font, FontInfo, Glyph, GlyphTable, Instance, KernTable, Kerning, Master, MetricDef, MetricValue, Param, Source,
@@ -483,7 +483,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     let features = default_features.as_deref().map(crate::features::read).unwrap_or_default();
     let mut extra = Extra::new();
     ds(&mut extra, "document", Value::String(text.into()));
-    ds(&mut extra, "defaultSource", Value::String(default_id.as_str().into()));
+    ds(&mut extra, DEFAULT_SOURCE, Value::String(default_id.as_str().into()));
     let family = family_name.unwrap_or_default();
     let model_axes = model_axes(root)?;
     // The axes' maps, as the `Axis Mappings` parameter.
@@ -530,6 +530,7 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
     };
     if names_origin(&font, &default_id) {
         Arc::make_mut(&mut font.info).params.0.push(Param::new(ORIGIN, Value::String(default_id.as_str().into())));
+        ds(Arc::make_mut(&mut font.extra), ORIGIN_READ, Value::Bool(true));
     }
     warnings.extend(crate::shapedata::read(&mut font));
     crate::glyphkeys::read(&mut font, &default_id);
@@ -621,13 +622,6 @@ pub fn instance_names(font: &Font, inst: &Instance) -> InstanceNames {
     }
 }
 
-/// The master whose source is the document's default: the one the document read states, else the
-/// font's origin.
-fn default_master(font: &Font) -> Option<&Master> {
-    let stated = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str);
-    stated.and_then(|id| font.masters.iter().find(|m| m.id == id)).or_else(|| glyphcraft_model::axes::origin(font))
-}
-
 /// Whether reading a document whose default source is the master `id` names it in a
 /// `Variable Font Origin` parameter: when glyphsLib would not find it by the masters' names, or
 /// the variable font, which starts from the first master, would not take it.
@@ -671,12 +665,15 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     if font.info.params.get(AXIS_MAPPINGS).is_some() && !maps_back {
         out.push(format!("parameter `{AXIS_MAPPINGS}`"));
     }
-    if font.info.params.get(ORIGIN).is_some() && !origin_back {
+    // Where the reader does not name the default source, our own key brings the parameter back.
+    if font.info.params.get(ORIGIN).is_some() && !origin_back && !carried.info {
         out.push(format!("parameter `{ORIGIN}`"));
     }
     // The document states its default source, which the reader names where the masters do not give it.
+    // The older parameter, which our own key holds, names it too.
     if font.info.params.get(ORIGIN).is_none()
-        && let Some(m) = default_master(font).filter(|m| names_origin(font, &m.id))
+        && !(carried.info && named_origin(font).is_some())
+        && let Some(m) = default_source(font).filter(|m| names_origin(font, &m.id))
     {
         out.push(format!("the default master `{}` (comes back as `{ORIGIN}`)", m.name));
     }
@@ -935,7 +932,7 @@ pub(crate) fn write_plain(font: &Font) -> Result<Written> {
         Arc::make_mut(&mut lowered.to_mut().info).user_data.0.insert(rules::FEATURE_TAG_KEY, Value::String(tag.as_str().into()));
     }
     let font: &Font = &lowered;
-    let default = default_master(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
+    let default = default_source(font).ok_or(glyphcraft_model::ModelError::NoMaster)?;
     // Each master's UFO, and which masters are layers of which UFO.
     let names = master_files(font);
     let mut file_of: HashMap<&str, String> = font.masters.iter().map(|m| m.id.as_str()).zip(names.iter().cloned()).collect();
@@ -1530,8 +1527,9 @@ fn patch_axis(
             el.remove_attr("hidden");
         }
     }
-    if was.range != axis.range || was.values != axis.values {
-        axes::set_range(el, axis, glyphcraft_model::axes::range(font, i));
+    let range = glyphcraft_model::axes::range(font, i);
+    if was.range != axis.range.map(|_| range) || was.values != axis.values {
+        axes::set_range(el, axis, range);
     }
     if was.label_names != axis.label_names {
         replace_children(el, "labelname", axes::label_name_elements(axis), &[], unit, 2);

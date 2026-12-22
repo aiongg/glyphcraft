@@ -152,6 +152,54 @@ fn nine_sans() -> (Session, String, Value) {
     (s, black, replies)
 }
 
+/// The origin parameter set in an opened designspace is where the variable font starts and what the
+/// saved file says; the default another tool then writes is where the next export starts.
+#[test]
+fn a_designspace_and_its_variable_font_start_from_the_origin_set_last() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-m9-origin-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Nine.designspace");
+    let mut s = Session::new();
+    run(&mut s, "file.new", json!({"familyName": "Nine Sans"}));
+    let others: Vec<String> = ('A'..='Z').chain('a'..='z').map(String::from).filter(|n| n != "a").collect();
+    step(&mut s, "glyph.removeGlyph", json!({"glyphs": others}));
+    step(&mut s, "font.axes.add", json!({"name": "Weight", "tag": "wght"}));
+    let thin = s.font().unwrap().masters[0].id.clone();
+    step(&mut s, "font.master.set", json!({"masters": [thin], "name": "Thin", "axes": {"wght": 100}}));
+    let black = step(&mut s, "font.master.add", json!({"name": "Black", "axes": {"wght": 900}}));
+    let black = black["master"]["id"].as_str().unwrap().to_string();
+    rect(&mut s, "a", &thin, 40.0, 0.0, 30.0, 500.0);
+    rect(&mut s, "a", &black, 40.0, 0.0, 150.0, 500.0);
+    step(&mut s, "edit.copyLayerToLayer", json!({"glyphs": [".notdef"], "from": thin, "to": black}));
+    run(&mut s, "file.saveAs", json!({ "path": path }));
+
+    let start = |s: &mut Session, to: &str| {
+        let out = run(s, "file.exportVariable", json!({"destination": dir.join(to), "timestamp": 0}));
+        let bytes = std::fs::read(out["fonts"][0]["files"][0]["path"].as_str().unwrap()).unwrap();
+        FontRef::new(&bytes).unwrap().fvar().unwrap().axes().unwrap()[0].default_value().to_f64()
+    };
+    let origin = |s: &Session| s.font().unwrap().info.params.get("Variable Font Origin").and_then(PValue::as_str).map(str::to_string);
+    let open = || {
+        let mut s = Session::new();
+        run(&mut s, "file.open", json!({ "path": path }));
+        s
+    };
+    let mut s = open();
+    assert_eq!((origin(&s), start(&mut s, "as-saved")), (None, 100.0));
+    step(&mut s, "font.customParameters.add", json!({"scope": "font", "name": "Variable Font Origin", "value": black}));
+    assert_eq!(start(&mut s, "set"), 900.0);
+    run(&mut s, "file.save", json!({}));
+    let mut s = open();
+    assert_eq!((origin(&s), start(&mut s, "opened")), (Some(black), 900.0));
+    let document = std::fs::read_to_string(&path).unwrap();
+    assert!(document.contains(" default=\"900\""), "{document}");
+    std::fs::write(&path, document.replacen(" default=\"900\"", " default=\"100\"", 1)).unwrap();
+    let mut s = open();
+    assert_eq!((origin(&s), start(&mut s, "moved")), (Some(thin), 100.0));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn an_agent_builds_and_exports_a_variable_font() {
     let dir = std::env::temp_dir().join(format!("glyphcraft-m9-end-to-end-{}", std::process::id()));
