@@ -82,6 +82,7 @@ pub(super) const ENGINE_COMMANDS: &[(&str, &str)] = &[
     ("features lint", "layout.lintFeatures"),
     ("features convert", "layout.convertSyntax"),
     ("features normalize", "layout.normalize"),
+    ("features freeze", "font.freezeFeatures"),
     ("variations build-avar", "variations.buildAvar"),
     ("variations plan-avar", "variations.planAvar"),
     ("variations map", "variations.mapCoordinates"),
