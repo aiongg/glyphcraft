@@ -38,6 +38,19 @@ fn prefix(font: &Font, files: FilesFrom, master: &str) -> Option<String> {
     crate::ufo::files_prefix(font, files, master)
 }
 
+/// Where [`Font::files`] keeps the files of the UFO of master `master`, as a prefix, for the
+/// writer `files` names; `None` when it keeps none. Also for a font not read from a UFO.
+pub fn folder(font: &Font, files: FilesFrom, master: &str) -> Option<String> {
+    crate::ufo::files_prefix(font, files, master)
+}
+
+/// The path in [`Font::files`] of the file of a UFO's `images/` folder that an image path of a
+/// layer of master `master` names, when there is one; `None` for a font not read from a UFO.
+pub fn stored_key(font: &Font, files: FilesFrom, master: &str, path: &str) -> Option<String> {
+    let key = format!("{}images/{path}", prefix(font, files, master)?);
+    font.files.0.contains_key(&key).then_some(key)
+}
+
 /// The images of a layer: its own and its background's.
 fn images(l: &glyphcraft_model::Layer) -> impl Iterator<Item = &Image> {
     l.info.image.iter().chain(l.info.background.iter().flat_map(|b| b.image.iter()))

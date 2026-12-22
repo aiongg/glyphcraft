@@ -952,6 +952,18 @@ fn master_files(font: &Font) -> Vec<String> {
     out
 }
 
+/// Where [`Font::files`] keeps the files of the UFO [`write`] makes for master `master`, as a
+/// prefix; the master keeps the UFO's file name, so that the writer finds the files. `None` when
+/// there is no such master.
+pub fn keep_ufo_name(font: &mut Font, master: &str) -> Option<String> {
+    let at = font.masters.iter().position(|m| m.id == master)?;
+    let name = master_files(font).into_iter().nth(at)?;
+    if font.masters.get(at).is_some_and(|m| ds_str(&m.extra, "filename").is_none()) {
+        Arc::make_mut(&mut font.masters).get_mut(at)?.extra.insert(Family::Designspace, "filename", Value::String(name.as_str().into()));
+    }
+    Some(format!("{name}/"))
+}
+
 /// A file name for a master's UFO: `Family-Style.ufo` with only letters, digits, `-` and `_`,
 /// made unique among `taken`, upper and lower case being the same to many file systems.
 pub fn ufo_file_name(font: &Font, m: &Master, taken: &[String]) -> String {
