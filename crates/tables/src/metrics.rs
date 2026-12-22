@@ -596,12 +596,17 @@ pub fn name_pattern(pattern: &str) -> Result<regex::Regex> {
     if pattern.len() > MAX_PATTERN_BYTES {
         return Err(TablesError::TooLarge { what: "the pattern of a re: item", limit: MAX_PATTERN_BYTES });
     }
-    regex::RegexBuilder::new(&format!("^(?:{pattern})$"))
-        .size_limit(PATTERN_SIZE_LIMIT)
-        .dfa_size_limit(PATTERN_SIZE_LIMIT)
-        .nest_limit(64)
-        .build()
-        .map_err(|e| TablesError::BadOptions(format!("`re:{pattern}` is not a usable regular expression: {e}")))
+    let build = |text: &str| {
+        regex::RegexBuilder::new(text)
+            .size_limit(PATTERN_SIZE_LIMIT)
+            .dfa_size_limit(PATTERN_SIZE_LIMIT)
+            .nest_limit(64)
+            .build()
+            .map_err(|e| TablesError::BadOptions(format!("`re:{pattern}` is not a usable regular expression: {e}")))
+    };
+    // `a)|(b` would close the group it is wrapped in: it has to be an expression by itself.
+    build(pattern)?;
+    build(&format!("^(?:{pattern})$"))
 }
 
 fn parse_hex(s: &str) -> Option<u32> {
