@@ -153,7 +153,7 @@ fn dispatch(args: &[String]) -> io::Outcome {
     }
     let tail = rest.get(1..).unwrap_or_default();
     match rest.first().map(String::as_str) {
-        Some("-h") => out(&format!("{}\nMore: glyphcraft-cli --help; one subcommand: glyphcraft-cli SUBCOMMAND --help", USAGE.trim_end())),
+        Some("-h") => print_summary(),
         Some("--help") | None => print_usage(),
         Some("help") => help(tail),
         Some(name) => {
@@ -203,6 +203,15 @@ fn help(args: &[String]) -> io::Outcome {
         }
         _ => Err(usage("help takes a subcommand and at most one action")),
     }
+}
+
+/// The help of `-h`: what fits one screen.
+fn print_summary() -> io::Outcome {
+    out("glyphcraft-cli: GlyphCraft from the command line\n\nUSAGE:\n  glyphcraft-cli SUBCOMMAND [OPTIONS] [INPUT...]\n\nSUBCOMMANDS:")?;
+    for sub in sub::ALL {
+        out(&format!("  {:<12} {}", sub.name, sub.summary))?;
+    }
+    out("\nMore: glyphcraft-cli --help; one subcommand: glyphcraft-cli SUBCOMMAND --help")
 }
 
 /// The general usage, then the other subcommands with their summaries: built ones first, then

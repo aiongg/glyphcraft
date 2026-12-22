@@ -58,7 +58,8 @@ const OPTIONS: &[OptSpec] = &[
         "map: the space printed, normalized or user (default: the space other than --from; user with --reverse or --roundtrip)",
     ),
     OptSpec::switch("all-axes", false, "map: also print the axes that end at their default"),
-    OptSpec::value("face", "N", "", "map, reachable, analyze, plot --avar: the font of a collection, from 0"),
+    OptSpec::value("face", "N|NAME", "", "map, reachable, analyze, plot --avar: the font of a collection, from 0"),
+    super::TIMESTAMP,
     // P12.cli.13
     OptSpec::switch("reverse", false, "map: find the inputs that avar maps to the values given"),
     OptSpec::switch("roundtrip", false, "map: map the values given through avar, then find inputs that map there"),
@@ -133,14 +134,15 @@ fn options_of(action: &str) -> &'static [&'static str] {
         "map" => &["from", "to", "all-axes", "face", "json", "reverse", "roundtrip", "pin", "vary", "show-error", "tolerance"],
         "reachable" => &["from", "face", "tolerance", "json"],
         "analyze" => &["face", "contour", "axes", "at", "samples", "json"],
-        "build-avar" => &["output", "output-dir", "in-place", "no-clobber", "json"],
-        "build-hvar" => &["output", "output-dir", "in-place", "no-clobber", "json", "vvar", "replace"],
+        "build-avar" => &["output", "output-dir", "in-place", "no-clobber", "json", "timestamp"],
+        "build-hvar" => &["output", "output-dir", "in-place", "no-clobber", "json", "vvar", "replace", "timestamp"],
         "plan-avar" => &[
             "output",
             "output-dir",
             "in-place",
             "no-clobber",
             "json",
+            "timestamp",
             "weights",
             "widths",
             "slants",
@@ -186,7 +188,8 @@ fn coordinates<'a>(items: impl IntoIterator<Item = &'a String>) -> Result<Map<St
 fn with_numbers(parsed: &Parsed, params: &mut Value) -> Outcome {
     let Some(obj) = params.as_object_mut() else { return Ok(()) };
     if let Some(face) = parsed.value("face") {
-        let face: u32 = face.parse().map_err(|_| usage(format!("--face takes a whole number, got `{face}`")))?;
+        let font = obj.get("font").and_then(Value::as_str).unwrap_or_default();
+        let face = io::face_number(font, face)?;
         obj.insert("face".into(), json!(face));
     }
     if let Some(t) = parsed.value("tolerance") {
@@ -355,6 +358,7 @@ fn build_avar(parsed: &Parsed) -> Outcome {
         readable(ds)?;
         refuse_inputs_as_outputs(&[ds], &[parsed.value("output")])?;
     }
+    with_timestamp(parsed, &mut params)?;
     let result = execute("variations.buildAvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
@@ -372,6 +376,14 @@ fn readable(path: &str) -> Outcome {
         return Ok(());
     }
     std::fs::metadata(path).map(|_| ()).map_err(|e| Failure::Input(format!("cannot read {path}: {e}")))
+}
+
+/// Adds `--timestamp` to `params`.
+fn with_timestamp(parsed: &Parsed, params: &mut Value) -> Outcome {
+    match params.as_object_mut() {
+        Some(obj) => super::timestamp(parsed, obj),
+        None => Ok(()),
+    }
 }
 
 /// `params` with the output options of the command line.
@@ -398,7 +410,8 @@ fn build_hvar(parsed: &Parsed) -> Outcome {
         _ => return Err(usage("variations build-hvar takes one FONT")),
     };
     readable(font)?;
-    let params = with_output(parsed, json!({ "font": font, "vvar": parsed.switch("vvar"), "replace": parsed.switch("replace") }));
+    let mut params = with_output(parsed, json!({ "font": font, "vvar": parsed.switch("vvar"), "replace": parsed.switch("replace") }));
+    with_timestamp(parsed, &mut params)?;
     let result = execute("variations.buildHvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);
@@ -669,6 +682,7 @@ fn plan_avar(parsed: &Parsed) -> Outcome {
     if let Some(plot) = parsed.value("plot") {
         obj.insert("plot".into(), json!(plot));
     }
+    with_timestamp(parsed, &mut params)?;
     let result = execute("variations.planAvar", &params, Some(font))?;
     if parsed.switch("json") {
         return io::out_json(&result);

@@ -17,6 +17,7 @@ mod convert;
 mod dehint;
 mod diff;
 mod dump;
+mod examples;
 mod extensions;
 mod features;
 mod glyphs;
@@ -55,6 +56,28 @@ fn glyph_list_file(path: &str) -> Result<Vec<String>, Failure> {
         return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPH_LIST_FILE} bytes")));
     }
     Ok(glyphcraft_engine::cmd::glyph_selector::file_items(&String::from_utf8_lossy(&bytes)))
+}
+
+/// `--timestamp` of the subcommands that rewrite a compiled font (`cli.global.timestamp`).
+const TIMESTAMP: OptSpec = OptSpec::value(
+    "timestamp",
+    "keep|now|EPOCH",
+    "",
+    "head.modified of a compiled font: keep it, the current time, or seconds since 1970 (default: SOURCE_DATE_EPOCH, else now, when its data changes)",
+);
+
+/// Puts `--timestamp` into the parameters of an engine command.
+fn timestamp(parsed: &args::Parsed, params: &mut serde_json::Map<String, serde_json::Value>) -> Outcome {
+    let Some(text) = parsed.value("timestamp").filter(|v| !v.is_empty()) else { return Ok(()) };
+    let value = match text {
+        "keep" | "now" => serde_json::Value::from(text),
+        other => other
+            .parse::<i64>()
+            .map(serde_json::Value::from)
+            .map_err(|_| usage(format!("--timestamp takes keep, now or seconds since 1970, not `{other}`")))?,
+    };
+    params.insert("timestamp".into(), value);
+    Ok(())
 }
 
 /// One subcommand.
@@ -242,6 +265,14 @@ pub fn help(sub: &Subcommand) -> String {
     if !commands.is_empty() {
         text.push_str(&format!("\n\nENGINE COMMANDS: {}", commands.join(", ")));
     }
+    if let Some((_, lines)) = examples::EXAMPLES.iter().find(|(name, _)| *name == sub.name) {
+        text.push_str("\n\nEXAMPLES:");
+        for line in *lines {
+            // Quoted as a shell takes it, where the argument is JSON.
+            let shown: Vec<String> = line.split(' ').map(|a| if a.starts_with('{') { format!("'{a}'") } else { a.to_string() }).collect();
+            text.push_str(&format!("\n  glyphcraft-cli {}", shown.join(" ")));
+        }
+    }
     text.push_str("\n\n");
     text.push_str(&common_options(sub.name));
     text
@@ -304,5 +335,40 @@ mod tests {
         assert!(e.message().contains("not built"));
         let e = (find("collection").unwrap().run)(&["bogus".to_string()]).unwrap_err();
         assert_eq!(e.exit_code(), 2, "an unknown action is a usage error");
+    }
+}
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+
+    /// Every subcommand has two or three examples, each naming itself first and using only options
+    /// its help describes.
+    #[test]
+    fn every_example_uses_options_of_its_subcommand() {
+        for sub in ALL {
+            let lines = examples::EXAMPLES.iter().find(|(name, _)| *name == sub.name).map(|(_, lines)| *lines).unwrap_or_default();
+            assert!((2..=3).contains(&lines.len()), "{}: {} examples", sub.name, lines.len());
+            let text = help(sub);
+            let reference = text.split("\n\nEXAMPLES:").next().unwrap_or_default();
+            // A switch is listed as `--[no-]name`.
+            let negated: String = reference.split("--[no-]").skip(1).map(|rest| format!(" --{rest} --no-{rest}")).collect();
+            let reference = format!("{reference}{negated}");
+            for line in lines {
+                let mut words = line.split(' ');
+                assert_eq!(words.next(), Some(sub.name), "{line}");
+                for word in words.filter(|w| w.starts_with('-')) {
+                    let option = word.split('=').next().unwrap_or_default();
+                    let common = args::GLOBAL.iter().any(|spec| option.strip_prefix("--") == Some(spec.name));
+                    let spelled = reference.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-')).any(|w| w == option);
+                    assert!(common || spelled, "{line}: {option} is not an option of {}", sub.name);
+                }
+                // An option list given as data parses the line as a whole.
+                if !sub.options.is_empty() && sub.actions.is_empty() && !OWN_PARSERS.contains(&sub.name) && sub.name != "bench" {
+                    let rest: Vec<String> = line.split(' ').skip(1).map(str::to_string).collect();
+                    assert!(args::parse(sub.options, &rest).is_ok(), "{line}");
+                }
+            }
+        }
     }
 }

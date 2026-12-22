@@ -26,6 +26,7 @@ use crate::args::{self, OptSpec, OptValue, Parsed};
 use crate::io::{self, Failure, Outcome, batch, batch_outcome, detail, execute, note, out, out_json_line, usage, warn};
 
 use super::Subcommand;
+use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "autohint", summary: "Add PostScript or TrueType hints", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -132,7 +133,8 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("output-dir", "DIR", "", "the folder outputs go into"),
     OptSpec::switch("in-place", false, "replace each input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
-    OptSpec::value("face", "N", "", "the font of a collection to read"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection to read"),
+    super::TIMESTAMP,
     OptSpec::switch("json", false, "print one JSON result per input"),
 ];
 
@@ -219,6 +221,9 @@ fn run(raw: &[String]) -> Outcome {
         return Err(usage(format!("{} inputs and {} outputs: give one output per input", parsed.positional.len(), outputs.len())));
     }
     let write = !parsed.switch("report-only");
+    if write {
+        check_stdin(&parsed, &parsed.positional, !outputs.is_empty())?;
+    }
     let jobs = parsed.jobs()?;
     let as_json = parsed.switch("json");
     let targets = parsed
@@ -580,12 +585,7 @@ fn choose_hinter(parsed: &Parsed) -> Result<Hinter, Failure> {
 
 /// A compiled font with TrueType outlines, plain or in WOFF or WOFF2, by its first bytes.
 fn is_truetype_font(path: &Path) -> bool {
-    use std::io::Read as _;
-    let mut head = [0u8; 8];
-    let Ok(mut file) = std::fs::File::open(path) else { return false };
-    if file.read_exact(&mut head).is_err() {
-        return false;
-    }
+    let Some(head) = io::head::<8>(path) else { return false };
     let (signature, flavour) = head.split_at(4);
     let tag = if signature == b"wOFF" || signature == b"wOF2" { flavour } else { signature };
     tag == [0, 1, 0, 0] || tag == b"true"
@@ -593,10 +593,7 @@ fn is_truetype_font(path: &Path) -> bool {
 
 /// The first four bytes of the file at `path`; zeros when it cannot be read.
 fn magic(path: &Path) -> [u8; 4] {
-    use std::io::Read as _;
-    let mut head = [0u8; 4];
-    let read = std::fs::File::open(path).and_then(|mut file| file.read_exact(&mut head));
-    if read.is_err() { [0; 4] } else { head }
+    io::head(path).unwrap_or_default()
 }
 
 /// A Type 1 font (PFA or PFB), by its first bytes.
@@ -626,7 +623,7 @@ fn compiled_outlines(input: &str, face: Option<&str>) -> Option<Compiled> {
     }
     let mut params = Map::new();
     params.insert("font".into(), json!(input));
-    if let Some(n) = face.and_then(|f| f.parse::<u32>().ok()) {
+    if let Some(n) = face.and_then(|f| io::face_number(input, f).ok()) {
         params.insert("face".into(), json!(n));
     }
     let listed = Session::new().execute("tables.list", &Value::Object(params)).ok()?;
@@ -870,8 +867,7 @@ fn hint_compiled(
         params.insert("hintAll".into(), json!(true));
     }
     if let Some(face) = parsed.value("face") {
-        let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;
-        params.insert("face".into(), json!(n));
+        params.insert("face".into(), json!(io::face_number(input, face)?));
     }
     if extra.selection.is_some() || extra.overlaps.is_some() {
         // Selectors resolve against the glyph order and names the font opens with.
@@ -895,6 +891,7 @@ fn hint_compiled(
     };
     params.insert("noClobber".into(), json!(parsed.switch("no-clobber")));
     params.insert("dryRun".into(), json!(!write));
+    super::timestamp(parsed, &mut params)?;
     let mut session = Session::new();
     let result = execute(&mut session, command, &Value::Object(params))?;
     let output = result.get("output").and_then(Value::as_str).map(str::to_string);
@@ -926,8 +923,7 @@ pub(super) fn open(session: &mut Session, input: &str, face: Option<&str>) -> Re
         params.insert("layer".into(), json!(layer));
     }
     if let Some(face) = face {
-        let n: u32 = face.parse().map_err(|_| usage(format!("--face takes a font number, not `{face}`")))?;
-        params.insert("face".into(), json!(n));
+        params.insert("face".into(), json!(io::face_number(input, face)?));
     }
     session.execute("file.open", &Value::Object(params)).map_err(|e| Failure::Input(format!("{input}: {e}")))
 }
