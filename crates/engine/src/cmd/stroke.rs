@@ -638,7 +638,7 @@ fn compatible_outlines(
     for (slot, &i) in want.iter().enumerate() {
         let paths: Vec<&Path> = shapes.iter().filter_map(|(_, list)| list.get(slot).map(|(_, p)| *p)).collect();
         // Each piece of a mask would act on its own.
-        if paths.iter().any(|p| p.info.attrs.mask.is_some()) {
+        if paths.iter().any(|p| p.info.attrs.mask.is_some_and(|m| m != 0)) {
             return Err(format!("shape {i} is a mask: its stroke cannot be expanded keeping the masters compatible"));
         }
         let mut beziers = Vec::with_capacity(paths.len());
