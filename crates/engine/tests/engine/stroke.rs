@@ -584,6 +584,22 @@ fn keep_compatible_takes_a_mask_value_of_0_as_no_mask() {
     assert!(layer(&s, "A", "m01").shapes.len() > 1);
 }
 
+/// Value 2 of a mask intersects in version 4 of the file format and subtracts before it.
+#[test]
+fn changing_the_file_format_version_keeps_what_a_mask_does() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.settings.set", json!({"fileFormatVersion": 4}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(0.0, 0.0, 100.0, 100.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": glyphcraft_testkit::rect(30.0, 0.0, 150.0, 100.0)}));
+    run(&mut s, "path.setMask", json!({"glyph": "A", "shapes": [1], "mode": "intersect"}));
+    let drawn = |s: &Session| area(&layer_outline(s.font().unwrap(), &layer(s, "A", "m01")).unwrap());
+    assert!(near(drawn(&s), 7_000.0), "{}", drawn(&s));
+    for version in [3, 2, 4] {
+        run(&mut s, "font.settings.set", json!({"fileFormatVersion": version}));
+        assert!(near(drawn(&s), 7_000.0), "version {version}: {}", drawn(&s));
+    }
+}
+
 #[test]
 fn expand_outline_of_one_glyph_refuses_layers() {
     let mut s = Session::with_document();
