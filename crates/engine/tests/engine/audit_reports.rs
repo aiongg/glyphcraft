@@ -250,3 +250,15 @@ fn comparefamily_reports_on_oswald() {
     let set = |id: u64| gsub["lookupSets"].as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["lookups"].clone();
     assert_eq!((set(3), set(12)), (json!([1, 2, 8, 10, 12]), json!([1, 2, 8, 10, 12, 12])));
 }
+
+#[test]
+fn the_audit_reports_glyphs_the_feature_code_names_and_the_font_lacks() {
+    let mut s = Session::with_document();
+    run(&mut s, "font.features.addFeature", json!({"tag": "liga", "code": "# nope\nsub A nope by B;\nsub nope by C;"}));
+    let doc = run(&mut s, "audit.run", json!({"checks": ["check.layout.undefinedGlyphInFeatures"]}));
+    let results = doc["results"].as_array().unwrap();
+    assert_eq!(results.len(), 1, "once for each name and entry: {doc}");
+    assert_eq!(results[0]["location"]["feature"], "liga", "{doc}");
+    let message = results[0]["message"].as_str().unwrap();
+    assert!(message.contains("Line 2") && message.contains("'nope'"), "{message}");
+}

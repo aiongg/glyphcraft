@@ -835,10 +835,21 @@ pub(crate) fn language_shaping(_: &BinaryCtx<'_>, _: &Params<'_>, sink: &mut Sin
     sink.skip("no database of shaping expectations per language is available");
 }
 
-/// `check.layout.undefinedGlyphInFeatures`: needs the feature-code parser to tell glyph names
-/// from keywords, tags and lookup names.
-pub(crate) fn undefined_glyph_in_features(_: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
-    sink.skip("the feature code cannot be parsed for glyph names yet");
+/// `check.layout.undefinedGlyphInFeatures`: a glyph the enabled feature code names that does not
+/// exist or does not export, once for each name and entry. The engine reads the code; included
+/// files are not read.
+pub(crate) fn undefined_glyph_in_features(ctx: &SourceCtx<'_>, _: &Params<'_>, sink: &mut Sink) {
+    let found = match ctx.services.undefined_feature_glyphs(ctx.audit.font) {
+        Ok(found) => found,
+        Err(e) => return sink.skip(e.reason),
+    };
+    for u in found {
+        let why = if u.not_exported { "which does not export" } else { "which is not in the font" };
+        let message = format!("Line {} of the {} '{}' names the glyph '{}', {why}.", u.line, u.kind, u.entry, u.glyph);
+        let glyph = if u.not_exported { u.glyph } else { String::new() };
+        let place = Location { glyph, feature: Some(u.entry), ..Location::default() };
+        sink.push(Hit::new("undefined-glyph", message).place(place).data("line", u.line as f64));
+    }
 }
 
 #[cfg(test)]
