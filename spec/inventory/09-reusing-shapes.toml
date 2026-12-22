@@ -1005,9 +1005,11 @@ milestone = "M6"
 summary = "Base components can be chained with cursive-attachment anchors: when one component's glyph has an anchor #exit and the next one's has #entry, the second is positioned so the two anchors coincide. A part carrying both can be repeated (m from _part.stem and two _part.arch)."
 ref = "Reusing Shapes › Components › Automatic Alignment › Multiple Base Components"
 status = "handbook"
-notes = "Documented, not yet observed. Both oracles copy `#exit` and `#entry` anchors into composites like any name, and their mark writers ignore them, so they never reach curs."
+notes = "Documented, not yet observed. Both oracles copy `#exit` and `#entry` anchors into composites like any name, and their mark writers ignore them, so they never reach curs. A base that is not aligned starts a chain of its own. Code: `crates/components/src/align.rs` (`layout`)."
 guesses = [
-  "Only the #-prefixed anchors connect components; the plain exit and entry anchors serve cursive attachment alone; the composite's width is the connected bases' widths after the shift, ending at the last base's advance. The corpus alignment measure (M6 plan § 5) checks it where sources use it.",
+  "Only the #-prefixed anchors connect components; the plain exit and entry anchors serve cursive attachment alone; connected bases are as wide as from the leftmost to the rightmost of their advance boxes. The corpus alignment measure (M6 plan § 5) checks it where sources use it.",
+  "Bases connected towards the left (a first base with #exit at its left edge, as in a right-to-left ligature) are moved right with their marks, so that the leftmost advance box starts where the first base would have; a composite of two such parts in the reference app settles it.",
+  "When the first of the connected bases is not aligned automatically, the others stay connected to it where it stands, even left of the origin.",
 ]
 
 # =====================================================================================
