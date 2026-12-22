@@ -355,8 +355,7 @@ pub(crate) fn compare_dicts(a: &FontRef, b: &FontRef, common: &Common, cff2: boo
     }
     // A table that cannot be opened has no outlines either, which is a difference already.
     let (Ok(x), Ok(y)) = (CffFontRef::new_cff(raw_a, 0, None), CffFontRef::new_cff(raw_b, 0, None)) else { return out.0 };
-    let cids = |f: &CffFontRef<'_>| f.charset().filter(|_| f.is_cid());
-    let (cx, cy) = (cids(&x), cids(&y));
+    let (cx, cy) = (x.charset().filter(|_| x.is_cid()), y.charset().filter(|_| y.is_cid()));
     if cx.is_some() || cy.is_some() {
         for (name, ga, gb) in common {
             let p = cx.as_ref().and_then(|c| c.string_id(*ga)).map(|s| Value::Text(s.to_u16().to_string()));
@@ -581,7 +580,11 @@ pub(crate) fn compare_hints(a: Result<Hints, String>, b: Result<Hints, String>, 
     }
     for (what, x, y, places) in [("hintmask", &a.masks, &b.masks, rules.places), ("countermask", &a.counters, &b.counters, false)] {
         if x.len() != y.len() {
-            let show = |n: usize| if n == 0 { "none".to_string() } else { format!("{n} masks") };
+            let show = |n: usize| match n {
+                0 => "none".to_string(),
+                1 => "1 mask".to_string(),
+                _ => format!("{n} masks"),
+            };
             out.push(key(&format!("{what}s")), show(x.len()), show(y.len()));
             continue;
         }

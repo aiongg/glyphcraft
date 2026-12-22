@@ -37,6 +37,8 @@ mod values;
 pub mod variable;
 
 #[cfg(test)]
+mod decoded_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::BTreeMap;

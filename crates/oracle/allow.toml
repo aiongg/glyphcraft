@@ -353,15 +353,17 @@ reason = "The instances state no weight class, so glyphsLib puts each of them at
 [[allow]]
 table = "COLR"
 key = "table"
-keys = ["bytes"]
+keys = ["COLR B*"]
 sources = ["/color-and-bracket-glyph-order"]
+ours = "absent"
 reason = "The 11 shapes of B's colour layers have a fill and no nodes. Both references write an empty layer glyph for each; GlyphCraft writes a colour glyph only for shapes that draw something, so the glyph looks the same (§ 4a)."
 
 [[allow]]
 table = "CPAL"
 key = "table"
-keys = ["bytes"]
+keys = ["CPAL *"]
 sources = ["/color-and-bracket-glyph-order"]
+ours = "absent"
 reason = "The colours of the empty layer glyphs (see COLR above)."
 
 [[allow]]
@@ -813,9 +815,112 @@ reason = "The average advance counts the layer glyphs GlyphCraft makes for colou
 
 [[allow]]
 table = "COLR"
-key = "bytes"
+key = "COLR * glyph"
 sources = ["/COLRv0-reordered.glyphs", "/COLRv1-cliprun.glyphs", "/COLRv1-gradient.glyphs", "/COLRv1-grayscale.glyphs", "/COLRv1-reordered.glyphs", "/COLRv1-solid.glyphs", "/COLRv1-var.glyphs"]
-reason = "The paints name the layer glyphs GlyphCraft makes for colour glyphs of one run, where the references name the base glyph (§ 4a). In COLRv1-gradient a gradient point also follows the curve bounds of the layer glyph's outline, not its rounded glyf box (`compile.colrGradientGeometry`, § 4a). fontmake writes a glyph that is a stack of solid layers as version 1 paints; GlyphCraft keeps version 0 records for it, as fontc does."
+ours = "*.color*"
+theirs = "* (the base glyph)"
+reason = "The paint names the layer glyph GlyphCraft makes for a colour glyph of one run, where the references name the base glyph (§ 4a)."
+
+[[allow]]
+table = "COLR"
+key = "COLR * form"
+oracle = "fontmake"
+sources = ["/COLRv0-reordered.glyphs", "/COLRv1-cliprun.glyphs", "/COLRv1-gradient.glyphs", "/COLRv1-grayscale.glyphs", "/COLRv1-reordered.glyphs", "/COLRv1-solid.glyphs", "/COLRv1-var.glyphs"]
+ours = "version 0 layers"
+theirs = "version 1 paint"
+reason = "fontmake writes a glyph that is a stack of solid layers as a version 1 paint; GlyphCraft keeps version 0 records for it, as fontc does (§ 4a). The layers themselves are compared all the same."
+
+[[allow]]
+table = "COLR"
+key = "COLR * x0"
+keys = ["COLR * y0", "COLR * x1", "COLR * y1", "COLR * x2", "COLR * y2"]
+sources = ["/COLRv1-gradient.glyphs"]
+reason = "A gradient point follows the curve bounds of the layer glyph's outline, not its rounded `glyf` box (`compile.colrGradientGeometry`, § 4a)."
+
+[[allow]]
+table = "COLR"
+key = "COLR * clip box"
+oracle = "fontc"
+sources = ["/COLRv1-var.glyphs"]
+ours = "absent"
+reason = "The gradients of the two masters differ, so GlyphCraft's paint varies and has no clip list, as fontmake writes it; fontc writes the default master's paint with a clip list (`color.export.variableColr`, § 4a)."
+
+[[allow]]
+table = "COLR"
+key = "COLR * x0"
+keys = ["COLR * y0", "COLR * x1", "COLR * y1", "COLR * x2", "COLR * y2"]
+oracle = "fontc"
+sources = ["/COLRv1-var.glyphs"]
+ours = "* (wght *)"
+reason = "The gradient's points follow the outline at every location; fontc writes the default master's (`color.export.variableColr`, § 4a)."
+
+# --- Private DICT values and hints (M10) -----------------------------------------------------------
+# fontmake is the only reference that writes CFF fonts. The CFF table is a static font's, CFF2 a
+# variable font's, and `hints` the row of the variable run that reads the CFF2 charstrings.
+
+[[allow]]
+table = "CFF"
+key = "CFF * BlueScale"
+oracle = "fontmake"
+ours = "0.037"
+reason = "The default the handbook gives for a source without a blueScale parameter; fontmake computes it from the tallest zone (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF2"
+key = "CFF2 * BlueScale"
+oracle = "fontmake"
+ours = "0.037"
+reason = "The default the handbook gives for a source without a blueScale parameter; fontmake computes it from the tallest zone (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF"
+key = "CFF * BlueFuzz"
+oracle = "fontmake"
+theirs = "0"
+reason = "fontmake always writes 0; GlyphCraft writes the source's blueFuzz, else the handbook's default 1 (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF2"
+key = "CFF2 * BlueFuzz"
+oracle = "fontmake"
+theirs = "0"
+reason = "fontmake always writes 0; GlyphCraft writes the source's blueFuzz, else the handbook's default 1 (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF"
+key = "CFF * FamilyBlues"
+keys = ["CFF * FamilyOtherBlues"]
+oracle = "fontmake"
+sources = [".glyphs"]
+theirs = "none"
+reason = "The source's Family Alignment Zones, which fontmake does not read (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF2"
+key = "CFF2 * FamilyBlues"
+keys = ["CFF2 * FamilyOtherBlues"]
+oracle = "fontmake"
+sources = [".glyphs"]
+theirs = "none"
+reason = "The source's Family Alignment Zones, which fontmake does not read (docs/spec/40-compile.md § 4a, Private DICT defaults)."
+
+[[allow]]
+table = "CFF"
+key = "CFF * hstems"
+keys = ["CFF * vstems", "CFF * hintmasks", "CFF * countermasks"]
+oracle = "fontmake"
+sources = [".glyphs"]
+theirs = "none"
+reason = "The source's PostScript hints, which fontmake leaves out (docs/spec/40-compile.md § 4a, PostScript hints)."
+
+[[allow]]
+table = "hints"
+key = "* hstems at *"
+keys = ["* vstems at *", "* hintmasks at *", "* countermasks at *"]
+oracle = "fontmake"
+sources = [".glyphs"]
+theirs = "none"
+reason = "The source's PostScript hints, which fontmake leaves out (docs/spec/40-compile.md § 4a, PostScript hints)."
 
 # --- Static instances beyond the masters (M9.4) --------------------------------------------------
 # GlyphCraft extrapolates a static instance that lies beyond the masters, as the reference app's
