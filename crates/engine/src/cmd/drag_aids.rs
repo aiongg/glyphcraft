@@ -1,12 +1,18 @@
-//! Servant nodes and the Power Nudge switch (`path.setServantNode`, `path.togglePowerNudge`).
+//! Servant nodes, the Power Nudge switch and sliding a node along its curve
+//! (`path.setServantNode`, `path.togglePowerNudge`, `path.slideNode`).
 //!
 //! A servant link is stored on the node, in its user data under `fc_keys::SERVANT`, as
 //! `{axis = x | y | both;}`, so `.glyphs` and UFO files keep it. Power Nudge is the user setting
 //! `editing.powerNudge`, kept across sessions. The drags that use both are in the tools crate
-//! (`glyphcraft_tools::drag_aids`).
+//! (`glyphcraft_tools::drag_aids`). `path.slideNode` is the slide drag by a distance: it finds the
+//! point that far along the curve and hands it to the same `slide_moves` the drag uses.
 
+use glyphcraft_geom::{CubicBez, Line, ParamCurve, ParamCurveArclen, PathSeg, Point};
 use glyphcraft_model::fc_keys::SERVANT;
 use glyphcraft_model::plist::{Dict, Str, Value as PValue};
+use glyphcraft_model::{MAX_COORDINATE, Path, Shape};
+use glyphcraft_tools::drag_aids::slide_moves;
+use glyphcraft_tools::segment::{Piece, Segment, segments};
 use serde_json::{Value, json};
 
 use super::*;
@@ -14,6 +20,14 @@ use crate::params::{Params, TargetKind as K, Targets};
 
 /// The user setting that holds the Power Nudge switch.
 pub const POWER_NUDGE_SETTING: &str = "editing.powerNudge";
+/// Farthest a node may slide in one step, in font units of arc length.
+pub const MAX_SLIDE_DISTANCE: f64 = 2.0 * MAX_COORDINATE;
+/// How closely arc lengths are measured, in font units.
+const ARCLEN_ACCURACY: f64 = 1e-3;
+/// How far past an open end a curve may be extended, in its own parameter (the slide drag's limit).
+const EXTEND_LIMIT: f64 = 1.0;
+/// Halvings when finding how far to extend a curve past an open end.
+const EXTEND_STEPS: usize = 48;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -36,6 +50,17 @@ pub fn specs() -> Vec<CommandSpec> {
             set_servant_node
         )
         .targets(&[K::Layer, K::Points])
+        .when("editView"),
+        cmd!(
+            "path.slideNode",
+            "Slide Node Along Curve",
+            ["Path", "Nodes"],
+            None,
+            "{glyph: name, layer?: id, side?, node: [shape, node], distance: units (within ±2000000)} slides an on-curve node along its outline by `distance` units of arc length: positive toward the next node, negative toward the previous one. The handles of the segment it slides into shorten so the curve keeps its shape, and a smooth node's other segment takes over the piece slid past, as the slide drag in Edit View does. A slide stops just short of the next node; at an open end it extends the path along its first or last segment, up to that segment's length again. Refused for a handle, a node with no line or cubic to slide along, or a locked glyph; one undo step → {selection, node: [x, y], moved: number of points moved}",
+            has_doc,
+            slide_node
+        )
+        .targets(&[K::Layer])
         .when("editView"),
     ]
 }
@@ -97,4 +122,106 @@ fn set_servant_node(s: &mut Session, v: &Value) -> Result<Value> {
         })
     })?;
     Ok(json!({ "selection": t.to_json(), "servants": changed }))
+}
+
+/// `seg` as a curve running away from its end node `node`, when it is a line or a cubic.
+fn away_from(seg: &Segment, node: usize) -> Option<PathSeg> {
+    let forward = seg.start == node;
+    match seg.pieces.as_slice() {
+        [Piece::Line(l)] => Some(PathSeg::Line(if forward { *l } else { Line::new(l.p1, l.p0) })),
+        [Piece::Cubic(c)] => Some(PathSeg::Cubic(if forward { *c } else { CubicBez::new(c.p3, c.p2, c.p1, c.p0) })),
+        _ => None,
+    }
+}
+
+/// The point `distance` units of arc length from the on-curve node `node` along its outline:
+/// forward (toward the next node) when positive. With no segment that way (an open end), a point
+/// on the other segment extended backwards past the node, as far as [`EXTEND_LIMIT`] allows.
+fn slide_target(shape: usize, path: &Path, node: usize, distance: f64) -> Option<Point> {
+    let segs = segments(shape, path);
+    let next = segs.iter().find(|s| s.start == node && s.end != node);
+    let prev = segs.iter().find(|s| s.end == node && s.start != node);
+    let (ahead, behind) = if distance > 0.0 { (next, prev) } else { (prev, next) };
+    let want = distance.abs();
+    if let Some(seg) = ahead {
+        let curve = away_from(seg, node)?;
+        let len = curve.arclen(ARCLEN_ACCURACY);
+        if !len.is_finite() || len <= 0.0 {
+            return None;
+        }
+        let t = curve.inv_arclen(want.min(len), ARCLEN_ACCURACY);
+        let p = curve.eval(t);
+        return (p.x.is_finite() && p.y.is_finite()).then_some(p);
+    }
+    // An open end: extend the segment behind the node past it. `s` is how far back in that
+    // curve's parameter; bisect for the extension whose length is `want`.
+    let curve = away_from(behind?, node)?;
+    let extension = |s: f64| curve.subsegment(-s..0.0);
+    let (mut lo, mut hi) = (0.0, EXTEND_LIMIT);
+    if extension(hi).arclen(ARCLEN_ACCURACY) > want {
+        for _ in 0..EXTEND_STEPS {
+            let mid = (lo + hi) / 2.0;
+            if extension(mid).arclen(ARCLEN_ACCURACY) < want {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+    }
+    let p = curve.eval(-hi);
+    (p.x.is_finite() && p.y.is_finite()).then_some(p)
+}
+
+fn slide_node(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("path.slideNode", v)?;
+    let t = Targets::parse(&p)?;
+    if t.has_lists() {
+        return Err(p.bad("takes no target lists: give the node as `node`"));
+    }
+    let (shape, index) = {
+        let bad = || p.bad("`node` must be [shape, node] with two indices");
+        let pair = p.get("node").ok_or_else(|| p.bad("`node` is required: [shape, node]"))?;
+        let as_index = |v: &Value| v.as_u64().and_then(|n| usize::try_from(n).ok());
+        match pair.as_array().map(Vec::as_slice) {
+            Some([a, b]) => (as_index(a).ok_or_else(bad)?, as_index(b).ok_or_else(bad)?),
+            _ => return Err(bad()),
+        }
+    };
+    let distance = p.opt_f64("distance")?.ok_or_else(|| p.bad("`distance` is required"))?;
+    if !(distance.is_finite() && distance.abs() <= MAX_SLIDE_DISTANCE) {
+        return Err(p.bad(format!("`distance` must be a finite number within ±{MAX_SLIDE_DISTANCE}, got {distance}")));
+    }
+    if distance == 0.0 {
+        return Err(p.bad("`distance` is 0: nothing to slide"));
+    }
+    let moves = {
+        let font = s.font()?;
+        let r = t.resolve(font)?;
+        let Some(Shape::Path(path)) = r.parts.shapes.get(shape) else {
+            return Err(p.bad(format!("shape {shape} is not a path of the layer")));
+        };
+        let node = path.nodes.get(index).ok_or_else(|| p.bad(format!("there is no point [{shape}, {index}]")))?;
+        if !node.on_curve() {
+            return Err(p.bad(format!("[{shape}, {index}] is a handle; only on-curve nodes slide")));
+        }
+        let cannot = || p.bad(format!("node [{shape}, {index}] has no line or cubic segment to slide along that way"));
+        let target = slide_target(shape, path, index, distance).ok_or_else(cannot)?;
+        slide_moves(shape, path, index, target).ok_or_else(cannot)?
+    };
+    let moved = moves.len();
+    let at = moves.first().map(|m| m.2);
+    s.edit("Slide Node", |font| {
+        t.edit_layer(font, |layer| {
+            let mut parts = layer.parts_mut(t.side);
+            let path = parts.path_mut(shape).ok_or_else(|| p.bad(format!("shape {shape} is not a path of the layer")))?;
+            for &((_, i), _, to) in &moves {
+                let point = path.nodes.get_mut(i).ok_or_else(|| p.bad(format!("there is no point [{shape}, {i}]")))?;
+                point.x = to.x;
+                point.y = to.y;
+            }
+            Ok(())
+        })
+    })?;
+    let at = at.map_or(Value::Null, |q| json!([q.x, q.y]));
+    Ok(json!({ "selection": t.to_json(), "node": at, "moved": moved }))
 }
