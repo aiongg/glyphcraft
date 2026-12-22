@@ -8,15 +8,13 @@
 //! subroutine; the table comes back without subroutines and the caller subroutinises again.
 //! Every glyph's advance is read back from the result and compared with the input's.
 
-use super::super::flat::{self, Flat};
+use super::super::flat;
 use super::super::{CFF_STACK, CharstringSet, MAX_OPS_PER_SET, SubrError};
 use super::{Entry, Table, invalid};
+use crate::width::MAX_WIDTH_SPAN;
 
 const OP_DEFAULT_WIDTH: u16 = 20;
 const OP_NOMINAL_WIDTH: u16 = 21;
-/// Widest range of advances in one Font DICT the optimiser is given; its work and memory grow
-/// with the range. A wider one keeps its widths.
-const MAX_WIDTH_SPAN: i64 = 1 << 18;
 
 /// What [`optimize_widths_table`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -33,13 +31,13 @@ pub struct WidthsReport {
 pub fn optimize_widths_table(data: &[u8]) -> Result<(Vec<u8>, WidthsReport), SubrError> {
     let mut table = Table::read(data, false)?;
     let set = super::super::desubroutinize(&table.set)?;
-    let flats = flatten_all(&set)?;
+    let read = widths_of(&set)?;
     let fd_count = table.privates.len().max(1);
     let mut report = WidthsReport::default();
     let mut charstrings = set.charstrings.clone();
-    let mut advances = Vec::with_capacity(flats.len());
+    let mut advances = Vec::with_capacity(read.len());
     let mut by_fd: Vec<Vec<usize>> = vec![Vec::new(); fd_count];
-    for g in 0..flats.len() {
+    for g in 0..read.len() {
         if let Some(list) = by_fd.get_mut(set.fd_of(g)) {
             list.push(g);
         }
@@ -56,8 +54,8 @@ pub fn optimize_widths_table(data: &[u8]) -> Result<(Vec<u8>, WidthsReport), Sub
         let mut widths = Vec::with_capacity(glyphs.len());
         let mut found = Vec::with_capacity(glyphs.len());
         for &g in glyphs {
-            let Some(flat) = flats.get(g) else { continue };
-            match width_of(flat) {
+            let Some(width) = read.get(g) else { continue };
+            match width {
                 Ok(w) => {
                     let advance = match w.operand {
                         Some(v) => nominal.checked_add(v),
@@ -93,8 +91,8 @@ pub fn optimize_widths_table(data: &[u8]) -> Result<(Vec<u8>, WidthsReport), Sub
         let mut rewritten = Vec::with_capacity(found.len());
         let mut why = None;
         for &(g, skip, advance, args) in &found {
-            let Some(flat) = flats.get(g) else { continue };
-            let mut bytes = Vec::with_capacity(flat.bytes.len() + 3);
+            let Some(code) = set.charstrings.get(g) else { continue };
+            let mut bytes = Vec::with_capacity(code.len() + 3);
             if advance != new_default {
                 // The width joins the first operator's arguments on the 48-entry stack.
                 if args >= CFF_STACK {
@@ -107,7 +105,7 @@ pub fn optimize_widths_table(data: &[u8]) -> Result<(Vec<u8>, WidthsReport), Sub
                     break;
                 }
             }
-            bytes.extend_from_slice(flat.bytes.get(skip..).unwrap_or_default());
+            bytes.extend_from_slice(code.get(skip..).unwrap_or_default());
             rewritten.push((g, bytes));
         }
         if let Some(why) = why {
@@ -156,7 +154,7 @@ struct Width {
     args: usize,
 }
 
-fn width_of(flat: &Flat) -> Result<Width, &'static str> {
+fn width_of(flat: &flat::Flat) -> Result<Width, &'static str> {
     let is_operator = |t: &flat::Token| flat.token_bytes(t).first().is_some_and(|&b| b <= 31 && b != 28);
     let first = flat.tokens.iter().find(|t| is_operator(t)).ok_or("the charstring has no operator")?;
     let op = flat.token_bytes(first).first().copied().unwrap_or(0);
@@ -194,20 +192,21 @@ fn int_value(b: &[u8]) -> Option<i64> {
     }
 }
 
-fn flatten_all(set: &CharstringSet) -> Result<Vec<Flat>, SubrError> {
+/// The width each charstring of `set` carries, or why it cannot be read. One expanded glyph is
+/// held at a time: its tokens take many times the bytes of the charstring.
+fn widths_of(set: &CharstringSet) -> Result<Vec<Result<Width, &'static str>>, SubrError> {
     let mut budget = MAX_OPS_PER_SET;
-    (0..set.charstrings.len()).map(|g| flat::flatten(set, g, &mut budget)).collect()
+    (0..set.charstrings.len()).map(|g| flat::flatten(set, g, &mut budget).map(|flat| width_of(&flat))).collect()
 }
 
 /// Reads every advance of the rewritten table back and compares it with the one it had.
 fn check(bytes: &[u8], advances: &[(usize, i64)]) -> Result<(), SubrError> {
     let table = Table::read(bytes, false)?;
-    let flats = flatten_all(&table.set)?;
+    let widths = widths_of(&table.set)?;
     for &(g, expected) in advances {
         let fd = table.set.fd_of(g);
         let (default, nominal) = pair(table.privates.get(fd)).ok_or(SubrError::Mismatch { glyph: g })?;
-        let flat = flats.get(g).ok_or(SubrError::Mismatch { glyph: g })?;
-        let w = width_of(flat).map_err(|_| SubrError::Mismatch { glyph: g })?;
+        let Some(Ok(w)) = widths.get(g) else { return Err(SubrError::Mismatch { glyph: g }) };
         let advance = match w.operand {
             Some(v) => nominal.checked_add(v),
             None => Some(default),
@@ -243,9 +242,9 @@ mod tests {
 
     fn read_advances(bytes: &[u8]) -> Vec<i64> {
         let table = Table::read(bytes, false).unwrap();
-        let flats = flatten_all(&table.set).unwrap();
+        let widths = widths_of(&table.set).unwrap();
         let (default, nominal) = pair(table.privates.first()).unwrap();
-        flats.iter().map(|f| width_of(f).unwrap().operand.map_or(default, |v| nominal + v)).collect()
+        widths.iter().map(|w| w.as_ref().unwrap().operand.map_or(default, |v| nominal + v)).collect()
     }
 
     #[test]
