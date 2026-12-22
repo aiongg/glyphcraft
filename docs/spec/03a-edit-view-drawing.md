@@ -741,6 +741,18 @@ Purpose and naming conventions: `anchors.purpose`.
   and of components; component nodes fade in as small markers when the pointer is near.
 - `Ctrl` held during the drag turns both off.
 
+How GlyphCraft does this while the Select tool drags (our decisions where the handbook is silent):
+
+- The grabbed point snaps first. An axis it leaves free takes the nearest match of the dragged
+  on-curve nodes (2,000 at most) and of the corners and centre of the selection box, against the
+  on-curve nodes that stay, those of components, the metric lines and the sidebearings.
+- Every match at the final place draws a line (64 at most). A drag `Shift` holds to an axis fills
+  that axis only. A drag of handles alone lines nothing else up.
+- A drag that starts on a segment or inside a shape grabs no point, so the pointer lining up with
+  a node does not count.
+- While the background shows, its nodes, handles and anchors, those of its components too, are
+  snap targets.
+
 ### Local and global guides
 
 | | Local | Global |

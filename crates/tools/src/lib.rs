@@ -16,6 +16,7 @@
 //! | [`selection`] | the selection and the commands' target object built from it |
 //! | [`snap`] | where a dragged point lands: nodes, then handles, guides, metric lines, alignment |
 //! | [`snap_guides`] | snapping to the background's points, guides and their crossings |
+//! | [`magnetic`] | magnetic guides for everything a drag moves |
 //! | [`select`], [`lasso`], [`hand`], [`zoom`], [`knife`], [`rotate`], [`scale`], [`measure`], [`annotate`] | the tools, as state machines |
 //! | [`guide_drag`] | the Select tool's guide drags and double-clicks |
 //! | [`bbox`] | the selection's bounding box, its knobs, and the freehand transform drags |
@@ -52,6 +53,7 @@ pub mod keymap;
 pub mod knife;
 pub mod lasso;
 pub mod magnet;
+pub mod magnetic;
 pub mod measure;
 pub mod output;
 pub mod pencil;

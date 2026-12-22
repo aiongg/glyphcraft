@@ -1069,9 +1069,9 @@ milestone = "M3"
 summary = "While the background is displayed, its nodes and outlines are snapping targets for edits on the active side."
 ref = "Edit View › Background"
 status = "handbook"
-notes = "Built in M3.9. They count whenever the layer has a background: Show Background does not turn them off yet."
+notes = "Built in M3.9. They count while Show Background is on: the background's nodes, handles and anchors, and the nodes and handles of its components."
 guesses = [
-  "The background's nodes, then its handles, are snap targets after the edited layer's nodes and handles and before guides; its outlines between nodes are not targets.",
+  "The background's nodes and anchors, then its handles, are snap targets after the edited layer's nodes and handles and before guides; its outlines between nodes are not targets.",
 ]
 
 [[behavior]]
