@@ -94,7 +94,7 @@ pub fn apply(plan: &Plan, input: &SfntFont, output: &mut SfntFont) -> Result<()>
 }
 
 /// The output id of input glyph `old`.
-fn new_id(plan: &Plan, old: u32) -> Result<u16> {
+pub(super) fn new_id(plan: &Plan, old: u32) -> Result<u16> {
     let new = plan.glyph_map.get(&old).copied().ok_or_else(|| TablesError::invalid(format!("glyph {old} is not in the subset")))?;
     to_u16(new as usize, "a glyph id")
 }

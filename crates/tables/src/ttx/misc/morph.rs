@@ -219,7 +219,7 @@ fn u16s(d: &[u8], at: usize, count: i64) -> Result<Vec<u16>> {
 }
 
 /// `AATLookup.read` of 16-bit values at `at`: (glyph id, value) in the order read.
-fn aat_lookup(d: &[u8], at: usize, glyphs: usize, budget: &mut Budget) -> Result<Vec<(u32, u16)>> {
+pub(crate) fn aat_lookup(d: &[u8], at: usize, glyphs: usize, budget: &mut Budget) -> Result<Vec<(u32, u16)>> {
     let format = u16_at(d, at)?;
     let mut out = Vec::new();
     match format {
