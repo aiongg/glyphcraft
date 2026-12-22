@@ -578,7 +578,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Family",
             [],
             None,
-            "{fonts?: [paths], directory?: path, singleTests?: [1-34], familyTests?: [1-21], tolerance?: number = 0, noHints?: bool, expectUrl?: text, expectVendor?: text, reports?: [\"menuNames\" | \"metrics\" | \"panose\" | \"featureLanguages\"]} the family audit of compiled fonts: the single-face and family checks behind the reference tool's numbered tests (all of them, or the numbers given; a number whose checks are not built is listed in `warnings`), on fonts grouped by name ID 1 and by name ID 16. `tolerance` sets the `tolerance` threshold of the checks that have one; `noHints` leaves out the stem-hint checks; `expectUrl` and `expectVendor` are the foundry URL and vendor ID that test 6 compares with name ID 11 and OS/2.achVendID (the reference's CF_DEFAULT_URL and CF_DEFAULT_FOUNDRY_CODE); `reports` adds the named audit.report.* tables of the same fonts → the result document of audit.run, with `reports: {name: table}` when asked",
+            "{fonts?: [paths], directory?: path, singleTests?: [1-34], familyTests?: [1-21], tolerance?: number = 0, noHints?: bool, expectUrl?: text, expectVendor?: text, reports?: [\"menuNames\" | \"metrics\" | \"panose\" | \"featureLanguages\"]} the family audit of compiled fonts: the single-face and family checks behind the reference tool's numbered tests (all of them, or only the numbers given: naming tests of one kind runs none of the other kind unless its list names some too; a number whose checks are not built is listed in `warnings`), on fonts grouped by name ID 1 and by name ID 16. `tolerance` sets the `tolerance` threshold of the checks that have one; `noHints` leaves out the stem-hint checks; `expectUrl` and `expectVendor` are the foundry URL and vendor ID that test 6 compares with name ID 11 and OS/2.achVendID (the reference's CF_DEFAULT_URL and CF_DEFAULT_FOUNDRY_CODE); `reports` adds the named audit.report.* tables of the same fonts → the result document of audit.run, with `reports: {name: table}` when asked",
             always,
             compare_family
         )
@@ -1266,9 +1266,13 @@ const FAMILY_TESTS: [(u8, &[&str]); 21] = [
 /// The stem-hint checks `noHints` leaves out.
 const HINT_CHECKS: [&str; 2] = ["check.hinting.missingStemHints", "check.hinting.stemHintSanity"];
 
-/// The test numbers of `key` (all of `table` when absent), each within the table.
-fn tests<'t>(p: &Params, key: &str, table: &'t [(u8, &'t [&'t str])]) -> Result<Vec<&'t (u8, &'t [&'t str])>> {
-    let Some(list) = p.opt_array(key)? else { return Ok(table.iter().collect()) };
+/// The tests of `table` that `key` numbers, each within the table. Without `key`: all of them,
+/// or none when the list `other` names tests of the other kind.
+fn tests<'t>(p: &Params, key: &str, other: &str, table: &'t [(u8, &'t [&'t str])]) -> Result<Vec<&'t (u8, &'t [&'t str])>> {
+    let Some(list) = p.opt_array(key)? else {
+        let other_named = p.opt_array(other)?.is_some_and(|l| !l.is_empty());
+        return Ok(if other_named { Vec::new() } else { table.iter().collect() });
+    };
     let max = table.len();
     let mut out = Vec::new();
     for v in list {
@@ -1307,10 +1311,10 @@ fn compare_family(s: &mut Session, v: &Value) -> Result<Value> {
     let no_hints = p.bool_or("noHints", false)?;
     let mut wanted: Vec<&str> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
-    for (kind, (n, ids)) in tests(&p, "singleTests", &SINGLE_TESTS)?
+    for (kind, (n, ids)) in tests(&p, "singleTests", "familyTests", &SINGLE_TESTS)?
         .into_iter()
         .map(|t| ("single-face", t))
-        .chain(tests(&p, "familyTests", &FAMILY_TESTS)?.into_iter().map(|t| ("family", t)))
+        .chain(tests(&p, "familyTests", "singleTests", &FAMILY_TESTS)?.into_iter().map(|t| ("family", t)))
     {
         let built = registered(ids.iter().copied());
         if built.is_empty() && !ids.is_empty() {
