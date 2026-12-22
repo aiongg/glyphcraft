@@ -46,6 +46,8 @@ pub use cff_literal::CffLevel;
 pub use unicode_data::UnicodeNames;
 
 #[cfg(test)]
+mod cff_literal_tests;
+#[cfg(test)]
 mod spot_fields_tests;
 #[cfg(test)]
 mod spot_gsub_tests;

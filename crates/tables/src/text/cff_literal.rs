@@ -52,8 +52,13 @@ const MAX_SELECTED: usize = 1 << 20;
 const MAX_SUBR_DEPTH: usize = 10;
 /// Most operators the stem-counting pass runs per glyph.
 const MAX_OPS_PER_GLYPH: usize = 100_000;
-/// Most operators the stem-counting pass runs over the whole font.
-const MAX_OPS: usize = 50_000_000;
+/// Most operators and operands the walks that follow subroutine calls read, over all of them.
+const MAX_STEPS: usize = 1 << 28;
+/// Most local subroutines the font dicts hold together. Font dicts may share one Subrs INDEX, so
+/// the size of the table does not bound them.
+const MAX_LOCAL_SUBRS: usize = 1 << 21;
+/// Most bytes the Private DICTs of the font dicts take together; font dicts may share these too.
+const MAX_PRIVATE_BYTES: usize = 1 << 24;
 
 /// The structures `--cff-parts` selects, by their `tx -dcf -T` letters.
 const PARTS: &str = "hntsgeCfFcpl";
@@ -116,9 +121,10 @@ impl Index {
     }
 }
 
-/// The operators of a DICT with their numeric operands.
+/// The operators of a DICT with their numeric operands; of a repeated operator the first.
 fn dict_ops(d: &[u8]) -> Vec<(u16, Vec<f64>)> {
     let mut out = Vec::new();
+    let mut seen = super::txdump::SeenOps::new();
     let mut stack = Vec::new();
     let mut i = 0usize;
     let b = |k: usize| d.get(k).copied().unwrap_or(0);
@@ -132,7 +138,10 @@ fn dict_ops(d: &[u8]) -> Vec<(u16, Vec<f64>)> {
                 } else {
                     u16::from(b0)
                 };
-                out.push((op, std::mem::take(&mut stack)));
+                let operands = std::mem::take(&mut stack);
+                if seen.first(op) {
+                    out.push((op, operands));
+                }
             }
             28 => {
                 stack.push(f64::from(i16::from_be_bytes([b(i), b(i + 1)])));
@@ -217,17 +226,33 @@ struct Fd {
     vsindex: usize,
 }
 
-fn fd_of(d: &[u8], ops: &[(u16, Vec<f64>)], cff2: bool) -> Result<Fd> {
+/// What the font dicts read so far take: bytes of Private DICTs and local subroutines.
+#[derive(Default)]
+struct FdTotals {
+    private_bytes: usize,
+    local_subrs: usize,
+}
+
+fn fd_of(d: &[u8], ops: &[(u16, Vec<f64>)], cff2: bool, totals: &mut FdTotals) -> Result<Fd> {
     let size = op_arg(ops, 18, 0).unwrap_or(0.0).max(0.0) as usize;
     let Some(offset) = op_arg(ops, 18, 1).map(|o| o.max(0.0) as usize) else {
         return Ok(Fd { private: None, local: None, subrs: Subrs::default(), vsindex: 0 });
     };
     let end = offset.saturating_add(size);
-    let private = dict_ops(d.get(offset..end).ok_or_else(cut)?);
+    let private = d.get(offset..end).ok_or_else(cut)?;
+    totals.private_bytes = totals.private_bytes.saturating_add(private.len());
+    if totals.private_bytes > MAX_PRIVATE_BYTES {
+        return Err(TablesError::TooLarge { what: "the Private DICTs of a CFF table", limit: MAX_PRIVATE_BYTES });
+    }
+    let private = dict_ops(private);
     let local = match op_arg(&private, 19, 0) {
         Some(s) => Some(Index::read(d, offset.saturating_add(s.max(0.0) as usize), cff2)?),
         None => None,
     };
+    totals.local_subrs = totals.local_subrs.saturating_add(local.as_ref().map_or(0, |i| i.items.len()));
+    if totals.local_subrs > MAX_LOCAL_SUBRS {
+        return Err(TablesError::TooLarge { what: "the local subroutines of a CFF table's font dicts", limit: MAX_LOCAL_SUBRS });
+    }
     let subrs = Subrs::new(local.as_ref());
     let vsindex = op_arg(&private, 22, 0).map_or(0, |v| v.max(0.0) as usize);
     Ok(Fd { private: Some((offset, end)), local, subrs, vsindex })
@@ -558,6 +583,8 @@ struct Walk<'a> {
     end_hints: bool,
     stack: Vec<f64>,
     ops: usize,
+    /// The operators and operands read, for [`MAX_STEPS`].
+    steps: usize,
     /// The region count of the current `vsindex`, for stems given through `blend`.
     regions: usize,
     /// The region count of each item variation data of the VarStore.
@@ -567,10 +594,14 @@ struct Walk<'a> {
 impl<'a> Walk<'a> {
     fn new(d: &'a [u8], region_counts: &'a [usize], flatten: bool, stems: i64, vsindex: usize) -> Self {
         let regions = region_counts.get(vsindex).copied().unwrap_or(0);
-        Walk { d, flatten, stems, end_hints: false, stack: Vec::new(), ops: 0, regions, region_counts }
+        Walk { d, flatten, stems, end_hints: false, stack: Vec::new(), ops: 0, steps: 0, regions, region_counts }
     }
 
     fn flush(&mut self, f: &mut Flow) -> Result<()> {
+        if f.quiet {
+            self.stack.clear();
+            return Ok(());
+        }
         for v in self.stack.drain(..) {
             f.arg(&g(v))?;
         }
@@ -580,6 +611,18 @@ impl<'a> Walk<'a> {
     fn command(&mut self, f: &mut Flow, name: &str) -> Result<()> {
         self.flush(f)?;
         f.op(name)
+    }
+
+    /// Adds this walk to the steps of all walks, or stops the view at their limit.
+    fn charge(&self, total: &mut usize) -> Result<()> {
+        *total = total.saturating_add(self.steps);
+        if *total > MAX_STEPS {
+            return Err(TablesError::TooLarge {
+                what: "the charstring operators and operands of a CFF table, subroutine calls followed",
+                limit: MAX_STEPS,
+            });
+        }
+        Ok(())
     }
 
     fn underflow() -> TablesError {
@@ -594,6 +637,7 @@ impl<'a> Walk<'a> {
         let mut i = 0usize;
         while let Some(&b0) = cs.get(i) {
             i += 1;
+            self.steps += 1;
             if let Some((v, n)) = cs_number(cs, i, b0) {
                 i += n;
                 if self.stack.len() >= MAX_STACK {
@@ -618,16 +662,17 @@ impl<'a> Walk<'a> {
                     self.end_hints = true;
                     self.command(f, name)?;
                 }
-                16 => {
+                // Without the calls followed, the operands may be in the caller of this subroutine.
+                16 if self.flatten => {
                     let n = *self.stack.last().ok_or_else(Self::underflow)?;
-                    if self.flatten && !self.end_hints {
+                    if !self.end_hints {
                         // The operands left once the count and the deltas are taken off.
                         let deltas = (n as i64).saturating_mul(self.regions as i64);
                         self.stems = self.stems.saturating_add((self.stack.len() as i64 - 1).saturating_sub(deltas));
                     }
                     self.command(f, name)?;
                 }
-                15 => {
+                15 if self.flatten => {
                     self.regions = 0;
                     if !self.region_counts.is_empty() {
                         let v = *self.stack.last().ok_or_else(Self::underflow)?;
@@ -665,11 +710,12 @@ impl<'a> Walk<'a> {
                     f.op(&format!("{name}["))?;
                     // Coordinates to stems, stems to bytes; a negative count takes no bytes.
                     let len = usize::try_from(((self.stems / 2) + 7) / 8).unwrap_or(0);
-                    for k in 0..len {
+                    let shown = if f.quiet { 0 } else { len };
+                    for k in 0..shown {
                         let Some(m) = cs.get(i + k) else { break };
                         f.add(&format!("{m:02X}"))?;
                     }
-                    i += len;
+                    i = i.saturating_add(len);
                     f.add("]")?;
                 }
                 12 => {
@@ -939,13 +985,14 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selec
     };
     let fd_array = if keyed { op_arg(&top, 1236, 0).map(|v| Index::read(d, v.max(0.0) as usize, cff2)).transpose()? } else { None };
     let mut fds = Vec::new();
+    let mut totals = FdTotals::default();
     match &fd_array {
         Some(index) => {
             for &(a, b) in &index.items {
-                fds.push(fd_of(d, &dict_ops(d.get(a..b).ok_or_else(cut)?), cff2)?);
+                fds.push(fd_of(d, &dict_ops(d.get(a..b).ok_or_else(cut)?), cff2, &mut totals)?);
             }
         }
-        None => fds.push(fd_of(d, &top, cff2)?),
+        None => fds.push(fd_of(d, &top, cff2, &mut totals)?),
     }
     // The font dict of each glyph, from FDSelect formats 0, 3 and 4.
     let mut glyph_fd = vec![0usize; glyphs];
@@ -989,6 +1036,8 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selec
     // `tx` starts with a null separator, which C's printf writes as `(null)`.
     let mut f = Flow { out: &mut out, sep: "(null)", wrap, quiet: false };
 
+    // What the walks that follow subroutine calls have read.
+    let mut total = 0usize;
     // Stem counts for the hint masks, from a quiet pass that follows the subroutine calls.
     let mut global = Subrs::new(Some(&globals));
     let mut glyph_stems = vec![0u8; glyphs];
@@ -997,7 +1046,6 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selec
     if level != CffLevel::Offsets && (on('g') || on('l') || (on('c') && !flattened)) {
         f.quiet = true;
         let mut empty = Subrs::default();
-        let mut total = 0usize;
         for (gid, range) in charstrings.items.iter().enumerate() {
             let fd = glyph_fd.get(gid).copied().unwrap_or(0);
             let (local, vsindex) = match fds.get_mut(fd) {
@@ -1008,10 +1056,7 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selec
             // A charstring that cannot be followed keeps the stems counted before the failure.
             let _ = walk.run(&mut f, *range, &mut global, local, false, 0);
             carry = (walk.end_hints, walk.regions);
-            total = total.saturating_add(walk.ops);
-            if total > MAX_OPS {
-                return Err(TablesError::TooLarge { what: "the charstring operators counted for the hint masks", limit: MAX_OPS });
-            }
+            walk.charge(&mut total)?;
             if let Some(slot) = glyph_stems.get_mut(gid) {
                 *slot = walk.stems as u8;
             }
@@ -1251,6 +1296,7 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selec
             let range = charstrings.items.get(gid).copied().ok_or_else(cut)?;
             let mut walk = Walk::new(d, &region_counts, true, 0, vsindex);
             walk.run(&mut f, range, &mut global, local, false, 0)?;
+            walk.charge(&mut total)?;
             carry = (walk.end_hints, walk.regions);
             f.elem_end()?;
         }
@@ -1284,6 +1330,7 @@ pub fn dump(d: &[u8], base: u32, parts: &str, level: CffLevel, wrap: bool, selec
                     let stems = fd.subrs.stems.get(k).copied().unwrap_or(0);
                     let mut walk = Walk { end_hints: carry.0, regions: carry.1, ..Walk::new(d, &region_counts, true, i64::from(stems), 0) };
                     walk.run(f, r, &mut global, &mut subrs, false, 0)?;
+                    walk.charge(&mut total)?;
                     carry = (walk.end_hints, walk.regions);
                     f.elem_end()
                 })?;

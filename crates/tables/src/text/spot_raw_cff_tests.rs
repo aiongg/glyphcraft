@@ -117,3 +117,25 @@ fn cff_listings_stop_at_the_output_cap_and_refuse_cut_tables() {
         assert!(super::spot_raw_cff::cff2(cff2_table().get(..cut).unwrap(), 0, &mut out).is_err(), "CFF2 cut at {cut}");
     }
 }
+
+/// CharStrings that cannot be read, or that hold more glyphs than a font can have, are an error
+/// and not a glyph count of 0 or a count cut to 16 bits.
+#[test]
+fn cff_listings_refuse_charstrings_that_cannot_be_read() {
+    let mut out = Out::new();
+    assert!(super::spot_raw_cff::cff(cff_table().get(..50).unwrap(), 0, &mut out).is_err(), "{}", out.text);
+    let mut d = cff2_table();
+    d[7] = d.len() as u8;
+    d.extend(70_000u32.to_be_bytes());
+    d.push(1);
+    d.extend([1u8; 70_001]);
+    let mut out = Out::new();
+    assert!(super::spot_raw_cff::cff2(&d, 0, &mut out).is_err(), "{}", out.text);
+}
+
+#[test]
+fn a_dict_keeps_the_first_entry_of_a_repeated_operator() {
+    let ops = super::txdump::parse_dict(&[140, 0, 141, 0, 142, 12, 7, 143, 12, 7, 144, 17]);
+    let ops: Vec<(u16, Vec<f64>)> = ops.into_iter().map(|(op, v)| (op, v.into_iter().map(|o| o.0).collect())).collect();
+    assert_eq!(ops, [(0, vec![1.0]), (1207, vec![3.0]), (17, vec![5.0])]);
+}
