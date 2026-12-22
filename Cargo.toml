@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-exclude = ["xtask/glyphdata-oracle"]
+exclude = ["xtask/glyphdata-oracle", "vendor/linesweeper"]
 default-members = ["crates/*", "apps/glyphcraft-cli", "apps/glyphcraft", "xtask"]
 
 [workspace.package]
@@ -79,7 +79,8 @@ base64 = "0.22"
 # TOML, the editable form of the user's feature code snippet files (MIT OR Apache-2.0). Pure Rust,
 # builds for wasm.
 toml = "1"
-# Curve booleans for overlap removal (MIT OR Apache-2.0). See docs/plans/M3.md › M3.6.
+# Curve booleans for overlap removal (MIT OR Apache-2.0). See docs/plans/M3.md › M3.6. The source
+# is the copy in vendor/linesweeper (`[patch.crates-io]` below), whose sweep has a step limit.
 linesweeper = "0.5"
 # Unicode compatibility decomposition (NFKD) for PostScript strings in CFF (MIT OR Apache-2.0).
 unicode-normalization = "0.1"
@@ -141,8 +142,10 @@ eframe = { version = "0.37", default-features = false }
 # provider and the bundled Mozilla root certificates: no OpenSSL. Never in a crate that builds for wasm.
 ureq = { version = "3.4", default-features = false, features = ["rustls"] }
 
-# The egui and winit forks that craft is built with (`craft::egui_fork`).
 [patch.crates-io]
+# linesweeper 0.5.0 with a step limit in its sweep (vendor/linesweeper/VENDORED.md).
+linesweeper = { path = "vendor/linesweeper" }
+# The egui and winit forks that craft is built with (`craft::egui_fork`).
 ecolor = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
 emath = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
 epaint = { git = "https://github.com/storytold/egui.git", rev = "b9770908e0f304896f9658d239a7b29cf8af1564" }
