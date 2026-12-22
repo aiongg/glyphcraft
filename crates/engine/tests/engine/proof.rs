@@ -182,6 +182,66 @@ fn proof_refusals_write_nothing() {
 }
 
 #[test]
+fn a_proof_whose_log_or_output_cannot_be_kept_writes_nothing() {
+    let (dir, ttf) = font("log");
+    let second = dir.join("Second.ttf");
+    std::fs::copy(&ttf, &second).unwrap();
+    let mut s = Session::new();
+    let (out, log) = (dir.join("out"), dir.join("errors.log"));
+    std::fs::write(&log, "kept").unwrap();
+    let kept = [std::fs::read(&ttf).unwrap(), std::fs::read(&second).unwrap()];
+    for bad in [
+        json!({ "fonts": [ttf], "layout": "palette", "errorLog": log, "noClobber": true, "outputDir": out }),
+        // The log is not written over a font, nor the proof of a set over its second font.
+        json!({ "fonts": [ttf], "layout": "palette", "errorLog": ttf, "outputDir": out }),
+        json!({ "fonts": [ttf, second], "layout": "compare", "output": second }),
+        json!({ "fonts": [ttf], "layout": "palette", "output": dir.join("one.pdf"), "errorLog": dir.join("one.pdf") }),
+    ] {
+        assert!(s.execute("font.proof", &bad).is_err(), "{bad}");
+        assert!(!out.exists() && !dir.join("one.pdf").exists(), "{bad} wrote a file");
+    }
+    assert_eq!(std::fs::read(&log).unwrap(), b"kept");
+    assert_eq!([std::fs::read(&ttf).unwrap(), std::fs::read(&second).unwrap()], kept);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_document_proof_without_an_output_writes_its_error_log() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-proof-doclog-{}", std::process::id()));
+    let log = dir.join("logs").join("errors.log");
+    let mut s = Session::with_document();
+    let r = run(&mut s, "font.proof", json!({ "document": true, "layout": "palette", "glyphs": ["A", "Zzz"], "errorLog": log }));
+    assert!(r["proofs"][0]["dataBase64"].is_string(), "{r}");
+    assert_eq!(r["skipped"].as_array().unwrap().len(), 1, "{r}");
+    assert!(std::fs::read_to_string(&log).unwrap().contains("no glyph `Zzz`"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_document_proof_takes_ranges_of_the_documents_names() {
+    let mut s = Session::with_document();
+    // Compiled under other names than the document's.
+    for name in ["a-cy", "be-cy"] {
+        run(&mut s, "glyph.newGlyph", json!({ "name": name }));
+    }
+    let r = run(&mut s, "font.proof", json!({ "document": true, "layout": "outline", "glyphs": ["a-cy..be-cy"] }));
+    assert!(r["proofs"][0]["pages"].as_u64().unwrap() >= 2, "{r}");
+}
+
+#[test]
+fn a_cid_layout_counts_the_glyphs_of_its_ranges() {
+    let dir = std::env::temp_dir().join(format!("glyphcraft-proof-cidrange-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let layout = dir.join("pages.txt");
+    // 200,000 names from five short lines; the file is read before the fonts are.
+    std::fs::write(&layout, "0-39999\n".repeat(5)).unwrap();
+    let mut s = Session::new();
+    let e = s.execute("font.proof", &json!({ "fonts": [dir.join("none.ttf")], "layout": "palette", "cidLayout": layout })).unwrap_err().to_string();
+    assert!(e.contains("names more than"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn proof_compare_writes_one_file_for_the_font_set_and_settings_are_listed() {
     let (dir, ttf) = font("compare");
     let mut s = Session::new();

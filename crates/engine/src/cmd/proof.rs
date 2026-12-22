@@ -235,12 +235,13 @@ fn cid_layout(bytes: &[u8]) -> Result<Vec<Vec<String>>> {
                 (None, Some(_)) => return Err(bad(format!("line {}: the range `{item}` runs backwards", number + 1))),
                 (None, None) => page.push(item.to_string()),
             }
-            total += 1;
-            if page.len() > glyphcraft_proof::MAX_SHEET_GLYPHS || total > glyphcraft_proof::MAX_SHEET_GLYPHS {
+            // Every glyph of a range counts, across the pages: each is held by name.
+            if total.saturating_add(page.len()) > glyphcraft_proof::MAX_SHEET_GLYPHS {
                 return Err(bad(format!("it names more than {} glyphs", glyphcraft_proof::MAX_SHEET_GLYPHS)));
             }
         }
         if !page.is_empty() {
+            total += page.len();
             pages.push(page);
         }
     }
@@ -568,12 +569,16 @@ fn proof_with(p: &Value, run_fonts: &[RunFont], env: Option<&Env>, build: &mut d
             if let Value::Object(m) = &mut out {
                 m.insert("dataBase64".into(), json!(base64::engine::general_purpose::STANDARD.encode(data)));
             }
-            return Ok(json!({ "proofs": [out] }));
+            let mut result = write_made(&p, Vec::new(), &extra, &log, &req)?;
+            if let Value::Object(m) = &mut result {
+                m.insert("proofs".into(), json!([out]));
+            }
+            return Ok(result);
         }
         let base = file_io::output_path(Path::new(&format!("{}.ttf", file_stem(&built.label))), &req, ".proof", Some(extension))?;
         let files: Vec<(PathBuf, Vec<u8>)> = page_paths(&base, proof.files.len()).into_iter().zip(proof.files).collect();
         let made = vec![Made { font: built.label.clone(), format: format_name, layout: layout.to_string(), pages: proof.pages, files }];
-        return finish(write_made(&p, made, &req)?, &extra, &log, &req);
+        return write_made(&p, made, &extra, &log, &req);
     }
     let mut made: Vec<Made> = Vec::with_capacity(fonts.len());
     let reads = fonts.iter().map(|path| proof_input::read(path)).collect::<Result<Vec<_>>>()?;
@@ -648,48 +653,64 @@ fn proof_with(p: &Value, run_fonts: &[RunFont], env: Option<&Env>, build: &mut d
         let files = page_paths(&base, proof.files.len()).into_iter().zip(proof.files).collect();
         made.push(Made { font: path.to_string(), format: format_name, layout: layout.to_string(), pages: proof.pages, files });
     }
-    finish(write_made(&p, made, &req)?, &extra, &log, &req)
+    write_made(&p, made, &extra, &log, &req)
 }
 
-/// Adds the glyphs left out to the result and writes the `errorLog` file, once the proofs are written.
-fn finish(mut result: Value, extra: &Extras, log: &[String], req: &OutputRequest) -> Result<Value> {
-    let Some(path) = &extra.error_log else { return Ok(result) };
-    let mut text = log.join("\n");
-    if !text.is_empty() {
-        text.push('\n');
-    }
-    file_io::write_output(path, text.as_bytes(), req)?;
-    if let Value::Object(m) = &mut result {
-        m.insert("errorLog".into(), json!(path.display().to_string()));
-        m.insert("skipped".into(), json!(log));
-    }
-    Ok(result)
+/// The files the parameters name for reading, resolved.
+fn files_read(p: &Params<'_>) -> Result<std::collections::HashSet<PathBuf>> {
+    let mut out: Vec<&str> = p.opt_strings("fonts")?.unwrap_or_default();
+    out.extend(p.opt_str("cidLayout")?);
+    out.extend(p.opt_str("glyphNotes")?);
+    out.extend(p.opt_array("runs")?.into_iter().flatten().filter_map(|r| r.get("font")).filter_map(Value::as_str));
+    Ok(out.into_iter().map(|path| file_io::resolved(Path::new(path))).collect())
 }
 
-/// Writes every proof, once none of them would replace another or a file `noClobber` keeps.
-fn write_made(p: &Params<'_>, made: Vec<Made>, req: &OutputRequest) -> Result<Value> {
+/// Writes the `errorLog` file and every proof, once none of them would replace another, a file the proof reads or a
+/// file `noClobber` keeps, and adds the glyphs left out to the result.
+fn write_made(p: &Params<'_>, made: Vec<Made>, extra: &Extras, log: &[String], req: &OutputRequest) -> Result<Value> {
+    let read = files_read(p)?;
     let mut seen = std::collections::HashSet::new();
-    for (path, _) in made.iter().flat_map(|m| &m.files) {
-        if !seen.insert(path.clone()) {
-            return Err(p.bad(format!("two proofs would both be written to {}: give `outputDir` or distinct file names", path.display())));
+    for path in made.iter().flat_map(|m| &m.files).map(|(path, _)| path).chain(&extra.error_log) {
+        let place = file_io::resolved(path);
+        if read.contains(&place) {
+            return Err(p.bad(format!("{} is a file the proof reads: choose another output", path.display())));
         }
+        if !seen.insert(place) {
+            return Err(p.bad(format!("two files would both be written to {}: give `outputDir` or distinct file names", path.display())));
+        }
+        file_io::check_write(path)?;
         if req.no_clobber && glyphcraft_format::output::exists(path) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
         }
+    }
+    let write = |path: &Path, bytes: &[u8]| -> Result<()> {
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
+            glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
+        }
+        file_io::write_output(path, bytes, req)
+    };
+    if let Some(path) = &extra.error_log {
+        let mut text = log.join("\n");
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        write(path, text.as_bytes())?;
     }
     let mut proofs = Vec::with_capacity(made.len());
     for m in made {
         let mut written = Vec::with_capacity(m.files.len());
         for (path, bytes) in &m.files {
-            if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty() && !d.exists()) {
-                glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
-            }
-            file_io::write_output(path, bytes, req)?;
+            write(path, bytes)?;
             written.push(path.display().to_string());
         }
         proofs.push(json!({ "font": m.font, "format": m.format, "layout": m.layout, "pages": m.pages, "files": written }));
     }
-    Ok(json!({ "proofs": proofs }))
+    let mut result = json!({ "proofs": proofs });
+    if let (Some(path), Value::Object(m)) = (&extra.error_log, &mut result) {
+        m.insert("errorLog".into(), json!(path.display().to_string()));
+        m.insert("skipped".into(), json!(log));
+    }
+    Ok(result)
 }
 
 /// The active document compiled for a proof.
@@ -705,7 +726,25 @@ pub(super) struct Built {
 impl Built {
     /// `selection` with the document's glyph names turned into the compiled font's.
     fn selection(&self, selection: Selection) -> Selection {
-        Selection { glyphs: self.names_of(selection.glyphs), exclude: self.names_of(selection.exclude), sort: selection.sort }
+        let items = |list: Vec<String>| -> Vec<String> { list.into_iter().map(|item| self.item(item)).collect() };
+        Selection { glyphs: items(selection.glyphs), exclude: items(selection.exclude), sort: selection.sort }
+    }
+
+    /// A selector item in the compiled font's names: a glyph, or a range of two. Other items stay.
+    fn item(&self, item: String) -> String {
+        if let Some(name) = self.names.get(&item) {
+            return name.clone();
+        }
+        // Every split point, as the proof reads a range, so names that contain the separator still pair up.
+        for sep in ["..", "-"] {
+            for (at, _) in item.match_indices(sep) {
+                let end = |part: Option<&str>| part.and_then(|name| self.names.get(name));
+                if let (Some(a), Some(b)) = (end(item.get(..at)), end(item.get(at + sep.len()..))) {
+                    return format!("{a}..{b}");
+                }
+            }
+        }
+        item
     }
 
     /// The compiled names of the glyphs `items` name in the source; other items stay.
