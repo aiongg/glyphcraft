@@ -333,7 +333,7 @@ pub struct CffOptions {
     pub warn_unhinted: bool,
     /// Glyphs whose contours keep their line back to the start: interpolatable masters name the
     /// glyphs where one master's line has no length and another's does.
-    pub(crate) keep_closing: std::collections::HashSet<String>,
+    pub keep_closing: std::collections::HashSet<String>,
 }
 
 impl Default for CffOptions {
