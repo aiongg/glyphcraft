@@ -327,6 +327,21 @@ fn use_as_master_swaps_the_backup_in_and_keeps_the_old_master_content() {
 }
 
 #[test]
+fn use_as_master_names_no_backup_when_the_glyph_had_no_master_layer() {
+    let mut s = session();
+    let backup = run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"]}))["layer"].clone();
+    s.edit("drop the master layer", |f| {
+        f.glyph_mut("A")?.layers.retain(|l| !l.is_master_layer());
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "layers.useAsMaster", json!({"glyphs": ["A"], "layer": backup}));
+    assert_eq!(r["backup"], Value::Null, "{r}");
+    let g = s.font().unwrap().glyph("A").unwrap();
+    assert_eq!(g.layers.iter().map(|l| l.is_master_layer()).collect::<Vec<_>>(), [true]);
+}
+
+#[test]
 fn layer_commands_refuse_a_locked_glyph() {
     let mut s = session();
     lock(&mut s, "A");

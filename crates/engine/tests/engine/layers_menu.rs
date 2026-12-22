@@ -90,3 +90,22 @@ fn a_drop_between_rows_reorders_and_onto_the_master_row_restores_the_backup() {
     let rows = run(&mut s, "layers.rows", json!({"glyphs": ["A"]}));
     assert!(rows["rows"].as_array().unwrap().iter().any(|r| r["name"] == "was master" && r["kind"] == "backup"), "{rows}");
 }
+
+#[test]
+fn a_drop_with_several_glyphs_lands_next_to_the_same_row_in_each() {
+    let mut s = Session::with_document();
+    // A has a layer of its own above the two it shares with B.
+    run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A"], "name": "only A"}));
+    let shared: Vec<Value> = ["one", "two"]
+        .iter()
+        .map(|name| run(&mut s, "layers.addBackupLayer", json!({"glyphs": ["A", "B"], "name": name}))["layer"].clone())
+        .collect();
+    let out = run(&mut s, "layers.drop", json!({"glyphs": ["A", "B"], "layer": shared[0], "above": shared[1]}));
+    assert_eq!((&out["action"], &out["toIndex"]), (&json!("reorder"), &json!(2)), "{out}");
+    let mut names = |glyph: &str| -> Vec<String> {
+        let rows = run(&mut s, "layers.list", json!({"glyph": glyph}));
+        rows["layers"].as_array().unwrap().iter().skip(1).map(|r| r["name"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(names("A"), ["only A", "two", "one"]);
+    assert_eq!(names("B"), ["two", "one"]);
+}
