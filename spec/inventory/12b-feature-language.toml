@@ -604,6 +604,7 @@ milestone = "M8"
 summary = "All markClass statements must come before the first rule that uses any mark class, and mark classes used in one lookup must not share glyphs. Classes are numbered in order of their first definition. fea-rs: yes for the disjointness check; a rule before the markClass statement that defines its class is an error (undefined mark class) (tests in crates/fea)."
 ref = "AFDKO OpenTypeFeatureFileSpecification.md v1.27 §4.f"
 status = "docs"
+notes = "GlyphCraft refuses a markClass statement that adds to a class an earlier rule or lookupflag uses: fea-rs gives that rule the marks defined so far, feaLib all of them. A statement for a class not used yet may follow a rule."
 
 [[behavior]]
 id = "fea.markClass.gdefInference"

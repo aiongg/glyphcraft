@@ -794,6 +794,11 @@ fn fea_mark_class() {
 fn fea_mark_class_rules() {
     // A mark class must be defined before a rule uses it.
     fails_with("feature mark { pos base a <anchor 250 450> mark @TOP; } mark; markClass acute <anchor 0 500> @TOP;", "undefined mark class");
+    // A rule takes the marks its class has there, so more of them behind it are refused; another
+    // class may follow.
+    let rule = "markClass acute <anchor 0 500> @TOP; lookup one { pos base a <anchor 250 450> mark @TOP; } one;";
+    fails_with(&format!("{rule} markClass grave <anchor 0 500> @TOP;"), "before the first rule that uses it");
+    ok(&format!("{rule} markClass grave <anchor 0 500> @LOW; lookup two {{ pos base b <anchor 1 2> mark @LOW; }} two;"));
     // Mark classes used in one lookup must not share glyphs.
     fails(
         "markClass acute <anchor 0 500> @TOP; markClass acute <anchor 0 0> @BOT; \
@@ -1263,7 +1268,10 @@ fn fea_size_sizemenuname() {
 
 #[test]
 fn fea_size_restrictions() {
-    fails("languagesystem latn dflt; feature size { script latn; parameters 10.0 0; } size;");
+    for statement in ["script latn;", "language DEU;", "lookupflag 1;", "sub a by b;", "parameters 12.0 0;"] {
+        let d = fails(&format!("languagesystem latn dflt; feature size {{ parameters 10.0 0; {statement} }} size;"));
+        assert!(d.iter().any(|d| d.span.start == 60 && d.message.contains("statement")), "{statement}: {d:#?}");
+    }
 }
 
 #[test]
@@ -2290,6 +2298,7 @@ fn advice_warns_of_what_the_specification_asks_for_and_of_nothing_else() {
         ("table head { FontRevision 1.5; } head;".into(), "read as 1.500"),
         ("table head { FontRevision 1.05; } head;".into(), "read as 1.050"),
         ("table head { FontRevision 1.500; } head;".into(), ""),
+        ("table head { FontRevision 1.0005; } head;".into(), "has 4 decimals"),
         // A break between classes that share a first glyph, written and made by the compiler.
         (format!("{PAIRS} feature kern {{ pos @L1 @R -10; subtable; pos @L2 @R -20; }} kern;"), "`b` of its first class"),
         (format!("{PAIRS} feature kern {{ pos @L1 @R -10; pos @L2 @R -20; }} kern;"), "`b` of its first class"),
