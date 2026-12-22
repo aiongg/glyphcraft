@@ -3401,3 +3401,40 @@ summary = "A variant of the Select tool sharing its toolbar button, named only i
 ref = "Appendix › Custom Parameters (mention only)"
 status = "handbook"
 notes = "Deferred to the interaction-fidelity pass: no source describes what the tool does; its behaviour has to be seen in the running app or a tutorial video first."
+
+# ── plan36 H11.ev.1: the Edit View text layout and hit test as engine queries. ──
+
+[[command]]
+id = "editView.layout"
+label = "Edit View Text Layout"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, master?: id, width?: units, layers?: [{item, layer}], origin?: \"text\" | \"edited\", selection?: {start, end}, metrics?: bool, measurement?: bool | {height?}, groupMembers?: bool}"
+area = "edit-text"
+milestone = "M5"
+summary = "Query laying out a tab's text as Edit View draws it: each item's place and layer, the kerned gaps, the selection boxes, the text cursor, the text's rectangle, and on request the metrics labels, the measurement line and the group members."
+ref = "Edit View › Entering Text › Text Tool"
+status = "inferred"
+notes = "plan36 H11.ev.1, ported from the window's text model (`app/models/text.rs`); geometry in `glyphcraft_textlayout::edit_view`, the query in `cmd/edit_view_layout.rs`. Reads the tab's text session; the line width is `appearance.textViewWidth` × unitsPerEm / 1000 unless `width` is given, as `editView.getText {layout}` uses. Coordinates are text coordinates (first baseline at y = 0, y up), or measured from the edited item's origin with `origin: \"edited\"`, which is what the window's canvas draws in. Boxes run from the master's descender to its ascender. Outlines come from `font.glyphOutlines`; colour glyphs and Fill Preview's filled corners stay with the caller."
+guesses = [
+  "The text's rectangle is given for one glyph too; the window fits the canvas to it only from two glyphs on.",
+  "Without `master` the layout uses the first master, as editView.getText does; the window uses the tab's current master, which is view state.",
+]
+
+[[command]]
+id = "editView.hit"
+label = "Edit View Hit Test"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, x: number, y: number, master?: id, width?: units, layers?: [{item, layer}], origin?: \"text\" | \"edited\"}"
+area = "edit-text"
+milestone = "M5"
+summary = "Query turning a point in a tab's laid-out text into the cursor place a click there gives, the glyph item under it and the half of that item it falls in."
+ref = "Edit View › Entering Text › Text Tool"
+status = "inferred"
+notes = "plan36 H11.ev.1, ported from the window's `item_at` (`app/models/text.rs`) and `Layout::hit`. The point is in the same coordinates as editView.layout with the same `origin`. The Text tool's click sets the cursor at `index`; a double-click selects `item`."
+guesses = [
+  "`side` is the visual half of the item's advance box (left or right, top or bottom in vertical text), not the logical one.",
+]

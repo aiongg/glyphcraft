@@ -52,6 +52,7 @@ mod decompose;
 mod designspace_layout;
 mod dimensions;
 mod edit;
+mod edit_view_layout;
 mod features;
 pub mod features_check;
 pub(crate) mod features_compile;
@@ -507,6 +508,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_search::specs,
     glyph_data_file::specs,
     text::specs,
+    edit_view_layout::specs,
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,
