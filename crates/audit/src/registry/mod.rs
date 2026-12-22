@@ -23,6 +23,7 @@
 //! | `files`, `sources` | `check.files.*`, `check.sources.*` | M12.57 |
 //! | `family` | `check.family.*` | M12.58 |
 //! | `cid` | `check.cid.*` | M13.50 |
+//! | `legibility` | `check.vendor.iso15008*` | P12.cli.20 |
 
 mod anchors;
 mod cid;
@@ -34,6 +35,7 @@ mod glyphset;
 mod hinting;
 mod kerning;
 mod layout;
+mod legibility;
 mod metrics_font;
 mod metrics_widths;
 mod names;
@@ -65,6 +67,7 @@ const PARTS: &[&[CheckSpec]] = &[
     sources::CHECKS,
     color::CHECKS,
     cid::CHECKS,
+    legibility::CHECKS,
 ];
 
 /// Fixes a check offers after its first ([`CheckSpec::fix`]), by check id, in the order offered.

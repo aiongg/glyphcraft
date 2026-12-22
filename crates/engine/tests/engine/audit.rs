@@ -350,9 +350,10 @@ fn the_registry_is_listed_and_described() {
 
     let profiles = run(&mut s, "audit.profile.list", json!({}));
     let p = profiles["profiles"].as_array().unwrap();
-    assert_eq!(p.len(), 4);
+    assert_eq!(p.len(), 5);
     let n = |id: &str| p.iter().find(|x| x["id"] == id).unwrap()["checks"].as_u64().unwrap();
-    assert_eq!(n("strict") as usize, checks.len());
+    // `strict` holds every check but the ones only `legibility` runs.
+    assert_eq!((n("strict") + n("legibility")) as usize, checks.len());
     assert!(n("outlines") <= n("universal") && n("universal") <= n("strict"));
     assert_eq!(p.iter().filter(|x| x["default"] == json!(true)).count(), 1);
 }

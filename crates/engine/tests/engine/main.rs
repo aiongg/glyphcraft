@@ -25,6 +25,7 @@ mod audit_fix_binary;
 mod audit_fix_glyph;
 mod audit_fix_info;
 mod audit_languages;
+mod audit_legibility;
 mod audit_listing;
 mod audit_modules;
 mod audit_profiles;
