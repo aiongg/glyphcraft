@@ -32,7 +32,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 
 ## Counts
 
-**1842 rows to check: 3640 guesses and 1248 observe steps.**
+**1842 rows to check: 3643 guesses and 1248 observe steps.**
 
 | Group | Place | Rows |
 |---|---|---|
@@ -4612,6 +4612,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Each contextual cursive rule gets its own lookup, written before the enclosing feature or lookup block with the lookupflag in force at the rule; makeotf's lookup order and sharing are not known.
   - Guess: Glyphs before or after the cursive glyph keep their marks as written, so a marked context glyph widens the input sequence.
 - [ ] `fea.gpos8.inlineMark` (behavior, M8, docs): Mark-to-base, mark-to-ligature and mark-to-mark rules become contextual by adding glyphs before the…
+  - Guess: The marks of a rule with its context behind `base` come right behind the marked base, before the glyphs written after it: anywhere else the attachment could never apply.
   - Guess: A rule that marks the base or another glyph but no mark class (§6.h.iii example 4) takes all its mark classes as the input class.
   - Guess: Each contextual mark rule gets its own lookup holding every mark clause, marked or not, written before the enclosing feature or lookup block with the lookupflag in force at the rule.
   - Guess: A lookup block inside a feature block starts with the feature's lookupflag.
@@ -4682,8 +4683,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Guess: Removing an axis drops its coordinate from every master, instance, virtual master, intermediate layer and alternate range; an alternate range that becomes empty on every axis stays an alternate layer `[]`. Settle in the reference app.
   - Guess: The removed axis's entries in Axis Location, Virtual Master and Axis Mappings are dropped, and a parameter left without entries is removed; settle by removing an axis in a font with those parameters in the reference app and saving.
   - Guess: The removed axis's value goes from Local Interpolation, its STAT parameters are removed, and its interpolation curves and component locations are dropped; settle by removing an axis in a font with those in the reference app and saving.
-  - Guess: A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.
-  - Guess: The removed axis is dropped from both sides of every cross-axis mapping, and a mapping left without an input or an output goes.
+  - Guess: A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it, and a mapping left without an input or an output goes. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.
   - Guess: Refused when it would change the coordinates or ranges of a special layer in a locked glyph, since those have one value for each axis. No source describes this; locking a glyph and doing so in the reference app would settle it.
   - Observe: In F2 (special layers) with a second axis added, remove that axis: note the intermediate layer's coordinates and the alternate layers' ranges afterwards.
 - [ ] `font.axes.listPredefined` (M9, inferred, live): List Predefined Axis Names
@@ -5017,6 +5017,9 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
   - Observe: In F1 (two masters) with a third master at 400 and only a Thin instance, give Black an incompatible glyph: note whether that glyph shows the red indicators.
 - [ ] `compatibility.exportBlocked` (behavior, M9, handbook): Export of interpolated static instances and of variable fonts fails while any…
   - Guess: A variable export checks compatibility only for the glyphs left after Export, Keep and Remove Glyphs, so a work-in-progress glyph listed in Remove Glyphs does not stop it; the handbook applies the lists to the export without saying whether the check runs before or after them.
+  - Guess: A static instance between the masters is refused for an incompatible glyph that Remove Glyphs leaves out only when an exported glyph has it as a component or a token reads it.
+  - Guess: An incompatible glyph that does not export stops an export in which an exported glyph has it as a component, where fontmake's instancer draws it from one source; settle by exporting an instance of such a composite from the reference app.
+  - Guess: Layers whose shapes match and whose anchors differ do not stop an export: a static instance gets the anchors every layer has, a variable font varies each over the layers that have it, with a warning. An export from the reference app of a font with an anchor missing in one master would settle it.
 - [ ] `masterCompatibility.shapeColours` (behavior, M9, handbook): Each path and component is tinted according to its position in the…
   - Guess: The checkered squares are 8 screen points wide and do not scale with the glyph. Settle by zooming in on a component in the reference app's view.
 - [ ] `masterCompatibility.indexLabels` (behavior, M9, handbook): On the current layer only, each path shows its shape order index…
@@ -6283,7 +6286,7 @@ To add a check, append a step to the row's `observe` list: what to do, and what 
 - [ ] `compile.interpolationCompatibility` (behavior, M9, docs): Before building a variable font every glyph is checked: all masters must…
   - Guess: The handles of a repaired cubic curve lie at the thirds of the line, those of a quadratic one evenly over it. A segment that is drawn as two different kinds of curve is left alone, and the font is refused as without the option.
 - [ ] `compile.instanceInterpolation` (behavior, M9, docs): Static instances are produced by interpolating masters at the instance location before…
-  - Guess: Copied from fontmake's instancer: a glyph with no layer in the origin master is left out of the instance; a glyph whose layer is empty in some masters but drawn at the origin interpolates without the empty ones; outlines are not rounded before the compile; a glyph that does not export and cannot interpolate keeps its nearest layer (its origin master's when two of its layers share a location) instead of failing the instance. Settle each with an instance export from the reference app.
+  - Guess: Copied from fontmake's instancer: a glyph with no layer in the origin master is left out of the instance; a glyph whose layer is empty in some masters but drawn at the origin interpolates without the empty ones; outlines are not rounded before the compile; a glyph that does not export and cannot interpolate keeps its nearest layer (its origin master's when two of its layers share a location) instead of failing the instance, unless the export needs its drawing (`compatibility.exportBlocked`). Settle each with an instance export from the reference app.
   - Guess: Only the masters with a weight at the instance's location have to be compatible, as the compatibility check's scope says; a master that plays no part there does not stop the export. Settle by exporting an instance between two compatible masters of a font whose third master is incompatible.
   - Guess: Manual master factors: the factors of masters a glyph has no layer for, or only an empty one, go to its other masters in proportion, so that the glyph keeps its size. Settle by exporting an instance with manual factors that has such a glyph.
 - [ ] `compile.instancePublicFontInfo` (behavior, M9, docs): public.fontInfo of a designspace's lib and of an instance's lib holds fontinfo.plist…
