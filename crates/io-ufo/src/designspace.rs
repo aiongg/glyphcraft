@@ -947,8 +947,9 @@ fn document_masters(font: &Font) -> Result<HashSet<String>> {
     Ok(source_ids(&source_elements(&doc.root)).into_iter().collect())
 }
 
-/// The file name of each master's UFO: the one it was read with, else a new one no other has.
-fn master_files(font: &Font) -> Vec<String> {
+/// The file name [`write`] gives each master's UFO: the one it was read with, else a new one no
+/// other has.
+pub fn master_files(font: &Font) -> Vec<String> {
     let mut taken: Vec<String> = font.masters.iter().filter_map(|m| ds_str(&m.extra, "filename")).map(str::to_string).collect();
     let mut out = Vec::with_capacity(font.masters.len());
     for m in font.masters.iter() {

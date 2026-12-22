@@ -648,6 +648,14 @@ fn a_ufo_export_does_not_replace_the_documents_own_ufos() {
         assert!(e.contains("own file"), "{e}");
         assert_eq!(tree(&dir), before);
     }
+    // A change another program makes in one of them is not saved over.
+    let info = dir.join("TestSans-Bold.ufo/fontinfo.plist");
+    let mut changed = std::fs::read(&info).unwrap();
+    changed.extend_from_slice(b"<!-- changed elsewhere -->\n");
+    std::fs::write(&info, &changed).unwrap();
+    let e = s.execute("file.save", &json!({})).unwrap_err().to_string();
+    assert!(e.contains("changed on disk"), "{e}");
+    assert_eq!(std::fs::read(&info).unwrap(), changed);
     // One that cannot be written stops the export before the first is.
     let other = dir.join("other");
     std::fs::create_dir_all(&other).unwrap();
@@ -1029,13 +1037,22 @@ fn a_newer_native_file_opens_view_only_and_is_never_written_over() {
     assert!(s.execute("file.saveAs", &json!({ "path": path, "force": true })).is_err());
     assert_eq!(std::fs::read(&path).unwrap(), bytes);
 
-    // Recovered work on it stays view-only.
+    // Recovered work on it stays view-only, whether this build or the newer one left the copy.
     let copy = dir.join("copy.glyphcraft");
-    std::fs::write(&copy, &bytes).unwrap();
+    let own = String::from_utf8(bytes.clone()).unwrap().replacen("\"version\": 99", "\"version\": 3", 1).into_bytes();
+    for left in [&own, &bytes] {
+        std::fs::write(&copy, left).unwrap();
+        let mut s = Session::new();
+        run(&mut s, "file.openRecovered", json!({ "path": copy, "original": path }));
+        assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+    // A copy the newer build left of work that had no file is view-only too.
     let mut s = Session::new();
-    run(&mut s, "file.openRecovered", json!({ "path": copy, "original": path }));
-    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
-    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let r = run(&mut s, "file.openRecovered", json!({ "path": copy }));
+    assert!(r["warnings"][0].as_str().unwrap().contains("version 99"), "{r}");
+    let e = s.execute("file.saveAs", &json!({ "path": dir.join("kept.glyphcraft") })).unwrap_err().to_string();
+    assert!(e.contains("dropNewer"), "{e}");
 
     // A known key of another shape keeps the refusal.
     let changed = String::from_utf8(bytes).unwrap().replacen("\"units_per_em\": 1000", "\"units_per_em\": {\"x\": 1000}", 1);
