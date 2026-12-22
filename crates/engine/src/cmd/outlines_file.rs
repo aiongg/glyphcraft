@@ -84,7 +84,7 @@ fn curve_specs() -> Vec<CommandSpec> {
             "Convert Curve Type",
             [],
             None,
-            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (one input whose masters convert together; a source's masters always do), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic. Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units}]}",
+            "{inputs: [path] | input: path, to: \"quadratic\" | \"cubic\", maxError?: em fraction (default 0.001, above 0 and at most 1), mixed?: bool (quadratic: keep a cubic curve that one quadratic curve cannot replace), allCubic?: bool (cubic: every curve, not only where it saves points), interpolatable?: bool (the masters convert together: a source's masters always do, and several `inputs` are then single-master sources taken as the masters of one design and each written on its own), keepDirection?: bool (quadratic, sources: do not reverse the contours), face?: int, glyphs?: [names], excludeGlyphs?: [names], ignoreErrors?: bool, output?: path (one input), outputDir?: path, inPlace?: bool, noClobber?: bool}. A TrueType font: runs of quadratic curves become cubic curves within the error where that saves points, written as cubic glyf points (glyphDataFormat 1), or cubic glyf curves become quadratic splines; changed glyphs lose their instructions; composites and other tables stay. `layer` picks the layer read of a UFO source. A source: path.convertToQuadratic (masters together, new points not rounded) then path.reverseContoursForAllMasters, or path.convertToCubic. Without output the result goes beside the input, named with .quadratic or .cubic before the extension → {results: [{input, output, kind, changed: [names], failed: [{glyph, reason}], segments, maxError: units}]}",
             always,
             convert_curves
         ).files(const { &[FileParam::read("input"), FileParam::read("inputs"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -492,7 +492,16 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     glyphs.retain(|g| !o.exclude_glyphs.contains(g));
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
+    if o.action == OutlineAction::RemoveOverlaps && o.min_area != OutlineOptions::new(o.action).min_area {
+        return Err(p.bad(format!("`minArea` applies to compiled fonts; {} is a source, whose merged contours all stay", input.display())));
+    }
+    if o.action == OutlineAction::Round && !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
+        return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
+    }
     match o.action {
+        OutlineAction::Clean { .. } => {
+            return Err(EngineError::Unsupported("the outline check's repairs on a source are audit.checkOutlines".into()));
+        }
         OutlineAction::RemoveOverlaps => {
             steps.push(("path.removeOverlapForAllMasters", json!({"glyphs": glyphs, "keepContourOrder": o.keep_contour_order})))
         }
@@ -513,9 +522,6 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             steps.push(("path.addExtremes", params));
         }
         OutlineAction::Round if o.tolerance.is_some() => {
-            if !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
-                return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
-            }
             if o.tolerance.is_some_and(|t| !(t.is_finite() && t >= 0.0)) {
                 return Err(p.bad("`tolerance` is a number of units, 0 or more"));
             }
@@ -645,18 +651,14 @@ fn convert_curves(_: &mut Session, v: &Value) -> Result<Value> {
     if inputs.is_empty() || inputs.len() > MAX_INPUTS {
         return Err(p.bad(format!("give 1 to {MAX_INPUTS} inputs")));
     }
-    if interpolatable && inputs.len() > 1 {
-        return Err(EngineError::Unsupported(
-            "converting separate files as one compatible set: open the masters as one source (a designspace or a multi-master file), whose masters convert together".into(),
-        ));
-    }
     if inputs.len() > 1 && p.get("output").is_some() {
         return Err(p.bad("`output` names one file: give `outputDir` or `inPlace` for several inputs"));
     }
-    let mut done = Vec::with_capacity(inputs.len());
-    for input in &inputs {
-        done.push(prepare_curves(&p, Path::new(input), &r)?);
-    }
+    let done = if interpolatable && inputs.len() > 1 {
+        prepare_curves_masters(&p, &inputs, &r)?
+    } else {
+        inputs.iter().map(|input| prepare_curves(&p, Path::new(input), &r)).collect::<Result<Vec<_>>>()?
+    };
     check_targets(&p, &inputs, &done)?;
     let mut results = Vec::with_capacity(done.len());
     for d in done {
@@ -761,6 +763,19 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     }
     glyphs.retain(|g| !r.exclude_glyphs.contains(g));
     let max_error = r.max_error_em * f64::from(font.units_per_em);
+    let before = font.clone();
+    let (after, segments) = convert_font(font, &glyphs, r)?;
+    let changed: Vec<&str> =
+        after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
+    let summary = json!({"kind": "source", "changed": changed, "failed": [], "segments": segments, "maxError": max_error});
+    Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
+}
+
+/// The document conversion on `glyphs` of every master of `font`: the converted font and the
+/// segments converted.
+#[cfg(not(target_arch = "wasm32"))]
+fn convert_font(mut font: glyphcraft_model::Font, glyphs: &[String], r: &CurveRequest) -> Result<(glyphcraft_model::Font, u64)> {
+    let max_error = r.max_error_em * f64::from(font.units_per_em);
     let settings = font.info.settings.clone();
     // The reference converter leaves new points where they fall: no grid while the command runs.
     std::sync::Arc::make_mut(&mut font.info).settings.grid_length = Some(0.0);
@@ -773,7 +788,6 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
             steps.push(("path.reverseContoursForAllMasters", json!({"glyphs": glyphs})));
         }
     }
-    let before = font.clone();
     let mut session = Session::new();
     session.push_document(font, None);
     let mut segments = 0u64;
@@ -785,10 +799,75 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
     }
     let mut after = session.font()?.clone();
     std::sync::Arc::make_mut(&mut after.info).settings = settings;
-    let changed: Vec<&str> =
-        after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
-    let summary = json!({"kind": "source", "changed": changed, "failed": [], "segments": segments, "maxError": max_error});
-    Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
+    Ok((after, segments))
+}
+
+/// Master sources converted as one compatible set: joined, converted together, and each file's
+/// outlines put back into its own font.
+#[cfg(not(target_arch = "wasm32"))]
+fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Result<Vec<Done>> {
+    use crate::io::SaveFormat;
+    if r.mixed {
+        return Err(EngineError::Unsupported("`mixed` on a source: the editor's conversion makes every curve quadratic".into()));
+    }
+    super::master_set::check_count(p, inputs.len())?;
+    let mut fonts = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let mut font = super::master_set::open(input)?;
+        if let Some(name) = p.opt_str("layer")? {
+            font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name)?);
+        }
+        if font.source.format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
+            return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
+        }
+        fonts.push(((*input).to_string(), font));
+    }
+    let set = super::master_set::join(p, &fonts)?;
+    let mut glyphs: Vec<String> = if r.glyphs.is_empty() { set.font.glyphs.iter().map(|g| g.name.clone()).collect() } else { r.glyphs.clone() };
+    for name in &glyphs {
+        if set.font.glyph(name).is_none() {
+            return Err(p.bad(format!("no master has a glyph named `{name}`")));
+        }
+    }
+    glyphs.retain(|g| !r.exclude_glyphs.contains(g));
+    let max_error = r.max_error_em * f64::from(set.font.units_per_em);
+    let (converted, segments) = convert_font(set.font, &glyphs, r)?;
+    let suffix = if r.to_cubic { ".cubic" } else { ".quadratic" };
+    let mut done = Vec::with_capacity(fonts.len());
+    for ((input, font), master) in fonts.iter().zip(&set.names) {
+        let input = Path::new(input);
+        let request = OutputRequest::from_params(p)?;
+        let output = file_io::output_path(input, &request, suffix, None)?;
+        let format = SaveFormat::of_path(&output)
+            .or_else(|| SaveFormat::of_source(font.source.format))
+            .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
+        let own = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
+        let mut out = glyphcraft_model::Font::clone(font);
+        let mut changed: Vec<String> = Vec::new();
+        for name in &glyphs {
+            let Some(joined) = converted.glyph(name) else { continue };
+            let Some(before) = font.glyph(name) else { continue };
+            // Joining keeps each file's layers of a glyph in their order.
+            let shapes: Vec<_> = joined.layers.iter().filter(|l| &l.master == master).map(|l| l.shapes.clone()).collect();
+            let differs = before.layers.iter().filter(|l| l.master == own).zip(&shapes).any(|(l, s)| &l.shapes != s);
+            if !differs {
+                continue;
+            }
+            let Ok(mut glyph) = out.glyph_mut(name) else { continue };
+            for (layer, shapes) in glyph.layers.iter_mut().filter(|l| l.master == own).zip(shapes) {
+                layer.shapes = shapes;
+            }
+            changed.push(name.clone());
+        }
+        let summary = json!({"kind": "source", "changed": changed, "failed": [], "segments": segments, "maxError": max_error});
+        done.push(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((out, format.name())), summary });
+    }
+    Ok(done)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn prepare_curves_masters(_: &Params, _: &[&str], _: &CurveRequest) -> Result<Vec<Done>> {
+    Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 
 fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
