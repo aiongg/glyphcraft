@@ -888,12 +888,12 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<L
 }
 
 /// The guides, numeric hints and annotations of `out` (a copy of the template layer) moved to
-/// `layers` combined with `weights`. A named guide matches the guide of that name in each layer;
-/// unnamed guides, hints and annotations match by index, and only when every weighted layer has
-/// as many. A hint interpolates its `place` numbers when every layer's hint has the same kind,
-/// direction and number of them; an annotation its position and width when the kinds agree.
-/// Whatever does not match keeps the template's values, so the layers stay compatible however
-/// these differ.
+/// `layers` combined with `weights`. A named guide matches the guide of that name in each layer,
+/// guides sharing a name in their order; unnamed guides, hints and annotations match by index, and
+/// only when every weighted layer has as many. A hint interpolates its `place` numbers when every
+/// layer's hint has the same kind, direction and number of them; an annotation its position and
+/// width when the kinds agree. Whatever does not match keeps the template's values, so the layers
+/// stay compatible however these differ.
 fn combine_extras(layers: &[&Layer], weights: &Weights, round: bool, out: &mut Layer) {
     let active: Vec<(&Layer, f64, f64)> = layers
         .iter()
@@ -911,18 +911,14 @@ fn combine_extras(layers: &[&Layer], weights: &Weights, round: bool, out: &mut L
     let guide_count = out.info.guides.len();
     if guide_count > 0 && guide_count <= MAX_LAYER_NUMBERS {
         let same_count = active.iter().all(|(l, ..)| l.info.guides.len() == guide_count);
-        let named: Vec<HashMap<&str, &glyphcraft_model::Guide>> = active
+        let named: Vec<HashMap<(&str, usize), &glyphcraft_model::Guide>> = active
             .iter()
             .map(|(l, ..)| {
-                let mut by_name = HashMap::new();
-                for g in l.info.guides.iter().take(MAX_LAYER_NUMBERS) {
-                    if let Some(n) = &g.name {
-                        by_name.entry(n.as_str()).or_insert(g);
-                    }
-                }
-                by_name
+                let guides = l.info.guides.iter().take(MAX_LAYER_NUMBERS);
+                guides.zip(name_places(&l.info.guides)).filter_map(|(g, at)| Some(((g.name.as_deref()?, at), g))).collect()
             })
             .collect();
+        let places = name_places(&out.info.guides);
         let moved: Vec<Option<(f64, f64)>> = out
             .info
             .guides
@@ -931,7 +927,7 @@ fn combine_extras(layers: &[&Layer], weights: &Weights, round: bool, out: &mut L
             .map(|(i, g)| {
                 let pick = |k: usize, l: &Layer| -> Option<(f64, f64)> {
                     let other = match &g.name {
-                        Some(n) => named.get(k).and_then(|m| m.get(n.as_str()).copied()),
+                        Some(n) => named.get(k).and_then(|m| m.get(&(n.as_str(), places.get(i).copied()?)).copied()),
                         None if same_count => l.info.guides.get(i),
                         None => None,
                     };
@@ -1021,6 +1017,20 @@ fn combine_extras(layers: &[&Layer], weights: &Weights, round: bool, out: &mut L
             }
         }
     }
+}
+
+/// For each guide, how many guides before it have its name.
+fn name_places(guides: &[glyphcraft_model::Guide]) -> Vec<usize> {
+    let mut seen: HashMap<Option<&str>, usize> = HashMap::new();
+    guides
+        .iter()
+        .map(|g| {
+            let count = seen.entry(g.name.as_deref()).or_default();
+            let at = *count;
+            *count += 1;
+            at
+        })
+        .collect()
 }
 
 /// `Σ weight · value` over `active` (each layer with its x and y weight), the y weights for a
@@ -1909,6 +1919,18 @@ mod tests {
         let ys: Vec<f64> = h.info.guides.iter().map(|x| x.y).collect();
         assert_eq!(ys, [100.0, 475.0], "the unnamed guide keeps the template's place; the named one matches by name");
         assert_eq!(place(h, 0), [80.0, 20.0], "hint counts differ: the template's hint");
+    }
+
+    #[test]
+    fn guides_that_share_a_name_match_in_their_order() {
+        let mut thin = layer("thin", "thin", vec![rect(100.0)]);
+        thin.info.guides = vec![guide(Some("stem"), 100.0), guide(Some("stem"), 500.0), guide(Some("stem"), 700.0)];
+        let mut black = layer("black", "black", vec![rect(300.0)]);
+        black.info.guides = vec![guide(Some("stem"), 300.0), guide(Some("stem"), 600.0)];
+        let g = glyph("g", vec![thin, black]);
+        let out = instance_font(&two(&[400.0], vec![g]), 0, &InterpOptions::default()).unwrap();
+        let ys: Vec<f64> = out.glyph("g").unwrap().layers[0].info.guides.iter().map(|x| x.y).collect();
+        assert_eq!(ys, [175.0, 537.5, 700.0], "Black has no third one, so Thin's stays");
     }
 
     fn pair_zones(zones: &[(i64, i64)]) -> Value {
