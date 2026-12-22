@@ -309,8 +309,13 @@ fn undo_by_document_id_leaves_the_active_document_alone() {
     let h = run(&mut s, "edit.history", json!({"document": first}));
     assert_eq!((h["document"].as_u64(), h["undoCount"].as_u64(), h["redoCount"].as_u64()), (Some(first), Some(2), Some(1)));
 
-    // `edit.redo` is enabled by the active document's redo list, which is empty here.
-    for id in ["edit.undo", "edit.history"] {
+    // The steps of the named document count, not those of the active one, which has none to redo.
+    run(&mut s, "edit.redo", json!({"document": first}));
+    assert!(s.execute("edit.redo", &json!({})).is_err());
+    run(&mut s, "edit.undo", json!({}));
+    assert!(s.execute("edit.undo", &json!({})).is_err());
+    run(&mut s, "edit.undo", json!({"document": first}));
+    for id in ["edit.undo", "edit.redo", "edit.history"] {
         let err = s.execute(id, &json!({"document": 999_999})).unwrap_err();
         assert!(err.to_string().contains("999999"), "{id}: {err}");
     }

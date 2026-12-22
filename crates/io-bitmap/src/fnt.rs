@@ -88,6 +88,8 @@ const WEIGHTS: [(&str, u16); 9] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct Written {
     pub bytes: Vec<u8>,
+    /// How many glyphs the file holds, over all its strikes.
+    pub glyphs: usize,
     /// One sentence per thing left out, at most [`crate::MAX_WARNINGS`].
     pub warnings: Vec<String>,
 }
@@ -380,11 +382,12 @@ fn clamp16(value: i64) -> u16 {
 /// the default character.
 pub fn write_fnt(font: &BitmapFont) -> Result<Written> {
     let mut warnings = Warnings::default();
-    let bytes = build(font, &mut warnings)?;
-    Ok(Written { bytes, warnings: warnings.finish() })
+    let (bytes, glyphs) = build(font, &mut warnings)?;
+    Ok(Written { bytes, glyphs, warnings: warnings.finish() })
 }
 
-pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<Vec<u8>> {
+/// The FNT file of `font` and how many of its glyphs it holds.
+pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<(Vec<u8>, usize)> {
     let fail = |message: String| BitmapError::Write(message);
     if font.depth != 1 {
         return Err(fail(format!("Windows bitmap fonts hold black-and-white strikes only; this one has {} bits per pixel", font.depth)));
@@ -575,5 +578,5 @@ pub(crate) fn build(font: &BitmapFont, warnings: &mut Warnings) -> Result<Vec<u8
     out.extend_from_slice(&table);
     out.extend_from_slice(&face);
     out.extend_from_slice(&bits);
-    Ok(out)
+    Ok((out, chosen.len()))
 }

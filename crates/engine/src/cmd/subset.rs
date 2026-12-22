@@ -123,11 +123,13 @@ fn run_subset(_: &mut Session, v: &Value) -> Result<Value> {
     let bytes = match container {
         Container::Plain => sfnt,
         Container::Woff => {
-            glyphcraft_container::woff::encode(&sfnt, &extras(file.kind, &file.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?
+            glyphcraft_container::woff::encode(&sfnt, &file_io::extras(file.kind, &file.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}")))?
         }
         Container::Woff2 => {
-            let options =
-                glyphcraft_container::woff2::Options { extras: extras(file.kind, &file.bytes), ..glyphcraft_container::woff2::Options::default() };
+            let options = glyphcraft_container::woff2::Options {
+                extras: file_io::extras(file.kind, &file.bytes),
+                ..glyphcraft_container::woff2::Options::default()
+            };
             glyphcraft_container::woff2::encode(&sfnt, &options).map_err(|e| EngineError::Io(format!("WOFF2: {e}")))?
         }
     };
@@ -271,25 +273,6 @@ fn fresh_seed() -> u64 {
     #[cfg(target_arch = "wasm32")]
     let base = super::shared::clock() as u64;
     base ^ count.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-}
-
-/// The version, metadata and private data of a WOFF or WOFF2 input, which a WOFF or WOFF2
-/// output keeps; none for other inputs or when they cannot be read.
-fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
-    let none = glyphcraft_container::Extras::default();
-    match kind {
-        InputKind::Woff => glyphcraft_container::woff::decode(bytes).map_or(none, |u| glyphcraft_container::Extras {
-            version: Some(u.version),
-            metadata: u.metadata,
-            private: u.private,
-        }),
-        InputKind::Woff2 => {
-            let Ok(dir) = glyphcraft_container::woff2::directory(bytes) else { return none };
-            let Ok((metadata, private)) = glyphcraft_container::woff2::extras(bytes, &dir) else { return none };
-            glyphcraft_container::Extras { version: Some(dir.version), metadata, private }
-        }
-        _ => none,
-    }
 }
 
 /// A list parameter: a list replaces `default`, `{add, remove}` edits it. Items compare as

@@ -3,7 +3,8 @@
 //! Whole-file commands follow [`super::file_io`]: paths in, the input never changed, the output
 //! written atomically, a refusal on the web.
 //!
-//! A WOFF, WOFF2 or collection input gives a plain font file of the chosen face. A source opens
+//! A WOFF, WOFF2 or collection input gives a plain font file of the chosen face; `inPlace` keeps
+//! the WOFF or WOFF2 container. A source opens
 //! in a session of its own: `hint.ps.clearGlyphHints` removes the PostScript hints of its
 //! layers, `hint.tt.removeHints` the TrueType instructions of its main master, and the document
 //! is saved to the output. Its font-wide hinting data (zones, stems, font programs and settings)
@@ -74,13 +75,9 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
     let selected = selection(&p, &font)?;
     let options = DehintOptions { glyphs: selected, keep_font_hints, hinting_tables, keep_flex, gasp };
     let (out, report) = dehint_with_report(&font, &options)?;
-    let bytes = glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
+    let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
 
-    let extension = match file.kind {
-        InputKind::TrueType | InputKind::Cff => None,
-        _ if out.is_cff() => Some("otf"),
-        _ => Some("ttf"),
-    };
+    let extension = file_io::plain_extension(file.kind, out.is_cff());
     let path = file_io::output_path(&input, &request, ".dehinted", extension)?;
     file_io::write_output(&path, &bytes, &request)?;
     Ok(json!({

@@ -215,6 +215,21 @@ fn afm_export_expands_groups_and_imports_back_as_glyph_pairs() {
     assert_eq!(after.glyph("H").unwrap().info.metrics_keys.left.as_deref(), Some("=n"), "AFM leaves the keys alone");
 }
 
+/// An AFM without a kerning section says nothing about kerning; one with an empty section says there
+/// is none.
+#[test]
+fn an_afm_of_metrics_alone_leaves_the_kerning() {
+    let metrics = "StartFontMetrics 4.1\nStartCharMetrics 1\nC 65 ; WX 610 ; N A ;\nEndCharMetrics\n";
+    let mut s = session();
+    let before = expanded(s.font().unwrap(), "m01");
+    let r = run(&mut s, "file.importMetrics", json!({"text": format!("{metrics}EndFontMetrics\n"), "importMetrics": true}));
+    assert_eq!(r["kerning"]["directions"], json!([]), "{r}");
+    assert_eq!(expanded(s.font().unwrap(), "m01"), before);
+    let empty = format!("{metrics}StartKernData\nStartKernPairs 0\nEndKernPairs\nEndKernData\nEndFontMetrics\n");
+    run(&mut s, "file.importMetrics", json!({"text": empty}));
+    assert_ne!(expanded(s.font().unwrap(), "m01"), before);
+}
+
 #[test]
 fn afm_export_then_import_leaves_an_italic_master_unchanged() {
     let mut original = font();

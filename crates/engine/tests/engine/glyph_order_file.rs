@@ -50,6 +50,12 @@ fn source() -> Font {
     f
 }
 
+fn plist_array(names: &[Value]) -> glyphcraft_engine::model::plist::Array {
+    use glyphcraft_engine::model::plist;
+    let items = names.iter().filter_map(Value::as_str).map(|n| plist::Value::String(plist::Str::new(n))).collect();
+    plist::Array { items, ..Default::default() }
+}
+
 fn write_source(d: &Dir) -> PathBuf {
     let path = d.at("Order.glyphcraft");
     save(&source(), &path, SaveFormat::Native).unwrap();
@@ -131,6 +137,36 @@ fn a_rename_that_clashes_or_names_a_bad_glyph_writes_nothing() {
     assert!(s.execute("font.renameGlyphs", &json!({"font": d.at("missing.glyphcraft"), "renames": {"A": "B"}})).is_err(), "no such file");
 }
 
+/// A designspace saved beside its input names the same UFOs: writing it would change the input.
+#[test]
+fn a_changed_designspace_does_not_replace_the_ufos_of_its_input() {
+    let d = Dir::new("own-ufos");
+    let mut font = source();
+    let mut bold = font.masters[0].clone();
+    bold.id = "m02".into();
+    bold.name = "Bold".into();
+    Arc::make_mut(&mut font.masters).push(bold);
+    let input = d.at("Order.designspace");
+    save(&font, &input, SaveFormat::Designspace).unwrap();
+    let ufo = std::fs::read_dir(&d.0).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "ufo")).unwrap();
+    let lib = ufo.join("lib.plist");
+    let before = std::fs::read(&lib).unwrap();
+    let mut s = Session::new();
+    for (id, p) in [
+        ("font.reorderGlyphs", json!({"font": input, "order": ["C"]})),
+        ("font.renameGlyphs", json!({"font": input, "renames": {"A": "Alpha"}})),
+        ("font.transform", json!({"font": input, "scale": 0.5})),
+        ("outlines.convertCurves", json!({"input": input, "to": "quadratic"})),
+    ] {
+        let e = s.execute(id, &p).unwrap_err().to_string();
+        assert!(e.contains("UFO"), "{id}: {e}");
+        assert_eq!(std::fs::read(&lib).unwrap(), before, "{id}");
+    }
+    std::fs::create_dir_all(d.at("elsewhere")).unwrap();
+    run(&mut s, "font.reorderGlyphs", json!({"font": input, "order": ["C"], "outputDir": d.at("elsewhere")}));
+    assert_eq!(std::fs::read(&lib).unwrap(), before);
+}
+
 #[test]
 fn reordering_a_source_by_an_order_file_keeps_notdef_first_and_refuses_unknown_names() {
     let d = Dir::new("order-source");
@@ -155,6 +191,18 @@ fn reordering_a_source_by_an_order_file_keeps_notdef_first_and_refuses_unknown_n
         p["output"] = json!(d.at("bad.glyphcraft"));
         assert!(s.execute("font.reorderGlyphs", &p).is_err(), "{p}");
     }
+    // The font's own order parameter gives way to the new order, or it would undo it in an export.
+    let mut font = source();
+    let strings = ["**Mine**", "B", "gone", "C"].map(|n| Value::String(n.into()));
+    Arc::make_mut(&mut font.info).params.set("glyphOrder", glyphcraft_engine::model::plist::Value::Array(plist_array(&strings)));
+    let own = d.at("own.glyphcraft");
+    save(&font, &own, SaveFormat::Native).unwrap();
+    run(&mut s, "font.reorderGlyphs", json!({"font": own, "order": ["A"], "output": d.at("moved.glyphcraft")}));
+    let (moved, _) = open(&d.at("moved.glyphcraft"), None).unwrap();
+    let order: Vec<&str> = glyphcraft_engine::model::glyph_order(&moved).iter().map(|i| moved.glyphs.as_arcs()[*i].name.as_str()).collect();
+    assert_eq!(order, [".notdef", "A", "B", "C"], "the rest follow in the order the parameter gave");
+    assert_eq!(glyphcraft_engine::model::glyph_order_names(&moved), [".notdef", "A", "B", "C", "gone"]);
+
     run(&mut s, "font.reorderGlyphs", json!({"font": input, "sort": "name", "output": d.at("sorted.glyphcraft")}));
     let sorted = names_of_source(&d.at("sorted.glyphcraft"));
     assert_eq!(sorted[1..], ["A", "B", "C"], "{sorted:?}");

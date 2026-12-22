@@ -322,6 +322,12 @@ pub(super) fn jobs_noting(font: &Font, pick: &Pick, masters: bool, p: &Params, s
                     return Err(p.bad(format!("`{name}` is a variable font setting, not a static instance")));
                 }
                 if !jobs.iter().any(|j: &Job| j.target == Target::Instance(i)) {
+                    let same =
+                        font.instances.iter().enumerate().filter(|(i, inst)| inst.kind.is_none() && instance_label(*i, &inst.name) == *name).count();
+                    if same > 1 {
+                        let why = format!("{same} instances have this name; the first is built, the others are not");
+                        skipped.push(json!({ "instance": name, "source": "instance", "reason": why }));
+                    }
                     jobs.push(Job { label: name.clone(), source: "instance", target: Target::Instance(i) });
                 }
             }

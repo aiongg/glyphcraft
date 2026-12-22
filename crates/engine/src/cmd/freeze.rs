@@ -12,7 +12,7 @@ use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
 use super::dehint::face_index;
-use super::file_io::{self, InputKind, OutputRequest};
+use super::file_io::{self, OutputRequest};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -76,12 +76,9 @@ fn freeze(_: &mut Session, v: &Value) -> Result<Value> {
     let output = if report_only {
         Value::Null
     } else {
-        let bytes = glyphcraft_tables::write(&frozen.font, &WriteOptions { order: TableOrder::Keep })?;
-        let extension = match file.kind {
-            InputKind::TrueType | InputKind::Cff => None,
-            _ if frozen.font.is_cff() => Some("otf"),
-            _ => Some("ttf"),
-        };
+        let sfnt = glyphcraft_tables::write(&frozen.font, &WriteOptions { order: TableOrder::Keep })?;
+        let bytes = file_io::in_container(&file, &request, sfnt)?;
+        let extension = file_io::plain_extension(file.kind, frozen.font.is_cff());
         let path = file_io::output_path(&input, &request, ".frozen", extension)?;
         file_io::write_output(&path, &bytes, &request)?;
         json!(path.display().to_string())

@@ -27,7 +27,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert To Version",
             ["File"],
             None,
-            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks is refused and the document stays as it was → {version, glyphs}",
+            "{version: string} put the version file.listVersions named in place of the active document's font, as one undo step. The document then has unsaved changes; its file is not touched until it is saved. A version that cannot be read or fails the model's checks is refused and the document stays as it was → {version, glyphs, warnings}",
             has_doc,
             revert_to
         ),
@@ -62,7 +62,7 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
     let id = p.str("version")?;
     let dir = s.versions_dir_any().ok_or_else(|| p.bad("this session keeps no versions"))?;
     let bytes = crate::versions::read(dir, id).map_err(|e| p.bad(e))?;
-    let font = glyphcraft_format::load(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
+    let (font, warnings) = glyphcraft_format::load_reporting(&bytes).map_err(|e| p.bad(format!("the version cannot be read: {e}")))?;
     let glyphs = font.glyphs.len();
     s.edit("Revert To Version", |f| {
         // The document keeps the format its file has.
@@ -71,7 +71,7 @@ fn revert_to(s: &mut Session, v: &Value) -> Result<Value> {
         f.source = format;
         Ok(())
     })?;
-    Ok(json!({"version": id, "glyphs": glyphs}))
+    Ok(json!({"version": id, "glyphs": glyphs, "warnings": warnings}))
 }
 
 /// The browser has no versions folder, so every document there has none.

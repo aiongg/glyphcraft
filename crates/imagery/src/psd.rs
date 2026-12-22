@@ -1,10 +1,12 @@
 //! PSD (Photoshop document) decoding: the file's merged (flattened) image, which Photoshop stores
-//! after the layer data, so the layers, masks, resources and colour tables are skipped unread.
+//! after the layer data, so the layers, masks, resources and colour tables are skipped; of the layers
+//! only their count is read.
 //! Rows `image.supportedFormats` and `image-psd`; plan H10.img.1.
 //!
 //! Reads version 1 files with 8 or 16 bits per channel in gray, RGB or CMYK mode, stored raw or
-//! with PackBits. The first channel beyond the colour channels is the alpha channel; 16-bit
-//! samples are cut to their high byte. Bitmap, indexed, duotone, Lab and multichannel modes, 32
+//! with PackBits. The first channel beyond the colour channels is the image's transparency when the
+//! layer count is negative, as Adobe's file format document defines it; otherwise it is a saved
+//! selection or a spot colour, and the image is opaque. 16-bit samples are cut to their high byte. Bitmap, indexed, duotone, Lab and multichannel modes, 32
 //! bits per channel, large documents (version 2) and ZIP-compressed image data are refused with
 //! [`ImageError::Corrupt`] naming what they are.
 //!
@@ -49,6 +51,35 @@ pub(crate) fn size(b: &[u8]) -> Result<(u32, u32), ImageError> {
     Ok((h.width, h.height))
 }
 
+/// Whether the merged image's first extra channel is its transparency: the layer count in the layer and
+/// mask section `section` is negative. The layers of a file with 16 bits per channel stand in an
+/// `Lr16` block behind the empty ordinary place.
+fn has_transparency(section: &[u8]) -> bool {
+    let long = |at: usize| be32(section, at).and_then(|n| usize::try_from(n).ok());
+    let negative = |at: usize| section.get(at).is_some_and(|b| b & 0x80 != 0);
+    let Some(info) = long(0) else { return false };
+    if info >= 2 {
+        return negative(4);
+    }
+    // The global mask comes next, then blocks of a signature, a key, a length and the data, which is
+    // padded to four bytes.
+    let after_info = info.saturating_add(4);
+    let Some(mask) = long(after_info) else { return false };
+    let mut at = after_info.saturating_add(4).saturating_add(mask);
+    while let Some(head) = section.get(at..at.saturating_add(8)) {
+        if !(head.starts_with(b"8BIM") || head.starts_with(b"8B64")) {
+            return false;
+        }
+        let Some(len) = long(at.saturating_add(8)) else { return false };
+        let data = at.saturating_add(12);
+        if head.ends_with(b"Lr16") {
+            return len >= 2 && negative(data);
+        }
+        at = data.saturating_add(len).saturating_add(3) & !3;
+    }
+    false
+}
+
 /// The merged image of `b` as RGBA, refused beyond `budget` pixels.
 pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
     let h = header(b)?;
@@ -74,19 +105,18 @@ pub(crate) fn decode(b: &[u8], budget: u64) -> Result<Rgba8, ImageError> {
     if channels < colour {
         return Err(ImageError::Corrupt(format!("the PSD has {channels} channels; its colour mode needs {colour}")));
     }
-    // The colour channels, then the first extra channel as alpha.
-    let used = if channels > colour { colour + 1 } else { colour };
-
     // Colour mode data, image resources and layer and mask information: skipped by length.
     let cut = || truncated("PSD");
     let mut at = HEADER_LEN;
+    let mut layers: &[u8] = &[];
     for _ in 0..3 {
         let len = usize::try_from(be32(b, at).ok_or_else(cut)?).map_err(|_| cut())?;
-        at = at.checked_add(4).and_then(|a| a.checked_add(len)).ok_or_else(cut)?;
-        if at > b.len() {
-            return Err(cut());
-        }
+        let start = at.checked_add(4).ok_or_else(cut)?;
+        at = start.checked_add(len).ok_or_else(cut)?;
+        layers = b.get(start..at).ok_or_else(cut)?;
     }
+    // The colour channels, then the first extra channel when it is the transparency.
+    let used = if channels > colour && has_transparency(layers) { colour + 1 } else { colour };
     let compression = be16(b, at).ok_or_else(cut)?;
     let body = b.get(at + 2..).ok_or_else(cut)?;
 
@@ -217,9 +247,18 @@ mod tests {
     use super::*;
     use crate::{ImageFormat, ImageInfo, MAX_PIXELS, decode_rgba, sniff};
 
-    /// A version 1 PSD with empty colour-mode, resource and layer sections and `data` as its
-    /// image data (the compression field first).
+    /// A layer section that says no more than a layer count of −1: the merged image has transparency.
+    const TRANSPARENT: &[u8] = &[0, 0, 0, 2, 0xFF, 0xFF, 0, 0, 0, 0];
+
+    /// A version 1 PSD whose merged image has transparency when it has a channel to spare, with
+    /// `data` as its image data (the compression field first).
     fn psd(width: u32, height: u32, channels: u16, depth: u16, mode: u16, compression: u16, data: &[u8]) -> Vec<u8> {
+        psd_with(TRANSPARENT, width, height, channels, depth, mode, compression, data)
+    }
+
+    /// [`psd`] with the layer and mask section `layers`.
+    #[allow(clippy::too_many_arguments)]
+    fn psd_with(layers: &[u8], width: u32, height: u32, channels: u16, depth: u16, mode: u16, compression: u16, data: &[u8]) -> Vec<u8> {
         let mut b = b"8BPS".to_vec();
         b.extend(1u16.to_be_bytes());
         b.extend([0; 6]);
@@ -228,13 +267,13 @@ mod tests {
         b.extend(width.to_be_bytes());
         b.extend(depth.to_be_bytes());
         b.extend(mode.to_be_bytes());
-        // Colour mode data, image resources, layer and mask information: three empty sections,
-        // the last with some bytes to show the skip by length.
+        // Colour mode data and image resources, the second with some bytes to show the skip by length,
+        // then the layer and mask information.
         b.extend(0u32.to_be_bytes());
         b.extend(2u32.to_be_bytes());
         b.extend([9, 9]);
-        b.extend(3u32.to_be_bytes());
-        b.extend([7, 7, 7]);
+        b.extend(u32::try_from(layers.len()).unwrap().to_be_bytes());
+        b.extend(layers);
         b.extend(compression.to_be_bytes());
         b.extend(data);
         b
@@ -252,6 +291,35 @@ mod tests {
         // Without the extra channels the image is opaque.
         let opaque = decode_rgba(&psd(2, 1, 3, 8, 3, 0, &planes[..6]), MAX_PIXELS).unwrap();
         assert_eq!(opaque.pixels, vec![255, 0, 10, 255, 0, 255, 20, 255]);
+    }
+
+    #[test]
+    fn an_extra_channel_is_transparency_only_where_the_layer_count_is_negative() {
+        let planes = [[255, 0], [0, 255], [10, 20], [128, 64]].concat();
+        let block = |key: &[u8; 4], data: &[u8]| {
+            let mut b = b"8BIM".to_vec();
+            b.extend(key);
+            b.extend(u32::try_from(data.len()).unwrap().to_be_bytes());
+            b.extend(data);
+            b.resize(b.len().next_multiple_of(4), 0);
+            b
+        };
+        // No layers and no global mask, then the blocks.
+        let behind = |blocks: &[Vec<u8>]| [vec![0u8; 8], blocks.concat()].concat();
+        let cases: [(Vec<u8>, bool); 7] = [
+            (Vec::new(), false),
+            (vec![7, 7, 7], false),
+            (vec![0, 0, 0, 2, 0, 1, 0, 0, 0, 0], false),
+            (TRANSPARENT.to_vec(), true),
+            (behind(&[block(b"Patt", &[1, 2, 3]), block(b"Lr16", &[0xFF, 0xFE])]), true),
+            (behind(&[block(b"Lr16", &[0, 2])]), false),
+            (behind(&[b"8BIMLr16\xFF\xFF\xFF\xFF".to_vec()]), false),
+        ];
+        for (layers, transparent) in cases {
+            let image = decode_rgba(&psd_with(&layers, 2, 1, 4, 8, 3, 0, &planes), MAX_PIXELS).unwrap();
+            let alpha: Vec<u8> = image.pixels.iter().skip(3).step_by(4).copied().collect();
+            assert_eq!(alpha, if transparent { [128, 64] } else { [255, 255] }, "{layers:?}");
+        }
     }
 
     #[test]

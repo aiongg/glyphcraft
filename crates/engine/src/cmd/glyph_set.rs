@@ -69,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste Special",
             ["Edit"],
             Some("Cmd+Alt+V"),
-            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true)} pastes copied glyphs over existing ones. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call). Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}]}",
+            "{json | text: string (the copied glyphs edit.copy returns for `glyphs`), mode: \"sameName\" | \"selected\" | \"asComponents\", parts?: [\"all\" | \"activeLayer\" | \"kerningGroups\" | \"metricsKeys\" | \"lsb\" | \"rsb\" | \"width\"] (default all), targets?: [names], master?: id (default the first master), allMasters?: bool, background?: bool (default true)} pastes copied glyphs over existing ones. A glyph whose pasted components would refer back to it is left out and listed in `skipped`. sameName overwrites the glyph of the same name and adds copied glyphs the font lacks; selected overwrites `targets`, taken in glyph order and paired with the copied glyphs in copy order, keeping the targets' names (extra copied glyphs are dropped); asComponents adds each copied glyph as a component to every target on `master`, or on every master with allMasters (at most 500,000 components in one call). Parts: all is the whole glyph but its name and code points; activeLayer the layer shown when copying, into the target's `master` layer; kerningGroups and metricsKeys those values; lsb, rsb and width the numbers per master (rsb wins over width). With background false the copied backgrounds are left out: sameName and selected keep the target's background on every layer they replace, and added glyphs have none. Masters are matched by id, then name, then position → {mode, glyphs: [changed targets], added: [names], skipped: [{glyph, reason}]}",
             has_doc,
             paste_special
         ),
@@ -86,15 +86,20 @@ pub(crate) fn fresh_glyph(font: &Font, data: &GlyphData, name: &str, code_points
     g
 }
 
-/// `base.001`, `base.002`…: the first that is neither in `font` nor in `taken`.
-pub(crate) fn free_name(font: &Font, taken: &HashSet<String>, base: &str) -> String {
+/// `base.001`, `base.002`…: the first that is neither in `font` nor in `taken`. `counters` holds the
+/// last number given for each base, where the next call goes on: names are only ever added to
+/// `taken`, so many glyphs of one name need no search from the start each.
+fn free_name(font: &Font, taken: &HashSet<String>, counters: &mut HashMap<String, usize>, base: &str) -> String {
+    let last = counters.entry(base.to_string()).or_default();
     // Each candidate either is free or is one of the font's or taken's names, so this many
     // candidates always include a free one.
-    let tries = font.glyphs.len().saturating_add(taken.len()).saturating_add(1);
-    (1..=tries)
-        .map(|n| format!("{base}.{n:03}"))
-        .find(|name| font.glyph(name).is_none() && !taken.contains(name))
-        .unwrap_or_else(|| format!("{base}.{tries:03}"))
+    let tries = last.saturating_add(font.glyphs.len()).saturating_add(taken.len()).saturating_add(1);
+    let free = |n: &usize| {
+        let name = format!("{base}.{n:03}");
+        font.glyph(&name).is_none() && !taken.contains(&name)
+    };
+    *last = (last.saturating_add(1)..=tries).find(free).unwrap_or(tries);
+    format!("{base}.{last:03}")
 }
 
 /// The font's Use Custom Naming setting: names are kept as typed.
@@ -306,6 +311,7 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
         }
     };
     let mut taken = HashSet::new();
+    let mut counters = HashMap::new();
     let mut copies: HashMap<String, Glyph> = HashMap::new();
     let mut pairs = Vec::with_capacity(names.len());
     for name in &names {
@@ -313,9 +319,9 @@ fn duplicate_glyph(s: &mut Session, v: &Value) -> Result<Value> {
         let copy_name = match suffix {
             Some(sfx) => {
                 let base = format!("{name}.{sfx}");
-                if font.glyph(&base).is_none() && !taken.contains(&base) { base } else { free_name(font, &taken, &base) }
+                if font.glyph(&base).is_none() && !taken.contains(&base) { base } else { free_name(font, &taken, &mut counters, &base) }
             }
-            None => free_name(font, &taken, name),
+            None => free_name(font, &taken, &mut counters, name),
         };
         let mut copy = Glyph::clone(g);
         copy.name = copy_name.clone();
@@ -584,13 +590,14 @@ pub(crate) fn add_pasted_glyphs(s: &mut Session, pasted: Vec<Glyph>, map: &HashM
     let data = s.glyph_data()?;
     let font = s.font()?;
     let mut taken: HashSet<String> = HashSet::new();
+    let mut counters = HashMap::new();
     let mut glyphs = Vec::with_capacity(pasted.len());
     let mut renamed = Vec::new();
     for mut g in pasted {
         g.layers = map_layers(&g, map, font, Some(&data));
         g.file_name = None;
         if font.glyph(&g.name).is_some() || taken.contains(&g.name) {
-            let name = free_name(font, &taken, &g.name);
+            let name = free_name(font, &taken, &mut counters, &g.name);
             renamed.push(json!({"from": g.name, "to": name}));
             g.name = name;
             g.unicodes.clear();
@@ -598,7 +605,18 @@ pub(crate) fn add_pasted_glyphs(s: &mut Session, pasted: Vec<Glyph>, map: &HashM
         taken.insert(g.name.clone());
         glyphs.push(g);
     }
-    let names: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+    let mut after: HashMap<String, Vec<String>> = glyphs.iter().map(|g| (g.name.clone(), bases(g.layers.iter()))).collect();
+    let order: Vec<String> = glyphs.iter().map(|g| g.name.clone()).collect();
+    let refuse = |message: String| Err(EngineError::BadParams { command: "edit.paste".into(), message });
+    match circular(font, &order, &mut after) {
+        None => return refuse(TANGLED.into()),
+        Some(names) => {
+            if let Some(name) = names.first() {
+                return refuse(format!("the components of the copied glyph `{name}` would refer back to it"));
+            }
+        }
+    }
+    let names = order;
     s.edit("Paste", |font| Ok(insert_by_sort_key(font, &data, glyphs)?))?;
     Ok(json!({"pasted": names.len(), "flavour": flavour, "glyphs": names, "renamed": renamed}))
 }
@@ -799,6 +817,80 @@ fn reaches(font: &Font, planned: &HashMap<String, Vec<String>>, from: &str, to: 
     false
 }
 
+/// The glyphs the components of `layers` use.
+fn bases<'l>(layers: impl Iterator<Item = &'l Layer>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for shape in layers.flat_map(|l| &l.shapes) {
+        if let Shape::Component(c) = shape {
+            out.push(c.glyph.as_str().to_string());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Most rounds [`circular`] takes; each one leaves out at least one glyph.
+const MAX_CIRCLE_ROUNDS: usize = 16;
+/// Most component references [`circular`] follows: far more than real fonts have, and an end to the
+/// search of a clipboard made to be slow.
+const MAX_CIRCLE_STEPS: usize = 20_000_000;
+/// What a paste says when [`circular`] gives up.
+const TANGLED: &str = "the components of the copied glyphs refer to each other in too many circles";
+
+/// The glyphs of `names` that would refer back to themselves once each has the component bases
+/// `after` gives it. They are taken out of `after`, so what is left has no circle through a glyph of
+/// `names`: those then keep what `font` has. `None` when the circles are too tangled to take apart.
+fn circular(font: &Font, names: &[String], after: &mut HashMap<String, Vec<String>>) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut steps = MAX_CIRCLE_STEPS;
+    for _ in 0..MAX_CIRCLE_ROUNDS {
+        let mut found = false;
+        for name in names {
+            let Some(own) = after.get(name) else { continue };
+            let back = reaches_after(font, after, own, name, &mut steps);
+            if steps == 0 {
+                return None;
+            }
+            if back {
+                after.remove(name);
+                out.push(name.clone());
+                found = true;
+            }
+        }
+        if !found {
+            return Some(out);
+        }
+    }
+    None
+}
+
+/// Whether one of `from` reaches `to` through components, where a glyph in `after` has the bases
+/// listed there in place of those `font` gives it. Stops when `steps` runs out.
+fn reaches_after(font: &Font, after: &HashMap<String, Vec<String>>, from: &[String], to: &str, steps: &mut usize) -> bool {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut next: Vec<&str> = from.iter().map(String::as_str).collect();
+    while let Some(name) = next.pop() {
+        *steps = steps.saturating_sub(1);
+        if *steps == 0 {
+            return false;
+        }
+        if name == to {
+            return true;
+        }
+        if !seen.insert(name) {
+            continue;
+        }
+        if let Some(bases) = after.get(name) {
+            next.extend(bases.iter().map(String::as_str));
+        } else if let Some(g) = font.glyph(name) {
+            let shapes = g.layers.iter().flat_map(|l| &l.shapes);
+            next.extend(shapes.filter_map(|s| if let Shape::Component(c) = s { Some(c.glyph.as_str()) } else { None }));
+        }
+    }
+    false
+}
+
 fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("edit.pasteSpecial", v)?;
     let mode = p.str("mode")?;
@@ -898,6 +990,29 @@ fn paste_special(s: &mut Session, v: &Value) -> Result<Value> {
         }
         for c in clip.glyphs.iter().skip(targets.len()) {
             skipped.push(json!({"glyph": c.glyph.name, "reason": "more glyphs were copied than are selected"}));
+        }
+    }
+    if parts.all || parts.active_layer {
+        let mut after: HashMap<String, Vec<String>> = new_glyphs.iter().map(|g| (g.name.clone(), bases(g.layers.iter()))).collect();
+        for o in &writes {
+            let Some(target) = font.glyph(&o.target) else { continue };
+            // The layers `apply` puts in, and those of the target it leaves.
+            let list = if parts.all {
+                bases(o.source.layers.iter().chain(target.layers.iter().filter(|l| !o.source.layers.iter().any(|x| x.id == l.id))))
+            } else if target.layers.iter().any(|l| l.id == shown) {
+                bases(o.active.iter().chain(target.layers.iter().filter(|l| o.active.is_none() || l.id != shown)))
+            } else {
+                continue;
+            };
+            after.insert(o.target.clone(), list);
+        }
+        let names: Vec<String> = writes.iter().map(|o| o.target.clone()).chain(new_glyphs.iter().map(|g| g.name.clone())).collect();
+        let left = circular(font, &names, &mut after).ok_or_else(|| p.bad(TANGLED))?;
+        let left: HashSet<String> = left.into_iter().collect();
+        writes.retain(|o| !left.contains(&o.target));
+        new_glyphs.retain(|g| !left.contains(&g.name));
+        for name in names.iter().filter(|n| left.contains(*n)) {
+            skipped.push(json!({"glyph": name, "reason": format!("the copied components would refer back to `{name}`")}));
         }
     }
     let changed: Vec<String> = writes.iter().map(|o| o.target.clone()).collect();

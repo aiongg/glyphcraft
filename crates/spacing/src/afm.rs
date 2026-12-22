@@ -93,6 +93,9 @@ pub struct Afm {
     pub chars: Vec<CharMetric>,
     /// In text order.
     pub pairs: Vec<KernPair>,
+    /// The text has a section of horizontal kerning, which may be empty; without one it says nothing
+    /// about kerning.
+    pub states_kerning: bool,
 }
 
 /// One glyph's metrics.
@@ -272,6 +275,7 @@ pub fn from_master(font: &Font, master: &str) -> Result<Afm, ExportError> {
         descender: vertical(metric::DESCENDER),
         chars,
         pairs,
+        states_kerning: true,
     })
 }
 
@@ -459,7 +463,11 @@ pub fn read(text: &str) -> Result<Afm, ReadError> {
                 }
                 doc.chars.push(read_char(line).map_err(bad)?);
             }
-            "StartKernPairs" | "StartKernPairs0" | "EndKernPairs" => other_direction = false,
+            "StartKernPairs" | "StartKernPairs0" => {
+                other_direction = false;
+                doc.states_kerning = true;
+            }
+            "EndKernPairs" => other_direction = false,
             "StartKernPairs1" => other_direction = true,
             "KPX" | "KP" | "KPH" if other_direction => {}
             "KPX" | "KP" => {
@@ -665,6 +673,7 @@ mod tests {
                 KernPair { left: "A".into(), right: "Che-cy".into(), value: -40.0 },
                 KernPair { left: "Che-cy".into(), right: "A".into(), value: 0.0 },
             ],
+            states_kerning: true,
         }
     }
 

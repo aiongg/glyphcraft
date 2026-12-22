@@ -700,9 +700,10 @@ fn the_strikes_of_a_compiled_font_import_into_another_font() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// PK holds only bitmaps with a code of their own: the reply counts those, not the strike's.
+/// PK and the Windows formats hold only bitmaps with a code of their own: the reply counts those,
+/// not the strike's.
 #[test]
-fn a_pk_export_counts_the_bitmaps_it_writes() {
+fn a_coded_export_counts_the_bitmaps_it_writes() {
     let dir = temp("pk-count");
     let mut s = session();
     s.edit("add", |font| Ok(font.add_glyph("odd.alt", Vec::new(), 600.0)?)).unwrap();
@@ -710,7 +711,9 @@ fn a_pk_export_counts_the_bitmaps_it_writes() {
     let strike = strikes(&s).remove(0);
     let coded = strike.glyphs.iter().filter(|g| !s.font().unwrap().glyph(&g.glyph).unwrap().unicodes.is_empty()).count();
     assert!(coded < strike.glyphs.len());
-    let out = run(&mut s, "bitmap.exportStrikes", json!({ "path": dir.join("pixel.pk") }));
-    assert_eq!(out["files"][0]["glyphs"], json!(coded));
+    for name in ["pixel.pk", "pixel.fnt", "pixel.fon"] {
+        let out = run(&mut s, "bitmap.exportStrikes", json!({ "path": dir.join(name) }));
+        assert_eq!(out["files"][0]["glyphs"], json!(coded), "{name}: {out}");
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

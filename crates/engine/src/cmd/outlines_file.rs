@@ -294,7 +294,7 @@ impl Done {
             file_io::write_output(&self.output, bytes, &self.request)?;
         }
         if let Some((font, format)) = &self.output_source {
-            save_source(font, &self.output, format, &self.request)?;
+            save_source(font, &self.input, &self.output, format, &self.request)?;
         }
         let mut summary = self.summary;
         if let Some(map) = summary.as_object_mut() {
@@ -320,13 +320,11 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
             }
             let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
             let report = outlines::repair_report(&font, o)?;
-            // A WOFF or WOFF2 input comes out as a plain font: the containers are written by `woff`.
-            let extension = match read.kind {
-                InputKind::Woff | InputKind::Woff2 | InputKind::Collection => Some(if font.is_cff() { "otf" } else { "ttf" }),
-                _ => None,
-            };
+            // A WOFF or WOFF2 input comes out as a plain font, unless it is written in place.
+            let extension = file_io::plain_extension(read.kind, font.is_cff());
             let output = file_io::output_path(input, &request, "", extension)?;
-            let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
+            let bytes =
+                file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
             Ok(Done {
                 input: input.to_path_buf(),
                 output,
@@ -355,10 +353,13 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
     out
 }
 
-fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
+fn save_source(font: &glyphcraft_model::Font, input: &Path, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
+    }
+    if format == crate::io::SaveFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, path)?;
     }
     crate::io::save(font, path, format).map(|_| ())
 }
@@ -735,7 +736,8 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
                 _ => None,
             };
             let output = file_io::output_path(input, &request, suffix, extension)?;
-            let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
+            let bytes =
+                file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
             let failed: Vec<Value> = report.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
             let summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "failed": failed, "segments": report.segments, "maxError": max_error});
             Ok(Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary })
@@ -916,7 +918,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
     }
     let report = curves::componentize_report(&font, &options)?;
     let output = file_io::output_path(input, &request, ".components", extension)?;
-    let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
+    let bytes = file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
     let skipped: Vec<Value> = report.skipped.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
     let mut summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "skipped": skipped});
     if let (Some(path), Some(map)) = (&reference_path, summary.as_object_mut()) {

@@ -191,7 +191,9 @@ fn remove_expressions(s: &mut Session, v: &Value) -> Result<Value> {
                 .iter()
                 .flat_map(|l| l.anchors.iter().map(move |a| (l, a)))
                 .filter(|(l, a)| wanted(&l.id, &a.name) && anchor_expressions(a).is_some())
-                .count();
+                .collect::<Vec<_>>();
+            let locked: Vec<(String, String)> = hits.iter().filter(|(_, a)| a.info.locked).map(|(l, a)| (l.id.clone(), a.name.clone())).collect();
+            let hits = hits.len();
             if hits == 0 {
                 continue;
             }
@@ -202,16 +204,25 @@ fn remove_expressions(s: &mut Session, v: &Value) -> Result<Value> {
                 out.skip(name, None, "the glyph is locked");
                 continue;
             }
+            for (layer, anchor) in &locked {
+                if single && anchors.as_ref().is_some_and(|a| a.contains(anchor)) {
+                    return Err(p.bad(format!("anchor `{anchor}` is locked: unlock it to change it")));
+                }
+                out.skip(name, Some(layer), format!("anchor `{anchor}` is locked"));
+            }
+            if locked.len() == hits {
+                continue;
+            }
             let mut g = font.glyph_mut(name)?;
             for l in &mut g.layers {
                 let id = l.id.clone();
-                for a in &mut l.anchors {
+                for a in l.anchors.iter_mut().filter(|a| !a.info.locked) {
                     if wanted(&id, &a.name) && anchor_expressions(a).is_some() {
                         set_anchor_expressions(a, &AnchorExpressions::default());
                     }
                 }
             }
-            removed = removed.saturating_add(hits);
+            removed = removed.saturating_add(hits.saturating_sub(locked.len()));
             out.glyphs.push(name.clone());
         }
         Ok(out)

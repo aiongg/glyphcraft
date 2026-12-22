@@ -132,7 +132,8 @@ fn detect_composites_finds_a_mirrored_copy_only_with_flips() {
 fn detect_composites_refuses_a_bad_tolerance_and_changes_nothing() {
     let mut s = flattened();
     let before = s.doc().unwrap().font.clone();
-    for bad in [json!({"tolerance": -1}), json!({"tolerance": 1000}), json!({"glyphs": ["nope"]}), json!({"flips": "yes"})] {
+    for bad in [json!({"tolerance": -1}), json!({"tolerance": 1000}), json!({"glyphs": ["nope"]}), json!({"flips": "yes"}), json!({"layer": "nope"})]
+    {
         assert!(s.execute("font.detectComposites", &bad).is_err(), "{bad}");
     }
     assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before));
