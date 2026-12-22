@@ -41,7 +41,7 @@ use std::iter::once;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::alias::Rewrites;
+use crate::alias::{FileRewrites, Rewrites};
 use crate::lift::{Kind, MAX_STATEMENT_TOKENS, Place, Tok, glyph_range, include_places, next_token, word};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment};
 use crate::splice::written;
@@ -594,7 +594,7 @@ fn language_words(text: &str, tokens: &[Tok]) -> Option<LanguageWords> {
     let required = at(i) == "required";
     i = i.saturating_add(usize::from(required));
     let end = tokens.last()?.end;
-    (i == tokens.len() && !languages.is_empty()).then(|| LanguageWords {
+    (i == tokens.len() && !languages.is_empty()).then_some(LanguageWords {
         languages,
         include,
         required,
@@ -1036,7 +1036,7 @@ impl Pass<'_> {
 
     /// Declares the language systems of [`Dialect::bases`], each behind the one it is like, and keeps
     /// the other blocks of the same feature out of it.
-    fn declare(&mut self, root: &str, rewrites: &mut [(String, Vec<(Range<usize>, String)>)]) {
+    fn declare(&mut self, root: &str, rewrites: &mut [FileRewrites]) {
         let bases = std::mem::take(&mut self.bases);
         let mut of_feature: HashMap<Tag, Vec<usize>> = HashMap::new();
         for (i, (feature, ..)) in self.blocks.iter().enumerate() {

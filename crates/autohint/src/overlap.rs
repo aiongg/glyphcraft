@@ -35,10 +35,11 @@ pub fn associate(glyph: &GlyphData, without_overlap: &[BezPath], loose: bool) ->
 /// outline; the caller passes no overlap-free outline when nothing overlaps, so this only
 /// catches an outline returned unchanged.
 fn same_outline(glyph: &GlyphData, free: &GlyphData) -> bool {
+    type Point = (f64, f64);
     let elements = |g: &GlyphData| {
         let whole = |p: Pt| (p.x.round_ties_even(), p.y.round_ties_even());
-        let order = |a: &(f64, f64), b: &(f64, f64)| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1));
-        let mut v: Vec<((f64, f64), (f64, f64), bool)> = g
+        let order = |a: &Point, b: &Point| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1));
+        let mut v: Vec<(Point, Point, bool)> = g
             .subpaths
             .iter()
             .flatten()
