@@ -57,6 +57,7 @@ use crate::InterpError;
 use crate::compat::{self, MasterPairs};
 use crate::designspace::{Designspace, Location, NormLocation, Placement};
 use crate::hoi;
+use crate::kern_groups::KernGroups;
 use crate::sources::{GlyphSources, Source};
 use crate::{MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GLYPHS, MAX_KERN_PAIRS, MAX_LAYER_NUMBERS};
 
@@ -97,7 +98,7 @@ const WEIGHT_Y: &str = "InterpolationWeightY";
 const LOCAL_INTERPOLATION: &str = "Local Interpolation";
 /// Master parameters that name another master; the instance font has one master.
 const MASTER_LINKS: [&str; 2] = ["Link Metrics With Master", "Link Metrics With First Master"];
-const UFO_GROUPS: &str = "groups.plist";
+pub(crate) const UFO_GROUPS: &str = "groups.plist";
 
 /// A parameter value read as a number: a number, or text that is one.
 fn param_number(value: &Value) -> Option<f64> {
@@ -1383,15 +1384,10 @@ fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl F
 /// One master's kerning: (first, second) in the reference's spelling → value.
 type PairValues = HashMap<(String, String), f64>;
 
-/// A master's kerning groups: glyph → group name, for first sides and for second sides. A master
-/// read from its own UFO keeps that file's groups; others use the glyphs' groups.
-struct Groups {
-    first: HashMap<String, String>,
-    second: HashMap<String, String>,
-}
-
-fn groups_of(font: &Font, master: Option<&Master>) -> Groups {
-    let mut out = Groups { first: HashMap::new(), second: HashMap::new() };
+/// The groups a master's pairs are read with when an instance is interpolated: the file's of a
+/// master read from its own UFO, the glyphs' for the others.
+pub(crate) fn groups_of(font: &Font, master: Option<&Master>) -> KernGroups {
+    let mut out = KernGroups { first: HashMap::new(), second: HashMap::new() };
     if let Some(dict) = master.and_then(|m| m.extra.get(Family::Ufo, UFO_GROUPS)).and_then(Value::as_dict) {
         for (name, members) in &dict.entries {
             let name = name.as_str();
@@ -1431,7 +1427,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
     let weighted_masters: Vec<(&str, f64)> = weights.iter().filter(|(_, w)| *w != 0.0).map(|(id, w)| (id.as_str(), *w)).collect();
     let table = |t: &KernTable, with_groups: bool| -> Result<KernTable, InterpError> {
         // Per master: (first, second) in the reference's spelling → value.
-        let mut values: Vec<(PairValues, Groups, f64)> = Vec::new();
+        let mut values: Vec<(PairValues, KernGroups, f64)> = Vec::new();
         let mut keys: Vec<(String, String)> = Vec::new();
         let mut seen: HashSet<(String, String)> = HashSet::new();
         for &(id, w) in &weighted_masters {
@@ -1450,11 +1446,7 @@ fn interpolate_kerning(font: &Font, weights: &[(String, f64)], target: &str) -> 
                     }
                 }
             }
-            let groups = if with_groups {
-                groups_of(font, font.masters.iter().find(|m| m.id == id))
-            } else {
-                Groups { first: HashMap::new(), second: HashMap::new() }
-            };
+            let groups = if with_groups { groups_of(font, font.masters.iter().find(|m| m.id == id)) } else { KernGroups::default() };
             values.push((map, groups, w));
         }
         let mut firsts: Vec<KernFirst> = Vec::new();

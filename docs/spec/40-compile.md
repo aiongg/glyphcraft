@@ -281,7 +281,8 @@ Only when at least one axis has a range (`compile.variableOnlyTables`).
 - MVAR for tagged global metrics.
 - Variable kerning and mark positions in GPOS, their deltas in the GDEF variation store
   (`compile.instanceLayoutInterpolation`). Kerning: the rules of every master; a master's value
-  of a rule is what its own pairs and groups give it, else 0; a master with no kerning at all
+  of a rule is what its own pairs and groups give it (a UFO master's own `groups.plist` where it
+  differs; the classes written then follow `compile.kernGroupReconciliation`), else 0; a master with no kerning at all
   has no value there, so the others' values interpolate. Marks: the mark writer runs for each
   master and each anchor position varies; when a master's rules differ from the origin's, the
   positions stay the origin's with a warning.
