@@ -61,6 +61,7 @@ mod kern_ext;
 pub mod kern_table;
 pub mod layout;
 pub mod layout_tables;
+pub mod left_out;
 pub mod makeotf;
 mod marks;
 mod marks_located;
@@ -471,7 +472,7 @@ fn compile_target(font: &Font, target: &Target, flavour: Flavour, options: &Opti
     let mut notes = Vec::new();
     let filtered = source_filters::apply(font, &mut notes)?;
     let font: &Font = &filtered;
-    let (source, prepared) = sources_at(font, target, &mut notes)?;
+    let (source, prepared) = sources_at(font, target, options, &mut notes)?;
     let resolved = drawing::resolve(&prepared, target)?;
     let options = with_instance_feature_axes(options, font, target);
     let mut compiled = compile_resolved_from(&source, resolved, flavour, &options)?;
@@ -533,16 +534,34 @@ fn missing_attachment_glyphs(font: &Font, warnings: &mut Vec<String>) {
 /// instance between or beyond the masters, or at a master where an alternate layer applies, both
 /// are the font [`glyphcraft_interp::instance::instance_font`] makes at the instance, which
 /// resolves at `target` like any instance at a master. The prepared font is interpolated after
-/// corners and smart components are drawn into every master.
-pub fn sources_at<'a>(font: &'a Font, target: &Target, warnings: &mut Vec<String>) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
+/// corners and smart components are drawn into every master. A glyph that cannot be interpolated
+/// refuses the instance only when the export with `options` needs it ([`left_out`]).
+pub fn sources_at<'a>(
+    font: &'a Font,
+    target: &Target,
+    options: &Options,
+    warnings: &mut Vec<String>,
+) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
+    sources_with(font, target, options, None, warnings)
+}
+
+/// [`sources_at`] for a caller that reads the drawing of the glyph `asked`, exported or not.
+pub(crate) fn sources_with<'a>(
+    font: &'a Font,
+    target: &Target,
+    options: &Options,
+    asked: Option<&str>,
+    warnings: &mut Vec<String>,
+) -> Result<(Cow<'a, Font>, Cow<'a, Font>), CompileError> {
     let prepared = prepare_source(font, warnings);
     let Some(index) = needs_instance_font(font, target) else { return Ok((Cow::Borrowed(font), prepared)) };
-    let source = instance_source(font, index, warnings)?;
-    let prepared = match prepared {
-        Cow::Borrowed(_) => source.clone(),
-        Cow::Owned(p) => instance_source(&p, index, &mut Vec::new())?,
+    let own = match &prepared {
+        Cow::Borrowed(_) => None,
+        Cow::Owned(p) => Some(p),
     };
-    Ok((Cow::Owned(source), Cow::Owned(prepared)))
+    let (source, drawn) = left_out::instance_pair(font, own, index, options, asked, warnings)?;
+    let drawn = drawn.unwrap_or_else(|| source.clone());
+    Ok((Cow::Owned(source), Cow::Owned(drawn)))
 }
 
 /// The static instance `target` names when the compile must interpolate it: it lies away from
@@ -610,24 +629,44 @@ pub fn with_instance_feature_axes<'a>(options: &'a Options, font: &Font, target:
     }
 }
 
-/// The instance font of the static instance at `index`, its notes added to `warnings`.
-pub(crate) fn instance_source(font: &Font, index: usize, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
+/// The instance font of the static instance at `index` as an export with `options` reads it
+/// ([`sources_at`]), its notes added to `warnings`.
+pub fn instance_source(font: &Font, index: usize, options: &Options, warnings: &mut Vec<String>) -> Result<Font, CompileError> {
+    left_out::instance_pair(font, None, index, options, None, warnings).map(|(source, _)| source)
+}
+
+/// The instance font of the static instance at `index`, its notes added to `warnings`. An exporting
+/// glyph that cannot be interpolated fails it with `strict`, and is listed otherwise
+/// ([`glyphcraft_interp::instance::instance_font_with_stand_ins`]).
+pub(crate) fn interpolated_source(
+    font: &Font,
+    index: usize,
+    strict: bool,
+    warnings: &mut Vec<String>,
+) -> Result<(Font, Vec<glyphcraft_interp::instance::StandIn>), CompileError> {
     let options = glyphcraft_interp::instance::options_for(font, index)?;
     let staged = tt_hints::with_tt_values(font);
     warnings.extend(tt_hints::tt_count_note(font, index, &options));
-    let (mut out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged.as_ref().unwrap_or(font), index, &options)?;
+    let staged = staged.as_ref().unwrap_or(font);
+    let (mut out, notes, stand_ins) = if strict {
+        let (out, notes) = glyphcraft_interp::instance::instance_font_with_notes(staged, index, &options)?;
+        (out, notes, Vec::new())
+    } else {
+        glyphcraft_interp::instance::instance_font_with_stand_ins(staged, index, &options)?
+    };
     warnings.extend(notes);
     glyphcraft_io_ufo::public_info::apply(font, index, &mut out, Some(index), warnings);
     color::variable::interpolate_color_layers(font, index, &options, &mut out, warnings)?;
     tt_hints::finish_instance(font, index, &mut out, warnings);
-    Ok(out)
+    Ok((out, stand_ins))
 }
 
 /// The instance font of the static instance at `index` for a document or a master made from it,
 /// interpolated as `options` say, and what the user should be told: it has the TrueType
 /// instructions, TTFZones and TTFStems the instance exports with
 /// (`hinting.tt.export.instanceValues`), whichever master weighs most in it, and its other hints
-/// as they interpolate.
+/// as they interpolate. The document holds every glyph, those Keep and Remove Glyphs leave out of an
+/// export included, so any exporting glyph that cannot be interpolated is refused.
 pub fn hinted_instance_font(
     font: &Font,
     index: usize,

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use glyphcraft_compile::{CompileError, information};
+use glyphcraft_compile::{CompileError, Options, information};
 use glyphcraft_features::params::apply_instance_params;
 use glyphcraft_features::{EntryDiagnostic, EntryKind};
 use glyphcraft_interp::{InterpError, Mismatch};
@@ -199,9 +199,10 @@ fn incompatible(found: &mut Problems, instance: Option<&str>, glyph: &str, misma
     found.add("incompatible", message, instance, json!({ "glyph": glyph, "layer": layer }));
 }
 
-/// The glyphs of a skipped instance that cannot be interpolated, for its entry in `skipped`.
-pub(super) fn skipped_glyphs(font: &Font) -> Vec<Value> {
-    let list = glyphcraft_compile::var::incompatible_glyphs(font, None).unwrap_or_default();
+/// The glyphs that keep `job` from being interpolated, for its entry in `skipped`: those that
+/// cannot be interpolated and that the export with `options` needs. `font` is the job's source.
+pub(super) fn skipped_glyphs(font: &Font, job: &Job, options: &Options) -> Vec<Value> {
+    let list = glyphcraft_compile::left_out::incompatible_at(font, &job.target, options).unwrap_or_default();
     list.iter()
         .take(MAX_SKIPPED_GLYPHS)
         .map(|(glyph, mismatches)| {
@@ -218,10 +219,10 @@ pub(super) fn skipped_glyphs(font: &Font) -> Vec<Value> {
 }
 
 /// The incompatible glyphs that stop a strict export from building `job` of `font`, or the
-/// failure `e` itself when none of them is listed (a glyph Remove Glyphs leaves out stops the
-/// interpolation too). `known` keeps them, as they are the font's, for the other jobs.
-pub(super) fn add_incompatible(found: &mut Problems, font: &Font, job: &Job, e: CompileError, known: &mut Option<Vec<Value>>) {
-    let glyphs = known.get_or_insert_with(|| skipped_glyphs(font));
+/// failure `e` itself when none can be listed. `source` is `font` as the job builds it with
+/// `options`.
+pub(super) fn add_incompatible(found: &mut Problems, font: &Font, source: &Font, job: &Job, options: &Options, e: CompileError) {
+    let glyphs = skipped_glyphs(source, job, options);
     if glyphs.is_empty() {
         add_error(found, font, Some(job), &EngineError::Compile(e));
     }

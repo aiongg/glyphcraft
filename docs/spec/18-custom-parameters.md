@@ -568,7 +568,8 @@ The two parameters are alternatives, not to be combined.
 
 A variable export checks outline compatibility on the glyph set these lists and `Export Glyphs`
 leave, so a removed glyph cannot block it and a glyph `Export Glyphs` adds is checked
-(`compatibility.exportBlocked`).
+(`compatibility.exportBlocked`). A removed glyph does not block a static instance either, unless
+an exported glyph has it as a component or a token reads it.
 
 ### `Reencode Glyphs`, `Rename Glyphs`
 

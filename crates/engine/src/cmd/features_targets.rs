@@ -355,7 +355,7 @@ fn instance_inputs<T>(
     let target = glyphcraft_model::Target::Instance(index);
     let away = glyphcraft_compile::needs_instance_font(font, &target).is_some();
     let at: Cow<'_, Font> = if away && (interpolate || uses_tokens(features)) {
-        Cow::Owned(interpolated(font, index).map_err(|e| format!("the instance cannot be interpolated: {e}"))?)
+        Cow::Owned(interpolated(font, features, index).map_err(|e| format!("the instance cannot be interpolated: {e}"))?)
     } else {
         Cow::Borrowed(font)
     };
@@ -375,10 +375,11 @@ fn instance_inputs<T>(
     Ok(read(&TargetInputs { font: &at, features, target: Target::Master(master), values: &values, variations: None }))
 }
 
-/// `font` at its instance `index`, reduced to one master.
-fn interpolated(font: &Font, index: usize) -> std::result::Result<Font, String> {
-    let options = glyphcraft_interp::instance::options_for(font, index).map_err(|e| e.to_string())?;
-    glyphcraft_interp::instance::instance_font(font, index, &options).map_err(|e| e.to_string())
+/// `font` with the code `features` at its instance `index`, reduced to one master, as an export
+/// reads it: a glyph that cannot be interpolated stops it only when the export needs the glyph.
+fn interpolated(font: &Font, features: &Features, index: usize) -> std::result::Result<Font, String> {
+    let font = Font { features: std::sync::Arc::new(features.clone()), ..font.clone() };
+    glyphcraft_compile::instance_source(&font, index, &glyphcraft_compile::Options::default(), &mut Vec::new()).map_err(|e| e.to_string())
 }
 
 /// Whether an enabled entry's code has a token, whose value may differ between targets.

@@ -536,7 +536,7 @@ pub fn private_dict_entries(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<(&'static str, Vec<f64>)>, CompileError> {
     let instance_font = match crate::needs_instance_font(font, target) {
-        Some(index) => Some(crate::instance_source(font, index, warnings)?),
+        Some(index) => Some(crate::instance_source(font, index, &crate::Options::default(), warnings)?),
         None => None,
     };
     let source = instance_font.as_ref().unwrap_or(font);
