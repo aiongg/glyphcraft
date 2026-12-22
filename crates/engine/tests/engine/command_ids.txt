@@ -390,6 +390,7 @@ font.instance.list
 font.instance.get
 font.instance.set
 font.instance.add
+font.instance.duplicate
 font.instance.remove
 font.instance.reorder
 font.instance.setActive
