@@ -157,3 +157,21 @@ fn glyf_selects_glyphs_by_name_and_refuses_cut_data() {
     short.insert(*b"loca", loca);
     assert!(view(&short, &opts).is_err(), "a loca table that ends before its glyphs");
 }
+
+/// Every other glyph is the same composite of more components than a glyph may have: none of
+/// them is printed, and the view stops instead of reading all of them for each glyph.
+#[test]
+fn glyf_stops_when_glyphs_share_one_endless_composite() {
+    let mut glyf = words(&[n(-1), 0, 0, 0, 0]);
+    glyf.extend([0x00u8, 0x22, 0, 1, 0, 0].repeat(65_536));
+    let end = glyf.len() as u32;
+    let table = |glyphs: u16| -> SfntFont {
+        let loca: Vec<u8> = (0..=u32::from(glyphs)).flat_map(|i| (end * (i % 2)).to_be_bytes()).collect();
+        let maxp = dump_table(&Maxp::new(glyphs)).unwrap();
+        font(&[(*b"maxp", maxp), (*b"head", head(1)), (*b"loca", loca), (*b"glyf", glyf.clone())])
+    };
+    let opts = ViewOptions { view: "raw".into(), tables: vec![*b"glyf"], ..Default::default() };
+    assert!(view(&table(2), &opts).unwrap().contains("--- glyph[0]\nnumberOfContours=0\n"));
+    let shared = view(&table(140), &opts);
+    assert!(matches!(shared, Err(TablesError::TooLarge { .. })), "{shared:?}");
+}

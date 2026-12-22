@@ -127,17 +127,18 @@ pub(super) fn cff(d: &[u8], offset: u32, out: &mut Out) -> Result<()> {
         out.line(&format!("supplement  ={}", short(num(&ops, 1230, 2, 0.0))))?;
         out.line("vOrig       =(0, 0)")?;
     }
-    let glyphs = charstring_count(d, &ops, false);
+    let glyphs = charstring_count(d, &ops, false).ok_or_else(|| bad(WHAT))?;
     out.line(&format!("nGlyphs     ={}", glyphs as u16))
 }
 
-/// The number of charstrings: the item count of the INDEX the Top DICT's CharStrings points at.
-fn charstring_count(d: &[u8], ops: &[(u16, Vec<Operand>)], cff2: bool) -> usize {
-    let Some(at) = first(ops, 17).and_then(|v| v.first()).map(|o| o.0) else { return 0 };
+/// The number of charstrings: the item count of the INDEX the Top DICT's CharStrings points at, 0
+/// without the operator; `None` when the INDEX cannot be read.
+fn charstring_count(d: &[u8], ops: &[(u16, Vec<Operand>)], cff2: bool) -> Option<usize> {
+    let Some(at) = first(ops, 17).and_then(|v| v.first()).map(|o| o.0) else { return Some(0) };
     if !(0.0..=crate::limits::MAX_SFNT as f64).contains(&at) {
-        return 0;
+        return None;
     }
-    cff_index(d, at as usize, cff2).map_or(0, |(items, _)| items.len())
+    cff_index(d, at as usize, cff2).map(|(items, _)| items.len())
 }
 
 fn be(d: &[u8], at: usize, n: usize) -> Option<usize> {
@@ -189,6 +190,6 @@ pub(super) fn cff2(d: &[u8], offset: u32, out: &mut Out) -> Result<()> {
         let (fds, _) = cff_index(d, at, true).ok_or_else(|| bad(WHAT))?;
         out.line(&format!("nFontDicts  ={}", fds.len()))?;
     }
-    let glyphs = charstring_count(d, &ops, true);
+    let glyphs = charstring_count(d, &ops, true).ok_or_else(|| bad(WHAT))?;
     out.line(&format!("nGlyphs     ={}", glyphs as u16))
 }
