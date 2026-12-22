@@ -13,7 +13,8 @@ to stderr; stdout carries only protocol messages.
 With no flag the server tries `127.0.0.1:7985` and falls back to headless.
 
 A headless session reads the app's settings folder, as the window does: the user's settings, the
-custom glyph data in `Info/GlyphData*.xml` and the groups in `Info/Groups*.plist` apply, and a
+custom glyph data in `Info/GlyphData*.xml` and the groups in `Info/Groups*.plist` apply (with those
+of the system-wide folder, `docs/spec/05-font-view.md` § 6.5, under them), and a
 setting an agent changes is written back to `config.toml` after the command. `--settings-dir DIR`
 (or `GLYPHCRAFT_SETTINGS_DIR`) names another folder; an empty `DIR` keeps the settings in memory.
 With `--connect` the running app uses its own folder, and `--settings-dir` is refused.

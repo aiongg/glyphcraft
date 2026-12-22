@@ -1113,6 +1113,8 @@ impl Test {
             },
             (Kind::Date, _, _) => return refuse("dates take ==, !=, <, <=, > or >= and a date in quotes"),
             (Kind::Bool, Op::Eq | Op::Ne, v @ Literal::Bool(_)) => v,
+            // Filter files write a yes-or-no value as a number too (`export == 1`).
+            (Kind::Bool, Op::Eq | Op::Ne, Literal::Num(n)) if n == 0.0 || n == 1.0 => Literal::Bool(n == 1.0),
             (Kind::Bool, _, _) => return refuse("yes-or-no attributes take == or != and true or false"),
         };
         Ok(Test { attr, op, value })

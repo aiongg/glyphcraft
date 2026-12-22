@@ -661,8 +661,15 @@ Everything here goes through the bottom-left actions menu, or by direct manipula
 included, are available in all files; "Custom sidebar entries in Font View" says the reference
 keeps them in one `CustomFilter.plist` in its application support folder, and that a file named
 `CustomFilter <title>.plist` beside a source adds a per-file section. GlyphCraft keeps filters in the
-user settings (`settings.get`, `settings.set`; M4). Per-file filter files are not read in M4: their
-smart filters are predicates over the reference's scripting properties, which no source lists.
+user settings (`settings.get`, `settings.set`).
+
+**Filter files beside a source.** `file.open` reads every `CustomFilter*.plist` in the source's
+folder. The tutorial shows a list of entries, each a `name` with a `predicate` text or a `list` of
+glyph names. Each file is a section of its own, `fileFilters/<title>`, for that document only; the
+title is what follows `CustomFilter` in the file name. The entries are read only and combine as the
+Filters section's do. An entry whose predicate we cannot read (a scripting property we lack) stays
+listed with the problem and matches nothing. A file that cannot be read is reported in the
+`warnings` of `file.open`. Folders are not documented for these files and are not read.
 
 **Custom Categories and Languages.** The tutorial "Custom sidebar entries in Font View" documents
 `Groups*.plist` files (old-style property lists) in the application's `Info` folder: a
@@ -670,6 +677,12 @@ smart filters are predicates over the reference's scripting properties, which no
 or `predicate`, and either a `subGroup` list of entries or a `list` of glyph names (a character in
 place of a name means its code-point name). GlyphCraft reads the same files from its own settings
 folder.
+
+**System-wide Info folder.** `GlyphData*.xml` and `Groups*.plist` are also read from a folder all
+users share, before the user's: a user's record or entry replaces the shared one of the same name.
+The folder is `/Library/Application Support/GlyphCraft/Info` on macOS,
+`%ProgramData%\GlyphCraft\Info` on Windows and `/usr/local/share/glyphcraft/Info` elsewhere. It is
+not read when the settings are kept in memory.
 
 ## 7. Glyph order
 
@@ -810,9 +823,8 @@ GlyphCraft differs. Every guess left that the reference could settle has a step 
     stays open, and so does the order of numbers, whose sort names are not published
     (`glyphOrder.default`).
 24. **The user's glyph data files.** **Answered (tutorial, release notes):** the user's Info folder
-    and, from build 3837, a system-wide one are read. The window reads `GlyphData*.xml` and
-    `Groups*.plist` in the `Info` folder of its settings folder at launch
-    (`Session::load_user_info`, `glyphData.customFile`). GlyphCraft has no system-wide folder.
+    and, from build 3837, a system-wide one are read. The hosts read `GlyphData*.xml` and
+    `Groups*.plist` in both at launch (`Session::load_info`, `glyphData.customFile`).
 25. **Features of the release notes without a row.** *Built headless:* the rules Metrics Keys Invalid and
     Has Background Image (`smartFilter.rule.metricsKeysInvalid`, `smartFilter.rule.hasBackgroundImage`),
     the seventh Copy Glyph Names format (`productionNames`) and `glyph.rename {dryRun}` for the
