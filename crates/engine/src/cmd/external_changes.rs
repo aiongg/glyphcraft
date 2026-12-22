@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Review External Changes",
         [],
         None,
-        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents or the path it was opened from; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph refuses an accepted change. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, and whether the text was cut]}",
+        "{font?: number | string, accept?: [{glyph: name, layer?: id, attributes?: bool} | {part: name}] | \"all\" | \"none\", glyph?: name} read the file of an open document again (font: its position among the open documents or the path it was opened from; default the active one) and list what the file changed since the document last read or wrote it, where the document does not already match: glyphs added, removed or changed (by layer, and attributes for the glyph's own data apart from its layers) and the font-level parts info, axes, masters, instances, kerning, features, groups, glyphOrder, bitmapStrikes and other. What only the document changed is not listed; conflict marks what both changed. Without accept it only reports. accept takes the named items from the file as one undo step and keeps the document's version of the rest: {glyph} every listed item of the glyph, {glyph, layer} one layer, {glyph, attributes: true} the glyph's own data, {part} a font-level part; \"all\" takes everything, \"none\" nothing. A locked glyph whose layers or metrics keys an accepted item would change stays as it is, is listed under skipped and counts as rejected; when the masters or the axes are accepted too, it refuses the review. When nothing listed is left out, a later save writes without asking; after a refusal, file.save refuses until force: true. glyph: also return that glyph's stored text as a line difference, the file's lines as additions and the document's as removals → {index, title, path, modified, changed, glyphs: [{glyph, change: \"added\"|\"removed\"|\"changed\", locked, conflict, attributes, layers: [{layer, name, change}]}], parts: [{part, conflict}], accepted?, rejected?, skipped?: [{glyph, reason}] (with accept), saveNeedsForce, text?: [{op: \" \"|\"-\"|\"+\", text}] (at most 20000 lines), textTruncated?: bool (lines past 20000 left out), warnings: [what reading the file reported, such as parts it could not read, and whether the text was cut]}",
         has_file,
         review
     )]
@@ -139,7 +139,8 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         Some(name) => Some(glyph_text(&p, &cur, &disk, name)?),
         None => None,
     };
-    let accept = parse_accept(&p, &diff)?;
+    let mut accept = parse_accept(&p, &diff)?;
+    let skipped = accept.as_mut().map(|picks| leave_locked(&cur, &disk, &diff, picks)).unwrap_or_default();
     let (accepted, rejected) = match &accept {
         Some(picks) => {
             let next = merge(&cur, &disk, &diff, picks);
@@ -169,6 +170,7 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
         if accept.is_some() {
             o.insert("accepted".into(), json!(accepted));
             o.insert("rejected".into(), json!(rejected));
+            o.insert("skipped".into(), Value::Array(skipped));
         }
         if let Some((text, cut)) = text {
             o.insert("text".into(), Value::Array(text.into_iter().map(|(op, line)| json!({ "op": op.to_string(), "text": line })).collect()));
@@ -591,6 +593,26 @@ fn parse_accept(p: &Params, diff: &Diff) -> Result<Option<Picks>> {
         }
     }
     Ok(Some(picks))
+}
+
+/// Takes the locked glyphs whose drawing the picked items would change out of `picks`, and returns their `skipped`
+/// entries: they stay as the document has them. A new set of masters or axes needs every glyph, so with either picked
+/// none is taken out, and a locked glyph the file changes refuses the whole review.
+fn leave_locked(cur: &Font, disk: &Font, diff: &Diff, picks: &mut Picks) -> Vec<Value> {
+    if picks.parts.contains("masters") || picks.parts.contains("axes") {
+        return Vec::new();
+    }
+    let mut skipped = Vec::new();
+    for g in diff.glyphs.iter().filter(|g| g.locked && g.change == Change::Changed) {
+        let Some(pick) = picks.glyphs.get(&g.name) else { continue };
+        let (Some(mine), Some(theirs)) = (cur.glyphs.get(&g.name), disk.glyphs.get(&g.name)) else { continue };
+        let merged = merge_glyph(mine, theirs, pick.attributes, &pick.layers);
+        if merged.layers != mine.layers || merged.info.metrics_keys != mine.info.metrics_keys {
+            picks.glyphs.remove(&g.name);
+            skipped.push(super::common::locked_entry(&g.name));
+        }
+    }
+    skipped
 }
 
 /// The document with the picked items taken from the file.

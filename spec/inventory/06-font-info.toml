@@ -802,6 +802,7 @@ guesses = [
   "A new axis is named Weight with tag wght when the font has no such axis, else a private axis `Axis N` (N its place in the list) with the first free tag of AXSA, AXSB…; settle by pressing the plus button in the reference app.",
   "Existing masters, instances and virtual masters get coordinate 0 on the new axis, and intermediate layers inherit it from their master; settle in the reference app's Masters tab after adding an axis.",
   "A name or a tag (compared as exported, padded to four characters) that another axis already has is refused; settle by giving two axes the same tag or name in the reference app's Font Info.",
+  "Refused when it would change the coordinates or ranges of a special layer in a locked glyph, since those have one value for each axis. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In F1 (two masters), press the plus button beside Axes in Font Info › Font once, then a second time: note each new axis's name and tag, and the coordinate the masters and instances get on it.",
@@ -843,6 +844,7 @@ guesses = [
   "The removed axis's value goes from Local Interpolation, its STAT parameters are removed, and its interpolation curves and component locations are dropped; settle by removing an axis in a font with those in the reference app and saving.",
   "A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.",
   "The removed axis is dropped from both sides of every cross-axis mapping, and a mapping left without an input or an output goes.",
+  "Refused when it would change the coordinates or ranges of a special layer in a locked glyph, since those have one value for each axis. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In F2 (special layers) with a second axis added, remove that axis: note the intermediate layer's coordinates and the alternate layers' ranges afterwards.",
@@ -1271,6 +1273,7 @@ guesses = [
   "Metrics are matched by kind and name, stems and numbers by name; a value the other font lacks takes the active font's first master's value. Settle with two fonts whose metrics differ in the reference app.",
   "Only each glyph's master layer comes along, not the other font's special layers of that master; settle with F7 in the reference app.",
   "Glyphs missing in the imported master get an empty layer for it; glyphs only the other font has are not added; axis coordinates come from the other font's master by axis tag, 0 for tags it lacks. Settle by adding a master from a font with different glyphs in the reference app.",
+  "Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In F7 (two documents), choose Add Other Font on the Masters tab and pick the second document: note what happens to glyphs only one font has, and the new master's coordinates.",
@@ -1616,6 +1619,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Changing the category keeps every master's values. M7 plan § 4: M7.6."
 guesses = [
   "A category change that the masters' values do not fit (a baseline off 0, an italic angle beyond ±89°) is refused rather than changing the values; changing a metric with a value of 800 to Baseline in the reference app settles it.",
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 
 [[command]]
@@ -1633,6 +1637,7 @@ status = "inferred"
 notes = "M7 plan § 4: M7.6. TrueType instructions name a master's default zones by their place in the list: instructions on a later zone are re-pointed, those on the removed one turn to Auto, as they do when a zone's size becomes 0 (font.master.setMetric, font.master.set, font.recalculateMeasurements)."
 guesses = [
   "Every metric can be removed, Baseline and Italic Angle included, and its values go from every master; the reference app settles whether the built-in metrics can be deleted.",
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In font B (m7-two), try to delete the Baseline and Italic Angle metrics: note whether each deletion is allowed.",
@@ -1801,6 +1806,9 @@ notes = "Documented, not yet observed. A name already used by another stem is re
 observe = [
   "In font B (m7-two), add a second stem and give it the first stem's name: note whether the duplicate name is refused.",
 ]
+guesses = [
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+]
 
 [[command]]
 id = "font.stems.remove"
@@ -1815,6 +1823,9 @@ summary = "Deletes a stem definition and its values in every master, through the
 ref = "Font Info"
 status = "handbook"
 notes = "Documented, not yet observed. M7 plan § 4: M7.6. TrueType instructions on a later stem are re-pointed, those on the removed one turn to Auto."
+guesses = [
+  "Refused when it would renumber the TrueType instructions of a locked glyph, since an instruction left with its old number would point at another zone or stem. No source describes this; locking a glyph and doing so in the reference app would settle it.",
+]
 
 [[command]]
 id = "font.master.setStem"
@@ -2090,6 +2101,7 @@ guesses = [
   "An instance on a master's location is refused, since two masters at one location cannot interpolate; settle by trying it in the reference app.",
   "An intermediate layer at the instance's location is removed, the new master layer holding the same design; settle with a brace layer at the instance's location in the reference app.",
   "The new master gets the main design of glyphs with alternate layers and no alternate layers of its own; settle with F1's alternate glyph in the reference app.",
+  "Refused while a glyph is locked, since a new master needs a layer in every glyph. No source describes this; locking a glyph and doing so in the reference app would settle it.",
 ]
 observe = [
   "In F1 (two masters), select the Regular instance and choose Instance as Master: note the new master's name and position, and which instances now use it.",

@@ -707,7 +707,7 @@ milestone = "M3"
 summary = "Applies an affine transform (move, scale, slant) to the selected points or to whole selected layers, around a chosen origin. scale.y defaults to scale.x (locked); cursivy switches the slant to the optically corrected variant. The origin choices come from the export parameter documentation, not from this chapter."
 ref = "Filters › Built-in Filters › Transformations › Transformations; Appendix › Custom Parameters › Filter"
 status = "handbook"
-notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 1:49–2:24: Path › Transformations opens the dialog and the canvas previews a 10° slant. Not shown: translate and scale results, Cursivy."
+notes = "Video \"How To Make an Italic Font The Easy Method | Glyphs 3 For Beginners\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=4AJrNUWGRds; it shows Glyphs 3, not Glyphs 4), 1:49–2:24: Path › Transformations opens the dialog and the canvas previews a 10° slant. Not shown: translate and scale results, Cursivy. A locked `glyph` is refused; locked glyphs among `glyphs` are skipped and listed in `skipped`."
 
 [[panel]]
 id = "dialog.transformations"

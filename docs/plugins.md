@@ -177,7 +177,8 @@ default values are left out, so read every key as optional.
 | layer | `id`, `master`, `width`, `shapes`, `anchors`; `info` holds the layer's name, guides, hints, background and other data |
 
 Locked and hidden paths are passed to filters like the others, and a filter may change them. A
-glyph that is locked is refused before any module runs.
+locked glyph is never passed to a module: given as `glyph` it is refused before any module runs,
+and among `glyphs` it is skipped and listed in `skipped`.
 
 ## The output
 

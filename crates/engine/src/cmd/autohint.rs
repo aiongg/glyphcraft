@@ -25,8 +25,8 @@
 //! In a document read from a UFO the hints are also kept as otfautohint stores them, hint sets and
 //! flex by point ([`super::autohint_marks`]), so that the file written is hinted for AFDKO's tools.
 //!
-//! Every run is one undo step; a refusal (an unknown glyph or master, a locked glyph, fontinfo
-//! text that cannot be read) changes nothing. A glyph the autohinter cannot hint is listed under
+//! Every run is one undo step; a refusal (an unknown glyph or master, fontinfo text that cannot be
+//! read) changes nothing. A locked glyph, and one the autohinter cannot hint, is listed under
 //! `skipped` and left as it was.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint",
             ["Glyph", "PostScript Hinting"],
             None,
-            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the first master)} run the PostScript autohinter on each glyph's layer and store its stems as the layer's PostScript hints, replacing those it has; a brace layer is hinted with the zones and stems of the masters interpolated at its location, any other special layer with those of its master; the glyph then counts as manually hinted; one undo step → {hinted: [{glyph, master, layer?, horizontal, vertical}], skipped: [{glyph, master, layer?, reason}], warnings}",
+            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the first master)} run the PostScript autohinter on each glyph's layer and store its stems as the layer's PostScript hints, replacing those it has; a brace layer is hinted with the zones and stems of the masters interpolated at its location, any other special layer with those of its master; the glyph then counts as manually hinted; a locked glyph is skipped; one undo step → {hinted: [{glyph, master, layer?, horizontal, vertical}], skipped: [{glyph, master?, layer?, reason}], warnings}",
             has_doc,
             autohint_glyph
         )
@@ -215,7 +215,7 @@ struct Keep<'a> {
     write_layer: Option<&'a str>,
 }
 
-/// Hints `glyphs` in `masters`, but the layers `keep` names (`None`: every layer), without
+/// Hints `glyphs` in `masters`, but the locked glyphs and the layers `keep` names (`None`: every layer), without
 /// changing the font. `fontinfo`: override sets, read against each master's set.
 fn hint_layers(
     p: &Params,
@@ -256,7 +256,10 @@ fn hint_layers(
         crate::work::check()?;
         crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
-        crate::check_unlocked(glyph)?;
+        if glyph.info.locked {
+            out.skipped.push(super::common::locked_entry(name));
+            continue;
+        }
         // The layers to hint, with their charstring paths and drawing steps.
         let mut layers: Vec<(&str, &FdDict, Vec<BezPath>, Vec<PathOp>)> = Vec::new();
         for (m, dict) in masters.iter().zip(&dicts) {
@@ -332,7 +335,7 @@ fn hint_layers(
 }
 
 /// Hints the layer `layer_id` of each of `glyphs`, a layer that is not a master layer, without
-/// changing the font. A glyph without such a layer, and a colour layer, is skipped. The layer is
+/// changing the font. A locked glyph, one without such a layer, and a colour layer, is skipped. The layer is
 /// hinted alone: a brace layer against the zones and stems of the masters interpolated at its
 /// location, any other layer against those of its master.
 fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &str, options: &Options) -> Result<Outcome> {
@@ -347,7 +350,10 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
         crate::work::check()?;
         crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
-        crate::check_unlocked(glyph)?;
+        if glyph.info.locked {
+            out.skipped.push(super::common::locked_entry(name));
+            continue;
+        }
         let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) else {
             out.skipped.push(json!({"glyph": name, "layer": layer_id, "reason": "the glyph has no such layer"}));
             continue;

@@ -129,6 +129,22 @@ fn a_glyph_both_sides_changed_is_marked_and_rejecting_all_keeps_the_document() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A locked glyph keeps the document's drawing, as if its change had been refused.
+#[test]
+fn taking_every_change_leaves_a_locked_glyph_as_it_is_and_lists_it() {
+    let (dir, path, mut s) = saved("locked");
+    let a = width(&s, "A");
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    other_program(&path, &[("spacing.setWidth", json!({ "glyphs": ["A", "B"], "value": 1234 }))]);
+
+    let r = run(&mut s, "file.reviewExternalChanges", json!({ "accept": "all" }));
+    assert_eq!((width(&s, "A"), width(&s, "B")), (a, 1234.0));
+    assert_eq!(r["skipped"], json!([{ "glyph": "A", "reason": "the glyph is locked" }]));
+    assert!(r["rejected"].as_u64().unwrap() >= 1, "{r}");
+    assert_eq!(r["saveNeedsForce"], true, "a save would overwrite the file's A");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_file_only_touched_lists_nothing_and_saves_without_asking() {
     let (dir, path, mut s) = saved("touched");
