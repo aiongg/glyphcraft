@@ -289,8 +289,8 @@ impl Handles {
     /// while a drag is still open (its release was lost) cancels that drag first; when no handle takes the press, the
     /// output carries only that `Cancel`, is not `handled`, and the toolbox gets the press after it.
     ///
-    /// `busy` says the toolbox has a gesture running or an interaction is open: the compatibility line ends and the
-    /// badges take no press then.
+    /// `busy` says the toolbox has a gesture running or an interaction is open: no handle takes a press then, unless the
+    /// interaction is that of its own open drag.
     pub fn pointer(&mut self, cx: &Context<'_>, tool: &str, ev: &PointerEvent, busy: bool) -> Option<Output> {
         if let Some(out) = self.compat_pointer(cx, tool, ev, busy) {
             return Some(out);
@@ -300,9 +300,12 @@ impl Handles {
         }
         match ev.kind {
             PointerKind::Down => {
+                // A press during someone else's gesture goes to the toolbox, which ends its own first.
+                let others = busy && !self.pressed.as_ref().is_some_and(|p| p.began);
                 let mut out = self.cancel();
                 out.handled = false;
-                let taken = self.press_knob(cx, tool, ev).or_else(|| self.press_image(cx, tool, ev)).or_else(|| self.press_badge(cx, tool, ev, busy));
+                let taken = if others { None } else { self.press_knob(cx, tool, ev).or_else(|| self.press_image(cx, tool, ev)) };
+                let taken = taken.or_else(|| self.press_badge(cx, tool, ev, busy));
                 if let Some(taken) = taken {
                     out.extend(taken);
                 }
@@ -416,7 +419,8 @@ impl Handles {
     }
 
     fn start(&mut self, cx: &Context<'_>, kind: DragKind, pos: Point, geom: ImageGeom) {
-        let drag = ImageDrag::new(kind, pos, geom, image_targets(cx));
+        let mut drag = ImageDrag::new(kind, pos, geom, image_targets(cx));
+        drag.reach = cx.view.units(cx.settings.drag_threshold);
         self.pressed = Some(Pressed { grab: Grab::Image(drag), from: cx.view.to_screen(pos), began: false });
     }
 

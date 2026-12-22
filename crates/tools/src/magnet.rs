@@ -100,6 +100,11 @@ fn guide_json(r: GuideRef) -> Value {
     json!({"scope": match r.scope { GuideScope::Local => "local", GuideScope::Global => "global" }, "index": r.index})
 }
 
+/// The node `(shape, node)` as the hint commands take it: `[path, node]`, paths counted without the components.
+fn hint_node(scene: &Scene<'_>, shape: usize, node: usize) -> Option<Value> {
+    crate::hint_drag::path_index(scene, shape).map(|path| json!([path, node]))
+}
+
 fn invocation(scene: &Scene<'_>, id: &str, extra: Map<String, Value>) -> Invocation {
     let mut params = scene.target();
     params.extend(extra);
@@ -217,8 +222,8 @@ impl Tool for MagnetTool {
                     }
                     State::Pressed(press) => {
                         let mut out = Output::handled();
-                        if press.shift {
-                            let nodes = json!([[press.shape, press.node]]);
+                        if let Some(node) = hint_node(cx.scene, press.shape, press.node).filter(|_| press.shift) {
+                            let nodes = json!([node]);
                             out.push(Action::Run { invocation: invocation(cx.scene, "hint.ps.addHorizontalHint", params(&[("nodes", nodes)])) });
                         }
                         out
@@ -337,7 +342,8 @@ fn release(cx: &Context<'_>, press: Press, pos: Point) -> Option<Invocation> {
         }
         let horizontal = (at.y - press.at.y).abs() >= (at.x - press.at.x).abs();
         let id = if horizontal { "hint.ps.addHorizontalHint" } else { "hint.ps.addVerticalHint" };
-        return Some(invocation(cx.scene, id, params(&[("nodes", json!([[node, [shape, other]]]))])));
+        let pair = json!([[hint_node(cx.scene, press.shape, press.node)?, hint_node(cx.scene, shape, other)?]]);
+        return Some(invocation(cx.scene, id, params(&[("nodes", pair)])));
     }
     match guide_at(cx, pos) {
         Some(hit) => {
@@ -495,5 +501,10 @@ mod tests {
         // From the bottom-left node to the bottom-right one: a vertical stem hint.
         let inv = drag(&mut tool, &layer, (100.0, 0.0), (300.0, 0.0), Modifiers::SHIFT).unwrap();
         assert_eq!(inv.id, "hint.ps.addVerticalHint");
+        // The hint commands count paths only: a component before the bar does not shift its number.
+        let mut layer = layer;
+        layer.shapes.insert(0, Shape::Component(glyphcraft_model::Component::new("base", 0.0, 0.0)));
+        let inv = drag(&mut tool, &layer, (100.0, 0.0), (100.0, 100.0), Modifiers::SHIFT).unwrap();
+        assert_eq!(inv.params["nodes"], json!([[[0, 0], [0, 1]]]));
     }
 }
