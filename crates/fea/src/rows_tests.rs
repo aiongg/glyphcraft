@@ -812,7 +812,11 @@ fn fea_mark_class() {
 #[test]
 fn fea_mark_class_rules() {
     // A mark class must be defined before a rule uses it.
-    fails_with("feature mark { pos base a <anchor 250 450> mark @TOP; } mark; markClass acute <anchor 0 500> @TOP;", "undefined mark class");
+    fails_with(
+        "feature mark { pos base a <anchor 250 450> mark @TOP; } mark; markClass acute <anchor 0 500> @TOP;",
+        "before the first rule that uses it",
+    );
+    fails_with("feature mark { pos base a <anchor 250 450> mark @TOP; } mark;", "undefined mark class");
     // A rule takes the marks its class has there, so more of them behind it are refused; another
     // class may follow.
     let rule = "markClass acute <anchor 0 500> @TOP; lookup one { pos base a <anchor 250 450> mark @TOP; } one;";
@@ -2418,8 +2422,11 @@ fn lookup_flags(bytes: &[u8]) -> Vec<usize> {
 fn script_statements_follow_the_system_in_force() {
     let code = |body: &str| format!("languagesystem latn dflt; languagesystem latn DEU; feature ss01 {{ {body} }} ss01;");
     let flags = |body: &str| lookup_flags(ok(&code(body)).gsub.as_deref().unwrap());
-    // `latn` is in force from the start, so naming it keeps the flags; another script clears them.
-    assert_eq!(flags("lookupflag IgnoreMarks; script latn; sub a by b;"), [8]);
+    // A block starts in the first system by script and language, here latn/DEU: `script latn` goes to
+    // latn/dflt and clears the flags. Where latn/dflt is in force from the start it keeps them.
+    assert_eq!(flags("lookupflag IgnoreMarks; script latn; sub a by b;"), [0]);
+    let only_default = ok("languagesystem latn dflt; feature ss01 { lookupflag IgnoreMarks; script latn; sub a by b; } ss01;");
+    assert_eq!(lookup_flags(only_default.gsub.as_deref().unwrap()), [8]);
     assert_eq!(flags("lookupflag IgnoreMarks; script cyrl; sub a by b;"), [0]);
     // Naming it again ends the lookup and keeps the flags too.
     assert_eq!(flags("script latn; lookupflag IgnoreMarks; sub a by b; script latn; sub c by d;"), [8, 8]);
