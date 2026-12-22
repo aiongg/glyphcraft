@@ -127,6 +127,30 @@ fn a_composite_drawn_as_contours_follows_a_layer_two_levels_down() {
     assert!(!v.compiled.glyph_order.iter().any(|n| n == "hidden"));
 }
 
+/// The drawing takes its masters and intermediate layers along to its new name, also to a name no
+/// glyph had.
+#[test]
+fn renamed_glyphs_vary_as_their_drawings_do() {
+    let plain = two_masters();
+    let mut f = two_masters();
+    rename(&mut f, &["b=a", "o=fresh"]);
+    for flavour in [build as fn(&Font, Option<usize>) -> VariableFont, build_cff2] {
+        let (before, after) = (flavour(&plain, None), flavour(&f, None));
+        for (old, new) in [("b", "a"), ("a", "b"), ("o", "fresh"), ("c", "c"), ("d", "d")] {
+            for wght in [100.0, 500.0, 900.0] {
+                assert_eq!(at(&after, new, &[("wght", wght)]), at(&before, old, &[("wght", wght)]), "{old} as {new} at {wght}");
+            }
+        }
+        let font = FontRef::new(&after.compiled.bytes).unwrap();
+        let mapped = font.charmap().map(0x61u32).map(|g| after.compiled.glyph_order[g.to_u32() as usize].as_str());
+        assert_eq!(mapped, Some("a"), "the code point stays with the name");
+        assert_eq!(after.compiled.warnings.iter().filter(|w| w.contains("fresh")).count(), 1, "{:?}", after.compiled.warnings);
+    }
+    let fonts = compile_masters(&f, Flavour::TrueType, &Options::default()).unwrap();
+    let middle = fonts.iter().find(|m| m.source.intermediate.is_some()).unwrap();
+    assert_eq!(middle.compiled.glyph_order, [".notdef", "a"], "the layer of `b` is drawn under its new name");
+}
+
 #[test]
 fn a_location_keeps_the_glyphs_with_a_source_their_users_and_their_parts() {
     let f = three_locations();

@@ -40,10 +40,12 @@
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::{Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
+use glyphcraft_model::plist::{Str, Value};
+use glyphcraft_model::{Family, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -70,6 +72,9 @@ pub const DISABLE_AUTOMATIC: &str = "DisableAllAutomaticBehaviour";
 const WEBFONT_DROPPED_NAMES: [u16; 8] = [0, 7, 8, 9, 11, 12, 13, 14];
 /// The `OS/2` embedding bits Webfont Only writes: restricted licence embedding.
 const WEBFONT_FS_TYPE: u16 = 0x0002;
+
+/// The kept UFO file that holds a master's kerning groups.
+const UFO_GROUPS: &str = "groups.plist";
 
 /// Glyphs Keep Glyphs never drops.
 const ALWAYS_KEPT: [&str; 2] = [".notdef", "space"];
@@ -106,6 +111,12 @@ impl ExportEdits {
             return None;
         }
         Some(self.renamed.get(source).map_or(source, String::as_str))
+    }
+
+    /// These edits for a source already renamed ([`renamed_source`]): its names are the exported ones.
+    pub(crate) fn after_renaming(self) -> Self {
+        let removed = self.removed.iter().map(|name| self.renamed.get(name).unwrap_or(name).clone()).collect();
+        Self { renamed: BTreeMap::new(), removed, ..self }
     }
 
     /// The source name of the glyph exported as `exported`: the inverse of [`Self::renamed`].
@@ -375,6 +386,93 @@ fn parsed<T, E: std::fmt::Display>(params: &Params, name: &str, parse: impl Fn(&
 /// [`apply`] reports.
 pub(crate) fn rename_pairs(params: &Params) -> Vec<(String, String)> {
     parsed(params, RENAME_GLYPHS, RenameList::parse, &mut Vec::new()).map(|list| list.pairs).unwrap_or_default()
+}
+
+/// `font` with the Rename Glyphs of `params` (the resolved parameters of the export) applied to the
+/// source itself, so that what is read from it by an exported glyph's name (hints, colour layers,
+/// component flags, intermediate layers) is that glyph's: every reference to a glyph follows it,
+/// while code points and production names stay with the names. A category `data` gives by the old
+/// name is stored, as the drawing keeps it. The list stays in the parameters. `None` when nothing
+/// is renamed.
+pub(crate) fn renamed_source(font: &Font, params: &Params, data: Option<&GlyphData>, warnings: &mut Vec<String>) -> Option<Font> {
+    let list = parsed(params, RENAME_GLYPHS, RenameList::parse, warnings)?;
+    let mut names: Vec<ResolvedGlyph> = font
+        .glyphs
+        .iter()
+        .map(|g| ResolvedGlyph {
+            unicodes: g.unicodes.clone(),
+            production_name: g.info.production.clone(),
+            ..ResolvedGlyph::new(g.name.clone(), 0.0)
+        })
+        .collect();
+    rename(&mut names, &list, warnings);
+    let moved: Vec<(&Glyph, ResolvedGlyph)> = font.glyphs.iter().map(|g| &**g).zip(names).filter(|(old, new)| old.name != new.name).collect();
+    if moved.is_empty() {
+        return None;
+    }
+    let pairs: Vec<(String, String)> = moved.iter().map(|(old, new)| (old.name.clone(), new.name.clone())).collect();
+    let mut out = font.clone();
+    if let Err(e) = glyphcraft_model::rename_glyphs(&mut out, &pairs) {
+        warnings.push(format!("`{RENAME_GLYPHS}`: hints, colours and other data kept by glyph name were not renamed: {e}"));
+        return None;
+    }
+    rename_in_kept_groups(&mut out, &pairs.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect());
+    let by_data = data.filter(|_| !glyphcraft_model::is_ufo_family(font.source.format));
+    for (old, new) in moved {
+        let Ok(mut g) = out.glyph_mut(&new.name) else { continue };
+        g.unicodes = new.unicodes;
+        g.info.production = new.production_name;
+        if let Some(data) = by_data {
+            let known = data.lookup(&old.name, &old.unicodes);
+            if g.info.category.as_ref().is_none_or(String::is_empty) {
+                g.info.category = known.category.map(|c| c.value.as_str().to_string());
+            }
+            if g.info.sub_category.as_ref().is_none_or(String::is_empty) {
+                g.info.sub_category = known.sub_category.map(|c| c.value.as_str().to_string());
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Renames the members of the groups each UFO master keeps from its file: a master pairs by its own
+/// groups only while they and the glyphs' agree ([`glyphcraft_interp::kern_groups`]).
+fn rename_in_kept_groups(font: &mut Font, names: &HashMap<&str, &str>) {
+    if font.masters.iter().all(|m| m.extra.get(Family::Ufo, UFO_GROUPS).is_none()) {
+        return;
+    }
+    for m in Arc::make_mut(&mut font.masters).iter_mut() {
+        let Some(Value::Dict(groups)) = m.extra.get(Family::Ufo, UFO_GROUPS) else { continue };
+        let mut groups = groups.clone();
+        for (_, members) in &mut groups.entries {
+            let Value::Array(members) = members else { continue };
+            for member in &mut members.items {
+                if let Some(new) = member.as_str().and_then(|old| names.get(old)) {
+                    *member = Value::String(Str::new(*new));
+                }
+            }
+        }
+        m.extra.insert(Family::Ufo, UFO_GROUPS, Value::Dict(groups));
+    }
+}
+
+/// [`renamed_source`] for a font of several masters built around the master `origin`, whose
+/// Rename Glyphs holds in every source; the parameter is taken out, so that no later stage swaps
+/// the names back. `None` when nothing is renamed.
+pub(crate) fn renamed_masters(font: &Font, origin: &str, options: &crate::Options, warnings: &mut Vec<String>) -> Result<Option<Font>, CompileError> {
+    let listed = |p: &Params| p.get(RENAME_GLYPHS).is_some();
+    if !listed(&font.info.params) && !font.masters.iter().any(|m| listed(&m.params)) {
+        return Ok(None);
+    }
+    let bare = Font { glyphs: Default::default(), ..font.clone() };
+    let params = bare.resolve(&Target::Master(origin.to_string()))?.params;
+    let data = crate::compile_glyph_data(options);
+    let Some(mut out) = renamed_source(font, &params, data.as_deref(), warnings) else { return Ok(None) };
+    Arc::make_mut(&mut out.info).params.remove(RENAME_GLYPHS);
+    for m in Arc::make_mut(&mut out.masters).iter_mut() {
+        m.params.remove(RENAME_GLYPHS);
+    }
+    Ok(Some(out))
 }
 
 /// Swaps names pair by pair; later pairs see the names earlier pairs gave.

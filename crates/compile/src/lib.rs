@@ -706,6 +706,16 @@ pub(crate) fn compile_stages_with(
     info::expand_tokens(font, &mut resolved, &mut warnings);
     export_params::without_subset_lists(&mut resolved, options.subset);
     let edits = export_params::apply(font, &mut resolved, &mut warnings)?;
+    // From here on the glyphs have their exported names, and so has the source.
+    let data = font.filter(|_| !edits.renamed.is_empty()).and_then(|_| compile_glyph_data(options));
+    let renamed = match font {
+        Some(font) if !edits.renamed.is_empty() => export_params::renamed_source(font, &resolved.params, data.as_deref(), &mut Vec::new()),
+        _ => None,
+    };
+    let (font, edits) = match &renamed {
+        Some(font) => (Some(font), edits.after_renaming()),
+        None => (font, edits),
+    };
     check_stop()?;
     let glyphs = preflight::run(std::mem::take(&mut resolved.glyphs), &mut warnings)?;
     let synthesised_notdef = !glyphs.iter().any(|g| g.name == ".notdef");

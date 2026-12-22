@@ -201,10 +201,13 @@ fn public_instance_info(font: &Font, index: usize, resolved: &mut Resolved) {
     if let Some(info) = inst.user_data.get(PUBLIC_FONT_INFO) {
         skipped.extend(apply_public_font_info(info, resolved, &[]));
     }
-    if !skipped.is_empty() {
-        skipped.truncate(20);
-        resolved.notes.push(format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")));
-    }
+    resolved.notes.extend(public_info_note(skipped));
+}
+
+/// The warning about the `public.fontInfo` keys `skipped`, when there are any.
+pub(crate) fn public_info_note(mut skipped: Vec<String>) -> Option<String> {
+    skipped.truncate(20);
+    (!skipped.is_empty()).then(|| format!("public.fontInfo keys that were not applied: {}", skipped.join(", ")))
 }
 
 /// The layer whose width, vertical width and vertical origin a compile of `layer` uses. For a
