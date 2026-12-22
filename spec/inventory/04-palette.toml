@@ -714,7 +714,12 @@ milestone = "M3"
 summary = "Flips the selection left to right across a vertical axis through the transformation origin. With a metrics point as origin the axis is the horizontal centre of the layer (half the advance width). A mirrored corner component changes handedness, left corner becoming right corner."
 ref = "Palette › Transformations › Mirroring"
 status = "handbook"
-notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07 and 19:23–19:50: the Palette button with the tooltip \"flip horizontal\" mirrors the selected copy in place. Not shown: a metrics origin, corner components."
+notes = "Video \"Design Amazing Fonts | The Best Beginners tutorial to Glyphs 3 and Type Design\" (channel of playlist PLcxk4zxYs459_dJ3WFzEkjdVFjd3sEWp8, https://www.youtube.com/watch?v=VGe96Qjlvvc; it shows Glyphs 3, not Glyphs 4), 13:54–14:07 and 19:23–19:50: the Palette button with the tooltip \"flip horizontal\" mirrors the selected copy in place. Not shown: a metrics origin, corner components. GlyphCraft: the corners and caps on a foreground path that is mirrored whole flip with it (`engine/src/cmd/mirror_attached.rs`); `transform.mirrorVertical` and a negative scale do the same."
+guesses = [
+  "Mirroring a path with corner or cap components mirrors the drawing with them: corners and caps flip, and the left and right alignment of a corner trade places.",
+  "A path with corner components is also reversed when it is mirrored, because a mirrored corner starts on the outgoing stroke of its node: without the reversal its ends would be exchanged. A path without corners keeps its direction.",
+  "The flipped corner is the exact mirror image when it is aligned left, or aligned right where the strokes meet at a right angle; on a slanted stem a corner aligned right is cut by a slightly different rule. A corner aligned to both sides or to none, which the fitting may turn, a segment component, a brush, a cap that shares its path with a corner, and a fitted cap without alignment are listed in the reply as inexact.",
+]
 
 [[command]]
 id = "transform.mirrorVertical"

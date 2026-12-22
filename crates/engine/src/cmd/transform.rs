@@ -26,6 +26,7 @@ use serde_json::{Map, Value, json};
 
 use super::attachment_match::{Attached, edit_matched};
 use super::common::{grid, in_range, master_metrics};
+use super::mirror_attached;
 use super::node::{Plan, undo_label, with_matched};
 use super::transform_metrics::{self as tm, Shift};
 use super::*;
@@ -65,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Horizontally",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?} → {glyphs: [names], layers: count, origin?: [x, y] (with one layer)}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, origin?: origin} flips left to right across the vertical line through the origin. Target lists go with `glyph`; without them, or with `glyphs`, the whole layer (shapes and anchors) is changed. `image: true` (with `glyph`) changes the layer's placed image on that side too, and alone without target lists; a locked image, or none, refuses it. An on-curve node carries its handles. origin: {mode: \"box\" (default) | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" (default) | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y]}, a metric name, or [x, y]. A metrics origin sits at half the advance width; the layer origin at half the width, midway between ascender and descender. For a glyph of the han, hangul, kana or bopomofo script a metrics origin is the layer origin. Points and anchors are rounded to the grid; a mirror, scale, rotation or slant that undoes the last of these on the same targets and origin, with nothing changed in between, gives back the coordinates from before it exactly. A locked component, anchor or guide named in the target lists refuses it; without lists, locked components and anchors stay. A component whose base glyph is in `glyphs` too is not transformed twice. With `corners?: [hint indices]` and/or `caps?: [hint indices]` (and `glyph`, `layer?`, `matchLayers?: bool`; no other target or origin) it flips those corner and cap components in place instead, as their setScale with `flip` does, in one undo step, and returns {glyph, layer, corners?, caps?, warning?, selection, matched?, skipped?}. The corner and cap components on a foreground path that is mirrored whole flip with it, so the drawing is mirrored: a path with corners is reversed as well, since a corner's mirror image needs it, and hints and power-guide links stay on their nodes. `inexact` lists the attachments that are not or may not be the mirror image: segment components, brushes, corners aligned to both sides or to none, caps on a path that was reversed, and a fitted cap without alignment → {glyphs: [names], layers: count, origin?: [x, y] (with one layer), inexact?: [{glyph, layer, hints: [hint indices]}]}",
             has_doc,
             mirror_horizontal
         )
@@ -75,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Mirror Vertically",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin} flips top to bottom across the horizontal line through the origin; targets, `image`, origin, `corners` and `caps` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?: [[shape, node]], segments?, shapes?: [index], anchors?: [name], guides?: [{scope, index}], annotations?, image?: bool, origin?: origin} flips top to bottom across the horizontal line through the origin; targets, `image`, origin, `corners` and `caps`, and the attachments on mirrored paths, as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], inexact?}",
             has_doc,
             mirror_vertical
         )
@@ -85,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Scale",
             [],
             None,
-            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin} scales about the origin; 100 changes nothing, a negative value also mirrors; at most ±1,000,000. Targets, `image` and origin as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y]}",
+            "{glyph?: name, glyphs?: [names], layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, image?: bool, x: percent, y?: percent (default x), origin?: origin} scales about the origin; 100 changes nothing, a negative value also mirrors, corner and cap components included; at most ±1,000,000. Targets, `image`, origin and `inexact` as for transform.mirrorHorizontal → {glyphs: [names], layers: count, origin?: [x, y], inexact?}",
             has_doc,
             scale
         )
@@ -935,8 +936,24 @@ fn jobs(p: &Params, font: &Font, many_layers: bool, all_glyphs: bool) -> Result<
     Ok(out)
 }
 
-/// Runs `lin` about `origin`, then `shift`, on every job, as one undo step. Returns the origin
-/// used in each layer.
+/// The paths of a side that `sel` moves whole.
+fn whole_paths(parts: LayerParts, sel: &Selection) -> BTreeSet<usize> {
+    let named = |i: usize, nodes: usize| nodes > 0 && (0..nodes).all(|n| sel.points.contains(&(i, n)));
+    let paths = parts.shapes.iter().enumerate().filter_map(|(i, s)| if let Shape::Path(path) = s { Some((i, path.nodes.len())) } else { None });
+    paths.filter(|&(i, nodes)| sel.shapes.contains(&i) || named(i, nodes)).map(|(i, _)| i).collect()
+}
+
+/// What [`run_jobs`] did.
+struct Ran {
+    /// The origin used in each layer.
+    origins: Vec<Point>,
+    /// `{glyph, layer, hints}` for each layer with attachments that are not mirrored exactly
+    /// ([`mirror_attached`]).
+    inexact: Vec<Value>,
+}
+
+/// Runs `lin` about `origin`, then `shift`, on every job, as one undo step. A `lin` that mirrors
+/// flips the corners and caps of the paths it moves whole ([`mirror_attached`]).
 ///
 /// `image` is the box of the layer's placed image when the image is transformed too (one job):
 /// see [`image_bounds`]. `settings` holds the rest of a transformation: the optical correction of
@@ -956,7 +973,7 @@ fn run_jobs(
     shift: Vec2,
     image: Option<Rect>,
     settings: Option<&Transformations>,
-) -> Result<Vec<Point>> {
+) -> Result<Ran> {
     let step = if settings.is_some_and(|t| t.exact) { 0.0 } else { grid(s.font()?) };
     let data = if matches!(origin, Origin::Metric(_)) { s.glyph_data().ok() } else { None };
     s.edit(label, |font| {
@@ -983,6 +1000,7 @@ fn run_jobs(
             maps.push((o, Affine::translate(shift) * about(o, lin)));
         }
         let bases = BaseMaps::of(font, jobs, &maps)?;
+        let mut inexact = Vec::new();
         for (t, &(_, m)) in jobs.iter().zip(&maps) {
             let (sel, placements, master, width, stems) = {
                 let r = t.resolve(font)?;
@@ -997,7 +1015,7 @@ fn run_jobs(
                 };
                 (sel, placements, r.master.id.clone(), r.layer.width, stems)
             };
-            t.edit_layer(font, |l| {
+            let mirrored = t.edit_layer(font, |l| {
                 let corrected = match stems {
                     Some(options) => cursivy_places(p, l.parts(t.side), &sel, m, options)?,
                     None => Vec::new(),
@@ -1018,8 +1036,16 @@ fn run_jobs(
                     let placed = super::image::target_mut(p, t, l)?;
                     placed.transform = compose(p, &placed.transform, m)?;
                 }
-                Ok(())
+                if !(mirror_attached::mirrors(lin) && t.side == LayerSide::Foreground) {
+                    return Ok(mirror_attached::Mirrored::default());
+                }
+                let whole = whole_paths(l.parts(t.side), &sel);
+                mirror_attached::mirror(p, l, &t.glyph, &whole, lin)
             })?;
+            relink(font, p, t, &mirrored.turns)?;
+            if !mirrored.inexact.is_empty() {
+                inexact.push(json!({"glyph": t.glyph, "layer": t.resolve(font)?.layer.id, "hints": mirrored.inexact}));
+            }
             if !sel.global_guides.is_empty() {
                 let masters = Arc::make_mut(&mut font.masters);
                 let master = masters.iter_mut().find(|x| x.id == master).ok_or_else(|| p.bad(format!("there is no master `{master}`")))?;
@@ -1041,11 +1067,24 @@ fn run_jobs(
                 }
             }
         }
-        Ok(maps.into_iter().map(|(o, _)| o).collect())
+        Ok(Ran { origins: maps.into_iter().map(|(o, _)| o).collect(), inexact })
     })
 }
 
-fn result(jobs: &[Targets], origins: &[Point]) -> Value {
+/// Keeps the links of the master of job `t` on their nodes when the paths `turns` of its layer were
+/// reversed. A master's links name the nodes of master layers.
+fn relink(font: &mut Font, p: &Params, t: &Targets, turns: &mirror_attached::Turns) -> Result<()> {
+    if turns.is_empty() {
+        return Ok(());
+    }
+    let master = {
+        let r = t.resolve(font)?;
+        r.layer.is_master_layer().then(|| r.master.id.clone())
+    };
+    master.map_or(Ok(()), |id| mirror_attached::relink_master(font, &id, &t.glyph, turns).map_err(|m| p.bad(m)))
+}
+
+fn result(jobs: &[Targets], ran: &Ran) -> Value {
     let mut names: Vec<&str> = Vec::new();
     for t in jobs {
         if names.last() != Some(&t.glyph.as_str()) {
@@ -1053,8 +1092,13 @@ fn result(jobs: &[Targets], origins: &[Point]) -> Value {
         }
     }
     let mut out = json!({"glyphs": names, "layers": jobs.len()});
-    if let ([o], Some(map)) = (origins, out.as_object_mut()) {
-        map.insert("origin".into(), json!([o.x, o.y]));
+    if let Some(map) = out.as_object_mut() {
+        if let [o] = ran.origins.as_slice() {
+            map.insert("origin".into(), json!([o.x, o.y]));
+        }
+        if !ran.inexact.is_empty() {
+            map.insert("inexact".into(), json!(ran.inexact));
+        }
     }
     out
 }
@@ -1085,23 +1129,23 @@ fn palette(s: &mut Session, v: &Value, id: &'static str, label: &str, lin: impl 
     // A drag with the Rotate or Scale tool previews from the interaction's start: no memory.
     if s.interaction().is_some() {
         s.slot_mut::<LastPalette>().0 = None;
-        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|origins| result(&jobs, &origins));
+        return run_jobs(s, &p, label, &jobs, origin, lin, Vec2::ZERO, image, None).map(|ran| result(&jobs, &ran));
     }
     let (doc, before) = {
         let d = s.doc()?;
         (d.id, d.font.clone())
     };
     let step = PaletteStep { doc, revision: 0, before, jobs, image: image.is_some(), origin, lin, origins: Vec::new() };
-    let origins = match undone_layers(s, &step)? {
+    let ran = match undone_layers(s, &step)? {
         Some((layers, origins)) => {
-            restore(s, &p, label, &step.jobs, layers)?;
-            origins
+            restore(s, &p, label, &step.jobs, layers, mirror_attached::mirrors(lin))?;
+            Ran { origins, inexact: Vec::new() }
         }
         None => run_jobs(s, &p, label, &step.jobs, origin, lin, Vec2::ZERO, image, None)?,
     };
-    let out = result(&step.jobs, &origins);
+    let out = result(&step.jobs, &ran);
     let revision = s.doc()?.revision;
-    s.slot_mut::<LastPalette>().0 = Some(PaletteStep { revision, origins, ..step });
+    s.slot_mut::<LastPalette>().0 = Some(PaletteStep { revision, origins: ran.origins, ..step });
     Ok(out)
 }
 
@@ -1172,15 +1216,23 @@ fn undoes(last: Affine, next: Affine) -> bool {
 }
 
 /// Puts back each job's layer from before the transformation being undone, and the master's
-/// global guides where a job moved some, as one undo step.
-fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>) -> Result<()> {
+/// global guides where a job moved some, as one undo step. `mirrored`: that transformation
+/// mirrored, so it reversed the paths with corners.
+fn restore(s: &mut Session, p: &Params, label: &str, jobs: &[Targets], layers: Vec<Layer>, mirrored: bool) -> Result<()> {
     let before = s.slot::<LastPalette>().and_then(|l| l.0.as_ref()).map(|l| l.before.clone()).ok_or_else(|| p.bad("nothing to undo exactly"))?;
     s.edit(label, |font| {
         for (t, old) in jobs.iter().zip(layers) {
+            let turns = if mirrored && t.side == LayerSide::Foreground {
+                let r = t.resolve(font)?;
+                mirror_attached::turns(r.layer, &whole_paths(r.parts, &selection(t, r.parts)))
+            } else {
+                mirror_attached::Turns::new()
+            };
             t.edit_layer(font, |l| {
                 *l = old;
                 Ok(())
             })?;
+            relink(font, p, t, &turns)?;
             if t.guides.iter().any(|g| g.scope == GuideScope::Global) {
                 let (id, guides) = {
                     let r = t.resolve(&before)?;
@@ -1920,8 +1972,8 @@ fn transformations(s: &mut Session, v: &Value) -> Result<Value> {
         (true, other) => (other, args.linear_export()),
         (false, other) => (other, args.linear()),
     };
-    let origins = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args))?;
-    Ok(result(&jobs, &origins))
+    let ran = run_jobs(s, &p, "Transformations", &jobs, origin, lin, shift, None, Some(&args))?;
+    Ok(result(&jobs, &ran))
 }
 
 fn copy_parameter(v: &Value, id: &'static str, parameter: &str) -> Result<Value> {
