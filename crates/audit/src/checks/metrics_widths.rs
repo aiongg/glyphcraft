@@ -15,7 +15,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use glyphcraft_geom::{BezPath, Shape};
+use glyphcraft_geom::BezPath;
 use glyphcraft_model::glyphdata::GeneralCategory;
 use read_fonts::tables::gsub::{SingleSubst, SubstitutionLookup, SubstitutionLookupList, SubstitutionSubtables};
 use read_fonts::tables::layout::{ChainedSequenceContext, CoverageTable, SequenceContext, SequenceLookupRecord};
@@ -27,6 +27,7 @@ use skrifa::prelude::{LocationRef, Size};
 use skrifa::{GlyphNameSource, GlyphNames};
 
 use crate::budget::DrawBudget;
+use crate::contour::tight_box;
 use crate::data::chars::MATH_SIGNS;
 use crate::data::glyphs::general_category;
 use crate::{BinaryCtx, GlyphCtx, Hit, Location, Params, Sink, Threshold, num};
@@ -770,7 +771,7 @@ fn h_metrics(adv: &[u16], outlines: &OutlineGlyphCollection<'_>, gid: GlyphId, b
     if pen.0.elements().is_empty() {
         return Some(HMetrics { width, left: 0.0, right: 0.0 });
     }
-    let r = pen.0.bounding_box();
+    let r = tight_box(&pen.0);
     if !(r.x0.is_finite() && r.x1.is_finite()) {
         return None;
     }

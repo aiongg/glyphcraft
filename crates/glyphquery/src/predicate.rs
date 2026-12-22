@@ -22,6 +22,8 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use glyphcraft_cff::BoundsPen;
+use glyphcraft_geom::{PathSeg, Point};
 use glyphcraft_model::{Alignment, Font, Glyph, GlyphProps, Layer, Shape};
 
 use regex::{Regex, RegexBuilder};
@@ -904,60 +906,31 @@ pub(crate) fn date_key(text: &str) -> Option<String> {
 }
 
 /// The bounds (min x, min y, max x, max y) of `glyph`'s outline on `master`, components resolved
-/// and curve extremes included; `None` for an empty outline or one that cannot be drawn.
+/// and curve extremes included; `None` for an empty outline or one that cannot be drawn. An extreme
+/// on a whole unit is that unit exactly, so a rule can compare with it.
 pub(crate) fn outline_bounds(font: &Font, glyph: &Glyph, master: &str) -> Option<[f64; 4]> {
     let path = font.outline_of(glyph, master).ok()?;
-    let mut out: Option<[f64; 4]> = None;
-    let mut add = |x: f64, y: f64| {
-        if !(x.is_finite() && y.is_finite()) {
-            return;
-        }
-        let [min_x, min_y, max_x, max_y] = out.get_or_insert([x, y, x, y]);
-        *min_x = min_x.min(x);
-        *min_y = min_y.min(y);
-        *max_x = max_x.max(x);
-        *max_y = max_y.max(y);
-    };
+    let at = |p: Point| (p.x, p.y);
+    let mut pen = BoundsPen::default();
     for seg in path.segments() {
-        let c = seg.to_cubic();
-        let (xs, ys) = ([c.p0.x, c.p1.x, c.p2.x, c.p3.x], [c.p0.y, c.p1.y, c.p2.y, c.p3.y]);
-        add(c.p0.x, c.p0.y);
-        add(c.p3.x, c.p3.y);
-        for t in cubic_extremes(xs) {
-            add(cubic_at(xs, t), c.p0.y);
-        }
-        for t in cubic_extremes(ys) {
-            add(c.p0.x, cubic_at(ys, t));
-        }
-    }
-    out
-}
-
-fn cubic_at([p0, p1, p2, p3]: [f64; 4], t: f64) -> f64 {
-    let u = 1.0 - t;
-    u * u * u * p0 + 3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t * p3
-}
-
-/// The parameters strictly between 0 and 1 where one coordinate of a cubic Bézier curve turns.
-fn cubic_extremes([p0, p1, p2, p3]: [f64; 4]) -> Vec<f64> {
-    // The derivative over 3 is a t² + b t + c.
-    let (d0, d1, d2) = (p1 - p0, p2 - p1, p3 - p2);
-    let (a, b, c) = (d0 - 2.0 * d1 + d2, 2.0 * (d1 - d0), d0);
-    let mut roots = Vec::new();
-    if a.abs() < 1e-12 {
-        if b.abs() > 1e-12 {
-            roots.push(-c / b);
-        }
-    } else {
-        let disc = b * b - 4.0 * a * c;
-        if disc >= 0.0 {
-            let r = disc.sqrt();
-            roots.push((-b + r) / (2.0 * a));
-            roots.push((-b - r) / (2.0 * a));
+        match seg {
+            PathSeg::Line(l) => {
+                pen.move_to(at(l.p0));
+                pen.line_to(at(l.p1));
+            }
+            PathSeg::Quad(q) => {
+                pen.move_to(at(q.p0));
+                pen.quad_to(at(q.p1), at(q.p2));
+            }
+            PathSeg::Cubic(c) => {
+                pen.move_to(at(c.p0));
+                pen.curve_to(at(c.p1), at(c.p2), at(c.p3));
+            }
         }
     }
-    roots.retain(|t| t.is_finite() && *t > 0.0 && *t < 1.0);
-    roots
+    let b = pen.bounds()?;
+    let out = [b.x_min, b.y_min, b.x_max, b.y_max];
+    out.iter().all(|v| v.is_finite()).then_some(out)
 }
 
 impl Test {

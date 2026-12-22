@@ -12,7 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_geom::{BezPath, Line, ParamCurve, Rect, Shape};
+use glyphcraft_geom::{BezPath, Line, ParamCurve, Rect};
 use read_fonts::ps::cff::dict::{Entry, entries};
 use read_fonts::types::GlyphId;
 use read_fonts::{FontRef, TableProvider};
@@ -20,6 +20,7 @@ use skrifa::MetadataProvider;
 use skrifa::outline::{DrawSettings, OutlineGlyphCollection, OutlinePen};
 use skrifa::prelude::{LocationRef, Size};
 
+use crate::contour::tight_box;
 use crate::{BinaryCtx, Hit, Location, Params, Sink, Threshold, num};
 
 /// Most cmap mappings one check walks: one per Unicode code point.
@@ -136,7 +137,7 @@ fn bounds(path: &BezPath) -> Option<Rect> {
     if path.elements().is_empty() {
         return None;
     }
-    let r = path.bounding_box();
+    let r = tight_box(path);
     [r.x0, r.y0, r.x1, r.y1].iter().all(|v| v.is_finite()).then_some(r)
 }
 
