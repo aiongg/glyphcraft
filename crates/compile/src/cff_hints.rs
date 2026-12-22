@@ -107,12 +107,20 @@ pub fn master_autohint_dict(font: &Font, master: &str, warnings: &mut Vec<String
     Ok(autohint_dict(&private, master, warnings))
 }
 
+/// The autohinter's options for an export: otfautohint's defaults with what the PostScript
+/// Autohint parameters of `settings` change.
+pub fn export_options(settings: &HintSettings) -> Options {
+    let defaults = Options::default();
+    Options { no_flex: settings.ps_autohint_no_flex, max_segments: settings.ps_autohint_max_segments.unwrap_or(defaults.max_segments), ..defaults }
+}
+
 /// The charstring hints of `glyph`, whose outline as prepared for CFF is `path`, or `None` for
 /// an unhinted charstring. `font` is the source the glyph was resolved from and `settings` the
 /// hint settings of the master or instance being built; `dict` is the autohinter's zones and
 /// stems, and `autohint` says whether autohinting is on. With a `dict`, a glyph gets the flex the
 /// autohinter finds on its outline: a hand-hinted one where no mask of its own falls inside it,
-/// and one that is not hinted as flex alone. `whole`: the coordinates are written in whole units,
+/// and one that is not hinted as flex alone. `options` come from [`export_options`]; with
+/// PostScript Autohint All a glyph that is autohinted loses its hand hints. `whole`: the coordinates are written in whole units,
 /// so an autohinted `path` is rewritten as the charstring draws it; otherwise it stays as it is and
 /// the hints, still in whole units, are placed on its steps. Warnings go to `warnings`.
 #[allow(clippy::too_many_arguments)]
@@ -124,18 +132,22 @@ pub fn glyph_hints(
     whole: bool,
     dict: Option<&FdDict>,
     autohint: bool,
+    options: &Options,
     warnings: &mut Vec<String>,
 ) -> Result<Option<CharstringHints>, CompileError> {
     if !settings.export_ps_hints {
         return Ok(None);
     }
-    if let Some(mut manual) = manual_hints(font, settings, &glyph.name, path, warnings) {
+    let autohinting = autohint && !settings.disable_autohint_glyphs.contains(&glyph.name);
+    let replace = settings.ps_autohint_all && autohinting && dict.is_some();
+    let manual = if replace { None } else { manual_hints(font, settings, &glyph.name, path, warnings) };
+    if let Some(mut manual) = manual {
         // Hand hints none of which can be written: no autohinting, only flex.
         if manual.is_empty() {
-            return Ok(dict.and_then(|dict| flex_alone(&glyph.name, path, whole, dict)));
+            return Ok(dict.and_then(|dict| flex_alone(&glyph.name, path, whole, dict, options)));
         }
         if let Some(dict) = dict {
-            let found = autohinted(&glyph.name, path, dict, &Options::default(), &mut Vec::new()).map(|h| h.flex).unwrap_or_default();
+            let found = autohinted(&glyph.name, path, dict, options, &mut Vec::new()).map(|h| h.flex).unwrap_or_default();
             manual.flex = found.into_iter().filter(|f| !manual.masks.iter().any(|(op, _)| *op == f + 1)).collect();
             if manual.validate(&glyph.name, path).is_err() {
                 manual.flex.clear();
@@ -144,11 +156,11 @@ pub fn glyph_hints(
         return Ok(Some(manual));
     }
     let Some(dict) = dict else { return Ok(None) };
-    if !autohint || settings.disable_autohint_glyphs.contains(&glyph.name) {
-        return Ok(flex_alone(&glyph.name, path, whole, dict));
+    if !autohinting {
+        return Ok(flex_alone(&glyph.name, path, whole, dict, options));
     }
     let (drawn, starts) = charstring_path_mapped(path);
-    let mut hints = autohinted(&glyph.name, &drawn, dict, &Options::default(), warnings);
+    let mut hints = autohinted(&glyph.name, &drawn, dict, options, warnings);
     if let Some(found) = &mut hints {
         if whole {
             *path = drawn;
@@ -182,15 +194,14 @@ fn place_on_steps(hints: &mut CharstringHints, starts: &[usize], path: &[PathOp]
 
 /// The flex of a glyph that gets no stem hints; `None`, with no warning, when there is none. With
 /// `whole` coordinates and any flex, `path` is rewritten as the charstring draws it.
-fn flex_alone(name: &str, path: &mut Vec<PathOp>, whole: bool, dict: &FdDict) -> Option<CharstringHints> {
+fn flex_alone(name: &str, path: &mut Vec<PathOp>, whole: bool, dict: &FdDict, options: &Options) -> Option<CharstringHints> {
     // Flex is two curves in a row: most glyphs need no run of the autohinter.
-    if !path.windows(2).any(|pair| matches!(pair, [PathOp::CurveTo(..), PathOp::CurveTo(..)])) {
+    if options.no_flex || !path.windows(2).any(|pair| matches!(pair, [PathOp::CurveTo(..), PathOp::CurveTo(..)])) {
         return None;
     }
     let (drawn, steps) = charstring_path_mapped(path);
     let (contours, starts) = contours(&drawn);
-    let options = Options::default();
-    let found = hint_glyph(&HintInput { name, contours: &contours, without_overlap: None, dict, options: &options }).ok()?;
+    let found = hint_glyph(&HintInput { name, contours: &contours, without_overlap: None, dict, options }).ok()?;
     let mut hints = CharstringHints { flex: charstring_hints(&found, &starts, drawn.len()).flex, ..CharstringHints::default() };
     let drawn = if whole {
         drawn
@@ -771,6 +782,42 @@ mod tests {
     }
 
     #[test]
+    fn the_autohint_parameters_change_what_an_export_hints() {
+        use glyphcraft_hinting::{Edge, PsHint, set_ps_hints};
+        let mut font = Font::new("Options");
+        set_ps_hints(&mut font.glyph_mut("a").unwrap().layers[0], &[PsHint::stem(true, Edge::Value(10.0), Edge::Value(20.0))]).unwrap();
+        let zones = ZoneSet {
+            blue_values: vec![Zone { bottom: -10.0, top: 0.0, ..Default::default() }, Zone { bottom: 700.0, top: 710.0, ..Default::default() }],
+            blue_fuzz: 1.0,
+            ..Default::default()
+        };
+        let dict = FdDict::new("t", &zones, &StemSet { h: vec![80.0], v: vec![80.0] }, false).unwrap();
+        let settings = HintSettings::for_master(&font, "m01").unwrap();
+        let run = |settings: &HintSettings, autohint: bool| {
+            let mut path = [rect(0.0, 0.0, 200.0, 80.0), rect(400.0, 40.0, 600.0, 120.0)].concat();
+            let glyph = ResolvedGlyph::new("a", 600.0);
+            let options = export_options(settings);
+            glyph_hints(&font, settings, &glyph, &mut path, true, Some(&dict), autohint, &options, &mut Vec::new()).unwrap()
+        };
+        let by_hand = run(&settings, true).unwrap();
+        assert_eq!(by_hand.h_stems, [StemHint::between(10.0, 20.0)]);
+
+        let all = HintSettings { ps_autohint_all: true, ..settings.clone() };
+        let replaced = run(&all, true).unwrap();
+        assert_ne!(replaced.h_stems, by_hand.h_stems, "{replaced:?}");
+        assert!(!replaced.v_stems.is_empty(), "{replaced:?}");
+        // Without autohinting the hand hints stay.
+        assert_eq!(run(&all, false).unwrap().h_stems, by_hand.h_stems);
+
+        // Each direction of the two boxes has more than one segment.
+        let limited = HintSettings { ps_autohint_max_segments: Some(1), ..all };
+        assert!(run(&limited, true).is_none_or(|h| h.h_stems.is_empty() && h.v_stems.is_empty()));
+
+        let no_flex = HintSettings { ps_autohint_no_flex: true, ..settings };
+        assert!(export_options(&no_flex).no_flex);
+    }
+
+    #[test]
     fn hinting_keeps_the_fractions_of_an_outline_that_is_not_in_whole_units() {
         use PathOp::{CurveTo, LineTo, MoveTo};
         let zones = ZoneSet {
@@ -784,7 +831,9 @@ mod tests {
         let run = |path: &[PathOp], whole: bool, autohint: bool| {
             let mut drawn = path.to_vec();
             let glyph = ResolvedGlyph::new("made", 600.0);
-            let hints = glyph_hints(&font, &settings, &glyph, &mut drawn, whole, Some(&dict), autohint, &mut Vec::new()).unwrap().unwrap();
+            let hints = glyph_hints(&font, &settings, &glyph, &mut drawn, whole, Some(&dict), autohint, &export_options(&settings), &mut Vec::new())
+                .unwrap()
+                .unwrap();
             (hints, drawn)
         };
 

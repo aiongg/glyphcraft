@@ -2953,3 +2953,55 @@ guesses = [
 observe = [
   "Open a copy of font A (m7-one) with an unknown custom parameter `Master Name` added in a text editor: note whether it is shown, and whether it is kept or dropped on save.",
 ]
+
+[[parameter]]
+name = "PostScript Autohint All"
+scope = []
+kind = "bool"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "Autohinting at export replaces the hand hints of every glyph it hints."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Ignored for a glyph that is not autohinted (Autohint off, or listed in Disable autohinting for glyphs)."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+
+[[parameter]]
+name = "PostScript Autohint Font Info"
+scope = []
+kind = "string"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "Override sets for PostScript autohinting at export, as otfautohint's fontinfo text: FDDict and GlyphSet blocks give some glyphs their own zones and stems."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Read in a static name-keyed CFF font only; a CID-keyed or variable font warns. The Private dict keeps the font's own zones and stems. Text that cannot be read is a warning and no set applies."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+
+[[parameter]]
+name = "PostScript Autohint Max Segments"
+scope = []
+kind = "number"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "A direction of a glyph with more candidate segments than this is left unhinted at export."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Below 1 the hinting parameters are refused. A variable font takes the smallest value of its masters."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
+
+[[parameter]]
+name = "PostScript Autohint No Flex"
+scope = []
+kind = "bool"
+area = "hinting-ps"
+milestone = "M10"
+effect = "other"
+summary = "PostScript autohinting at export writes no flex hints."
+ref = "GlyphCraft"
+status = "inferred"
+notes = "Hand-hinted glyphs get no flex either; a variable font has none without it."
+guesses = ["The reference app documents no parameter for this; the name and behaviour are GlyphCraft's own, after otfautohint's option."]
