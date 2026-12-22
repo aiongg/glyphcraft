@@ -53,6 +53,8 @@ fn font_report_metrics_reads_an_exported_font() {
     assert!(s.execute("font.reportMetrics", &json!({ "font": ttf, "format": "pdf" })).is_err());
     assert!(s.execute("font.reportMetrics", &json!({ "font": ttf, "fontOnly": true })).is_err(), "fontOnly needs statistics");
     assert!(s.execute("font.reportMetrics", &json!({ "font": ttf, "glyphs": "nosuch" })).is_err());
+    let many = s.execute("font.reportMetrics", &json!({ "font": ttf, "fd": vec![0; 65_537] })).unwrap_err().to_string();
+    assert!(many.contains("at most 65536"), "{many}");
     assert!(s.execute("font.reportMetrics", &json!({ "font": dir.join("missing.ttf") })).is_err());
     assert_eq!(std::fs::read(&ttf).unwrap(), before, "the input is not changed");
     std::fs::remove_dir_all(&dir).unwrap();
