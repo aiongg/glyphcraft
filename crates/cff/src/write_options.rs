@@ -136,6 +136,10 @@ pub fn apply(table: &[u8], cff2: bool, o: &CffWriteOptions) -> Result<WriteRepor
                 return Ok(set.clone());
             }
             let mut flat = desubroutinize(set)?;
+            if cff2 && form.is_none() {
+                // Expanding a `CFF2` charstring already leaves its `dotsection` out.
+                return Ok(flat);
+            }
             let max_stack = flat.max_stack;
             for (gid, code) in flat.charstrings.iter_mut().enumerate() {
                 *code = rewrite_charstring(code, cff2, form, drop, max_stack).map_err(|e| in_glyph(e, gid))?;
@@ -186,26 +190,37 @@ fn in_glyph(e: SubrError, gid: usize) -> SubrError {
 // ── Charstring tokens ───────────────────────────────────────────────────────────────────────────
 
 /// One charstring token: a number with its bytes, or an operator (`12 n` as `1200 + n`) with
-/// its bytes, a hint mask's data included.
+/// its bytes, a hint mask's data included, and the operands on the stack before it.
 #[derive(Clone, Debug, PartialEq)]
 enum Tok<'a> {
     Num(f64, &'a [u8]),
-    Op(u16, &'a [u8]),
+    Op(u16, &'a [u8], usize),
+}
+
+/// What the `blend`s of a `CFF2` charstring take: the region count of each `vsindex`, and the
+/// `vsindex` in force at the start.
+#[derive(Clone, Copy)]
+struct Blends<'a> {
+    regions: &'a [usize],
+    vsindex: usize,
 }
 
 /// The tokens of an expanded charstring. Hint masks take one bit per stem declared before them,
-/// implicit `vstem` operands before the first mask included.
-fn tokens(code: &[u8]) -> Result<Vec<Tok<'_>>, SubrError> {
+/// implicit `vstem` operands before the first mask included. A charstring that blends is refused
+/// without `blends`: the stack after a `blend`, and so the stem count, depends on them.
+fn tokens<'a>(code: &'a [u8], mut blends: Option<Blends<'_>>) -> Result<Vec<Tok<'a>>, SubrError> {
     let cut = || SubrError::Invalid("a charstring is cut short".into());
     let mut out = Vec::new();
     let mut depth = 0usize;
     let mut stems = 0usize;
+    let mut last = 0f64;
     let mut i = 0usize;
     while let Some(&b) = code.get(i) {
         if b == 28 || b >= 32 {
             let (v, next) = read_t2_number(code, i).ok_or_else(cut)?;
             out.push(Tok::Num(v, code.get(i..next).ok_or_else(cut)?));
             depth += 1;
+            last = v;
             i = next;
             continue;
         }
@@ -221,8 +236,22 @@ fn tokens(code: &[u8]) -> Result<Vec<Tok<'_>>, SubrError> {
             10 | 29 | 11 => return Err(SubrError::Invalid("a subroutine call in an expanded charstring".into())),
             _ => {}
         }
-        out.push(Tok::Op(op, code.get(i..next).ok_or_else(cut)?));
-        depth = 0;
+        out.push(Tok::Op(op, code.get(i..next).ok_or_else(cut)?, depth));
+        let count = || (last >= 0.0 && last.fract() == 0.0).then_some(last as usize);
+        depth = match (op, blends.as_mut()) {
+            (15 | 16, None) => return Err(SubrError::Unsupported("rewriting charstrings that blend (a variable CFF2 table)".into())),
+            (15, Some(b)) => {
+                b.vsindex = count().ok_or_else(|| SubrError::Invalid("a vsindex that is not a whole number".into()))?;
+                0
+            }
+            (16, Some(b)) => {
+                let n = count().ok_or_else(|| SubrError::Invalid("a blend count that is not a whole number".into()))?;
+                let k = b.regions.get(b.vsindex).copied().unwrap_or(0);
+                let taken = n.checked_mul(k + 1).and_then(|v| v.checked_add(1)).and_then(|v| depth.checked_sub(v));
+                taken.ok_or_else(|| SubrError::Invalid("blend has too few operands".into()))? + n
+            }
+            _ => 0,
+        };
         i = next;
     }
     Ok(out)
@@ -308,7 +337,7 @@ fn flush(pending: &mut Vec<Pending>, form: CharstringForm, max_stack: usize, out
 
 /// An expanded charstring with its path operators written in `form` (`None` keeps them) and,
 /// when `drop_dotsection`, without `dotsection`. Hints, masks, flex, the width and `endchar`
-/// are copied as they are.
+/// are copied as they are. A `CFF2` charstring that blends is refused.
 pub fn rewrite_charstring(
     code: &[u8],
     cff2: bool,
@@ -316,7 +345,7 @@ pub fn rewrite_charstring(
     drop_dotsection: bool,
     max_stack: usize,
 ) -> Result<Vec<u8>, SubrError> {
-    let toks = tokens(code)?;
+    let toks = tokens(code, None)?;
     let mut out = Vec::with_capacity(code.len() + 8);
     let mut stack: Vec<(f64, &[u8])> = Vec::new();
     let mut pending: Vec<Pending> = Vec::new();
@@ -327,11 +356,8 @@ pub fn rewrite_charstring(
                 stack.push((*v, *b));
                 continue;
             }
-            Tok::Op(op, b) => (*op, *b),
+            Tok::Op(op, b, _) => (*op, *b),
         };
-        if form.is_some() && matches!(op, 15 | 16) {
-            return Err(SubrError::Unsupported("rewriting charstrings that blend (a variable CFF2 table)".into()));
-        }
         if width_open && width_carrier(op).is_some() {
             width_open = false;
             if has_width(op, stack.len()) && !stack.is_empty() {
@@ -379,7 +405,7 @@ pub fn rewrite_charstring(
 /// An expanded `CFF ` charstring whose width was relative to the width pair `from`
 /// (`defaultWidthX`, `nominalWidthX`), written for the pair `to`. The advance stays the same.
 pub fn reencode_width(code: &[u8], from: (f64, f64), to: (f64, f64)) -> Result<Vec<u8>, SubrError> {
-    let toks = tokens(code)?;
+    let toks = tokens(code, None)?;
     let mut args = 0usize;
     let mut first: Option<(f64, usize)> = None;
     let mut width: Option<(f64, usize)> = None;
@@ -391,7 +417,7 @@ pub fn reencode_width(code: &[u8], from: (f64, f64), to: (f64, f64)) -> Result<V
                 }
                 args += 1;
             }
-            Tok::Op(op, _) => {
+            Tok::Op(op, ..) => {
                 if width_carrier(*op).is_none() {
                     return Err(SubrError::Invalid("the charstring does not start with a hint, a move or endchar".into()));
                 }
@@ -434,30 +460,26 @@ pub struct HintFindings {
 pub fn hint_findings(set: &CharstringSet) -> Result<HintFindings, SubrError> {
     let mut found = HintFindings::default();
     for (gid, code) in set.charstrings.iter().enumerate() {
-        let toks = tokens(code).map_err(|e| in_glyph(e, gid))?;
+        let vsindex = set.fd_vsindex.get(set.fd_of(gid)).map_or(0, |v| usize::from(*v));
+        let blends = set.cff2.then_some(Blends { regions: &set.regions, vsindex });
+        let toks = tokens(code, blends).map_err(|e| in_glyph(e, gid))?;
         let (mut stems, mut draws, mut repeated) = (false, false, false);
-        let mut depth = 0usize;
         let mut last_mask: Option<&[u8]> = None;
         for t in &toks {
-            match t {
-                Tok::Num(..) => depth += 1,
-                Tok::Op(op, bytes) => {
-                    match *op {
-                        1 | 3 | 18 | 23 => stems = true,
-                        19 => {
-                            // Operands before the first mask are implicit vstems.
-                            stems |= depth >= 2;
-                            let mask = bytes.get(1..).unwrap_or_default();
-                            repeated |= last_mask == Some(mask);
-                            last_mask = Some(mask);
-                        }
-                        20 => stems |= depth >= 2,
-                        op if is_path(op) && !matches!(op, 4 | 21 | 22) => draws = true,
-                        1234..=1237 => draws = true,
-                        _ => {}
-                    }
-                    depth = 0;
+            let Tok::Op(op, bytes, depth) = t else { continue };
+            match *op {
+                1 | 3 | 18 | 23 => stems = true,
+                19 => {
+                    // Operands before the first mask are implicit vstems.
+                    stems |= *depth >= 2;
+                    let mask = bytes.get(1..).unwrap_or_default();
+                    repeated |= last_mask == Some(mask);
+                    last_mask = Some(mask);
                 }
+                20 => stems |= *depth >= 2,
+                op if is_path(op) && !matches!(op, 4 | 21 | 22) => draws = true,
+                1234..=1237 => draws = true,
+                _ => {}
             }
         }
         if draws && !stems {
