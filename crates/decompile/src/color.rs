@@ -40,7 +40,9 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, Point, Shape as _};
 use glyphcraft_model::plist::{Array, Dict, Layout, Number, Str, Value};
-use glyphcraft_model::{Color, ColorStop, Extend, Font, Glyph, Gradient, GradientKind, Layer, Node, NodeKind, PaletteEntry, Path, Shape, ShapeAttrs};
+use glyphcraft_model::{
+    Color, ColorStop, Extend, Font, Glyph, Gradient, GradientKind, Layer, Node, NodeKind, PaletteEntry, Path, Shape, ShapeAttrs, drop_range_stops,
+};
 use skrifa::MetadataProvider;
 use skrifa::color::{Brush, ColorPainter, CompositeMode, Transform};
 use skrifa::prelude::LocationRef;
@@ -340,7 +342,8 @@ fn extend(e: skrifa::color::Extend) -> Extend {
 }
 
 fn stops(stops: &[skrifa::color::ColorStop]) -> Option<Vec<Stop>> {
-    (stops.len() <= MAX_STOPS)
+    // Two more than a gradient holds: an export adds as many to one that repeats ([`set_fill`]).
+    (stops.len() <= MAX_STOPS + 2)
         .then(|| stops.iter().map(|s| Stop { offset: finite(s.offset), index: s.palette_index, alpha: unit(s.alpha) }).collect())
 }
 
@@ -400,7 +403,7 @@ impl Fill {
         })
     }
 
-    /// `None` for a gradient with more than [`MAX_STOPS`] stops.
+    /// `None` for a gradient with more stops than [`stops`] takes.
     fn from_brush(brush: &Brush<'_>) -> Option<Fill> {
         let pt = |p: skrifa::raw::types::Point<f32>| (finite(p.x), finite(p.y));
         Some(match brush {
@@ -767,9 +770,15 @@ fn fraction(p: (f64, f64), bounds: [f64; 4]) -> Node {
 }
 
 /// `fill` as the paint attributes of a shape whose group has `bounds`; the reason when a radial
-/// gradient's ellipse has no form in that box.
+/// gradient's ellipse has no form in that box, or a gradient has too many stops.
 fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<(), &'static str> {
-    let line = |stops: &[Stop]| stops.iter().map(|s| ColorStop { offset: s.offset, color: color(s.index, s.alpha) }).collect::<Vec<_>>();
+    // The reader of the table moves a line's first stop to 0 and its last to 1 with the geometry, so
+    // a repeating line repeats over 0 to 1 here; the end stops an export adds for that are taken off.
+    let line = |stops: &[Stop], extend: Extend| {
+        let mut line: Vec<ColorStop> = stops.iter().map(|s| ColorStop { offset: s.offset, color: color(s.index, s.alpha) }).collect();
+        drop_range_stops(&mut line, extend);
+        if line.len() > MAX_STOPS { Err("a gradient with more than 256 stops") } else { Ok(line) }
+    };
     attrs.fill_color = None;
     attrs.gradient = None;
     match fill {
@@ -777,7 +786,7 @@ fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<(),
         Fill::Linear { p0, p1, stops, extend } => {
             attrs.gradient = Some(Gradient {
                 kind: GradientKind::Linear { start: fraction(*p0, bounds).point(), end: fraction(*p1, bounds).point() },
-                stops: line(stops),
+                stops: line(stops, *extend)?,
                 extend: *extend,
             });
         }
@@ -792,14 +801,14 @@ fn set_fill(attrs: &mut ShapeAttrs, fill: &Fill, bounds: [f64; 4]) -> Result<(),
                     angle,
                     circle,
                 },
-                stops: line(stops),
+                stops: line(stops, *extend)?,
                 extend: *extend,
             });
         }
         Fill::Sweep { center, start, end, stops, extend } => {
             attrs.gradient = Some(Gradient {
                 kind: GradientKind::Conic { center: fraction(*center, bounds).point(), start_angle: *start, angle: end - start, control_radius: 0.5 },
-                stops: line(stops),
+                stops: line(stops, *extend)?,
                 extend: *extend,
             });
         }
@@ -1414,6 +1423,32 @@ mod tests {
         assert!(((end - start) - (e0 - s0)).abs() < 1e-9, "the sweep keeps its span");
         assert!((end.rem_euclid(360.0) - (180.0 - s0).rem_euclid(360.0)).abs() < 1e-6, "{s0} {e0} -> {start} {end}");
         assert_eq!(stops[0].index, st0[1].index);
+    }
+
+    #[test]
+    fn the_end_stops_an_export_adds_to_a_repeating_gradient_are_taken_off() {
+        let at = |offset: f64, index: u16| Stop { offset, index, alpha: 1.0 };
+        let read = |stops: Vec<Stop>, extend: Extend| {
+            let mut attrs = ShapeAttrs::default();
+            let fill = Fill::Linear { p0: (0.0, 0.0), p1: (100.0, 0.0), stops, extend };
+            set_fill(&mut attrs, &fill, [0.0, 0.0, 100.0, 100.0]).map(|()| attrs.gradient.unwrap().stops.iter().map(|s| s.offset).collect::<Vec<_>>())
+        };
+        let line = || vec![at(0.0, 0), at(0.25, 0), at(0.75, 1), at(1.0, 1)];
+        assert_eq!(read(line(), Extend::Repeat).unwrap(), [0.25, 0.75]);
+        assert_eq!(read(line(), Extend::Reflect).unwrap(), [0.25, 0.75]);
+        assert_eq!(read(line(), Extend::Pad).unwrap(), [0.0, 0.25, 0.75, 1.0]);
+        // End stops in a colour of their own, and the last two stops of a line, stay.
+        assert_eq!(read(vec![at(0.0, 1), at(0.25, 0), at(1.0, 1)], Extend::Repeat).unwrap(), [0.0, 0.25, 1.0]);
+        assert_eq!(read(vec![at(0.0, 0), at(1.0, 0)], Extend::Repeat).unwrap(), [0.0, 1.0]);
+        // The most stops a gradient holds, and the two the export added.
+        let many = |n: u16| {
+            let mut stops = vec![at(0.0, 0)];
+            stops.extend((0..n).map(|i| at(0.25 + f64::from(i) / 1024.0, i)));
+            stops.push(at(1.0, n - 1));
+            stops
+        };
+        assert_eq!(read(many(256), Extend::Repeat).unwrap().len(), MAX_STOPS);
+        assert!(read(many(256), Extend::Pad).is_err() && read(many(257), Extend::Repeat).is_err());
     }
 
     #[test]

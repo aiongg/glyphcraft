@@ -1,5 +1,5 @@
 //! Reading of files that break the format's rules in ways real files do (M1.10). What is read in
-//! a plainer form is reported, and only what the last two rows name is lost on saving:
+//! a plainer form is reported, and only what the rows on names and code points say is lost on saving:
 //!
 //! | File | Reads as | Saves as |
 //! |---|---|---|
@@ -8,11 +8,12 @@
 //! | layers of one glyph with the same id | all but the first get an id of their own, and stay layers of their master | with their new ids |
 //! | a control character in a glyph name | the name without it, with a counter (`A.001`) where another glyph has that name; what refers to the glyph follows | the new name |
 //! | a code point beyond Unicode, or more than 1,024 on one glyph | the glyph without them | without them |
+//! | a path without the required `closed` key | a closed path, as glyphsLib reads it | that path, with `closed = 1` |
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use glyphcraft_model::{Family, Font, MAX_UNICODES, Master, MetricDef, MetricValue};
+use glyphcraft_model::{Family, Font, Layer, MAX_UNICODES, Master, MetricDef, MetricValue, Shape};
 use glyphcraft_plist::{Array, Num, Value};
 
 /// 2^63: the largest 64-bit integer plus one, as the format writes a metric without a value.
@@ -70,6 +71,57 @@ pub(crate) fn keep_metric_ids(font: &mut Font) {
     let ids = Value::Array(Array { items, ..Default::default() });
     for m in Arc::make_mut(&mut font.masters).iter_mut().filter(|m| kept(m)) {
         m.extra.insert(Family::Native, METRIC_IDS, ids.clone());
+    }
+}
+
+/// The path a shape kept as written makes when it is closed: `None` for a shape that states
+/// `closed`, that is no path, or whose nodes make no outline.
+fn closed_path(s: &Shape, version: u32) -> Option<Shape> {
+    let Shape::Raw(raw) = s else { return None };
+    let d = raw.value.as_dict().filter(|_| raw.family == Family::Glyphs)?;
+    if d.get("nodes").is_none() || d.get("ref").is_some() || d.get("closed").is_some() {
+        return None;
+    }
+    let mut d = d.clone();
+    d.insert_at(0, "closed", crate::int(1));
+    let read = if version == 2 { crate::v2::read_path(Value::Dict(d))? } else { crate::shape::read_shape(Value::Dict(d), version) };
+    matches!(read, Shape::Path(_)).then_some(read)
+}
+
+/// Reads the paths that do not say whether they are closed as closed ones. This runs before anything
+/// that goes by a layer's list of paths.
+pub(crate) fn close_paths(font: &mut Font, warnings: &mut Vec<String>) {
+    let version = font.source.glyphs_version.unwrap_or(3);
+    let has_raw = |l: &Layer| {
+        let background = l.info.background.iter().flat_map(|b| b.shapes.iter());
+        l.shapes.iter().chain(background).any(|s| matches!(s, Shape::Raw(_)))
+    };
+    let close = |shapes: &mut [Shape]| {
+        let mut count = 0usize;
+        for s in shapes {
+            if let Some(path) = closed_path(s, version) {
+                *s = path;
+                count += 1;
+            }
+        }
+        count
+    };
+    for i in 0..font.glyphs.len() {
+        if !font.glyphs.as_arcs().get(i).is_some_and(|g| g.layers.iter().any(has_raw)) {
+            continue;
+        }
+        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
+        let name = g.name.clone();
+        for l in g.layers.iter_mut().filter(|l| has_raw(l)) {
+            let mut count = close(&mut l.shapes);
+            if l.info.background.is_some() {
+                count += l.info.background.as_mut().map_or(0, |b| close(&mut b.shapes));
+            }
+            if count > 0 && warnings.len() < MAX_WARNINGS {
+                let paths = if count == 1 { "1 path has".to_string() } else { format!("{count} paths have") };
+                warnings.push(format!("the glyph `{name}`, layer `{}`: {paths} no `closed` key, read as closed", l.id));
+            }
+        }
     }
 }
 
@@ -310,5 +362,42 @@ mod tests {
         assert!(warnings.is_empty(), "{warnings:?}");
         let layers: Vec<(&str, &str, f64)> = again.glyph("a").unwrap().layers.iter().map(|l| (l.id.as_str(), l.master.as_str(), l.width)).collect();
         assert_eq!(layers, [("m01", "m01", 500.0), ("m01 #2", "m01", 510.0), ("m01 #3", "m01", 520.0)]);
+    }
+
+    #[test]
+    fn a_path_without_the_closed_key_reads_as_closed_in_every_version() {
+        let master = "{\nascender = 800;\ndescender = -200;\nid = m01;\n}";
+        let nodes = "nodes = (\n\"100 0 LINE\",\n\"300 0 LINE\",\n\"200 500 LINE\"\n);";
+        // The second path says it is open and stays so; the third has no outline and stays as written.
+        let layer = format!(
+            "layers = (\n{{\nbackground = {{\npaths = (\n{{\n{nodes}\n}}\n);\n}};\nlayerId = m01;\npaths = (\n{{\n{nodes}\n}},\n{{\nclosed = 0;\n{nodes}\n}},\n{{\nnodes = (\n\"1 2 WAVE\"\n);\n}}\n);\nwidth = 500;\n}}\n);"
+        );
+        let two = v2(master, &format!("\n{{\nglyphname = a;\n{layer}\n}}\n"));
+        let v34 = |version: u32| {
+            let nodes = "nodes = (\n(100,0,l),\n(300,0,l),\n(200,500,l)\n);";
+            format!(
+                "{{\n.formatVersion = {version};\nfamilyName = Lenient;\nfontMaster = (\n{{\nid = m01;\nname = Regular;\n}}\n);\nglyphs = (\n{{\nglyphname = a;\nlayers = (\n{{\nbackground = {{\nshapes = (\n{{\n{nodes}\n}}\n);\n}};\nlayerId = m01;\nshapes = (\n{{\n{nodes}\n}},\n{{\nclosed = 0;\n{nodes}\n}},\n{{\nnodes = (\n(1,2,w)\n);\n}}\n);\nwidth = 500;\n}}\n);\n}}\n);\nunitsPerEm = 1000;\nversionMajor = 1;\nversionMinor = 0;\n}}\n"
+            )
+        };
+        for text in [two, v34(3), v34(4)] {
+            let (font, warnings) = read(&text);
+            let closed: Vec<&String> = warnings.iter().filter(|w| w.contains("`closed`")).collect();
+            assert!(closed.len() == 1 && closed[0].contains("the glyph `a`, layer `m01`: 2 paths have no `closed` key"), "{warnings:?}");
+            let layer = &font.glyph("a").unwrap().layers[0];
+            let Shape::Path(first) = &layer.shapes[0] else { panic!("no path") };
+            // The file writes a closed path's start node last.
+            let xs: Vec<f64> = first.nodes.iter().map(|n| n.x).collect();
+            assert!(first.closed && xs == [200.0, 100.0, 300.0], "{xs:?}");
+            assert!(matches!(&layer.shapes[1], Shape::Path(p) if !p.closed));
+            assert!(matches!(&layer.shapes[2], Shape::Raw(_)));
+            let background = layer.info.background.as_ref().unwrap();
+            assert!(matches!(&background.shapes[0], Shape::Path(p) if p.closed));
+            // Saved with the key, so the next reading has nothing to say of it.
+            let out = write(&font).unwrap();
+            assert_eq!(out.matches("closed = 1;").count(), 2, "{out}");
+            let (again, warnings) = read(&out);
+            assert!(!warnings.iter().any(|w| w.contains("`closed`")), "{warnings:?}");
+            assert_eq!(write(&again).unwrap(), out);
+        }
     }
 }

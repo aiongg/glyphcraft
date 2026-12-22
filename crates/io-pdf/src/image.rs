@@ -263,7 +263,9 @@ fn decode_inner(
             let Some(bytes) = plain(budget, &inner, 0)? else { return Ok(None) };
             bytes
         };
-        match glyphcraft_imagery::decode_rgba(&jpeg, cap as u64) {
+        // A page places the samples as they are stored: PDF gives an Exif orientation no meaning,
+        // and a writer that keeps one turns the image in the page's content.
+        match glyphcraft_imagery::decode_rgba_as_stored(&jpeg, cap as u64) {
             Ok(img) => (img.width as usize, img.height as usize, img.pixels),
             Err(_) => return Ok(None),
         }

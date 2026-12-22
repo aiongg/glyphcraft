@@ -185,6 +185,60 @@ fn an_imported_strike_exports_back_to_the_same_strike_as_bdf_and_pcf() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// PCF states the name, point size and resolution only as properties. Those a file stated are
+/// written back as they were, even where they disagree with its `FONT` and `SIZE` lines, until the
+/// strike is renamed or resized.
+#[test]
+fn a_pcf_keeps_the_stated_name_and_size_until_the_strike_is_renamed_or_resized() {
+    use glyphcraft_io_bitmap as io;
+    let dir = temp("pcf-properties");
+    let stated = "STARTPROPERTIES 9\nFONT \"stated\"\nPOINT_SIZE 90\nRESOLUTION_X 100\nRESOLUTION_Y 110\n";
+    let path = bdf_file(&dir, "pixel.bdf", &BDF.replace("STARTPROPERTIES 5\n", stated));
+    let mut s = session();
+    run(&mut s, "bitmap.importStrikes", json!({ "paths": [path] }));
+    let file = dir.join("out.pcf");
+    let export = |s: &mut Session| {
+        run(s, "bitmap.exportStrikes", json!({ "path": file }));
+        let font = io::read_pcf(&std::fs::read(&file).unwrap()).unwrap().font;
+        let size = ["POINT_SIZE", "RESOLUTION_X", "RESOLUTION_Y", "PIXEL_SIZE"].map(|name| font.integer_property(name));
+        (font.text_property("FONT").map(str::to_string), size)
+    };
+    let sizes = |point: i64, x: i64, y: i64| [Some(point), Some(x), Some(y), Some(8)];
+    let set = |s: &mut Session, mut p: Value| {
+        p["strike"] = json!({ "ppem": 8 });
+        run(s, "bitmap.setStrikeProperties", p);
+    };
+    assert_eq!(export(&mut s), (Some("stated".into()), sizes(90, 100, 110)), "an untouched strike");
+
+    // The dialog's OK sends every field and the whole list, changed or not.
+    let strike = strikes(&s).remove(0);
+    assert_eq!((strike.point_size, strike.resolution), (8.0, [75, 75]));
+    let list = serde_json::to_value(&strike.properties).unwrap();
+    let all = json!({ "name": strike.name, "pointSize": 8, "resolution": [75, 75], "ascent": 6, "descent": 1, "properties": list });
+    set(&mut s, all.clone());
+    assert_eq!(export(&mut s), (Some("stated".into()), sizes(90, 100, 110)), "neither renamed nor resized");
+
+    let mut renamed = all;
+    renamed["name"] = json!("New Name");
+    set(&mut s, renamed);
+    assert_eq!(export(&mut s), (Some("New Name".into()), sizes(90, 100, 110)), "renamed only");
+
+    set(&mut s, json!({ "pointSize": 12.5 }));
+    assert_eq!(export(&mut s), (Some("New Name".into()), sizes(125, 75, 75)), "a new point size");
+    set(&mut s, json!({ "resolution": [96, 120] }));
+    assert_eq!(export(&mut s).1, sizes(125, 96, 120), "a new resolution");
+
+    // Without a name, size or resolution of its own, the strike takes the export's defaults.
+    set(&mut s, json!({ "name": "", "pointSize": 0, "resolution": [0, 0] }));
+    assert_eq!(export(&mut s), (Some("Pixel Test".into()), sizes(80, 72, 72)));
+
+    for _ in 0..3 {
+        run(&mut s, "edit.undo", json!({}));
+    }
+    assert_eq!(export(&mut s), (Some("New Name".into()), sizes(90, 100, 110)), "undo brings the stated size back");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A strike written as a TeX PK file reads back with the same bitmaps, by import and by open.
 #[test]
 fn a_strike_exports_as_pk_and_reads_back() {

@@ -18,7 +18,7 @@ use glyphcraft_color::svg::{BitmapPlacement, bitmap_document, bitmap_size, glyph
 use glyphcraft_color::svg_import::import;
 use glyphcraft_color::{AssetStore, ColorError, MAX_SVG_FILE_BYTES, MAX_SVG_PAINT_VISITS, MAX_SVG_TABLE_BYTES, Rgba};
 use glyphcraft_geom::{Affine, BezPath};
-use glyphcraft_imagery::{ImageFormat, sniff};
+use glyphcraft_imagery::{ImageFormat, is_turned, sniff};
 use glyphcraft_model::{Font, Glyph, Image, MAX_OUTLINE_ELEMENTS, Shape};
 use glyphcraft_pathops::{Cap, Join, StrokeStyle, stroke_outline};
 
@@ -170,8 +170,9 @@ fn bitmap_layer_document(
     if let Some(info) = &info {
         let area = shown(image.crop, info.width, info.height).ok_or_else(|| format!("the crop of the image `{path}` shows nothing of it"))?;
         let cropped = (area.width, area.height) != (info.width, info.height);
-        // SVG renderers draw PNG and JPEG only, so a TIFF goes in as PNG.
-        if cropped || matches!(info.format, ImageFormat::Tiff) {
+        // SVG renderers draw PNG and JPEG only, so a TIFF goes in as PNG. They do not agree on
+        // the Exif orientation of a JPEG, so one that is turned goes in upright, as PNG too.
+        if cropped || matches!(info.format, ImageFormat::Tiff) || is_turned(&bytes) {
             let what = if cropped { "cropped" } else { "converted to PNG" };
             bytes = sheets.crop(path, &bytes, area).map_err(|e| format!("the image `{path}` cannot be {what}: {e}"))?.into();
             transform *= Affine::translate((f64::from(area.x), f64::from(area.y)));
@@ -375,6 +376,8 @@ mod tests {
         add("rainbow", "ic128", "rainbow.png", Transform::Matrix([7.8125, 0.0, 0.0, 7.8125, 0.0, -100.0]));
         add("frown", "ic64", "frown.png", Transform::default());
         add("tiff", "ic32", "tiff.tif", Transform::default());
+        add("photo", "ic16", "photo.jpg", Transform::default());
+        add("turned", "ic20", "turned.jpg", Transform::default());
 
         let mut assets = MemoryAssets::new();
         assets.insert(
@@ -385,6 +388,8 @@ mod tests {
         png.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 3, 8, 6, 0, 0, 0]);
         assets.insert("rainbow.png", png);
         assets.insert("tiff.tif", super::super::sbix::tests::tiff(1, 1, &[255, 0, 0, 255]));
+        assets.insert("photo.jpg", super::super::sbix::tests::photo(1));
+        assets.insert("turned.jpg", super::super::sbix::tests::photo(6));
 
         let bitmap = |glyph: &str, layer: &str, ppem| SvgDocument { glyph: glyph.into(), source: SvgSource::Bitmap { layer: layer.into(), ppem } };
         let plan = SvgPlan {
@@ -394,15 +399,18 @@ mod tests {
                 bitmap("rainbow", "ic128", 128),
                 bitmap("frown", "ic64", 64),
                 bitmap("tiff", "ic32", 32),
+                bitmap("photo", "ic16", 16),
+                bitmap("turned", "ic20", 20),
             ],
         };
-        let glyphs: Vec<ResolvedGlyph> = [".notdef", "smile", "rainbow", "frown", "tiff"].into_iter().map(|n| ResolvedGlyph::new(n, 600.0)).collect();
+        let names = [".notdef", "smile", "rainbow", "frown", "tiff", "photo", "turned"];
+        let glyphs: Vec<ResolvedGlyph> = names.into_iter().map(|n| ResolvedGlyph::new(n, 600.0)).collect();
         let order = GlyphOrder::new(&glyphs, &[]).unwrap();
         let mut warnings = Vec::new();
         let bytes = build(&font, &plan, &order, &assets, &mut warnings).unwrap().unwrap();
 
         let svg = Svg::read(FontData::new(&bytes)).unwrap();
-        assert_eq!(svg.svg_document_list().unwrap().num_entries(), 3);
+        assert_eq!(svg.svg_document_list().unwrap().num_entries(), 5);
         let doc = |gid| std::str::from_utf8(svg.glyph_data(GlyphId::new(gid)).unwrap()).unwrap().to_string();
         let smile = doc(1);
         assert!(smile.contains(r#"<g id="glyph1" transform="matrix(1 0 0 -1 0 0)"><g transform="matrix(2 0 0 -2 100 -30)">"#), "{smile}");
@@ -412,6 +420,11 @@ mod tests {
         // A TIFF goes in as PNG; a missing file leaves its glyph out, with a warning.
         let tiff = doc(4);
         assert!(tiff.contains(r#"<image width="1" height="1""#) && tiff.contains("data:image/png;base64,"), "{tiff}");
+        // A JPEG goes in as it is, unless its orientation turns it: then upright, as PNG.
+        let photo = doc(5);
+        assert!(photo.contains(r#"<image width="16" height="8""#) && photo.contains("data:image/jpeg;base64,"), "{photo}");
+        let turned = doc(6);
+        assert!(turned.contains(r#"<image width="8" height="16""#) && turned.contains("data:image/png;base64,"), "{turned}");
         assert!(svg.glyph_data(GlyphId::new(3)).is_none());
         assert!(warnings.iter().any(|w| w.starts_with("glyph `frown`") && w.contains("frown.png")), "{warnings:?}");
         assert_eq!(warnings.len(), 1, "{warnings:?}");
