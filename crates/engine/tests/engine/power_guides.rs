@@ -648,6 +648,19 @@ fn local_links_stay_on_their_nodes_when_glyphs_are_renamed_in_a_chain() {
 }
 
 #[test]
+fn a_local_link_follows_its_node_when_one_step_renames_the_glyph_and_deletes_a_node() {
+    let mut s = session_with_bar();
+    let g = vertical(&mut s, "A", 300.0);
+    run(&mut s, "guide.makePowerGuide", json!({"glyph": "A", "guides": [g], "nodes": [[0, 3]]}));
+    let steps = json!([
+        {"command": "glyph.rename", "params": {"glyph": "A", "newName": "A.alt"}},
+        {"command": "edit.delete", "params": {"glyph": "A.alt", "points": [[0, 1]]}},
+    ]);
+    let out = one_step(&mut s, "command.batch", json!({"steps": steps}));
+    assert_eq!(linked(&s, "A.alt", &local_guide(&s, "A.alt", 0)), [(300.0, 100.0)], "{out}");
+}
+
+#[test]
 fn a_power_guide_keeps_its_nodes_when_it_is_made_global_and_local_again() {
     let mut s = session_with_bar();
     add_path(&mut s, "B", &BAR);
