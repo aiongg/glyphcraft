@@ -26,13 +26,14 @@
 //!   ([`crate::svg_filter`]): its items drawn at full opacity, the group's opacity applied after
 //!   the filters. A filter that cannot be drawn leaves the element unfiltered, and
 //!   [`drawing`] gives one warning for each such reason.
-//! - Not drawn: text (usvg reads files without text). [`shapes`] draws a filtered element
+//! - Not drawn: text (usvg reads files without text) and embedded images the import leaves out;
+//!   [`drawing`] warns of both. [`shapes`] draws a filtered element
 //!   unfiltered.
 //!   Even-odd fills and clip rules are filled with the non-zero rule, which differs only for
 //!   overlapping contours. A radial gradient under a non-uniform transform keeps circles, with
 //!   radii scaled by the transform's mean scale.
-//! - At most [`MAX_SVG_SHAPES`] items and [`MAX_PATTERN_TILES`] pattern tiles; walking stops at
-//!   [`crate::MAX_SVG_DEPTH`] groups.
+//! - At most [`MAX_SVG_SHAPES`] items of at most [`MAX_SVG_SEGMENTS`] segments together, and
+//!   [`MAX_PATTERN_TILES`] pattern tiles; walking stops at [`crate::MAX_SVG_DEPTH`] groups.
 
 use std::sync::Arc;
 
@@ -47,6 +48,10 @@ use crate::{ColorError, MAX_STOPS, MAX_SVG_DEPTH};
 /// Most outlines one SVG file gives (a fill and a stroke count as two), with its images and
 /// groups.
 pub const MAX_SVG_SHAPES: usize = 100_000;
+
+/// Most path segments the outlines of one SVG file hold together. A clip path's outlines are
+/// made again for every group it clips and a pattern's for every tile.
+pub const MAX_SVG_SEGMENTS: usize = 2_000_000;
 
 /// Most pattern tiles one SVG file draws, all its patterns together.
 pub const MAX_PATTERN_TILES: usize = 4_096;
@@ -150,9 +155,9 @@ fn read(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, full: bool) -> Resul
         image_href_resolver: usvg::ImageHrefResolver { resolve_data, resolve_string: Box::new(|_, _| None) },
         ..usvg::Options::default()
     };
-    let tree = usvg::Tree::from_str(&document, &options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
+    let tree = usvg::Tree::from_str(&document.text, &options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
     let root = tree.root();
-    let mut walker = Walker { full, made: 0, visited: 0, tiles: 0, warnings: Vec::new() };
+    let mut walker = Walker { full, made: 0, segments: 0, visited: 0, tiles: 0, warnings: document.notes };
     let cx = Context { opacity: f64::from(root.opacity().get()), clip: false, depth: 0, filters: 0 };
     let mut items = Vec::new();
     walker.children(root, affine(root.transform()), cx, &mut items)?;
@@ -224,6 +229,7 @@ struct Walker {
     /// Clip paths, masks, patterns and images given; else outlines only, as [`shapes`] gives them.
     full: bool,
     made: usize,
+    segments: usize,
     visited: usize,
     tiles: usize,
     warnings: Vec<String>,
@@ -269,6 +275,15 @@ impl Walker {
             return Err(limit("outlines drawn from one SVG file", MAX_SVG_SHAPES));
         }
         Ok(())
+    }
+
+    /// `path` mapped by `place` into font units, counted before it is copied.
+    fn outline(&mut self, path: &tiny_skia_path::Path, place: Affine) -> Result<BezPath, ColorError> {
+        self.segments = self.segments.saturating_add(path.len());
+        if self.segments > MAX_SVG_SEGMENTS {
+            return Err(limit("path segments drawn from one SVG file", MAX_SVG_SEGMENTS));
+        }
+        Ok(bez(path, place))
     }
 
     /// The children of `group`, whose coordinates `ctm` maps to font units.
@@ -357,11 +372,15 @@ impl Walker {
 
     fn path(&mut self, path: &usvg::Path, ctm: Affine, cx: Context, out: &mut Vec<SvgItem>) -> Result<(), ColorError> {
         let place = flip() * ctm;
-        let fill = path.fill().map(|f| (f.paint(), f64::from(f.opacity().get()), bez(path.data(), place)));
-        let stroke = path.stroke().filter(|_| !cx.clip).and_then(|s| {
-            let outline = path.data().stroke(&s.to_tiny_skia(), 1.0)?;
-            Some((s.paint(), f64::from(s.opacity().get()), bez(&outline, place)))
-        });
+        let fill = match path.fill() {
+            Some(f) => Some((f.paint(), f64::from(f.opacity().get()), self.outline(path.data(), place)?)),
+            None => None,
+        };
+        let stroked = path.stroke().filter(|_| !cx.clip).and_then(|s| Some((s, path.data().stroke(&s.to_tiny_skia(), 1.0)?)));
+        let stroke = match stroked {
+            Some((s, outline)) => Some((s.paint(), f64::from(s.opacity().get()), self.outline(&outline, place)?)),
+            None => None,
+        };
         let ordered = match path.paint_order() {
             usvg::PaintOrder::FillAndStroke => [fill, stroke],
             usvg::PaintOrder::StrokeAndFill => [stroke, fill],
@@ -553,6 +572,21 @@ mod tests {
             <defs><pattern id="p" patternUnits="userSpaceOnUse" width="1" height="1"><rect width="1" height="1" fill="#ff0000"/></pattern></defs>
             <rect width="1000" height="1000" fill="url(#p)"/></svg>"##;
         assert!(matches!(items(fine_grained, |_, _| Affine::IDENTITY), Err(ColorError::LimitExceeded { .. })));
+    }
+
+    #[test]
+    fn a_large_clip_path_used_by_many_groups_is_refused() {
+        // 10,000 segments copied for each of 250 clipped squares: 2.5 million.
+        let file = |uses: usize| {
+            format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><clipPath id="c"><path d="M0 0{}z"/></clipPath>{}</svg>"##,
+                "L90 9L9 90".repeat(5_000),
+                r##"<rect width="50" height="50" clip-path="url(#c)"/>"##.repeat(uses)
+            )
+        };
+        let refused = items(file(250).as_bytes(), |_, _| Affine::IDENTITY);
+        assert!(matches!(refused, Err(ColorError::LimitExceeded { limit: MAX_SVG_SEGMENTS, .. })), "{:?}", refused.map(|i| i.len()));
+        assert_eq!(items(file(5).as_bytes(), |_, _| Affine::IDENTITY).unwrap().len(), 5);
     }
 
     #[test]

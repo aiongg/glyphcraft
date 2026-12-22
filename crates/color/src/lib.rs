@@ -15,6 +15,7 @@
 //! | [`strike`] | M11.8 (M11.10 for [`strike::pick_size`]) | bitmap strikes from iColor layers |
 //! | [`svg`] | M11.9 (M11.10 for bitmaps) | SVG documents from paints and bitmaps, the `SVG ` table |
 //! | [`svg_import`] | M11.10 | a referenced SVG file rewritten as a glyph document |
+//! | [`svg_expand`] | AUD.10 | how large an SVG file's references make it, checked before it is read |
 //! | [`svg_draw`] | M11.14 | an svg layer's file as filled outlines for the editor |
 //! | [`svg_filter`] | M11.17d | an SVG file's filters as data for a raster drawing |
 //! | [`assets`] | M11.1 | [`AssetStore`]: stored image path → bytes; [`MemoryAssets`] |
@@ -38,6 +39,7 @@ pub mod palette;
 pub mod strike;
 pub mod svg;
 pub mod svg_draw;
+pub mod svg_expand;
 pub mod svg_filter;
 pub mod svg_import;
 
@@ -51,6 +53,7 @@ pub use layers::{ColorLayerKind, GlyphColor};
 pub use paint::{ColorLine, ColorRef, ColorStop, Paint, ShapeRef, StrokeSpec};
 pub use palette::{Palettes, Rgba};
 pub use strike::{Strike, StrikeGlyph};
+pub use svg_expand::MAX_SVG_EXPANDED_BYTES;
 
 #[cfg(test)]
 mod tests {
