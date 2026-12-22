@@ -841,8 +841,7 @@ guesses = [
   "Removing an axis drops its coordinate from every master, instance, virtual master, intermediate layer and alternate range; an alternate range that becomes empty on every axis stays an alternate layer `[]`. Settle in the reference app.",
   "The removed axis's entries in Axis Location, Virtual Master and Axis Mappings are dropped, and a parameter left without entries is removed; settle by removing an axis in a font with those parameters in the reference app and saving.",
   "The removed axis's value goes from Local Interpolation, its STAT parameters are removed, and its interpolation curves and component locations are dropped; settle by removing an axis in a font with those in the reference app and saving.",
-  "A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.",
-  "The removed axis is dropped from both sides of every cross-axis mapping, and a mapping left without an input or an output goes.",
+  "A cross-axis mapping whose input sits away from the origin on the removed axis goes, since that place no longer exists; the others lose their value on it, and a mapping left without an input or an output goes. A designspace rule's condition set left without conditions goes, so the rule does not start to hold everywhere.",
 ]
 observe = [
   "In F2 (special layers) with a second axis added, remove that axis: note the intermediate layer's coordinates and the alternate layers' ranges afterwards.",
