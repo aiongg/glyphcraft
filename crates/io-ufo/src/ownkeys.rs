@@ -393,7 +393,8 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
     for (i, m, b) in masters {
         let axes = (family || doc == Doc::Designspace).then_some(font.axes.len()).filter(|n| *n > 0);
         let mut fields = differing(master_fields(m, axes), &master_fields(b, axes));
-        if family && b.location.is_empty() && !m.location.is_empty() {
+        // The files give no location: a UFO never, a designspace without axes neither.
+        if (family || doc == Doc::Designspace) && b.location.is_empty() && !m.location.is_empty() {
             fields.put("location", location_value(&m.location, 0));
         }
         out.put(i, MASTER, (!fields.0.is_empty()).then(|| fields.value()));
@@ -480,6 +481,17 @@ fn flip_groups(font: &mut Font, glyphs: &[String]) {
             std::mem::swap(&mut k.left, &mut k.right);
         }
     }
+}
+
+/// `rtl` with sides that [`flip`] gives the names of the file's groups: a UFO's, or the reference's where
+/// `groups`, those of the file as read, has the group under that name.
+fn named_as_in_file(rtl: &[KernFirst], groups: &Dict) -> Vec<KernFirst> {
+    let groups = groups.lookup();
+    let named = |side: &str| {
+        let flipped = flip(side);
+        if groups.contains_key(flipped.as_str()) { side.to_string() } else { flip(&file_side(&flipped)) }
+    };
+    rtl.iter().map(|f| KernFirst { first: named(&f.first), seconds: f.seconds.iter().map(|(s, v)| (named(s), *v)).collect() }).collect()
 }
 
 /// Puts one master's right-to-left pairs among its left-to-right ones, their sides changed over,
@@ -597,7 +609,8 @@ fn kerning_records(font: &mut Font, doc: Doc<'_>, out: &mut Records) {
             kerning.ltr.0.push(MasterKerning { master: id.clone(), firsts: Vec::new() });
         }
         let Some(ltr) = kerning.ltr.0.iter_mut().find(|m| m.master == *id) else { continue };
-        let hidden = merge_pairs(&mut ltr.firsts, &rtl.firsts);
+        let groups = font.masters.get(*i).map(|m| ufo::kept_dict(m, "groups.plist").0).unwrap_or_default();
+        let hidden = merge_pairs(&mut ltr.firsts, &named_as_in_file(&rtl.firsts, &groups));
         let mut f = Fields::default();
         f.opt("leftToRight", (!hidden.is_empty()).then(|| pairs_value(&hidden)));
         f.put("pairs", pairs_value(&rtl.firsts));
