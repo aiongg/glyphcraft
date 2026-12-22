@@ -133,6 +133,7 @@ mod tests {
         ("file.exportCheck", &["document"], "an open document's title or path; no file is read"),
         ("audit.clearCache", &["target"], "names a kept run; no file is read"),
         ("fontView.*", &["entries", "entry", "folder", "parent", "filter"], "a sidebar entry's path, not a file"),
+        ("font.compareTable", &["fonts"], "open documents' positions, titles or paths; no file is opened"),
         ("compareFonts.*", &["left", "right", "document"], "an open document's position, title or path; no file is opened"),
         ("compareFamily.report", &["documents"], "open documents only; no file is opened"),
         ("project.*", &["project"], "an open project's id, path or title; no file is opened"),
