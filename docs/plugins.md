@@ -36,7 +36,7 @@ from the reference app's Python API will find their usual tasks in [`porting.md`
 | `filter` | one layer, the parameters, the Edit View selection | the layer's new shapes, anchors and width, log lines | Filter menu (below a separator), a Palette section when it has parameters, the `Filter` and `PreFilter` export parameters, macros | `plugin.runFilter` |
 | `reporter` | one layer, the parameters, the view scale, whether the glyph is being edited | drawing primitives behind and in front of the outline | a Show entry in the View menu, drawn on the canvas | `view.showReporter` |
 | `check` | one layer, the parameters | findings with a name, severity, message and position | the audit's results and the canvas markers | `audit.run` |
-| `script` (ABI version 2) | a summary of the font and the layers it asks for, the parameters | command steps, log lines | macros can run it | `script.run` |
+| `script` (ABI version 2) | a summary of the font and the layers it asks for, the parameters | command steps, log lines | the Script menu (`menus.dynamicRows`), keyboard shortcuts, macros | `script.run` |
 | `format` (ABI version 2) | a file's bytes, or a native font file's JSON | the reverse | File › Open and File › Export | `file.open`, `file.exportWithModule` |
 
 A module never adds a command id. The menus list the installed modules as items that call these
@@ -99,13 +99,15 @@ The Rust templates implement the ABI in `src/abi.rs`; copy that file unchanged.
 |---|---|---|
 | `id` | yes | 1 to 64 characters from `A-Z a-z 0-9 . _ -`; a reverse domain name is recommended. It names the module in commands, export parameters, macros and check ids, so keep it stable across versions |
 | `name` | yes | 1 to 64 printable characters; the menu label |
-| `kind` | yes | `filter`, `reporter` or `check` |
+| `kind` | yes | `filter`, `reporter`, `check`, `script` or `format` |
 | `version` | no | at most 32 bytes; shown in the module list and compared by extension indexes |
 | `author` | no | at most 128 bytes |
 | `description` | no | at most 1,024 bytes; shown as the menu tooltip and in the module list |
 | `params` | no | the parameters, in the order the form shows them (below) |
 | `capabilities` | no | must be empty: no ABI version grants any |
 | `commands` | no | scripts only: the ids of the commands the steps may run, at most 256 (see [Scripts](#scripts)) |
+| `extensions` | for `format` | formats only: the extensions of its files (see [Formats](#formats)) |
+| `modes` | no | formats only: `open`, `export` or both, the default |
 | `scope` | no | check modules only: `layer` (default), `source`, `binary` or `family` ([Checks](#checks)) |
 | `checks` | for `source`, `binary` and `family` | check modules only: `[{"name", "description"?}]`, at most 256. A finding with another name fails the module. A layer module may leave it out and report any name |
 | `tables` | no | `binary` and `family` only: up to 64 table tags whose bytes the module receives |
@@ -287,9 +289,9 @@ manifest lists the ids of the commands its steps may run:
 
 **Permission.** The user allows the listed commands once, with
 `script.allowCommands {"module": "org.example.smallcaps"}`; until then `script.run` refuses and
-names what is missing. A new version that lists more commands has to be allowed again. Some commands
-can never be allowed: those that only read, that read or write files, that change settings,
-extensions or other documents, and that run other commands.
+names what is missing. The permission is for the installed file: every new version has to be allowed
+again. Some commands can never be allowed: those that only read, that read or write files, that
+change settings, extensions, other documents or only what the app shows, and that run other commands.
 
 **Input.** Each call gets:
 
@@ -377,7 +379,7 @@ A module that goes past a limit fails with a message naming the limit, and chang
 | Installed modules | 256 per session |
 | Instructions per run | 50,000,000 plus 4,000 per byte of input |
 | Memory | 512 MiB (256 MiB in the web app); the input and parameters may use half |
-| Time per run | 60 s for filters, checks and scripts (all rounds together), 5 s for reporters (the desktop app and the command line; the web app has the instruction budget only) |
+| Time per run | 60 s for filters, checks, formats and scripts (all rounds together), 5 s for reporters (the desktop app and the command line; the web app has the instruction budget only) |
 | Call depth | 1,024 nested calls |
 | Output | 64 MiB |
 | Filter output | the model's limits per layer; 1,000 log lines of 1,000 characters |

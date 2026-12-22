@@ -491,6 +491,14 @@ pub(crate) struct NewerFile {
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct CollectionFace(pub u32);
 
+/// The format module a document was opened through and the parameters it was given, so its file is read again the same way.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[derive(Clone, Debug)]
+pub(crate) struct OpenedThrough {
+    pub module: String,
+    pub params: serde_json::Map<String, Value>,
+}
+
 /// The open documents and everything commands act on.
 #[derive(Default)]
 pub struct Session {

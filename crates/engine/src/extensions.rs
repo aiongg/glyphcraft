@@ -234,6 +234,9 @@ pub struct ExtensionState {
     pub running_macros: Vec<String>,
     /// What the running top-level macro may still do, and the macros it has read.
     pub macro_run: MacroRun,
+    /// JSON values the running macros, scripts and batches keep as results of their steps
+    /// ([`MAX_RESULT_VALUES`](crate::macros::MAX_RESULT_VALUES)).
+    pub results_held: usize,
     /// Modules are listed but none runs (`app.launchWithoutPlugins`).
     pub safe_mode: bool,
     /// The Modules folder; `None` in the web app and in headless sessions without one.

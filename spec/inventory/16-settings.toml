@@ -1399,7 +1399,7 @@ milestone = "M13"
 summary = "Entry fields: titles and descriptions are dictionaries keyed by language code (en, …); url points at the extension's repository and path names the item inside it, e.g. a bundle (both read off the example, not explained); screenshot is an image URL."
 ref = "Settings › Addons › Alternate Plugin Repositories"
 status = "handbook"
-notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. `pluginManager.list` returns them all, with titles and descriptions in the language asked for. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
+notes = "GlyphCraft (M13.10): entry fields `id`, `kind` (filter, reporter, check, script, format, macro), `version`, `titles` and `descriptions` keyed by language code, `vendor`, `url` (the `.wasm` or `.fcmacro` file: an https:// URL, or a path, relative to a local index), `sha256`, `size`, `homepage` and `funding` (https:// or http:// links), `screenshot`. `pluginManager.list` returns them all, with titles and descriptions in the language asked for. Unknown fields are ignored. A bad entry refuses the whole index with the entry's number. Limits: 16 MiB per index, 10,000 entries, 4,096 characters per string, sizes up to the module or macro file limit."
 
 [[behavior]]
 id = "addons.repo.optionalLists"

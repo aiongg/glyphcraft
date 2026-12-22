@@ -34,7 +34,7 @@ runs-in-the-browser rules and bring a large unsandboxed surface.
 - **ABI version 2 adds two kinds**; version 1 modules run unchanged.
   - A **script** reads a summary of the font and the layers it asks for, in at most 16 rounds, and
     returns command steps, which run as one transaction and one undo step. It is untrusted: its
-    manifest lists the commands it may run, the user allows them per module
+    manifest lists the commands it may run, the user allows them per module file
     (`script.allowCommands`), and commands that touch files, settings, extensions or other
     documents, or run other commands, can never be allowed.
   - A **format** reads a file's bytes into native font JSON and writes them back. The host does all
