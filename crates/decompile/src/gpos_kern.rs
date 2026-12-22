@@ -44,7 +44,7 @@ pub const MAX_KERN_PAIRS: usize = 2_000_000;
 /// Most class pairs (class-1 count × class-2 count) in a class subtable that is read.
 pub const MAX_CLASS_RECORDS: usize = 1_000_000;
 /// Most units of work (records, glyphs, offsets looked at) spent on one font's kerning.
-const MAX_STEPS: usize = 16 * MAX_KERN_PAIRS;
+pub(crate) const MAX_STEPS: usize = 16 * MAX_KERN_PAIRS;
 
 /// Scripts written right to left, by OpenType script tag.
 const RTL_SCRIPTS: [&[u8; 4]; 26] = [
@@ -65,6 +65,8 @@ pub(crate) struct Recovered {
     pub varied: BTreeSet<(u16, u16)>,
     /// The work left for deltas; when it is cut, some values are the default ones.
     pub deltas: DeltaWork,
+    /// The units of work spent, of the [`MAX_STEPS`] one location gets.
+    pub steps: usize,
 }
 
 /// Reads the `kern` feature's pair kerning into kerning for `master`. `names` are the glyph names
@@ -98,8 +100,9 @@ pub(crate) fn read_at(
         }
     }
     reader.warn(warnings);
+    let steps = MAX_STEPS.saturating_sub(reader.budget.steps).saturating_add(names.len());
     let (varied, deltas) = reader.varied.map(|v| (v.used, v.deltas)).unwrap_or_default();
-    Recovered { kerning, groups: groups.into_kern_groups(), varied, deltas }
+    Recovered { kerning, groups: groups.into_kern_groups(), varied, deltas, steps }
 }
 
 /// The `kern` feature records of the font and what each lookup they use gives, read with
