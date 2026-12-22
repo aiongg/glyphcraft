@@ -626,11 +626,14 @@ and a `kind`:
 | `interaction` | `action` (`begun`, `previewed`, `committed`, `cancelled`), `label`, `document`; `previewed`: `command`, `changes`; `committed`: `command` (the one kept, `null` if none), `changed`; `cancelled` after a failed commit: `error` | a drag or a dialog's live preview (`Session::begin`, `preview`, `commit`, `cancel`). `changes` compares the preview with the font the interaction began from. A `previewed` entry replaces the one before it when that is the newest entry, so a drag leaves one, with a new `seq` each time. A commit that changed the font also records its `command` event, before `committed` |
 | `dialog` | `action` (`opened`, `closed`), `dialog` | a form dialog opened or closed |
 | `error` | `message` | a failure that was not a command run: a tool's input, a view change, a file chooser's answer |
+| `tool` | `tool`, `previous` | the chosen tool changed (headless `edit.*` methods; a tool held for the length of a key is not a change) |
+| `selection` | `glyph`, `layer`, `master`, `nodes`, `paths`, `anchors`, `components`, `guides`, `hints`, `total` | the edit selection differs after an `edit.*` request (headless); the counts are by kind, `total` counts every item |
 
 The engine session keeps the same ring for headless hosts (`Session::events`, `Session::clear_events`,
 `Session::record_error` in `crates/engine/src/events.rs`), fed by every top-level command that is not a read-only
 query, interactions (begun, previewed, committed, cancelled), and the documents found opened, saved or closed before and after each of them and
-when the ring is read; `dialog` events stay the window's. MCP's `list_events` tool reads it headless.
+when the ring is read; `dialog` events stay the window's. A host records `tool` and `selection` events with `Session::record_host_event`, whose `HostEvent`
+kinds are a closed list; the headless tool driver (`crates/editing/src/driver.rs`) records them after each request. MCP's `list_events` tool reads it headless.
 
 `changes` says what a command changed in its document, so a host re-reads only that: `{areas, glyphs,
 glyphsTruncated?, glyphOrder?}`. `areas` names the parts of the font that differ from before the command, in this

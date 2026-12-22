@@ -346,3 +346,40 @@ fn suggest_stems_snaps_a_dragged_edge_to_a_declared_stem_only_when_on() {
         assert!(err.contains("options.suggest"), "{err}");
     }
 }
+
+/// The entries of `kind` the session's event log recorded after sequence number `since`.
+fn host_events(s: &mut Session, since: u64, kind: &str) -> Vec<Value> {
+    s.events(since).events.into_iter().filter(|e| e["kind"] == kind).collect()
+}
+
+#[test]
+fn a_marquee_over_two_nodes_records_one_selection_event() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    run(&mut s, "path.addRectangle", json!({"glyph": "H", "x": 100, "y": 0, "width": 200, "height": 200}));
+    let since = s.events(0).last;
+    // From empty space below the outline over the two bottom corners.
+    drag(&mut tools, &mut s, (50.0, -50.0), (350.0, 100.0));
+    let found = host_events(&mut s, since, "selection");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["nodes"], 2, "{found:?}");
+    assert_eq!(found[0]["glyph"], "H");
+    assert_eq!(found[0]["total"], 2);
+    // The same selection again changes nothing.
+    let since = s.events(0).last;
+    let selection = tools.selection().clone();
+    tools.set_selection(&mut s, selection);
+    assert!(host_events(&mut s, since, "selection").is_empty());
+}
+
+#[test]
+fn selecting_the_same_tool_twice_records_one_tool_event() {
+    let (mut s, mut tools) = session();
+    let since = s.events(0).last;
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "rectangle"}));
+    let found = host_events(&mut s, since, "tool");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0]["tool"], "rectangle");
+    assert_eq!(found[0]["previous"], "select");
+}
