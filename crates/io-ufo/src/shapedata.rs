@@ -338,6 +338,26 @@ pub(crate) fn shown_image(l: &Layer, format: u32) -> Option<&Image> {
     })
 }
 
+/// An image shape's JSON; `None` for one [`IMAGE_SHAPES`] cannot hold.
+fn image_json(i: &Image) -> Option<String> {
+    serde_json::to_string(i).ok().filter(|t| t.len() <= MAX_JSON)
+}
+
+/// How many of the images among `shapes`, one side of a layer, [`image_entry`] leaves out.
+pub(crate) fn images_left_out(shapes: &[Shape]) -> usize {
+    let mut room = MAX_IMAGES;
+    let mut lost = 0usize;
+    for s in shapes {
+        let Shape::Image(i) = s else { continue };
+        if room > 0 && image_json(i).is_some() {
+            room -= 1;
+        } else {
+            lost += 1;
+        }
+    }
+    lost
+}
+
 /// The [`IMAGE_SHAPES`] value of a layer with images among its shapes.
 pub(crate) fn image_entry(l: &Layer, format: u32) -> Option<Value> {
     let shapes = &l.shapes;
@@ -347,7 +367,7 @@ pub(crate) fn image_entry(l: &Layer, format: u32) -> Option<Value> {
         .enumerate()
         .filter_map(|(index, s)| match s {
             Shape::Image(i) => {
-                let text = serde_json::to_string(&**i).ok().filter(|t| t.len() <= MAX_JSON)?;
+                let text = image_json(i)?;
                 let mut e = vec![("image", string(&text)), ("index", int(i64::try_from(index).ok()?))];
                 if shown.is_some_and(|x| std::ptr::eq(x, &**i)) {
                     e.push(("shown", Value::Bool(true)));
