@@ -140,6 +140,7 @@ pub mod preview_line;
 mod project;
 mod recent;
 mod recovery;
+mod result_notice;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;
@@ -229,6 +230,7 @@ mod drag_aids;
 pub mod encodings;
 mod export_check;
 pub mod export_profiles;
+mod export_results;
 pub mod export_settings;
 mod expressions;
 pub mod external_changes;
@@ -448,6 +450,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     export_check::specs,
     export_settings::specs,
     all_masters::specs,
+    export_results::specs,
     edit::specs,
     clipboard::specs,
     attributes_clipboard::specs,
@@ -550,6 +553,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     menu_bar::specs,
     targets::specs,
     close_plan::specs,
+    result_notice::specs,
     special_layers::specs,
     interpolation::specs,
     compat_view::specs,

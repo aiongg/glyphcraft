@@ -233,6 +233,7 @@ mod registry;
 mod reporter_draw;
 mod rules_schema;
 mod resolve_targets;
+mod result_notice;
 mod sample_strings;
 mod selection_describe;
 mod selections;
