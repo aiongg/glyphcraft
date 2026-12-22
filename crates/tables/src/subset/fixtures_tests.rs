@@ -14,7 +14,7 @@ use glyphcraft_model::Font;
 use super::layout::DEFAULT_LAYOUT_FEATURES;
 use super::{DEFAULT_DROP_TABLES, SubsetOptions, SubsetResult, subset};
 use crate::sfnt::{Flavour, SfntFont, Tag, read};
-use crate::ttx::{DumpOptions, ImportOptions, dump, import};
+use crate::ttx::{DumpOptions, ImportOptions, dump, import, without_comments};
 
 /// fontTools' `Tests` folder in the corpus.
 fn suite() -> Option<PathBuf> {
@@ -196,6 +196,7 @@ const ACCEPTED: [(&str, &str, &str); 1] = [(
     "removing hints writes the charstrings without subroutines; pyftsubset keeps the used ones. The outlines are the same.",
 )];
 
+/// Comments are not compared: a dump may leave them out (`docs/spec/20-cli.md`, how `dump` is checked).
 #[test]
 fn subsets_match_the_expected_dumps_of_the_reference() {
     let Some(root) = suite() else { return };
@@ -205,7 +206,7 @@ fn subsets_match_the_expected_dumps_of_the_reference() {
         let mut options = SubsetOptions::default();
         set(&mut options);
         let ours = match font_of(&source).and_then(|f| subset(&f, &options)).and_then(|r| dump(&r.font, &DumpOptions::default())) {
-            Ok(text) => sections(&text),
+            Ok(text) => sections(&without_comments(&text)),
             Err(e) => {
                 found.push((label, "all".into(), e.to_string()));
                 continue;
@@ -213,7 +214,7 @@ fn subsets_match_the_expected_dumps_of_the_reference() {
         };
         let expected_name = if expected.is_empty() { input } else { expected };
         let text = std::fs::read_to_string(root.join("subset/data").join(format!("{expected_name}.ttx"))).unwrap();
-        let theirs = sections(&text);
+        let theirs = sections(&without_comments(&text));
         assert!(!theirs.is_empty(), "{label}: nothing to compare");
         // The files of the suite hold the tables a test compares; an input is compared whole.
         let extra = ours.keys().filter(|name| expected.is_empty() && !theirs.contains_key(*name));

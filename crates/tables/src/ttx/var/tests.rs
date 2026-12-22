@@ -11,7 +11,7 @@ use crate::sfnt::{SfntFont, Tag};
 use crate::ttx::{DumpOptions, dump};
 
 /// The text without comments; a line that held only a comment goes away.
-pub(in crate::ttx) fn without_comments(text: &str) -> String {
+pub(crate) fn without_comments(text: &str) -> String {
     let mut out = Vec::new();
     let mut in_comment = false;
     for line in text.split('\n') {
