@@ -3,8 +3,8 @@
 //! outside the box so far.
 //!
 //! A port of fontTools `pens/boundsPen.py` (`BoundsPen`), `misc/bezierTools.py`
-//! (`calcCubicBounds`, `calcCubicParameters`, `solveQuadratic`) and `misc/arrayTools.py`
-//! (`intRect`); MIT, Copyright (c) 2017 Just van Rossum and contributors. The arithmetic follows
+//! (`calcCubicBounds`, `calcCubicParameters`, `calcQuadraticBounds`, `calcQuadraticParameters`,
+//! `solveQuadratic`) and `misc/arrayTools.py` (`intRect`); MIT, Copyright (c) 2017 Just van Rossum and contributors. The arithmetic follows
 //! the same order so the results agree to the last bit.
 
 /// A bounding box in font units.
@@ -106,6 +106,34 @@ impl BoundsPen {
         self.bounds = Some(b);
         self.current = p;
     }
+
+    /// A quadratic from the current point with the control point `c`.
+    pub fn quad_to(&mut self, c: (f64, f64), p: (f64, f64)) {
+        self.add_move_to();
+        let mut b = self.add(p.0, p.1);
+        if !b.contains(c.0, c.1) {
+            b = b.union(quadratic_bounds(self.current, c, p));
+        }
+        self.bounds = Some(b);
+        self.current = p;
+    }
+}
+
+/// The box of one quadratic segment, from its end points and its extremes.
+fn quadratic_bounds(p1: (f64, f64), p2: (f64, f64), p3: (f64, f64)) -> Bounds {
+    let (cx, cy) = p1;
+    let bx = (p2.0 - cx) * 2.0;
+    let by = (p2.1 - cy) * 2.0;
+    let ax = p3.0 - cx - bx;
+    let ay = p3.1 - cy - by;
+    let mut b = Bounds::point(p1.0, p1.1).add(p3.0, p3.1);
+    for (a2, m) in [(ax * 2.0, bx), (ay * 2.0, by)] {
+        let t = -m / a2;
+        if a2 != 0.0 && (0.0..1.0).contains(&t) {
+            b = b.add(ax * t * t + bx * t + cx, ay * t * t + by * t + cy);
+        }
+    }
+    b
 }
 
 /// The box of one cubic segment, from its end points and its extremes.
@@ -158,6 +186,20 @@ mod tests {
         // from `hah-ar.fina` of fontTools' `Tests/merge/data/CFFFont1.ttx`.
         let b = cubic_bounds((648.0, -188.0), (650.0, -186.0), (649.0, -185.0), (645.0, -186.0));
         assert_eq!(b.x_max, 649.0);
+    }
+
+    #[test]
+    fn quadratic_extremes_match_the_reference() {
+        // fontTools' doctests for calcQuadraticBounds.
+        let b = quadratic_bounds((0.0, 0.0), (50.0, 100.0), (100.0, 0.0));
+        assert_eq!((b.x_min, b.y_min, b.x_max, b.y_max), (0.0, 0.0, 100.0, 50.0));
+        let b = quadratic_bounds((0.0, 0.0), (100.0, 0.0), (100.0, 100.0));
+        assert_eq!((b.x_min, b.y_min, b.x_max, b.y_max), (0.0, 0.0, 100.0, 100.0));
+        // The top is exactly 27 in the reference's arithmetic, and a fraction below it in Bernstein form.
+        let mut pen = BoundsPen::default();
+        pen.move_to((0.0, 0.0));
+        pen.quad_to((50.0, 45.0), (100.0, 15.0));
+        assert_eq!(pen.bounds(), Some(Bounds { x_min: 0.0, y_min: 0.0, x_max: 100.0, y_max: 27.0 }));
     }
 
     #[test]
