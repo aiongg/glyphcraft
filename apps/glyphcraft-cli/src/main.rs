@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! glyphcraft-cli commands [PATTERN] [--cli [--json]]
-//! glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]... [--script FILE [--keep-going]] [--save [FILE]] [--export FILE]... [--settings-dir DIR]
+//! glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]... [--script FILE [--keep-going]] [--undo-group LABEL] [--session] [--save [FILE]] [--export FILE]... [--settings-dir DIR]
 //! glyphcraft-cli convert IN OUT [--smart-components components|outlines]
 //! glyphcraft-cli compile SOURCE... [--format ttf|otf]... [--container plain|woff|woff2]... [-o FILE | --output-dir DIR] …
 //! glyphcraft-cli info INPUT... [--section NAME,...] [--all-names] [--face N] [--json]
@@ -42,12 +42,13 @@ USAGE:
       Print the command catalogue as JSON (only commands whose id or label contains PATTERN).
       --cli lists the subcommands instead, with the engine command each one runs.
 
-  glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]...
-                    [--script FILE [--keep-going]] [--save [FILE]] [--export FILE]...
-                    [--settings-dir DIR]
-      Headless batch: open FILE (a source) or start a new font, run the commands in order and
-      print one JSON result per line. Stops at the first command that fails. --script runs a file
-      of steps. --save writes the document (to FILE, or back to the file it was opened from);
+  glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]...
+                    [--script FILE [--keep-going]] [--undo-group LABEL] [--session]
+                    [--save [FILE]] [--export FILE]... [--settings-dir DIR]
+      Headless batch: open FILE (a source; repeatable, the steps run on the last) or start a new
+      font, run the commands in order and print one JSON result per line. Stops at the first
+      command that fails. --script runs a file of steps. --undo-group makes the steps one undo
+      step. --session then answers JSON-lines requests on standard input. --save writes the document (to FILE, or back to the file it was opened from);
       --export compiles it to a font. --settings-dir names the settings folder (below).
 
   glyphcraft-cli convert IN OUT [--smart-components components|outlines]

@@ -2805,6 +2805,12 @@ A script file holds one step per line: `ID {JSON}` runs an engine command on the
 complete `glyphcraft-cli SUBCOMMAND …` line runs a subcommand on its own. The run stops at the first
 failing step (exit status 5 when earlier steps succeeded) unless `--keep-going` is given.
 
+`--in` may be repeated: every file opens, and the steps run on the last one; `document.activate`
+switches. `--params-file` reads TOML when the file name ends in `.toml`. `--undo-group LABEL` runs
+the engine steps as one `command.batch`: one undo step, and when a step fails none of them takes
+effect. `--session` serves the control channel's requests from standard input once the steps have
+run, on the documents the run opened, and `--save` and `--export` apply at end of input.
+
 `run` is the generic door; every other subcommand is a convenience in front of it. A command that is
 `kind = "ui"` (view and window state) is refused headless with exit status 2 and a message saying so.
 Commands that need a document get the one named by `--document` (or opened earlier in the session);

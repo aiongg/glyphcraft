@@ -2290,18 +2290,19 @@ guesses = ["Each master gets a panel of its own, where fontTools 4.66 draws ever
 
 [[cli]]
 id = "run"
-usage = "glyphcraft-cli run [--in FILE] [--cmd ID [--params JSON | --params-file FILE]]... [--save [FILE]] [--export FILE]... | run --script FILE | run --session"
+usage = "glyphcraft-cli run [--in FILE]... [--cmd ID [--params JSON | --params-file FILE]]... [--save [FILE]] [--export FILE]... | run --script FILE | run --session"
 options = [
-  "--in FILE: open this source as the current document before running (default: a new font); repeatable",
+  "--in FILE: open this source before running (default: a new font); repeatable: every file opens, the steps run on the last one, document.activate switches",
   "--cmd ID: a command to run, id as listed by 'glyphcraft-cli commands'; repeatable, run in order, one JSON result line each, stopping at the first failure (the form the sibling Crafting Apps use)",
   "--params JSON: parameter object of the --cmd before it; '-' reads it from standard input",
   "--export FILE: compile the document after the commands, in the format the extension names; repeatable",
-  "--params-file FILE: parameter object from a JSON or TOML file",
+  "--params-file FILE: parameter object from a JSON file, or from a TOML file when its name ends in .toml",
   "--save [FILE]: save the current document after a successful run, to FILE or back to the file it was opened from",
   "--script FILE: run a file of commands in order: one per line as 'id {json}', or complete glyphcraft-cli command lines; stops at the first failure unless --keep-going",
   "--keep-going: continue a script after a failing step and report all failures at the end",
-  "--session: read requests {id, command, params} as JSON lines from standard input and write {id, ok, result | error} lines to standard output until end of input; documents stay open between requests",
-  "--undo-group NAME: wrap the script's document changes in one undo step with this label",
+  "--session: after the steps, read requests as JSON lines from standard input, {id, method, params} as on the control channel or {id, command, params}, and write {id, ok, result | error} lines to standard output until end of input; documents stay open between requests; --save and --export then apply",
+  "--automation-read-root DIR, --automation-write-root DIR: confine the files the requests of --session read and write, as for control",
+  "--undo-group LABEL: run all the engine steps as one command.batch: one undo step with this label, and none of them takes effect when one fails; refused with --keep-going and with subcommand lines in a script",
   "[global options]: -o/--output, --output-dir, --in-place, --no-clobber, --face, --json, -q/--quiet, -v/--verbose, --log, --log-file, --color, -j/--jobs, --timing, --trace, --backtrace, --options, --save-options, --dry-run, --timestamp, @FILE, -h/--help, --version (behavior rows cli.global.*)",
 ]
 command = ""
@@ -2317,11 +2318,14 @@ summary = "Dispatches any registered engine command by id with a JSON parameter 
 ref = "brief.md › everything is a command; AFDKO tx -s, sfntedit -X, spot -X (script files of command lines)"
 status = "inferred"
 own = true
-notes = "Built: --in, --cmd with --params (JSON, or - for standard input) or --params-file (JSON), --script with --keep-going, --save and a repeatable --export. A script line is `ID {JSON}`, run on the open document, or a complete `glyphcraft-cli SUBCOMMAND …` line, run on its own (run and mcp are refused); blank lines and lines starting with # are skipped. The whole file is read before any step runs, and a line that cannot be read is a usage error naming FILE:LINE. A failing step stops the run and nothing after it runs; --save and --export run only when every step succeeded. The exit status is the failing step's own when it was the first step, else 5 (built in M12.67). Not built: --session, --undo-group, TOML parameter files and a repeated --in."
+notes = "Built: --in, --cmd with --params (JSON, or - for standard input) or --params-file (JSON), --script with --keep-going, --save and a repeatable --export. A script line is `ID {JSON}`, run on the open document, or a complete `glyphcraft-cli SUBCOMMAND …` line, run on its own (run and mcp are refused); blank lines and lines starting with # are skipped. The whole file is read before any step runs, and a line that cannot be read is a usage error naming FILE:LINE. A failing step stops the run and nothing after it runs; --save and --export run only when every step succeeded. The exit status is the failing step's own when it was the first step, else 5 (built in M12.67). --in is repeatable: every file opens and the steps run on the last one opened, document.activate switches. --params-file reads TOML when the file name ends in .toml (a date or time becomes its text). --undo-group LABEL runs the engine steps as one command.batch (one result line per step, none printed when a step failed and everything was undone, the files the steps wrote removed again). --session answers requests on standard input after the steps through the control channel's request handler: `{id, method, params}` or `{id, command, params}` (engine.execute), one `{id, ok, result | error}` line each; a line that is no request is answered with a null id and the session goes on; --save and --export run at end of input; --automation-read-root and --automation-write-root confine its requests. Settings are written once, at the end.
 guesses = [
   "A failure after some steps succeeded exits 5, as a batch with some failed inputs does; tx -s and sfntedit -X stop with their own error, so users' scripts would settle it.",
   "With --keep-going, --save and --export are skipped when any step failed; no reference has the option, so use would settle it.",
   "A script step that runs a subcommand and finds something (exit status 1) counts as failed; users' scripts would settle whether it should go on.",
+  "--undo-group is refused with --keep-going and with subcommand lines, since neither can be part of one undo step; no reference has it, so use would settle it.",
+  "The requests of --session also accept `command` in place of `method`, for the row's older shape; clients of the control channel would settle which to keep.",
+  "--session settings are written when the session ends, not after each request.",
 ]
 
 [[cli]]
