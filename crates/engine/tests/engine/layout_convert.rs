@@ -72,5 +72,15 @@ fn layout_convert_syntax_to_ttx_compiles_against_the_font() {
     assert!(text.contains("<GSUB>"), "{text}");
     assert!(text.contains("<Substitution in=\"a\" out=\"b\"/>"), "{text}");
     assert!(text.contains("<FeatureTag value=\"smcp\"/>"), "{text}");
+
+    // Never over a file it reads, however the path is spelled.
+    let before = std::fs::read(&ttf).unwrap();
+    let source = std::fs::read(&txt).unwrap();
+    let dotted = |name: &str| dir.join("..").join(dir.file_name().unwrap()).join(name);
+    for bad in [json!({ "input": txt, "to": "ttx", "font": ttf, "output": ttf }), json!({ "input": txt, "output": dotted("smcp.txt") })] {
+        assert!(s.execute("layout.convertSyntax", &bad).is_err(), "{bad}");
+    }
+    assert!(s.execute("layout.normalize", &json!({ "font": ttf, "output": dotted("Font.ttf") })).is_err());
+    assert_eq!((std::fs::read(&ttf).unwrap(), std::fs::read(&txt).unwrap()), (before, source));
     let _ = std::fs::remove_dir_all(&dir);
 }

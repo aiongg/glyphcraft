@@ -486,13 +486,20 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         (glyphcraft_tables::write(&font, &WriteOptions::default())?, extension)
     };
     let out = file_io::output_path(&font_path, &req, ".features", extension)?;
+    let goadb = p.opt_str("goadb")?.map(Path::new);
+    let mut read: Vec<&Path> = sources.iter().map(PathBuf::as_path).chain(goadb).collect();
+    if !req.in_place {
+        super::refuse_input(&p, "output", &out, &read)?;
+    }
+    read.push(&font_path);
     if let Some(fea) = &emit_fea {
+        super::refuse_input(&p, "emitFea", fea, &read)?;
         // Checked before the font is written, so a refused second file leaves nothing behind.
         file_io::check_write(fea)?;
         if req.no_clobber && glyphcraft_format::output::exists(fea) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", fea.display())));
         }
-        if *fea == out {
+        if file_io::resolved(fea) == file_io::resolved(&out) {
             return Err(p.bad("`emitFea` is the output file: give another path"));
         }
     }
