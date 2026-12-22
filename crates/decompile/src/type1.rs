@@ -11,8 +11,8 @@
 //! [`to_font`] makes a one-master document: cubic outlines (flex as its two curves), advance
 //! widths, code points from the glyph names (Adobe Glyph List), `seac` accents as two components,
 //! each glyph's distinct stems as numeric layer hints, a CFF glyph's including those no hint mask
-//! selects (hint replacement and counter hints are not kept), the Private dict as alignment zones, standard stems and the blue parameters. Multiple
-//! master fonts are read at their default charstrings.
+//! selects (hint replacement and counter hints are not kept), the Private dict as alignment zones, standard stems and the blue parameters. A multiple
+//! master font is read at its own `WeightVector`, the instance it draws by default.
 //!
 //! The decrypted text form that AFDKO `detype1` writes is read too: after the commented-out
 //! `%currentfile eexec` line the Private dictionary is plain text, and each subroutine and glyph
@@ -272,7 +272,7 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
         None => Vec::new(),
     };
     let mut font = PsFont { kind: PsKind::Type1, ..Default::default() };
-    let encoding = parse_clear(&clear, &mut font);
+    let (encoding, weights) = parse_clear(&clear, &mut font);
     // A font without an encrypted part keeps its private dictionary in the clear.
     let private_text: &[u8] = if private.is_empty() { &clear } else { &private };
     let (subrs, charstrings) = parse_private(private_text, &mut font, len_iv)?;
@@ -300,7 +300,7 @@ pub fn read_type1_with(bytes: &[u8], warnings: &mut Vec<String>, max_ops: usize,
     let mut budget = FontBudget::with_limits(max_ops.min(MAX_FONT_OPS), MAX_FONT_WORK);
     for i in order {
         let Some((name, cs)) = charstrings.get(i) else { continue };
-        let mut run = T1Run::new(&subrs);
+        let mut run = T1Run::new(&subrs, &weights);
         let result = run.run(cs, 0).map(|_| ());
         let finished = run.finish();
         if let Err(e) = result.and(finished) {
@@ -591,19 +591,25 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn number(&mut self) -> Option<f64> {
-        match self.next()? {
-            Tok::Num(v) => Some(v),
-            Tok::Open => self.array().into_iter().next(),
-            _ => None,
+    /// A number, or an array of one (`StdHW`). Anything else keeps `now`, the value read before: the
+    /// Blend dictionaries of a multiple master font repeat the keys with a value for every master.
+    fn number(&mut self, now: Option<f64>) -> Option<f64> {
+        match self.next() {
+            Some(Tok::Num(v)) => Some(v),
+            Some(Tok::Open) => match self.array().as_slice() {
+                [v] => Some(*v),
+                more => now.or(more.first().copied()),
+            },
+            _ => now,
         }
     }
 
-    fn boolean(&mut self) -> Option<bool> {
-        match self.next()? {
-            Tok::Word(b"true") => Some(true),
-            Tok::Word(b"false") => Some(false),
-            _ => None,
+    /// `true` or `false`; anything else keeps `now`, as [`Self::number`] does.
+    fn boolean(&mut self, now: Option<bool>) -> Option<bool> {
+        match self.next() {
+            Some(Tok::Word(b"true")) => Some(true),
+            Some(Tok::Word(b"false")) => Some(false),
+            _ => now,
         }
     }
 
@@ -625,6 +631,14 @@ impl<'a> Lexer<'a> {
             Some(Tok::Open) => self.array(),
             Some(Tok::Num(v)) => vec![v],
             _ => Vec::new(),
+        }
+    }
+
+    /// The numbers of an array into `now`, which an array of arrays (one per master) leaves alone.
+    fn list(&mut self, now: &mut Vec<f64>) {
+        let v = self.array_value();
+        if !v.is_empty() {
+            *now = v;
         }
     }
 
@@ -728,8 +742,14 @@ enum Encoding {
     Custom(BTreeMap<u8, String>),
 }
 
-fn parse_clear(text: &[u8], font: &mut PsFont) -> Encoding {
+/// Most masters of a multiple master font (the Type 1 limit).
+const MAX_MASTERS: usize = 16;
+
+/// Reads the font dictionary into `font`; returns the encoding, and each master's weight in a
+/// multiple master font.
+fn parse_clear(text: &[u8], font: &mut PsFont) -> (Encoding, Vec<f64>) {
     let mut lx = Lexer::new(text);
+    let mut weights = Vec::new();
     let mut encoding = Encoding::Standard;
     let top = &mut font.top;
     while let Some(t) = lx.next() {
@@ -742,14 +762,20 @@ fn parse_clear(text: &[u8], font: &mut PsFont) -> Encoding {
             b"FullName" => top.full_name = lx.text(),
             b"FamilyName" => top.family_name = lx.text(),
             b"Weight" if top.weight.is_none() => top.weight = lx.text(),
-            b"isFixedPitch" => top.is_fixed_pitch = lx.boolean().unwrap_or(false),
-            b"ItalicAngle" => top.italic_angle = lx.number().unwrap_or(0.0),
-            b"UnderlinePosition" => top.underline_position = lx.number().unwrap_or(-100.0),
-            b"UnderlineThickness" => top.underline_thickness = lx.number().unwrap_or(50.0),
-            b"PaintType" => top.paint_type = lx.number().unwrap_or(0.0) as i64,
-            b"UniqueID" => top.unique_id = lx.number().map(|v| v as i64),
-            b"StrokeWidth" => top.stroke_width = lx.number().unwrap_or(0.0),
-            b"FSType" => top.fs_type = lx.number().map(|v| v as i64),
+            b"isFixedPitch" => top.is_fixed_pitch = lx.boolean(Some(top.is_fixed_pitch)).unwrap_or(false),
+            b"ItalicAngle" => top.italic_angle = lx.number(Some(top.italic_angle)).unwrap_or(0.0),
+            b"UnderlinePosition" => top.underline_position = lx.number(Some(top.underline_position)).unwrap_or(-100.0),
+            b"UnderlineThickness" => top.underline_thickness = lx.number(Some(top.underline_thickness)).unwrap_or(50.0),
+            b"PaintType" => top.paint_type = lx.number(None).map_or(top.paint_type, |v| v as i64),
+            b"UniqueID" => top.unique_id = lx.number(None).map(|v| v as i64).or(top.unique_id),
+            b"StrokeWidth" => top.stroke_width = lx.number(Some(top.stroke_width)).unwrap_or(0.0),
+            b"FSType" => top.fs_type = lx.number(None).map(|v| v as i64).or(top.fs_type),
+            b"WeightVector" => {
+                let v = lx.array_value();
+                if (2..=MAX_MASTERS).contains(&v.len()) {
+                    weights = v;
+                }
+            }
             b"FontBBox" => {
                 if let [a, b, c, d] = lx.array_value().as_slice() {
                     top.font_bbox = [*a, *b, *c, *d];
@@ -765,7 +791,7 @@ fn parse_clear(text: &[u8], font: &mut PsFont) -> Encoding {
             _ => {}
         }
     }
-    encoding
+    (encoding, weights)
 }
 
 fn parse_encoding(lx: &mut Lexer) -> Encoding {
@@ -804,21 +830,21 @@ fn parse_private(text: &[u8], font: &mut PsFont, forced_len_iv: Option<i64>) -> 
     while let Some(t) = lx.next() {
         let Tok::Name(key) = t else { continue };
         match key {
-            b"BlueValues" => p.blue_values = lx.array_value(),
-            b"OtherBlues" => p.other_blues = lx.array_value(),
-            b"FamilyBlues" => p.family_blues = lx.array_value(),
-            b"FamilyOtherBlues" => p.family_other_blues = lx.array_value(),
-            b"BlueScale" => p.blue_scale = lx.number(),
-            b"BlueShift" => p.blue_shift = lx.number(),
-            b"BlueFuzz" => p.blue_fuzz = lx.number(),
-            b"StdHW" => p.std_hw = lx.number(),
-            b"StdVW" => p.std_vw = lx.number(),
-            b"StemSnapH" => p.stem_snap_h = lx.array_value(),
-            b"StemSnapV" => p.stem_snap_v = lx.array_value(),
-            b"ForceBold" => p.force_bold = lx.boolean(),
-            b"LanguageGroup" => p.language_group = lx.number().map(|v| v as i64),
-            b"ExpansionFactor" => p.expansion_factor = lx.number(),
-            b"lenIV" if forced_len_iv.is_none() => len_iv = lx.number().map_or(4, |v| v as i64).clamp(-1, 64),
+            b"BlueValues" => lx.list(&mut p.blue_values),
+            b"OtherBlues" => lx.list(&mut p.other_blues),
+            b"FamilyBlues" => lx.list(&mut p.family_blues),
+            b"FamilyOtherBlues" => lx.list(&mut p.family_other_blues),
+            b"BlueScale" => p.blue_scale = lx.number(p.blue_scale),
+            b"BlueShift" => p.blue_shift = lx.number(p.blue_shift),
+            b"BlueFuzz" => p.blue_fuzz = lx.number(p.blue_fuzz),
+            b"StdHW" => p.std_hw = lx.number(p.std_hw),
+            b"StdVW" => p.std_vw = lx.number(p.std_vw),
+            b"StemSnapH" => lx.list(&mut p.stem_snap_h),
+            b"StemSnapV" => lx.list(&mut p.stem_snap_v),
+            b"ForceBold" => p.force_bold = lx.boolean(p.force_bold),
+            b"LanguageGroup" => p.language_group = lx.number(None).map(|v| v as i64).or(p.language_group),
+            b"ExpansionFactor" => p.expansion_factor = lx.number(p.expansion_factor),
+            b"lenIV" if forced_len_iv.is_none() => len_iv = lx.number(None).map_or(4, |v| v as i64).clamp(-1, 64),
             b"Subrs" if subrs.is_empty() => subrs = read_subrs(&mut lx, len_iv),
             b"CharStrings" => {
                 charstrings = read_charstrings(&mut lx, len_iv);
@@ -1034,6 +1060,9 @@ pub(crate) fn be_i32(cs: &[u8], i: &mut usize) -> Option<i32> {
     Some(i32::from_be_bytes([*b.first()?, *b.get(1)?, *b.get(2)?, *b.get(3)?]))
 }
 
+/// Largest index of the array a charstring can store numbers in.
+const MAX_BUILD_CHAR: f64 = 65_535.0;
+
 enum Flow {
     Next,
     Return,
@@ -1042,8 +1071,13 @@ enum Flow {
 
 struct T1Run<'a> {
     subrs: &'a [Option<Vec<u8>>],
+    /// Each master's weight in a multiple master font, empty for any other.
+    weights: &'a [f64],
     stack: Vec<f64>,
+    /// The PostScript operand stack: what `callothersubr` leaves for `pop`.
     ps: Vec<f64>,
+    /// The array other subroutines 19, 24 and 25 store numbers in.
+    build_char: BTreeMap<i64, f64>,
     x: f64,
     y: f64,
     sbx: f64,
@@ -1056,11 +1090,13 @@ struct T1Run<'a> {
 }
 
 impl<'a> T1Run<'a> {
-    fn new(subrs: &'a [Option<Vec<u8>>]) -> Self {
+    fn new(subrs: &'a [Option<Vec<u8>>], weights: &'a [f64]) -> Self {
         Self {
             subrs,
+            weights,
             stack: Vec::new(),
             ps: Vec::new(),
+            build_char: BTreeMap::new(),
             x: 0.0,
             y: 0.0,
             sbx: 0.0,
@@ -1309,7 +1345,13 @@ impl<'a> T1Run<'a> {
         Ok(Flow::Next)
     }
 
+    /// The other subroutines of the Type 1 format (0 to 3) and of its multiple master supplement
+    /// (Adobe TN 5015): 14 to 18 blend 1, 2, 3, 4 or 6 values, 19 to 25 and 27 compute and store.
+    /// An unknown one hands its arguments back: `pop` returns the first of them first, since the
+    /// interpreter moves them to the PostScript stack from the last to the first.
     fn othersubr(&mut self, other: f64, args: &[f64]) -> Result<(), String> {
+        let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
+        let slot = |v: f64| if (0.0..=MAX_BUILD_CHAR).contains(&v) { Ok(v as i64) } else { Err("a storage index is out of range") };
         match (other as i64, args) {
             (0, &[depth, ex, ey]) => {
                 let points = self.flex.take().unwrap_or_default();
@@ -1334,7 +1376,40 @@ impl<'a> T1Run<'a> {
                 self.hints.pending.clear();
                 self.ps = vec![subr];
             }
-            _ => self.ps = args.to_vec(),
+            (n @ 14..=18, _) => {
+                let count = if n == 18 { 6 } else { (n - 13) as usize };
+                let masters = self.weights.len();
+                if masters < 2 || args.len() != count * masters {
+                    return Err("a blend does not fit the font's masters".into());
+                }
+                // Each value at the first master, then for each value its difference from there at
+                // every other master.
+                let (first, rest) = args.split_at(count);
+                let blended = first.iter().zip(rest.chunks(masters - 1)).map(|(v, deltas)| {
+                    let shift: f64 = deltas.iter().zip(self.weights.iter().skip(1)).map(|(d, w)| d * w).sum();
+                    finite(v + shift)
+                });
+                self.ps = blended.rev().collect();
+            }
+            (19, &[at]) => {
+                self.ps.clear();
+                self.build_char.extend((slot(at)?..).zip(self.weights.iter().copied()));
+            }
+            (n @ 20..=23, &[a, b]) => {
+                self.ps = vec![finite(match n {
+                    20 => a + b,
+                    21 => a - b,
+                    22 => a * b,
+                    _ => a / b,
+                })];
+            }
+            (24, &[v, at]) => {
+                self.ps.clear();
+                self.build_char.insert(slot(at)?, v);
+            }
+            (25, &[at]) => self.ps = vec![self.build_char.get(&slot(at)?).copied().unwrap_or(0.0)],
+            (27, &[a, b, c, d]) => self.ps = vec![if c <= d { a } else { b }],
+            _ => self.ps = args.iter().rev().copied().collect(),
         }
         Ok(())
     }
@@ -1839,7 +1914,7 @@ mod tests {
         }
         // 2147483647 / that is infinite; then `0 rmoveto` uses it as x.
         cs.extend([12, 12, 139, 21, 14]);
-        let mut run = T1Run::new(&[]);
+        let mut run = T1Run::new(&[], &[]);
         run.run(&cs, 0).unwrap();
         assert_eq!(run.ops, vec![PsOp::Move(0.0, 0.0)]);
     }
@@ -1860,5 +1935,66 @@ mod tests {
         assert_eq!(names.len(), 9_000);
         assert!(names.iter().all(|n| n.len() <= glyphcraft_model::MAX_NAME_LEN));
         assert!(names.contains("a.2999"));
+    }
+
+    /// A Type 1 font in `detype1`'s text form with these entries in its font dictionary, its Private
+    /// dictionary and its CharStrings (each a name and its program).
+    fn text_font(top: &str, private: &str, glyphs: &[(&str, &str)]) -> String {
+        let glyphs: String = glyphs.iter().map(|(name, program)| format!("/{name} ## RD {{ {program} }} ND\n")).collect();
+        format!(
+            "%!PS-AdobeFont-1.0: Text 001.000\n11 dict begin\n/FontName /Text def\n{top}\ncurrentdict end\n%currentfile eexec\n\
+             dup\n/Private 9 dict dup begin\n/RD {{string currentfile exch readstring pop}} executeonly def\n{private}\n\
+             2 index /CharStrings 9 dict dup begin\n{glyphs}end\nend\nreadonly put\n"
+        )
+    }
+
+    fn read_text(font: &str) -> (PsFont, Vec<String>) {
+        let mut warnings = Vec::new();
+        let ps = read_type1(font.as_bytes(), &mut warnings).unwrap();
+        (ps, warnings)
+    }
+
+    #[test]
+    fn a_multiple_master_font_reads_at_its_weight_vector() {
+        // Two masters: width 500 and 600, first point (10, 20) and (14, 28), at a quarter and three
+        // quarters.
+        let a = "0 500 100 2 14 callothersubr pop hsbw 10 20 4 8 4 15 callothersubr pop pop rmoveto 100 0 rlineto endchar";
+        let top = "/ItalicAngle -9 def\n/isFixedPitch true def\n/WeightVector [0.25 0.75 ] def\n\
+                   /Blend 3 dict dup begin /ItalicAngle [0 -12] def /isFixedPitch [false true] def end def";
+        let private = "/BlueValues [-13 0 700 713] def\n/StdHW [55] def\n/BlueScale 0.04 def\n/ForceBold true def\n\
+                       3 index /Blend get /Private get begin\n/BlueValues [[-10 -14] [0 0] [700 700] [710 714]] def\n\
+                       /StdHW [[40 60]] def\n/BlueScale [0.03 0.05] def\n/ForceBold [false true] def\nend";
+        let (ps, warnings) = read_text(&text_font(top, private, &[(".notdef", "0 500 hsbw endchar"), ("A", a)]));
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let g = &ps.glyphs[1];
+        assert_eq!((g.width, g.ops.clone()), (575.0, vec![PsOp::Move(13.0, 26.0), PsOp::Line(113.0, 26.0)]));
+        // The Blend dictionaries repeat the keys with a value for each master.
+        assert_eq!((ps.top.italic_angle, ps.top.is_fixed_pitch), (-9.0, true));
+        assert_eq!(ps.private.blue_values, [-13.0, 0.0, 700.0, 713.0]);
+        assert_eq!((ps.private.std_hw, ps.private.blue_scale, ps.private.force_bold), (Some(55.0), Some(0.04), Some(true)));
+
+        // A blend in a font without masters is reported, not drawn wrong.
+        let (_, warnings) = read_text(&text_font("", private, &[("A", a)]));
+        assert!(warnings.iter().any(|w| w.contains("blend")), "{warnings:?}");
+    }
+
+    #[test]
+    fn other_subroutines_compute_and_hand_back_their_arguments_in_order() {
+        let moved = |program: &str| {
+            let glyph = format!("0 500 hsbw {program} rmoveto endchar");
+            let (ps, warnings) = read_text(&text_font("/WeightVector [0.5 0.5] def", "", &[("A", glyph.as_str())]));
+            assert!(warnings.is_empty(), "{program}: {warnings:?}");
+            ps.glyphs[0].ops.clone()
+        };
+        let to = |x: f64, y: f64| vec![PsOp::Move(x, y)];
+        // An unknown one.
+        assert_eq!(moved("10 20 2 99 callothersubr pop pop"), to(10.0, 20.0));
+        // Sum, difference; product, quotient.
+        assert_eq!(moved("7 3 2 20 callothersubr pop 7 3 2 21 callothersubr pop"), to(10.0, 4.0));
+        assert_eq!(moved("7 3 2 22 callothersubr pop 7 2 2 23 callothersubr pop"), to(21.0, 3.5));
+        // Store 5 at 3 and read it back; the weights from 4 on.
+        assert_eq!(moved("5 3 2 24 callothersubr 3 1 25 callothersubr pop 4 1 19 callothersubr 5 1 25 callothersubr pop"), to(5.0, 0.5));
+        // 1 when 3 <= 4, else 2.
+        assert_eq!(moved("1 2 3 4 4 27 callothersubr pop 1 2 4 3 4 27 callothersubr pop"), to(1.0, 2.0));
     }
 }
