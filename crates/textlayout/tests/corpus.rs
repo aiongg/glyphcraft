@@ -31,6 +31,8 @@ fn read_package(dir: &Path) -> Option<Font> {
     glyphcraft_io_glyphs::read_package(&files).ok()
 }
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 /// Sources that store display strings: `.glyphs` files naming `DisplayStrings` and packages
 /// with a `UIState.plist`.
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -43,7 +45,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
                 if p.join("UIState.plist").is_file() {
                     out.push(p);
                 }
-            } else {
+            } else if !p.file_name().is_some_and(is_suite) {
                 sources(&p, out);
             }
         } else if ext == Some("glyphs") && std::fs::read_to_string(&p).is_ok_and(|t| t.contains("DisplayStrings")) {

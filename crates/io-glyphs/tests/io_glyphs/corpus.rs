@@ -7,11 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
+include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../xtask/src/suites.rs"));
+
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc" || n == "GlyphsFileFormatv2.glyphs") {
+        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc" || is_suite(n) || n == "GlyphsFileFormatv2.glyphs") {
             continue;
         }
         if p.is_file() && p.extension().is_some_and(|x| x == "glyphs") {
@@ -53,7 +55,7 @@ fn packages(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
-        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc") {
+        if p.file_name().is_some_and(|n| n == ".git" || n == "fontc" || is_suite(n)) {
             continue;
         }
         if p.is_dir() && p.extension().is_some_and(|x| x == "glyphspackage") {

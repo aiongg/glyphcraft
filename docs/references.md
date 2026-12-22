@@ -123,3 +123,9 @@ were read from each repository's licence file on 2026-10-07.
 | fonttools/fonttools `Tests/` | MIT | feature files with expected output, designspace and variation cases |
 | googlefonts/OswaldFont | OFL-1.1 | one real variable family in `.glyphs` |
 | rsms/inter | OFL-1.1 | one large real family in `.glyphspackage` |
+| googlefonts/ufo2ft `tests/` | MIT (read 2026-12-22) | UFOs and designspaces for the feature writers, filters and instances; anchor-propagation files left out |
+| googlefonts/glyphsLib `tests/` | Apache-2.0 (read 2026-12-22) | small `.glyphs` sources, one rule each; real families and anchor-propagation files left out |
+| googlefonts/fontmake `tests/` | Apache-2.0 (read 2026-12-22) | designspace 5 documents, incompatible masters |
+| adobe-type-tools/afdko `tests/` | Apache-2.0 (read 2026-12-22) | inputs and expected output of the tools GlyphCraft has a counterpart of |
+| fonttools/skia-pathops `tests/` | BSD-3-Clause (read 2026-12-22) | boolean operations with the expected contours |
+| typemytype/booleanOperations `tests/` | MIT (read 2026-12-22) | shape pairs with the expected results in UFO layers |
