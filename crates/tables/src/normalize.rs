@@ -70,6 +70,12 @@ pub fn normalize(font: &SfntFont, options: &NormalizeOptions) -> Result<String> 
     run(font, options, MAX_WORK)
 }
 
+/// [`normalize`] for comparing two fonts by glyph name: glyph sets are sorted by name, not by
+/// glyph id, and a font with a `CFF ` table names its glyphs as that table does.
+pub(crate) fn normalize_by_name(font: &SfntFont, options: &NormalizeOptions) -> Result<String> {
+    run_named(font, options, MAX_WORK, MAX_PAIR_RULES, true)
+}
+
 /// [`normalize`] with a work limit of `max_work` units.
 fn run(font: &SfntFont, options: &NormalizeOptions, max_work: usize) -> Result<String> {
     run_within(font, options, max_work, MAX_PAIR_RULES)
@@ -77,6 +83,10 @@ fn run(font: &SfntFont, options: &NormalizeOptions, max_work: usize) -> Result<S
 
 /// [`normalize`] with a work limit of `max_work` units and at most `max_pair_rules` pair rules kept.
 fn run_within(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_pair_rules: usize) -> Result<String> {
+    run_named(font, options, max_work, max_pair_rules, false)
+}
+
+fn run_named(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_pair_rules: usize, by_name: bool) -> Result<String> {
     let wanted = Wanted::from_options(&options.tables)?;
     let provider = Provider { font };
     let coords = location_coords(&provider, &options.location)?;
@@ -92,7 +102,7 @@ fn run_within(font: &SfntFont, options: &NormalizeOptions, max_work: usize, max_
         return Ok(String::new());
     }
 
-    let names = names::NameMap::from_font(&provider)?;
+    let names = if by_name { names::NameMap::for_comparison(font)? } else { names::NameMap::from_font(&provider)? };
     let mut out = Out::default();
     let mut budget = Budget { left: max_work, pair_rules_left: max_pair_rules, mark_pairs_left: MAX_MARK_PAIRS };
 
