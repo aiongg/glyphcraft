@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite",
             ["Glyph"],
             Some("Cmd+Ctrl+C"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. A glyph nothing decomposes, or whose parts the font lacks, refuses the whole command with a message naming them → {glyphs: [{glyph, components: [names]}]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A glyph nothing decomposes, or whose parts the font lacks, refuses the whole command with a message naming them → {glyphs: [{glyph, components: [names]}], warnings?: [string]}",
             has_doc,
             create_composite
         )
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite (all masters)",
             ["Glyph"],
             Some("Cmd+Ctrl+Alt+C"),
-            "{glyphs: [names] | glyph: name} glyph.createComposite on every master layer → {glyphs: [{glyph, components: [names]}]}",
+            "{glyphs: [names] | glyph: name} glyph.createComposite on every master layer → {glyphs: [{glyph, components: [names]}], warnings?: [string]}",
             has_doc,
             create_composite_all_masters
         )
@@ -402,6 +402,8 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
         let composite = compose::composite_glyph(&font, &data, name, &parts).map_err(|e| components_error(&p, e))?;
         built.push((name.clone(), parts, composite));
     }
+    let first_master = all_masters || font.default_master().is_ok_and(|m| m.id == layer_id);
+    let mut warnings = Vec::new();
     let done = s.edit(if all_masters { "Create Composite (all masters)" } else { "Create Composite" }, |f| {
         let mut done = Renumbered::default();
         for (name, _, composite) in &built {
@@ -424,11 +426,21 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
                 layer.width = new.width;
             }
         }
+        // Bitmaps are drawn from the first master.
+        if first_master {
+            warnings = super::bitmap_region::reference_composites(f, &names);
+        }
         Ok(done)
     })?;
     s.hints_renumbered(done);
     let out: Vec<Value> = built.iter().map(|(name, parts, _)| json!({"glyph": name, "components": parts})).collect();
-    Ok(json!({ "glyphs": out }))
+    let mut result = json!({ "glyphs": out });
+    if !warnings.is_empty()
+        && let Some(o) = result.as_object_mut()
+    {
+        o.insert("warnings".into(), json!(warnings));
+    }
+    Ok(result)
 }
 
 /// Puts `shapes` in place of every shape of `layer` (of glyph `glyph`), with its hints kept where

@@ -4196,7 +4196,7 @@ milestone = "M13"
 summary = "Edits one glyph of one strike pixel by pixel, with the scaled outline shown behind as a guide. Only the bitmap is editable here; the outline and grid are overlays."
 ref = "FontForge main views › Bitmap View"
 status = "docs"
-notes = "Written in M13.64, not yet built: the dock panel `bitmapEditor` (`crates/ui/src/panels/bitmap_editor.rs`, view model `crates/ui/src/app/models/bitmap_editor.rs`), shown as a window by `window.bitmapEditor`. A top row with the glyph and strike, the bitmap at its actual size (one screen pixel a pixel), the Magnify, Pencil, Line, Shift and Hand tools, Outline and Grid switches, Recalculate (`bitmap.regenerateGlyphs` on this glyph and strike) and Strike Properties (`dialog.strikeProperties`); in a grey strike the Shades palette; then a pixel canvas over the strike's line band and advance, the default master's outline scaled to the strike behind the pixels. The canvas sizes its pixels to fit the window until Magnify or `view.setBitmapEditor {pixelSize}` sets their size. Its context menu (X.fix105) holds the rectangle and ellipse tools, outlined and filled, the flips and turns (`bitmap.transform` on this glyph), Set Width (`dialog.bitmapWidth`; off in a font with outlines) and Fit in Window. Each stroke is one `bitmap.setPixels` (`crates/ui/src/shell/bitmap_editor.rs`, rules in `crates/tools/src/bitmap.rs`). Not built: the pointer position and drag distance readout and the pointer tool (selecting a region of pixels). The glyph's own pixels are drawn; bitmaps it places by reference are not. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Written in M13.64, not yet built: the dock panel `bitmapEditor` (`crates/ui/src/panels/bitmap_editor.rs`, view model `crates/ui/src/app/models/bitmap_editor.rs`), shown as a window by `window.bitmapEditor`. A top row with the glyph and strike, the bitmap at its actual size (one screen pixel a pixel), the Magnify, Pencil, Line, Shift and Hand tools, Outline and Grid switches, Recalculate (`bitmap.regenerateGlyphs` on this glyph and strike) and Strike Properties (`dialog.strikeProperties`); in a grey strike the Shades palette; then a pixel canvas over the strike's line band and advance, the default master's outline scaled to the strike behind the pixels. The canvas sizes its pixels to fit the window until Magnify or `view.setBitmapEditor {pixelSize}` sets their size. Its context menu (X.fix105) holds the rectangle and ellipse tools, outlined and filled, the flips and turns (`bitmap.transform` on this glyph), Set Width (`dialog.bitmapWidth`; off in a font with outlines) and Fit in Window. Each stroke is one `bitmap.setPixels` (`crates/ui/src/shell/bitmap_editor.rs`, rules in `crates/tools/src/bitmap.rs`). Not built in the window: the pointer position and drag distance readout and the Select tool (`bitmapSelect`, which `glyphcraft_tools::bitmap_driver` runs without a window). The glyph's own pixels are drawn; bitmaps it places by reference are not. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 guesses = [
   "The tool palette and the Shades palette sit in the editor window's top rows rather than floating beside it; the secondary reference's Bitmap View would show where they live.",
@@ -4260,7 +4260,7 @@ milestone = "M13"
 summary = "Sets and clears single pixels in a bitmap glyph. In a grey strike it paints with the current grey level, chosen from the shades palette or picked from the canvas."
 ref = "FontForge main views › Bitmap View (Pencil; Anti-aliased glyphs)"
 status = "docs"
-notes = "Written in M13.64, not yet built: `glyphcraft_tools::bitmap` (`crates/tools/src/bitmap.rs`) holds the stroke, the shell runs it (`crates/ui/src/shell/bitmap_editor.rs`). The press decides the state: a pixel holding the drawing level is cleared, any other takes the drawing level; every pixel passed over, with the run between pointer samples filled in, takes that state. The stroke previews while the button is down and ends as one `bitmap.setPixels` undo step. Alt with a press in a grey strike picks the level under the pointer and draws nothing. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Written in M13.64, not yet built: `glyphcraft_tools::bitmap` (`crates/tools/src/bitmap.rs`) holds the stroke, the shell runs it (`crates/ui/src/shell/bitmap_editor.rs`). The press decides the state: a pixel holding the drawing level is cleared, any other takes the drawing level; every pixel passed over, with the run between pointer samples filled in, takes that state. The stroke previews while the button is down and ends as one `bitmap.setPixels` undo step. Alt with a press in a grey strike picks the level under the pointer and draws nothing. `BitmapDriver` (`crates/tools/src/bitmap_driver.rs`) holds the same press, level pick, preview and cancel rules for a caller without a window. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 guesses = [
   "In a grey strike a press on a pixel of another level paints the drawing level rather than clearing it; only a pixel already at the drawing level is cleared. Clicking a mid-grey pixel in the secondary reference would settle it.",
@@ -4298,7 +4298,7 @@ milestone = "M13"
 summary = "Repositions the entire bitmap of the glyph relative to its origin. The ordinary pointer tool, by contrast, selects a rectangular region to move or copy and nudges it with the arrow keys."
 ref = "FontForge main views › Bitmap View (Four-arrow; Pointer)"
 status = "docs"
-notes = "Written in M13.64, not yet built (`crates/tools/src/bitmap.rs`): the drag sets the bitmap's `origin` by the whole pixels the pointer moved, previewed while it moves; a drag back to its start changes nothing and leaves no undo step. A glyph without a bitmap is not moved. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Written in M13.64, not yet built (`crates/tools/src/bitmap.rs`): the drag sets the bitmap's `origin` by the whole pixels the pointer moved, previewed while it moves; a drag back to its start changes nothing and leaves no undo step. A glyph without a bitmap is not moved. `BitmapDriver` (`crates/tools/src/bitmap_driver.rs`) runs the drag without a window. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 
 [[tool]]
@@ -4590,6 +4590,100 @@ guesses = [
   "The advance follows the outline when a bitmap is edited or regenerated, not at once when the glyph's width changes; the secondary reference's bitmap view after a width change would settle it.",
 ]
 
+[[tool]]
+id = "bitmapSelect"
+label = "Bitmap Select"
+shortcut = ""
+group = "bitmap"
+gestures = [
+  "drag from outside the selection: select the rectangle of pixels from press to release",
+  "click outside the selection: drop the selection",
+  "drag inside the selection: move its pixels; with Alt, copy them",
+  "arrow keys: move the selected pixels by one, by ten with Shift",
+  "Delete: clear the selection",
+]
+area = "color"
+milestone = "M13"
+summary = "Selects a rectangle of a bitmap glyph's pixels to move, copy, nudge or clear."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "docs"
+notes = "`BitmapDriver` (`crates/tools/src/bitmap_driver.rs`) runs it without a window: a drag previews `bitmap.editRegion` and ends as one undo step, Escape gives it up. The Bitmap Glyph Editor window does not offer it."
+origin = "fontforge"
+guesses = [
+  "A moved or copied pixel drawn over another keeps the darker level, and blank pixels of the selection draw nothing; dropping a selection over pixels in the reference would settle it.",
+  "A click outside the selection drops it, and Escape drops it when no drag is under way.",
+]
+
+[[command]]
+id = "bitmap.editRegion"
+label = "Edit Pixel Region"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike: {ppem: number, depth?: number}, rect: {x, y, width, height}, op: \"move\" | \"copy\" | \"clear\" | \"flipH\" | \"flipV\", dx?: number, dy?: number}"
+area = "color"
+milestone = "M13"
+summary = "Moves, copies, clears or flips a rectangle of a bitmap glyph's own pixels."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`. Each Select tool edit is one call."
+origin = "fontforge"
+guesses = [
+  "A flip mirrors the selected rectangle, not the box of its lit pixels.",
+]
+
+[[command]]
+id = "bitmap.copyRegion"
+label = "Copy Pixel Region"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike: {ppem: number, depth?: number}, rect: {x, y, width, height}} → {glyph, strike, depth, at, width, height, rows}"
+area = "color"
+milestone = "M13"
+summary = "Query returning a rectangle of a bitmap glyph's pixels as rows of text."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`. The caller keeps the rows; no clipboard is touched."
+origin = "fontforge"
+
+[[command]]
+id = "bitmap.pasteRegion"
+label = "Paste Pixel Region"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph, strike: {ppem: number, depth?: number}, rows: [string], at: [x, y], depth?: number}"
+area = "color"
+milestone = "M13"
+summary = "Draws rows of pixels over a bitmap glyph at a position."
+ref = "FontForge main views › Bitmap View (Pointer)"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`."
+origin = "fontforge"
+guesses = [
+  "A level darker than the strike holds is clamped to its darkest rather than scaled from the depth it was copied at.",
+]
+
+[[command]]
+id = "bitmap.toolList"
+label = "Bitmap Tools"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{} → {tools: [{tool, id, label}]}"
+area = "color"
+milestone = "M13"
+summary = "Query listing the Bitmap Glyph Editor's pixel tools."
+ref = "FontForge main views › Bitmap View"
+status = "inferred"
+own = true
+notes = "`crates/engine/src/cmd/bitmap_region.rs`."
+origin = "fontforge"
+
 [[behavior]]
 id = "bitmap.references"
 area = "color"
@@ -4597,12 +4691,13 @@ milestone = "M13"
 summary = "A bitmap glyph may be composed of references to other bitmap glyphs of the same strike, and building an accented composite can create the bitmap references together with the outline components."
 ref = "FontForge main views › Bitmap View (Bitmap references); FontForge Element menu › Build Accented Glyph"
 status = "docs"
-notes = "Built in M13.63: a strike glyph stores its references (`crates/model/src/strike.rs`, `BitmapReference`: the drawn glyph and a pixel offset of its origin), set with `bitmap.setPixels` `references`. The model refuses a reference to the glyph itself, references that lead back to a glyph, chains more than 8 deep, more than 64 references on one glyph, more than 4,096 bitmaps drawn for one glyph, and a drawn-in bitmap over 1,024 pixels a side. `bitmap.exportStrikes` draws references into the pixels, since the bitmap file formats and our `EBDT` writer hold pixels only; a pixel drawn twice takes the darker level. Renaming a glyph renames the references to it; deleting it or removing its bitmap removes them. Building an accented composite does not yet make bitmap references. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
+notes = "Built in M13.63: a strike glyph stores its references (`crates/model/src/strike.rs`, `BitmapReference`: the drawn glyph and a pixel offset of its origin), set with `bitmap.setPixels` `references`. The model refuses a reference to the glyph itself, references that lead back to a glyph, chains more than 8 deep, more than 64 references on one glyph, more than 4,096 bitmaps drawn for one glyph, and a drawn-in bitmap over 1,024 pixels a side. `bitmap.exportStrikes` draws references into the pixels, since the bitmap file formats and our `EBDT` writer hold pixels only; a pixel drawn twice takes the darker level. Renaming a glyph renames the references to it; deleting it or removing its bitmap removes them. When Create Composite (on the first master), Add Glyphs or Add to Font builds a composite, every strike holding a bitmap for each part gives it a bitmap of references, each offset by the component's offset scaled to the strike and rounded. A glyph with lit pixels of its own keeps them, and a scaled, turned or slanted component or references the strike would refuse leave the strike as it was; Create Composite and both adding commands list these in `warnings`. Documented, not yet observed. Moved from M11 to M13 by the M11 planning pass (owner decision M3 § 7, question 3; M5 § 7, question 5)."
 origin = "fontforge"
 guesses = [
   "Where a reference overlaps the glyph's own pixels or another reference, the darker level wins.",
   "References are drawn in on export rather than written as composite bitmaps (`EBDT` formats 8 and 9).",
   "A reference names a glyph by name, and a reference to a bitmap that is later removed draws nothing until it is removed too.",
+  "A new composite keeps a bitmap with lit pixels of its own and replaces a blank one; bitmaps follow only the first master's components.",
 ]
 
 # =====================================================================================================
