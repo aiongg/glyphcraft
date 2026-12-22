@@ -900,5 +900,8 @@ fn search(
 }
 
 #[cfg(test)]
+#[path = "outlines_curves_reference_tests.rs"]
+mod reference_tests;
+#[cfg(test)]
 #[path = "outlines_curves_tests.rs"]
 mod tests;
