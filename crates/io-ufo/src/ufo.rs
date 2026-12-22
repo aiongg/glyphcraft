@@ -1764,16 +1764,13 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         .collect();
     // The font-wide colour layer list, from the listed layers and the entries the user data keeps.
     let writes_list = crate::colorkeys::writes_list(font, master);
+    let gradients = if writes_list { crate::colorkeys::gradients(font, master) } else { None };
+    let from_layers = |k: &str| (k == crate::colorkeys::COLOR_LAYERS && writes_list) || (k == crate::colorkeys::GRADIENTS && gradients.is_some());
     let stale: Vec<String> = lib
         .entries
         .iter()
         .map(|(k, _)| k.as_str())
-        .filter(|k| {
-            !TYPED_LIB.contains(k)
-                && (master.user_data.get(k).is_none() || in_layer(k))
-                && !glyphs_keys.contains_key(*k)
-                && !(*k == crate::colorkeys::COLOR_LAYERS && writes_list)
-        })
+        .filter(|k| !TYPED_LIB.contains(k) && (master.user_data.get(k).is_none() || in_layer(k)) && !glyphs_keys.contains_key(*k) && !from_layers(k))
         .map(str::to_string)
         .collect();
     for k in stale {
@@ -1783,7 +1780,7 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     for (k, v) in &master.user_data.0.entries {
         if !TYPED_LIB.contains(&k.as_str())
             && !in_layer(k.as_str())
-            && !(k.as_str() == crate::colorkeys::COLOR_LAYERS && writes_list)
+            && !from_layers(k.as_str())
             && !edited.contains(k.as_str())
             && !crate::ttkeys::folded_master_key(k.as_str(), &glyphs_keys)
         {
@@ -1806,6 +1803,11 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
             let palettes = crate::colorkeys::with_added(lib.get(crate::colorkeys::COLOR_PALETTES), &added);
             patch(&mut lib, crate::colorkeys::COLOR_PALETTES, Some(palettes));
         }
+    }
+    if let Some(v) = gradients
+        && lib.get(crate::colorkeys::GRADIENTS).is_none_or(|k| !crate::colorkeys::close(k, &v))
+    {
+        patch(&mut lib, crate::colorkeys::GRADIENTS, Some(v));
     }
     // The kept list stays while it names the same glyphs, in whatever order, and in a master that
     // read a list of its own (often none) while the default master's is unchanged. A glyph whose
