@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::extensions::LastRun;
 use glyphcraft_testkit::{rect, temp_dir};
 use serde_json::{Value, json};
 
@@ -66,7 +67,7 @@ fn script_run_refuses_unknown_commands_and_arguments_before_any_step_runs() {
     assert!(s.execute("script.run", &json!({"macro": {"format": "glyphcraft.macro", "version": 2}})).is_err());
     assert_eq!(s.font().unwrap(), &start);
     assert!(undo_labels(&s).is_empty());
-    assert!(s.extensions().last_macro.is_none());
+    assert!(s.extensions().last_run.is_none());
 }
 
 #[test]
@@ -111,7 +112,7 @@ fn script_run_refuses_self_reference_and_deep_nesting() {
     run(&mut s, "script.run", json!({"macro": "M2"}));
     assert!(s.font().unwrap().glyph("deep").is_some());
     assert_eq!(undo_labels(&s), ["M2"]);
-    assert_eq!(s.extensions().last_macro.as_ref().and_then(|l| l.0.as_deref()), Some("M2.fcmacro"));
+    assert!(matches!(&s.extensions().last_run, Some(LastRun::Macro { path: Some(p), .. }) if p == "M2.fcmacro"));
 }
 
 #[test]
@@ -135,6 +136,45 @@ fn nested_macros_share_one_step_budget() {
     // The next top-level run starts with the whole budget.
     let out = run(&mut s, "script.run", json!({"macro": "L3"}));
     assert_eq!(out["steps"], 100);
+}
+
+#[test]
+fn the_results_a_run_keeps_share_one_limit() {
+    use glyphcraft_engine::macros::MAX_RESULT_VALUES;
+    let steps = json!([{"command": "colorPalette.list", "params": {}}]);
+    let runs = [("command.batch", json!({"steps": steps})), ("script.run", json!({"macro": {"steps": steps}}))];
+    for (id, params) in runs {
+        let mut s = Session::with_document();
+        // Inside a run whose steps' results are close to the limit.
+        let e = s.one_step("Outer", |s| {
+            s.extensions_mut().results_held = MAX_RESULT_VALUES - 3;
+            s.execute(id, &params)
+        });
+        let e = e.unwrap_err().to_string();
+        assert!(e.contains("results of the steps"), "{id}: {e}");
+        // What a run held is given back: the next one has the whole limit.
+        run(&mut s, id, params);
+        assert_eq!(s.extensions().results_held, 0, "{id}");
+    }
+}
+
+#[test]
+fn a_cancelled_macro_is_a_cancel_not_a_failed_step() {
+    use glyphcraft_engine::{EngineError, log::Console, work};
+    let mut s = Session::with_document();
+    let start = s.font().unwrap().clone();
+    run(&mut s, "settings.set", json!({"id": "addons.useSystemConsoleForScriptOutput", "value": true}));
+    let token = work::Token::new();
+    let stop = token.clone();
+    // The console gets a line after each step: the first one cancels the run.
+    s.extensions_mut().console = Console::new(move |_| {
+        stop.cancel();
+    });
+    let add = |name: &str| json!({"command": "glyph.newGlyph", "params": {"name": name}});
+    let steps = json!({"steps": [add("x.one"), add("x.two")]});
+    let result = work::with(token, None, || s.execute("script.run", &json!({"macro": steps})));
+    assert!(matches!(result, Err(EngineError::Cancelled)), "{result:?}");
+    assert_eq!(s.font().unwrap(), &start);
 }
 
 #[test]
@@ -301,4 +341,54 @@ fn open_scripts_folder_creates_the_folder_or_is_refused_without_one() {
     s.extensions_mut().macros_dir = Some(file.clone());
     assert!(s.execute("script.openScriptsFolder", &json!({})).is_err());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "not a folder");
+}
+
+#[test]
+fn a_step_takes_what_an_earlier_step_returned() {
+    let mut s = Session::with_document();
+    let before = s.font().unwrap().clone();
+    let step_name = json!({"$step": 1, "pointer": "/name"});
+    let steps = json!([
+        {"command": "glyph.newGlyph"},
+        {"command": "spacing.setWidth", "params": {"glyphs": [step_name.clone()], "value": 321}}
+    ]);
+    let dry = run(&mut s, "script.run", json!({"macro": {"steps": steps.clone()}, "dryRun": true}));
+    assert_eq!(dry["steps"][1]["params"]["glyphs"], json!([step_name.clone()]));
+
+    let out = run(&mut s, "script.run", json!({"macro": {"steps": steps}}));
+    let name = out["results"][0]["name"].as_str().unwrap().to_string();
+    assert_eq!(s.font().unwrap().glyph(&name).unwrap().layers[0].width, 321.0);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.font().unwrap(), &before);
+
+    // The same as lines of macro text, where the number counts the steps run.
+    let text = "glyph.newGlyph {\"name\": \"x.alt\"}\n\nspacing.setWidth {\"glyphs\": [{\"$step\": 1, \"pointer\": \"/name\"}], \"value\": 77}";
+    run(&mut s, "script.runText", json!({"text": text}));
+    assert_eq!(s.font().unwrap().glyph("x.alt").unwrap().layers[0].width, 77.0);
+}
+
+#[test]
+fn a_reference_that_cannot_be_filled_changes_nothing() {
+    let mut s = Session::with_document();
+    let before = s.font().unwrap().clone();
+    let widen = |glyph: Value| {
+        json!({"args": {"name": {}}, "steps": [
+            {"command": "glyph.newGlyph", "params": {"name": "x.alt"}},
+            {"command": "spacing.setWidth", "params": {"glyphs": [glyph], "value": 1}},
+            // A real reference, so the macro is one that reads them.
+            {"command": "spacing.setWidth", "params": {"glyphs": [{"$step": 1, "pointer": "/name"}], "value": 2}}
+        ]})
+    };
+    let nothing = "step 2 (`spacing.setWidth`) failed: step 1's result has nothing at \"/missing\"";
+    for (glyph, args, why) in [
+        (json!({"$step": 1, "pointer": "/missing"}), json!({}), nothing),
+        (json!({"$step": 2}), json!({}), "earlier step"),
+        // An argument's value is data: a reference in it is not followed.
+        (json!({"$arg": "name"}), json!({"name": {"$step": 1, "pointer": "/name"}}), "step 2 (`spacing.setWidth`) failed"),
+    ] {
+        let p = json!({"macro": widen(glyph), "args": args});
+        let e = s.execute("script.run", &p).unwrap_err().to_string();
+        assert!(e.contains(why), "{e}");
+        assert_eq!(s.font().unwrap(), &before);
+    }
 }

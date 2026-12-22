@@ -2,7 +2,7 @@
 //!
 //! A dialog is a [`DialogSpec`]: its row id in `spec/inventory`, its title, the command OK runs and where its fields
 //! come from ([`Fields`]). A package lists its specs in a `pub const SPECS: &[DialogSpec]` and adds one line to
-//! [`super::SPECS`]. `dialog.describe`, `dialog.check` and `dialog.params` then answer for it.
+//! [`super::SPECS`]. The `dialog.*` commands then answer for it.
 
 use serde_json::{Map, Value};
 

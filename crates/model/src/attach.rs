@@ -607,9 +607,11 @@ const MAX_MASTER_ROUNDS: usize = 4;
 /// `font` with the attachments and corner components of every layer (not the backgrounds)
 /// fitted into its paths and those hints removed, as the compile reads a source. One that cannot
 /// be fitted on one layer is left out on every layer that interpolates with it (the master and
-/// intermediate layers, and the alternate layers of the same axis rules), so the masters stay
-/// compatible; its nodes stay as they were. A layer that passes a work or node limit is left as
-/// it was with its hints, and so are the layers that interpolate with it.
+/// intermediate layers, and the alternate layers of the same axis rules), also where such a layer
+/// names another glyph of the kind at that place, so the masters stay compatible; its nodes stay as
+/// they were. So is what the other layers hold in the place of one whose glyph does not exist. A
+/// layer that passes a work or node limit is left as it was with its hints, and so are the layers
+/// that interpolate with it.
 pub fn insert_all(font: &Font) -> (Font, AttachOutlines) {
     let mut report = AttachOutlines::default();
     let mut brushes: BTreeSet<String> = BTreeSet::new();
@@ -700,18 +702,63 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
         let origin = h.value.as_dict()?.get("origin").and_then(numbers)?;
         Some((kind, name.to_string(), format!("{origin:?}")))
     };
+    let place = |key: &Shared| (key.0, key.2.clone());
+    // Where a layer holds several of a kind, the glyph's name tells which of them is left out.
+    let mut crowded = BTreeSet::new();
+    for layer in group.iter().filter_map(|&li| glyph.layers.get(li)) {
+        let mut seen = BTreeSet::new();
+        for key in layer.info.hints.iter().filter_map(shared) {
+            if !seen.insert(place(&key)) {
+                crowded.insert(place(&key));
+            }
+        }
+    }
+    let reported = report.failed.len();
     let mut left_out: BTreeSet<Shared> = BTreeSet::new();
+    // A glyph that does not exist draws nothing. What another layer holds in its place, a glyph this
+    // layer does not hold there, goes with it.
+    let mut existing: BTreeMap<(&'static str, String), BTreeSet<Shared>> = BTreeMap::new();
+    for key in group.iter().filter_map(|&li| glyph.layers.get(li)).flat_map(|l| &l.info.hints).filter_map(shared) {
+        if font.glyph(&key.1).is_some() {
+            existing.entry(place(&key)).or_default().insert(key);
+        }
+    }
+    for layer in group.iter().filter_map(|&li| glyph.layers.get(li)) {
+        let held: BTreeSet<Shared> = layer.info.hints.iter().filter_map(shared).collect();
+        // Whether each place of a missing glyph has a counterpart, so that a place is searched once.
+        let mut places: BTreeMap<(&'static str, String), bool> = BTreeMap::new();
+        for (i, hint) in layer.info.hints.iter().enumerate() {
+            let Some(key) = shared(hint).filter(|key| font.glyph(&key.1).is_none()) else { continue };
+            let counterpart = *places.entry(place(&key)).or_insert_with_key(|at| {
+                let others: Vec<&Shared> = existing.get(at).into_iter().flatten().filter(|k| !held.contains(*k)).collect();
+                left_out.extend(others.iter().map(|k| (*k).clone()));
+                !others.is_empty()
+            });
+            if counterpart {
+                report.failed.push(format!(
+                    "glyph `{}` layer `{}`: {} `{}` (hint {i}): there is no such glyph; what the layers that interpolate with this one hold in its place is left out too",
+                    glyph.name,
+                    label(layer),
+                    key.0,
+                    key.1
+                ));
+                left_out.insert(key);
+            }
+        }
+    }
     for _ in 0..MAX_MASTER_ROUNDS {
         let mut fitted = Vec::new();
         let mut found: Vec<String> = Vec::new();
         let mut kinds: Vec<&'static str> = Vec::new();
         let mut missing = 0;
         let before = left_out.len();
+        // The masters may use different glyphs at one place.
+        let bare: BTreeSet<(&'static str, String)> = left_out.iter().map(place).filter(|p| !crowded.contains(p)).collect();
         for &li in group {
             let Some(layer) = glyph.layers.get(li) else { continue };
             // The layer without what is left out, and where each of its hints sits in the layer.
-            let (positions, hints): (Vec<usize>, Vec<&Hint>) =
-                layer.info.hints.iter().enumerate().filter(|(_, h)| shared(h).is_none_or(|key| !left_out.contains(&key))).unzip();
+            let stays = |h: &Hint| shared(h).is_none_or(|key| !left_out.contains(&key) && !bare.contains(&place(&key)));
+            let (positions, hints): (Vec<usize>, Vec<&Hint>) = layer.info.hints.iter().enumerate().filter(|(_, h)| stays(h)).unzip();
             let mut trimmed = layer.clone();
             trimmed.info.hints = hints.into_iter().cloned().collect();
             match fit_layer(font, &trimmed) {
@@ -750,7 +797,7 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
                 }
             }
         }
-        found.retain(|m| !report.failed.contains(m));
+        found.retain(|m| !report.failed.iter().skip(reported).any(|r| r == m));
         report.failed.append(&mut found);
         // Every failure is now left out of every layer, unless this round found a new one.
         if left_out.len() == before {

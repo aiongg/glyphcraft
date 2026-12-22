@@ -19,7 +19,7 @@ fn push(out: &mut Vec<u8>, v: u16) {
 }
 
 /// A Microsoft format 0 subtable; `flags` are coverage bits.
-fn ms_subtable(flags: u16, pairs: &[(u16, u16, i16)]) -> Vec<u8> {
+pub(crate) fn ms_subtable(flags: u16, pairs: &[(u16, u16, i16)]) -> Vec<u8> {
     let mut out = Vec::new();
     push(&mut out, 0);
     push(&mut out, (14 + 6 * pairs.len()) as u16);
@@ -36,7 +36,7 @@ fn ms_subtable(flags: u16, pairs: &[(u16, u16, i16)]) -> Vec<u8> {
     out
 }
 
-fn ms_table(subtables: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn ms_table(subtables: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
     push(&mut out, 0);
     push(&mut out, subtables.len() as u16);
@@ -45,7 +45,7 @@ fn ms_table(subtables: &[Vec<u8>]) -> Vec<u8> {
 }
 
 /// An Apple format 0 subtable; `flags` is the coverage's high byte.
-fn apple_subtable(flags: u16, pairs: &[(u16, u16, i16)]) -> Vec<u8> {
+pub(crate) fn apple_subtable(flags: u16, pairs: &[(u16, u16, i16)]) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(&(16 + 6 * pairs.len() as u32).to_be_bytes());
     push(&mut out, flags);
@@ -62,7 +62,7 @@ fn apple_subtable(flags: u16, pairs: &[(u16, u16, i16)]) -> Vec<u8> {
     out
 }
 
-fn apple_table(subtables: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn apple_table(subtables: &[Vec<u8>]) -> Vec<u8> {
     let mut out = 0x0001_0000u32.to_be_bytes().to_vec();
     out.extend_from_slice(&(subtables.len() as u32).to_be_bytes());
     subtables.iter().for_each(|s| out.extend_from_slice(s));
@@ -71,7 +71,7 @@ fn apple_table(subtables: &[Vec<u8>]) -> Vec<u8> {
 
 /// A font (A–Z, a–z, no GPOS unless `font` kerns) with `kern` as its legacy kern table, and its
 /// glyph order.
-fn with_kern(font: &Font, kern: Vec<u8>) -> (Vec<u8>, Vec<String>) {
+pub(crate) fn with_kern(font: &Font, kern: Vec<u8>) -> (Vec<u8>, Vec<String>) {
     let compiled = compile_ttf(font, &Options::default()).unwrap();
     let base = FontRef::new(&compiled.bytes).unwrap();
     let mut builder = FontBuilder::new();

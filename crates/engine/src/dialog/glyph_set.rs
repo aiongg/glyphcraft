@@ -130,7 +130,7 @@ fn existing_follow_up(request: &Value, result: &Value) -> Option<Map<String, Val
 // ── Remove Glyphs ──
 
 /// Asks the command first (`confirm: false`, which changes nothing) for the questions it needs: what happens to the
-/// components and the metrics keys that use a removed glyph.
+/// components, attachments and metrics keys that use a removed glyph.
 fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
     let glyphs = match (targets.get("glyphs"), targets.get("glyph")) {
         (Some(list), _) => list.clone(),
@@ -141,13 +141,19 @@ fn remove_fields(session: &mut Session, targets: &Map<String, Value>) -> Result<
     let needs: Vec<&str> = report.get("needs").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let mut fields = Vec::new();
     if needs.contains(&"components") {
-        let users = glyph_names(&report, "usedAsComponent");
+        let uses = [("usedAsComponent", "a component"), ("usedAsAttachment", "a corner, cap, segment component or brush")];
+        let users: Vec<String> = uses
+            .iter()
+            .map(|(key, what)| (what, glyph_names(&report, key)))
+            .filter(|(_, names)| !names.is_empty())
+            .map(|(what, names)| format!("as {what} in {names}"))
+            .collect();
         fields.push(Field::choice(
             "components",
-            &format!("Used as a component in {users}"),
-            &[("decompose", "Decompose them"), ("remove", "Remove those components")],
+            &format!("Used {}", users.join(", ")),
+            &[("decompose", "Decompose them"), ("remove", "Remove them")],
             "decompose",
-            "decompose first turns every component that uses a removed glyph into outlines; remove deletes those components",
+            "decompose first turns every component, corner, cap, segment component and brush that uses a removed glyph into outlines; remove deletes them",
         ));
     }
     if needs.contains(&"metricsKeys") {
@@ -186,6 +192,7 @@ fn find_fields(_: &Session) -> Vec<Field> {
         Field::text("replace", "Replace", MAX_NAME_LEN, "What takes its place; with Regex, \\1 to \\9 name the expression's groups"),
         Field::bool("matchCase", "Match Case", true, "Find matches only the same capitals and small letters"),
         Field::bool("regex", "Regex", false, "Find is a regular expression"),
+        Field::bool("updateFeatureCode", "Update Feature Code", false, "Prefixes, classes and features written by hand follow the new names"),
     ]
 }
 
@@ -216,16 +223,23 @@ fn paste_fields(_: &Session) -> Vec<Field> {
             "What each copied glyph transfers in the first two modes; with RSB and Width both ticked, RSB wins",
         ),
         Field::bool("background", "Background", true, "Paste the copied backgrounds too, in the first two modes"),
+        Field::bool(
+            "scale",
+            "Scale to Units per Em",
+            true,
+            "Scale glyphs copied in a font of other units per em to this font's, in the first two modes",
+        ),
         Field::bool("allMasters", "All Masters", false, "As Components: add the components on every master, not only the one shown"),
     ]
 }
 
-/// The parts and Background go to the first two modes and All Masters to As Components only.
+/// The parts, Background and Scale go to the first two modes and All Masters to As Components only.
 fn paste_params(values: &Map<String, Value>) -> Map<String, Value> {
     let mut m = values.clone();
     if m.get("mode").and_then(Value::as_str) == Some("asComponents") {
         m.remove("parts");
         m.remove("background");
+        m.remove("scale");
     } else {
         m.remove("allMasters");
     }

@@ -7,23 +7,29 @@
 //! documents per run.
 //!
 //! Instance as Master and Generate Instances interpolate through
-//! [`glyphcraft_interp::instance::instance_font_with_notes`], the function static export uses, so
-//! a master made from an instance holds exactly what that instance exports. Rename Glyphs at
+//! [`glyphcraft_compile::hinted_instance_font`], which interpolates and hints as static export
+//! does, so a master made from an instance holds what that instance exports. Rename Glyphs at
 //! export is applied by the compiler's export filters (`glyphcraft_compile::export_params`); a
 //! generated document keeps its instance's parameters, so it exports the same way.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_compile::hinted_instance_font;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
-use glyphcraft_interp::instance::{instance_font_with_notes, options_for};
-use glyphcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
+use glyphcraft_interp::instance::options_for;
+use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_INSTANCES};
+#[cfg(not(target_arch = "wasm32"))]
+use glyphcraft_io_ufo::ufo::FilesFrom;
+#[cfg(not(target_arch = "wasm32"))]
+use glyphcraft_model::SourceFormat;
 use glyphcraft_model::axes::design_value;
-use glyphcraft_model::{Font, Instance, Kerning, Layer, Master, MetricValue};
+use glyphcraft_model::{Family, Font, Instance, Kerning, Layer, Master, MetricValue};
 use serde_json::json;
 
 use super::*;
 use crate::EngineError;
+use crate::assets::ImageBase;
 use crate::params::Params;
 
 /// The kind a variable font setting has in `Instance::kind`.
@@ -72,7 +78,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Add Other Font",
             [],
             None,
-            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files) and its kerning. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
+            "{sources: [{font: index|title|path, master: id|name|index}]} copy masters of open documents (font: the document's position in the session, its title or the path it was opened from) into the active document, each added at the end of the master list as one undo step. A copy keeps its name, metrics (matched by kind and name; a metric the active font lacks is left out, one the other font lacks takes the active font's first master's value), stems and numbers (matched by name), custom parameters, the master layer of every glyph both fonts have (its images name the same files, or a copy of the file in the active font's UFO) and its kerning; the kerning of a group whose glyphs the active font groups differently becomes pairs of glyphs with the same values. Glyphs only the other font has are not added; glyphs it lacks get an empty layer. Coordinates are matched by axis tag, 0 for an axis the other font lacks → {masters: [{index, id, name, from: {document, master}}], warnings: [string]}",
             has_doc,
             add_from_other_font
         ),
@@ -81,7 +87,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Generate Instances",
             ["File"],
             None,
-            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
+            "{instances?: [id|name|index], open?: bool = true, destination?: folder} interpolate static instances of the active document (default: every active one) and make a document of each: one master, named after the instance, with the instance's outlines, metrics, kerning and features and no special layers, and the instance itself as the only export. open: open the documents in the session (the last one becomes active). destination: also save each document into this folder (created when missing), named Family-Style with the extension of the active document's format (.glyphcraft for a document that has none; a UFO for a designspace), replacing a file of that name, but refused when that would replace a file an open document was opened from or the active one reads (a designspace's UFOs). Images keep naming the same files; a UFO holds a copy of its glyphs' image files. Every instance is interpolated before anything is opened or written. At most 256 instances per run. Without `instances`, an instance beyond the masters is left out, with a warning, while the font's Ignore out of bounds instances parameter is on → {documents: [{instance, title?, index?, path?, warnings}], warnings}",
             has_doc,
             generate_instances
         )
@@ -145,7 +151,8 @@ fn copy_kerning(from: &Kerning, from_master: &str, to: &mut Kerning, to_master: 
 /// `font` with every alternate layer removed and the ranges on master layers cleared, so an
 /// instance of it holds each glyph's main design wherever it lies; and the glyphs that had any.
 fn main_design_only(font: &Font) -> (Font, Vec<String>) {
-    let mut out = font.clone();
+    // A master layer with a range gives its place to the `[]` layer with the main design.
+    let mut out = glyphcraft_model::alternates::in_plain_form(font).unwrap_or_else(|| font.clone());
     let mut touched = Vec::new();
     for gi in 0..out.glyphs.len() {
         let has = out.glyphs.as_arcs().get(gi).is_some_and(|g| g.layers.iter().any(|l| !l.info.attrs.axis_rules.is_empty()));
@@ -223,7 +230,7 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     // sub-space of the discrete axes.
     let whole = Designspace::new(font).map_err(|e| interp_error(&p, e))?;
     let full = whole.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
-    let designspace = Designspace::for_discrete(font, &inst.location).map_err(|e| interp_error(&p, e))?;
+    let (designspace, _) = Designspace::for_static(font, &inst.location).map_err(|e| interp_error(&p, e))?;
     let location = designspace.instance_location(font, index).map_err(|e| interp_error(&p, e))?;
     if let Some(m) = designspace.masters().iter().find(|m| same_location(&m.location.0, &location.0)) {
         return Err(p.bad(format!("master `{}` already sits at the location of instance `{name}`", m.name)));
@@ -239,8 +246,9 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     let (main, alternates) = main_design_only(font);
+    let main = crate::image_carry::keyed(&main).unwrap_or(main);
     let options = options_for(&main, index).map_err(|e| interp_error(&p, e))?;
-    let (instance_font, notes) = instance_font_with_notes(&main, index, &options).map_err(|e| interp_error(&p, e))?;
+    let (instance_font, notes) = hinted_instance_font(&main, index, &options).map_err(|e| interp_error(&p, e))?;
     let interpolated = instance_font.masters.first().ok_or_else(|| p.bad("the instance has no master"))?;
     let id = new_master_id(&p, &taken_ids(font))?;
     let mut master = interpolated.clone();
@@ -277,6 +285,8 @@ fn instance_to_master(s: &mut Session, v: &Value) -> Result<Value> {
             g.layers.push(layer);
         }
         copy_kerning(&instance_font.kerning, &origin_id, Arc::make_mut(&mut font.kerning), &id);
+        let files = Arc::clone(&font.files);
+        crate::image_carry::settle(font, &files);
         Ok(())
     })?;
     Ok(json!({"master": {"index": master_index, "id": id, "name": name}, "removedLayers": removed, "warnings": warnings}))
@@ -382,6 +392,11 @@ fn imported_master(font: &Font, other: &Font, m: &Master, id: &str) -> Result<Ma
     out.stem_values = stem_values;
     out.number_values = number_values;
     crate::linked::unmark(&mut out.user_data);
+    // Its place among the files of the other font's designspace.
+    out.extra.remove(Family::Designspace, "filename");
+    out.extra.remove(Family::Designspace, "layer");
+    // The glyphs hold the kerning groups its kerning is made to fit.
+    out.extra.remove(Family::Ufo, "groups.plist");
     Ok(out)
 }
 
@@ -396,25 +411,36 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("a font has at most {MAX_MASTERS} masters")));
     }
     let mut taken = taken_ids(font);
-    // (other font, master id there, document index, new master)
-    let mut plan: Vec<(Arc<Font>, String, usize, Master)> = Vec::with_capacity(list.len());
+    // (other font, master id there, document index, new master, its kerning under the id there)
+    let mut plan: Vec<(Arc<Font>, String, usize, Master, Kerning)> = Vec::with_capacity(list.len());
     let mut warnings = Vec::new();
     for (n, entry) in list.iter().enumerate() {
         let obj = entry.as_object().ok_or_else(|| p.bad(format!("`sources[{n}]` must be an object {{font, master}}")))?;
         let doc_ref = obj.get("font").ok_or_else(|| p.bad(format!("`sources[{n}].font` is required")))?;
         let doc = document_index(s, &p, &format!("sources[{n}].font"), doc_ref)?;
         let from = s.documents().get(doc).ok_or(EngineError::NoDocument)?;
-        let mut other = Arc::clone(&from.font);
         let into = s.doc()?;
-        if ![from, into].iter().any(|d| glyphcraft_model::is_ufo_family(d.file_format())) {
-            let mut copy = Font::clone(&other);
-            crate::assets::carry_image_paths(&mut copy, from.path.as_deref(), into.path.as_deref());
-            other = Arc::new(copy);
+        let mut copy = crate::image_carry::keyed(&from.font).unwrap_or_else(|| Font::clone(&from.font));
+        let unfiled = if glyphcraft_model::is_ufo_family(into.font.source.format) {
+            0
+        } else {
+            crate::image_carry::settle_on_disk(&mut copy, from.path.as_deref())
+        };
+        crate::assets::carry_image_paths(&mut copy, ImageBase::of(from), ImageBase::of(into));
+        let mut other = Arc::new(copy);
+        if super::paste_scale::mask_version(&other) != super::paste_scale::mask_version(&into.font) {
+            super::paste_scale::keep_masks(Arc::make_mut(&mut other), &into.font);
         }
         let master_ref = obj.get("master").ok_or_else(|| p.bad(format!("`sources[{n}].master` is required")))?;
         let r = target::parse(master_ref).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let mi = target::master(&other, &r).map_err(|e| p.bad(format!("`sources[{n}].master`: {e}")))?;
         let m = other.masters.get(mi).ok_or_else(|| p.bad(format!("`sources[{n}].master`: there is no master #{mi}")))?;
+        if unfiled > 0 {
+            warnings.push(format!(
+                "master `{}`: {unfiled} image files of its font are in a compressed or unsaved UFO, so its images of them name no file here; save that font as a .ufo folder or a .designspace first",
+                m.name
+            ));
+        }
         let font = s.font()?;
         let id = new_master_id(&p, &taken)?;
         taken.insert(id.clone());
@@ -433,18 +459,36 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
         if extra > 0 {
             warnings.push(format!("master `{}`: {extra} glyphs only its font has were not added", m.name));
         }
+        let kerning = match super::kern_carry::kerning_for(&other, &m.id, &font.glyphs) {
+            Some((kerning, flattened)) => {
+                if flattened {
+                    warnings.push(format!(
+                        "master `{}`: its font has other kerning groups; the kerning of the groups that differ is in pairs of their glyphs now",
+                        m.name
+                    ));
+                }
+                kerning
+            }
+            None => {
+                warnings.push(format!(
+                    "master `{}`: its font has other kerning groups, with too many glyphs to make pairs of: check the group kerning of the new master",
+                    m.name
+                ));
+                Kerning::clone(&other.kerning)
+            }
+        };
         let other_id = m.id.clone();
-        plan.push((other, other_id, doc, master));
+        plan.push((other, other_id, doc, master, kerning));
     }
     let first_id = s.font()?.default_master()?.id.clone();
     let start = s.font()?.masters.len();
     let made: Vec<Value> = plan
         .iter()
         .enumerate()
-        .map(|(n, (_, from, doc, m))| json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}}))
+        .map(|(n, (_, from, doc, m, _))| json!({"index": start + n, "id": m.id, "name": m.name, "from": {"document": doc, "master": from}}))
         .collect();
     s.edit("Add Other Font", |font| {
-        for (other, from, _, master) in plan {
+        for (other, from, _, master, kerning) in plan {
             let id = master.id.clone();
             Arc::make_mut(&mut font.masters).push(master);
             for gi in 0..font.glyphs.len() {
@@ -463,7 +507,8 @@ fn add_from_other_font(s: &mut Session, v: &Value) -> Result<Value> {
                 };
                 g.layers.push(layer);
             }
-            copy_kerning(&other.kerning, &from, Arc::make_mut(&mut font.kerning), &id);
+            copy_kerning(&kerning, &from, Arc::make_mut(&mut font.kerning), &id);
+            crate::image_carry::settle(font, &other.files);
         }
         Ok(())
     })?;
@@ -478,11 +523,17 @@ fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
 }
 
 /// The document made from instance `index` of `font`: its interpolation, with one master named
-/// after the instance and the instance as its only export.
-pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>)> {
+/// after the instance and the instance as its only export. `round_kerning`: its kerning in whole
+/// units.
+pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kerning: bool) -> Result<(Font, Vec<String>)> {
     let inst = font.instances.get(index).ok_or_else(|| p.bad(format!("there is no instance #{index}")))?;
-    let options = options_for(font, index).map_err(|e| interp_error(p, e))?;
-    let (mut out, mut notes) = instance_font_with_notes(font, index, &options).map_err(|e| interp_error(p, e))?;
+    let options = InterpOptions { round_kerning, ..options_for(font, index).map_err(|e| interp_error(p, e))? };
+    // A glyph's image is that of its heaviest master, whose UFO may not be the one the instance keeps.
+    let keyed = crate::image_carry::keyed(font);
+    let (mut out, mut notes) = hinted_instance_font(keyed.as_ref().unwrap_or(font), index, &options).map_err(|e| interp_error(p, e))?;
+    if keyed.is_some() {
+        crate::image_carry::settle(&mut out, &font.files);
+    }
     let name = target::instance_name(inst).to_string();
     let location = out.masters.first().map(|m| m.location.clone()).unwrap_or_default();
     for m in Arc::make_mut(&mut out.masters).iter_mut() {
@@ -579,7 +630,7 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made: Vec<(String, Font, Vec<String>)> = Vec::with_capacity(indices.len());
     for &i in &indices {
         let name = font.instances.get(i).map(|inst| target::instance_name(inst).to_string()).unwrap_or_default();
-        let (f, notes) = generated_font(&p, &font, i).map_err(|e| match e {
+        let (f, notes) = generated_font(&p, &font, i, true).map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{name}`: {message}")),
             other => other,
         })?;
@@ -587,20 +638,35 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    let format = destination.as_ref().map(|_| generated_format(&font));
+    let format = destination.as_ref().map(|_| generated_format(s.doc().map(|d| d.file_format()).unwrap_or(SourceFormat::Native)));
     let paths = match &destination {
-        Some(dir) => target_paths(s, &p, &font, dir, &made)?,
+        Some(dir) => target_paths(s, &p, dir, &made)?,
         None => vec![None; made.len()],
     };
-    let source = s.doc()?;
-    if !glyphcraft_model::is_ufo_family(source.file_format()) {
+    let from = ImageBase::of(s.doc()?);
+    #[cfg(target_arch = "wasm32")]
+    let as_ufo = false;
+    #[cfg(not(target_arch = "wasm32"))]
+    let as_ufo = format.is_some_and(crate::io::SaveFormat::is_ufo);
+    #[cfg(not(target_arch = "wasm32"))]
+    if as_ufo {
+        let assets = s.assets();
         for ((_, f, _), path) in made.iter_mut().zip(&paths) {
-            crate::assets::carry_image_paths(f, source.path.as_deref(), path.as_deref());
+            let files = if f.source.format == SourceFormat::Designspace { FilesFrom::Designspace } else { FilesFrom::Single };
+            let folder = |_: &str| path.clone();
+            let to = crate::image_carry::IntoUfo { files, only: None, folder: &folder, decode: true, in_ufo: from.in_ufo };
+            let images = crate::image_carry::into_ufo(f, &to, assets.as_ref());
+            if !images.is_empty() {
+                Arc::make_mut(&mut f.files).0.extend(images);
+            }
         }
     }
+    for ((_, f, _), path) in made.iter_mut().zip(&paths) {
+        crate::assets::carry_image_paths(f, from, ImageBase { path: path.as_deref(), in_ufo: from.in_ufo || as_ufo });
+    }
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(dir) = &destination {
-        save_all(&font, dir, &made, &paths)?;
+    if let (Some(dir), Some(format)) = (&destination, format) {
+        save_all(format, dir, &made, &paths)?;
     }
 
     let mut documents = Vec::with_capacity(made.len());
@@ -627,11 +693,11 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"documents": documents, "warnings": warnings}))
 }
 
-/// The format generated documents of `source` are written in.
+/// The format generated documents are written in, for a document whose file has the format `document`.
 #[cfg(not(target_arch = "wasm32"))]
-fn generated_format(source: &Font) -> crate::io::SaveFormat {
+fn generated_format(document: SourceFormat) -> crate::io::SaveFormat {
     use crate::io::SaveFormat;
-    match SaveFormat::of_source(source.source.format) {
+    match SaveFormat::of_source(document) {
         Some(SaveFormat::Designspace) => SaveFormat::Ufo,
         Some(f) => f,
         None => SaveFormat::Native,
@@ -641,13 +707,7 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
 /// The file each generated document is written to in `dir` ([`generated_format`]). A file an open document was opened from,
 /// or that the active document reads, is never replaced.
 #[cfg(not(target_arch = "wasm32"))]
-fn target_paths(
-    s: &Session,
-    p: &Params,
-    source: &Font,
-    dir: &std::path::Path,
-    made: &[(String, Font, Vec<String>)],
-) -> Result<Vec<Option<std::path::PathBuf>>> {
+fn target_paths(s: &Session, p: &Params, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     use super::file_io::resolved;
     if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
@@ -660,7 +720,7 @@ fn target_paths(
         })
         .map_err(EngineError::Io)?;
     }
-    let format = generated_format(source);
+    let format = generated_format(s.doc()?.file_format());
     let mut taken = HashSet::new();
     let mut out = Vec::with_capacity(made.len());
     for (name, f, _) in made {
@@ -682,8 +742,12 @@ fn target_paths(
 /// Writes every generated document into `dir` at its place in `paths` ([`target_paths`]), or none of them when one
 /// cannot be written.
 #[cfg(not(target_arch = "wasm32"))]
-fn save_all(source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)], paths: &[Option<std::path::PathBuf>]) -> Result<()> {
-    let format = generated_format(source);
+fn save_all(
+    format: crate::io::SaveFormat,
+    dir: &std::path::Path,
+    made: &[(String, Font, Vec<String>)],
+    paths: &[Option<std::path::PathBuf>],
+) -> Result<()> {
     super::file_io::undone(glyphcraft_format::rollback::atomic(|| {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
         for ((_, f, _), path) in made.iter().zip(paths) {
@@ -696,12 +760,6 @@ fn save_all(source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<Str
 }
 
 #[cfg(target_arch = "wasm32")]
-fn target_paths(
-    _: &Session,
-    _: &Params,
-    _: &Font,
-    _: &std::path::Path,
-    _: &[(String, Font, Vec<String>)],
-) -> Result<Vec<Option<std::path::PathBuf>>> {
+fn target_paths(_: &Session, _: &Params, _: &std::path::Path, _: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     Err(EngineError::Unsupported("saving generated documents to a folder in the browser".into()))
 }

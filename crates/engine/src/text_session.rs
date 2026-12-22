@@ -17,13 +17,14 @@ use glyphcraft_textlayout::shaping::Tag;
 use glyphcraft_textlayout::{Charmap, Direction, Item, KerningMode, MAX_ITEMS, Text, TextError, parse, tag};
 use serde_json::{Map, Value, json};
 
+use crate::edit_tabs::DocTabs;
 use crate::{DocState, EngineError, Result, Session};
 
 /// Most text sessions one document keeps.
 pub const MAX_TEXT_SESSIONS: usize = 256;
 /// Most bytes in a tab id.
 pub const MAX_TAB_ID_LEN: usize = 64;
-/// The tab a text command works on when it names none.
+/// The tab a text command works on when it names none and no Edit View tab shows ([`crate::edit_tabs`]).
 pub const DEFAULT_TAB: &str = "1";
 
 /// The direction an Edit View tab lays its text out in.
@@ -97,6 +98,9 @@ pub enum Extent {
 pub struct TextSession {
     pub text: Text,
     pub direction: WritingDirection,
+    /// Lines of both directions: horizontal text is ordered by the Unicode Bidirectional Algorithm with `direction` as
+    /// its base, and each run is shaped and kerned in its own direction. Off, every item follows `direction`.
+    pub bidi: bool,
     pub kerning: KerningMode,
     /// The cursor index where a pointer drag that selects text began (`editView.pointer`).
     pub drag: Option<usize>,
@@ -154,6 +158,11 @@ impl TabFeatures {
 }
 
 impl TextSession {
+    /// Whether an item of the text is a glyph.
+    pub fn has_glyph(&self) -> bool {
+        self.text.items().iter().any(|item| matches!(item, Item::Glyph { .. }))
+    }
+
     /// The selection's anchor: the end of the selection away from the cursor.
     fn anchor(&self) -> usize {
         let (cursor, selection) = (self.text.cursor(), self.text.selection());
@@ -299,7 +308,7 @@ impl TextSession {
     /// The session after the glyphs `fates` names were renamed or removed, or `None` when it shows none of them. The
     /// items kept keep their layers, and the cursor, the selection and a drag their places among them; a current glyph
     /// that was removed gives way to the glyph next to the cursor.
-    fn followed(&self, fates: &Fates) -> Option<TextSession> {
+    pub(crate) fn followed(&self, fates: &Fates) -> Option<TextSession> {
         let text = &self.text;
         let named = |item: &Item| matches!(item, Item::Glyph { name, .. } if fates.contains_key(&**name));
         let current_fate = text.current_glyph().and_then(|c| fates.get(c));
@@ -344,8 +353,8 @@ impl TextSession {
         Some(next)
     }
 
-    /// The session as text commands answer: items, layers, display string, cursor, selection, current glyph, direction
-    /// and kerning mode.
+    /// The session as text commands answer: items, layers, display string, cursor, selection, current glyph, direction,
+    /// whether lines of both directions are on, and kerning mode.
     pub fn reply(&self, font: &Font, tab: &str) -> Value {
         let text = &self.text;
         let items: Vec<Value> = text
@@ -369,6 +378,7 @@ impl TextSession {
             "selection": [selection.start, selection.end],
             "current": text.current_glyph(),
             "direction": self.direction.name(),
+            "bidi": self.bidi,
             "kerning": self.kerning.name(),
         })
     }
@@ -429,13 +439,15 @@ pub struct TextSessions(BTreeMap<String, Arc<TextSession>>);
 
 /// What became of the glyphs a change renamed or removed, by the name before it: the new name, or `None` when the glyph
 /// is gone.
-type Fates<'a> = HashMap<&'a str, Option<Arc<str>>>;
+pub(crate) type Fates<'a> = HashMap<&'a str, Option<Arc<str>>>;
 
 /// Brings the text sessions of `doc` up to date after its font replaced `before`: items show the glyphs `renames` names
 /// (old name first) under their new names, and items of glyphs the font no longer has go. A name `before` had no glyph
 /// for stays as it is. A session left without items stays, empty.
 pub(crate) fn follow_glyphs(doc: &mut DocState, before: &Font, renames: &[Renamed]) {
-    let Some(sessions) = doc.ext::<TextSessions>() else { return };
+    if doc.ext::<TextSessions>().is_none() && doc.ext::<DocTabs>().is_none() {
+        return;
+    }
     let font = &doc.font;
     let (old, new) = (before.glyphs.as_arcs(), font.glyphs.as_arcs());
     if std::ptr::eq(old, new) {
@@ -456,13 +468,30 @@ pub(crate) fn follow_glyphs(doc: &mut DocState, before: &Font, renames: &[Rename
     if fates.is_empty() {
         return;
     }
-    let followed: Vec<(String, TextSession)> = sessions.0.iter().filter_map(|(tab, s)| Some((tab.clone(), s.followed(&fates)?))).collect();
-    if followed.is_empty() {
-        return;
+    // The tabs whose text loses its last glyph.
+    let mut emptied = Vec::new();
+    if let Some(sessions) = doc.ext::<TextSessions>() {
+        let followed: Vec<(String, TextSession)> = sessions.0.iter().filter_map(|(tab, s)| Some((tab.clone(), s.followed(&fates)?))).collect();
+        if !followed.is_empty() {
+            let mut next = sessions.clone();
+            for (tab, session) in followed {
+                if !session.has_glyph() && next.0.get(&tab).is_some_and(|s| s.has_glyph()) {
+                    emptied.push(tab.clone());
+                }
+                next.0.insert(tab, Arc::new(session));
+            }
+            doc.set_ext(next);
+        }
     }
-    let mut next = sessions.clone();
-    next.0.extend(followed.into_iter().map(|(tab, s)| (tab, Arc::new(s))));
-    doc.set_ext(next);
+    crate::edit_tabs::follow_glyphs(doc, &fates, &emptied);
+}
+
+/// Removes the text session of tab `tab` from `doc`.
+pub(crate) fn drop_text(doc: &mut DocState, tab: &str) {
+    let Some(mut sessions) = doc.ext::<TextSessions>().cloned() else { return };
+    if sessions.0.remove(tab).is_some() {
+        doc.set_ext(sessions);
+    }
 }
 
 /// Checks a tab id: 1 to [`MAX_TAB_ID_LEN`] bytes.

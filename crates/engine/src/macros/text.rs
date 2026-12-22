@@ -76,7 +76,8 @@ impl ParsedText {
             return Err("those lines hold no steps: write a command id and its JSON parameters on a line".into());
         }
         let lines = self.steps.iter().map(|s| s.line).collect();
-        let steps = self.steps.into_iter().map(|s| s.step).collect();
+        let steps: Vec<Step> = self.steps.into_iter().map(|s| s.step).collect();
+        let step_results = super::uses_step_results(&steps);
         Ok((
             Macro {
                 title: header.title.clone(),
@@ -84,6 +85,7 @@ impl ParsedText {
                 args: header.args.clone(),
                 requires: header.requires.clone(),
                 steps,
+                step_results,
             },
             lines,
         ))
@@ -115,6 +117,7 @@ pub fn parse_text(text: &str, first: Option<usize>, last: Option<usize>, header:
     let lines = line_count(text);
     let (first, last) = line_range(lines, first, last)?;
     let mut out = ParsedText { lines, first, last, ..ParsedText::default() };
+    let mut number = 0usize;
     for (at, line) in text.lines().enumerate().skip(first.saturating_sub(1)).take((last + 1).saturating_sub(first)) {
         let n = at + 1;
         if out.errors.len() >= MAX_TEXT_ERRORS {
@@ -132,8 +135,12 @@ pub fn parse_text(text: &str, first: Option<usize>, last: Option<usize>, header:
             break;
         }
         let checked: Result<(), MacroError> = steps.iter().try_for_each(|step| {
-            step_command(&step.command, n, COMMAND_ALIASES)?;
-            check_placeholders(&step.params, &header.args, n, 0)
+            number += 1;
+            let command = step_command(&step.command, n, COMMAND_ALIASES)?;
+            check_placeholders(&step.params, &header.args, n, 0)?;
+            // A reference counts the steps of the lines run, not their line numbers.
+            super::step_references(command, &step.params, number)?;
+            Ok(())
         });
         match checked {
             Ok(()) => out.steps.extend(steps.into_iter().map(|step| TextStep { line: n, step })),
@@ -149,6 +156,7 @@ fn line_message(e: MacroError) -> String {
         MacroError::UnknownCommand { command, .. } => format!("unknown command `{command}`"),
         MacroError::UnknownArg { arg, .. } => format!("unknown argument `{arg}`"),
         MacroError::NotAStep { command, .. } => format!("`{command}` cannot be a macro step"),
+        MacroError::BadReference { why, .. } => why,
         other => other.to_string(),
     }
 }

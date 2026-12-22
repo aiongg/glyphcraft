@@ -9,7 +9,9 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::settings::Reserved;
-use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, Platform, arg_key, arg_params, display, meet, read_arg, system};
+use crate::shortcuts::{
+    Chord, Custom, MAX_CUSTOM, Place, Platform, arg_key, arg_name, arg_params, built_in, display, meet, read_arg, script_module, system,
+};
 use crate::window_commands::{self, WINDOW_COMMANDS};
 use glyphcraft_plugins::Kind;
 
@@ -27,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Shortcuts",
             [],
             None,
-            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area; every macro of the Macros folder under Script and every filter module under Filter, each with the params (script.run {macro}, plugin.runFilter {id}) its shortcut runs. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one; fixed ones cannot be changed, and params is what the row runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read and those whose macro or filter module is gone (kept, and listed) → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
+            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area; every macro of the Macros folder and every script module under Script and every filter module under Filter, each with the params (script.run {macro} or {module}, plugin.runFilter {id}) its shortcut runs. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one on this platform (some differ on Windows and Linux, where Cmd is Ctrl); fixed ones cannot be changed, and params is what the row runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read and those whose macro or module is gone (kept, and listed) → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
             always,
             list
         ),
@@ -36,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Shortcut",
             [],
             None,
-            "{command: id, params?: {macro} for script.run or {id} for plugin.runFilter (the shortcut of that macro or filter module), shortcut: string in Mac notation (Cmd+Alt+K: at least one modifier and a key), replace?: bool} give a command a keyboard shortcut in place of its own. When another command that can get the same press has it, or the system keeps it, nothing changes and the reply says which (set false); with replace true it is taken from those commands, unless one of them is fixed → {command, params?, shortcut, set, conflicts: [{command, params?, label, fixed?}], system?}",
+            "{command: id, params?: {macro} or {module} for script.run, or {id} for plugin.runFilter (the shortcut of that macro, script module or filter module), shortcut: string in Mac notation (Cmd+Alt+K: at least one modifier and a key), replace?: bool} give a command a keyboard shortcut in place of its own. When another command that can get the same press has it, or the system keeps it, nothing changes and the reply says which (set false); with replace true it is taken from those commands, unless one of them is fixed → {command, params?, shortcut, set, conflicts: [{command, params?, label, fixed?}], system?}",
             always,
             set
         ),
@@ -164,9 +166,9 @@ struct Action {
     allowed: bool,
     /// What a numbered key runs its command with.
     params: Option<Value>,
-    /// The macro or filter module the shortcut runs ([`arg_key`]).
+    /// The macro, script module or filter module the shortcut runs ([`arg_key`]).
     arg: Option<String>,
-    /// The macro or filter module is not there.
+    /// The macro or module is not there.
     gone: bool,
 }
 
@@ -250,8 +252,7 @@ fn table_actions() -> Vec<Action> {
     let tools = glyphcraft_tools::TOOLS.iter().filter(|t| !t.shortcut.is_empty());
     out.extend(tools.map(|t| Action::fixed(format!("tool.{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
     let numbered = window_commands::numbered_keys();
-    // The first of a numbered series is listed with the series.
-    let keys = WINDOW_COMMANDS.iter().filter(|c| c.fixed && !numbered.iter().any(|n| n.command == c.id));
+    let keys = WINDOW_COMMANDS.iter().filter(|c| c.fixed);
     out.extend(keys.filter_map(|c| Some(Action { when: c.when, ..Action::fixed(c.id.to_string(), c.label, AREA_SECTION, c.shortcut?) })));
     out.extend(
         numbered.into_iter().map(|n| Action { params: Some(n.params), ..Action::fixed(n.command.to_string(), &n.label, AREA_SECTION, &n.shortcut) }),
@@ -259,17 +260,24 @@ fn table_actions() -> Vec<Action> {
     out
 }
 
-/// A macro or filter module a shortcut can name.
+/// A macro, script module or filter module a shortcut can name.
 struct Installed {
-    /// The name the shortcut stores: a macro's path in the Macros folder, or a module's id.
+    /// The argument the shortcut stores: a macro's path in the Macros folder, a filter's id, or a script's marked id.
     arg: String,
     label: String,
     allowed: bool,
 }
 
-/// The macro or filter module `name` means for `command`; a macro goes by its path, path without extension or title.
+/// The macro or module `name` means for `command`; a macro goes by its path, path without extension or title.
 fn installed(s: &Session, command: &str, name: &str) -> Option<Installed> {
     let ext = s.extensions();
+    if let Some(id) = script_module(name) {
+        return ext.registry.get(id).filter(|m| m.plugin.kind() == Kind::Script).map(|m| Installed {
+            arg: name.to_string(),
+            label: m.plugin.manifest().name.clone(),
+            allowed: super::script_module::ready(s, id).is_ok(),
+        });
+    }
     match arg_key(command)? {
         "macro" => {
             let (path, _) = ext.find_macro(name)?;
@@ -283,11 +291,11 @@ fn installed(s: &Session, command: &str, name: &str) -> Option<Installed> {
     }
 }
 
-/// The action of the macro or filter module `arg`; `found` is `None` when it is not there.
+/// The action of the macro, script module or filter module `arg`; `found` is `None` when it is not there.
 fn module_action(command: &str, arg: &str, found: Option<Installed>) -> Action {
     let macro_ = arg_key(command) == Some("macro");
     let gone = found.is_none();
-    let (label, allowed) = found.map_or_else(|| (arg.to_string(), false), |f| (f.label, f.allowed));
+    let (label, allowed) = found.map_or_else(|| (arg_name(arg).to_string(), false), |f| (f.label, f.allowed));
     Action {
         id: command.to_string(),
         label,
@@ -303,13 +311,17 @@ fn module_action(command: &str, arg: &str, found: Option<Installed>) -> Action {
     }
 }
 
-/// Every macro of the Macros folder and every filter module, then the entries of `custom` for ones that are gone.
+/// Every macro of the Macros folder, every script module and every filter module, then the entries of
+/// `custom` for ones that are gone.
 fn module_actions(s: &Session, custom: &Custom) -> Vec<Action> {
     let ext = s.extensions();
     let macros = ext.macros.iter().map(|e| ("script.run", e.path.clone()));
+    let scripts = ext.registry.list().iter().filter(|m| m.plugin.kind() == Kind::Script);
+    let scripts = scripts.filter_map(|m| Some(("script.run", read_arg("script.run", &json!({"module": m.plugin.id()})).ok()?)));
     let filters = ext.registry.list().iter().filter(|m| m.plugin.kind() == Kind::Filter);
     let filters = filters.map(|m| ("plugin.runFilter", m.plugin.id().to_string()));
-    let mut out: Vec<Action> = macros.chain(filters).map(|(command, arg)| module_action(command, &arg, installed(s, command, &arg))).collect();
+    let mut out: Vec<Action> =
+        macros.chain(scripts).chain(filters).map(|(command, arg)| module_action(command, &arg, installed(s, command, &arg))).collect();
     let gone: Vec<Action> = custom
         .entries()
         .filter_map(|(command, arg, _)| Some((command, arg?)))
@@ -321,13 +333,13 @@ fn module_actions(s: &Session, custom: &Custom) -> Vec<Action> {
 }
 
 /// The engine's commands that change or show something, then the window's (the list a window handed over, else the
-/// table's), then the macros and filter modules, those `custom` names included.
+/// table's), then the macros and modules, those `custom` names included.
 fn actions(s: &Session, custom: &Custom) -> Vec<Action> {
     let engine = command_specs().iter().filter(|spec| spec.journal).map(|spec| Action {
         id: spec.id.to_string(),
         label: spec.label.to_string(),
         section: section_of(spec.id, spec.menu),
-        default: spec.shortcut.map(str::to_string),
+        default: spec.shortcut.map(|text| built_in(spec.id, text, Platform::here()).to_string()),
         when: spec.when,
         menu: !spec.menu.is_empty(),
         fixed: false,
@@ -381,9 +393,13 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "shortcuts": rows, "problems": problems }))
 }
 
-/// What `problems` says of a shortcut whose macro or filter module is gone.
+/// What `problems` says of a shortcut whose macro or module is gone.
 fn gone_problem(a: &Action) -> String {
-    let what = if arg_key(&a.id) == Some("macro") { "macro" } else { "filter module" };
+    let what = match &a.arg {
+        Some(arg) if script_module(arg).is_some() => "script module",
+        _ if arg_key(&a.id) == Some("macro") => "macro",
+        _ => "filter module",
+    };
     format!("{}: there is no {what} `{}`; its shortcut is kept", a.id, a.label)
 }
 
@@ -426,7 +442,7 @@ fn changeable<'a>(actions: &'a [Action], p: &Params, id: &str, arg: Option<&str>
         Some(action) => Ok(action),
         None if actions.iter().any(|a| a.is(id, arg)) => Err(p.bad(format!("the key of `{id}` is fixed"))),
         None => match arg {
-            Some(arg) => Err(p.bad(format!("`{id}` has no shortcut for `{arg}`, and there is nothing of that name to give one"))),
+            Some(arg) => Err(p.bad(format!("`{id}` has no shortcut for `{}`, and there is nothing of that name to give one", arg_name(arg)))),
             None => Err(p.bad(format!("there is no command `{id}` a shortcut can run"))),
         },
     }
@@ -442,7 +458,7 @@ fn holders<'a>(actions: &'a [Action], of: &Action, chord: &Chord, custom: &Custo
         .collect()
 }
 
-/// `{command, params?}` of a macro's or filter's action, for a reply.
+/// `{command, params?}` of a macro's, script's or filter's action, for a reply.
 fn named(id: &str, arg: Option<&str>) -> Value {
     let mut out = json!({ "command": id });
     if let (Some(params), Some(map)) = (arg.and_then(|arg| arg_params(id, arg)), out.as_object_mut()) {
@@ -592,16 +608,31 @@ fn reset(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "reset": [listed(id, arg)], "conflicts": conflicts }))
 }
 
+/// Most problems an import lists.
+const MAX_PROBLEMS: usize = 200;
+/// Most commands an import names that share one shortcut.
+const MAX_HOLDERS_NAMED: usize = 4;
+
 /// What the exported file holds under its one key.
 const FILE_KEY: &str = "shortcuts";
 
 fn read_set(path: &str) -> Result<Value> {
     let bytes = crate::io::read_file(std::path::Path::new(path))?;
     if bytes.len() > MAX_FILE_BYTES {
-        return Err(EngineError::Io(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
+        return Err(EngineError::Input(format!("{path} is {} bytes long; at most {MAX_FILE_BYTES} are read", bytes.len())));
     }
-    let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Io(format!("{path} is no file of shortcuts: {e}")))?;
-    file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Io(format!("{path} is no file of shortcuts")))
+    let file: Value = serde_json::from_slice(&bytes).map_err(|e| EngineError::Input(format!("{path} is no file of shortcuts: {e}")))?;
+    file.get(FILE_KEY).filter(|v| v.is_array()).cloned().ok_or_else(|| EngineError::Input(format!("{path} is no file of shortcuts")))
+}
+
+/// Adds `text` to the problems of an import while there are fewer than [`MAX_PROBLEMS`]; the last one says that there
+/// are more.
+fn note(problems: &mut Vec<String>, text: String) {
+    match problems.len().cmp(&MAX_PROBLEMS) {
+        std::cmp::Ordering::Less => problems.push(text),
+        std::cmp::Ordering::Equal => problems.push("there are more problems".into()),
+        std::cmp::Ordering::Greater => {}
+    }
 }
 
 fn import(s: &mut Session, v: &Value) -> Result<Value> {
@@ -634,7 +665,7 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         if let Some(gone) = known.filter(|a| a.gone) {
-            problems.push(gone_problem(gone));
+            note(&mut problems, gone_problem(gone));
         }
         if let Some(chord) = chord {
             let held = known.map(|a| holders(&actions, a, &chord, &wanted)).unwrap_or_default();
@@ -642,7 +673,7 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
             let blocked = system(&chord).is_some_and(|found| found.blocked);
             if fixed || blocked {
                 let why = if fixed { "a fixed key has it" } else { "the system keeps it" };
-                problems.push(format!("{id}: {} is left out: {why}", chord.text()));
+                note(&mut problems, format!("{id}: {} is left out: {why}", chord.text()));
                 continue;
             }
             // Two commands of the set that share a shortcut are named once.
@@ -653,7 +684,12 @@ fn import(s: &mut Session, v: &Value) -> Result<Value> {
                 .map(|h| if h.arg.is_some() { h.label.as_str() } else { h.id.as_str() })
                 .collect();
             if !shared.is_empty() {
-                problems.push(format!("{id}: {} is also the shortcut of {}", chord.text(), shared.join(", ")));
+                let more = match shared.len().saturating_sub(MAX_HOLDERS_NAMED) {
+                    0 => String::new(),
+                    n => format!(" and {n} more"),
+                };
+                let named: Vec<&str> = shared.into_iter().take(MAX_HOLDERS_NAMED).collect();
+                note(&mut problems, format!("{id}: {} is also the shortcut of {}{more}", chord.text(), named.join(", ")));
             }
         }
         // The built-in shortcut, or none where there is none, is no override.
@@ -694,6 +730,20 @@ mod tests {
     fn shown(s: &mut Session, id: &str) -> Value {
         let list = s.query("settings.listShortcuts", &json!({})).unwrap();
         list["shortcuts"].as_array().unwrap().iter().find(|r| r["command"] == id && r["fixed"] != true).cloned().unwrap()
+    }
+
+    #[test]
+    fn an_import_of_many_macros_on_one_key_answers_briefly() {
+        let mut s = Session::with_document();
+        let list: Vec<Value> = (0..600)
+            .map(|i| json!({"command": "script.run", "params": {"macro": format!("{i:04}{}", "x".repeat(400))}, "shortcut": "Cmd+Alt+Shift+F9"}))
+            .collect();
+        let r = s.execute("settings.importShortcuts", &json!({"shortcuts": list})).unwrap();
+        assert_eq!(r["imported"], 600);
+        let problems = r["problems"].as_array().unwrap();
+        assert!(problems.len() <= MAX_PROBLEMS + 1, "{}", problems.len());
+        assert!(problems.iter().any(|p| p.as_str().unwrap().contains("more")));
+        assert!(r.to_string().len() < 1 << 20, "{} bytes", r.to_string().len());
     }
 
     /// A combination another command has changes nothing until it is taken, removing and resetting bring the built-in

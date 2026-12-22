@@ -428,6 +428,7 @@ pub(super) fn plan_variable(
     picks: &[VariablePick],
     flavours: &[VarFlavour],
     req: &Request,
+    sink: &Sink,
     warnings: &mut Vec<String>,
     skipped: &mut Vec<Value>,
 ) -> Result<Vec<Value>> {
@@ -436,17 +437,15 @@ pub(super) fn plan_variable(
     let mut out = Vec::new();
     for pick in picks {
         let names = var::names::variable_names(font, pick.setting)?;
-        let folder = match &req.dest {
-            Dest::File(_) => None,
-            _ => match crate::export_steps::setting_folder(font, pick.setting) {
-                Ok(folder) => folder,
-                Err(e) => {
-                    skipped.push(skip_variable(&pick.label, &e.to_string()));
-                    continue;
-                }
-            },
-        };
         let containers = crate::export_steps::setting_containers(font, pick.setting, &req.containers, warnings);
+        let files = flavours.iter().flat_map(|&f| containers.iter().map(move |&c| variable_file_name(req, &pick.stem, f, c)));
+        let folder = match variable_folder(font, pick.setting, &req.dest, sink, files) {
+            Ok(folder) => folder,
+            Err(reason) => {
+                skipped.push(skip_variable(&pick.label, &reason));
+                continue;
+            }
+        };
         for &flavour in flavours {
             let files: Vec<Value> = containers
                 .iter()

@@ -1,5 +1,5 @@
 //! A WOFF2 file with transformed tables opens, is inspected and lists its table directory.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
 use serde_json::{Value, json};

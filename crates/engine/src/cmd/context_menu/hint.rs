@@ -21,7 +21,7 @@ use glyphcraft_tools::tt_instructor::{self, TtDirection};
 use serde_json::{Map, Value, json};
 
 use super::{CANVAS, Menu, NODE, PATH};
-use crate::hinting::settings::main_master;
+use crate::hinting::settings::is_hint_master;
 use crate::hinting::stem_choice::stem_choices;
 use crate::hinting::{Direction, NodeRef, StemRef, TouchedState, TtInstruction, TtKind, TtPoint, ZoneRef, tt_instructions};
 use crate::model::LayerSide;
@@ -242,7 +242,7 @@ impl Menu<'_> {
 
     /// The point items need selected points that the command would take: Snap Point untouched ones, Stem pairs that
     /// are not both touched, Shift Points one touched origin and untouched targets, Interpolate two touched references
-    /// and an untouched target, Delta a point of the main master's layer in the vertical direction. Touched means
+    /// and an untouched target, Delta a point of a hint master's layer in the vertical direction. Touched means
     /// touched in the Instructor's direction by the layer's instructions, as the commands check it
     /// (`TouchedState`), and the reason is the commands' own where they give one.
     pub(super) fn point_ready(&self, id: &str) -> Result<(), String> {
@@ -313,9 +313,10 @@ impl Menu<'_> {
                 if direction != Direction::Vertical {
                     return Err("Delta instructions are vertical; switch the Instructor to the vertical direction first".into());
                 }
-                let main = self.session.font().map(main_master).unwrap_or_default();
-                if scene.layer.master != main {
-                    return Err("Delta instructions belong to the main master; edit its layer first".into());
+                if !self.session.font().is_ok_and(|f| is_hint_master(f, &scene.layer.master)) {
+                    return Err(
+                        "Delta instructions belong to the main master, or the hint master of a discrete axis value; edit its layer first".into()
+                    );
                 }
                 Ok(())
             }

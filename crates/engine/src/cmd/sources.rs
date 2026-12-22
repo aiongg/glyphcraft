@@ -21,13 +21,14 @@ mod tests;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Glyph};
 use serde_json::{Map, Value, json};
 
+use super::common::{report_locked, skip_locked};
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
-use compare::{Change, Options, Part, What};
+use compare::{Change, Options, Part, Place, What};
 
 /// Most changes one source diff lists.
 pub const MAX_SOURCE_CHANGES: usize = 1_000_000;
@@ -55,7 +56,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Sources",
             [],
             None,
-            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written beside BASE's own UFOs unless inPlace → {applied: [id], output: path, format, losses}",
+            "{base: path, other: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} compare BASE with OTHER as source.diff does (parts, glyphs and tolerance as there) and apply the chosen changes from OTHER to a copy of BASE: the ids source.diff returned, or \"all\". The result is checked and written in BASE's format to output (or BASE.merged in outputDir or beside BASE); BASE itself is replaced only with inPlace, and OTHER never. All or nothing: an id that is not among the changes as the sources are now (one of them changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then nothing is written. A designspace is not written where its UFOs would replace BASE's (unless inPlace) or OTHER's → {applied: [id], output: path, format, losses}",
             always,
             merge
         ).files(const { &[FileParam::read("base"), FileParam::read("other"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -73,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Merge Changes from File",
             [],
             None,
-            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font or that changes a locked glyph; then the document is unchanged. Nothing is written to disk → {applied: [id]}",
+            "{path: path, take: [id] | \"all\", parts?: [string], glyphs?: [item], tolerance?: number} compare the active document with a source file as document.compareWithFile does (with the same parts, glyphs and tolerance) and apply the chosen changes from the file to the document as one undo step: the ids document.compareWithFile returned, or \"all\". All or nothing: an id that is not among the changes as the document and the file are now (either changed since the comparison) refuses the whole merge, and so does a result that is not a consistent font; then the document is unchanged. A locked glyph whose drawing the changes would alter is left as it is and listed (with masters or axes among the changes, the merge is refused instead). Nothing is written to disk → {applied: [id], skipped?: [{glyph, reason}]}",
             has_doc,
             merge_from_file
         ).files(const { &[FileParam::read("path")] }),
@@ -82,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Compare Glyphs of Two Fonts…",
             [],
             None,
-            "{a: document title | path, b: document title | path, what?: [\"glyphSet\"|\"outlines\"|\"names\"|\"bitmaps\"|\"substitutions\"|\"positioning\"], outlineMatch?: \"exact\"|\"near\", tolerance?: number, acceptInlinedComponents?: bool, differencesToBackground?: bool} compare the glyphs of two fonts (open documents, sources or compiled fonts) by glyph name and matched master: glyphs only one has, glyphs whose outlines or components differ, and glyphs whose code points differ (default: glyphSet, outlines and names). near: coordinates within tolerance (default 1 unit; giving a tolerance means near) count as equal. acceptInlinedComponents: compare the drawn outlines, so components and the same contours drawn in place are equal. differencesToBackground: a must be the active document; each differing outline of b is put into the background of a's layer, as one undo step. bitmaps compares the bitmap strikes (matched by size and depth) glyph by glyph: difference strikeOnlyInA, strikeOnlyInB, onlyInA, onlyInB, pixels or advance. substitutions and positioning compare the compiled layout (a compiled font's own tables, else the font compiled in memory at its default master) as rules per glyph: GSUB single, multiple, alternate and ligature substitutions under their first input glyph (contextual lookups are counted in skippedLookups), and the GPOS pair, mark and cursive rules the layout normaliser prints → {same: bool, onlyInA: [name], onlyInB: [name], outlines: [{glyph, master}], names: [{glyph, a: [codepoint], b: [codepoint]}], bitmaps?: [{glyph, ppem, depth, difference}], substitutions?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], skippedLookups?: number, positioning?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], copiedToBackground?: number}",
+            "{a: document title | path, b: document title | path, what?: [\"glyphSet\"|\"outlines\"|\"names\"|\"bitmaps\"|\"substitutions\"|\"positioning\"], outlineMatch?: \"exact\"|\"near\", tolerance?: number, acceptInlinedComponents?: bool, differencesToBackground?: bool} compare the glyphs of two fonts (open documents, sources or compiled fonts) by glyph name and matched master: glyphs only one has, glyphs whose outlines or components differ, and glyphs whose code points differ (default: glyphSet, outlines and names). near: coordinates within tolerance (default 1 unit; giving a tolerance means near) count as equal. acceptInlinedComponents: compare the drawn outlines, so components and the same contours drawn in place are equal. differencesToBackground: a must be the active document; each differing outline of b is put into the background of a's layer, as one undo step; a locked glyph is skipped. bitmaps compares the bitmap strikes (matched by size and depth) glyph by glyph: difference strikeOnlyInA, strikeOnlyInB, onlyInA, onlyInB, pixels or advance. substitutions and positioning compare the compiled layout (a compiled font's own tables, else the font compiled in memory at its default master) as rules per glyph: GSUB single, multiple, alternate and ligature substitutions under their first input glyph (contextual lookups are counted in skippedLookups), and the GPOS pair, mark and cursive rules the layout normaliser prints → {same: bool, onlyInA: [name], onlyInB: [name], outlines: [{glyph, master}], names: [{glyph, a: [codepoint], b: [codepoint]}], bitmaps?: [{glyph, ppem, depth, difference}], substitutions?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], skippedLookups?: number, positioning?: [{glyph, onlyInA: [rule], onlyInB: [rule]}], copiedToBackground?: number, skipped?: [{glyph, reason}] (glyphs whose background was left)}",
             always,
             compare_glyphs
         ).files(const { &[FileParam::read("a").document(), FileParam::read("b").document()] }),
@@ -102,8 +103,7 @@ fn options(p: &Params<'_>, fonts: &[&Font]) -> Result<Options> {
             })
             .collect::<Result<BTreeSet<_>>>()?,
     };
-    let items = super::font::selector_items(p, "glyphs")?;
-    let glyphs = super::font::selected_names(p, "glyphs", items.as_deref(), fonts)?;
+    let glyphs = super::font::selected_names(p, "glyphs", fonts)?;
     let tolerance = tolerance(p)?.unwrap_or(0.0);
     Ok(Options { parts, glyphs, tolerance })
 }
@@ -198,11 +198,12 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
     let base = s.font()?;
     let opts = options(&p, &[base, &other])?;
     let d = compare::diff(base, &other, &opts)?;
-    let chosen = chosen(
+    let mut chosen = chosen(
         &d,
         &take,
         "is not among the changes from the document to the file as they are now (one of them changed since it was listed, or the parts or glyphs differ): the document is unchanged",
     )?;
+    let skipped = leave_locked(base, &other, &mut chosen);
     let merged = apply::apply(base, &other, &d, &chosen)?;
     merged
         .check()
@@ -214,12 +215,46 @@ fn merge_from_file(s: &mut Session, p: &Value) -> Result<Value> {
         *renames = renamed;
         Ok(())
     })?;
-    Ok(json!({ "applied": applied }))
+    let mut reply = json!({ "applied": applied });
+    report_locked(&mut reply, skipped);
+    Ok(reply)
+}
+
+/// Takes the changes that would alter the drawing of a locked glyph of `base` out of `chosen`,
+/// every change of that glyph's layers and fields with them, and returns the glyphs' `skipped`
+/// entries. A new set of masters or axes needs every glyph, so with either chosen nothing is
+/// taken out, and a locked glyph the file changes refuses the whole merge.
+#[cfg(not(target_arch = "wasm32"))]
+fn leave_locked(base: &Font, other: &Font, chosen: &mut Vec<&Change>) -> Vec<Value> {
+    if chosen.iter().any(|c| matches!(c.part, Part::Masters | Part::Axes)) {
+        return Vec::new();
+    }
+    let (mine, theirs) = (base.glyphs.as_arcs(), other.glyphs.as_arcs());
+    let mut held = BTreeSet::new();
+    for c in chosen.iter() {
+        let (a, draws) = match &c.place {
+            Place::Layer { a, .. } => (*a, true),
+            Place::GlyphField { a, field: "otherLayers", .. } => (*a, true),
+            Place::GlyphField { a, b, field: "info" } => {
+                let keys = |list: &[Arc<Glyph>], i: usize| list.get(i).map(|g| g.info.metrics_keys.clone());
+                (*a, keys(mine, *a) != keys(theirs, *b))
+            }
+            _ => continue,
+        };
+        if draws && mine.get(a).is_some_and(|g| g.info.locked) {
+            held.insert(a);
+        }
+    }
+    chosen.retain(|c| match &c.place {
+        Place::Layer { a, .. } | Place::GlyphField { a, .. } => !held.contains(a),
+        _ => true,
+    });
+    held.iter().filter_map(|&a| mine.get(a)).map(|g| super::common::locked_entry(&g.name)).collect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 fn merge(_: &mut Session, p: &Value) -> Result<Value> {
-    use super::file_io::{OutputRequest, output_path, resolved};
+    use super::file_io::{OutputRequest, output_path, refuse_shared_ufos, resolved};
     use crate::io::SaveFormat;
     let p = Params::new("source.merge", p)?;
     let base_path = std::path::PathBuf::from(p.str("base")?);
@@ -231,7 +266,7 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let out_path = output_path(&base_path, &req, ".merged", None)?;
     let (base, base_format) = load_source(&base_path)?;
-    let (other, _) = load_source(&other_path)?;
+    let (other, other_format) = load_source(&other_path)?;
     let format = SaveFormat::of_source(base_format)
         .ok_or_else(|| p.bad(format!("{} is in a format that cannot be written; convert it first", base_path.display())))?;
     if let Some(named) = SaveFormat::of_path(&out_path)
@@ -244,9 +279,17 @@ fn merge(_: &mut Session, p: &Value) -> Result<Value> {
             format.name()
         )));
     }
-    // A designspace writes its UFOs beside itself, where BASE's own UFOs are.
-    if format == SaveFormat::Designspace && !req.in_place && resolved(&out_path).parent() == resolved(&base_path).parent() {
-        return Err(p.bad("a merged designspace beside BASE would overwrite BASE's UFOs: write it to another folder, or pass inPlace"));
+    if !req.in_place {
+        if resolved(&out_path) == resolved(&other_path) {
+            return Err(p.bad(format!("the output {} would replace OTHER: give another output", out_path.display())));
+        }
+        // A designspace writes its UFOs beside itself, where those of BASE or OTHER can be.
+        if format == SaveFormat::Designspace {
+            refuse_shared_ufos(&base_path, &out_path)?;
+            if other_format == glyphcraft_model::SourceFormat::Designspace {
+                refuse_shared_ufos(&other_path, &out_path)?;
+            }
+        }
     }
     let opts = options(&p, &[&base, &other])?;
     let d = compare::diff(&base, &other, &opts)?;
@@ -293,7 +336,7 @@ fn layout_font(r: &str, font: &Font, open_document: bool) -> Result<glyphcraft_t
     if !open_document {
         let input = super::file_io::read_input(std::path::Path::new(r))?;
         if input.kind.is_font() {
-            return Ok(glyphcraft_tables::sfnt::read(&input.bytes, 0)?);
+            return super::file_io::input_font(&input.bytes, 0);
         }
     }
     #[cfg(target_arch = "wasm32")]
@@ -393,9 +436,19 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     if to_background {
+        let mut names: Vec<String> = Vec::new();
+        for (glyph, ..) in &report.outlines {
+            if names.last() != Some(glyph) {
+                names.push(glyph.clone());
+            }
+        }
+        let locked = skip_locked(s.font()?, &mut names);
         let copied = s.edit("Compare Glyphs", |font| {
             let mut n = 0usize;
             for (glyph, _, master_a, j, master_b) in &report.outlines {
+                if font.glyph(glyph).is_some_and(|g| g.info.locked) {
+                    continue;
+                }
                 let Some(shapes) = compare::glyph_at(&b, *j).and_then(|g| g.layer(master_b)).map(|l| l.shapes.clone()) else { continue };
                 let Some(mut g) = font.glyphs.get_mut(glyph) else { continue };
                 let Some(layer) = g.layer_mut(master_a) else { continue };
@@ -407,6 +460,7 @@ fn compare_glyphs(s: &mut Session, p: &Value) -> Result<Value> {
         if let Value::Object(m) = &mut reply {
             m.insert("copiedToBackground".into(), json!(copied));
         }
+        report_locked(&mut reply, locked);
     }
     Ok(reply)
 }

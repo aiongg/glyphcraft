@@ -38,6 +38,7 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::OnceLock;
 
+use glyphcraft_model::axes::{same_continuous_values, same_discrete_values};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Dict, Value};
 use glyphcraft_model::{Font, Instance, Master, MetricDef, metric};
@@ -57,6 +58,10 @@ pub const AUTOHINT: &str = "Autohint";
 pub const DISABLE_AUTOHINTING_FOR_GLYPHS: &str = "Disable autohinting for glyphs";
 pub const EXPORT_POSTSCRIPT_HINTS: &str = "Export PostScript Hints";
 pub const EXPORT_TRUETYPE_HINTS: &str = "Export TrueType Hints";
+pub const PS_AUTOHINT_ALL: &str = "PostScript Autohint All";
+pub const PS_AUTOHINT_FONT_INFO: &str = "PostScript Autohint Font Info";
+pub const PS_AUTOHINT_MAX_SEGMENTS: &str = "PostScript Autohint Max Segments";
+pub const PS_AUTOHINT_NO_FLEX: &str = "PostScript Autohint No Flex";
 pub const TTF_ZONES: &str = "TTFZones";
 pub const TTF_STEMS: &str = "TTFStems";
 pub const TTF_BLUE_FUZZ: &str = "TTFBlueFuzz";
@@ -148,6 +153,9 @@ pub struct TtStem {
 pub struct HintSettings {
     /// The master whose hints count (Get Hints From Master, else the first master).
     pub main_master: String,
+    /// The master whose TrueType instructions count where these settings are used
+    /// ([`hint_master_at`]): the main master, except at another value of a discrete axis.
+    pub tt_master: String,
     /// The master these settings are for.
     pub master: String,
     /// The instance, when the settings are for one (its index in `Font::instances`).
@@ -181,6 +189,12 @@ pub struct HintSettings {
     pub tt_dont_preserve_diagonals: bool,
     pub ignore_vertical_hints: bool,
     pub export_tt_hints: bool,
+    /// PostScript autohinting at export: no flex, a glyph's hand hints replaced, the most segments
+    /// in one direction, and otfautohint's fontinfo text of override sets.
+    pub ps_autohint_no_flex: bool,
+    pub ps_autohint_all: bool,
+    pub ps_autohint_max_segments: Option<usize>,
+    pub ps_autohint_font_info: Option<String>,
     /// TTFAutohint options and control instructions as stored (parsed by [`crate::tt_auto`] and
     /// [`crate::control`]); the binary path (desktop only).
     pub tt_autohint_options: Option<String>,
@@ -219,6 +233,7 @@ impl HintSettings {
     fn read(font: &Font, m: &Master, inst: Option<&Instance>) -> Result<Self, HintingError> {
         let scope = Scope { font, master: m, instance: inst };
         let main_master = main_master(font);
+        let tt_master = hint_master_at(font, inst.map_or(&m.location, |i| &i.location));
 
         let zones = font.alignment_zones(m);
         if zones.len() > MAX_SOURCE_ZONES {
@@ -248,6 +263,7 @@ impl HintSettings {
 
         Ok(Self {
             main_master,
+            tt_master,
             master: m.id.clone(),
             instance: None,
             zones,
@@ -277,6 +293,15 @@ impl HintSettings {
             tt_dont_preserve_diagonals: scope.flag(TTF_DONT_PRESERVE_DIAGONALS)?.unwrap_or(false),
             ignore_vertical_hints: scope.flag(IGNORE_VERTICAL_HINTS)?.unwrap_or(false),
             export_tt_hints: scope.flag(EXPORT_TRUETYPE_HINTS)?.unwrap_or(true),
+            ps_autohint_no_flex: scope.flag(PS_AUTOHINT_NO_FLEX)?.unwrap_or(false),
+            ps_autohint_all: scope.flag(PS_AUTOHINT_ALL)?.unwrap_or(false),
+            ps_autohint_max_segments: match scope.number_of(&[PS_AUTOHINT_MAX_SEGMENTS])? {
+                // The cast saturates; the autohinter caps the limit itself.
+                Some(n) if n >= 1.0 => Some(n as usize),
+                Some(_) => return Err(bad_param(PS_AUTOHINT_MAX_SEGMENTS, "it is not 1 or more")),
+                None => None,
+            },
+            ps_autohint_font_info: scope.text(PS_AUTOHINT_FONT_INFO)?,
             tt_autohint_options: scope.text(TTF_AUTOHINT_OPTIONS)?,
             tt_autohint_control: scope.text(TTF_AUTOHINT_CONTROL_INSTRUCTIONS)?,
             tt_autohint_binary: scope.text(TTF_AUTOHINT_BINARY_PATH)?,
@@ -343,6 +368,48 @@ pub fn main_master(font: &Font) -> String {
     let first = font.masters.first().map(|m| m.id.clone()).unwrap_or_default();
     let Some(named) = font.info.params.get(GET_HINTS_FROM_MASTER).and_then(Value::as_str) else { return first };
     font.masters.iter().find(|m| m.id == named).or_else(|| font.masters.iter().find(|m| m.name == named)).map(|m| m.id.clone()).unwrap_or(first)
+}
+
+/// The master whose TrueType instructions count at the design `location`
+/// (`hinting.tt.mainMasterOnly`). A discrete axis (roman and italic) has one hint master for each
+/// of its values: the main master for its own value; for another, the master at the main master's
+/// place on the other axes, else the first master with that value. The main master for a font
+/// without a discrete axis, and where no master has the value.
+pub fn hint_master_at(font: &Font, location: &[f64]) -> String {
+    let main = main_master(font);
+    if font.axes.iter().all(|a| a.values.is_empty()) {
+        return main;
+    }
+    let Some(at) = font.masters.iter().find(|m| m.id == main).map(|m| &m.location) else { return main };
+    if same_discrete_values(font, at, location) {
+        return main;
+    }
+    let here: Vec<&Master> = font.masters.iter().filter(|m| same_discrete_values(font, &m.location, location)).collect();
+    here.iter().find(|m| same_continuous_values(font, &m.location, at)).or(here.first()).map_or(main, |m| m.id.clone())
+}
+
+/// The master whose TrueType instructions count for master `master` ([`hint_master_at`] its
+/// location); the main master for one the font does not have.
+pub fn hint_master(font: &Font, master: &str) -> String {
+    font.masters.iter().find(|m| m.id == master).map_or_else(|| main_master(font), |m| hint_master_at(font, &m.location))
+}
+
+/// Whether master `master` is one whose TrueType instructions count: the main master, or the hint
+/// master of another value of a discrete axis ([`hint_master_at`]).
+pub fn is_hint_master(font: &Font, master: &str) -> bool {
+    hint_master(font, master) == master
+}
+
+/// Every master whose TrueType instructions count, the main master first, then in master order.
+pub fn hint_masters(font: &Font) -> Vec<String> {
+    let mut out = vec![main_master(font)];
+    for m in font.masters.iter() {
+        let id = hint_master_at(font, &m.location);
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
 }
 
 /// The family TT zones: a TTFZones parameter on the font (`hinting.tt.param.ttfZones`); empty
@@ -451,7 +518,12 @@ fn tt_definitions(font: &Font, m: &Master, main: &str) -> Result<(Vec<TtZone>, V
     };
     let (zones, stems) = own(m)?;
     let Some(main_m) = font.masters.iter().find(|x| x.id == main).filter(|x| x.id != m.id) else { return Ok((zones, stems)) };
-    let (main_zones, main_stems) = own(main_m)?;
+    Ok(laid_out(own(main_m)?, &zones, &stems))
+}
+
+/// A master's TT `zones` and `stems` laid out on the `main` master's lists: the main master's
+/// entries in its order, each with the position and size of the master's entry of that name.
+pub fn laid_out((main_zones, main_stems): (Vec<TtZone>, Vec<TtStem>), zones: &[TtZone], stems: &[TtStem]) -> (Vec<TtZone>, Vec<TtStem>) {
     let zones = main_zones
         .into_iter()
         .map(|z| match zones.iter().find(|o| o.name == z.name) {
@@ -466,7 +538,7 @@ fn tt_definitions(font: &Font, m: &Master, main: &str) -> Result<(Vec<TtZone>, V
             None => s,
         })
         .collect();
-    Ok((zones, stems))
+    (zones, stems)
 }
 
 /// Where one master's or instance's parameters are looked up.
@@ -900,5 +972,55 @@ mod tests {
         assert_eq!(s.tt_zones.len(), 5, "the font's TTFZones are family zones, not the master's");
         font_param(&mut font, DISABLE_AUTOHINTING_FOR_GLYPHS, value("\"a b,c\""));
         assert_eq!(HintSettings::for_master(&font, "m01").unwrap().disable_autohint_glyphs, ["a", "b", "c"]);
+    }
+
+    /// Masters at (Weight, Italic): m01 (100, 0), m02 (200, 0), m03 (200, 1), m04 (100, 1).
+    fn roman_and_italic() -> Font {
+        let mut font = two_masters();
+        let axis =
+            |name: &str, tag: &str, values: Vec<f64>| glyphcraft_model::Axis { name: name.into(), tag: tag.into(), values, ..Default::default() };
+        font.axes = Arc::new(vec![axis("Weight", "wght", vec![]), axis("Italic", "ital", vec![0.0, 1.0, 2.0])]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![100.0, 0.0];
+        masters[1].location = vec![200.0, 0.0];
+        for (id, location) in [("m03", vec![200.0, 1.0]), ("m04", vec![100.0, 1.0])] {
+            masters.push(Master { id: id.into(), name: id.into(), location, ..masters[0].clone() });
+        }
+        font
+    }
+
+    #[test]
+    fn a_discrete_axis_has_a_hint_master_for_each_of_its_values() {
+        let mut font = roman_and_italic();
+        let at = |font: &Font, location: &[f64]| hint_master_at(font, location);
+        // The master at the main master's weight, not the first with the value.
+        assert_eq!([at(&font, &[150.0, 0.0]), at(&font, &[150.0, 1.0])], ["m01", "m04"]);
+        assert_eq!(hint_masters(&font), ["m01", "m04"]);
+        assert_eq!(font.masters.iter().map(|m| is_hint_master(&font, &m.id)).collect::<Vec<_>>(), [true, false, false, true]);
+        // A location that stops before the axis is at its default; a value without a master has the main master.
+        assert_eq!([at(&font, &[150.0]), at(&font, &[100.0, 2.0])], ["m01", "m01"]);
+        assert_eq!(hint_master(&font, "nope"), "m01");
+        assert!(!is_hint_master(&font, "nope"));
+        let s = HintSettings::for_master(&font, "m03").unwrap();
+        assert_eq!((s.main_master.as_str(), s.tt_master.as_str()), ("m01", "m04"));
+        // An instance counts by its own location, whichever master it is read with.
+        Arc::make_mut(&mut font.instances).push(Instance { name: "Italic".into(), location: vec![150.0, 1.0], ..Instance::default() });
+        assert_eq!(HintSettings::for_instance(&font, 0, "m01").unwrap().tt_master, "m04");
+
+        // Without a master at the main master's weight: the first with the value.
+        master_mut(&mut font, 3).location = vec![150.0, 1.0];
+        assert_eq!(at(&font, &[100.0, 1.0]), "m03");
+
+        // Get Hints From Master names the main master; the other values follow its weight.
+        let mut font = roman_and_italic();
+        font_param(&mut font, GET_HINTS_FROM_MASTER, value("m03"));
+        assert_eq!([at(&font, &[100.0, 1.0]), at(&font, &[100.0, 0.0])], ["m03", "m02"]);
+        assert_eq!(hint_masters(&font), ["m03", "m02"]);
+
+        // Without a discrete axis there is the main master only.
+        let mut font = roman_and_italic();
+        Arc::make_mut(&mut font.axes)[1].values.clear();
+        assert_eq!(hint_masters(&font), ["m01"]);
+        assert_eq!(at(&font, &[100.0, 1.0]), "m01");
     }
 }

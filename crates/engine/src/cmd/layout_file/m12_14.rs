@@ -77,9 +77,9 @@ fn fea_tag_text(tag: glyphcraft_fea::Tag) -> String {
 fn read_text(path: &Path) -> Result<String> {
     let input = file_io::read_input(path)?;
     if input.bytes.len() > MAX_FEATURE_SOURCE {
-        return Err(EngineError::Io(format!("{} is larger than {MAX_FEATURE_SOURCE} bytes", path.display())));
+        return Err(EngineError::Input(format!("{} is larger than {MAX_FEATURE_SOURCE} bytes", path.display())));
     }
-    let text = String::from_utf8(input.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))?;
+    let text = String::from_utf8(input.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))?;
     Ok(match text.strip_prefix('\u{feff}') {
         Some(rest) => rest.to_string(),
         None => text,
@@ -91,10 +91,10 @@ fn read_text(path: &Path) -> Result<String> {
 fn read_source(path: &Path) -> Result<(String, Option<Vec<String>>)> {
     let input = file_io::read_input(path)?;
     if input.kind.is_font() {
-        let font = glyphcraft_tables::read(&input.bytes, 0)?;
+        let font = crate::cmd::file_io::input_font(&input.bytes, 0)?;
         let tsiv =
-            font.get(*b"TSIV").ok_or_else(|| EngineError::Io(format!("{} is a font without a VOLT project (no TSIV table)", path.display())))?;
-        let text = std::str::from_utf8(tsiv).map_err(|_| EngineError::Io(format!("the TSIV table of {} is not UTF-8 text", path.display())))?;
+            font.get(*b"TSIV").ok_or_else(|| EngineError::Input(format!("{} is a font without a VOLT project (no TSIV table)", path.display())))?;
+        let text = std::str::from_utf8(tsiv).map_err(|_| EngineError::Input(format!("the TSIV table of {} is not UTF-8 text", path.display())))?;
         let order = glyphcraft_tables::ttx::glyph_order(&font)?;
         return Ok((text.trim_end_matches('\0').to_string(), Some(order)));
     }
@@ -329,13 +329,16 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let ship = p.bool_or("ship", false)?;
     let emit_fea = p.opt_str("emitFea")?.map(PathBuf::from);
     let req = OutputRequest::from_params(&p)?;
+    if to_ttx {
+        super::super::stamp::Stamp::refuse(&p, "TTX text")?;
+    }
     if req.in_place && to_ttx {
         return Err(p.bad("`inPlace` would replace the font with TTX text: give `output` or `outputDir`"));
     }
 
     let input = file_io::read_input(&font_path)?;
     if !input.kind.is_font() {
-        return Err(EngineError::Io(format!("{} is not a compiled font ({})", font_path.display(), input.kind.name())));
+        return Err(EngineError::Input(format!("{} is not a compiled font ({})", font_path.display(), input.kind.name())));
     }
     let plain = matches!(input.kind, InputKind::TrueType | InputKind::Cff);
     if req.in_place && !plain {
@@ -345,7 +348,8 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
             input.kind.name()
         )));
     }
-    let mut font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+    let mut font = crate::cmd::file_io::input_font(&input.bytes, face(&p, &input.bytes)?)?;
+    let original = font.clone();
 
     let mut texts = Vec::with_capacity(sources.len());
     let mut font_order: Option<Vec<String>> = None;
@@ -483,6 +487,7 @@ pub(super) fn compile_features(_: &mut Session, raw: &Value) -> Result<Value> {
         } else {
             Some("ttf")
         };
+        super::super::stamp::Stamp::from_params(&p)?.apply(&original, &mut font);
         (glyphcraft_tables::write(&font, &WriteOptions::default())?, extension)
     };
     let out = file_io::output_path(&font_path, &req, ".features", extension)?;
@@ -575,9 +580,9 @@ pub(super) fn lint_features(_: &mut Session, raw: &Value) -> Result<Value> {
     let names: Option<Vec<String>> = if let Some(path) = p.opt_str("font")? {
         let input = file_io::read_input(Path::new(path))?;
         if !input.kind.is_font() {
-            return Err(EngineError::Io(format!("{path} is not a compiled font ({})", input.kind.name())));
+            return Err(EngineError::Input(format!("{path} is not a compiled font ({})", input.kind.name())));
         }
-        let font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+        let font = crate::cmd::file_io::input_font(&input.bytes, face(&p, &input.bytes)?)?;
         Some(layout_install::compiler_glyph_names(&font)?)
     } else if let Some(path) = p.opt_str("glyphOrder")? {
         Some(glyph_list_file(&p, Path::new(path))?)

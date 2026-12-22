@@ -13,7 +13,8 @@
 //!
 //! Font DICTs ([`FontDicts`]): a CID-keyed source with sub-fonts gets one Font DICT per sub-font
 //! and an FDSelect, each glyph in its sub-font's Font DICT as the static CID-keyed export puts it
-//! (a glyph in no sub-font goes to Font DICT 0, with a warning). A sub-font that stores its own
+//! (a glyph in no sub-font goes to Font DICT 0, with a warning; an alternate layer's or a colour
+//! layer's glyph goes with the glyph it is made from). A sub-font that stores its own
 //! hinting values has them in its Private DICT, the same at every location, and autohints its
 //! glyphs with them; the others take the font's blended Private DICT. Sources must
 //! draw the same segments; the closing line of a contour is left out only where every source
@@ -45,6 +46,7 @@ use glyphcraft_cff::{CharstringHints, Number, PathOp, PrivateDict, StemHint};
 use glyphcraft_geom::BezPath;
 use glyphcraft_geom::variation::{Region, VariationModel};
 use glyphcraft_hinting::HintSettings;
+use glyphcraft_hinting::settings::PS_AUTOHINT_FONT_INFO;
 use glyphcraft_model::cid::CidFont;
 use glyphcraft_model::{Font, Resolved, Target};
 
@@ -172,8 +174,14 @@ impl FontDicts {
         Some(FontDicts { subfonts, of_glyph })
     }
 
+    /// The Font DICT of `glyph`: that of the first sub-font that lists it, else, for a glyph the
+    /// compiler made (an alternate layer's or a colour layer's), its source glyph's.
+    fn listed(&self, glyph: &str) -> Option<u16> {
+        self.of_glyph.get(glyph).or_else(|| crate::cid::made_from(glyph).and_then(|parent| self.of_glyph.get(parent))).copied()
+    }
+
     fn of(&self, glyph: &str) -> u16 {
-        self.of_glyph.get(glyph).copied().unwrap_or(0)
+        self.listed(glyph).unwrap_or(0)
     }
 }
 
@@ -212,6 +220,10 @@ impl<'a> HintContext<'a> {
         for id in masters {
             let resolved = crate::drawing::resolve(prepared, &Target::Master(id.clone()))?;
             let Some(settings) = crate::cff::hint_settings(prepared, &resolved, &mut notes) else { continue };
+            if settings.ps_autohint_font_info.is_some() {
+                let note = format!("`{PS_AUTOHINT_FONT_INFO}` was not applied: override sets are not read in a variable font");
+                push_unique(&mut notes, vec![note]);
+            }
             let private = crate::cff::private_dict(&resolved, Some(&settings), &mut Vec::new());
             let autohint = settings.autohint.unwrap_or(hinting.autohint);
             let mut dict_notes = Vec::new();
@@ -265,24 +277,31 @@ fn plan<'c>(ctx: &'c HintContext<'_>, layer: Option<&SourceLayer>, fd: u16, name
     if !master.settings.export_ps_hints {
         return Plan::Unhinted;
     }
+    let autohinting = master.autohint && !master.settings.disable_autohint_glyphs.iter().any(|n| n == name);
+    let dict = ctx.fd_dicts.get(usize::from(fd)).and_then(Option::as_ref).or(master.dict.as_ref());
+    // PostScript Autohint All: an autohinted source loses its hand hints.
     let manual = match &layer.intermediate {
+        _ if master.settings.ps_autohint_all && autohinting && dict.is_some() => None,
         None => crate::cff_hints::manual_hints(ctx.font, &master.settings, name, path, warnings),
         Some(id) => crate::cff_hints::intermediate_manual_hints(ctx.font, &master.settings, name, id, path, warnings),
     };
     if let Some(manual) = manual {
         return if manual.is_empty() { Plan::Unhinted } else { Plan::Manual(CharstringHints { flex: Vec::new(), ..manual }) };
     }
-    match ctx.fd_dicts.get(usize::from(fd)).and_then(Option::as_ref).or(master.dict.as_ref()) {
-        Some(dict) if master.autohint && !master.settings.disable_autohint_glyphs.iter().any(|n| n == name) => Plan::Auto(dict),
+    match dict {
+        Some(dict) if autohinting => Plan::Auto(dict),
         _ => Plan::Unhinted,
     }
 }
 
 /// The autohinter's options for a CFF2 glyph: no flex, which a CFF2 merge draws as two curves, and
 /// overlap handling for every glyph, one that does not vary or whose sources are hinted one by one
-/// included.
-fn cff2_autohint_options() -> glyphcraft_autohint::Options {
-    glyphcraft_autohint::Options { no_flex: true, overlap_forcing: Some(true), ..glyphcraft_autohint::Options::default() }
+/// included. The sources of a glyph are hinted together, so the smallest PostScript Autohint Max
+/// Segments of the masters holds for all.
+fn cff2_autohint_options(ctx: &HintContext<'_>) -> glyphcraft_autohint::Options {
+    let defaults = glyphcraft_autohint::Options::default();
+    let max_segments = ctx.masters.values().filter_map(|m| m.settings.ps_autohint_max_segments).min().unwrap_or(defaults.max_segments);
+    glyphcraft_autohint::Options { no_flex: true, overlap_forcing: Some(true), max_segments, ..defaults }
 }
 
 /// What hinting every source of a glyph together gave.
@@ -301,7 +320,8 @@ enum Together {
 /// dictionary each): the origin decides the stems and masks, and each other source gets the
 /// same stems, found on its own outline by point correspondence, in the same order
 /// ([`glyphcraft_autohint::hint_masters`]). The paths are hinted as drawn, coordinates rounded,
-/// so masks name their steps directly.
+/// so masks name their steps directly; with `turn` their contours are turned for the autohinter
+/// ([`crate::cff_hints::clockwise`]) and the masks moved back to the paths as they are.
 ///
 /// Unless `options` turn overlap handling off, the stems are found on each source's outline with
 /// its overlaps removed and placed on the path as it is; when they cannot be removed in every
@@ -309,13 +329,26 @@ enum Together {
 fn autohinted_together(
     name: &str,
     paths: &[Vec<PathOp>],
+    turn: bool,
     dicts: &[&FdDict],
     options: &glyphcraft_autohint::Options,
     warnings: &mut Vec<String>,
     info: &mut Vec<String>,
 ) -> Together {
     let rounded: Vec<Vec<PathOp>> = paths.iter().map(|p| p.iter().map(round_op).collect()).collect();
-    let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = rounded.iter().map(|p| crate::cff_hints::contours(p)).collect();
+    // The paths as the autohinter reads them, and, when they are turned, the step each step draws.
+    let (hinted, from): (Vec<Vec<PathOp>>, Vec<Option<Vec<usize>>>) = rounded
+        .iter()
+        .map(|p| {
+            if turn {
+                let (path, from) = crate::cff_hints::turned(p);
+                (path, Some(from))
+            } else {
+                (p.clone(), None)
+            }
+        })
+        .unzip();
+    let drawn: Vec<(Vec<BezPath>, Vec<usize>)> = hinted.iter().map(|p| crate::cff_hints::contours(p)).collect();
     let own: Vec<&[BezPath]> = drawn.iter().map(|(contours, _)| contours.as_slice()).collect();
     // As the autohinter decides: the glyphs asked for, else those hinted in several masters, where
     // a source that draws nothing does not count.
@@ -341,9 +374,13 @@ fn autohinted_together(
         return Together::Unhinted;
     }
     let mut out = Vec::with_capacity(results.len());
-    for ((hints, (_, starts)), path) in results.iter().zip(&drawn).zip(&rounded) {
+    for (((hints, (_, starts)), path), from) in results.iter().zip(&drawn).zip(&rounded).zip(&from) {
+        // A turned path has as many steps as the path it was made from.
         let mut h = crate::cff_hints::charstring_hints(hints, starts, path.len());
         h.flex.clear();
+        if let Some(from) = from {
+            crate::cff_hints::turn_back(&mut h, path, from);
+        }
         let writable = |s: &[StemHint]| glyphcraft_cff::writable_stems(s, crate::cff::ROUND_TOLERANCE).into_iter().all(|ok| ok);
         let checked = h.validate(name, path).map_err(|e| e.to_string()).and_then(|()| {
             if writable(&h.h_stems) && writable(&h.v_stems) { Ok(()) } else { Err("a stem lies beyond the numbers a charstring can hold".into()) }
@@ -366,6 +403,7 @@ fn autohinted_together(
 /// masters. Returns one set of hints per master, `None` when the autohinter finds no stems, or why
 /// the glyph cannot be hinted. A glyph hinted with its overlaps because they cannot be removed
 /// adds a warning to `warnings`, and the autohinter's near-miss reports for the origin go to `info`.
+/// The contours are hinted in the direction the table draws them, as otfautohint does.
 pub fn autohint_masters(
     name: &str,
     paths: &[Vec<PathOp>],
@@ -375,7 +413,7 @@ pub fn autohint_masters(
     info: &mut Vec<String>,
 ) -> Result<Option<Vec<CharstringHints>>, String> {
     let options = glyphcraft_autohint::Options { no_flex: true, ..options.clone() };
-    match autohinted_together(name, paths, dicts, &options, warnings, info) {
+    match autohinted_together(name, paths, false, dicts, &options, warnings, info) {
         Together::Hinted(list) => Ok(Some(list)),
         Together::Unhinted => Ok(None),
         Together::Unwritable(why) => Err(why),
@@ -426,10 +464,12 @@ fn glyph_hints(
             _ => None,
         })
         .collect();
+    // One decision for all sources, so that their contours keep matching.
+    let turn = ops.iter().find_map(|path| crate::cff_hints::clockwise(ctx.font, path)).unwrap_or(false);
     // Autohinted sources are hinted together, so that they share one structure.
     let mut together = None;
     if plans.len() > 1 && dicts.len() == plans.len() {
-        match autohinted_together(name, ops, &dicts, &cff2_autohint_options(), &mut notes, &mut Vec::new()) {
+        match autohinted_together(name, ops, turn, &dicts, &cff2_autohint_options(ctx), &mut notes, &mut Vec::new()) {
             Together::Hinted(list) => together = Some(list),
             Together::Unhinted => {
                 push_unique(warnings, notes);
@@ -452,7 +492,7 @@ fn glyph_hints(
             .zip(ops)
             .map(|(p, path)| match p {
                 Plan::Manual(h) => Some(h),
-                Plan::Auto(dict) => crate::cff_hints::autohinted_on_steps(name, path, dict, &cff2_autohint_options(), &mut notes),
+                Plan::Auto(dict) => crate::cff_hints::autohinted_on_steps(name, path, turn, dict, &cff2_autohint_options(ctx), &mut notes),
                 Plan::Unhinted => None,
             })
             .collect(),
@@ -805,7 +845,7 @@ pub fn cff2_font(
     for (g, (mut glyph, notes)) in glyphs.iter().zip(made) {
         crate::check_stop()?;
         if let Some(f) = font_dicts
-            && !f.of_glyph.contains_key(&g.glyph)
+            && f.listed(&g.glyph).is_none()
             && g.glyph != crate::order::NOTDEF
         {
             homeless.push(g.glyph.clone());
@@ -866,7 +906,8 @@ pub struct CompiledSources {
 }
 
 /// The `CFF2` contents of `glyphs` (in glyph order) merged from compiled CFF masters, as
-/// fontTools' `varLib.cff` merges them: the charstrings' numbers blended, the hints merged where
+/// fontTools' `varLib.cff` merges them: the charstrings' numbers blended (a master's fractional
+/// coordinate is kept, rounded only within [`CFF2_ROUND_TOLERANCE`]), the hints merged where
 /// every master has the same stems and masks (a glyph whose masters differ there is written
 /// without hints, with one warning naming them), and the Private DICT of `privates` (the masters',
 /// the origin first) blended.
@@ -899,7 +940,7 @@ pub fn cff2_from_compiled(
             0 | 1 => None,
             _ => Some(models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?),
         };
-        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o, Cff2Rounding::Whole)).collect();
+        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o, Cff2Rounding::Within(CFF2_ROUND_TOLERANCE))).collect();
         let (vsindex, default, rest) = match model {
             Some(m) => {
                 let mut deltas = m.deltas_with(&values, round_tolerant).map_err(|e| bad(&g.glyph, e.to_string()))?.into_iter();
@@ -951,3 +992,7 @@ pub fn cff2_from_compiled(
         generic: false,
     })
 }
+
+#[cfg(test)]
+#[path = "cff2_tests.rs"]
+mod tests;

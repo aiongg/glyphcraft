@@ -51,9 +51,9 @@ use read_fonts::tables::variations::ItemVariationStore as ReadStore;
 use read_fonts::{FontData, FontRead};
 
 use super::ot_round;
-use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT};
-use crate::metrics::{Contour, Pt, Seg, exact_bounds};
+use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT, max_charstring};
 use crate::sfnt::SfntFont;
+pub(crate) use crate::ttx::read_cff::glyph_bounds;
 use crate::{Result, TablesError};
 
 /// Most operators one glyph may run, subroutine calls followed.
@@ -359,6 +359,7 @@ impl Table {
         let mut font_dicts = Vec::with_capacity(fds.len());
         let mut privates = Vec::with_capacity(fds.len());
         let mut local_subrs: Vec<Vec<Vec<u8>>> = Vec::with_capacity(fds.len());
+        let (mut private_bytes, mut subr_bytes) = (0usize, 0usize);
         for fd in fds {
             let entries = parse_dict(fd, None, &mut items, &mut budget)?;
             if entries.iter().any(|e| e.blended) {
@@ -374,6 +375,7 @@ impl Table {
                 None => (0, 0),
             };
             let bytes = blob(data, at, size)?;
+            crate::limits::charge_private(&mut private_bytes, bytes.len())?;
             let vsindex = private_vsindex(bytes)?;
             let blend_with = if datas.is_empty() {
                 None
@@ -389,7 +391,13 @@ impl Table {
                 if rel.v < 0.0 || rel.v > MAX_SFNT as f64 {
                     return Err(invalid("a Subrs offset is out of range"));
                 }
-                subrs = read_index(data, at + rel.v as usize, true)?.items.into_iter().map(<[u8]>::to_vec).collect();
+                let shared = read_index(data, at + rel.v as usize, true)?.items;
+                // Font dicts may name one INDEX, and each keeps its own copy.
+                subr_bytes = shared.iter().fold(subr_bytes, |n, s| n.saturating_add(s.len()));
+                if subr_bytes > MAX_SFNT {
+                    return Err(TablesError::TooLarge { what: "the local subroutines of a CFF2 table's font dicts", limit: MAX_SFNT });
+                }
+                subrs = shared.into_iter().map(<[u8]>::to_vec).collect();
             }
             privates.push(Private { entries: entries_p, vsindex });
             local_subrs.push(subrs);
@@ -416,7 +424,7 @@ impl Table {
             regions: region_counts.clone(),
             max_stack: stack_limit,
         };
-        // An expanded glyph may pass the 65,535 bytes a charstring holds: its instance resolves
+        // An expanded glyph may pass the bytes a charstring holds: its instance resolves
         // the blends and is checked as it is written. Its operators and items are charged to
         // `limit` as they are read.
         let mut expander = Expander::with_limits(&set, MAX_OPS_PER_TABLE, limit).map_err(cff)?;
@@ -438,10 +446,8 @@ impl Table {
                 items: &mut items,
                 budget: &mut budget,
             };
+            // Numbers left after the last operator draw nothing: `tx` reads past them.
             run.run(&cs).map_err(|e| in_glyph(e, gid))?;
-            if !run.stack.is_empty() {
-                return Err(in_glyph(invalid("operands are left at the end of the charstring"), gid));
-            }
             ops_total = ops_total.saturating_add(run.ops);
             if ops_total > MAX_OPS_PER_TABLE {
                 return Err(TablesError::TooLarge { what: "the operators of the CFF2 charstrings", limit: MAX_OPS_PER_TABLE });
@@ -766,8 +772,8 @@ impl Table {
             write_operands(&args, k, style, "a charstring", &mut out).map_err(|e| operands_err(e, self.stack_limit))?;
             put_op(&mut out, c.op);
             out.extend_from_slice(c.mask);
-            if out.len() > MAX_CHARSTRING {
-                return Err(TablesError::TooLarge { what: "a charstring without subroutines", limit: MAX_CHARSTRING });
+            if out.len() > max_charstring(true) {
+                return Err(TablesError::TooLarge { what: "a charstring without subroutines", limit: max_charstring(true) });
             }
         }
         Ok(out)
@@ -1405,94 +1411,6 @@ fn read_store(data: &[u8], axis_count: usize) -> Result<(Vec<Region>, Vec<Vec<u1
 }
 
 // ---------- bounds ----------
-
-#[derive(Default)]
-struct BoundsSink {
-    contours: Vec<Contour>,
-    open: Option<Contour>,
-    pos: Pt,
-    /// Every point a move goes to, drawn from or not: fontTools' `BoundsPen` counts them all.
-    moves: Option<[f64; 4]>,
-}
-
-impl BoundsSink {
-    fn begin(&mut self) -> &mut Contour {
-        let start = self.pos;
-        self.open.get_or_insert_with(|| Contour { start, segs: Vec::new() })
-    }
-}
-
-fn fixed(v: read_fonts::types::Fixed) -> f64 {
-    f64::from(v.to_bits()) / 65536.0
-}
-
-impl read_fonts::ps::cs::CommandSink for BoundsSink {
-    fn move_to(&mut self, x: read_fonts::types::Fixed, y: read_fonts::types::Fixed) {
-        self.close();
-        let (x, y) = (fixed(x), fixed(y));
-        self.pos = Pt { x, y };
-        self.moves = Some(match self.moves {
-            None => [x, y, x, y],
-            Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
-        });
-    }
-
-    fn line_to(&mut self, x: read_fonts::types::Fixed, y: read_fonts::types::Fixed) {
-        let (from, to) = (self.pos, Pt { x: fixed(x), y: fixed(y) });
-        self.begin().segs.push(Seg::Line(from, to));
-        self.pos = to;
-    }
-
-    fn curve_to(
-        &mut self,
-        cx0: read_fonts::types::Fixed,
-        cy0: read_fonts::types::Fixed,
-        cx1: read_fonts::types::Fixed,
-        cy1: read_fonts::types::Fixed,
-        x: read_fonts::types::Fixed,
-        y: read_fonts::types::Fixed,
-    ) {
-        let from = self.pos;
-        let (c0, c1, to) = (Pt { x: fixed(cx0), y: fixed(cy0) }, Pt { x: fixed(cx1), y: fixed(cy1) }, Pt { x: fixed(x), y: fixed(y) });
-        self.begin().segs.push(Seg::Cubic(from, c0, c1, to));
-        self.pos = to;
-    }
-
-    fn close(&mut self) {
-        if let Some(mut c) = self.open.take() {
-            if self.pos != c.start {
-                c.segs.push(Seg::Line(self.pos, c.start));
-            }
-            self.pos = c.start;
-            self.contours.push(c);
-        }
-    }
-}
-
-/// Each glyph's exact bounds (curve extremes, not control points, and every point a move goes
-/// to) at the default, as fontTools' `BoundsPen` gives them; `None` for a glyph that neither
-/// draws nor moves.
-pub(crate) fn glyph_bounds(table: &[u8]) -> Result<Vec<Option<[f64; 4]>>> {
-    use read_fonts::ps::cff::CffFontRef;
-    use read_fonts::ps::cs::CommandSink;
-    use read_fonts::types::GlyphId;
-    let cff = CffFontRef::new(table, 0, None).map_err(|e| invalid(format!("the CFF data cannot be read: {e}")))?;
-    let n = cff.num_glyphs() as usize;
-    let mut out = Vec::with_capacity(n.min(MAX_GLYPHS));
-    for gid in 0..n.min(MAX_GLYPHS) {
-        let id = GlyphId::new(gid as u32);
-        let fd = cff.subfont_index(id).unwrap_or(0);
-        let sub = cff.subfont(fd, &[]).map_err(|e| invalid(format!("the font dictionary of glyph {gid} cannot be read: {e}")))?;
-        let mut sink = BoundsSink::default();
-        cff.evaluate_charstring(&sub, id, &[], &mut sink).map_err(|e| invalid(format!("the charstring of glyph {gid} cannot be read: {e}")))?;
-        sink.close();
-        out.push(match (exact_bounds(&sink.contours), sink.moves) {
-            (Some([x0, y0, x1, y1]), Some([mx0, my0, mx1, my1])) => Some([x0.min(mx0), y0.min(my0), x1.max(mx1), y1.max(my1)]),
-            (drawn, moves) => drawn.or(moves),
-        });
-    }
-    Ok(out)
-}
 
 /// fontTools' `intRect`: minima floored, maxima ceiled; zeros when nothing is drawn.
 pub(crate) fn font_bbox(bounds: &[Option<[f64; 4]>]) -> [i64; 4] {

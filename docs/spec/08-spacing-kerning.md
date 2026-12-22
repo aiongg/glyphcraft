@@ -57,6 +57,9 @@ the text cursor (`spacing.currentGlyphFollowsCursor`).
 
 - Scheme: Ctrl = left side, Cmd = right side, both = shift within the width, Shift = ×10
   (`spacing.shortcutModifierScheme`). The arrow shows which way the addressed edge moves.
+- On Windows and Linux Ctrl is the only one of the two keys, so the left side keeps the arrows with Ctrl, the right side
+  has Ctrl+Home for Cmd+Left and Ctrl+End for Cmd+Right, and the outline shifts with Alt+Home and Alt+End; Shift is ×10
+  there too. Home and End are the same in every writing direction. The keys are ours (`shortcuts.platformMapping`).
 - There is no 100-unit shortcut step; that exists only in Info box fields.
 - In top-to-bottom text (`vertical: true`) the left-side shortcuts act on TSB and the right-side
   ones on BSB; a shift moves the outline up (Left) or down (Right) inside the vertical width by
@@ -103,7 +106,7 @@ Documented forms and their meaning (F = the field holding the key: LSB, RSB or w
 | `=name op number` | `=h+8`, `=hyphen/2`, `=c*1.1`, `=ka-deva/1.4` | metric F of the glyph, then the operation (`metricsKey.calculationSyntax`, `metricsKey.operators`, `metricsKey.decimalOperands`) |
 | `=number` | `=64` | the constant (`metricsKey.constant`) |
 | `=|name` | `=|n` | the opposite sidebearing of the glyph: in an RSB field, n's LSB; in an LSB field, n's RSB (`metricsKey.mirrored`) |
-| `=|` | `=|` | the opposite sidebearing of this same glyph; centres the outline (`metricsKey.selfMirrorCentres`) |
+| `=|` | `=|` | the opposite sidebearing of this same glyph; centres the outline (`metricsKey.selfMirrorCentres`). Beside a width key: half the sum of both sidebearings, so the outline is centred in the width the key gives (our guess) |
 | `==…` | `==u`, `==endash+12` | same body, but stored on this layer and valid for this master only (`metricsKey.localPrefix`) |
 | `…@number` | `=H@0`, `=H@150` | the glyph's sidebearing measured on the horizontal line that many units above the baseline, instead of at the bounding box (`metricsKey.baselineOffset`) |
 | `=±number` | `=+18`, `=-12` | on an automatically aligned glyph only: the derived value plus or minus the amount, alignment kept (`metricsKey.autoAlignedOffset`) |
@@ -200,6 +203,8 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   glyph). Ctrl picks the left pair, Cmd the right pair, Alt distinguishes kerning from spacing,
   Shift = ×10 (`kerning.shortcutModifierScheme`). In top-to-bottom text Up stands for Left and Down for Right: the pair
   with the glyph above, the pair with the glyph below, among the vertical pairs (guess).
+- On Windows and Linux the right pair has Ctrl+Alt+Home for Cmd+Alt+Left and Ctrl+Alt+End for Cmd+Alt+Right, with Shift
+  for ×10 (`shortcuts.platformMapping`).
 - The line kerns a pair in the master both items show (an item's own layer, a layer picked in the Layers section), else in
   the tab's master; the keys write that value (guess, `kerning.increaseLeft`). The Info box has no kern field between
   glyphs of different masters (`infoBox.kerning`).
@@ -217,6 +222,9 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   (`kerning.groupSemantics`).
 - Names: `A–Z a–z 0–9 _ . -` only (`kerning.groupNameCharset`). Convention: a representative
   glyph's name.
+- In files: a kerning-text metrics file holds the groups of all four sides, and the kerning written
+  as feature code names them `@MMK_L_`, `@MMK_R_`, `@MMK_T_` and `@MMK_B_` for right, left, bottom
+  and top groups (`file.exportMetrics`, `file.exportFeatures`).
 - Assignment: Group fields in the Info box; for many glyphs at once, the Font View inspector or
   a multi-glyph selection in Edit View (`kerning.groupsEditedForManyGlyphs`). Commands:
   `kerning.setLeftGroup`, `kerning.setRightGroup`, `kerning.setTopGroup`,

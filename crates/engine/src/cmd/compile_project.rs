@@ -90,9 +90,14 @@ pub(super) fn read(p: &Params, source: Option<&Path>) -> Result<Option<(Project,
         None if defaults => folder.map(|f| f.join("fontinfo")).filter(|f| readable(f) && f.is_file()),
         None => None,
     };
-    if let Some(path) = fontinfo {
-        settings.apply_fontinfo(&text(p, "`fontinfo`", &path)?).map_err(|e| p.bad(format!("`fontinfo`: {e}")))?;
-    }
+    let fontinfo = match fontinfo {
+        Some(path) => {
+            let text = text(p, "`fontinfo`", &path)?;
+            settings.apply_fontinfo(&text).map_err(|e| p.bad(format!("`fontinfo`: {e}")))?;
+            Some(text)
+        }
+        None => None,
+    };
     // Each path comes with the name its messages use: the parameter, or the project file's key.
     let from_project = |relative: &Option<String>, key: &'static str| -> Option<(PathBuf, &'static str)> {
         relative.as_ref().map(|r| (project_dir.as_deref().map_or_else(|| PathBuf::from(r), |d| d.join(r)), key))
@@ -157,7 +162,7 @@ pub(super) fn read(p: &Params, source: Option<&Path>) -> Result<Option<(Project,
     if settings.paths.output.is_some() && p.get("destination").is_some_and(|v| !v.is_null()) {
         notes.push("the project file's OutputFontPath is not used: `destination` is given".into());
     }
-    Ok(Some((Project { settings, menu_db, aliases, features, feature_dir, cid }, notes)))
+    Ok(Some((Project { settings, menu_db, aliases, features, feature_dir, fontinfo, truetype: false, cid }, notes)))
 }
 
 /// The file the project file's `OutputFontPath` names (a font file or a folder), relative to
@@ -197,6 +202,18 @@ pub(super) fn prepare(p: &Params, project: &Project, font: &Font, options: &mut 
     }
     given.mac_script = given.mac_script.or(from_project.mac_script);
     given.mac_language = given.mac_language.or(from_project.mac_language);
+    if given.convert.is_some() {
+        given.fontinfo.clone_from(&project.fontinfo);
+    }
+    if let Some(finish) = &mut options.project {
+        finish.mac_script = given.mac_script;
+        finish.mac_language = given.mac_language;
+    }
+    if !prepared.cid_keyed {
+        // They are the ids of the Mac Roman subtable then.
+        given.mac_script = None;
+        given.mac_language = None;
+    }
     if options.subroutinize.is_none() {
         options.subroutinize = Some(prepared.subroutinize);
     }

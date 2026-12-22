@@ -11,7 +11,9 @@ use serde_json::{Value, json};
 
 use super::layer_display::display;
 use super::*;
+use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
+use crate::view_state::{ViewSwitches, beam_height};
 
 /// Most aid names in one request.
 const MAX_AID_NAMES: usize = 32;
@@ -25,12 +27,31 @@ pub fn specs() -> Vec<CommandSpec> {
             "Describe Display Aids",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids: [\"tunni\" | \"tension\" | \"length\" | \"indexes\" | \"indexes.contours\" | \"indexes.segments\" | \"indexes.points\" | \"indexes.components\" | \"indexes.anchors\" | \"curvature\" | \"beam\"], combScale?: tooth length per unit of curvature (default 10000), beamY?: beam height (default 0), nudgeRoles?: {points: [[shape, node]]} (also reports each on-curve node's status when these points move: from the walk the drag uses, with the Power Nudge setting and the declared servants)} → {glyph, layer, master, side, width, aids: [{kind: \"tunni\", shape, segment, from: [x, y], to: [x, y], point: null | [x, y]} | {kind: \"tension\", shape, segment, at, percent} | {kind: \"length\", shape, segment, at, value} | {kind: \"index\", what: \"contour\" | \"segment\" | \"point\" | \"component\" | \"anchor\", at, text} | {kind: \"comb\", shape, teeth: [{segment, on, tip, curvature}], steps: [{segment, at, before, after}]} | {kind: \"beam\", y, left: null | number, right: null | number} | {kind: \"nudgeRole\", shape, node, at, role: \"moved\" | \"xServant\" | \"yServant\" | \"both\" | \"static\", declared: null | \"x\" | \"y\" | \"both\"}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", aids?: [\"tunni\" | \"tension\" | \"length\" | \"indexes\" | \"indexes.contours\" | \"indexes.segments\" | \"indexes.points\" | \"indexes.components\" | \"indexes.anchors\" | \"curvature\" | \"beam\"] (default: those switched on in the View menu: Tunni Lines, Show Curve Tension, Show Curve Length, Show Indexes and Metrics Beam), combScale?: tooth length per unit of curvature (default 10000), beamY?: beam height (default: the document's, as view.showMetricsBeam set it, else half the master's x-height), nudgeRoles?: {points: [[shape, node]]} (also reports each on-curve node's status when these points move: from the walk the drag uses, with the Power Nudge setting and the declared servants)} → {glyph, layer, master, side, width, aids: [{kind: \"tunni\", shape, segment, from: [x, y], to: [x, y], point: null | [x, y]} | {kind: \"tension\", shape, segment, at, percent} | {kind: \"length\", shape, segment, at, value} | {kind: \"index\", what: \"contour\" | \"segment\" | \"point\" | \"component\" | \"anchor\", at, text} | {kind: \"comb\", shape, teeth: [{segment, on, tip, curvature}], steps: [{segment, at, before, after}]} | {kind: \"beam\", y, left: null | number, right: null | number} | {kind: \"nudgeRole\", shape, node, at, role: \"moved\" | \"xServant\" | \"yServant\" | \"both\" | \"static\", declared: null | \"x\" | \"y\" | \"both\"}]}",
             has_doc,
             layer_display_aids
         )
         .targets(&[TargetKind::Layer]),
     ]
+}
+
+/// The aids the view switches have on, the beam at height `beam`.
+fn switched_on(on: &ViewSwitches, beam: f64) -> AidSet {
+    let shown = on.indexes;
+    AidSet {
+        tunni: on.tunni_lines,
+        tension: on.curve_tension,
+        length: on.curve_length,
+        indexes: Indexes {
+            contours: shown.contours,
+            segments: shown.segments,
+            points: shown.points,
+            components: shown.components,
+            anchors: shown.anchors,
+        },
+        beam: on.metrics_beam.then_some(beam),
+        ..AidSet::default()
+    }
 }
 
 fn pt(p: Point) -> Value {
@@ -43,16 +64,25 @@ fn layer_display_aids(s: &mut Session, v: &Value) -> Result<Value> {
     if t.has_lists() {
         return Err(p.bad("takes no target lists"));
     }
-    let names = p.strings("aids")?;
+    let given = p.opt_strings("aids")?;
+    let names = given.clone().unwrap_or_default();
     if names.len() > MAX_AID_NAMES {
         return Err(p.bad(format!("`aids` names {} aids; at most {MAX_AID_NAMES}", names.len())));
     }
     let comb_scale = p.opt_f64("combScale")?;
-    let beam_y = p.opt_f64("beamY")?.unwrap_or(0.0);
-    if !beam_y.is_finite() || comb_scale.is_some_and(|c| !c.is_finite()) {
+    let beam_y = p.opt_f64("beamY")?;
+    if beam_y.is_some_and(|y| !y.is_finite()) || comb_scale.is_some_and(|c| !c.is_finite()) {
         return Err(p.bad("`beamY` and `combScale` must be finite"));
     }
-    let mut set = AidSet::default();
+    let doc = s.active().ok_or(EngineError::NoDocument)?;
+    let beam = match beam_y {
+        Some(y) => y,
+        None => beam_height(doc, &t.resolve(&doc.font)?.master.id),
+    };
+    let mut set = match given {
+        Some(_) => AidSet::default(),
+        None => switched_on(s.view_switches(), beam),
+    };
     for name in names {
         match name {
             "tunni" => set.tunni = true,
@@ -65,7 +95,7 @@ fn layer_display_aids(s: &mut Session, v: &Value) -> Result<Value> {
             "indexes.components" => set.indexes.components = true,
             "indexes.anchors" => set.indexes.anchors = true,
             "curvature" => set.comb = Some(comb_scale),
-            "beam" => set.beam = Some(beam_y),
+            "beam" => set.beam = Some(beam),
             other => return Err(p.bad(format!("`aids` names `{other}`, which is not an aid"))),
         }
     }

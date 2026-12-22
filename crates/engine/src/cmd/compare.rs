@@ -507,7 +507,8 @@ fn diff(s: &mut Session, p: &Value) -> Result<Value> {
             Category::ALL.into_iter().filter(|c| want.contains(c)).collect()
         }
     };
-    let (lf, rf) = (font_at(s, left.index)?, font_at(s, right.index)?);
+    let (mut lf, mut rf) = (font_at(s, left.index)?, font_at(s, right.index)?);
+    super::paste_scale::comparable_masks(&mut lf, &mut rf);
     let mut rows = Rows::default();
     for c in categories {
         if rows.truncated {
@@ -563,6 +564,12 @@ fn use_side(s: &mut Session, p: &Value, command: &'static str, from_left: bool) 
     };
     let (from, to) = if from_left { (left, right) } else { (right, left) };
     let mut source = font_at(s, from.index)?;
+    if category == Category::Glyph {
+        let receiving = font_at(s, to.index)?;
+        if super::paste_scale::mask_version(&source) != super::paste_scale::mask_version(&receiving) {
+            super::paste_scale::keep_masks(Arc::make_mut(&mut source), &receiving);
+        }
+    }
     let (giving_folder, folder) = (image_folder(s, from.index), image_folder(s, to.index));
     if category == Category::Glyph
         && !s.documents().get(to.index).is_some_and(|d| glyphcraft_model::is_ufo_family(d.font.source.format))

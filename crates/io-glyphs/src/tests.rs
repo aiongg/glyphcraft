@@ -578,14 +578,15 @@ fn version_3_stems_numbers_guides_and_instances_are_fields() {
     assert_eq!(write(&font).unwrap(), text);
 }
 
-/// The global guides of the public format sample.
+/// The global guides of the public format sample, and one referenced to both sidebearings: the stored numbers stay.
 #[test]
-fn right_referenced_global_guides_round_trip() {
-    let guides = "guides = (\n{\nangle = 24.582;\nlockAngle = 1;\nlocked = 1;\nname = \"guide name\";\norientation = right;\npos = (-25,193);\nshowMeasurement = 1;\n},\n{\nangle = 90;\nfilter = \"category == \\\"Letter\\\"\";\norientation = right;\npos = (-34,271);\n}\n);\n";
+fn referenced_global_guides_round_trip() {
+    let guides = "guides = (\n{\nangle = 24.582;\nlockAngle = 1;\nlocked = 1;\nname = \"guide name\";\norientation = right;\npos = (-25,193);\nshowMeasurement = 1;\n},\n{\nangle = 90;\nfilter = \"category == \\\"Letter\\\"\";\norientation = right;\npos = (-34,271);\n},\n{\nangle = 90;\norientation = center;\npos = (-30,0);\n}\n);\n";
     let text = V3.replace("id = m01;\nmetricValues", &format!("{guides}id = m01;\nmetricValues"));
     let font = read(&text).unwrap();
     let m = font.default_master().unwrap();
-    assert_eq!(m.guides.iter().map(|g| (g.x, g.orientation.as_deref())).collect::<Vec<_>>(), [(-25.0, Some("right")), (-34.0, Some("right"))]);
+    let stored: Vec<_> = m.guides.iter().map(|g| (g.x, g.orientation.as_deref())).collect();
+    assert_eq!(stored, [(-25.0, Some("right")), (-34.0, Some("right")), (-30.0, Some("center"))]);
     assert_eq!(write(&font).unwrap(), text);
 }
 
@@ -1496,7 +1497,7 @@ fn hostile_values_inside_a_source_are_errors_or_read() {
 }
 
 #[test]
-fn path_data_without_a_key_is_named_until_a_version_holds_it() {
+fn path_data_without_a_place_is_named_until_a_version_holds_it() {
     use glyphcraft_model::{Background, Component, Family, Font, Path, Shape};
     use glyphcraft_plist::Value;
     let text = |s: &str| Value::String(glyphcraft_plist::Str::new(s));
@@ -1514,20 +1515,23 @@ fn path_data_without_a_key_is_named_until_a_version_holds_it() {
         let mut part = Component::new("B", 0.0, 0.0);
         part.info.attrs.mask = Some(2);
         part.info.attrs.extra.insert(Family::Native, "maskMode", text("intersect"));
+        part.info.attrs.extra.insert(Family::Native, "lineCapAxis", text("y"));
         let mut behind = Path::rect(0.0, 0.0, 10.0, 10.0);
         behind.extra.insert(Family::Native, glyphcraft_model::fc_keys::CONTOUR_NAME, text("old"));
         l.shapes = vec![Shape::Path(capped), Shape::Path(mask), Shape::Component(part)];
         l.info.background = Some(Background { shapes: vec![Shape::Path(behind)], ..Default::default() });
     }
-    for (version, intersecting) in [
-        (2, Some("intersecting masks, left out with the other drawing attributes (2)")),
-        (3, Some("intersecting masks, which read back as subtracting masks (2)")),
-        (4, None),
+    // Versions 3 and 4 keep a path's cap axis, mask mode and name beside the layer; a
+    // component's have no place, and version 2 keeps only the names.
+    for (version, axes, intersecting) in [
+        (2, 2, Some("intersecting masks, left out with the other drawing attributes (2)")),
+        (3, 1, Some("intersecting masks, which read back as subtracting masks (1)")),
+        (4, 1, None),
     ] {
         font.source.glyphs_version = Some(version);
         let lost = info_losses(&font);
-        assert!(lost.iter().any(|l| l == "the forced axes of axis-aligned caps (1)"), "{version}: {lost:?}");
-        assert!(lost.iter().any(|l| l == "contour names (3)"), "{version}: {lost:?}");
+        assert!(lost.iter().any(|l| *l == format!("the forced axes of axis-aligned caps ({axes})")), "{version}: {lost:?}");
+        assert!(!lost.iter().any(|l| l.starts_with("contour names")), "{version}: {lost:?}");
         assert_eq!(lost.iter().find(|l| l.starts_with("intersecting masks")).map(String::as_str), intersecting, "{version}");
     }
 }

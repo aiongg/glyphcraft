@@ -2,7 +2,8 @@
 //! of curve segments as percentages.
 //!
 //! A handle's percentage is its length over the distance from its node to the point where the
-//! two handles' lines cross; when they do not cross ahead of both nodes (parallel handles), over
+//! two handles' lines cross; when they do not cross ahead of both nodes (parallel handles), or
+//! cross more than [`MAX_CROSSING_CHORDS`] chords from one of them (nearly parallel ones), over
 //! the chord. A segment counts as named when one of its handles is among the points, when both
 //! its end nodes are, or when it is in `segments`; both handles change together. Only cubic
 //! segments have handles to fit. The eight steps spread evenly between the lower and upper
@@ -26,10 +27,21 @@ pub const DEFAULT_RANGE: (f64, f64) = (48.0, 74.0);
 const RANGE_PARAMETER: &str = "Fit Curve Panel Settings";
 /// How far a percentage may be from a step and still count as on it, for plus and minus.
 const STEP_TOLERANCE: f64 = 0.5;
+/// The farthest from either node, in chords, that the handles' lines may cross for the crossing to count as 100 %.
+const MAX_CROSSING_CHORDS: f64 = 3.0;
 
 pub fn specs() -> Vec<CommandSpec> {
     const TARGETS: &[K] = &[K::Layer, K::Points, K::Segments];
     vec![
+        cmd!(
+            "fitCurve.setRange",
+            "Set Fit Curve Range",
+            [],
+            None,
+            "{min?: percent, max?: percent} the Fit Curve range fields, each held to 1..100; step 1 applies min, step 8 max. In a font with the parameter `Fit Curve Panel Settings` it is written there, as one undo step → {min, max}",
+            has_doc,
+            set_range
+        ),
         cmd!(
             "fitCurve.applyStep",
             "Fit Curve",
@@ -122,7 +134,9 @@ impl Frame {
         let u2 = unit(h2 - p3).or_else(|| unit(-chord))?;
         let cross = u1.cross(u2);
         let (s, r) = if cross.abs() > 1e-9 { (chord.cross(u2) / cross, -u1.cross(chord) / cross) } else { (-1.0, -1.0) };
-        let (full1, full2) = if s > EPS && r > EPS && s.is_finite() && r.is_finite() { (s, r) } else { (chord.hypot(), chord.hypot()) };
+        let len = chord.hypot();
+        let reach = EPS..=len * MAX_CROSSING_CHORDS;
+        let (full1, full2) = if reach.contains(&s) && reach.contains(&r) { (s, r) } else { (len, len) };
         (full1 > EPS && full2 > EPS).then_some(Frame { p0, p3, u1, u2, full1, full2, h1, h2 })
     }
 
@@ -200,9 +214,52 @@ fn range(p: &Params, font: &Font) -> Result<(f64, f64)> {
     Ok(if min <= max { (min, max) } else { (max, min) })
 }
 
+/// The range the Fit Curve fields show for the active document: the font parameter's, else the one set in the
+/// session, else the default; none without a document.
+pub(super) fn session_range(s: &Session) -> Option<[f64; 2]> {
+    let doc = s.active()?;
+    if let Some((min, max)) = stored_range(&doc.font) {
+        return Some([min, max]);
+    }
+    let set = s.tool_state().palette.fit_curve_range.filter(|(of, _)| *of == doc.id).map(|(_, range)| range);
+    Some(set.unwrap_or([DEFAULT_RANGE.0, DEFAULT_RANGE.1]))
+}
+
+fn set_range(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("fitCurve.setRange", v)?;
+    let (min, max) = (p.opt_f64("min")?, p.opt_f64("max")?);
+    if min.is_none() && max.is_none() {
+        return Err(p.bad("give `min`, `max` or both"));
+    }
+    if [min, max].iter().flatten().any(|n| !n.is_finite()) {
+        return Err(p.bad("`min` and `max` must be numbers"));
+    }
+    let [old_min, old_max] = session_range(s).ok_or_else(|| p.bad("no document open"))?;
+    let hold = |n: f64| n.clamp(1.0, 100.0);
+    let (min, max) = (hold(min.unwrap_or(old_min)), hold(max.unwrap_or(old_max)));
+    let doc = s.active().ok_or_else(|| p.bad("no document open"))?;
+    let (id, stored) = (doc.id, doc.font.info.params.get(RANGE_PARAMETER).is_some());
+    if stored {
+        s.edit("Set Fit Curve Range", |font| {
+            let text = format!("{min}, {max}");
+            std::sync::Arc::make_mut(&mut font.info).params.set(RANGE_PARAMETER, glyphcraft_model::plist::Value::String(text.into()));
+            Ok(())
+        })?;
+        s.tool_state.palette.fit_curve_range = None;
+    } else {
+        s.tool_state.palette.fit_curve_range = Some((id, [min, max]));
+    }
+    Ok(json!({"min": min, "max": max}))
+}
+
 /// The range the font's `Fit Curve Panel Settings` parameter sets, held to 1..100 and ordered;
 /// `None` when the font has no such parameter or it is not two numbers.
 pub fn font_range(font: &Font) -> Option<(f64, f64)> {
+    stored_range(font).map(|(a, b)| if a <= b { (a, b) } else { (b, a) })
+}
+
+/// [`font_range`] in the order it is written, so a field set past the other one keeps its value.
+fn stored_range(font: &Font) -> Option<(f64, f64)> {
     use glyphcraft_model::plist::Value as Plist;
     let v = font.info.params.get(RANGE_PARAMETER)?;
     let numbers: Vec<f64> = match v {
@@ -216,8 +273,7 @@ pub fn font_range(font: &Font) -> Option<(f64, f64)> {
     if !(a.is_finite() && b.is_finite()) {
         return None;
     }
-    let (a, b) = (percent_value(a), percent_value(b));
-    Some(if a <= b { (a, b) } else { (b, a) })
+    Some((percent_value(a), percent_value(b)))
 }
 
 /// The percentage of step `k` (1 to 8) in `range`.

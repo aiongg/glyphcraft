@@ -24,10 +24,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
-use glyphcraft_cff::{BuildOptions, CharstringHints, Mask, Number, PathOp, StemHint, Widths};
+use glyphcraft_cff::{BoundsPen, BuildOptions, CharstringHints, Mask, Number, PathOp, StemHint, Widths};
 use glyphcraft_decompile::bare_cff::{is_bare_cff, read_cff_with_ops};
 use glyphcraft_decompile::type1::{PrivateDict, PsFont, PsGlyph, PsOp, StemKind, TopDict, is_type1, read_type1_with};
-use glyphcraft_geom::{CubicBez, ParamCurveExtrema as _, Point};
 use read_fonts::ps::encoding::PredefinedEncoding;
 use read_fonts::ps::string::STANDARD_STRINGS;
 use write_fonts::tables::cmap::Cmap;
@@ -164,30 +163,15 @@ fn advance(width: f64) -> u16 {
 
 /// The drawn bounds of a path: end points, and the extremes of each curve.
 fn path_bounds(path: &[PathOp]) -> Option<[f64; 4]> {
-    let mut b: Option<[f64; 4]> = None;
-    let mut add = |x: f64, y: f64| {
-        b = Some(match b {
-            None => [x, y, x, y],
-            Some([a, c, d, e]) => [a.min(x), c.min(y), d.max(x), e.max(y)],
-        });
-    };
-    let mut current = (0.0, 0.0);
+    let mut pen = BoundsPen::default();
     for op in path {
         match *op {
-            PathOp::MoveTo(p) | PathOp::LineTo(p) => {
-                add(p.0, p.1);
-                current = p;
-            }
-            PathOp::CurveTo(c1, c2, p) => {
-                let r = CubicBez::new(Point::new(current.0, current.1), Point::new(c1.0, c1.1), Point::new(c2.0, c2.1), Point::new(p.0, p.1))
-                    .bounding_box();
-                add(r.x0, r.y0);
-                add(r.x1, r.y1);
-                current = p;
-            }
+            PathOp::MoveTo(p) => pen.move_to(p),
+            PathOp::LineTo(p) => pen.line_to(p),
+            PathOp::CurveTo(c1, c2, p) => pen.curve_to(c1, c2, p),
         }
     }
-    b.filter(|v| v.iter().all(|x| x.is_finite()))
+    pen.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max]).filter(|v| v.iter().all(|x| x.is_finite()))
 }
 
 fn int_box(b: [f64; 4]) -> [i64; 4] {
@@ -218,7 +202,8 @@ pub(crate) fn draw(ops: &[PsOp]) -> (Vec<PathOp>, Option<SeacArgs>) {
             PsOp::Move(x, y) => path.push(PathOp::MoveTo((r2(x), r2(y)))),
             PsOp::Line(x, y) => path.push(PathOp::LineTo((r2(x), r2(y)))),
             PsOp::Curve(c) => path.push(PathOp::CurveTo((r2(c[0]), r2(c[1])), (r2(c[2]), r2(c[3])), (r2(c[4]), r2(c[5])))),
-            PsOp::Flex(c, _) => {
+            PsOp::Flex(ref c, _) => {
+                let c: &[f64; 12] = c;
                 path.push(PathOp::CurveTo((r2(c[0]), r2(c[1])), (r2(c[2]), r2(c[3])), (r2(c[4]), r2(c[5]))));
                 path.push(PathOp::CurveTo((r2(c[6]), r2(c[7])), (r2(c[8]), r2(c[9])), (r2(c[10]), r2(c[11]))));
             }

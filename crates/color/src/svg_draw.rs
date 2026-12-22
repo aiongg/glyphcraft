@@ -35,6 +35,7 @@
 //! - At most [`MAX_SVG_SHAPES`] items of at most [`MAX_SVG_SEGMENTS`] segments together, and
 //!   [`MAX_PATTERN_TILES`] pattern tiles; walking stops at [`crate::MAX_SVG_DEPTH`] groups.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, BezPath, Point, Rect, Shape as _};
@@ -145,6 +146,53 @@ pub fn items(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine) -> Result<Vec<S
 /// [`items`] with the warnings of what is not drawn as it should be.
 pub fn drawing(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine) -> Result<SvgDrawing, ColorError> {
     read(svg, place, true)
+}
+
+/// The document of an `SVG ` table that draws glyph `gid` alone, from the table's document
+/// `svg`, which may hold several glyphs; `None` when no element of it has the id `glyph<gid>`.
+///
+/// The OpenType `SVG ` table has the element drawn as though it lay in a `defs` and a `use`
+/// referred to it. So everything in the root goes into a `defs`, followed by a `use` of the
+/// element: the root's `viewBox` and inherited properties apply to it, the transforms and
+/// properties of elements between them do not, and nothing else is drawn. A document whose root
+/// is the element is given as it is.
+pub fn glyph_alone(svg: &[u8], gid: u16) -> Result<Option<Cow<'_, [u8]>>, ColorError> {
+    let text = crate::svg_import::file_text(svg)?;
+    let xml = crate::svg_import::parse(text)?;
+    let id = format!("glyph{gid}");
+    let root = xml.root_element();
+    // Where an id repeats, usvg follows a reference to its first element.
+    let Some(element) = xml.descendants().find(|n| n.is_element() && n.attribute("id") == Some(id.as_str())) else { return Ok(None) };
+    if element == root {
+        return Ok(Some(Cow::Borrowed(svg)));
+    }
+    let range = root.range();
+    let parts = tag_end(text, range.start).and_then(|open| {
+        let close = text.get(open..range.end)?.rfind("</")? + open;
+        Some((text.get(..open)?, text.get(open..close)?, text.get(close..)?))
+    });
+    let Some((head, content, tail)) = parts else {
+        return Err(ColorError::BadSvg("its root element cannot be found in its text".to_string()));
+    };
+    // A prefix of its own: the root may give SVG elements any prefix, or none.
+    let alone = format!(
+        r##"{head}<glyph-alone:defs xmlns:glyph-alone="http://www.w3.org/2000/svg">{content}</glyph-alone:defs><glyph-alone:use xmlns:glyph-alone="http://www.w3.org/2000/svg" href="#{id}"/>{tail}"##
+    );
+    Ok(Some(Cow::Owned(alone.into_bytes())))
+}
+
+/// The index just past the `>` that ends the tag starting at `from`, quoted text skipped.
+fn tag_end(text: &str, from: usize) -> Option<usize> {
+    let mut quote = None;
+    for (i, b) in text.bytes().enumerate().skip(from) {
+        match (quote, b) {
+            (Some(q), _) if b == q => quote = None,
+            (None, b'"' | b'\'') => quote = Some(b),
+            (None, b'>') => return Some(i + 1),
+            _ => {}
+        }
+    }
+    None
 }
 
 fn read(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, full: bool) -> Result<SvgDrawing, ColorError> {
@@ -534,6 +582,40 @@ fn line(g: &usvg::BaseGradient, opacity: f64) -> Option<ColorLine> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The boxes (x0, y0, x1, y1; y up) of what `glyph_alone` leaves of `svg` for `gid`.
+    fn alone(svg: &str, gid: u16) -> Option<Vec<[i64; 4]>> {
+        let doc = glyph_alone(svg.as_bytes(), gid).unwrap()?;
+        // The file's top left at the origin.
+        let out = items(&doc, |_, h| Affine::translate((0.0, -h))).unwrap();
+        let boxes = out.iter().map(|i| {
+            let SvgItem::Shape(s) = i else { panic!("{i:?}") };
+            let b = glyphcraft_geom::Shape::bounding_box(&s.outline);
+            [b.x0, b.y0, b.x1, b.y1].map(|v| v.round() as i64)
+        });
+        Some(boxes.collect())
+    }
+
+    #[test]
+    fn one_glyph_of_a_document_is_drawn_as_a_use_of_its_element() {
+        let svg = r##"<?xml version="1.0"?><!-- <svg> --><svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" data-note="a > b">
+            <rect width="90" height="90"/>
+            <g transform="translate(50 0)"><g id="glyph13" transform="translate(0 10)"><rect id="r" width="10" height="20"/></g></g>
+            <defs><path id="glyph14" d="M0 0H30V40H0z"/></defs>
+            <g id="glyph15"><use href="#r"/><rect x="60" width="5" height="5"/></g>
+        </svg >"##;
+        // Its own transform applies; that of the group around it does not.
+        assert_eq!(alone(svg, 13), Some(vec![[0, -30, 10, -10]]));
+        assert_eq!(alone(svg, 14), Some(vec![[0, -40, 30, 0]]), "an element in defs");
+        assert_eq!(alone(svg, 15), Some(vec![[0, -20, 10, 0], [60, -5, 65, 0]]), "an element that refers to another glyph's");
+        assert_eq!(alone(svg, 1), None, "glyph1 is not the start of glyph13");
+
+        // SVG elements with a prefix, and a glyph that is the whole document.
+        let prefixed = r##"<s:svg xmlns:s="http://www.w3.org/2000/svg" width="9" height="9"><s:rect width="9" height="9"/><s:rect id="glyph2" width="3" height="4"/></s:svg>"##;
+        assert_eq!(alone(prefixed, 2), Some(vec![[0, -4, 3, 0]]));
+        let whole = r##"<svg xmlns="http://www.w3.org/2000/svg" id="glyph7" width="9" height="9"><rect width="5" height="6"/></svg>"##;
+        assert_eq!(alone(whole, 7), Some(vec![[0, -6, 5, 0]]));
+    }
 
     #[test]
     fn an_svg_file_gives_its_fills_and_strokes_in_font_units() {

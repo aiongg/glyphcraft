@@ -268,3 +268,17 @@ fn the_queries_list_the_users_of_an_attached_glyph() {
     let r = run(&mut s, "glyph.listDependencies", json!({"glyph": "H", "kind": "components"}));
     assert_eq!(r["attachments"], json!([]));
 }
+
+/// The Remove Glyphs dialog names the glyphs that use a removed one as an attachment, beside those that use it as a
+/// component.
+#[test]
+fn the_remove_dialog_names_the_users_of_an_attachment() {
+    let mut s = session();
+    let mut label = |glyph: &str| {
+        let d = run(&mut s, "dialog.describe", json!({"dialog": "dialog.removeGlyph", "glyphs": [glyph]}));
+        let field = d["fields"].as_array().unwrap().iter().find(|f| f["key"] == "components").unwrap_or_else(|| panic!("{glyph}: {d}")).clone();
+        field["label"].as_str().unwrap().to_string()
+    };
+    assert_eq!(label("_cap.flag"), "Used as a corner, cap, segment component or brush in H");
+    assert_eq!(label("_corner.one"), "Used as a component in N, as a corner, cap, segment component or brush in H");
+}

@@ -50,7 +50,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite",
             ["Glyph"],
             Some("Cmd+Ctrl+C"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A glyph nothing decomposes, or whose parts the font lacks, refuses the whole command with a message naming them → {glyphs: [{glyph, components: [names]}], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's layer), allMasters?: bool = false} replaces every path and component on the layer with the components the glyph database names for the glyph, in its order (allMasters: on every master layer). Anchors and metrics keys stay. When the first master changes, every bitmap strike that has all the parts gives the glyph a bitmap referring to theirs, unless it has lit pixels of its own (listed in `warnings`, as is a scaled or turned component). A glyph nothing decomposes, or whose parts the font lacks, refuses the whole command with a message naming them; a locked `glyph` is refused, one in `glyphs` skipped → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             create_composite
         )
@@ -60,7 +60,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Create Composite (all masters)",
             ["Glyph"],
             Some("Cmd+Ctrl+Alt+C"),
-            "{glyphs: [names] | glyph: name} glyph.createComposite on every master layer → {glyphs: [{glyph, components: [names]}], warnings?: [string]}",
+            "{glyphs: [names] | glyph: name} glyph.createComposite on every master layer → {glyphs: [{glyph, components: [names]}], skipped: [{glyph, reason}], warnings?: [string]}",
             has_doc,
             create_composite_all_masters
         )
@@ -366,19 +366,20 @@ fn create_composite_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
 fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Option<bool>) -> Result<Value> {
     let p = Params::new(id, v)?;
     let font = s.doc()?.font.clone();
-    let names = match p.opt_glyphs("glyphs", &font)? {
-        Some(names) => names,
+    let (mut names, single) = match p.opt_glyphs("glyphs", &font)? {
+        Some(names) => (names, false),
         None => {
             let name = p.str("glyph")?;
             if font.glyph(name).is_none() {
                 return Err(p.bad(format!("there is no glyph `{name}`")));
             }
-            vec![name.to_string()]
+            (vec![name.to_string()], true)
         }
     };
     if names.is_empty() {
         return Err(p.bad("`glyphs` is empty"));
     }
+    let skipped = if single { Vec::new() } else { super::common::skip_locked(&font, &mut names) };
     let all_masters = match all {
         Some(a) => a,
         None => p.bool_or("allMasters", false)?,
@@ -434,7 +435,7 @@ fn run_create_composite(s: &mut Session, v: &Value, id: &'static str, all: Optio
     })?;
     s.hints_renumbered(done);
     let out: Vec<Value> = built.iter().map(|(name, parts, _)| json!({"glyph": name, "components": parts})).collect();
-    let mut result = json!({ "glyphs": out });
+    let mut result = json!({ "glyphs": out, "skipped": skipped });
     if !warnings.is_empty()
         && let Some(o) = result.as_object_mut()
     {

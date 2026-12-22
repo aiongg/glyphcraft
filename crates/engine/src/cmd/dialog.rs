@@ -1,12 +1,20 @@
-//! The dialog queries: `dialog.describe`, `dialog.check` and `dialog.params` (`crate::dialog`). They keep no state: a
-//! UI shows the fields `dialog.describe` gives, checks what the person types with `dialog.check`, and runs what
-//! `dialog.params` returns when OK is pressed. Previewing while the dialog is open is the caller's: run the returned
-//! command inside `Session::begin`/`preview`.
+//! The dialog commands (`crate::dialog`), in two sets.
+//!
+//! `dialog.describe`, `dialog.check` and `dialog.params` are queries and keep no state: a UI shows the fields
+//! `dialog.describe` gives, checks what the person types with `dialog.check`, and runs what `dialog.params` returns when
+//! OK is pressed. Previewing while the dialog is open is the caller's: run the returned command inside
+//! `Session::begin`/`preview`.
+//!
+//! `dialog.open`, `dialog.set`, `dialog.tab`, `dialog.confirm` and `dialog.cancel` work on a dialog the session keeps,
+//! with its live preview (`crate::dialog::session`). [`session_command`] runs them: [`Session::execute`] hands them
+//! over before it starts a command, since an interaction cannot begin inside one.
 
 use serde_json::{Map, Value, json};
 
 use super::*;
-use crate::dialog::form::{self, Built};
+use crate::EngineError;
+use crate::dialog::form::{self, Built, FieldErrors};
+use crate::dialog::session::Opening;
 use crate::dialog::spec::DialogSpec;
 use crate::params::Params;
 
@@ -44,7 +52,121 @@ pub fn specs() -> Vec<CommandSpec> {
             always,
             params
         ),
+        cmd!(
+            "dialog.open",
+            "Open Dialog",
+            [],
+            None,
+            "{dialog?: id (e.g. \"dialog.filterRoundCorners\") | command?: the id of the command it runs | after?: {command, request?, result}, tab?: id | position, params?: {} (first values of its fields; the rest, such as glyph, glyphs, layer or points, say what it acts on), glyphs?: [names], master?: id (as dialog.describe), also?: [{targets}] (more sets of targets: the command runs on each as one step)} opens a dialog and keeps it open: a previewing dialog shows its command's result on the font at once, without an undo step. One is open at a time, and until dialog.confirm or dialog.cancel a previewing one holds up the other editing commands. A filter dialog opens with the values of its last OK → {session: number (what the other dialog commands take), errors: [{key: field key | null, text}], preview?: {areas, glyphs, glyphsTruncated?, glyphOrder?} (what the preview changes against the font the dialog opened on), id, title, command, through?, mode, buttons, message?, third?, actions, tabs?, fields, values, targets, needsDestination, needsTargets (as dialog.describe gives them)} | null when `after` asks no question or the command runs without its dialog",
+            always,
+            in_a_command
+        ),
+        cmd!(
+            "dialog.set",
+            "Set Dialog Field",
+            [],
+            None,
+            "{session: number, key: field key, value: the field's value (number fields take typed text)} gives a field of the open dialog a value, brings linked fields in step and previews the command on the font as it was when the dialog opened → {values: {key: value} (every field), errors: [{key: field key | null (the dialog's own, or a preview that failed), text}], preview?: {areas, glyphs, glyphsTruncated?, glyphOrder?}}. A value the field does not take is an error and changes nothing; values that do not fit together, or a command that fails, keep the preview before them on screen and dialog.confirm refuses until they are put right",
+            always,
+            in_a_command
+        ),
+        cmd!(
+            "dialog.tab",
+            "Show Dialog Tab",
+            [],
+            None,
+            "{session: number, index: position | tab id} shows another tab of the open dialog. A tab shown before has its values back; one shown first takes the values of the fields it shares with the tab before it. The reply is dialog.open's, for that tab",
+            always,
+            in_a_command
+        ),
+        cmd!(
+            "dialog.confirm",
+            "Confirm Dialog",
+            [],
+            None,
+            "{session: number, button?: \"ok\" (default) | the third button's id} OK: the preview becomes one undo step, or the command of a runOnOk dialog runs once, and the dialog closes → {confirmed: true, command, params (what ran), changed?: bool (preview: whether the font changed), result? (runOnOk: the command's), next?: dialog.open's reply (the question the result asks, now open with a session of its own), nextError?: string (why that question could not open)}. An error keeps the dialog open",
+            always,
+            in_a_command
+        ),
+        cmd!(
+            "dialog.cancel",
+            "Cancel Dialog",
+            [],
+            None,
+            "{session: number} closes the open dialog; the font is the very one the dialog opened on → {cancelled: true}",
+            always,
+            in_a_command
+        ),
     ]
+}
+
+/// What a session's dialog command runs as.
+type Handler = fn(&mut Session, &Value) -> Result<Value>;
+
+/// The dialog command `id` when it works on the open dialog.
+pub(crate) fn session_command(id: &str) -> Option<Handler> {
+    Some(match id {
+        "dialog.open" => open,
+        "dialog.set" => set,
+        "dialog.tab" => tab,
+        "dialog.confirm" => confirm,
+        "dialog.cancel" => cancel,
+        _ => return None,
+    })
+}
+
+/// A dialog command as a step of a batch or a macro, or as a preview.
+fn in_a_command(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(EngineError::Interaction("a dialog is opened and answered on its own, never as a step of another command or as a preview".into()))
+}
+
+/// The number of the dialog a request names.
+fn session_of(p: &Params) -> Result<u64> {
+    let number = p.opt_int("session", 1, 1 << 53)?.and_then(|n| u64::try_from(n).ok());
+    number.ok_or_else(|| p.bad("`session` is required: the number dialog.open gave"))
+}
+
+fn open(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("dialog.open", v)?;
+    let Some((spec, given)) = named(s, &p)? else { return Ok(Value::Null) };
+    let (spec, tabs) = form::resolve(spec, p.get("tab")).map_err(|e| p.bad(e))?;
+    let master = p.opt_str("master")?.map(str::to_string);
+    let also = target_sets(&p)?;
+    s.open_dialog_session("dialog.open", Opening { spec, tabs, given, master, also })
+}
+
+fn set(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("dialog.set", v)?;
+    let (number, key) = (session_of(&p)?, p.str("key")?);
+    let value = v.get("value").ok_or_else(|| p.bad("`value` is required"))?;
+    s.set_dialog_value("dialog.set", number, key, value)
+}
+
+fn tab(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("dialog.tab", v)?;
+    let number = session_of(&p)?;
+    let index = p.get("index").ok_or_else(|| p.bad("`index` is required: a tab's position or id"))?;
+    s.show_dialog_tab("dialog.tab", number, index)
+}
+
+fn confirm(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("dialog.confirm", v)?;
+    let number = session_of(&p)?;
+    s.confirm_dialog("dialog.confirm", number, p.opt_str("button")?.unwrap_or("ok"))
+}
+
+fn cancel(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("dialog.cancel", v)?;
+    s.cancel_dialog(session_of(&p)?)
+}
+
+/// The further sets of targets a request lists in `also`.
+fn target_sets(p: &Params) -> Result<Vec<Map<String, Value>>> {
+    let sets = p.opt_array("also")?.map(Vec::as_slice).unwrap_or_default();
+    if sets.len() > MAX_TARGET_SETS {
+        return Err(p.bad(format!("`also` lists at most {MAX_TARGET_SETS} target sets")));
+    }
+    sets.iter().map(|set| set.as_object().cloned().ok_or_else(|| p.bad("each entry of `also` is an object of targets"))).collect()
 }
 
 /// The dialog a request names, and the parameters it opens with; `None` when `after` names a result that asks nothing,
@@ -88,9 +210,6 @@ fn built(s: &mut Session, p: &Params) -> Result<Option<Built>> {
     form::build(s, spec, tabs, &given, master).map(Some).map_err(|e| p.bad(e))
 }
 
-/// What is wrong with the values given: the field it is about, if one, and the message.
-type FieldErrors = Vec<(Option<String>, String)>;
-
 /// `built` with `values` applied → the dialog and the errors.
 fn checked(s: &mut Session, p: &Params) -> Result<(Built, FieldErrors)> {
     let mut d = built(s, p)?.ok_or_else(|| p.bad("no dialog: the result asks no follow-up question, or the command runs without one"))?;
@@ -122,27 +241,11 @@ fn params(s: &mut Session, v: &Value) -> Result<Value> {
     if let Some((_, text)) = errors.into_iter().next() {
         return Err(p.bad(text));
     }
-    let button = p.opt_str("button")?.unwrap_or("ok");
-    let third = d.third();
-    match third {
-        Some(t) if button == t.id => {
-            d.values.insert(t.key.into(), json!(t.value));
-        }
-        Some(t) if button == "ok" => {
-            d.values.insert(t.key.into(), json!(t.ok));
-        }
-        None if button == "ok" => {}
-        _ => return Err(p.bad(format!("`button` must be \"ok\"{}", third.map(|t| format!(" or \"{}\"", t.id)).unwrap_or_default()))),
+    if let Some((key, value)) = d.answer(p.opt_str("button")?.unwrap_or("ok")).map_err(|e| p.bad(e))? {
+        d.values.insert(key.into(), json!(value));
     }
     if !d.spec.through.is_empty() && p.get("also").is_some() {
         return Err(p.bad(format!("`also` does not apply: {} takes one set of targets", d.spec.through)));
     }
-    let mut also = Vec::new();
-    for set in p.opt_array("also")?.map(Vec::as_slice).unwrap_or_default() {
-        if also.len() >= MAX_TARGET_SETS {
-            return Err(p.bad(format!("`also` lists at most {MAX_TARGET_SETS} target sets")));
-        }
-        also.push(set.as_object().cloned().ok_or_else(|| p.bad("each entry of `also` is an object of targets"))?);
-    }
-    Ok(d.run(&also))
+    Ok(d.run(&target_sets(&p)?))
 }

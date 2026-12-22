@@ -12,7 +12,11 @@ use std::sync::Mutex;
 use std::sync::PoisonError;
 use std::time::{Duration, SystemTime};
 
-use serde::{Deserialize, Serialize};
+use glyphcraft_model::SourceFormat;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
+
+use crate::OpenedThrough;
 
 /// The folder's name.
 pub const FOLDER: &str = "Recovery";
@@ -30,6 +34,13 @@ pub struct Meta {
     pub name: String,
     /// The file it was opened from or last saved to.
     pub original: Option<PathBuf>,
+    /// The format of the document's file; `None` for a project. This record and the next count as none when they make
+    /// no sense, so the rest of the sidecar is still read.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "or_none")]
+    pub format: Option<SourceFormat>,
+    /// The format module `original` was opened through.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "or_none")]
+    pub through: Option<OpenedThrough>,
     /// The copy's extension, without the dot.
     pub extension: String,
     /// The revision the copy holds.
@@ -49,6 +60,11 @@ pub struct Entry {
     pub saved: SystemTime,
     /// The copy.
     pub path: PathBuf,
+}
+
+fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Option<T>, D::Error> {
+    let value = serde_json::Value::deserialize(from)?;
+    Ok(serde_json::from_value(value).ok())
 }
 
 #[derive(Serialize, Deserialize)]
@@ -159,7 +175,15 @@ impl Store {
                 None if self.owns_key(&key) || self.other_run_alive() => None,
                 None => copies.first().map(|(ext, path)| {
                     let saved = std::fs::metadata(path).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
-                    let meta = Meta { name: key.clone(), original: None, extension: ext.clone(), revision: 0, protected: false };
+                    let meta = Meta {
+                        name: key.clone(),
+                        original: None,
+                        format: None,
+                        through: None,
+                        extension: ext.clone(),
+                        revision: 0,
+                        protected: false,
+                    };
                     Entry { key: key.clone(), meta, saved, path: path.clone() }
                 }),
             };

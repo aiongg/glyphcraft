@@ -148,11 +148,12 @@ fn drawings(s: &mut Session, p: &Params, names: &[String]) -> Result<(HashMap<St
     let known: Vec<String> = names.iter().filter(|n| font.glyph(n).is_some() && seen.insert(n.as_str())).cloned().collect();
     let (view, master) = view_at(s, p, &at, &known, false)?;
     let corners = OpenCorners::of(&view);
+    let cache = s.corner_cache.clone();
     let mut out = HashMap::new();
     for name in known {
         let Some(layer) = view.glyph(&name).and_then(|g| g.layer(&master)) else { continue };
         let width = if layer.width.is_finite() { layer.width.max(0.0) } else { 0.0 };
-        let outline = filled(&view, &corners, &master, &name, layer);
+        let outline = filled(&view, &corners, &cache, &name, layer);
         out.insert(name, (outline, width));
     }
     Ok((out, view, master))

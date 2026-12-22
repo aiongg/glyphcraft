@@ -127,8 +127,9 @@ pub struct ShapingTestFile {
 pub struct GlyphSetFile {
     /// Characters the font must map.
     pub code_points: Vec<u32>,
-    /// Glyphs with no character of their own, which the font must have by name.
-    pub names: Vec<String>,
+    /// Glyphs with no character of their own, which the font must have by name: the name listed
+    /// and the name such a glyph is exported under. Either will do.
+    pub names: Vec<(String, String)>,
 }
 
 /// What to rasterise.

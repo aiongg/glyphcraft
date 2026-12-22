@@ -25,6 +25,7 @@
 use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
 use glyphcraft_engine::shortcuts::{self, Chord, Custom, Place};
+use glyphcraft_engine::view_state::ViewSwitches;
 use glyphcraft_engine::{Session, find_command};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::handles::Handles;
@@ -58,6 +59,9 @@ const SET_ORIGIN: &str = "transform.setOrigin";
 const TEXT_TOOL: &str = "text";
 /// The tools' dialog on a Primitives click; a headless session has no dialog.
 const PRIMITIVE_DIALOG: &str = "dialog.primitiveMeasurements";
+
+/// The command a tool opens a dialog with (Guide Properties, on a double-click).
+const OPEN_DIALOG: &str = "dialog.open";
 /// Largest view width or height a request may give, in screen points.
 const MAX_VIEW_SIZE: f64 = 1e6;
 /// The size the Primitives dialog's fields open with, in font units: the window's value.
@@ -94,9 +98,14 @@ pub struct Report {
     /// The camera the tools measured with, and the canvas size in screen points when the caller gave one.
     pub view: View,
     pub size: Option<(f64, f64)>,
-    /// What the window would show in its status bar after the request (Lock Outline refusing an edit).
+    /// With the Select All Layers tool: the layers its edits reach and the ones left alone
+    /// ([`all_layers::reached`](crate::all_layers::reached)).
+    pub layers: Option<Value>,
+    /// What the window would show in its status bar after the request (Lock Outline refusing an edit, the layers the
+    /// Select All Layers tool left alone).
     pub status: Option<String>,
-    /// A dialog a tool asked for: `{id, command, params, defaults}`; the caller asks for the values and runs `command`
+    /// A dialog a tool opened, as `dialog.open` answers it, or one it asked for: `{id, command, params, defaults}`; the
+    /// caller asks for the values and runs `command`
     /// with `params` and them.
     pub dialog: Option<Value>,
     pub errors: Vec<String>,
@@ -116,6 +125,7 @@ impl Report {
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
             "imageSelected": self.image_selected,
             "instructions": self.instructions,
+            "layers": self.layers,
             "view": {
                 "scale": self.view.scale(),
                 "origin": [self.view.origin.x, self.view.origin.y],
@@ -132,6 +142,8 @@ impl Report {
 pub struct ToolSession {
     toolbox: Toolbox,
     edit: EditTarget,
+    /// What is edited is what the showing Edit View tab edits: nothing else was asked for.
+    follows_tab: bool,
     scene_options: SceneOptions,
     options: Options,
     kept: KeptSelection,
@@ -152,6 +164,8 @@ pub struct ToolSession {
     in_call: bool,
     /// The time of the pointer event being handled, when its request gave one.
     event_time: Option<f64>,
+    /// The event being handled is a drag that another drag follows at once ([`ToolSettings::drag_follows`]).
+    drag_follows: bool,
 }
 
 /// The tool and the selection before a request ([`ToolSession::record_changes`]).
@@ -175,7 +189,8 @@ impl ToolSession {
         Self {
             toolbox,
             edit: EditTarget::default(),
-            scene_options: SceneOptions { background: true, guides: true, extra_nodes: false },
+            follows_tab: true,
+            scene_options: SceneOptions::of(&ViewSwitches::default()),
             options: Options::default(),
             kept: KeptSelection::default(),
             smart: SmartCache::default(),
@@ -188,6 +203,7 @@ impl ToolSession {
             image_sizes: ImageSizes::default(),
             in_call: false,
             event_time: None,
+            drag_follows: false,
         }
     }
 
@@ -196,9 +212,11 @@ impl ToolSession {
         &self.edit
     }
 
-    /// Edits `edit` from now on; the selection is emptied when it resolves to another glyph, layer or side.
+    /// Edits `edit` from now on, whatever tab shows; the selection is emptied when it resolves to another glyph, layer
+    /// or side.
     pub fn set_edit_target(&mut self, edit: EditTarget) {
         self.edit = edit;
+        self.follows_tab = false;
     }
 
     pub fn selection(&self) -> &Selection {
@@ -210,9 +228,51 @@ impl ToolSession {
         self.toolbox.active_id()
     }
 
+    /// The chosen tool is Select All Layers.
+    fn all_layers(&self) -> bool {
+        self.toolbox.base_id() == glyphcraft_tools::all_layers::ID
+    }
+
+    /// Puts the layers an edit of the Select All Layers tool left alone in the status message.
+    fn note_skipped(&mut self, reply: &Value) {
+        if self.all_layers()
+            && let Some(message) = crate::all_layers::skipped_message(reply)
+        {
+            self.status = Some(message);
+        }
+    }
+
     /// Brings the selection and the gesture in line with `session`: a gesture ends when the edit target changes or
     /// the interaction it began ended elsewhere (an undo), and addresses an edit removed leave the selection.
     pub fn sync(&mut self, session: &mut Session) {
+        let hints_shown = self.options.show_hints;
+        self.options.follow(session.view_switches());
+        // The reference point is one value with `transform.setOrigin`'s.
+        if std::mem::take(&mut self.options.placed_reference) {
+            let point = self.options.reference.map(|p| [p.x, p.y]);
+            if point != session.tool_state().palette.transform.point
+                && let Err(e) = session.execute(SET_ORIGIN, &json!({"point": point}))
+            {
+                self.status = Some(e.to_string());
+            }
+        }
+        self.options.follow_tools(session.tool_state());
+        if hints_shown && !self.options.show_hints {
+            // Hidden hints cannot be acted on.
+            self.kept.selection.hints.clear();
+        }
+        self.scene_options = SceneOptions::of(session.view_switches());
+        if self.follows_tab
+            && let Some(shown) = session.showing_tab().and_then(|tab| session.edited_in(tab))
+        {
+            self.edit = EditTarget {
+                glyph: Some(shown.glyph),
+                layer: shown.layer,
+                master: Some(shown.master),
+                side: shown.side,
+                focus: self.edit.focus.take(),
+            };
+        }
         if self.kept.sync(session, &mut self.edit, self.scene_options).is_some() {
             // Another glyph, layer or side: a gesture in progress ends without touching the new one.
             let _ = self.toolbox.cancel();
@@ -248,6 +308,7 @@ impl ToolSession {
     /// cleared.
     pub fn report(&mut self, session: &mut Session, errors: Vec<String>) -> Report {
         self.sync(session);
+        let layers = if self.all_layers() { session.font().ok().and_then(|font| crate::all_layers::reached(font, &self.edit)) } else { None };
         Report {
             tool: self.toolbox.active_id(),
             busy: self.toolbox.busy() || self.handles.busy(),
@@ -260,6 +321,7 @@ impl ToolSession {
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
             image_selected: self.handles.image_selected() && self.kept.selection.is_empty(),
             instructions: self.handles.instructions().to_vec(),
+            layers,
             view: self.view,
             size: self.size,
             status: self.status.take(),
@@ -307,6 +369,8 @@ impl ToolSession {
         let mut errors = Vec::new();
         for (i, ev) in events.iter().enumerate() {
             self.event_time = times.get(i).copied().flatten();
+            let drags = |e: &PointerEvent| e.kind == PointerKind::Drag && e.pos.x.is_finite() && e.pos.y.is_finite();
+            self.drag_follows = drags(ev) && events.get(i.saturating_add(1)).is_some_and(drags);
             let open = session.interaction().is_some();
             let out = self.run_tool(session, |toolbox, handles, cx| {
                 handles.sync(cx);
@@ -327,6 +391,7 @@ impl ToolSession {
             }
         }
         self.event_time = None;
+        self.drag_follows = false;
         let report = self.report(session, errors);
         self.record_changes(session, before);
         Ok(report)
@@ -443,6 +508,7 @@ impl ToolSession {
         .with_drag_aids(|id| session.settings().get(id).ok());
         self.options.apply_to(&mut settings);
         settings.event_time = self.event_time;
+        settings.drag_follows = self.drag_follows;
         settings
     }
 
@@ -549,6 +615,7 @@ impl ToolSession {
     fn preview(&mut self, session: &mut Session, invocation: &Invocation) -> Result<(), String> {
         let params = if invocation.params.is_null() { json!({}) } else { invocation.params.clone() };
         let value = session.preview(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
+        self.note_skipped(&value);
         self.adopt(session, &value);
         Ok(())
     }
@@ -607,6 +674,11 @@ impl ToolSession {
         }
         let params = self.with_targets(session, &invocation.id, invocation.params);
         let reply = session.execute(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
+        self.note_skipped(&reply);
+        if invocation.id == OPEN_DIALOG {
+            self.dialog = Some(reply);
+            return Ok(());
+        }
         self.adopt(session, &reply);
         Ok(())
     }
@@ -875,7 +947,16 @@ impl ToolSession {
             Some(Value::String(s)) => Ok(Some(Some(s.clone()))),
             Some(_) => Err(format!("{M}: `{key}` must be a text or null")),
         };
+        // Naming any part of the target leaves the showing tab's; `glyph: null` with nothing named goes back to it.
+        let parts = ["glyph", "layer", "master", "side"];
+        let named = parts.iter().any(|key| params.get(key).is_some_and(|v| !v.is_null()));
+        let cleared = !named && params.get("glyph").is_some_and(Value::is_null);
+        let follows_tab = cleared || (self.follows_tab && !named);
         let mut edit = self.edit.clone();
+        if self.follows_tab && params.get("glyph").is_some_and(|v| !v.is_null()) {
+            // The tab's layer belongs to its glyph: another glyph shows its layer of the tab's master.
+            edit.layer = None;
+        }
         if let Some(glyph) = text("glyph")? {
             edit.glyph = glyph;
         }
@@ -885,7 +966,7 @@ impl ToolSession {
         if let Some(master) = text("master")? {
             edit.master = master;
         }
-        match params.get("side").and_then(Value::as_str) {
+        match params.get("side").filter(|v| !v.is_null()).and_then(Value::as_str) {
             None => {}
             Some("foreground") => edit.side = LayerSide::Foreground,
             Some("background") => edit.side = LayerSide::Background,
@@ -903,6 +984,7 @@ impl ToolSession {
         self.sync(session);
         edit.focus.clone_from(&self.edit.focus);
         self.options = options;
+        self.follows_tab = follows_tab;
         if let Some((view, size)) = view {
             self.set_view(view, size);
         }

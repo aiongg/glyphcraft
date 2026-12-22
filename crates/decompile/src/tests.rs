@@ -148,6 +148,37 @@ fn vertical_metrics_read_back_and_export_the_same_vmtx() {
     assert_eq!(table(&first, b"vhea"), table(&second, b"vhea"));
 }
 
+/// The export gives a `vrt2` target without a vertical width the horizontal advance of the glyph it
+/// replaces, so an advance that equals the usual default is stated for such a glyph.
+#[test]
+fn a_vrt2_target_keeps_an_advance_that_equals_the_default() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = sample();
+    for (n, v) in [("vheaVertAscender", 500), ("vheaVertDescender", -500), ("vheaVertLineGap", 1000)] {
+        Arc::make_mut(&mut f.info).params.set(n, Value::Number(Number::int(v)));
+    }
+    f.add_glyph("A.vert", Vec::new(), 1000.0).unwrap();
+    f.glyph_mut("A.vert").unwrap().layers[0].info.vert_width = Some(1000.0);
+    Arc::make_mut(&mut f.features).prefixes.push(glyphcraft_model::Snippet {
+        name: "Vertical".into(),
+        code: "feature vrt2 { sub A by A.vert; } vrt2;".into(),
+        ..Default::default()
+    });
+    let advance = |bytes: &[u8]| {
+        let font = FontRef::new(bytes).unwrap();
+        let id = (0..font.maxp().unwrap().num_glyphs())
+            .map(|g| GlyphId::new(u32::from(g)))
+            .find(|g| font.glyph_names().get(*g).is_some_and(|n| n.as_str() == "A.vert"));
+        font.vmtx().unwrap().advance(id.unwrap())
+    };
+    let first = compile_ttf(&f, &Options::default()).unwrap().bytes;
+    assert_eq!(advance(&first), Some(1000));
+    let back = decompile(&first, None).unwrap().font;
+    assert_eq!(back.glyph("A.vert").unwrap().layers[0].info.vert_width, Some(1000.0));
+    assert_eq!(back.glyph("A").unwrap().layers[0].info.vert_width, None);
+    assert_eq!(advance(&compile_ttf(&back, &Options::default()).unwrap().bytes), Some(1000));
+}
+
 #[test]
 fn a_font_without_vhea_opens_without_vertical_values() {
     let bytes = compile_ttf(&sample(), &Options::default()).unwrap().bytes;

@@ -5,7 +5,7 @@ use glyphcraft_fea::{CompileRequest, Compiled, GlyphOrder, Tag, VirtualFiles};
 use read_fonts::tables::gsub::Gsub;
 use read_fonts::{FontData, FontRead};
 
-use super::{SingleClasses, TopLevel, lower, lower_after, top_level};
+use super::{FileState, TopLevel, lower, lower_after, top_level};
 
 const GLYPHS: &[&str] = &[
     ".notdef",
@@ -145,6 +145,64 @@ fn a_script_statement_resets_the_flags_the_split_repeats() {
     let lowered = static_text(written);
     assert!(lowered.contains("lookup x { sub a by b; } x;"), "{lowered}");
     assert!(lowered.ends_with("feature ccmp { script latn; } ccmp;"), "{lowered}");
+}
+
+/// The flags of each lookup.
+fn lookup_flags(gsub: &[u8]) -> Vec<u16> {
+    let at = |i: usize| u16::from_be_bytes([gsub[i], gsub[i + 1]]);
+    let list = usize::from(at(8));
+    (0..usize::from(at(list))).map(|i| at(list + usize::from(at(list + 2 + 2 * i)) + 2)).collect()
+}
+
+#[test]
+fn the_flags_in_force_before_a_standalone_lookup_hold_in_it_and_after_it() {
+    let systems = ["", "languagesystem latn dflt;", "languagesystem latn dflt; languagesystem cyrl dflt;", "languagesystem latn DEU;"];
+    let statements = ["", "lookupflag IgnoreMarks;", "script latn;", "script cyrl;", "language DEU;"];
+    let mut bodies = vec![
+        "language dflt; lookupflag IgnoreMarks; script latn;".to_string(),
+        "lookupflag IgnoreMarks; lookupflag; script latn;".to_string(),
+        "script latn; lookup k { lookupflag IgnoreMarks; sub b by a; script latn; sub d by a; } k;".to_string(),
+        "lookup k { sub b by a; script latn; lookupflag IgnoreMarks; sub d by a; } k; script latn;".to_string(),
+    ];
+    for a in statements {
+        for b in statements {
+            bodies.extend(["", "script latn;"].iter().map(|c| format!("{a} {b} {c}")));
+        }
+    }
+    // With the language behind the lookup it is moved before the feature block, which stays whole.
+    for behind in ["sub e by f;", "sub e by f; language TRK; sub a by c;"] {
+        for system in systems {
+            for body in &bodies {
+                let written = format!("{system} feature ccmp {{ {body} sub a by b; standalone lookup x {{ sub c by d; }} x; {behind} }} ccmp;");
+                let lowered = static_text(&written);
+                // In the feature, a lookup block has the flags in force too.
+                let mut want = lookup_flags(&gsub(&written.replace("standalone ", "")));
+                if lowered.find("lookup x") < lowered.find("feature ccmp") {
+                    let x = want.remove(want.len() - behind.matches("sub").count() - 1);
+                    want.insert(0, x);
+                }
+                assert_eq!(lookup_flags(&gsub(&lowered)), want, "{written}\n{lowered}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_feature_block_starts_in_the_first_language_system_of_the_texts_before_it() {
+    let feature = "feature ccmp { lookupflag IgnoreMarks; script latn; standalone lookup x { sub a by b; } x; } ccmp;";
+    let reopened = |systems: &[&str]| {
+        let mut state = FileState::default();
+        for text in systems {
+            lower_after(text, false, &mut state).unwrap();
+        }
+        lower_after(feature, false, &mut state).unwrap().0.contains("script latn; lookupflag IgnoreMarks;")
+    };
+    assert!(reopened(&["languagesystem thai dflt;", "languagesystem latn dflt;"]));
+    assert!(!reopened(&["languagesystem latn dflt;", "languagesystem latn DEU;"]));
+    assert!(reopened(&["languagesystem \"latn\" \"dflt\";"]));
+    assert!(!reopened(&["languagesystem latn dflt;", "languagesystem DFLT dflt;"]));
+    // A block has the systems declared before it only.
+    assert!(!reopened(&[]));
 }
 
 #[test]
@@ -380,24 +438,104 @@ fn a_condition_covers_the_rules_after_a_standalone_lookup_too() {
 }
 
 #[test]
-fn languages_written_out_keep_their_rules_out_of_a_condition() {
+fn languages_written_out_repeat_the_rules_of_a_condition() {
     let written = "feature locl { language A B; sub a by b; condition 600 < wght; sub c by d; } locl;";
-    // The variable font's conditional rules have no language: they are written once.
-    assert_eq!(
-        lower(written, true).unwrap().0,
-        "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; \ncondition 600 < wght;} locl;"
-    );
-    // A static font keeps or drops them where they stand, for each language.
-    assert_eq!(
-        lower(written, false).unwrap().0,
-        "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; condition 600 < wght; sub c by d; \ncondition 600 < wght;} locl;"
-    );
+    for variable in [false, true] {
+        assert_eq!(
+            lower(written, variable).unwrap().0,
+            "feature locl { language A; sub a by b; condition 600 < wght; sub c by d; \ncondition;\nlanguage B; sub a by b; condition 600 < wght; sub c by d; \ncondition 600 < wght;} locl;"
+        );
+    }
+}
+
+/// The flags of the lookups `ccmp` has for a language, sorted: a repeat lists a named lookup before its
+/// own rules.
+fn latin_flags(code: &str, language: &[u8; 4]) -> Vec<u16> {
+    let table = gsub(code);
+    let flags = lookup_flags(&table);
+    let mut found: Vec<u16> = latin_lookups(&table, b"ccmp", language).into_iter().map(|i| flags[usize::from(i)]).collect();
+    found.sort_unstable();
+    found
+}
+
+#[test]
+fn a_repeated_rule_has_the_flags_it_has_for_the_first_language() {
+    // `lookupflag` with other flags in each place, so that a flag from the wrong place shows.
+    let before = ["", "lookupflag IgnoreMarks;", "lookup k { lookupflag IgnoreMarks; sub f by a; } k;"];
+    let parts = [
+        "sub a by b;",
+        "lookupflag RightToLeft;",
+        "lookupflag 0;",
+        "lookup n { lookupflag IgnoreLigatures; sub c by d; } n;",
+        "lookup n { sub c by d; } n;",
+        "lookup n { sub c by d; lookupflag IgnoreBaseGlyphs; sub e by f; } n;",
+    ];
+    for before in before {
+        for (i, first) in parts.iter().enumerate() {
+            for second in parts.iter().skip(if i > 2 { 0 } else { i + 1 }).filter(|p| i < 3 || !p.starts_with("lookup n")) {
+                for flags in ["", "lookupflag RightToLeft;", "lookupflag 0;"] {
+                    let body = format!("{first} {second} sub i by a; {flags} sub A by a;");
+                    let code = |tags: &str| {
+                        static_text(&format!(
+                            "languagesystem latn dflt; feature ccmp {{ script latn; {before} language {tags} exclude_dflt; {body} }} ccmp;"
+                        ))
+                    };
+                    let (alone, repeated) = (code("AZE"), code("AZE CRT TRK"));
+                    let want = latin_flags(&alone, b"AZE ");
+                    for language in [b"AZE ", b"CRT ", b"TRK "] {
+                        assert_eq!(latin_flags(&repeated, language), want, "{repeated}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_repeat_restores_the_flags_under_the_conditions_they_were_set_under() {
+    // (target, code, lowered)
+    let cases = [
+        (
+            false,
+            "lookupflag 1; language A B; sub a by b; lookupflag 0; sub c by d;",
+            "lookupflag 1; language A; sub a by b; lookupflag 0; sub c by d; \nlanguage B; lookupflag 1; sub a by b; lookupflag 0; sub c by d; ",
+        ),
+        // A static font may have the rules of the condition or not: with them their flags hold.
+        (
+            false,
+            "condition 600 < wght; lookupflag 1; condition; language A B; lookupflag 2; sub a by b;",
+            "condition 600 < wght; lookupflag 1; condition; language A; lookupflag 2; sub a by b; \ncondition;\nlookupflag 0;\ncondition 600 < wght;\nlookupflag 1;\ncondition;\nlanguage B; lookupflag 2; sub a by b; ",
+        ),
+        // The variable font's code is the same: `fea_variable.rs` says what its blocks cannot.
+        (
+            true,
+            "lookupflag 1; language A B; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f;",
+            "lookupflag 1; language A; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f; \ncondition;\nlanguage B; lookupflag 1; sub a by b; condition 600 < wght; lookupflag 2; sub c by d; condition; sub e by f; \ncondition;",
+        ),
+        // The same flags at both ends need no statement.
+        (
+            false,
+            "lookupflag 1; language A B; lookupflag 2; sub a by b; lookupflag 1; sub c by d;",
+            "lookupflag 1; language A; lookupflag 2; sub a by b; lookupflag 1; sub c by d; \nlanguage B; lookupflag 2; sub a by b; lookupflag 1; sub c by d; ",
+        ),
+    ];
+    for (variable, body, want) in cases {
+        assert_eq!(lower(&format!("feature locl {{ {body} }} locl;"), variable).unwrap().0, format!("feature locl {{ {want}}} locl;"), "{body}");
+    }
+}
+
+#[test]
+fn a_language_in_a_lookup_block_makes_the_next_script_clear_the_flags() {
+    let code = "feature locl { script latn; lookupflag 2; lookup L { language TRK; sub a by b; } L; script latn; \
+                language AAA BBB; sub c by d; lookupflag 4; sub e by f; } locl;";
+    let text = lower(code, false).unwrap().0;
+    assert!(text.contains("language BBB; lookupflag 0;"), "{text}");
 }
 
 #[test]
 fn a_one_member_class_of_an_earlier_text_repeats_too() {
     // featureCode.multipleSubstitutionSingletons: a class entry is a text of its own.
-    let mut classes = SingleClasses::new(["a", "halant-deva"]);
+    let mut classes = FileState::new(["a", "halant-deva"]);
     lower_after("@One = [ e\n];", false, &mut classes).unwrap();
     lower_after("@Alias = @One;\n@Halant = [halant-deva];\n@Range = [a - c];", false, &mut classes).unwrap();
     let text = lower_after("feature ccmp { sub @Sym by @SymL @Alias @Halant @Range; } ccmp;", false, &mut classes).unwrap().0;

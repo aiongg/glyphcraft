@@ -14,34 +14,37 @@
 //! | `language L;` a second time in a feature block * | a tag that stands in for it, so that it takes the default lookups there are by then |
 //! | `language L;` with `language L exclude_dflt;` later in the block * | `exclude_dflt` for both: the later one takes the default lookups out again |
 //! | `sub a by b; language L;` where the script's default language is declared and L is not * | the same; the rules before it are found under a language system declared for that ([`Dialect::bases`]) |
+//! | the `variation` blocks of a feature with a `script` or `language` statement in any of its blocks * | under a tag that stands in for the feature ([`Dialect::own`]), of which each language system has a lookup list of its own: 1.0.0 keeps one list in a condition for all language systems with the same lookups outside it |
+//! | `language L required;` in a `variation` block * | without the keyword, which 1.0.0 passes over in a feature without other rules ([`Dialect::required`]) |
 //! | `lookup L useExtension {` | without the keyword, so that `aalt` and `GDEF` see the rules ([`Dialect::extensions`]) |
 //! | `lookup mark {` and `lookup mark;` | the name with a `\` |
-//! | a second `# Automatic Code` of a feature | a comment fea-rs does not know |
+//! | a second `# Automatic Code` of a feature, and one in a `variation` block, which does not declare its feature | a comment fea-rs does not know |
 //! | `sub a by [b];` | `sub a by b;` |
 //! | `sub x a' from [b c];` | `sub x a' by .notdef .notdef b c;`, which [`Dialect::alternates`] says to turn into alternates |
 //! | `rsub a by b;` | `rsub a' by b;` |
 //! | `sub x [a b]' by c;` where the in-line lookup of an earlier rule makes something else of `b` | `by [c c]`: 1.0.0 looks at the first glyph only when it chooses the lookup, and at every pair of two classes |
 //! | the same for a ligature and for several glyphs, and alternates in-line beside several glyphs | `subtable;` before the rule, behind which 1.0.0 begins new in-line lookups; it would put the glyphs into several lookups and apply the last of them only |
 //!
-//! A file included in a feature or lookup block is read by itself: the statements in it that depend
-//! on the block around them, which are those of language systems and the substitutions, stay as they
-//! are, and what is in force behind the include statement counts as unknown.
+//! The code of a file included in a block stands in the statement's place by now (`splice.rs`), so it
+//! is read with the block. A class name whose definition is in a file included more than once outside
+//! the blocks counts where the file is included last.
 //!
-//! So is a class name whose definition is in a file included more than once: it counts where the file
-//! is included last.
+//! A `variation` block is written as a feature block is. The lookups that keep its language systems
+//! apart are never applied: `dialect_tables.rs` takes them out of the features again, and out of the
+//! table where they are its last ones.
 //!
 //! What this module writes is counted against the size the code may have, before it is written: all
 //! but the single characters (a `\`, a `'`, a space), and with it the lists of default lookups that
 //! fea-rs keeps for each language.
 
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::iter::once;
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::alias::Rewrites;
+use crate::alias::{FileRewrites, Rewrites};
 use crate::lift::{Kind, MAX_STATEMENT_TOKENS, Place, Tok, glyph_range, include_places, next_token, word};
 use crate::resolve::{Loaded, byte_order_mark, skip_comment};
 use crate::splice::written;
@@ -59,6 +62,15 @@ const MAX_CLASS_DEPTH: usize = 64;
 const STATEMENT_BYTES: usize = 48;
 /// What fea-rs keeps for one lookup listed under a language system.
 const LISTED_BYTES: usize = 16;
+/// Most language systems of all features with `variation` blocks that are kept apart: fea-rs makes a
+/// feature record of each, and has room for 65,535 of all kinds.
+const MAX_KEPT_APART: usize = 32_768;
+/// How the names of the lookups that keep them apart begin, a letter for the table and a number behind
+/// it, and the most bytes this is made longer to where the code has such names.
+const APART: &str = "keeps_apart_";
+const MAX_APART: usize = 32;
+/// The features in which fea-rs takes a value of one number as a vertical advance.
+const VERTICAL: [Tag; 4] = [Tag::new(b"valt"), Tag::new(b"vhal"), Tag::new(b"vkrn"), Tag::new(b"vpal")];
 
 const DFLT_SCRIPT: Tag = Tag::new(b"DFLT");
 const DFLT_LANGUAGE: Tag = Tag::new(b"dflt");
@@ -99,6 +111,17 @@ pub(crate) struct Dialect {
     pub(crate) bases: HashSet<Tag>,
     /// What takes those lookups: the feature and script, the tag of [`Self::bases`], the language.
     pub(crate) inherit: Vec<(Tag, Tag, Tag, Tag)>,
+    /// The features that tags stand in for in their `variation` blocks. Outside the conditions such a
+    /// tag has lookups that are never to be applied, other ones for each language system.
+    pub(crate) own: HashMap<Tag, Tag>,
+    /// Where the code may have `variation` blocks: the tag each feature of the generated feature
+    /// variations gets them under, so that fea-rs does not replace the blocks' lookups with them. Each
+    /// is in [`Self::own`] too.
+    pub(crate) generated: HashMap<Tag, Tag>,
+    /// The feature, language and script of each `required` in a `variation` block.
+    pub(crate) required: BTreeSet<(Tag, Tag, Tag)>,
+    /// How the names of the lookups that are never applied begin.
+    pub(crate) apart: Option<String>,
     /// The names of the lookup blocks with `useExtension`.
     pub(crate) extensions: HashSet<String>,
     /// The code has in-line alternates: one-to-many substitutions that begin with glyph 0 twice.
@@ -107,9 +130,18 @@ pub(crate) struct Dialect {
     pub(crate) parts: HashMap<String, String>,
 }
 
-/// The rewrites of `files` (reached from `root`), and what is left to do in the tables.
-pub(crate) fn settle(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Limits) -> Result<(Rewrites, Dialect), Vec<Diagnostic>> {
-    let survey = Survey::new(root, files);
+/// The rewrites of `files` (reached from `root`), and what is left to do in the tables. `generated`
+/// are the features of the generated feature variations.
+pub(crate) fn settle(
+    root: &str,
+    files: &Loaded,
+    order: &GlyphOrder,
+    limits: &Limits,
+    generated: impl IntoIterator<Item = Tag>,
+) -> Result<(Rewrites, Dialect), Vec<Diagnostic>> {
+    let mut survey = Survey::new(root, files);
+    let generated: BTreeSet<Tag> = generated.into_iter().collect();
+    survey.tags.extend(generated.iter().copied());
     let size = files.values().fold(0usize, |n, text| n.saturating_add(text.len()));
     let mut pass = Pass {
         order,
@@ -125,6 +157,8 @@ pub(crate) fn settle(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
         lookups: 0,
         next_part: 0,
         next_stand_in: 0,
+        variations: BTreeMap::new(),
+        with_systems: HashSet::new(),
         errors: Vec::new(),
         out: Dialect::default(),
     };
@@ -134,7 +168,17 @@ pub(crate) fn settle(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
         let edits = pass.write(path, text);
         rewrites.push((path.clone(), edits));
     }
+    let bases: Vec<System> = pass.bases.iter().map(|base| (base.script, base.stand_in)).collect();
     pass.declare(root, &mut rewrites);
+    pass.keep_apart(root, &mut rewrites, bases);
+    // More than the blocks there are: a comment with the word only makes the tags stand in for nothing.
+    if files.values().any(|text| text.contains("variation")) {
+        for feature in generated {
+            let Some(stand_in) = pass.unused_tag(root, 0..0) else { break };
+            pass.out.generated.insert(feature, stand_in);
+            pass.out.own.insert(stand_in, feature);
+        }
+    }
     rewrites.retain(|(_, edits)| !edits.is_empty());
     if pass.errors.is_empty() { Ok((rewrites, pass.out)) } else { Err(pass.errors) }
 }
@@ -150,7 +194,6 @@ pub(crate) fn tag(text: &str) -> Option<Tag> {
 enum Event<'t> {
     /// A [`MARKER`] comment between statements, at this offset.
     Marker(usize),
-    Include,
     /// The tokens before an opening brace, and its offset.
     Open(&'t [Tok], usize),
     /// A closing brace, at this offset.
@@ -197,7 +240,6 @@ fn walk(text: &str, mut visit: impl FnMut(Event<'_>)) {
                 // The path may hold any character.
                 let Some(len) = bytes.get(tok.end..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { return };
                 pos = tok.end.saturating_add(len).saturating_add(1);
-                visit(Event::Include);
             }
             _ if tokens.len() < MAX_STATEMENT_TOKENS => tokens.push(tok),
             _ => whole = false,
@@ -327,7 +369,7 @@ struct Survey<'a> {
     texts: Vec<(&'a str, Place)>,
     /// The definitions of each named glyph class, in code order.
     classes: HashMap<&'a str, Vec<ClassDefinition>>,
-    /// The language tags in the code.
+    /// The language and feature tags in the code.
     tags: HashSet<Tag>,
     /// The numbers behind [`PART`] in the code.
     parts: HashSet<usize>,
@@ -362,6 +404,11 @@ impl<'a> Survey<'a> {
                             [keyword, name, ..] if word(text, *keyword) == "feature" => Some(word(text, *name)),
                             _ => None,
                         };
+                        if let [keyword, name, ..] = tokens
+                            && matches!(word(text, *keyword), "feature" | "variation")
+                        {
+                            survey.tags.extend(tag(word(text, *name)));
+                        }
                     }
                     depth = depth.saturating_add(1);
                 }
@@ -380,7 +427,7 @@ impl<'a> Survey<'a> {
                     survey.later_markers.entry(later.1).or_default().push(later.2);
                 }
                 Event::Statement(tokens, _) => survey.statement(file, text, tokens),
-                Event::Include | Event::Label(..) => {}
+                Event::Label(..) => {}
             });
         }
         let mut classes = std::mem::take(&mut survey.classes);
@@ -411,7 +458,7 @@ impl<'a> Survey<'a> {
 
     fn statement(&mut self, file: usize, text: &'a str, tokens: &[Tok]) {
         match tokens {
-            [keyword, tags @ ..] if matches!(word(text, *keyword), "language" | "languagesystem") => {
+            [keyword, tags @ ..] if matches!(word(text, *keyword), "language" | "languagesystem" | "feature") => {
                 self.tags.extend(tags.iter().filter_map(|t| tag(word(text, *t))));
             }
             [name, equals, first, rest @ ..] if equals.is(b'=') && word(text, *name).starts_with('@') => {
@@ -449,8 +496,26 @@ struct Pass<'a> {
     lookups: usize,
     next_part: usize,
     next_stand_in: usize,
+    /// The `variation` blocks, by feature.
+    variations: BTreeMap<Tag, Conditional>,
+    /// The features with a `script` or `language` statement in a block.
+    with_systems: HashSet<Tag>,
     errors: Vec<Diagnostic>,
     out: Dialect,
+}
+
+/// The `variation` blocks of one feature. Places are the number of the file and the bytes.
+#[derive(Default)]
+struct Conditional {
+    /// Where the blocks and their labels name it.
+    tags: Vec<(usize, Range<usize>)>,
+    /// The values of one number that mean a vertical advance only in a feature of this name.
+    advances: Vec<(usize, Range<usize>)>,
+    /// The language systems their statements name.
+    systems: BTreeSet<System>,
+    /// Whether they may have substitutions, and positioning.
+    substitutes: bool,
+    positions: bool,
 }
 
 /// A language system declared to hold the first lookups of the block with this number.
@@ -475,7 +540,7 @@ struct File<'a> {
     systems: usize,
     /// What the in-line lookups of the contextual lookup so far make of each glyph or sequence, both
     /// as hashes; `None` for one of which rules make different things. The lookup may go on behind
-    /// `lookupflag`, a reference to a lookup and an include statement; where it does not, what is
+    /// `lookupflag` and a reference to a lookup; where it does not, what is
     /// written for a clash changes nothing.
     in_line: HashMap<u64, Option<u64>>,
     /// Whether the in-line substitutions with several glyphs are of alternates.
@@ -506,6 +571,7 @@ impl Beside {
 }
 
 enum Block {
+    /// A feature or `variation` block.
     Feature,
     Lookup(Lookup),
     /// `rules`: an `aalt` feature, which holds substitutions.
@@ -515,6 +581,8 @@ enum Block {
 }
 
 enum Closed {
+    /// A `variation` block of this feature.
+    Variation(Tag),
     Keep,
     Rename(String),
     Remove,
@@ -534,8 +602,10 @@ struct Lookup {
 struct Feature {
     tag: Option<Tag>,
     at: Place,
-    /// The script in force, and whether it is with the default language; `None` when an included
-    /// file may have changed them.
+    /// It is a `variation` block.
+    variation: bool,
+    /// The script in force, and whether it is with the default language; `None` behind a statement
+    /// that cannot be read.
     system: Option<(Tag, bool)>,
     /// A `script` or `language` statement has set them.
     set: bool,
@@ -594,7 +664,7 @@ fn language_words(text: &str, tokens: &[Tok]) -> Option<LanguageWords> {
     let required = at(i) == "required";
     i = i.saturating_add(usize::from(required));
     let end = tokens.last()?.end;
-    (i == tokens.len() && !languages.is_empty()).then(|| LanguageWords {
+    (i == tokens.len() && !languages.is_empty()).then_some(LanguageWords {
         languages,
         include,
         required,
@@ -677,6 +747,35 @@ fn hash(value: impl Hash) -> u64 {
     hasher.finish()
 }
 
+/// The values of one number in a positioning rule: numbers and variable values outside brackets.
+fn advances(text: &str, tokens: &[Tok]) -> Vec<Range<usize>> {
+    let number = |w: &str| w.starts_with('$') || w.trim_start_matches('-').starts_with(|c: char| c.is_ascii_digit());
+    let mut out = Vec::new();
+    let mut depth = 0usize;
+    let mut open = None;
+    for tok in tokens {
+        match tok.kind {
+            Kind::Punct(b'[' | b'<' | b'(') => {
+                if depth == 0 {
+                    open = tok.is(b'(').then_some(tok.start);
+                }
+                depth = depth.saturating_add(1);
+            }
+            Kind::Punct(b']' | b'>' | b')') => {
+                depth = depth.saturating_sub(1);
+                if depth == 0
+                    && let Some(start) = open.take()
+                {
+                    out.push(start..tok.end);
+                }
+            }
+            Kind::Word if depth == 0 && number(word(text, *tok)) => out.push(tok.start..tok.end),
+            _ => {}
+        }
+    }
+    out
+}
+
 impl File<'_> {
     fn edit(&mut self, range: Range<usize>, with: impl Into<String>) {
         self.edits.push(Edit { range, with: with.into(), order: usize::MAX });
@@ -756,14 +855,12 @@ impl Pass<'_> {
         }
         walk(text, |event| match event {
             // In a lookup block a marker has no meaning, which it would get if the block is taken away.
-            Event::Marker(at) if matches!(file.blocks.as_slice(), [Block::Feature, Block::Lookup(_)]) => unmark(&mut file, at),
-            Event::Marker(_) => {}
-            Event::Include => {
-                file.note_rule(None);
-                if let Some(feature) = &mut file.feature {
-                    (feature.system, feature.flags, feature.set) = (None, None, true);
-                }
+            Event::Marker(at)
+                if matches!(file.blocks.as_slice(), [Block::Feature, Block::Lookup(_)]) || file.feature.as_ref().is_some_and(|f| f.variation) =>
+            {
+                unmark(&mut file, at)
             }
+            Event::Marker(_) => {}
             Event::Open(tokens, at) => self.open(&mut file, tokens, at),
             Event::Close(at) => {
                 file.end_in_line();
@@ -773,10 +870,12 @@ impl Pass<'_> {
                 file.closed = match file.blocks.pop() {
                     Some(Block::Lookup(lookup)) => Some(self.finish_lookup(&mut file, lookup, at)),
                     Some(Block::Feature) => {
-                        if let Some(feature) = file.feature.take() {
+                        let feature = file.feature.take();
+                        let conditional = feature.as_ref().filter(|f| f.variation).and_then(|f| f.tag);
+                        if let Some(feature) = feature {
                             self.finish_feature(&mut file, feature, at);
                         }
-                        None
+                        conditional.map(Closed::Variation)
                     }
                     _ => None,
                 };
@@ -787,6 +886,9 @@ impl Pass<'_> {
                     (Some(Closed::Rename(name)), Some(label)) => file.edit(label.start..label.end, name),
                     (Some(Closed::Remove), _) => file.edit(start..end, ""),
                     (Some(Closed::Keep), Some(label)) => escape(&mut file, *label),
+                    (Some(Closed::Variation(tag)), Some(label)) => {
+                        self.variations.entry(tag).or_default().tags.push((self.file, label.start..label.end));
+                    }
                     _ => {}
                 }
             }
@@ -804,11 +906,15 @@ impl Pass<'_> {
         let block = match (name(0), name(1)) {
             ("feature", "aalt") if file.blocks.is_empty() => Block::Other { rules: true },
             ("feature", "size") if file.blocks.is_empty() => Block::Other { rules: false },
-            ("feature", name) if file.blocks.is_empty() => {
+            (keyword @ ("feature" | "variation"), name) if file.blocks.is_empty() => {
                 let at = place(&self.survey.places, file.path, tokens.first().map_or(0, |t| t.start));
                 let (script, language) = self.survey.systems.first_before(&at);
                 let system = Some((script, language == DFLT_LANGUAGE));
-                file.feature = Some(Feature { tag: tag(name), at, system, flags: Some(String::new()), ..Feature::default() });
+                let variation = keyword == "variation";
+                if let (true, Some(tag), Some(name)) = (variation, tag(name), tokens.get(1)) {
+                    self.variations.entry(tag).or_default().tags.push((self.file, name.start..name.end));
+                }
+                file.feature = Some(Feature { tag: tag(name), at, variation, system, flags: Some(String::new()), ..Feature::default() });
                 Block::Feature
             }
             ("lookup", _) => {
@@ -832,6 +938,7 @@ impl Pass<'_> {
                 escape(file, *label);
             }
         }
+        self.conditional_rule(file, tokens, first.start..end);
         match word(text, *first) {
             "script" if file.feature.is_some() => self.script(file, tokens, first.start..end),
             "language" if file.feature.is_some() => self.language(file, tokens, first.start..end),
@@ -860,6 +967,32 @@ impl Pass<'_> {
         }
     }
 
+    /// Notes what a statement of a `variation` block asks of [`Self::keep_apart`].
+    fn conditional_rule(&mut self, file: &File<'_>, tokens: &[Tok], span: Range<usize>) {
+        let Some(Feature { variation: true, tag: Some(tag), .. }) = &file.feature else { return };
+        let at = |i: usize| tokens.get(i).map_or("", |t| word(file.text, *t));
+        let positioning = matches!(at(0), "pos" | "position" | "enum" | "enumerate");
+        let (substitutes, positions) = match at(0) {
+            "sub" | "substitute" | "rsub" | "reversesub" => (true, false),
+            "ignore" => (at(1).starts_with("sub"), !at(1).starts_with("sub")),
+            "lookup" => (true, true),
+            _ if positioning => (false, true),
+            _ => return,
+        };
+        // In a lookup block one number is a horizontal advance in every feature.
+        let vertical = positioning && VERTICAL.contains(tag) && matches!(file.blocks.as_slice(), [Block::Feature]);
+        if vertical && tokens.len() < 2 {
+            return self.error(file.path, span, format!("this rule of a `variation {tag}` block is too long; divide it into several"));
+        }
+        let number = self.file;
+        let conditional = self.variations.entry(*tag).or_default();
+        conditional.substitutes |= substitutes;
+        conditional.positions |= positions;
+        if vertical {
+            conditional.advances.extend(advances(file.text, tokens).into_iter().map(|range| (number, range)));
+        }
+    }
+
     // ---- Language systems ----
 
     /// The `lookupflag` statement in force, to be stated again.
@@ -881,10 +1014,13 @@ impl Pass<'_> {
         }
         feature.system = script.map(|script| (script, true));
         feature.set = true;
+        if let (true, Some(tag), Some(script)) = (feature.variation, feature.tag, script) {
+            self.variations.entry(tag).or_default().systems.insert((script, DFLT_LANGUAGE));
+        }
         let after = match current {
             Some(false) => String::new(),
             Some(true) if !set => self.flags_again(file, span.clone()),
-            // Behind an included file this changes nothing when the system is another one.
+            // Where the system is not known this changes nothing when it is another one.
             Some(true) | None => " language dflt;".to_string(),
         };
         if !self.takes(file.path, span.clone(), STATEMENT_BYTES) {
@@ -935,15 +1071,19 @@ impl Pass<'_> {
     }
 
     /// Writes the language statements of a feature block that closes at `close`.
-    fn finish_feature(&mut self, file: &mut File<'_>, feature: Feature, close: usize) {
+    fn finish_feature(&mut self, file: &mut File<'_>, mut feature: Feature, close: usize) {
+        if feature.set {
+            self.with_systems.extend(feature.tag);
+        }
+        let statements = std::mem::take(&mut feature.languages);
         if feature.base > 0 {
             self.blocks.push((feature.tag, self.file, close));
             self.lookups = self.lookups.saturating_add(feature.base);
         }
         // Whether each statement includes the default lookups for each language in the end.
         let mut excluded: HashSet<System> = HashSet::new();
-        let mut includes: Vec<Vec<bool>> = Vec::with_capacity(feature.languages.len());
-        for statement in feature.languages.iter().rev() {
+        let mut includes: Vec<Vec<bool>> = Vec::with_capacity(statements.len());
+        for statement in statements.iter().rev() {
             let system = |language: &Tag| statement.script.map(|script| (script, *language));
             let languages = &statement.words.languages;
             includes.push(languages.iter().map(|l| statement.words.include && !system(l).is_some_and(|s| excluded.contains(&s))).collect());
@@ -952,8 +1092,8 @@ impl Pass<'_> {
             }
         }
         let mut named: HashSet<System> = HashSet::new();
-        for (statement, includes) in feature.languages.into_iter().zip(includes.into_iter().rev()) {
-            if !self.write_language(file, feature.tag, &feature.at, &statement, &includes, &mut named) {
+        for (statement, includes) in statements.into_iter().zip(includes.into_iter().rev()) {
+            if !self.write_language(file, &feature, &statement, &includes, &mut named) {
                 return;
             }
         }
@@ -964,8 +1104,7 @@ impl Pass<'_> {
     fn write_language(
         &mut self,
         file: &mut File<'_>,
-        feature: Option<Tag>,
-        at: &Place,
+        feature: &Feature,
         statement: &LanguageStatement,
         includes: &[bool],
         named: &mut HashSet<System>,
@@ -977,6 +1116,10 @@ impl Pass<'_> {
         let every = includes.iter().all(|include| *include);
         let stands_in = words.languages != [DFLT_LANGUAGE] && (words.languages.len() > 1 || (every && repeated.first() == Some(&true)));
         let mut before = script_statement.clone();
+        // In a `variation` block the tables get what the keyword asks for.
+        let required = words.required && !feature.variation;
+        // The tags fea-rs reads as languages.
+        let mut written: Vec<Tag> = Vec::new();
         // Each language that includes them, and each stand-in, gets a list of the default lookups.
         let lists = if stands_in { words.languages.len().saturating_add(2) } else { 1 };
         let listed = if includes.contains(&true) && words.languages != [DFLT_LANGUAGE] { defaults.saturating_mul(LISTED_BYTES) } else { 0 };
@@ -988,7 +1131,8 @@ impl Pass<'_> {
             for ((language, include), repeated) in words.languages.iter().zip(includes).zip(&repeated) {
                 if !repeated {
                     // Named alone, a language takes what goes to it because it is declared.
-                    before.push_str(&format!("language {language}{}; ", options(*include, words.required)));
+                    before.push_str(&format!("language {language}{}; ", options(*include, required)));
+                    written.push(*language);
                 } else if *include && !every {
                     again.push(*language);
                 }
@@ -996,25 +1140,35 @@ impl Pass<'_> {
             if !again.is_empty() {
                 let Some(stand_in) = self.stand_in(file.path, span.clone(), again) else { return false };
                 before.push_str(&format!("language {stand_in}; "));
+                written.push(stand_in);
             }
             let Some(stand_in) = self.stand_in(file.path, span, words.languages.clone()) else { return false };
             file.edit(words.tags.clone(), stand_in.to_string());
+            written.push(stand_in);
         } else if let [language] = words.languages.as_slice() {
+            written.push(*language);
             // A tag stated twice is there once.
             if file.text.get(words.tags.clone()).is_some_and(|tags| tags.trim_end().len() > 4) {
                 file.edit(words.tags.clone(), language.to_string());
             }
         }
-        if every != words.include && words.languages != [DFLT_LANGUAGE] {
-            file.edit(words.options.clone(), options(every, words.required));
+        let include = if words.languages == [DFLT_LANGUAGE] { words.include } else { every };
+        if (include, required) != (words.include, words.required) {
+            file.edit(words.options.clone(), options(include, required));
+        }
+        if let (true, Some(tag), Some(script)) = (feature.variation, feature.tag, *script) {
+            self.variations.entry(tag).or_default().systems.extend(written.into_iter().map(|language| (script, language)));
+            if words.required {
+                self.out.required.extend(words.languages.iter().map(|language| (tag, *language, script)));
+            }
         }
         file.beside(*start, before, Beside::Before, *number);
 
         for ((language, include), repeated) in words.languages.iter().zip(includes).zip(repeated) {
             let Some(system) = system(*language).filter(|(_, language)| *language != DFLT_LANGUAGE) else { continue };
             named.insert(system);
-            let declared = !repeated && self.survey.systems.declares(system, at);
-            if let (true, true, false, Some(feature)) = (*lacks_base, *include, declared, feature) {
+            let declared = !repeated && self.survey.systems.declares(system, &feature.at);
+            if let (true, true, false, Some(feature)) = (*lacks_base, *include, declared, feature.tag) {
                 let (script, language) = system;
                 // The block is the last that was read.
                 let block = self.blocks.len().saturating_sub(1);
@@ -1036,7 +1190,7 @@ impl Pass<'_> {
 
     /// Declares the language systems of [`Dialect::bases`], each behind the one it is like, and keeps
     /// the other blocks of the same feature out of it.
-    fn declare(&mut self, root: &str, rewrites: &mut [(String, Vec<(Range<usize>, String)>)]) {
+    fn declare(&mut self, root: &str, rewrites: &mut [FileRewrites]) {
         let bases = std::mem::take(&mut self.bases);
         let mut of_feature: HashMap<Tag, Vec<usize>> = HashMap::new();
         for (i, (feature, ..)) in self.blocks.iter().enumerate() {
@@ -1072,6 +1226,126 @@ impl Pass<'_> {
         }
     }
 
+    /// Writes the `variation` blocks of each feature with a `script` or `language` statement under a tag
+    /// of their own ([`Dialect::own`]), and behind the code a block of that tag that gives each language
+    /// system other lookups: those whose places in the binary number of the system hold a one. `bases`
+    /// are the language systems [`Self::declare`] has added.
+    fn keep_apart(&mut self, root: &str, rewrites: &mut [FileRewrites], bases: Vec<System>) {
+        let mut variations = std::mem::take(&mut self.variations);
+        variations.retain(|feature, _| self.with_systems.contains(feature));
+        let Some((first, (file, span))) = variations.iter().find_map(|(feature, found)| Some((*feature, found.tags.first()?.clone()))) else {
+            return;
+        };
+        let path = rewrites.get(file).map_or(root, |(path, _)| path.as_str()).to_string();
+        let mut declared: BTreeSet<System> = self.survey.systems.declared.keys().copied().chain(bases).collect();
+        if self.survey.systems.declared.is_empty() {
+            declared.insert((DFLT_SCRIPT, DFLT_LANGUAGE));
+        }
+        let counts: Vec<usize> = variations.values().map(|found| found.systems.union(&declared).count()).collect();
+        let systems = counts.iter().copied().fold(0usize, usize::saturating_add);
+        if systems > MAX_KEPT_APART {
+            let message = format!("the `variation {first}` blocks and those of other features have more than {MAX_KEPT_APART} language systems");
+            return self.error(&path, span, message);
+        }
+        let mut name = String::from(APART);
+        while self.survey.texts.iter().any(|(text, _)| text.contains(name.as_str())) {
+            if name.len() >= MAX_APART {
+                let message = format!("the code uses every lookup name tried to keep the language systems of the `variation {first}` blocks apart");
+                return self.error(&path, span, message);
+            }
+            name.push('_');
+        }
+        let plain = |name: &&String| {
+            let mut bytes = name.bytes();
+            bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || matches!(b, b'.' | b'_'))
+                && bytes.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_'))
+        };
+        let Some(glyph) = self.order.names().iter().find(plain).map(|glyph| written(glyph)) else {
+            let message = format!("the language systems of the `variation {first}` blocks need a glyph with a name of letters and digits");
+            return self.error(&path, span, message);
+        };
+        let digits = usize::BITS.saturating_sub(counts.iter().max().map_or(usize::BITS, |most| most.leading_zeros()));
+        let edits: usize = variations.values().map(|found| found.tags.len().saturating_add(found.advances.len())).fold(0, usize::saturating_add);
+        // One lookup of each table for a digit, and what a language system lists of them.
+        let lookups = usize::try_from(digits).unwrap_or(usize::MAX).saturating_mul(2);
+        let block = name.len().saturating_add(glyph.len()).saturating_mul(2).saturating_add(STATEMENT_BYTES);
+        let listed = lookups.saturating_mul(name.len().saturating_add(LISTED_BYTES.saturating_mul(2)));
+        let size = lookups
+            .saturating_mul(block)
+            .saturating_add(systems.saturating_mul(listed.saturating_add(STATEMENT_BYTES)))
+            .saturating_add(variations.len().saturating_mul(STATEMENT_BYTES.saturating_mul(2)))
+            .saturating_add(edits.saturating_mul(LISTED_BYTES));
+        if !self.takes(&path, span.clone(), size) {
+            return;
+        }
+
+        let mut out = String::from("\n");
+        for n in 0..digits {
+            if variations.values().any(|found| found.substitutes) {
+                out.push_str(&format!("lookup {name}s{n} {{ sub{glyph}by{glyph}; }} {name}s{n};\n"));
+            }
+            if variations.values().any(|found| found.positions) {
+                out.push_str(&format!("lookup {name}p{n} {{ pos{glyph}1; }} {name}p{n};\n"));
+            }
+        }
+        for (feature, found) in &variations {
+            let Some(stand_in) = self.unused_tag(&path, span.clone()) else { return };
+            self.out.own.insert(stand_in, *feature);
+            let mut scripts: BTreeMap<Tag, BTreeSet<Tag>> = BTreeMap::new();
+            for (script, language) in found.systems.union(&declared) {
+                scripts.entry(*script).or_default().insert(*language);
+            }
+            out.push_str(&format!("feature {stand_in} {{\n"));
+            let mut number = 0usize;
+            for (script, mut languages) in scripts {
+                out.push_str(&format!("script {script};"));
+                // The default language is in force behind the script statement.
+                let default = languages.remove(&DFLT_LANGUAGE).then_some(None);
+                for language in default.into_iter().chain(languages.into_iter().map(Some)) {
+                    if let Some(language) = language {
+                        out.push_str(&format!(" language {language} exclude_dflt;"));
+                    }
+                    number = number.saturating_add(1);
+                    for n in (0..digits).filter(|n| number.checked_shr(*n).is_some_and(|rest| rest & 1 == 1)) {
+                        if found.substitutes {
+                            out.push_str(&format!(" lookup {name}s{n};"));
+                        }
+                        if found.positions {
+                            out.push_str(&format!(" lookup {name}p{n};"));
+                        }
+                    }
+                }
+                out.push('\n');
+            }
+            out.push_str(&format!("}} {stand_in};\n"));
+            // A stylistic set or character variant has its names in records under its own tag, and
+            // there may be no rule outside the conditions to make one. The lookup is taken out again.
+            let name_of = feature.to_string();
+            if digits > 0 && (name_of.starts_with("ss") || name_of.starts_with("cv")) {
+                let table = if found.substitutes { 's' } else { 'p' };
+                out.push_str(&format!("feature {feature} {{ lookup {name}{table}0; }} {feature};\n"));
+            }
+            for (file, range) in &found.tags {
+                if let Some((_, edits)) = rewrites.get_mut(*file) {
+                    edits.push((range.clone(), stand_in.to_string()));
+                }
+            }
+            for (file, range) in &found.advances {
+                if let Some((_, edits)) = rewrites.get_mut(*file) {
+                    edits.push((range.start..range.start, "<0 0 0 ".to_string()));
+                    edits.push((range.end..range.end, ">".to_string()));
+                }
+            }
+        }
+        let number = rewrites.iter().position(|(file, _)| file == root);
+        let end = number.and_then(|number| self.survey.texts.get(number)).map(|(text, _)| text.len());
+        if let (Some(end), Some((_, edits))) = (end, number.and_then(|number| rewrites.get_mut(number))) {
+            edits.push((end..end, out));
+        }
+        self.out.apart = Some(name);
+        rewrites.iter_mut().for_each(|(_, edits)| edits.sort_by_key(|(range, _)| range.start));
+    }
+
     /// A stand-in tag for `languages`.
     fn stand_in(&mut self, path: &str, span: Range<usize>, languages: Vec<Tag>) -> Option<Tag> {
         let stand_in = self.unused_tag(path, span)?;
@@ -1079,7 +1353,7 @@ impl Pass<'_> {
         Some(stand_in)
     }
 
-    /// A tag no language of the code has; an error when there is none left.
+    /// A tag no language or feature of the code has; an error when there is none left.
     fn unused_tag(&mut self, path: &str, span: Range<usize>) -> Option<Tag> {
         let digit = |n: usize| char::from_digit(u32::try_from(n % 36).unwrap_or(0), 36).unwrap_or('0');
         while self.next_stand_in < MAX_STAND_INS {

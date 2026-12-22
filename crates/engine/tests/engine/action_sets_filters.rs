@@ -157,7 +157,7 @@ fn non_linear_transform_of_two_glyphs_is_one_undo_step() {
 }
 
 #[test]
-fn non_linear_transform_refuses_missing_targets_and_leaves_locked_paths_alone() {
+fn non_linear_transform_refuses_missing_targets_and_changes_locked_paths() {
     let mut s = two_glyph_session();
     refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "nowhere", "x": "x + 1"}));
     refused(&mut s, "filter.nonLinearTransform", json!({"glyph": "A", "layer": "m99", "x": "x + 1"}));
@@ -174,11 +174,15 @@ fn non_linear_transform_refuses_missing_targets_and_leaves_locked_paths_alone() 
         Ok(())
     })
     .unwrap();
-    let before = s.doc().unwrap().font.clone();
     let out = run(&mut s, "filter.nonLinearTransform", json!({"glyphs": ["A", "B"], "x": "x + 20"}));
-    assert_eq!(out["glyphs"], json!(["A"]), "{out}");
-    assert_eq!(out["skipped"][0]["glyph"], "B", "a glyph with only locked paths is reported: {out}");
-    assert!(!Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    assert_eq!(out["glyphs"], json!(["A", "B"]), "{out}");
+    match &s.font().unwrap().glyph("B").unwrap().layers[0].shapes[0] {
+        glyphcraft_engine::model::Shape::Path(p) => {
+            assert!(p.info.locked, "the path keeps its lock");
+            assert_eq!(p.nodes.iter().map(|n| n.x).fold(f64::INFINITY, f64::min), 120.0);
+        }
+        other => panic!("{other:?}"),
+    }
 }
 
 // ── filter.glyphAsImage ─────────────────────────────────────────────────────────────────────────

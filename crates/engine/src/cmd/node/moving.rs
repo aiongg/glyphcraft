@@ -31,7 +31,7 @@ use glyphcraft_components::align::{AlignMode, aligned_components};
 use glyphcraft_geom::{Point, Vec2, round_point, round_to_grid};
 use glyphcraft_model::attach::{is_attachment, is_cap};
 use glyphcraft_model::corner::is_corner;
-use glyphcraft_model::guide_follow::{place_x, placed_x};
+use glyphcraft_model::guide_follow::{Holder, place_x, placed_x};
 use glyphcraft_model::{Component, Font, Guide, Hint, LayerParts, LayerPartsMut, LayerSide, MAX_LAYER_HINTS, Node, NodeKind, Path, Shape, Transform};
 
 use super::matching::Plan;
@@ -369,10 +369,10 @@ fn shift(x: &mut f64, y: &mut f64, d: Vec2, step: f64) {
 }
 
 /// Moves the place of a guide in a layer `width` wide.
-fn shift_guide(g: &mut Guide, width: f64, d: Vec2, step: f64) {
-    let mut x = placed_x(g, width);
+fn shift_guide(g: &mut Guide, holder: Holder, width: f64, d: Vec2, step: f64) {
+    let mut x = placed_x(g, holder, width);
     shift(&mut x, &mut g.y, d, step);
-    place_x(g, x, width);
+    place_x(g, x, holder, width);
 }
 
 /// Why a component the targets name does not move freely.
@@ -477,7 +477,7 @@ pub(super) fn apply(font: &mut Font, t: &Targets, d: Vec2, mode: Mode, duplicate
         let m = masters.iter_mut().find(|m| m.id == master).ok_or_else(|| EngineError::Internal(format!("master `{master}` went missing")))?;
         for i in global {
             let Some(mut g) = m.guides.get(i).cloned() else { continue };
-            shift_guide(&mut g, width, d, step);
+            shift_guide(&mut g, Holder::Master, width, d, step);
             if duplicate {
                 new_global.push(GuideRef { scope: GuideScope::Global, index: m.guides.len() });
                 m.guides.push(g);
@@ -514,6 +514,16 @@ pub(super) fn apply_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Target
     plan.apply(font, p, |_, parts| move_in(parts, &outline, &points, &held, d, mode, step).map_err(|e| e.to_string()))
 }
 
+/// The copy of `t` repeated on the layers `plan` matched, after it was made on the edited layer: the same nodes, whole
+/// shapes and anchors, with the attachments that sit on them. Guides and annotations are copied on the edited layer only.
+pub(super) fn duplicate_matched(font: &mut Font, plan: &Plan, p: &Params, t: &Targets, d: Vec2, step: f64) -> Result<()> {
+    let mut outline = t.clone();
+    outline.guides.clear();
+    outline.annotations.clear();
+    plan.apply_targets(font, p, &outline, |font, at| apply(font, at, d, Mode::Normal, true, step, false).map(|_| ()))?;
+    plan.check(font, p)
+}
+
 fn move_in(
     parts: &mut LayerPartsMut,
     t: &Targets,
@@ -543,7 +553,7 @@ fn move_in(
     }
     for g in t.guides.iter().filter(|g| g.scope == GuideScope::Local) {
         if let Some(guide) = parts.guides.get_mut(g.index) {
-            shift_guide(guide, parts.width, d, step);
+            shift_guide(guide, Holder::Layer, parts.width, d, step);
         }
     }
     for &i in &t.annotations {
@@ -669,7 +679,7 @@ fn duplicate_in(parts: &mut LayerPartsMut, t: &Targets, points: &BTreeMap<usize,
     }
     for g in t.guides.iter().filter(|g| g.scope == GuideScope::Local) {
         let Some(mut copy) = parts.guides.get(g.index).cloned() else { continue };
-        shift_guide(&mut copy, parts.width, d, step);
+        shift_guide(&mut copy, Holder::Layer, parts.width, d, step);
         copies.guides.push(GuideRef { scope: GuideScope::Local, index: parts.guides.len() });
         parts.guides.push(copy);
     }

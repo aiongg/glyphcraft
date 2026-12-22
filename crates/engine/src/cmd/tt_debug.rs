@@ -19,14 +19,14 @@
 //! font's `prep` turns it off) the interpreter ignores horizontal moves, so only vertical
 //! deltas are suggested there.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use glyphcraft_compile::Flavour;
 use serde_json::{Map, Value, json};
 use skrifa::raw::FontRef;
 
 use super::hint_preview::{Built, build};
-use super::ttvm::debug::{GlyphRun, Outcome, SizeContext, StepInfo, VmPoint};
+use super::ttvm::debug::{GlyphRun, Outcome, SizeContext, StepInfo, VmPoint, listing};
 use super::ttvm::{Program, SmoothMode, Target};
 use super::*;
 use crate::EngineError;
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Debugger Step",
             [],
             None,
-            "{glyph: name, instance?: name (a static instance by name, `#n` for an unnamed one, or a master id; default: the first master), ppem: number (whole pixel size 1 to 400), intent?: 'grayscale'|'cleartype'|'directwrite' (default 'grayscale'), action?: 'start'|'into'|'over'|'out'|'continue'|'stop' (default 'start'), step?: number (the `step` of the previous result; default 0), breakpoints?: [number] (byte offsets of instructions in the glyph program; 'over', 'out' and 'continue' stop at them)} runs the glyph's TrueType program to the next stop: 'start' before the first instruction, 'into' after one instruction, 'over' at the next instruction at the same call depth or shallower, 'out' at the first one after the current function returns, 'continue' at the next breakpoint, each of them at the end of the program if nothing comes first; 'stop' ends the session and runs nothing. A step is one instruction of the glyph program or of a function it calls. Coordinates and control values are in pixels → {glyph, gid, instance (the name of the instance or master run), ppem, intent, step, finished, error?, setupError? (why the font or control value program failed), hinting, depth, next?: {program: 'glyph'|'font'|'controlValue', pc, instruction}, breakpoint?: pc, program: [{pc, instruction, gloss (what the instruction does, in one sentence)}], stack, graphicsState: {projectionVector, dualProjectionVector, freedomVector, rp0, rp1, rp2, zp0, zp1, zp2, loop, round, minimumDistance, controlValueCutIn, singleWidthCutIn, singleWidth, deltaBase, deltaShift, autoFlip, instructControl, backwardCompatibility}, contours, points: [{x, y, originalX, originalY, onCurve, touchedX, touchedY}], phantom: [same, 4 items], twilight: [same], storage, cvt} or {stopped: true}",
+            "{glyph: name, instance?: name (a static instance by name, `#n` for an unnamed one, or a master id; default: the first master), ppem: number (whole pixel size 1 to 400), intent?: 'grayscale'|'cleartype'|'directwrite' (default the Instructor's, 'grayscale' in a new session), action?: 'start'|'into'|'over'|'out'|'continue'|'stop' (default 'start'), step?: number (the `step` of the previous result; default 0), breakpoints?: [number] (byte offsets of instructions in the glyph program; 'over', 'out' and 'continue' stop at them)} runs the glyph's TrueType program to the next stop: 'start' before the first instruction, 'into' after one instruction, 'over' at the next instruction at the same call depth or shallower, 'out' at the first one after the current function returns, 'continue' at the next breakpoint, each of them at the end of the program if nothing comes first; 'stop' ends the session and runs nothing. A step is one instruction of the glyph program or of a function it calls. Coordinates and control values are in pixels → {glyph, gid, instance (the name of the instance or master run), ppem, intent, step, finished, error?, setupError? (why the font or control value program failed), hinting, depth, next?: {program: 'glyph'|'font'|'controlValue', pc, instruction}, breakpoint?: pc, program: [{pc, instruction, gloss (what the instruction does, in one sentence)}], stack, graphicsState: {projectionVector, dualProjectionVector, freedomVector, rp0, rp1, rp2, zp0, zp1, zp2, loop, round, minimumDistance, controlValueCutIn, singleWidthCutIn, singleWidth, deltaBase, deltaShift, autoFlip, instructControl, backwardCompatibility}, contours, points: [{x, y, originalX, originalY, onCurve, touchedX, touchedY}], phantom: [same, 4 items], twilight: [same], storage, cvt} or {stopped: true}",
             has_doc,
             debug_step
         ),
@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Suggest Deltas…",
             [],
             None,
-            "{glyphs?: [names] (default: every exported glyph), instance?: name (as in hint.tt.debugStep), ppemRange: [number, number] (first and last whole pixel size, 1 to 400, at most 100 sizes), intent?: 'grayscale'|'cleartype'|'directwrite' (default 'grayscale'), within?: number (pixels, above 0 and at most 0.5; default 0.1)} runs each glyph's TrueType program at every size of the range and lists the points whose edge passes within `within` pixels of a pixel centre along one axis, with the delta that moves the edge at least `within` away from it; only vertical deltas where the interpreter ignores horizontal moves. Glyphs made of components are skipped → {instance, intent, within, suggestions: [{glyph, ppem, point, direction: 'x'|'y', offset (edge minus pixel centre, pixels), delta (pixels, a multiple of the delta step), pixel: [column, row]}], skipped: [{glyph, reason}], truncated?: string}",
+            "{glyphs?: [names] (default: every exported glyph), instance?: name (as in hint.tt.debugStep), ppemRange: [number, number] (first and last whole pixel size, 1 to 400, at most 100 sizes), intent?: 'grayscale'|'cleartype'|'directwrite' (default the Instructor's, 'grayscale' in a new session), within?: number (pixels, above 0 and at most 0.5; default 0.1)} runs each glyph's TrueType program at every size of the range and lists the points whose edge passes within `within` pixels of a pixel centre along one axis, with the delta that moves the edge at least `within` away from it; only vertical deltas where the interpreter ignores horizontal moves. Glyphs made of components are skipped → {instance, intent, within, suggestions: [{glyph, ppem, point, direction: 'x'|'y', offset (edge minus pixel centre, pixels), delta (pixels, a multiple of the delta step), pixel: [column, row]}], skipped: [{glyph, reason}], truncated?: string}",
             has_doc,
             suggest_deltas
         ),
@@ -85,13 +85,13 @@ fn font_ref<'a>(built: &'a Built) -> Result<FontRef<'a>> {
 
 /// The intent's name and the interpreter target that imitates it (as `glyphcraft_render::hinted`
 /// maps its intents).
-fn intent(p: &Params) -> Result<(&'static str, Target)> {
+fn intent(p: &Params, instructor: &str) -> Result<(&'static str, Target)> {
     let smooth = |mode, symmetric_rendering| Target::Smooth { mode, symmetric_rendering, preserve_linear_metrics: false };
-    match p.opt_str("intent")? {
-        None | Some("grayscale") => Ok(("grayscale", smooth(SmoothMode::Normal, true))),
-        Some("cleartype") => Ok(("cleartype", smooth(SmoothMode::Lcd, false))),
-        Some("directwrite") => Ok(("directwrite", smooth(SmoothMode::Lcd, true))),
-        Some(other) => Err(p.bad(format!("`intent` must be 'grayscale', 'cleartype' or 'directwrite', got '{other}'"))),
+    match p.opt_str("intent")?.unwrap_or(instructor) {
+        "grayscale" => Ok(("grayscale", smooth(SmoothMode::Normal, true))),
+        "cleartype" => Ok(("cleartype", smooth(SmoothMode::Lcd, false))),
+        "directwrite" => Ok(("directwrite", smooth(SmoothMode::Lcd, true))),
+        other => Err(p.bad(format!("`intent` must be 'grayscale', 'cleartype' or 'directwrite', got '{other}'"))),
     }
 }
 
@@ -182,7 +182,7 @@ fn debug_step(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad(format!("there is no glyph `{name}`")));
     }
     let ppem = ppem_value(&p, p.get("ppem").ok_or_else(|| p.bad("`ppem` is required"))?, "ppem")?;
-    let (intent_name, target) = intent(&p)?;
+    let (intent_name, target) = intent(&p, s.tool_state().instructor.intent)?;
     let from = p.opt_int("step", 0, i64::from(u32::MAX))?.map(|n| n as usize).unwrap_or(0);
     let mut breakpoints = Vec::new();
     if let Some(list) = p.opt_array("breakpoints")? {
@@ -232,7 +232,7 @@ fn state_json(run: &GlyphRun) -> Map<String, Value> {
     m.insert(
         "program".into(),
         Value::Array(
-            run.listing
+            listing(&run.program)
                 .iter()
                 .map(|(pc, text)| json!({"pc": pc, "instruction": text, "gloss": super::tt_assembly::gloss(text).unwrap_or("")}))
                 .collect(),
@@ -462,13 +462,14 @@ fn suggest_deltas(s: &mut Session, p: &Value) -> Result<Value> {
     if !(within > 0.0 && within <= MAX_WITHIN) {
         return Err(p.bad(format!("`within` must be above 0 and at most {MAX_WITHIN} pixels, got {within}")));
     }
-    let (intent_name, target) = intent(&p)?;
+    let (intent_name, target) = intent(&p, s.tool_state().instructor.intent)?;
     let names = p.opt_glyphs("glyphs", s.font()?)?;
     let built = build(s, &p, Flavour::TrueType)?;
+    let gids: HashMap<&str, usize> = built.glyph_order.iter().enumerate().map(|(gid, name)| (name.as_str(), gid)).collect();
     let glyphs: Vec<(String, usize)> = match names {
         Some(names) => names
             .into_iter()
-            .map(|name| match built.glyph_order.iter().position(|g| *g == name) {
+            .map(|name| match gids.get(name.as_str()).copied() {
                 Some(gid) => Ok((name, gid)),
                 None => Err(p.bad(format!("`glyphs`: glyph `{name}` is not exported"))),
             })
@@ -600,7 +601,7 @@ mod tests {
             storage: vec![],
             cvt: vec![],
         };
-        GlyphRun { snapshot, point_count: n, contours, listing: vec![], hinting: true }
+        GlyphRun { snapshot, point_count: n, contours, program: vec![], hinting: true }
     }
 
     fn on(x: f64, y: f64) -> VmPoint {

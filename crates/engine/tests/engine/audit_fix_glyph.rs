@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape};
+use glyphcraft_engine::model::{Anchor, Component, Glyph, Layer, Shape, Transform};
 use glyphcraft_testkit::rect;
 use serde_json::{Value, json};
 
@@ -170,6 +170,71 @@ fn component_flatten_replaces_a_nested_component_by_innermost_components() {
     assert_eq!(r["applied"][0]["command"], json!("component.flatten"), "{r}");
     assert_eq!(count(&r["remaining"], "check.components.nested"), 0, "{r}");
     check(&s);
+}
+
+fn locked(s: &Session, glyph: &str) -> Vec<bool> {
+    let shapes = &s.font().unwrap().glyph(glyph).unwrap().layers[0].shapes;
+    shapes.iter().filter_map(|x| if let Shape::Component(c) = x { Some(c.info.locked) } else { None }).collect()
+}
+
+/// `c` with two nested components, the second one locked.
+fn half_locked() -> Session {
+    let mut s = nested_document();
+    s.edit("locked", |font| {
+        let mut held = Component::new("b", 600.0, 0.0);
+        held.info.locked = true;
+        font.glyph_mut("c")?.layers[0].shapes.push(Shape::Component(held));
+        // A lock inside the base glyph does not reach the glyphs that use it.
+        if let Some(Shape::Component(inner)) = font.glyph_mut("b")?.layers[0].shapes.first_mut() {
+            inner.info.locked = true;
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+#[test]
+fn component_flatten_refuses_a_named_locked_component_and_leaves_it_otherwise() {
+    let mut s = half_locked();
+    let before = s.doc().unwrap().font.clone();
+    let e = s.execute("component.flatten", &json!({"glyph": "c", "components": [0, 2]})).unwrap_err().to_string();
+    assert!(e.contains("component 2 is locked"), "{e}");
+    assert!(std::sync::Arc::ptr_eq(&s.doc().unwrap().font, &before));
+    let r = run(&mut s, "component.flatten", json!({"glyph": "c"}));
+    assert_eq!((&r["replaced"], &r["skipped"]), (&json!(1), &json!([2])), "{r}");
+    assert_eq!(locked(&s, "c"), [false, false, true]);
+}
+
+/// The component fixes name what they repair by index; a locked one among them is left out of the call, so the others
+/// are still repaired.
+#[test]
+fn audit_fix_repairs_the_free_components_beside_a_locked_one() {
+    let mut s = half_locked();
+    let select = json!({"profile": "strict", "checks": ["check.components.nested"], "glyphs": ["c"], "safeOnly": false});
+    let r = run(&mut s, "audit.fix", select);
+    assert_eq!(r["applied"][0]["params"]["components"], json!([0]), "{r}");
+    assert!(r["skipped"].to_string().contains("component 2 is locked: unlock it to flatten it"), "{r}");
+    assert_eq!(locked(&s, "c"), [false, false, true]);
+
+    let mut s = Session::with_document();
+    add(&mut s, "a", rect(0.0, 0.0, 100.0, 100.0));
+    s.edit("scaled", |font| {
+        let scaled = |x: f64, locked: bool| {
+            let mut c = Component { transform: Transform::Matrix([0.5, 0.0, 0.0, 0.7, x, 0.0]), ..Component::new("a", 0.0, 0.0) };
+            c.info.locked = locked;
+            Shape::Component(c)
+        };
+        font.glyph_mut("b")?.layers[0].shapes = vec![scaled(0.0, true), scaled(300.0, false)];
+        Ok(())
+    })
+    .unwrap();
+    let select = json!({"profile": "strict", "checks": ["check.components.transformed"], "glyphs": ["b"], "safeOnly": false});
+    let r = run(&mut s, "audit.fix", select);
+    assert_eq!(r["applied"][0]["command"], json!("component.decompose"), "{r}");
+    assert!(r["skipped"].to_string().contains("component 0 is locked: unlock it to decompose it"), "{r}");
+    assert_eq!(locked(&s, "b"), [true]);
+    assert_eq!(s.font().unwrap().glyph("b").unwrap().layers[0].shapes.len(), 2);
 }
 
 #[test]
@@ -667,4 +732,48 @@ fn an_overlapping_composite_is_decomposed_and_united() {
     let shapes = &s.font().unwrap().glyph("b").unwrap().layers[0].shapes;
     assert!(matches!(shapes.as_slice(), [Shape::Path(_)]), "one united contour: {shapes:?}");
     assert_eq!(coords(&s, "a"), base);
+}
+
+/// The composite above with a locked component beside the two, whose base nests a locked component: the free ones are
+/// decomposed level by level and united, the locked one stays and is listed, and the fix is not undone for it.
+#[test]
+fn an_overlapping_composite_keeps_its_locked_component() {
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "a", "nodes": rect(0.0, 0.0, 300.0, 300.0)}));
+    s.edit("components", |font| {
+        let held = |x: f64| {
+            let mut c = Component::new("a", x, 0.0);
+            c.info.locked = true;
+            Shape::Component(c)
+        };
+        font.glyph_mut("c")?.layers[0].shapes = vec![held(0.0)];
+        font.glyph_mut("b")?.layers[0].shapes =
+            vec![Shape::Component(Component::new("c", 0.0, 0.0)), Shape::Component(Component::new("a", 150.0, 150.0)), held(1000.0)];
+        Ok(())
+    })
+    .unwrap();
+    let fixed = run(&mut s, "audit.fix", json!({"profile": "strict", "checks": ["check.outlines.overlap"], "glyphs": ["b"], "safeOnly": false}));
+    let commands: Vec<&str> = fixed["applied"].as_array().unwrap().iter().map(|a| a["command"].as_str().unwrap()).collect();
+    assert_eq!(commands, ["component.decompose", "component.decompose", "path.removeOverlap"], "{fixed}");
+    let shapes = &s.font().unwrap().glyph("b").unwrap().layers[0].shapes;
+    // The index is the one on the layer as the fix left it, after the outlines were united.
+    let at = shapes.iter().position(|x| matches!(x, Shape::Component(_))).unwrap();
+    assert!(fixed["skipped"].to_string().contains(&format!("component {at} is locked")), "{fixed}");
+    assert_eq!(shapes.iter().filter(|x| matches!(x, Shape::Path(_))).count(), 1, "one united contour: {shapes:?}");
+    assert_eq!(locked(&s, "b"), [true]);
+}
+
+#[test]
+fn fill_preview_trims_the_ears_of_a_mirrored_component() {
+    let mut s = Session::with_document();
+    open_corner(&mut s, "A");
+    s.edit("Mirror", |font| {
+        let transform = Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 300.0, 0.0]);
+        let mirrored = Component { transform, ..Component::new("A", 0.0, 0.0) };
+        font.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(mirrored)];
+        Ok(())
+    })
+    .unwrap();
+    let shown = run(&mut s, "layer.display", json!({"glyph": "B"}));
+    assert!(shown["fill"].is_string() && shown["fill"] != shown["outline"], "{shown}");
 }

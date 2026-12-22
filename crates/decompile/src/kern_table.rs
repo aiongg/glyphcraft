@@ -109,4 +109,4 @@ pub(crate) fn read(font: &FontRef, names: &[String], master: &str, kerning: &mut
 
 #[cfg(test)]
 #[path = "kern_table_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -25,15 +25,17 @@ use glyphcraft_tables::transform::{
 use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
+use super::common::report_locked;
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
 mod source;
 
-/// Most names one glyph list may hold.
-const MAX_GLYPH_NAMES: usize = 65_536;
+/// Most Font DICTs `fd` or `excludeFd` may list.
+const MAX_FONT_DICTS: usize = 65_536;
 
 /// The commands of this module.
 pub fn specs() -> Vec<CommandSpec> {
@@ -42,7 +44,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Transform Font",
         [],
         None,
-        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: [names], excludeGlyphs?: [names], fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source (no fd, excludeFd or to; a glyph table names glyphs, not CIDs) takes the matrix on every layer of the selected glyphs: points, components (a base transformed too is not transformed twice), anchors, guides and advances; kerning scales and master guides move when the whole font is transformed; PostScript hints stay under a shift or positive scale, other hints are removed; master metrics and zones stay; locked glyphs are skipped, or refused when named; then unitsPerEm as font.info.scaleToUnitsPerEm. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings}",
+        "{font: path, face?: int|name, matrix?: [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f), rotate?: degrees clockwise, translate?: {x, y} | [x, y], scale?: number | {x, y?} | [x, y], slant?: degrees, scaleEm?: bool, unitsPerEm?: 16–16384, widths?: \"auto\"|\"keep\"|\"transform\"|\"em\" (auto: transformed when the matrix's b is 0, else the em), glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int] (CFF: only the glyphs of these Font DICTs, or not of these, are transformed), glyphTable?: path | [{source: name|CID, output: name|CID, advance?: number|null|\"None\", x: number, y: number}] (a file of lines 'source output advance|None x y' with '#' comments, or the same entries inline; CIDs for a CID-keyed font; .notdef listed; only listed glyphs are transformed and kept, each with its own shift and advance, renamed to its output name), to?: \"ttf\"|\"otf\"|\"otf-cff2\" (convert the outlines afterwards, as font.convert does), timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. The named parts apply in the order scale, slant, rotate, translate; matrix excludes them. A compiled TrueType font: the matrix transforms the selected glyphs (transformed glyphs lose their instructions; composites keep their components; on a variable font their gvar deltas turn with them), then unitsPerEm scales outlines, metrics, kerning, positioning, variation deltas and cvt and keeps instructions. A CFF or CFF2 font: the matrix transforms the selected glyphs and their stem hints (kept and turned for quarter turns, vertical ones dropped under a horizontal shear, all dropped at other angles), and unitsPerEm scales charstrings, hint values and metrics; the table is written without subroutines. A source (no fd, excludeFd or to; a glyph table names glyphs, not CIDs) takes the matrix on every layer of the selected glyphs: points, components (a base transformed too is not transformed twice), anchors, guides and advances; kerning scales and master guides move when the whole font is transformed; PostScript hints stay under a shift or positive scale, other hints are removed; master metrics and zones stay; locked glyphs are left as they are and listed in `skipped`; then unitsPerEm as font.info.scaleToUnitsPerEm. The input is never changed → {output, matrix, unitsPerEm: {from, to} | null, hintsKept, glyphsChanged, tablesChanged, tablesRemoved, warnings, skipped?: [{glyph, reason}]}",
         always,
         transform_font
     )
@@ -73,8 +75,8 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
     }
     file_io::check_in_place(&file, &request)?;
     let face = super::dehint::face_index(&p, &file.bytes)?;
-    let font = glyphcraft_tables::read(&file.bytes, face)?;
-    options.glyphs = selection(&p, &font)?;
+    let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
+    options.glyphs = super::glyph_selector::sfnt_selection(&p, &font)?;
     if let Some(entries) = &table {
         options.per_glyph = Some(table_settings(&p, &font, entries)?);
     }
@@ -91,6 +93,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         report.warnings.extend(c.left_behind.into_iter().map(|l| format!("left behind by the conversion: {l}")));
         converted = true;
     }
+    Stamp::from_params(&p)?.apply(&font, &mut out);
     let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
     let extension = match file.kind {
         InputKind::TrueType | InputKind::Cff if !converted => None,
@@ -203,8 +206,8 @@ fn options(p: &Params<'_>) -> Result<TransformOptions> {
 /// A list of Font DICT indexes.
 fn fd_list(p: &Params<'_>, key: &str) -> Result<Option<BTreeSet<u16>>> {
     let Some(list) = p.opt_array(key)? else { return Ok(None) };
-    if list.len() > MAX_GLYPH_NAMES {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_GLYPH_NAMES} Font DICTs")));
+    if list.len() > MAX_FONT_DICTS {
+        return Err(p.bad(format!("`{key}` lists more than {MAX_FONT_DICTS} Font DICTs")));
     }
     list.iter()
         .map(|v| v.as_u64().and_then(|n| u16::try_from(n).ok()).ok_or_else(|| p.bad(format!("`{key}` must list Font DICT indexes from 0 to 65,535"))))
@@ -212,19 +215,11 @@ fn fd_list(p: &Params<'_>, key: &str) -> Result<Option<BTreeSet<u16>>> {
         .map(Some)
 }
 
-fn names(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
-    let Some(list) = p.opt_strings(key)? else { return Ok(None) };
-    if list.len() > MAX_GLYPH_NAMES {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_GLYPH_NAMES} names")));
-    }
-    Ok(Some(list.into_iter().map(str::to_string).collect()))
-}
-
 /// Each glyph name of a font with its glyph id (the first glyph when names repeat).
 fn glyph_ids_by_name(sfnt: &glyphcraft_tables::SfntFont) -> Result<HashMap<String, u16>> {
     // A WOFF, WOFF2 or collection input is looked at as the plain font of the chosen face.
     let bytes = glyphcraft_tables::write(sfnt, &WriteOptions::default())?;
-    let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Io(format!("the font cannot be read: {e}")))?;
+    let font = skrifa::FontRef::new(&bytes).map_err(|e| EngineError::Input(format!("the font cannot be read: {e}")))?;
     let glyph_names = skrifa::GlyphNames::new(&font);
     let mut by_name = HashMap::new();
     for (gid, name) in glyph_names.iter() {
@@ -240,30 +235,6 @@ fn glyph_count(font: &glyphcraft_tables::SfntFont) -> usize {
     font.get(*b"maxp").and_then(|m| m.get(4..6)).and_then(|b| <[u8; 2]>::try_from(b).ok()).map_or(0, |b| usize::from(u16::from_be_bytes(b)))
 }
 
-/// The glyph ids `glyphs` and `excludeGlyphs` name; `None` when neither is given.
-fn selection(p: &Params<'_>, sfnt: &glyphcraft_tables::SfntFont) -> Result<Option<BTreeSet<u16>>> {
-    let include = names(p, "glyphs")?;
-    let exclude = names(p, "excludeGlyphs")?;
-    if include.is_none() && exclude.is_none() {
-        return Ok(None);
-    }
-    let by_name = glyph_ids_by_name(sfnt)?;
-    let resolve = |list: &[String]| -> Result<BTreeSet<u16>> {
-        list.iter().map(|n| by_name.get(n).copied().ok_or_else(|| p.bad(format!("the font has no glyph named `{n}`")))).collect()
-    };
-    let mut set = match &include {
-        Some(list) => resolve(list)?,
-        // By number: several glyphs may have one name.
-        None => (0..glyph_count(sfnt)).filter_map(|g| u16::try_from(g).ok()).collect(),
-    };
-    if let Some(list) = &exclude {
-        for g in resolve(list)? {
-            set.remove(&g);
-        }
-    }
-    Ok(Some(set))
-}
-
 /// The entries of `glyphTable`: the lines of the file it names, or the entries it lists inline.
 fn read_glyph_table(p: &Params<'_>) -> Result<Option<Vec<GlyphTableEntry>>> {
     let entries = match p.get("glyphTable") {
@@ -271,7 +242,7 @@ fn read_glyph_table(p: &Params<'_>) -> Result<Option<Vec<GlyphTableEntry>>> {
         Some(Value::String(path)) => {
             let file = file_io::read_input_up_to(Path::new(path), MAX_GLYPH_TABLE_BYTES)?;
             if file.bytes.len() > MAX_GLYPH_TABLE_BYTES {
-                return Err(p.bad(format!("the glyph table is larger than {MAX_GLYPH_TABLE_BYTES} bytes")));
+                return Err(EngineError::Input(format!("the glyph table is larger than {MAX_GLYPH_TABLE_BYTES} bytes")));
             }
             let text = String::from_utf8(file.bytes).map_err(|_| p.bad("the glyph table is not UTF-8 text"))?;
             parse_glyph_table(&text).map_err(|e| p.bad(e.to_string()))?
@@ -396,6 +367,7 @@ fn keep_listed(
 
 fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: Option<&[GlyphTableEntry]>, request: &OutputRequest) -> Result<Value> {
     use crate::io::SaveFormat;
+    Stamp::refuse(p, "a source")?;
     let (font, _) = crate::io::open(input, None)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
@@ -410,16 +382,14 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
-    if format == SaveFormat::Designspace && !request.in_place {
-        refuse_shared_ufos(input, &output)?;
-    }
     let done = source::transform(p, font, o, table)?;
     file_io::check_write(&output)?;
     let created = file_io::create_output_dir(request)?;
-    if let Err(e) = crate::io::save(&done.font, &output, format) {
+    let saved = crate::io::save(&done.font, &output, format);
+    if saved.is_err() {
         file_io::remove_created(&created);
-        return Err(e);
     }
+    saved?;
     let report = TransformReport {
         matrix: done.matrix,
         units_per_em: done.units_per_em,
@@ -428,23 +398,9 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
         warnings: done.warnings,
         ..TransformReport::default()
     };
-    Ok(result(&output, &report))
-}
-
-/// A designspace written beside its input would write its UFOs over the input's.
-fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
-    if crate::io::SaveFormat::of_path(input) != Some(crate::io::SaveFormat::Designspace) {
-        return Ok(());
-    }
-    let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
-    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
-    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
-    match ufos.iter().find(|ufo| file_io::resolved(&from.join(ufo)) == file_io::resolved(&to.join(ufo))) {
-        Some(ufo) => {
-            Err(EngineError::Io(format!("the transformed UFO {ufo} would replace the input's: give an output in another folder, or inPlace")))
-        }
-        None => Ok(()),
-    }
+    let mut out = result(&output, &report);
+    report_locked(&mut out, done.skipped);
+    Ok(out)
 }
 
 #[cfg(test)]

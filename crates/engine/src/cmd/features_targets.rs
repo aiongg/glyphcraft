@@ -237,7 +237,7 @@ impl Run<'_> {
             Err(e) => return vec![request_diagnostic(e.to_string())],
         };
         let (map, mut out) = (assembly.map, assembly.warnings);
-        let mut files = assembly.files;
+        let (mut files, overlaid) = (assembly.files, assembly.conditions);
         if let Some(dir) = &self.cx.include_dir {
             files = files.with_include_dir(dir.clone());
         }
@@ -253,7 +253,8 @@ impl Run<'_> {
         // A static target's variable values and condition sets are read at its location; other code compiles alike at
         // every location.
         let at = if variations.is_none() { StaticLocation::of_target(made.values) } else { None };
-        let varies = |text: &str| text.contains("conditionset") || (text.contains('(') && text.contains('='));
+        // A named location's coordinates may be in another file than the values that use it.
+        let varies = |text: &str| ["conditionset", "locationDef"].iter().any(|k| text.contains(k)) || (text.contains('(') && text.contains('='));
         if let Some(at) = at.as_ref().filter(|_| includes_others(&files) || files.iter().any(|(_, text)| varies(text))) {
             at.hash(&mut hasher);
         }
@@ -261,6 +262,7 @@ impl Run<'_> {
         let found = self.compiled.entry(hasher.finish()).or_insert_with(|| {
             let mut request = CompileRequest::new(&files, order);
             request.variations = variations.map(|v| v as &dyn FeaVariations);
+            request.overlaid = &overlaid;
             request.instance = at.as_ref().map(StaticLocation::instance);
             match glyphcraft_fea::compile(&request) {
                 Ok(compiled) => compiled.warnings,
@@ -354,7 +356,7 @@ fn instance_inputs<T>(
     let target = glyphcraft_model::Target::Instance(index);
     let away = glyphcraft_compile::needs_instance_font(font, &target).is_some();
     let at: Cow<'_, Font> = if away && (interpolate || uses_tokens(features)) {
-        Cow::Owned(interpolated(font, index).map_err(|e| format!("the instance cannot be interpolated: {e}"))?)
+        Cow::Owned(interpolated(font, features, index).map_err(|e| format!("the instance cannot be interpolated: {e}"))?)
     } else {
         Cow::Borrowed(font)
     };
@@ -374,10 +376,11 @@ fn instance_inputs<T>(
     Ok(read(&TargetInputs { font: &at, features, target: Target::Master(master), values: &values, variations: None }))
 }
 
-/// `font` at its instance `index`, reduced to one master.
-fn interpolated(font: &Font, index: usize) -> std::result::Result<Font, String> {
-    let options = glyphcraft_interp::instance::options_for(font, index).map_err(|e| e.to_string())?;
-    glyphcraft_interp::instance::instance_font(font, index, &options).map_err(|e| e.to_string())
+/// `font` with the code `features` at its instance `index`, reduced to one master, as an export
+/// reads it: a glyph that cannot be interpolated stops it only when the export needs the glyph.
+fn interpolated(font: &Font, features: &Features, index: usize) -> std::result::Result<Font, String> {
+    let font = Font { features: std::sync::Arc::new(features.clone()), ..font.clone() };
+    glyphcraft_compile::instance_source(&font, index, &glyphcraft_compile::Options::default(), &mut Vec::new()).map_err(|e| e.to_string())
 }
 
 /// Whether an enabled entry's code has a token, whose value may differ between targets.

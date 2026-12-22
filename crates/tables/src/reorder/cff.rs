@@ -354,9 +354,11 @@ pub(crate) fn parse(bytes: &[u8], num_glyphs: usize) -> Result<Cff<'_>> {
         if dicts.len() > MAX_FONT_DICTS {
             return Err(TablesError::TooLarge { what: "the font DICTs of a CFF table", limit: MAX_FONT_DICTS });
         }
+        let mut private_bytes = 0;
         for fd in dicts {
             let entries = dict(d, fd)?;
             let p = find(&entries, PRIVATE).ok_or_else(|| d.bad("has a font DICT without a Private DICT"))?;
+            crate::limits::charge_private(&mut private_bytes, offset_of(d, p, 0)?)?;
             privates.push(private(d, p)?);
             font_dicts.push(entries);
         }

@@ -430,7 +430,7 @@ fn delete_instructions_clears_the_instruction_selection_after_it_and_is_destruct
     assert_eq!(delete["destructive"], true, "{delete}");
     let steps = delete["steps"].as_array().unwrap();
     assert_eq!(steps[0]["command"], "hint.tt.deleteInstructions");
-    assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}, "shell": true}));
+    assert_eq!(steps[1], json!({"command": "hint.tt.selectInstructions", "params": {"instructions": [], "mode": "replace"}}));
 }
 
 #[test]
@@ -445,6 +445,23 @@ fn a_locked_glyph_greys_out_what_would_change_it_with_the_commands_own_refusal()
     for id in ["glyph.toggleLocked", "glyph.setExport", "guide.addGlobal"] {
         assert_eq!(item(&out, id).unwrap()["enabled"], true, "{id} changes no drawing: {out}");
     }
+}
+
+/// The commands run on the text selection leave locked glyphs out, so one unlocked glyph keeps the items usable.
+#[test]
+fn items_on_several_glyphs_are_greyed_out_only_when_every_one_is_locked() {
+    let mut s = session();
+    s.execute("glyph.toggleLocked", &json!({"glyphs": ["A"], "locked": true})).unwrap();
+    let text = json!({"textGlyphs": ["A", "T"]});
+    let out = menu(&mut s, text.clone());
+    let reverse = item(&out, "path.reverseContours").unwrap();
+    assert_eq!(reverse["enabled"], true, "{reverse}");
+    s.execute("path.reverseContours", &reverse["params"]).unwrap();
+    s.execute("glyph.toggleLocked", &json!({"glyphs": ["T"], "locked": true})).unwrap();
+    let out = menu(&mut s, text);
+    let reverse = item(&out, "path.reverseContours").unwrap();
+    assert_eq!(reverse["enabled"], false, "{reverse}");
+    assert!(reverse["reason"].as_str().unwrap().contains("locked"), "{reverse}");
 }
 
 /// Shape indices of the background mean other shapes on the foreground, which these commands edit.
@@ -502,6 +519,30 @@ fn a_locked_component_is_not_offered_automatic_alignment() {
     s.execute("component.lock", &json!({"glyph": "T", "components": [2]})).unwrap();
     let out = menu(&mut s, selected);
     assert!(item(&out, "component.enableAutomaticAlignment").is_none(), "{out}");
+}
+
+#[test]
+fn decompose_is_greyed_out_with_its_refusal_while_a_selected_component_is_locked() {
+    let mut s = session();
+    s.edit("components", |f| {
+        let mut g = f.glyph_mut("T")?;
+        for x in [10.0, 300.0] {
+            g.layer_mut("m01").unwrap().shapes.push(Shape::Component(Component::new("A", x, 20.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    s.execute("component.lock", &json!({"glyph": "T", "components": [3]})).unwrap();
+    let mut decompose = |components: Value| {
+        let out = menu(&mut s, json!({"selection": {"components": components}}));
+        item(&out, "component.decompose").unwrap_or_else(|| panic!("{out}")).clone()
+    };
+    assert_eq!(decompose(json!([2]))["enabled"], true);
+    let refused = decompose(json!([2, 3]));
+    assert_eq!(refused["enabled"], false, "{refused}");
+    let command = s.execute("component.decompose", &refused["params"]).unwrap_err().to_string();
+    let reason = refused["reason"].as_str().unwrap();
+    assert!(reason.contains("component 3 is locked") && command.contains(reason), "{reason} / {command}");
 }
 
 /// A selection kept past an edit may name shapes that are gone, and in text mode it names shapes of one glyph: neither

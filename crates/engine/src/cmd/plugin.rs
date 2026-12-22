@@ -13,8 +13,9 @@
 //!
 //! `plugin.runFilter` runs a filter module on every target layer before it changes anything:
 //! each output is checked against the model's limits, then one edit applies them all as one
-//! undo step. A failing module, a broken output or a locked glyph changes nothing. Locked and
-//! hidden paths go to the module like the others and may change (`plugin.lockedPathsAndGlyphs`).
+//! undo step. A failing module or a broken output changes nothing. A locked glyph refuses the run
+//! when it is the one `glyph`, and is skipped in a list. Locked and hidden paths go to the module
+//! like the others and may change (`plugin.lockedPathsAndGlyphs`).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -22,12 +23,14 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use glyphcraft_model::{Font, Layer};
+use glyphcraft_plugins::Mode;
 use glyphcraft_plugins::error::{LIMITS_TABLE, MAX_INSTALLED, MAX_MODULE_BYTES};
 use glyphcraft_plugins::export_filter;
 use glyphcraft_plugins::layer_json::{FilterOutput, LayerInput, NodeRef};
 use glyphcraft_plugins::{Kind, Limits, ParamSpec, Plugin, sha256};
 use serde_json::{Map, Value, json};
 
+use super::common::locked_entry;
 use super::*;
 use crate::EngineError;
 use crate::extension_index::{Entry, EntryKind, Location, MAX_LANGUAGE_TAG, redact};
@@ -51,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Install Plug-in from File",
             [],
             None,
-            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
+            "{path?: path to a .wasm module or a .fcmacro macro, dataBase64?: the file's bytes in place of path, name?: its file name in the Modules or Macros folder, replace?: bool} validate a module (manifest, ABI version, no imports, limits) or a macro, copy it into the Modules or Macros folder and turn it on at once, with no relaunch. A module whose id is installed already is replaced only with replace: true, and keeps its file name unless `name` gives another. With only `name`, turn on a module file that is already in the Modules folder (one copied there by hand). Without a Modules or Macros folder (the web build), the module or macro is installed for this session only → {kind: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"format\" | \"macro\", id?, name?, version?, file?, path?, enabled: true, replaced: bool, warning?}",
             always,
             install_from_file
         )
@@ -73,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Remove",
             [],
             None,
-            "{id: module id | macro path or title} uninstall a module or forget a macro: its menu entries go, and its file moves out of its folder into the Removed folder beside it. Documents that name a removed filter module in an export parameter report it at export → {id, kind, movedTo?: path, warning?}",
+            "{id: module id | macro path or title | file listed under `failed` by pluginManager.list} uninstall a module, forget a macro, or drop a file of the two folders that could not be loaded: its menu entries go, and its file moves out of its folder into the Removed folder beside it. Documents that name a removed filter module in an export parameter report it at export → {id, kind, movedTo?: path, warning?}",
             always,
             remove
         )
@@ -92,7 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Extensions",
             [],
             None,
-            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
+            "{state?: \"all\" | \"installed\" | \"notInstalled\" (all), type?: \"filter\" | \"reporter\" | \"check\" | \"script\" | \"format\" | \"macro\", query?: text found in the id, title, vendor or description, any case, language?: language tag of the index titles and descriptions (\"en\"; a missing one falls back to the base language, then English)} the extensions the session's indexes offer, the installed modules and the macros of the Macros folder (an id in several indexes: the first index wins). `homepage` and `funding` are the index entry's links, `screenshot` its picture's path or address (without user name and password); `network`: its file has to be downloaded (pluginManager.downloads); `edited`: a macro written or changed by the user, whose update is only offered. `failed` lists the files of the two folders that could not be loaded, whatever the filters → {entries: [{id, kind, title, vendor, version, description, installed: bool, installedVersion?, update?: bool, edited?: bool, enabled?, new?, file?, size?, sha256?, homepage?, funding?, screenshot?, network?: bool, lastError?, source: \"index\" | \"installed\" | \"folder\", index?}], count, failed: [{file, kind: \"module\" | \"macro\", error}], safeMode}",
             always,
             list
         ),
@@ -101,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "(filter module name)",
             [],
             None,
-            "{id: module id, params?: object (the module's parameters; missing ones take their defaults), glyph?: name | glyphs?: [names], layer?: id | layers?: [ids] (default: every master layer), points?: [[shape, node]] (with glyph and one layer: the Edit View selection, handed to the module), selectionOnly?: bool (with points: only the paths holding a selected node take the module's result; the module must return the layer's shapes in their order)} run an installed, turned-on filter module on each target layer; every result is checked against the model's limits before one edit applies them all as one undo step named after the module. A locked glyph refuses; locked and hidden paths go to the module and may change. A module that fails changes nothing → {id, glyphs: [changed], layers: count, skipped: [{glyph, layer, reason}], log: [lines]}",
+            "{id: module id, params?: object (the module's parameters; missing ones take their defaults), glyph?: name | glyphs?: [names], layer?: id | layers?: [ids] (default: every master layer), points?: [[shape, node]] (with glyph and one layer: the Edit View selection, handed to the module), selectionOnly?: bool (with points: only the paths holding a selected node take the module's result; the module must return the layer's shapes in their order)} run an installed, turned-on filter module on each target layer; every result is checked against the model's limits before one edit applies them all as one undo step named after the module. A locked `glyph` refuses, a locked one in `glyphs` is skipped; locked and hidden paths go to the module and may change. A module that fails changes nothing → {id, glyphs: [changed], layers: count, skipped: [{glyph, layer?, reason}], log: [lines]}",
             has_doc,
             run_filter
         )
@@ -111,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Extension Info",
             [],
             None,
-            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
+            "{id: module id} an installed module's manifest, parameters and defaults, size, SHA-256, switch and last error → {id, name, version, kind, author, description, capabilities, scope: \"layer\"|\"source\"|\"binary\"|\"family\"|null (null unless a check module), checks: [{name, description}], tables: [tag], commands: [command id] (what a script module may run), extensions: [string], modes: [\"open\"|\"export\"] (both empty unless a format module), params: [{name, type, min?, max?, default, options?}], defaults, paramsDoc, size, sha256, enabled, new, file?, runs: bool, lastError?}",
             always,
             info
         ),
@@ -288,8 +291,8 @@ fn install_module(
     extensions::write_file(&target, bytes).map_err(EngineError::Io)?;
     let ext = s.extensions_mut();
     // The module the overwritten file held is gone with it.
-    if let Some(other) = other {
-        ext.forget_module(&other);
+    if let Some(other) = &other {
+        ext.forget_module(other);
     }
     ext.registry = registry;
     ext.module_switches.insert(file.clone(), on);
@@ -301,6 +304,9 @@ fn install_module(
         if let Err(e) = extensions::move_out_of_folder(&dir, &old) {
             warning = Some(format!("the replaced module's file stays in the Modules folder: {e}"));
         }
+    }
+    if let Some(other) = &other {
+        super::script_module::forget(s, other);
     }
     let warning = save_switches(s).or(warning);
     Ok(installed_json(&manifest, Some(&file), Some(&target), on, existing.is_some(), warning))
@@ -427,6 +433,9 @@ pub(crate) fn install_from_index(s: &mut Session, v: &Value) -> Result<Value> {
     let version = p.opt_str("version")?;
     let (entry, source) = match p.opt_str("index")? {
         Some(path) => {
+            if crate::extension_index::scheme(path).is_some() || redact(path) != path {
+                return Err(p.bad(format!("`index` is the path of an index file on this computer, not {}", redact(path))));
+            }
             let bytes = super::plugin_manager::read_index_file(Path::new(path)).map_err(|e| p.bad(e))?;
             let index = crate::extension_index::Index::parse(&bytes).map_err(|e| p.bad(format!("{path}: {e}")))?;
             let entry = find_entry(std::slice::from_ref(&index), id, version).cloned();
@@ -525,6 +534,8 @@ fn entry_kind_name(kind: EntryKind) -> &'static str {
         EntryKind::Filter => "filter",
         EntryKind::Reporter => "reporter",
         EntryKind::Check => "check",
+        EntryKind::Script => "script",
+        EntryKind::Format => "format",
         EntryKind::Macro => "macro",
     }
 }
@@ -543,15 +554,37 @@ fn remove(s: &mut Session, v: &Value) -> Result<Value> {
             _ => None,
         };
         s.extensions_mut().forget_module(id);
+        super::script_module::forget(s, id);
         let mut out = json!({"id": id, "kind": kind, "movedTo": moved.map(|p| p.display().to_string())});
         if let (Some(w), Some(o)) = (save_switches(s), out.as_object_mut()) {
             o.insert("warning".into(), json!(w));
         }
         return Ok(out);
     }
-    let Some(path) = ext.find_macro(id).map(|(path, _)| path.to_string()) else {
+    let failed_macro = ext.macros.iter().any(|e| e.error.is_some() && e.path == id);
+    // A module that failed to load has no id: its file name stands for it.
+    if !failed_macro && ext.find_macro(id).is_none() && ext.module_failures.iter().any(|(file, _)| file == id) {
+        crate::work::seal()?;
+        let moved = match &ext.modules_dir {
+            Some(dir) if dir.join(id).exists() => Some(extensions::move_out_of_folder(dir, id).map_err(EngineError::Io)?),
+            _ => None,
+        };
+        s.extensions_mut().forget_failed_module(id);
+        let mut out = json!({"id": id, "kind": "module", "movedTo": moved.map(|p| p.display().to_string())});
+        if let (Some(w), Some(o)) = (save_switches(s), out.as_object_mut()) {
+            o.insert("warning".into(), json!(w));
+        }
+        return Ok(out);
+    }
+    // The file of a macro that failed to load wins over a macro with that name as its title.
+    let found = if failed_macro { Some(id.to_string()) } else { ext.find_macro(id).map(|(path, _)| path.to_string()) };
+    let Some(path) = found else {
         return Err(p.bad(format!("no module or macro {id:?} is installed")));
     };
+    // The title of a macro may be the id of an extension that is not installed: only its path is sure to mean the macro.
+    if path != id && path != extension_sync::macro_file(id) && extension_sync::find_entry(ext, id, None).is_some() {
+        return Err(p.bad(format!("the extension {id:?} is not installed; the macro of that title is {path:?}: name it by that path")));
+    }
     crate::work::seal()?;
     let moved = match &ext.macros_dir {
         Some(dir) if dir.join(&path).exists() => Some(extensions::move_out_of_folder(dir, &path).map_err(EngineError::Io)?),
@@ -576,9 +609,9 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let kind = p.opt_str("type")?;
     if let Some(k) = kind
-        && !matches!(k, "filter" | "reporter" | "check" | "macro")
+        && !matches!(k, "filter" | "reporter" | "check" | "script" | "format" | "macro")
     {
-        return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\" or \"macro\", not {k:?}")));
+        return Err(p.bad(format!("`type` is \"filter\", \"reporter\", \"check\", \"script\", \"format\" or \"macro\", not {k:?}")));
     }
     let language = p.opt_str("language")?.unwrap_or("en");
     if language.chars().count() > MAX_LANGUAGE_TAG {
@@ -618,7 +651,9 @@ fn list(s: &mut Session, v: &Value) -> Result<Value> {
                     }
                 }
                 let installed = if e.kind == EntryKind::Macro {
-                    let found = ext.find_macro(&e.id).map(|(path, _)| path);
+                    // The file an install makes: another macro with the entry's id as its title is the user's own.
+                    let file = extension_sync::macro_file(&e.id);
+                    let found = ext.macro_files.contains_key(&file).then_some(file.as_str());
                     if let Some(path) = found {
                         covered.insert(path.to_string());
                         let update = extension_sync::macro_to_update(ext, e);
@@ -691,10 +726,13 @@ fn info(s: &mut Session, v: &Value) -> Result<Value> {
     let m = ext.registry.get(id).ok_or_else(|| p.bad(format!("no module {id:?} is installed")))?;
     let man = m.plugin.manifest();
     let params: Vec<Value> = man.params.iter().map(|(name, spec)| param_json(name, spec)).collect();
+    let scope = (man.kind == Kind::Check).then_some(man.scope);
+    let modes: Vec<Mode> = [Mode::Open, Mode::Export].into_iter().filter(|m| man.supports(*m)).collect();
     Ok(json!({
         "id": man.id, "name": man.name, "version": man.version, "kind": man.kind.name(), "author": man.author,
         "description": man.description, "capabilities": man.capabilities, "params": params, "defaults": man.defaults(),
-        "scope": (man.kind == Kind::Check).then_some(man.scope), "checks": man.checks, "tables": man.tables,
+        "scope": scope, "checks": man.checks, "tables": man.tables, "commands": man.commands, "extensions": man.extensions,
+        "modes": modes,
         "paramsDoc": man.params_doc(), "size": m.plugin.size(), "sha256": m.sha256, "enabled": m.enabled, "new": m.new,
         "file": m.file, "runs": ext.runnable(id, man.kind).is_ok(), "lastError": ext.module_errors.get(id),
     }))
@@ -908,7 +946,11 @@ fn compute(font: &Font, plugin: &Arc<Plugin>, params: &Map<String, Value>, scope
     for name in &scope.glyphs {
         let glyph = font.glyph(name).ok_or_else(|| Failure::Params(format!("there is no glyph `{name}`")))?;
         if glyph.info.locked {
-            return Err(Failure::Locked(name.clone()));
+            if scope.single {
+                return Err(Failure::Locked(name.clone()));
+            }
+            out.skipped.push(locked_entry(name));
+            continue;
         }
         let targets: Vec<&Layer> = match &scope.layers {
             Some(ids) => {

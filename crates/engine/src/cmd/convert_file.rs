@@ -26,7 +26,7 @@ use glyphcraft_format::output;
 use glyphcraft_io_svg::svg_font::{SvgFontOptions, SvgGlyphNames, write_svg_font_with};
 use glyphcraft_tables::convert::{
     CffWriteOptions, CharstringForm, CidCollection, ConvertOptions, ConvertTarget, Decid, FontDictFilter, GoadbUse, PostFormat, PrepareOptions,
-    PsReadOptions, PsSource, QuadToCubic, RebuildTables, convert_postscript, convert_prepared, glyph_cids, postscript_name, prepare, read_postscript,
+    PsReadOptions, PsSource, QuadToCubic, RebuildTables, convert_postscript, convert_prepared, postscript_name, prepare, read_postscript,
     read_postscript_with,
 };
 use glyphcraft_tables::sfnt::parse_tag;
@@ -35,6 +35,7 @@ use glyphcraft_tables::{Flavour, SfntFont, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -51,8 +52,6 @@ const MAX_CID_INFO_BYTES: usize = 1 << 20;
 const MAX_LOCATION_AXES: usize = glyphcraft_tables::limits::MAX_AXES;
 /// Most Font DICTs a CFF table holds (an FDSelect index is one byte).
 const MAX_FONT_DICTS: usize = 256;
-/// Most items a glyph selector lists, the bound `font.dehint` and the other selectors use.
-const MAX_SELECTOR_ITEMS: usize = 65_536;
 
 /// Parameters of the row this version does not act on yet; naming one is refused, so a call
 /// never silently does less than it asks.
@@ -223,7 +222,7 @@ fn convert_fonts(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn in_input(e: EngineError, input: &str) -> EngineError {
     match e {
-        EngineError::Io(m) => EngineError::Io(m),
+        EngineError::Input(m) if !m.contains(input) => EngineError::Input(format!("{input}: {m}")),
         EngineError::Unsupported(m) => EngineError::Unsupported(format!("{input}: {m}")),
         other => other,
     }
@@ -268,6 +267,8 @@ struct Settings {
 
 enum Timestamp {
     Keep,
+    /// Not given: a converted font whose data changed gets the default time.
+    IfChanged,
     Now,
     At(i64),
 }
@@ -404,7 +405,7 @@ impl Settings {
             }
         }
         let timestamp = match p.get("timestamp") {
-            None => Timestamp::Keep,
+            None => Timestamp::IfChanged,
             Some(Value::String(s)) if s == "keep" => Timestamp::Keep,
             Some(Value::String(s)) if s == "now" => Timestamp::Now,
             Some(Value::Number(n)) => Timestamp::At(n.as_i64().ok_or_else(|| p.bad("`timestamp` must be keep, now or whole seconds"))?),
@@ -678,17 +679,20 @@ impl Settings {
     /// `excludeGlyphs` select in it, then the conversion.
     fn run(&self, p: &Params<'_>, font: &SfntFont) -> Result<Converted> {
         let mut steps = self.prepare.clone();
-        steps.glyphs = match cid_selectors(p, font)? {
-            Some(rewritten) => super::dehint::selection(&Params::new("font.convert", &rewritten)?, font)?,
-            None => super::dehint::selection(p, font)?,
-        };
+        steps.glyphs = super::glyph_selector::sfnt_selection(p, font)?;
         if self.to == "ufo" {
             return ufo(font, steps);
         }
         if self.to == "svg-font" {
             return self.svg_font(font, steps);
         }
-        let c = convert_prepared(font, &self.options(units_per_em(font))?, &steps)?;
+        let mut c = convert_prepared(font, &self.options(units_per_em(font))?, &steps)?;
+        if matches!(self.timestamp, Timestamp::IfChanged)
+            && let Some(out) = c.font.as_mut()
+        {
+            Stamp::from_params(p)?.apply(font, out);
+            c.bytes = glyphcraft_tables::write(out, &WriteOptions::default())?;
+        }
         Ok(Converted { output: Output::File(c.bytes), glyphs: c.glyphs, left_behind: c.left_behind, warnings: c.warnings })
     }
 
@@ -717,7 +721,7 @@ impl Settings {
         o.keep_bounds = self.keep_bounds;
         o.optimize_for_speed = self.optimize_for_speed;
         o.modified = match self.timestamp {
-            Timestamp::Keep => None,
+            Timestamp::Keep | Timestamp::IfChanged => None,
             Timestamp::At(unix) => Some(unix.saturating_add(EPOCH_1904)),
             Timestamp::Now => Some(now()?.saturating_add(EPOCH_1904)),
         };
@@ -782,9 +786,10 @@ impl Settings {
 fn font_file_name(p: &Params<'_>, input: &Path) -> Result<String> {
     let file = file_io::read_input(input)?;
     let font = match file.kind {
-        k if k.is_font() => glyphcraft_tables::read(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
-        InputKind::Ttx => import_tree(SfntFont::new(Flavour::TrueType), &super::tables_import::read_dump(input)?, &ImportOptions::default())?,
-        _ if PsSource::sniff(&file.bytes).is_some() => read_postscript(&file.bytes)?.font,
+        k if k.is_font() => crate::cmd::file_io::input_font(&file.bytes, super::dehint::face_index(p, &file.bytes)?)?,
+        InputKind::Ttx => import_tree(SfntFont::new(Flavour::TrueType), &super::tables_import::read_dump(input)?, &ImportOptions::default())
+            .map_err(file_io::input_error)?,
+        _ if PsSource::sniff(&file.bytes).is_some() => read_postscript(&file.bytes).map_err(file_io::input_error)?.font,
         _ => return Err(EngineError::Unsupported("nameBy postscript-name needs a compiled font, TTX, a Type 1 font or a bare CFF table".into())),
     };
     // The name is printable ASCII without PostScript delimiters; a backslash or colon would
@@ -817,90 +822,9 @@ pub(super) fn convert_to(font: &SfntFont, to: &str) -> Result<(Vec<u8>, Vec<Stri
 pub(super) fn goadb_text(path: &Path, limit: usize) -> Result<String> {
     let read = file_io::read_input_up_to(path, limit)?;
     if read.bytes.len() > limit {
-        return Err(EngineError::Io(format!("the GOADB {} is larger than {limit} bytes", path.display())));
+        return Err(EngineError::Input(format!("the GOADB {} is larger than {limit} bytes", path.display())));
     }
-    String::from_utf8(read.bytes).map_err(|_| EngineError::Io(format!("{} is not UTF-8 text", path.display())))
-}
-
-/// `glyphs` and `excludeGlyphs` with the `/CID` items of the reference converter (`/17`,
-/// `/100-200`) replaced by glyph id ranges; `None` when neither has one. A CID range keeps the
-/// CIDs the font has; a single CID the font lacks is refused, as a missing name is. The CID
-/// ranges are merged before the glyphs are looked up, and the glyphs are written as runs once,
-/// so the work and the rewritten list stay within the glyph count whatever the ranges repeat.
-pub(super) fn cid_selectors(p: &Params<'_>, font: &SfntFont) -> Result<Option<Value>> {
-    let mut out = serde_json::Map::new();
-    let mut by_cid: Option<std::collections::BTreeMap<u32, u16>> = None;
-    for key in ["glyphs", "excludeGlyphs"] {
-        let Some(value) = p.get(key) else { continue };
-        let items: Vec<&str> = match value {
-            Value::String(s) => s.split([',', ' ']).filter(|w| !w.is_empty()).collect(),
-            Value::Array(a) => a.iter().map(|v| v.as_str().ok_or_else(|| p.bad(format!("`{key}` items must be strings")))).collect::<Result<_>>()?,
-            _ => Vec::new(),
-        };
-        if items.len() > MAX_SELECTOR_ITEMS {
-            return Err(p.bad(format!("`{key}` lists more than {MAX_SELECTOR_ITEMS} items")));
-        }
-        if !items.iter().any(|i| i.starts_with('/')) {
-            out.insert(key.to_string(), value.clone());
-            continue;
-        }
-        if by_cid.is_none() {
-            let cids = glyph_cids(font)?.ok_or_else(|| p.bad(format!("`{key}`: /CID items need a CID-keyed CFF font")))?;
-            by_cid = Some(cids.iter().enumerate().filter_map(|(g, c)| u16::try_from(g).ok().map(|g| (u32::from(*c), g))).collect());
-        }
-        let map = by_cid.as_ref().ok_or_else(|| p.bad("no CID map"))?;
-        let mut list = Vec::with_capacity(items.len());
-        let mut gids: BTreeSet<u16> = BTreeSet::new();
-        let mut ranges: Vec<(u32, u32)> = Vec::new();
-        for item in items {
-            let Some(spec) = item.strip_prefix('/') else {
-                list.push(Value::String(item.to_string()));
-                continue;
-            };
-            let cid = |t: &str| t.parse::<u32>().ok().filter(|c| *c <= 65_535).ok_or_else(|| p.bad(format!("`{item}` is not a CID or a CID range")));
-            match spec.split_once('-') {
-                Some((a, b)) => {
-                    let (low, high) = (cid(a)?, cid(b)?);
-                    if low > high {
-                        return Err(p.bad(format!("the range `{item}` runs backwards")));
-                    }
-                    ranges.push((low, high));
-                }
-                None => {
-                    let c = cid(spec)?;
-                    gids.insert(*map.get(&c).ok_or_else(|| p.bad(format!("the font has no CID {c}")))?);
-                }
-            }
-        }
-        ranges.sort_unstable();
-        let mut merged: Vec<(u32, u32)> = Vec::with_capacity(ranges.len());
-        for (low, high) in ranges {
-            match merged.last_mut() {
-                Some(last) if low <= last.1.saturating_add(1) => last.1 = last.1.max(high),
-                _ => merged.push((low, high)),
-            }
-        }
-        for (low, high) in merged {
-            gids.extend(map.range(low..=high).map(|(_, g)| *g));
-        }
-        // Runs of consecutive glyph ids go in as one range each.
-        let mut run: Option<(u16, u16)> = None;
-        for g in gids.into_iter().map(Some).chain([None]) {
-            match (run, g) {
-                (Some((a, b)), Some(g)) if u32::from(b) + 1 == u32::from(g) => run = Some((a, g)),
-                (current, next) => {
-                    match current {
-                        Some((a, b)) if a == b => list.push(Value::String(format!("gid{a}"))),
-                        Some((a, b)) => list.push(Value::String(format!("gid{a}..gid{b}"))),
-                        None => {}
-                    }
-                    run = next.map(|g| (g, g));
-                }
-            }
-        }
-        out.insert(key.to_string(), Value::Array(list));
-    }
-    Ok(by_cid.is_some().then_some(Value::Object(out)))
+    String::from_utf8(read.bytes).map_err(|_| EngineError::Input(format!("{} is not UTF-8 text", path.display())))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -930,13 +854,13 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
     };
     let converted = match file.kind {
         k if k.is_font() => {
-            if p.bool_or("inPlace", false)? && glyphcraft_tables::sfnt::face_count(&file.bytes)? > 1 {
+            if p.bool_or("inPlace", false)? && file_io::input_face_count(&file.bytes)? > 1 {
                 return Err(
                     p.bad(format!("{} is a collection: inPlace would replace all its fonts with one; give output or outputDir", input.display()))
                 );
             }
             let face = super::dehint::face_index(p, &file.bytes)?;
-            let font = glyphcraft_tables::read(&file.bytes, face)?;
+            let font = crate::cmd::file_io::input_font(&file.bytes, face)?;
             settings.run(p, &font)?
         }
         // TTX text is compiled as the reference compiles it without a font to merge into.
@@ -944,7 +868,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
             no_face()?;
             let root = super::tables_import::read_dump(input)?;
             let options = ImportOptions { keep_bounds: settings.keep_bounds, ..ImportOptions::default() };
-            let font = import_tree(SfntFont::new(Flavour::TrueType), &root, &options)?;
+            let font = import_tree(SfntFont::new(Flavour::TrueType), &root, &options).map_err(file_io::input_error)?;
             settings.run(p, &font)?
         }
         _ if PsSource::sniff(&file.bytes).is_some() => {
@@ -954,7 +878,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
                     "glyph selection, a GOADB, a location or overlap removal on a Type 1 font or bare CFF table: convert it to otf first".into(),
                 ));
             }
-            let ps = read_postscript_with(&file.bytes, &settings.ps_read)?;
+            let ps = read_postscript_with(&file.bytes, &settings.ps_read).map_err(file_io::input_error)?;
             if settings.to == "ufo" {
                 ufo(&ps.font, PrepareOptions::default())?
             } else if settings.to == "svg-font" {
@@ -965,7 +889,7 @@ fn convert_one(p: &Params<'_>, input: &Path, settings: &Settings, container: Con
             }
         }
         _ => {
-            return Err(EngineError::Unsupported(
+            return Err(EngineError::Input(
                 "font.convert takes compiled fonts, TTX, Type 1 fonts and bare CFF tables; a source is converted with file.saveAs or compiled with file.exportStatic".into(),
             ));
         }
@@ -995,7 +919,10 @@ fn ufo(font: &SfntFont, mut steps: PrepareOptions) -> Result<Converted> {
     let bytes = glyphcraft_tables::write(&font, &WriteOptions::default())?;
     let decompiled = glyphcraft_decompile::decompile(&bytes, None)?;
     left_behind.extend(decompiled.warnings);
-    let files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
+    let mut files = glyphcraft_io_ufo::ufo::write(&decompiled.font)?;
+    let (strikes, partly) = crate::io::ufo_strikes::files(&decompiled.font);
+    files.extend(strikes);
+    left_behind.extend(partly);
     Ok(Converted { glyphs: decompiled.font.glyphs.len(), output: Output::Folder(files), left_behind, warnings: Vec::new() })
 }
 

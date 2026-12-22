@@ -12,6 +12,8 @@ use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, ModelErro
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::common::locked_entry;
+use super::paste_scale::{self, PasteScale};
 use super::*;
 use crate::EngineError;
 use crate::params::{Params, TargetKind, Targets};
@@ -36,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Revert Glyph",
             ["File"],
             None,
-            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids]} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched → {reverted: [names], unchanged: [names]}",
+            "{glyphs?: [names] (default: every glyph that differs from the saved file), layers?: [layer ids]} puts the glyphs back as they are in the saved file (for a document never saved: as it was created), as one undo step; every other unsaved change stays. Without `layers` the whole glyph is restored, and a glyph deleted since the save comes back at its saved position. With `layers` only those layers of each glyph are restored: a layer added since the save is removed, one deleted is put back, and glyphs that have none of the layers are left alone. Layers of masters added since the save stay, and those of masters deleted since are left out. A named glyph the saved file lacks is refused. Glyphs added since the save are never touched. A locked glyph whose layers or metrics keys would change is skipped → {reverted: [names], unchanged: [names], skipped: [{glyph, reason}]}",
             has_doc,
             revert_glyph
         )
@@ -46,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy Layer to Layer…",
             ["Edit"],
             None,
-            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace)} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. Widths, anchors and the background are not copied. A glyph without both layers is skipped and listed; a locked glyph refuses the command; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}]}",
+            "{glyphs?: [names] (default: every glyph), from: layer id | fromName: layer name, to: layer id | toName: layer name, mode?: \"replace\" | \"append\" (default replace)} copies the paths and components of layer `from` into layer `to` of each glyph, as one undo step. A name stands for each glyph's first layer of that name that is not a master layer, or for the master layer of the master called so. replace removes the paths and components `to` had (its images and other shapes stay); append adds the copies after them. Widths, anchors and the background are not copied. A glyph without both layers, and a locked glyph the copy would change, is skipped and listed; when no glyph has both layers the command fails → {copied: [names], skipped: [{glyph, reason}]}",
             has_doc,
             copy_layer_to_layer
         )
@@ -56,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste After",
             ["Edit"],
             None,
-            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), json?: string, text?: string, scale?: bool (default true)} pastes copied glyphs (the text edit.copy returns with `glyphs`) into the layer after its content: each copied glyph's paths and components are moved right by the layer's advance width, then the advance grows by that glyph's width, so several copied glyphs line up as a word. Each copied glyph gives its layer of the same master (by id, else by name), else of the master shown when copying, else its first master layer. Images and shapes the model keeps unread are left out. Glyphs copied in a font of other units per em are scaled to this font's, as edit.paste scales them; `scale: false` pastes the numbers as they are. A component of the glyph itself, a component loop, or a locked glyph refuses it; a drawing fragment is refused: copy whole glyphs → {pasted: [names], width: the new advance, skipped?: shapes left out, scaled?: {from, to} (units per em), selection}",
             has_doc,
             paste_after
         )
@@ -204,6 +206,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
     let mut plan = Vec::new();
     let mut reverted = Vec::new();
     let mut unchanged = Vec::new();
+    let mut skipped = Vec::new();
     let mut any_layer = false;
     for name in &names {
         let Some(old) = saved.glyph(name) else { continue };
@@ -213,6 +216,11 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 let glyph = restored(font, &saved, old, current.map(|g| &**g));
                 if current.is_some_and(|g| **g == glyph) {
                     unchanged.push(name.clone());
+                    continue;
+                }
+                // A lock guards the drawing; the glyph's other data goes back.
+                if current.is_some_and(|g| g.info.locked && (g.layers != glyph.layers || g.info.metrics_keys != glyph.info.metrics_keys)) {
+                    skipped.push(locked_entry(name));
                     continue;
                 }
                 let restore_at = if current.is_some() { None } else { Some(saved.glyphs.position(name).unwrap_or(usize::MAX)) };
@@ -251,6 +259,8 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
                 }
                 if layers == current.layers {
                     unchanged.push(name.clone());
+                } else if current.info.locked {
+                    skipped.push(locked_entry(name));
                 } else {
                     plan.push(Revert::Layers { name: name.clone(), layers });
                     reverted.push(name.clone());
@@ -280,7 +290,7 @@ fn revert_glyph(s: &mut Session, p: &Value) -> Result<Value> {
             Ok(())
         })?;
     }
-    Ok(json!({"reverted": reverted, "unchanged": unchanged}))
+    Ok(json!({"reverted": reverted, "unchanged": unchanged, "skipped": skipped}))
 }
 
 // ── Copy Layer to Layer ─────────────────────────────────────────────────────────────────────────
@@ -303,6 +313,7 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
     // Each glyph with the id of the layer that takes the shapes.
     let mut plan: Vec<(String, String, Vec<Shape>)> = Vec::new();
     let mut skipped = Vec::new();
+    let mut any_locked = false;
     for name in &names {
         let Some(g) = font.glyph(name) else { continue };
         let (Some(src), Some(dst)) = (from.find(font, g), to.find(font, g)) else {
@@ -316,12 +327,14 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let mut shapes: Vec<Shape> = if append { dst.shapes.clone() } else { dst.shapes.iter().filter(|s| !is_outline(s)).cloned().collect() };
         shapes.extend(src.shapes.iter().filter(|s| is_outline(s)).cloned());
-        if shapes != dst.shapes {
-            crate::check_unlocked(g)?;
+        if g.info.locked && shapes != dst.shapes {
+            skipped.push(locked_entry(name));
+            any_locked = true;
+            continue;
         }
         plan.push((name.clone(), dst.id.clone(), shapes));
     }
-    if plan.is_empty() {
+    if plan.is_empty() && !any_locked {
         return Err(p.bad(format!("no glyph has both layer `{}` and layer `{}`", from.text(), to.text())));
     }
     let copied: Vec<String> = plan.iter().map(|(n, ..)| n.clone()).collect();
@@ -345,6 +358,10 @@ fn copy_layer_to_layer(s: &mut Session, p: &Value) -> Result<Value> {
 struct Clip {
     format: String,
     version: u32,
+    #[serde(default)]
+    units_per_em: Option<u16>,
+    #[serde(default)]
+    glyphs_version: Option<u32>,
     #[serde(default)]
     masters: Vec<ClipMaster>,
     #[serde(default)]
@@ -420,6 +437,7 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
     let mut width = r.layer.width;
     let first_shape = r.layer.shapes.len();
 
+    let scale = PasteScale::new(&p, clip.units_per_em, font)?;
     let mut added: Vec<Shape> = Vec::new();
     let mut pasted = Vec::with_capacity(clip.glyphs.len());
     let mut skipped = 0usize;
@@ -431,12 +449,20 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
         if src.shapes.iter().any(|sh| matches!(sh, Shape::Component(comp) if comp.glyph == glyph)) {
             return Err(p.bad(format!("`{}` holds a component of `{glyph}`, which cannot be pasted into `{glyph}` itself", c.glyph.name)));
         }
-        let mut part = Layer::new(master_id.as_str(), 0.0);
+        let mut part = Layer::new(master_id.as_str(), src.width);
         part.shapes = src.shapes.iter().filter(|sh| is_outline(sh)).cloned().collect();
         skipped = skipped.saturating_add(src.shapes.len().saturating_sub(part.shapes.len()));
+        if let Some(from) = clip.glyphs_version {
+            glyphcraft_io_glyphs::keep_layer_mask_modes(&mut part, from, paste_scale::mask_version(font));
+        }
+        if let Some(scale) = &scale {
+            let what = format!("glyph `{}`", c.glyph.name);
+            scale.scaler.layer(&mut part, &what).map_err(|e| paste_scale::refused(&p, &e))?;
+        }
+        let advance = part.width;
         super::shared::shift_layer(&mut part, width, BothGuides::of(font)).map_err(|e| p.bad(format!("`{}` cannot be placed: {e}", c.glyph.name)))?;
         added.extend(part.shapes);
-        width += src.width;
+        width += advance;
         if !width.is_finite() || width.abs() > MAX_COORDINATE {
             return Err(p.bad(format!("the advance width would leave the range ±{MAX_COORDINATE}")));
         }
@@ -468,6 +494,9 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
         && let Some(o) = out.as_object_mut()
     {
         o.insert("skipped".into(), json!(skipped));
+    }
+    if let Some(scale) = &scale {
+        scale.report(&mut out);
     }
     Ok(out)
 }

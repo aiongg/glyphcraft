@@ -454,8 +454,9 @@ pub fn resolve(font: &Font, master: &str, input: &Input<'_>, cx: &Context<'_>) -
 /// The value of `row` for `glyph` in its layer `layer`: `None` for a glyph or layer the font lacks and for the
 /// margins of an empty layer.
 pub fn value(font: &Font, glyph: &str, layer: &str, row: Row) -> Option<f64> {
-    let l = font.glyph(glyph)?.layers.iter().find(|l| l.id == layer)?;
-    glyphcraft_spacing::metric(font, l, row.field()).ok().flatten()
+    let g = font.glyph(glyph)?;
+    let l = g.layers.iter().find(|l| l.id == layer)?;
+    glyphcraft_spacing::glyph_metric(font, g, l, row.field()).ok().flatten()
 }
 
 /// What a matrix cell holds once `typed` is entered in `master`: a number, or `=` and an expression whose names are

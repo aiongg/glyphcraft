@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::plist::Value;
+use glyphcraft_model::plist::{Array, Number, Value};
 use glyphcraft_model::{Font, Instance, Localized, Param, Path, Property, PropertyValue, Shape, StyleClass, Target};
 use skrifa::FontRef;
 use skrifa::raw::TableProvider;
@@ -277,4 +277,31 @@ fn text_tokens_in_names_are_expanded_for_the_instance() {
     assert_eq!(out.name(9).as_deref(), Some("Bold team"));
     assert_eq!(out.name(10).as_deref(), Some("{{{noSuchKey}}}"));
     assert!(out.warnings.iter().any(|w| w.contains("`noSuchKey`")), "{:?}", out.warnings);
+}
+
+/// The style bits a master states are its own font's: an instance at the master has its own style
+/// linking, and a value that is not a list of bits changes nothing.
+#[test]
+fn style_flags_of_a_master_do_not_reach_its_instances() {
+    use glyphcraft_model::param_names::STYLE_FLAGS;
+    let bits = |list: &[i64]| Value::Array(Array { items: list.iter().map(|b| Value::Number(Number::int(*b))).collect(), ..Default::default() });
+    let mut f = font();
+    Arc::make_mut(&mut f.masters)[0].params.set(STYLE_FLAGS, bits(&[5, 9]));
+    // Only a master states them.
+    Arc::make_mut(&mut f.info).params.set(STYLE_FLAGS, bits(&[4]));
+    let instance = add(&mut f, instance("Regular"));
+    let master = f.default_target().unwrap();
+    let out = build(&f, &master);
+    assert_eq!((out.selection().bits(), out.name(2).as_deref()), (0x220, Some("Bold")));
+    let out = build(&f, &instance);
+    assert_eq!((out.selection().bits(), out.name(2).as_deref()), (0x40, Some("Regular")));
+
+    for wrong in [bits(&[5, 12]), bits(&[-1]), text("bold")] {
+        Arc::make_mut(&mut f.masters)[0].params.set(STYLE_FLAGS, wrong.clone());
+        let out = build(&f, &master);
+        assert_eq!(out.selection().bits(), 0x40, "{wrong:?}");
+        assert!(out.warnings.iter().any(|w| w.contains(STYLE_FLAGS)), "{wrong:?}: {:?}", out.warnings);
+    }
+    Arc::make_mut(&mut f.masters)[0].params.remove(STYLE_FLAGS);
+    assert_eq!(build(&f, &master).selection().bits(), 0x40, "the font's own row is not read");
 }

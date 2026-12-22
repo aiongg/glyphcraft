@@ -6,6 +6,8 @@
 //! Each glyph is hinted as a CFF export of the master would hint it
 //! (`glyphcraft_compile::cff_hints`): the master's outline with components decomposed, drawn as
 //! a charstring draws it, against the zones and stems of the Private dict that export writes.
+//! A glyph of an opened TrueType font, drawn clockwise around its ink, is turned to the direction
+//! the autohinter reads; the outline in the font stays as it is.
 //! Only stems are stored: a layer holds stem and ghost hints, and an export builds the hint
 //! masks from them again; counter masks and flex are the export's alone. Each edge is linked to
 //! the layer's first on-curve node at that position, else stored as a number, so the hints
@@ -25,8 +27,8 @@
 //! In a document read from a UFO the hints are also kept as otfautohint stores them, hint sets and
 //! flex by point ([`super::autohint_marks`]), so that the file written is hinted for AFDKO's tools.
 //!
-//! Every run is one undo step; a refusal (an unknown glyph or master, a locked glyph, fontinfo
-//! text that cannot be read) changes nothing. A glyph the autohinter cannot hint is listed under
+//! Every run is one undo step; a refusal (an unknown glyph or master, fontinfo text that cannot be
+//! read) changes nothing. A locked glyph, and one the autohinter cannot hint, is listed under
 //! `skipped` and left as it was.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -36,13 +38,13 @@ use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, Stem, hint_glyph, hint_masters};
 use glyphcraft_compile::cff::path_ops;
 use glyphcraft_compile::cff_hints::{self, PathOp, contours, master_autohint_dict};
-use glyphcraft_geom::BezPath;
+use glyphcraft_geom::{BezPath, Shape as _};
 use glyphcraft_hinting::PsHint;
 use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints, stem_hint};
 use glyphcraft_interp::instance::{InterpOptions, master_at};
 use glyphcraft_io_ufo::pskeys::{self, HintMark};
 use glyphcraft_model::pinned::{intermediate_location, is_outline_layer};
-use glyphcraft_model::{Font, Layer};
+use glyphcraft_model::{Font, Layer, SourceFormat};
 use serde_json::{Value, json};
 
 use super::autohint_marks::{hinted_on_layer, marks, unmarked_warning};
@@ -72,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint",
             ["Glyph", "PostScript Hinting"],
             None,
-            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the first master)} run the PostScript autohinter on each glyph's layer and store its stems as the layer's PostScript hints, replacing those it has; a brace layer is hinted with the zones and stems of the masters interpolated at its location, any other special layer with those of its master; the glyph then counts as manually hinted; one undo step → {hinted: [{glyph, master, layer?, horizontal, vertical}], skipped: [{glyph, master, layer?, reason}], warnings}",
+            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the first master)} run the PostScript autohinter on each glyph's layer and store its stems as the layer's PostScript hints, replacing those it has; a brace layer is hinted with the zones and stems of the masters interpolated at its location, any other special layer with those of its master; the glyph then counts as manually hinted; a locked glyph is skipped; one undo step → {hinted: [{glyph, master, layer?, horizontal, vertical}], skipped: [{glyph, master?, layer?, reason}], warnings}",
             has_doc,
             autohint_glyph
         )
@@ -215,7 +217,7 @@ struct Keep<'a> {
     write_layer: Option<&'a str>,
 }
 
-/// Hints `glyphs` in `masters`, but the layers `keep` names (`None`: every layer), without
+/// Hints `glyphs` in `masters`, but the locked glyphs and the layers `keep` names (`None`: every layer), without
 /// changing the font. `fontinfo`: override sets, read against each master's set.
 fn hint_layers(
     p: &Params,
@@ -256,9 +258,13 @@ fn hint_layers(
         crate::work::check()?;
         crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
-        crate::check_unlocked(glyph)?;
+        if glyph.info.locked {
+            out.skipped.push(super::common::locked_entry(name));
+            continue;
+        }
         // The layers to hint, with their charstring paths and drawing steps.
         let mut layers: Vec<(&str, &FdDict, Vec<BezPath>, Vec<PathOp>)> = Vec::new();
+        let mut turn = None;
         for (m, dict) in masters.iter().zip(&dicts) {
             let skip = |out: &mut Outcome, reason: String| out.skipped.push(json!({"glyph": name, "master": m, "reason": reason}));
             let Some(dict) = dict else {
@@ -284,8 +290,8 @@ fn hint_layers(
                     continue;
                 }
             };
-            let path = path_ops(&outline, true);
-            layers.push((m.as_str(), glyph_dict(dict, name), contours(&path).0, path));
+            let (drawn, path) = hinted_outline(font, &outline, &mut turn);
+            layers.push((m.as_str(), glyph_dict(dict, name), drawn, path));
         }
         // As the autohinter decides (`overlapForcing`): the overlap-free outline is only made
         // for the glyphs it would use it for.
@@ -332,7 +338,7 @@ fn hint_layers(
 }
 
 /// Hints the layer `layer_id` of each of `glyphs`, a layer that is not a master layer, without
-/// changing the font. A glyph without such a layer, and a colour layer, is skipped. The layer is
+/// changing the font. A locked glyph, one without such a layer, and a colour layer, is skipped. The layer is
 /// hinted alone: a brace layer against the zones and stems of the masters interpolated at its
 /// location, any other layer against those of its master.
 fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &str, options: &Options) -> Result<Outcome> {
@@ -347,7 +353,10 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
         crate::work::check()?;
         crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
-        crate::check_unlocked(glyph)?;
+        if glyph.info.locked {
+            out.skipped.push(super::common::locked_entry(name));
+            continue;
+        }
         let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) else {
             out.skipped.push(json!({"glyph": name, "layer": layer_id, "reason": "the glyph has no such layer"}));
             continue;
@@ -382,8 +391,7 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
                 continue;
             }
         };
-        let path = path_ops(&outline, true);
-        let (contours, _) = contours(&path);
+        let (contours, path) = hinted_outline(font, &outline, &mut None);
         let input = HintInput { name, contours: &contours, without_overlap: None, dict, options };
         match hint_glyph(&input) {
             Ok(h) if !h.is_empty() => {
@@ -430,6 +438,30 @@ fn layer_dict(font: &Font, layer: &Layer, at: Option<&[f64]>, warnings: &mut Vec
     slot.id = id;
     slot.name = name;
     master_autohint_dict(&shifted, &layer.master, warnings).map_err(|e| format!("the masters interpolated at the layer's location: {e}"))
+}
+
+/// The contours of `outline` as the autohinter reads them, and the drawing steps they come from.
+///
+/// The autohinter takes the inside of counter-clockwise contours for ink. An opened TrueType font
+/// keeps its contours as the font draws them, clockwise around the ink, and the space between two
+/// such edges is a counter to the autohinter, not a stem: such an outline is turned. `turn` holds
+/// that decision for the masters of one glyph, made on the first that draws anything, so that
+/// their contours keep matching.
+pub(super) fn hinted_outline(font: &Font, outline: &BezPath, turn: &mut Option<bool>) -> (Vec<BezPath>, Vec<PathOp>) {
+    let path = path_ops(outline, true);
+    let (drawn, _) = contours(&path);
+    if font.source.format != SourceFormat::Binary {
+        return (drawn, path);
+    }
+    let area: f64 = drawn.iter().map(|c| c.area()).sum();
+    if turn.is_none() && area != 0.0 {
+        *turn = Some(area < 0.0);
+    }
+    if *turn != Some(true) {
+        return (drawn, path);
+    }
+    let path = path_ops(&outline.reverse_subpaths(), true);
+    (contours(&path).0, path)
 }
 
 /// `contours` with their overlaps removed, when that changes the outline

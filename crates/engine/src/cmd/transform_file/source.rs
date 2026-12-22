@@ -11,15 +11,17 @@
 //! - Kerning scales, and master guides move, only when the whole font is transformed.
 //! - Master metrics, zones and stems stay, as the compiled transform leaves line metrics.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use glyphcraft_geom::{Affine, grid_step};
 use glyphcraft_hinting::{Edge, PsHint, ps_hints, set_ps_hints};
-use glyphcraft_model::guide_follow::{Reference, reference};
-use glyphcraft_model::{Font, Guide, Layer, MAX_COORDINATE, Shape, Transform};
+use glyphcraft_model::guide_follow::{Holder, Reference, reference};
+use glyphcraft_model::{Font, GlyphTable, Guide, Layer, MAX_COORDINATE, Shape, Transform, guide_data};
 use glyphcraft_tables::transform::{GlyphKey, GlyphTableEntry, TransformOptions, Widths, options_matrix, settings_by_glyph};
 use serde_json::json;
 
+use crate::cmd::common::locked_entry;
+use crate::cmd::glyph_selector::{Lists, Roster, Rules};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
 
@@ -32,6 +34,8 @@ pub(super) struct Done {
     pub units_per_em: Option<(u16, u16)>,
     pub hints_kept: bool,
     pub glyphs_changed: usize,
+    /// The `skipped` entries of the locked glyphs left as they are.
+    pub skipped: Vec<serde_json::Value>,
     pub warnings: Vec<String>,
 }
 
@@ -58,19 +62,29 @@ impl Ctx<'_> {
         Ok((self.value(m[0] * x + m[2] * y + m[4], what)?, self.value(m[1] * x + m[3] * y + m[5], what)?))
     }
 
-    /// A guide's position and direction. The x of a guide referenced to the right counts from the
-    /// advance width, `widths` of its layer before and after the transform; a master's guide has
-    /// none, and its offset takes the linear part.
-    fn guide(&self, m: [f64; 6], g: &mut Guide, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
-        let right = reference(g) == Reference::Right;
-        (g.x, g.y) = match widths {
-            Some((before, after)) if right => {
-                let (x, y) = self.point(m, before + g.x, g.y, what)?;
-                (self.value(x - after, what)?, y)
-            }
-            None if right => self.point([m[0], m[1], m[2], m[3], 0.0, m[5]], g.x, g.y, what)?,
-            _ => self.point(m, g.x, g.y, what)?,
+    /// A guide's position, direction, thickness and markers. The x of a guide referenced to the
+    /// right counts from the advance width, and that of a master's guide referenced to both from the
+    /// middle of it ([`Holder`]); `widths` are those of its layer before and after the transform.
+    /// `None` is for a master's guide where the widths follow the matrix: that moves the right edge
+    /// by the matrix's whole x offset and the middle by half of it, so the guide's own x takes the
+    /// rest.
+    fn guide(&self, m: [f64; 6], g: &mut Guide, holder: Holder, widths: Option<(f64, f64)>, what: &str) -> Result<()> {
+        // How much of the width the x counts from.
+        let part = match (reference(g), holder) {
+            (Reference::Right, _) => 1.0,
+            (Reference::Both, Holder::Master) => 0.5,
+            (Reference::Both, Holder::Layer) | (Reference::Left, _) => 0.0,
         };
+        (g.x, g.y) = match widths {
+            Some((before, after)) => {
+                let (x, y) = self.point(m, part * before + g.x, g.y, what)?;
+                let x = if part == 0.0 { x } else { self.value(m[0] * (part * before + g.x) + m[2] * g.y + m[4] - part * after, what)? };
+                (x, y)
+            }
+            None => self.point([m[0], m[1], m[2], m[3], m[4] * (1.0 - part), m[5]], g.x, g.y, what)?,
+        };
+        let (along, across) = guide_data::length_factors(g.angle, Affine::new(m));
+        guide_data::scale_lengths(g, along, across, |v| round(v, self.step)).map_err(|e| self.p.bad(format!("{what}: {e}")))?;
         if m[1] != 0.0 || m[2] != 0.0 || m[0] < 0.0 || m[3] < 0.0 || m[0] != m[3] {
             let (sin, cos) = g.angle.to_radians().sin_cos();
             // Rounded to 1e-9 degree so 90° stays 90° after cos and sin.
@@ -158,6 +172,23 @@ impl Ctx<'_> {
     }
 }
 
+/// The width before and after of one glyph of `master`, when the matrix, whose first number is
+/// `scale`, moves the right edge of every glyph equally far from its new width. `None` when it does
+/// not. A master without glyphs gives widths of 0.
+fn edges_alike(before: &Font, after: &GlyphTable, master: &str, scale: f64) -> Option<(f64, f64)> {
+    let mut found: Option<(f64, f64)> = None;
+    for (old, new) in before.glyphs.iter().zip(after.iter()) {
+        let (Some(old), Some(new)) = (old.layer(master), new.layer(master)) else { continue };
+        let pair = (old.width, new.width);
+        match found {
+            None => found = Some(pair),
+            Some((b, a)) if ((scale * b - a) - (scale * pair.0 - pair.1)).abs() < 1e-6 => {}
+            Some(_) => return None,
+        }
+    }
+    Some(found.unwrap_or((0.0, 0.0)))
+}
+
 fn advance(widths: Widths, m: [f64; 6], old: f64, upem: u16) -> f64 {
     match widths {
         Widths::Keep => old,
@@ -174,16 +205,11 @@ type Matrices = (HashMap<String, [f64; 6]>, HashMap<String, f64>);
 fn matrices(p: &Params<'_>, font: &Font, m: [f64; 6], table: Option<&[GlyphTableEntry]>) -> Result<Matrices> {
     let mut own = HashMap::new();
     let mut advances = HashMap::new();
-    let include = super::names(p, "glyphs")?;
-    let exclude = super::names(p, "excludeGlyphs")?;
-    for name in include.iter().chain(&exclude).flatten() {
-        if font.glyph(name).is_none() {
-            return Err(p.bad(format!("the font has no glyph named `{name}`")));
-        }
-    }
-    let include: Option<BTreeSet<&str>> = include.as_ref().map(|l| l.iter().map(String::as_str).collect());
-    let exclude: BTreeSet<&str> = exclude.iter().flatten().map(String::as_str).collect();
-    let chosen = |name: &str| include.as_ref().is_none_or(|s| s.contains(name)) && !exclude.contains(name);
+    let lists = Lists::read(p)?;
+    let roster = Roster::of_source(font, &lists.all()).map_err(|e| p.bad(e))?;
+    let picked: Option<HashSet<String>> =
+        lists.choose(p, &roster, Rules::REFUSE, |_| false)?.map(|picked| roster.names_of(&picked.glyphs).into_iter().collect());
+    let chosen = |name: &str| picked.as_ref().is_none_or(|s| s.contains(name));
     let Some(entries) = table else {
         for g in font.glyphs.iter().filter(|g| chosen(&g.name)) {
             own.insert(g.name.clone(), m);
@@ -215,8 +241,8 @@ fn matrices(p: &Params<'_>, font: &Font, m: [f64; 6], table: Option<&[GlyphTable
     Ok((own, advances))
 }
 
-/// Applies the options to `font`. A locked glyph is left as it is, and refused when `glyphs` or
-/// the glyph table names it.
+/// Applies the options to `font`. A locked glyph takes no matrix and is listed in `skipped`; a glyph
+/// table still renames it.
 pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, table: Option<&[GlyphTableEntry]>) -> Result<Done> {
     if o.fds.is_some() || o.exclude_fds.is_some() {
         return Err(EngineError::Unsupported("`fd` and `excludeFd` on a source: it has no Font DICTs to select".into()));
@@ -233,20 +259,18 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
     }
     let before = font.clone();
     let mut warnings = Vec::new();
+    let mut skipped = Vec::new();
     let mut hints_removed = false;
     if let Some(m) = matrix {
         let ctx = Ctx { p, step: grid_step(font.info.settings.grid_length.unwrap_or(1.0), font.info.settings.grid_sub_division.unwrap_or(1.0)) };
         let (mut own, advances) = matrices(p, &font, m, table)?;
-        let named = p.get("glyphs").is_some() || table.is_some();
-        let locked: Vec<String> = font.glyphs.iter().filter(|g| g.info.locked && own.contains_key(&g.name)).map(|g| g.name.clone()).collect();
-        if let Some(first) = locked.first() {
-            if named {
-                return Err(EngineError::Locked(first.clone()));
+        for g in font.glyphs.iter().filter(|g| g.info.locked) {
+            if own.remove(&g.name).is_some() {
+                skipped.push(locked_entry(&g.name));
             }
-            warnings.push(format!("{} locked glyphs are left as they are", locked.len()));
-            for name in &locked {
-                own.remove(name);
-            }
+        }
+        if !skipped.is_empty() {
+            warnings.push(format!("{} locked glyphs are left as they are", skipped.len()));
         }
         let whole = own.len() == font.glyphs.len() && table.is_none();
         let upem = font.units_per_em;
@@ -300,7 +324,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
                 if mine != IDENTITY && !layer.info.is_default() {
                     let info = &mut *layer.info;
                     for g in &mut info.guides {
-                        ctx.guide(mine, g, widths, &what)?;
+                        ctx.guide(mine, g, Holder::Layer, widths, &what)?;
                     }
                     for a in &mut info.annotations {
                         (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
@@ -310,7 +334,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
                             (a.x, a.y) = ctx.point(mine, a.x, a.y, &what)?;
                         }
                         for g in &mut bg.guides {
-                            ctx.guide(mine, g, widths, &what)?;
+                            ctx.guide(mine, g, Holder::Layer, widths, &what)?;
                         }
                     }
                 }
@@ -324,11 +348,24 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
             warnings.push(format!("{left} images or shapes the editor cannot read are left as they were"));
         }
         if whole && m != IDENTITY {
+            let follow = matches!(o.widths, Widths::Transform) || (matches!(o.widths, Widths::Auto) && m[1] == 0.0);
+            let mut unsettled = 0usize;
             for master in std::sync::Arc::make_mut(&mut font.masters) {
                 let what = format!("master `{}`", master.name);
+                // Where the edges of all glyphs move alike, any glyph's widths place the guides.
+                let alike = if follow { None } else { edges_alike(&before, &font.glyphs, &master.id, m[0]) };
+                let widths = (!follow).then(|| alike.unwrap_or((0.0, 0.0)));
                 for g in &mut master.guides {
-                    ctx.guide(m, g, None, &what)?;
+                    if !follow && alike.is_none() && reference(g) != Reference::Left {
+                        unsettled += 1;
+                    }
+                    ctx.guide(m, g, Holder::Master, widths, &what)?;
                 }
+            }
+            if unsettled > 0 {
+                warnings.push(format!(
+                    "{unsettled} of the masters' guides count from the right sidebearing or the middle of the width, which this transform moves differently in each glyph: they are placed as for a width of 0, so check them"
+                ));
             }
         }
         if m[3] != 1.0 || m[1] != 0.0 || m[5] != 0.0 {
@@ -351,7 +388,7 @@ pub(super) fn transform(p: &Params<'_>, mut font: Font, o: &TransformOptions, ta
     if let Some(entries) = table {
         font = keep_listed(font, entries)?;
     }
-    Ok(Done { font, matrix, units_per_em, hints_kept: !hints_removed, glyphs_changed, warnings })
+    Ok(Done { font, matrix, units_per_em, hints_kept: !hints_removed, glyphs_changed, skipped, warnings })
 }
 
 /// Horizontal pairs follow the horizontal factor and vertical pairs the vertical one, when the
@@ -396,12 +433,14 @@ fn kerning(ctx: &Ctx<'_>, font: &mut Font, m: [f64; 6], widths: Widths, whole: b
 fn keep_listed(font: Font, entries: &[GlyphTableEntry]) -> Result<Font> {
     let listed: BTreeSet<&str> = entries.iter().filter_map(|e| if let GlyphKey::Name(n) = &e.source { Some(n.as_str()) } else { None }).collect();
     let unlisted: Vec<String> = font.glyphs.iter().filter(|g| !listed.contains(g.name.as_str())).map(|g| g.name.clone()).collect();
+    let settings = font.info.settings.clone();
     let mut session = Session::new();
-    session.push_document(font, None);
+    session.push_document(crate::cmd::shared::with_stated_positions(font), None);
     if !unlisted.is_empty() {
         session.execute("glyph.removeGlyph", &json!({"glyphs": unlisted, "components": "decompose", "metricsKeys": "dissolve"}))?;
     }
     let mut font = session.font()?.clone();
+    std::sync::Arc::make_mut(&mut font.info).settings = settings;
     // All at once, so that glyphs can take each other's names.
     let renames: Vec<(String, String)> = entries
         .iter()

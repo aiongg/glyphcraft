@@ -171,9 +171,8 @@ fn the_source_beside_a_font_is_chosen_by_name_in_any_order() {
     assert_eq!(super::source_beside(&dir.join("font.ttf")).unwrap(), dir.join("a.ufo"));
 }
 
-/// A source refuses a grid out of range and `minArea`, and lists a locked glyph as failed.
+/// A source refuses a grid out of range and `minArea`, and lists a locked glyph as skipped.
 #[test]
-#[ignore = "round 3 skips and lists locked glyphs instead (e934b01)"]
 fn outlines_on_a_source_check_their_options_and_report_locked_glyphs() {
     let dir = scratch("source-options");
     let mut s = drawn();
@@ -193,13 +192,10 @@ fn outlines_on_a_source_check_their_options_and_report_locked_glyphs() {
         assert!(!out.exists(), "nothing is written");
     }
     let params = json!({"input": source, "output": out, "to": "quadratic"});
-    assert!(session.execute("outlines.convertCurves", &params).is_err(), "B is locked");
-    assert!(!out.exists());
-    let params = json!({"input": source, "output": out, "to": "quadratic", "ignoreErrors": true});
     let r = session.execute("outlines.convertCurves", &params).unwrap();
-    let failed = r["results"][0]["failed"].as_array().unwrap();
-    assert_eq!(failed.len(), 1, "{failed:?}");
-    assert_eq!(failed[0]["glyph"], json!("B"));
+    let result = &r["results"][0];
+    assert_eq!((&result["failed"], &result["skipped"]), (&json!([]), &json!([{"glyph": "B", "reason": "the glyph is locked"}])), "{r}");
+    assert!(!result["changed"].as_array().unwrap().contains(&json!("B")), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -243,6 +239,52 @@ fn components(font: &glyphcraft_model::Font, glyph: &str) -> Vec<(String, f64, f
         .collect()
 }
 
+/// A UFO's composites off the place automatic alignment gives them stay there, whether the glyph
+/// they use changes (`A`) or not (`B`), and so do their widths.
+#[test]
+fn a_ufo_keeps_the_component_offsets_it_states() {
+    use glyphcraft_model::{Component, Shape};
+    let dir = scratch("stated");
+    let mut font = drawn().font().unwrap().clone();
+    for (glyph, base, x, y, width) in [("C", "B", 30.0, 40.0, 620.0), ("D", "A", 25.0, -15.0, 640.0)] {
+        let mut g = font.glyph_mut(glyph).unwrap();
+        g.layers[0].shapes = vec![Shape::Component(Component::new(base, x, y))];
+        g.layers[0].width = width;
+    }
+    let source = dir.join("in.ufo");
+    let _ = std::fs::remove_dir_all(&source);
+    crate::io::save(&font, &source, crate::io::SaveFormat::Ufo).unwrap();
+    let mut session = Session::new();
+    for (i, (command, extra)) in [
+        ("outlines.removeOverlaps", json!({})),
+        ("outlines.correctDirection", json!({"flavour": "truetype"})),
+        ("outlines.convertCurves", json!({"to": "quadratic"})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let out = dir.join(format!("out{i}.ufo"));
+        let _ = std::fs::remove_dir_all(&out);
+        let mut params = extra;
+        params["input"] = json!(source);
+        params["output"] = json!(out);
+        let r = session.execute(command, &params).unwrap();
+        if i == 0 {
+            assert_eq!(r["changed"], json!(["A"]), "{r}");
+        }
+        let (after, _) = crate::io::open(&out, None).unwrap();
+        if i == 0 {
+            assert_eq!(paths_of(&after, "A"), 1, "the overlap is gone");
+        }
+        assert_eq!(components(&after, "C"), [("B".to_string(), 30.0, 40.0)], "{command}");
+        assert_eq!(components(&after, "D"), [("A".to_string(), 25.0, -15.0)], "{command}");
+        let width = |glyph: &str| after.glyph(glyph).unwrap().layers[0].width;
+        assert_eq!((width("C"), width("D")), (620.0, 640.0), "{command}");
+        assert_ne!(after.info.settings.disables_automatic_alignment, Some(true), "{command}: the font's own setting is kept");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_source_decomposes_only_nested_or_transformed_components() {
     let dir = scratch("nested");
@@ -270,6 +312,39 @@ fn a_source_decomposes_only_nested_or_transformed_components() {
     let both = json!({"input": source, "nestedOnly": true, "transformedOnly": true, "output": refused});
     assert!(session.execute("outlines.decompose", &both).is_err());
     assert!(!refused.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `D`'s locked component stays in both forms of the command, is listed with its index in the result and needs no
+/// `ignoreErrors`.
+#[test]
+fn a_source_keeps_its_locked_components_when_decomposing() {
+    let dir = scratch("locked-components");
+    let source = dir.join("in.glyphcraft");
+    let mut s = nested();
+    let master = s.font().unwrap().masters[0].id.clone();
+    s.edit("lock", |font| {
+        let mut pair = font.glyph_mut("D")?;
+        let Some(glyphcraft_model::Shape::Component(c)) = pair.layer_mut(&master).and_then(|l| l.shapes.first_mut()) else { panic!("a component") };
+        c.info.locked = true;
+        Ok(())
+    })
+    .unwrap();
+    crate::io::save(s.font().unwrap(), &source, crate::io::SaveFormat::Native).unwrap();
+    let mut session = Session::new();
+    let entry = json!([{"glyph": "D", "layer": master, "component": 0, "reason": "the component is locked"}]);
+
+    let out = dir.join("flat.glyphcraft");
+    let r = session.execute("outlines.decompose", &json!({"input": source, "nestedOnly": true, "output": out})).unwrap();
+    let r = &r["results"][0];
+    assert_eq!((&r["changed"], &r["skipped"], &r["failed"]), (&json!([]), &entry, &json!([])), "{r}");
+
+    let out = dir.join("whole.glyphcraft");
+    let r = session.execute("outlines.decompose", &json!({"input": source, "output": out})).unwrap();
+    let r = &r["results"][0];
+    assert_eq!((&r["changed"], &r["skipped"], &r["failed"]), (&json!(["C", "D"]), &entry, &json!([])), "{r}");
+    let (font, _) = crate::io::open(&out, None).unwrap();
+    assert_eq!((components(&font, "D"), paths_of(&font, "D")), (vec![("C".to_string(), 10.0, 20.0)], 1));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

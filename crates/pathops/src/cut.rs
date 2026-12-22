@@ -38,10 +38,10 @@ struct Crossing {
 
 /// Cut with Line on one layer's contours: the segment from `from` to `to` cuts every contour it
 /// crosses. Along the line, the crossings with closed contours are walked in order, counting the
-/// nonzero winding; each stretch that goes inside and comes back out pairs its crossings in
-/// order, and each pair is joined by straight segments along the cut, so the pieces close along
-/// the line and pieces of overlapping contours join one another. A stretch that starts or ends
-/// inside a shape (the cut stops inside it) is not cut. An open contour is split where the line
+/// nonzero winding; each stretch that goes inside and comes back out pairs every entry with an
+/// exit ([`pair_run`]), and each pair is joined by straight segments along the cut, so the pieces
+/// close along the line, each on one side of it, and pieces of overlapping contours join one
+/// another. A stretch that starts or ends inside a shape (the cut stops inside it) is not cut. An open contour is split where the line
 /// crosses it. New points are rounded to `grid`. Points where the line only touches a contour
 /// are not crossings.
 pub fn cut_with_line(contours: &[Contour], from: Point, to: Point, grid: f64) -> Result<Rewired, PathOpError> {
@@ -128,15 +128,30 @@ pub fn find_cuts(contours: &[Contour], from: Point, to: Point) -> Result<Cuts, P
         } else if in_run {
             run.push(*x);
             if winding == 0 {
-                for &[a, b] in run.as_chunks::<2>().0 {
-                    pairs.push((a, b));
-                }
+                pairs.extend(pair_run(&run));
                 in_run = false;
             }
         }
     }
     let splits: Vec<Crossing> = crossings.iter().filter(|x| !x.closed && (0.0..=1.0).contains(&x.s)).copied().collect();
     Ok(Cuts { pairs, splits })
+}
+
+/// Pairs the crossings of one stretch: each exit with the last entry still open, an entry being a crossing that raises
+/// the depth of the filled area. Joining an entry with an exit leaves the paths on either side of the line; joining two
+/// entries would take both across it.
+fn pair_run(run: &[Crossing]) -> Vec<(Crossing, Crossing)> {
+    let Some(enters) = run.first().map(|x| x.sign) else { return Vec::new() };
+    let mut open = Vec::new();
+    let mut pairs = Vec::with_capacity(run.len() / 2);
+    for x in run {
+        if x.sign == enters {
+            open.push(*x);
+        } else if let Some(entry) = open.pop() {
+            pairs.push((entry, *x));
+        }
+    }
+    pairs
 }
 
 /// Cuts `contours` at `cuts`, found on them or on contours with the same node types. New points are rounded to `grid`.
@@ -420,6 +435,56 @@ mod tests {
         areas.sort_by(f64::total_cmp);
         assert_eq!(areas, vec![4_000.0, 6_000.0]);
         assert!(out.contours.iter().all(|c| c.nodes.len() == 4));
+    }
+
+    /// The signed areas of the pieces left of x = `at` and right of it, sorted. Every piece must lie on one side.
+    fn sides(cs: &[Contour], at: f64) -> (Vec<f64>, Vec<f64>) {
+        let (mut left, mut right) = (Vec::new(), Vec::new());
+        for path in bez(cs) {
+            let b = path.bounding_box();
+            assert!(b.x1 <= at || b.x0 >= at, "a piece crosses the cut: {b:?}");
+            if b.x1 <= at { left.push(path.area()) } else { right.push(path.area()) }
+        }
+        left.sort_by(f64::total_cmp);
+        right.sort_by(f64::total_cmp);
+        (left, right)
+    }
+
+    #[test]
+    fn the_pieces_of_overlapping_paths_lie_on_either_side_of_the_cut() {
+        // The cut enters a, then b, leaves a, then b. The pieces on each side are joined into one path, whose area
+        // counts the overlap twice.
+        let (a, b) = (rect(0.0, 0.0, 100.0, 100.0), rect(20.0, 50.0, 180.0, 200.0));
+        for cs in [[a.clone(), b.clone()], [b.clone(), a.clone()]] {
+            for (from, to) in [(-10.0, 210.0), (210.0, -10.0)] {
+                let out = cut_with_line(&cs, Point::new(40.0, from), Point::new(40.0, to), 1.0).unwrap();
+                assert_eq!(sides(&out.contours, 40.0), (vec![7_000.0], vec![27_000.0]));
+                let d = coverage_difference(&bez(&cs), &bez(&out.contours)).unwrap();
+                assert!(d.within(0.5, 0.005), "{d:?}");
+            }
+        }
+        // Both drawn clockwise: the winding is negative all along the cut.
+        let turned = [a.reversed().unwrap(), b.reversed().unwrap()];
+        let out = cut_with_line(&turned, Point::new(40.0, -10.0), Point::new(40.0, 210.0), 1.0).unwrap();
+        assert_eq!(sides(&out.contours, 40.0), (vec![-7_000.0], vec![-27_000.0]));
+        // One inside the other: each is cut on its own.
+        let inside = [a, rect(20.0, 20.0, 80.0, 60.0)];
+        let out = cut_with_line(&inside, Point::new(40.0, -10.0), Point::new(40.0, 210.0), 1.0).unwrap();
+        assert_eq!(sides(&out.contours, 40.0), (vec![800.0, 4_000.0], vec![1_600.0, 6_000.0]));
+    }
+
+    #[test]
+    fn a_path_over_a_counter_is_cut_with_the_o() {
+        // The bar starts in the lower stroke of the O and ends above the O, so the counter's crossings lie inside it.
+        let o = [rect(0.0, 0.0, 300.0, 300.0), rect(100.0, 100.0, 200.0, 200.0).reversed().unwrap()];
+        let bar = rect(140.0, 50.0, 160.0, 400.0);
+        for cs in [[o[0].clone(), o[1].clone(), bar.clone()], [bar, o[1].clone(), o[0].clone()]] {
+            let out = cut_with_line(&cs, Point::new(150.0, -10.0), Point::new(150.0, 410.0), 1.0).unwrap();
+            let (left, right) = sides(&out.contours, 150.0);
+            assert_eq!((left.iter().sum::<f64>(), right.iter().sum::<f64>()), (43_500.0, 43_500.0));
+            let d = coverage_difference(&bez(&cs), &bez(&out.contours)).unwrap();
+            assert!(d.within(0.5, 0.005), "{d:?}");
+        }
     }
 
     #[test]

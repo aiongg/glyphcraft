@@ -582,12 +582,73 @@ fn a_target_compiles_its_own_master_and_an_instance_at_a_master() {
     assert!(FontRef::new(&otf.bytes).unwrap().cff().is_ok(), "either flavour, at any master");
 }
 
+/// A component with `reversePaths` is written as contours that run the other way, in both flavours, also through a glyph
+/// that does not export; two reversals cancel, and a composite of such a glyph stays a composite.
+#[test]
+fn a_reversed_component_is_written_as_turned_contours() {
+    let mut f = sample();
+    let mut put = |glyph: &str, base: &str, reversed: bool, mirrored: bool| {
+        let mut c = Component::new(base, 10.0, 0.0);
+        c.info.attrs.reverse_paths = reversed;
+        if mirrored {
+            c.transform = glyphcraft_model::Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 500.0, 0.0]);
+        }
+        f.glyph_mut(glyph).unwrap().layers[0].shapes = vec![Shape::Component(c)];
+    };
+    put("B", "A", true, false);
+    put("C", "B", true, false);
+    put("D", "B", false, false);
+    put("E", "A", true, true);
+    put("H", "A", true, false);
+    put("I", "H", false, false);
+    put("J", "H", true, false);
+    f.glyph_mut("H").unwrap().export = false;
+    let options = Options { remove_overlap: false, ..Options::default() };
+    for flavour in [Flavour::TrueType, Flavour::Cff] {
+        let out = compile(&f, &Target::Master("m01".into()), flavour, &options).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let ways = |name: &str| drawn(&font, gid_of(&out, name)).iter().map(|c| area(c) > 0.0).collect::<Vec<_>>();
+        let plain = ways("A");
+        let turned: Vec<bool> = plain.iter().map(|w| !w).collect();
+        assert!(!plain.is_empty());
+        for (name, expected) in [("B", &turned), ("C", &plain), ("D", &turned), ("E", &turned), ("I", &turned), ("J", &plain)] {
+            assert_eq!(&ways(name), expected, "{flavour:?} {name}");
+        }
+        if flavour == Flavour::TrueType {
+            assert!(matches!(raw(&font, gid_of(&out, "B")), Some(RawGlyph::Simple(_))));
+            assert!(matches!(raw(&font, gid_of(&out, "D")), Some(RawGlyph::Composite(_))));
+        }
+    }
+}
+
+/// A glyph with a reversed path is written from its drawing: a mirrored component keeps the direction of its contours
+/// there too, and `reversePaths` turns them.
+#[test]
+fn a_mirrored_component_keeps_its_direction_beside_a_reversed_path() {
+    for reversed in [false, true] {
+        let mut f = sample();
+        let mut beside = Path::rect(1000.0, 0.0, 1100.0, 100.0);
+        beside.info.attrs.reverse_paths = true;
+        let mut c = Component::new("A", 0.0, 0.0);
+        c.transform = glyphcraft_model::Transform::Matrix([-1.0, 0.0, 0.0, 1.0, 620.0, 0.0]);
+        c.info.attrs.reverse_paths = reversed;
+        f.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Path(beside), Shape::Component(c)];
+        let out = compile_ttf(&f, &Options { remove_overlap: false, ..Options::default() }).unwrap();
+        let font = FontRef::new(&out.bytes).unwrap();
+        let way = |name: &str| {
+            let contours = drawn(&font, gid_of(&out, name));
+            area(contours.iter().find(|c| c.iter().all(|p| p.0 < 900.0)).unwrap()) > 0.0
+        };
+        assert_eq!(way("B") != way("A"), reversed);
+    }
+}
+
 // --- Preflight -----------------------------------------------------------------------------
 
 fn rg(name: &str, contours: Vec<BezPath>, components: Vec<(&str, Affine)>) -> ResolvedGlyph {
     let mut g = ResolvedGlyph::new(name, 500.0);
     g.contours = contours;
-    g.components = components.into_iter().map(|(base, transform)| ResolvedComponent { base: base.into(), transform }).collect();
+    g.components = components.into_iter().map(|(base, transform)| ResolvedComponent { base: base.into(), transform, reversed: false }).collect();
     g
 }
 
@@ -2309,6 +2370,51 @@ mod ps_hints_export {
         assert!(hints.is_none_or(|h| h.flex.is_empty()));
     }
 
+    /// The contours of an opened TrueType font run clockwise around the ink.
+    #[test]
+    fn a_font_opened_from_truetype_is_autohinted_by_its_ink() {
+        use glyphcraft_model::{Node, NodeKind};
+        let autohint = Options { hinting: crate::HintingOptions { autohint: true, strip: false }, ..Options::default() };
+        let export = |shapes: Vec<Path>, options: &Options| {
+            let mut f = to_autohint();
+            f.source.format = glyphcraft_model::SourceFormat::Binary;
+            let turned = |mut p: Path| {
+                p.reverse();
+                Shape::Path(p)
+            };
+            f.glyph_mut("I").unwrap().layers[0].shapes = shapes.into_iter().map(turned).collect();
+            compile(&f, &Target::Master("m01".into()), Flavour::Cff, options).unwrap()
+        };
+        let out = export(vec![Path::rect(100.0, 0.0, 180.0, 700.0)], &autohint);
+        assert_eq!(stems(&out, "I").v, vec![(100, 180)]);
+
+        // Two boxes whose stems overlap in height need hint replacement.
+        let out = export(vec![Path::rect(0.0, 0.0, 200.0, 80.0), Path::rect(400.0, 40.0, 600.0, 120.0)], &autohint);
+        let s = stems(&out, "I");
+        assert!(s.h.len() >= 2 && s.masks >= 2, "{s:?} {:?}", out.warnings);
+
+        // A box whose top is a shallow dip of two curves takes flex, with Autohint on and off.
+        let n = Node::new;
+        let dip = Path::new(
+            true,
+            vec![
+                n(0.0, 0.0, NodeKind::Line),
+                n(600.0, 0.0, NodeKind::Line),
+                n(600.0, 100.0, NodeKind::Line),
+                n(500.0, 95.0, NodeKind::OffCurve),
+                n(400.0, 95.0, NodeKind::OffCurve),
+                n(300.0, 95.0, NodeKind::Curve),
+                n(200.0, 95.0, NodeKind::OffCurve),
+                n(100.0, 95.0, NodeKind::OffCurve),
+                n(0.0, 100.0, NodeKind::Curve),
+            ],
+        );
+        for options in [&autohint, &Options::default()] {
+            let out = export(vec![dip.clone()], options);
+            assert!(charstring_has_flex(&out, "I"), "{:?}", out.warnings);
+        }
+    }
+
     /// Flex needs no hinting: the exporter adds it wherever the outline qualifies.
     #[test]
     fn a_cupped_serif_exported_with_autohint_off_has_flex() {
@@ -2396,6 +2502,10 @@ fn every_other_spelling_compiles_as_the_catalogue_name_does() {
     let base = |tested: &str| {
         let mut f = sample();
         param(&mut f, "postscriptBlueValues", value("(-10, 0, 700, 710)"));
+        if tested == "isFixedPitch" {
+            // Outside a UFO the short name also sets the advances, which the long one leaves alone.
+            f.source.format = glyphcraft_model::SourceFormat::Ufo;
+        }
         if tested.starts_with("vheaVert") {
             for other in ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().filter(|n| **n != tested) {
                 param(&mut f, other, value("431"));

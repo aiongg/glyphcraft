@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::{Alignment, Anchor, Component, Guide, LayerSide, Path, Shape};
+use glyphcraft_engine::model::{Alignment, Anchor, Component, Guide, LayerSide, Path, Shape, guide_data};
 use glyphcraft_testkit::{oval, rect};
 use serde_json::{Value, json};
 
@@ -326,6 +326,32 @@ fn align_buttons_line_objects_up_on_the_selection_box() {
 /// `transform.supportedObjects`: a guide aligns by the point it passes through and keeps its
 /// angle; an annotation aligns by its position; a global guide moves on the master.
 #[test]
+fn a_transformed_guides_band_and_markers_go_with_it() {
+    let mut s = curvy();
+    s.edit("setup", |font| {
+        let master = font.default_master()?.id.clone();
+        let mut guide = Guide { x: 20.0, y: 100.0, ..Guide::default() };
+        guide_data::set_thickness(&mut guide, Some(30.0)).unwrap();
+        guide_data::set_markers(&mut guide, &[40.0]).unwrap();
+        font.glyph_mut("A")?.layer_mut(&master).unwrap().info.guides.push(guide);
+        Ok(())
+    })
+    .unwrap();
+    let of = |s: &Session| {
+        let g = s.font().unwrap().glyph("A").unwrap().layers[0].info.guides[0].clone();
+        (g.y, guide_data::thickness(&g), guide_data::markers(&g))
+    };
+    let guides = json!([{"scope": "local", "index": 0}]);
+    run(&mut s, "transform.scale", json!({"glyph": "A", "guides": guides, "x": 200, "y": 300, "origin": [0, 0]}));
+    assert_eq!(of(&s), (300.0, Some(90.0), vec![80.0]));
+    // The band above the guide lies below it once mirrored.
+    run(&mut s, "transform.mirrorVertical", json!({"glyph": "A", "guides": guides, "origin": [0, 0]}));
+    assert_eq!(of(&s), (-300.0, Some(-90.0), vec![80.0]));
+    run(&mut s, "transform.rotateCounterclockwise", json!({"glyph": "A", "guides": guides, "angle": 90, "origin": [0, 0]}));
+    assert_eq!((of(&s).1, of(&s).2), (Some(-90.0), vec![80.0]));
+}
+
+#[test]
 fn align_buttons_move_guides_and_annotations() {
     let mut s = two_rects();
     s.edit("guides", |font| {
@@ -424,6 +450,127 @@ fn the_string_form_and_the_parameter_form_write_and_run_alike() {
     assert_eq!(v["text"], json!("Transformations;Slant:10;SlantCorrection:0;Origin:4;"));
     let v = run(&mut a, "path.transformations.copyPreFilterParameter", json!({"slant": 10}));
     assert_eq!((v["text"].clone(), v["parameter"].clone()), (json!("Transformations;Slant:10;SlantCorrection:0;Origin:4;"), json!("PreFilter")));
+}
+
+/// `text` run as an export string on `glyph` puts its nodes and its advance where `settings` puts them.
+fn string_matches_settings(base: &Session, glyph: &str, text: &str, settings: &Value) {
+    let copy = || {
+        let mut s = Session::with_document();
+        let from = base.font().unwrap().clone();
+        s.edit("the same font", |font| {
+            *font = from.clone();
+            Ok(())
+        })
+        .unwrap();
+        s
+    };
+    let width = |s: &Session| s.font().unwrap().glyph(glyph).unwrap().layers[0].width;
+    let mut by_string = copy();
+    run(&mut by_string, "path.transformations", json!({"glyphs": [glyph], "string": text}));
+    let mut by_settings = copy();
+    let mut params = settings.clone();
+    params["glyphs"] = json!([glyph]);
+    run(&mut by_settings, "path.transformations", params);
+    let (a, b) = (nodes(&mut by_string, glyph), nodes(&mut by_settings, glyph));
+    assert_eq!(a[0].len(), b[0].len());
+    // The settings round to the grid, the string does not.
+    for (p, q) in a[0].iter().zip(&b[0]) {
+        assert!((p.0 - q.0).abs() <= 0.501 && (p.1 - q.1).abs() <= 0.501, "{glyph} {text}: {p:?} {q:?}");
+    }
+    assert_eq!(width(&by_string), width(&by_settings), "{glyph} {text}");
+}
+
+fn set_widths(s: &mut Session, value: f64) {
+    s.edit("widths", |font| {
+        for i in 0..font.glyphs.len() {
+            for l in &mut font.glyphs.get_mut_at(i).unwrap().layers {
+                l.width = value;
+            }
+        }
+        Ok(())
+    })
+    .unwrap();
+}
+
+/// The export scales about x = 0, the dialog about half the advance: in a font of one advance
+/// the copied string makes up for it, in any other the reply warns.
+#[test]
+fn a_copied_filter_string_gives_the_dialogs_result_when_all_advances_are_equal() {
+    let copy = |s: &mut Session, settings: &Value| run(s, "path.transformations.copyFilterParameter", settings.clone());
+    let mut s = Session::with_document();
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "B", "nodes": rect(40.0, -20.0, 550.0, 500.0)}));
+    let settings = json!({"scale": {"x": 80}, "slant": 10, "translate": {"x": 20, "y": -5}, "origin": "xHeight"});
+
+    // The advances differ: the settings as they are, and a warning.
+    let plain = "Transformations;ScaleX:80;ScaleY:80;Slant:10;SlantCorrection:0;OffsetX:20;OffsetY:-5;Origin:2;";
+    let v = copy(&mut s, &settings);
+    assert_eq!(v["text"], json!(plain));
+    assert!(v["warnings"][0].as_str().unwrap().contains("different advances"), "{v}");
+    let none = run(&mut Session::new(), "path.transformations.copyFilterParameter", settings.clone());
+    assert_eq!((none["text"].clone(), none["warnings"].as_array().unwrap().len()), (json!(plain), 1), "no font is open");
+
+    // One advance: 20 + 600 / 2 × (1 - 0.8) = 80.
+    set_widths(&mut s, 600.0);
+    let v = copy(&mut s, &settings);
+    assert_eq!(v["warnings"], json!([]));
+    assert_eq!(v["text"], json!("Transformations;Width:600;ScaleX:80;ScaleY:80;Slant:10;SlantCorrection:0;OffsetX:80;OffsetY:-5;Origin:2;"));
+    for glyph in ["A", "B"] {
+        string_matches_settings(&s, glyph, v["text"].as_str().unwrap(), &settings);
+    }
+
+    // A glyph that is not exported does not count; an exported one without an outline does.
+    let space = |s: &mut Session, export: bool| {
+        s.edit("space", |font| {
+            let i = font.glyphs.iter().position(|g| g.name == "space").unwrap();
+            let mut g = font.glyphs.get_mut_at(i).unwrap();
+            g.export = export;
+            g.layers[0].width = 250.0;
+            Ok(())
+        })
+        .unwrap();
+    };
+    space(&mut s, false);
+    assert_eq!(copy(&mut s, &settings), v);
+    space(&mut s, true);
+    assert_eq!(copy(&mut s, &settings)["text"], json!(plain));
+
+    // Without a horizontal scale the two agree in any font.
+    let v = copy(&mut s, &json!({"scale": {"x": 100, "y": 90}}));
+    assert_eq!((v["text"].clone(), v["warnings"].clone()), (json!("Transformations;ScaleY:90;Origin:4;"), json!([])));
+    // Two scales and a slant: the order of the two matters, and no offset makes up for it.
+    set_widths(&mut s, 600.0);
+    let v = copy(&mut s, &json!({"scale": {"x": 100, "y": 90}, "slant": 10}));
+    assert_eq!(v["text"], json!("Transformations;ScaleY:90;Slant:10;SlantCorrection:0;Origin:4;"));
+    assert!(v["warnings"][0].as_str().unwrap().contains("slants before it scales"), "{v}");
+}
+
+/// The dialog turns a han glyph about its layer centre, the export about the metric height.
+#[test]
+fn a_copied_filter_string_makes_up_for_the_origin_of_han_glyphs() {
+    let mut s = Session::with_document();
+    run(&mut s, "glyph.newGlyph", json!({"name": "uni4E00", "unicodes": [0x4E00]}));
+    run(&mut s, "path.addPath", json!({"glyph": "uni4E00", "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
+    run(&mut s, "path.addPath", json!({"glyph": "A", "nodes": rect(100.0, 0.0, 300.0, 700.0)}));
+    let slant = json!({"slant": 10});
+    let v = run(&mut s, "path.transformations.copyPreFilterParameter", slant.clone());
+    assert_eq!(v["text"], json!("Transformations;Slant:10;SlantCorrection:0;Origin:4;"), "a Latin and a han glyph need different offsets");
+    assert!(v["warnings"][0].as_str().unwrap().contains("ideographic"), "{v}");
+
+    s.edit("han only", |font| {
+        for i in 0..font.glyphs.len() {
+            let mut g = font.glyphs.get_mut_at(i).unwrap();
+            g.export = g.name == "uni4E00";
+        }
+        Ok(())
+    })
+    .unwrap();
+    for settings in [slant, json!({"scale": {"x": 80}, "slant": 10, "origin": "xHeight"})] {
+        let v = run(&mut s, "path.transformations.copyPreFilterParameter", settings.clone());
+        assert_eq!(v["warnings"], json!([]), "{v}");
+        assert!(v["text"].as_str().unwrap().contains("OffsetX:"), "{v}");
+        string_matches_settings(&s, "uni4E00", v["text"].as_str().unwrap(), &settings);
+    }
 }
 
 #[test]

@@ -8,6 +8,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_features::rename::Subject;
 use glyphcraft_model::{Font, MAX_COORDINATE, MAX_NAME_LEN, Master, NumberDef};
 use serde_json::{Map, Value, json};
 
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Number Value",
             [],
             None,
-            "{number: index|name, name: string} rename a named number in all masters; tokens in feature code that use the old name are left as they are → {index, name}",
+            "{number: index|name, name: string, updateFeatureCode?: bool (default false), dryRun?: bool (default false)} rename a named number in all masters. Without updateFeatureCode tokens in feature code keep the old name, and stillUsed lists their entries. With it the tokens of hand-written entries follow, disabled ones included: $name, and the name in ${…} expressions, where a glyph's property of the new name does not hide it. Automatic entries and instance parameters stay and are listed; included files are not read. Refused then when an entry to rewrite is or would be over 4 MB. dryRun gives the reply and changes nothing → {index, name, updated: [{name: old name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename
         ),
@@ -215,13 +216,27 @@ fn rename(s: &mut Session, raw: &Value) -> Result<Value> {
     let index = number_index(&p, font)?;
     let name = p.str("name")?.to_string();
     check_name(&p, font, &name, Some(index))?;
-    s.edit("Rename Number Value", |font| {
-        if let Some(d) = Arc::make_mut(&mut font.numbers).get_mut(index) {
-            d.name = name.clone();
-        }
-        Ok(())
-    })?;
-    Ok(json!({ "index": index, "name": name }))
+    let old = font.numbers.get(index).map(|d| d.name.clone()).unwrap_or_default();
+    let scope = rename_code::scope(&p)?;
+    let command = p.command();
+    let subject = Subject::Number { from: &old, to: &name };
+    let uses = if p.bool_or("dryRun", false)? {
+        rename_code::follow(command, &mut Font::clone(font), &subject, scope)?
+    } else {
+        s.edit("Rename Number Value", |font| {
+            let uses = rename_code::follow(command, font, &subject, scope)?;
+            if let Some(d) = Arc::make_mut(&mut font.numbers).get_mut(index) {
+                d.name = name.clone();
+            }
+            Ok(uses)
+        })?
+    };
+    Ok(json!({
+        "index": index,
+        "name": name,
+        "updated": rename_code::references(&uses.updated),
+        "stillUsed": rename_code::references(&uses.still_used),
+    }))
 }
 
 fn remove(s: &mut Session, raw: &Value) -> Result<Value> {

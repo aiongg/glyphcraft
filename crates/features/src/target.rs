@@ -207,7 +207,8 @@ impl<'a> MasterValues<'a> {
     }
 
     fn metric_on(&self, master: &Master, glyph: &str, metric: GlyphMetric) -> Option<f64> {
-        let layer = self.layer(glyph, master)?;
+        let glyph = self.font.glyph(glyph)?;
+        let layer = glyph.layer(&master.id)?;
         let field = match metric {
             GlyphMetric::Width => Field::Width,
             GlyphMetric::Lsb => Field::Left,
@@ -215,7 +216,7 @@ impl<'a> MasterValues<'a> {
             GlyphMetric::Tsb => Field::Top,
             GlyphMetric::Bsb => Field::Bottom,
         };
-        glyphcraft_spacing::metric(self.font, layer, field).ok().flatten().filter(|v| v.is_finite())
+        glyphcraft_spacing::glyph_metric(self.font, glyph, layer, field).ok().flatten().filter(|v| v.is_finite())
     }
 
     fn anchor_on(&self, master: &Master, glyph: &str, anchor: &str) -> Option<(f64, f64)> {

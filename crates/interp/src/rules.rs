@@ -8,8 +8,8 @@
 //! inclusive** (a guess on `alternateLayer.rangeSemantics`; the oracles agree), a missing bound
 //! open. A location is in the set when it is in every axis's range. A glyph has at most
 //! [`crate::MAX_RANGE_SETS`] distinct sets. Static instances use the alternate layers of the set
-//! that contains their location; when several do, the one with the most bounds wins
-//! ([`crate::GlyphSources::at`]).
+//! that contains their location; when several do, the one that covers least of the designspace
+//! wins, as in a variable font ([`crate::GlyphSources::precedence`]).
 
 use glyphcraft_model::AxisRule;
 

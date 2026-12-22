@@ -5,10 +5,11 @@
 
 use serde_json::{Map, Value, json};
 
-use crate::args::{self, OptSpec};
+use crate::args::{self, Aside, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::autohint::{judged, one_of, refuse_inputs_as_outputs, refuse_stdout, refuse_unnamed_output};
 
 pub const SUBCOMMAND: Subcommand = Subcommand { name: "proof", summary: "Make proof sheets", usage: USAGE, options: OPTIONS, actions: &[], run };
 
@@ -16,8 +17,6 @@ const USAGE: &str = "\
   glyphcraft-cli proof FONT|SOURCE... [--layout NAME] [--format pdf|svg|html] [--glyphs LIST] [--size PT | --glyphs-per-page N] [-o OUT] [options]
 ";
 
-/// Largest `--glyphs-file`, in bytes.
-const MAX_GLYPHS_FILE: usize = 16 << 20;
 /// Most sizes a `--sizes` range expands to.
 const MAX_SIZES: usize = 64;
 
@@ -30,9 +29,9 @@ const OPTIONS: &[OptSpec] = &[
         "palette | outline | palette+outline | digi | boxes | hints | waterfall | compare | synopsis | features | cmap | vorg | text",
     ),
     OptSpec::value("format", "FORMAT", "pdf", "pdf | svg | html; svg writes one file per page"),
-    OptSpec::value("glyphs", "SELECTOR", "", "glyph names and ranges (a-b, a..b) to show, comma-separated; default all"),
-    OptSpec::value("glyphs-file", "FILE", "", "a file of glyph names and ranges to show"),
-    OptSpec::value("exclude-glyphs", "SELECTOR", "", "glyph names and ranges to leave out"),
+    OptSpec::value("glyphs", "SELECTOR", "", "glyphs to show: names, glyph ids, /CID, U+XXXX, ranges (a-b, a..b), re:PATTERN, *; default all"),
+    OptSpec::value("glyphs-file", "FILE", "", "a file of glyphs to show, in the same form, with # comments"),
+    OptSpec::value("exclude-glyphs", "SELECTOR", "", "glyphs to leave out"),
     OptSpec::value("glyphs-per-page", "N", "", "scale glyphs so that N fit on a page (palette and boxes 156, palette+outline 320, hints 4, digi 1)"),
     OptSpec::value("size", "PT", "", "glyph size in points; overrides --glyphs-per-page"),
     OptSpec::list("sizes", "LIST", "", "waterfall sizes in points; ranges such as 8-12 accepted; default 36,24,20,18,16,14,12,10,9,8,7,6"),
@@ -73,7 +72,7 @@ const OPTIONS: &[OptSpec] = &[
     ),
     OptSpec::list("hide", "LIST", "", "drawing elements to turn off, as --show"),
     OptSpec::switch("no-header", false, "leave out the title line with the font name and page number"),
-    OptSpec::value("set", "NAME=VALUE", "", "set a drawing parameter; repeatable; --list-settings lists them"),
+    OptSpec::value("set", "NAME=VALUE", "", "set a drawing parameter; repeatable; --list-settings lists them").repeat(),
     OptSpec::value("panel", "N", "", "with the digi layout, the copy (0 left, 1 right) the --set, --show and --hide options after it change"),
     OptSpec::switch("list-settings", false, "print every drawing parameter with its default and meaning, and exit"),
     OptSpec::value("face", "N|NAME", "", "the font of a collection to proof, by number or full or PostScript name"),
@@ -81,12 +80,18 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("output-dir", "DIR", "", "write proofs into this folder"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing file"),
     OptSpec::switch("json", false, "print the result as JSON"),
-    OptSpec::switch("quiet", false, "print nothing but errors").short('q'),
 ];
 
 fn run(args: &[String]) -> Outcome {
     let Taken { rest, settings, show, hide, panels } = take_settings(&args::spell_out(OPTIONS, args)?)?;
-    let parsed = args::parse(OPTIONS, &rest)?;
+    let mut aside = Aside { left_out: (!panels.is_empty()).then_some("the --set, --show and --hide options after --panel"), ..Aside::default() };
+    let sets: Vec<String> = settings.iter().map(|(name, value)| format!("{name}={}", value.as_str().unwrap_or_default())).collect();
+    for (option, values) in [("set", &sets), ("show", &show), ("hide", &hide)] {
+        if !values.is_empty() {
+            aside.saved.insert(option.into(), values.clone().into());
+        }
+    }
+    let parsed = args::parse_aside(OPTIONS, &rest, &aside)?;
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
@@ -105,6 +110,17 @@ fn run(args: &[String]) -> Outcome {
     if parsed.positional.is_empty() {
         return Err(usage(super::help(&SUBCOMMAND)));
     }
+    let fonts: Vec<&str> = parsed.positional.iter().map(String::as_str).collect();
+    let (output, error_log) = (parsed.value("output"), parsed.value("error-log"));
+    if output.is_some() && parsed.value("output-dir").is_some() {
+        return Err(usage("-o names the output and --output-dir its folder: give one"));
+    }
+    one_of(&parsed, "format", &["pdf", "svg", "html"])?;
+    one_of(&parsed, "codes", &["hex", "decimal"])?;
+    one_of(&parsed, "metrics", &["h", "v", "both"])?;
+    refuse_unnamed_output(&parsed)?;
+    refuse_stdout(output.into_iter().chain(error_log))?;
+    refuse_inputs_as_outputs(&fonts, &[output, error_log])?;
     let mut params = params(&parsed)?;
     if !settings.is_empty() {
         params.insert("settings".into(), Value::Object(settings));
@@ -135,11 +151,20 @@ fn run(args: &[String]) -> Outcome {
             .collect();
         params.insert("panels".into(), Value::Array(list));
     }
-    let result = io::execute(&mut session, "font.proof", &Value::Object(params))?;
+    let mut result = io::execute(&mut session, "font.proof", &Value::Object(params)).map_err(|f| judged(&fonts, f))?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        let proofs = result.get("proofs").and_then(Value::as_array).into_iter().flatten();
+        let mut outputs: Vec<Value> = proofs.flat_map(|p| p.get("files").and_then(Value::as_array).cloned().unwrap_or_default()).collect();
+        outputs.extend(result.get("errorLog").cloned());
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert("outputs".into(), Value::Array(outputs));
+        }
+        return match fonts.as_slice() {
+            [one] => io::with_input(one, || io::out_json(&result)),
+            _ => io::out_json(&result),
+        };
     }
-    if parsed.switch("quiet") && !parsed.switch("open") {
+    if io::level() == io::Level::Error && !parsed.switch("open") {
         return Ok(());
     }
     for proof in result.get("proofs").and_then(|p| p.as_array()).into_iter().flatten() {
@@ -264,7 +289,7 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
     }
     let mut glyphs: Vec<String> = parsed.value("glyphs").map(|v| vec![v.to_string()]).unwrap_or_default();
     if let Some(file) = parsed.value("glyphs-file").filter(|v| !v.is_empty()) {
-        glyphs.extend(glyphs_file(file)?);
+        glyphs.extend(super::glyph_list_file(file)?);
     }
     if !glyphs.is_empty() {
         p.insert("glyphs".into(), json!(glyphs));
@@ -399,22 +424,6 @@ fn sizes(items: &[String]) -> Result<Vec<f64>, Failure> {
         }
     }
     Ok(out)
-}
-
-/// Glyph names and ranges from a file: separated by white space or commas, `#` starts a comment.
-fn glyphs_file(path: &str) -> Result<Vec<String>, Failure> {
-    let bytes = io::read_input(path)?;
-    if bytes.len() > MAX_GLYPHS_FILE {
-        return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPHS_FILE} bytes")));
-    }
-    let text = String::from_utf8_lossy(&bytes);
-    Ok(text
-        .lines()
-        .map(|l| l.split('#').next().unwrap_or_default())
-        .flat_map(|l| l.split([',', ' ', '\t']))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect())
 }
 
 #[cfg(test)]

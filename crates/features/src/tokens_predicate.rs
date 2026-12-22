@@ -9,7 +9,9 @@
 //! which [`check_placement`] tests. A token ends at the `]` that closes it outside quoted
 //! text ([`token_len`]), so `$[name matches "[a-z]"]` is one token.
 
-use glyphcraft_glyphquery::predicate::{parse, predicate_len_within};
+use std::ops::Range;
+
+use glyphcraft_glyphquery::predicate::{parse, parse_predicate, predicate_len_within};
 
 use crate::TargetValues;
 use crate::source_map::EntryKind;
@@ -37,6 +39,51 @@ pub fn check_placement(in_brackets: bool, kind: EntryKind) -> Result<(), String>
         return Ok(());
     }
     Err("in prefix and feature code a glyph predicate token must stand inside class brackets, as in `[$[case == lower]]`".into())
+}
+
+/// The byte ranges of the class names in the `class(Name)` tests of `predicate`, outside quoted
+/// text.
+pub(crate) fn class_names(predicate: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut chars = predicate.char_indices().peekable();
+    // How much of `class (` was read just before.
+    let (mut keyword, mut open) = (false, false);
+    while let Some((start, c)) = chars.next() {
+        if c.is_whitespace() {
+            continue;
+        }
+        if c == '"' || c == '\'' {
+            while let Some((_, d)) = chars.next() {
+                if d == c {
+                    break;
+                }
+                if d == '\\' {
+                    chars.next();
+                }
+            }
+            (keyword, open) = (false, false);
+        } else if c.is_alphanumeric() || c == '_' {
+            let mut end = start + c.len_utf8();
+            while let Some((at, d)) = chars.next_if(|&(_, d)| d.is_alphanumeric() || matches!(d, '_' | '.' | '-')) {
+                end = at + d.len_utf8();
+            }
+            if open {
+                out.push(start..end);
+            }
+            keyword = !open && predicate.get(start..end).is_some_and(|w| w.eq_ignore_ascii_case("class"));
+            open = false;
+        } else {
+            open = keyword && c == '(';
+            keyword = false;
+        }
+    }
+    out
+}
+
+/// Whether a predicate reads `class(name)` as a test of the class `name`: a word there starts with
+/// a letter or `_` and is no operator.
+pub(crate) fn class_is_readable(name: &str) -> bool {
+    parse_predicate(&format!("name in class({name})")).is_ok_and(|e| e.classes() == [name])
 }
 
 #[cfg(test)]

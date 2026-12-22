@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyphcraft_features::evaluate::PairEvaluator;
 use glyphcraft_model::plist::{Array, Number, Value};
-use glyphcraft_model::{Component, Font, NodeKind, Param, Path, Shape};
+use glyphcraft_model::{Component, Font, NodeKind, NumberDef, Param, Path, Shape, Snippet, SourceFormat};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::raw::tables::glyf::Glyph as RawGlyph;
@@ -201,6 +201,28 @@ fn rename_glyphs_swaps_names_and_flags_while_code_points_stay_and_composites_and
     let latn = Tag::new(b"latn");
     assert_eq!(eval.value(latn, id("g.single"), id("T")), -50, "the kerning follows the drawing");
     assert_eq!(eval.value(latn, id("g"), id("T")), -20);
+}
+
+#[test]
+fn hints_follow_a_renamed_glyphs_drawing() {
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, set_ps_hints};
+    let mut f = g_font();
+    {
+        let node = |n| Edge::Node(NodeRef::new(0, n));
+        let mut g = f.glyph_mut("g").unwrap();
+        set_ps_hints(&mut g.layers[0], &[PsHint::stem(false, node(0), node(1))]).unwrap();
+    }
+    f.glyph_mut("g.single").unwrap().export = true;
+    let charstring = |f: &Font, name: &str| {
+        let out = compile_with(f, Flavour::Cff, &Options { subroutinize: Some(false), ..Options::default() });
+        let font = FontRef::new(&out.bytes).unwrap();
+        let table = font.table_data(Tag::new(b"CFF ")).unwrap();
+        let all = glyphcraft_cff::subr::charstrings_of_table(table.as_bytes(), false).unwrap().charstrings;
+        all[gid(&out, name).to_u32() as usize].clone()
+    };
+    let (hinted, plain) = (charstring(&f, "g"), charstring(&f, "g.single"));
+    set(&mut f, "Rename Glyphs", list(&["g.single=g"]));
+    assert!(charstring(&f, "g.single") == hinted && charstring(&f, "g") == plain);
 }
 
 #[test]
@@ -535,4 +557,138 @@ fn disable_all_automatic_behaviour_keeps_mark_widths_stored_code_and_own_anchors
     let code = out.feature_code.as_deref().unwrap();
     assert!(!code.contains("Aacute") && code.contains("A B"), "{code}");
     assert!(attached(&out, "A") && !attached(&out, "Abreveacute"));
+}
+
+/// 200 components in each of five levels over an empty glyph: 320 billion visits, not one point.
+#[test]
+fn a_deep_tree_of_composites_of_an_empty_glyph_is_refused_in_time() {
+    let mut f = Font::new("Tree");
+    f.add_glyph("t0", vec![], 100.0).unwrap();
+    for level in 1..=5 {
+        let name = format!("t{level}");
+        f.add_glyph(&name, vec![], 100.0).unwrap();
+        for _ in 0..200 {
+            component(&mut f, &name, &format!("t{}", level - 1), 0.0);
+        }
+    }
+    let error = compile_ttf(&f, &Options { skip_features: true, ..Options::default() }).unwrap_err().to_string();
+    assert!(error.contains("`t3`"), "the first glyph past the limit: {error}");
+}
+
+/// glyphsLib's `test_remove_features_of_feature_writers` (tests/builder/custom_params_test.py at
+/// a8ceb23, Apache-2.0): a removed `kern` is not generated from the kerning either.
+#[test]
+fn remove_features_also_stops_the_generated_kerning() {
+    let latn = Tag::new(b"latn");
+    let value = |out: &Compiled| {
+        let id = |n: &str| gid(out, n).to_u32() as u16;
+        PairEvaluator::new(&out.bytes).unwrap().value(latn, id("g.single"), id("T"))
+    };
+    let mut f = g_font();
+    set(&mut f, "Export Glyphs", list(&["g.single"]));
+    assert_ne!(value(&compile(&f)), 0);
+    set(&mut f, "Remove Features", list(&["kern"]));
+    assert_eq!(value(&compile(&f)), 0);
+}
+
+/// [`font`] with a substitution, a positioning rule, glyph classes and an `OS/2` value in its code.
+fn layout_font() -> Font {
+    let mut f = font();
+    let features = Arc::make_mut(&mut f.features);
+    features.prefixes.push(Snippet {
+        name: "Tables".into(),
+        code: "table GDEF { GlyphClassDef [A V], , [acutecomb], ; } GDEF;\ntable OS/2 { TypoAscender 812; } OS/2;".into(),
+        ..Default::default()
+    });
+    features.features.push(Snippet { name: "liga".into(), code: "sub a b by c;".into(), ..Default::default() });
+    features.features.push(Snippet { name: "kern".into(), code: "pos A V -20;".into(), ..Default::default() });
+    f
+}
+
+#[test]
+fn export_opentype_off_leaves_out_gsub_gpos_and_gdef_and_keeps_the_table_blocks() {
+    let mut f = layout_font();
+    let out = compile(&f);
+    let built = FontRef::new(&out.bytes).unwrap();
+    assert!(built.gsub().is_ok() && built.gpos().is_ok() && built.gdef().is_ok(), "{:?}", out.warnings);
+
+    set(&mut f, "Export OpenType", Value::Number(Number::int(0)));
+    for stub_gsub in [false, true] {
+        let out = compile_ttf(&f, &Options { stub_gsub, debug_lookups: true, ..Options::default() }).unwrap();
+        let built = FontRef::new(&out.bytes).unwrap();
+        for tag in [b"GSUB", b"GPOS", b"GDEF", b"Debg"] {
+            assert!(built.data_for_tag(Tag::new(tag)).is_none(), "{} with stub_gsub {stub_gsub}", String::from_utf8_lossy(tag));
+        }
+        assert_eq!(built.os2().unwrap().s_typo_ascender(), 812);
+    }
+}
+
+#[test]
+fn a_morx_prefix_is_left_out_with_a_warning_and_the_aat_parameters_warn() {
+    let mut f = layout_font();
+    // MIF code, which is not feature code.
+    Arc::make_mut(&mut f.features).prefixes.push(Snippet {
+        name: "morx".into(),
+        code: "Type LigatureList\nName Ligatures\n+ a b".into(),
+        ..Default::default()
+    });
+    let about = |out: &Compiled, part: &str| out.warnings.iter().filter(|w| w.contains(part)).count();
+    let out = compile(&f);
+    assert!(FontRef::new(&out.bytes).unwrap().gsub().is_ok());
+    assert_eq!(about(&out, "prefix `morx` was left out"), 1, "{:?}", out.warnings);
+    assert_eq!(about(&out, "was not applied"), 0, "{:?}", out.warnings);
+
+    set(&mut f, "Export morx Table", Value::Number(Number::int(1)));
+    let out = compile(&f);
+    assert_eq!(about(&out, "`Export morx Table` was not applied"), 1, "{:?}", out.warnings);
+
+    // Export AAT off asks for a font without morx: nothing to warn about.
+    let mut off = layout_font();
+    off.features = f.features.clone();
+    set(&mut off, "Export AAT", Value::Number(Number::int(0)));
+    let out = compile(&off);
+    assert_eq!(about(&out, "morx"), 0, "{:?}", out.warnings);
+    set(&mut f, "Export AAT", Value::Number(Number::int(1)));
+    let out = compile(&f);
+    assert_eq!(about(&out, "`Export AAT` was not applied"), 1, "{:?}", out.warnings);
+}
+
+/// The advances of `names` in `out`.
+fn advances(out: &Compiled, names: &[&str]) -> Vec<f32> {
+    names.iter().map(|n| advance(out, n).unwrap()).collect()
+}
+
+#[test]
+fn is_fixed_pitch_gives_every_glyph_the_space_width_or_the_monospace_number() {
+    let mut f = font();
+    f.source.format = SourceFormat::Glyphs;
+    f.glyph_mut("space").unwrap().layers[0].width = 512.0;
+    let names = [".notdef", "space", "A", "a", "acutecomb", "Aacute", "B.alt"];
+    set(&mut f, "isFixedPitch", Value::Number(Number::int(1)));
+    let out = compile(&f);
+    assert_eq!(advances(&out, &names), [512.0; 7], "{:?}", out.warnings);
+    assert_eq!(x_min(&out, "A"), Some(60.0), "outlines stay");
+
+    Arc::make_mut(&mut f.numbers).push(NumberDef { name: ".monospace".into(), ..Default::default() });
+    Arc::make_mut(&mut f.masters)[0].number_values = vec![640.0];
+    assert_eq!(advances(&compile(&f), &names), [640.0; 7]);
+
+    // A number that is not above 0 does not count.
+    Arc::make_mut(&mut f.masters)[0].number_values = vec![0.0];
+    assert_eq!(advances(&compile(&f), &names), [512.0; 7]);
+}
+
+#[test]
+fn a_ufo_source_and_the_long_spelling_keep_their_advances() {
+    for (format, name) in [(SourceFormat::Ufo, "isFixedPitch"), (SourceFormat::Glyphs, "postscriptIsFixedPitch")] {
+        let mut f = font();
+        f.source.format = format;
+        f.glyph_mut("space").unwrap().layers[0].width = 512.0;
+        f.glyph_mut("A.alt").unwrap().export = true;
+        set(&mut f, name, Value::Number(Number::int(1)));
+        let out = compile(&f);
+        assert_eq!(advance(&out, "A.alt"), Some(600.0), "{name}");
+        let built = FontRef::new(&out.bytes).unwrap();
+        assert_ne!(built.post().unwrap().is_fixed_pitch(), 0, "{name}");
+    }
 }

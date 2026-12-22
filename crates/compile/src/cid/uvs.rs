@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use glyphcraft_model::{Font, effective_variation_sequences};
 use read_fonts::{FontRef, TableProvider};
 use write_fonts::FontBuilder;
 use write_fonts::types::Tag;
@@ -191,7 +192,6 @@ fn format14(entries: &BTreeMap<(u32, u32), Option<u16>>) -> Option<Vec<u8>> {
 /// font's `cmap`. `plan` is the font's CID plan when it is CID-keyed; glyph names are matched
 /// against the source names of the final glyph order.
 pub(crate) fn finish(compiled: &mut Compiled, bytes: &[u8], plan: Option<&CidPlan>) -> Result<(), CompileError> {
-    let table_error = |e: String| CompileError::Table { table: "cmap", message: e };
     let sequences = parse(bytes, plan.is_some(), &mut compiled.warnings)
         .map_err(|e| CompileError::Cid(format!("the Unicode Variation Sequences file cannot be read: {e}")))?;
     let gid = |i: usize| u16::try_from(i).ok();
@@ -204,27 +204,72 @@ pub(crate) fn finish(compiled: &mut Compiled, bytes: &[u8], plan: Option<&CidPla
             .collect(),
         None => HashMap::new(),
     };
+    let found: Vec<_> = sequences
+        .iter()
+        .map(|s| {
+            let gid = match &s.target {
+                Target::Cid(c) => by_cid.get(c).copied(),
+                Target::Name(n) if plan.is_none() => by_name.get(n.as_str()).copied(),
+                Target::Name(_) => None,
+            };
+            let name = || match &s.target {
+                Target::Cid(c) => format!("CID+{c}"),
+                Target::Name(n) => n.clone(),
+            };
+            (s.base, s.selector, gid.ok_or_else(name))
+        })
+        .collect();
+    write(compiled, found)
+}
+
+/// Adds the format 14 subtable of the source's own sequences
+/// ([`glyphcraft_model::effective_variation_sequences`]); glyphs are matched by source name.
+pub(crate) fn finish_source(compiled: &mut Compiled, font: &Font) -> Result<(), CompileError> {
+    let listed = effective_variation_sequences(font);
+    if listed.is_empty() {
+        return Ok(());
+    }
+    if listed.len() > MAX_SEQUENCES {
+        return Err(CompileError::Table { table: "cmap", message: format!("the font lists more than {MAX_SEQUENCES} variation sequences") });
+    }
+    let by_name: HashMap<&str, u16> =
+        compiled.glyph_order.iter().enumerate().filter_map(|(i, n)| Some((n.as_str(), u16::try_from(i).ok()?))).collect();
+    let mut unusable = 0usize;
+    let mut found = Vec::with_capacity(listed.len());
+    for (s, _) in &listed {
+        // A `.glyphcraft` file can hold any numbers.
+        if s.base > MAX_CODE_POINT || !is_selector(s.selector) {
+            unusable += 1;
+            continue;
+        }
+        found.push((s.base, s.selector, by_name.get(s.glyph.as_str()).copied().ok_or_else(|| s.glyph.clone())));
+    }
+    if unusable > 0 {
+        compiled.warnings.push(format!("{unusable} variation sequences are skipped: not a character and a variation selector"));
+    }
+    write(compiled, found)
+}
+
+/// Writes the subtable for `sequences`: base character, selector and the glyph, or the name of
+/// a glyph the font does not have.
+fn write(compiled: &mut Compiled, sequences: Vec<(u32, u32, Result<u16, String>)>) -> Result<(), CompileError> {
+    let table_error = |e: String| CompileError::Table { table: "cmap", message: e };
     let font = FontRef::new(&compiled.bytes).map_err(|e| table_error(e.to_string()))?;
     let charmap = font.cmap().map_err(|e| table_error(e.to_string()))?;
     let mapped = |c: u32| charmap.map_codepoint(c).map(|g| g.to_u32());
     let mut entries: BTreeMap<(u32, u32), Option<u16>> = BTreeMap::new();
     let mut missing = Vec::new();
-    for s in &sequences {
-        let found = match &s.target {
-            Target::Cid(c) => by_cid.get(c).copied(),
-            Target::Name(n) if plan.is_none() => by_name.get(n.as_str()).copied(),
-            Target::Name(_) => None,
+    for (base, selector, glyph) in sequences {
+        let g = match glyph {
+            Ok(g) => g,
+            Err(name) => {
+                missing.push(name);
+                continue;
+            }
         };
-        let Some(g) = found else {
-            missing.push(match &s.target {
-                Target::Cid(c) => format!("CID+{c}"),
-                Target::Name(n) => n.clone(),
-            });
-            continue;
-        };
-        let default = mapped(s.base) == Some(u32::from(g));
+        let default = mapped(base) == Some(u32::from(g));
         // The first line for a character and selector counts.
-        entries.entry((s.selector, s.base)).or_insert(if default { None } else { Some(g) });
+        entries.entry((selector, base)).or_insert(if default { None } else { Some(g) });
     }
     if !missing.is_empty() {
         compiled.warnings.push(format!("the Unicode Variation Sequences of {} are skipped: the font has no such glyph", list(&missing)));

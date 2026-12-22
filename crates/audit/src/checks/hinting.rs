@@ -13,6 +13,7 @@
 
 use std::ops::Range;
 
+use glyphcraft_cff::BoundsPen;
 use glyphcraft_model::{Font, Master, metric};
 use read_fonts::TableProvider;
 use read_fonts::ps::cff::CffFontRef;
@@ -419,7 +420,8 @@ fn operand_size(v: f64) -> usize {
 #[derive(Default)]
 struct HintSink {
     cur: (f64, f64),
-    bbox: Option<[f64; 4]>,
+    /// Moved to `cur` with each step drawn, so that a move which draws nothing does not count.
+    pen: BoundsPen,
     marking: bool,
     h: Vec<(f64, f64)>,
     v: Vec<(f64, f64)>,
@@ -428,14 +430,8 @@ struct HintSink {
 }
 
 impl HintSink {
-    fn extend(&mut self, (x, y): (f64, f64)) {
-        if !(x.is_finite() && y.is_finite()) {
-            return;
-        }
-        self.bbox = Some(match self.bbox {
-            None => [x, y, x, y],
-            Some([x0, y0, x1, y1]) => [x0.min(x), y0.min(y), x1.max(x), y1.max(y)],
-        });
+    fn bbox(&self) -> Option<[f64; 4]> {
+        self.pen.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
     }
 
     fn stem(&mut self, horizontal: bool, a: Fixed, b: Fixed) {
@@ -458,20 +454,16 @@ impl CommandSink for HintSink {
     fn line_to(&mut self, x: Fixed, y: Fixed) {
         self.events = self.events.saturating_add(1);
         let p = (x.to_f64(), y.to_f64());
-        self.extend(self.cur);
-        self.extend(p);
+        self.pen.move_to(self.cur);
+        self.pen.line_to(p);
         self.cur = p;
     }
 
     fn curve_to(&mut self, cx0: Fixed, cy0: Fixed, cx1: Fixed, cy1: Fixed, x: Fixed, y: Fixed) {
         self.events = self.events.saturating_add(1);
-        let p0 = self.cur;
         let (p1, p2, p3) = ((cx0.to_f64(), cy0.to_f64()), (cx1.to_f64(), cy1.to_f64()), (x.to_f64(), y.to_f64()));
-        self.extend(p0);
-        self.extend(p3);
-        for t in cubic_extrema(p0.0, p1.0, p2.0, p3.0).into_iter().chain(cubic_extrema(p0.1, p1.1, p2.1, p3.1)).flatten() {
-            self.extend((cubic_at(p0.0, p1.0, p2.0, p3.0, t), cubic_at(p0.1, p1.1, p2.1, p3.1, t)));
-        }
+        self.pen.move_to(self.cur);
+        self.pen.curve_to(p1, p2, p3);
         self.cur = p3;
     }
 
@@ -492,30 +484,6 @@ impl CommandSink for HintSink {
     fn counter_mask(&mut self, mask: &[u8]) {
         self.mask_bytes = self.mask_bytes.saturating_add(mask.len()).saturating_add(1);
     }
-}
-
-fn cubic_at(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64 {
-    let mt = 1.0 - t;
-    mt * mt * mt * p0 + 3.0 * mt * mt * t * p1 + 3.0 * mt * t * t * p2 + t * t * t * p3
-}
-
-/// The parameters in (0, 1) where one coordinate of a cubic has a turning point.
-fn cubic_extrema(p0: f64, p1: f64, p2: f64, p3: f64) -> [Option<f64>; 2] {
-    let (d0, d1, d2) = (p1 - p0, p2 - p1, p3 - p2);
-    let (a, b, c) = (d0 - 2.0 * d1 + d2, 2.0 * (d1 - d0), d0);
-    let inside = |t: f64| (t.is_finite() && t > 0.0 && t < 1.0).then_some(t);
-    if a.abs() < 1e-12 {
-        if b.abs() < 1e-12 {
-            return [None, None];
-        }
-        return [inside(-c / b), None];
-    }
-    let disc = b * b - 4.0 * a * c;
-    if disc < 0.0 {
-        return [None, None];
-    }
-    let root = disc.sqrt();
-    [inside((-b + root) / (2.0 * a)), inside((-b - root) / (2.0 * a))]
 }
 
 /// The bytes of the font's `CFF ` table, or its `CFF2` table.
@@ -568,7 +536,7 @@ pub(crate) fn read_cff_glyphs(ctx: &BinaryCtx<'_>) -> Result<CffGlyphs, String> 
         if result.is_err() {
             continue;
         }
-        glyphs.push(GlyphHints { gid, marking: sink.marking, bbox: sink.bbox, h: sink.h, v: sink.v, mask_bytes: sink.mask_bytes });
+        glyphs.push(GlyphHints { gid, marking: sink.marking, bbox: sink.bbox(), h: sink.h, v: sink.v, mask_bytes: sink.mask_bytes });
     }
     Ok(CffGlyphs { glyphs, stopped: None })
 }

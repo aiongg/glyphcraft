@@ -37,10 +37,16 @@ pub fn path_seg(p: &Piece) -> PathSeg {
     }
 }
 
-/// The part of `p` between the local parameters `a` and `b`.
+/// The part of `p` between the local parameters `a` and `b`. A part that reaches an end of `p`
+/// has exactly that end point.
 pub fn subpiece(p: &Piece, a: f64, b: f64) -> Piece {
     match p {
-        Piece::Line(l) => Piece::Line(l.subsegment(a..b)),
+        Piece::Line(l) => {
+            // kurbo walks from the start, start + t · (end − start), and rounding makes that miss
+            // the end.
+            let at = |t: f64| if t == 1.0 { l.p1 } else { l.eval(t) };
+            Piece::Line(Line::new(at(a), at(b)))
+        }
         Piece::Quad(q) => Piece::Quad(q.subsegment(a..b)),
         Piece::Cubic(c) => Piece::Cubic(c.subsegment(a..b)),
     }

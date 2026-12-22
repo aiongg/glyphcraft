@@ -113,6 +113,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
             "Export COLR Table",
             "Export Glyphs",
             "Export Mac Name Table Entries",
+            "Export OpenType",
             "Export vmtx Table",
             "fsType",
             "Has WWS Names",
@@ -169,9 +170,21 @@ const GROUPS: &[(&[&str], Reach)] = &[
         both(Use::Merged),
     ),
     (
-        &["blueFuzz", "blueScale", "blueShift", "Disable Subroutines", "Export PostScript Hints", "Family Alignment Zones"],
+        &[
+            "blueFuzz",
+            "blueScale",
+            "blueShift",
+            "Disable Subroutines",
+            "Export PostScript Hints",
+            "Family Alignment Zones",
+            "Grid Spacing",
+            "PostScript Autohint All",
+            "PostScript Autohint Max Segments",
+        ],
         when(both(Use::Merged), POSTSCRIPT),
     ),
+    (&["PostScript Autohint No Flex"], when(split(Use::Merged, Use::NoEffect("a variable font's hints have no flex")), POSTSCRIPT)),
+    (&["PostScript Autohint Font Info"], when(split(Use::Merged, Use::Unsupported("override sets are not read in a variable font")), POSTSCRIPT)),
     (
         &[
             "cvt Table",
@@ -199,10 +212,6 @@ const GROUPS: &[(&[&str], Reach)] = &[
     (&["Color Layers to SVG", "Color Palette for SVG", "Export sbix Table", "Export SVG Table", "SBIX to SVG"], split(Use::Merged, NO_BITMAP_OR_SVG)),
     (&["Export kern Table"], when(split(Use::Merged, Use::NoEffect("a variable font gets no kern table")), TRUETYPE)),
     (&["ROS"], when(split(Use::Merged, Use::NoEffect("a variable font is not CID-keyed")), POSTSCRIPT)),
-    (
-        &["Grid Spacing"],
-        when(split(Use::Merged, Use::NoEffect("fractional coordinates are written to static fonts with PostScript outlines only")), POSTSCRIPT),
-    ),
     (&["fileName"], split(Use::Merged, Use::First(EXPORT))),
     (&["Export Folder"], split(Use::Merged, Use::First(FONT_EXPORT))),
     // The names, which the General fields hold.
@@ -252,6 +261,7 @@ const GROUPS: &[(&[&str], Reach)] = &[
     // Hinting read outside the merged levels.
     (&["Get Hints From Master"], split(Use::First(FONT), Use::First(FONT_EXPORT))),
     (&["TTFStems"], when(both(Use::First(MASTER)), TRUETYPE)),
+    (&["Style Flags"], when(both(Use::First(MASTER)), "in the font of the master itself, or a variable font whose origin it is")),
     // The font's zones are the family's; they stand beside the master's.
     (&["TTFZones"], when(split(Use::Every(FONT_MASTER), Use::Every(EVERY_LEVEL)), TRUETYPE)),
     // Colour, spacing, components and glyph order.
@@ -321,7 +331,6 @@ const GROUPS: &[(&[&str], Reach)] = &[
     ),
     (&["Keep UI-Font Bounding Box"], both(Use::NoEffect("the generated conjuncts never stack, so there is nothing for it to change"))),
     (&["Export AAT", "Export morx Table"], both(APPLE_LAYOUT)),
-    (&["Export OpenType"], both(Use::Unsupported("the OpenType tables are always written"))),
     (&["Hangul Composition Groups"], both(Use::Unsupported("Hangul glyphs are not composed from its groups"))),
 ];
 

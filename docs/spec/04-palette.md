@@ -50,7 +50,7 @@ not defined in the handbook; see Open questions).
 | Control | Command | Effect |
 |---|---|---|
 | left and right fields | `fitCurve.setRange` | lower and upper percentage |
-| eight round buttons | `fitCurve.applyStep {step}` (Ctrl+Alt+1 … Ctrl+Alt+8; see Open questions 11) | step 1 = left value, step 8 = right value, steps 2 to 7 evenly between |
+| eight round buttons | `fitCurve.applyStep {step}` (Ctrl+Alt+1 … Ctrl+Alt+8, with Shift as well on Windows and Linux; see Open questions 11) | step 1 = left value, step 8 = right value, steps 2 to 7 evenly between |
 | plus / minus | `fitCurve.increase`, `fitCurve.decrease` | lengthen or shorten uniformly |
 | scale button | `fitCurve.balanceHandles` | balance the two handles, keeping the overall curvature |
 | grey marker | `fitCurve.getHandleLength` | current length of the selected handle |
@@ -63,6 +63,8 @@ Rules:
   the curve near the nodes; shorter ones flatten the middle and tighten the ends.
 - A font custom parameter `Fit Curve Panel Settings` holding two comma-separated numbers
   (for example `52, 78`) fixes the two field values for that document.
+  `fitCurve.setRange` sets the fields: with the parameter it writes it, as one undo step; without it
+  the values are held in the session for that document.
 
 Step formula implied by "even intervals": `percent(step) = min + (step - 1) * (max - min) / 7`.
 
@@ -149,7 +151,10 @@ backup layer is deleted. Dragging a backup row onto a master row does the same.
 
 Applies to points, paths, components, anchors, guides and images. Scope follows the selection:
 selected segments or paths in Edit View, else whole layers, including all glyphs selected in
-Font View. `transform.getSettings` reads the section's field values.
+Font View. The session holds the section's origin, scale, lock, rotate and slant values
+(`transform.setOrigin`, `transform.setSettings`, `transform.setScaleLock`); `transform.getSettings` reads
+them. The transform commands take what they apply as parameters. The pointer tools take the reference
+point, one value with `transform.setOrigin`'s.
 
 ### Origin (`transform.setOrigin`)
 
@@ -183,6 +188,13 @@ normally add.
   the layer.
 - Mirroring vertically about the half x-height or half cap-height line preserves overshoots.
 - A mirrored corner component swaps handedness (left corner to right corner).
+- The corners and caps on a path that is mirrored whole flip with it (ours; `mirror_attached`), so the
+  drawing is mirrored: a corner's scale is negated on one axis, its left and right alignment trade
+  places and its path is reversed, since a mirrored corner starts on the outgoing stroke (spec 09
+  § 7.4). The layer's other paths that are mirrored whole are reversed with it, so that a counter stays
+  opposite to the path around it. A cap's scale is negated across the stem end. A negative scale does the same. Segment
+  components and brushes store no scale; the reply lists them, with the corners and caps whose
+  alignment gives another drawing.
 - A component mirrored upside down exchanges the meaning of the base glyph's top and bottom
   anchors, so a top mark can serve as a bottom mark.
 
@@ -254,7 +266,8 @@ the command takes every path; in Font View they pass the selected glyphs.
    when the field values exceed the range from the custom parameter.
    **Answered for M3 (our decision, 2026-10-09):** the eight steps spread evenly between the lower
    and upper percentage. A handle's percentage is its length over the distance from its node to the
-   intersection of the two handles; parallel handles use the chord. The range comes from the `Fit
+   intersection of the two handles; parallel handles, and handles that meet more than 3 chords from
+   either node, use the chord. The range comes from the `Fit
    Curve Panel Settings` parameter, else 48 and 74 (the handbook's example).
    Plus and minus move to the next or previous step; balance sets both handles of a segment to
    their mean percentage; values beyond the range are clamped to it.

@@ -1,6 +1,9 @@
-//! The view switches the pointer tools read that a window keeps in its view state: a headless session carries them as
-//! options (`edit.selection` takes `options`, `docs/control-protocol.md`).
+//! The view state the pointer tools read. The on/off switches are the session's ([`glyphcraft_engine::view_state`]) until
+//! a caller sets one here: `edit.selection` takes `options` (`docs/control-protocol.md`), and a switch given there stays
+//! this tool session's own until it is given as null.
 
+use glyphcraft_engine::hinting::Direction;
+use glyphcraft_engine::view_state::{ToolState, ViewSwitches};
 use glyphcraft_geom::Point;
 use glyphcraft_tools::ToolSettings;
 use glyphcraft_tools::suggestions::Switches;
@@ -37,11 +40,71 @@ pub struct Options {
     pub master_compatibility: bool,
     /// Arrow keys slide the one selected node along its outline (`path.slideNode`; off at the start).
     pub slide: bool,
+    /// A caller placed or removed [`Options::reference`] since the last sync: it goes to the session.
+    pub(crate) placed_reference: bool,
+    /// The switches a caller set.
+    own: Own,
+}
+
+/// Which switches of [`Options`] a caller set, so that they don't follow the session's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Own {
+    lock_outline: bool,
+    tunni_lines: bool,
+    bounding_box: bool,
+    show_hints: bool,
+    show_image: bool,
+    master_compatibility: bool,
+    handles: bool,
+    lines: bool,
+    distance: bool,
+    stems: bool,
+    tt_direction: bool,
+    hoi_axis: bool,
 }
 
 impl Options {
+    /// Takes the Instructor's direction and the interpolation axis from the session, but for those a caller set.
+    pub fn follow_tools(&mut self, session: &ToolState) {
+        if !self.own.tt_direction {
+            self.tt_direction = match session.instructor.direction {
+                Direction::Vertical => TtDirection::Vertical,
+                Direction::Horizontal => TtDirection::Horizontal,
+            };
+        }
+        if !self.placed_reference {
+            self.reference = session.palette.transform.point.map(|[x, y]| Point::new(x, y));
+        }
+        if !self.own.hoi_axis {
+            self.hoi_axis.clone_from(&session.hoi_axis);
+        }
+    }
+
+    /// Takes the session's view switches, but for those a caller set.
+    pub fn follow(&mut self, session: &ViewSwitches) {
+        let own = self.own;
+        let hide_image = !session.image;
+        for (own, slot, now) in [
+            (own.lock_outline, &mut self.lock_outline, session.lock_outline),
+            (own.tunni_lines, &mut self.tunni_lines, session.tunni_lines),
+            (own.bounding_box, &mut self.bounding_box, session.bounding_box),
+            (own.show_hints, &mut self.show_hints, session.hints),
+            (own.show_image, &mut self.hide_image, hide_image),
+            (own.master_compatibility, &mut self.master_compatibility, session.master_compatibility),
+            (own.handles, &mut self.suggest.handles, session.suggest_handles),
+            (own.lines, &mut self.suggest.lines, session.suggest_lines),
+            (own.distance, &mut self.suggest.distance, session.suggest_distance),
+            (own.stems, &mut self.suggest.stems, session.suggest_stems),
+        ] {
+            if !own {
+                *slot = now;
+            }
+        }
+    }
+
     /// Takes the switches `value` names (`lockOutline`, `tunniLines`, `boundingBox`: true or false; `reference`: `[x, y]`
-    /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`, `slide`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. Nothing changes when one is invalid.
+    /// or null; `ttDirection`: `vertical` or `horizontal`; `showHints`, `slide`: true or false; `hoiAxis`: an axis tag or null) and leaves the others. A switch given
+    /// as null follows the session's again ([`Options::follow`]). Nothing changes when one is invalid.
     pub fn set_from(&mut self, value: &Value) -> Result<(), String> {
         let Some(object) = value.as_object() else { return Err("`options` must be an object".into()) };
         const KNOWN: [&str; 11] = [
@@ -61,23 +124,32 @@ impl Options {
             return Err(format!("`options.{key}` is not an option; the options are {}", KNOWN.join(", ")));
         }
         let mut next = self.clone();
-        let flag = |key: &str, slot: &mut bool| match object.get(key) {
+        let flag = |key: &str, slot: &mut bool, own: &mut bool| match object.get(key) {
             None => Ok(()),
-            Some(Value::Bool(b)) => {
-                *slot = *b;
+            Some(Value::Null) => {
+                *own = false;
                 Ok(())
             }
-            Some(_) => Err(format!("`options.{key}` must be true or false")),
+            Some(Value::Bool(b)) => {
+                (*slot, *own) = (*b, true);
+                Ok(())
+            }
+            Some(_) => Err(format!("`options.{key}` must be true or false, or null to follow the session")),
         };
-        flag("lockOutline", &mut next.lock_outline)?;
-        flag("tunniLines", &mut next.tunni_lines)?;
-        flag("boundingBox", &mut next.bounding_box)?;
-        flag("showHints", &mut next.show_hints)?;
-        flag("masterCompatibility", &mut next.master_compatibility)?;
-        flag("slide", &mut next.slide)?;
+        flag("lockOutline", &mut next.lock_outline, &mut next.own.lock_outline)?;
+        flag("tunniLines", &mut next.tunni_lines, &mut next.own.tunni_lines)?;
+        flag("boundingBox", &mut next.bounding_box, &mut next.own.bounding_box)?;
+        flag("showHints", &mut next.show_hints, &mut next.own.show_hints)?;
+        flag("masterCompatibility", &mut next.master_compatibility, &mut next.own.master_compatibility)?;
         let mut show_image = !next.hide_image;
-        flag("showImage", &mut show_image)?;
+        flag("showImage", &mut show_image, &mut next.own.show_image)?;
         next.hide_image = !show_image;
+        match object.get("slide") {
+            None => {}
+            Some(Value::Bool(on)) => next.slide = *on,
+            Some(_) => return Err("`options.slide` must be true or false".into()),
+        }
+        next.placed_reference |= object.contains_key("reference");
         match object.get("reference") {
             None => {}
             Some(Value::Null) => next.reference = None,
@@ -93,15 +165,17 @@ impl Options {
         }
         match object.get("ttDirection") {
             None => {}
+            Some(Value::Null) => next.own.tt_direction = false,
             Some(Value::String(name)) => {
                 next.tt_direction = TtDirection::parse(name).ok_or("`options.ttDirection` must be vertical or horizontal")?;
+                next.own.tt_direction = true;
             }
             Some(_) => return Err("`options.ttDirection` must be vertical or horizontal".into()),
         }
         match object.get("hoiAxis") {
             None => {}
-            Some(Value::Null) => next.hoi_axis = None,
-            Some(Value::String(tag)) => next.hoi_axis = Some(tag.clone()),
+            Some(Value::Null) => next.own.hoi_axis = false,
+            Some(Value::String(tag)) => (next.hoi_axis, next.own.hoi_axis) = (Some(tag.clone()), true),
             Some(_) => return Err("`options.hoiAxis` must be an axis tag or null".into()),
         }
         match object.get("suggest") {
@@ -111,16 +185,20 @@ impl Options {
                 if let Some(key) = switches.keys().find(|k| !SWITCHES.contains(&k.as_str())) {
                     return Err(format!("`options.suggest.{key}` is not a suggestion; they are {}", SWITCHES.join(", ")));
                 }
-                let mut on = next.suggest;
-                for (key, slot) in [("handles", &mut on.handles), ("lines", &mut on.lines), ("distance", &mut on.distance), ("stems", &mut on.stems)]
-                {
+                let (on, own) = (&mut next.suggest, &mut next.own);
+                for (key, slot, own) in [
+                    ("handles", &mut on.handles, &mut own.handles),
+                    ("lines", &mut on.lines, &mut own.lines),
+                    ("distance", &mut on.distance, &mut own.distance),
+                    ("stems", &mut on.stems, &mut own.stems),
+                ] {
                     match switches.get(key) {
                         None => {}
-                        Some(Value::Bool(b)) => *slot = *b,
-                        Some(_) => return Err(format!("`options.suggest.{key}` must be true or false")),
+                        Some(Value::Null) => *own = false,
+                        Some(Value::Bool(b)) => (*slot, *own) = (*b, true),
+                        Some(_) => return Err(format!("`options.suggest.{key}` must be true or false, or null to follow the session")),
                     }
                 }
-                next.suggest = on;
             }
             Some(_) => return Err("`options.suggest` must be an object of true/false switches".into()),
         }

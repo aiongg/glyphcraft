@@ -46,7 +46,8 @@ pub struct Options {
     pub extensions: bool,
     /// Lists the extension modules but runs none until `app.loadExtensions`.
     pub safe_mode: bool,
-    /// Reports open documents whose files another program changed.
+    /// Reports open documents whose files another program changed. They are compared when the focus is gained, so a host
+    /// that always has it compares them at its first tick only; it asks `file.changedOnDisk` when it wants to know.
     pub watch_files: bool,
     /// Serves External Preview to this scope while `sharing.enableExternalPreview` is on; `None` never does.
     pub external_preview: Option<Scope>,
@@ -147,7 +148,7 @@ impl Host {
         (host, notices)
     }
 
-    /// [`tick_with`](Self::tick_with) for a host whose tab is the engine's default text session.
+    /// [`tick_with`](Self::tick_with) for a host whose tab is the engine's showing Edit View tab.
     pub fn tick(&mut self, session: &mut Session, now: f64, focused: bool) -> Tick {
         self.tick_with(session, now, focused, |session| Tab::read(session, None, None))
     }

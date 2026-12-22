@@ -1,13 +1,16 @@
 //! `glyphcraft-cli dehint` (M12.27, M10.36): one `hints.remove` run per input, compiled font or
 //! source.
 
+use std::path::PathBuf;
+
 use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec};
-use crate::io::{Failure, Outcome, batch, batch_outcome, execute, note, out, out_json_line, usage, warn};
+use crate::io::{Outcome, batch, batch_outcome, execute, note, out, out_json_line, usage, warn};
 
 use super::Subcommand;
+use super::autohint::{derived_output, judged, one_of, refuse_shared_outputs, refuse_unnamed_output};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "dehint", summary: "Remove hints and instructions", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -18,8 +21,8 @@ const USAGE: &str = "\
       Without a glyph selection the font-wide hinting data goes too: the CFF zones and stems,
       or the TrueType font programs, cvt, hdmx, VDMX and LTSH, the maxp hinting limits and the
       GPOS device tables. From a source, remove the PostScript hints of every layer and the
-      TrueType instructions of the main master; its zones, stems and font-wide TrueType data
-      stay. Each output is INPUT.dehinted.EXT unless -o, --output-dir or --in-place says
+      TrueType instructions of the main master and, with a discrete axis, of the hint master of
+      each other value; its zones, stems and font-wide TrueType data stay. Each output is INPUT.dehinted.EXT unless -o, --output-dir or --in-place says
       otherwise.
 ";
 
@@ -41,6 +44,7 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "replace each input"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection"),
+    super::TIMESTAMP,
     OptSpec::switch("json", false, "print one JSON result per input"),
 ];
 
@@ -57,6 +61,17 @@ fn run(args: &[String]) -> Outcome {
     }
     if parsed.value("output").is_some() && parsed.positional.len() > 1 {
         return Err(usage("-o names one output: give one input, or use --output-dir"));
+    }
+    let (output, dir, in_place) = (parsed.value("output"), parsed.value("output-dir"), parsed.switch("in-place"));
+    if usize::from(output.is_some()) + usize::from(dir.is_some()) + usize::from(in_place) > 1 {
+        return Err(usage("give one of -o, --output-dir and --in-place"));
+    }
+    one_of(&parsed, "gasp", &["keep", "smooth", "remove"])?;
+    refuse_unnamed_output(&parsed)?;
+    if output.is_none() {
+        let face = parsed.value("face");
+        let written = |i: &String| if in_place { PathBuf::from(i) } else { derived_output(i, face, dir, ".dehinted") };
+        refuse_shared_outputs(&parsed.positional, &parsed.positional.iter().map(written).collect::<Vec<_>>())?;
     }
     let mut params = Map::new();
     for (key, name) in [("glyphs", "glyphs"), ("excludeGlyphs", "exclude-glyphs")] {
@@ -80,15 +95,13 @@ fn run(args: &[String]) -> Outcome {
     if let Some(face) = parsed.value("face") {
         params.insert("face".into(), face.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(face)));
     }
+    super::timestamp(&parsed, &mut params)?;
     let jobs = parsed.jobs()?;
     let as_json = parsed.switch("json");
     let results = batch(&parsed.positional, jobs, |input| {
         let mut p = params.clone();
         p.insert("input".into(), json!(input));
-        let result = execute(&mut Session::new(), "hints.remove", &Value::Object(p)).map_err(|f| match f {
-            Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-            other => other,
-        })?;
+        let result = execute(&mut Session::new(), "hints.remove", &Value::Object(p)).map_err(|f| judged(&[input], f))?;
         Ok((input.to_string(), result))
     })?;
     for r in &results {
@@ -98,7 +111,12 @@ fn run(args: &[String]) -> Outcome {
             }
         }
         match r {
-            Ok((input, result)) if as_json => out_json_line(&json!({"input": input, "result": result}))?,
+            Ok((input, result)) if as_json => out_json_line(&json!({
+                "input": input,
+                "output": result.get("output"),
+                "warnings": result.get("warnings").cloned().unwrap_or(json!([])),
+                "result": result,
+            }))?,
             Ok((input, result)) => {
                 let locked = result.get("locked").and_then(Value::as_array).map_or(0, Vec::len);
                 if locked > 0 {

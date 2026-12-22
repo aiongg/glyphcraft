@@ -245,6 +245,8 @@ static REPORTED: AtomicBool = AtomicBool::new(false);
 /// Standard output carries a font (`-o -`).
 static STDOUT_TAKEN: AtomicBool = AtomicBool::new(false);
 static STDIN_READ: AtomicBool = AtomicBool::new(false);
+/// A line of a script runs, whose results share standard output with the other lines'.
+static IN_SCRIPT: AtomicBool = AtomicBool::new(false);
 /// The place `-o -` writes to.
 static STDOUT_PLACE: Mutex<Option<String>> = Mutex::new(None);
 /// The inputs of the last [`batch`].
@@ -266,6 +268,11 @@ pub fn set_jobs(value: &str) {
     put(&JOBS, Some(value.to_string()));
 }
 
+/// The common `--jobs` value, when one was given.
+pub fn given_jobs() -> Option<String> {
+    get(&JOBS)
+}
+
 /// The worker threads the common `--jobs` asks for.
 pub fn common_jobs() -> Result<usize, Failure> {
     jobs(get(&JOBS).as_deref())
@@ -275,12 +282,12 @@ pub fn set_layer(name: Option<String>) {
     put(&LAYER, name);
 }
 
-/// The UFO layer `--layer` names.
 /// The UFO layer `--write-layer` names.
 pub fn write_layer() -> Option<String> {
     get(&WRITE_LAYER)
 }
 
+/// The UFO layer `--layer` names.
 pub fn layer() -> Option<String> {
     get(&LAYER)
 }
@@ -289,8 +296,12 @@ pub fn set_write_layer(name: Option<String>) {
     put(&WRITE_LAYER, name);
 }
 
-/// `params` of a `file.save` or `file.saveAs`, with the `layer` `--write-layer` names.
+/// `params` of a `file.save` or `file.saveAs`, with the `layer` `--write-layer` names. With a `path`, the output the
+/// caller names, what is there is replaced.
 pub fn save_params(mut params: Value) -> Value {
+    if let Some(map) = params.as_object_mut().filter(|map| map.contains_key("path")) {
+        map.insert("force".into(), json!("path"));
+    }
     if let (Some(layer), Some(map)) = (get(&WRITE_LAYER), params.as_object_mut()) {
         map.insert("layer".into(), json!(layer));
     }
@@ -299,6 +310,11 @@ pub fn save_params(mut params: Value) -> Value {
 
 pub fn set_save_options(file: &str) {
     put(&SAVE_OPTIONS, Some(file.to_string()));
+}
+
+/// Whether a `--save-options` file waits to be written.
+pub fn wants_saved_options() -> bool {
+    get(&SAVE_OPTIONS).is_some()
 }
 
 /// The `--save-options` file, once.
@@ -315,6 +331,58 @@ pub fn wants_json() -> bool {
     JSON.load(Ordering::Relaxed)
 }
 
+/// What one command line sets for itself. A line of a script starts with the run's and leaves the
+/// next line none of its own.
+pub struct Switches {
+    level: u8,
+    color: u8,
+    modules: Vec<(String, Level)>,
+    jobs: Option<String>,
+    layer: Option<String>,
+    write_layer: Option<String>,
+    json: bool,
+    reported: bool,
+    in_script: bool,
+}
+
+/// The switches as they are.
+pub fn switches() -> Switches {
+    Switches {
+        level: LEVEL.load(Ordering::Relaxed),
+        color: COLOR.load(Ordering::Relaxed),
+        modules: MODULES.lock().map(|m| m.clone()).unwrap_or_default(),
+        jobs: given_jobs(),
+        layer: layer(),
+        write_layer: write_layer(),
+        json: wants_json(),
+        reported: REPORTED.load(Ordering::Relaxed),
+        in_script: IN_SCRIPT.load(Ordering::Relaxed),
+    }
+}
+
+/// Puts back what [`switches`] answered.
+pub fn restore(before: Switches) {
+    LEVEL.store(before.level, Ordering::Relaxed);
+    COLOR.store(before.color, Ordering::Relaxed);
+    if let Ok(mut modules) = MODULES.lock() {
+        *modules = before.modules;
+    }
+    let threads = before.jobs.as_deref().and_then(|j| jobs(Some(j)).ok()).unwrap_or(0);
+    glyphcraft_engine::parallel::set_default(threads);
+    put(&JOBS, before.jobs);
+    put(&LAYER, before.layer);
+    put(&WRITE_LAYER, before.write_layer);
+    set_json(before.json);
+    REPORTED.store(before.reported, Ordering::Relaxed);
+    IN_SCRIPT.store(before.in_script, Ordering::Relaxed);
+}
+
+/// Starts a line of a script, until [`restore`].
+pub fn enter_script_line() {
+    IN_SCRIPT.store(true, Ordering::Relaxed);
+    REPORTED.store(false, Ordering::Relaxed);
+}
+
 /// Reads standard input into memory and answers the path that stands for it.
 pub fn stdin_place() -> Result<String, Failure> {
     const PLACE: &str = "<stdin>";
@@ -326,19 +394,26 @@ pub fn stdin_place() -> Result<String, Failure> {
 }
 
 /// The path that stands for standard output, with `extension`: what is written there goes to
-/// standard output when the run ends ([`flush_stdout`]), and messages go to stderr.
-pub fn stdout_place(extension: &str) -> String {
+/// standard output when the run ends ([`flush_stdout`]), and messages go to stderr. Refused in a
+/// script, whose standard output holds the results of all its lines.
+pub fn stdout_place(extension: &str) -> Result<String, Failure> {
+    if IN_SCRIPT.load(Ordering::Relaxed) {
+        return Err(usage("-o - cannot be used in a script, whose results share standard output: give -o a file"));
+    }
     let dot = if extension.is_empty() { "" } else { "." };
     let place = format!("<stdout>{dot}{extension}");
     output::hold(std::path::Path::new(&place));
     STDOUT_TAKEN.store(true, Ordering::Relaxed);
     put(&STDOUT_PLACE, Some(place.clone()));
-    place
+    Ok(place)
 }
 
 /// Writes what the run left at [`stdout_place`] to standard output.
 pub fn flush_stdout() -> Outcome {
     let Some(place) = get(&STDOUT_PLACE) else { return Ok(()) };
+    if output::held_dir(std::path::Path::new(&place)) {
+        return Err(Failure::Failed("the result is a folder, which cannot go to standard output: give -o a path".into()));
+    }
     let Some(bytes) = output::held(std::path::Path::new(&place)) else { return Ok(()) };
     if output::dry_run() {
         note(&format!("would write {} bytes to standard output", bytes.len()));
@@ -365,14 +440,15 @@ pub fn report_dry_run() {
     if more > 0 {
         note(&format!("and {more} more changes"));
     }
-    if planned.is_empty() {
+    if planned.is_empty() && !STDOUT_TAKEN.load(Ordering::Relaxed) {
         note("would write nothing");
     }
 }
 
 /// `value`, an object, with the keys every `--json` result has (`cli.global.json`): `input`,
-/// `ok`, `outputs`, `warnings` and `errors`. Keys it has stay.
-fn with_result_keys(value: &Value) -> Value {
+/// `ok`, `outputs`, `warnings` and `errors`. Keys it has stay, except that `warnings` and `errors`
+/// are always lists: a command that counts them gives its `diagnostics` of that severity.
+pub fn with_result_keys(value: &Value) -> Value {
     let Value::Object(given) = value else { return value.clone() };
     let mut map = given.clone();
     let path = |v: &Value| v.as_str().map(str::to_string).or_else(|| v.get("path").and_then(Value::as_str).map(str::to_string));
@@ -388,9 +464,34 @@ fn with_result_keys(value: &Value) -> Value {
         map.insert("input".into(), json!(input));
     }
     map.entry("ok").or_insert(json!(true));
-    map.entry("warnings").or_insert(json!([]));
-    map.entry("errors").or_insert(json!([]));
+    for (key, severity) in [("warnings", "warning"), ("errors", "error")] {
+        if matches!(given.get(key), None | Some(Value::Null | Value::Number(_))) {
+            map.insert(key.into(), json!(diagnostics_of(given, severity)));
+        }
+    }
     Value::Object(map)
+}
+
+/// The messages of `severity` among the `diagnostics` of a result, each with its place.
+fn diagnostics_of(result: &serde_json::Map<String, Value>, severity: &str) -> Vec<String> {
+    result
+        .get("diagnostics")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|d| d.get("severity").and_then(Value::as_str) == Some(severity))
+        .map(|d| format!("{}{}", diagnostic_place(d), d.get("message").and_then(Value::as_str).unwrap_or_default()))
+        .collect()
+}
+
+/// `file:line:column: ` of a diagnostic, as far as it says.
+pub fn diagnostic_place(d: &Value) -> String {
+    let number = |key: &str| d.get(key).and_then(Value::as_u64);
+    match (d.get("file").and_then(Value::as_str), number("line"), number("column")) {
+        (Some(file), Some(line), Some(column)) => format!("{file}:{line}:{column}: "),
+        (Some(file), _, _) => format!("{file}: "),
+        _ => String::new(),
+    }
 }
 
 /// With `--json`, prints the result object of an input that failed.
@@ -527,18 +628,6 @@ pub fn open_log_file() -> Outcome {
     Ok(())
 }
 
-/// Sets the level by number, for subcommands with their own `-q` and `-v`: 0 errors only,
-/// 1 the default, 2 informational messages, 3 and up debug output.
-pub fn set_verbosity(level: u8) {
-    let level = match level {
-        0 => Level::Error,
-        1 => Level::Note,
-        2 => Level::Info,
-        _ => Level::Debug,
-    };
-    LEVEL.store(level as u8, Ordering::Relaxed);
-}
-
 /// The current level.
 pub fn level() -> Level {
     Level::from_u8(LEVEL.load(Ordering::Relaxed))
@@ -551,9 +640,25 @@ pub fn log(level: Level, message: &str) {
     }
 }
 
+/// The errors shown, for [`said`].
+static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// Most of them kept.
+const MAX_SAID: usize = 1_000;
+
 /// An error; always shown.
 pub fn error(message: &str) {
+    if let Ok(mut said) = SAID.lock()
+        && said.len() < MAX_SAID
+    {
+        said.push(message.to_string());
+    }
     log(Level::Error, message);
+}
+
+/// Whether [`error`] has shown `message`, by itself or after the name of its input: a batch whose
+/// inputs all failed ends with the failure of the first.
+pub fn said(message: &str) -> bool {
+    SAID.lock().is_ok_and(|said| said.iter().any(|s| s.strip_suffix(message).is_some_and(|head| head.is_empty() || head.ends_with(": "))))
 }
 
 /// A warning; hidden by `-q`.
@@ -587,9 +692,30 @@ pub fn with_input<T>(input: &str, work: impl FnOnce() -> T) -> T {
 }
 
 /// Whether output written to stdout may carry colour (a diff on the terminal).
-#[allow(dead_code)] // For the coloured diffs of later packages.
 pub fn color_stdout() -> bool {
     use_color(std::io::stdout().is_terminal())
+}
+
+/// `line` in the ANSI `style`, when `color`.
+pub fn paint(color: bool, style: &str, line: &str) -> String {
+    if color { format!("\x1b[{style}m{line}\x1b[0m") } else { line.to_string() }
+}
+
+/// One line of a unified diff in its usual colour: added green, removed red, hunk headers cyan,
+/// file headers bold.
+pub fn paint_diff_line(color: bool, line: &str) -> String {
+    let style = if line.starts_with("+++") || line.starts_with("---") {
+        "1"
+    } else if line.starts_with('+') {
+        "32"
+    } else if line.starts_with('-') {
+        "31"
+    } else if line.starts_with("@@") {
+        "36"
+    } else {
+        return line.to_string();
+    };
+    paint(color, style, line)
 }
 
 fn use_color(terminal: bool) -> bool {
@@ -771,8 +897,16 @@ pub fn execute(session: &mut Session, id: &str, params: &Value) -> Result<Value,
         glyphcraft_engine::EngineError::UnknownCommand(_) => Failure::Failed(format!(
             "{e} (if it is a window or view command, it needs the running app: drive it over the control channel or `glyphcraft-cli mcp --connect`)"
         )),
-        other => Failure::Failed(with_causes(&other)),
+        other => engine_failure(&other),
     })
+}
+
+/// The failure an engine error means (`cli.global.exitCodes`): exit status 3 for an input that
+/// could not be read or is not a supported format, else 4. A subcommand that tells usage errors
+/// apart looks for those first.
+pub fn engine_failure(error: &glyphcraft_engine::EngineError) -> Failure {
+    let message = with_causes(error);
+    if error.is_input() { Failure::Input(message) } else { Failure::Failed(message) }
 }
 
 /// Most causes [`with_causes`] follows.
@@ -816,6 +950,83 @@ fn postscript_name(session: &Session) -> Option<String> {
     plan::postscript_name_from(Some(font), &resolved, &compile::Options::default()).filter(|n| !n.is_empty())
 }
 
+/// The files already warned about, so that a command line read twice warns once.
+static MISMATCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// Warns when the name of the input `path` says one kind of font file and its first bytes another
+/// (`cli.global.inputDetection`): the content decides how it is read. Only regular files are
+/// looked at, so that a pipe keeps its bytes.
+pub fn warn_mismatch(path: &str) {
+    let file = std::path::Path::new(path);
+    if !std::fs::metadata(file).is_ok_and(|m| m.is_file()) {
+        return;
+    }
+    let mut head = [0u8; 4];
+    if std::fs::File::open(file).and_then(|mut f| f.read_exact(&mut head)).is_err() {
+        return;
+    }
+    let Some(extension) = file.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase) else { return };
+    let Some(found) = mismatch(&extension, &head) else { return };
+    if let Ok(mut said) = MISMATCHED.lock() {
+        if said.len() >= MAX_SAID || said.iter().any(|s| s == path) {
+            return;
+        }
+        said.push(path.to_string());
+    }
+    warn(&format!("{path}: the name ends in .{extension} and the content is {found}; it is read as {found}"));
+}
+
+/// What `head` is, when a file with `extension` should not hold it. An `.otf` may hold either
+/// kind of outline. `None` for an extension or a content that is not one of the font files.
+fn mismatch(extension: &str, head: &[u8; 4]) -> Option<&'static str> {
+    let (found, fits): (&str, &[&str]) = match head {
+        [0, 1, 0, 0] | b"true" => ("a TrueType font", &["ttf", "otf"]),
+        b"OTTO" => ("an OpenType font with CFF outlines", &["otf"]),
+        b"ttcf" => ("a font collection", &["ttc", "otc"]),
+        b"wOFF" => ("a WOFF file", &["woff"]),
+        b"wOF2" => ("a WOFF2 file", &["woff2"]),
+        _ => return None,
+    };
+    let known = ["ttf", "otf", "ttc", "otc", "woff", "woff2"];
+    (known.contains(&extension) && !fits.contains(&extension)).then_some(found)
+}
+
+/// The first `N` bytes of an input, a file or what was read from standard input; `None` when it
+/// cannot be read or is shorter.
+pub fn head<const N: usize>(path: &std::path::Path) -> Option<[u8; N]> {
+    let mut head = [0u8; N];
+    if let Some(bytes) = output::held(path) {
+        head.copy_from_slice(bytes.get(..N)?);
+    } else {
+        std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).ok()?;
+    }
+    Some(head)
+}
+
+/// Whether an input is there to be read as one file.
+pub fn is_input_file(path: &std::path::Path) -> bool {
+    output::held_file(path) || path.is_file()
+}
+
+/// The number of the collection member `face` names in `input`: a number as it is, else the
+/// member with that PostScript name (`cli.global.faceSelection`). A file holding one font has the
+/// member 0.
+pub fn face_number(input: &str, face: &str) -> Result<u32, Failure> {
+    if let Ok(n) = face.parse() {
+        return Ok(n);
+    }
+    let listed = Session::new()
+        .execute("collection.list", &json!({ "file": input }))
+        .map_err(|e| Failure::Input(format!("--face {face}: the fonts of {input} cannot be listed: {e}")))?;
+    let members = listed.get("members").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let named = members.iter().find(|m| m.get("postscriptName").and_then(Value::as_str) == Some(face));
+    if let Some(n) = named.and_then(|m| m.get("index")).and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()) {
+        return Ok(n);
+    }
+    let names: Vec<&str> = members.iter().filter_map(|m| m.get("postscriptName").and_then(Value::as_str)).take(20).collect();
+    Err(usage(format!("{input} has no font with the PostScript name `{face}` (it has: {})", names.join(", "))))
+}
+
 /// The bytes of an input: a file, or stdin for `-`. At most [`MAX_INPUT`] bytes.
 pub fn read_input(path: &str) -> Result<Vec<u8>, Failure> {
     let mut bytes = Vec::new();
@@ -841,6 +1052,17 @@ pub fn write_stdout_binary(bytes: &[u8]) -> Outcome {
         return Err(usage("refusing to write a binary font to the terminal: redirect stdout or give -o FILE"));
     }
     stdout.write_all(bytes).and_then(|()| stdout.flush()).map_err(|e| Failure::Failed(format!("cannot write to stdout: {e}")))
+}
+
+/// Whether the paths name one existing file.
+pub fn same_file(a: &std::path::Path, b: &std::path::Path) -> bool {
+    matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// With `--json`, prints the result object of the only input, which failed.
+pub fn input_failed(input: &str, failure: &Failure) {
+    report_failure(Some(input), failure);
+    REPORTED.store(true, Ordering::Relaxed);
 }
 
 /// Runs `work` on every input with up to `jobs` threads and returns the results in input order,
@@ -877,6 +1099,14 @@ pub fn batch<T: Send>(inputs: &[String], jobs: usize, work: impl Fn(&str) -> Res
         .collect())
 }
 
+/// [`batch_outcome`] of work on `inputs` that did not go through [`batch`].
+pub fn outcome_of<T>(inputs: &[String], results: &[Result<T, Failure>]) -> Outcome {
+    if let Ok(mut last) = INPUTS.lock() {
+        *last = inputs.to_vec();
+    }
+    batch_outcome(results)
+}
+
 /// The outcome of a batch: success when every input succeeded, [`Failure::Partial`] when some
 /// failed, the failure itself when all failed.
 pub fn batch_outcome<T>(results: &[Result<T, Failure>]) -> Outcome {
@@ -902,6 +1132,33 @@ pub fn batch_outcome<T>(results: &[Result<T, Failure>]) -> Outcome {
 mod place_tests {
     use super::{error_place, line_text};
     use serde_json::json;
+
+    #[test]
+    fn a_name_that_disagrees_with_the_content_is_noticed() {
+        assert!(super::mismatch("ttf", b"OTTO").is_some());
+        assert!(super::mismatch("woff", b"wOF2").is_some());
+        assert!(super::mismatch("ttf", b"ttcf").is_some());
+        assert_eq!(super::mismatch("otf", &[0, 1, 0, 0]), None, "TrueType outlines in .otf are allowed");
+        assert_eq!(super::mismatch("otf", b"OTTO"), None);
+        assert_eq!(super::mismatch("bin", b"OTTO"), None);
+        assert_eq!(super::mismatch("ttf", b"abcd"), None);
+    }
+
+    #[test]
+    fn warnings_and_errors_are_lists_of_messages() {
+        let counted = json!({"errors": 1, "warnings": 2, "diagnostics": [
+            {"severity": "error", "message": "unknown glyph", "file": "a.fea", "line": 3, "column": 7},
+            {"severity": "warning", "message": "late statement", "file": "b.fea", "line": null, "column": null},
+            {"severity": "warning", "message": "no place", "file": null, "line": null, "column": null},
+            {"severity": "note", "message": "harmless", "file": null, "line": null, "column": null},
+        ]});
+        let v = super::with_result_keys(&counted);
+        assert_eq!(v["errors"], json!(["a.fea:3:7: unknown glyph"]));
+        assert_eq!(v["warnings"], json!(["b.fea: late statement", "no place"]));
+        assert_eq!(v["diagnostics"], counted["diagnostics"]);
+        let v = super::with_result_keys(&json!({"warnings": null, "errors": ["kept"]}));
+        assert_eq!((&v["warnings"], &v["errors"]), (&json!([]), &json!(["kept"])));
+    }
 
     #[test]
     fn a_line_names_the_input_and_the_font() {

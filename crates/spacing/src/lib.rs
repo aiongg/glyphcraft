@@ -67,7 +67,8 @@
 //! # Kerning text ([`kerning_text`])
 //! Our tab-separated format for one master's pairs, groups and metrics: [`kerning_text::write`]
 //! and [`kerning_text::read`], with limits on hostile input; [`kerning_text::from_master`] takes
-//! a master's pairs and groups. The module doc describes the lines.
+//! a master's pairs of one direction and their groups, [`kerning_text::from_master_all`] those of
+//! every direction. The module doc describes the lines.
 //!
 //! The public API:
 //! ```text
@@ -77,8 +78,10 @@
 //! metric(font: &Font, layer: &Layer, field: Field) -> Result<Option<f64>, EvalError>
 //! sidebearings_at_height(font: &Font, layer: &Layer, y: f64) -> Result<Option<(f64, f64)>, EvalError>
 //! measure::measured_outline(font: &Font, layer: &Layer) -> Result<BezPath, EvalError>
+//! glyph_metric / glyph_sidebearings_at_height / measure::glyph_measured_outline: the same, given the layer's glyph too
 //! profile::profiles(outline: &BezPath, band: Band, step: f64) -> Result<(SideProfile, SideProfile), ProfileError>
 //! effective_key<'a>(glyph: &'a Glyph, layer: &'a Layer, field: Field) -> Option<(Scope, &'a str)>
+//! centres_in_width(font: &Font, glyph: &Glyph, layer: &Layer, field: Field) -> bool;  key_centres_in_width(glyph, layer, field, key: &Key) -> bool
 //! evaluate(font: &Font, glyph: &str, layer: &str, field: Field) -> Result<Option<f64>, EvalError>
 //! evaluate_key(font: &Font, glyph: &str, layer: &str, field: Field, key: &Key) -> Result<f64, EvalError>
 //! evaluate_with / evaluate_key_with / scan_with / scan_glyph_with / update_order_with: the same, with interp: Option<&dyn LayerAt>
@@ -97,6 +100,7 @@
 //! kerning_text::read(text: &str) -> Result<KerningText, ReadError>
 //! kerning_text::write(doc: &KerningText) -> Result<String, WriteError>
 //! kerning_text::from_master(font: &Font, Direction, master: &str) -> KerningText
+//! kerning_text::from_master_all(font: &Font, master: &str) -> KerningText
 //! ```
 #![forbid(unsafe_code)]
 
@@ -119,12 +123,12 @@ mod tests;
 
 pub use aligned::{derived_field, derives_metrics, is_offset};
 pub use eval::{
-    EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, effective_key, evaluate, evaluate_key,
-    evaluate_key_with, evaluate_with,
+    EXTRA_SYNC_THRESHOLD, EvalError, MAX_EXTRA_SYNC_THRESHOLD, SYNC_TOLERANCE, SYNC_TOLERANCE_WIDTH_AND_SIDE, centres_in_width, effective_key,
+    evaluate, evaluate_key, evaluate_key_with, evaluate_with, key_centres_in_width,
 };
 pub use keys::{Body, Entry, Key, KeyError, KeyErrorKind, Op, Operation, Scope, parse_field, parse_stored};
 pub use link::{LINK_WITH_FIRST_MASTER, LINK_WITH_MASTER, metrics_source};
-pub use measure::{metric, sidebearings_at_height};
+pub use measure::{glyph_metric, glyph_sidebearings_at_height, metric, sidebearings_at_height};
 pub use sync::{
     Finding, Problem, Slot, SyncCache, in_sync_with, scan, scan_glyph, scan_glyph_with, scan_with, update_batches_with, update_order,
     update_order_with,
@@ -188,6 +192,15 @@ impl Field {
 
     pub fn from_name(name: &str) -> Option<Field> {
         Field::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// The width a sidebearing is part of: the width for left and right, the vertical width for top and bottom.
+    pub fn width_field(self) -> Option<Field> {
+        match self {
+            Field::Left | Field::Right => Some(Field::Width),
+            Field::Top | Field::Bottom => Some(Field::VertWidth),
+            Field::Width | Field::VertWidth | Field::VertOrigin => None,
+        }
     }
 
     /// Left, right, top or bottom: a metric measured from the outline's bounds.

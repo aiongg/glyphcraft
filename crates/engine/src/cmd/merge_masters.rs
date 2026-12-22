@@ -43,6 +43,7 @@ use native::run;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
+    use std::collections::HashSet;
     use std::path::{Path, PathBuf};
 
     use glyphcraft_compile::Flavour;
@@ -85,6 +86,8 @@ mod native {
     struct Built {
         font: SfntFont,
         masters: Vec<String>,
+        /// The files the masters were read from.
+        read: Vec<PathBuf>,
         warnings: Vec<String>,
     }
 
@@ -175,9 +178,12 @@ mod native {
         let dir = req.output_dir.clone().unwrap_or_else(|| source_dir(input).to_path_buf());
         let named = req.output.clone().map_or(Dest::Memory, Dest::File).extension();
         let mut outs: Vec<PathBuf> = Vec::new();
+        // The files of the run that must stay: the designspace and every master.
+        let mut read: HashSet<PathBuf> = HashSet::from([file_io::resolved(input)]);
         let mut fonts = Vec::with_capacity(picks.len());
         for pick in picks {
             let mut built = build(p, input, font, pick.setting, options)?;
+            read.extend(built.read.iter().map(|path| file_io::resolved(path)));
             let extras = compile::web_extras(font, &variable_params(font, pick.setting), &options.containers, &mut built.warnings);
             let (flavour, outlines) = if built.font.get(*b"CFF2").is_some() { (Flavour::Cff, "cff2") } else { (Flavour::TrueType, "truetype") };
             if let (Some(ext), Some(container)) = (named, options.containers.first())
@@ -210,6 +216,10 @@ mod native {
                 "masters": built.masters, "warnings": built.warnings, "files": files,
             }));
         }
+        // Every master of the run is known now, and nothing is in place yet.
+        if let Some(out) = outs.iter().find(|out| read.contains(&file_io::resolved(out))) {
+            return Err(p.bad(format!("{} is a file the variable font is built from: choose another output", out.display())));
+        }
         Ok(fonts)
     }
 
@@ -232,7 +242,7 @@ mod native {
                 axis.translations = var::names::translations(&source.label_names, &mut warnings);
             }
         }
-        let masters = designspace_masters(p, input, font, &ds, options.finder)?;
+        let (masters, read) = designspace_masters(p, input, font, &ds, options.finder)?;
         let cff = masters.iter().any(|m| m.font.get(*b"glyf").is_none() && m.font.get(*b"CFF ").is_some());
         if options.format.is_some_and(|f| (f == Flavour::Cff) != cff) {
             let (asked, found) = if cff { ("variable", "CFF") } else { ("variable-cff2", "TrueType") };
@@ -245,7 +255,7 @@ mod native {
         let instances = fvar::named_instances(font, &ds, &mut warnings)?;
         // The labels a designspace states win over the default master's own table.
         let default = masters.iter().find(|m| m.location.iter().all(|v| *v == 0.0));
-        let labelled = font.axes.iter().any(|a| !a.labels.is_empty());
+        let labelled = !font.info.location_labels.is_empty() || font.axes.iter().any(|a| !a.labels.is_empty());
         let stat = if labelled || default.is_none_or(|m| m.font.get(*b"STAT").is_none()) { stat::stat_input(font, &ds)? } else { None };
         warnings.extend(stat.iter().flat_map(|s| s.warnings.iter().cloned()));
         let rules = rules(p, font, &ds, &mut warnings)?;
@@ -274,7 +284,7 @@ mod native {
         if let Some(t) = options.stamp {
             set_modified(&mut made, t);
         }
-        Ok(Built { font: made, masters: masters.into_iter().map(|m| m.name).collect(), warnings })
+        Ok(Built { font: made, masters: masters.into_iter().map(|m| m.name).collect(), read, warnings })
     }
 
     /// Refuses a designspace without a source at the default its axes state: the reader then takes

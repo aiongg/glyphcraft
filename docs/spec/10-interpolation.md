@@ -82,7 +82,9 @@ Managed in Font Info › Masters (`font.master.add`, `font.master.setAxisLocatio
   weights 300/400/700 and widths 50/80/150 is the chapter's large example
   (`masters.cornerAndIntermediateSetups`).
 - The origin is a user choice only for variable fonts; static interpolation finds its own
-  (`masters.originAutomaticForStatic`).
+  (`masters.originAutomaticForStatic`): where the chosen origin cannot start a variable font, the
+  model is anchored at the first master that can, if there is one. A glyph without a layer in
+  that master is interpolated from the chosen origin, whose glyphs make the instance.
 - `font.master.addFromOtherFont` copies a master out of another open document (Masters tab plus
   menu). This chapter labels the menu entry Add Other Master; the Font Info chapter's row labels
   it Add Other Font.
@@ -177,7 +179,8 @@ pair the wrong points.
   between are tested. `Enforce Compatibility Check` checked tests all masters; added and
   unchecked hides the indicators (colour fonts).
 - Export of interpolated instances and of variable fonts fails while incompatible glyphs remain
-  (`compatibility.exportBlocked`).
+  (`compatibility.exportBlocked`). `strict: false` on a static export skips those instances
+  instead.
 
 `interpolation.checkCompatibility` returns the same verdicts as data, with the first mismatch per
 layer pair.
@@ -662,6 +665,12 @@ the check in the reference app that would settle it.
    coordinate (glyphsLib `get_user_loc`, the model's `axes::instance_user_value`), which feeds
    the map only when the masters set no mapping of their own. Built as the oracles do; M9.4
    confirms it on fontc's `AxisLocation*` and `InstanceMapping*` test sources.
+   A map from instances that does not reach every master is drawn out along its end segments, or
+   left out when that gives no usable value (a weight outside 1 to 1000, a width of 0 or less, one
+   point, a flat segment); a map from instances or Axis Locations stops at the outermost masters.
+   Only Axis Mappings reaches beyond them. An instance the map leaves out keeps its own weight and
+   width class (glyphsLib 6.17.2 `builder/axes.py`, fontc after 1.0.0; fontmake with glyphsLib
+   6.15.0 and fontc 1.0.0 do not do this yet).
 5. `File › Generate Instances`: one new document per instance, or one document with all
    instances as masters; whether special layers, kerning and features are carried along.
    **Guess:** one document per instance (the Several Fonts section says a file per instance), with
@@ -688,9 +697,12 @@ the check in the reference app that would settle it.
 12. How to revert a layer from Intermediate or Alternate (unticking the menu item is assumed).
     **Guess:** unticking the item; `layers.clearIntermediate` and `layers.clearAlternate`.
 13. Whether several alternate ranges per glyph may overlap, and which wins.
-    **Oracles:** allowed; overlapping regions are split so the most specific (smallest) region
-    applies, as fontTools' `overlayFeatureVariations` does. One corpus glyph has overlapping
-    ranges (`BracketTestFontKerning`, glyph `x`).
+    **Oracles:** allowed; overlapping regions are split as fontTools' `overlayFeatureVariations`
+    does, and which set then applies depends on the order of the sets and the names of their
+    glyphs. **Decided** (Q67): the set that covers the smallest part of the designspace applies, in
+    static and variable fonts alike; which one the reference app takes is not known. One corpus
+    glyph has overlapping ranges (`BracketTestFontKerning`, glyph `x`); every compiler takes the
+    narrower one there.
 14. HOI: where curve data is stored (per node, per layer pair, per axis); the exact curve
     mathematics for the three types; the rotation approximation; how curves are compiled into a
     variable font; interplay with intermediate layers; which key moves knobs.

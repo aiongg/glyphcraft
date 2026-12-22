@@ -7,7 +7,7 @@ use std::path::Path;
 
 use glyphcraft_engine::format::write_atomic;
 
-use crate::args::{MAX_RESPONSE_DEPTH, read_small, split_words};
+use crate::args::{MAX_RESPONSE_DEPTH, check_options_file, names_options_file, read_small, split_words};
 use crate::io::{Failure, usage};
 
 /// Most keys one options file holds.
@@ -16,10 +16,12 @@ const MAX_KEYS: usize = 1_000;
 /// What an option takes, for [`words`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shape {
-    /// `--name` and, when there is one, the spelling that turns it off.
-    Switch { on: String, off: Option<String> },
-    /// `--name=value`; `path` when the value names a file or folder.
-    Value { name: String, path: bool },
+    /// `--name` and, when there is one, the spelling that turns it off. With `or_value` the
+    /// option also takes a value, as `--name=value`.
+    Switch { on: String, off: Option<String>, or_value: bool },
+    /// `--name=value`; `path` when the value names a file or folder. An array is one
+    /// comma-separated value, or with `each` the option once per item.
+    Value { name: String, path: bool, each: bool },
 }
 
 /// Whether a value placeholder (`FILE`, `DIR`) stands for a path.
@@ -58,12 +60,14 @@ pub fn words(file: &str, shape: &dyn Fn(&str) -> Option<Shape>) -> Result<Vec<St
         let shape = shape(key).ok_or_else(|| usage(format!("{file}: `{key}` is not an option of this subcommand")))?;
         let bad = |what: &str| usage(format!("{file}: `{key}` needs {what}"));
         match shape {
-            Shape::Switch { on, off } => match value {
+            Shape::Switch { on, off, or_value } => match value {
                 toml::Value::Boolean(true) => out.push(on),
                 toml::Value::Boolean(false) => out.push(off.ok_or_else(|| bad("to be true or left out"))?),
-                _ => return Err(bad("true or false")),
+                toml::Value::String(v) if or_value => out.push(format!("{on}={v}")),
+                toml::Value::Integer(v) if or_value => out.push(format!("{on}={v}")),
+                _ => return Err(bad(if or_value { "true, false or a value" } else { "true or false" })),
             },
-            Shape::Value { name, path } => {
+            Shape::Value { name, path, each } => {
                 let one = |v: &toml::Value| -> Option<String> {
                     match v {
                         toml::Value::String(s) if path && !s.is_empty() && s != "-" => Some(folder.join(s).to_string_lossy().into_owned()),
@@ -74,13 +78,14 @@ pub fn words(file: &str, shape: &dyn Fn(&str) -> Option<Shape>) -> Result<Vec<St
                         _ => None,
                     }
                 };
-                let text = match value {
+                let values = match value {
                     toml::Value::Array(items) => {
-                        items.iter().map(one).collect::<Option<Vec<_>>>().ok_or_else(|| bad("strings or numbers"))?.join(",")
+                        let items = items.iter().map(one).collect::<Option<Vec<_>>>().ok_or_else(|| bad("strings or numbers"))?;
+                        if each { items } else { vec![items.join(",")] }
                     }
-                    v => one(v).ok_or_else(|| bad("a string, a number or a list of them"))?,
+                    v => vec![one(v).ok_or_else(|| bad("a string, a number or a list of them"))?],
                 };
-                out.push(format!("{name}={text}"));
+                out.extend(values.into_iter().map(|text| format!("{name}={text}")));
             }
         }
     }
@@ -88,20 +93,28 @@ pub fn words(file: &str, shape: &dyn Fn(&str) -> Option<Shape>) -> Result<Vec<St
 }
 
 /// `args` with every `--options FILE` and `@FILE` replaced by what the file holds, for a
-/// subcommand with its own parser. The options of a TOML or project file come first, so that the
-/// line overrides them. `takes_next` says whether the argument after one is its value.
-pub fn expand(args: &[String], shape: &dyn Fn(&str) -> Option<Shape>, takes_next: &dyn Fn(&str) -> bool) -> Result<Vec<String>, Failure> {
+/// subcommand with its own parser, whose spellings are `own`. The options of a TOML or project
+/// file come first, so that the line overrides them. `takes_next` says whether the argument after
+/// one is its value; a response file that ends with an option needing its value is refused.
+pub fn expand(
+    args: &[String],
+    own: &[&str],
+    shape: &dyn Fn(&str) -> Option<Shape>,
+    takes_next: &dyn Fn(&str) -> bool,
+) -> Result<Vec<String>, Failure> {
     let (mut first, mut rest) = (Vec::new(), Vec::new());
-    expand_into(args, shape, takes_next, 0, &mut first, &mut rest)?;
+    expand_into(args, own, shape, takes_next, None, &mut first, &mut rest)?;
     first.extend(rest);
     Ok(first)
 }
 
+/// `inside`: the response file `args` were read from and how deep it is nested.
 fn expand_into(
     args: &[String],
+    own: &[&str],
     shape: &dyn Fn(&str) -> Option<Shape>,
     takes_next: &dyn Fn(&str) -> bool,
-    depth: usize,
+    inside: Option<(&str, usize)>,
     first: &mut Vec<String>,
     rest: &mut Vec<String>,
 ) -> Result<bool, Failure> {
@@ -112,17 +125,23 @@ fn expand_into(
             rest.extend(it.by_ref().cloned());
             return Ok(true);
         }
-        let (file, options) = if let Some(path) = arg.strip_prefix('@').filter(|p| !p.is_empty()) {
-            (Some(path.to_string()), false)
-        } else if arg == "--options" {
-            (Some(it.next().ok_or_else(|| usage("--options needs a file"))?.clone()), true)
+        let options = names_options_file(arg, own);
+        let file = if let Some(path) = arg.strip_prefix('@').filter(|p| !p.is_empty()) {
+            path.to_string()
+        } else if options {
+            check_options_file()?;
+            match arg.split_once('=') {
+                Some((_, file)) => file.to_string(),
+                None => it.next().ok_or_else(|| usage("--options needs a file"))?.clone(),
+            }
         } else {
-            (arg.strip_prefix("--options=").map(str::to_string), true)
-        };
-        let Some(file) = file else {
             rest.push(arg.clone());
             if takes_next(arg) {
-                rest.extend(it.next().cloned());
+                match (it.next(), inside) {
+                    (Some(value), _) => rest.push(value.clone()),
+                    (None, Some((file, _))) => return Err(usage(format!("{arg} at the end of {file} needs its value in the file"))),
+                    (None, None) => {}
+                }
             }
             continue;
         };
@@ -131,11 +150,12 @@ fn expand_into(
         } else if options && is_project(&file) {
             first.extend(["--project-file".to_string(), file]);
         } else {
+            let depth = inside.map_or(0, |(_, depth)| depth);
             if depth >= MAX_RESPONSE_DEPTH {
                 return Err(usage(format!("response files nest more than {MAX_RESPONSE_DEPTH} deep at {file}")));
             }
             let inner = split_words(&read_small(&file)?);
-            if expand_into(&inner, shape, takes_next, depth.saturating_add(1), first, rest)? {
+            if expand_into(&inner, own, shape, takes_next, Some((&file, depth.saturating_add(1))), first, rest)? {
                 rest.extend(it.by_ref().cloned());
                 return Ok(true);
             }
@@ -195,13 +215,14 @@ mod tests {
         std::fs::write(&file, "output = \"a.ttf\"\nhinting = false\nglyphs = [\"A\", \"B\"]\nunits = 4\n").unwrap();
         let file = file.to_str().unwrap().to_string();
         let shape = |key: &str| match key {
-            "hinting" => Some(Shape::Switch { on: "--hinting".into(), off: Some("--no-hinting".into()) }),
-            "output" => Some(Shape::Value { name: "--output".into(), path: true }),
-            "glyphs" | "units" => Some(Shape::Value { name: format!("--{key}"), path: false }),
+            "hinting" => Some(Shape::Switch { on: "--hinting".into(), off: Some("--no-hinting".into()), or_value: false }),
+            "output" => Some(Shape::Value { name: "--output".into(), path: true, each: false }),
+            "glyphs" | "units" => Some(Shape::Value { name: format!("--{key}"), path: false, each: false }),
+            "filter" => Some(Shape::Value { name: "--filter".into(), path: false, each: true }),
             _ => None,
         };
         let line = ["in.ttf", "--units", "9", "--options", &file].map(String::from);
-        let out = expand(&line, &shape, &|a| a == "--units").unwrap();
+        let out = expand(&line, &["--units"], &shape, &|a| a == "--units").unwrap();
         let path = format!("--output={}", dir.join("a.ttf").display());
         let (head, tail) = out.split_at(4);
         for word in ["--no-hinting", &path, "--glyphs=A,B", "--units=4"] {
@@ -209,7 +230,17 @@ mod tests {
         }
         assert_eq!(tail, ["in.ttf", "--units", "9"]);
         std::fs::write(&file, "nosuch = 1\n").unwrap();
-        assert_eq!(expand(&line, &shape, &|a| a == "--units").unwrap_err().exit_code(), 2);
+        assert_eq!(expand(&line, &["--units"], &shape, &|a| a == "--units").unwrap_err().exit_code(), 2);
+        std::fs::write(&file, "filter = [\"a;1,2\", \"b\"]\n").unwrap();
+        assert_eq!(words(&file, &shape).unwrap(), ["--filter=a;1,2", "--filter=b"], "an option given once per item");
+        // An abbreviated --options is read too; a response file holds whole options.
+        let short = ["--opti", file.as_str()].map(String::from);
+        assert_eq!(expand(&short, &["--units"], &shape, &|_| false).unwrap().len(), 2);
+        let cut = dir.join("cut.txt");
+        std::fs::write(&cut, "in.ttf --units").unwrap();
+        let line = [format!("@{}", cut.display()), "other.ttf".to_string()];
+        let e = expand(&line, &["--units"], &shape, &|a| a == "--units").unwrap_err();
+        assert!(e.message().contains("needs its value in the file"), "{e:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

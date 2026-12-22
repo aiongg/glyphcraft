@@ -7,14 +7,15 @@
 use std::path::PathBuf;
 
 use glyphcraft_engine::Session;
-use glyphcraft_engine::format::write_atomic;
+use glyphcraft_engine::format::{output, write_atomic};
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec};
 use crate::io::{Failure, Outcome, batch, batch_outcome, execute, out, out_json_line, usage, warn};
 
 use super::Subcommand;
-use super::autohint::{Selection, jobs, open, overlap_params, refuse_overlap_conflicts, set_verbosity};
+use super::autohint::{Selection, open, overlap_params, refuse_overlap_conflicts, refuse_repeats, refuse_shared_outputs};
+use super::collection::check_stdin;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "stems", summary: "Report stem widths and alignment zones", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -33,7 +34,8 @@ const USAGE: &str = "\
 const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("zones", false, "report the tops and bottoms of glyphs and stems instead of stems").short('z'),
     OptSpec::switch("all-stems", false, "also count stems formed by curves").short('a'),
-    OptSpec::list("glyphs", "SELECTOR", "", "measure only these glyphs: names, indexes, /CIDs and A-B ranges").short('g'),
+    OptSpec::list("glyphs", "SELECTOR", "", "measure only these glyphs: names, glyph ids, /CID, U+XXXX, ranges (A-B, A..B), re:PATTERN, *")
+        .short('g'),
     OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to measure from FILE"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "measure every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to measure from FILE"),
@@ -44,11 +46,8 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("loose-overlap-mapping", false, "match the overlap-free outline to the original loosely"),
     OptSpec::list("output", "BASEPATH", "", "the base path of each input's report files, one per input; - prints the report").short('o'),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing report file"),
-    OptSpec::value("face", "N", "", "the font of a collection to read"),
+    OptSpec::value("face", "N|NAME", "", "the font of a collection to read"),
     OptSpec::switch("json", false, "print each report as one JSON line instead of writing files"),
-    OptSpec::switch("quiet", false, "print nothing but errors").short('q'),
-    OptSpec::switch("verbose", false, "print more detail on stderr").short('v'),
-    OptSpec::value("jobs", "N", "1", "inputs processed at once").short('j'),
 ];
 
 /// Where one input's report goes.
@@ -69,7 +68,6 @@ fn run(raw: &[String]) -> Outcome {
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
-    set_verbosity(&parsed);
     if parsed.positional.is_empty() {
         return Err(usage(super::help(&SUBCOMMAND)));
     }
@@ -80,20 +78,32 @@ fn run(raw: &[String]) -> Outcome {
     if !outputs.is_empty() && outputs.len() != parsed.positional.len() {
         return Err(usage(format!("{} inputs and {} base paths: give one per input", parsed.positional.len(), outputs.len())));
     }
+    refuse_repeats(&parsed.positional)?;
+    check_stdin(&parsed, &parsed.positional, !outputs.is_empty() || parsed.switch("json"))?;
+    let base = |i: usize, input: &str| outputs.get(i).cloned().unwrap_or_else(|| input.trim_end_matches(['/', '\\']).to_string());
+    let write = !parsed.switch("json");
+    if write {
+        // One name stands for the two report files of an input; reports printed share standard output.
+        let (inputs, bases): (Vec<String>, Vec<PathBuf>) = parsed
+            .positional
+            .iter()
+            .enumerate()
+            .map(|(i, input)| (input.clone(), base(i, input)))
+            .filter(|(_, base)| base != "-")
+            .map(|(input, base)| (input, PathBuf::from(format!("{base}.vstm.txt"))))
+            .unzip();
+        refuse_shared_outputs(&inputs, &bases)?;
+    }
     let zones = parsed.switch("zones");
     let (command, mut shared) = if zones { ("autohint.ps.reportZones", Map::new()) } else { ("autohint.ps.reportStems", Map::new()) };
     overlap_params(&parsed, &mut shared);
     if !zones {
         shared.insert("includeCurved".into(), json!(parsed.switch("all-stems")));
     }
-    let as_json = parsed.switch("json");
-    let write = !as_json;
 
-    let inputs: Vec<String> = (0..parsed.positional.len()).map(|i| i.to_string()).collect();
-    let results = batch(&inputs, jobs(&parsed)?, |key| {
-        let i: usize = key.parse().map_err(|_| Failure::Failed("bad input index".into()))?;
-        let input = parsed.positional.get(i).cloned().unwrap_or_default();
-        let base = outputs.get(i).cloned().unwrap_or_else(|| input.trim_end_matches(['/', '\\']).to_string());
+    let results = batch(&parsed.positional, parsed.jobs()?, |input| {
+        let input = input.to_string();
+        let base = base(parsed.positional.iter().position(|p| *p == input).unwrap_or(0), &input);
         let destination = if base == "-" { Destination::Stdout } else { Destination::Files(base) };
         let mut session = Session::new();
         open(&mut session, &input, parsed.value("face"))?;
@@ -114,7 +124,10 @@ fn run(raw: &[String]) -> Outcome {
     })?;
     for r in &results {
         match r {
-            Ok(m) if as_json => out_json_line(&json!({"input": m.input, "result": m.result}))?,
+            Ok(m) if !write => {
+                let warnings = m.result.get("warnings").cloned().unwrap_or(json!([]));
+                out_json_line(&json!({"input": m.input, "warnings": warnings, "result": m.result}))?;
+            }
             Ok(m) => {
                 for w in m.result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                     warn(&format!("{}: {w}", m.input));
@@ -124,7 +137,7 @@ fn run(raw: &[String]) -> Outcome {
                     Destination::Files(base) => {
                         let files: Vec<String> =
                             report_files(base, &m.result, zones).into_iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect();
-                        let verb = if write { "wrote" } else { "would write" };
+                        let verb = if output::dry_run() { "would write" } else { "wrote" };
                         let list = if files.is_empty() { "nothing to report".to_string() } else { format!("{verb} {}", files.join(", ")) };
                         out(&format!("{}: {list}", m.input))?;
                     }

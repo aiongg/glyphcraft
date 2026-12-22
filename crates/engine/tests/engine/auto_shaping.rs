@@ -118,6 +118,19 @@ fn arabic_joins_without_a_language_system() {
     assert_eq!(words[0], ["beh-ar.init", "beh-ar.medi", "beh-ar.fina"]);
 }
 
+/// The shaper turns on `vert` for vertical text by itself, and not `vrt2`.
+#[test]
+fn vertical_text_takes_the_vert_forms_without_asking() {
+    let s = updated(&[("parenleft", Some(0x28)), ("parenleft.vert", None), ("a-hira", Some(0x3042))]);
+    let font = Arc::clone(&s.doc().unwrap().font);
+    let tags: Vec<&str> = font.features.features.iter().map(|f| f.name.as_str()).filter(|t| t.starts_with('v')).collect();
+    assert_eq!(tags, ["vert", "vrt2"]);
+    let vertical = shaped(&s, b"Hira", Direction::TopToBottom, &[], &["(\u{3042}"]);
+    assert_eq!(vertical[0], ["parenleft.vert", "a-hira"]);
+    let horizontal = shaped(&s, b"Hira", Direction::LeftToRight, &[], &["(\u{3042}"]);
+    assert_eq!(horizontal[0], ["parenleft", "a-hira"]);
+}
+
 const FIGURES: [&str; 10] = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
 
 /// `text` as glyph names, with `n` and `d` before a figure for its numerator and denominator:

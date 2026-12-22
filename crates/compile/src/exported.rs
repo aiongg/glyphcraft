@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_color::export::{Switches, has_color_layers};
+use glyphcraft_features::per_master::{MasterCode, master_code};
 use glyphcraft_fontinfo::tokens::{TokenContext, expand, has_tokens, keys};
 use glyphcraft_model::plist::Value;
 use glyphcraft_model::{Font, GlyphTable, Params, Properties, PropertyValue, Resolved, ResolvedGlyph, Shape, Target};
@@ -114,14 +115,11 @@ impl<'a> ExportedNames<'a> {
         if options.skip_features {
             return None;
         }
-        let writes_names = source
-            .features
-            .prefixes
-            .iter()
-            .chain(&source.features.classes)
-            .chain(&source.features.features)
-            .any(|s| !s.disabled && NAME_WRITERS.iter().any(|w| s.code.contains(w)));
-        if !writes_names {
+        let writes = |code: &str| NAME_WRITERS.iter().any(|w| code.contains(w));
+        let mut shared = source.features.prefixes.iter().chain(&source.features.classes).chain(&source.features.features);
+        // A master read from its own UFO may have a feature file of its own.
+        let own = source.master(&resolved.master).is_ok_and(|m| matches!(master_code(source, m), MasterCode::Own(code) if writes(code)));
+        if !own && !shared.any(|s| !s.disabled && writes(&s.code)) {
             return None;
         }
         let order: Vec<ResolvedGlyph> = glyphcraft_model::glyph_order(self.font)
@@ -173,7 +171,7 @@ impl<'a> ExportedNames<'a> {
         let target = Target::Instance(index);
         let mut warnings = Vec::new();
         let source = match crate::needs_instance_font(self.font, &target) {
-            Some(index) => crate::instance_source(&self.reduced, index, &mut warnings)?,
+            Some(index) => crate::instance_source(&self.reduced, index, options, &mut warnings)?,
             None => self.reduced.clone(),
         };
         let bare = Font { glyphs: GlyphTable::default(), ..source.clone() };
@@ -209,10 +207,10 @@ impl<'a> ExportedNames<'a> {
         let public = var::public_names(font, Some(setting), &origin.id, &mut names)?;
         let bare = Font { glyphs: GlyphTable::default(), ..font.clone() };
         let mut resolved = crate::drawing::resolve(&bare, &Target::Master(origin.id))?;
-        resolved.family_name.clone_from(&names.family);
-        public.apply(&mut resolved);
+        names.apply(&designspace, &mut resolved);
+        warnings.extend(crate::drawing::public_info_note(public.apply(&mut resolved)));
         let axes = VarAxes::from_designspace(&designspace)?;
-        let tables = var::name_tables(font, &designspace, &axes, &names, var::static_names(&resolved, &names.style))?;
+        let tables = var::name_tables(font, &designspace, &axes, &names, var::static_names(&resolved, &names.style), &resolved)?;
         info::expand_tokens(Some(font), &mut resolved, &mut warnings);
         let mut info = info::derive(&resolved, &names.style, &mut warnings);
         info::add_names(&mut info, &tables.names);

@@ -16,7 +16,7 @@ use write_fonts_052::tables::gdef::GlyphClassDef;
 use write_fonts_052::tables::layout::{ClassDef, FeatureList, ScriptList};
 use write_fonts_052::types::F2Dot14;
 
-use crate::debug::Positions;
+use crate::debug::{LookupOrigin, Positions};
 use crate::dialect::Dialect;
 use crate::feature_variations::{settle_gpos, settle_gsub};
 use crate::lift::{Lifted, Scope};
@@ -39,6 +39,8 @@ struct Job<'a> {
     lifted: Lifted,
     /// What the tables fea-rs builds need after that.
     dialect: Dialect,
+    /// [`CompileRequest::overlaid`] in the font's coordinates.
+    overlaid: Vec<crate::overlap::Block>,
     /// The variable values of the code's table blocks.
     resolved: Resolved,
     names: &'a [String],
@@ -110,7 +112,8 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
     let at = info.as_ref().zip(instance).map(|(info, instance)| info.normalize_design(instance.design));
     let fixed = is_static.then(|| info.as_ref().zip(at.as_ref()).map(|(info, at)| info.coordinates(at)).unwrap_or_default());
     let mut lifted = crate::lift::lift(&root, &files, req.glyph_order, &limits, Scope { info: info.as_ref(), at: at.as_ref() })?;
-    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits)
+    let varied = req.generated.into_iter().flat_map(|g| g.feature_variations.iter().map(|v| v.tag));
+    let (settled, dialect) = crate::dialect::settle(&root, &lifted.files, req.glyph_order, &limits, varied)
         .map_err(|found| found.into_iter().map(|d| lifted.place(d)).collect::<Vec<_>>())?;
     lifted.settle(settled, &limits)?;
     if req.glyph_order.has_aliases() {
@@ -129,7 +132,9 @@ pub(crate) fn run(req: &CompileRequest, mode: Mode) -> Result<Output, Vec<Diagno
         lifted.warnings.extend(warnings);
         resolved
     };
+    let overlaid = info.iter().flat_map(|info| req.overlaid.iter().map(move |block| info.block(block))).collect();
     let job = Job {
+        overlaid,
         root,
         files: lifted.files.clone(),
         sources: files,
@@ -339,7 +344,7 @@ impl Job<'_> {
             Mode::Build => {}
         }
         let opts = Opts::new().compile_gpos(self.gpos).max_error_messages(max).compile_debg(self.debug_lookups || self.dialect.extends());
-        let provider = self.generated.map(|generated| Provider { generated });
+        let provider = self.generated.map(|generated| Provider { generated, under: &self.dialect.generated });
         // One variation store for the code's variable values and the generated deltas.
         match fea_rs::compile::compile::<Info, Provider>(tree, glyph_map, info, provider.as_ref(), opts) {
             Ok((compilation, warnings)) => {
@@ -376,24 +381,42 @@ impl Job<'_> {
         if let (Some(gpos), true) = (c.gpos.as_mut(), self.generated.is_some_and(crate::provider::has_claim)) {
             crate::provider::drop_claim(gpos);
         }
+        let varied = self.generated.filter(|g| !g.feature_variations.is_empty());
+        let joined = !self.dialect.generated.is_empty();
+        // While the features of the generated records can still be told from the code's.
+        if let (Some(generated), Some(gsub), true) = (varied, c.gsub.as_mut(), joined) {
+            crate::provider::join_feature_variations(gsub, &self.dialect, &self.overlaid, generated).map_err(|why| not_written("GSUB", why))?;
+        } else if let Some(gsub) = c.gsub.as_mut()
+            && let Some(fv) = gsub.feature_variations.as_mut()
+        {
+            let records = &mut fv.feature_variation_records;
+            crate::provider::overlay_code(records, &gsub.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GSUB", why))?;
+        }
+        if let Some(gpos) = c.gpos.as_mut()
+            && let Some(fv) = gpos.feature_variations.as_mut()
+        {
+            let records = &mut fv.feature_variation_records;
+            crate::provider::overlay_code(records, &gpos.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GPOS", why))?;
+        }
+        // Before the conditions go: a language system without lookups at the location stays one.
+        self.dialect.finish_gsub(&mut c.gsub, self.fixed.is_none()).map_err(|why| not_written("GSUB", why))?;
+        self.dialect.finish_gpos(&mut c.gpos, self.fixed.is_none()).map_err(|why| not_written("GPOS", why))?;
         if let Some(at) = &self.fixed {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
         }
-        if let Some(gsub) = c.gsub.as_mut() {
-            self.dialect.finish_gsub(gsub).map_err(|why| not_written("GSUB", why))?;
-        }
-        if let Some(gpos) = c.gpos.as_mut() {
-            self.dialect.finish_gpos(gpos).map_err(|why| not_written("GPOS", why))?;
-        }
         let mut lookup_debug =
             if self.debug_lookups { Some(crate::debug::build(tree, &c, &self.files, &self.sources, positions).map_err(|d| vec![d])?) } else { None };
-        for name in lookup_debug.iter_mut().flat_map(|d| d.gsub.iter_mut().chain(&mut d.gpos)).filter_map(|origin| origin.name.as_mut()) {
-            *name = self.dialect.lookup_name(name).to_string();
+        for origin in lookup_debug.iter_mut().flat_map(|d| d.gsub.iter_mut().chain(&mut d.gpos)) {
+            if origin.name.as_deref().is_some_and(|name| self.dialect.is_apart(name)) {
+                *origin = LookupOrigin::default();
+            } else if let Some(name) = origin.name.as_mut() {
+                *name = self.dialect.lookup_name(name).to_string();
+            }
         }
         let recorded = self.dialect.recorded(&c, &self.files).ok_or_else(|| vec![crate::debug::unreadable()])?;
         self.dialect.extend(&mut c, &recorded);
-        if let (Some(generated), Some(gsub)) = (self.generated.filter(|g| !g.feature_variations.is_empty()), c.gsub.as_mut()) {
+        if let (Some(generated), Some(gsub), false) = (varied, c.gsub.as_mut(), joined) {
             crate::provider::order_feature_variations(gsub, generated);
         }
         let mut errors = Vec::new();
@@ -521,11 +544,9 @@ fn first_pass(
             return Err(messages);
         }
     };
+    job.dialect.finish_gsub(&mut compilation.gsub, false).map_err(|why| not_written("GSUB", why))?;
     if let Some(at) = &job.fixed {
         settle_gsub(&mut compilation.gsub, at);
-    }
-    if let Some(gsub) = compilation.gsub.as_mut() {
-        job.dialect.finish_gsub(gsub).map_err(|why| not_written("GSUB", why))?;
     }
     let gsub = match compilation.gsub.as_mut().map(crate::overflow::dump_gsub).transpose() {
         Ok(bytes) => bytes,
@@ -545,6 +566,9 @@ fn first_pass(
             }
         } else if let Some(feature) = typed::Feature::cast(statement) {
             let (tag, marker) = (feature.tag().to_raw(), feature.has_insert_marker());
+            if job.dialect.own.contains_key(&tag) {
+                continue;
+            }
             match features.iter_mut().find(|(t, _)| *t == tag) {
                 Some(found) => found.1 |= marker,
                 None => features.push((tag, marker)),

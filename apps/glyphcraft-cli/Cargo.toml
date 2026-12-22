@@ -18,7 +18,8 @@ glyphcraft-net.workspace = true
 glyphcraft-oracle.workspace = true
 log.workspace = true
 serde_json.workspace = true
-toml.workspace = true
+# An options file keeps its order: a later option overrides an earlier one.
+toml = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]
 glyphcraft-decompile.workspace = true

@@ -27,7 +27,7 @@ use super::*;
 use crate::EngineError;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets};
 
-pub use glyphcraft_compile::components_opt::OpenCorners;
+pub use glyphcraft_compile::components_opt::{CornerCache, OpenCorners};
 pub use glyphcraft_compile::drawing::{
     CAP_AXIS_KEY, MASK_MODE_KEY, cap_axis, format_version, layer_outline, mask_mode, shapes_outline, stroke_style,
 };
@@ -638,7 +638,7 @@ fn compatible_outlines(
     for (slot, &i) in want.iter().enumerate() {
         let paths: Vec<&Path> = shapes.iter().filter_map(|(_, list)| list.get(slot).map(|(_, p)| *p)).collect();
         // Each piece of a mask would act on its own.
-        if paths.iter().any(|p| p.info.attrs.mask.is_some()) {
+        if paths.iter().any(|p| p.info.attrs.mask.is_some_and(|m| m != 0)) {
             return Err(format!("shape {i} is a mask: its stroke cannot be expanded keeping the masters compatible"));
         }
         let mut beziers = Vec::with_capacity(paths.len());

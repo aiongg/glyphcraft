@@ -1,5 +1,6 @@
-//! The commands every GlyphCraft window has and the engine cannot run: view and window state (zoom, tabs, the View
-//! menu's switches, the panels and dialogs that are windows of their own). A UI builds its menus, command search and
+//! The commands every GlyphCraft window has and the engine cannot run: view and window state (zoom, the
+//! panels and dialogs that are windows of their own). The View menu's switches and the Edit View tabs are the engine's
+//! ([`crate::view_state`], [`crate::edit_tabs`]). A UI builds its menus, command search and
 //! shortcut list from these rows and the engine's together, and runs a row of this table itself.
 //!
 //! Each row is what a [`crate::cmd::CommandSpec`] says for people, without `enabled` and `run`: label, menu path,
@@ -31,11 +32,9 @@ pub struct WindowSpec {
     pub params: &'static str,
     /// Where the shortcut works, as `CommandSpec::when` names it; `None` is everywhere.
     pub when: Option<&'static str>,
-    /// The command its menu row runs while Option (Alt) is held; that command has no row of its own.
-    pub alternate: Option<&'static str>,
     /// The menu row flips a switch and shows a check mark while it is on.
     pub switch: Option<Switch>,
-    /// Its key belongs to one area or is the first of [`numbered_keys`], and cannot be changed. The user can still give
+    /// Its key belongs to one area and cannot be changed. The user can still give
     /// the command a shortcut besides it.
     pub fixed: bool,
     /// Only reports view state.
@@ -45,8 +44,7 @@ pub struct WindowSpec {
 /// An on/off switch of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Switch {
-    /// Its name in `menus.bar`'s `switches`, and in `view.getDisplayOptions` where that lists it. Two rows may flip one
-    /// switch (Show Nodes and In Foreground).
+    /// Its name in `menus.bar`'s `switches`.
     pub key: &'static str,
     /// Whether it is on in a new window.
     pub default: bool,
@@ -59,17 +57,12 @@ const fn window(
     shortcut: Option<&'static str>,
     params: &'static str,
 ) -> WindowSpec {
-    WindowSpec { id, label, menu, shortcut, params, when: None, alternate: None, switch: None, fixed: false, query: false }
+    WindowSpec { id, label, menu, shortcut, params, when: None, switch: None, fixed: false, query: false }
 }
 
 impl WindowSpec {
     const fn when(mut self, when: &'static str) -> Self {
         self.when = Some(when);
-        self
-    }
-
-    const fn alternate(mut self, id: &'static str) -> Self {
-        self.alternate = Some(id);
         self
     }
 
@@ -114,9 +107,6 @@ impl WindowSpec {
         if let Some(when) = self.when {
             out.insert("when".into(), json!(when));
         }
-        if let Some(alternate) = self.alternate {
-            out.insert("alternate".into(), json!(alternate));
-        }
         if let Some(switch) = self.switch {
             out.insert("switch".into(), json!({"key": switch.key, "default": switch.default}));
         }
@@ -144,17 +134,12 @@ pub fn find(id: &str) -> Option<&'static WindowSpec> {
     WINDOW_COMMANDS.iter().find(|c| c.id == id)
 }
 
-/// Whether `id` takes the place of another row while Option is held, and so has none of its own.
-pub fn is_alternate(id: &str) -> bool {
-    WINDOW_COMMANDS.iter().any(|c| c.alternate == Some(id))
-}
-
 /// Masters with a shortcut: Cmd+1 to Cmd+9.
 const MASTER_KEYS: u64 = 9;
 /// The tab positions with a shortcut, Cmd+Alt+2 to Cmd+Alt+9; Cmd+Alt+1 is Show Font View.
 const TAB_KEYS: std::ops::RangeInclusive<u64> = 2..=9;
 
-/// A shortcut that runs a window command with a number.
+/// A shortcut that runs a command with a number.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NumberedKey {
     pub command: &'static str,

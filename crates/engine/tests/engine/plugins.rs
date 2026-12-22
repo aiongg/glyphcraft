@@ -127,6 +127,38 @@ fn plugin_no_manual_move_a_copied_module_is_new_and_off_until_install_from_file_
 }
 
 #[test]
+fn files_that_failed_to_load_are_removed_by_the_name_they_are_listed_under() {
+    let (mut s, data) = with_folders("plugins-failed", false);
+    let macros = data.join("Macros");
+    std::fs::create_dir_all(macros.join("Tools")).unwrap();
+    std::fs::create_dir_all(modules(&data)).unwrap();
+    std::fs::write(macros.join("Tools/bad.fcmacro"), b"not a macro").unwrap();
+    std::fs::write(modules(&data).join("broken.wasm"), b"\0asm junk").unwrap();
+    // A macro that loads and has the failed file's path as its title is another one.
+    let titled = json!({"format": "glyphcraft.macro", "version": 1, "title": "Tools/bad.fcmacro", "steps": []});
+    std::fs::write(macros.join("good.fcmacro"), titled.to_string()).unwrap();
+    extensions::poll_folders(s.extensions_mut());
+
+    let failed = |s: &mut Session| -> Vec<String> {
+        let listed = run(s, "pluginManager.list", json!({}));
+        listed["failed"].as_array().unwrap().iter().map(|f| f["file"].as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(failed(&mut s), ["broken.wasm", "Tools/bad.fcmacro"]);
+    for (file, kind, place) in [("Tools/bad.fcmacro", "macro", macros.clone()), ("broken.wasm", "module", modules(&data))] {
+        let out = run(&mut s, "pluginManager.remove", json!({"id": file}));
+        assert_eq!((out["id"].as_str(), out["kind"].as_str()), (Some(file), Some(kind)), "{out}");
+        let moved = PathBuf::from(out["movedTo"].as_str().unwrap());
+        assert!(moved.starts_with(data.join(extensions::REMOVED_FOLDER)) && moved.is_file(), "{moved:?}");
+        assert!(!place.join(file).exists());
+        assert!(!failed(&mut s).iter().any(|f| f == file));
+        assert!(err(&mut s, "pluginManager.remove", json!({"id": "../broken.wasm"})).contains("no module or macro"));
+    }
+    assert!(macros.join("good.fcmacro").exists());
+    extensions::poll_folders(s.extensions_mut());
+    assert!(failed(&mut s).is_empty());
+}
+
+#[test]
 fn turning_on_a_folder_file_replaces_an_installed_module_only_with_replace() {
     let (mut s, data) = with_folders("plugins-second-copy", false);
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1")), "name": "square.wasm"}));
@@ -164,14 +196,19 @@ fn plugin_run_filter_on_two_glyphs_is_one_undo_step() {
 }
 
 #[test]
-fn plugin_locked_paths_and_glyphs_a_locked_glyph_or_a_failing_module_changes_nothing() {
+fn plugin_locked_paths_and_glyphs_a_locked_glyph_is_left_alone_and_a_failing_module_changes_nothing() {
     let mut s = Session::with_document();
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&square_filter(ID, "1"))}));
     run(&mut s, "glyph.toggleLocked", json!({"glyphs": ["O"], "locked": true}));
     let start = s.font().unwrap().clone();
-    let e = err(&mut s, "plugin.runFilter", json!({"id": ID, "glyphs": ["A", "O"]}));
+    let e = err(&mut s, "plugin.runFilter", json!({"id": ID, "glyph": "O"}));
     assert!(e.contains("locked"), "{e}");
     assert_eq!(s.font().unwrap(), &start);
+    let out = run(&mut s, "plugin.runFilter", json!({"id": ID, "glyphs": ["A", "O"]}));
+    assert_eq!((&out["glyphs"], &out["skipped"]), (&json!(["A"]), &json!([{"glyph": "O", "reason": "the glyph is locked"}])));
+    assert_eq!(s.font().unwrap().glyph("O"), start.glyph("O"));
+    assert_ne!(s.font().unwrap().glyph("A"), start.glyph("A"));
+    run(&mut s, "edit.undo", json!({}));
 
     let failing = filter_returning("org.test.fails", r#"{"error":"nope"}"#);
     run(&mut s, "plugin.installFromFile", json!({"dataBase64": b64(&failing)}));

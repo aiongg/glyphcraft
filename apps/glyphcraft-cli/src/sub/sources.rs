@@ -5,8 +5,9 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, execute, out, out_json, usage};
+use crate::io::{Failure, Outcome, color_stdout, execute, out, out_json, paint, usage, with_input};
 
+use super::collection::{keep_inputs, refuse_options};
 use super::{Subcommand, help};
 
 pub const SUBCOMMAND: Subcommand =
@@ -17,9 +18,6 @@ const USAGE: &str = "\
   glyphcraft-cli sources diff A B [--parts glyphs,info,masters,instances,axes,kerning,features] [--glyphs LIST] [--tolerance UNITS] [--format text|json]
   glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LIST] [--glyphs LIST] (-o OUT | --in-place)
 ";
-
-/// Largest glyph file read by `--glyph-file`, in bytes.
-const MAX_GLYPH_FILE: u64 = 16 << 20;
 
 /// The options, as data.
 const OPTIONS: &[OptSpec] = &[
@@ -39,6 +37,18 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "merge: replace BASE"),
     OptSpec::switch("no-clobber", false, "merge: refuse to replace an existing output"),
 ];
+
+/// The options `diff` reads.
+const DIFF: &[&str] = &["parts", "glyphs", "glyph-file", "tolerance", "format"];
+const MERGE: &[&str] = &["parts", "glyphs", "glyph-file", "tolerance", "take", "take-all", "output", "in-place", "no-clobber"];
+
+/// Refuses a source that is not there, before the engine reads either.
+fn check_sources(files: &[&String]) -> Outcome {
+    match files.iter().find(|f| std::fs::metadata(f.as_str()).is_err()) {
+        Some(f) => Err(Failure::Input(format!("cannot read {f}: there is no such file"))),
+        None => Ok(()),
+    }
+}
 
 fn run(argv: &[String]) -> Outcome {
     let parsed = args::parse(OPTIONS, argv)?;
@@ -61,7 +71,7 @@ fn common(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     }
     let mut glyphs: Vec<String> = parsed.list("glyphs").to_vec();
     if let Some(path) = parsed.value("glyph-file") {
-        glyphs.extend(read_glyph_file(path)?);
+        glyphs.extend(super::glyph_list_file(path)?);
     }
     if !glyphs.is_empty() || parsed.value("glyph-file").is_some() {
         params.insert("glyphs".into(), json!(glyphs));
@@ -73,30 +83,9 @@ fn common(parsed: &Parsed) -> Result<Map<String, Value>, Failure> {
     Ok(params)
 }
 
-fn read_glyph_file(path: &str) -> Result<Vec<String>, Failure> {
-    use std::io::Read as _;
-    let mut text = String::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(MAX_GLYPH_FILE + 1).read_to_string(&mut text))
-        .map_err(|e| Failure::Input(format!("cannot read {path}: {e}")))?;
-    if text.len() as u64 > MAX_GLYPH_FILE {
-        return Err(Failure::Input(format!("{path} is larger than {MAX_GLYPH_FILE} bytes")));
-    }
-    Ok(glyph_names(&text))
-}
-
-/// Names separated by commas or whitespace; `#` starts a comment that runs to the end of the line.
-fn glyph_names(text: &str) -> Vec<String> {
-    text.lines()
-        .map(|l| l.split('#').next().unwrap_or_default())
-        .flat_map(|l| l.split(|c: char| c == ',' || c.is_whitespace()))
-        .filter(|w| !w.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
     let [a, b] = files else { return Err(usage("sources diff needs two sources: A B")) };
+    refuse_options(parsed, OPTIONS, DIFF, "sources diff")?;
     let json_out = match parsed.value("format").unwrap_or("text") {
         "text" => false,
         "json" => true,
@@ -105,13 +94,21 @@ fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
     let mut params = common(parsed)?;
     params.insert("a".into(), json!(a));
     params.insert("b".into(), json!(b));
+    check_sources(&[a, b])?;
     let result = execute(&mut Session::new(), "source.diff", &Value::Object(params))?;
     let changes = result.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
     if json_out {
-        out_json(&result)?;
+        with_input(a, || out_json(&result))?;
     } else {
+        let color = color_stdout();
         for c in &changes {
-            out(&change_line(c))?;
+            // What only B has, what only A has, and what differs.
+            let style = match c.get("kind").and_then(Value::as_str).unwrap_or_default() {
+                "added" => "32",
+                "removed" => "31",
+                _ => "33",
+            };
+            out(&paint(color, style, &change_line(c)))?;
         }
     }
     if changes.is_empty() { Ok(()) } else { Err(Failure::Found(format!("the sources differ in {} places", changes.len()))) }
@@ -139,6 +136,7 @@ fn change_line(c: &Value) -> String {
 
 fn merge(parsed: &Parsed, files: &[String]) -> Outcome {
     let [base, other] = files else { return Err(usage("sources merge needs BASE and OTHER")) };
+    refuse_options(parsed, OPTIONS, MERGE, "sources merge")?;
     let take = match (parsed.switch("take-all"), parsed.list("take")) {
         (true, []) => json!("all"),
         (false, []) => return Err(usage("sources merge needs --take ID,... or --take-all")),
@@ -162,8 +160,10 @@ fn merge(parsed: &Parsed, files: &[String]) -> Outcome {
     if parsed.switch("no-clobber") {
         params.insert("noClobber".into(), json!(true));
     }
+    check_sources(&[base, other])?;
+    let _inputs = keep_inputs(parsed, [base, other]);
     let result = execute(&mut Session::new(), "source.merge", &Value::Object(params))?;
-    out_json(&result)
+    with_input(base, || out_json(&result))
 }
 
 #[cfg(test)]
@@ -172,11 +172,6 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| s.to_string()).collect()
-    }
-
-    #[test]
-    fn glyph_files_split_on_commas_whitespace_and_comments() {
-        assert_eq!(glyph_names("A, B\n# skipped\nC D # E\n"), ["A", "B", "C", "D"]);
     }
 
     /// diff exits 1 on different sources, merge --take-all makes BASE equal to OTHER, and diff
@@ -208,7 +203,8 @@ mod tests {
             let e = run(&args(&["diff", &a, &b, "--glyphs", selector])).unwrap_err();
             assert_eq!(e.exit_code(), 1, "{selector}: {}", e.message());
         }
-        let e = run(&args(&["diff", &a, &b, "--glyphs", "U+0043..U+0041"])).unwrap_err();
-        assert!(e.message().contains("runs backwards"), "{}", e.message());
+        run(&args(&["diff", &a, &b, "--glyphs", "U+0043..U+0041"])).unwrap();
+        let e = run(&args(&["diff", &a, &b, "--glyphs", "re:("])).unwrap_err();
+        assert!(e.message().contains("regular expression"), "{}", e.message());
     }
 }

@@ -106,9 +106,9 @@ fn tables_list(_: &mut Session, p: &Value) -> Result<Value> {
     }
     let face = if p.get("face").and_then(Value::as_str) == Some("all") { None } else { Face::of(&p)? };
     let bytes = read_bytes(path)?;
-    let format = glyphcraft_decompile::sniff(&bytes).ok_or_else(|| p.bad(format!("{path} is not a compiled font")))?;
+    let format = glyphcraft_decompile::sniff(&bytes).ok_or_else(|| EngineError::Input(format!("{path} is not a compiled font")))?;
     let mut faces = Vec::new();
-    let bad = |e: skrifa::raw::ReadError| EngineError::Io(format!("{path}: {e}"));
+    let bad = |e: skrifa::raw::ReadError| EngineError::Input(format!("{path}: {e}"));
     // The place of the member asked for in a wrapped file, found in what the file unwraps to.
     let wanted_member = |face: &Face| -> Result<u32> {
         let sfnt = glyphcraft_decompile::to_sfnt(&bytes)?;
@@ -253,7 +253,7 @@ fn inspect(_: &mut Session, p: &Value) -> Result<Value> {
     let all_names = p.bool_or("allNames", false)?;
     let held = glyphcraft_format::output::held(std::path::Path::new(path)).is_some();
     let held_folder = !held && glyphcraft_format::output::held_dir(std::path::Path::new(path));
-    let folder = held_folder || (!held && std::fs::metadata(path).map_err(|e| EngineError::Io(format!("cannot open {path}: {e}")))?.is_dir());
+    let folder = held_folder || (!held && std::fs::metadata(path).map_err(|e| EngineError::Input(format!("cannot open {path}: {e}")))?.is_dir());
     let bytes = if folder { Vec::new() } else { read_bytes(path)? };
     if !folder
         && let Some(kind) = glyphcraft_decompile::sniff(&bytes)
@@ -279,7 +279,7 @@ fn section(out: &mut Map<String, Value>, wanted: &[&str], key: &str, f: impl FnO
 fn inspect_binary(p: &Params, path: &str, kind: &str, bytes: &[u8], face: Option<&Face>, wanted: &[&str], all_names: bool) -> Result<Value> {
     let unwrapped = glyphcraft_decompile::to_sfnt(bytes)?;
     let sfnt = unwrapped.as_ref();
-    let bad = |e: skrifa::raw::ReadError| EngineError::Io(format!("{path}: {e}"));
+    let bad = |e: skrifa::raw::ReadError| EngineError::Input(format!("{path}: {e}"));
     let (font, selected, member_count) = match FileRef::new(sfnt).map_err(bad)? {
         FileRef::Font(f) => match face {
             Some(face) if !face.is(0, &f) => return Err(face.missing(p, path)),

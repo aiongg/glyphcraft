@@ -14,7 +14,7 @@ use super::*;
 use crate::menu_tables::{self, MENU_ORDER};
 use crate::params::Params;
 use crate::shortcuts::{Custom, Platform, display};
-use crate::window_commands::{self, WINDOW_COMMANDS, WindowSpec};
+use crate::window_commands::{WINDOW_COMMANDS, WindowSpec};
 
 /// The command a recent file's row runs; its submenu takes the place of its own row.
 const OPEN_RECENT: &str = "file.openRecent";
@@ -47,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Menu Bar",
         [],
         None,
-        "{view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?} (what is chosen, as commands.availability takes it), textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing), window?: bool (default false: list the window's commands too), switches?: {key: bool} (which of the window's switches are on, by the `switch.key` commands.list {host: true} gives, such as {nodes: false}; one left out has its state in a new window), platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} → {menus: [{title, rows: [row]}]}: the menu bar. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help, those without rows left out; in each, the engine commands with a menu path in registry order. A row is `{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}}` or `{separator: true, path}`; `path` is the menu and its submenus, `shortcut` the user's own where set, else the default, null for none, and `display` the same as menus on `platform` show it. enabled and disabledReason are commands.availability's answer for the same parameters; the `tooltip` of a command's row is its help text. A command run while Option is held is the `alternate` of its base row and has no row; rows a dialog takes are left out. Undo and Redo read \"Undo <step>\" and \"Redo <step>\" from the active document's history. File › Open Recent lists the recent files (`file.openRecent {path}`, a gone file disabled) and Clear Menu; the Window menu ends with the open documents (`document.activate {index}`, the active one `checked`, `edited` while unsaved, past 32 under Window › More Documents); the Script menu ends with the macros and the Filter menu with the filter modules, from menus.dynamicRows. With `window`, the rows of the window's own commands follow the engine's in each menu, before the macros, the filter modules and the documents: each has `host: true`, since the window runs it and the engine refuses it, and is always enabled; the row of an on/off switch has `checked`, and so has Power Nudge, whose state is a setting. The View menu's rows for reporter modules and bitmap strikes are menus.dynamicRows' own",
+        "{view?: \"edit\"|\"fontView\" (default edit), targets?: {glyphs?, layer?, points?, segments?, shapes?, anchors?, guides?, annotations?, hints?, corners?, caps?, segmentComponents?, brushes?, extraNodes?, image?} (what is chosen, as commands.availability takes it), textMode?: bool, dialogs?: [id] (commands whose dialog asks for what is missing), window?: bool (default false: list the window's commands too), switches?: {key: bool} (which of the window's own switches are on, by the `switch.key` commands.list {host: true} gives, such as {palette: false}; one left out has its state in a new window), platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} → {menus: [{title, rows: [row]}]}: the menu bar. Menus in the order File, Edit, Font, Glyph, Path, Filter, View, Script, Window, Help, those without rows left out; in each, the engine commands with a menu path in registry order. A row is `{command, label, path, shortcut, display, enabled, disabledReason?, params?, tooltip?, checked?, edited?, host?: true, alternate?: {command, label, shortcut, display, enabled, disabledReason?}}` or `{separator: true, path}`; `path` is the menu and its submenus, `shortcut` the user's own where set, else the default, null for none, and `display` the same as menus on `platform` show it. enabled and disabledReason are commands.availability's answer for the same parameters; the `tooltip` of a command's row is its help text. A command run while Option is held is the `alternate` of its base row and has no row; rows a dialog takes are left out. Undo and Redo read \"Undo <step>\" and \"Redo <step>\" from the active document's history. File › Open Recent lists the recent files (`file.openRecent {path}`, a gone file disabled) and Clear Menu; the Window menu ends with the open documents (`document.activate {index}`, the active one `checked`, `edited` while unsaved, past 32 under Window › More Documents); the Script menu ends with the macros and the Filter menu with the filter modules, from menus.dynamicRows. With `window`, the rows of the window's own commands follow the engine's in each menu, before the macros, the filter modules and the documents: each has `host: true`, since the window runs it and the engine refuses it, and is always enabled; the row of an on/off switch has `checked` as `switches` says. The rows of the switches the session holds (Power Nudge, Edit Background and those of view.getDisplayOptions) always have `checked`. The View menu's rows for reporter modules and bitmap strikes are menus.dynamicRows' own",
         always,
         menu_bar
     )]
@@ -57,7 +57,7 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("menus.bar", v)?;
     let ctx = Context::read(&p, s)?;
     let window = p.bool_or("window", false)?;
-    let switches = switches(&p)?;
+    let switches = switches(&p, s)?;
     let platform = super::shortcuts::requested_platform(&p)?;
     let custom = Custom::of(s.settings());
     let mut menus: Vec<(&'static str, Vec<Value>)> = MENU_ORDER.iter().map(|t| (*t, Vec::new())).collect();
@@ -69,7 +69,7 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
         if let Some(label) = history_label(s, spec.id) {
             row.insert("label".into(), json!(label));
         }
-        if window && let Some(on) = switch_state(s, spec.id) {
+        if let Some(on) = switch_state(s, spec.id) {
             row.insert("checked".into(), json!(on));
         }
         if let Some(alt) = menu_tables::alternate(spec.id).and_then(super::find_command) {
@@ -89,7 +89,7 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     if window {
-        for spec in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty() && !window_commands::is_alternate(c.id)) {
+        for spec in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty()) {
             place(&mut menus, spec.menu, window_row(spec, &custom, &switches));
         }
     }
@@ -115,11 +115,16 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 /// The `switches` parameter: switch keys to whether each is on.
-fn switches(p: &Params) -> Result<BTreeMap<String, bool>> {
+fn switches(p: &Params, s: &Session) -> Result<BTreeMap<String, bool>> {
     let mut out = BTreeMap::new();
     for (key, on) in p.opt_object("switches")?.into_iter().flatten() {
-        if !WINDOW_COMMANDS.iter().any(|c| c.switch.is_some_and(|s| s.key == key)) {
-            return Err(p.bad(format!("`switches.{key}` is no switch of the window; commands.list {{host: true}} gives each one's key")));
+        if !WINDOW_COMMANDS.iter().any(|c| c.switch.is_some_and(|w| w.key == key)) {
+            let held = s.view_switches().get(key).is_some();
+            return Err(p.bad(if held {
+                format!("`switches.{key}` is held by the session: run its command to change it")
+            } else {
+                format!("`switches.{key}` is no switch of the window; commands.list {{host: true}} gives each one's key")
+            }));
         }
         let on = on.as_bool().ok_or_else(|| p.bad(format!("`switches.{key}` must be true or false")))?;
         out.insert(key.clone(), on);
@@ -129,21 +134,14 @@ fn switches(p: &Params) -> Result<BTreeMap<String, bool>> {
 
 /// The row of a window command, checked when its switch is on: as `switches` says, else as in a new window.
 fn window_row(spec: &WindowSpec, custom: &Custom, switches: &BTreeMap<String, bool>) -> Value {
-    let named = |c: &WindowSpec| {
-        let mut row = json!({"command": c.id, "label": c.label, "shortcut": c.shown_shortcut(custom), "enabled": true, "host": true});
-        if let (Some(row), Some(help)) = (row.as_object_mut(), crate::help::text(c.id)) {
-            row.insert("tooltip".into(), json!(help));
-        }
-        row
-    };
-    let mut row = named(spec);
+    let mut row = json!({"command": spec.id, "label": spec.label, "shortcut": spec.shown_shortcut(custom), "enabled": true, "host": true});
     if let Some(out) = row.as_object_mut() {
+        if let Some(help) = crate::help::text(spec.id) {
+            out.insert("tooltip".into(), json!(help));
+        }
         out.insert("path".into(), json!(spec.menu));
         if let Some(switch) = spec.switch {
             out.insert("checked".into(), json!(switches.get(switch.key).copied().unwrap_or(switch.default)));
-        }
-        if let Some(alternate) = spec.alternate.and_then(window_commands::find) {
-            out.insert("alternate".into(), named(alternate));
         }
     }
     row

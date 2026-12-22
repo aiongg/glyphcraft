@@ -14,7 +14,7 @@
 //! | the edit-tab texts | `…customParameter.GSFont.DisplayStrings` |
 //! | the font's user data, in a single UFO | `com.schriftgestaltung.Glyphs.fontUserData` (in a designspace: the document's `<lib>`) |
 //! | font parameters with no `fontinfo.plist` key | `…customParameter.GSFont.<name>`; `Virtual Master` as one list; `Disable Last Change` as `…disablesLastChange` |
-//! | `Color Palettes`, `meta Table`, `Don't use Production Names` | `com.github.googlei18n.ufo2ft.colorPalettes` (components from 0 to 1; of a version 4 dictionary only the colours, its names and background styles reported as lost), `public.openTypeMeta` (tag → data), `com.github.googlei18n.ufo2ft.useProductionNames` (negated) |
+//! | `Color Palettes`, `meta Table`, `Don't use Production Names` | `com.github.googlei18n.ufo2ft.colorPalettes` (components from 0 to 1; of a version 4 dictionary only the colours; [`crate::ownkeys`] holds the whole), `public.openTypeMeta` (tag → data), `com.github.googlei18n.ufo2ft.useProductionNames` (negated) |
 //! | a master's icon | `…customParameter.GSFontMaster.iconName` |
 //! | a master's name parts | `com.schriftgestaltung.weight`, `…width`, `…customName` |
 //! | master parameters with no `fontinfo.plist` key | `…customParameter.GSFontMaster.<name>` |
@@ -31,13 +31,14 @@
 //! value for it; the others stay user data, written as they are. A font-wide key in a master
 //! other than the default one is not user data while it says what the font says.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{self, AXIS_MAPPINGS, ORIGIN, ORIGIN_BY_NAME};
 use glyphcraft_model::{Family, Font, Master, Param, Params, UserData};
 use glyphcraft_plist::{Array, Dict, Num, Number, Str, Value};
 
+use crate::ownkeys::Carried;
 use crate::{fontinfo, glyphkeys};
 
 const FONT_PARAM: &str = "com.schriftgestaltung.customParameter.GSFont.";
@@ -250,6 +251,9 @@ fn palettes(v: &Value, color: fn(&Value) -> Option<Value>) -> Option<Value> {
     out.map(array)
 }
 
+/// The `meta` tags whose data is a list of language tags.
+const META_LISTS: [&str; 2] = ["dlng", "slng"];
+
 /// glyphsLib's `to_ufo_meta_table`: a list of `{tag, data}` as tag → list of data (`appl` and
 /// `bild` → the data itself; the last one wins).
 fn meta_to_ufo(v: &Value) -> Option<Value> {
@@ -259,17 +263,24 @@ fn meta_to_ufo(v: &Value) -> Option<Value> {
         let (tag, data) = (d.get("tag")?.as_str()?, d.get("data")?.as_str()?);
         if tag == "appl" || tag == "bild" {
             out.insert(tag, string(data));
+            continue;
+        }
+        // One entry may list several language tags, which the UFO holds as items of their own.
+        let items: Vec<Value> = if META_LISTS.contains(&tag) {
+            data.split(',').map(str::trim).filter(|t| !t.is_empty()).map(string).collect()
         } else {
-            match out.get_mut(tag) {
-                Some(Value::Array(a)) => a.items.push(string(data)),
-                _ => out.insert(tag, array(vec![string(data)])),
-            }
+            vec![string(data)]
+        };
+        match out.get_mut(tag) {
+            Some(Value::Array(a)) => a.items.extend(items),
+            _ => out.insert(tag, array(items)),
         }
     }
     Some(sorted_keys(Value::Dict(out)))
 }
 
-/// The reverse, each entry `{data, tag}` as the reference's format sorts it.
+/// The reverse, each entry `{data, tag}` as the reference's format sorts it; the language tags of
+/// one list in one entry, as glyphsLib writes them.
 fn meta_to_model(v: &Value) -> Option<Value> {
     let mut items = Vec::new();
     for (tag, data) in &v.as_dict()?.entries {
@@ -277,6 +288,14 @@ fn meta_to_model(v: &Value) -> Option<Value> {
             Value::Array(a) => a.items.iter().collect(),
             other => vec![other],
         };
+        if META_LISTS.contains(&tag.as_str()) && datas.len() > 1 {
+            let tags: Vec<&str> = datas.iter().map(|d| d.as_str()).collect::<Option<_>>()?;
+            let mut e = Dict::new();
+            e.insert("data", string(&tags.join(", ")));
+            e.insert("tag", string(tag.as_str()));
+            items.push(Value::Dict(e));
+            continue;
+        }
         for d in datas {
             let mut e = Dict::new();
             e.insert("data", string(d.as_str()?));
@@ -336,10 +355,10 @@ pub(crate) struct Ctx<'a> {
     pub designspace: bool,
     /// The UFO was not read from disk: written for a document from elsewhere.
     pub new: bool,
-    /// This master's `lib.plist` as read (empty for a new UFO).
-    pub kept: &'a Dict,
-    /// The default master's `lib.plist` as read.
-    pub default_kept: &'a Dict,
+    /// This master's `lib.plist` as read, by key (empty for a new UFO).
+    pub kept: &'a HashMap<&'a str, &'a Value>,
+    /// The default master's `lib.plist` as read, by key.
+    pub default_kept: &'a HashMap<&'a str, &'a Value>,
     /// This master's `fontinfo.plist` as read.
     pub info: &'a Dict,
 }
@@ -371,7 +390,7 @@ impl Ctx<'_> {
     /// A key of this master: its value, else the default where glyphsLib writes it (`always`) or
     /// the file had the key.
     fn key(&self, out: &mut Entries, key: &str, value: Option<Value>, default: Option<Value>, always: bool, what: &str) {
-        let has = self.kept.get(key).is_some();
+        let has = self.kept.contains_key(key);
         if let Some(v) = value.or_else(|| default.filter(|_| has || always && self.writes_defaults())) {
             out.put(key, v, what);
         }
@@ -380,7 +399,7 @@ impl Ctx<'_> {
     /// A key of the font, in every master's UFO. A master other than the default one whose file
     /// lacked a key the default master's had keeps lacking it.
     fn font_key(&self, out: &mut Entries, key: &str, value: Option<Value>, default: Option<Value>, always: bool, what: &str) {
-        if !self.new && !self.is_default && self.kept.get(key).is_none() && self.default_kept.get(key).is_some() {
+        if !self.new && !self.is_default && !self.kept.contains_key(key) && self.default_kept.contains_key(key) {
             return;
         }
         self.key(out, key, value, default, always, what);
@@ -476,7 +495,7 @@ pub(crate) fn entries(c: &Ctx<'_>) -> Entries {
     // master parameters.
     if crate::ttkeys::writes_font_key(m, c.kept, MASTER_PARAM) {
         c.params(&mut out, &crate::ttkeys::without_folded(&m.params), false);
-        if let Some(v) = crate::ttkeys::font_to_ufo(m, c.kept.get(crate::ttkeys::INSTRUCTIONS)) {
+        if let Some(v) = crate::ttkeys::font_to_ufo(m, c.kept.get(crate::ttkeys::INSTRUCTIONS).copied()) {
             out.map.insert(crate::ttkeys::INSTRUCTIONS.to_string(), v);
         }
     } else {
@@ -506,7 +525,8 @@ pub(crate) fn read(font: &mut Font, designspace: bool, default_id: &str) {
         let mut f = font.clone();
         let typed = apply(&mut f, designspace, default_id, &excluded);
         let written = written_by_master(&f, designspace, default_id);
-        let said = |at: &At| -> Option<&Value> { f.masters.iter().find(|m| m.id == at.0).and_then(|m| m.user_data.get(&at.1)) };
+        let user: HashMap<&str, HashMap<&str, &Value>> = f.masters.iter().map(|m| (m.id.as_str(), m.user_data.0.lookup())).collect();
+        let said = |at: &At| -> Option<&Value> { user.get(at.0.as_str())?.get(at.1.as_str()).copied() };
         let bad: Vec<At> = typed
             .into_iter()
             .filter(|at| match (written.get(&at.0).and_then(|w| w.get(&at.1)), said(at)) {
@@ -552,6 +572,7 @@ fn written_by_master(f: &Font, designspace: bool, default_id: &str) -> BTreeMap<
     let lib_of = |m: &Master| m.extra.get(Family::Ufo, "lib.plist").and_then(Value::as_dict).cloned().unwrap_or_default();
     let info_of = |m: &Master| m.extra.get(Family::Ufo, "fontinfo.plist").and_then(Value::as_dict).cloned().unwrap_or_default();
     let default_kept = f.masters.iter().find(|m| m.id == default_id).map(lib_of).unwrap_or_default();
+    let default_kept = default_kept.lookup();
     let mut out = BTreeMap::new();
     for m in f.masters.iter() {
         if m.extra.get(Family::Ufo, "lib.plist").is_none() {
@@ -566,7 +587,7 @@ fn written_by_master(f: &Font, designspace: bool, default_id: &str) -> BTreeMap<
             is_default: m.id == default_id,
             designspace,
             new: false,
-            kept: &kept,
+            kept: &kept.lookup(),
             default_kept: &default_kept,
             info: &info,
         };
@@ -703,13 +724,13 @@ pub(crate) fn single_master_id(lib: &Dict) -> Option<String> {
 
 /// The id of the master the designspace writer takes as the default.
 pub(crate) fn default_id(font: &Font) -> String {
-    let kept = font.extra.get(Family::Designspace, "defaultSource").and_then(Value::as_str).filter(|id| font.masters.iter().any(|m| m.id == *id));
-    kept.map(str::to_string).or_else(|| axes::origin(font).map(|m| m.id.clone())).unwrap_or_default()
+    axes::default_source(font).map(|m| m.id.clone()).unwrap_or_default()
 }
 
 /// What the libs of a document's UFOs cannot hold of the font's and the masters' data, one line
-/// each (the settings and name parts no key holds, and the values the keys cannot take).
-pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
+/// each (the settings and name parts no key holds, and the values the keys cannot take), but for what
+/// our own lib keys bring back (`whole`).
+pub(crate) fn losses(font: &Font, designspace: bool, whole: Carried) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let s = &font.info.settings;
     let mut gone: Vec<&str> = Vec::new();
@@ -729,11 +750,11 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
         ),
     ];
     gone.extend(unkept.iter().filter(|(_, on)| *on).map(|(what, _)| *what));
-    if !gone.is_empty() {
+    if !gone.is_empty() && !whole.settings {
         out.push(format!("the font's settings: {}", gone.join(", ")));
     }
-    // The designspace states the default source, not this older name for it.
-    if designspace && font.info.params.get(ORIGIN_BY_NAME).is_some() {
+    // The designspace states the default source, not this older name for it; our own key holds it.
+    if designspace && !whole.info && font.info.params.get(ORIGIN_BY_NAME).is_some() {
         out.push(format!("parameter `{ORIGIN_BY_NAME}`"));
     }
     let default_id = default_id(font);
@@ -742,18 +763,20 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
     for m in font.masters.iter() {
         let index = master_index(font, m);
         let name = if m.name.is_empty() { &m.id } else { &m.name };
-        if m.visible {
+        let layer = m.extra.get(Family::Designspace, "layer").is_some();
+        let kept = whole.settings && !layer;
+        if m.visible && !kept {
             out.push(format!("master `{name}`: visibility"));
         }
         let defaults = m.name_parts.weight.as_deref() == Some(REGULAR)
             || m.name_parts.width.as_deref() == Some(REGULAR)
             || m.name_parts.custom.as_deref() == Some("")
             || m.icon.as_deref() == Some("");
-        if defaults {
+        if defaults && !kept {
             out.push(format!("master `{name}`: an icon or name parts stated as their default"));
         }
         // A master stored as a layer of another source's UFO has no lib of its own.
-        if m.extra.get(Family::Designspace, "layer").is_some() {
+        if layer {
             let has = m.icon.is_some() || !m.name_parts.is_empty() || m.params.0.iter().any(|p| carried(p, None)) || !m.user_data.is_empty();
             if has {
                 out.push(format!("master `{name}`: icon, name parts, parameters or user data, as a layer of another UFO"));
@@ -762,8 +785,12 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
         }
         let empty = Dict::new();
         let info = m.extra.get(Family::Ufo, "fontinfo.plist").and_then(Value::as_dict).unwrap_or(&empty);
-        let ctx = Ctx { font, master: m, index, is_default: m.id == default_id, designspace, new: true, kept: &empty, default_kept: &empty, info };
-        for line in entries(&ctx).lost {
+        let none = HashMap::new();
+        let ctx = Ctx { font, master: m, index, is_default: m.id == default_id, designspace, new: true, kept: &none, default_kept: &none, info };
+        // Colours a colour layer list adds to the palettes come back as part of them, so that a
+        // palette parameter comes back from them alone.
+        let palettes = |l: &str| l.starts_with("parameter `Color Palettes`") && crate::colorkeys::writes_list(font, m);
+        for line in entries(&ctx).lost.into_iter().filter(|l| !whole.info || palettes(l)) {
             let line = format!("master `{name}`: {line}");
             if !out.contains(&line) {
                 out.push(line);
@@ -773,13 +800,13 @@ pub(crate) fn losses(font: &Font, designspace: bool) -> Vec<String> {
         if m.user_data.0.entries.iter().any(|(k, _)| typable(k.as_str())) {
             let default_kept = font.masters.iter().find(|m| m.id == default_id).map(lib_of).unwrap_or_default();
             let kept = lib_of(m);
-            let ctx = Ctx { new: false, kept: &kept, default_kept: &default_kept, ..ctx };
+            let ctx = Ctx { new: false, kept: &kept.lookup(), default_kept: &default_kept.lookup(), ..ctx };
             let record = m.extra.get(Family::Ufo, glyphkeys::READ_AS).and_then(Value::as_dict);
             conflicts.count(&entries(&ctx).map, Some(&kept), &m.user_data, record);
         }
         // The default master's own value of a parameter with a key of its own comes back as the
         // font's.
-        if m.id == default_id {
+        if m.id == default_id && !whole.info {
             for (p, ..) in OWN_KEYS.iter().filter(|(p, ..)| m.params.get(p).is_some()) {
                 out.push(format!("master `{name}`: parameter `{p}`, which comes back as the font's"));
             }
@@ -855,14 +882,14 @@ mod tests {
         ] {
             assert!(lib.contains(expected), "{expected} in {lib}");
         }
-        assert!(!lib.contains("Switched Off") && !lib.contains("typoAscender") && !lib.contains("fontMasterID"), "{lib}");
+        assert!(!lib.contains("GSFont.Switched Off") && !lib.contains("GSFont.typoAscender") && !lib.contains("fontMasterID"), "{lib}");
         assert!(text(&files, "fontinfo.plist").contains("openTypeOS2TypoAscender"));
         let back = ufo::read(&files).unwrap();
         assert_eq!(back.source.app_version.as_deref(), Some("3335"));
         assert_eq!(*back.display_strings, ["/A/B"]);
         let s = &back.info.settings;
         assert_eq!((s.keyboard_increment, s.disables_nice_names, s.disables_automatic_alignment), (Some(2.0), Some(true), None));
-        assert_eq!(s.grid_length, None, "no key holds the grid");
+        assert_eq!(s.grid_length, Some(10.0), "from our own key");
         assert_eq!(back.info.user_data, font.info.user_data);
         for name in ["Import Font", "Color Palettes", "Disable Last Change"] {
             assert_eq!(back.info.params.get(name), font.info.params.get(name), "{name}");
@@ -890,7 +917,8 @@ mod tests {
         );
         assert!(!lib.contains("Import Font"), "{lib}");
         let before = text(&files, "lib.plist");
-        assert_eq!(before.lines().count(), lib.lines().count() + 5, "only the changed keys");
+        let kept = lib.lines().filter(|l| l.contains("<key>com.schriftgestaltung")).count();
+        assert_eq!(before.lines().filter(|l| l.contains("<key>com.schriftgestaltung")).count(), kept + 1, "only the changed keys");
     }
 
     #[test]
@@ -992,7 +1020,7 @@ mod tests {
     }
 
     #[test]
-    fn a_version_4_palette_dictionary_keeps_its_colours_and_reports_its_names() {
+    fn a_version_4_palette_dictionary_gives_its_colours_and_comes_back_whole() {
         let dict = glyphcraft_plist::openstep::parse(
             "{names = {\"0\" = Ink;}; palettes = ({backgroundStyle = (light); colors = ((1,0,0,1),(0.2,1)); name = Day;},{backgroundStyle = (dark); colors = ((0,0.6,0,1),(1,1,1,0.4)); name = Night;});}",
         )
@@ -1005,21 +1033,18 @@ mod tests {
         assert!(text(&files, "lib.plist").contains("<key>com.github.googlei18n.ufo2ft.colorPalettes</key>"));
         // Components that are whole 8-bit steps, so the reader types the key: a value that would
         // not be written back the same stays in the master's user data.
-        let back = ufo::read(&files).unwrap();
+        let back = ufo::read_plain(&files).unwrap().0;
         let want = glyphcraft_plist::openstep::parse("(((255,0,0,255),(51,255)),((0,153,0,255),(255,102)))").unwrap().root;
         assert_eq!(back.info.params.get("Color Palettes"), Some(&want), "the colours come back as 8-bit lists, greys as two components");
-        let lost = ufo::info_losses(&font);
-        assert!(
-            lost.iter().any(|l| l.ends_with(
-                "parameter `Color Palettes`: palette names, background styles, colour names (`com.github.googlei18n.ufo2ft.colorPalettes` holds only the colours)"
-            )),
-            "{lost:?}"
-        );
+        assert!(!ufo::info_losses(&font).iter().any(|l| l.contains("Color Palettes")), "{:?}", ufo::info_losses(&font));
+        // Our own key holds the names and styles.
+        let whole = ufo::read(&files).unwrap();
+        assert_eq!(whole.info.params.get("Color Palettes").map(|v| sorted_keys(v.without_spellings())), Some(sorted_keys(dict.without_spellings())));
         // Four-place components, as a decompiled version 4 dictionary has them (128 → 0.502),
         // are the same 8-bit colours: the key is typed, not left as user data.
         let decompiled = glyphcraft_plist::openstep::parse("{palettes = ({colors = ((0,0.502,0,1),(1,1,1,0.502));});}").unwrap().root;
         Arc::make_mut(&mut font.info).params.set("Color Palettes", decompiled);
-        let back = ufo::read(&ufo::write(&font).unwrap()).unwrap();
+        let back = ufo::read_plain(&ufo::write(&font).unwrap()).unwrap().0;
         let want_half = glyphcraft_plist::openstep::parse("(((0,128,0,255),(255,128)))").unwrap().root;
         assert_eq!(back.info.params.get("Color Palettes"), Some(&want_half));
         assert!(back.masters.iter().all(|m| m.user_data.get("com.github.googlei18n.ufo2ft.colorPalettes").is_none()), "typed, not user data");
@@ -1039,11 +1064,36 @@ mod tests {
             d.insert("tag", string(tag));
             Value::Dict(d)
         };
-        let v = array(vec![entry("dlng", "de-Latn"), entry("slng", "sr-Cyrl"), entry("dlng", "en")]);
-        let ufo = meta_to_ufo(&v).unwrap();
-        let d = ufo.as_dict().unwrap();
-        assert_eq!(d.get("dlng").and_then(Value::as_array).map(|a| a.items.len()), Some(2));
-        let back = meta_to_model(&ufo).unwrap();
-        assert_eq!(back.as_array().map(|a| a.items.len()), Some(3));
+        let pairs = |v: &Value| -> Vec<(String, String)> {
+            let text = |d: &Dict, k: &str| d.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+            v.as_array().unwrap().items.iter().map(|e| e.as_dict().unwrap()).map(|d| (text(d, "tag"), text(d, "data"))).collect()
+        };
+        // glyphsLib's `test_meta_table` and `test_meta_table_comma_separated_lists`
+        // (tests/builder/custom_params_test.py at a8ceb23, Apache-2.0).
+        type Case<'a> = (&'a [(&'a str, &'a str)], &'a [(&'a str, &'a [&'a str])], &'a [(&'a str, &'a str)]);
+        let cases: [Case<'_>; 2] = [
+            (
+                &[("dlng", "de-Latn"), ("dlng", "en-Latn"), ("slng", "sr-Cyrl"), ("appl", "...")],
+                &[("dlng", &["de-Latn", "en-Latn"]), ("slng", &["sr-Cyrl"])],
+                &[("appl", "..."), ("dlng", "de-Latn, en-Latn"), ("slng", "sr-Cyrl")],
+            ),
+            (
+                &[("dlng", "Latn, Am, Tig, Tir, sgw"), ("slng", "Latn,Ethi , ")],
+                &[("dlng", &["Latn", "Am", "Tig", "Tir", "sgw"]), ("slng", &["Latn", "Ethi"])],
+                &[("dlng", "Latn, Am, Tig, Tir, sgw"), ("slng", "Latn, Ethi")],
+            ),
+        ];
+        for (given, lists, back) in cases {
+            let ufo = meta_to_ufo(&array(given.iter().map(|(tag, data)| entry(tag, data)).collect())).unwrap();
+            for (tag, want) in lists {
+                let got: Vec<&str> =
+                    ufo.as_dict().unwrap().get(tag).and_then(Value::as_array).unwrap().items.iter().filter_map(Value::as_str).collect();
+                assert_eq!(got, *want, "{tag}");
+            }
+            let mut read = pairs(&meta_to_model(&ufo).unwrap());
+            read.sort();
+            let want: Vec<(String, String)> = back.iter().map(|(t, d)| (t.to_string(), d.to_string())).collect();
+            assert_eq!(read, want);
+        }
     }
 }

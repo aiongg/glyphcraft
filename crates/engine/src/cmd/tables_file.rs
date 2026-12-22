@@ -142,35 +142,35 @@ pub(super) fn load(p: &Params<'_>, key: &str, face_key: &str) -> Result<Loaded> 
     };
     let (font, wrap) = match input.kind {
         InputKind::TrueType | InputKind::Cff => {
-            let font = glyphcraft_tables::read(&input.bytes, 0)?;
+            let font = crate::cmd::file_io::input_font(&input.bytes, 0)?;
             plain_face(p, &font)?;
             (font, Wrap::Plain)
         }
         InputKind::Woff => {
-            let unwrapped = woff::decode(&input.bytes).map_err(tables_err)?;
-            let font = glyphcraft_tables::read(&unwrapped.sfnt, 0)?;
+            let unwrapped = woff::decode(&input.bytes).map_err(file_io::input_error)?;
+            let font = file_io::input_font(&unwrapped.sfnt, 0)?;
             plain_face(p, &font)?;
             let extras = Extras { version: Some(unwrapped.version), metadata: unwrapped.metadata, private: unwrapped.private };
             (font, Wrap::Woff(extras))
         }
         InputKind::Woff2 => {
-            let dir = woff2::directory(&input.bytes).map_err(tables_err)?;
+            let dir = woff2::directory(&input.bytes).map_err(file_io::input_error)?;
             let transformed = |tag: &Tag| dir.tables.iter().any(|t| &t.tag == tag && t.transformed());
             let (transform_glyf, transform_hmtx) = (transformed(b"glyf"), transformed(b"hmtx"));
-            let unwrapped = woff2::decode(&input.bytes).map_err(tables_err)?;
-            let font = glyphcraft_tables::read(&unwrapped.sfnt, 0)?;
+            let unwrapped = woff2::decode(&input.bytes).map_err(file_io::input_error)?;
+            let font = file_io::input_font(&unwrapped.sfnt, 0)?;
             plain_face(p, &font)?;
             let extras = Extras { version: Some(unwrapped.version), metadata: unwrapped.metadata, private: unwrapped.private };
             (font, Wrap::Woff2(woff2::Options { transform_glyf, transform_hmtx, extras }))
         }
         InputKind::Collection => {
-            let fonts = glyphcraft_tables::collection::unpack(&input.bytes)?;
+            let fonts = glyphcraft_tables::collection::unpack(&input.bytes).map_err(file_io::input_error)?;
             let index = member(p, face_key, &fonts)?;
             let font = fonts.get(index).cloned().ok_or_else(|| p.bad(format!("the collection has no font number {index}")))?;
             (font, Wrap::Collection(fonts, index))
         }
         InputKind::Ttx | InputKind::Other => {
-            return Err(EngineError::Io(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or collection)", path.display())));
+            return Err(EngineError::Input(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or collection)", path.display())));
         }
     };
     Ok(Loaded { path, font, wrap })
@@ -324,11 +324,19 @@ fn extract_path(font: &Path, out_dir: Option<&Path>, tag: Tag, file: Option<&Pat
     dir.join(format!("{stem}.{part}"))
 }
 
-/// Writes the extracted tables, refusing before writing any when `noClobber` forbids one.
-fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBuf>)], warnings: &mut Vec<String>) -> Result<Vec<Value>> {
+/// Writes the extracted tables, refusing before writing any when `noClobber` forbids one, or when
+/// one would replace the font, another table or `output`, the changed font.
+fn write_extracted(
+    p: &Params<'_>,
+    loaded: &Loaded,
+    items: &[(Tag, Option<PathBuf>)],
+    output: Option<&Path>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Value>> {
     let out_dir = p.opt_str("outputDir")?.map(PathBuf::from);
     let no_clobber = p.bool_or("noClobber", false)?;
     let mut planned = Vec::new();
+    let mut places = std::collections::BTreeSet::new();
     let font = file_io::resolved(&loaded.path);
     for (tag, file) in items {
         let Some(data) = loaded.font.get(*tag) else {
@@ -337,8 +345,15 @@ fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBu
         };
         let path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
         // Resolved: another spelling of the font's path, or a link to it, is the font too.
-        if file_io::resolved(&path) == font {
+        let place = file_io::resolved(&path);
+        if place == font {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
+        }
+        if output.is_some_and(|o| file_io::resolved(o) == place) {
+            return Err(EngineError::Io(format!("extracting '{}' would write {}, the changed font", tag_text(*tag), path.display())));
+        }
+        if !places.insert(place) {
+            return Err(p.bad(format!("two tables would both be written to {}", path.display())));
         }
         if no_clobber && glyphcraft_format::output::exists(&path) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
@@ -435,7 +450,7 @@ fn tables_extract(_: &mut Session, p: &Value) -> Result<Value> {
         None => return Err(p.bad("`tables` is required")),
     };
     let mut warnings = Vec::new();
-    let files = write_extracted(&p, &loaded, &items, &mut warnings)?;
+    let files = write_extracted(&p, &loaded, &items, None, &mut warnings)?;
     Ok(json!({ "files": files, "warnings": warnings }))
 }
 
@@ -469,7 +484,7 @@ fn tables_regenerate_kern(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("tables.regenerateKern", p)?;
     let loaded = load(&p, "font", "face")?;
     let sfnt = glyphcraft_tables::write(&loaded.font, &WriteOptions { order: TableOrder::Keep })?;
-    let legacy = glyphcraft_decompile::legacy_pairs(&sfnt, glyphcraft_fontinfo::MAX_KERN_PAIRS).map_err(EngineError::Io)?;
+    let legacy = glyphcraft_decompile::legacy_pairs(&sfnt, glyphcraft_fontinfo::MAX_KERN_PAIRS).map_err(EngineError::Input)?;
     if legacy.pairs.is_empty() {
         let why =
             if legacy.unencoded > 0 { "every GPOS kerning pair names a glyph the cmap does not map" } else { "the font has no GPOS pair kerning" };
@@ -526,7 +541,7 @@ fn tables_edit(_: &mut Session, p: &Value) -> Result<Value> {
     if let Some(out) = output.as_ref().filter(|o| req.no_clobber && !req.in_place && glyphcraft_format::output::exists(o)) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
     }
-    let files = write_extracted(&p, &loaded, &extract, &mut warnings)?;
+    let files = write_extracted(&p, &loaded, &extract, output.as_deref(), &mut warnings)?;
     if let (Some(bytes), Some(out)) = (&bytes, &output) {
         file_io::write_output(out, bytes, &req)?;
     }
@@ -538,9 +553,9 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
     let path = PathBuf::from(p.str("font")?);
     let input = file_io::read_input(&path)?;
     if !input.kind.is_font() {
-        return Err(EngineError::Io(format!("{} is not a compiled font", path.display())));
+        return Err(EngineError::Input(format!("{} is not a compiled font", path.display())));
     }
-    let count = glyphcraft_tables::sfnt::face_count(&input.bytes)?;
+    let count = file_io::input_face_count(&input.bytes)?;
     let faces: Vec<u32> = match p.get("face") {
         None => (0..count).collect(),
         Some(Value::String(s)) if s == "all" => (0..count).collect(),
@@ -549,7 +564,7 @@ fn tables_checksum(_: &mut Session, p: &Value) -> Result<Value> {
         }
         Some(Value::String(s)) if s.parse::<u32>().is_ok() => vec![s.parse::<u32>().unwrap_or_default()],
         Some(Value::String(_)) => {
-            let fonts = glyphcraft_tables::collection::unpack(&input.bytes)?;
+            let fonts = glyphcraft_tables::collection::unpack(&input.bytes).map_err(file_io::input_error)?;
             vec![u32::try_from(member(&p, "face", &fonts)?).unwrap_or(u32::MAX)]
         }
         Some(_) => return Err(p.bad("`face` must be a member index, a PostScript name or \"all\"")),

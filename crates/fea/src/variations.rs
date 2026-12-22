@@ -127,6 +127,23 @@ impl<'a> Info<'a> {
         &self.tags
     }
 
+    /// The conditions of `block` as fea-rs writes them, without those on an axis the font does not have.
+    pub(crate) fn block(&self, block: &crate::ConditionBlock) -> crate::overlap::Block {
+        crate::overlap::Block { feature: block.feature, regions: block.regions.iter().filter_map(|ranges| self.region(ranges)).collect() }
+    }
+
+    fn region(&self, ranges: &[(Tag, f64, f64)]) -> Option<crate::overlap::Region> {
+        let mut out = Vec::with_capacity(ranges.len());
+        for (tag, min, max) in ranges {
+            let index = self.tags.iter().position(|t| t == tag)?;
+            let converter = &self.axes.get(index)?.converter;
+            let bits = |v: f64| UserCoord::new(v).to_normalized(converter).to_f2dot14().to_bits();
+            out.push((u16::try_from(index).ok()?, bits(*min), bits(*max)));
+        }
+        out.sort_unstable();
+        Some(out)
+    }
+
     fn source(&self) -> Result<&'a dyn FeaVariations, VariationError> {
         self.source.ok_or_else(|| VariationError("variable values need the font's axes".into()))
     }

@@ -197,6 +197,19 @@ fn a_prefilter_transforms_composites_once_and_locked_components_too() {
     assert_eq!((probe(&fonts[0].1, 'A').x_min, probe(&fonts[0].1, 'B').x_min), (100.0, 200.0));
 }
 
+/// Decompose Glyph leaves a locked component in place; an export decomposes it like any other, as a Filter needs.
+#[test]
+fn an_export_decomposes_a_locked_component() {
+    let mut s = font();
+    run(&mut s, "component.lock", json!({"glyph": "B", "components": [0]}));
+    add_instance(&mut s, "Regular", vec![("Filter", text("Transformations;OffsetX:7;include:B"))]);
+    let (fonts, out) = export(&mut s, json!({"timestamp": 0}));
+    assert_eq!(out["warnings"], json!([]), "{out}");
+    let bytes = instance(&fonts, "Regular");
+    assert!(!is_composite(bytes, 'B'));
+    assert_eq!((probe(bytes, 'A').x_min, probe(bytes, 'B').x_min), (100.0, 107.0));
+}
+
 /// `filter.customParameter.transformations`, `.includeExclude`, `.syntax`: an instance's Filter
 /// strings run in order, each on the glyphs it includes.
 #[test]
@@ -319,11 +332,15 @@ fn export_folder_places_each_instance_and_refuses_an_absolute_path() {
 
     let plan = run(&mut s, "font.compilePlan", json!({"destination": dest, "sections": ["outputs"]}));
     let planned: Vec<&str> = plan["outputs"].as_array().unwrap().iter().map(|o| o["files"][0]["name"].as_str().unwrap()).collect();
-    assert_eq!(planned, ["../Trial Versions/Untitled-Regular.ttf", "web/fonts/Untitled-Web.ttf", "Untitled-Plain.ttf"]);
+    assert_eq!(planned, ["web/fonts/Untitled-Web.ttf", "Untitled-Plain.ttf"]);
 
     // Outside the desktop app, a font whose Export Folder climbs out of the destination is skipped.
     let out = run(&mut s, "file.exportStatic", json!({"destination": dest, "timestamp": 0}));
     assert_eq!(names(&dir), ["out/Untitled-Plain.ttf", "out/web/fonts/Untitled-Web.ttf"]);
+    assert_eq!(plan["skipped"], out["skipped"], "the plan skips what the export skips");
+    // Fonts built in memory are written nowhere.
+    let plan = run(&mut s, "font.compilePlan", json!({"sections": ["outputs"]}));
+    assert_eq!(plan["outputs"][0]["files"][0]["name"], "../Trial Versions/Untitled-Regular.ttf", "{plan}");
     let skipped = out["skipped"].as_array().unwrap();
     assert_eq!(skipped.len(), 2, "{out}");
     assert_eq!(skipped[0]["instance"], "Regular");
@@ -338,6 +355,8 @@ fn export_folder_places_each_instance_and_refuses_an_absolute_path() {
 
     std::fs::remove_dir_all(&dir).unwrap();
     s.set_export_outside(true);
+    let plan = run(&mut s, "font.compilePlan", json!({"destination": dest, "sections": ["outputs"]}));
+    assert_eq!((plan["outputs"].as_array().unwrap().len(), plan["skipped"].as_array().unwrap().len()), (3, 1), "{plan}");
     let out = run(&mut s, "file.exportStatic", json!({"destination": dest, "timestamp": 0}));
     assert_eq!(names(&dir), ["Trial Versions/Untitled-Regular.ttf", "out/Untitled-Plain.ttf", "out/web/fonts/Untitled-Web.ttf"]);
     let skipped = out["skipped"].as_array().unwrap();
@@ -744,8 +763,8 @@ fn export_folder_places_each_variable_font() {
 
     let plan = run(&mut s, "font.compilePlan", json!({"formats": ["variable"], "destination": dest, "sections": ["outputs"]}));
     let planned: Vec<&str> = plan["outputs"].as_array().unwrap().iter().map(|o| o["files"][0]["name"].as_str().unwrap()).collect();
-    assert_eq!(planned, ["Sub/VF/Deep.ttf", "../x/Up.ttf", "Plain.ttf"]);
-    assert_eq!(skipped(&plan), ["Bad variable"]);
+    assert_eq!(planned, ["Sub/VF/Deep.ttf", "Plain.ttf"]);
+    assert_eq!(skipped(&plan), ["Up variable", "Bad variable"]);
 
     // Outside the desktop app, a font whose Export Folder climbs out of the destination is skipped.
     let check = run(&mut s, "file.exportCheck", json!({"tab": "variable", "params": {"destination": dest}}));
@@ -777,6 +796,8 @@ fn export_folder_places_each_variable_font() {
     // The font's folder is for the settings without one; the app may write outside, with a warning.
     add_param(&mut s, false, "Export Folder", text("all"));
     s.set_export_outside(true);
+    let plan = run(&mut s, "font.compilePlan", json!({"formats": ["variable"], "destination": dest, "sections": ["outputs"]}));
+    assert_eq!(skipped(&plan), ["Bad variable"]);
     let out = run(&mut s, "file.exportVariable", json!({"destination": dest, "timestamp": 0}));
     assert_eq!(names(&dir), ["out/Sub/VF/Deep.ttf", "out/all/Plain.ttf", "x/Up.ttf"]);
     assert_eq!((skipped(&out), warned(&out, "outside the export destination")), (vec!["Bad variable".to_string()], 1), "{out}");
@@ -801,6 +822,35 @@ fn disable_masters_takes_a_master_id_at_export() {
     let (fonts, out) = export_variable(&mut s);
     let max = |name: &str| skrifa::FontRef::new(instance(&fonts, name)).unwrap().axes().get(0).unwrap().max_value();
     assert_eq!((max("Full"), max("Reduced")), (1000.0, 900.0), "{out}");
+}
+
+/// `filter.offsetCurve.keepCompatible`: a setting's Offset Curve that closes the slot of Black's
+/// `H` (15 units) but not of Thin's (100) runs again with Keep Compatible, and the font builds.
+#[test]
+fn offset_curve_falls_back_to_keep_compatible_in_a_variable_font() {
+    let offset = vec![("Filter", text("OffsetCurve;10;10;0;0.5"))];
+    let mut s = variable_session(vec![("VF", offset)]);
+    s.edit("slot", |font| {
+        for layer in &mut font.glyph_mut("H")?.layers {
+            let (left, right) = match layer.id.as_str() {
+                "thin" => (150.0, 250.0),
+                "black" => (192.0, 207.0),
+                _ => (170.0, 230.0),
+            };
+            let points = [(0.0, 0.0), (400.0, 0.0), (400.0, 700.0), (right, 700.0), (right, 100.0), (left, 100.0), (left, 700.0), (0.0, 700.0)];
+            let nodes = points.iter().map(|&(x, y)| Node::new(x, y, NodeKind::Line)).collect();
+            layer.shapes = vec![Shape::Path(Contour::new(true, nodes))];
+        }
+        Ok(())
+    })
+    .unwrap();
+    let (fonts, out) = export_variable(&mut s);
+    assert_eq!(warned(&out, "Keep Compatible on these glyphs"), 1, "{out}");
+    assert_eq!(warned(&out, "`H`"), 1, "{out}");
+    let bytes = instance(&fonts, "VF");
+    let (thin, black) = (probe_at(bytes, 'H', 100.0), probe_at(bytes, 'H', 900.0));
+    assert_eq!(thin.points, black.points);
+    assert_eq!((black.x_min, black.x_max), (-10.0, 410.0));
 }
 
 /// `n` with an `*origin` anchor at x 40 in every source, and `m` a composite of it whose intermediate layer draws `n` at

@@ -17,7 +17,7 @@ glyph that comes right after the cursor.
 | Position | Field | Accepts |
 |---|---|---|
 | top centre | glyph name | text |
-| top right | Unicode value, plus an arrow button | read-only here; button runs `glyph.openInUnicodeBrowser` |
+| top right | Unicode value, plus an arrow button | read-only here; button runs `glyph.openInUnicodeBrowser`, which shows `glyphData.characterInfo` |
 | left of the metrics icon | left sidebearing | number or metrics key |
 | right of the metrics icon | right sidebearing | number or metrics key |
 | below the icon | width | number or metrics key |
@@ -106,8 +106,25 @@ grabs Cmd+Space, pressing Space first and then Cmd still gives the zoom tool.
 
 ## View options
 
-All are View-menu toggles and `ui` commands taking `{on?: bool}`; omitted `on` flips the state.
+All are View-menu toggles and engine commands taking `{on?: bool}`; omitted `on` flips the state.
 `view.getDisplayOptions` reads them all.
+
+The session holds one set of switches (`crates/engine/src/view_state.rs`), so a window, the control channel and an
+agent on one session see the same state. A flip makes no undo step, does not mark the document modified, may happen
+during a drag, and reaches hosts as a `session` event with `area: "view"`. A new session starts with the defaults; the
+switches are not stored in the font or the settings. The metrics beam's height belongs to its document.
+
+What follows them when a parameter is left out:
+
+- `layer.display`: `nodeMarks` (Show Nodes, on the background In Background), `extraNodes`, `metrics`, and
+  `fillPreview` together with the active `tool`.
+- `layer.displayAids`: `aids` and `beamY`.
+- `editView.layout`: `groupMembers` and `measurement`; `editView.pointer`: `measurementLine`.
+- `menus.bar` and `commands.availability`: the check marks.
+- The headless pointer tools: what shows and can be hit, Lock Outline, the snapping suggestions.
+
+Commands that edit never read them: `matchLayers` stays a parameter that the caller passes while Match When Editing is
+on.
 
 | Command | Shortcut | Shows |
 |---|---|---|
@@ -248,6 +265,25 @@ changes. This makes one spacing string serve every letter in turn.
 left to right, right to left, top to bottom. Top to bottom switches the Info box to the vertical
 form.
 
+**Lines of both directions.** An option of the tab, off by default
+(`editView.setWritingDirection {bidi: true}`); off, every glyph follows the tab's direction. On,
+horizontal lines are laid out as Text Preview lays them out (UAX #9, with the tab's direction as the
+base):
+
+- each run is shaped, kerned and joined by its cursive anchors in its own direction; no kerning
+  applies where two runs meet;
+- a glyph entered by name, or shown by a placeholder, counts as its code point, else by its stored
+  direction, else as the glyph its name comes from (`alef-ar` for `alef-ar.fina`);
+- the cursor stands on the leading edge of the glyph after it, the right edge in a right-to-left
+  run, so where two runs meet one point is two cursor places; a click takes the nearer edge of the
+  glyph under it;
+- a selection is one box per glyph and can stand in several places on a line;
+- the arrow keys go through the text in its own order, by the tab's direction;
+- a kerning shortcut and the Info box take the pair, its sides and its kerning direction from the
+  run of the current glyph.
+
+Top-to-bottom text ignores the option.
+
 **Sample strings.** Stored application-wide in Settings > Sample Strings.
 `edit.selectSampleText` (Cmd+Alt+F) opens the list (`editView.sampleStrings`), chosen by click
 or arrow keys; a pin keeps it open (`sampleStrings.togglePinned`).
@@ -285,15 +321,14 @@ text out with the Edit View text layout (Unicode mapping, the document's kerning
 direction) and draws characters the font lacks in the interface font (the owner's decision,
 `docs/plans/M5.md` § 7 question 6). A shaping engine comes with M8's features.
 
-Mixed directions in Text Preview follow a simple set of rules (`crates/textlayout/src/bidi.rs`),
-short of the Unicode bidirectional algorithm, which M8 brings. Edit View keeps one direction for
-its whole text by default; `Options::bidi` orders its lines the same way, with the caret and hit test
-across runs, once decision 6 settles it (`editView.getText` takes `bidi`).
+Mixed directions in Text Preview follow the Unicode Bidirectional Algorithm, UAX #9
+(`crates/textlayout/src/bidi.rs`), as an Edit View tab does whose option for lines of both
+directions is on ("Lines of both directions" above):
 
 - Letters of right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo and the other
   right-to-left blocks) form right-to-left runs; other letters form left-to-right runs.
-- Digits, Arabic-Indic digits included, form left-to-right runs. So "12 34" in right-to-left
-  text shows as "12 34", where the Unicode algorithm gives "34 12"; M8's UAX #9 settles it.
+- Digits, Arabic-Indic digits included, form left-to-right runs, one per number: "12 34" in
+  right-to-left text reads "34 12".
 - A neutral (space, punctuation, symbol) between two runs of the same direction takes that
   direction; otherwise it takes the base direction of the text or of its range.
 - A combining mark takes the direction of the character before it.
@@ -449,8 +484,8 @@ gives no sizes):
   defaults. A click on an existing annotation selects it instead, with any sub-tool. Dragging an
   annotation moves the selected ones (`annotation.move`); dragging the handle of a selected one
   runs `annotation.update`. Each drag is one undo step.
-- Handles show and work on selected annotations only. Editing a note's text by double-click is
-  not built yet; `annotation.update` with `text` does it.
+- Handles show and work on selected annotations only. A double-click on a text note with an
+  annotation tool edits its text; headless, `annotation.update` with `text` does it.
 
 ## Images
 
@@ -459,7 +494,9 @@ glyph in Edit View. The reference takes whatever its OS decodes (JPEG, PNG, PDF,
 named). Only a path relative to the document is saved; a broken path shows a missing-image
 symbol. One image per layer is implied.
 
-**Defaults.** Placed at the layer origin, one DTP point of the image per font unit.
+**Defaults.** Placed at the layer origin, one DTP point of the image per font unit. A JPEG or TIFF
+is turned as its orientation tag says, so its size, crop and pixels are those of the upright image
+(ours; guess on `image-jpeg`).
 
 **Editing.** Drag to move; resize with the bounding box or the Scale tool; rotate with the
 Rotate tool; the Transformations palette also applies. Info box (`infoBox.image`): X, Y, width,
@@ -470,7 +507,8 @@ Locking makes an image unselectable; unlock from its context menu (`image.unlock
 (`image.setCropToLayerBounds`) and Reset Crop (`image.resetCrop`).
 
 **Display and export.** `view.showImage` toggles display, except that empty glyphs always show
-their image. Images are skipped at export unless a bitmap colour font (sbix) is built.
+their image. Images are skipped at export unless a bitmap colour font (sbix) is built; an iColor
+layer's image is then exported as its crop shows it.
 
 ## Previewing and testing
 
@@ -595,3 +633,5 @@ the active Edit View tab and is blank otherwise.
 16. Edit > Info for Selection is given as Cmd+Alt+I in the guides section of this chapter but
     as Cmd+Shift+I (the Show Info shortcut) in the Palette chapter; one of them is a typo.
 17. The portable replacement for the UnicodeChecker hand-off and for the OS character picker.
+    **Decided for the hand-off** (the owner, 2026-12-22): the app shows the character's details, with a
+    link to its page on the Unicode site. The picker is open.

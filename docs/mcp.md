@@ -107,7 +107,9 @@ next, previous, in a region, recall, path focus). Under `--read-only`, `--allow`
   result.
 - `elements` gives the ids that `click` and `set` take; [Control protocol](control-protocol.md#elements)
   has the fields of an element and what each kind of element takes.
-- Open a dialog with `run_command` and the UI command `dialog.open`.
+- Open a dialog with `run_command` and `dialog.open`. Without the app the engine keeps the dialog: go on with
+  `run_command` and `dialog.set`, `dialog.confirm` or `dialog.cancel`. Under `--allow` or `--deny`, `dialog.open` is
+  refused when any command the dialog can run is.
 - Under `--read-only`, `--allow` or `--deny` the server cannot see in advance which command a
   click or key will run. So `pointer`, `click`, `set`, `key` and `text` are not listed and are refused.
   `menu` checks its command, and `dialog_set` and `dialog_confirm` check the open dialog's
@@ -212,6 +214,9 @@ glyphcraft-cli mcp --automation-read-root /work/fonts --automation-write-root /w
   - Commands that run steps or open files no parameter names (`script.run` and the other macro
     commands, `file.openRecent`, `url.open`, `url.show`) are refused, and `list_commands` leaves
     them out. Run the steps one by one, or with `command.batch`.
+  - `app.recoverDocuments` is refused and left out too: the copies of unsaved work lie in the
+    app's own folder and name the files they came from. The person at the computer answers for
+    them.
 - How a path is compared:
   - It is made absolute against the server's working directory, and its links are followed. A
     file or folder link that leads out of a root is outside it.

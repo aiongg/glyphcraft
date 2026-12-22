@@ -1,8 +1,9 @@
 //! Menu rows that come from the installed modules and the Macros folder rather than from the command catalog, as a
-//! query: the Script menu's tree of macros, one Filter row per filter module, one View row per reporter module and the
-//! Font View Strike rows. Each row carries the fixed command and parameters that choosing it runs, so the catalog stays
-//! fixed. Script module kinds are not covered.
+//! query: the Script menu's tree of macros and its script modules, one Filter row per filter module, one View row per
+//! reporter module and the Font View Strike rows. Each row carries the fixed command and parameters that choosing it
+//! runs, so the catalog stays fixed.
 
+use glyphcraft_plugins::Mode;
 use glyphcraft_plugins::{Installed, Kind};
 use serde_json::{Map, Value, json};
 
@@ -11,10 +12,12 @@ use crate::extensions::{MAX_MACRO_FOLDER_DEPTH, shown_reporters};
 use crate::macros::natural_cmp;
 use crate::params::Params;
 
-/// The command a macro's row runs.
-const RUN_MACRO: &str = "script.run";
+/// The command a macro's or a script module's row runs.
+const RUN_SCRIPT: &str = "script.run";
 /// The command a filter module's row runs.
 const RUN_FILTER: &str = "plugin.runFilter";
+/// The command a format module's Export row runs.
+const EXPORT_FORMAT: &str = "file.exportWithModule";
 /// The command a reporter's row runs.
 const SHOW_REPORTER: &str = "view.showReporter";
 /// The command a strike row runs.
@@ -32,7 +35,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Dynamic Menu Rows",
         [],
         None,
-        "{reporters?: [id] (the reporter modules shown; left out: those view.showReporter switched on), strike?: {ppem, depth}|null (the bitmap strike Font View shows; none: outlines), magnification?: int (default 1), targets?: [{glyph?, glyphs?, layer?, points?, …}] (what a menu command acts on now, one object per layer: the edited glyph and layer with the selected objects, Font View's selected glyphs in their master, or the text selection's glyphs grouped by layer; `[]` when no glyph is chosen)} the menu rows that come from the Macros folder and the installed modules, each with the command and `params` choosing it runs → {script: [node] (the Script menu: macros in the folder listing's order, folders as `{folder: label, children: [node]}`; a macro is `{label, command: \"script.run\", params: {macro: path}, enabled, tooltip?}`, greyed with the read error as its tooltip when the file cannot be read, else the description), filter: [row] (one `plugin.runFilter {id}` row per filter module, by name; a module that cannot run now is greyed with the reason as tooltip), view: [row] (one \"Show <name>\" row per reporter module, `view.showReporter {id, on}` with `checked` while shown), strikes: {menu: [\"View\", \"Font View Strike\"], rows: [row]} (Outlines, then one row per bitmap strike of the active font with `checked` on the shown one; no rows when the font has none)}; a row is `{label, command, params, enabled, tooltip?, checked?}`; at most 512 rows per section. With `targets`, the macro rows take the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`, each once; the filter rows take the one target object, or run once per object as one `command.batch`; with no targets a macro runs without them and a filter row is greyed out with `<label>: select a glyph first`",
+        "{reporters?: [id] (the reporter modules shown; left out: those view.showReporter switched on), strike?: {ppem, depth}|null (the bitmap strike Font View shows; none: outlines), magnification?: int (default 1), targets?: [{glyph?, glyphs?, layer?, points?, …}] (what a menu command acts on now, one object per layer: the edited glyph and layer with the selected objects, Font View's selected glyphs in their master, or the text selection's glyphs grouped by layer; `[]` when no glyph is chosen)} the menu rows that come from the Macros folder and the installed modules (script and format modules included), each with the command and `params` choosing it runs → {script: [node] (the Script menu: macros in the folder listing's order, folders as `{folder: label, children: [node]}`; a macro is `{label, command: \"script.run\", params: {macro: path}, enabled, tooltip?}`, greyed with the read error as its tooltip when the file cannot be read, else the description; after the macros, one `script.run {module: id}` row per script module, by name, greyed with the reason as tooltip while it cannot run, for example until its commands are allowed), filter: [row] (one `plugin.runFilter {id}` row per filter module, by name; a module that cannot run now is greyed with the reason as tooltip), export: [row] (File › Export: one `file.exportWithModule {module}` row per format module that exports, by name, greyed with the reason as tooltip while it cannot run or no font is open), view: [row] (one \"Show <name>\" row per reporter module, `view.showReporter {id, on}` with `checked` while shown), strikes: {menu: [\"View\", \"Font View Strike\"], rows: [row]} (Outlines, then one row per bitmap strike of the active font with `checked` on the shown one; no rows when the font has none)}; a row is `{label, command, params, enabled, tooltip?, checked?}`; at most 512 rows per section. With `targets`, the Script menu rows take the edited glyph and its layer as `glyphs` and `layers` lists, or the selected glyphs as `glyphs`, each once; the filter rows take the one target object, or run once per object as one `command.batch`; with no targets a macro or script runs without them and a filter row is greyed out with `<label>: select a glyph first`",
         always,
         dynamic_rows
     )]
@@ -82,12 +85,13 @@ fn dynamic_rows(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({
         "script": script,
         "filter": filter,
+        "export": export_rows(s),
         "view": reporter_rows(s, &reporters),
         "strikes": {"menu": ["View", "Font View Strike"], "rows": strike_rows(s, strike, magnification)},
     }))
 }
 
-/// The arguments a macro gets from the targets: the edited glyph and its layer as one-item lists, or the selected
+/// The arguments a macro or script gets from the targets: the edited glyph and its layer as one-item lists, or the selected
 /// glyphs alone, each once.
 fn macro_targets(sets: &[Map<String, Value>]) -> Map<String, Value> {
     let mut out = Map::new();
@@ -109,7 +113,7 @@ fn macro_targets(sets: &[Map<String, Value>]) -> Map<String, Value> {
     out
 }
 
-/// `given` into the parameters of every macro row under `node`. `depth` counts the folders passed.
+/// `given` into the parameters of every Script menu row under `node`. `depth` counts the folders passed.
 fn add_macro_targets(node: &mut Value, given: &Map<String, Value>, depth: usize) {
     if depth > MAX_MACRO_FOLDER_DEPTH {
         return;
@@ -167,10 +171,26 @@ fn row(label: &str, command: &str, params: Value, enabled: bool, tooltip: Option
     m
 }
 
-/// The Script menu's nodes: one row per macro, subfolders as submenus in the order the listing meets them.
+/// One row per script module, run with its default parameters; one that cannot run now is greyed out with the reason
+/// as tooltip.
+fn module_script_rows(s: &Session) -> Vec<Value> {
+    modules_of(s, Kind::Script)
+        .into_iter()
+        .map(|m| {
+            let id = m.plugin.id();
+            let why = super::script_module::ready(s, id).err();
+            let enabled = why.is_none();
+            Value::Object(row(&m.plugin.manifest().name, RUN_SCRIPT, json!({"module": id}), enabled, why.or_else(|| description(m))))
+        })
+        .collect()
+}
+
+/// The Script menu's nodes: one row per macro, subfolders as submenus in the order the listing meets them, then one
+/// row per script module.
 fn script_nodes(s: &Session) -> Vec<Value> {
     let mut root: Vec<Value> = Vec::new();
-    for e in s.extensions().macros.iter().take(MAX_ROWS) {
+    let modules = module_script_rows(s);
+    for e in s.extensions().macros.iter().take(MAX_ROWS.saturating_sub(modules.len())) {
         let mut folders: Vec<&str> = e.path.split('/').collect();
         folders.pop();
         folders.truncate(MAX_MACRO_FOLDER_DEPTH);
@@ -178,9 +198,10 @@ fn script_nodes(s: &Session) -> Vec<Value> {
             Some(error) => Some(format!("This macro cannot be read: {error}")),
             None => Some(e.description.clone()).filter(|d| !d.trim().is_empty()),
         };
-        let leaf = row(&e.title, RUN_MACRO, json!({"macro": e.path}), e.error.is_none(), tooltip);
+        let leaf = row(&e.title, RUN_SCRIPT, json!({"macro": e.path}), e.error.is_none(), tooltip);
         insert(&mut root, &folders, Value::Object(leaf));
     }
+    root.extend(modules);
     root
 }
 
@@ -227,6 +248,22 @@ fn filter_rows(s: &Session) -> Vec<Value> {
             let why = ext.runnable(id, Kind::Filter).err();
             let enabled = why.is_none();
             Value::Object(row(&m.plugin.manifest().name, RUN_FILTER, json!({"id": id}), enabled, why.or_else(|| description(m))))
+        })
+        .collect()
+}
+
+/// One File › Export row per format module that exports; one that cannot run now, or has no font to write, is greyed
+/// out with the reason as tooltip.
+fn export_rows(s: &Session) -> Vec<Value> {
+    let ext = s.extensions();
+    modules_of(s, Kind::Format)
+        .into_iter()
+        .filter(|m| m.plugin.manifest().supports(Mode::Export))
+        .map(|m| {
+            let id = m.plugin.id();
+            let why = ext.runnable(id, Kind::Format).err().or_else(|| s.active().is_none().then(|| "no font is open".to_string()));
+            let enabled = why.is_none();
+            Value::Object(row(&m.plugin.manifest().name, EXPORT_FORMAT, json!({"module": id}), enabled, why.or_else(|| description(m))))
         })
         .collect()
 }

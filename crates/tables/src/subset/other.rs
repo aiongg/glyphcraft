@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::Plan;
-use crate::reorder::be::{Data, put_u16, put_u32, search_params, to_u16, to_u32};
+use crate::reorder::be::{Data, kern_pairs_length, put_u16, put_u32, search_params, to_u16, to_u32};
 use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
@@ -182,8 +182,8 @@ fn subset_kern(plan: &Plan, bytes: &[u8]) -> Result<Option<Vec<u8>>> {
             (8, d.u8(at + 5)?, d.u32_usize(at)?)
         } else {
             let format = d.u8(at + 4)?;
-            // A format 0 subtable's length follows its pair count; the stored length can overflow.
-            let length = if format == 0 { 14 + 6 * usize::from(d.u16(at + 6)?) } else { usize::from(d.u16(at + 2)?) };
+            let stored = d.u16(at + 2)?;
+            let length = if format == 0 { kern_pairs_length(bytes.len(), at, stored, d.u16(at + 6)?) } else { usize::from(stored) };
             (6, format, length)
         };
         if length < header_len {

@@ -75,6 +75,23 @@ Our decisions for the tab commands (M3.2):
   left. The last 32 closed tabs can be reopened, each at its old position.
 - A glyph that is removed leaves every tab; a tab left with no glyph closes.
 
+The engine session keeps a tab strip per document (`crates/engine/src/edit_tabs.rs`), so every host of a session sees the
+same tabs through `tabs.list`:
+
+- A tab holds its text, current master, the layers picked for single glyphs, the edited side, and the settings of its
+  two previews. Camera, scroll position and selection belong to the host.
+- A tab's `id` is the `tab` of its text in the `editView` commands, which work on the showing tab when they name none.
+- A picked layer that is deleted gives way to the layer of its master; undo brings it back. Choosing a master drops the
+  picked layers.
+- While Font View shows, `view.selectMaster`, `layers.select`, `path.editBackground` and the `preview` settings change
+  the tab shown last. With no tab, only the master can be chosen: Font View's.
+- None of this is an undo step or marks the document modified. A change reaches hosts as a `session` event with
+  `area: "tabs"`. Closing the document drops its tabs.
+- `preview.line`, `preview.render`, `preview.editViewLine` and `editView.layout` take what a call leaves out from the
+  showing tab; the headless pointer tools edit what it edits.
+- `file.open` opens no tabs by itself: `editView.openDisplayStrings` opens those the file stores, and `url.show` does it
+  for the files it opens.
+
 Edit View has two modes (`editView.textModeAndEditMode`, `editView.enteringEditMode`):
 
 - **Text mode**: active while the Text tool (`T`) is chosen. Typing inserts glyphs; spacing and
@@ -146,9 +163,15 @@ are in decision 0004 › How commands name their targets. In short:
   layer and the tools' scene; `selection_targets` fills each target kind a command declares; and
   `KeptSelection` empties the selection when the glyph, layer or side changes and drops addresses
   an edit, undo or redo removed.
-- A glyph lock (`glyph.toggleLocked`) refuses every command that changes the glyph's drawing
-  (its layers, with their outlines, anchors, guides and width, and its metrics keys), with a
-  message naming it. Unlocking, renaming, re-encoding and removing the glyph stay allowed.
+- A glyph lock (`glyph.toggleLocked`) keeps every command from changing the glyph's drawing
+  (its layers, with their outlines, anchors, guides and width, and its metrics keys).
+  - Named on its own, in a `glyph` parameter, a locked glyph is refused with a message naming it.
+  - A run over several glyphs skips the locked ones and lists them in the reply's `skipped`, with
+    the reason. A `glyphs` list, one name included, and the glyphs a command picks itself are such
+    a run. When every glyph is locked, the run succeeds, changes nothing and makes no undo step.
+  - A change that must reach every glyph to keep the font valid is refused while a glyph it would
+    change is locked: masters, axes, units per em, and zone, stem and glyph names other glyphs use.
+  - Unlocking, renaming, re-encoding and removing the glyph stay allowed.
 - A drag or a dialog preview is one interaction: begin, any number of previews, then commit or
   cancel. While it runs, other editing commands are refused until it ends; queries still run. A
   preview that fails leaves the previous preview in place.
@@ -194,7 +217,7 @@ Headless: `path.addRectangle`, `path.addEllipse` (inferred).
 
 Tools sharing a button share a shortcut letter; `Shift`+letter switches to the other one, and
 click-and-hold on the button lists them. Groups seen in this chapter: Select/Lasso (`V`), the two
-Primitives modes (`F`), Erase/Knife (`E`).
+Primitives modes (`F`), Erase/Knife (`E`). The appendix adds Select All Layers to the Select button.
 
 **The toolbar in GlyphCraft (`editView.toolbar`, M3.2).** A row above the canvas with one button
 per toolbar group of `tool.list`, in its order; an ungrouped tool has a button of its own.
@@ -249,7 +272,7 @@ follow the handbook.
 
 ## 6. Selecting
 
-Tools: `select` (`V`), `lasso` (`V` / `Shift+V`).
+Tools: `select` (`V`), `lasso` and `selectAllLayers` (`V` / `Shift+V`).
 
 - Marquee drag selects nodes **and** handles inside it; `Alt` restricts it to nodes
   (`selection.marqueeSelectsNodesAndHandles`).
@@ -278,6 +301,27 @@ These commands, `edit.recallSelection`, `annotation.selectAll` and the path focu
 state, which the engine does not hold. The window runs them as shell commands; a headless tool session
 (`crates/editing/src/commands.rs`) takes the same ids, parameters and messages from tool keys, menu shortcuts and
 `edit.command`.
+
+### Select All Layers (`selectAllLayers`, M3.28)
+
+The handbook names the tool only in its appendix: `Shift+V`, with every master's outline drawn in its
+`Master Stroke Color`. What it selects is our guess (question 32). It is the Select tool with its edits made
+on every layer that matches the edited one, in one undo step (`crates/tools/src/all_layers.rs`).
+
+- A press, a marquee, `Tab` and the selection commands work on the edited layer. The selection holds its
+  addresses, which are the same points on the matching layers.
+- The matching layers are those of `matchLayers` and the "in All Masters" commands (§ 11): master,
+  intermediate and alternate layers with the edited layer's shapes and node types. The others stay as they
+  are; a master or intermediate layer among them is named in the status line after each edit.
+- Moves, copies, nudges and the arrow keys use the same offset on every layer. Each layer's handles follow
+  its own smooth nodes. Reshaping a segment moves its point at the same `t` by the same offset.
+- Toggling a node, converting a line, deleting, and deleting with a break run the forms for all masters.
+- On the edited layer only: guides, annotations, PostScript hints, smart handles. Not in this tool: the
+  bounding-box knobs, Tunni lines, sliding, and joining an open end to another by dropping it there.
+- On the background or a backup layer it edits that layer alone.
+
+`layer.displayAllLayers` gives a canvas what to draw: each layer's outline, its master's stroke colour,
+whether it follows or why not, and where the selected points lie on it.
 
 ### Canvas context menu
 
@@ -362,7 +406,7 @@ Construction details where the handbook is silent (our design, `inferred`):
 - `mirror` puts the opposite handle of a smooth node at the moved handle's mirror image through
   the node. A corner node's other handle stays. When the other side is straight, the handle
   slides along that line as in `normal`.
-- `path.reshapeSegment {segment, t, to}` keeps the end nodes and both handle directions. The
+- `path.reshapeSegment {segment, t, to, matchLayers?}` keeps the end nodes and both handle directions. The
   point at `t` is linear in the two handle lengths, so it solves a 2×2 system for them; with
   parallel handles it takes the smallest change that gets nearest to `to`. Each length stays
   between 1 unit and 10 times the larger of the end nodes' distance and the current lengths;
@@ -514,7 +558,7 @@ segment with the Draw tool and `Alt` at the end of a Knife drag run it directly.
   that path's direction.
 - **Knife** (`knife`, `E` / `Shift+E`): draw a cutting line over a path with a drag; the path is
   split and each piece closed along the cut. Across several overlapping paths the cut pieces are
-  rewired with one another. Headless: `path.cutWithLine` (inferred).
+  rewired with one another, each on one side of the cut. Headless: `path.cutWithLine` (inferred).
 - **Erase** (`erase`, `E` / `Shift+E`) shares the button. A click on a node deletes it as `Delete`
   does (`edit.delete`): the path stays closed. `Alt`+click on a segment removes that segment only
   (`path.deleteAndBreak` with `segments`). The source is the PDF edition of the handbook (August
@@ -583,7 +627,8 @@ Definitions in `extremes.definitions`.
 
 Path focus ends when the edited glyph, layer or side changes. A headless session reports it as `focus`.
 
-Engine consequence: every engine command must check the glyph lock and refuse; the path lock is
+Engine consequence: every engine command must check the glyph lock and refuse or skip the glyph (§ 4,
+"Addressing", gives the rule); the path lock is
 enforced only by the interactive tools. The engine checks the lock on every edit, whichever
 command makes it, so a command that forgets the check still cannot change a locked glyph.
 
@@ -682,8 +727,8 @@ Storage: the path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJo
 `strokePos` follows the format version (version 3: 0 right, 0.5 centred, 1 left; version 4: −1
 left, 0 centred, 1 right); a document not read from a `.glyphs` file is saved as version 3 and uses
 that form. No stored position is a centred stroke. Cap code 4 and the forced cap axis (the native
-key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files; UFO keeps none of
-these attributes.
+key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files. A UFO keeps these
+attributes in the glyph lib (`com.glyphcraft.pathAttributes`).
 
 ### Compatible strokes
 
@@ -751,7 +796,7 @@ which reads value 2 as subtract, also the native path attribute `maskMode: inter
 attribute decides the mode whatever the version; a UFO keeps it in
 `com.glyphcraft.pathAttributes`.
 `filter.shapeOrder` takes the new order as a list of every shape index; hints that refer to a path
-by index are not renumbered.
+by index follow it (`crates/hinting/src/remap.rs`).
 The Shape Order dialog lists the layer's shapes with the bottom shape (shape 0) first; each row
 names the shape's index and kind (`2: Path (4 nodes)`, `3: Component A`). A row dragged onto
 another takes its place, the canvas previews the order, and OK is one undo step.
@@ -886,7 +931,8 @@ Rules (our design where the handbook is silent):
   guide's position counts from the right sidebearing, local and global alike, in the public SDK's
   sample file; what `center` counts from is not documented. GlyphCraft keeps both as the file has
   them. Where a guide lies in a layer comes from its stored x and the layer's width
-  (`glyphcraft_model::guide_follow`): a right-referenced one at the width plus x, the others at x.
+  (`glyphcraft_model::guide_follow`): a right-referenced one at the width plus x, a global one
+  referenced to both at half the width plus x (our choice), the others at x.
   Commands take and return that place, the one in the layer they name, and a change of reference
   leaves the guide where that layer shows it. `guides.sidebearingReference` lists our choices.
 - A global guide's `filter` is kept as predicate text. Showing a global guide only on the glyphs
@@ -1011,12 +1057,13 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     with incompatible masters; whether alternate and intermediate layers are included for
     commands other than Correct Path Direction.
     **Answered for M3 (our decision, 2026-10-09):** nodes are matched by address. A layer whose
-    structure differs is skipped and listed in the result (`skipped: [{layer, reason}]`). Alternate
-    and intermediate layers are included only by Correct Path Direction, as the handbook says.
+    structure differs is skipped and listed in the result (`skipped: [{layer, reason}]`). Intermediate
+    and alternate layers that match take part (§ 11 › In all masters).
 12. **Super-smooth**: the construction used for star and raindrop nodes, the minimum straight
     length, and what points export emits.
     **Deferred** to the interaction-fidelity pass: without the construction, a guess would change
-    exported outlines. The super-smooth rows carry the reason in `notes`.
+    exported outlines. The super-smooth rows carry the reason in `notes`. The owner keeps it deferred
+    (2026-12-22).
 13. **Align Selection**: the tie-break when width equals height; how the transformation origin
     maps to the target coordinate; which point moves when handles of smooth nodes are involved.
     **Answered for M3 (our decision, 2026-10-09):** when width equals height, the selection aligns
@@ -1025,7 +1072,7 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
 14. **Open Corner**: the exact overlap geometry, the invisibility threshold, behaviour when stem
     values are missing.
     **Answered for M3 (our decision, 2026-10-09):** the overlap is half the master's first vertical
-    stem by half its first horizontal stem, or 20 units when the master has no stems. The
+    stem by half its first horizontal stem, or 4% of the em when the master has no stems (§ 13). The
     invisibility threshold stays open; overlap removal at export takes the small triangle away.
 15. **Reconnect Nodes** on four or more nodes: pairing rule when distances tie.
     **Answered for M3 (our decision, 2026-10-09):** ties go to the lower address first.
@@ -1075,7 +1122,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     would confirm or correct this.
 22. **Pen points**: units and zero direction of the angle; interpolation law behind the
     progression values; default progression.
-    **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`.
+    **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`. The
+    owner keeps them deferred (2026-12-22).
 23. **Mask**: interaction with components and with stroked paths; export behaviour.
     **Answered for M3 (our decision, 2026-10-09):** a mask subtracts from every shape below it,
     components included (decomposed for the operation); stroked shapes are expanded first; export
@@ -1117,3 +1165,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     the canvas context menu with corner nodes, a segment or a path selected, below Open Corner, but
     never run it. The handbook does not describe it. The name suggests it turns an opened or
     rounded corner back into one sharp corner.
+32. **Select All Layers**: what does it select across the layers, does a drag move every layer by the
+    same distance or in proportion, can a node of a master other than the current one be clicked, and
+    what happens to a layer drawn differently? The appendix gives only the name, `Shift+V` and the
+    colours. **Built on guesses (§ 6, M3.28)**, listed in the row `selectAllLayers` with the checks to
+    make in the reference app.

@@ -17,8 +17,9 @@ use std::sync::Arc;
 
 use glyphcraft_fontinfo::target::{self, TargetRef};
 use glyphcraft_fontinfo::{MAX_METRIC_DEFS, MAX_STEM_DEFS};
-use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, main_master};
+use glyphcraft_hinting::settings::{TTF_STEMS, TTF_ZONES, derived_tt_stems, derived_tt_zones, main_master};
 use glyphcraft_hinting::{StemRef, TtInstruction, TtKind, ZoneRef, set_tt_instructions, tt_instructions};
+use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Font, MAX_NAME_LEN, Master, MetricDef, MetricValue, StemDef, metric};
 use serde_json::{Map, Value, json};
 
@@ -638,8 +639,14 @@ enum ZoneSource {
 
 /// The TT zones and stems of the main master where it takes them from the font's metrics and
 /// stems (`derived_tt_zones`, `derived_tt_stems`). TrueType instructions name them by their place
-/// in these lists, so an edit that adds or removes an entry re-points the instructions.
+/// in these lists, so an edit that adds or removes an entry, or makes another master the main one,
+/// re-points the instructions.
 pub(super) struct HintLists {
+    /// The main master's id.
+    main: String,
+    /// The names of its zones and stems, listed by itself or not, when a master of the font lists
+    /// its own; empty otherwise.
+    names: [Vec<String>; 2],
     /// `None` when the master lists its zones itself (TTFZones).
     zones: Option<Vec<ZoneSource>>,
     /// How many stems the font defines; `None` when the master lists its stems itself (TTFStems).
@@ -650,7 +657,9 @@ impl HintLists {
     /// The lists as `font` has them: read before the edit.
     pub(super) fn of(font: &Font) -> Self {
         let main = main_master(font);
-        let Some(m) = font.masters.iter().find(|m| m.id == main) else { return Self { zones: None, stems: None } };
+        let Some(m) = font.masters.iter().find(|m| m.id == main) else {
+            return Self { main, names: Default::default(), zones: None, stems: None };
+        };
         let zones = m.params.get(TTF_ZONES).is_none().then(|| {
             let metrics = font.metrics.iter().zip(m.metric_values.iter()).enumerate();
             metrics
@@ -659,11 +668,20 @@ impl HintLists {
                 .chain((0..m.zones.len()).map(ZoneSource::Own))
                 .collect()
         });
-        Self { zones, stems: m.params.get(TTF_STEMS).is_none().then_some(font.stems.len()) }
+        let names = [TTF_ZONES, TTF_STEMS]
+            .map(|key| if font.masters.iter().any(|m| m.params.get(key).is_some()) { list_names(font, m, key) } else { Vec::new() });
+        Self { names, zones, stems: m.params.get(TTF_STEMS).is_none().then_some(font.stems.len()), main }
+    }
+
+    /// [`HintLists::follow`] for an edit that only may have made another master the main one.
+    pub(super) fn follow_main(&self, p: &Params, font: &mut Font) -> Result<()> {
+        if main_master(font) == self.main { Ok(()) } else { self.follow(p, font, &Some::<usize>, &Some::<usize>) }
     }
 
     /// Re-points the instructions of every layer after an edit of `font`. `metric` and `stem` give
     /// the new index of a definition, `None` for a removed one, whose instructions turn to Auto.
+    /// The lists of two main masters are matched as the masters of a font are: metric for metric,
+    /// and by name when one of them lists its own (`glyphcraft_hinting::settings::laid_out`).
     pub(super) fn follow(
         &self,
         p: &Params,
@@ -672,6 +690,13 @@ impl HintLists {
         stem: &dyn Fn(usize) -> Option<usize>,
     ) -> Result<()> {
         let now = Self::of(font);
+        // The master that lists its own may be gone, so the names are read whether one is left or not.
+        let by_name = |list: usize, key: &str| -> Vec<Option<usize>> {
+            let main = font.masters.iter().find(|m| m.id == now.main && self.main != now.main);
+            let (Some(was), Some(main)) = (self.names.get(list), main) else { return Vec::new() };
+            let new = list_names(font, main, key);
+            was.iter().map(|name| new.iter().position(|n| n == name && !n.is_empty())).collect()
+        };
         let zones: Vec<Option<usize>> = match (&self.zones, &now.zones) {
             (Some(was), Some(now)) => was
                 .iter()
@@ -683,11 +708,11 @@ impl HintLists {
                     now.iter().position(|n| *n == z)
                 })
                 .collect(),
-            _ => Vec::new(),
+            _ => by_name(0, TTF_ZONES),
         };
         let stems: Vec<Option<usize>> = match (self.stems, now.stems) {
             (Some(count), Some(_)) => (0..count).map(stem).collect(),
-            _ => Vec::new(),
+            _ => by_name(1, TTF_STEMS),
         };
         if zones.iter().enumerate().chain(stems.iter().enumerate()).all(|(i, to)| *to == Some(i)) {
             return Ok(());
@@ -740,6 +765,25 @@ impl HintLists {
             }
         }
         Ok(())
+    }
+}
+
+/// Most zones or stems [`list_names`] names; hinting refuses longer lists.
+const MAX_LIST_NAMES: usize = 1_024;
+
+/// The names of master `m`'s TTFZones or TTFStems (`key`), or of the zones or stems it has without.
+fn list_names(font: &Font, m: &Master, key: &str) -> Vec<String> {
+    match m.params.get(key) {
+        Some(list) => {
+            let name = |entry: &Plist| match entry {
+                Plist::Dict(d) => d.get("name").and_then(Plist::as_str).unwrap_or_default().to_string(),
+                _ => String::new(),
+            };
+            list.as_array().map(|a| a.items.iter().take(MAX_LIST_NAMES).map(name).collect()).unwrap_or_default()
+        }
+        None if font.metrics.len().saturating_add(m.zones.len()).max(font.stems.len()) > MAX_LIST_NAMES => Vec::new(),
+        None if key == TTF_ZONES => derived_tt_zones(font, m).into_iter().map(|z| z.name).collect(),
+        None => derived_tt_stems(font, m).into_iter().map(|s| s.name).collect(),
     }
 }
 

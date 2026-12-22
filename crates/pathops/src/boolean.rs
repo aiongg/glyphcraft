@@ -65,9 +65,11 @@ impl Default for OverlapOptions {
 /// close; outer contours run counter-clockwise (y up), counters clockwise. A counter too narrow to
 /// be more than the rounding of the input is filled.
 ///
-/// When the engine's winding numbers for the input do not fit together (`windings_agree`), the
-/// operation runs again on the input turned by a tiny angle and turns the result back; when no
-/// angle in `RETRY_ANGLES` helps, it fails with [`PathOpError::Engine`] instead of looping.
+/// When the engine's sweep reaches its step limit, or its winding numbers for the input do not fit
+/// together (`windings_agree`), the operation runs again on the input turned by a tiny angle and
+/// turns the result back; when no angle in `RETRY_ANGLES` helps, it fails with
+/// [`PathOpError::Engine`] instead of looping. Each attempt has its own step limit, so all of them
+/// together are bounded too.
 pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, PathOpError> {
     let pa = prepare(a)?;
     let pb = prepare(b)?;
@@ -95,21 +97,19 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
     };
     let bounds = pa.bounding_box().union(pb.bounding_box());
     let eps = engine_tolerance(bounds);
-    let top = topology(&pa, &pb, eps)?;
-    if windings_agree(&top) {
+    if let Some(top) = topology(&pa, &pb, eps)?.filter(windings_agree) {
         return Ok(finished(top.contours(inside).into_contours().map(|c| c.path), [&pa, &pb], eps));
     }
     // Turning the input by a tiny angle removes the degenerate configuration (so far always one
     // with a horizontal segment); the result is turned back.
     for angle in RETRY_ANGLES {
         let turn = Affine::rotate_about(angle, bounds.center());
-        let top = topology(&(turn * pa.clone()), &(turn * pb.clone()), eps)?;
-        if windings_agree(&top) {
+        if let Some(top) = topology(&(turn * pa.clone()), &(turn * pb.clone()), eps)?.filter(windings_agree) {
             let back = turn.inverse();
             return Ok(finished(top.contours(inside).into_contours().map(|c| turned_back(&c.path, back)), [&pa, &pb], eps));
         }
     }
-    Err(PathOpError::Engine("the outlines meet in a way the boolean engine cannot resolve".into()))
+    Err(PathOpError::Engine(UNRESOLVED.into()))
 }
 
 /// The engine's `contours` for the prepared `inputs`, put back together at the lowest points of
@@ -129,7 +129,11 @@ fn encloses(c: &BezPath) -> bool {
     area >= MIN_AREA || -area >= MIN_AREA.max(c.perimeter(0.1) / crate::SNAP)
 }
 
-/// Angles, in radians, the input is turned by when the engine's first topology is inconsistent.
+/// What [`PathOpError::Engine`] says when the engine cannot work out how the outlines meet.
+const UNRESOLVED: &str = "the outlines meet in a way the boolean engine cannot resolve";
+
+/// Angles, in radians, the input is turned by when the engine's first topology is inconsistent or
+/// its sweep does not finish.
 /// At 1,000,000 units the largest turns a point by 19 units in the engine's frame; the result is
 /// turned back, so only rounding error of about 1e-9 units remains.
 const RETRY_ANGLES: [f64; 4] = [1e-6, -2.7e-6, 7.3e-6, -1.9e-5];
@@ -141,8 +145,14 @@ fn engine_tolerance(bounds: Rect) -> f64 {
     (m * f64::EPSILON * 64.0).max(1e-6)
 }
 
-fn topology(a: &BezPath, b: &BezPath, eps: f64) -> Result<Topology<BinaryWindingNumber>, PathOpError> {
-    Topology::from_paths_binary(a, b, eps).map_err(|e| PathOpError::Engine(e.to_string()))
+/// The engine's topology of `a` and `b`; `None` for an input on which its sweep would never
+/// finish, which reaches the step limit.
+fn topology(a: &BezPath, b: &BezPath, eps: f64) -> Result<Option<Topology<BinaryWindingNumber>>, PathOpError> {
+    match Topology::from_paths_binary(a, b, eps) {
+        Ok(top) => Ok(Some(top)),
+        Err(linesweeper::Error::StepLimit) => Ok(None),
+        Err(other) => Err(PathOpError::Engine(other.to_string())),
+    }
 }
 
 /// Do the winding numbers around every point of the topology fit together?
@@ -172,7 +182,7 @@ fn windings_agree(top: &Topology<BinaryWindingNumber>) -> bool {
 #[cfg(test)]
 pub(crate) fn windings_disagree(a: &[BezPath], b: &[BezPath]) -> bool {
     let (Ok(pa), Ok(pb)) = (prepare(a), prepare(b)) else { return false };
-    topology(&pa, &pb, engine_tolerance(pa.bounding_box().union(pb.bounding_box()))).is_ok_and(|t| !windings_agree(&t))
+    topology(&pa, &pb, engine_tolerance(pa.bounding_box().union(pb.bounding_box()))).ok().flatten().is_some_and(|t| !windings_agree(&t))
 }
 
 /// A point's exact coordinates, as bits.
@@ -756,8 +766,9 @@ mod tests {
     }
 }
 
-/// Inputs on which linesweeper 0.5 computes inconsistent windings: building its contours from
-/// them never finished before the retry. Each must finish well inside the time limit.
+/// Inputs on which linesweeper 0.5 as published never finishes: it computes inconsistent windings
+/// and circles a point building contours from them, or its sweep repeats itself. Each must finish
+/// inside the time limit, with a result or a refusal.
 #[cfg(test)]
 mod hangs {
     #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
@@ -777,7 +788,7 @@ mod hangs {
     fn finishes(svg: &str) -> Vec<BezPath> {
         let paths = vec![BezPath::from_svg(svg).unwrap()];
         let prepared = prepare(&paths).unwrap();
-        assert!(!windings_agree(&topology(&prepared, &BezPath::new(), 1e-6).unwrap()), "the engine resolves this case now: {svg}");
+        assert!(!topology(&prepared, &BezPath::new(), 1e-6).unwrap().is_some_and(|t| windings_agree(&t)), "the engine resolves this case now: {svg}");
         let input = paths.clone();
         let out = crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&input)).unwrap().unwrap();
         let (a, b) = (paths.clone(), vec![glyphcraft_geom::Affine::translate((37.0, 11.0)) * paths[0].clone()]);
@@ -843,19 +854,45 @@ mod hangs {
         assert!((out[0].to_bez().unwrap().area() - 10_000.0).abs() < 1e-6);
     }
 
-    /// Still open: reduced from random case seed 0x6645dc1e4cf59b34. Two quadratics meet at
-    /// (400,100), both tangent to the vertical there, a horizontal line starts at that point and a
-    /// cubic has a control point on it. linesweeper 0.5 never finishes building the topology, and
-    /// its memory grows while it runs. Turning the input by some angles helps and by others does
-    /// not, so no check before the engine catches it; the time limit is what stops a caller
-    /// waiting. Run with `--ignored` against a new linesweeper release.
+    /// Reduced from random case seed 0x6645dc1e4cf59b34. Two quadratics meet at (400,100), both
+    /// tangent to the vertical there, a horizontal line starts at that point and a cubic has a
+    /// control point on it. The sweep of linesweeper 0.5 as published never finishes on it, and its
+    /// memory grows while it runs. No check before the engine catches it; the step limit of our
+    /// copy (`vendor/linesweeper`) does, and a turned input finishes. When a new release resolves
+    /// the case, this test fails: see `VENDORED.md` there.
     const SWEEP_HANG: &str = "M200,0 L0,0 Q400,200,400,100 Z M300,200 L100,300 Q400,0,400,100 L0,100 C300,100,400,100,300,300 L300,0 Z";
 
     #[test]
-    #[ignore]
-    fn tangent_curves_at_a_horizontal_line_finish() {
-        let paths = vec![BezPath::from_svg(SWEEP_HANG).unwrap()];
-        crate::run_with_time_limit(Duration::from_secs(1), move || crate::union(&paths)).unwrap().unwrap();
+    fn a_sweep_without_end_stops_and_runs_again_on_the_turned_input() {
+        let path = BezPath::from_svg(SWEEP_HANG).unwrap();
+        let (paths, unprepared) = (vec![path.clone()], crate::prepare(std::slice::from_ref(&path)).unwrap());
+        let first =
+            crate::run_with_time_limit(crate::TIME_LIMIT, move || topology(&unprepared, &BezPath::new(), 1e-6).map(|top| top.is_some())).unwrap();
+        assert_eq!(first, Ok(false), "the first sweep reaches its step limit");
+        let out = crate::run_with_time_limit(crate::TIME_LIMIT, move || crate::union(&paths)).unwrap().unwrap();
+        assert!(crate::coverage_difference(&[path], &out).unwrap().within(0.5, 0.005), "{out:?}");
+    }
+
+    /// The straight curves that `prepare` turns into lines, given to the engine as they are: its
+    /// sweep has to end by itself, with a topology or at the step limit.
+    #[test]
+    fn the_engine_ends_on_stacked_curves_without_preparation() {
+        for svg in [STACKED_QUADS, STACKED_CUBICS] {
+            let path = BezPath::from_svg(svg).unwrap();
+            let out = crate::run_with_time_limit(crate::TIME_LIMIT, move || topology(&path, &BezPath::new(), 1e-6).map(|_| ()));
+            assert!(matches!(out, Ok(Ok(()) | Err(PathOpError::Engine(_)))), "{svg}: {out:?}");
+        }
+    }
+
+    /// The step limit leaves room for real work: the edges of 40 slanted bars cross those of 40
+    /// others 6,400 times.
+    #[test]
+    fn many_crossings_stay_inside_the_step_limit() {
+        let bar = |x: f64| BezPath::from_svg(&format!("M{x},0 L{},1 L{},2001 L{},2000 Z", x + 20.0, x + 27.0, x + 7.0)).unwrap();
+        let down: Vec<BezPath> = (0..40).map(|i| bar(f64::from(i) * 50.0)).collect();
+        let across: Vec<BezPath> = down.iter().map(|p| Affine::new([0.0, 1.0, -1.0, 0.0, 2000.0, 0.0]) * p.clone()).collect();
+        let out = crate::run_with_time_limit(crate::TIME_LIMIT, move || binary(&down, &across, BoolOp::Intersection)).unwrap().unwrap();
+        assert!(out.len() > 1_400, "{}", out.len());
     }
 
     #[test]

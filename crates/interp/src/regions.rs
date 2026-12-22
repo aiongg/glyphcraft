@@ -6,7 +6,8 @@
 //! [`crate::doc_rules`] reads its rules. Their meaning follows fontTools' `designspaceLib`
 //! (`split.py`, `getVFUserRegion`; MIT, see `NOTICE`):
 //! - an axis the element does not list is pinned at its default, as is one it names without
-//!   bounds when the axis is discrete;
+//!   bounds when the axis is discrete; an axis added since the document was read is covered whole,
+//!   as the saved document lists it;
 //! - `uservalue` pins the axis, and a pinned axis is not an axis of the variable font;
 //! - `userminimum`, `userdefault` and `usermaximum` narrow the range.
 //!
@@ -14,7 +15,7 @@
 //! are no sources; a limit with sources beyond it and none on it would need a master that is
 //! interpolated first, which is refused.
 
-use glyphcraft_model::axes::{self, design_value};
+use glyphcraft_model::axes::{self, design_value, discrete_default};
 use glyphcraft_model::plist::{Value, xml};
 use glyphcraft_model::{Axis, AxisRule, Family, Font};
 
@@ -46,11 +47,6 @@ fn refused(message: String) -> InterpError {
 /// Whether any axis of `font` is discrete.
 pub fn has_discrete_axes(font: &Font) -> bool {
     font.axes.iter().any(|a| !a.values.is_empty())
-}
-
-/// The default of a discrete axis, in user coordinates.
-fn discrete_default(axis: &Axis) -> f64 {
-    axis.range.map(|r| r.default).or_else(|| axis.values.first().copied()).unwrap_or(0.0)
 }
 
 /// The value of discrete axis `i` at the design `location`; its default where the location does
@@ -122,10 +118,7 @@ pub fn sub_space_locations(font: &Font) -> Result<Vec<Vec<f64>>, InterpError> {
 /// Whether two design locations (parallel to [`Font::axes`]) are at the same value of every
 /// discrete axis, so what stands at them interpolates.
 pub fn same_sub_space(font: &Font, a: &[f64], b: &[f64]) -> bool {
-    font.axes.iter().enumerate().filter(|(_, axis)| !axis.values.is_empty()).all(|(i, axis)| {
-        let value = |l: &[f64]| l.get(i).copied().unwrap_or_else(|| axes::mapping(font, i).to_design(discrete_default(axis)));
-        same(value(a), value(b))
-    })
+    axes::same_discrete_values(font, a, b)
 }
 
 /// `sources` and `location`, in the axes of the whole font, as the sub-space the location is in
@@ -153,6 +146,7 @@ pub(crate) fn in_sub_space(
         })
         .map(|set| AlternateSet {
             ranges: RangeSet { axes: ds.axes().iter().map(|a| set.ranges.axes.get(a.font_axis).copied().unwrap_or_default()).collect() },
+            coverage: set.coverage,
             sources: list(&set.sources),
         })
         .collect();
@@ -187,10 +181,14 @@ struct Subset {
     maximum: Option<f64>,
 }
 
-/// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`; `None` when the
-/// document has no such element. The element is the one of the setting's name, else the one at
-/// the setting's place among the settings, as the writer pairs them.
-fn document_subsets(font: &Font, setting: usize) -> Result<Option<Vec<Subset>>, InterpError> {
+/// The axis subsets of a document, and the indexes of the font's axes it leaves out.
+type DocumentSubsets = (Vec<Subset>, Vec<usize>);
+
+/// The `<axis-subsets>` of the `<variable-font>` of the setting at `setting`, and the font's axes
+/// the document does not have; `None` when the document has no such element. The element is the
+/// one of the setting's name, else the one at the setting's place among the settings, as the
+/// writer pairs them.
+fn document_subsets(font: &Font, setting: usize) -> Result<Option<DocumentSubsets>, InterpError> {
     let Some(text) = font.extra.get(Family::Designspace, "document").and_then(Value::as_str) else { return Ok(None) };
     let Ok(doc) = xml::parse(text) else { return Ok(None) };
     let Some(list) = doc.root.child("variable-fonts") else { return Ok(None) };
@@ -239,14 +237,18 @@ fn document_subsets(font: &Font, setting: usize) -> Result<Option<Vec<Subset>>, 
             maximum: number("usermaximum")?,
         });
     }
-    Ok(Some(out))
+    let stated = |a: &Axis| {
+        doc.root.child("axes").is_none_or(|l| l.elements().any(|e| e.attr("name") == Some(a.name.as_str()) || e.attr("tag") == Some(a.tag.as_str())))
+    };
+    let added = font.axes.iter().enumerate().filter(|(_, a)| !stated(a)).map(|(i, _)| i).collect();
+    Ok(Some((out, added)))
 }
 
 /// What the variable font setting at `setting` takes of each axis of `font`; `None` when it
 /// takes every axis whole.
 pub(crate) fn setting_limits(font: &Font, setting: usize) -> Result<Option<Vec<AxisLimit>>, InterpError> {
     let location = font.instances.get(setting).map(|i| i.location.clone()).unwrap_or_default();
-    let Some(subsets) = document_subsets(font, setting)? else {
+    let Some((subsets, added)) = document_subsets(font, setting)? else {
         return if has_discrete_axes(font) { discrete_limits(font, &location).map(Some) } else { Ok(None) };
     };
     let mut out = Vec::with_capacity(font.axes.len());
@@ -254,6 +256,7 @@ pub(crate) fn setting_limits(font: &Font, setting: usize) -> Result<Option<Vec<A
         let default =
             if axis.values.is_empty() { axis.range.map_or_else(|| axes::mapping(font, i).default, |r| r.default) } else { discrete_default(axis) };
         let limit = match subsets.iter().find(|s| s.axis == i) {
+            None if axis.values.is_empty() && added.contains(&i) => AxisLimit::Full,
             None => AxisLimit::At(default),
             Some(Subset { value: Some(v), .. }) => AxisLimit::At(*v),
             Some(s) if !axis.values.is_empty() => {
@@ -303,6 +306,32 @@ impl Designspace {
         Ok(ds)
     }
 
+    /// The designspace static interpolation uses at the design `location`
+    /// (`masters.originAutomaticForStatic`): [`Designspace::for_discrete`], except that where the
+    /// declared origin cannot start a variable font ([`Designspace::check_variable_origin`]) the
+    /// model is anchored at the first master that can, if there is one. The second value is then
+    /// the id of the declared origin, which stays the source of everything that does not
+    /// interpolate.
+    pub fn for_static(font: &Font, location: &[f64]) -> Result<(Designspace, Option<String>), InterpError> {
+        let declared = Designspace::for_discrete(font, location)?;
+        if declared.check_variable_origin().is_ok() {
+            return Ok((declared, None));
+        }
+        let Some(anchor) = declared.masters().iter().find(|m| declared.unreached_from(&m.location.0, true).is_none()).map(|m| m.index) else {
+            return Ok((declared, None));
+        };
+        let mut anchored = Designspace::with_origin(font, anchor)?;
+        if has_discrete_axes(font) {
+            anchored.restrict(font, &discrete_limits(font, location)?)?;
+        }
+        // An axis mapping can give the new origin another range, which it may not span either.
+        if anchored.check_variable_origin().is_err() {
+            return Ok((declared, None));
+        }
+        let id = declared.origin().map(|m| m.id.clone());
+        Ok((anchored, id))
+    }
+
     /// Cuts the designspace down to `limits` (one per axis of `font`): masters and virtual
     /// masters outside are left out, pinned axes dropped and narrowed ones given their new range.
     /// The origin stays where it is when the region holds it, and otherwise moves to the master
@@ -343,7 +372,7 @@ impl Designspace {
         }
 
         // A virtual master that leaves a discrete axis out stands in every sub-space.
-        let entries = params::virtual_masters(font)?;
+        let entries = params::usable_virtual_masters(font)?.0;
         for (v, entry) in self.virtual_masters.iter_mut().zip(&entries) {
             for ((slot, a), keep) in v.location.0.iter_mut().zip(&self.axes).zip(&keeps) {
                 let stated = font.axes.get(a.font_axis).is_some_and(|x| entry.coordinates.iter().any(|(n, _)| n == &x.name));

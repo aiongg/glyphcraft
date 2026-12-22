@@ -23,6 +23,9 @@ pub const MAX_GENERATED_LOOKUPS: usize = 65_535;
 pub const MAX_GENERATED_RULES: usize = 2_000_000;
 /// Most feature variations (condition sets) in [`crate::GeneratedLookups`].
 pub const MAX_FEATURE_VARIATIONS: usize = 65_535;
+/// Most regions the conditions of [`crate::CompileRequest::overlaid`] may cut the design space into,
+/// for each table.
+pub const MAX_OVERLAID_CONDITIONS: usize = 4_096;
 /// Most deltas of one [`crate::Metric`], and most axes in one [`crate::Region`].
 pub const MAX_DELTAS: usize = 4_096;
 /// Most axes [`crate::FeaVariations`] may report.

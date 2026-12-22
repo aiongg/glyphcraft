@@ -15,6 +15,7 @@ use glyphcraft_tables::{TableOrder, WriteOptions};
 use serde_json::{Map, Value, json};
 
 use super::file_io::{self, InputKind, OutputRequest};
+use super::stamp::Stamp;
 use super::*;
 use crate::params::Params;
 
@@ -160,7 +161,7 @@ fn reachable(_: &mut Session, params: &Value) -> Result<Value> {
     let given = p.opt_object("location")?.ok_or_else(|| p.bad("`location` is required"))?;
     let location = tagged_object(&p, "location", given)?;
     let tolerance = tolerance(&p)?.unwrap_or(variations::DEFAULT_REVERSE_TOLERANCE);
-    let (_, font) = read_font(&p, path, face)?;
+    let (_, font) = read_font(path, face)?;
     let r = variations::check_reachable(&font, &location, from, tolerance)?;
     Ok(json!({
         "status": r.status.name(),
@@ -208,7 +209,7 @@ fn analyze_avar(_: &mut Session, params: &Value) -> Result<Value> {
             })
         }
     };
-    let (_, font) = read_font(&p, path, face)?;
+    let (_, font) = read_font(path, face)?;
     if let Some(query) = contour {
         let c = variations::avar_contour(&font, &query)?;
         return Ok(json!({
@@ -287,7 +288,7 @@ fn plot_avar(_: &mut Session, params: &Value) -> Result<Value> {
         }
     };
     let options = variations::AvarPlotOptions { axes, output: output_axis, at, samples: samples(&p, p.get("samples"))?, levels };
-    let (input, font) = read_font(&p, path, face)?;
+    let (input, font) = read_font(path, face)?;
     let svg = variations::avar_plot(&font, &options)?;
     let shown: Vec<String> = options.axes.iter().map(|t| tag_text(*t)).collect();
     match p.opt_str("output")? {
@@ -295,8 +296,9 @@ fn plot_avar(_: &mut Session, params: &Value) -> Result<Value> {
             if same_place(Path::new(out), &input.path) {
                 return Err(p.bad(format!("`output` {out} names the font file")));
             }
-            let req = OutputRequest { output: Some(out.into()), output_dir: None, in_place: false, no_clobber: p.bool_or("noClobber", false)? };
-            file_io::write_output(Path::new(out), svg.as_bytes(), &req)?;
+            let out = file_io::in_folder(out.into(), &input.path, ".avar", "svg")?;
+            let req = OutputRequest { output: Some(out.clone()), output_dir: None, in_place: false, no_clobber: p.bool_or("noClobber", false)? };
+            file_io::write_output(&out, svg.as_bytes(), &req)?;
             Ok(json!({ "output": out, "axes": shown }))
         }
         None => Ok(json!({ "svg": svg, "axes": shown })),
@@ -320,7 +322,7 @@ fn map_specs() -> Vec<CommandSpec> {
             "Build avar Table",
             [],
             None,
-            "{font: path, designspace?: path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} writes the avar table of a TrueType or CFF variable font from the axis maps and cross-axis mappings of a designspace, or rebuilt from the font's own avar table without one; every map the identity and no cross-axis mapping writes no avar table; the output defaults to <name>.avar.<ext> beside the input → {output, avar: bool, version?: 1|2, segments: {axis: [[from, to]]}}",
+            "{font: path, designspace?: path, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} writes the avar table of a TrueType or CFF variable font from the axis maps and cross-axis mappings of a designspace, or rebuilt from the font's own avar table without one; every map the identity and no cross-axis mapping writes no avar table; the output defaults to <name>.avar.<ext> beside the input → {output, avar: bool, version?: 1|2, segments: {axis: [[from, to]]}}",
             always,
             build_avar
         ).files(const { &[FileParam::read("font"), FileParam::read("designspace"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -335,7 +337,7 @@ fn model_specs() -> Vec<CommandSpec> {
             "Build HVAR Table",
             [],
             None,
-            "{font: path, vvar?: bool, replace?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} writes an HVAR table into a TrueType variable font, its advance deltas read from the gvar phantom points, and a VVAR table too when the font has vmtx and vvar is not false; a table the font has is kept unless replace is set; the output defaults to <name>.hvar.<ext> beside the input → {output, hvar: \"built\"|\"kept\", vvar: \"built\"|\"kept\"|\"skipped\", variedGlyphs, regions}",
+            "{font: path, vvar?: bool, replace?: bool, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} writes an HVAR table into a TrueType variable font, its advance deltas read from the gvar phantom points, and a VVAR table too when the font has vmtx and vvar is not false; a table the font has is kept unless replace is set; the output defaults to <name>.hvar.<ext> beside the input → {output, hvar: \"built\"|\"kept\", vvar: \"built\"|\"kept\"|\"skipped\", variedGlyphs, regions}",
             always,
             build_hvar
         ).files(const { &[FileParam::read("font"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -362,19 +364,19 @@ fn model_specs() -> Vec<CommandSpec> {
             "Plan avar Table",
             [],
             None,
-            "{font: path, targets?: {wght?: [number], wdth?: [number], slnt?: [number], opsz?: [number]}, samples?: int, glyphs?: [name] | {name: frequency}, designLimits?: {axis: [min, default, max]}, pins?: {axis: [[before, after]]}, sanitize?: bool, plot?: path, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} measures the glyphs of a variable font along its weight, width, slant and optical-size axes and writes the avar maps that place the target user values evenly (the planner's default targets when not given; 8 samples between pins; every glyph once); sanitize adds warnings when the measured limits disagree with the axis values; plot writes an SVG of the maps; the output defaults to <name>.avar.<ext> beside the input → {output, avar: bool, axes: {axis: {limits, mapping: [[user, design]] (empty when the map is the identity), normalized: [[from, to]], measurements: [[design, value]], warnings: [string]}}, designspace: text, plot?: path}",
+            "{font: path, targets?: {wght?: [number], wdth?: [number], slnt?: [number], opsz?: [number]}, samples?: int, glyphs?: [name] | {name: frequency}, designLimits?: {axis: [min, default, max]}, pins?: {axis: [[before, after]]}, sanitize?: bool, plot?: path, timestamp?: \"keep\"|\"now\"|int, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} measures the glyphs of a variable font along its weight, width, slant and optical-size axes and writes the avar maps that place the target user values evenly (the planner's default targets when not given; 8 samples between pins; every glyph once); sanitize adds warnings when the measured limits disagree with the axis values; plot writes an SVG of the maps; the output defaults to <name>.avar.<ext> beside the input → {output, avar: bool, axes: {axis: {limits, mapping: [[user, design]] (empty when the map is the identity), normalized: [[from, to]], measurements: [[design, value]], warnings: [string]}}, designspace: text, plot?: path}",
             always,
             plan_avar
         ).files(const { &[FileParam::read("font"), FileParam::write("output"), FileParam::write("outputDir"), FileParam::write("plot")] }).writes_files(),
     ]
 }
 
-fn read_font(p: &Params<'_>, path: &str, face: u32) -> Result<(file_io::Input, SfntFont)> {
+fn read_font(path: &str, face: u32) -> Result<(file_io::Input, SfntFont)> {
     let input = file_io::read_input(Path::new(path))?;
     if !input.kind.is_font() {
-        return Err(p.bad(format!("{path} is not a compiled font")));
+        return Err(crate::EngineError::Input(format!("{path} is not a compiled font")));
     }
-    let font = glyphcraft_tables::read(&input.bytes, face)?;
+    let font = crate::cmd::file_io::input_font(&input.bytes, face)?;
     Ok((input, font))
 }
 
@@ -412,7 +414,7 @@ fn map_coordinates(_: &mut Session, params: &Value) -> Result<Value> {
     if reverse && roundtrip {
         return Err(p.bad("give `reverse` or `roundtrip`, not both"));
     }
-    let (_, font) = read_font(&p, path, face)?;
+    let (_, font) = read_font(path, face)?;
     if reverse || roundtrip {
         return invert_coordinates(&p, &font, &location, roundtrip);
     }
@@ -447,7 +449,7 @@ fn build_avar(_: &mut Session, params: &Value) -> Result<Value> {
     let p = Params::new("variations.buildAvar", params)?;
     let path = p.str("font")?;
     let req = OutputRequest::from_params(&p)?;
-    let (input, font) = read_font(&p, path, 0)?;
+    let (input, font) = read_font(path, 0)?;
     if !matches!(input.kind, InputKind::TrueType | InputKind::Cff) {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType or CFF font (unpack collections and WOFF files first)", input.kind.name())));
     }
@@ -459,7 +461,8 @@ fn build_avar(_: &mut Session, params: &Value) -> Result<Value> {
         }
         None => variations::avar_options_from_font(&font)?,
     };
-    let built = variations::build_avar(&font, &options)?;
+    let mut built = variations::build_avar(&font, &options)?;
+    Stamp::from_params(&p)?.apply(&font, &mut built);
     let bytes = glyphcraft_tables::write(&built, &WriteOptions { order: TableOrder::Recommended })?;
     let out = file_io::output_path(&input.path, &req, ".avar", None)?;
     check_not_input(&p, &out, "designspace")?;
@@ -499,11 +502,12 @@ fn build_hvar(_: &mut Session, params: &Value) -> Result<Value> {
     let path = p.str("font")?;
     let req = OutputRequest::from_params(&p)?;
     let options = HvarOptions { vvar: p.bool_or("vvar", true)?, replace: p.bool_or("replace", false)? };
-    let (input, font) = read_font(&p, path, 0)?;
+    let (input, font) = read_font(path, 0)?;
     if !matches!(input.kind, InputKind::TrueType) {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType variable font (its gvar table holds the advance deltas)", input.kind.name())));
     }
-    let built = variations_model::build_hvar_with(&font, &options)?;
+    let mut built = variations_model::build_hvar_with(&font, &options)?;
+    Stamp::from_params(&p)?.apply(&font, &mut built.font);
     let bytes = glyphcraft_tables::write(&built.font, &WriteOptions { order: TableOrder::Recommended })?;
     let out = file_io::output_path(&input.path, &req, ".hvar", None)?;
     file_io::write_output(&out, &bytes, &req)?;
@@ -616,7 +620,7 @@ fn plot(_: &mut Session, params: &Value) -> Result<Value> {
             (variations_model::plot_with(&locations, &names, axes.as_deref())?, found)
         }
         (None, Some(path)) => {
-            let (_, font) = read_font(&p, path, 0)?;
+            let (_, font) = read_font(path, 0)?;
             let svg = variations_model::plot_font(&font, axes.as_deref())?;
             (svg, variations::fvar_axes(&font)?.iter().map(|a| a.tag).collect())
         }
@@ -626,8 +630,10 @@ fn plot(_: &mut Session, params: &Value) -> Result<Value> {
     let shown: Vec<String> = axes.unwrap_or(found).into_iter().map(tag_text).collect();
     match output {
         Some(out) => {
-            let req = OutputRequest { output: Some(out.into()), output_dir: None, in_place: false, no_clobber: p.bool_or("noClobber", false)? };
-            file_io::write_output(Path::new(out), svg.as_bytes(), &req)?;
+            let from = font.or(p.opt_str("designspace")?).unwrap_or("variations");
+            let out = file_io::in_folder(out.into(), Path::new(from), ".plot", "svg")?;
+            let req = OutputRequest { output: Some(out.clone()), output_dir: None, in_place: false, no_clobber: p.bool_or("noClobber", false)? };
+            file_io::write_output(&out, svg.as_bytes(), &req)?;
             Ok(json!({ "output": out, "panels": panels, "axes": shown }))
         }
         None => Ok(json!({ "svg": svg, "panels": panels, "axes": shown })),
@@ -735,11 +741,12 @@ fn plan_avar(_: &mut Session, params: &Value) -> Result<Value> {
     let req = OutputRequest::from_params(&p)?;
     let options = plan_options(&p)?;
     let plot_path = p.opt_str("plot")?;
-    let (input, font) = read_font(&p, path, 0)?;
+    let (input, font) = read_font(path, 0)?;
     if !matches!(input.kind, InputKind::TrueType | InputKind::Cff) {
         return Err(p.bad(format!("{path} is a {} file: give a TrueType or CFF variable font", input.kind.name())));
     }
-    let plan = variations_model::plan_avar_with(&font, &options)?;
+    let mut plan = variations_model::plan_avar_with(&font, &options)?;
+    Stamp::from_params(&p)?.apply(&font, &mut plan.font);
     let out = file_io::output_path(&input.path, &req, ".avar", None)?;
     if let Some(plot) = plot_path {
         let same = |a: &Path| same_place(Path::new(plot), a);

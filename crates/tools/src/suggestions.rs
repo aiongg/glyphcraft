@@ -457,9 +457,8 @@ fn guidelines(scene: &Scene, view: &View, moving: &Moving, p: Point) -> Vec<Guid
     }
     // Perpendiculars of diagonal guides, through each guide's point.
     if scene.guides_shown {
-        let guides = scene.local_guides().iter().chain(scene.shown_global_guides().map(|(_, g)| g));
-        for g in guides {
-            let a = scene.knob(g);
+        for (scope, g) in scene.shown_guides() {
+            let a = scene.knob(scope, g);
             let off_axis = g.angle.rem_euclid(90.0);
             if !usable(a) || !g.angle.is_finite() || off_axis <= DIAGONAL_MARGIN || off_axis >= 90.0 - DIAGONAL_MARGIN {
                 continue;

@@ -74,6 +74,22 @@ pub fn detect(bytes: &[u8]) -> InputKind {
     if trimmed.starts_with('<') && text.contains("<ttFont") { InputKind::Ttx } else { InputKind::Other }
 }
 
+/// Face `face` of the compiled font in the bytes of an input. A font that cannot be parsed is an
+/// input error.
+pub(crate) fn input_font(bytes: &[u8], face: u32) -> Result<glyphcraft_tables::SfntFont> {
+    glyphcraft_tables::read(bytes, face).map_err(input_error)
+}
+
+/// The number of fonts in the bytes of an input: 1 unless it is a collection.
+pub(crate) fn input_face_count(bytes: &[u8]) -> Result<u32> {
+    glyphcraft_tables::sfnt::face_count(bytes).map_err(input_error)
+}
+
+/// What a table or container error met while reading an input means ([`EngineError::reading`]).
+pub(crate) fn input_error(e: impl Into<glyphcraft_tables::TablesError>) -> EngineError {
+    EngineError::Tables(e.into()).reading()
+}
+
 /// An input file read into memory.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
@@ -86,7 +102,7 @@ pub struct Input {
 pub fn read_input(path: &Path) -> Result<Input> {
     let input = read_input_up_to(path, MAX_INPUT)?;
     if input.bytes.len() > MAX_INPUT {
-        return Err(EngineError::Io(format!("{} is larger than {MAX_INPUT} bytes", path.display())));
+        return Err(EngineError::Input(format!("{} is larger than {MAX_INPUT} bytes", path.display())));
     }
     Ok(input)
 }
@@ -100,16 +116,16 @@ pub fn read_input_up_to(path: &Path, limit: usize) -> Result<Input> {
         let kind = detect(&bytes);
         return Ok(Input { path: path.to_path_buf(), bytes, kind });
     }
-    let meta = std::fs::metadata(path).map_err(|e| EngineError::Io(format!("cannot open {}: {e}", path.display())))?;
+    let meta = std::fs::metadata(path).map_err(|e| EngineError::Input(format!("cannot open {}: {e}", path.display())))?;
     if !meta.is_file() {
-        return Err(EngineError::Io(format!("cannot open {}: it is not a regular file", path.display())));
+        return Err(EngineError::Input(format!("cannot open {}: it is not a regular file", path.display())));
     }
     let mut bytes = Vec::new();
     let limit = limit.min(MAX_INPUT) as u64;
     // At most one byte past the limit, whatever the file's size claims to be.
     std::fs::File::open(path)
         .and_then(|f| f.take(limit + 1).read_to_end(&mut bytes))
-        .map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
+        .map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
     let kind = detect(&bytes);
     Ok(Input { path: path.to_path_buf(), bytes, kind })
 }
@@ -149,11 +165,16 @@ impl OutputRequest {
 
 /// The output path for `input`. Without `output` the name is the input's stem, then `suffix`
 /// (`.subset`), then `extension` (or the input's own): `A.ttf` with `.subset` gives
-/// `A.subset.ttf`, in `outputDir` or beside the input. A derived path equal to the input is
-/// refused unless `inPlace` is set.
+/// `A.subset.ttf`, in `outputDir` or beside the input. An `output` that is a folder, and not a UFO
+/// or a package, gets the file under that name. A derived path equal to the input is refused
+/// unless `inPlace` is set.
 pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: Option<&str>) -> Result<PathBuf> {
     if req.in_place {
         return Ok(input.to_path_buf());
+    }
+    if let Some(folder) = req.output.as_ref().filter(|o| is_plain_folder(o)) {
+        let into = OutputRequest { output: None, output_dir: Some(folder.clone()), ..req.clone() };
+        return output_path(input, &into, suffix, extension);
     }
     if let Some(out) = &req.output {
         if resolved(out) == resolved(input) {
@@ -175,14 +196,51 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
     Ok(path)
 }
 
+/// `out` itself, or, when it is a folder, the file in it under the input's stem, `suffix` and
+/// `extension` (row `cli.global.output`), for the commands whose only destination is `output`.
+/// A name that lands on the input is refused.
+pub fn in_folder(out: PathBuf, input: &Path, suffix: &str, extension: &str) -> Result<PathBuf> {
+    if !is_plain_folder(&out) {
+        return Ok(out);
+    }
+    let request = OutputRequest { output_dir: Some(out), ..OutputRequest::default() };
+    output_path(input, &request, suffix, Some(extension))
+}
+
+/// Whether `path` is a folder that holds files, rather than a font stored as a folder.
+fn is_plain_folder(path: &Path) -> bool {
+    let font = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));
+    !font && crate::io::is_folder(path) && !output::exists(&path.join("metainfo.plist"))
+}
+
+/// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
+pub fn designspace_ufos(path: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Input(format!("cannot read {}: {e}", path.display())))?;
+    glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Input(format!("{}: {e}", path.display())))
+}
+
+/// Refuses to write the designspace `output` where its UFOs would replace those of the designspace
+/// `input`: the copy names them as `input` does, each relative to its own folder. Any other input
+/// has none to replace.
+pub fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
+    if crate::io::SaveFormat::of_path(input) != Some(crate::io::SaveFormat::Designspace) {
+        return Ok(());
+    }
+    let ufos = designspace_ufos(input)?;
+    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
+    for ufo in &ufos {
+        if resolved(&from.join(ufo)) == resolved(&to.join(ufo)) {
+            return Err(EngineError::Io(format!("the output's UFO {ufo} would replace the input's: give an output in another folder, or inPlace")));
+        }
+    }
+    Ok(())
+}
+
 /// Refuses `inPlace` on a collection of several fonts, for the commands that read one of them and
 /// write a single font: the file would lose its other fonts.
 pub fn check_in_place(input: &Input, req: &OutputRequest) -> Result<()> {
     // A WOFF2 file can hold a collection, which shows once it is unwrapped.
-    if req.in_place
-        && input.kind.is_font()
-        && glyphcraft_tables::sfnt::face_count(&glyphcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Tables(e.into()))?)? > 1
-    {
+    if req.in_place && input.kind.is_font() && input_face_count(&glyphcraft_container::to_sfnt(&input.bytes).map_err(input_error)?)? > 1 {
         let shown = input.path.display();
         return Err(EngineError::Io(format!("{shown} is a collection: inPlace would replace all its fonts with one; give output or outputDir")));
     }
@@ -230,23 +288,6 @@ pub fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
         }
         _ => none,
     }
-}
-
-/// Refuses the designspace `output` where the UFOs it names are those of the designspace `input`, as
-/// they are beside it: writing it would change the input. Any other input has none to replace.
-pub fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
-    if crate::io::SaveFormat::of_path(input) != Some(crate::io::SaveFormat::Designspace) {
-        return Ok(());
-    }
-    let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
-    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
-    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
-    for ufo in &ufos {
-        if resolved(&from.join(ufo)) == resolved(&to.join(ufo)) {
-            return Err(EngineError::Io(format!("the output's UFO {ufo} would replace the input's: give an output in another folder, or inPlace")));
-        }
-    }
-    Ok(())
 }
 
 /// Writes `bytes` to `path` atomically, creating `outputDir` when it is missing. With
@@ -551,6 +592,24 @@ mod tests {
         assert!(write_output(&blocked, b"x", &req).is_err());
         assert!(!made.exists(), "the folders the failed write created are gone");
         assert!(tmp.exists());
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    /// Two spellings of one existing folder that differ only in case are one place, whichever is asked about.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_place_has_the_case_it_is_stored_in() {
+        let tmp = std::env::temp_dir().join(format!("glyphcraft-stored-case-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let stored = tmp.join("Test-Bold.ufo");
+        std::fs::create_dir_all(&stored).unwrap();
+        let other = tmp.join("TEST-bold.ufo");
+        // A disk can also tell the two apart.
+        if other.exists() {
+            assert_eq!(resolved(&other), resolved(&stored));
+            assert!(resolved(&other).ends_with("Test-Bold.ufo"));
+            assert!(resolved(&other.join("new/A.glif")).ends_with("Test-Bold.ufo/new/A.glif"));
+        }
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

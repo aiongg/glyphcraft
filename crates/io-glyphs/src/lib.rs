@@ -37,10 +37,13 @@ mod layer;
 mod lenient;
 mod package;
 mod palettes;
+mod path_attributes;
 mod shape;
+mod ufo_records;
+mod uvs;
 mod v2;
 
-pub use convert::{convert, images_to_layer_images, keep_mask_modes};
+pub use convert::{convert, images_to_layer_images, keep_attrs_mask_mode, keep_layer_mask_modes, keep_mask_modes};
 pub use kept::without_stale_layouts;
 pub use package::{Files, glyph_file_stem, read_package, read_package_reporting, write_package};
 
@@ -72,18 +75,22 @@ pub fn read(text: &str) -> Result<Font> {
 pub fn read_reporting(text: &str) -> Result<(Font, Vec<String>)> {
     let doc = openstep::parse(text)?;
     let Value::Dict(root) = doc.root else { return Err(bad("the file", "the top level is not a dictionary")) };
-    let mut font = read_root(root)?;
-    let warnings = lenient::repair(&mut font);
+    let (mut font, mut warnings) = read_root(root)?;
+    warnings.extend(lenient::repair(&mut font));
     font.check()?;
     Ok((font, warnings))
 }
 
 /// The document a root dictionary holds, in whichever format version it states.
-fn read_root(root: Dict) -> Result<Font> {
+fn read_root(root: Dict) -> Result<(Font, Vec<String>)> {
     let mut font = read_font(root)?;
+    let mut warnings = Vec::new();
+    lenient::close_paths(&mut font, &mut warnings);
     lenient::keep_metric_ids(&mut font);
     ds_axes::take(&mut font);
-    Ok(font)
+    path_attributes::take(&mut font, &mut warnings);
+    ufo_records::take(&mut font, &mut warnings);
+    Ok((font, warnings))
 }
 
 /// Writes a document as a single `.glyphs` file in the format version it was read in (version 3
@@ -97,7 +104,8 @@ pub fn write(font: &Font) -> Result<String> {
 /// for it, one line each: zones beyond the overshoots (versions 3 and 4), glyph metadata the
 /// version has no key for, and what versions 2 and 3 cannot hold of a version 4 `Color Palettes`
 /// dictionary. The axis data only a designspace states travels in the font user data
-/// (`org.glyphcraft.designspace`).
+/// (`org.glyphcraft.designspace`), and what the UFO and designspace readers keep about their
+/// files under `com.glyphcraft.ufoRecords`.
 pub fn info_losses(font: &Font) -> Vec<String> {
     let mut out = glyph::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3));
     // The format has no booleans: user data read from a UFO or a designspace comes back with 1
@@ -109,6 +117,7 @@ pub fn info_losses(font: &Font) -> Vec<String> {
     out.extend(layer::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(shape::losses(&font.glyphs, font.source.glyphs_version.unwrap_or(3)));
     out.extend(palettes::losses(font, font.source.glyphs_version.unwrap_or(3)));
+    out.extend(ufo_records::losses(font));
     // Versions 3 and 4 hold alignment zones only as the metrics' overshoots; version 2 writes
     // the other zones into `alignmentZones`.
     if font.source.glyphs_version.unwrap_or(3) != 2 {
@@ -151,7 +160,8 @@ fn write_root(font: &Font) -> Result<(Dict, Dialect)> {
         4 => Dialect::Glyphs4,
         v => return Err(GlyphsError::Unsupported(format!("writing format version {v}"))),
     };
-    let root = if version == 2 { v2::write_font(font)? } else { write_font(font, version)? };
+    let font = ufo_records::with_records(path_attributes::with_keys(font, version));
+    let root = if version == 2 { v2::write_font(&font)? } else { write_font(&font, version)? };
     Ok((root, dialect))
 }
 
@@ -195,14 +205,15 @@ pub(crate) fn keep_layout(d: &mut Dict, key: &str, source: Value) {
 
 /// Whether `source`, a value as a file has it, says the same as `written`, the writer's form of
 /// the field read from it: the same dictionary entries in any order, the same list items, and
-/// scalars that read alike whatever their spelling (`"Bold"` for `Bold`, `1.0` for `1`). Version 2
-/// also spells the flags `1` and `0` as strings.
+/// scalars that read alike whatever their spelling (`"Bold"` for `Bold`, `1.0` for `1`), a number
+/// also written as text. Version 2 also spells the flags `1` and `0` as strings.
 pub(crate) fn same_value(written: &Value, source: &Value) -> bool {
     match (written, source) {
         (Value::Dict(w), Value::Dict(s)) => same_entries(&w.entries, &s.entries),
         (Value::Array(w), Value::Array(s)) => w.items.len() == s.items.len() && w.items.iter().zip(&s.items).all(|(a, b)| same_value(a, b)),
+        (Value::Number(n), Value::String(s)) => s.as_str().trim().parse::<f64>().is_ok_and(|v| v == n.value().as_f64()),
         // The writer makes a flag from an integer and a smart-component value from a float.
-        (Value::Number(n), Value::String(s)) | (Value::String(s), Value::Number(n)) => {
+        (Value::String(s), Value::Number(n)) => {
             let n = n.value().as_f64();
             (n == 1.0 && s.as_str() == "1") || (n == 0.0 && s.as_str() == "0")
         }
@@ -407,6 +418,8 @@ fn take_font_info(d: &mut Dict) -> Result<FontInfo> {
         date: take_plain_string(d, "date"),
         user_data: info::take_user_data(d),
         style_map_stated: None,
+        location_labels: Vec::new(),
+        variation_sequences: Vec::new(),
     })
 }
 
@@ -543,7 +556,7 @@ pub(crate) fn push_font_info_common(e: &mut Vec<(Str, Value)>, font: &Font, para
         e.push(("date".into(), string(d)));
     }
     info::push_params(e, params);
-    info::push_user_data(e, &ds_axes::user_data(font, groups::user_data(font)));
+    info::push_user_data(e, &ds_axes::user_data(font, uvs::user_data(font, groups::user_data(font))));
 }
 
 fn read_font(mut root: Dict) -> Result<Font> {
@@ -565,6 +578,7 @@ fn read_font(mut root: Dict) -> Result<Font> {
     let version_minor = take(&mut root, "versionMinor").map(|v| as_u16(&v, "versionMinor")).transpose()?.unwrap_or(0);
     let mut features = take_features(&mut root, "tag");
     let groups = groups::take_groups(&mut features.classes, &mut font_info.user_data);
+    uvs::take(&mut font_info);
     let display_strings = take_strings(&mut root, "DisplayStrings");
     let note = take_note(&mut root);
     let axes = take_typed_list(&mut root, "axes", read_axis);
@@ -1512,6 +1526,8 @@ fn tidy(fields: Decomposed, m: [f64; 4]) -> Decomposed {
     fields
 }
 
+#[cfg(test)]
+mod reader_cases_tests;
 #[cfg(test)]
 mod tests;
 

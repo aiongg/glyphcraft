@@ -42,6 +42,7 @@ use read_fonts::tables::loca::Loca;
 use read_fonts::types::{Fixed, GlyphId, GlyphId16, Tag as RTag};
 use read_fonts::{FontData, TableProvider};
 
+use crate::charstrings;
 use crate::limits::MAX_GLYPHS;
 use crate::sfnt::SfntFont;
 use crate::{Result, TablesError};
@@ -56,24 +57,12 @@ pub const MAX_COMPONENT_DEPTH: usize = 64;
 pub const MAX_OUTLINE_WORK: usize = 200_000_000;
 /// Most cmap entries read.
 pub const MAX_CMAP_ENTRIES: usize = 2 * crate::limits::MAX_CODE_POINTS;
-/// Most items one glyph selector holds.
-pub const MAX_SELECTOR_ITEMS: usize = MAX_GLYPHS;
-/// Most `re:` items one glyph selector holds: each one is matched against every glyph name.
-pub const MAX_PATTERN_ITEMS: usize = 64;
-/// Longest pattern of a `re:` item, in bytes.
-pub const MAX_PATTERN_BYTES: usize = 1024;
-/// Most memory one compiled `re:` pattern may take.
-const PATTERN_SIZE_LIMIT: usize = 1 << 20;
 
 /// What [`report`] measures.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MetricsOptions {
-    /// Glyphs to measure, as glyph-list items (`cli.global.glyphSelector`: names, glyph ids,
-    /// `gidN`, `/CID`, `cidN`, `U+XXXX`, ranges `A..Z`, `N-M`, `U+XXXX-YYYY`, `re:PATTERN`, `*`); an item may
-    /// hold several, separated by commas. Empty measures every glyph.
-    pub glyphs: Vec<String>,
-    /// Glyphs left out, in the same grammar; `.notdef` is never left out.
-    pub exclude_glyphs: Vec<String>,
+    /// Glyph ids to measure; `None` measures every glyph.
+    pub glyphs: Option<BTreeSet<u32>>,
     /// Font dictionaries of a CID-keyed or CFF2 font to keep; empty keeps all.
     pub fd: Vec<u16>,
     /// Include the kerning pairs.
@@ -201,6 +190,21 @@ pub struct MetricsReport {
     pub warnings: Vec<String>,
 }
 
+fn read_cff(font: &SfntFont, upem: u16) -> Result<Option<CffFontRef<'_>>> {
+    let Some(data) = font.get(*b"CFF ").or_else(|| font.get(*b"CFF2")) else { return Ok(None) };
+    CffFontRef::new(data, 0, Some(i32::from(upem))).map(Some).map_err(|e| TablesError::invalid(format!("the CFF data cannot be read: {e}")))
+}
+
+/// The name [`report`] gives each glyph, by glyph id.
+pub fn reported_names(font: &SfntFont) -> Result<Vec<String>> {
+    let p = Provider(font);
+    let upem = p.head().map_err(|e| TablesError::invalid(format!("the 'head' table cannot be read: {e}")))?.units_per_em();
+    let cff = read_cff(font, upem)?;
+    let count = glyph_count(&p, cff.as_ref())?;
+    let lowest = lowest_codes(&code_points(&p, count, &mut Vec::new()), count);
+    Ok(glyph_names(&p, cff.as_ref(), count, &lowest))
+}
+
 /// Measures the font.
 pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport> {
     let p = Provider(font);
@@ -210,24 +214,18 @@ pub fn report(font: &SfntFont, options: &MetricsOptions) -> Result<MetricsReport
         return Err(TablesError::invalid("the units per em are 0"));
     }
     let mut warnings = Vec::new();
-    let cff_data = font.get(*b"CFF ").or_else(|| font.get(*b"CFF2"));
-    let cff = match cff_data {
-        Some(data) => {
-            Some(CffFontRef::new(data, 0, Some(i32::from(upem))).map_err(|e| TablesError::invalid(format!("the CFF data cannot be read: {e}")))?)
-        }
-        None => None,
-    };
+    let cff = read_cff(font, upem)?;
     let count = glyph_count(&p, cff.as_ref())?;
     let outlines = Outlines::new(&p, cff.as_ref(), &mut warnings);
     let codes = code_points(&p, count, &mut warnings);
     let lowest = lowest_codes(&codes, count);
-    let (names, cids) = glyph_names(&p, cff.as_ref(), count, &lowest);
-    let selected = select(options, &names, &cids, &codes, cff.as_ref(), count)?;
+    let names = glyph_names(&p, cff.as_ref(), count, &lowest);
+    let selected = select(options, cff.as_ref(), count)?;
     let hmtx = p.hmtx().ok();
     let vmtx = p.vhea().ok().and(p.vmtx().ok());
     let vorg = p.vorg().ok();
 
-    let mut work = Work { left: MAX_OUTLINE_WORK };
+    let mut work = Work { left: MAX_OUTLINE_WORK, charstrings: charstrings::MAX_CHARSTRING_WORK };
     let mut glyphs = Vec::with_capacity(selected.len());
     let mut sums = FontSums::default();
     for &gid in &selected {
@@ -387,16 +385,14 @@ fn lowest_codes(codes: &[(u32, u32)], count: usize) -> Vec<Option<u32>> {
 }
 
 /// Glyph names from `post`, else the CFF charset, else the code points; each made unique, as
-/// fontTools does, with `#1`, `#2`… Also the CID of each glyph of a CID-keyed font.
-fn glyph_names(p: &Provider<'_>, cff: Option<&CffFontRef<'_>>, count: usize, lowest: &[Option<u32>]) -> (Vec<String>, Vec<Option<u32>>) {
+/// fontTools does, with `#1`, `#2`…
+fn glyph_names(p: &Provider<'_>, cff: Option<&CffFontRef<'_>>, count: usize, lowest: &[Option<u32>]) -> Vec<String> {
     let post = p.post().ok().map(crate::normalize::PostNames::new);
     let charset = cff.and_then(|c| c.charset());
     let cid_keyed = cff.is_some_and(|c| c.is_cid());
     let mut names = Vec::with_capacity(count);
-    let mut cids = Vec::with_capacity(count);
     for gid in 0..count {
         let sid = charset.as_ref().and_then(|cs| cs.string_id(GlyphId::new(gid as u32)));
-        cids.push(if cid_keyed { sid.map(|s| u32::from(s.to_u16())) } else { None });
         let from_post = u16::try_from(gid).ok().and_then(|g| post.as_ref().and_then(|t| t.name(GlyphId16::new(g)))).map(str::to_string);
         let from_cff = || match (cff, sid) {
             (Some(_), Some(s)) if cid_keyed => Some(format!("cid{:05}", s.to_u16())),
@@ -416,7 +412,7 @@ fn glyph_names(p: &Provider<'_>, cff: Option<&CffFontRef<'_>>, count: usize, low
         };
         names.push(base.chars().filter(|c| !c.is_control() && !c.is_whitespace()).take(255).collect());
     }
-    (crate::reorder::names::unique(names), cids)
+    crate::reorder::names::unique(names)
 }
 
 fn font_info(p: &Provider<'_>, revision: f64, cff: Option<&CffFontRef<'_>>) -> FontInfo {
@@ -470,144 +466,21 @@ fn font_info(p: &Provider<'_>, revision: f64, cff: Option<&CffFontRef<'_>>) -> F
 
 // ── Glyph selection ─────────────────────────────────────────────────────────────────────────────
 
-fn select(
-    options: &MetricsOptions,
-    names: &[String],
-    cids: &[Option<u32>],
-    codes: &[(u32, u32)],
-    cff: Option<&CffFontRef<'_>>,
-    count: usize,
-) -> Result<Vec<u32>> {
-    let by_name: HashMap<&str, u32> = names.iter().enumerate().map(|(i, n)| (n.as_str(), i as u32)).collect();
-    let ctx = SelectContext { names, by_name, cids, codes, count };
-    let mut chosen = if options.glyphs.is_empty() { (0..count as u32).collect() } else { ctx.resolve(&options.glyphs)? };
-    if !options.exclude_glyphs.is_empty() {
-        for gid in ctx.resolve(&options.exclude_glyphs)? {
-            if gid != 0 {
-                chosen.remove(&gid);
+fn select(options: &MetricsOptions, cff: Option<&CffFontRef<'_>>, count: usize) -> Result<Vec<u32>> {
+    let mut chosen: BTreeSet<u32> = match &options.glyphs {
+        Some(glyphs) => {
+            if let Some(last) = glyphs.last().filter(|g| **g as usize >= count) {
+                return Err(TablesError::BadOptions(format!("glyph id {last} is past the last glyph ({})", count.saturating_sub(1))));
             }
+            glyphs.clone()
         }
-    }
+        None => (0..count as u32).collect(),
+    };
     if !options.fd.is_empty() {
         let Some(cff) = cff else { return Err(TablesError::BadOptions("font dictionaries can only be chosen in a CFF or CFF2 font".into())) };
         chosen.retain(|&gid| cff.subfont_index(GlyphId::new(gid)).is_some_and(|fd| options.fd.contains(&fd)));
     }
     Ok(chosen.into_iter().collect())
-}
-
-struct SelectContext<'a> {
-    names: &'a [String],
-    by_name: HashMap<&'a str, u32>,
-    cids: &'a [Option<u32>],
-    codes: &'a [(u32, u32)],
-    count: usize,
-}
-
-impl SelectContext<'_> {
-    fn resolve(&self, items: &[String]) -> Result<BTreeSet<u32>> {
-        let mut out = BTreeSet::new();
-        let (mut seen, mut patterns) = (0usize, 0usize);
-        for item in items.iter().flat_map(|i| i.split(',')).map(str::trim).filter(|i| !i.is_empty()) {
-            seen += 1;
-            if seen > MAX_SELECTOR_ITEMS {
-                return Err(TablesError::TooLarge { what: "the glyph list", limit: MAX_SELECTOR_ITEMS });
-            }
-            if item.starts_with("re:") {
-                patterns += 1;
-                if patterns > MAX_PATTERN_ITEMS {
-                    return Err(TablesError::TooLarge { what: "the re: items of a glyph list", limit: MAX_PATTERN_ITEMS });
-                }
-            }
-            self.item(item, &mut out)?;
-        }
-        Ok(out)
-    }
-
-    fn item(&self, item: &str, out: &mut BTreeSet<u32>) -> Result<()> {
-        let bad = |why: String| Err(TablesError::BadOptions(why));
-        if item == "*" {
-            out.extend(0..self.count as u32);
-            return Ok(());
-        }
-        if let Some(pattern) = item.strip_prefix("re:") {
-            let re = name_pattern(pattern)?;
-            out.extend(self.names.iter().enumerate().filter(|(_, n)| re.is_match(n)).map(|(g, _)| g as u32));
-            return Ok(());
-        }
-        if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
-            let (lo, hi) = match hex.split_once('-') {
-                Some((a, b)) => (parse_hex(a), parse_hex(b.trim_start_matches("U+").trim_start_matches("u+"))),
-                None => (parse_hex(hex), parse_hex(hex)),
-            };
-            let (Some(lo), Some(hi)) = (lo, hi) else { return bad(format!("`{item}` is not a code point or code point range")) };
-            out.extend(self.codes.iter().filter(|(c, _)| (lo..=hi).contains(c)).map(|&(_, g)| g));
-            return Ok(());
-        }
-        let cid = item.strip_prefix('/').or_else(|| item.strip_prefix("cid").filter(|r| r.bytes().all(|b| b.is_ascii_digit()) && !r.is_empty()));
-        if let Some(rest) = cid {
-            let Some((lo, hi)) = int_range(rest) else { return bad(format!("`{item}` is not a CID or CID range")) };
-            out.extend(self.cids.iter().enumerate().filter(|(_, c)| c.is_some_and(|c| (lo..=hi).contains(&c))).map(|(g, _)| g as u32));
-            return Ok(());
-        }
-        let gid = item.strip_prefix("gid").filter(|r| !r.is_empty() && r.bytes().all(|b| b.is_ascii_digit())).or_else(|| {
-            let digits = item.bytes().all(|b| b.is_ascii_digit() || b == b'-') && item.bytes().next().is_some_and(|b| b.is_ascii_digit());
-            digits.then_some(item)
-        });
-        if let Some(rest) = gid {
-            let Some((lo, hi)) = int_range(rest) else { return bad(format!("`{item}` is not a glyph id or glyph id range")) };
-            if hi as usize >= self.count {
-                return bad(format!("glyph id {hi} is past the last glyph ({})", self.count.saturating_sub(1)));
-            }
-            out.extend(lo..=hi);
-            return Ok(());
-        }
-        if let Some((a, b)) = item.split_once("..") {
-            let (Some(&lo), Some(&hi)) = (self.by_name.get(a), self.by_name.get(b)) else {
-                return bad(format!("`{item}`: both ends of a range must be glyph names of the font"));
-            };
-            out.extend(lo.min(hi)..=lo.max(hi));
-            return Ok(());
-        }
-        match self.by_name.get(item) {
-            Some(&g) => {
-                out.insert(g);
-                Ok(())
-            }
-            None => bad(format!("the font has no glyph named `{item}`{}", if self.names.is_empty() { " (it has no glyphs)" } else { "" })),
-        }
-    }
-}
-
-/// The regular expression of a `re:PATTERN` glyph-list item, matched against whole glyph names
-/// (`cli.global.glyphSelector`), within [`MAX_PATTERN_BYTES`] and a compiled-size limit.
-pub fn name_pattern(pattern: &str) -> Result<regex::Regex> {
-    if pattern.len() > MAX_PATTERN_BYTES {
-        return Err(TablesError::TooLarge { what: "the pattern of a re: item", limit: MAX_PATTERN_BYTES });
-    }
-    let build = |text: &str| {
-        regex::RegexBuilder::new(text)
-            .size_limit(PATTERN_SIZE_LIMIT)
-            .dfa_size_limit(PATTERN_SIZE_LIMIT)
-            .nest_limit(64)
-            .build()
-            .map_err(|e| TablesError::BadOptions(format!("`re:{pattern}` is not a usable regular expression: {e}")))
-    };
-    // `a)|(b` would close the group it is wrapped in: it has to be an expression by itself.
-    build(pattern)?;
-    build(&format!("^(?:{pattern})$"))
-}
-
-fn parse_hex(s: &str) -> Option<u32> {
-    if s.is_empty() || s.len() > 6 {
-        return None;
-    }
-    u32::from_str_radix(s, 16).ok().filter(|&c| c <= 0x10_FFFF)
-}
-
-fn int_range(s: &str) -> Option<(u32, u32)> {
-    let (a, b) = s.split_once('-').unwrap_or((s, s));
-    let (a, b) = (a.parse::<u32>().ok()?, b.parse::<u32>().ok()?);
-    Some((a.min(b), a.max(b)))
 }
 
 // ── Outlines ────────────────────────────────────────────────────────────────────────────────────
@@ -650,6 +523,8 @@ pub(crate) struct TtPoint {
 
 struct Work {
     left: usize,
+    /// What the CFF charstrings may still run.
+    charstrings: usize,
 }
 
 impl Work {
@@ -695,9 +570,8 @@ impl<'a> Outlines<'a> {
                 let fd = cff.subfont_index(glyph).unwrap_or(0);
                 let sub = cff.subfont(fd, &[]).map_err(|e| TablesError::invalid(format!("its font dictionary cannot be read: {e}")))?;
                 let mut sink = CffSink::default();
-                let width = cff
-                    .evaluate_charstring(&sub, glyph, &[], &mut sink)
-                    .map_err(|e| TablesError::invalid(format!("its charstring cannot be read: {e}")))?;
+                let width = charstrings::evaluate(cff, &sub, glyph, &[], &mut sink, &mut work.charstrings)
+                    .map_err(|e| charstrings::error(e, |e| TablesError::invalid(format!("its charstring cannot be read: {e}"))))?;
                 sink.close();
                 Ok((sink.contours, width.map(fixed)))
             }
@@ -887,63 +761,22 @@ fn eval_cubic(a: f64, b: f64, c: f64, d: f64, t: f64) -> f64 {
     u * u * u * a + 3.0 * u * u * t * b + 3.0 * u * t * t * c + t * t * t * d
 }
 
-/// The parameters in (0, 1) where one coordinate of a cubic has a zero derivative.
-fn cubic_extremes(a: f64, b: f64, c: f64, d: f64) -> [Option<f64>; 2] {
-    let qa = -a + 3.0 * b - 3.0 * c + d;
-    let qb = 2.0 * (a - 2.0 * b + c);
-    let qc = b - a;
-    let inside = |t: f64| (t.is_finite() && t > 0.0 && t < 1.0).then_some(t);
-    if qa.abs() < 1e-12 {
-        if qb.abs() < 1e-12 {
-            return [None, None];
-        }
-        return [inside(-qc / qb), None];
-    }
-    let disc = qb * qb - 4.0 * qa * qc;
-    if disc < 0.0 {
-        return [None, None];
-    }
-    let r = disc.sqrt();
-    [inside((-qb + r) / (2.0 * qa)), inside((-qb - r) / (2.0 * qa))]
-}
-
-/// The exact bounding box of the contours: curve extremes, not control points. A contour that
-/// is only a start point counts that point.
+/// The exact bounding box of the contours: curve extremes, not control points, in the arithmetic
+/// of the CFF bounds. A contour that is only a start point counts that point.
 pub(crate) fn exact_bounds(contours: &[Contour]) -> Option<[f64; 4]> {
-    let mut b: Option<[f64; 4]> = None;
-    let mut add = |p: Pt| {
-        b = Some(match b {
-            None => [p.x, p.y, p.x, p.y],
-            Some([x0, y0, x1, y1]) => [x0.min(p.x), y0.min(p.y), x1.max(p.x), y1.max(p.y)],
-        });
-    };
+    let at = |p: Pt| (p.x, p.y);
+    let mut pen = glyphcraft_cff::BoundsPen::default();
     for c in contours {
-        add(c.start);
+        pen.move_to(at(c.start));
         for s in &c.segs {
             match *s {
-                Seg::Line(_, p1) => add(p1),
-                Seg::Quad(p0, p1, p2) => {
-                    add(p2);
-                    let tx = (p0.x - p1.x) / (p0.x - 2.0 * p1.x + p2.x);
-                    let ty = (p0.y - p1.y) / (p0.y - 2.0 * p1.y + p2.y);
-                    for t in [tx, ty] {
-                        if t.is_finite() && t > 0.0 && t < 1.0 {
-                            add(pt(eval_quad(p0.x, p1.x, p2.x, t), eval_quad(p0.y, p1.y, p2.y, t)));
-                        }
-                    }
-                }
-                Seg::Cubic(p0, p1, p2, p3) => {
-                    add(p3);
-                    let xs = cubic_extremes(p0.x, p1.x, p2.x, p3.x);
-                    let ys = cubic_extremes(p0.y, p1.y, p2.y, p3.y);
-                    for t in xs.into_iter().chain(ys).flatten() {
-                        add(pt(eval_cubic(p0.x, p1.x, p2.x, p3.x, t), eval_cubic(p0.y, p1.y, p2.y, p3.y, t)));
-                    }
-                }
+                Seg::Line(_, p) => pen.line_to(at(p)),
+                Seg::Quad(_, c, p) => pen.quad_to(at(c), at(p)),
+                Seg::Cubic(_, c1, c2, p) => pen.curve_to(at(c1), at(c2), at(p)),
             }
         }
     }
-    b
+    pen.bounds().map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
 }
 
 /// Six-point Gauss–Legendre nodes and weights on [0, 1]: exact for polynomials up to degree 11,

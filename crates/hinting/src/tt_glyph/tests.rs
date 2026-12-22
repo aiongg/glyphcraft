@@ -172,6 +172,19 @@ fn a_stem_starting_in_a_zone_snaps_its_origin_to_the_zone() {
     assert_eq!(v[..2], [0.0, 5.0], "the overshoot flattened onto the baseline, the stem 5.2 px → 5");
 }
 
+/// Reverse, or a file, can leave a Stem whose target an earlier Snap placed and whose origin
+/// nothing did.
+#[test]
+fn a_stem_onto_a_placed_target_moves_its_origin() {
+    let s = settings(vec![zone("cap height", 700.0, 20.0)], vec![stem(130.0, Direction::Vertical)]);
+    let points = diagonal_points(&[(570, 0), (715, 0), (100, 0), (900, 0)]);
+    let d = Direction::Vertical;
+    let at = |list: &[TtInstruction]| run(&s, &points, list, d, 40, mono());
+    let v = at(&[snap(1, d, Rounding::Round), stem_from(0, 1, d, Rounding::Round)]);
+    assert_eq!(v[..2], [23.0, 28.0], "the snapped edge stays on the zone's row, the stem 5.2 px → 5 below it");
+    assert_eq!(v, at(&[snap(1, d, Rounding::Round), stem_from(1, 0, d, Rounding::Round)]), "as the stem named the other way round");
+}
+
 #[test]
 fn a_shift_copies_the_movement_of_its_origin_then_rounds() {
     let points = diagonal_points(&[(525, 0), (350, 0), (350, 0), (350, 0), (350, 0), (0, 0)]);

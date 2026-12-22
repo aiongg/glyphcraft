@@ -10,8 +10,8 @@ use std::collections::HashMap;
 
 use glyphcraft_geom::round_to_grid;
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
-use glyphcraft_model::{Font, Layer, Shape, Transform};
-use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, metric};
+use glyphcraft_model::{Font, Glyph, Layer, Shape, Transform};
+use glyphcraft_spacing::{Field, SIDEBEARING_RANGE, WIDTH_RANGE, glyph_metric};
 use serde_json::{Value, json};
 
 use super::common::{each_layer, grid, scope};
@@ -90,7 +90,7 @@ fn read_mode(p: &Params) -> Result<Mode> {
 }
 
 /// The change for one layer, or why it is left alone.
-fn plan(p: &Params, font: &Font, glyph: &str, layer: &Layer, mode: Mode, step: f64) -> Result<std::result::Result<Change, String>> {
+fn plan(p: &Params, font: &Font, glyph: &Glyph, layer: &Layer, mode: Mode, step: f64) -> Result<std::result::Result<Change, String>> {
     let change = match mode {
         Mode::Width { width, both } => {
             let width = round_to_grid(width.after(layer.width), step);
@@ -98,7 +98,7 @@ fn plan(p: &Params, font: &Font, glyph: &str, layer: &Layer, mode: Mode, step: f
             Change { dx, width }
         }
         Mode::Sides { lsb, rsb } => {
-            let measure = |field| metric(font, layer, field);
+            let measure = |field| glyph_metric(font, glyph, layer, field);
             let (left, right) = match (measure(Field::Left), measure(Field::Right)) {
                 (Ok(Some(l)), Ok(Some(r))) => (l, r),
                 (Err(e), _) | (_, Err(e)) => return Ok(Err(format!("the sidebearings cannot be measured: {e}"))),
@@ -111,7 +111,7 @@ fn plan(p: &Params, font: &Font, glyph: &str, layer: &Layer, mode: Mode, step: f
         }
     };
     if !(change.dx.is_finite() && WIDTH_RANGE.contains(&change.width)) {
-        return Err(p.bad(format!("glyph `{glyph}`, layer `{}`: the new width would be {}, outside 0 to 65535", layer.id, change.width)));
+        return Err(p.bad(format!("glyph `{}`, layer `{}`: the new width would be {}, outside 0 to 65535", glyph.name, layer.id, change.width)));
     }
     Ok(Ok(change))
 }
@@ -195,7 +195,8 @@ pub(super) fn change_targets(p: &Params, font: &mut Font, targets: &[Targets], m
     let mut shifts = Shifts::default();
     for t in targets {
         let r = t.resolve(font)?;
-        let change = plan(p, font, &t.glyph, r.layer, mode, step)?.ok();
+        let glyph = font.glyph(&t.glyph).ok_or_else(|| p.bad(format!("there is no glyph `{}`", t.glyph)))?;
+        let change = plan(p, font, glyph, r.layer, mode, step)?.ok();
         if let Some(change) = change {
             shifts.add(&t.glyph, &r.layer.id, change.dx);
         }
@@ -222,7 +223,7 @@ fn transform_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         // A locked glyph is refused or skipped whatever its metrics would be.
         let Some(glyph) = font.glyph(name).filter(|g| !g.info.locked) else { continue };
         for layer in glyph.layers.iter().filter(|l| scope.layers.contains(&l.id)) {
-            let change = plan(&p, font, name, layer, mode, step)?;
+            let change = plan(&p, font, glyph, layer, mode, step)?;
             if let Ok(change) = &change {
                 shifts.add(name, &layer.id, change.dx);
             }

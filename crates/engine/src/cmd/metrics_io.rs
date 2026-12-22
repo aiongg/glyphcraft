@@ -13,10 +13,11 @@ use glyphcraft_spacing::afm::{self, Afm};
 use glyphcraft_spacing::fea_kern;
 use glyphcraft_spacing::kerning::pairs::{self, NewPair};
 use glyphcraft_spacing::kerning::{Direction, GroupSide, Position, Side, facing};
-use glyphcraft_spacing::kerning_text::{self, KerningText, MetricsLine};
+use glyphcraft_spacing::kerning_text::{self, KerningText, MetricsLine, VERT_ORIGIN_RANGE, VerticalMetricsLine};
 use glyphcraft_spacing::{self as spacing, Entry, Field, SIDEBEARING_RANGE, Scope, WIDTH_RANGE, metrics_source, round_half_up};
 use serde_json::{Map, Value, json};
 
+use super::common::LOCKED;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
@@ -36,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Metrics",
             [],
             None,
-            "{master?: id (default: the first master; the dialog gives the master the toolbar shows), format: \"metrics\"|\"afm\", direction?: \"ltr\"|\"rtl\"|\"vertical\" (metrics only, default ltr), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master)} writes one master's spacing and kerning. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and a metrics line per glyph (LSB, RSB, width and their keys), which file.importMetrics reads back exactly. afm: every glyph's width and bounding box and every glyph pair the stored pairs cover with the value that applies to it, rounded half up; kerning groups and metrics keys cannot be written. A linked master gives the metrics and kerning of the master it follows. With path, or destination (the file is fileName plus .tsv or .afm), the file is written atomically; with neither, the text is returned → {master, format, direction?, glyphs, pairs, groups, bytes, path?, text?}",
+            "{master?: id (default: the first master; the dialog gives the master the toolbar shows), format: \"metrics\"|\"afm\", direction?: \"ltr\"|\"rtl\"|\"vertical\"|\"all\" (metrics only, default ltr), path?: file, destination?: folder, fileName?: name without extension (with destination; default Family-Master)} writes one master's spacing and kerning. metrics: kerning-text with the master's pairs of one direction, its kerning groups on the two sides facing that direction and a metrics line per glyph (LSB, RSB, width and their keys), which file.importMetrics reads back exactly. With direction all: the pairs of every direction that has some, the groups on all four sides. all and vertical also write a vertical metrics line (TSB, BSB, the vertical width and origin the layer stores, and their keys) for each glyph that stores a vertical width, a vertical origin or a vertical key. afm: every glyph's width and bounding box and every glyph pair the stored pairs cover with the value that applies to it, rounded half up; kerning groups and metrics keys cannot be written. A linked master gives the metrics and kerning of the master it follows. With path, or destination (the file is fileName plus .tsv or .afm), the file is written atomically; with neither, the text is returned → {master, format, direction?, directions?: those with a section, glyphs, verticalGlyphs? (vertical metrics lines), pairs, groups, bytes, path?, text?}",
             has_doc,
             export_metrics
         ).files(const { &[FileParam::write("path"), FileParam::write("destination")] }).writes_files(),
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Metrics…",
             ["File", "Import"],
             None,
-            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: its direction, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. Glyphs and groups the font lacks are listed → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
+            "{file?: path | text?: the contents of a kerning-text or AFM file | sourceDocument?: index of another open document (exactly one of the three), master?: id (default: the first master), sourceMaster?: id or name of a master of a font source (default: its first master), importKerning?: bool (default true; refused for a .glyphs file or package, where it defaults to false), importKerningGroups?: bool (default true), importMetrics?: false|true|\"lsbAndWidth\"|\"rsbAndWidth\"|\"bothSidebearings\"|\"widthCentered\" (default false; true is lsbAndWidth; kerning-text and AFM only), keepAlignedComponents?: bool (default false: a composite aligned automatically whose imported metrics differ from what alignment derives, its offset keys from the file included, has alignment switched off for that layer's components so the values hold, and is listed in unaligned; true keeps it aligned with its derived metrics and lists it in skipped), glyphs?: [names] (metrics and groups of these glyphs only; empty or absent: every glyph)} imports spacing and kerning into one master as one undo step. A file is kerning-text, AFM, or a font source (.glyphs, .glyphspackage, UFO, designspace, .glyphcraft, a compiled font). Kerning replaces the master's pairs in each direction the source holds (kerning-text: each direction it names, left to right for pairs without one, none for a text with neither a direction line nor pairs; AFM: left to right; a font source: each direction its master has pairs in), with the values as given. Kerning groups: kerning-text sets each glyph's groups on the sides its group lines name (a glyph in no group line of such a side loses its group there); a font source copies the groups of the glyphs of the same name; AFM has none. Metrics: lsbAndWidth takes LSB and width (RSB follows), rsbAndWidth RSB and width (LSB follows), bothSidebearings both sidebearings (width follows), widthCentered the width with the outline centred (LSB rounded half up); kerning-text also sets the left, right and width keys as the file gives them, and an empty key field removes the key that field shows. In every mode, a vertical metrics line of a kerning-text sets the layer's vertical width, vertical origin and the four vertical keys as given, after the horizontal metrics: an empty key field removes the key, and where the width or the origin is empty the layer keeps none of its own, unless BSB or TSB then differs from the line's, which sets the width or the origin that gives it. Glyphs without such a line keep their vertical metrics. Glyphs and groups the font lacks are listed. A locked glyph keeps its metrics and keys and is listed in skipped; its kerning and kerning groups are imported → {master, source, kerning?: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs}, metrics?: {mode, glyphs, verticalGlyphs, keys, skipped: [{glyph, reason}], unaligned: [names], unknownGlyphs, badKeys: [{glyph, field, key, error}]}}",
             has_doc,
             import_metrics
         ).files(const { &[FileParam::read("file")] }),
@@ -54,7 +55,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Import Kerning from Feature Code",
             [],
             None,
-            "{path?: file | text?: the feature code (exactly one of the two), format?: \"fea-kern\" (default), master?: id (default: the first master), importKerningGroups?: bool (default true)} reads the kerning of a feature file into one master as one undo step: what file.exportFeatures writes with format fea-kern, and the same shapes written by hand. Reads class definitions (`@name = [a b @other];`) and, in a `kern` or `dist` feature (directly or in nested lookups), pair rules `pos a b 10;`, `enum pos @a b 10;` and `pos @a @b <10 0 10 0>;` (the value is the x advance); a lookup is right to left when it holds `lookupflag RightToLeft;` or its name holds `rtl`. A class becomes a kerning group on the side that faces the pair where the class stands in a rule, named without an `MMK_L_` or `MMK_R_` prefix; a class with such a prefix is a group also when no rule uses it. Pairs replace the master's pairs in each direction the file has rules for, with the values as given. Groups are set on the glyphs the classes list (a glyph in two classes of one side keeps the first); other glyphs keep their groups. Glyphs and groups the font lacks are listed. Rules it cannot turn into pairs (contextual, single adjustments, cursive and mark, inline classes, other features) are left out and counted in `skipped` → {master, format, kerning: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs, overlaps}, skipped: [sentences]}",
+            "{path?: file | text?: the feature code (exactly one of the two), format?: \"fea-kern\" (default), master?: id (default: the first master), importKerningGroups?: bool (default true)} reads the kerning of a feature file into one master as one undo step: what file.exportFeatures writes with format fea-kern, and the same shapes written by hand. Reads class definitions (`@name = [a b @other];`) and, in a `kern`, `dist` or `vkrn` feature (directly or in nested lookups), pair rules `pos a b 10;`, `enum pos @a b 10;` and `pos @a @b <10 0 10 0>;` (the value is the x advance; in `vkrn` it is the y advance, the last number of a value record, and the pairs are vertical); outside `vkrn` a lookup is right to left when it holds `lookupflag RightToLeft;` or its name holds `rtl`. A class becomes a kerning group on the side that faces the pair where the class stands in a rule, named without an `MMK_L_`, `MMK_R_`, `MMK_T_` or `MMK_B_` prefix; a class with such a prefix is a group also when no rule uses it. Pairs replace the master's pairs in each direction the file has rules for, with the values as given. Groups are set on the glyphs the classes list (a glyph in two classes of one side keeps the first); other glyphs keep their groups. Glyphs and groups the font lacks are listed. Rules it cannot turn into pairs (contextual, single adjustments, cursive and mark, inline classes, other features) are left out and counted in `skipped` → {master, format, kerning: {directions, pairs, unknownGlyphs, unknownGroups}, groups?: {glyphs, unknownGlyphs, overlaps}, skipped: [sentences]}",
             has_doc,
             import_kerning_features
         ).files(const { &[FileParam::read("path")] }),
@@ -126,15 +127,27 @@ fn export_metrics(s: &mut Session, v: &Value) -> Result<Value> {
         "afm" => Format::Afm,
         other => return Err(p.bad(format!("`format` must be metrics or afm, got `{}`", clip(other)))),
     };
-    let direction = super::shared::direction(&p)?;
-    if format == Format::Afm && direction != Direction::Ltr {
+    // `None`: every direction.
+    let direction = match p.opt_str("direction")? {
+        None => Some(Direction::Ltr),
+        Some("all") => None,
+        Some(name) => Some(
+            Direction::from_name(name)
+                .ok_or_else(|| p.bad(format!("`direction` must be \"ltr\", \"rtl\", \"vertical\" or \"all\", got \"{}\"", clip(name))))?,
+        ),
+    };
+    if format == Format::Afm && direction != Some(Direction::Ltr) {
         return Err(p.bad("AFM holds left-to-right kerning only: leave out `direction`, or export the metrics format"));
     }
+    let mut sections = Vec::new();
+    let mut vertical_glyphs = None;
     let (text, glyphs, pair_count, groups) = match format {
         Format::Metrics => {
             let doc = metrics_text(font, direction, &master);
             let text = kerning_text::write(&doc).map_err(|e| p.bad(e.to_string()))?;
-            (text, doc.metrics.len(), doc.pairs.len(), doc.groups.len())
+            sections.extend(doc.sections().map(|(d, _)| d.name()));
+            vertical_glyphs = direction.is_none_or(|d| d == Direction::Vertical).then_some(doc.vertical_metrics.len());
+            (text, doc.metrics.len(), doc.pair_count(), doc.groups.len())
         }
         Format::Afm => {
             let doc = afm::from_master(font, &master).map_err(|e| p.bad(e.to_string()))?;
@@ -152,7 +165,11 @@ fn export_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     });
     let Some(o) = out.as_object_mut() else { return Ok(out) };
     if format == Format::Metrics {
-        o.insert("direction".into(), json!(direction.name()));
+        o.insert("direction".into(), json!(direction.map_or("all", Direction::name)));
+        o.insert("directions".into(), json!(sections));
+    }
+    if let Some(n) = vertical_glyphs {
+        o.insert("verticalGlyphs".into(), json!(n));
     }
     match output_path(&p, font, &master, format)? {
         None => {
@@ -168,14 +185,19 @@ fn export_metrics(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// The kerning-text of one master: its pairs of `direction` and the groups facing them (from
 /// the master it follows, for a linked master), and a metrics line for every glyph with a layer
-/// of that master.
-fn metrics_text(font: &Font, direction: Direction, master: &str) -> KerningText {
+/// of that master. `None` is every direction. That and vertical add the vertical metrics lines.
+fn metrics_text(font: &Font, direction: Option<Direction>, master: &str) -> KerningText {
     let source = metrics_source(font, master).map_or_else(|| master.to_string(), |m| m.id.clone());
-    let mut doc = kerning_text::from_master(font, direction, &source);
+    let mut doc = match direction {
+        Some(d) => kerning_text::from_master(font, d, &source),
+        None => kerning_text::from_master_all(font, &source),
+    };
+    let with_vertical = direction.is_none_or(|d| d == Direction::Vertical);
     doc.master = font.masters.iter().find(|m| m.id == master).map(|m| m.name.clone());
     for g in font.glyphs.iter() {
         let Some(layer) = g.layer(&source) else { continue };
-        let side = |field: Field| spacing::metric(font, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
+        let side =
+            |field: Field| spacing::glyph_metric(font, g, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
         doc.metrics.push(MetricsLine {
             glyph: g.name.clone(),
             lsb: side(Field::Left),
@@ -185,8 +207,33 @@ fn metrics_text(font: &Font, direction: Direction, master: &str) -> KerningText 
             right_key: shown_key(font, g, layer, Field::Right),
             width_key: shown_key(font, g, layer, Field::Width),
         });
+        if with_vertical {
+            doc.vertical_metrics.extend(vertical_line(font, g, layer));
+        }
     }
     doc
+}
+
+/// The vertical metrics line of `layer`; `None` when neither it nor its glyph stores any.
+fn vertical_line(font: &Font, g: &Glyph, layer: &Layer) -> Option<VerticalMetricsLine> {
+    let [top_key, bottom_key, vert_width_key, vert_origin_key] = VERTICAL_FIELDS.map(|field| shown_key(font, g, layer, field));
+    let (width, origin) = (layer.info.vert_width, layer.info.vert_origin);
+    let keyed = [&top_key, &bottom_key, &vert_width_key, &vert_origin_key].into_iter().any(|k| k.is_some());
+    if width.is_none() && origin.is_none() && !keyed {
+        return None;
+    }
+    let side = |field: Field| spacing::glyph_metric(font, g, layer, field).ok().flatten().filter(|v| v.is_finite() && SIDEBEARING_RANGE.contains(v));
+    Some(VerticalMetricsLine {
+        glyph: g.name.clone(),
+        tsb: side(Field::Top),
+        bsb: side(Field::Bottom),
+        vert_width: width.filter(|w| WIDTH_RANGE.contains(w)),
+        vert_origin: origin.filter(|o| VERT_ORIGIN_RANGE.contains(o)),
+        top_key,
+        bottom_key,
+        vert_width_key,
+        vert_origin_key,
+    })
 }
 
 /// The key a metrics field of `layer` shows, as the field shows it (`=H`, `==n`).
@@ -452,7 +499,7 @@ fn kerning_plan(p: &Params, source: &Source, src_master: Option<&str>) -> Result
     let plan = match source {
         // A text of metrics or groups alone says nothing about kerning: the master keeps its pairs.
         Source::Text(doc) if doc.direction.is_none() && doc.pairs.is_empty() => Vec::new(),
-        Source::Text(doc) => vec![(doc.direction.unwrap_or(Direction::Ltr), doc.pairs.clone())],
+        Source::Text(doc) => doc.sections().map(|(d, pairs)| (d, pairs.to_vec())).collect(),
         // Metrics alone leave the kerning as it is; an empty kerning section empties it.
         Source::Afm(doc) if !doc.states_kerning && doc.pairs.is_empty() => Vec::new(),
         Source::Afm(doc) => {
@@ -601,6 +648,12 @@ struct Wanted<'a> {
 
 const KEY_FIELDS: [Field; 3] = [Field::Left, Field::Right, Field::Width];
 
+/// The fields of a vertical metrics line's keys, in its order.
+const VERTICAL_FIELDS: [Field; 4] = [Field::Top, Field::Bottom, Field::VertWidth, Field::VertOrigin];
+
+/// What the line's sidebearing may differ from the measured one by and still be the same.
+const SAME_SIDEBEARING: f64 = 1e-6;
+
 /// The shift of the layer's contents and its new width for one glyph: `lsb`, `rsb` and `width`
 /// are the layer's now (`None` sidebearings: an empty layer).
 fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, width: f64) -> (f64, f64) {
@@ -639,7 +692,7 @@ fn plan_glyph(mode: Mode, want: &Wanted, lsb: Option<f64>, rsb: Option<f64>, wid
 /// Applies the metrics `source` gives to layer `master` of each glyph. A composite aligned
 /// automatically (`import.metricsBreaksAutoAlignment`) is first aligned with its new bases and the
 /// file's keys; values that differ from that switch its components' alignment off, unless `keep`
-/// (Keep Aligned Components), which leaves the glyph as it was.
+/// (Keep Aligned Components), which leaves the glyph as it was. A locked glyph is skipped.
 fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mode, scope: Option<&HashSet<String>>, keep: bool) -> Result<Value> {
     let wanted: Vec<Wanted> = match source {
         Source::Text(doc) => doc
@@ -671,6 +724,7 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
     // composite of composites comes after the composites it shows. A glyph listed twice takes
     // its last line.
     let mut last: HashMap<&str, &Wanted> = HashMap::new();
+    let mut locked: HashSet<&str> = HashSet::new();
     let mut slots: Vec<spacing::Slot> = Vec::new();
     for want in &wanted {
         if !in_scope(scope, want.glyph) {
@@ -680,17 +734,18 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
             report(&mut unknown, &mut seen, want.glyph);
             continue;
         }
+        if font.glyph(want.glyph).is_some_and(|g| g.info.locked) {
+            if locked.insert(want.glyph) {
+                skip(&mut skipped, want.glyph, LOCKED.into());
+            }
+            continue;
+        }
         if last.insert(want.glyph, want).is_none() {
             slots.push(spacing::Slot { glyph: want.glyph.to_string(), layer: master.to_string(), field: Field::Left });
         }
     }
     let afm_source = matches!(source, Source::Afm(_));
     let mut unaligned: Vec<String> = Vec::new();
-    let skip = |skipped: &mut Vec<Value>, glyph: &str, reason: String| {
-        if skipped.len() < MAX_REPORTED {
-            skipped.push(json!({ "glyph": glyph, "reason": reason }));
-        }
-    };
     for slot in spacing::update_order(font, &slots) {
         let Some(&want) = last.get(slot.glyph.as_str()) else { continue };
         let Some(g) = font.glyph(want.glyph) else { continue };
@@ -699,26 +754,10 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
             continue;
         };
         // The keys: what each field gets (`Some(None)`: no key) and the key it shows now.
-        let mut keys: Vec<KeyPlan> = Vec::new();
-        if let Some(texts) = &want.keys {
-            for (field, text) in KEY_FIELDS.into_iter().zip(texts) {
-                let shown = spacing::effective_key(g, layer, field).map(|(scope, _)| scope);
-                let new = match text {
-                    None => None,
-                    Some(t) => match spacing::parse_field(t, field, |n| font.glyph(n).is_some()) {
-                        Ok(Entry::Key(k)) => Some((k.scope, k.stored())),
-                        Ok(Entry::Number(_)) => None,
-                        Err(e) => {
-                            if bad_keys.len() < MAX_REPORTED {
-                                bad_keys.push(json!({ "glyph": want.glyph, "field": field.name(), "key": clip(t), "error": e.to_string() }));
-                            }
-                            continue;
-                        }
-                    },
-                };
-                keys.push((field, new, shown));
-            }
-        }
+        let keys = match &want.keys {
+            Some(texts) => key_plan(font, g, layer, KEY_FIELDS.into_iter().zip(texts.iter().copied()), &mut bad_keys),
+            None => Vec::new(),
+        };
         // A composite aligned automatically is compared with what alignment gives it once its
         // bases have their new metrics and its own keys are in (an offset key changes it).
         let original = g.clone();
@@ -734,13 +773,14 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
                 *l = realigned;
             }
         }
-        let Some(layer) = font.glyph(want.glyph).and_then(|g| g.layers.iter().find(|l| l.id == master)) else { continue };
+        let Some(g) = font.glyph(want.glyph) else { continue };
+        let Some(layer) = g.layers.iter().find(|l| l.id == master) else { continue };
         // An AFM box is the upright outline's, as export writes it; the other sources give
         // sidebearings as measured, slanted back in an italic master.
         let measured = if afm_source {
             spacing::measure::upright_bounds(font, layer).map(|b| (b.map(|b| b.x0), b.map(|b| layer.width - b.x1)))
         } else {
-            spacing::metric(font, layer, Field::Left).and_then(|l| Ok((l, spacing::metric(font, layer, Field::Right)?)))
+            spacing::glyph_metric(font, g, layer, Field::Left).and_then(|l| Ok((l, spacing::glyph_metric(font, g, layer, Field::Right)?)))
         };
         let (lsb, rsb) = match measured {
             Ok(v) => v,
@@ -805,15 +845,132 @@ fn import_glyph_metrics(font: &mut Font, master: &str, source: &Source, mode: Mo
         keys_set += keys.len();
         applied += 1;
     }
+    let mut vertical = 0usize;
+    if let Source::Text(doc) = source {
+        // After the horizontal metrics. No glyph's vertical box depends on another's, so the order
+        // of the lines does not matter; a glyph listed twice takes its last line.
+        let last: HashMap<&str, &VerticalMetricsLine> = doc.vertical_metrics.iter().map(|m| (m.glyph.as_str(), m)).collect();
+        for want in &doc.vertical_metrics {
+            if !in_scope(scope, &want.glyph) || !last.get(want.glyph.as_str()).is_some_and(|l| std::ptr::eq(*l, want)) {
+                continue;
+            }
+            let Some(g) = font.glyph(&want.glyph) else {
+                report(&mut unknown, &mut seen, &want.glyph);
+                continue;
+            };
+            if g.info.locked {
+                if locked.insert(want.glyph.as_str()) {
+                    skip(&mut skipped, &want.glyph, LOCKED.into());
+                }
+                continue;
+            }
+            let Some(layer) = g.layers.iter().find(|l| l.id == master) else {
+                skip(&mut skipped, &want.glyph, "the glyph has no layer for this master".into());
+                continue;
+            };
+            let (origin, width) = match vertical_box(font, g, layer, want) {
+                Ok(v) => v,
+                Err(e) => {
+                    skip(&mut skipped, &want.glyph, e);
+                    continue;
+                }
+            };
+            let texts = [&want.top_key, &want.bottom_key, &want.vert_width_key, &want.vert_origin_key].map(|k| k.as_deref());
+            let keys = key_plan(font, g, layer, VERTICAL_FIELDS.into_iter().zip(texts), &mut bad_keys);
+            let mut gm = font.glyph_mut(&want.glyph)?;
+            let Some(l) = gm.layers.iter_mut().find(|l| l.id == master) else { continue };
+            if l.info.vert_origin != origin {
+                l.info.vert_origin = origin;
+            }
+            if l.info.vert_width != width {
+                l.info.vert_width = width;
+            }
+            set_keys(&mut gm, master, &keys);
+            keys_set += keys.len();
+            vertical += 1;
+        }
+    }
     Ok(json!({
         "mode": mode.name(),
         "glyphs": applied,
+        "verticalGlyphs": vertical,
         "keys": keys_set,
         "skipped": skipped,
         "unaligned": unaligned,
         "unknownGlyphs": unknown,
         "badKeys": bad_keys,
     }))
+}
+
+fn skip(skipped: &mut Vec<Value>, glyph: &str, reason: String) {
+    if skipped.len() < MAX_REPORTED {
+        skipped.push(json!({ "glyph": glyph, "reason": reason }));
+    }
+}
+
+/// What each field's key text (`None`: no key) does to `layer` of `g`. A text that is no key goes
+/// to `bad_keys` and leaves its field's key alone.
+fn key_plan<'a>(
+    font: &Font,
+    g: &Glyph,
+    layer: &Layer,
+    texts: impl Iterator<Item = (Field, Option<&'a str>)>,
+    bad_keys: &mut Vec<Value>,
+) -> Vec<KeyPlan> {
+    let mut keys: Vec<KeyPlan> = Vec::new();
+    for (field, text) in texts {
+        let shown = spacing::effective_key(g, layer, field).map(|(scope, _)| scope);
+        let new = match text {
+            None => None,
+            Some(t) => match spacing::parse_field(t, field, |n| font.glyph(n).is_some()) {
+                Ok(Entry::Key(k)) => Some((k.scope, k.stored())),
+                Ok(Entry::Number(_)) => None,
+                Err(e) => {
+                    if bad_keys.len() < MAX_REPORTED {
+                        bad_keys.push(json!({ "glyph": g.name, "field": field.name(), "key": clip(t), "error": e.to_string() }));
+                    }
+                    continue;
+                }
+            },
+        };
+        keys.push((field, new, shown));
+    }
+    keys
+}
+
+/// The vertical origin and vertical width `layer` gets from `want`: those the line gives; for an
+/// empty one, none of its own when the line's TSB (for the origin) or BSB (for the width) holds
+/// that way or is empty too, else the value that gives that sidebearing. An empty layer has no
+/// sidebearings to bring into place.
+fn vertical_box(font: &Font, glyph: &Glyph, layer: &Layer, want: &VerticalMetricsLine) -> std::result::Result<(Option<f64>, Option<f64>), String> {
+    let mut l = layer.clone();
+    l.info.vert_origin = want.vert_origin;
+    l.info.vert_width = want.vert_width;
+    let metric = |l: &Layer, field: Field| spacing::glyph_metric(font, glyph, l, field).map_err(|e| e.to_string());
+    if want.vert_origin.is_none()
+        && let Some(target) = want.tsb
+        && let Some(now) = metric(&l, Field::Top)?
+        && (target - now).abs() > SAME_SIDEBEARING
+    {
+        // The origin is measured down from the ascender: a larger TSB is a higher top.
+        let origin = now - target;
+        if !VERT_ORIGIN_RANGE.contains(&origin) {
+            return Err(format!("the vertical origin would be {origin}, outside {} to {}", VERT_ORIGIN_RANGE.start(), VERT_ORIGIN_RANGE.end()));
+        }
+        l.info.vert_origin = Some(origin);
+    }
+    if want.vert_width.is_none()
+        && let Some(target) = want.bsb
+        && let Some(now) = metric(&l, Field::Bottom)?
+        && (target - now).abs() > SAME_SIDEBEARING
+    {
+        let width = metric(&l, Field::VertWidth)?.unwrap_or_default() + target - now;
+        if !WIDTH_RANGE.contains(&width) {
+            return Err(format!("the vertical width would be {width}, outside {} to {}", WIDTH_RANGE.start(), WIDTH_RANGE.end()));
+        }
+        l.info.vert_width = Some(width);
+    }
+    Ok((l.info.vert_origin, l.info.vert_width))
 }
 
 /// Stores the keys of `keys` on `glyph` and its layer `master`: a field's new key where it was
@@ -864,8 +1021,11 @@ fn import_kerning_features(s: &mut Session, v: &Value) -> Result<Value> {
         (None, None) => return Err(p.bad("give `path` or `text`")),
         _ => return Err(p.bad("give only one of `path` and `text`")),
     };
-    let plan: Vec<(Direction, Vec<NewPair>)> =
-        [(Direction::Ltr, &doc.ltr), (Direction::Rtl, &doc.rtl)].into_iter().filter(|(_, l)| !l.is_empty()).map(|(d, l)| (d, l.clone())).collect();
+    let plan: Vec<(Direction, Vec<NewPair>)> = [(Direction::Ltr, &doc.ltr), (Direction::Rtl, &doc.rtl), (Direction::Vertical, &doc.vertical)]
+        .into_iter()
+        .filter(|(_, l)| !l.is_empty())
+        .map(|(d, l)| (d, l.clone()))
+        .collect();
     if plan.is_empty() && !(groups && !doc.groups.is_empty()) {
         return Err(p.bad("the feature code holds no kerning rules this command reads"));
     }

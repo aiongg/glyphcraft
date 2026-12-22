@@ -6,7 +6,8 @@
 //! layer (`shared::shift_with_right_edge`) and keeps the right sidebearing; a right sidebearing or a
 //! width moves the right edge; a top sidebearing moves the vertical origin and keeps the bottom one; a
 //! bottom sidebearing or a vertical width changes the vertical width; a vertical origin moves the
-//! vertical box and keeps its height.
+//! vertical box and keeps its height. `=|` in a sidebearing whose width has a key as well moves the
+//! outline to the middle of that width, which stays (`spacing::move_in_width`).
 //!
 //! A key on an intermediate (brace) layer reads the referenced glyph at that layer's location:
 //! its layer there, else the glyph interpolated there ([`KeyInterp`], the `LayerAt` this module
@@ -20,7 +21,7 @@ use glyphcraft_interp::{Designspace, GlyphSources, Location};
 use glyphcraft_model::guide_follow::{BothGuides, follow_width};
 use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::{
-    EvalError, Field, Finding, Key, KeyError, LayerAt, Problem, Scope, Slot, WIDTH_RANGE, effective_key, metric, parse_field, parse_stored,
+    EvalError, Field, Finding, Key, KeyError, LayerAt, Problem, Scope, Slot, WIDTH_RANGE, effective_key, glyph_metric, parse_field, parse_stored,
 };
 use serde_json::{Value, json};
 
@@ -44,11 +45,23 @@ impl LayerAt for KeyInterp {
     fn layer_at(&self, font: &Font, glyph: &Glyph, location: &[f64]) -> std::result::Result<Layer, String> {
         // A discrete axis gives each location its own sub-space.
         let own = glyphcraft_interp::regions::has_discrete_axes(font)
-            .then(|| Designspace::for_discrete(font, location).map_err(|e| e.to_string()))
+            .then(|| Designspace::for_static(font, location).map(|(ds, _)| ds).map_err(|e| e.to_string()))
             .transpose()?;
         let ds = match &own {
             Some(ds) => ds,
-            None => self.designspace.get_or_init(|| Designspace::new(font).map_err(|e| e.to_string())).as_ref().map_err(Clone::clone)?,
+            None => self
+                .designspace
+                .get_or_init(|| Designspace::for_static(font, &[]).map(|(ds, _)| ds).map_err(|e| e.to_string()))
+                .as_ref()
+                .map_err(Clone::clone)?,
+        };
+        // As an instance: a glyph the master the model starts from lacks starts from the declared origin.
+        let declared;
+        let ds = if ds.origin().is_some_and(|m| glyph.layer(&m.id).is_none()) {
+            declared = Designspace::for_discrete(font, location).map_err(|e| e.to_string())?;
+            &declared
+        } else {
+            ds
         };
         let at: Option<Vec<f64>> = ds.axes().iter().map(|a| location.get(a.font_axis).copied()).collect();
         let at = Location(at.ok_or("the location has no value on an axis that interpolates")?);
@@ -212,11 +225,19 @@ enum Change {
     },
     /// The vertical origin alone: the vertical box moves and keeps its height.
     Origin(f64),
+    /// The sidebearing `field` by `delta`, the outline moving inside a width that stays.
+    InWidth {
+        field: Field,
+        delta: f64,
+    },
 }
 
 /// How to bring `field` of `layer` from `actual` to `value`.
-fn plan(font: &Font, layer: &Layer, field: Field, value: f64, actual: f64) -> std::result::Result<Change, String> {
+fn plan(font: &Font, glyph: &Glyph, layer: &Layer, field: Field, value: f64, actual: f64) -> std::result::Result<Change, String> {
     let delta = value - actual;
+    if glyphcraft_spacing::centres_in_width(font, glyph, layer, field) {
+        return Ok(Change::InWidth { field, delta });
+    }
     let width = |w: f64| {
         if WIDTH_RANGE.contains(&w) { Ok(w) } else { Err(format!("the width would be {w}, outside 0 to 65535")) }
     };
@@ -228,8 +249,8 @@ fn plan(font: &Font, layer: &Layer, field: Field, value: f64, actual: f64) -> st
         Field::Right => Ok(Change::Width(width(layer.width + delta)?)),
         Field::Width => Ok(Change::Width(width(value)?)),
         Field::Top | Field::Bottom => {
-            let m = |f: Field| metric(font, layer, f).ok().flatten();
-            let bounds = glyphcraft_spacing::measure::bounds(font, layer).ok().flatten();
+            let m = |f: Field| glyph_metric(font, glyph, layer, f).ok().flatten();
+            let bounds = glyphcraft_spacing::measure::glyph_bounds(font, glyph, layer).ok().flatten();
             let (Some(top), Some(bottom), Some(b)) = (m(Field::Top), m(Field::Bottom), bounds) else {
                 return Err("the layer is empty, so it has no sidebearing".into());
             };
@@ -272,6 +293,7 @@ fn apply(layer: &mut Layer, change: &Change, both: BothGuides) -> std::result::R
             layer.info.vert_width = Some(width);
         }
         Change::Origin(origin) => layer.info.vert_origin = Some(origin),
+        Change::InWidth { field, delta } => super::spacing::move_in_width(layer, field, delta, both)?,
     }
     Ok(())
 }
@@ -285,7 +307,7 @@ fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64,
     };
     let glyph = font.glyph(&slot.glyph).ok_or_else(|| format!("there is no glyph `{}`", slot.glyph))?;
     let layer = glyph.layers.iter().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
-    let actual = match metric(font, layer, slot.field) {
+    let actual = match glyph_metric(font, glyph, layer, slot.field) {
         Ok(Some(a)) => a,
         Ok(None) => return Err("the layer is empty, so it has no sidebearing".into()),
         Err(e) => return Err(e.to_string()),
@@ -293,7 +315,7 @@ fn update_slot(font: &mut Font, slot: &Slot) -> std::result::Result<Option<(f64,
     if glyphcraft_spacing::round_half_up(actual) == value {
         return Ok(None);
     }
-    let change = plan(font, layer, slot.field, value, actual)?;
+    let change = plan(font, glyph, layer, slot.field, value, actual)?;
     let both = BothGuides::of(font);
     let mut g = font.glyph_mut(&slot.glyph).map_err(|e| e.to_string())?;
     let layer = g.layers.iter_mut().find(|l| l.id == slot.layer).ok_or_else(|| format!("glyph `{}` has no layer `{}`", slot.glyph, slot.layer))?;
@@ -318,7 +340,7 @@ fn update_metrics_key(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad(format!("the {} of glyph `{}` has no metrics key on layer `{}`", field.name(), g.name, l.id)));
     }
     let slot = Slot { glyph: g.name.clone(), layer: l.id.clone(), field };
-    let current = metric(font, l, field).ok().flatten();
+    let current = glyph_metric(font, g, l, field).ok().flatten();
     let done = s.edit("Update Metrics Key", |font| {
         update_slot(font, &slot).map_err(|m| EngineError::BadParams { command: "spacing.updateMetricsKey".into(), message: m })
     })?;
@@ -443,7 +465,7 @@ pub(super) fn get_metrics(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("spacing.getMetrics", v)?;
     let font = s.font()?;
     let (g, l) = glyph_layer(&p, font)?;
-    let measured = |f: Field| metric(font, l, f).map_err(|e| p.bad(e.to_string()));
+    let measured = |f: Field| glyph_metric(font, g, l, f).map_err(|e| p.bad(e.to_string()));
     let mut out = serde_json::Map::new();
     let mut keys = serde_json::Map::new();
     let interp = KeyInterp::default();
@@ -492,7 +514,7 @@ fn commit_value(s: &mut Session, v: &Value) -> Result<Value> {
     let f = field(&p)?;
     let font = s.font()?;
     let (g, l) = glyph_layer(&p, font)?;
-    let value = metric(font, l, f).map_err(|e| p.bad(e.to_string()))?;
+    let value = glyph_metric(font, g, l, f).map_err(|e| p.bad(e.to_string()))?;
     let key = shown_key(font, g, l, f).map(|(_, _, shown)| shown);
     let derived = glyphcraft_spacing::derived_field(font, l, f);
     let current = KeyedValue { value, key, derived };

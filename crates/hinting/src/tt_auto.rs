@@ -47,7 +47,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use glyphcraft_autohint::{FdDict, HintInput, Options as PsOptions, StemSet, Zone, ZoneSet, hint_glyph};
-use glyphcraft_geom::{BezPath, PathEl};
+use glyphcraft_geom::{BezPath, PathEl, Shape as _};
 use glyphcraft_model::{Font, Layer, Node, NodeKind, Shape};
 
 use crate::control::{ControlInstructions, ControlKind};
@@ -1530,6 +1530,10 @@ fn ps_stems(input: &AutoGlyph, zones: &[(f64, f64, bool)], warnings: &mut Vec<St
     if contours.is_empty() {
         return StemEdges::default();
     }
+    // The analysis takes the inside of counter-clockwise contours for ink; a layer of an opened
+    // TrueType font is drawn clockwise. Only the edges are used, so the direction is free here.
+    let clockwise = contours.iter().map(|c| c.area()).sum::<f64>() < 0.0;
+    let contours: Vec<BezPath> = if clockwise { contours.iter().map(BezPath::reverse_subpaths).collect() } else { contours };
     let settings = input.settings;
     let stem_ids: Vec<usize> = match input.stems {
         Some(s) => s.to_vec(),

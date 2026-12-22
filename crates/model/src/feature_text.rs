@@ -51,11 +51,33 @@ pub fn label_record(l: &Localized) -> Option<String> {
     Some(format!("  name 3 1 0x{id:X} \"{}\";", escape(&l.value)))
 }
 
+/// The `featureNames` block that the notes of a feature without labels give, as lines, and the
+/// notes without it. Files of format version 2 keep a stylistic set's name there: a whole
+/// `featureNames { … };` block, else a first line `Name: …` (glyphsLib's `builder/features.py`;
+/// fontc reads the second form).
+pub fn noted_names(notes: &str) -> (Vec<String>, String) {
+    let block = notes.find("featureNames {").and_then(|start| {
+        let len = notes.get(start..)?.rfind("};")?;
+        let end = start.saturating_add(len).saturating_add(2);
+        Some((notes.get(start..end)?, notes.get(..start)?, notes.get(end..)?))
+    });
+    if let Some((block, before, after)) = block {
+        return (block.lines().map(str::to_string).collect(), format!("{before}{after}").trim().to_string());
+    }
+    let (first, rest) = notes.split_once('\n').unwrap_or((notes, ""));
+    let name = first.strip_prefix("Name:").map_or("", str::trim);
+    if name.is_empty() {
+        return (Vec::new(), notes.to_string());
+    }
+    (vec!["featureNames {".into(), format!("  name \"{}\";", escape(name)), "};".into()], rest.trim().to_string())
+}
+
 fn write_feature(f: &Snippet) -> String {
     let mut lines = vec![format!("feature {} {{", f.name)];
-    if !f.notes.is_empty() {
+    let (noted, rest) = if f.labels.is_empty() { noted_names(&f.notes) } else { (Vec::new(), f.notes.clone()) };
+    if !rest.is_empty() {
         lines.push("# notes:".into());
-        lines.extend(f.notes.lines().map(|l| format!("# {l}")));
+        lines.extend(rest.lines().map(|l| format!("# {l}")));
     }
     let names: Vec<String> = f.labels.iter().filter_map(label_record).collect();
     if !names.is_empty() {
@@ -63,6 +85,7 @@ fn write_feature(f: &Snippet) -> String {
         lines.extend(names);
         lines.push("};".into());
     }
+    lines.extend(noted);
     if f.automatic {
         lines.push("# automatic".into());
     }

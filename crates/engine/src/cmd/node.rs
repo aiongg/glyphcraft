@@ -22,10 +22,11 @@ use glyphcraft_model::guide_follow::placed_x;
 use glyphcraft_model::{Font, Layer, LayerParts, LayerPartsMut, LayerSide, MAX_COORDINATE, Node, NodeKind, Path, Shape};
 use serde_json::{Map, Value, json};
 
+pub use self::matching::{LayerMatch, layer_match};
 pub(super) use self::matching::{Plan, undo_label};
 use self::moving::Mode;
 pub(super) use self::ops::{close as close_open_path, coincide, join as join_open_paths, keep_tangents, segments_of_handles};
-use super::common::grid;
+use super::common::{grid, locked_entry, report_locked};
 use super::*;
 use crate::params::{GuideScope, Params, ResolvedTargets, TargetKind as K, Targets};
 
@@ -37,7 +38,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Move",
             [],
             None,
-            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. matchLayers (not with duplicate): the same nodes, segments, shapes and anchors move by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyph: name, layer?: id, side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: \"local\" | \"global\", index}], annotations?: [index], image?: bool, dx: number, dy: number, mode?: \"normal\" | \"pointsOnly\" | \"nudge\" | \"mirror\" (default normal), duplicate?: bool, matchLayers?: bool} moves what the targets name by (dx, dy) font units, within ±2,000,000. `image: true` moves the layer's placed image on that side too, unrounded; a locked image, or none, refuses it, and it cannot be duplicated. normal: the handles of moved nodes go with them, and the opposite handle of a smooth node turns to stay in line with a moved handle. In every mode but pointsOnly, the handle of a smooth node next to a line turns onto the line when the node or the line's other end moves. pointsOnly: only the named points move, and a handle alone keeps its angle. nudge: the handles of each segment with one moved end are scaled between its ends. mirror: as normal, but the opposite handle of a smooth node takes the same length as a moved handle, at the opposite angle. A segment moves its two end nodes. A locked component, or one aligned automatically, stays; one aligned only horizontally takes only dy; when nothing named moves, the command fails with a message naming the components. duplicate: the original stays and a copy moves (part of a path is copied as open paths of its selected segments), with the corner, cap and segment components and brushes that sit on it. Moved points are rounded to the grid. matchLayers: the same nodes, segments, shapes and anchors move (with duplicate, are copied) by the same offset on every other master, intermediate and alternate layer whose side has this layer's shapes and node types, in the same undo step; each layer's handles follow its own smooth nodes by the mode's rules; guides, annotations and the image move on this layer only; the master and intermediate layers that differ are listed in `skipped` and left alone → {selection, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
             has_doc,
             selection_move
         )
@@ -189,7 +190,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Contours",
             ["Path"],
             Some("Cmd+Ctrl+Alt+R"),
-            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer, reason}]}",
+            "{glyphs: [names] | glyph: name, layer?: id (default the first master's), side?, shapes?: [index], points?: [[shape, node]] (with one glyph: these paths, and the paths of these nodes; default every path), matchLayers?: bool} reverses the direction of the paths; a closed path keeps its start node. `matchLayers: true` makes the same edit on every other master, intermediate and alternate layer of the glyph with the same shapes and node types, in the same undo step; a master or intermediate layer that differs is left alone and listed in `skipped`, and an edit one of them cannot take is refused. A locked `glyph` is refused; a locked one in `glyphs` is listed in `skipped` → {reversed: count (on the layer named), selection?, matched?: [{glyph, layer}], skipped?: [{glyph, layer?, reason}]}",
             has_doc,
             reverse_contours
         )
@@ -200,7 +201,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reverse Contours for All Masters",
             ["Path"],
             None,
-            "{glyphs: [names] | glyph: name, side?, shapes?: [index] (with one glyph; default every path)} path.reverseContours on every master layer; a layer that lacks a named shape, or where none of them is a path, is left alone and listed in `skipped` → {reversed: count, skipped: [{glyph, layer, reason}]}",
+            "{glyphs: [names] | glyph: name, side?, shapes?: [index] (with one glyph; default every path)} path.reverseContours on every master layer; a layer that lacks a named shape, or where none of them is a path, is left alone and listed in `skipped`, as is a locked glyph of `glyphs`; a locked `glyph` is refused → {reversed: count, skipped: [{glyph, layer?, reason}]}",
             has_doc,
             reverse_contours_for_all_masters
         )
@@ -378,15 +379,16 @@ fn selection_move(s: &mut Session, v: &Value) -> Result<Value> {
     if image && duplicate {
         return Err(p.bad("a placed image cannot be duplicated: leave out `duplicate` or `image`"));
     }
-    if duplicate && p.bool_or("matchLayers", false)? {
-        return Err(p.bad("a duplicate cannot be matched on other layers: leave out `duplicate` or `matchLayers`"));
-    }
     let step = grid(s.font()?);
     let plan = if t.has_lists() { Plan::of(s.font()?, &p, &t)? } else { None };
     let sel = s.edit(if duplicate { "Duplicate" } else { "Move" }, |font| {
         let sel = if t.has_lists() { moving::apply(font, &t, d, mode, duplicate, step, !image)? } else { none_selected(&t) };
         if let Some(plan) = &plan {
-            moving::apply_matched(font, plan, &p, &t, d, mode, step)?;
+            if duplicate {
+                moving::duplicate_matched(font, plan, &p, &t, d, step)?;
+            } else {
+                moving::apply_matched(font, plan, &p, &t, d, mode, step)?;
+            }
         }
         if image {
             t.edit_layer(font, |l| super::image::move_by(&p, &t, l, d))?;
@@ -481,7 +483,7 @@ fn selection_bounds(font: &Font, r: &ResolvedTargets, t: &Targets) -> Option<Rec
             GuideScope::Local => parts.guides.get(g.index),
             GuideScope::Global => r.master.guides.get(g.index),
         };
-        pts.extend(guide.map(|g| Point::new(placed_x(g, r.layer.width), g.y)));
+        pts.extend(guide.map(|found| Point::new(placed_x(found, g.scope.into(), r.layer.width), found.y)));
     }
     pts.extend(t.annotations.iter().filter_map(|&i| parts.annotations.get(i)).map(|a| Point::new(a.x, a.y)));
     if let Some(b) = glyphcraft_geom::bounds(pts) {
@@ -1150,13 +1152,29 @@ fn reverse_in(parts: &mut LayerPartsMut, shapes: &[usize]) -> std::result::Resul
     Ok(count)
 }
 
-/// The target objects of a command that takes `glyph` or `glyphs`.
-fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> Result<Vec<Targets>> {
+/// The target objects of a command that takes `glyph` or `glyphs`, and the `skipped` entries of the locked glyphs left
+/// out of `glyphs`.
+fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> Result<(Vec<Targets>, Vec<Value>)> {
     if p.get("glyph").is_some() {
-        return Ok(vec![Targets::parse(p)?]);
+        return Ok((vec![Targets::parse(p)?], Vec::new()));
     }
-    let names = p.opt_glyphs("glyphs", s.font()?)?.ok_or_else(|| p.bad("give `glyphs` (or one `glyph`)"))?;
-    match names.as_slice() {
+    let font = s.font()?;
+    let names = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("give `glyphs` (or one `glyph`)"))?;
+    let mut list = listed_targets(p, v, command, &names)?;
+    let mut locked = Vec::new();
+    list.retain(|t| {
+        let held = font.glyph(&t.glyph).is_some_and(|g| g.info.locked);
+        if held {
+            locked.push(locked_entry(&t.glyph));
+        }
+        !held
+    });
+    Ok((list, locked))
+}
+
+/// The target objects of the glyphs `names`; parts of a glyph (`shapes`, `points`) only with one name.
+fn listed_targets(p: &Params, v: &Value, command: &'static str, names: &[String]) -> Result<Vec<Targets>> {
+    match names {
         [] => Err(p.bad("`glyphs` is empty")),
         [one] => {
             let mut obj = v.as_object().cloned().unwrap_or_default();
@@ -1190,7 +1208,7 @@ fn glyph_targets(s: &Session, p: &Params, v: &Value, command: &'static str) -> R
 
 fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.reverseContours", v)?;
-    let list = glyph_targets(s, &p, v, "path.reverseContours")?;
+    let (list, locked) = glyph_targets(s, &p, v, "path.reverseContours")?;
     let (count, plans) = s.edit("Reverse Contours", |font| {
         let mut count = 0;
         let mut plans = Vec::new();
@@ -1218,6 +1236,7 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
     if p.bool_or("matchLayers", false)? {
         Plan::report(plans, &mut out);
     }
+    report_locked(&mut out, locked);
     if let ([t], Some(o)) = (list.as_slice(), out.as_object_mut()) {
         o.insert("selection".into(), t.to_json());
     }
@@ -1226,10 +1245,9 @@ fn reverse_contours(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("path.reverseContoursForAllMasters", v)?;
-    let list = glyph_targets(s, &p, v, "path.reverseContoursForAllMasters")?;
-    let (count, skipped) = s.edit("Reverse Contours for All Masters", |font| {
+    let (list, mut skipped) = glyph_targets(s, &p, v, "path.reverseContoursForAllMasters")?;
+    let count = s.edit("Reverse Contours for All Masters", |font| {
         let mut count = 0;
-        let mut skipped = Vec::new();
         for t in &list {
             let shapes: Vec<usize> = named_shapes(t).into_iter().collect();
             let mut g = font.glyph_mut(&t.glyph)?;
@@ -1245,7 +1263,7 @@ fn reverse_contours_for_all_masters(s: &mut Session, v: &Value) -> Result<Value>
                 }
             }
         }
-        Ok((count, skipped))
+        Ok(count)
     })?;
     Ok(json!({ "reversed": count, "skipped": skipped }))
 }

@@ -123,6 +123,22 @@ fn a_key_path_names_contextual_and_cursive_anchors() {
 }
 
 #[test]
+fn a_curve_extreme_on_a_whole_unit_equals_that_number() {
+    let mut font = Font::new("Test");
+    let nodes = [
+        (648.0, -188.0, NodeKind::Line),
+        (650.0, -186.0, NodeKind::OffCurve),
+        (649.0, -185.0, NodeKind::OffCurve),
+        (645.0, -186.0, NodeKind::Curve),
+        (600.0, -188.0, NodeKind::Line),
+    ];
+    let nodes = nodes.into_iter().map(|(x, y, kind)| Node::new(x, y, kind)).collect();
+    font.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Path::new(true, nodes))];
+    assert_eq!(run(&font, &data(), "layer.maxX == 649"), ["A"]);
+    assert!(run(&font, &data(), "name == \"A\" AND layer.maxX > 649").is_empty());
+}
+
+#[test]
 fn the_handbooks_examples_select_their_glyphs() {
     let (font, data) = (font(), data());
     let cases: &[(&str, &[&str])] = &[

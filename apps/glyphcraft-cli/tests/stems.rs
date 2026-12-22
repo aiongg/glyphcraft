@@ -150,3 +150,29 @@ fn lines_that_cannot_be_run_are_refused() {
     assert_ne!(cli(&["stems", &dir.join("missing.ttf").to_string_lossy()]).0, 0, "an input that cannot be read");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_failed_input_is_named_and_the_common_message_options_apply() {
+    let (dir, source, _) = fonts("messages");
+    let missing = dir.join("missing.ttf").to_string_lossy().into_owned();
+    let (code, stdout, stderr) = cli(&["stems", &source, &missing, "--json", "-vv", "-j", "-1"]);
+    assert_eq!(code, 5, "{stderr}");
+    let lines: Vec<Value> = stdout.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.iter().map(|l| l["ok"].as_bool().unwrap()).collect::<Vec<_>>(), [true, false], "{stdout}");
+    assert_eq!(lines[1]["input"], json!(missing));
+
+    // The unknown glyph is a warning, which `--log error` leaves out.
+    let base = dir.join("quiet").to_string_lossy().into_owned();
+    let run = |log: &str| cli(&["--log", log, "stems", &source, "--glyphs", "l,nope", "-o", &base]);
+    assert!(run("warning").2.contains("nope"));
+    assert_eq!(run("error").2, "");
+
+    // Two inputs, one pair of report files.
+    let twice = dir.join("twice").to_string_lossy().into_owned();
+    let other = dir.join("Other.glyphcraft").to_string_lossy().into_owned();
+    std::fs::copy(&source, &other).unwrap();
+    let (code, _, stderr) = cli(&["stems", &source, &other, "-o", &format!("{twice},{twice}")]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(!PathBuf::from(format!("{twice}.vstm.txt")).exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

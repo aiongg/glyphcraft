@@ -40,7 +40,7 @@ pub struct LayerParts<'a> {
     /// The side's own guides (the master's guides are the global ones).
     pub guides: &'a [Guide],
     pub annotations: &'a [Annotation],
-    /// The layer's width, which places guides referenced to the right ([`crate::guide_follow`]).
+    /// The layer's width, which places guides of a sidebearing reference ([`crate::guide_follow`]).
     pub width: f64,
 }
 
@@ -51,7 +51,7 @@ pub struct LayerPartsMut<'a> {
     pub anchors: &'a mut Vec<Anchor>,
     pub guides: &'a mut Vec<Guide>,
     pub annotations: &'a mut Vec<Annotation>,
-    /// The layer's width, which places guides referenced to the right ([`crate::guide_follow`]).
+    /// The layer's width, which places guides of a sidebearing reference ([`crate::guide_follow`]).
     pub width: f64,
 }
 

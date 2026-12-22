@@ -17,19 +17,18 @@ use glyphcraft_tables::convert::{PsSource, read_postscript};
 use glyphcraft_tables::merge::{
     Duplicates, LayoutMode, MapHeader, MergeOptions, glyph_font_dicts, merge_with_report, parse_cid_info, parse_glyph_map,
 };
-use glyphcraft_tables::reorder::{glyph_code_points, glyph_names};
+use glyphcraft_tables::reorder::glyph_names;
 use glyphcraft_tables::sfnt::parse_tag;
 use glyphcraft_tables::ttx::{ImportOptions, import_tree};
 use glyphcraft_tables::{SfntFont, TableOrder, WriteOptions};
 use serde_json::{Value, json};
 
 use super::file_io::{self, OutputRequest};
+use super::glyph_selector::{Lists, Roster, Rules};
+use super::stamp::Stamp;
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-
-/// Most items one glyph selector may list.
-const MAX_SELECTOR_ITEMS: usize = 65_536;
 
 /// The commands of this module.
 pub fn specs() -> Vec<CommandSpec> {
@@ -38,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Merge Fonts",
         [],
         None,
-        "{fonts: [{path: path, face?: int|name, map?: path, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int]}], output: path, layout?: \"merge\"|\"base\"|\"drop\", duplicates?: \"first\"|\"last\"|\"error\"|\"rename\", dropTables?: [tag], importTtx?: path, cidInfo?: path, hintDictFrom?: path, psName?: string, languageGroup?: 0|1, to?: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\", noClobber?: bool} → {output, bytes, glyphCount, glyphs: [{name, font, source}], conflicts, warnings: [string]}",
+        "{fonts: [{path: path, face?: int|name, map?: path, glyphs?: selector, excludeGlyphs?: selector, fd?: [int], excludeFd?: [int]}], output: path, layout?: \"merge\"|\"base\"|\"drop\", duplicates?: \"first\"|\"last\"|\"error\"|\"rename\", dropTables?: [tag], importTtx?: path, cidInfo?: path, hintDictFrom?: path, psName?: string, languageGroup?: 0|1, to?: \"ttf\"|\"otf\"|\"otf-cff2\"|\"cff\"|\"cff2\", timestamp?: \"keep\"|\"now\"|int, noClobber?: bool} → {output, bytes, glyphCount, glyphs: [{name, font, source}], conflicts, warnings: [string]}",
         always,
         merge_fonts
     )
@@ -121,7 +120,7 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
         drop_tables,
         layout,
         duplicates,
-        timestamp: Some(super::shared::default_timestamp()),
+        timestamp: Stamp::from_params(&p)?.time(),
         headers,
         cid_info,
         ps_name,
@@ -163,6 +162,11 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
             return Err(EngineError::Io(format!("the output {} would replace one of the merged fonts: give another output", path.display())));
         }
     }
+    for item in items {
+        if item.get("map").and_then(Value::as_str).is_some_and(|map| file_io::resolved(Path::new(map)) == target) {
+            return Err(p.bad(format!("the output {} is the `map` file of one of the fonts", path.display())));
+        }
+    }
     for key in ["importTtx", "cidInfo", "hintDictFrom"] {
         if p.opt_str(key)?.is_some_and(|input| file_io::resolved(Path::new(input)) == target) {
             return Err(p.bad(format!("the output {} is the `{key}` file", path.display())));
@@ -199,15 +203,15 @@ fn read_font(path: &Path, face: Option<&Params<'_>>, what: &str, notes: &mut Vec
             Some(p) => super::dehint::face_index(p, &file.bytes)?,
             None => 0,
         };
-        return Ok((glyphcraft_tables::read(&file.bytes, index)?, None));
+        return Ok((crate::cmd::file_io::input_font(&file.bytes, index)?, None));
     }
     let Some(program) = PsSource::sniff(&file.bytes) else {
-        return Err(EngineError::Unsupported(format!("merging {}: give compiled fonts, Type 1 fonts or bare CFF tables", path.display())));
+        return Err(EngineError::Input(format!("cannot merge {}: give compiled fonts, Type 1 fonts or bare CFF tables", path.display())));
     };
     if face.is_some_and(|p| p.get("face").is_some()) {
         return Err(EngineError::Unsupported(format!("`face` ({what}): {} holds one font", path.display())));
     }
-    let input = read_postscript(&file.bytes)?;
+    let input = read_postscript(&file.bytes).map_err(file_io::input_error)?;
     notes.extend(input.notes.iter().map(|n| format!("{what}: {n}")));
     Ok((input.font, Some(program)))
 }
@@ -252,35 +256,17 @@ fn read_item(p: &Params<'_>, index: usize, item: &Value, notes: &mut Vec<String>
         header = MapHeader { ps_name: parsed.ps_name, language_group: parsed.language_group };
         map = parsed.entries;
     }
-    let include = selector_items(&item_params, "glyphs")?;
-    let exclude = selector_items(&item_params, "excludeGlyphs")?;
+    let lists = Lists::read(&item_params)?;
     let fd = font_dict_list(&item_params, "fd")?;
     let exclude_fd = font_dict_list(&item_params, "excludeFd")?;
-    if include.is_none() && exclude.is_none() && fd.is_none() && exclude_fd.is_none() {
+    if lists.is_none() && fd.is_none() && exclude_fd.is_none() {
         return Ok(Item { font, map, header, program });
     }
-    let mut mapped: HashMap<u32, usize> = HashMap::new();
-    for (at, list) in glyph_code_points(&font)?.iter().enumerate() {
-        for cp in list {
-            mapped.entry(*cp).or_insert(at);
-        }
-    }
-    let resolve = |items: &[String]| -> Result<Vec<bool>> {
-        let mut set = vec![false; names.len()];
-        for item in items {
-            select(item, &places, &mapped, &mut set).map_err(|m| p.bad(format!("font {}: {m}", index + 1)))?;
-        }
-        Ok(set)
-    };
-    let mut chosen = match &include {
-        Some(items) => resolve(items)?,
+    let roster = Roster::of_sfnt(names.clone(), &font, &lists.all())?;
+    let mut chosen = match lists.choose(&item_params, &roster, Rules::REFUSE, |_| false).map_err(|e| of_font(p, index, e))? {
+        Some(picked) => (0..names.len()).map(|g| picked.glyphs.contains(&g)).collect(),
         None => vec![true; names.len()],
     };
-    if let Some(items) = &exclude {
-        for (c, x) in chosen.iter_mut().zip(resolve(items)?) {
-            *c &= !x;
-        }
-    }
     if fd.is_some() || exclude_fd.is_some() {
         let Some(dicts) = &font_dicts else {
             return Err(p.bad(format!("font {}: `fd` and `excludeFd` select Font DICTs of a CID-keyed font; this font is name-keyed", index + 1)));
@@ -316,50 +302,12 @@ fn font_dict_list(p: &Params<'_>, key: &str) -> Result<Option<Vec<u64>>> {
     }
 }
 
-/// A selector given as a list of strings or as one comma- or space-separated string.
-fn selector_items(p: &Params<'_>, key: &str) -> Result<Option<Vec<String>>> {
-    let items: Vec<String> = match p.get(key) {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::String(s)) => s.split([',', ' ']).filter(|w| !w.is_empty()).map(str::to_string).collect(),
-        Some(Value::Array(a)) => {
-            a.iter().map(|v| v.as_str().map(str::to_string).ok_or_else(|| p.bad(format!("`{key}` items must be strings")))).collect::<Result<_>>()?
-        }
-        Some(_) => return Err(p.bad(format!("`{key}` must be a string or a list of strings"))),
-    };
-    if items.len() > MAX_SELECTOR_ITEMS {
-        return Err(p.bad(format!("`{key}` lists more than {MAX_SELECTOR_ITEMS} items")));
+/// A refused glyph list, saying which font it belongs to.
+fn of_font(p: &Params<'_>, index: usize, e: EngineError) -> EngineError {
+    match e {
+        EngineError::BadParams { message, .. } => p.bad(format!("font {}: {message}", index + 1)),
+        other => other,
     }
-    Ok(Some(items))
-}
-
-/// Marks the glyphs one selector item names: `*`, a glyph id (`gid12`), a code point (`U+0041`)
-/// or a glyph name.
-fn select(item: &str, places: &HashMap<&str, usize>, mapped: &HashMap<u32, usize>, set: &mut [bool]) -> std::result::Result<(), String> {
-    if item == "*" {
-        set.iter_mut().for_each(|s| *s = true);
-        return Ok(());
-    }
-    if let Some(at) = places.get(item) {
-        if let Some(s) = set.get_mut(*at) {
-            *s = true;
-        }
-        return Ok(());
-    }
-    if let Some(hex) = item.strip_prefix("U+").or_else(|| item.strip_prefix("u+")) {
-        let cp = u32::from_str_radix(hex, 16).map_err(|_| format!("`{item}` is not a code point"))?;
-        let at = mapped.get(&cp).ok_or_else(|| format!("no glyph is mapped to {item}"))?;
-        if let Some(s) = set.get_mut(*at) {
-            *s = true;
-        }
-        return Ok(());
-    }
-    if let Some(g) = item.strip_prefix("gid").and_then(|t| t.parse::<usize>().ok()) {
-        let count = set.len();
-        let s = set.get_mut(g).ok_or_else(|| format!("glyph {g} does not exist: the font has {count} glyphs"))?;
-        *s = true;
-        return Ok(());
-    }
-    Err(format!("no glyph is named `{item}`"))
 }
 
 #[cfg(test)]
@@ -447,6 +395,24 @@ mod tests {
             .unwrap_err();
         assert!(e.to_string().contains("one of the merged fonts"), "{e}");
         assert_eq!(std::fs::read(&b).unwrap(), bytes_b, "the inputs are never changed");
+        // Nor a map file, of the first font or a later one, however the output spells its place.
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let mut outputs = vec![map.clone(), dir.join("sub/../b.map")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&dir, dir.join("sub/link")).unwrap();
+            outputs.push(dir.join("sub/link/b.map"));
+        }
+        for over in outputs {
+            let first = json!([{"path": b, "map": map}, a]);
+            for (at, fonts) in [first, json!([a, {"path": b, "map": map}])].into_iter().enumerate() {
+                std::fs::write(&map, if at == 0 { "mergefonts\n.notdef .notdef\nB.alt B\n" } else { "mergefonts\nB.alt B\n" }).unwrap();
+                let held = std::fs::read(&map).unwrap();
+                let e = session.execute("font.merge", &json!({"fonts": fonts, "output": over})).unwrap_err().to_string();
+                assert!(e.contains("`map` file"), "{at} {}: {e}", over.display());
+                assert_eq!(std::fs::read(&map).unwrap(), held);
+            }
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 

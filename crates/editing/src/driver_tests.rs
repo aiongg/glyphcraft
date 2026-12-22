@@ -134,6 +134,22 @@ fn the_select_tool_selects_and_a_key_acts_on_the_selection() {
     assert_eq!(reply["selection"], json!({}));
 }
 
+#[test]
+fn a_double_click_on_a_guide_opens_its_properties_as_a_dialog_the_caller_goes_on_with() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "guide.add", json!({"glyph": "H", "x": 50, "y": 0, "angle": 90}));
+    let before = Arc::clone(&s.active().unwrap().font);
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("doubleclick", 50.0, 400.0)]));
+    assert_eq!((&reply["errors"], &reply["dialog"]["id"]), (&json!([]), &json!("dialog.guideProperties")), "{reply}");
+    let session = reply["dialog"]["session"].clone();
+    let set = run(&mut s, "dialog.set", json!({"session": session, "key": "x", "value": 80}));
+    assert_eq!(set["errors"], json!([]), "{set}");
+    assert_eq!(s.font().unwrap().glyph("H").unwrap().layers[0].info.guides[0].x, 80.0);
+    run(&mut s, "dialog.cancel", json!({"session": session}));
+    assert!(Arc::ptr_eq(&before, &s.active().unwrap().font));
+}
+
 /// The first path of H: whether it is closed, and its nodes' places.
 fn first_path(s: &Session) -> (bool, Vec<(f64, f64)>) {
     let font = s.font().unwrap();
@@ -237,6 +253,30 @@ fn lock_outline_drops_a_node_drag_and_says_why_but_commands_still_edit() {
     let at = first_node(&s);
     drag(&mut tools, &mut s, at, (at.0 - 50.0, at.1 - 50.0));
     assert_ne!(first_node(&s), at, "unlocked, the drag moves the node");
+}
+
+#[test]
+fn the_instructors_direction_is_the_sessions_until_given_here() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "hint.tt.toggleDirection", json!({}));
+    let read = |tools: &mut ToolSession, s: &mut Session, params: Value| call(tools, s, "edit.selection", params)["options"]["ttDirection"].clone();
+    assert_eq!(read(&mut tools, &mut s, json!({})), "horizontal");
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"ttDirection": "vertical"}})), "vertical");
+    assert_eq!(read(&mut tools, &mut s, json!({})), "vertical", "its own, not the session's");
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"ttDirection": null}})), "horizontal");
+}
+
+#[test]
+fn the_reference_point_is_one_value_with_the_sessions() {
+    let (mut s, mut tools) = session();
+    let read = |tools: &mut ToolSession, s: &mut Session, params: Value| call(tools, s, "edit.selection", params)["options"]["reference"].clone();
+    run(&mut s, "transform.setOrigin", json!({"point": [5, 6]}));
+    assert_eq!(read(&mut tools, &mut s, json!({})), json!([5.0, 6.0]));
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"reference": [10, 20]}})), json!([10.0, 20.0]));
+    let settings = |s: &mut Session| s.query("transform.getSettings", &json!({})).unwrap()["origin"]["point"].clone();
+    assert_eq!(settings(&mut s), json!([10.0, 20.0]));
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"reference": null}})), Value::Null);
+    assert_eq!(settings(&mut s), Value::Null);
 }
 
 #[test]
@@ -671,6 +711,28 @@ fn event_times_hold_suggestions_back_until_the_delay_has_passed() {
     assert!(err.contains("time"), "{err}");
 }
 
+#[test]
+fn of_the_drags_in_one_request_a_pixel_stroke_previews_the_last() {
+    let (mut s, mut tools) = session();
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "pixel"}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H"}));
+    let stroke = [("down", 10.0, 10.0), ("drag", 60.0, 10.0), ("drag", 110.0, 10.0), ("drag", 160.0, 10.0), ("drag", 160.0, 10.0)];
+
+    // A grid spacing of 1 refuses every preview, so the errors count them: the press, the last drag; then the release.
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&stroke));
+    assert_eq!(reply["errors"].as_array().map(Vec::len), Some(2), "{reply}");
+    let reply = call(&mut tools, &mut s, "edit.pointer", events(&[("up", 160.0, 10.0)]));
+    assert_eq!(reply["errors"].as_array().map(Vec::len), Some(1), "{reply}");
+
+    // The one preview shows the whole stroke, and the release keeps it.
+    run(&mut s, "font.settings.set", json!({"gridSpacing": 50}));
+    run(&mut s, "pixel.addPixelGlyph", json!({}));
+    call(&mut tools, &mut s, "edit.pointer", events(&stroke));
+    assert_eq!(shapes(&s, "H"), 4);
+    call(&mut tools, &mut s, "edit.pointer", events(&[("up", 160.0, 10.0)]));
+    assert_eq!(shapes(&s, "H"), 4);
+}
+
 /// Glyph A: one open path of two curves joined at a smooth node (3), which is selected.
 fn slide_session() -> (Session, ToolSession) {
     let mut s = Session::with_document();
@@ -727,4 +789,96 @@ fn without_slide_an_arrow_moves_and_lock_outline_stops_a_slide() {
     let reply = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
     assert_ne!(reply["errors"], json!([]), "{reply}");
     assert_eq!(path_points(&s), before);
+}
+
+/// The place of the corner of layer `layer` of `A` that is `index` in the first path.
+fn corner(s: &Session, layer: &str, index: usize) -> (f64, f64) {
+    let g = s.font().unwrap().glyph("A").unwrap();
+    let Shape::Path(p) = &g.layers.iter().find(|l| l.id == layer).unwrap().shapes[0] else { panic!("no path") };
+    (p.nodes[index].x, p.nodes[index].y)
+}
+
+/// The Select All Layers tool on a glyph with two alike masters (rectangles 100 and 300 wide) and a third drawn
+/// differently.
+#[test]
+fn select_all_layers_moves_a_point_on_the_masters_that_match_and_names_the_one_left_alone() {
+    let (mut s, mut tools) = two_masters();
+    run(&mut s, "font.master.add", json!({"name": "Black"}));
+    let ids: Vec<String> = s.font().unwrap().masters.iter().map(|m| m.id.clone()).collect();
+    let triangle = json!([{"x": 0, "y": 0}, {"x": 200, "y": 0}, {"x": 100, "y": 400}]);
+    run(&mut s, "path.addPath", json!({"glyph": "A", "layer": ids[2], "closed": true, "nodes": triangle}));
+    call(&mut tools, &mut s, "edit.selection", json!({"glyph": "A"}));
+    assert_eq!(call(&mut tools, &mut s, "edit.selection", json!({}))["layers"], Value::Null, "only this tool reports layers");
+    call(&mut tools, &mut s, "edit.key", json!({"key": "v", "shift": true}));
+    let state = call(&mut tools, &mut s, "edit.key", json!({"key": "v", "shift": true}));
+    assert_eq!((&state["tool"], &state["layers"]["matched"]), (&json!("selectAllLayers"), &json!([ids[1]])), "{state}");
+    assert_eq!((state["layers"]["skipped"].as_array().map(Vec::len), &state["layers"]["skipped"][0]["layer"]), (Some(1), &json!(ids[2])), "{state}");
+
+    let places = |s: &Session| -> Vec<(f64, f64)> { ids.iter().map(|id| corner(s, id, 2)).collect() };
+    assert_eq!(places(&s), [(100.0, 500.0), (340.0, 500.0), (100.0, 400.0)]);
+    // Ctrl suspends snapping.
+    let pointer = |list: &[(&str, f64, f64)]| json!({"events": list.iter().map(|(kind, x, y)| json!({"kind": kind, "x": x, "y": y, "mods": ["ctrl"]})).collect::<Vec<_>>()});
+    let start = Arc::clone(&s.active().unwrap().font);
+    let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 160.0, 470.0)]));
+    assert_eq!((&state["busy"], places(&s)), (&json!(true), vec![(160.0, 470.0), (400.0, 470.0), (100.0, 400.0)]), "{state}");
+    call(&mut tools, &mut s, "edit.key", json!({"key": "Escape"}));
+    assert!(Arc::ptr_eq(&start, &s.active().unwrap().font), "Escape puts every layer back");
+
+    let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 130.0, 480.0), ("up", 130.0, 480.0)]));
+    assert_eq!((&state["errors"], &state["selection"]), (&json!([]), &json!({"points": [[0, 2]]})), "{state}");
+    assert_eq!(places(&s), [(130.0, 480.0), (370.0, 480.0), (100.0, 400.0)]);
+    let status = state["status"].as_str().unwrap_or_default();
+    assert!(status.starts_with("Layers left alone: Black: "), "{state}");
+    let state = call(&mut tools, &mut s, "edit.key", json!({"key": "ArrowRight"}));
+    assert!(state["status"].is_string(), "a key names it too: {state}");
+    assert_eq!(places(&s), [(131.0, 480.0), (371.0, 480.0), (100.0, 400.0)]);
+    run(&mut s, "edit.undo", json!({}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(places(&s), [(100.0, 500.0), (340.0, 500.0), (100.0, 400.0)], "one undo step for the drag, one for the key");
+
+    // The Select tool, on the same press, moves the edited layer alone.
+    call(&mut tools, &mut s, "edit.tool.select", json!({"tool": "select"}));
+    let state = call(&mut tools, &mut s, "edit.pointer", pointer(&[("down", 100.0, 500.0), ("drag", 130.0, 480.0), ("up", 130.0, 480.0)]));
+    assert_eq!((places(&s), &state["status"]), (vec![(130.0, 480.0), (340.0, 500.0), (100.0, 400.0)], &Value::Null), "{state}");
+}
+
+/// The tools follow the session's switches; one given in `options` is the tools' own until it is given as null.
+#[test]
+fn the_tools_follow_the_sessions_switches() {
+    let (mut s, mut tools) = lock_session();
+    let at = first_node(&s);
+    run(&mut s, "view.lockOutline", json!({"on": true}));
+    run(&mut s, "view.suggestStems", json!({"on": true}));
+    run(&mut s, "view.showImage", json!({"on": false}));
+    let reply = drag(&mut tools, &mut s, at, (at.0 - 50.0, at.1 - 50.0));
+    assert_eq!(first_node(&s), at, "Lock Outline holds the node");
+    assert_eq!((&reply["options"]["lockOutline"], &reply["options"]["showImage"]), (&json!(true), &json!(false)));
+    assert_eq!(reply["options"]["suggest"], json!({"handles": false, "lines": false, "distance": false, "stems": true}));
+
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": false, "suggest": {"stems": null}}}));
+    assert_eq!((&reply["options"]["lockOutline"], &reply["options"]["suggest"]["stems"]), (&json!(false), &json!(true)));
+    run(&mut s, "view.lockOutline", json!({"on": true}));
+    assert_eq!(call(&mut tools, &mut s, "edit.selection", json!({}))["options"]["lockOutline"], false, "the tools' own");
+    let reply = call(&mut tools, &mut s, "edit.selection", json!({"options": {"lockOutline": null}}));
+    assert_eq!(reply["options"]["lockOutline"], true, "the session's again");
+}
+
+/// With no target of their own the tools edit what the showing tab edits; one named in `edit.selection` holds until
+/// `glyph` is given as null.
+#[test]
+fn the_tools_edit_what_the_showing_tab_edits() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "view.newTab", json!({"glyphs": ["O", "N"]}));
+    let target = |tools: &mut ToolSession, s: &mut Session, params: Value| call(tools, s, "edit.selection", params)["target"].clone();
+    assert_eq!(target(&mut tools, &mut s, json!({}))["glyph"], "O");
+    run(&mut s, "path.editBackground", json!({}));
+    assert_eq!(target(&mut tools, &mut s, json!({}))["side"], "background");
+    run(&mut s, "path.editBackground", json!({}));
+    run(&mut s, "editView.setCursor", json!({"index": 1}));
+    assert_eq!(target(&mut tools, &mut s, json!({}))["glyph"], "N");
+
+    assert_eq!(target(&mut tools, &mut s, json!({"glyph": "H"}))["glyph"], "H");
+    run(&mut s, "view.newTab", json!({"glyphs": ["A"]}));
+    assert_eq!(target(&mut tools, &mut s, json!({}))["glyph"], "H", "the tools' own target");
+    assert_eq!(target(&mut tools, &mut s, json!({"glyph": null}))["glyph"], "A");
 }

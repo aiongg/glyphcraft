@@ -23,6 +23,7 @@ use glyphcraft_model::{Guide, guide_data};
 
 use crate::geometry::{direction, dist, finite};
 use crate::scene::Scene;
+use crate::selection::GuideScope;
 use crate::snap::{HoldAxis, Snap, SnapKind};
 use crate::view::View;
 
@@ -102,8 +103,8 @@ struct GuideLine {
 /// The lines `g` offers, placed in the scene: the guide, its second edge and centre line when it
 /// has a thickness, and a line across it at each marker. They all catch a point within the
 /// guide's magnetism when it has one, else within `tol`.
-fn guide_lines(scene: &Scene, view: &View, g: &Guide, tol: f64, out: &mut Vec<GuideLine>) {
-    let knob = scene.knob(g);
+fn guide_lines(scene: &Scene, view: &View, (scope, g): (GuideScope, &Guide), tol: f64, out: &mut Vec<GuideLine>) {
+    let knob = scene.knob(scope, g);
     let Some(main) = Line::new(knob, g.angle) else { return };
     let tol = guide_data::magnetism(g).map_or(tol, |m| view.units(m));
     if !(tol.is_finite() && tol > 0.0) {
@@ -131,8 +132,8 @@ fn guide_lines(scene: &Scene, view: &View, g: &Guide, tol: f64, out: &mut Vec<Gu
 /// The lines of the guides that show in the scene; `tol` is the snap distance in font units.
 fn lines(scene: &Scene, view: &View, tol: f64) -> Vec<GuideLine> {
     let mut out = Vec::new();
-    for g in scene.local_guides().iter().chain(scene.shown_global_guides().map(|(_, g)| g)) {
-        guide_lines(scene, view, g, tol, &mut out);
+    for (scope, g) in scene.shown_guides() {
+        guide_lines(scene, view, (scope, g), tol, &mut out);
     }
     out
 }

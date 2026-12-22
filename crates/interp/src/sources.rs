@@ -16,8 +16,9 @@
 //! - A master that has no layer in the glyph is listed in [`GlyphSources::missing_masters`];
 //!   interpolation then uses a sub-model without it.
 //! - A master layer may carry a range itself (`alternateLayer.onMasterLayer`). When a layer under
-//!   the same master is an alternate layer with every bound empty (the `[]` partner), the partner
-//!   is the master's main source and the master layer joins the alternate set of its range.
+//!   the same master, and only one, is an alternate layer with every bound empty (the `[]` partner,
+//!   [`glyphcraft_model::alternates`]), the partner is the master's main source and the master
+//!   layer joins the alternate set of its range.
 //!   Without a partner the master layer is both. A `[]` layer whose master layer has no range is
 //!   no source at all.
 //! - Range sets are told apart by the box they cover, an empty bound standing for the axis end,
@@ -35,6 +36,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use glyphcraft_model::alternates::{coverage, has_range, partner};
+use glyphcraft_model::axes::design_spans;
 use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
 use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
@@ -63,6 +66,10 @@ pub struct Source {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlternateSet {
     pub ranges: RangeSet,
+    /// How much of the font's designspace the ranges cover
+    /// ([`glyphcraft_model::alternates::coverage`]). It counts every axis of the font, so that one
+    /// set is the narrower one in every designspace made of the font.
+    pub coverage: f64,
     /// The set's layers in glyph order, then the main sources taken for masters the set has no
     /// layer for, in master order.
     pub sources: Vec<Source>,
@@ -156,7 +163,7 @@ impl GlyphSources {
                 out.missing_masters.push(m.id.clone());
                 continue;
             };
-            let main = if has_range(layer) { partner(g, &m.id).unwrap_or(layer) } else { layer };
+            let main = partner(g, &m.id).unwrap_or(layer);
             let source = Source { layer_id: main.id.clone(), master: m.id.clone(), location: m.location.clone(), is_master: true };
             let list = if is_inactive(main) && origin != Some(m.id.as_str()) { &mut out.inactive } else { &mut out.main };
             push_limited(list, source)?;
@@ -179,6 +186,7 @@ impl GlyphSources {
         check_distinct(glyph, &out.main)?;
 
         let mut boxes: Vec<Vec<(u64, u64)>> = Vec::new();
+        let spans = if g.layers.iter().any(has_range) { design_spans(font) } else { Vec::new() };
         for layer in &g.layers {
             if !has_range(layer) || (!layer.is_master_layer() && !is_outline_layer(layer)) {
                 continue;
@@ -190,6 +198,7 @@ impl GlyphSources {
             }
             let ranges = RangeSet::from_rules(designspace, &layer.info.attrs.axis_rules)?;
             let key = range_box(designspace, &ranges);
+            let covers = coverage(&attrs.axis_rules, &spans);
             let (location, is_master) =
                 if layer.info.attrs.coordinates.is_empty() { (m.location.clone(), true) } else { (own_location(designspace, m, layer)?, false) };
             let source = Source { layer_id: layer.id.clone(), master: m.id.clone(), location, is_master };
@@ -207,11 +216,13 @@ impl GlyphSources {
                         return Err(InterpError::LimitExceeded { what: "alternate range sets in one glyph", limit: MAX_RANGE_SETS });
                     }
                     boxes.push(key);
-                    out.alternates.push(AlternateSet { ranges, sources: Vec::new() });
+                    out.alternates.push(AlternateSet { ranges, coverage: covers, sources: Vec::new() });
                     out.alternates.last_mut()
                 }
             };
             if let Some(set) = set {
+                // The layers of a set can differ on an axis the designspace holds at one value.
+                set.coverage = set.coverage.min(covers);
                 push_limited(&mut set.sources, source)?;
             }
         }
@@ -230,13 +241,28 @@ impl GlyphSources {
     /// the main ones. The two never mix: an intermediate layer of the normal shape is no source
     /// of the alternate one, and one that is alternate too is.
     ///
-    /// Bounds are inclusive. When several sets contain the location, the one with the most bounds
-    /// applies, the last of those in the glyph.
+    /// Bounds are inclusive. When several sets contain the location, the narrowest applies
+    /// ([`GlyphSources::precedence`]).
     pub fn at(&self, location: &Location) -> Vec<&Source> {
-        let bounds = |a: &&AlternateSet| a.ranges.axes.iter().map(|r| usize::from(r.min.is_some()) + usize::from(r.max.is_some())).sum::<usize>();
-        // `max_by_key` gives the last of equals.
-        let set = self.alternates.iter().filter(|a| a.ranges.contains(location)).max_by_key(bounds);
-        set.map_or(&self.main, |a| &a.sources).iter().collect()
+        let holding = self.alternates.iter().zip(self.precedence()).filter(|(a, _)| a.ranges.contains(location));
+        let set = holding.max_by_key(|(_, precedence)| *precedence);
+        set.map_or(&self.main, |(a, _)| &a.sources).iter().collect()
+    }
+
+    /// The precedence of each alternate set, parallel to `alternates`: where several sets hold,
+    /// the one with the highest number applies. The set that covers less of the designspace has
+    /// the higher one; of two that cover as much, the later in the glyph.
+    pub fn precedence(&self) -> Vec<usize> {
+        let mut widest_first: Vec<(usize, f64)> = self.alternates.iter().map(|a| a.coverage).enumerate().collect();
+        // Stable, so sets that cover as much stay in glyph order.
+        widest_first.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut out = vec![0; widest_first.len()];
+        for (place, (set, _)) in widest_first.into_iter().enumerate() {
+            if let Some(slot) = out.get_mut(set) {
+                *slot = place;
+            }
+        }
+        out
     }
 
     /// Whether the glyph has intermediate layers (a source that is not at a master's location).
@@ -250,19 +276,6 @@ impl GlyphSources {
 pub(crate) fn is_outline_layer(layer: &Layer) -> bool {
     let a = &layer.info.attrs;
     a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty()
-}
-
-/// An alternate layer with at least one bound.
-pub(crate) fn has_range(layer: &Layer) -> bool {
-    layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
-}
-
-/// The `[]` partner under `master`: an alternate layer with every bound empty.
-fn partner<'a>(g: &'a Glyph, master: &str) -> Option<&'a Layer> {
-    g.layers.iter().find(|l| {
-        let a = &l.info.attrs;
-        l.master == master && !l.is_master_layer() && is_outline_layer(l) && a.coordinates.is_empty() && !a.axis_rules.is_empty() && !has_range(l)
-    })
 }
 
 /// An intermediate layer's location: its coordinates matched to the designspace's axes, a
@@ -435,6 +448,27 @@ pub(crate) mod tests {
         let second = s.alternates.get(1).unwrap();
         assert_eq!(ids(&second.sources), ["low-thin", "black"], "Black has no layer for this range: its master layer stands in");
         assert!(second.sources.iter().all(|x| x.is_master));
+    }
+
+    #[test]
+    fn the_narrowest_of_the_sets_that_hold_applies() {
+        // Thin at 100, Black at 900. The set from 600 has one bound and is the widest; the one
+        // from 850 also has one bound and is narrower than 700 to 860, which has two.
+        let mut layers = vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])];
+        let sets = [("mid", Some(700.0), Some(860.0)), ("wide", Some(600.0), None), ("top", Some(850.0), None)];
+        for (name, min, max) in sets {
+            for master in ["thin", "black"] {
+                layers.push(ranged(layer(master, &format!("{name}-{master}"), vec![rect(200.0)]), &[(min, max)]));
+            }
+        }
+        let font = two_masters(vec![glyph("g", layers)]);
+        let s = sources(&font, "g").unwrap();
+        assert_eq!(s.precedence(), [1, 0, 2]);
+        let first = |v: f64| s.at(&Location(vec![v])).first().unwrap().layer_id.clone();
+        let cases = [(500.0, "thin"), (650.0, "wide-thin"), (750.0, "mid-thin"), (855.0, "top-thin"), (900.0, "top-thin")];
+        for (at, want) in cases {
+            assert_eq!(first(at), want, "{at}");
+        }
     }
 
     #[test]

@@ -144,18 +144,22 @@ fn font_files(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({ "source": source, "folder": folder, "files": files, "truncated": truncated }))
 }
 
-/// The font files of `folder` by name, at most [`MAX_FONT_FILES`], and whether there are more.
+/// The font files of `folder` by name, at most [`MAX_FONT_FILES`], and whether there are more or the folder holds more
+/// entries than are looked at.
 fn in_folder(folder: &Path) -> std::result::Result<(Vec<PathBuf>, bool), String> {
     let mut out: Vec<PathBuf> =
         glyphcraft_format::output::held_files(Some(folder)).into_iter().map(|(p, _)| p).filter(|p| p.parent() == Some(folder)).collect();
+    let mut unread = false;
     if !glyphcraft_format::output::held_dir(folder) {
         let entries = std::fs::read_dir(folder).map_err(|e| format!("cannot read {}: {e}", folder.display()))?;
-        out.extend(entries.take(MAX_ENTRIES).filter_map(|e| e.ok()).map(|e| e.path()));
+        let mut entries = entries.map(|e| e.map(|e| e.path()));
+        out.extend(entries.by_ref().take(MAX_ENTRIES).flatten());
+        unread = entries.next().is_some();
     }
     out.retain(|p| is_font_file(p) && crate::io::is_file(p));
     out.sort();
     out.dedup();
-    let more = out.len() > MAX_FONT_FILES;
+    let more = unread || out.len() > MAX_FONT_FILES;
     out.truncate(MAX_FONT_FILES);
     Ok((out, more))
 }
@@ -235,12 +239,12 @@ fn compiled(path: &Path) -> Result<Vec<u8>> {
     let bytes = crate::io::read_file(path)?;
     match glyphcraft_container::sniff(&bytes) {
         Some(_) => Ok(bytes),
-        None => Err(EngineError::Io(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or a collection)", path.display()))),
+        None => Err(EngineError::Input(format!("{} is not a compiled font (TrueType, OpenType, WOFF, WOFF2 or a collection)", path.display()))),
     }
 }
 
 fn unwrapped(bytes: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
-    glyphcraft_container::to_sfnt(bytes).map_err(|e| EngineError::Io(e.to_string()))
+    glyphcraft_container::to_sfnt(bytes).map_err(|e| EngineError::Input(e.to_string()))
 }
 
 fn face_count(bytes: &[u8]) -> Result<u32> {

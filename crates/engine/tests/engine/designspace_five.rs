@@ -90,9 +90,12 @@ fn setting(font: &Font, name: &str) -> usize {
     font.instances.iter().position(|i| i.name == name && i.kind.as_deref() == Some("variable")).unwrap()
 }
 
-/// `fvar`'s axes as `(tag, minimum, default, maximum)`, the default advance of `A` and the
+/// An `fvar` axis: tag, minimum, default, maximum.
+type AxisRange = (String, f64, f64, f64);
+
+/// `fvar`'s axes, the default advance of `A` and the
 /// number of named instances.
-fn built(font: &Font, setting: usize) -> (Vec<(String, f64, f64, f64)>, u16, usize) {
+fn built(font: &Font, setting: usize) -> (Vec<AxisRange>, u16, usize) {
     let var = compile_variable(font, Some(setting), &Options::default(), &VariableOptions::default()).unwrap();
     let parsed = FontRef::new(&var.compiled.bytes).unwrap();
     let fvar = parsed.fvar().unwrap();
@@ -238,4 +241,107 @@ fn instances_and_checks_stay_inside_a_sub_space() {
     at.location[2] = 0.5;
     let refused = glyphcraft_interp::instance::instance_font(&half, italic, &options).unwrap_err().to_string();
     assert!(refused.contains("0.5") && refused.contains("0, 1"), "{refused}");
+}
+
+/// The value of the pair `A A` in the font's `kern` feature.
+fn pair(compiled: &glyphcraft_compile::Compiled) -> i32 {
+    let gid = compiled.glyph_order.iter().position(|n| n == "A").unwrap() as u16;
+    let pairs = glyphcraft_features::evaluate::PairEvaluator::new(&compiled.bytes).unwrap();
+    pairs.value(skrifa::raw::types::Tag::new(b"DFLT"), gid, gid)
+}
+
+/// The italics share a feature file that says more than other numbers: it is the code of their
+/// variable font and of the instances between them, as their default source has it.
+#[test]
+fn a_sub_space_compiles_its_default_sources_feature_file() {
+    let upright = "feature kern { pos A A -10; } kern;\n";
+    let slanted = "feature kern { lookup it { pos A A -50; } it; } kern;\n";
+    let ufos: BTreeMap<String, Files> = SOURCES
+        .iter()
+        .map(|(file, _, _, i, width)| {
+            let mut files = ufo(file, *width, *i == 1);
+            files.insert("features.fea".into(), if *i == 1 { slanted } else { upright }.as_bytes().to_vec());
+            (format!("{file}.ufo"), files)
+        })
+        .collect();
+    let font = designspace::read(&document(""), &ufos).unwrap();
+
+    let split = with_subspace_settings(&font).unwrap().unwrap();
+    for (name, want) in [("VF-ital0", -10), ("VF-ital1", -50)] {
+        let made = compile_variable(&split, Some(setting(&split, name)), &Options::default(), &VariableOptions::default()).unwrap().compiled;
+        assert_eq!(pair(&made), want, "{name}");
+        assert!(!made.warnings.iter().any(|w| w.contains("features.fea")), "{:?}", made.warnings);
+    }
+    for (name, want) in [("Medium", -10), ("Medium Italic", -50)] {
+        let index = font.instances.iter().position(|i| i.name == name).unwrap();
+        let target = glyphcraft_model::Target::Instance(index);
+        let made = glyphcraft_compile::compile(&font, &target, glyphcraft_compile::Flavour::TrueType, &Options::default()).unwrap();
+        assert_eq!(pair(&made), want, "{name}");
+    }
+}
+
+/// The variable font, the static masters and the instances of the italics have the glyph classes the
+/// italics' UFOs state, whether the glyph stores the uprights' class or the rules give it.
+#[test]
+fn a_sub_space_takes_its_default_sources_glyph_classes() {
+    use glyphcraft_compile::{Compiled, Flavour, compile};
+    use glyphcraft_model::Target;
+    let class = |made: &Compiled| {
+        let gid = made.glyph_order.iter().position(|n| n == "A").unwrap() as u16;
+        let classes = FontRef::new(&made.bytes).unwrap().gdef().unwrap().glyph_class_def().unwrap().unwrap();
+        classes.get(skrifa::raw::types::GlyphId16::new(gid))
+    };
+    // With an attaching anchor the rules class `A` a base, so the glyph does not store it.
+    for anchor in ["", "<anchor name=\"top\" x=\"175\" y=\"700\"/>\n"] {
+        let ufos: BTreeMap<String, Files> = SOURCES
+            .iter()
+            .map(|(file, _, _, i, width)| {
+                let mut files = ufo(file, *width, *i == 1);
+                let states = if *i == 1 { "ligature" } else { "base" };
+                files.insert(
+                    "lib.plist".into(),
+                    plist(&format!("<dict><key>public.openTypeCategories</key><dict><key>A</key><string>{states}</string></dict></dict>")),
+                );
+                let glif = String::from_utf8(files["glyphs/A_.glif"].clone()).unwrap();
+                files.insert("glyphs/A_.glif".into(), glif.replace("<outline>", &format!("{anchor}<outline>")).into_bytes());
+                (format!("{file}.ufo"), files)
+            })
+            .collect();
+        let font = designspace::read(&document(""), &ufos).unwrap();
+        let stored = font.glyph("A").unwrap().info.opentype_category.is_some();
+        assert_eq!(stored, anchor.is_empty());
+
+        let split = with_subspace_settings(&font).unwrap().unwrap();
+        for (name, want) in [("VF-ital0", 1), ("VF-ital1", 2)] {
+            let made = compile_variable(&split, Some(setting(&split, name)), &Options::default(), &VariableOptions::default()).unwrap();
+            assert_eq!(class(&made.compiled), want, "{name}, {anchor}");
+        }
+        let instance = |name: &str| Target::Instance(font.instances.iter().position(|i| i.name == name).unwrap());
+        let master = |at: [f64; 3]| Target::Master(font.masters.iter().find(|m| m.location == at).unwrap().id.clone());
+        for (target, want) in
+            [(instance("Medium"), 1), (instance("Medium Italic"), 2), (master([700.0, 75.0, 0.0]), 1), (master([700.0, 75.0, 1.0]), 2)]
+        {
+            assert_eq!(class(&compile(&font, &target, Flavour::TrueType, &Options::default()).unwrap()), want, "{target:?}, {anchor}");
+        }
+    }
+}
+
+/// An axis the font got after its designspace was read is in every variable font, as it is once the
+/// document is saved, which adds it to the subsets.
+#[test]
+fn an_added_axis_is_not_pinned_by_the_documents_subsets() {
+    let weight = variable_font("Weight", "<axis-subset name=\"Weight\"/>");
+    let mut font = read(&format!("<variable-fonts>{weight}</variable-fonts>"));
+    let index = setting(&font, "Weight");
+    std::sync::Arc::make_mut(&mut font.axes).push(glyphcraft_model::Axis { name: "Grade".into(), tag: "GRAD".into(), ..Default::default() });
+    for m in std::sync::Arc::make_mut(&mut font.masters) {
+        // Regular becomes the light master at another grade.
+        let graded = m.location == [500.0, 75.0, 0.0];
+        m.location = if graded { vec![300.0, 75.0, 0.0, 20.0] } else { m.location.iter().copied().chain([0.0]).collect() };
+    }
+    let ds = Designspace::for_setting(&font, index).unwrap();
+    let tags: Vec<&str> = ds.axes().iter().map(|a| a.tag.as_str()).collect();
+    assert_eq!(tags, ["wght", "GRAD"]);
+    let saved = designspace::write(&font).unwrap().document;
+    assert!(saved.contains("<axis-subset name=\"Grade\""), "{saved}");
 }

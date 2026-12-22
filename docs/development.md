@@ -76,6 +76,7 @@ crates/                   libraries, by layer (docs/architecture.md)
 apps/glyphcraft            the desktop app: the window of crates/ui (docs/ui.md)
 apps/glyphcraft-cli        the command-line tool and MCP entry point
 xtask/                    the gate, the parity report, the corpus fetcher
+vendor/                   third-party crates carried with a change of ours; each has a VENDORED.md
 spec/                     the feature inventory as data
 docs/                     charter, architecture, decisions, the specification, guides
 docs/spec/                behaviour notes, one per source chapter or tool family

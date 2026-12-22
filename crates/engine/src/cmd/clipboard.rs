@@ -9,20 +9,23 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use base64::Engine as _;
+use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_geom::{Point, Rect, Segment, bounds, round_to_grid};
 use glyphcraft_io_pdf as io_pdf;
 use glyphcraft_io_svg::clipboard::{self, Fragment, FragmentGuide, FragmentShape, GuideScope as FragmentScope};
 use glyphcraft_io_svg::{Placement, glyph_name_for_file, looks_like_eps, looks_like_svg, read_eps, read_svg, shapes_to_svg};
 use glyphcraft_io_ufo::glif;
+use glyphcraft_model::guide_data::{self, Link};
 use glyphcraft_model::guide_follow::{place_x, placed_x};
 use glyphcraft_model::plist::openstep::{self, Dialect};
 use glyphcraft_model::plist::{Array, Dict, Number, Str, Value as PlistValue};
 use glyphcraft_model::{
-    Component, Font, Glyph, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
+    Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_GLYPHS, MAX_LAYER_GUIDES, MAX_NAME_LEN, NodeKind, Path, Shape, Transform, metric,
 };
 use serde_json::{Value, json};
 
 use super::common::{grid, in_range};
+use super::paste_scale::{self, PasteScale};
 use super::*;
 use crate::EngineError;
 use crate::params::{GuideRef, GuideScope, Params, TargetKind, Targets};
@@ -63,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Copy",
             ["Edit"],
             Some("Cmd+C"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} the targets as clipboard text, at their own coordinates. A path is copied whole when it is in `shapes` or every on-curve node of it is in `points`; otherwise each run of its selected segments (both end nodes in `points`, or the segment in `segments`) becomes an open path. Without a target list the whole side of the layer is copied with its local guides. Images, annotations and shapes the model keeps unread are not copied. `glif` holds the copied outlines, components, anchors and local guides as a GLIF document (format 2) for other font editors; it is left out when they cannot be written as one. With a Point To Unit Ratio parameter on the master (else the font), the SVG is written in points, that many font units to the point, with its size in pt. With `glyphs: [names]` (and `master?: id`, the master shown) it copies those glyphs whole instead, for edit.paste and edit.pasteSpecial; with `corners: [hint index]` it copies those corner components without their nodes, for edit.paste onto other nodes; with `caps`, `segmentComponents` or `brushes: [hint index]` (one of them) it copies those attachments without their segments, for edit.paste onto other segments → {json: our clipboard fragment, svg: an SVG document for other apps, glif?: a GLIF document, skipped?: shapes left out} | {json: the copied glyphs, glyphs: [names]} | {json: the copied corners, corners: count} | {json: the copied attachments, caps | segmentComponents | brushes: count}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", points?: [[shape, node]], segments?: [[shape, node]], shapes?: [index], anchors?: [name], guides?: [{scope: local|global, index}]} the targets as clipboard text, at their own coordinates; our fragment also states the font's units per em, for a paste into another font. A path is copied whole when it is in `shapes` or every on-curve node of it is in `points`; otherwise each run of its selected segments (both end nodes in `points`, or the segment in `segments`) becomes an open path. Without a target list the whole side of the layer is copied with its local guides. Images, annotations and shapes the model keeps unread are not copied. `glif` holds the copied outlines, components, anchors and local guides as a GLIF document (format 2) for other font editors; it is left out when they cannot be written as one. With a Point To Unit Ratio parameter on the master (else the font), the SVG is written in points, that many font units to the point, with its size in pt. With `glyphs: [names]` (and `master?: id`, the master shown) it copies those glyphs whole instead, for edit.paste and edit.pasteSpecial; with `corners: [hint index]` it copies those corner components without their nodes, for edit.paste onto other nodes; with `caps`, `segmentComponents` or `brushes: [hint index]` (one of them) it copies those attachments without their segments, for edit.paste onto other segments → {json: our clipboard fragment, svg: an SVG document for other apps, glif?: a GLIF document, skipped?: shapes left out} | {json: the copied glyphs, glyphs: [names]} | {json: the copied corners, corners: count} | {json: the copied attachments, caps | segmentComponents | brushes: count}",
             has_doc,
             copy
         )
@@ -73,7 +76,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Paste",
             ["Edit"],
             Some("Cmd+V"),
-            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]]} adds clipboard contents to the layer. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit with SVG y = 0 on the baseline, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's bottom-left corner on the origin, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Pasted things keep their coordinates, or with `at` the bottom left of their box lands there. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, selection}",
+            "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", json?: string, glif?: string, glyphs?: string, svg?: string, pdf?: base64, text?: string, at?: [x, y], points?: [[shape, node]], scale?: bool (default true)} adds clipboard contents to the layer. `json` is our fragment, `glif` a GLIF document (a `<glyph>` root, as UFO editors copy a glyph) whose contours, components, anchors and guides are pasted, `glyphs` `.glyphs` source text: a glyph dictionary (`{glyphname = A; layers = (...);}`), whose first master layer is pasted, a layer dictionary (`{shapes = (...); width = 600;}`), or a list of glyph dictionaries, each added as a new glyph as copied glyphs are (below), its masters matched to the font's by id, else in order; `glif` and `glyphs` are read up to 4 MiB, `svg` a drawing read at one font unit per SVG unit with SVG y = 0 on the baseline, `pdf` a drawing app's PDF clipboard data as base64 (at most 64 MiB), read as outlines at one font unit per point with the page's bottom-left corner on the origin, `text` any of `json`, `glif`, `glyphs` or `svg`, told apart by its content. `json` wins, then `glif`, `glyphs`, `svg` and `pdf`: a flavour that cannot be read gives way to the next one given. Things copied in a font of other units per em (our fragment and copied glyphs say which) are scaled to this font's: nodes, handles, anchors, guides, hints, stroke widths, advance widths, component offsets and images, rounded to the grid; metrics keys, component scales and angles are kept, and `scale: false` pastes the numbers as they are. The other flavours name no units per em and are never scaled. A scaling that would pass ±32768 units is refused. Otherwise pasted things keep their coordinates, or with `at` the bottom left of their box lands there. Coordinates are rounded to the font's grid unless its spacing is 0. A pasted anchor replaces the layer's anchor of the same name, global guides go to the layer's master. `outOfBounds` is true when the pasted box lies more than half an em outside the glyph box, and `correction` is the move that puts its bottom left at the origin. A locked glyph refuses it. When `json` or `text` holds copied glyphs (edit.copy with `glyphs`), each is added as a new glyph at its place in the default sort order, with the first free counter suffix (A.001) and no code points when its name is taken, and no `glyph` is needed. Copied corner components (edit.copy with `corners`) go onto the nodes in `points`: one corner onto every node, several onto as many nodes in order; any other selection is refused. Copied caps, segment components and brushes go onto the segments whose two end nodes are in `points` and those in `segments: [[shape, node]]` (by their end node), a cap onto straight segments only: one onto every segment, several onto as many segments in path order; a selection with no such segment is refused → {pasted: count, flavour: \"json\" | \"glif\" | \"glyphsText\" | \"svg\" | \"pdf\" | \"glyphs\" | \"corners\" | \"caps\" | \"segmentComponents\" | \"brushes\", glyphs?: [names], corners?: [hint index], caps?, segmentComponents?, brushes?: [hint index], renamed?: [{from, to}], outOfBounds: bool, bounds?: [xMin, yMin, xMax, yMax], correction?: [dx, dy], notes?: what the SVG or PDF reader left out, scaled?: {from, to} (units per em, when the paste was scaled), warnings?: [string] (shapes kept at their old size), selection}",
             has_doc,
             paste
         )
@@ -83,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Outlines…",
             ["File", "Import"],
             None,
-            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit with SVG y = 0 at the master's ascender (a PDF: one unit per point with the top of its page at the ascender); em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}]}",
+            "{files: [paths], glyphs?: [names], layer?: id (default: the first master's layer), onMissingGlyph?: \"add\" | \"skip\" (default skip), scale?: \"unscaled\" | \"em\" (default unscaled)} imports SVG, EPS or PDF files (EPS by its `%!` or DOS EPS header, PDF by its `%PDF-` header) as outlines, added to the glyph's layer after its shapes, as one undo step. Each file goes to the glyph named by its base name (A.svg into A), or to the glyph at the same position in `glyphs`. A file whose glyph does not exist is listed in `unmatched`, or with add the glyph is created. unscaled reads one font unit per SVG unit with SVG y = 0 at the master's ascender (a PDF: one unit per point with the top of its page at the ascender); em scales the drawing's box to the em with its top edge at the ascender. Coordinates are rounded to the grid; styling is dropped and named in `notes`; a PDF path's line width is kept as its stroke width. A PDF gives the paths of its first page. A file whose glyph is locked is listed in `skipped`. A file that cannot be read is listed in `failed`; when no file is imported and one failed, the command fails. At most 4096 files and 2,000,000 nodes → {imported: [{file, glyph, paths, notes?}], added: [names], unmatched: [files], failed: [{file, error}], skipped: [{file, glyph, reason}]}",
             has_doc,
             import_outlines
         ).files(const { &[FileParam::read("files")] }),
@@ -163,12 +166,16 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
     let parts = r.parts;
     let mut copied = Targets::new(p.command(), t.glyph.clone(), t.layer.clone());
     copied.side = t.side;
-    let mut fragment = Fragment::default();
+    let mut fragment =
+        Fragment { units_per_em: Some(font.units_per_em), glyphs_version: Some(paste_scale::mask_version(font)), ..Fragment::default() };
     let mut skipped = 0usize;
+    // Where the whole shapes copied are in the fragment.
+    let mut places: BTreeMap<usize, usize> = BTreeMap::new();
     if !t.has_lists() {
         for (i, shape) in parts.shapes.iter().enumerate() {
             match FragmentShape::from_shape(shape) {
                 Some(f) => {
+                    places.insert(i, fragment.shapes.len());
                     fragment.shapes.push(f);
                     copied.shapes.push(i);
                 }
@@ -195,7 +202,10 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
             let Some(shape) = parts.shapes.get(i) else { continue };
             if whole.contains(&i) {
                 match FragmentShape::from_shape(shape) {
-                    Some(f) => fragment.shapes.push(f),
+                    Some(f) => {
+                        places.insert(i, fragment.shapes.len());
+                        fragment.shapes.push(f);
+                    }
                     None => skipped += 1,
                 }
             } else if let Shape::Path(path) = shape {
@@ -221,6 +231,9 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
         copied.shapes = whole.iter().copied().filter(|i| matches!(parts.shapes.get(*i), Some(Shape::Path(_) | Shape::Component(_)))).collect();
         copied.anchors = t.anchors.clone();
         copied.guides = t.guides.clone();
+    }
+    for g in fragment.guides.iter_mut().filter(|g| g.scope == FragmentScope::Local) {
+        relink(&mut g.guide, |shape| places.get(&shape).copied());
     }
     if fragment.is_empty() {
         return Err(p.bad("nothing to copy: the targets hold no shape, complete segment, anchor or guide"));
@@ -403,14 +416,30 @@ fn too_long(text: &str) -> Option<String> {
     (text.len() > MAX_PASTED_TEXT).then(|| format!("it is {} bytes; at most {} MiB are read", text.len(), MAX_PASTED_TEXT >> 20))
 }
 
+/// Moves a local guide's power-guide links to the shapes `place` gives; links to other shapes go.
+fn relink(g: &mut Guide, place: impl Fn(usize) -> Option<usize>) {
+    let links = guide_data::links(g);
+    if links.is_empty() {
+        return;
+    }
+    let moved: Vec<Link> =
+        links.into_iter().filter(|l| l.glyph.is_none()).filter_map(|l| place(l.shape).map(|shape| Link::local(shape, l.node))).collect();
+    // No longer than the list just read, so storing it cannot fail.
+    let _ = guide_data::set_links(g, &moved);
+}
+
 /// The things a layer holds, as a fragment: outlines, components, anchors and local guides.
 /// Images and shapes the model keeps unread are left out and counted in the note.
 fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
     let shapes: Vec<FragmentShape> = layer.shapes.iter().filter_map(FragmentShape::from_shape).collect();
     let left_out = layer.shapes.len().saturating_sub(shapes.len());
-    let guides = layer.info.guides.iter().map(|g| FragmentGuide { scope: FragmentScope::Local, guide: g.clone() }).collect();
+    let kept: Vec<usize> = layer.shapes.iter().enumerate().filter(|(_, s)| FragmentShape::from_shape(s).is_some()).map(|(i, _)| i).collect();
+    let mut guides: Vec<FragmentGuide> = layer.info.guides.iter().map(|g| FragmentGuide { scope: FragmentScope::Local, guide: g.clone() }).collect();
+    for g in &mut guides {
+        relink(&mut g.guide, |shape| kept.binary_search(&shape).ok());
+    }
     let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
-    (Fragment { shapes, anchors: layer.anchors.clone(), guides }, flavour, notes)
+    (Fragment { shapes, anchors: layer.anchors.clone(), guides, units_per_em: None, glyphs_version: None }, flavour, notes)
 }
 
 /// A pasted GLIF document's layer as a fragment.
@@ -572,6 +601,24 @@ fn opt_point(p: &Params, key: &str) -> Result<Option<Point>> {
     Ok(Some(Point::new(x, y)))
 }
 
+/// `f` with every length in it scaled.
+fn scale_fragment(f: Fragment, scale: &PasteScale) -> std::result::Result<Fragment, ScaleError> {
+    let scopes: Vec<FragmentScope> = f.guides.iter().map(|g| g.scope).collect();
+    let mut layer = Layer::new(PASTED_MASTER, 0.0);
+    layer.shapes = f.shapes.into_iter().map(FragmentShape::into_shape).collect();
+    layer.anchors = f.anchors;
+    layer.info.guides = f.guides.into_iter().map(|g| g.guide).collect();
+    scale.scaler.layer(&mut layer, "the copied drawing")?;
+    let guides = std::mem::take(&mut layer.info.guides);
+    Ok(Fragment {
+        shapes: layer.shapes.iter().filter_map(FragmentShape::from_shape).collect(),
+        anchors: layer.anchors,
+        guides: scopes.into_iter().zip(guides).map(|(scope, guide)| FragmentGuide { scope, guide }).collect(),
+        units_per_em: None,
+        glyphs_version: None,
+    })
+}
+
 /// The box around what a fragment places in a layer `width` wide: nodes, component origins and
 /// anchors, or the guides' places when it holds nothing else.
 fn content_bounds(f: &Fragment, width: f64) -> Option<Rect> {
@@ -587,7 +634,7 @@ fn content_bounds(f: &Fragment, width: f64) -> Option<Rect> {
     }
     points.extend(f.anchors.iter().map(|a| Point::new(a.x, a.y)));
     if points.is_empty() {
-        points.extend(f.guides.iter().map(|g| Point::new(placed_x(&g.guide, width), g.guide.y)));
+        points.extend(f.guides.iter().map(|g| Point::new(placed_x(&g.guide, g.scope.into(), width), g.guide.y)));
     }
     bounds(points)
 }
@@ -617,8 +664,8 @@ fn place(f: &mut Fragment, dx: f64, dy: f64, step: f64, width: f64) {
         a.y = r(a.y, dy);
     }
     for g in &mut f.guides {
-        let x = r(placed_x(&g.guide, width), dx);
-        place_x(&mut g.guide, x, width);
+        let x = r(placed_x(&g.guide, g.scope.into(), width), dx);
+        place_x(&mut g.guide, x, g.scope.into(), width);
         g.guide.y = r(g.guide.y, dy);
     }
 }
@@ -668,6 +715,20 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let descender = font.metric_pos(r.master, metric::DESCENDER, -em * 0.2);
     let step = grid(font);
 
+    if let Some(from) = fragment.glyphs_version {
+        for shape in &mut fragment.shapes {
+            let attrs = match shape {
+                FragmentShape::Path(path) if path.info.attrs.mask.is_some() => &mut path.info.attrs,
+                FragmentShape::Component(c) if c.info.attrs.mask.is_some() => &mut c.info.attrs,
+                _ => continue,
+            };
+            glyphcraft_io_glyphs::keep_attrs_mask_mode(attrs, from, paste_scale::mask_version(font));
+        }
+    }
+    let scale = PasteScale::new(&p, fragment.units_per_em, font)?;
+    if let Some(scale) = &scale {
+        fragment = scale_fragment(fragment, scale).map_err(|e| paste_scale::refused(&p, &e))?;
+    }
     let (dx, dy) = match (at, content_bounds(&fragment, width)) {
         (Some(at), Some(b)) => (at.x - b.min_x(), at.y - b.min_y()),
         _ => (0.0, 0.0),
@@ -706,7 +767,11 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }
             let refs: Vec<GuideRef> =
                 (parts.guides.len()..parts.guides.len() + local.len()).map(|index| GuideRef { scope: GuideScope::Local, index }).collect();
-            parts.guides.extend(local.into_iter().map(|g| g.guide));
+            parts.guides.extend(local.into_iter().map(|mut g| {
+                // The links count the fragment's shapes.
+                relink(&mut g.guide, |shape| (shape < shape_count).then_some(first + shape));
+                g.guide
+            }));
             Ok((first, refs))
         })?;
         if !global.is_empty() {
@@ -740,6 +805,9 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
         if let Some(n) = notes {
             o.insert("notes".into(), json!(n));
         }
+    }
+    if let Some(scale) = &scale {
+        scale.report(&mut out);
     }
     Ok(out)
 }
@@ -809,6 +877,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
     let mut jobs: Vec<ImportJob> = Vec::new();
     let mut unmatched: Vec<String> = Vec::new();
     let mut failed: Vec<(String, String)> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
     let mut total_nodes = 0usize;
     for (i, &file) in files.iter().enumerate() {
         let name = match &names {
@@ -817,7 +886,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         };
         let (master_id, new) = match font.glyph(name) {
             Some(g) if g.info.locked => {
-                failed.push((file.into(), format!("glyph `{name}` is locked")));
+                skipped.push(json!({"file": file, "glyph": name, "reason": super::common::LOCKED}));
                 continue;
             }
             Some(g) => match g.layers.iter().find(|l| l.id == layer_id) {
@@ -892,7 +961,7 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
             let more = if failed.len() > 1 { format!(" ({} more files failed)", failed.len() - 1) } else { String::new() };
             return Err(p.bad(format!("nothing was imported: {file}: {error}{more}")));
         }
-        return Ok(json!({"imported": [], "added": [], "unmatched": unmatched, "failed": failed_json}));
+        return Ok(json!({"imported": [], "added": [], "unmatched": unmatched, "failed": failed_json, "skipped": skipped}));
     }
 
     let mut added: Vec<String> = Vec::new();
@@ -920,5 +989,5 @@ fn import_outlines(s: &mut Session, p: &Value) -> Result<Value> {
         }
         Ok(out)
     })?;
-    Ok(json!({"imported": imported, "added": added, "unmatched": unmatched, "failed": failed_json}))
+    Ok(json!({"imported": imported, "added": added, "unmatched": unmatched, "failed": failed_json, "skipped": skipped}))
 }

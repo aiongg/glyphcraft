@@ -311,6 +311,13 @@ fn fan_out_subroutines_over_many_glyphs_hit_the_font_budget() {
     let rebuilt = table.with_global_subrs(&items, &replace).unwrap();
     font.insert(*b"CFF ", rebuilt);
 
+    // The bounds an import or an instance works out run every glyph's calls too.
+    let cff_table = font.get(*b"CFF ").unwrap();
+    let flat = read(&out.bytes, 0).unwrap();
+    assert!(crate::ttx::read_cff::glyph_bounds_within(flat.get(*b"CFF ").unwrap(), 1 << 20).is_ok());
+    let err = crate::ttx::read_cff::glyph_bounds_within(cff_table, 1 << 20).unwrap_err();
+    assert!(matches!(err, TablesError::TooLarge { .. }), "{err}");
+
     let one = closure::plan(&font, &SubsetOptions { gids: vec![1], ..SubsetOptions::default() }).unwrap();
     assert!(one.charstring_ops_left < cs::MAX_FONT_CHARSTRING_OPS - (1 << 18), "one glyph runs every call");
     let err = closure::plan(&font, &SubsetOptions { all_glyphs: true, ..SubsetOptions::default() }).unwrap_err();
@@ -342,8 +349,8 @@ fn a_glyph_that_ends_after_its_header_survives_no_hinting() {
 }
 
 #[test]
-fn a_cmap_subtable_that_cannot_be_read_is_dropped_with_a_warning() {
-    // One Shift-JIS subtable (platform 3, encoding 2) in format 2 that maps nothing.
+fn a_format_2_subtable_that_maps_nothing_is_dropped() {
+    // One Shift-JIS subtable (platform 3, encoding 2).
     let mut font = built(CompileFlavour::TrueType);
     let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 2, 0, 0, 0, 12];
     cmap.extend([0, 2, 2, 14, 0, 0]);
@@ -352,7 +359,20 @@ fn a_cmap_subtable_that_cannot_be_read_is_dropped_with_a_warning() {
     font.insert(*b"cmap", cmap);
     let options = SubsetOptions { gids: vec![1], legacy_cmap: true, ..SubsetOptions::default() };
     let result = subset(&font, &options).unwrap();
-    assert!(result.warnings.iter().any(|w| w.contains("encoding 2 is dropped: format 2")), "{:?}", result.warnings);
-    let without = subset(&font, &SubsetOptions { legacy_cmap: false, ..options }).unwrap();
-    assert!(!without.warnings.iter().any(|w| w.contains("format 2")), "it was not asked for");
+    assert_eq!(result.font.get(*b"cmap"), Some(&[0, 0, 0, 0][..]));
+}
+
+/// A format 2 subtable stays format 2 with the kept codes, and they keep their glyphs' new ids.
+#[test]
+fn a_format_2_subtable_keeps_the_characters_asked_for() {
+    let mut font = built(CompileFlavour::TrueType);
+    let two = crate::reorder::cmap::write_format2(0, &[(0x41, 1), (0x8432, 2), (0x8433, 3)]).unwrap();
+    let mut cmap = vec![0, 0, 0, 1, 0, 3, 0, 1, 0, 0, 0, 12];
+    cmap.extend(two);
+    font.insert(*b"cmap", cmap);
+    let result = subset(&font, &SubsetOptions { unicodes: vec![0x41, 0x8433], ..SubsetOptions::default() }).unwrap();
+    let out = result.font.get(*b"cmap").unwrap();
+    assert_eq!(out[12..14], [0, 2]);
+    let new = |old: u32| result.glyph_map[&old];
+    assert_eq!(crate::ttx::core::cmap::wide_mappings(&out[12..]).unwrap(), [(0x41, new(1)), (0x8433, new(3))]);
 }

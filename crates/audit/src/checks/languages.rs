@@ -173,6 +173,8 @@ impl Plan<'_> {
                 continue;
             }
             let contexts: &[(&str, bool, bool)] = match joins {
+                // Alef maksura ends a word, except in the Turkic languages that write it for a vowel.
+                Joining::Dual if cp == 0x0649 && !["ug", "kk", "ky"].iter().any(|l| language.id.starts_with(l)) => &[("fina", true, false)],
                 Joining::Dual => &[("init", false, true), ("medi", true, true), ("fina", true, false)],
                 Joining::Right => &[("fina", true, false)],
                 Joining::Left => &[("init", false, true)],
@@ -235,7 +237,7 @@ pub(crate) fn language_shaping(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &
     if plan.requests.is_empty() {
         return;
     }
-    let shaped = match ctx.services.shape_all(ctx.bytes, &plan.requests) {
+    let shaped = match ctx.services.shape_all(ctx.shaper_bytes(), &plan.requests) {
         Ok(shaped) => shaped,
         Err(e) => return sink.skip(e.reason),
     };

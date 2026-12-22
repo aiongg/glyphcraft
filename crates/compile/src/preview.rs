@@ -152,7 +152,7 @@ impl Stages {
         let mut warnings = Vec::new();
         let filtered = crate::source_filters::apply(font, &mut warnings)?;
         let font: &Font = &filtered;
-        let (source, prepared) = crate::sources_at(font, target, &mut warnings)?;
+        let (source, prepared) = crate::sources_at(font, target, options, &mut warnings)?;
         let mut resolved = crate::drawing::resolve(&prepared, target)?;
         let options = crate::with_instance_feature_axes(options, font, target);
         crate::fill_glyph_data(&mut resolved, &options, &mut warnings);

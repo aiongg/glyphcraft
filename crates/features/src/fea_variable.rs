@@ -27,6 +27,14 @@
 //!   non-overlapping ones, most specific first. Condition limits are internal coordinates
 //!   mapped to external ones; a missing limit, or one past the axis's end, is the axis's end; an
 //!   inverted range is dropped with a warning. Condition sets are numbered across every call on one [`VariableSyntax`].
+//!   A shaper gets the ordinary rules and those of the blocks whose conditions hold, so each
+//!   `variation` block repeats the `script`, `language` and `lookupflag` statements in force before
+//!   its condition, and the `language` statements behind it that would take its default rules. A
+//!   language only a condition names is named after the ordinary rules too. What a block cannot
+//!   say is refused (`surroundings`).
+//! - The regions are split per feature block here. The compiler joins those of different blocks
+//!   ([`VariableSyntax::conditions`]), and gives a script that only conditions name the default
+//!   script's lookups where none of them holds.
 //! - [`LowerTarget::Static`]: each value is the variable scalar evaluated at the location;
 //!   each condition keeps or drops its rules by whether the location satisfies it (lower limit
 //!   inclusive, upper limit strict, as the handbook describes).
@@ -39,7 +47,7 @@
 //! Differences from glyphsLib: a number that ends a glyph name (`a1 (wght:700) 5`) is not read
 //! as a value; condition sets are keyed by their numbers, not by their text.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 
 use glyphcraft_geom::variation::{VariationModel, normalize_value};
@@ -236,6 +244,8 @@ pub struct VariableSyntax {
     target: LowerTarget,
     /// The `(tag, min, max)` conditions of each set defined so far, sorted by tag, and its name.
     condition_sets: Vec<(ConditionKey, String)>,
+    /// The feature of each block with conditions, and the numbers of its sets in order.
+    blocks: Vec<(String, Vec<usize>)>,
 }
 
 /// A condition set's `(tag, min, max)` ranges in external coordinates, sorted by tag.
@@ -248,7 +258,23 @@ type Segment = (Option<Vec<Limit>>, Range<usize>, Range<usize>);
 
 impl VariableSyntax {
     pub fn new(axes: FeatureAxes, target: LowerTarget) -> Self {
-        Self { axes, target, condition_sets: Vec::new() }
+        Self { axes, target, condition_sets: Vec::new(), blocks: Vec::new() }
+    }
+
+    /// The condition sets of each feature block lowered so far: what
+    /// [`glyphcraft_fea::CompileRequest::overlaid`] takes, for the rules of every block whose
+    /// condition holds to apply.
+    pub fn conditions(&self) -> Vec<glyphcraft_fea::ConditionBlock> {
+        let tag = |tag: &str| glyphcraft_fea::Tag::new_checked(tag.as_bytes()).ok();
+        let region = |i: &usize| -> Option<Vec<(glyphcraft_fea::Tag, f64, f64)>> {
+            self.condition_sets.get(*i)?.0.iter().map(|(axis, min, max)| Some((tag(axis)?, *min, *max))).collect()
+        };
+        self.blocks
+            .iter()
+            .filter_map(|(feature, sets)| {
+                Some(glyphcraft_fea::ConditionBlock { feature: tag(feature)?, regions: sets.iter().filter_map(region).collect() })
+            })
+            .collect()
     }
 
     /// `code` lowered; see the module contract.
@@ -648,9 +674,14 @@ impl VariableSyntax {
             LowerTarget::Variable => {
                 let mut base = Vec::new();
                 let mut conditional: Vec<(Vec<Limit>, Range<usize>, Range<usize>)> = Vec::new();
+                // The segments whose rules apply somewhere, in order, and whether each is conditional.
+                let mut placed: Vec<Placed> = Vec::new();
                 for (limits, statement, range) in segments {
                     match limits {
-                        None => base.push(range),
+                        None => {
+                            placed.push(Placed { conditional: false, statement, range: range.clone() });
+                            base.push(range);
+                        }
                         Some(_) if code.get(range.clone()).unwrap_or("").trim().is_empty() => {}
                         Some(l) if l.iter().any(|x| x.user_min > x.user_max) => {
                             let ranges = l
@@ -663,26 +694,38 @@ impl VariableSyntax {
                                 format!("the rules after condition `{ranges}` in feature `{tag}` are dropped: the condition can never match"),
                             ));
                         }
-                        Some(l) if l.iter().all(|x| self.whole_axis(x)) => base.push(range),
-                        Some(l) => conditional.push((l, statement, range)),
+                        Some(l) if l.iter().all(|x| self.whole_axis(x)) => {
+                            placed.push(Placed { conditional: false, statement, range: range.clone() });
+                            base.push(range);
+                        }
+                        Some(l) => {
+                            placed.push(Placed { conditional: true, statement: statement.clone(), range: range.clone() });
+                            conditional.push((l, statement, range));
+                        }
                     }
                 }
+                let surroundings = surroundings(code, masked, tag, &placed)?;
                 out.write(&format!("feature {tag}{ext} {{\n"), head.clone());
                 out.copy_stripped(code, &base);
+                for statement in &surroundings.base {
+                    out.write(&format!("\n{statement}"), head.clone());
+                }
                 out.write(&format!("\n}} {tag};\n"), tail.clone());
-                self.variations(code, masked, tag, &conditional, &whole, out)?;
+                self.variations(code, masked, tag, &conditional, &surroundings.blocks, &whole, out)?;
             }
         }
         Ok(())
     }
 
     /// The `conditionset` and `variation` blocks of a feature's conditional segments.
+    #[allow(clippy::too_many_arguments)]
     fn variations(
         &mut self,
         code: &str,
         masked: &str,
         tag: &str,
         conditional: &[(Vec<Limit>, Range<usize>, Range<usize>)],
+        around: &[Around],
         whole: &Range<usize>,
         out: &mut Out,
     ) -> Result<(), VariableSyntaxError> {
@@ -734,11 +777,14 @@ impl VariableSyntax {
         // Rules may go into several blocks; a lookup they define is defined in the first only.
         let lookups: Vec<Vec<LookupBlock>> = conditional.iter().map(|(_, _, range)| lookup_blocks(masked.as_bytes(), range.clone())).collect();
         let mut written: BTreeSet<usize> = BTreeSet::new();
+        let mut sets: Vec<usize> = Vec::with_capacity(ordered.len());
         for (i, (region, _)) in ordered.iter().enumerate() {
             let mut conditions: Vec<(String, f64, f64)> =
                 region.0.iter().filter_map(|s| self.axes.axes.get(s.axis).map(|a| (a.tag.clone(), s.min, s.max))).collect();
             conditions.sort_by(|a, b| a.0.cmp(&b.0));
-            let name = match self.condition_sets.iter().find(|(c, _)| *c == conditions) {
+            let known = self.condition_sets.iter().position(|(c, _)| *c == conditions);
+            sets.push(known.unwrap_or(self.condition_sets.len()));
+            let name = match known.and_then(|i| self.condition_sets.get(i)) {
                 Some((_, name)) => name.clone(),
                 None => {
                     if self.condition_sets.len() >= MAX_CONDITION_SETS {
@@ -764,15 +810,31 @@ impl VariableSyntax {
             for index in merged {
                 let Some((_, statement, range)) = conditional.get(index) else { continue };
                 out.write(&format!("\nvariation {tag} {name} {{\n"), statement.clone());
+                let around = around.get(index);
+                for before in around.into_iter().flat_map(|a| &a.before) {
+                    out.write(&format!("{before}\n"), statement.clone());
+                    if out.text.len() > MAX_CODE_BYTES {
+                        return Err(too_long());
+                    }
+                }
                 match lookups.get(index).filter(|blocks| !blocks.is_empty()) {
                     Some(blocks) if !written.insert(index) => out.copy_referring(code, range.clone(), blocks),
                     _ => out.copy_stripped(code, std::slice::from_ref(range)),
+                }
+                for after in around.into_iter().flat_map(|a| &a.after) {
+                    out.write(&format!("\n{after}"), statement.clone());
+                    if out.text.len() > MAX_CODE_BYTES {
+                        return Err(too_long());
+                    }
                 }
                 out.write(&format!("\n}} {tag};\n"), statement.clone());
                 if out.text.len() > MAX_CODE_BYTES {
                     return Err(too_long());
                 }
             }
+        }
+        if !sets.is_empty() {
+            self.blocks.push((tag.to_string(), sets));
         }
         Ok(())
     }
@@ -822,6 +884,281 @@ impl VariableSyntax {
         }
         Ok(Some(limits))
     }
+}
+
+/// A stretch of a feature body whose rules apply somewhere in the design.
+struct Placed {
+    conditional: bool,
+    /// The `condition` statement it is under.
+    statement: Range<usize>,
+    range: Range<usize>,
+}
+
+/// The statements to write around a conditional stretch in its `variation` block.
+#[derive(Default)]
+struct Around {
+    before: Vec<String>,
+    after: Vec<String>,
+}
+
+/// What the feature block and the `variation` blocks need beside the rules written in them.
+#[derive(Default)]
+struct Surroundings {
+    /// At the end of the feature block.
+    base: Vec<String>,
+    /// One for each conditional stretch, in order.
+    blocks: Vec<Around>,
+}
+
+/// A statement that says where, or how, the rules after it apply, or a rule.
+enum Says {
+    Script(String),
+    Language { tag: String, include: bool },
+    Flags(String),
+    Rule,
+}
+
+/// The [`Says`] statements of `range`, in order, with their text.
+fn said<'a>(code: &'a str, masked: &str, range: Range<usize>) -> Vec<(Says, &'a str)> {
+    let mut out = Vec::new();
+    let mut start = range.start;
+    // Behind a closing brace comes the block's name, which may look like a keyword.
+    let mut name = false;
+    // The end of the range ends a statement too: an include statement needs no semicolon.
+    for (offset, byte) in masked.get(range.clone()).unwrap_or("").bytes().chain(std::iter::once(b'{')).enumerate() {
+        if !matches!(byte, b';' | b'{' | b'}') {
+            continue;
+        }
+        let at = range.start.saturating_add(offset);
+        let span = start..at.saturating_add(1);
+        start = span.end;
+        let label = std::mem::replace(&mut name, byte == b'}');
+        let mut rest = masked.get(span.start..at).unwrap_or("").trim_start();
+        // An included file may hold rules, and they stand ahead of the statement.
+        while let Some((_, after)) = rest.strip_prefix("include").and_then(|r| r.trim_start().strip_prefix('(')).and_then(|r| r.split_once(')')) {
+            out.push((Says::Rule, ""));
+            rest = after.trim_start_matches(|c: char| c.is_whitespace() || c == ';');
+        }
+        if byte != b';' || label {
+            continue;
+        }
+        let from = at.saturating_sub(rest.len());
+        let mut words = rest.split_whitespace();
+        let Some(keyword) = words.next() else { continue };
+        let says = match keyword {
+            "script" => Says::Script(words.next().unwrap_or("").to_string()),
+            "language" => {
+                let tag = words.next().unwrap_or("").to_string();
+                Says::Language { tag, include: !words.any(|w| w == "exclude_dflt" || w == "excludeDFLT") }
+            }
+            "lookupflag" => {
+                let flags = words.collect::<Vec<_>>().join(" ");
+                Says::Flags(if flags == "0" { String::new() } else { flags })
+            }
+            "sub" | "substitute" | "rsub" | "reversesub" | "pos" | "position" | "enum" | "enumerate" | "ignore" | "lookup" => Says::Rule,
+            _ => continue,
+        };
+        // From the keyword: comments before it are not part of the statement.
+        out.push((says, code.get(from..span.end).unwrap_or("")));
+    }
+    out
+}
+
+/// Where rules go: the script and language in force, and the lookup flags.
+#[derive(Clone, Default)]
+struct InForce {
+    /// `None` before any `script` statement.
+    script: Option<String>,
+    /// `None` for the default language.
+    language: Option<String>,
+    /// Empty without flags.
+    flags: String,
+}
+
+impl InForce {
+    fn apply(&mut self, says: &Says) {
+        match says {
+            Says::Script(script) => {
+                // Naming the script in force with the default language keeps the flags.
+                if self.script.as_ref() != Some(script) || self.language.is_some() {
+                    self.flags.clear();
+                }
+                self.script = Some(script.clone());
+                self.language = None;
+            }
+            Says::Language { tag, .. } => self.language = Some(tag.clone()).filter(|t| t != "dflt"),
+            Says::Flags(flags) => self.flags.clone_from(flags),
+            Says::Rule => {}
+        }
+    }
+}
+
+/// What the blocks of a feature with the stretches `placed` need, so that a shaper has at every
+/// location the rules the stretches that apply there give in one feature block. An error where the
+/// blocks cannot say it: a rule after a condition's rules whose script, language or flags are those
+/// only where the condition holds, and a language that a condition alone names without the default
+/// rules, or ahead of further ones.
+fn surroundings(code: &str, masked: &str, tag: &str, placed: &[Placed]) -> Result<Surroundings, VariableSyntaxError> {
+    let said: Vec<Vec<(Says, &str)>> = placed.iter().map(|p| said(code, masked, p.range.clone())).collect();
+    let condition = |p: &Placed| code.get(p.statement.clone()).unwrap_or("").trim().to_string();
+    // The languages the ordinary rules name, and whether with the default rules in the end.
+    let mut named: HashMap<(Option<String>, String), bool> = HashMap::new();
+    let mut now = InForce::default();
+    for (_, statements) in placed.iter().zip(&said).filter(|(p, _)| !p.conditional) {
+        for (says, _) in statements {
+            now.apply(says);
+            if let Says::Language { tag, include } = says {
+                named.insert((now.script.clone(), tag.clone()), *include);
+            }
+        }
+    }
+    // The `language` statements from each stretch on that take default rules, with their scripts.
+    let mut later: Vec<(Option<&str>, &str)> = Vec::new();
+    let mut later_from: Vec<usize> = vec![0; placed.len()];
+    let mut script: Option<&str> = None;
+    let mut scripts: Vec<Vec<Option<&str>>> = Vec::with_capacity(said.len());
+    for statements in &said {
+        let mut found = Vec::new();
+        for (says, text) in statements {
+            match says {
+                Says::Script(_) => script = Some(text),
+                Says::Language { include: true, .. } => found.push(script),
+                _ => {}
+            }
+        }
+        scripts.push(found);
+    }
+    for (index, statements) in said.iter().enumerate().rev() {
+        if let Some(from) = later_from.get_mut(index) {
+            *from = later.len();
+        }
+        let languages = statements.iter().filter(|(says, _)| matches!(says, Says::Language { include: true, .. }));
+        for ((_, text), script) in languages.rev().zip(scripts.get(index).into_iter().flatten().rev()) {
+            later.push((*script, *text));
+        }
+    }
+
+    let mut out = Surroundings::default();
+    let mut now = InForce::default();
+    // The statements of the ordinary rules so far.
+    let mut before: Vec<String> = Vec::new();
+    // The last `script` statement among them, and their bytes.
+    let mut before_script: Option<&str> = None;
+    let mut before_bytes = 0usize;
+    // The conditions after whose rules the script, the language, the flags are not known.
+    let (mut script_of, mut language_of, mut flags_of): (Option<&Placed>, Option<&Placed>, Option<&Placed>) = (None, None, None);
+    // A condition that names a language of its own, and its script.
+    let mut own: Option<(&Placed, Option<String>)> = None;
+    let mut size = 0usize;
+    for (index, (place, statements)) in placed.iter().zip(&said).enumerate() {
+        let entry = now.clone();
+        let mut default_rules = false;
+        let mut script_statement: Option<&str> = None;
+        for (says, text) in statements {
+            match says {
+                Says::Rule => {
+                    if let Some(under) = script_of.or(language_of).or(flags_of) {
+                        return Err(refusal(
+                            under.statement.clone(),
+                            format!(
+                                "feature `{tag}`: the rules after `{}` leave another script, language or `lookupflag` for a rule that follows, \
+                                 which a variable font cannot give it only where the condition holds; state them again before that rule",
+                                condition(under)
+                            ),
+                        ));
+                    }
+                    if now.language.is_none() {
+                        default_rules = true;
+                        if !place.conditional
+                            && let Some((under, script)) = &own
+                            && (now.script.is_none() || now.script == *script)
+                        {
+                            return Err(refusal(
+                                under.statement.clone(),
+                                format!(
+                                    "feature `{tag}`: default rules follow the language that only `{}` names; \
+                                     name the language before the condition",
+                                    condition(under)
+                                ),
+                            ));
+                        }
+                    }
+                }
+                Says::Script(_) => {
+                    (script_of, language_of) = (None, None);
+                    script_statement = Some(text);
+                }
+                Says::Language { .. } => language_of = None,
+                Says::Flags(_) => flags_of = None,
+            }
+            now.apply(says);
+            if let (true, Says::Language { tag: language, include }) = (place.conditional, says)
+                && language != "dflt"
+            {
+                let system = (now.script.clone(), language.clone());
+                match named.get(&system).copied() {
+                    Some(ordinary) if ordinary == *include => {}
+                    None if *include => {
+                        let script = script_statement.or(before_script);
+                        size = size.saturating_add(script.map_or(0, str::len)).saturating_add(text.len());
+                        if size > MAX_CODE_BYTES {
+                            return Err(too_long());
+                        }
+                        out.base.extend(script.map(str::to_string));
+                        out.base.push((*text).to_string());
+                        own = Some((place, now.script.clone()));
+                        named.insert(system, true);
+                    }
+                    _ => {
+                        return Err(refusal(
+                            place.statement.clone(),
+                            format!(
+                                "feature `{tag}`: language `{language}` after `{}` takes the default rules differently from outside \
+                                 the condition, which a variable font cannot do",
+                                condition(place)
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+        if place.conditional {
+            // The default rules of this block go to the languages named behind it, as in one block.
+            let behind = later_from.get(index).copied().filter(|_| default_rules).unwrap_or(0);
+            // Counted before they are written: a script statement is repeated for each language behind it.
+            let behind = later.get(..behind).unwrap_or_default();
+            size = behind.iter().fold(size.saturating_add(before_bytes), |n, (script, text)| {
+                n.saturating_add(script.map_or(0, str::len)).saturating_add(text.len()).saturating_add(1)
+            });
+            if size > MAX_CODE_BYTES {
+                return Err(too_long());
+            }
+            let after = behind.iter().rev().map(|(script, text)| match script {
+                Some(script) => format!("{script} {text}"),
+                None => (*text).to_string(),
+            });
+            out.blocks.push(Around { before: before.clone(), after: after.collect() });
+            if now.script != entry.script {
+                script_of = Some(place);
+            }
+            if now.language != entry.language {
+                language_of = Some(place);
+            }
+            if now.flags != entry.flags {
+                flags_of = Some(place);
+            }
+            now = entry;
+        } else {
+            for (says, text) in statements.iter().filter(|(says, _)| !matches!(says, Says::Rule)) {
+                if matches!(says, Says::Script(_)) {
+                    before_script = Some(text);
+                }
+                before_bytes = before_bytes.saturating_add(text.len());
+                before.push((*text).to_string());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// One axis range of a condition.

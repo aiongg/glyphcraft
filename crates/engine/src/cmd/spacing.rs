@@ -21,10 +21,10 @@ const MAX_AMOUNT: f64 = 32_767.0;
 /// it takes `amount`.
 macro_rules! nudge_spec {
     ($id:literal, $label:literal, $sc:literal, $what:literal, true, $run:expr) => {
-        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), amount?: units (default 1), vertical?: bool (default false)} ", $what, ". Metrics keys stay and may then be out of sync; glyphs aligned automatically on that layer are skipped, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
+        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), amount?: units (default 1), vertical?: bool (default false)} ", $what, ". Metrics keys stay and may then be out of sync; locked glyphs are skipped, and so are glyphs aligned automatically on that layer, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
     };
     ($id:literal, $label:literal, $sc:literal, $what:literal, false, $run:expr) => {
-        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), vertical?: bool (default false)} ", $what, ". Metrics keys stay and may then be out of sync; glyphs aligned automatically on that layer are skipped, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
+        nudge_spec!(@spec $id, $label, $sc, $run, concat!("{glyphs: [names], layer?: layer id (default: the first master), vertical?: bool (default false)} ", $what, ". Metrics keys stay and may then be out of sync; locked glyphs are skipped, and so are glyphs aligned automatically on that layer, as alignment sets their metrics; a master that takes its metrics from another is refused. With `vertical: true` (top-to-bottom text) the left-sidebearing shortcuts act on the top sidebearing, the right-sidebearing ones on the bottom sidebearing, and the shifts move the outline up (left) or down (right) inside the vertical width by moving the vertical origin; the horizontal metrics stay and automatic alignment does not apply → {glyphs: [names moved], layer, widths: {glyph: width}, verticalWidths?: {glyph: vertical width} (with `vertical`), skipped: [names]}"))
     };
     (@spec $id:literal, $label:literal, $sc:literal, $run:expr, $params:expr) => {
         CommandSpec {
@@ -53,7 +53,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Left Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height} set the left sidebearing of each glyph's layer. With `beam`, a number is the distance from the left edge to where the outline first meets the horizontal line at that height (the metrics beam), and layers the line misses are skipped. A number moves the layer's outlines, components, anchors, guides and background sideways and changes the width by the same amount, and removes the key the field holds. A key (`n`, `=n`, `=h+8`, `=|n`, `=|`, `=64`, `=H@200`, `==u` for this layer only) is stored and applied at once. Empty layers are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: left sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height} set the left sidebearing of each glyph's layer. With `beam`, a number is the distance from the left edge to where the outline first meets the horizontal line at that height (the metrics beam), and layers the line misses are skipped. A number moves the layer's outlines, components, anchors, guides and background sideways and changes the width by the same amount, and removes the key the field holds. A key (`n`, `=n`, `=h+8`, `=|n`, `=|`, `=64`, `=H@200`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: left sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_left
         )
@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Right Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height} set the right sidebearing of each glyph's layer. With `beam`, a number is the distance from where the outline last meets the horizontal line at that height (the metrics beam) to the right edge, and layers the line misses are skipped. A number changes the width and removes the key the field holds; a key (`n`, `=n`, `=o-10`, `=|n`, `=|`, `=64`, `==u` for this layer only) is stored and applied at once. Empty layers are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: right sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key, beam?: height} set the right sidebearing of each glyph's layer. With `beam`, a number is the distance from where the outline last meets the horizontal line at that height (the metrics beam) to the right edge, and layers the line misses are skipped. A number changes the width and removes the key the field holds; a key (`n`, `=n`, `=o-10`, `=|n`, `=|`, `=64`, `==u` for this layer only) is stored and applied at once. Empty layers and locked glyphs are skipped. On a layer aligned automatically the field takes only an offset, `=+N` or `=-N` (`==+N` for this layer only), which alignment adds to the derived value; `=+0` removes it; a number or another key is refused → {glyphs: [names changed], layer, values: {glyph: right sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_right
         )
@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Width",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the advance width of each glyph's layer, from 0 to 65535; the right sidebearing takes the change. A number removes the key the field holds; a key (`n`, `=n`, `=n*2`, `=600`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. A layer aligned automatically takes its width from its components and refuses the field → {glyphs: [names changed], layer, values: {glyph: width}, key?: text as shown, skipped: []}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the advance width of each glyph's layer, from 0 to 65535; the right sidebearing takes the change. A number removes the key the field holds; a key (`n`, `=n`, `=n*2`, `=600`, `==u` for this layer only; no `|` or `@`) is stored and applied at once. A layer aligned automatically takes its width from its components and refuses the field. Locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: width}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_width
         )
@@ -83,7 +83,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Top Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the top sidebearing of each glyph's layer: the vertical origin and the vertical width change by the same amount, so the bottom sidebearing stays. A number removes the key the field holds; a key (`n`, `=n+10`, `=|n` for the bottom sidebearing of n, `=|`, `==u`; no `@`) is stored and applied at once. Empty layers are skipped → {glyphs: [names changed], layer, values: {glyph: top sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the top sidebearing of each glyph's layer: the vertical origin and the vertical width change by the same amount, so the bottom sidebearing stays. A number removes the key the field holds; a key (`n`, `=n+10`, `=|n` for the bottom sidebearing of n, `=|`, `==u`; no `@`) is stored and applied at once. Empty layers and locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: top sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_top
         )
@@ -93,7 +93,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Bottom Sidebearing",
             [],
             None,
-            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the bottom sidebearing of each glyph's layer by changing its vertical width. A number removes the key the field holds; a key (`n`, `=n+10`, `=|n` for the top sidebearing of n, `=|`, `==u`; no `@`) is stored and applied at once. Empty layers are skipped → {glyphs: [names changed], layer, values: {glyph: bottom sidebearing}, key?: text as shown, skipped: [names]}",
+            "{glyphs: [names], layer?: layer id (default: the first master), value: number or metrics key} set the bottom sidebearing of each glyph's layer by changing its vertical width. A number removes the key the field holds; a key (`n`, `=n+10`, `=|n` for the top sidebearing of n, `=|`, `==u`; no `@`) is stored and applied at once. Empty layers and locked glyphs are skipped → {glyphs: [names changed], layer, values: {glyph: bottom sidebearing}, key?: text as shown, skipped: [names]}",
             has_doc,
             set_bottom
         )
@@ -167,7 +167,8 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
     let mut changed = Vec::new();
     let mut skipped = Vec::new();
     // A composite placed by hand is measured once its bases stand where they will stay.
-    let order = if names.len() > 1 { super::autospace::bases_first(font, names.clone()) } else { names.clone() };
+    let mut order = if names.len() > 1 { super::autospace::bases_first(font, names.clone()) } else { names.clone() };
+    skipped.extend(take_locked(font, &mut order));
     s.edit(label, |font| {
         for name in &order {
             // The width field of a glyph without this master's layer gives it one.
@@ -182,10 +183,9 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                 continue;
             }
             let current = match beam {
-                Some(y) => {
-                    spacing::sidebearings_at_height(font, l, y).map(|at| at.map(|(left, right)| if field == Field::Left { left } else { right }))
-                }
-                None => spacing::metric(font, l, field),
+                Some(y) => spacing::glyph_sidebearings_at_height(font, glyph, l, y)
+                    .map(|at| at.map(|(left, right)| if field == Field::Left { left } else { right })),
+                None => spacing::glyph_metric(font, glyph, l, field),
             };
             let current = current.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             let Some(current) = current else {
@@ -198,16 +198,18 @@ pub(crate) fn set_metric(s: &mut Session, v: &Value, id: &'static str, label: &s
                     .map_err(|e| p.bad(format!("`value` in glyph `{name}`: {e}")))?,
             };
             let vertical = match field {
-                Field::Top | Field::Bottom => vertical_width(font, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,
+                Field::Top | Field::Bottom => vertical_width(font, glyph, l).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?,
                 Field::VertWidth => Some(current),
                 Field::Left | Field::Right | Field::Width | Field::VertOrigin => None,
             };
             let shown = spacing::effective_key(glyph, l, field).map(|(scope, _)| scope);
+            let centres = key.is_some_and(|k| spacing::key_centres_in_width(glyph, l, field, k));
             let both = BothGuides::of(font);
             let mut gm = font.glyph_mut(name)?;
             let g: &mut Glyph = &mut gm;
             let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
-            apply(l, field, target - current, vertical, both).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+            let done = if centres { move_in_width(l, field, target - current, both) } else { apply(l, field, target - current, vertical, both) };
+            done.map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
             match key {
                 // A number replaces the key the field shows, wherever it is stored.
                 None => match shown {
@@ -315,10 +317,10 @@ fn check_value(p: &Params, field: Field, n: f64) -> Result<()> {
 
 /// The layer's vertical width as its sidebearings measure it: top, bottom and the outline's
 /// height. `None` for an empty layer.
-fn vertical_width(font: &Font, layer: &Layer) -> std::result::Result<Option<f64>, spacing::EvalError> {
-    let Some(b) = spacing::measure::bounds(font, layer)? else { return Ok(None) };
-    let top = spacing::metric(font, layer, Field::Top)?;
-    let bottom = spacing::metric(font, layer, Field::Bottom)?;
+fn vertical_width(font: &Font, glyph: &Glyph, layer: &Layer) -> std::result::Result<Option<f64>, spacing::EvalError> {
+    let Some(b) = spacing::measure::glyph_bounds(font, glyph, layer)? else { return Ok(None) };
+    let top = spacing::glyph_metric(font, glyph, layer, Field::Top)?;
+    let bottom = spacing::glyph_metric(font, glyph, layer, Field::Bottom)?;
     Ok(top.zip(bottom).map(|(t, bt)| t + bt + (b.y1 - b.y0)))
 }
 
@@ -354,6 +356,19 @@ fn apply(layer: &mut Layer, field: Field, delta: f64, vertical: Option<f64>, bot
             layer.info.vert_width = Some(vw);
             Ok(())
         }
+    }
+}
+
+/// Changes a sidebearing of `layer` by `delta` by moving the outline inside the width, or for the top and bottom ones
+/// inside the vertical width, which stays; the opposite sidebearing changes by as much the other way.
+pub(super) fn move_in_width(layer: &mut Layer, field: Field, delta: f64, both: BothGuides) -> std::result::Result<(), String> {
+    let origin = layer.info.vert_origin.unwrap_or(0.0);
+    match field {
+        Field::Left => shift_layer(layer, delta, both),
+        Field::Right => shift_layer(layer, -delta, both),
+        Field::Top => set_vert_origin(layer, origin - delta),
+        Field::Bottom => set_vert_origin(layer, origin + delta),
+        Field::Width | Field::VertWidth | Field::VertOrigin => Err("only a sidebearing is centred in the width".into()),
     }
 }
 
@@ -449,7 +464,7 @@ enum Step {
 fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge, sign: f64, step: Step) -> Result<Value> {
     let p = Params::new(id, v)?;
     let font = s.font()?;
-    let names = glyph_names(&p, font)?;
+    let mut names = glyph_names(&p, font)?;
     let layer = layer_id(&p, font)?;
     let amount = match step {
         Step::Ten => 10.0,
@@ -463,13 +478,13 @@ fn nudge(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Nudge,
     let mut widths = Map::new();
     let mut vertical_widths = Map::new();
     let mut moved_glyphs = Vec::new();
-    let mut skipped = Vec::new();
+    let mut skipped = take_locked(font, &mut names);
     s.edit(label, |font| {
         let both = BothGuides::of(font);
         for name in &names {
             if vertical {
-                let (_, l) = find_layer(&p, font, name, &layer)?;
-                let height = spacing::metric(font, l, Field::VertWidth).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
+                let (g, l) = find_layer(&p, font, name, &layer)?;
+                let height = spacing::glyph_metric(font, g, l, Field::VertWidth).map_err(|e| p.bad(format!("glyph `{name}`: {e}")))?;
                 let mut g = font.glyph_mut(name)?;
                 let l = g.layers.iter_mut().find(|l| l.id == layer).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer}`")))?;
                 let moved = match edge {
@@ -521,6 +536,13 @@ fn glyph_names(p: &Params, font: &Font) -> Result<Vec<String>> {
         return Err(p.bad("`glyphs` is empty"));
     }
     Ok(names)
+}
+
+/// Takes the locked glyphs out of `names` and returns their names: `skipped` lists names here.
+fn take_locked(font: &Font, names: &mut Vec<String>) -> Vec<String> {
+    let (locked, rest) = std::mem::take(names).into_iter().partition(|n| font.glyph(n).is_some_and(|g| g.info.locked));
+    *names = rest;
+    locked
 }
 
 fn is_master(font: &Font, id: &str) -> bool {

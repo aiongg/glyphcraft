@@ -20,7 +20,7 @@ fn query(s: &mut Session, id: &str, p: Value) -> Value {
     s.query(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"))
 }
 
-fn entry<'a>(editor: &'a Value, value: i64) -> &'a Value {
+fn entry(editor: &Value, value: i64) -> &Value {
     editor["entries"].as_array().unwrap().iter().find(|e| e["value"] == value).unwrap_or_else(|| panic!("no entry {value} in {editor}"))
 }
 

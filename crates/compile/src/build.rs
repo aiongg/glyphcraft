@@ -203,6 +203,8 @@ fn reach(built: &[Built], composite: &CompositeGlyph, affine: Affine, depth: usi
         return None;
     }
     for c in composite.components() {
+        // Charged for itself: a tree of composites of empty glyphs has no points to charge for.
+        *budget = budget.checked_sub(1)?;
         let affine = affine * written_affine(c);
         match &built.get(usize::from(c.glyph.to_u16()))?.glyph {
             TtGlyph::Empty => {}
@@ -394,6 +396,7 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.info,
             input.order,
             input.outlines,
+            input.names,
             input.synthesised_notdef,
             input.hinting,
             input.two_decimals,
@@ -606,6 +609,9 @@ pub fn assemble(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<u8>, CompileError> {
     let mut info = info::derive(font, &options.style_name, warnings);
+    if options.project.as_ref().is_some_and(|p| p.no_windows_style) {
+        info.names.retain(|r| (r.platform, r.id) != (3, 17));
+    }
     info::add_names(&mut info, &extra.names);
     info::add_localized_names(&mut info, &extra.localized_names);
     let blocks = &layout.compiled;
@@ -630,7 +636,7 @@ pub fn assemble(
                 let vendor = blocks.os2.vendor_id.unwrap_or_else(|| crate::makeotf::metrics::vendor(source.trademark.as_deref()));
                 let postscript_name = info.name(6).unwrap_or_default();
                 Some(crate::makeotf::metrics::unique_id(
-                    blocks.head.font_revision.unwrap_or(1.0),
+                    blocks.head.font_revision.unwrap_or(f64::from(font.version_major) + f64::from(font.version_minor) / 1000.0),
                     vendor,
                     &postscript_name,
                     project.licence.as_deref(),
@@ -653,11 +659,18 @@ pub fn assemble(
     let mut builder = FontBuilder::new();
     // Glyph names: in `post` for TrueType, unless there are too many; in the charset for CFF.
     let names = if flavour == Flavour::Cff || order.len() <= MAX_POST_NAMES { crate::names::final_names(font, order, warnings) } else { Vec::new() };
-    let variable = extra.tables.iter().any(|(tag, _)| *tag == Tag::new(b"gvar"));
     let tt_hinting = match (flavour, source) {
-        (Flavour::TrueType, Some(source)) => {
-            crate::tt_hints::tt_hinting(source, font, order, outlines, options, (m.win_ascent, m.win_descent), info.fs_type, variable, warnings)?
-        }
+        (Flavour::TrueType, Some(source)) => crate::tt_hints::tt_hinting(
+            source,
+            font,
+            order,
+            outlines,
+            options,
+            (m.win_ascent, m.win_descent),
+            info.fs_type,
+            extra.cvar.as_ref(),
+            warnings,
+        )?,
         _ => None,
     };
     let cvar = match (&tt_hinting, source, &extra.cvar) {
@@ -721,8 +734,13 @@ pub fn assemble(
         },
     };
 
+    // The reference makes a name-keyed font CID-keyed after building it.
+    let own_cid = extra.cid.as_ref().is_some_and(|plan| !plan.converted());
     if let Some(source) = options.project.as_ref().and_then(|p| p.metrics.as_ref()) {
-        crate::makeotf::metrics::apply(&mut info, source, order, &boxes.glyphs, boxes.font, font.units_per_em, extra.cid.is_some());
+        crate::makeotf::metrics::apply(&mut info, source, order, &boxes.glyphs, boxes.font, font.units_per_em, own_cid);
+        if own_cid || !blocks.vmtx.is_empty() {
+            crate::makeotf::metrics::vertical(&mut info, font.units_per_em);
+        }
     }
     let m = info.metrics;
 
@@ -754,7 +772,9 @@ pub fn assemble(
     if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) {
         // The reference reads no range bits from the source; the feature code's still win below.
         info.unicode_ranges = Some(crate::makeotf::coverage::unicode_ranges(&code_points));
-        info.code_pages = Some(crate::makeotf::coverage::code_pages(&code_points, extra.cid.as_ref().and_then(crate::cid::CidPlan::mac_script)));
+        let planned = extra.cid.as_ref().and_then(crate::cid::CidPlan::mac_script);
+        let mac_script = planned.or_else(|| options.project.as_ref().and_then(|p| p.mac_script));
+        info.code_pages = Some(crate::makeotf::coverage::code_pages(&code_points, mac_script));
     }
 
     let mut mac_style = MacStyle::empty();
@@ -830,6 +850,13 @@ pub fn assemble(
         if blocks.os2.panose.is_none() {
             os2.panose_10 = crate::makeotf::metrics::panose(os2.us_weight_class, os2.us_width_class, info.fixed_pitch);
         }
+        let height = u32::from(os2.us_win_ascent) + u32::from(os2.us_win_descent);
+        if height < u32::from(font.units_per_em) {
+            warnings.push(format!(
+                "negative internal leading: the Windows ascent and descent add up to {height}, less than the {} units of the em",
+                font.units_per_em
+            ));
+        }
     }
 
     // Glyph names (`compile.postVersion`): in `post` 2.0 for TrueType when there are few enough;
@@ -838,7 +865,8 @@ pub fn assemble(
     let stated_post = crate::export_params::post_type(&font.params, warnings);
     let post_format = match flavour {
         _ if web.no_post_names => 3,
-        Flavour::TrueType => options.post_format.or(stated_post).unwrap_or(2),
+        // A release project compile drops the glyph names.
+        Flavour::TrueType => options.post_format.or(stated_post).unwrap_or(if options.project.as_ref().is_some_and(|p| p.release) { 3 } else { 2 }),
         Flavour::Cff => stated_post.unwrap_or(if extra.cff2.is_some() { 2 } else { 3 }),
     };
     let mut post = if post_format == 3 {
@@ -849,7 +877,7 @@ pub fn assemble(
     } else {
         Post::new_v2(names.iter().map(String::as_str))
     };
-    post.italic_angle = Fixed::from_f64(info.italic_angle);
+    post.italic_angle = Fixed::from_f64(extra.post_italic_angle.unwrap_or(info.italic_angle));
     post.underline_position = FWord::new(i16_of(m.underline_position));
     post.underline_thickness = FWord::new(i16_of(m.underline_thickness));
     post.is_fixed_pitch = u32::from(info.fixed_pitch);
@@ -895,7 +923,10 @@ pub fn assemble(
     builder.add_table(&name).map_err(table("name"))?;
     builder.add_table(&post).map_err(table("post"))?;
     // A project compile's glyph classes are the reference's, unless the code gives them.
-    let project_gdef = if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) && !blocks.gdef_from_code {
+    let project_gdef = if options.project.as_ref().is_some_and(|p| p.metrics.is_some())
+        && !blocks.gdef_from_code
+        && !crate::export_params::without_opentype(&font.params)
+    {
         match crate::makeotf::gdef::replace(blocks.gdef.as_deref(), blocks.gsub.as_deref(), blocks.gpos.as_deref()) {
             Ok(bytes) => bytes,
             Err(message) => {

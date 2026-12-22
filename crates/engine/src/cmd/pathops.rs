@@ -14,7 +14,7 @@
 //! always empty.
 //!
 //! The geometry comes from `glyphcraft-pathops`. Each layer's operation runs through
-//! [`po::run_with_time_limit`]: the boolean engine can loop forever on rare inputs
+//! [`po::run_with_time_limit`]: the boolean engine can take very long on rare inputs
 //! (docs/plans/M3.md › M3.6, rule 8), so on native targets the operation runs on a worker thread
 //! and a layer that takes longer than [`po::TIME_LIMIT`] is left as it was. Nodes carry a tag through
 //! each operation, so a node that survives keeps its name, identifier, lock and user data, and a
@@ -201,7 +201,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Cut with Line",
             [],
             None,
-            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
+            "{glyph: name, layer?: id, side?, from: [x, y], to: [x, y], shapes?: [index] (default every path)} cuts the paths the line crosses: closed paths are closed again along the line (pieces of overlapping paths join one another, each on its side of the line; a stretch where the line ends inside a shape is not cut); open paths are split. New points on the grid → {selection: {glyph, layer, points}} (the nodes made on the line)",
             has_doc,
             cut_with_line
         )
@@ -221,7 +221,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Convert to Quadratic",
             ["Path", "Other"],
             None,
-            "{glyph: name, layer?: id, side?} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}, tolerance?: units (0.001 to 1000; default 0.001 em, the compiler's), mixed?: bool. Rewrites every cubic segment as a quadratic spline within the tolerance; new off-curve points on the grid. With mixed, a cubic that one quadratic curve cannot replace stays cubic. With allMasters, master layers with the same node structure are converted together and stay compatible → {glyphs, skipped, segments: count}",
+            "{glyph: name, layer?: id, side?} or {glyphs: [names], layer?: id | layers?: [ids]} or {glyphs | glyph, allMasters: true}, tolerance?: units (0.001 to 1000; default 0.001 em, the compiler's), mixed?: bool. Rewrites every cubic segment as a quadratic spline within the tolerance; new off-curve points on the grid. With mixed, a cubic that one quadratic curve cannot replace stays cubic. With allMasters, the master layers with contours are converted together and stay compatible when their contours have the same node structure, else each alone → {glyphs, skipped, segments: count}",
             has_doc,
             convert_to_quadratic
         )
@@ -1427,42 +1427,41 @@ pub(super) fn convert_shapes(shapes: &mut [Shape], quadratic: bool, tolerance: f
     count
 }
 
-/// Converts the master layers of one glyph. For quadratic curves, layers whose paths have the
-/// same structure are converted together so they stay compatible; otherwise each layer alone.
+/// Can the layers of one glyph be converted together: does each layer with contours have the same
+/// ones, with the same node kinds in the same order? Components and images have no part in it,
+/// nor has a layer without contours.
+pub(super) fn convert_together(layers: &[&Layer]) -> bool {
+    let drawn: Vec<Vec<&Path>> = layers
+        .iter()
+        .map(|l| l.shapes.iter().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect::<Vec<&Path>>())
+        .filter(|paths| !paths.is_empty())
+        .collect();
+    drawn.windows(2).all(|w| match w {
+        [a, b] => a.len() == b.len() && a.iter().zip(b).all(|(x, y)| compatible(&[*x, *y])),
+        _ => true,
+    })
+}
+
+/// Converts the master layers of one glyph. For quadratic curves, layers with the same contours
+/// ([`convert_together`]) are converted together so they stay compatible; otherwise each layer
+/// alone.
 fn convert_layers(layers: &mut [&mut Layer], quadratic: bool, tolerance: f64, step: f64, mixed: bool) -> usize {
-    let joint = quadratic
-        && layers.len() > 1
-        && layers.windows(2).all(|w| match w {
-            [a, b] => {
-                a.shapes.len() == b.shapes.len()
-                    && a.shapes.iter().zip(&b.shapes).all(|pair| match pair {
-                        (Shape::Path(x), Shape::Path(y)) => compatible(&[x, y]),
-                        (Shape::Path(_), _) | (_, Shape::Path(_)) => false,
-                        _ => true,
-                    })
-            }
-            _ => true,
-        });
+    let joint = quadratic && layers.len() > 1 && convert_together(&layers.iter().map(|l| &**l).collect::<Vec<&Layer>>());
     if !joint {
         return layers.iter_mut().map(|l| convert_shapes(&mut l.shapes, quadratic, tolerance, step, mixed)).sum();
     }
-    let shape_count = layers.first().map_or(0, |l| l.shapes.len());
+    let mut drawn: Vec<Vec<&mut Path>> = layers
+        .iter_mut()
+        .map(|l| l.shapes.iter_mut().filter_map(|s| if let Shape::Path(p) = s { Some(p) } else { None }).collect::<Vec<&mut Path>>())
+        .filter(|paths| !paths.is_empty())
+        .collect();
     let mut count = 0;
-    for i in 0..shape_count {
-        let paths: Vec<&Path> = layers
-            .iter()
-            .filter_map(|l| match l.shapes.get(i) {
-                Some(Shape::Path(p)) => Some(p),
-                _ => None,
-            })
-            .collect();
-        if paths.len() != layers.len() {
-            continue;
-        }
+    for i in 0..drawn.first().map_or(0, Vec::len) {
+        let paths: Vec<&Path> = drawn.iter().filter_map(|list| list.get(i).map(|p| &**p)).collect();
         let Some((new, n)) = quadratic_paths(&paths, tolerance, step, mixed) else { continue };
-        for (layer, path) in layers.iter_mut().zip(new) {
-            if let Some(Shape::Path(old)) = layer.shapes.get_mut(i) {
-                *old = path;
+        for (list, path) in drawn.iter_mut().zip(new) {
+            if let Some(old) = list.get_mut(i) {
+                **old = path;
             }
         }
         count += n;

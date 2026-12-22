@@ -17,11 +17,13 @@
 //! | Key | On | Holds |
 //! |---|---|---|
 //! | `@name` | any object | an attribute the model has no field for (a `move` point's `smooth`, an identifier in GLIF format 1…), in source order |
+//! | `!identifier`, `!color` | path, node, component, anchor, guide, image | one the format does not allow, or an identifier the glyph has already: no model field; the file's start tag, which holds it, is written while the object is as it was read |
+//! | `type` | node | `curve` or `qcurve`, of a point with fewer handles before it than the node kind that draws it has |
 //! | `<` | path, node, component, anchor | the file's start tag, where it differs from the writer's |
 //! | `<glyph`, `<advance`, `<outline`, `<lib` | layer | the same, for elements without an object of their own |
 //! | `<unicode` | layer | the file's `unicode` start tags, `""` where they equal the writer's |
 //! | `noteXml` | layer | the `<note>` element as XML text, where it differs from the writer's for the note it holds |
-//! | `+image`, `+guideline`, `+…` | layer | an element the model does not read (an image or guideline whose writer's tag would mean something else, a second `<note>`…), as XML text, in source order |
+//! | `+image`, `+guideline`, `+…` | layer | an element the model does not read (an image without a file name, a guideline with a value that is not a number, a second `<note>`, `<advance>`, `<outline>` or `<lib>`…), as XML text, in source order |
 //! | `order` | layer | the names of the glyph's child elements, when they were not in the writer's order |
 //! | `lib` | layer | the glyph lib as read, a property-list dictionary (its keys other than [`TYPED_LIB`] are also the layer's user data) |
 //! | `outline` | layer | the text inside an empty `<outline>` (fontTools writes a line break and two spaces); an empty outline is written only where a file had one |
@@ -47,8 +49,14 @@
 //! convert between its text and a [`ColorLabel`] as glyphsLib 6.15.0 does (`builder/glyph.py`,
 //! the label colours of `builder/constants.py`; Apache-2.0, see `NOTICE`).
 //!
-//! Contours the model cannot hold as a [`Path`] (a `curve` after one or three off-curve points, an
-//! open contour ending in off-curve points) and unknown elements inside `<outline>` are kept as a
+//! A `curve` after one off-curve point is a quadratic curve and one after none a line, as fontTools'
+//! segment pens draw them, and so is a `qcurve` after none; the node keeps the file's type.
+//!
+//! What the format does not allow and the reader does not refuse is named in [`Glif::problems`].
+//! The rules are those `glifLib` checks (it refuses the file).
+//!
+//! Contours the model cannot hold as a [`Path`] (a `curve` after three off-curve points, an open
+//! contour ending in off-curve points) and unknown elements inside `<outline>` are kept as a
 //! [`Shape::Raw`] holding their XML text. A shape another format's reader kept that way, and an
 //! image among the shapes, are left out of the file.
 //!
@@ -58,16 +66,16 @@
 //! `NOTICE`), an open contour's `move` point gets no `smooth`; a file's own `smooth` there stays an
 //! attribute of the file (`@smooth`).
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use glyphcraft_model::{
     Anchor, AnchorInfo, ColorLabel, Component, Extra, Family, Guide, Image, Layer, MAX_COORDINATE, MAX_LAYER_GUIDES, Node, NodeInfo, NodeKind, Path,
     Rare, RawShape, Shape, Transform, UserData, guide_follow,
 };
 use glyphcraft_plist::xml::{self, Element, Node as XNode};
-use glyphcraft_plist::{Array, Dict, Layout, Number, Value, xmlplist};
+use glyphcraft_plist::{Array, Dict, Layout, Number, Str, Value, xmlplist};
 
-use crate::{Result, UfoError, bad};
+use crate::{Result, UfoError, bad, valid};
 
 /// How a set of GLIF files is laid out.
 #[derive(Clone, Debug, PartialEq)]
@@ -119,6 +127,158 @@ pub struct Glif {
     pub style: Style,
     /// The file has XML comments outside its lib, which are not kept.
     pub comments: bool,
+    /// What the file holds that the format does not allow.
+    pub problems: BTreeSet<Problem>,
+}
+
+/// Something a GLIF file (or a list of guidelines) holds that the format does not allow and the
+/// reader does not refuse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Problem {
+    Name,
+    Identifier,
+    Color,
+    Angle,
+    Guideline,
+    Repeated,
+    Image,
+    Contour,
+    Unknown,
+    Dropped,
+}
+
+impl Problem {
+    /// The problem in words, after "files with".
+    pub fn text(self) -> &'static str {
+        match self {
+            Problem::Name => "no glyph name",
+            Problem::Identifier => "identifiers that are repeated or not valid, which are not used",
+            Problem::Color => "colours that are not four numbers from 0 to 1, which are not used",
+            Problem::Angle => "guideline angles that are not between 0 and 360",
+            Problem::Guideline => "a guideline with a value that is not a number, which is kept as written and not used",
+            Problem::Repeated => "a second advance, note, image, outline or lib, which is not used",
+            Problem::Image => "an image without a file name or with a transform that is not a number, which is not used",
+            Problem::Contour => "contours whose points the format does not allow, which are kept as written and not drawn",
+            Problem::Unknown => "elements, attributes or text the format does not know",
+            Problem::Dropped => "text or elements where the format has none, which saving leaves out",
+        }
+    }
+}
+
+/// What reading one file has met: the identifiers in use, and the problems.
+#[derive(Default)]
+struct Checks {
+    ids: HashSet<String>,
+    problems: BTreeSet<Problem>,
+}
+
+impl Checks {
+    /// An object's identifier, when the format allows it and nothing in the glyph has it yet;
+    /// any other goes to `x`.
+    fn identifier(&mut self, x: &mut Extra, value: Option<&str>) -> Option<String> {
+        let v = value?;
+        if valid::identifier(v) && self.ids.insert(v.to_string()) {
+            return Some(v.to_string());
+        }
+        self.problems.insert(Problem::Identifier);
+        ufo(x, "!identifier", s(v));
+        None
+    }
+
+    /// An object's colour, when it is one; any other text goes to `x`.
+    fn color(&mut self, x: &mut Extra, value: Option<&str>) -> Option<String> {
+        let v = value?;
+        if valid::color(v) {
+            return Some(v.to_string());
+        }
+        self.problems.insert(Problem::Color);
+        ufo(x, "!color", s(v));
+        None
+    }
+}
+
+/// The attributes the format gives an element.
+fn format_attributes(element: &str, format: u32) -> &'static [&'static str] {
+    match element {
+        "glyph" => &["name", "format", "formatMinor"],
+        "advance" => &["width", "height"],
+        "unicode" => &["hex"],
+        "image" => &["fileName", "xScale", "xyScale", "yxScale", "yScale", "xOffset", "yOffset", "color"],
+        "guideline" => &["x", "y", "angle", "name", "color", "identifier"],
+        "anchor" => &["x", "y", "name", "color", "identifier"],
+        "contour" if format >= 2 => &["identifier"],
+        "component" if format >= 2 => &["base", "xScale", "xyScale", "yxScale", "yScale", "xOffset", "yOffset", "identifier"],
+        "component" => &["base", "xScale", "xyScale", "yxScale", "yScale", "xOffset", "yOffset"],
+        "point" if format >= 2 => &["x", "y", "type", "smooth", "name", "identifier"],
+        "point" => &["x", "y", "type", "smooth", "name"],
+        _ => &[],
+    }
+}
+
+/// The problems of a file's elements, attributes and text; those of the values are found while
+/// they are read ([`Checks`]).
+fn structure_problems(root: &Element, format: u32) -> BTreeSet<Problem> {
+    let mut out = BTreeSet::new();
+    let known = |el: &Element| el.attrs().iter().all(|a| format_attributes(el.name(), format).contains(&a.name.as_str()));
+    let filled = |el: &Element| el.has_text() || el.elements().next().is_some();
+    if root.attr("name").is_none_or(str::is_empty) {
+        out.insert(Problem::Name);
+    }
+    if !known(root) {
+        out.insert(Problem::Unknown);
+    }
+    if root.has_text() {
+        out.insert(Problem::Dropped);
+    }
+    let mut once: HashSet<&str> = HashSet::new();
+    for el in root.elements() {
+        let name = el.name();
+        if !ELEMENT_ORDER.contains(&name) || format < 2 && matches!(name, "guideline" | "image") {
+            out.insert(Problem::Unknown);
+            continue;
+        }
+        if matches!(name, "advance" | "note" | "image" | "outline" | "lib") && !once.insert(name) {
+            out.insert(Problem::Repeated);
+            continue;
+        }
+        if !known(el) {
+            out.insert(Problem::Unknown);
+        }
+        match name {
+            "guideline" => {
+                let value = |name: &str| el.attr(name).map(|v| v.trim().parse::<f64>().ok().filter(|f| f.is_finite()));
+                if ["x", "y", "angle"].into_iter().any(|name| value(name) == Some(None)) {
+                    out.insert(Problem::Guideline);
+                }
+                if value("angle").flatten().is_some_and(|a| !(0.0..=360.0).contains(&a)) {
+                    out.insert(Problem::Angle);
+                }
+                if filled(el) {
+                    out.insert(Problem::Dropped);
+                }
+            }
+            "advance" | "unicode" | "image" | "anchor" if filled(el) => {
+                out.insert(Problem::Dropped);
+            }
+            "outline" => {
+                if el.has_text() {
+                    // The text of an outline without shapes stays.
+                    out.insert(if el.elements().next().is_some() { Problem::Dropped } else { Problem::Unknown });
+                }
+                for shape in el.elements() {
+                    if !matches!(shape.name(), "contour" | "component") || !known(shape) || shape.elements().any(|p| p.name() == "point" && !known(p))
+                    {
+                        out.insert(Problem::Unknown);
+                    }
+                    if shape.name() == "component" && filled(shape) {
+                        out.insert(Problem::Dropped);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 const ELEMENT_ORDER: [&str; 8] = ["advance", "unicode", "note", "image", "guideline", "anchor", "outline", "lib"];
@@ -258,9 +418,18 @@ fn note_el(note: &str) -> Element {
     Element::new("note").with_text(format!("\n{}\n", note.trim()))
 }
 
+/// The note a file written with `note` reads as.
+pub(crate) fn note_as_read(note: &str) -> String {
+    if note.is_empty() { String::new() } else { read_note(&note_el(note).text()).unwrap_or_default() }
+}
+
 /// Whether writing `note` and reading it back gives the same note.
 pub fn note_survives(note: &str) -> bool {
     note.is_empty() || read_note(&note_el(note).text()).as_deref() == Some(note)
+}
+
+fn has(x: &Extra, key: &str) -> bool {
+    x.get(Family::Ufo, key).is_some()
 }
 
 fn hint<'a>(x: &'a Extra, key: &str) -> Option<&'a str> {
@@ -282,18 +451,58 @@ fn keep_tag(x: &mut Extra, key: &str, src: &Element, ours: &Element) {
     }
 }
 
-/// Uses a kept start tag for `el` when it means the same as what was built.
-fn apply_source(el: &mut Element, source: Option<&str>) {
-    if let Some(src) = source
-        && !src.is_empty()
-        && xml::parse_start_tag(src).is_ok_and(|parsed| xml::same_attributes(&parsed, el))
-    {
+/// Whether an attribute says what an element without it means.
+fn states_default(element: &str, name: &str, value: &str) -> bool {
+    let number = value.trim().parse::<f64>().ok();
+    match (element, name) {
+        ("point", "smooth") => value == "no",
+        ("point", "type") => value == "offcurve",
+        ("advance", "width" | "height") => number == Some(0.0),
+        ("component" | "image", _) => TRANSFORM.iter().any(|(n, default)| *n == name && number == Some(*default)),
+        _ => false,
+    }
+}
+
+/// Uses a kept start tag for `el` when it means the same as what was built. Not counted are the
+/// tag's attributes that state a default, those the reader did not take (`!name` in `x`), and
+/// unknown ones of the elements that keep them nowhere else.
+fn apply_source(el: &mut Element, source: Option<&str>, x: Option<&Extra>) {
+    let Some(src) = source.filter(|s| !s.is_empty()) else { return };
+    let Ok(mut parsed) = xml::parse_start_tag(src) else { return };
+    for e in x.into_iter().flat_map(|x| x.of(Family::Ufo)) {
+        if let (Some(name), Some(v)) = (e.key.as_str().strip_prefix('!'), e.value.as_str())
+            && el.attr(name).is_none()
+            && parsed.attr(name) == Some(v)
+        {
+            parsed.remove_attr(name);
+        }
+    }
+    let known = matches!(el.name(), "advance" | "unicode" | "outline" | "lib").then(|| format_attributes(el.name(), 2));
+    let not_counted = |a: &&xml::Attr| {
+        known.is_some_and(|k| !k.contains(&a.name.as_str())) || el.attr(&a.name).is_none() && states_default(el.name(), &a.name, &a.value)
+    };
+    let not_counted: Vec<String> = parsed.attrs().iter().filter(not_counted).map(|a| a.name.clone()).collect();
+    for name in not_counted {
+        parsed.remove_attr(&name);
+    }
+    if xml::same_attributes(&parsed, el) {
         el.set_start_source(src);
     }
 }
 
 fn apply_tag(el: &mut Element, x: &Extra, key: &str) {
-    apply_source(el, hint(x, key));
+    apply_source(el, hint(x, key), Some(x));
+}
+
+/// Takes off an identifier that is not valid or that the file has already (in `ids`), as copied
+/// objects may have, and a colour that is not one: ufoLib and fontc refuse a file with either.
+fn allow(el: &mut Element, ids: &mut HashSet<String>) {
+    if el.attr("identifier").is_some_and(|i| !(valid::identifier(i) && ids.insert(i.to_string()))) {
+        el.remove_attr("identifier");
+    }
+    if el.attr("color").is_some_and(|c| !valid::color(c)) {
+        el.remove_attr("color");
+    }
 }
 
 /// Attributes of `el` other than `known`, into `x` as `@name` entries.
@@ -421,10 +630,21 @@ fn guideline_el(g: &Guide, style: &Style) -> Option<Element> {
     Some(el)
 }
 
-/// A `<guideline>` as a guide, when writing the guide gives an element that means the same.
-fn read_guideline(el: &Element, style: &Style) -> Option<Guide> {
+/// A `<guideline>` as a guide; `None` when it has an attribute the format does not know or a value
+/// that is not a number or beyond the model's limit. A form the writer would not give it (all three
+/// values where one says it) stays in its kept start tag ([`means_guide`]).
+fn read_guideline(el: &Element, style: &Style, checks: &mut Checks) -> Option<Guide> {
+    let mut left_out = Extra::new();
+    let identifier = checks.identifier(&mut left_out, el.attr("identifier"));
+    let color = checks.color(&mut left_out, el.attr("color"));
+    let mut taken = el.clone();
+    for (name, value) in [("identifier", &identifier), ("color", &color)] {
+        if value.is_none() {
+            taken.remove_attr(name);
+        }
+    }
     let mut d = glyphcraft_plist::Dict::new();
-    for a in el.attrs() {
+    for a in taken.attrs() {
         match a.name.as_str() {
             "x" | "y" | "angle" => {
                 d.insert(a.name.as_str(), Value::Number(plist_number(a.value.trim().parse::<f64>().ok().filter(|f| f.is_finite())?)))
@@ -438,11 +658,19 @@ fn read_guideline(el: &Element, style: &Style) -> Option<Guide> {
         return None;
     }
     let ours = guideline_el(&g, style)?;
-    if !xml::same_attributes(&ours, el) {
-        return None;
-    }
+    g.extra = left_out;
     keep_tag(&mut g.extra, "<", el, &ours);
     Some(g)
+}
+
+/// Whether the start tag `src` of a guideline reads as the guide `g`.
+fn means_guide(src: &str, g: &Guide, style: &Style) -> bool {
+    let Some(mut read) = xml::parse_start_tag(src).ok().and_then(|el| read_guideline(&el, style, &mut Checks::default())) else { return false };
+    if has(&g.extra, "!identifier") && g.identifier.is_none() {
+        read.identifier = None;
+    }
+    read.extra = g.extra.clone();
+    read == *g
 }
 
 /// An image as an `<image>`: the file name, the transformation attributes that are not the
@@ -461,9 +689,9 @@ fn image_el(i: &Image, style: &Style) -> Option<Element> {
     Some(el)
 }
 
-/// An `<image>` as an image, when writing it gives an element that means the same.
-fn read_image(el: &Element, style: &Style) -> Option<Image> {
-    let path = el.attr("fileName")?.to_string();
+/// An `<image>` as an image; `None` without a file name or with a value that is not a number.
+fn read_image(el: &Element, style: &Style, checks: &mut Checks) -> Option<Image> {
+    let path = el.attr("fileName").filter(|p| !p.is_empty())?.to_string();
     let mut m = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
     for (slot, (name, default)) in m.iter_mut().zip(TRANSFORM) {
         *slot = match el.attr(name) {
@@ -472,12 +700,12 @@ fn read_image(el: &Element, style: &Style) -> Option<Image> {
         };
     }
     let mut i = Image { path: Some(path), transform: Transform::Matrix(m), ..Default::default() };
-    let known = ["fileName", "xScale", "xyScale", "yxScale", "yScale", "xOffset", "yOffset"];
-    keep_other_attrs(&mut i.extra, el, &known);
-    let ours = image_el(&i, style)?;
-    if !xml::same_attributes(&ours, el) {
-        return None;
+    let mut taken = el.clone();
+    if checks.color(&mut i.extra, el.attr("color")).is_none() {
+        taken.remove_attr("color");
     }
+    keep_other_attrs(&mut i.extra, &taken, &["fileName", "xScale", "xyScale", "yxScale", "yScale", "xOffset", "yOffset"]);
+    let ours = image_el(&i, style)?;
     keep_tag(&mut i.extra, "<", el, &ours);
     Some(i)
 }
@@ -487,6 +715,7 @@ fn read_image(el: &Element, style: &Style) -> Option<Image> {
 /// of [`TYPED_LIB`] are left to their fields. `record` says what the model gave for the keys that
 /// stayed user data when the lib was read ([`crate::glyphkeys::READ_AS`]).
 fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Value>, record: Option<&Dict>) {
+    let (as_read, user_data, record) = (lib.lookup(), user.0.lookup(), record.map(Dict::lookup));
     // The keys whose model data was edited since.
     let edited: HashSet<&str> = user
         .0
@@ -494,31 +723,19 @@ fn patch_user_data(lib: &mut Dict, user: &UserData, keys: &BTreeMap<String, Valu
         .iter()
         .filter_map(|(k, u)| {
             let k = k.as_str();
-            keys.get(k).filter(|now| crate::glyphkeys::edited(k, lib.get(k), u, record, now)).map(|_| k)
+            keys.get(k).filter(|now| crate::glyphkeys::edited(k, as_read.get(k).copied(), u, record.as_ref(), now)).map(|_| k)
         })
         .collect();
     let folded = |k: &str| k == crate::pskeys::RECORD_KEY || crate::ttkeys::folded_glyph_key(k, keys);
-    let stale: Vec<String> = lib
-        .entries
-        .iter()
-        .map(|(k, _)| k.as_str())
-        .filter(|k| !TYPED_LIB.contains(k) && (user.get(k).is_none() || folded(k)) && !keys.contains_key(*k))
-        .map(str::to_string)
-        .collect();
-    for k in stale {
-        crate::ufo::patch(lib, &k, None);
-    }
-    for (k, v) in user.0.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()) && !folded(k.as_str())) {
-        if !edited.contains(k.as_str()) {
-            crate::ufo::patch(lib, k.as_str(), Some(v.without_spellings()));
-        }
-    }
+    lib.retain(|k, _| TYPED_LIB.contains(&k) || user_data.contains_key(k) && !folded(k) || keys.contains_key(k));
+    let from_user = user.0.entries.iter().map(|(k, v)| (k.as_str(), v)).filter(|(k, _)| !TYPED_LIB.contains(k) && !folded(k) && !edited.contains(k));
+    crate::ufo::patch_all(lib, from_user.map(|(k, v)| (k.to_string(), Some(v.without_spellings()))));
     // glyphsLib's keys, where the user data does not say otherwise.
-    for (k, v) in keys {
-        if user.get(k).is_none() || edited.contains(k.as_str()) || crate::shapekeys::MERGED.contains(&k.as_str()) {
-            crate::ufo::patch(lib, k, Some(v.clone()));
-        }
-    }
+    let from_model = keys.iter().filter(|(k, _)| {
+        let k = k.as_str();
+        !user_data.contains_key(k) || edited.contains(k) || crate::shapekeys::MERGED.contains(&k)
+    });
+    crate::ufo::patch_all(lib, from_model.map(|(k, v)| (k.clone(), Some(v.clone()))));
 }
 
 fn unicode_el(u: u32) -> Element {
@@ -571,6 +788,24 @@ fn point_el(n: &Node, starts_open_path: bool, style: &Style, format: u32) -> Ele
     }
     put_other_attrs(&mut el, &n.info.extra);
     el
+}
+
+/// How many off-curve points stand right before point `i` of `count`, counted to 3.
+fn handles_before(count: usize, closed: bool, i: usize, off_curve: impl Fn(usize) -> bool) -> usize {
+    if count == 0 {
+        return 0;
+    }
+    (1..=(count - 1).min(3)).take_while(|back| (closed || *back <= i) && off_curve((i + count - back) % count)).count()
+}
+
+/// The point type the file gave node `i` (`type`), while the node still draws what that type does.
+fn kept_type<'a>(p: &'a Path, i: usize, n: &'a Node) -> Option<&'a str> {
+    let kept = hint(&n.info.extra, "type")?;
+    if i == 0 && !p.closed {
+        return None;
+    }
+    let handles = handles_before(p.nodes.len(), p.closed, i, |j| p.nodes.get(j).is_some_and(|m| !m.on_curve()));
+    matches!((kept, n.kind, handles), ("curve" | "qcurve", NodeKind::Line, 0) | ("curve", NodeKind::QCurve, 1)).then_some(kept)
 }
 
 fn contour_el(p: &Path, format: u32) -> Element {
@@ -628,12 +863,19 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
 
     let mut unicodes = Vec::new();
     let mut note = None;
-    let mut seen_note = false;
+    let mut checks = Checks { problems: structure_problems(root, format), ..Default::default() };
+    let mut once: HashSet<&str> = HashSet::new();
+    let mut code_points: HashSet<u32> = HashSet::new();
     let mut unicode_tags: Vec<Value> = Vec::new();
     let mut names: Vec<&str> = Vec::new();
     for el in root.elements() {
         names.push(el.name());
         let at = format!("{at}: <{}>", el.name());
+        // The first of these is read; ufoLib refuses a second.
+        if matches!(el.name(), "advance" | "note" | "outline" | "lib") && !once.insert(el.name()) {
+            keep_element(&mut layer.extra, el);
+            continue;
+        }
         match el.name() {
             "advance" => {
                 layer.width = bounded(el, "width", &at)?.unwrap_or(0.0);
@@ -653,11 +895,14 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
             "unicode" => {
                 let hex = el.attr("hex").ok_or_else(|| bad(&at, "no `hex`"))?;
                 let u = u32::from_str_radix(hex.trim(), 16).map_err(|_| bad(&at, format!("`{hex}` is not hexadecimal")))?;
+                // As ufoLib reads it, a code point counts once.
+                if !code_points.insert(u) {
+                    continue;
+                }
                 unicodes.push(u);
                 unicode_tags.push(s(&tag_if_different(el, &unicode_el(u)).unwrap_or_default()));
             }
-            "note" if !seen_note => {
-                seen_note = true;
+            "note" => {
                 note = read_note(&el.text());
                 let (mut theirs, mut ours) = (String::new(), String::new());
                 el.write(&mut theirs);
@@ -669,16 +914,23 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
                 }
             }
             "anchor" => {
-                let a = read_anchor(el, &at, &style)?;
+                let a = read_anchor(el, &at, &style, &mut checks)?;
                 layer.anchors.push(a);
             }
-            "guideline" => match (format >= 2 && layer.info.guides.len() < MAX_LAYER_GUIDES).then(|| read_guideline(el, &style)).flatten() {
-                Some(g) => layer.info.guides.push(g),
-                None => keep_element(&mut layer.extra, el),
-            },
-            "image" => match (format >= 2 && layer.info.image.is_none()).then(|| read_image(el, &style)).flatten() {
+            "guideline" => {
+                match (format >= 2 && layer.info.guides.len() < MAX_LAYER_GUIDES).then(|| read_guideline(el, &style, &mut checks)).flatten() {
+                    Some(g) => layer.info.guides.push(g),
+                    None => keep_element(&mut layer.extra, el),
+                }
+            }
+            "image" => match (format >= 2 && layer.info.image.is_none()).then(|| read_image(el, &style, &mut checks)).flatten() {
                 Some(i) => layer.info.image = Some(i),
-                None => keep_element(&mut layer.extra, el),
+                None => {
+                    if format >= 2 && layer.info.image.is_none() {
+                        checks.problems.insert(Problem::Image);
+                    }
+                    keep_element(&mut layer.extra, el);
+                }
             },
             "outline" => {
                 keep_tag(&mut layer.extra, "<outline", el, &Element::new("outline"));
@@ -688,7 +940,7 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
                 }
                 let mut anchor_at = Vec::new();
                 for (i, child) in el.elements().enumerate() {
-                    match read_outline_child(child, format, &at, &style)? {
+                    match read_outline_child(child, format, &at, &style, &mut checks)? {
                         OutlineItem::Shape(s) => layer.shapes.push(s),
                         OutlineItem::Anchor(a) => {
                             anchor_at.push(i);
@@ -718,10 +970,11 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
                             ufo(&mut layer.extra, "libGaps", Value::Array(Array { items, layout: Layout::Compact, ..Default::default() }));
                         }
                         if let Some(d) = value.as_dict() {
-                            let mut user = Dict::new();
-                            for (k, v) in d.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str())) {
-                                user.insert(k.as_str(), v.without_spellings());
+                            if d.get(MARK_COLOR).is_some_and(|c| c.as_str().and_then(mark_color).is_none()) {
+                                checks.problems.insert(Problem::Color);
                             }
+                            let untyped = d.entries.iter().filter(|(k, _)| !TYPED_LIB.contains(&k.as_str()));
+                            let user: Dict = untyped.map(|(k, v)| (Str::from(k.as_str()), v.without_spellings())).collect();
                             if !user.is_empty() {
                                 layer.info.user_data = UserData(user);
                             }
@@ -750,7 +1003,7 @@ pub fn read(text: &str, at: &str, layer_id: &str, master: &str) -> Result<Glif> 
         ufo(&mut layer.extra, "order", Value::Array(Array { items, layout: Layout::Compact, ..Default::default() }));
     }
     let outside = doc.prolog.iter().chain(&doc.epilog).any(|n| matches!(n, XNode::Comment(_)));
-    Ok(Glif { name, unicodes, note, format, layer, style, comments: outside || has_comment(root) })
+    Ok(Glif { name, unicodes, note, format, layer, style, comments: outside || has_comment(root), problems: checks.problems })
 }
 
 /// Whether an element has a comment in it, but in a `<lib>`, whose property list keeps its own.
@@ -809,7 +1062,7 @@ fn raw_shape(el: &Element) -> Shape {
     Shape::Raw(RawShape { family: Family::Ufo, value: s(&text) })
 }
 
-fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style) -> Result<OutlineItem> {
+fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style, checks: &mut Checks) -> Result<OutlineItem> {
     match el.name() {
         "contour" => {
             let points: Vec<&Element> = el.elements().collect();
@@ -825,7 +1078,13 @@ fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style) -> Res
                 }
                 return Ok(OutlineItem::Anchor(a));
             }
-            Ok(OutlineItem::Shape(read_contour(el, at, style, format)?.map_or_else(|| raw_shape(el), Shape::Path)))
+            if let Some(path) = read_contour(el, at, style, format, checks)? {
+                return Ok(OutlineItem::Shape(Shape::Path(path)));
+            }
+            checks.problems.insert(Problem::Contour);
+            // Its identifiers stay in the file, so nothing after it may have them.
+            checks.ids.extend(std::iter::once(el).chain(el.elements()).filter_map(|e| e.attr("identifier")).map(str::to_string));
+            Ok(OutlineItem::Shape(raw_shape(el)))
         }
         "component" => {
             let base = el.attr("base").ok_or_else(|| bad(at, "a component without `base`"))?;
@@ -835,8 +1094,8 @@ fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style) -> Res
             }
             let mut c = Component { glyph: base.to_string(), transform: Transform::Matrix(m), info: Default::default(), extra: Extra::new() };
             let ids = format >= 2;
-            if let Some(i) = el.attr("identifier").filter(|_| ids) {
-                c.info.identifier = Some(i.to_string());
+            if ids && let Some(i) = checks.identifier(&mut c.extra, el.attr("identifier")) {
+                c.info.identifier = Some(i);
             }
             let known: &[&str] = if ids {
                 &["base", "xScale", "xyScale", "yxScale", "yScale", "xOffset", "yOffset", "identifier"]
@@ -854,16 +1113,35 @@ fn read_outline_child(el: &Element, format: u32, at: &str, style: &Style) -> Res
 }
 
 /// A contour as a path, or `None` when the model cannot hold it (it is then kept raw).
-fn read_contour(el: &Element, at: &str, style: &Style, format: u32) -> Result<Option<Path>> {
-    if el.has_text() || el.elements().any(|p| p.name() != "point") {
+fn read_contour(el: &Element, at: &str, style: &Style, format: u32, checks: &mut Checks) -> Result<Option<Path>> {
+    if el.has_text() || el.elements().any(|p| p.name() != "point" || p.has_text() || p.elements().next().is_some()) {
         return Ok(None);
     }
     let mut path = Path::new(true, Vec::new());
+    if format >= 2
+        && let Some(i) = checks.identifier(&mut path.extra, el.attr("identifier"))
+    {
+        path.info.identifier = Some(i);
+    }
+    let types: Vec<Option<&str>> = el.elements().map(|p| p.attr("type").filter(|t| *t != "offcurve")).collect();
+    let closed = types.first() != Some(&Some("move"));
+    // How many handles stand right before a point.
+    let handles = |i: usize| handles_before(types.len(), closed, i, |j| types.get(j).is_some_and(Option::is_none));
     for (i, p) in el.elements().enumerate() {
         let (x, y) = (required(p, "x", at)?, required(p, "y", at)?);
+        // The file's type, where the node kind does not say it.
+        let mut kept = None;
         let kind = match p.attr("type") {
             None | Some("offcurve") => NodeKind::OffCurve,
             Some("line") => NodeKind::Line,
+            Some(t @ ("curve" | "qcurve")) if handles(i) == 0 => {
+                kept = Some(t);
+                NodeKind::Line
+            }
+            Some("curve") if handles(i) == 1 => {
+                kept = Some("curve");
+                NodeKind::QCurve
+            }
             Some("curve") => NodeKind::Curve,
             Some("qcurve") => NodeKind::QCurve,
             Some("move") if i == 0 => {
@@ -883,7 +1161,10 @@ fn read_contour(el: &Element, at: &str, style: &Style, format: u32) -> Result<Op
         node.smooth = smooth && !starts_open;
         let mut info = NodeInfo { name: p.attr("name").map(str::to_string), ..Default::default() };
         if format >= 2 {
-            info.identifier = p.attr("identifier").map(str::to_string);
+            info.identifier = checks.identifier(&mut info.extra, p.attr("identifier"));
+        }
+        if let Some(t) = kept {
+            ufo(&mut info.extra, "type", s(t));
         }
         let known: &[&str] = match (starts_open, format >= 2) {
             (false, true) => &["x", "y", "type", "smooth", "name", "identifier"],
@@ -895,7 +1176,11 @@ fn read_contour(el: &Element, at: &str, style: &Style, format: u32) -> Result<Op
         if info != NodeInfo::default() {
             node.info = Rare::new(info);
         }
-        if let Some(t) = tag_if_different(p, &point_el(&node, starts_open, style, format)) {
+        let mut ours = point_el(&node, starts_open, style, format);
+        if let Some(t) = kept {
+            ours.set_attr("type", t);
+        }
+        if let Some(t) = tag_if_different(p, &ours) {
             ufo(&mut node.info.extra, "<", s(&t));
         }
         path.nodes.push(node);
@@ -904,11 +1189,6 @@ fn read_contour(el: &Element, at: &str, style: &Style, format: u32) -> Result<Op
     // GLIF does not allow off-curve points before a line point either.
     if path.to_bez().is_err() || !path.stray_handles().is_empty() || path.nodes.iter().any(|n| n.kind == NodeKind::OffCurve && n.smooth) {
         return Ok(None);
-    }
-    if format >= 2
-        && let Some(i) = el.attr("identifier")
-    {
-        path.info.identifier = Some(i.to_string());
     }
     keep_other_attrs(&mut path.extra, el, if format >= 2 { &["identifier"] } else { &[] });
     if let Some(t) = tag_if_different(el, &contour_el(&path, format)) {
@@ -923,14 +1203,14 @@ fn read_contour(el: &Element, at: &str, style: &Style, format: u32) -> Result<Op
     Ok(Some(path))
 }
 
-fn read_anchor(el: &Element, at: &str, style: &Style) -> Result<Anchor> {
+fn read_anchor(el: &Element, at: &str, style: &Style, checks: &mut Checks) -> Result<Anchor> {
     let mut a = Anchor::new(el.attr("name").unwrap_or(""), required(el, "x", at)?, required(el, "y", at)?);
     if el.attr("name").is_none() {
         ufo(&mut a.extra, "noName", Value::Bool(true));
     }
-    let info =
-        AnchorInfo { color: el.attr("color").map(str::to_string), identifier: el.attr("identifier").map(str::to_string), ..Default::default() };
-    a.info = Rare::new(info);
+    let color = checks.color(&mut a.extra, el.attr("color"));
+    let identifier = checks.identifier(&mut a.extra, el.attr("identifier"));
+    a.info = Rare::new(AnchorInfo { color, identifier, ..Default::default() });
     keep_other_attrs(&mut a.extra, el, &["x", "y", "name", "color", "identifier"]);
     if let Some(t) = tag_if_different(el, &anchor_el(&a, style)) {
         ufo(&mut a.extra, "<", s(&t));
@@ -993,12 +1273,16 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         }
         None => {
             // A zero advance the file wrote explicitly.
+            let zero = |a: &xml::Attr| !matches!(a.name.as_str(), "width" | "height") || a.value.trim().parse::<f64>().is_ok_and(|v| v == 0.0);
             if let Some(mut adv) = hint(x, "<advance").and_then(|h| xml::parse_start_tag(h).ok())
-                && adv.attrs().iter().all(|a| a.value.trim().parse::<f64>().is_ok_and(|v| v == 0.0))
+                && adv.attrs().iter().all(zero)
             {
                 let src = adv.start_tag_text();
                 adv.set_start_source(hint(x, "<advance").unwrap_or(&src));
                 children.push(adv);
+            } else if has(x, "+advance") {
+                // The file's second advance must not become the first.
+                children.push(Element::new("advance").with_attr("width", fmt_number(0.0, style.float_numbers)));
             }
         }
     }
@@ -1009,7 +1293,7 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
             continue;
         }
         let mut el = unicode_el(*u);
-        apply_source(&mut el, unicode_tags.and_then(|t| t.items.get(i)).and_then(Value::as_str));
+        apply_source(&mut el, unicode_tags.and_then(|t| t.items.get(i)).and_then(Value::as_str), None);
         children.push(el);
     }
     // The note: as read while it says the same, else as fontTools writes it.
@@ -1021,24 +1305,28 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         _ if !note.is_empty() => children.push(note_el(note)),
         _ => {}
     }
+    // The identifiers written so far.
+    let mut ids: HashSet<String> = HashSet::new();
     if format >= 2 {
         if let Some(i) = &layer.info.image {
             let mut el = image_el(i, style).ok_or_else(|| bad(name, "an image without a file name or with a transform that is not a number"))?;
+            allow(&mut el, &mut ids);
             apply_tag(&mut el, &i.extra, "<");
             children.push(el);
         }
         for g in &layer.info.guides {
             // A guideline has an absolute place.
-            let mut el = guideline_el(&guide_follow::placed(g, layer.width), style).ok_or_else(|| bad(name, "a guide value is not a number"))?;
+            let mut el = guideline_el(&guide_follow::placed(g, guide_follow::Holder::Layer, layer.width), style)
+                .ok_or_else(|| bad(name, "a guide value is not a number"))?;
+            allow(&mut el, &mut ids);
             apply_tag(&mut el, &g.extra, "<");
-            children.push(el);
-        }
-    }
-    // Elements the model does not read, kept as text.
-    for e in x.of(Family::Ufo) {
-        if let (Some(el_name), Some(text)) = (e.key.as_str().strip_prefix('+'), e.value.as_str()) {
-            // Written as read: it sits at the depth it was read at.
-            let el = xml::parse_element(text).map_err(|err| UfoError::Syntax { file: format!("glyph `{name}`, kept <{el_name}>"), error: err })?;
+            // Another form of the same guideline stays, but for an identifier that is taken.
+            if el.start_source().is_none()
+                && el.attr("identifier").is_some() == g.identifier.is_some()
+                && let Some(src) = hint(&g.extra, "<").filter(|src| means_guide(src, g, style))
+            {
+                el.set_start_source(src);
+            }
             children.push(el);
         }
     }
@@ -1046,7 +1334,7 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
     // A shape another format's reader kept as written has no GLIF form; the engine's loss report
     // lists it.
     for shape in layer.shapes.iter().filter(|s| !matches!(s, Shape::Image(_)) && !matches!(s, Shape::Raw(r) if r.family != Family::Ufo)) {
-        outline.children.push(XNode::Element(write_shape(shape, style, name, format)?));
+        outline.children.push(XNode::Element(write_shape(shape, style, name, format, &mut ids)?));
     }
     let anchor_at: Vec<usize> = x
         .get(Family::Ufo, "anchorAt")
@@ -1066,12 +1354,13 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
             }
         } else {
             let mut el = anchor_el(a, style);
+            allow(&mut el, &mut ids);
             apply_tag(&mut el, &a.extra, "<");
             children.push(el);
         }
     }
     let had_outline = x.get(Family::Ufo, "outline");
-    if !outline.children.is_empty() || had_outline.is_some() {
+    if !outline.children.is_empty() || had_outline.is_some() || has(x, "+outline") {
         if outline.children.is_empty() {
             let inside = had_outline.and_then(Value::as_str).unwrap_or("\n  ");
             outline.children.push(XNode::Text(xml::Text::new(inside)));
@@ -1080,7 +1369,9 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         children.push(outline);
     }
     let mut lib = x.get(Family::Ufo, "lib").and_then(Value::as_dict).cloned().unwrap_or_default();
-    if x.get(Family::Ufo, "+lib").is_none() {
+    // Whether the file's first lib is one the reader could not take.
+    let lib_unread = has(x, "+lib") && !has(x, "lib");
+    if !lib_unread {
         patch_mark_color(&mut lib, mark_color);
         match vertical_origin {
             None => {}
@@ -1090,7 +1381,7 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         let record = x.get(Family::Ufo, crate::glyphkeys::READ_AS).and_then(Value::as_dict);
         patch_user_data(&mut lib, &layer.info.user_data, lib_keys, record);
     }
-    if !lib.is_empty() {
+    if !lib.is_empty() || (has(x, "+lib") && !lib_unread) {
         let lib = Value::Dict(lib);
         let mut text = String::new();
         xmlplist::write_value(&mut text, &lib, &style.indent, 2);
@@ -1104,6 +1395,14 @@ pub fn write(head: Head<'_>, layer: &Layer, format: u32, style: &Style) -> Resul
         }
         apply_tag(&mut el, x, "<lib");
         children.push(el);
+    }
+    // Elements the model does not read, kept as text: after the ones it reads of the same name.
+    for e in x.of(Family::Ufo) {
+        if let (Some(el_name), Some(text)) = (e.key.as_str().strip_prefix('+'), e.value.as_str()) {
+            // Written as read: it sits at the depth it was read at.
+            let el = xml::parse_element(text).map_err(|err| UfoError::Syntax { file: format!("glyph `{name}`, kept <{el_name}>"), error: err })?;
+            children.push(el);
+        }
     }
     order_children(&mut children, x);
     root.children = children.into_iter().map(XNode::Element).collect();
@@ -1137,12 +1436,21 @@ fn order_children(children: &mut Vec<Element>, x: &Extra) {
     children.extend(wanted.into_iter().filter_map(|w| pool.get_mut(w)?.pop_front()));
 }
 
-fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32) -> Result<Element> {
+fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32, ids: &mut HashSet<String>) -> Result<Element> {
     match shape {
         Shape::Path(p) => {
             let mut contour = contour_el(p, format);
+            if format >= 2 {
+                allow(&mut contour, ids);
+            }
             for (i, n) in p.nodes.iter().enumerate() {
                 let mut el = point_el(n, i == 0 && !p.closed, style, format);
+                if let Some(t) = kept_type(p, i, n) {
+                    el.set_attr("type", t);
+                }
+                if format >= 2 {
+                    allow(&mut el, ids);
+                }
                 apply_tag(&mut el, &n.info.extra, "<");
                 contour.children.push(XNode::Element(el));
             }
@@ -1154,6 +1462,9 @@ fn write_shape(shape: &Shape, style: &Style, glyph: &str, format: u32) -> Result
         }
         Shape::Component(c) => {
             let mut el = component_el(c, style, format);
+            if format >= 2 {
+                allow(&mut el, ids);
+            }
             apply_tag(&mut el, &c.extra, "<");
             Ok(el)
         }
@@ -1282,6 +1593,8 @@ hello
 \t\t<contour>
 \t\t\t<point x=\"0\" y=\"0\" type=\"curve\"/>
 \t\t\t<point x=\"10\" y=\"10\"/>
+\t\t\t<point x=\"12\" y=\"10\"/>
+\t\t\t<point x=\"14\" y=\"10\"/>
 \t\t\t<point x=\"20\" y=\"0\" type=\"curve\"/>
 \t\t</contour>
 \t\t<contour>
@@ -1293,7 +1606,7 @@ hello
 </glyph>
 ";
         let g = read(text, "b.glif", "m", "m").unwrap();
-        assert!(matches!(g.layer.shapes[0], Shape::Raw(_)), "a curve after one off-curve point is kept raw");
+        assert!(matches!(g.layer.shapes[0], Shape::Raw(_)), "a curve after three off-curve points is kept raw");
         assert!(matches!(&g.layer.shapes[1], Shape::Path(p) if !p.closed));
         assert_eq!(g.style.indent, "\t");
         assert_eq!(round_trip(text), text);
@@ -1416,8 +1729,8 @@ hello
 
     #[test]
     fn guidelines_and_images_that_would_change_stay_as_written() {
-        // glyphsLib would write `y` 0 alone as a horizontal line; an unknown attribute has no
-        // field; an image needs a file name.
+        // A vertical line with all three values is a guide in its own form; an unknown attribute
+        // has no field; an image needs a file name.
         let text = "<?xml version='1.0' encoding='UTF-8'?>
 <glyph name=\"a\" format=\"2\">
   <image xScale=\"2\"/>
@@ -1426,9 +1739,15 @@ hello
 </glyph>
 ";
         let g = read(text, "a.glif", "m", "m").unwrap();
-        assert!(g.layer.info.guides.is_empty() && g.layer.info.image.is_none());
-        assert_eq!(g.layer.extra.len(), 3, "kept as elements");
+        assert_eq!(g.layer.info.guides.iter().map(|g| (g.x, g.y, g.angle)).collect::<Vec<_>>(), [(0.0, 0.0, 90.0)]);
+        assert!(g.layer.info.image.is_none());
+        assert_eq!(g.layer.extra.len(), 2, "kept as elements");
         assert_eq!(round_trip(text), text);
+        // The guide's own form goes when the guide moves.
+        let mut moved = read(text, "a.glif", "m", "m").unwrap();
+        moved.layer.info.guides[0].x = 7.0;
+        let out = write(Head::of(&moved), &moved.layer, 2, &moved.style).unwrap();
+        assert!(out.contains("<guideline x=\"7\"/>"), "{out}");
         // A guideline's own spelling stays while it means the same.
         let spelled = "<?xml version='1.0' encoding='UTF-8'?>\n<glyph name=\"a\" format=\"2\">\n  <guideline name=\"n\" x=\"10.0\"/>\n</glyph>\n";
         let g = read(spelled, "a.glif", "m", "m").unwrap();
@@ -1499,3 +1818,7 @@ hello
         assert!(!one.contains("identifier="), "{one}");
     }
 }
+
+#[cfg(test)]
+#[path = "glif_validation_tests.rs"]
+mod validation_tests;

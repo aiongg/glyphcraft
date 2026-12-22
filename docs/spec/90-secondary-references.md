@@ -70,7 +70,7 @@ manual page for the same feature.
 | Details across glyphs | `view.showDetailsAcrossGlyphs` | Compare stems and overshoots across a word |
 | Snapping suggestions | `view.suggestHandles`, `view.suggestLines`, `view.suggestDistance`, `view.suggestStems`, parameter `suggestDistance`, setting `snapping.suggestActivation` | Draw parallel edges and consistent stems without guides |
 | Power guides | tool `magnet`, `guide.makePowerGuide`, `guide.addPowerGuides`, `guide.unlinkPowerGuides`, `guide.powerGuideScope` | Re-proportion glyphs by moving guides while stems keep their width |
-| Thick guides and guide markers | `guide.setThickness`, `guide.addMarkers`, setting `appearance.guideOpacity` | Bands with centreline snapping; measured positions along a guide |
+| Thick guides and guide markers | `guide.setThickness`, `guide.addMarkers`, setting `appearance.guideOpacity` | Bands with centreline snapping, a negative one convertible to a hint; measured positions along a guide |
 | Copy component transformation | `component.copyTransformation` | One component's position, scale, rotation and slant applied to others in one step |
 | Detect composites and components | `font.detectComposites`, `path.detectComponent` | Rebuild components after opening a compiled font |
 | Auto layers with stored recipes | `glyph.setAutoLayerRecipe`, `recipe.directives` | Composites that rebuild themselves and fill in when a missing part is added later |

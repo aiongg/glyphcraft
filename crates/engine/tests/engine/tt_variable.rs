@@ -122,7 +122,7 @@ fn the_instructions_marked_as_dropped_are_those_the_variable_export_warns_about(
         assert_eq!(drops(&mut s, id, ask("X", "m01")), [json!("extraNode"), none.clone(), json!("delta")], "{id}");
         assert_eq!(drops(&mut s, id, ask("I", "m01")), [none.clone(), none.clone()], "{id}");
         assert_eq!(drops(&mut s, id, ask("I", "brace")), [json!("intermediateLayer")], "{id}");
-        assert_eq!(drops(&mut s, id, ask("V", "brace")), [none.clone()], "{id}: only a PostScript hint differs");
+        assert_eq!(drops(&mut s, id, ask("V", "brace")), std::slice::from_ref(&none), "{id}: only a PostScript hint differs");
     }
 
     let out = run(&mut s, "file.exportVariable", json!({"timestamp": 0}));

@@ -4,7 +4,7 @@
 //! `fea.legacy.except`, `fea.anonymous`; H.fea.1: `fea.var.tableValues`, `fea.var.locationDef`;
 //! H4.fea.1: `fea.table.vmtx`).
 //!
-//! First the code of includes inside blocks fea-rs cannot include into is put in place, and CIDs
+//! First the code of includes inside blocks is put in place, and CIDs
 //! are written as glyph names (`splice.rs`).
 //!
 //! | Statement | What happens |
@@ -40,8 +40,8 @@
 //! Line breaks outside the rewritten pieces stay where they are, and [`Lifted::source`] takes a
 //! place in the rewritten text back to the file.
 //!
-//! Each file is read by itself (the include statements left are outside every block or in a
-//! feature block, so no table block goes over into another file), once and without recursion.
+//! Each file is read by itself (the include statements left are outside every block, so no
+//! block goes over into another file), once and without recursion.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;

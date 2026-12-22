@@ -23,7 +23,7 @@ use super::cff::{in_glyph, invalid, numbers, scale_font_matrix, set_entry, subr_
 use super::glyf::ot_round;
 use crate::dehint::cff::{Entry, Table, encode_dict};
 use crate::instance::cff2::{font_bbox, glyph_bounds, put_cs_number};
-use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING, MAX_CHARSTRING_MEMORY, MAX_SFNT};
+use crate::limits::{CharstringMemory, MAX_CFF_STACK, MAX_CFF2_STACK, MAX_CHARSTRING_MEMORY, MAX_SFNT, max_charstring};
 use crate::{Result, TablesError};
 
 const OP_FONT_BBOX: u16 = 5;
@@ -202,8 +202,8 @@ pub(super) fn apply_matrix_within(data: &[u8], cff2: bool, job: &MatrixJob<'_>, 
         } else {
             body
         };
-        if out.len() > MAX_CHARSTRING {
-            return Err(TablesError::TooLarge { what: "a transformed charstring", limit: MAX_CHARSTRING });
+        if out.len() > max_charstring(cff2) {
+            return Err(TablesError::TooLarge { what: "a transformed charstring", limit: max_charstring(cff2) });
         }
         charstrings.push(out);
     }

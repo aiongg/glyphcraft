@@ -11,9 +11,9 @@
 //!
 //! | Part | What is written |
 //! |---|---|
-//! | glyph order | `.notdef` as CID 0, then the glyphs in CID order; glyphs the map leaves out, and a second glyph on a CID already taken, follow the highest CID in glyph order, with a warning |
+//! | glyph order | `.notdef` as CID 0, in a source without one the glyph the map gives CID 0 (under its own name, as AFDKO's `tx` keeps `cid00000`), then the glyphs in CID order; glyphs the map leaves out, and a second glyph on a CID already taken, follow the highest CID in glyph order, with a warning |
 //! | font name | the CID font name, else the PostScript name |
-//! | sub-fonts | one Font DICT per sub-font, named by its `FontName`; a glyph in no group goes to sub-font 0, with a warning; a source without sub-fonts has one, named after the font |
+//! | sub-fonts | one Font DICT per sub-font, named by its `FontName`; a glyph in no group goes to sub-font 0, with a warning, and a colour layer's glyph with its glyph; a source without sub-fonts has one, named after the font |
 //! | Private DICTs | a sub-font's own hinting values under their UFO font-info names, each as given (stem snaps sorted, no StdHW or StdVW), CFF defaults for the rest; a sub-font without a `PrivateDict` takes the font's values; `defaultWidthX` and `nominalWidthX` chosen per sub-font |
 //! | hints | each glyph's manual hints, else the autohinter's with its sub-font's zones and stems |
 //! | `cmap` | with a Unicode CMap file (makeotf's `-ch`), each glyph gets the code points the file maps to its CID and nothing else; without one, the source's own code points |
@@ -24,7 +24,8 @@
 //! CID n, with one sub-font named after the font that holds the font's hinting values, and
 //! the CFF build is the one above. makeotf converts the finished font with its `tx` and
 //! `mergefonts` tools (`python/afdko/convertfonttocid.py`); building the table CID-keyed gives
-//! the same glyph order and sub-font.
+//! the same glyph order. The `FDDict` and `GlyphSet` blocks of a project compile's `fontinfo` file
+//! give a converted font one sub-font per set ([`fddict`]).
 //!
 //! The CMap options and the script heuristic follow AFDKO's `python/afdko/makeotf.py` 5.0.1
 //! (Apache-2.0, see `NOTICE`).
@@ -35,6 +36,7 @@
 //! instead.
 
 pub mod cmap;
+mod fddict;
 pub mod uvs;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -81,11 +83,14 @@ pub struct CidOptions {
     /// Adobe-Identity-0): CID n for glyph n and one sub-font with the font's hinting values. A
     /// font with its own collection keeps it.
     pub convert: Option<Ros>,
+    /// A `fontinfo` file whose `FDDict` and `GlyphSet` blocks give the sub-fonts of a font made
+    /// CID-keyed by [`CidOptions::convert`] ([`fddict`]); read by a project compile.
+    pub fontinfo: Option<String>,
 }
 
 impl CidOptions {
     fn is_empty(&self) -> bool {
-        *self == CidOptions { uvs: self.uvs.clone(), ..CidOptions::default() }
+        *self == CidOptions { uvs: self.uvs.clone(), fontinfo: self.fontinfo.clone(), ..CidOptions::default() }
     }
 }
 
@@ -101,9 +106,23 @@ pub(crate) struct CidPlan {
     /// Name and stored `PrivateDict` of each sub-font; empty: one sub-font named after the font.
     subfonts: Vec<(String, Option<Dict>)>,
     mac: Option<MacPlan>,
+    /// The font has no collection of its own: [`CidOptions::convert`] made it CID-keyed.
+    converted: bool,
+    /// [`CidOptions::fontinfo`] of a converted font.
+    fontinfo: Option<String>,
 }
 
 impl CidPlan {
+    /// Whether the source is name-keyed and only the table is written CID-keyed.
+    pub(crate) fn converted(&self) -> bool {
+        self.converted
+    }
+
+    /// Leaves out the Macintosh subtable of the plan, for a build that writes another one.
+    pub(crate) fn without_mac(&mut self) {
+        self.mac = None;
+    }
+
     /// The script id of the Macintosh subtable; `None` when the font gets none.
     pub(crate) fn mac_script(&self) -> Option<u16> {
         self.mac.as_ref().map(|m| m.script)
@@ -125,6 +144,22 @@ pub(crate) fn list<S: AsRef<str>>(names: &[S]) -> String {
     let shown: Vec<String> = names.iter().take(LISTED).map(|n| format!("`{}`", n.as_ref())).collect();
     let more = names.len().saturating_sub(LISTED);
     if more > 0 { format!("{} and {more} more", shown.join(", ")) } else { shown.join(", ") }
+}
+
+/// The source glyph that the compiler made glyph `name` from, read from the name: an alternate
+/// layer's glyph (`A.BRACKET.varAlt01`) or a colour layer's (`A.color0`; `A.color0_1` when that
+/// name was taken). `None` for any other name.
+pub(crate) fn made_from(name: &str) -> Option<&str> {
+    let numbered = |infix: &str| {
+        let (parent, number) = name.rsplit_once(infix)?;
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+        let ends = match number.split_once('_') {
+            Some((n, again)) => digits(n) && digits(again),
+            None => digits(number),
+        };
+        (ends && !parent.is_empty()).then_some(parent)
+    };
+    numbered(crate::var::featvar::BRACKET_INFIX).or_else(|| numbered(".color"))
 }
 
 fn cid_error(message: impl Into<String>) -> CompileError {
@@ -202,7 +237,46 @@ fn cids_from_names(glyphs: &[ResolvedGlyph], unicode: Option<&CMap>) -> Vec<(Str
         .collect()
 }
 
-/// The CID stage: for a CID-keyed `font`, `glyphs` (in their final order, `.notdef` first) put
+/// Where in `glyphs` the glyph a CID-keyed `font` has on CID 0 is: the first the stored map puts
+/// there, or with the `ROS` parameter alone the first named so.
+fn glyph_on_cid_0(font: &Font, params: &Params, glyphs: &[ResolvedGlyph]) -> Option<usize> {
+    // What cannot be read is reported by [`plan`].
+    match CidFont::read(font).ok()? {
+        Some(stored) => {
+            let names: HashSet<&str> = stored.cids.iter().filter(|(_, c)| *c == 0).map(|(n, _)| n.as_str()).collect();
+            glyphs.iter().position(|g| names.contains(g.name.as_str()))
+        }
+        None => {
+            ros_param(params, &mut Vec::new())?;
+            glyphs.iter().position(|g| cid_in_name(&g.name) == Some(0))
+        }
+    }
+}
+
+/// [`crate::order::final_order`], but in a source without `.notdef` whose CID-keyed data (`keyed`
+/// is the source of a CID-keyed build, if this is one) puts a glyph on CID 0, that glyph is glyph
+/// 0 and no `.notdef` is drawn. Also returns whether `.notdef` was drawn.
+pub(crate) fn final_order(
+    keyed: Option<&Font>,
+    mut glyphs: Vec<ResolvedGlyph>,
+    font: &Resolved,
+    flavour: crate::Flavour,
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<ResolvedGlyph>, bool), CompileError> {
+    let missing = !glyphs.iter().any(|g| g.name == crate::order::NOTDEF);
+    let on_cid_0 = keyed.filter(|_| missing).and_then(|source| glyph_on_cid_0(source, &font.params, &glyphs));
+    if let Some(i) = on_cid_0 {
+        if glyphs.len() > crate::MAX_FONT_GLYPHS {
+            return Err(CompileError::TooManyGlyphs(glyphs.len()));
+        }
+        let first = glyphs.remove(i);
+        glyphs.insert(0, first);
+        return Ok((glyphs, false));
+    }
+    Ok((crate::order::final_order(glyphs, font, flavour, warnings)?, missing))
+}
+
+/// The CID stage: for a CID-keyed `font`, `glyphs` (in their final order, `.notdef` or the glyph on CID 0 first) put
 /// into CID order, their code points taken from the Unicode CMap when there is one, and the plan
 /// the table build follows. The font is CID-keyed when it holds CID-keyed data or the export's
 /// `ROS` parameter (`params`) names a collection; the parameter's collection replaces the stored
@@ -213,6 +287,7 @@ pub(crate) fn plan(
     params: &Params,
     glyphs: Vec<ResolvedGlyph>,
     options: &CidOptions,
+    project: bool,
     warnings: &mut Vec<String>,
 ) -> Result<(Vec<ResolvedGlyph>, Option<CidPlan>), CompileError> {
     let stored = CidFont::read(font).map_err(|e| cid_error(format!("the CID-keyed data of the font cannot be read: {e}")))?;
@@ -226,6 +301,7 @@ pub(crate) fn plan(
         warnings.push(format!("the font is CID-keyed as {} already, so it is not made CID-keyed as {}", own.text(), asked.text()));
     }
     let mut from_param = false;
+    let converted = stored.is_none() && param.is_none();
     let mut state = match (stored, param) {
         (Some(mut state), Some(ros)) => {
             if state.ros != ros {
@@ -250,7 +326,12 @@ pub(crate) fn plan(
                 CidFont { ros: ros.clone(), font_name: None, cids, subfonts: Vec::new() }
             }
             None => {
-                if !options.is_empty() {
+                // A project compile gives the ids to its Mac Roman subtable (`makeotf::finish`).
+                let mut unused = options.clone();
+                if project {
+                    (unused.mac_script, unused.mac_language) = (None, None);
+                }
+                if !unused.is_empty() {
                     warnings.push("the font is not CID-keyed, so the CMap files and Macintosh cmap ids are not used".into());
                 }
                 return Ok((glyphs, None));
@@ -271,14 +352,14 @@ pub(crate) fn plan(
     let mut mapped: Vec<(u32, ResolvedGlyph)> = Vec::with_capacity(glyphs.len());
     let mut unmapped: Vec<ResolvedGlyph> = Vec::new();
     let (mut twice, mut zero) = (Vec::new(), Vec::new());
-    for g in glyphs {
+    for (gid, g) in glyphs.into_iter().enumerate() {
         let stored = map.get(g.name.as_str()).copied();
         let cid = if g.name == crate::order::NOTDEF {
             if stored.is_some_and(|c| c != 0) {
                 warnings.push(format!("`.notdef` is always CID 0, not CID {}", stored.unwrap_or(0)));
             }
             Some(0)
-        } else if stored == Some(0) {
+        } else if stored == Some(0) && gid > 0 {
             zero.push(g.name.clone());
             None
         } else {
@@ -299,7 +380,8 @@ pub(crate) fn plan(
     if !twice.is_empty() {
         warnings.push(format!("{} take a CID another glyph has, so they follow the highest CID", list(&twice)));
     }
-    let left: Vec<&str> = unmapped.iter().filter(|g| !twice.contains(&g.name) && !zero.contains(&g.name)).map(|g| g.name.as_str()).collect();
+    let reported: HashSet<&str> = twice.iter().chain(&zero).map(String::as_str).collect();
+    let left: Vec<&str> = unmapped.iter().map(|g| g.name.as_str()).filter(|n| !reported.contains(n)).collect();
     if !left.is_empty() && !quiet_append {
         warnings.push(format!("the CID map leaves out {}, so they follow the highest CID", list(&left)));
     }
@@ -312,10 +394,17 @@ pub(crate) fn plan(
         mapped.push((next, g));
     }
 
+    // Glyph name → the first sub-font that lists it.
+    let mut listed: HashMap<&str, usize> = HashMap::new();
+    for (fd, sub) in state.subfonts.iter().enumerate() {
+        for name in &sub.glyphs {
+            listed.entry(name.as_str()).or_insert(fd);
+        }
+    }
     let mut fds = HashMap::with_capacity(mapped.len());
     let mut homeless = Vec::new();
     for (_, g) in &mapped {
-        let fd = state.subfont_of(&g.name).unwrap_or_else(|| {
+        let fd = listed.get(g.name.as_str()).copied().unwrap_or_else(|| {
             if !state.subfonts.is_empty() && g.name != crate::order::NOTDEF {
                 homeless.push(g.name.clone());
             }
@@ -370,7 +459,16 @@ pub(crate) fn plan(
             Some(MacPlan { script, language: options.mac_language.unwrap_or(0), codes: BTreeMap::new(), lead_bytes: BTreeSet::new() })
         }
     };
-    let plan = CidPlan { ros: state.ros.clone(), font_name: state.font_name.clone(), cids, fds, subfonts, mac };
+    let plan = CidPlan {
+        ros: state.ros.clone(),
+        font_name: state.font_name.clone(),
+        cids,
+        fds,
+        subfonts,
+        mac,
+        converted,
+        fontinfo: options.fontinfo.clone().filter(|_| converted),
+    };
     Ok((glyphs, Some(plan)))
 }
 
@@ -448,6 +546,7 @@ pub(crate) fn build(
     info: &Info,
     order: &[ResolvedGlyph],
     outlines: &[Prepared],
+    names: &[String],
     synthesised_notdef: bool,
     hinting: &HintingOptions,
     two_decimals: bool,
@@ -464,7 +563,13 @@ pub(crate) fn build(
     let ps_name = crate::cff::font_name(info, warnings);
     let name = plan.font_name.clone().unwrap_or_else(|| ps_name.clone());
     let mut font_dicts = Vec::with_capacity(plan.subfonts.len().max(1));
-    if plan.subfonts.is_empty() {
+    let split = match &plan.fontinfo {
+        Some(text) => fddict::split(text, &name, &font_private, outlines, names)?,
+        None => None,
+    };
+    if let Some(split) = &split {
+        font_dicts.extend(split.dicts.iter().cloned());
+    } else if plan.subfonts.is_empty() {
         font_dicts.push(cff::cid::FontDict { name: name.clone(), private: font_private.clone(), widths: Widths::Optimise });
     }
     for (sub, dict) in &plan.subfonts {
@@ -476,6 +581,10 @@ pub(crate) fn build(
     }
     let autohint = settings.as_ref().is_some_and(|s| s.autohint.unwrap_or(hinting.autohint));
     let mut dict_warnings = Vec::new();
+    if settings.as_ref().is_some_and(|s| s.ps_autohint_font_info.is_some()) {
+        let name = glyphcraft_hinting::settings::PS_AUTOHINT_FONT_INFO;
+        warnings.push(format!("`{name}` was not applied: override sets are not read in a CID-keyed font"));
+    }
     let dicts: Vec<Option<glyphcraft_autohint::FdDict>> = font_dicts
         .iter()
         .map(|fd| {
@@ -489,6 +598,7 @@ pub(crate) fn build(
         warnings.append(&mut dict_warnings);
     }
     let cids = final_cids(plan, order.iter().map(|g| g.name.as_str()));
+    let whole = !two_decimals && rounding.whole();
     let mut glyphs = Vec::with_capacity(order.len());
     for (gid, ((g, prepared), cid)) in order.iter().zip(outlines).zip(&cids).enumerate() {
         let mut path = match prepared {
@@ -499,24 +609,48 @@ pub(crate) fn build(
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
             }
         };
-        let fd = plan.fds.get(&g.name).copied().filter(|fd| *fd < font_dicts.len()).unwrap_or(0);
+        // A colour layer's glyph is made after the CID stage: it goes with its source glyph.
+        let planned = plan.fds.get(&g.name).or_else(|| made_from(&g.name).and_then(|parent| plan.fds.get(parent)));
+        let planned = split.as_ref().and_then(|s| s.fds.get(gid)).or(planned);
+        let fd = planned.copied().filter(|fd| *fd < font_dicts.len()).unwrap_or(0);
         let hints = match (source, &settings) {
             (Some(source), Some(settings)) if !hinting.strip => {
-                cff_hints::glyph_hints(source, settings, g, &mut path, dicts.get(fd).and_then(Option::as_ref), autohint, warnings)?
+                let options = cff_hints::export_options(settings);
+                let dict = dicts.get(fd).and_then(Option::as_ref);
+                cff_hints::glyph_hints(source, settings, g, &mut path, whole, dict, autohint, &options, warnings)?
             }
             _ => None,
         };
-        glyphs.push(cff::cid::CidGlyph { cid: *cid, fd, glyph: cff::Glyph { name: g.name.clone(), advance: g.width, path, hints } });
+        glyphs.push(cff::cid::CidGlyph {
+            cid: *cid,
+            fd,
+            glyph: cff::Glyph { name: g.name.clone(), advance: crate::charstring_advance(g.width), path, hints },
+        });
     }
     if warn_unhinted {
         warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.glyph.name.as_str(), cff_hints::is_unhinted(&g.glyph)))));
     }
     let supplement = i64::from(plan.ros.supplement);
+    let mut top = crate::cff::top_dict(font, info, project, warnings);
+    if project.is_some() && plan.converted {
+        // As convertfonttocid.py copies the strings: one notice, a weight, no version.
+        top.version = None;
+        top.notice = top.copyright.take().or(top.notice.take());
+        top.weight.get_or_insert_with(|| "Regular".into());
+    }
+    let version = project.and_then(|p| {
+        if plan.converted {
+            p.version.as_deref()?.parse::<f64>().ok()
+        } else {
+            p.cid_version.map(|(major, minor)| f64::from(major) + f64::from(minor) / 1000.0)
+        }
+    });
     let cid_font = cff::cid::CidFont {
         name,
-        top: crate::cff::top_dict(font, info, project, warnings),
+        top,
         ros: cff::cid::Ros { registry: plan.ros.registry.clone(), ordering: plan.ros.ordering.clone(), supplement },
         cid_count: None,
+        version: version.map(|v: f64| if v.fract() == 0.0 { Number::Int(v as i64) } else { Number::Real(v) }),
         font_dicts,
         glyphs,
         round_tolerance: if two_decimals { 0.0 } else { rounding.tolerance() },

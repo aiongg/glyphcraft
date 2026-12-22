@@ -18,7 +18,8 @@
 //! `features.fea` glyphsLib writes for the same entries (with disabled entries left out), with
 //! these differences:
 //!
-//! - feature notes are not written (fontc leaves them out too);
+//! - feature notes are not written (fontc leaves them out too), except the name of a stylistic set
+//!   that has no labels and is named there;
 //! - a label in a language without a Windows language id is left out (as fontc does; glyphsLib
 //!   stops with an error);
 //! - the kerning-group classes the code uses are defined first; the reference compilers leave
@@ -34,7 +35,7 @@ use glyphcraft_fea::{Diagnostic, Limits, MAX_DIAGNOSTICS, MAX_INCLUDE_FILES, Sev
 use glyphcraft_model::{DEFAULT_LANGUAGE, Features, Font, Localized, Snippet, language_id};
 
 use crate::fea_variable::{LowerTarget, VariableSyntax};
-use crate::lower::SingleClasses;
+use crate::lower::FileState;
 use crate::source_map::{EntryDiagnostic, EntryKind, EntryRange, EntryRef, OffsetMap, SourceMap};
 use crate::{FeatureError, MAX_ENTRIES, MAX_ENTRY_BYTES, Target, TargetValues};
 
@@ -56,6 +57,9 @@ pub struct Assembly {
     pub map: SourceMap,
     /// Rules the lowering left out because they can never apply, placed in their entries.
     pub warnings: Vec<EntryDiagnostic>,
+    /// The condition sets of each feature block with `condition` statements, for the variable font
+    /// ([`glyphcraft_fea::CompileRequest::overlaid`]).
+    pub conditions: Vec<glyphcraft_fea::ConditionBlock>,
 }
 
 impl Assembly {
@@ -71,6 +75,10 @@ impl Assembly {
         lines.join("\n")
     }
 }
+
+/// The prefix that holds metamorphosis input (MIF) code for an AAT `morx` table. It is not feature
+/// code, so no assembly includes it.
+pub const MORX_PREFIX: &str = "morx";
 
 /// Where the lines of an assembly's files stand in [`Assembly::expanded_text`].
 pub struct ExpandedLines<'a> {
@@ -137,20 +145,20 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
     let groups = [(EntryKind::Class, &entries.classes), (EntryKind::Prefix, &entries.prefixes), (EntryKind::Feature, &entries.features)];
     let lower_target = if target.is_variable() { LowerTarget::Variable } else { LowerTarget::Static(values.location()) };
     let mut syntax = VariableSyntax::new(values.feature_axes(), lower_target);
-    let mut classes = SingleClasses::new(values.glyphs().iter().map(String::as_str));
+    let mut state = FileState::new(values.glyphs().iter().map(String::as_str));
     let mut pieces: Vec<(EntryRef, String, OffsetMap)> = Vec::new();
     let mut diagnostics: Vec<EntryDiagnostic> = Vec::new();
     let mut warnings: Vec<EntryDiagnostic> = Vec::new();
     for (kind, list) in groups {
         for (index, entry) in list.iter().enumerate() {
-            if entry.disabled {
+            if entry.disabled || (kind == EntryKind::Prefix && entry.name == MORX_PREFIX) {
                 continue;
             }
             if entry.code.len() > MAX_ENTRY_BYTES {
                 return Err(FeatureError::Limit { what: "bytes of code in one entry", limit: MAX_ENTRY_BYTES });
             }
             let entry_ref = EntryRef { kind, index };
-            match run_passes(kind, entry, target, values, &mut classes, &mut syntax) {
+            match run_passes(kind, entry, target, values, &mut state, &mut syntax) {
                 Ok((text, map, found)) => {
                     for (range, diagnostic) in found.into_iter().take(MAX_DIAGNOSTICS.saturating_sub(warnings.len())) {
                         warnings.push(EntryDiagnostic { place: range.map(|range| EntryRange { entry: entry_ref, range }), diagnostic });
@@ -203,7 +211,7 @@ pub fn assemble(font: &Font, entries: &Features, target: &Target, values: &dyn T
         files.insert(&path, &text).map_err(unusable)?;
         map.add(path, entry, offsets);
     }
-    Ok(Assembly { files, map, warnings })
+    Ok(Assembly { files, map, warnings, conditions: syntax.conditions() })
 }
 
 /// An entry's text after the passes, the map back to its stored code, and its warnings, each
@@ -220,12 +228,12 @@ fn run_passes(
     entry: &Snippet,
     target: &Target,
     values: &dyn TargetValues,
-    classes: &mut SingleClasses,
+    state: &mut FileState,
     syntax: &mut VariableSyntax,
 ) -> Result<Passed, (Vec<Diagnostic>, OffsetMap)> {
     let (expanded, tokens_map) = crate::tokens::expand(&entry.code, values, kind).map_err(|d| (non_empty(d), OffsetMap::identity()))?;
     let (wrapped, wrapped_map) = wrap(kind, entry, &expanded, &tokens_map);
-    let (lowered, lower_map) = crate::lower::lower_after(&wrapped, target.is_variable(), classes).map_err(|d| (non_empty(d), wrapped_map.clone()))?;
+    let (lowered, lower_map) = crate::lower::lower_after(&wrapped, target.is_variable(), state).map_err(|d| (non_empty(d), wrapped_map.clone()))?;
     let map = OffsetMap::compose(&wrapped_map, &lower_map);
     let (text, variable_map, warnings) = crate::variable::lower(&lowered, syntax).map_err(|d| (non_empty(d), map.clone()))?;
     // The warnings' spans are in the lowering's input; `map` takes them to the stored code.
@@ -258,7 +266,9 @@ fn wrap(kind: EntryKind, entry: &Snippet, code: &str, map: &OffsetMap) -> (Strin
         EntryKind::Feature => {
             let tag = &entry.name;
             let mut head = format!("feature {tag} {{\n");
-            for line in feature_names(&entry.labels) {
+            let names =
+                if entry.labels.is_empty() { glyphcraft_model::feature_text::noted_names(&entry.notes).0 } else { feature_names(&entry.labels) };
+            for line in names {
                 head.push_str(&line);
                 head.push('\n');
             }

@@ -17,7 +17,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Point Indexes",
         [],
         None,
-        "{glyph: name, instance?: name (a static instance; default: the main master), removeOverlaps?: bool (default true)} the point number each source node of the glyph gets in the exported TrueType outline, as TrueType instructions and autohinter control instructions count them → {glyph, master?: id, instance?: name, composite: bool, count, paths: [[index | null]]}; `paths` follows the layer's paths and nodes in the model's order, null for a node with no exported point; phantom points are count (left side bearing) and count + 1 (right); a composite has no points of its own",
+        "{glyph: name, instance?: name (a static instance), master?: id (a master, such as the hint master of another value of a discrete axis; not with instance; default: the main master), removeOverlaps?: bool (default true)} the point number each source node of the glyph gets in the exported TrueType outline, as TrueType instructions and autohinter control instructions count them → {glyph, master?: id, instance?: name, composite: bool, count, paths: [[index | null]]}; `paths` follows the layer's paths and nodes in the model's order, null for a node with no exported point; phantom points are count (left side bearing) and count + 1 (right); a composite has no points of its own",
         has_doc,
         get_point_indexes
     )]
@@ -30,7 +30,9 @@ fn get_point_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     if font.glyph(name).is_none() {
         return Err(p.bad(format!("the font has no glyph `{name}`")));
     }
+    let master = p.opt_str("master")?;
     let (target, label) = match p.opt_str("instance")? {
+        Some(_) if master.is_some() => return Err(p.bad("give `instance` or `master`, not both")),
         Some(inst) => {
             let found = font.instances.iter().enumerate().find(|(_, i)| i.name == inst);
             let Some((i, instance)) = found else { return Err(p.bad(format!("the font has no instance named `{inst}`"))) };
@@ -40,8 +42,11 @@ fn get_point_indexes(s: &mut Session, v: &Value) -> Result<Value> {
             (Target::Instance(i), json!({"instance": inst}))
         }
         None => {
-            let main = main_master(font);
-            (Target::Master(main.clone()), json!({"master": main}))
+            let id = match master {
+                Some(id) => font.master(id).map_err(|_| p.bad(format!("the font has no master `{id}`")))?.id.clone(),
+                None => main_master(font),
+            };
+            (Target::Master(id.clone()), json!({"master": id}))
         }
     };
     let options = Options { remove_overlap: p.bool_or("removeOverlaps", true)?, ..Options::default() };

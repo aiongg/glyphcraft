@@ -609,8 +609,8 @@ impl Market<'_> {
             if !self.p.cff2 && !ends {
                 program.push(11);
             }
-            if program.len() > super::MAX_CHARSTRING {
-                return Err(SubrError::TooLarge { what: "bytes in one subroutine", limit: super::MAX_CHARSTRING });
+            if program.len() > super::max_charstring(self.p.cff2) {
+                return Err(SubrError::TooLarge { what: "bytes in one subroutine", limit: super::max_charstring(self.p.cff2) });
             }
             self.mem.charge(program.len())?;
             if let Some(slot) = programs.get_mut(c) {

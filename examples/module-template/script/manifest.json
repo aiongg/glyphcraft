@@ -1,0 +1,13 @@
+{
+  "id": "org.example.smallcaps",
+  "name": "Add Small Caps",
+  "version": "0.1.0",
+  "kind": "script",
+  "author": "Your Name",
+  "description": "Adds an empty small-capital glyph for every lowercase letter that has none. With glyphs selected, only for those.",
+  "params": {
+    "suffix": { "type": "choice", "options": ["sc", "smcp"] }
+  },
+  "commands": ["glyph.newGlyph"],
+  "capabilities": []
+}

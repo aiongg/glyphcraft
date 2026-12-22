@@ -15,6 +15,11 @@ pub fn windows_language(tag: &str) -> Option<u16> {
     })
 }
 
+/// The BCP 47 tag of the Windows language id `id`; `None` for an id the table does not have.
+pub fn windows_tag(id: u16) -> Option<&'static str> {
+    BCP47.iter().find(|(_, i)| *i == id).map(|(t, _)| *t)
+}
+
 /// The region each language of [`BCP47`] without one stands for.
 #[rustfmt::skip]
 const HOME_REGIONS: &[(&str, &str)] = &[

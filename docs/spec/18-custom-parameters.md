@@ -24,7 +24,7 @@ keys and are spelled exactly as in the reference; GlyphCraft must read and write
 - Type words used by the source map to row kinds as boolean = bool, integer and float = number.
 
 
-## Table values (`effect = "table-value"`, 39)
+## Table values (`effect = "table-value"`, 40)
 
 Each parameter overrides one field (or a small set of fields) of an output table.
 
@@ -38,6 +38,7 @@ Each parameter overrides one field (or a small set of fields) of an output table
 | `panose` | ? | The ten PANOSE classification numbers. | OS/2.panose |
 | `strikeoutPosition` | ? | Where the upper edge of the strikeout line sits, measured from the baseline. | OS/2.yStrikeoutPosition |
 | `strikeoutSize` | ? | Thickness of the strikeout stroke. | OS/2.yStrikeoutSize |
+| `Style Flags` | master | GlyphCraft's own: the style bits of this master's font, stated in place of the ones its name and angle give; opening a compiled font sets it where they differ. | OS/2.fsSelection bits 0-6 and 9, head.macStyle |
 | `subscriptXOffset` | ? | Horizontal offset for synthesised subscripts. | OS/2.ySubscriptXOffset |
 | `subscriptXSize` | ? | Horizontal size for synthesised subscripts. | OS/2.ySubscriptXSize |
 | `subscriptYOffset` | ? | Vertical offset for synthesised subscripts. | OS/2.ySubscriptYOffset |
@@ -321,7 +322,7 @@ All parameters of the two hinting areas, including those that write a table fiel
 
 | Name | Scope | What it does | Table field |
 |---|---|---|---|
-| `Get Hints From Master` | ? | Names the master whose manual hints are used. | - |
+| `Get Hints From Master` | ? | Names the master whose manual hints are used. With a discrete axis, TrueType instructions at its other values come from the hint master of that value first. | - |
 
 ### TrueType hinting tables
 
@@ -405,8 +406,8 @@ Nothing here reaches the exported font.
 In GlyphCraft the canvas paints the active master's Master Background Color over the Appearance
 canvas colour while the canvas is drawn light, and its Dark form while it is drawn dark, with no
 fallback between the two (`crates/ui/src/canvas/tokens.rs`). A master without an icon of its own
-shows the glyph its Master Icon Glyph Name names (`crates/ui/src/app/models/layers.rs`). Master
-Stroke Color waits on the Select All Layers tool.
+shows the glyph its Master Icon Glyph Name names (`crates/ui/src/app/models/layers.rs`). `layer.displayAllLayers`
+gives the outlines the Select All Layers tool shows, with each master's Master Stroke Color and its Dark form.
 | `Master Stroke Color Dark` | M | Outline colour for this master in dark mode. | - |
 
 ### Editing defaults
@@ -567,15 +568,17 @@ The two parameters are alternatives, not to be combined.
 
 A variable export checks outline compatibility on the glyph set these lists and `Export Glyphs`
 leave, so a removed glyph cannot block it and a glyph `Export Glyphs` adds is checked
-(`compatibility.exportBlocked`).
+(`compatibility.exportBlocked`). A removed glyph does not block a static instance either, unless
+an exported glyph has it as a component or a token reads it.
 
 ### `Reencode Glyphs`, `Rename Glyphs`
 
 - `Reencode Glyphs`: `glyph=HEX[,HEX...]`; `glyph=` clears the glyph's code points. A code point
   claimed here is taken away from whichever glyph had it.
 - `Rename Glyphs`: `old=new`; the two glyphs swap names. Code points and production names stay
-  with the names; the drawing, the export flag, the kerning and the composites that use either
-  glyph stay with the glyph, and automatic features follow.
+  with the names; the drawing with its hints, colour, intermediate and alternate layers, the
+  export flag, the kerning and the composites that use either glyph stay with the glyph, and
+  automatic features follow.
 
 ### `Name Table Entry`
 
@@ -744,7 +747,8 @@ Value types the appendix does not give
   reader (numbers, bit numbers, code page numbers or `bit N`). The others stay open for their
   milestones.
 - `Master Color`, `Master Stroke Color`, `Master Background Color` and their Dark variants: typed
-  "string"; the colour notation is not given. **Open for M11 and M14.**
+  "string"; the colour notation is not given. **Decided:** `R,G,B` or `R,G,B,A` from 0
+  to 255, a list of numbers, or `#RRGGBB(AA)`.
 - `Default Layer Width` is typed integer but accepts `script: value`; `Point To Unit Ratio` is typed
   float but described as an integer; `SBIX to SVG` is typed integer but described as a switch.
   **Answered for Point To Unit Ratio:** any finite number above 0 is accepted (catalogue kind
@@ -754,8 +758,10 @@ Value types the appendix does not give
 
 Apparent duplicates and conflicting descriptions
 - `Optimize Variable Deltas` and `Variable Font Optimize Deltas` have identical descriptions.
-  Aliases, or old and new name? Which one does the reference write? **Open for M9.**
-- `Variable Font Origin` and `Variation Font Origin`: same question. **Open for M9.**
+  Aliases, or old and new name? Which one does the reference write? **Decided:** both are read as one
+  switch (guess on the row).
+- `Variable Font Origin` and `Variation Font Origin`: same question. **Decided:** the second is read as
+  an older name of the first (guess on the row).
 - `Variable Font Style Name` and `variableStyleName` carry the description of
   `Variable Font Family Name` (they say "family name"). Presumably style names; how do they relate
   to `Variable SubfamilyName` and `variableStyleNames`, and which name IDs does each set? **Open
@@ -768,7 +774,8 @@ Apparent duplicates and conflicting descriptions
 - `styleMapFamilyNames`: the name ID (presumably 1) is not stated. **Decided:** ID 1 of
   style-linked fonts, as fontmake writes the format 2 parameter styleMapFamilyName.
 - `Export AAT` and `Export morx Table` both govern the morx table: one is described as a way to
-  suppress it, the other as inserting it. Precedence when both are present? **Open for M8.**
+  suppress it, the other as inserting it. Precedence when both are present? **Decided:** no
+  `morx` table is built; either one that is on gives a warning, and a `morx` prefix is left out of the feature code.
 - `Export SVG Table` is said to be exported by default, yet `Color Layers to SVG` and
   `SBIX to SVG` exist to request SVG output. What exactly triggers an SVG table? **Open for M11.**
 - `Decompose Components` and `Decompose Components in Variable Font`: does the first also apply to
@@ -779,7 +786,8 @@ Behaviour left unclear
   for a variable font setting as for an instance.
 - `DisableAllAutomaticBehaviour`: only two of the "most" automatic steps are named. **Guess** on
   the row: zero-width marks, feature regeneration, anchor propagation and moving `space`.
-- `Export OpenType`: which tables count as "most OpenType tables"? **Open for M8.**
+- `Export OpenType`: which tables count as "most OpenType tables"? **Decided:** off leaves out GSUB, GPOS
+  and GDEF (guess on the row).
 - `Webfont Only`: which data is removed. **Guess** on the row: glyph names, name IDs 0, 7–9 and
   11–14; fsType becomes restricted.
 - `Use Line Breaks`: the entry says checked means unescaped line breaks, then says unchecked helps
@@ -789,12 +797,13 @@ Behaviour left unclear
   `cmap` only? **Guess** on the row: unencoded positional and ligature forms get Unicode's
   presentation-form code points; cmap only. § 8 check 40.
 - `isFixedPitch`: are widths really forced to the space width at export, and what is the
-  `.monospace` number in the master settings? **Open for M2's row.**
+  `.monospace` number in the master settings? **Decided:** yes, the master's number value of that name,
+  else the width of `space` (guesses on the row).
 - `Preview Descender`: default given as winAscent, which reads as a misprint. GlyphCraft uses
   winDescent (as a distance below the baseline), departing from the handbook's words. **Settled
   by M5.**
 - `superscriptYOffset`: "positive goes below the baseline" looks copied from the subscript entry.
-  **Open for M2's row.**
+  **Decided:** the value is written as given.
 - `Name Table Entry`: default language printed as 0x0049; the Windows English id is 0x0409. The
   range "0 to 65536" presumably means 0 to 65535. **Answered:** read as 0x0409 and 0–65535, as M2's
   reader does.
@@ -823,11 +832,13 @@ Behaviour left unclear
   missing. **Guess** on the rows: relative to the host's folder unless absolute; a missing file
   is a warning. Check 50.
 - `Family Alignment Zones`: which table entry it writes (presumably the CFF family blues) is not
-  stated; `TTFFamilyZonesThreshold` uses a font-level `TTFZones` instead. **Open for M10.**
-- `Get Hints From Master`: value is a master name or id? **Open for M10.**
+  stated; `TTFFamilyZonesThreshold` uses a font-level `TTFZones` instead. **Decided:** CFF `FamilyBlues` and
+  `FamilyOtherBlues`.
+- `Get Hints From Master`: value is a master name or id? **Decided:** either.
 - `Disable Masters`, `Variable Font Origin`, `Link Metrics With Master`: masters referenced by name;
   behaviour with duplicate names. **Open for M9; Link Metrics With Master settled by M5.**
-- `Keep UI-Font Bounding Box`: stated as Oriya only; confirm. **Open for M8.**
+- `Keep UI-Font Bounding Box`: stated as Oriya only; confirm. The generated `cjct` never stacks
+  conjuncts, so the parameter changes nothing (guess on the row).
 - `ROS`: whether glyph naming or CID assignment requirements apply for the non-Identity
   collections. **Open for M12**, where the row moved.
 - `Export Mac Name Table Entries` and `Compatible name Table`: interaction. **Decided:** Compatible

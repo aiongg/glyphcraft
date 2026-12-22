@@ -69,153 +69,11 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{x?: number, y?: number, dx?: number, dy?: number} show font point (x, y) at the window's centre, then move the content by (dx, dy) screen points (right and down)",
     ),
     window(
-        "view.showNodes",
-        "Show Nodes",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("nodes", true),
-    window(
-        "view.showNodesInForeground",
-        "In Foreground",
-        &["View", "Show Nodes"],
-        Some("Cmd+Shift+N"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("nodes", true),
-    window(
-        "view.showNodesInBackground",
-        "In Background",
-        &["View", "Show Nodes"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("nodesInBackground", false),
-    window(
-        "view.showExtraNodes",
-        "Extra Nodes",
-        &["View", "Show Nodes"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("extraNodes", false),
-    window(
-        "view.showMetrics",
-        "Show Metrics",
-        &["View"],
-        Some("Cmd+Shift+M"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("metrics", true),
-    window(
-        "view.showMetricsNames",
-        "Show Metrics Names",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("metricsNames", false),
-    window(
-        "view.showInfo",
-        "Show Info",
-        &["View"],
-        Some("Cmd+Shift+I"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("info", true),
-    window(
-        "view.showBackground",
-        "Show Background",
-        &["View"],
-        Some("Cmd+Shift+B"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("background", true),
-    window(
-        "view.showGuides",
-        "Show Guides",
-        &["View"],
-        Some("Cmd+Shift+L"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("guides", true),
-    window(
-        "view.showBoundingBox",
-        "Show Bounding Box",
-        &["View"],
-        Some("Cmd+Alt+Shift+B"),
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("boundingBox", false),
-    window(
-        "view.showAnnotations",
-        "Show Annotations",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("annotations", true),
-    window(
-        "view.showAnchors",
-        "Show Anchors",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("anchors", true),
-    window(
-        "view.fillPreview",
-        "Fill Preview",
-        &["View"],
-        None,
-        "{on?: bool} (omitted: toggle)",
-    )
-    .switch("fillPreview", true),
-    window(
-        "view.showImage",
-        "Show Image",
-        &["View"],
-        None,
-        "{on?: bool} draw the images placed on glyph layers; a layer side with no paths and no components shows its image regardless (omitted: toggle)",
-    )
-    .switch("showImage", true),
-    window(
-        "view.showOutlineAtLocation",
-        "Show Outline at Location",
-        &["View"],
-        None,
-        "{on?: bool} draw the edited glyph as it interpolates at the location the previews show, behind the edited layer (omitted: toggle)",
-    )
-    .switch("outlineAtLocation", false),
-    window(
-        "path.editBackground",
-        "Edit Background",
-        &["Path"],
-        Some("Cmd+B"),
-        "{on?: bool} edit the background of the layer instead of its foreground (omitted: switch sides)",
-    )
-    .switch("editBackground", false),
-    window(
-        "fontView.show",
-        "Show Font View",
-        &["View"],
-        Some("Cmd+Alt+1"),
-        "{} show Font View, the first tab",
-    ),
-    window(
         "fontView.setSelection",
         "Set Glyph Selection",
         &[],
         None,
         "{glyphs: [names], mode?: \"replace\" | \"add\" | \"remove\" (default replace), reveal?: bool} select these glyphs in Font View (unknown names are an error; reveal: scroll to the first of them); commands fired without targets while Font View shows act on this selection",
-    ),
-    window(
-        "view.editSelectedGlyphs",
-        "Edit Selected Glyphs",
-        &[],
-        Some("Cmd+Down"),
-        "{glyphs?: [names]} open the glyphs (default: the Font View selection) in Edit View: the tab that holds exactly them, else a new tab",
     ),
     window(
         "fontView.setViewMode",
@@ -265,57 +123,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{strike?: {ppem: number, depth?: 1 | 2 | 4 | 8}, magnification?: whole number 1 to 16 (default 1)} make the grid cells draw the bitmaps of one of the font's strikes (without `depth`, the strike of that size with the fewest bits per pixel), each pixel at most `magnification` points (less when the bitmap would not fit its cell); a glyph without a bitmap in the strike shows an empty cell with its name. Without `strike` the cells draw the outlines. The View menu's Font View Strike submenu lists the font's strikes",
-    ),
-    window(
-        "view.newTab",
-        "New Tab",
-        &["View"],
-        Some("Cmd+T"),
-        "{glyphs?: [names], text?: string} open a new Edit View tab with these glyphs (default: the glyph the showing tab edits, or Font View's selection while Font View shows); `text` names them by their characters or as /name",
-    ),
-    window(
-        "view.showTab",
-        "Show Tab",
-        &[],
-        Some("Cmd+Alt+2"),
-        "{index: integer} show the tab at this position (1 is Font View)",
-    )
-    .fixed(),
-    window(
-        "view.showNextTab",
-        "Show Next Tab",
-        &["View", "Navigation"],
-        Some("Ctrl+Tab"),
-        "{} show the tab to the right (after the last: Font View)",
-    ),
-    window(
-        "view.showPreviousTab",
-        "Show Previous Tab",
-        &["View", "Navigation"],
-        Some("Ctrl+Shift+Tab"),
-        "{} show the tab to the left (before Font View: the last tab)",
-    ),
-    window(
-        "view.closeTab",
-        "Close Tab",
-        &["View"],
-        Some("Cmd+Shift+W"),
-        "{index?: integer} close the tab at this position (default: the showing tab; Font View cannot be closed)",
-    )
-    .alternate("view.reopenLastClosedTab"),
-    window(
-        "view.closeOtherTabs",
-        "Close Other Tabs",
-        &[],
-        None,
-        "{keep?: integer} close every Edit View tab but the one at this position (default: the showing tab)",
-    ),
-    window(
-        "view.reopenLastClosedTab",
-        "Reopen Last Closed Tab",
-        &["View"],
-        Some("Cmd+Alt+Shift+W"),
-        "{} bring back the most recently closed tab where it was, with its view and selection",
     ),
     window(
         "font.info",
@@ -586,21 +393,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{name: string, glyph?: name, layer?: id (both must name the edited glyph and layer)} replace the selection with the stored selection `name` of the edited glyph, mapped onto the edited layer: the nodes with the same indexes, the components at the same indexes, the anchors with the same names. What does not resolve there is left out; when nothing resolves the command is refused",
     ),
     window(
-        "layers.select",
-        "Select Layer",
-        &[],
-        None,
-        "{glyphs?: [names] (default: the glyphs the Layers panel lists: the text selection's, else the shown glyph), layer: id, extend?: \"range\" | \"toggle\"} show these glyphs in the layer; for the shown glyph it becomes the active layer, which the canvas draws and edits. A master layer switches only these glyphs to that master. Without `glyphs` the layer is a row of the Layers panel, and each further glyph takes the layer that row stands for; with Font View in front it only becomes the selected row. `extend` changes the Layers panel's row selection instead, as Shift+click (range from the active layer) and Cmd+click (add or remove one row) do",
-    ),
-    window(
-        "view.selectMaster",
-        "Select Master",
-        &[],
-        Some("Cmd+1"),
-        "{master: index (0 is the first master) | id | name} draw every glyph in this master; layers picked for single glyphs and the row selection are dropped. A text item with its own layer keeps it, except the edited one, which shows this master",
-    )
-    .fixed(),
-    window(
         "layers.onlyShowLayersFromCurrentMaster",
         "Only Show Layers from Current Master",
         &[],
@@ -683,13 +475,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{on?: bool (default: the opposite of now)} on: start recording every font-changing command that succeeds, as script.recordMacro does; off: stop and add the recorded steps to the end of the Macro Panel's editor, one per line",
-    ),
-    window(
-        "dialog.open",
-        "Open Dialog",
-        &[],
-        None,
-        "{dialog: id (e.g. \"dialog.filterRoundCorners\") | command: the id of the command it runs, params?: {…}} opens a command's dialog with a live preview. Parameters of its fields set their first values; the rest (glyph, glyphs, layer, points…) say what it acts on, else the selection does. Then ui.dialog.set, ui.dialog.confirm, ui.dialog.cancel → ui.dialog.inspect's reply",
     ),
     window(
         "file.export",
@@ -871,48 +656,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{open?: bool (default true)} show the Selection Info panel on the selected glyphs (without Font View: the shown glyph); false hides it. In Edit View it opens the guide's scope rules instead with one global guide selected alone, the Smart Component settings with smart components selected, and the Smart Glyph Settings with nothing selected in a smart glyph",
     ),
     window(
-        "infoBox.setReferencePoint",
-        "Set Info Box Reference Point",
-        &[],
-        None,
-        "{point: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\"} the point of the selection's box that the Info box X and Y report and edit",
-    ),
-    window(
-        "infoBox.setSizeLock",
-        "Lock Info Box Proportions",
-        &[],
-        None,
-        "{locked?: bool (omitted: toggle)} locked: editing the Info box width or height scales both",
-    ),
-    window(
-        "transform.setOrigin",
-        "Set Transformation Origin",
-        &[],
-        None,
-        "{mode?: \"box\" | \"reference\" | \"metrics\" | \"layer\", boxPoint?: \"topLeft\" | \"top\" | \"topRight\" | \"left\" | \"center\" | \"right\" | \"bottomLeft\" | \"bottom\" | \"bottomRight\", metric?: \"baseline\" | \"halfXHeight\" | \"xHeight\" | \"halfCapHeight\" | \"capHeight\", point?: [x, y] | null} choose the fixed point of the Transformations section. `point` places the reference point (what a click with the Rotate or Scale tool does), which those tools turn and scale about in every glyph; without `mode` the mode stays. `point: null` takes the reference point away: the tools turn about the centre of the selection's box again, and mode \"reference\" becomes \"box\". `boxPoint` and `metric` are kept for their modes",
-    ),
-    window(
-        "transform.setScaleLock",
-        "Lock Scale Proportions",
-        &[],
-        None,
-        "{locked?: bool} lock the vertical scale field to the horizontal one (omitted: toggle)",
-    ),
-    window(
-        "transform.setSettings",
-        "Set Transformation Values",
-        &[],
-        None,
-        "{scaleX?: percent (non-zero, within ±1000000), scaleY?: percent, rotate?: degrees (within ±3600), slant?: degrees (between -90 and 90)} the values of the Transformations fields",
-    ),
-    window(
-        "fitCurve.setRange",
-        "Set Fit Curve Range",
-        &[],
-        None,
-        "{min?: percent, max?: percent} the Fit Curve range fields, each held to 1..100; step 1 applies min, step 8 max",
-    ),
-    window(
         "palette.setModuleValue",
         "Set Module Parameter",
         &[],
@@ -942,22 +685,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         None,
         "{left: name|\"@group\", right: name|\"@group\"} put a kerning pair into the edit view's text in place of the pair at the current glyph (the current glyph and the one before it; with no glyph before it, at the cursor); the cursor ends between the two. A group stands for its first member on the side facing the pair in the tab's direction. While Font View shows, the tab shown last comes to the front; with none open the pair opens in a new tab",
     ),
-    window(
-        "view.showGroupMembers",
-        "Show Group Members",
-        &["View"],
-        None,
-        "{on?: bool} draw, behind the edited pair, the other members of the edited glyph's facing kerning group and of the preceding glyph's (omitted: toggle)",
-    )
-    .switch("groupMembers", false),
-    window(
-        "view.showMeasurementLine",
-        "Show Measurement Line",
-        &["View"],
-        None,
-        "{on?: bool} show the measurement line in text mode (omitted: toggle): a line at an adjustable height with each glyph's sidebearings measured on it, and thin lines at the edges of every advance. It shows only while the Text tool is active, in horizontal text",
-    )
-    .switch("measurementLine", false),
     window(
         "view.setMeasurementLineHeight",
         "Set Measurement Line Height",
@@ -1114,13 +841,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{open?: bool (default true), command?: id} open or close the Keyboard Shortcuts dialog, on a command when one is named. ui.inspect reports it as settings.shortcutsOpen",
     ),
     window(
-        "url.show",
-        "Show Glyphs in New Tab",
-        &[],
-        None,
-        "{url?: string, files?: [{path: string, glyphs?: [{glyph?: name, production?: name, layers?: [id]}]}]} open a glyphcraft://show/ URL as url.open does (files that are already open are not opened again) and show each file's document with the first glyph it lists; the last file's document ends up in front. Warnings go to the status line",
-    ),
-    window(
         "tableViewer.openFont",
         "Open Font in Table Viewer",
         &[],
@@ -1203,141 +923,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &["Window"],
         None,
         "{fonts?: [fontRef] (positions in the open-document list, titles or paths; default every open document), property?: \"width\" | \"lsb\" | \"rsb\" | \"nodes\" | \"paths\" | \"components\" | \"anchors\" | \"unicodes\" (default the last one shown, else width), onlyDifferences?: bool (default the last choice, else false)} shows a table with one row per glyph and one column per font, showing the property in each font's first master; rows whose values differ are marked, and onlyDifferences hides the others. ui.inspect reports it under compareInList",
-    ),
-    window(
-        "view.showTunniLines",
-        "Tunni Lines",
-        &["View"],
-        None,
-        "{on?: bool} draw, for every curve segment of the edited layer, a dashed line joining the ends of its two handles and a dot where the lines through its handles meet (omitted: toggle)",
-    )
-    .switch("tunniLines", false),
-    window(
-        "view.showCurveTension",
-        "Show Curve Tension",
-        &["View", "Show"],
-        None,
-        "{on?: bool} print beside each handle of every curve segment its tension: the handle's length as a percentage of the distance from its node to the point where the lines through both handles meet (omitted: toggle)",
-    )
-    .switch("curveTension", false),
-    window(
-        "view.showIndexes",
-        "Show Indexes",
-        &["View"],
-        None,
-        "{points?: bool, segments?: bool, contours?: bool, components?: bool, anchors?: bool} label nodes and segments with their index in their path, paths and components with their shape index, and anchors with their index in the layer. The kinds given are set and the others kept; with none given, all five turn off when any is on, else all turn on",
-    )
-    .switch("indexes", false),
-    window(
-        "view.showCurveLength",
-        "Show Curve Length",
-        &["View"],
-        None,
-        "{on?: bool} print the arc length of every curve segment beside it, in font units (omitted: toggle)",
-    )
-    .switch("curveLength", false),
-    window(
-        "view.showDetailsAcrossGlyphs",
-        "Details Across Glyphs",
-        &["View"],
-        None,
-        "{on?: bool} draw nodes, handles and the display aids that are on for every glyph on the edited glyph's line, not only for the edited glyph (omitted: toggle)",
-    )
-    .switch("detailsAcrossGlyphs", false),
-    window(
-        "view.lockOutline",
-        "Lock Outline",
-        &["View", "Lock"],
-        None,
-        "{on?: bool} refuse pointer and key edits of paths, nodes and components on the canvas while guides, anchors and metrics stay editable, with a badge on the canvas; commands run by name still edit the outline (omitted: toggle)",
-    )
-    .switch("lockOutline", false),
-    window(
-        "view.showMetricsBeam",
-        "Metrics Beam",
-        &["View"],
-        None,
-        "{on?: bool, y?: number} show a horizontal line at height `y` (font units, kept per document; by default half the x-height) with the sidebearings measured where it meets the edited glyph's outline; giving `y` without `on` also shows it (omitted: toggle)",
-    )
-    .switch("metricsBeam", false),
-    window(
-        "view.suggestHandles",
-        "Suggest Handles",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while one handle is dragged, snap it flat, upright, parallel to the segment's other handle or square to it (omitted: toggle)",
-    )
-    .switch("suggestHandles", false),
-    window(
-        "view.suggestLines",
-        "Suggest Lines",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while nodes are dragged, snap to the continuations of nearby straight segments and handles, perpendiculars of diagonal guides, and centrelines between facing edges (omitted: toggle)",
-    )
-    .switch("suggestLines", false),
-    window(
-        "view.suggestDistance",
-        "Suggest Distance",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while nodes are dragged, snap to outlines parallel to the other segments at the master's suggestDistance (omitted: toggle)",
-    )
-    .switch("suggestDistance", false),
-    window(
-        "view.suggestStems",
-        "Suggest Stems",
-        &["View", "Suggest"],
-        None,
-        "{on?: bool} while a straight edge is dragged, snap it one of the master's declared stems away from a facing edge (omitted: toggle)",
-    )
-    .switch("suggestStems", false),
-    window(
-        "view.showStemWidths",
-        "Show Stem Widths",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} label each stem of the edited layer from 20 to 250 units wide with its width, coloured by how it compares with the master's stem values: one of them, near one (with a dot beside the label), or neither (omitted: toggle)",
-    )
-    .switch("stemWidths", false),
-    window(
-        "view.showCounterWidths",
-        "Show Counter Widths",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} label the white space between neighbouring stems of the edited layer with its width or height (omitted: toggle)",
-    )
-    .switch("counterWidths", false),
-    window(
-        "view.showCornerAngles",
-        "Show Corner Angles",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} show the angle at each sharp node of the edited layer's paths once the view is zoomed in far enough for the labels (omitted: toggle)",
-    )
-    .switch("cornerAngles", false),
-    window(
-        "view.showQuickMeasurement",
-        "Quick Measurement",
-        &["View", "Measure"],
-        None,
-        "{on?: bool} while on, hovering over the edited layer shows the distance from the nearest segment through the pointer to the segment opposite; Shift measures horizontally or vertically (omitted: toggle)",
-    )
-    .switch("quickMeasurement", false),
-    window(
-        "audit.toggleLiveAudit",
-        "Live Audit",
-        &["View", "Audit"],
-        None,
-        "{on?: bool} re-run the outlines profile on the edited layer after each change to the document while it is on (omitted: toggle)",
-    )
-    .switch("liveAudit", false),
-    window(
-        "audit.toggleMarkers",
-        "Show Audit Markers",
-        &[],
-        None,
-        "{on?: bool} mark the nodes, segments and paths of the current audit results of the edited layer on the canvas (omitted: toggle)",
     ),
     window(
         "annotation.selectAll",
@@ -1431,14 +1016,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{on?: bool (default: toggle), sizes?: [points, 4 to 1000] (at most 32), useOpticalSize?: bool} show the Text Preview as a waterfall: the Edit View tab's text, or Font View's selection while Font View shows, once per size. With useOpticalSize, each line draws in the master whose optical-size axis value lies nearest the line's size",
     ),
     window(
-        "view.showHints",
-        "Show Hints",
-        &["View"],
-        None,
-        "{on?: bool} draw the edited layer's PostScript hints (bars, number badges, and the markers the Select tool drags); TrueType hints are not affected (omitted: toggle)",
-    )
-    .switch("hints", false),
-    window(
         "hint.ps.selectNextHint",
         "Select Next Hint",
         &[],
@@ -1460,75 +1037,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{glyph?: name (default: the open dialog's glyph when `step`, `direction` or `hint` is given, else the edited glyph), layer?: id (default the main master's layer), direction?: \"horizontal\" | \"vertical\" (default the direction of `hint`, else the one reviewed before, else horizontal), hint?: index (in the layer's PostScript hint list), step?: \"next\" | \"previous\" (from the reviewed hint, within the direction), open?: bool (false closes the dialog)} opens the Review Hints dialog on the layer's PostScript hints of one direction, in list order, and turns on Show Hints. Without `hint` or `step` the first hint of the direction is reviewed; stepping past the first or the last is refused",
-    ),
-    window(
-        "hint.tt.toggleDirection",
-        "Toggle Hinting Direction",
-        &[],
-        Some("X"),
-        "{direction?: \"vertical\" | \"horizontal\" (omitted: the other one)} the TrueType Instructor's hinting direction: vertical instructions move points in y, horizontal ones in x. New instructions take it; the other direction's instructions are drawn dimmed and cannot be selected. A change clears the instruction selection",
-    )
-    .when("tool:trueTypeInstructor")
-    .fixed(),
-    window(
-        "hint.tt.increasePixelSize",
-        "Increase Pixel Size",
-        &[],
-        Some("."),
-        "{} raise the TrueType Instructor's preview pixel size by one, up to 400 PPM",
-    )
-    .when("tool:trueTypeInstructor")
-    .fixed(),
-    window(
-        "hint.tt.decreasePixelSize",
-        "Decrease Pixel Size",
-        &[],
-        Some(","),
-        "{} lower the TrueType Instructor's preview pixel size by one, down to 4 PPM",
-    )
-    .when("tool:trueTypeInstructor")
-    .fixed(),
-    window(
-        "hint.tt.showPointIndexes",
-        "Show Point Indexes",
-        &[],
-        None,
-        "{on?: bool} label each on-curve node of the edited glyph with its point number in the exported TrueType outline (omitted: toggle)",
-    ),
-    window(
-        "hint.tt.selectInstructions",
-        "Select Instructions",
-        &[],
-        None,
-        "{instructions: [index], mode?: \"replace\" | \"add\" | \"remove\" | \"toggle\" (default replace)} select TrueType instructions of the edited glyph's layer by their position in its instruction list, as clicking their badges does. Instructions of the other direction cannot be selected; an unknown position or another direction changes nothing",
-    ),
-    window(
-        "hint.tt.showPixelPreview",
-        "Show Pixel Preview",
-        &[],
-        None,
-        "{on?: bool (omitted: toggle, or on when `instance` is given), instance?: name (an instance by name, `#n` for the instance at position n counted from 0, or \"master\" for the edited master)} show or hide the TrueType Instructor's blue outline (the previewed instance before hinting) and red outline (after its instructions ran, grid-fitted), and choose the previewed instance. The pixel backdrop stays",
-    ),
-    window(
-        "hint.tt.setPixelSize",
-        "Set Preview Pixel Size",
-        &[],
-        None,
-        "{ppm: whole number 4 to 400} the pixels per em of the TrueType Instructor's grid-fitted outline and pixel backdrop",
-    ),
-    window(
-        "hint.tt.setRenderingIntent",
-        "Set Rendering Intent",
-        &[],
-        None,
-        "{intent: \"grayscale\" | \"cleartype\" | \"directwrite\"} the rendering the TrueType Instructor's grid-fitted outline and pixel backdrop imitate",
-    ),
-    window(
-        "hoi.selectAxis",
-        "HOI Axis",
-        &[],
-        None,
-        "{axis: tag} the axis along which the Higher-Order Interpolation tool finds the neighbouring layers and edits their curves; the first axis until one is chosen. ui.inspect reports {axis, picked: [{shape, node, toward, index}]} under hoi",
     ),
     window(
         "anchor.editName",
@@ -1742,30 +1250,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{glyph?: name (default: the edited glyph)} insert the glyph into the Edit View tab's text after the edited glyph, once for each of its master layers and then once for each intermediate and alternate layer, in the Layers panel's order; each stands in its own layer, which is the active layer while the cursor is before it. ui.inspect lists the layers under editText.layers",
     ),
     window(
-        "view.showMasterCompatibility",
-        "Show Master Compatibility",
-        &["View"],
-        Some("Cmd+Ctrl+Alt+N"),
-        "{on?: bool} draw every master, intermediate and alternate layer of the edited glyph beside it: shapes tinted by their index, lines joining start nodes, component centres, anchors and selected points across the layers, segments green (compatible), yellow (turning more than 20°) or red (incompatible) (omitted: toggle)",
-    )
-    .switch("masterCompatibility", false),
-    window(
-        "edit.keepLayerSelectionInSync",
-        "Keep Layer Selection in Sync",
-        &["Edit"],
-        None,
-        "{on?: bool} while on, editing another master or intermediate layer of a compatible glyph, or another layer of the same alternate set, keeps the selected nodes, shapes and anchors, matched by index (omitted: toggle)",
-    )
-    .switch("keepLayerSelectionInSync", false),
-    window(
-        "edit.toggleMatchWhenEditing",
-        "Match When Editing",
-        &["Edit"],
-        None,
-        "{on?: bool} while on, inserting and deleting nodes, setting a start node and reversing contours in the window also edit every compatible layer of the glyph, in the same undo step (the `matchLayers` parameter of those commands); layers that differ are left alone and named in the status line (omitted: toggle)",
-    )
-    .switch("matchWhenEditing", false),
-    window(
         "editView.toggleFeature",
         "Toggle Feature",
         &[],
@@ -1844,10 +1328,10 @@ pub(super) const ROWS: &[WindowSpec] = &[
     ),
     window(
         "pluginManager.filterByType",
-        "All / Filters / Reporters / Checks / Macros",
+        "All / Filters / Reporters / Checks / Scripts / Macros",
         &[],
         None,
-        "{type: \"all\" | \"filter\" | \"reporter\" | \"check\" | \"macro\"} show one kind of extension, or every kind",
+        "{type: \"all\" | \"filter\" | \"reporter\" | \"check\" | \"script\" | \"macro\"} show one kind of extension, or every kind",
     ),
     window(
         "pluginManager.search",
@@ -1920,55 +1404,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         "{on?: bool} show or hide the Preview Panel, which previews the edit view's text with its own settings (omitted: toggle)",
     )
     .switch("previewPanel", false),
-    window(
-        "preview.invert",
-        "Invert",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} light text on a dark ground instead of dark on light (omitted: toggle)",
-    ),
-    window(
-        "preview.flip",
-        "Flip",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} draw the preview upside down (omitted: toggle)",
-    ),
-    window(
-        "preview.setBlur",
-        "Blur",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), amount: points} blur the preview by `amount` screen points, held to 0..10; 0 is sharp",
-    ),
-    window(
-        "preview.alwaysCenterActiveGlyph",
-        "Always Center Active Glyph",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), on?: bool} on: the edited glyph stays in the middle of the preview; off: the text keeps flush with the left edge (right edge for right-to-left text) where it fits, and fills the width where it does not (omitted: toggle)",
-    ),
-    window(
-        "preview.setOffset",
-        "Scroll Preview",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), x?: points, dx?: points} shift the preview line sideways to `x` screen points from where it would sit, or by `dx` more",
-    ),
-    window(
-        "preview.setInstance",
-        "Preview Instance",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area), instance: name | index | \"master\" | \"all\" | \"location\"} choose what the preview draws: a static instance (by name, `#n` or index from 0), interpolated as its static instance would be; \"master\" (the dash) for the current master, following each master switch; \"all\" for the edited glyph once per visible instance; \"location\" for the location view.setLocation sets. An instance of one of these names is given by index",
-    ),
-    window(
-        "preview.showAllInstances",
-        "Show All Instances",
-        &[],
-        None,
-        "{target?: \"area\" | \"panel\" (default area)} draw the edited glyph once for every static instance whose eye is on (preview.toggleInstanceVisibility), side by side, instead of the text",
-    ),
     window(
         "view.animateAxis",
         "Animate Axis",
@@ -2068,22 +1503,6 @@ pub(super) const ROWS: &[WindowSpec] = &[
         &[],
         None,
         "{} → {showing, mode, cellSize, master, sort, columns, hidden, sidebarEntries, search, selected: [names], visible: [names in display order], counts: {selected, visible, total}, error}; visible and the counts are empty while Font View does not show",
-    )
-    .query(),
-    window(
-        "transform.getSettings",
-        "Get Transformation Settings",
-        &[],
-        None,
-        "{} the Transformations panel's settings → {origin: {mode, boxPoint, metric, point}, scale: {x, y, locked}, rotateAngle, slantAngle}",
-    )
-    .query(),
-    window(
-        "view.getDisplayOptions",
-        "Get Display Options",
-        &[],
-        None,
-        "{} every display toggle of the View menu, the showing tab, the zoom, the canvas centre, whether the Palette shows, the writing direction, the active preview features and guideOpacity: {metricLines, zones, localGuides, globalGuides, hintBands} (0 to 100 each)",
     )
     .query(),
     window(

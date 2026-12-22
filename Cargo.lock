@@ -2970,6 +2970,7 @@ dependencies = [
 name = "glyphcraft-audit"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-cff",
  "glyphcraft-geom",
  "glyphcraft-model",
  "glyphcraft-spacing",
@@ -3018,6 +3019,7 @@ name = "glyphcraft-color"
 version = "0.0.1"
 dependencies = [
  "glyphcraft-geom",
+ "glyphcraft-imagery",
  "glyphcraft-model",
  "thiserror 2.0.21",
  "usvg 0.47.0",
@@ -3122,6 +3124,7 @@ dependencies = [
  "craft-settings",
  "glyphcraft-audit",
  "glyphcraft-autohint",
+ "glyphcraft-cff",
  "glyphcraft-color",
  "glyphcraft-compile",
  "glyphcraft-components",
@@ -3257,6 +3260,8 @@ dependencies = [
 name = "glyphcraft-glyphquery"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-cff",
+ "glyphcraft-geom",
  "glyphcraft-glyphdata",
  "glyphcraft-model",
  "glyphcraft-plist",
@@ -3322,6 +3327,7 @@ dependencies = [
  "glyphcraft-model",
  "glyphcraft-plist",
  "glyphcraft-spacing",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -3365,6 +3371,7 @@ dependencies = [
  "glyphcraft-ttasm",
  "miniz_oxide 0.8.9",
  "norad",
+ "serde_json",
  "sha2 0.11.1",
  "thiserror 2.0.21",
 ]
@@ -3403,7 +3410,9 @@ dependencies = [
 name = "glyphcraft-oracle"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-cff",
  "glyphcraft-compile",
+ "glyphcraft-decompile",
  "glyphcraft-engine",
  "glyphcraft-features",
  "glyphcraft-geom",
@@ -3511,7 +3520,6 @@ dependencies = [
  "glyphcraft-ttasm",
  "miniz_oxide 0.8.9",
  "read-fonts 0.45.0",
- "regex",
  "thiserror 2.0.21",
  "write-fonts 0.54.0",
 ]
@@ -4478,8 +4486,6 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 [[package]]
 name = "linesweeper"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a25df1b0c5432893f41bba817150e323703ee5f6d974f3a6808ac7fd7f046d18"
 dependencies = [
  "arrayvec",
  "kurbo",

@@ -232,3 +232,21 @@ fn a_session_shares_standard_input_with_nothing_else() {
     let (code, _, stderr) = cli_with(&["run", "--settings-dir", "", "--cmd", "glyph.newGlyph", "--params", "-"], "{\"name\": \"one\"}");
     assert_eq!(code, 0, "{stderr}");
 }
+
+#[test]
+fn options_take_their_value_with_an_equals_sign_and_come_from_a_response_file() {
+    let dir = scratch("spelling");
+    let file = source(&dir, "A.glyphcraft", &["Kept"]);
+    let saved = dir.join("B.glyphcraft");
+    let words = dir.join("args.txt");
+    std::fs::write(&words, "--cmd glyph.newGlyph\n--params '{\"name\": \"Added\"}'\n").unwrap();
+    let words = format!("@{}", words.display());
+    let (code, stdout, stderr) = cli(&["run", "--settings-dir=", &format!("--in={file}"), &words, &format!("--save={}", saved.display())]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(lines(&stdout)[0]["command"], "glyph.newGlyph");
+    assert!(saved.is_file());
+    let (code, _, stderr) = cli(&["run", "--keep-going=yes"]);
+    assert_eq!(code, 2, "{stderr}");
+    assert!(stderr.contains("--keep-going takes no value"), "{stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

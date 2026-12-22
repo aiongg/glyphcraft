@@ -813,6 +813,7 @@ mod tests {
         let alternates = |second: &str| {
             vec![AlternateSet {
                 ranges: Default::default(),
+                coverage: 0.0,
                 sources: vec![source("alt-thin", "thin", 100.0, true), source(second, "black", 900.0, true)],
             }]
         };
@@ -981,6 +982,8 @@ mod tests {
         assert!(!cornered(Some("_cap.a"), None).ok);
         assert!(cornered(None, None).ok);
         assert!(cornered(Some("_corner.gone"), None).ok, "a missing glyph is left out, as in the export");
+        assert!(cornered(Some("_corner.gone"), Some("_corner.one")).ok, "and the other master's corner in its place with it");
+        assert!(cornered(Some("_cap.a"), Some("_cap.gone")).ok);
     }
 
     #[test]

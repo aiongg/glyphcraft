@@ -10,6 +10,9 @@
 //!   [`crate::MAX_SVG_EXPANDED_BYTES`] into place are refused ([`crate::svg_expand`]).
 //! - usvg runs without text and without system fonts; embedded bitmaps are kept. Text and embedded
 //!   images that cannot be used are left out, and [`ImportedSvg::notes`] says so.
+//! - An embedded JPEG whose Exif orientation turns it is replaced by a PNG of the upright image,
+//!   because usvg and many renderers place and draw the pixels as they are stored. Those of one
+//!   file hold at most [`MAX_PIXELS`] pixels together.
 //!
 //! Placement: the file's user space (y down, its top left at the origin) is placed like a
 //! bitmap's pixel grid, with its bottom left at the image's origin on the layer and one user
@@ -17,7 +20,8 @@
 //! the glyph group, whose own transform flips y at the baseline. Content outside the file's
 //! width and height is kept, not clipped.
 //!
-//! The file is checked before usvg sees it: the XML is parsed once with a node limit, its
+//! The file is checked before usvg sees it: its text is checked for deep nesting and for entities
+//! that expand too far ([`check_text`]), the XML is parsed once with a node limit, its
 //! element depth measured without recursion, and every link checked to be local (`#id`) or
 //! embedded (`data:`). usvg then reads the parsed tree with a resolver that never opens a file
 //! and drops compressed embedded SVG images, whose unpacked size has no bound. Any other embedded
@@ -25,9 +29,10 @@
 //! [`crate::MAX_SVG_EXPANDED_BYTES`].
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use glyphcraft_geom::Affine;
+use glyphcraft_imagery::{MAX_PIXELS, decode_rgba, is_turned, to_png};
 use usvg::roxmltree;
 
 use crate::svg::matrix;
@@ -53,14 +58,7 @@ pub fn import(svg: &[u8], transform: Affine, gid: u16) -> Result<ImportedSvg, Co
 /// [`import`] with the transform chosen by `place` from the width and height usvg gives the
 /// file's viewport (its `width` and `height`, else its `viewBox`'s, else 100).
 pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, gid: u16) -> Result<ImportedSvg, ColorError> {
-    if svg.len() > MAX_SVG_FILE_BYTES {
-        return Err(ColorError::BadSvg(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", svg.len())));
-    }
-    if svg.starts_with(&[0x1f, 0x8b]) {
-        return Err(ColorError::BadSvg("compressed SVG files are not read; save it uncompressed".to_string()));
-    }
-    let text = std::str::from_utf8(svg).map_err(|_| ColorError::BadSvg("it is not UTF-8 text".to_string()))?;
-    let xml = parse(text)?;
+    let xml = parse(file_text(svg)?)?;
     check_references(&xml)?;
     crate::svg_expand::check(&xml)?;
     let mut notes = Vec::new();
@@ -68,11 +66,19 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
         notes.push("its text is left out: only shapes and images are read, so convert the text to outlines".to_string());
     }
 
-    // What the embedded SVG images may still expand to, and how many images were left out.
+    // What the embedded SVG images may still expand to, the pixels that may still be decoded to
+    // turn embedded JPEGs, and how many images were left out.
     let room = AtomicUsize::new(MAX_SVG_EXPANDED_BYTES);
+    let pixels = AtomicU64::new(MAX_PIXELS);
     let refused = AtomicUsize::new(0);
     let embedded: usvg::ImageHrefDataResolverFn<'_> = Box::new(|mime: &str, data: Arc<Vec<u8>>, options: &usvg::Options| {
-        let kind = if embedded_fits(&data, &room) { (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options) } else { None };
+        let kind = if is_turned(&data) {
+            upright(&data, &pixels)
+        } else if embedded_fits(&data, &room) {
+            (usvg::ImageHrefResolver::default_data_resolver())(mime, data, options)
+        } else {
+            None
+        };
         if kind.is_none() {
             refused.fetch_add(1, Ordering::Relaxed);
         }
@@ -85,7 +91,7 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
     };
     let tree = usvg::Tree::from_xmltree(&xml, &options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
     if refused.load(Ordering::Relaxed) > 0 {
-        notes.push("an embedded image is left out: it is damaged, compressed SVG, or an SVG image past the limits".to_string());
+        notes.push("an embedded image is left out: it is damaged, compressed SVG, or an image past the limits".to_string());
     }
     let height = f64::from(tree.size().height());
     let transform = place(f64::from(tree.size().width()), height);
@@ -120,10 +126,22 @@ pub(crate) fn import_placed(svg: &[u8], place: impl FnOnce(f64, f64) -> Affine, 
     Ok(ImportedSvg { text: out, notes })
 }
 
+/// The text of the SVG file `svg`, which is neither compressed nor larger than
+/// [`MAX_SVG_FILE_BYTES`].
+pub(crate) fn file_text(svg: &[u8]) -> Result<&str, ColorError> {
+    if svg.len() > MAX_SVG_FILE_BYTES {
+        return Err(ColorError::BadSvg(format!("it is {} bytes; at most {MAX_SVG_FILE_BYTES} are read", svg.len())));
+    }
+    if svg.starts_with(&[0x1f, 0x8b]) {
+        return Err(ColorError::BadSvg("compressed SVG files are not read; save it uncompressed".to_string()));
+    }
+    std::str::from_utf8(svg).map_err(|_| ColorError::BadSvg("it is not UTF-8 text".to_string()))
+}
+
 /// `text` as XML within the limits on size and nesting, with every number usvg cannot take
 /// refused.
-fn parse(text: &str) -> Result<roxmltree::Document<'_>, ColorError> {
-    check_text_depth(text)?;
+pub(crate) fn parse(text: &str) -> Result<roxmltree::Document<'_>, ColorError> {
+    check_text(text)?;
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
     let xml = roxmltree::Document::parse_with_options(text, options).map_err(|e| ColorError::BadSvg(e.to_string()))?;
     check_depth(&xml)?;
@@ -149,6 +167,15 @@ fn embedded_fits(data: &[u8], room: &AtomicUsize) -> bool {
     room.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(size)).is_ok()
 }
 
+/// The embedded image `data`, which its orientation turns, as a PNG of the upright image; `None`
+/// when it cannot be decoded within the `left` pixels, which its own are taken from.
+fn upright(data: &[u8], left: &AtomicU64) -> Option<usvg::ImageKind> {
+    let image = decode_rgba(data, left.load(Ordering::Relaxed)).ok()?;
+    let used = u64::from(image.width).saturating_mul(u64::from(image.height));
+    left.try_update(Ordering::Relaxed, Ordering::Relaxed, |left| left.checked_sub(used)).ok()?;
+    Some(usvg::ImageKind::PNG(Arc::new(to_png(&image).ok()?)))
+}
+
 /// A link to a file is never followed.
 fn no_file(_: &str, _: &usvg::Options) -> Option<usvg::ImageKind> {
     None
@@ -166,6 +193,14 @@ fn root_content(written: &str) -> Option<(bool, &str)> {
     }
     let content = rest.get(open_end + 1..)?.trim_end().strip_suffix("</svg>")?;
     Some((xlink, content))
+}
+
+/// Refuses text the XML parser would run out of stack or memory on: elements nested deeper than
+/// [`MAX_SVG_DEPTH`], entity declarations that hold markup, and entities that expand to more than
+/// [`MAX_SVG_EXPANDED_BYTES`]. Every reader that parses SVG text from a file calls it first.
+pub fn check_text(text: &str) -> Result<(), ColorError> {
+    check_text_depth(text)?;
+    crate::svg_entities::check(text)
 }
 
 /// Refuses text whose elements nest deeper than [`MAX_SVG_DEPTH`], and entity declarations that
@@ -345,6 +380,51 @@ mod tests {
         let doc = import(svg.as_bytes(), Affine::IDENTITY, 2).unwrap().text;
         assert!(doc.contains("<image") && doc.contains("data:image/png;base64,"), "{doc}");
         assert!(usvg::Tree::from_str(&doc, &usvg::Options::default()).is_ok(), "{doc}");
+    }
+
+    /// A grey baseline JPEG stored as 16 × 8 pixels, its left half 128 and its right half 228,
+    /// whose Exif data states `orientation`.
+    fn photo(orientation: u8) -> Vec<u8> {
+        let mut b = vec![0xFF, 0xD8, 0xFF, 0xE1, 0, 34];
+        b.extend(b"Exif\0\0MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01");
+        b.extend([0, orientation, 0, 0, 0, 0, 0, 0]);
+        b.extend([0xFF, 0xDB, 0, 0x43, 0]);
+        b.extend([1; 64]);
+        b.extend([0xFF, 0xC0, 0, 11, 8, 0, 8, 0, 16, 1, 1, 0x11, 0]);
+        // DC differences of 0 and 10 bits, and end of block as the one AC code.
+        b.extend([0xFF, 0xC4, 0, 21, 0x00, 1, 1]);
+        b.extend([0; 14]);
+        b.extend([0, 10]);
+        b.extend([0xFF, 0xC4, 0, 20, 0x10, 1]);
+        b.extend([0; 15]);
+        b.push(0);
+        b.extend([0xFF, 0xDA, 0, 8, 1, 1, 0, 0, 63, 0]);
+        // The first block's difference is 0, the second's 800: 100 above the first.
+        b.extend([0x2C, 0x81, 0xFF, 0xD9]);
+        b
+    }
+
+    #[test]
+    fn an_embedded_jpeg_its_orientation_turns_goes_in_upright() {
+        // In a square, an image keeps its proportions: 16 × 8 pixels fill the width, 8 × 16 the height.
+        let svg = |jpeg: &[u8]| {
+            let escaped: String = jpeg.iter().map(|b| format!("%{b:02X}")).collect();
+            format!(
+                r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><image width="16" height="16" href="data:image/jpeg,{escaped}"/></svg>"#
+            )
+        };
+        for (orientation, media, width, height) in [(1, "image/jpeg", 16.0, 8.0), (3, "image/png", 16.0, 8.0), (6, "image/png", 8.0, 16.0)] {
+            let doc = import(svg(&photo(orientation)).as_bytes(), Affine::IDENTITY, 2).unwrap();
+            assert_eq!(doc.notes, Vec::<String>::new());
+            assert!(doc.text.contains(&format!("data:{media};base64,")), "{orientation}: {}", doc.text);
+            let tree = usvg::Tree::from_str(&doc.text, &usvg::Options::default()).unwrap();
+            let b = tree.root().abs_bounding_box();
+            assert!((b.width() - width).abs() < 0.01 && (b.height() - height).abs() < 0.01, "{orientation}: {b:?}");
+        }
+        // One that states a turn but cannot be decoded is left out, with a note.
+        let cut: Vec<u8> = photo(6).into_iter().take(60).collect();
+        let lost = import(svg(&cut).as_bytes(), Affine::IDENTITY, 2).unwrap().notes;
+        assert!(matches!(lost.as_slice(), [n] if n.contains("embedded image")), "{lost:?}");
     }
 
     #[test]

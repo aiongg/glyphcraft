@@ -17,7 +17,9 @@
 //!   the masters' Axis Location parameters, else identity (`glyphcraft_model::axes::mapping`
 //!   derives it as the oracles do); with both present the oracles' precedence applies. A
 //!   variable font setting's own Axis Mappings replaces the font's for that setting. A map that
-//!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]).
+//!   neither rises nor falls throughout is ignored with a warning ([`Designspace::warnings`]);
+//!   one that falls throughout is used, with a warning: beyond its ends internal values rise
+//!   again with the external ones, as in fontTools (`glyphcraft_model::axes::piecewise_linear_map`).
 //! - The origin is the first master unless the Variable Font Origin parameter (or its older name)
 //!   names another (`docs/plans/M9.md` § 7 question 3, decided: the handbook's rule). The
 //!   difference from the oracles is recorded in `docs/spec/40-compile.md` § 4a.
@@ -95,6 +97,18 @@ impl AxisInfo {
     /// fall as its external ones rise, `internal.minimum` is the highest.
     pub fn internal_span(&self) -> (f64, f64) {
         (self.internal.minimum.min(self.internal.maximum), self.internal.minimum.max(self.internal.maximum))
+    }
+
+    /// What [`Designspace::warnings`] says when the axis's map falls; `None` when it rises or is
+    /// flat.
+    pub(crate) fn falling_map_warning(&self) -> Option<String> {
+        let (first, last) = (self.map.pairs().first()?, self.map.pairs().last()?);
+        (last.1 < first.1).then(|| {
+            format!(
+                "the mapping of axis {} falls from {} to {} as the external value rises from {} to {}; beyond those ends the internal value rises with the external one",
+                self.name, first.1, last.1, first.0, last.0
+            )
+        })
     }
 
     /// +1 when internal values rise with external ones, −1 when they fall.
@@ -222,7 +236,14 @@ impl Designspace {
     /// finite and counts beyond the limits.
     pub fn new(font: &Font) -> Result<Designspace, InterpError> {
         let all: Vec<usize> = (0..font.masters.len()).collect();
-        build(font, &all)
+        build(font, &all, None)
+    }
+
+    /// The designspace of the whole font with the master at `origin` (an index into
+    /// `Font::masters`) as its origin, whatever the font declares.
+    pub(crate) fn with_origin(font: &Font, origin: usize) -> Result<Designspace, InterpError> {
+        let all: Vec<usize> = (0..font.masters.len()).collect();
+        build(font, &all, Some(origin))
     }
 
     /// The designspace of the variable font setting at `setting` (an index into
@@ -255,7 +276,7 @@ impl Designspace {
         if let Some(value) = instance.params.get(params::AXIS_MAPPINGS) {
             Arc::make_mut(&mut lite.info).params.set(params::AXIS_MAPPINGS, value.clone());
         }
-        let mut ds = build(&lite, &keep)?;
+        let mut ds = build(&lite, &keep, None)?;
         ds.setting = Some(setting);
         warnings.append(&mut ds.warnings);
         ds.warnings = warnings;
@@ -332,8 +353,9 @@ impl Designspace {
         self.setting
     }
 
-    /// What building the designspace ignored: a mapping that neither rises nor falls, a
-    /// disabled master name that is not a master. For the export report.
+    /// What building the designspace ignored: a mapping that neither rises nor falls, a virtual
+    /// master that cannot be read, a disabled master name that is not a master; and each mapping
+    /// that falls throughout, which is used. For the export report.
     pub fn warnings(&self) -> &[String] {
         &self.warnings
     }
@@ -454,11 +476,24 @@ impl Designspace {
     /// on that axis alone. The refusal names the first axis and side that has none.
     pub fn check_variable_origin(&self) -> Result<(), InterpError> {
         let Some(origin) = self.origin() else { return Err(InterpError::BadMasterSetup("the font has no masters".into())) };
-        let o = &origin.location.0;
+        match self.unreached_from(&origin.location.0, false) {
+            None => Ok(()),
+            Some((axis, label)) => Err(InterpError::BadMasterSetup(format!(
+                "no master lies {label} the origin `{}` on the {axis} axis alone; add one, or choose another origin",
+                origin.name
+            ))),
+        }
+    }
+
+    /// The first axis, and the side of `o` on it ("below", "above"), that the axis range reaches
+    /// but no master or virtual master differing from `o` on that axis alone does. With
+    /// `as_default`, `o` is taken as the default of every axis in place of the origin.
+    pub(crate) fn unreached_from(&self, o: &[f64], as_default: bool) -> Option<(&str, &'static str)> {
         let sources: Vec<&Location> = self.masters.iter().map(|m| &m.location).chain(self.virtual_masters.iter().map(|v| &v.location)).collect();
         for (k, a) in self.axes.iter().enumerate() {
             let Some(&ok) = o.get(k) else { continue };
             let (lo, def, hi) = a.oriented();
+            let def = if as_default { a.sign() * ok } else { def };
             for (needed, side, label) in [(lo < def, -1.0, "below"), (hi > def, 1.0, "above")] {
                 if !needed {
                     continue;
@@ -469,14 +504,11 @@ impl Designspace {
                     only_here && (a.sign() * (here - ok)) * side > 0.0
                 });
                 if !reached {
-                    return Err(InterpError::BadMasterSetup(format!(
-                        "no master lies {label} the origin `{}` on the {} axis alone; add one, or choose another origin",
-                        origin.name, a.name
-                    )));
+                    return Some((&a.name, label));
                 }
             }
         }
-        Ok(())
+        None
     }
 }
 
@@ -485,19 +517,23 @@ pub(crate) fn same(a: f64, b: f64) -> bool {
 }
 
 /// The designspace of `font`, whose masters are the font's masters at `indices` (in order).
-fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
+/// `origin` (an index into those masters) stands in for the origin the font declares.
+fn build(font: &Font, indices: &[usize], origin: Option<usize>) -> Result<Designspace, InterpError> {
     if font.axes.len() > MAX_AXES {
         return Err(InterpError::LimitExceeded { what: "axes", limit: MAX_AXES });
     }
     if font.instances.len() > MAX_INSTANCES {
         return Err(InterpError::LimitExceeded { what: "instances", limit: MAX_INSTANCES });
     }
-    let virtual_entries = params::virtual_masters(font)?;
+    let (virtual_entries, mut warnings) = params::usable_virtual_masters(font)?;
     if font.masters.len().saturating_add(virtual_entries.len()) > MAX_SOURCES {
         return Err(InterpError::LimitExceeded { what: "masters and virtual masters", limit: MAX_SOURCES });
     }
     let master_refs: Vec<&Master> = font.masters.iter().collect();
-    let origin = origin_index(font, &master_refs)?;
+    let origin = match origin {
+        Some(i) => Some(i),
+        None => origin_index(font, &master_refs)?,
+    };
 
     let mut masters = Vec::with_capacity(master_refs.len());
     for (n, m) in master_refs.iter().enumerate() {
@@ -521,7 +557,6 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
         virtual_masters.push(VirtualMasterInfo { name: format!("Virtual Master {}", n + 1), location: Location(values) });
     }
 
-    let mut warnings = Vec::new();
     let mut tags: Vec<String> = Vec::with_capacity(font.axes.len());
     let mut axis_infos = Vec::with_capacity(font.axes.len());
     for (i, axis) in font.axes.iter().enumerate() {
@@ -533,6 +568,7 @@ fn build(font: &Font, indices: &[usize]) -> Result<Designspace, InterpError> {
         let designs: Vec<f64> =
             masters.iter().map(|m| &m.location).chain(virtual_masters.iter().map(|v| &v.location)).filter_map(|l| l.0.get(i).copied()).collect();
         let info = axis_info(font, i, &tag, default_at(i), &designs, &mut warnings)?;
+        warnings.extend(info.falling_map_warning());
         axis_infos.push(info);
     }
     Ok(Designspace { axes: axis_infos, masters, virtual_masters, origin, setting: None, pinned: Vec::new(), narrowed: Vec::new(), warnings })
@@ -905,6 +941,19 @@ pub(crate) mod tests {
         assert_eq!(ds.classify(&Location(vec![60.0])), Placement::Inside);
         assert_eq!(ds.classify(&Location(vec![40.0])), Placement::Outside);
         assert_eq!(ds.avar_map(0), None);
+        // Beyond the ends the internal value rises with the external one, which the warning says.
+        let map = &ds.axes()[0].map;
+        assert_eq!([200.0, 300.0, 700.0, 800.0].map(|user| map.to_design(user)), [0.0, 100.0, 50.0, 150.0]);
+        let [warning] = ds.warnings() else { panic!("{:?}", ds.warnings()) };
+        assert!(warning.contains("Weight falls from 100 to 50") && warning.contains("from 300 to 700"), "{warning}");
+
+        // The same points rising, and an axis every master sits at one value of, warn of nothing.
+        for at in [[50.0, 100.0], [100.0, 100.0]] {
+            let mut f = font(&[("Weight", "wght")], &[("Light", &at[..1]), ("Bold", &at[1..])]);
+            let (low, high) = if at[0] < at[1] { (50.0, 100.0) } else { (100.0, 50.0) };
+            edit_params(&mut f, |p| params::set_axis_mappings(p, "wght", &[(300.0, low), (700.0, high)]).unwrap());
+            assert!(Designspace::new(&f).unwrap().warnings().is_empty(), "{at:?}");
+        }
     }
 
     #[test]

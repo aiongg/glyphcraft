@@ -17,13 +17,13 @@ const USAGE: &str = "\
       Describe each INPUT (a compiled font, collection or source) without opening it: format,
       names, metrics, style, tables, cmap, layout, axes, instances, masters, color, hinting,
       faces. A part that cannot be read is reported in place. --json prints one JSON object
-      for one input and a list of them for several.
+      per input, on a line each when there are several.
 ";
 
 const OPTIONS: &[OptSpec] = &[
     OptSpec::list("section", "NAME,...", "", "print only these parts (default: all that apply)"),
     OptSpec::switch("all-names", false, "list every name record instead of the main ones in English"),
-    OptSpec::value("face", "N", "", "the member of a collection, by number"),
+    OptSpec::value("face", "N|NAME", "", "the member of a collection, by number or name"),
     OptSpec::switch("json", false, "print the engine results as JSON"),
 ];
 
@@ -62,19 +62,20 @@ fn info(raw: &[String]) -> Outcome {
         let mut session = Session::new();
         session.execute("font.inspect", &Value::Object(params)).map_err(|e| match e {
             glyphcraft_engine::EngineError::BadParams { .. } => usage(e.to_string()),
-            glyphcraft_engine::EngineError::Io(_) => Failure::Input(e.to_string()),
-            _ => Failure::Failed(e.to_string()),
+            _ => io::engine_failure(&e),
         })
     })?;
-    if let Some(Err(e @ Failure::Usage(_))) = results.iter().find(|r| matches!(r, Err(Failure::Usage(_)))) {
+    // A mistake in the line fails for every input; a face only some of them have does not.
+    if results.iter().all(|r| matches!(r, Err(Failure::Usage(_))))
+        && let Some(Err(e)) = results.first()
+    {
         return Err(e.clone());
     }
     if parsed.switch("json") {
-        let found: Vec<&Value> = results.iter().filter_map(|r| r.as_ref().ok()).collect();
-        match found.as_slice() {
-            [] => {}
-            [one] if inputs.len() == 1 => io::out_json(one)?,
-            many => io::out_json(&json!(many))?,
+        for (input, result) in inputs.iter().zip(&results) {
+            if let Ok(found) = result {
+                io::with_input(input, || if inputs.len() > 1 { io::out_json_line(found) } else { io::out_json(found) })?;
+            }
         }
     } else {
         let mut first = true;

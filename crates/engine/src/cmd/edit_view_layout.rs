@@ -8,9 +8,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glyphcraft_model::{Font, Glyph, Layer, Master, metric};
+use glyphcraft_model::{Font, Glyph, Layer, Master};
 use glyphcraft_spacing::kerning::{GroupSide, Position, facing, members};
-use glyphcraft_spacing::{Field, sidebearings_at_height};
+use glyphcraft_spacing::{Field, glyph_metric, glyph_sidebearings_at_height};
 use glyphcraft_textlayout::edit_view::{self as geometry, Rect};
 use glyphcraft_textlayout::{Direction, Item, LENGTH_RANGE, Layout, MAX_ITEMS, Options, Shaping, Text};
 use serde_json::{Value, json};
@@ -37,12 +37,12 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Text Layout",
             [],
             None,
-            "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: off; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default false)} \
-             the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
+            "{tab?: id (default: the showing tab's, else \"1\"), master?: id (default: the one the tab draws in, else the first), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: whether Show Measurement Line is on; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default: whether Show Group Members is on)} \
+             the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, bidi (the tab has lines of both directions on: editView.setWritingDirection), levels: [UAX #9 level per item of the text, line breaks included] | null (with `bidi`; an item at an odd level reads right to left, one at an even level left to right; null when every item runs in the tab's direction), lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
-             kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes before an item, while the tab shows kerning), selection: [box] (the selected items' advance boxes), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
+             kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes between an item and the one before it in its run, while the tab shows kerning), selection: [box] (the selected items' advance boxes, one per item, so a selection over runs of both directions can leave gaps), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
              rect: box | null (every glyph's advance box from the descender to the ascender), labels: [{item, box, sides: [start, end] | null, advance, overlap: [start, end]}] (with `metrics`: left and right sidebearings, top and bottom in vertical text, null for an empty layer; `overlap` is how far a neighbour's negative kerning reaches into the box at its left and right), \
-             measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
+             measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and, in the same run, that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
             has_doc,
             layout_query
         ),
@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Edit View Hit Test",
             [],
             None,
-            "{tab?: id (default \"1\"), x: number, y: number, master?, width?, layers?, origin? (as editView.layout)} where a click at (x, y) lands in the tab's text → {index (the cursor place nearest to the point: the line under it, then the nearer edge of the item there), item: index | null (the glyph item whose advance box, across the line's full height, holds the point), side: \"left\" | \"right\" | \"top\" | \"bottom\" | null (the half of that item's box the point is in; top and bottom in vertical text)}",
+            "{tab?: id (default: the showing tab's, else \"1\"), x: number, y: number, master?, width?, layers?, origin? (as editView.layout)} where a click at (x, y) lands in the tab's text → {index (the cursor place nearest to the point: the line under it, then the nearer edge of the item there), item: index | null (the glyph item whose advance box, across the line's full height, holds the point), side: \"left\" | \"right\" | \"top\" | \"bottom\" | null (the half of that item's box the point is in; top and bottom in vertical text)}",
             has_doc,
             hit_query
         ),
@@ -71,11 +71,27 @@ pub(crate) fn line_width(s: &Session, p: &Params, units_per_em: u16) -> Result<f
     Ok((thousandths * f64::from(units_per_em) / 1000.0).clamp(*LENGTH_RANGE.start(), *LENGTH_RANGE.end()))
 }
 
-/// The master `master` names, else the first.
-pub(crate) fn chosen_master<'f>(p: &Params, font: &'f Font) -> Result<&'f Master> {
+/// The master `master` names, else the one the Edit View tab `tab` draws in, else the first.
+pub(crate) fn chosen_master<'f>(s: &Session, p: &Params, font: &'f Font, tab: &str) -> Result<&'f Master> {
     match p.opt_str("master")? {
         Some(id) => font.masters.iter().find(|m| m.id == id).ok_or_else(|| p.bad(format!("there is no master `{id}`"))),
-        None => font.masters.first().ok_or_else(|| p.bad("the font has no master")),
+        None => {
+            let current = s.edit_tab(tab).and_then(|t| t.current_master(font));
+            current.or_else(|| font.masters.first()).ok_or_else(|| p.bad("the font has no master"))
+        }
+    }
+}
+
+/// Gives the items of `text` whose glyph the Edit View tab `tab` shows in a picked layer that layer; an item with a
+/// layer of its own keeps it.
+pub(crate) fn tab_layers(s: &Session, tab: &str, font: &Font, text: &mut Text) {
+    let Some(picked) = s.edit_tab(tab).map(|t| t.picked_layers(font)).filter(|l| !l.is_empty()) else { return };
+    for at in 0..text.len() {
+        if text.layer(at).is_none()
+            && let Some(layer) = text.item_glyph(at).and_then(|name| picked.get(name)).copied()
+        {
+            text.set_layer(at, Some(layer));
+        }
     }
 }
 
@@ -144,9 +160,10 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
     let session = s.text_session(tab).cloned().unwrap_or_default();
     let index = if session.kerning.shows_kerning() { Some(s.kern_index()?) } else { None };
     let font = Arc::clone(&s.doc()?.font);
-    let master = chosen_master(p, &font)?;
+    let master = chosen_master(s, p, &font, tab)?;
     let line_width = line_width(s, p, font.units_per_em)?;
     let mut text = session.text.clone();
+    tab_layers(s, tab, &font, &mut text);
     apply_layers(p, &font, &mut text)?;
     if let Some(o) = p.opt_object("selection")? {
         let len = text.len();
@@ -176,6 +193,7 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
         line_width,
         index: index.as_deref(),
         cursive: true,
+        bidi: session.bidi,
         shaping,
         ..Default::default()
     };
@@ -197,11 +215,12 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
 
 fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.layout", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let metrics = p.bool_or("metrics", false)?;
-    let group_members = p.bool_or("groupMembers", false)?;
+    let group_members = p.bool_or("groupMembers", s.view_switches().group_members)?;
     let measurement = match p.get("measurement") {
-        None | Some(Value::Bool(false)) => None,
+        None => s.view_switches().measurement_line.then_some(None),
+        Some(Value::Bool(false)) => None,
         Some(Value::Bool(true)) => Some(None),
         Some(Value::Object(o)) => match o.get("height") {
             None | Some(Value::Null) => Some(None),
@@ -269,7 +288,7 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         _ => Value::Null,
     };
     let members: Vec<Value> = if group_members {
-        members_shown(font, layout, laid.session.direction.layout(), laid.edited, &laid.master)
+        members_shown(font, layout, laid.edited, &laid.master)
             .into_iter()
             .map(|m| {
                 let [x, y] = laid.point(m.x, m.y);
@@ -284,6 +303,8 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         "master": laid.master,
         "origin": if laid.from_edited { "edited" } else { "text" },
         "direction": laid.session.direction.name(),
+        "bidi": laid.session.bidi,
+        "levels": layout.levels,
         "lineHeight": layout.line_height,
         "ascender": layout.ascender,
         "descender": heights.0,
@@ -303,7 +324,7 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
 
 fn hit_query(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.hit", v)?;
-    let tab = tab(&p)?;
+    let tab = tab(s, &p)?;
     let (x, y) = (p.f64("x")?, p.f64("y")?);
     let laid = lay_out_tab(s, &p, &tab)?;
     let (x, y) = (x + laid.shift.0, y + laid.shift.1);
@@ -346,8 +367,9 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
         let Some(name) = p.glyph.as_deref() else { continue };
         let own = text.layer_of(i, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
-            let layer = item_layer(font.glyph(name)?, own, &laid.master)?;
-            match (glyphcraft_spacing::metric(font, layer, a), glyphcraft_spacing::metric(font, layer, b)) {
+            let glyph = font.glyph(name)?;
+            let layer = item_layer(glyph, own, &laid.master)?;
+            match (glyph_metric(font, glyph, layer, a), glyph_metric(font, glyph, layer, b)) {
                 (Ok(Some(a)), Ok(Some(b))) if a.is_finite() && b.is_finite() => Some((a, b)),
                 _ => None,
             }
@@ -357,7 +379,7 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
         let reach = |kern: f64| if kern.is_finite() { kern.min(0.0).abs() } else { 0.0 };
         let next = layout.placed.get(i + 1).filter(|n| n.line == p.line).map_or(0.0, |n| reach(n.kern));
         let (start, end) = (reach(p.kern), next);
-        let overlap = if layout.direction == Direction::Rtl { [end, start] } else { [start, end] };
+        let overlap = if layout.run_direction(i) == Direction::Rtl { [end, start] } else { [start, end] };
         out.push(json!({
             "item": i,
             "box": laid.rect(bounds),
@@ -373,11 +395,8 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
 /// `editView.pointer` sets it, else half the master's x-height) on every line, each glyph's sidebearings measured on it.
 fn measurement_line(laid: &TabLayout, height: Option<f64>) -> Value {
     let (font, layout, text) = (&*laid.font, &laid.layout, &laid.text);
-    let height = height.or(laid.session.measurement_height.filter(|h| h.is_finite())).unwrap_or_else(|| {
-        let upm = f64::from(font.units_per_em);
-        let x_height = font.masters.iter().find(|m| m.id == laid.master).map_or(upm * 0.5, |m| font.metric_pos(m, metric::X_HEIGHT, upm * 0.5));
-        if x_height.is_finite() { x_height / 2.0 } else { 0.0 }
-    });
+    let height =
+        height.or(laid.session.measurement_height.filter(|h| h.is_finite())).unwrap_or_else(|| crate::view_state::half_x_height(font, &laid.master));
     let rules: Vec<f64> = layout.lines.iter().map(|l| l.baseline + height - laid.shift.1).collect();
     let mut sides: HashMap<ItemKey<'_>, Option<(f64, f64)>> = HashMap::new();
     let mut glyphs = Vec::new();
@@ -385,8 +404,9 @@ fn measurement_line(laid: &TabLayout, height: Option<f64>) -> Value {
         let Some(name) = p.glyph.as_deref() else { continue };
         let own = text.layer_of(item, name);
         let measured = *sides.entry((name, own)).or_insert_with(|| {
-            let layer = item_layer(font.glyph(name)?, own, &laid.master)?;
-            match sidebearings_at_height(font, layer, height) {
+            let glyph = font.glyph(name)?;
+            let layer = item_layer(glyph, own, &laid.master)?;
+            match glyph_sidebearings_at_height(font, glyph, layer, height) {
                 Ok(Some((l, r))) if l.is_finite() && r.is_finite() => Some((l, r)),
                 _ => None,
             }
@@ -417,12 +437,14 @@ pub(crate) struct Member {
 }
 
 /// The members to draw (`kerning.groupMembersDisplayScope`): the edited glyph with the group of its side that faces
-/// the glyph before it, and that glyph, on the same line, with the group of its side that faces the edited glyph.
-/// Each member is placed so its facing side lines up with the glyph it stands in for.
-pub(crate) fn members_shown(font: &Font, layout: &Layout, direction: Direction, edited: Option<usize>, master: &str) -> Vec<Member> {
+/// the glyph before it, and that glyph, on the same line and in the same run, with the group of its side that faces the
+/// edited glyph. The sides are those of the run the edited glyph stands in. Each member is placed so its facing side
+/// lines up with the glyph it stands in for.
+pub(crate) fn members_shown(font: &Font, layout: &Layout, edited: Option<usize>, master: &str) -> Vec<Member> {
     let Some(edited) = edited else { return Vec::new() };
+    let direction = layout.run_direction(edited);
     let line = layout.placed.get(edited).map(|p| p.line);
-    let before = edited.checked_sub(1).filter(|i| layout.placed.get(*i).map(|p| p.line) == line);
+    let before = edited.checked_sub(1).filter(|i| layout.placed.get(*i).map(|p| p.line) == line && layout.same_run(*i, edited));
     let mut out = Vec::new();
     for (item, position) in [(before, Position::First), (Some(edited), Position::Second)] {
         let Some(item) = item else { continue };

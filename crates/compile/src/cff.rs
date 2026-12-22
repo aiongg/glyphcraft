@@ -30,7 +30,7 @@
 
 use glyphcraft_cff::{self as cff, Number, PathOp, PrivateDict, TopDict, Widths};
 use glyphcraft_geom::{BezPath, PathEl, Point};
-use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE};
+use glyphcraft_hinting::settings::{DEFAULT_BLUE_FUZZ, DEFAULT_BLUE_SCALE, PS_AUTOHINT_FONT_INFO};
 use glyphcraft_hinting::validate::{Severity, validate_hint_settings};
 use glyphcraft_hinting::{HintSettings, MAX_PS_BLUE_PAIRS, MAX_PS_OTHER_BLUE_PAIRS, MAX_PS_STEMS_WRITTEN};
 use glyphcraft_model::plist::{Num, Value};
@@ -100,8 +100,27 @@ pub(crate) fn build(
         warnings.append(&mut dict_warnings);
     }
     let drawn: Vec<_> = order.iter().zip(outlines).zip(names).enumerate().collect();
+    let mut hint_options = settings.as_ref().map(cff_hints::export_options).unwrap_or_default();
+    // Override sets give some glyphs their own zones and stems.
+    let overrides = match (settings.as_ref().and_then(|s| s.ps_autohint_font_info.as_deref()), dict.as_ref()) {
+        (Some(text), Some(base)) => {
+            let upm = f64::from(font.units_per_em);
+            match glyphcraft_autohint::fontinfo::parse(text, base, names, 2.0 * upm, -upm) {
+                Ok(info) => {
+                    info.add_counter_glyphs(&mut hint_options);
+                    Some(info)
+                }
+                Err(e) => {
+                    warnings.push(format!("`{PS_AUTOHINT_FONT_INFO}` was not applied: {e}"));
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
     let settings_ref = settings.as_ref();
     let dict = dict.as_ref();
+    let whole = !two_decimals && rounding.whole();
     let glyphs = crate::parallel::per_glyph(
         &drawn,
         |(_, ((g, _), _))| g.name.as_str(),
@@ -121,10 +140,13 @@ pub(crate) fn build(
                 }
             };
             let hints = match (source, settings_ref) {
-                (Some(source), Some(settings)) if !hinting.strip => cff_hints::glyph_hints(source, settings, g, &mut path, dict, autohint, warnings)?,
+                (Some(source), Some(settings)) if !hinting.strip => {
+                    let dict = overrides.as_ref().and_then(|o| o.dict_for(&g.name)).or(dict);
+                    cff_hints::glyph_hints(source, settings, g, &mut path, whole, dict, autohint, &hint_options, warnings)?
+                }
                 _ => None,
             };
-            Ok(cff::Glyph { name: name.clone(), advance: g.width, path, hints })
+            Ok(cff::Glyph { name: name.clone(), advance: crate::charstring_advance(g.width), path, hints })
         },
         warnings,
     )?;
@@ -170,6 +192,11 @@ impl Rounding {
             Rounding::Tolerance(_) => ops,
             Rounding::Hundredths => ops.into_iter().map(|op| map_op(op, |v| ot_round(v * 100.0) / 100.0)).collect(),
         }
+    }
+
+    /// Whether every coordinate becomes a whole unit.
+    pub(crate) fn whole(self) -> bool {
+        matches!(self, Rounding::Tolerance(t) if t >= ROUND_TOLERANCE)
     }
 
     /// The tolerance the charstring writer rounds with.
@@ -357,6 +384,8 @@ pub(crate) fn top_dict(font: &Resolved, info: &Info, project: Option<&crate::mak
     let stated = text(font, "postscriptFullName", &["postscriptFullName"])
         .or_else(|| font.style.as_ref().and_then(|_| text(font, "postscriptFullNames", &[])))
         .map(str::to_string);
+    // The source's own family, whatever the menu names say.
+    let family = project.and_then(|p| p.family.clone()).unwrap_or(family);
     let (version, notice, copyright, full) = match project {
         Some(p) => (p.version.clone(), project_notice(trademark), project_notice(copyright), p.full_name.clone()),
         None => (
@@ -507,7 +536,7 @@ pub fn private_dict_entries(
     warnings: &mut Vec<String>,
 ) -> Result<Vec<(&'static str, Vec<f64>)>, CompileError> {
     let instance_font = match crate::needs_instance_font(font, target) {
-        Some(index) => Some(crate::instance_source(font, index, warnings)?),
+        Some(index) => Some(crate::instance_source(font, index, &crate::Options::default(), warnings)?),
         None => None,
     };
     let source = instance_font.as_ref().unwrap_or(font);

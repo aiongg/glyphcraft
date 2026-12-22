@@ -155,7 +155,8 @@ fn full_colour_layers_of_paths_are_written_as_glyphslib_writes_them() {
         let mut b = font.glyph_mut("B").unwrap();
         let master = b.layer_mut(&m).unwrap();
         master.info.attrs.full_color = true;
-        let radial = GradientKind::Radial { start: (0.0, 0.5).into(), end: (1.0, 0.5).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0 };
+        let radial =
+            GradientKind::Radial { start: (0.0, 0.5).into(), end: (1.0, 0.5).into(), start_radius: 0.0, end_radius: 0.0, angle: 0.0, circle: false };
         master.shapes = vec![rect(100.0, 0.0, 500.0, 700.0, gradient(radial, green, red))];
     }
     let c = full_color(&m, "L2", vec![rect(0.0, 0.0, 200.0, 200.0, fill(red)), Shape::Component(Component::new("B", 300.0, 0.0))]);
@@ -364,4 +365,40 @@ fn folding_many_layer_glyphs_looks_at_each_glyph_a_bounded_number_of_times() {
     // Each glyph once when the fold starts, then each base twice and each layer glyph once as it
     // folds: linear in the font, however many layer glyphs there are.
     assert!(counted <= 3 * written, "{counted} glyphs looked at for {written} written");
+}
+
+#[test]
+fn elliptical_gradients_of_shapes_and_of_a_painted_master_layer_come_back() {
+    let mut font = crate::ufo::read(&ufo(PALETTES)).unwrap();
+    let m = font.masters[0].id.clone();
+    let p = |index: u16| Color::Palette { index, alpha: 1.0 };
+    let oval = |angle: f64, end_radius: f64| {
+        let centre = (0.5, 0.5).into();
+        gradient(GradientKind::Radial { start: centre, end: centre, start_radius: 0.0, end_radius, angle, circle: false }, p(0), p(1))
+    };
+    let two = vec![rect(100.0, 0.0, 200.0, 700.0, oval(0.0, 0.5)), rect(400.0, 0.0, 500.0, 700.0, oval(30.0, 0.75))];
+    font.glyph_mut("A").unwrap().layers.push(full_color(&m, "L1", two));
+    {
+        let mut b = font.glyph_mut("B").unwrap();
+        let master = b.layer_mut(&m).unwrap();
+        master.info.attrs.full_color = true;
+        master.shapes = vec![rect(100.0, 0.0, 500.0, 700.0, oval(15.0, 0.25))];
+    }
+    let gradients = |font: &Font| -> Vec<Option<Gradient>> {
+        ["A", "B"]
+            .iter()
+            .flat_map(|g| painted(font, g))
+            .flat_map(|l| l.shapes)
+            .map(|s| match s {
+                Shape::Path(p) => p.info.attrs.gradient.clone(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let out = crate::ufo::write(&font).unwrap();
+    let back = crate::ufo::read(&out).unwrap();
+    assert_eq!(back.glyphs.len(), 3, "the layer glyphs are folded");
+    assert_eq!(gradients(&back), gradients(&font));
+    assert_eq!(gradients(&back).len(), 3);
+    assert_eq!(crate::ufo::write(&back).unwrap(), out);
 }

@@ -194,7 +194,7 @@ fn a_document_naming_an_untrusted_program_or_file_arguments_runs_nothing() {
 }
 
 #[test]
-fn autohint_tt_run_skips_a_locked_glyph_unless_it_is_named() {
+fn autohint_tt_run_skips_a_locked_glyph_named_or_not() {
     let mut s = session();
     s.edit("lock", |font| {
         font.glyph_mut("l")?.info.locked = true;
@@ -204,7 +204,10 @@ fn autohint_tt_run_skips_a_locked_glyph_unless_it_is_named() {
     let r = run(&mut s, "autohint.tt.run", json!({}));
     assert!(r["skipped"].as_array().unwrap().iter().any(|k| k["glyph"] == "l"), "{r}");
     assert_eq!(hint_count(&s, "l"), 0);
-    assert!(s.execute("autohint.tt.run", &json!({"glyphs": ["l"]})).is_err());
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"]}));
+    assert_eq!(r["skipped"], json!([{"glyph": "l", "reason": "the glyph is locked"}]), "{r}");
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "a run over locked glyphs changes nothing");
 }
 
 /// A glyph of a script that has zones of its own is hinted against them, not the master's: three
@@ -275,6 +278,48 @@ fn hint_tt_autohint_glyph_hints_a_special_layer_and_leaves_the_master_layers() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(count(&s, "backup"), 0, "one undo step");
     assert!(count(&s, "brace") > 0);
+}
+
+/// `autohint.tt.run` with an instance at another value of a discrete axis hints the layers whose
+/// instructions that instance exports.
+#[test]
+fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
+    let mut s = session();
+    s.edit("italic", |font| {
+        font.axes = Arc::new(vec![Axis { name: "Italic".into(), tag: "ital".into(), values: vec![0.0, 1.0], ..Default::default() }]);
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].location = vec![0.0];
+        let mut italic = masters[0].clone();
+        (italic.id, italic.name, italic.location) = ("m02".into(), "Italic".into(), vec![1.0]);
+        masters.push(italic);
+        for name in ["l", "H"] {
+            let mut g = font.glyph_mut(name)?;
+            let mut layer = g.layer("m01").unwrap().clone();
+            (layer.id, layer.master) = ("m02".into(), "m02".into());
+            g.layers.push(layer);
+        }
+        let instance = |name: &str, at: f64| Instance { name: name.into(), location: vec![at], ..Instance::default() };
+        font.instances = Arc::new(vec![instance("Regular", 0.0), instance("Italic", 1.0)]);
+        Ok(())
+    })
+    .unwrap();
+    let counts = |s: &Session| ["m01", "m02"].map(|m| s.font().unwrap().glyph("l").unwrap().layer(m).unwrap().info.hints.len());
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Italic"}));
+    assert_eq!(counts(&s), [0, 4], "{r}");
+    // `hintAll` false looks at the same layers.
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Italic", "hintAll": false}));
+    assert_eq!(r["skipped"][0]["glyph"], json!("l"), "{r}");
+    let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Regular", "hintAll": false}));
+    assert_eq!(counts(&s), [4, 4], "{r}");
+    // Without an instance or a layer every hint master is hinted, in one step.
+    for (command, params) in [("autohint.tt.run", json!({"glyphs": ["l"]})), ("hint.tt.autohintGlyph", json!({"glyphs": ["l"]}))] {
+        run(&mut s, "hint.tt.removeHints", json!({"glyphs": ["l"]}));
+        assert_eq!(counts(&s), [0, 0], "{command}");
+        let r = run(&mut s, command, params);
+        assert_eq!((counts(&s), &r["hinted"][1]["layer"]), ([4, 4], &json!("m02")), "{command}: {r}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(counts(&s), [0, 0], "{command}");
+    }
 }
 
 /// A brace layer halfway between masters whose top zones start at 700 and 600 is drawn 650 high: it

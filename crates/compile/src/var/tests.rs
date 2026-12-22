@@ -144,6 +144,18 @@ fn at(v: &VariableFont, name: &str, coords: &[(&str, f32)]) -> ((f32, f32, f32, 
     (pen.0.unwrap_or_default(), advance)
 }
 
+/// The tables are added once: a second pass would find them there and say they were left out.
+#[test]
+fn kept_tables_pass_through_a_variable_font_without_a_warning() {
+    let mut f = two_masters();
+    let order = build(&f, None).compiled.glyph_order;
+    crate::extras::store_tables(&mut f, &[(Tag::new(b"JSTF"), b"JSTF table bytes".as_slice())], &order);
+    let options = Options { pass_through_tables: true, ..Options::default() };
+    let out = compile_variable(&f, None, &options, &VariableOptions::default()).unwrap().compiled;
+    assert_eq!(FontRef::new(&out.bytes).unwrap().table_data(Tag::new(b"JSTF")).unwrap().as_bytes(), b"JSTF table bytes");
+    assert!(!out.warnings.iter().any(|w| w.contains("JSTF")), "{:?}", out.warnings);
+}
+
 #[test]
 fn two_masters_vary_outlines_and_advances() {
     let v = build(&two_masters(), None);
@@ -250,6 +262,21 @@ fn incompatible_glyph_gate_uses_the_exported_glyph_set() {
     assert_eq!(incompatible_glyphs(&added, None).unwrap().first().map(|(g, _)| g.as_str()), Some("o"));
 }
 
+/// Anchors that differ in a glyph that is only drawn in others stop nothing; outlines that differ do.
+#[test]
+fn the_gate_compares_the_outlines_of_a_component_that_does_not_export() {
+    let mut f = two_masters();
+    f.glyph_mut("o").unwrap().export = false;
+    for l in &mut f.glyph_mut("d").unwrap().layers {
+        l.shapes = vec![Shape::Component(Component::new("o", 0.0, 0.0))];
+    }
+    f.glyph_mut("o").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new("top", 100.0, 700.0));
+    build(&f, None);
+    f.glyph_mut("o").unwrap().layers[1].shapes.push(rect(10.0));
+    let err = compile_variable(&f, None, &Options::default(), &VariableOptions::default()).unwrap_err();
+    assert!(matches!(&err, CompileError::Incompatible(names) if names == "o"), "{err}");
+}
+
 #[test]
 fn advance_deltas_past_16_bits_are_refused() {
     let mut f = two_masters();
@@ -283,6 +310,22 @@ fn with_settings() -> Font {
     f
 }
 
+/// `mixed` is drawn as contours, so it gets a source where its component `b` has an intermediate
+/// layer: its own contour is there what the setting's masters give, not what a disabled one draws.
+#[test]
+fn a_disabled_master_does_not_shape_the_sources_at_intermediate_layers() {
+    let mut f = with_settings();
+    let shapes = |w: f64| vec![Shape::Path(Path::rect(1000.0, 0.0, 1000.0 + w, 100.0)), Shape::Component(Component::new("b", 0.0, 0.0))];
+    let layers = vec![layer("thin", 300.0, shapes(100.0)), layer("regular", 1000.0, shapes(900.0)), layer("black", 500.0, shapes(300.0))];
+    let all = f.glyphs.iter().cloned().chain([Arc::new(glyph("mixed", 0x66, layers))]).collect();
+    f.glyphs = GlyphTable::from_glyphs(all);
+    let params = &mut Arc::make_mut(&mut f.instances)[1].params;
+    params.set("Disable Masters", glyphcraft_model::plist::Value::String("Regular".into()));
+    for flavour in [build as fn(&Font, Option<usize>) -> VariableFont, build_cff2] {
+        assert_eq!(at(&flavour(&f, Some(1)), "mixed", &[("wght", 500.0)]), ((0.0, 0.0, 1200.0, 700.0), 400.0));
+    }
+}
+
 #[test]
 fn each_setting_is_a_font_and_disable_masters_narrows_it() {
     let f = with_settings();
@@ -295,6 +338,41 @@ fn each_setting_is_a_font_and_disable_masters_narrows_it() {
     assert_eq!((max(&full), max(&reduced)), (900.0, 400.0));
     assert_eq!(at(&reduced, "a", &[("wght", 400.0)]).0.2, 300.0);
     assert_eq!(at(&full, "a", &[("wght", 900.0)]).0.2, 300.0);
+}
+
+#[test]
+fn prevent_name_id_leaves_out_the_variable_postscript_names() {
+    use glyphcraft_model::plist::{Number, Value};
+    let mut f = two_masters();
+    let params = &mut Arc::make_mut(&mut f.info).params.0;
+    params.push(Param::new(names::VARIABLE_POSTSCRIPT_NAME, Value::String("VarTest-VF".into())));
+    params.push(Param::new(names::VARIATIONS_POSTSCRIPT_PREFIX, Value::String("VarTest".into())));
+    let has = |f: &Font, id: u16| {
+        let bytes = build(f, None).compiled.bytes;
+        FontRef::new(&bytes).unwrap().name().unwrap().name_record().iter().any(|r| r.name_id().to_u16() == id)
+    };
+    assert!(has(&f, 6) && has(&f, 25));
+    for id in [6, 25] {
+        Arc::make_mut(&mut f.info).params.0.push(Param::new("Prevent Name ID", Value::Number(Number::int(id))));
+    }
+    assert!(!has(&f, 6) && !has(&f, 25));
+}
+
+#[test]
+fn a_ufo_variable_font_states_the_slant_axis_default_in_post() {
+    let mut f = two_masters();
+    f.source.format = glyphcraft_model::SourceFormat::Ufo;
+    f.axes = Arc::new(vec![Axis { name: "Slant".into(), tag: "slnt".into(), ..Axis::default() }]);
+    let masters = Arc::make_mut(&mut f.masters);
+    masters[0].location = vec![-12.0];
+    masters[1].location = vec![0.0];
+    // The intermediate layer's weight is no place on this axis.
+    f.glyph_mut("b").unwrap().layers.retain(|l| l.id != "brace");
+    let bytes = build(&f, None).compiled.bytes;
+    let font = FontRef::new(&bytes).unwrap();
+    let default = font.fvar().unwrap().axes().unwrap()[0].default_value().to_f64();
+    assert_eq!(default, -12.0, "the first master is the origin");
+    assert_eq!(font.post().unwrap().italic_angle().to_f64(), default);
 }
 
 #[test]
@@ -517,6 +595,42 @@ fn alternate_glyphs_join_feature_code_and_kerning() {
     let dflt = skrifa::raw::types::Tag::new(b"DFLT");
     assert_eq!(eval.value(dflt, gid("a"), gid("o")), -40);
     assert_eq!(eval.value(dflt, gid("a.BRACKET.varAlt01"), gid("o")), -40);
+}
+
+/// Overlapping ranges of one glyph: the narrower one applies in the variable font at every
+/// location where a static instance takes it, whichever comes first in the glyph.
+#[test]
+fn the_narrower_of_two_overlapping_ranges_applies_as_in_a_static_font() {
+    use glyphcraft_interp::{Designspace, GlyphSources, Location};
+    let (inner, outer, high) = ((Some(700.0), Some(800.0)), (Some(600.0), None), (Some(750.0), None));
+    for sets in [vec![inner, outer], vec![outer, inner], vec![high, outer, inner], vec![inner, high, outer]] {
+        let mut f = two_masters();
+        let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+        let o = glyphs.iter_mut().find(|g| g.name == "o").unwrap();
+        for (n, (min, max)) in sets.iter().enumerate() {
+            for (master, w) in [("thin", 300.0), ("black", 700.0)] {
+                let mut alt = layer(master, w + 10.0 * n as f64, vec![bowl(w - 50.0)]);
+                alt.id = format!("{master}-alt{n}");
+                alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: *min, max: *max }];
+                o.layers.push(alt);
+            }
+        }
+        f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+        let ds = Designspace::new(&f).unwrap();
+        let sources = GlyphSources::of(&f, &ds, "o").unwrap();
+        let v = build(&f, None);
+        // 100 to 900 is 0 to 1.
+        for wght in [500.0, 650.0, 720.0, 770.0, 850.0] {
+            let subs: Vec<String> = variation_subs(&v, ((wght - 100.0) / 800.0) as f32).into_iter().filter(|s| s.1 == "o").map(|s| s.2).collect();
+            let layer = sources.at(&Location(vec![wght])).first().unwrap().layer_id.clone();
+            let expected: Vec<String> =
+                layer.strip_prefix("thin-alt").map(|n| format!("o.BRACKET.varAlt{:02}", n.parse::<usize>().unwrap() + 1)).into_iter().collect();
+            assert_eq!(subs, expected, "{sets:?} at {wght}");
+        }
+        let at = |range| sets.iter().position(|s| *s == range).map(|n| format!("thin-alt{n}")).unwrap();
+        let taken = |wght: f64| sources.at(&Location(vec![wght])).first().unwrap().layer_id.clone();
+        assert_eq!((taken(650.0), taken(720.0)), (at(outer), at(inner)), "{sets:?}");
+    }
 }
 
 #[test]
@@ -1017,6 +1131,73 @@ fn cff2_autohints_the_sources_of_a_glyph_together() {
     assert!(thin_masks > 0 && thin_masks == black_masks, "{thin_masks} and {black_masks} masks");
     // The middle of the design space has Thin's structure with the stems in between.
     assert_eq!(cff2_stems(&v, "s", 500.0).1, vec![(100, 180), (220, 300)]);
+}
+
+/// The contours of an opened TrueType font run clockwise around the ink.
+#[test]
+fn cff2_autohints_a_font_opened_from_truetype_by_its_ink() {
+    let list = |text: &str| glyphcraft_model::plist::openstep::parse_value(text).unwrap();
+    let build = |clockwise: bool, autohint: bool| {
+        let mut f = two_masters();
+        for m in Arc::make_mut(&mut f.masters).iter_mut() {
+            m.zones = vec![glyphcraft_model::AlignmentZone { pos: 0.0, size: -10.0 }, glyphcraft_model::AlignmentZone { pos: 700.0, size: 10.0 }];
+            m.params.0.push(Param::new("postscriptStemSnapH", list("(80)")));
+            m.params.0.push(Param::new("postscriptStemSnapV", list("(80)")));
+        }
+        let bars = |x: f64| vec![Path::rect(100.0, 0.0, 180.0, 300.0), Path::rect(x, 400.0, x + 80.0, 700.0)];
+        // A box whose top is a shallow dip of two curves, which a static font draws as flex.
+        let n = Node::new;
+        let dip = |w: f64| {
+            vec![Path::new(
+                true,
+                vec![
+                    n(0.0, 0.0, NodeKind::Line),
+                    n(2.0 * w, 0.0, NodeKind::Line),
+                    n(2.0 * w, 100.0, NodeKind::Line),
+                    n(1.7 * w, 95.0, NodeKind::OffCurve),
+                    n(1.3 * w, 95.0, NodeKind::OffCurve),
+                    n(w, 95.0, NodeKind::Curve),
+                    n(0.7 * w, 95.0, NodeKind::OffCurve),
+                    n(0.3 * w, 95.0, NodeKind::OffCurve),
+                    n(0.0, 100.0, NodeKind::Curve),
+                ],
+            )]
+        };
+        let turned = |paths: Vec<Path>| -> Vec<Shape> {
+            let turn = |mut p: Path| {
+                if clockwise {
+                    p.reverse();
+                }
+                Shape::Path(p)
+            };
+            paths.into_iter().map(turn).collect()
+        };
+        let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+        // `s`: vertical stems that overlap in Thin, so its hints need masks. `r`: the same in Thin
+        // alone, so it does not vary and is hinted by itself. `f`: the dip.
+        glyphs.push(glyph("s", 0x73, vec![layer("thin", 400.0, turned(bars(140.0))), layer("black", 500.0, turned(bars(300.0)))]));
+        glyphs.push(glyph("r", 0x72, vec![layer("thin", 400.0, turned(bars(140.0)))]));
+        glyphs.push(glyph("f", 0x66, vec![layer("thin", 700.0, turned(dip(300.0))), layer("black", 900.0, turned(dip(400.0)))]));
+        f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+        if clockwise {
+            f.source.format = glyphcraft_model::SourceFormat::Binary;
+        }
+        let options = Options { subroutinize: Some(false), hinting: crate::HintingOptions { autohint, strip: false }, ..Options::default() };
+        compile_variable(&f, None, &options, &VariableOptions { flavour: VarFlavour::Cff2, ..VariableOptions::default() }).unwrap()
+    };
+    let (drawn, opened, plain) = (build(false, true), build(true, true), build(true, false));
+    assert!(!opened.compiled.warnings.iter().any(|w| w.contains("without hints")), "{:?}", opened.compiled.warnings);
+    for name in ["s", "r", "f"] {
+        for wght in [100.0, 500.0, 900.0] {
+            let (h, v, masks) = cff2_stems(&opened, name, wght);
+            let (expected_h, expected_v, expected_masks) = cff2_stems(&drawn, name, wght);
+            assert_eq!((&h, &v), (&expected_h, &expected_v), "`{name}` at {wght}");
+            assert_eq!(masks > 0, expected_masks > 0, "`{name}` at {wght}");
+            assert_eq!(drawn_at(&opened, name, wght), drawn_at(&plain, name, wght), "`{name}` at {wght}");
+        }
+    }
+    assert_eq!(cff2_stems(&opened, "s", 100.0).1, vec![(100, 180), (140, 220)]);
+    assert!(cff2_stems(&opened, "s", 100.0).2 > 0 && cff2_stems(&opened, "r", 100.0).2 > 0);
 }
 
 /// A stem crossed by a bar whose left end lies inside it: hinted with the overlap, the hidden end
@@ -1878,6 +2059,21 @@ fn a_split_mixed_glyph_varies_as_the_whole_one() {
     let cff2 = VariableOptions { flavour: VarFlavour::Cff2, ..Default::default() };
     let cff2 = compile_variable(&f, None, &split_options(), &cff2).unwrap();
     assert!(!cff2.compiled.glyph_order.iter().any(|g| g == "m.0"));
+}
+
+/// The font has a glyph with the name the split would take first, which is not drawn at the
+/// intermediate layer's location: every source must still give the split glyph one name.
+#[test]
+fn a_split_glyph_varies_with_every_source_when_its_first_name_is_taken() {
+    for export in [true, false] {
+        let mut f = with_mixed();
+        let taken = Glyph { export, ..glyph("m.0", 0x71, vec![layer("thin", 300.0, vec![rect(100.0)]), layer("black", 500.0, vec![rect(300.0)])]) };
+        let all = f.glyphs.iter().cloned().chain([Arc::new(taken)]).collect();
+        f.glyphs = GlyphTable::from_glyphs(all);
+        let v = compile_variable(&f, None, &split_options(), &VariableOptions::default()).unwrap();
+        assert_eq!(v.compiled.glyph_order.iter().any(|g| g == "m.0"), export);
+        assert_eq!(at(&v, "m.1", &[("wght", 300.0)]), ((400.0, 0.0, 480.0, 100.0), 700.0), "export {export}");
+    }
 }
 
 #[test]

@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 
 use glyphcraft_tables::instance::{self, AxisLimit, InstanceOptions, NamedInstance};
+use glyphcraft_tables::optimize::{DeltaMode, OptimizeOptions, optimize};
 use glyphcraft_tables::outlines::{OutlineAction, OutlineOptions};
 use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
 use glyphcraft_tables::{TableOrder, WriteOptions};
@@ -42,7 +43,7 @@ fn binary_specs() -> Vec<CommandSpec> {
         "Instantiate",
         [],
         None,
-        "{input: path, face?: int | PostScript name (a member of a collection), location?: {axis: number | {min?: number, default?: number, max?: number} | \"drop\"}, static?: bool, named?: regex, all?: bool, indices?: [int], to?: \"same\"|\"ttf\"|\"otf\"|\"ufo\", output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, clamp?: bool, optimizeGvar?: bool, overlapFlag?: bool, removeOverlaps?: bool, ignoreOverlapErrors?: bool, updateNameTable?: bool, downgradeCff2?: bool, recalcBounds?: bool, round?: bool, timestamp?: \"keep\"|\"now\"|int, autohint?: bool, normalize?: bool, strict?: bool, ufoVersion?: 2|3, instanceDir?: path, layoutOnly?: bool, masterFinder?: string, interpolateBinaryLayout?: bool|path} instances a variable font: every axis pinned (a number, \"drop\" for the default, or static to pin the axes not named at their default) gives a static font; a range {min, default, max} (user values; a missing end keeps the axis end, default moves the default) narrows an axis and keeps it variable, and any axis left variable gives a partial instance, a smaller variable font with `static` false in its result (fonts with a VARC table are refused); updateNameTable renames the result from the STAT axis values at its default location and fails when STAT has none there; downgradeCff2 writes CFF outlines once nothing in them varies; named, all and indices build fvar named instances instead, each named after its PostScript name; locations are clamped to the axis ranges; the output defaults to <name>.instance.<ext> beside the input; a designspace or other multi-master source gives static instances: at `location` (user values; axes not named at their default; clamped unless clamp is false) or the source's instances chosen by named, all or indices (default: every exporting one), written as UFOs (the default; to the file names the source records, or into instanceDir or outputDir; rounded unless round is false, PostScript-autohinted unless autohint is false, overlaps removed with removeOverlaps; ufoVersion default 3) or compiled with to ttf or otf as font.compile does; a glyph whose masters are not compatible is left out with a warning, or stops the run with strict; layoutOnly reads only a designspace or a .glyphs source and writes its base compiled master with GPOS interpolated from the compiled masters (each source's own font or TTX file, else the file the masterFinder pattern names from the source's UFO file name, master_ufo/Family-Master.ufo for a .glyphs source: {fullname}, {dirname}, {basename}, {stem}, {ext}; default master_ttf_interpolatable/{stem}.ttf); interpolateBinaryLayout, with to ttf or otf, compiles each instance and then replaces its GPOS with the one interpolated from the compiled masters and its GDEF and GSUB with the default master's, the masters found in the folder it names (true: master_ttf or master_otf) as {stem}.ttf or .otf, or by masterFinder; relative paths are relative to the source's folder → {results: [{output, location: {axis: number | {min, default, max}}, static: bool, name?, postscriptName?}], warnings?: [string]}",
+        "{input: path, face?: int | PostScript name (a member of a collection), location?: {axis: number | {min?: number, default?: number, max?: number} | \"drop\"}, static?: bool, named?: regex, all?: bool, indices?: [int], to?: \"same\"|\"ttf\"|\"otf\"|\"ufo\", output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool, clamp?: bool, optimizeGvar?: bool, overlapFlag?: bool, removeOverlaps?: bool, ignoreOverlapErrors?: bool, updateNameTable?: bool, downgradeCff2?: bool, recalcBounds?: bool, round?: bool, timestamp?: \"keep\"|\"now\"|int, autohint?: bool, normalize?: bool, strict?: bool, ufoVersion?: 2|3, instanceDir?: path, layoutOnly?: bool, masterFinder?: string, interpolateBinaryLayout?: bool|path} instances a variable font: every axis pinned (a number, \"drop\" for the default, or static to pin the axes not named at their default) gives a static font; a range {min, default, max} (user values; a missing end keeps the axis end, default moves the default) narrows an axis and keeps it variable, and any axis left variable gives a partial instance, a smaller variable font with `static` false in its result (fonts with a VARC table are refused); updateNameTable renames the result from the STAT axis values at its default location and fails when STAT has none there; downgradeCff2 writes CFF outlines once nothing in them varies; named, all and indices build fvar named instances instead, each named after its PostScript name; locations are clamped to the axis ranges; the output defaults to <name>.instance.<ext> beside the input; a designspace or other multi-master source gives static instances: at `location` (user values; axes not named at their default; clamped unless clamp is false) or the source's instances chosen by named, all or indices (default: every exporting one), written as UFOs (the default; to the file names the source records, or into instanceDir or outputDir; rounded unless round is false, PostScript-autohinted unless autohint is false, overlaps removed with removeOverlaps; ufoVersion default 3) or compiled with to ttf or otf as font.compile does; a glyph whose masters are not compatible is left out with a warning, together with the glyphs drawn from it and its kerning and group entries, or stops the run with strict; layoutOnly reads only a designspace or a .glyphs source and writes its base compiled master with GPOS interpolated from the compiled masters (each source's own font or TTX file, else the file the masterFinder pattern names from the source's UFO file name, master_ufo/Family-Master.ufo for a .glyphs source: {fullname}, {dirname}, {basename}, {stem}, {ext}; default master_ttf_interpolatable/{stem}.ttf); interpolateBinaryLayout, with to ttf or otf, compiles each instance and then replaces its GPOS with the one interpolated from the compiled masters and its GDEF and GSUB with the default master's, the masters found in the folder it names (true: master_ttf or master_otf) as {stem}.ttf or .otf, or by masterFinder; relative paths are relative to the source's folder → {results: [{output, location: {axis: number | {min, default, max}}, static: bool, name?, postscriptName?}], warnings?: [string]}",
         always,
         instantiate
     )
@@ -91,7 +92,7 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         return Err(p.bad("the instance of a compiled font always has rounded coordinates"));
     }
     file_io::check_in_place(&input, &req)?;
-    let font = glyphcraft_tables::read(&input.bytes, face(&p, &input.bytes)?)?;
+    let font = crate::cmd::file_io::input_font(&input.bytes, face(&p, &input.bytes)?)?;
     let extension = match (p.opt_str("to")?, input.kind) {
         (None | Some("same"), _) => file_io::plain_extension(input.kind, font.is_cff()),
         (Some("ttf"), InputKind::TrueType) | (Some("otf"), InputKind::Cff) => None,
@@ -110,7 +111,6 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
         downgrade_cff2: p.bool_or("downgradeCff2", false)?,
         recalc_bounds: p.bool_or("recalcBounds", true)?,
     };
-    let _ = p.bool_or("optimizeGvar", true)?;
     let stamp = timestamp(&p)?;
     let jobs = jobs(&p, &font)?;
     if jobs.len() > 1 && req.output.is_some() {
@@ -122,7 +122,8 @@ fn instantiate(_: &mut Session, params: &Value) -> Result<Value> {
 
     let created = file_io::create_output_dir(&req)?;
     let mut staged: Vec<Staged> = Vec::with_capacity(jobs.len());
-    let finish = Finish { remove_overlaps, ignore_overlap_errors, stamp, extension };
+    let every_delta = !p.bool_or("optimizeGvar", true)?;
+    let finish = Finish { remove_overlaps, ignore_overlap_errors, every_delta, stamp, extension };
     let results = build_all(&p, &font, &input, &req, &options, &finish, jobs, &mut staged).and_then(|results| commit(&staged).map(|()| results));
     match results {
         Ok(results) => Ok(json!({ "results": results })),
@@ -139,7 +140,7 @@ fn face(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
     let Some(Value::String(name)) = p.get("face") else {
         return Ok(p.opt_int("face", 0, i64::from(u32::MAX))?.and_then(|f| u32::try_from(f).ok()).unwrap_or(0));
     };
-    let members = glyphcraft_tables::collection::list(bytes)?;
+    let members = glyphcraft_tables::collection::list(bytes).map_err(file_io::input_error)?;
     let found = members.iter().find(|m| m.postscript_name.as_deref() == Some(name.as_str()));
     found.map(|m| m.index).ok_or_else(|| p.bad(format!("the file has no font with the PostScript name `{name}`")))
 }
@@ -148,6 +149,8 @@ fn face(p: &Params<'_>, bytes: &[u8]) -> Result<u32> {
 struct Finish<'a> {
     remove_overlaps: bool,
     ignore_overlap_errors: bool,
+    /// `optimizeGvar: false`: the `gvar` of a partial instance lists every point's delta.
+    every_delta: bool,
     /// `head.modified`, in Unix seconds; `None` keeps it.
     stamp: Option<i64>,
     extension: Option<&'a str>,
@@ -177,6 +180,17 @@ fn build_all(
                 ..OutlineOptions::new(OutlineAction::RemoveOverlaps)
             };
             result = glyphcraft_tables::outlines::repair(&result, &outline)?.font;
+        }
+        if finish.every_delta && result.get(*b"gvar").is_some() {
+            let options = OptimizeOptions {
+                cff_widths: false,
+                subroutines: false,
+                variation_store: false,
+                gvar: Some(DeltaMode::All),
+                colr_layer_reuse: false,
+                ..OptimizeOptions::default()
+            };
+            result = optimize(&result, &options)?.font;
         }
         if let Some(t) = finish.stamp {
             set_modified(&mut result, t);

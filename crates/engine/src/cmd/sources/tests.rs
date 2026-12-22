@@ -273,6 +273,19 @@ fn font_compare_glyphs_reports_and_copies_differences_to_the_background() {
     assert!(s.execute("font.compareGlyphs", &json!({ "a": a, "b": b, "what": ["kerning"] })).is_err());
 }
 
+#[test]
+fn font_compare_glyphs_leaves_a_locked_glyph_out_of_the_background_copy() {
+    let (a, b, _) = pair("glyphs-locked");
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": a }));
+    run(&mut s, "glyph.toggleLocked", json!({ "glyphs": ["A"], "locked": true }));
+    let before = s.doc().unwrap().font.clone();
+    let r = run(&mut s, "font.compareGlyphs", json!({ "a": a, "b": b, "differencesToBackground": true }));
+    assert_eq!(r["copiedToBackground"], json!(0));
+    assert_eq!(r["skipped"], json!([{ "glyph": "A", "reason": "the glyph is locked" }]));
+    assert!(Arc::ptr_eq(&s.doc().unwrap().font, &before), "nothing else differs, so nothing changes");
+}
+
 /// A font with an f_i or f_l ligature, A V kerning of `kern`, and one 12 pixel strike.
 fn layout_version(ligature: &str, kern_value: f64, pixels: u8) -> Font {
     let mut f = Font::new("Layout");
@@ -331,4 +344,24 @@ fn font_compare_glyphs_compares_substitutions_positioning_and_bitmaps() {
     let rows = super::compare_extra::compare_bitmaps(&x, &y).unwrap();
     let kinds: Vec<Value> = rows.iter().map(|r| r["difference"].clone()).collect();
     assert_eq!(kinds, [json!("strikeOnlyInA"), json!("strikeOnlyInB")]);
+}
+
+#[test]
+fn a_merge_never_replaces_other_and_keeps_the_ufos_of_both() {
+    let d = dir("keeps-other");
+    let (a, b) = (d.join("A.designspace"), d.join("b").join("B.designspace"));
+    std::fs::create_dir_all(d.join("b")).unwrap();
+    std::fs::create_dir_all(d.join("c")).unwrap();
+    crate::io::save(&version_a(), &a, SaveFormat::Designspace).unwrap();
+    let mut other = version_a();
+    set_glyph(&mut other, "A", |g| g.layers[0].width += 40.0);
+    crate::io::save(&other, &b, SaveFormat::Designspace).unwrap();
+    let mut s = Session::new();
+    let mut merge = |out: PathBuf| s.execute("source.merge", &json!({ "base": a, "other": b, "take": "all", "output": out }));
+    assert!(merge(b.clone()).is_err(), "OTHER itself");
+    assert!(merge(d.join("b").join("Out.designspace")).is_err(), "beside OTHER");
+    assert!(merge(d.join("c").join("..").join("Out.designspace")).is_err(), "beside BASE, its folder spelled another way");
+    assert!(!d.join("Out.designspace").exists() && !d.join("b").join("Out.designspace").exists());
+    merge(d.join("c").join("Out.designspace")).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
 }

@@ -538,7 +538,7 @@ fn quick_measure(s: &mut Session, v: &Value) -> Result<Value> {
             GuideScope::Global => r.master.guides.get(g.index),
         };
         let found = found.ok_or_else(|| p.bad(format!("{} guide {} does not resolve", g.scope.as_str(), g.index)))?;
-        let knob = Point::new(glyphcraft_model::guide_follow::placed_x(found, r.parts.width), found.y);
+        let knob = Point::new(glyphcraft_model::guide_follow::placed_x(found, g.scope.into(), r.parts.width), found.y);
         let a = found.angle.to_radians();
         Some((knob, Vec2::new(a.cos(), a.sin())))
     } else if let Some(name) = metric_line {

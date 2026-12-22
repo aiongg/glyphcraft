@@ -109,6 +109,30 @@ fn icolor_font() -> Session {
     s
 }
 
+/// Text Preview's font is built anew once an image it embeds changed on disk, without an edit of the document.
+#[test]
+fn a_drawn_font_follows_the_image_files_it_embeds() {
+    use glyphcraft_engine::imagery::{Rgba8, to_png};
+    use glyphcraft_engine::preview_font::drawn_font;
+    use glyphcraft_engine::preview_shapers::PreviewPlace;
+
+    let dir = glyphcraft_testkit::temp_dir("drawn-font-images");
+    let image = |pixel: fn(usize) -> [u8; 4]| to_png(&Rgba8 { width: 64, height: 64, pixels: (0..64 * 64).flat_map(pixel).collect() }).unwrap();
+    std::fs::write(dir.join("A 64.png"), image(|_| [255, 0, 0, 255])).unwrap();
+    let mut s = icolor_font();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("Icon.glyphcraft")}));
+    let place = PreviewPlace::Master("m01".into());
+    let red = drawn_font(&mut s, &place).unwrap().unwrap();
+    let again = drawn_font(&mut s, &place).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&red, &again), "built once while nothing changes");
+    let revision = s.active().unwrap().revision;
+    std::fs::write(dir.join("A 64.png"), image(|i| [(i % 251) as u8, (i % 13) as u8, 0, 255])).unwrap();
+    let changed = drawn_font(&mut s, &place).unwrap().unwrap();
+    assert_eq!(s.active().unwrap().revision, revision);
+    assert_ne!(red.bytes, changed.bytes);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// `color.export.cbdtNotInReference`: the export option `cbdt` adds CBDT and CBLC to what
 /// `font.compile` builds, and only when it is given.
 #[test]

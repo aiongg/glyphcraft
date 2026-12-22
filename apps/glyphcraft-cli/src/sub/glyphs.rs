@@ -7,12 +7,14 @@
 //! prints the engine result.
 
 use glyphcraft_engine::Session;
+use glyphcraft_engine::io::SaveFormat;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, out, usage};
+use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, distinct_outputs, keep_inputs};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "glyphs",
@@ -24,16 +26,19 @@ pub const SUBCOMMAND: Subcommand = Subcommand {
 };
 
 const USAGE: &str = "\
-  glyphcraft-cli glyphs list FONT [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--exclude-glyphs SELECTOR]
-                            [--names source --goadb FILE] [--face N] [--json]
+  glyphcraft-cli glyphs list FONT... [--one-per-line | --columns COLS] [--glyphs SELECTOR] [--exclude-glyphs SELECTOR]
+                            [--names source --goadb FILE] [--face N|NAME] [--json]
       List the glyphs of FONT (a compiled font or a source) in glyph order: [GID]=<NAME> items
       wrapped into lines, one per line with --one-per-line, or with --columns one row per glyph,
       glyph[GID] {FIELD,...}, under a header naming the fields.
-  glyphcraft-cli glyphs rename FONT (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
+  glyphcraft-cli glyphs rename FONT... (--goadb FILE | --map FILE | --production-names | OLD=NEW...) [-o OUT | --in-place]
   glyphcraft-cli glyphs reorder FONT (--order-file FILE | --goadb FILE | --sort KEY | NAME...) [-o OUT | --in-place]
+      Give glyphs other names, or put the glyphs in another order, in a compiled font or a source.
+      The output is FONT.renamed.EXT or FONT.reordered.EXT unless -o, --output-dir or --in-place
+      says otherwise.
 ";
 
-const FACE: OptSpec = OptSpec::value("face", "N", "", "the member of a collection, by number");
+const FACE: OptSpec = OptSpec::value("face", "N|NAME", "", "the member of a collection, by number or PostScript name");
 const JSON: OptSpec = OptSpec::switch("json", false, "print the engine result as JSON");
 const ONE_PER_LINE: OptSpec = OptSpec::switch("one-per-line", false, "list: one glyph per line");
 const COLUMNS: OptSpec =
@@ -110,20 +115,21 @@ fn execute(command: &str, params: Map<String, Value>) -> Result<Value, Failure> 
     let mut session = Session::new();
     session.execute(command, &Value::Object(params)).map_err(|e| match e {
         glyphcraft_engine::EngineError::BadParams { .. } => usage(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) => Failure::Input(e.to_string()),
-        _ => Failure::Failed(e.to_string()),
+        _ => io::engine_failure(&e),
     })
 }
 
-fn print_json(result: &Value) -> Outcome {
-    out(&serde_json::to_string_pretty(result).map_err(|e| Failure::Failed(e.to_string()))?)
+/// The result of one font, indented; with `several` fonts, one line each.
+fn print_json(font: &str, result: &Value, several: bool) -> Outcome {
+    io::with_input(font, || if several { io::out_json_line(result) } else { io::out_json(result) })
 }
 
-/// `--face N` as a number when it is one.
-fn face(parsed: &Parsed, params: &mut Map<String, Value>) {
+/// `--face` as the number of that font in `font`.
+fn face(parsed: &Parsed, font: &str, params: &mut Map<String, Value>) -> Outcome {
     if let Some(f) = parsed.value("face") {
-        params.insert("face".into(), f.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(f)));
+        params.insert("face".into(), json!(io::face_number(font, f)?));
     }
+    Ok(())
 }
 
 /// The value options of `pairs` that were given, as parameters.
@@ -145,14 +151,18 @@ fn switches(parsed: &Parsed, params: &mut Map<String, Value>, pairs: &[(&str, &s
 }
 
 fn list(parsed: &Parsed) -> Outcome {
-    let [font] = parsed.positional.as_slice() else { return Err(usage("glyphs list needs one FONT")) };
+    let mut fonts = Vec::new();
+    for argument in &parsed.positional {
+        fonts.extend(inputs(argument)?);
+    }
+    if fonts.is_empty() {
+        return Err(usage("glyphs list needs a FONT"));
+    }
     let columns = parsed.list("columns");
     if parsed.switch("one-per-line") && !columns.is_empty() {
         return Err(usage("--one-per-line and --columns are two layouts: give one"));
     }
     let mut params = Map::new();
-    params.insert("font".into(), json!(font));
-    face(parsed, &mut params);
     values(parsed, &mut params, &[("names", "names"), ("goadb", "goadb")]);
     for (option, key) in [("glyphs", "glyphs"), ("exclude-glyphs", "excludeGlyphs")] {
         if !parsed.list(option).is_empty() {
@@ -167,13 +177,21 @@ fn list(parsed: &Parsed) -> Outcome {
         // working out every outline's bounds.
         params.insert("columns".into(), json!(["gid", "name"]));
     }
-    let result = execute("font.listGlyphs", params)?;
-    if json_out {
-        return print_json(&result);
-    }
-    let glyphs = result.get("glyphs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let text = if !columns.is_empty() { rows(glyphs, columns) } else { names(glyphs, parsed.switch("one-per-line")) };
-    out(text.trim_end())
+    for_each(&fonts, |font| {
+        let mut params = params.clone();
+        params.insert("font".into(), json!(font));
+        face(parsed, font, &mut params)?;
+        let result = execute("font.listGlyphs", params)?;
+        if json_out {
+            return print_json(font, &result, fonts.len() > 1);
+        }
+        let glyphs = result.get("glyphs").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        let text = if !columns.is_empty() { rows(glyphs, columns) } else { names(glyphs, parsed.switch("one-per-line")) };
+        if fonts.len() > 1 {
+            out(&format!("=== {font}"))?;
+        }
+        out(text.trim_end())
+    })
 }
 
 /// The `[GID]=<NAME>` listing: wrapped at [`WRAP`] characters, or one item per line.
@@ -242,10 +260,18 @@ const OUTPUT_VALUES: [(&str, &str); 2] = [("output", "output"), ("output-dir", "
 const OUTPUT_SWITCHES: [(&str, &str); 2] = [("in-place", "inPlace"), ("no-clobber", "noClobber")];
 
 fn rename(parsed: &Parsed) -> Outcome {
-    let Some((font, pairs)) = parsed.positional.split_first() else { return Err(usage("glyphs rename needs a FONT")) };
+    let (fonts, pairs) = fonts_and_pairs(&parsed.positional)?;
+    if fonts.is_empty() {
+        return Err(usage("glyphs rename needs a FONT"));
+    }
+    if fonts.len() > 1 && parsed.value("output").is_some() {
+        return Err(usage("-o names one file: give --output-dir or --in-place for several fonts"));
+    }
+    check_stdin(parsed, &fonts, parsed.value("output").is_some())?;
+    if fonts.len() > 1 {
+        distinct_outputs(parsed, &fonts, |f| std::path::Path::new(f).file_name().unwrap_or_default().to_string_lossy().into_owned())?;
+    }
     let mut params = Map::new();
-    params.insert("font".into(), json!(font));
-    face(parsed, &mut params);
     values(parsed, &mut params, &[("goadb", "goadb"), ("map", "map")]);
     values(parsed, &mut params, &OUTPUT_VALUES);
     switches(
@@ -256,27 +282,79 @@ fn rename(parsed: &Parsed) -> Outcome {
     switches(parsed, &mut params, &OUTPUT_SWITCHES);
     if !pairs.is_empty() {
         let mut renames = Map::new();
-        for pair in pairs {
+        for pair in &pairs {
             let Some((old, new)) = pair.split_once('=') else { return Err(usage(format!("`{pair}` is not OLD=NEW"))) };
-            renames.insert(old.to_string(), json!(new));
+            if renames.insert(old.to_string(), json!(new)).is_some() {
+                return Err(usage(format!("the glyph `{old}` is given two new names")));
+            }
         }
         params.insert("renames".into(), Value::Object(renames));
     }
-    print_json(&execute("font.renameGlyphs", params)?)
+    let _inputs = keep_inputs(parsed, fonts.iter().map(String::as_str).chain(parsed.value("goadb")).chain(parsed.value("map")));
+    for_each(&fonts, |font| {
+        let mut params = params.clone();
+        params.insert("font".into(), json!(font));
+        face(parsed, font, &mut params)?;
+        print_json(font, &execute("font.renameGlyphs", params)?, fonts.len() > 1)
+    })
+}
+
+/// The fonts and the `OLD=NEW` pairs among the arguments of `rename`. The first is a font. After
+/// it, an argument is a pair when it holds `=` and names no file, and a font when it names one or
+/// ends in the extension of a font or a source.
+fn fonts_and_pairs(positional: &[String]) -> Result<(Vec<String>, Vec<String>), Failure> {
+    let (mut fonts, mut pairs) = (Vec::new(), Vec::new());
+    for (i, argument) in positional.iter().enumerate() {
+        let path = std::path::Path::new(argument);
+        let font = i == 0 || io::is_input_file(path) || path.is_dir() || (!argument.contains('=') && SaveFormat::of_path(path).is_some());
+        if font {
+            fonts.extend(inputs(argument)?);
+        } else if argument.contains('=') {
+            pairs.push(argument.clone());
+        } else {
+            return Err(usage(format!("`{argument}` is not OLD=NEW")));
+        }
+    }
+    Ok((fonts, pairs))
+}
+
+/// The fonts an argument stands for: on Windows, those a wildcard matches.
+fn inputs(argument: &str) -> Result<Vec<String>, Failure> {
+    let found = if cfg!(windows) { args::expand_wildcards(argument)? } else { vec![argument.to_string()] };
+    found.iter().for_each(|f| io::warn_mismatch(f));
+    Ok(found)
+}
+
+/// Runs `work` on each font. With several, a failure is reported and the others go on.
+fn for_each(fonts: &[String], work: impl Fn(&str) -> Outcome + Sync) -> Outcome {
+    if let [font] = fonts {
+        return work(font);
+    }
+    let results = io::batch(fonts, 1, work)?;
+    for (font, result) in fonts.iter().zip(&results) {
+        if let Err(failure) = result {
+            io::error(&format!("{font}: {}", failure.message()));
+        }
+    }
+    io::batch_outcome(&results)
 }
 
 fn reorder(parsed: &Parsed) -> Outcome {
     let Some((font, order)) = parsed.positional.split_first() else { return Err(usage("glyphs reorder needs a FONT")) };
+    let fonts = inputs(font)?;
+    let [font] = fonts.as_slice() else { return Err(usage("glyphs reorder takes one FONT")) };
+    check_stdin(parsed, &fonts, parsed.value("output").is_some())?;
     let mut params = Map::new();
     params.insert("font".into(), json!(font));
-    face(parsed, &mut params);
+    face(parsed, font, &mut params)?;
     values(parsed, &mut params, &[("order-file", "orderFile"), ("goadb", "goadb"), ("sort", "sort")]);
     values(parsed, &mut params, &OUTPUT_VALUES);
     switches(parsed, &mut params, &OUTPUT_SWITCHES);
     if !order.is_empty() {
         params.insert("order".into(), json!(order));
     }
-    print_json(&execute("font.reorderGlyphs", params)?)
+    let _inputs = keep_inputs(parsed, std::iter::once(font.as_str()).chain(parsed.value("goadb")).chain(parsed.value("order-file")));
+    print_json(font, &execute("font.reorderGlyphs", params)?, false)
 }
 
 #[cfg(test)]

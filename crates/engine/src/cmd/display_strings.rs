@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::text::tab_id;
 use super::*;
+use crate::EngineError;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::text_session::{MAX_TEXT_SESSIONS, TextSession};
@@ -47,7 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open Display Strings",
             [],
             None,
-            "{} make one text tab from each of the active document's display strings, in order, with the cursor at the start. The new tabs' ids are the whole numbers after the highest one in use; tabs that exist stay as they are. A string of more than 10,000 items is cut to the first 10,000, one that cannot be read (a glyph name over the length limit) makes no tab, and strings past 256 tabs per document make none → {tabs: [{tab, string: its place among the display strings, from 0}], warnings: [string]}",
+            "{} make one Edit View tab from each of the active document's display strings, in order, at the end of the tab strip and with the cursor at the start; what shows stays showing. The new tabs' ids are the whole numbers after the highest one in use; tabs that exist stay as they are. A string of more than 10,000 items is cut to the first 10,000, one that cannot be read (a glyph name over the length limit) makes no tab, and strings past 256 tabs per document make none → {tabs: [{tab, string: its place among the display strings, from 0}], warnings: [string]}",
             has_doc,
             open_strings
         ),
@@ -89,13 +90,21 @@ fn get_strings(s: &mut Session, v: &Value) -> Result<Value> {
 }
 
 fn open_strings(s: &mut Session, v: &Value) -> Result<Value> {
-    let p = Params::new("editView.openDisplayStrings", v)?;
+    Params::new("editView.openDisplayStrings", v)?;
+    let (tabs, warnings) = open_tabs(s)?;
+    let tabs: Vec<Value> = tabs.into_iter().map(|(tab, string)| json!({"tab": tab.to_string(), "string": string})).collect();
+    Ok(json!({"tabs": tabs, "warnings": warnings}))
+}
+
+/// Each opened tab's id with the place of its display string, and the warnings.
+type OpenedTabs = (Vec<(u64, usize)>, Vec<String>);
+
+/// Opens an Edit View tab behind the showing one for each display string of the active document: each tab's id with the
+/// string's place, and a warning for each string that was cut or opened no tab.
+pub(super) fn open_tabs(s: &mut Session) -> Result<OpenedTabs> {
     let font = Arc::clone(&s.doc()?.font);
     let strings = &font.display_strings;
-    let used: HashSet<String> = s.text_tabs().into_iter().collect();
-    let room = MAX_TEXT_SESSIONS.saturating_sub(used.len());
-    let highest = used.iter().filter_map(|t| t.parse::<u64>().ok()).max().unwrap_or(0);
-    let mut free = (highest.saturating_add(1)..=u64::MAX).map(|n| n.to_string()).filter(|id| !used.contains(id));
+    let room = MAX_TEXT_SESSIONS.saturating_sub(s.text_tabs().len());
     let map = Charmap::new(&font);
     let mut tabs = Vec::new();
     let mut warnings = Vec::new();
@@ -114,16 +123,15 @@ fn open_strings(s: &mut Session, v: &Value) -> Result<Value> {
             }
         };
         let mut text = Text::new();
-        text.replace(0..0, items).map_err(|e| p.bad(e.to_string()))?;
+        text.replace(0..0, items).map_err(|e| EngineError::Internal(e.to_string()))?;
         text.set_cursor(0);
-        let tab = free.next().ok_or_else(|| p.bad("there is no whole number left for a new tab's id"))?;
-        s.put_text_session(&tab, TextSession { text, ..TextSession::default() })?;
-        tabs.push(json!({"tab": tab, "string": at}));
+        let tab = s.add_tab(TextSession { text, ..TextSession::default() }, false).map_err(EngineError::Internal)?;
+        tabs.push((tab, at));
     }
     if strings.len() > room {
         warnings.push(format!("the document has {} display strings; only the first {room} open as tabs", strings.len()));
     }
-    Ok(json!({"tabs": tabs, "warnings": warnings}))
+    Ok((tabs, warnings))
 }
 
 fn store_strings(s: &mut Session, v: &Value) -> Result<Value> {

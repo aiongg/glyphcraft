@@ -399,3 +399,481 @@ fn a_carriage_return_ends_a_comment() {
     let plain = axes("plain");
     assert_eq!(at("# note\rpos a a 8 (wght:700) 14;", &plain, &[700.0]), "# note\rpos a a 14;");
 }
+
+// ── The variable font against the static font at each location ──────────────────────────────
+
+use glyphcraft_fea::{CompileRequest, GlyphOrder, Tag, VirtualFiles};
+
+const GLYPHS: [&str; 7] = [".notdef", "a", "b", "c", "d", "e", "f"];
+const SYSTEMS: &str = "languagesystem DFLT dflt;\nlanguagesystem latn dflt;\n";
+
+/// One axis, `wght` 400 to 900.
+struct Wght(Vec<glyphcraft_fea::Axis>);
+
+impl Wght {
+    fn new() -> Self {
+        let axis = glyphcraft_fea::Axis {
+            tag: Tag::new(b"wght"),
+            name: "Weight".into(),
+            min: 400.0,
+            default: 400.0,
+            max: 900.0,
+            hidden: false,
+            mapping: Vec::new(),
+        };
+        Self(vec![axis])
+    }
+}
+
+impl glyphcraft_fea::FeaVariations for Wght {
+    fn axes(&self) -> &[glyphcraft_fea::Axis] {
+        &self.0
+    }
+    fn master_locations(&self) -> &[glyphcraft_fea::Location] {
+        &[]
+    }
+    fn number_value(&self, _: &str, _: &glyphcraft_fea::Location) -> Option<f64> {
+        None
+    }
+    fn resolve(&self, _: &[(glyphcraft_fea::Location, f64)]) -> Result<glyphcraft_fea::Metric, String> {
+        Err("no variable values here".into())
+    }
+}
+
+fn weight() -> FeatureAxes {
+    let range = AxisRange { minimum: 400.0, default: 400.0, maximum: 900.0 };
+    let axis = FeatureAxis { tag: "wght".into(), name: "Weight".into(), internal: range, external: range, map: Vec::new() };
+    FeatureAxes { axes: vec![axis], masters: Vec::new() }
+}
+
+/// The `GSUB` table of `code`, for the variable font or one without axes.
+fn gsub(code: &str, variable: bool, generated: Option<&glyphcraft_fea::GeneratedLookups>) -> Vec<u8> {
+    let files = VirtualFiles::new("features.fea", code).unwrap();
+    let order = GlyphOrder::new(GLYPHS.iter().map(|g| g.to_string()).collect()).unwrap();
+    let axes = Wght::new();
+    let mut request = CompileRequest::new(&files, &order);
+    request.variations = variable.then_some(&axes as &dyn glyphcraft_fea::FeaVariations);
+    request.generated = generated;
+    glyphcraft_fea::compile(&request).unwrap_or_else(|d| panic!("{code}\n{d:?}")).gsub.unwrap_or_default()
+}
+
+fn u16_at(b: &[u8], at: usize) -> usize {
+    usize::from(u16::from_be_bytes([b[at], b[at + 1]]))
+}
+
+fn u32_at(b: &[u8], at: usize) -> usize {
+    (u16_at(b, at) << 16) | u16_at(b, at + 2)
+}
+
+/// The tag records of a script list, a script or a feature list: tag and offset from `base`.
+fn records(b: &[u8], base: usize, count_at: usize) -> Vec<([u8; 4], usize)> {
+    (0..u16_at(b, count_at))
+        .map(|i| {
+            let at = count_at + 2 + 6 * i;
+            ([b[at], b[at + 1], b[at + 2], b[at + 3]], base + u16_at(b, at + 4))
+        })
+        .collect()
+}
+
+/// The glyphs of the coverage table at `at`, in coverage order.
+fn coverage(b: &[u8], at: usize) -> Vec<usize> {
+    let count = u16_at(b, at + 2);
+    match u16_at(b, at) {
+        1 => (0..count).map(|i| u16_at(b, at + 4 + 2 * i)).collect(),
+        _ => (0..count).flat_map(|i| u16_at(b, at + 4 + 6 * i)..=u16_at(b, at + 6 + 6 * i)).collect(),
+    }
+}
+
+/// The offset of the feature table a shaper takes for feature `index` at the normalized weight
+/// `at` (in 1/16384), by the first feature variation record that holds there.
+fn feature_at(b: &[u8], index: usize, plain: usize, at: i16) -> usize {
+    if u16_at(b, 2) == 0 || u32_at(b, 10) == 0 {
+        return plain;
+    }
+    let base = u32_at(b, 10);
+    for n in 0..u32_at(b, base + 4) {
+        let set = u32_at(b, base + 8 + 8 * n);
+        let holds = set == 0
+            || (0..u16_at(b, base + set)).all(|i| {
+                let condition = base + set + u32_at(b, base + set + 2 + 4 * i);
+                let bound = |o: usize| u16_at(b, condition + o) as u16 as i16;
+                bound(4) <= at && at <= bound(6)
+            });
+        if holds {
+            let table = base + u32_at(b, base + 12 + 8 * n);
+            let found = (0..u16_at(b, table + 4)).find(|i| u16_at(b, table + 6 + 6 * i) == index);
+            return found.map_or(plain, |i| table + u32_at(b, table + 8 + 6 * i));
+        }
+    }
+    plain
+}
+
+/// The offsets of the lookups a shaper has at `at` for the features of a language system, as it
+/// finds the system: the script or `DFLT`, the language or the default one.
+fn lookups_at(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> Vec<usize> {
+    let mut out = Vec::new();
+    if b.is_empty() {
+        return out;
+    }
+    let (scripts, features, lookups) = (u16_at(b, 4), u16_at(b, 6), u16_at(b, 8));
+    let listed = records(b, scripts, scripts);
+    let Some((_, table)) = listed.iter().find(|r| r.0 == *script).or_else(|| listed.iter().find(|r| r.0 == *b"DFLT")) else { return out };
+    let languages = records(b, *table, table + 2);
+    let default = Some(u16_at(b, *table)).filter(|o| *o != 0).map(|o| table + o);
+    let Some(system) = languages.iter().find(|r| r.0 == *language).map(|r| r.1).or(default) else { return out };
+    let features = records(b, features, features);
+    for i in 0..u16_at(b, system + 4) {
+        let index = u16_at(b, system + 6 + 2 * i);
+        let feature = feature_at(b, index, features[index].1, at);
+        for j in 0..u16_at(b, feature + 2) {
+            out.push(lookups + u16_at(b, lookups + 2 + 2 * u16_at(b, feature + 4 + 2 * j)));
+        }
+    }
+    out
+}
+
+/// The `(lookup flags, glyph, substitute)` of the single substitutions a shaper has at `at` for a
+/// language system of a `GSUB` table.
+fn rules(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> std::collections::BTreeSet<(usize, usize, usize)> {
+    let mut out = std::collections::BTreeSet::new();
+    for lookup in lookups_at(b, script, language, at) {
+        assert_eq!(u16_at(b, lookup), 1, "a single substitution");
+        for k in 0..u16_at(b, lookup + 4) {
+            let subtable = lookup + u16_at(b, lookup + 6 + 2 * k);
+            for (n, glyph) in coverage(b, subtable + u16_at(b, subtable + 2)).into_iter().enumerate() {
+                let to = match u16_at(b, subtable) {
+                    1 => (glyph + u16_at(b, subtable + 4)) & 0xFFFF,
+                    _ => u16_at(b, subtable + 6 + 2 * n),
+                };
+                out.insert((u16_at(b, lookup + 2), glyph, to));
+            }
+        }
+    }
+    out
+}
+
+/// How far the single adjustments of a `GPOS` table move each glyph's advance in all at `at`, for a
+/// language system.
+fn advances(b: &[u8], script: &[u8; 4], language: &[u8; 4], at: i16) -> std::collections::BTreeMap<usize, usize> {
+    let mut out = std::collections::BTreeMap::new();
+    for lookup in lookups_at(b, script, language, at) {
+        assert_eq!(u16_at(b, lookup), 1, "a single adjustment");
+        for k in 0..u16_at(b, lookup + 4) {
+            let subtable = lookup + u16_at(b, lookup + 6 + 2 * k);
+            assert_eq!(u16_at(b, subtable + 4), 4, "an x advance alone");
+            for (n, glyph) in coverage(b, subtable + u16_at(b, subtable + 2)).into_iter().enumerate() {
+                let advance = match u16_at(b, subtable) {
+                    1 => u16_at(b, subtable + 6),
+                    _ => u16_at(b, subtable + 8 + 2 * n),
+                };
+                *out.entry(glyph).or_default() += advance;
+            }
+        }
+    }
+    out
+}
+
+/// The normalized weight of `wght`, in 1/16384.
+fn normalized(wght: f64) -> i16 {
+    ((wght - 400.0) / 500.0 * 16384.0).round() as i16
+}
+
+/// At each weight the variable font of `body` has, for each language system, the rules and flags of
+/// the static font at that weight.
+#[test]
+fn the_variable_font_has_the_rules_of_the_static_font_at_each_location() {
+    let bodies = [
+        "sub a by b; condition 600 < wght; sub c by d;",
+        // A condition behind a language, ahead of one, and around one.
+        "script latn; language TRK; sub a by b; condition 600 < wght; sub c by d;",
+        "script latn; condition 600 < wght; sub c by d; condition; language TRK; sub a by b;",
+        "script latn; condition 600 < wght; sub c by d; condition; sub a by b; language TRK; sub e by f;",
+        "sub e by f; script latn; condition 600 < wght; sub c by d; language TRK; sub a by b;",
+        // Lookup flags before and inside a condition.
+        "lookupflag IgnoreMarks; sub a by b; condition 600 < wght; sub c by d;",
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d;",
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d; lookupflag 0; condition; sub e by f;",
+        "script latn; language TRK; lookupflag IgnoreMarks; sub a by b; condition 600 < wght; sub c by d;",
+        // A condition over the whole axis, with several languages.
+        "script latn; sub e by f; condition 400 < wght; language AZE TRK; lookupflag IgnoreMarks; sub a by b;",
+        // Several languages in one statement ahead of a condition.
+        "script latn; language AZE TRK; lookupflag IgnoreMarks; sub a by b; condition 600 < wght; sub c by d;",
+        // Two conditions.
+        "script latn; language TRK; sub a by b; condition 500 < wght; sub c by d; condition 600 < wght; sub e by f;",
+    ];
+    let axes = weight();
+    for body in bodies {
+        let code = format!("{SYSTEMS}feature ccmp {{ {body} }} ccmp;");
+        let varied = gsub(&variable(&code, &axes).unwrap_or_else(|e| panic!("{code}\n{e:?}")), true, None);
+        for wght in [450.0, 550.0, 700.0, 850.0] {
+            let plain = gsub(&at(&code, &axes, &[wght]), false, None);
+            for (script, language) in [(b"DFLT", b"dflt"), (b"latn", b"dflt"), (b"latn", b"AZE "), (b"latn", b"TRK ")] {
+                assert_eq!(rules(&varied, script, language, normalized(wght)), rules(&plain, script, language, 0), "{body} at {wght}: {language:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn what_a_variation_block_cannot_say_is_refused_with_the_feature_and_condition() {
+    let bodies = [
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d; condition; sub e by f;",
+        "script latn; sub e by f; condition 600 < wght; language TRK; sub a by b; condition; sub c by d;",
+        "script latn; sub e by f; condition 600 < wght; language TRK exclude_dflt; sub a by b;",
+        "lookupflag IgnoreMarks; condition 600 < wght; lookupflag 0; sub a by b; condition 700 < wght; sub c by d;",
+        // The condition's language leaves out the default rules that the ordinary one has taken.
+        "script latn; sub e by f; language TRK; condition 600 < wght; language TRK exclude_dflt; sub a by b;",
+        // Included rules follow: they have the condition's flags only where it holds.
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d; condition; include(more.fea);",
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d; condition; include (more.fea)",
+    ];
+    for body in bodies {
+        let errors = variable(&format!("{SYSTEMS}feature ccmp {{ {body} }} ccmp;"), &weight()).unwrap_err();
+        assert!(errors[0].contains("feature `ccmp`") && errors[0].contains("`condition 600 < wght;`"), "{body}: {errors:?}");
+    }
+}
+
+/// Generated substitutions and `variation` blocks both apply wherever their conditions hold.
+#[test]
+fn generated_substitutions_keep_the_lookups_of_variation_blocks() {
+    use glyphcraft_fea::{Condition, FeatureVariation, GeneratedLookups, GlyphId16};
+    let wght = Tag::new(b"wght");
+    // (the feature of the generated substitution, where it starts normalized, where the block does in user units)
+    for (tag, generated_from, block_from) in
+        [(b"rvrn", 0.5, 650.0), (b"rclt", 0.5, 650.0), (b"rvrn", 0.5, 525.0), (b"rvrn", 0.25, 650.0), (b"rclt", 0.25, 650.0)]
+    {
+        let generated = GeneratedLookups {
+            feature_variations: vec![FeatureVariation {
+                tag: Tag::new(tag),
+                conditions: vec![Condition { axis: wght, min: generated_from, max: 1.0 }],
+                substitutions: vec![(GlyphId16::new(1), GlyphId16::new(2))],
+            }],
+            axes: vec![wght],
+            ..GeneratedLookups::default()
+        };
+        let feature = std::str::from_utf8(tag).unwrap();
+        let code = format!("{SYSTEMS}conditionset heavy {{ wght {block_from} 900; }} heavy;\nvariation {feature} heavy {{ sub c by d; }} {feature};");
+        let made = gsub(&code, true, Some(&generated));
+        for at in [450.0, 540.0, 600.0, 700.0] {
+            let mut want = std::collections::BTreeSet::new();
+            if (at - 400.0) / 500.0 >= generated_from {
+                want.insert((0, 1, 2));
+            }
+            if at >= block_from {
+                want.insert((0, 3, 4));
+            }
+            assert_eq!(rules(&made, b"latn", b"dflt", normalized(at)), want, "{feature} {generated_from} {block_from} at {at}");
+        }
+    }
+}
+
+#[test]
+fn names_reach_a_feature_whose_rules_are_all_in_variation_blocks() {
+    for (tag, names) in [("ss01", "featureNames { name \"Alt\"; };"), ("cv01", "cvParameters { FeatUILabelNameID { name \"Alt\"; }; };")] {
+        let code = format!(
+            "{SYSTEMS}conditionset heavy {{ wght 650 900; }} heavy;\nfeature {tag} {{ {names} }} {tag};\n\
+             variation {tag} heavy {{ script latn; sub a by b; }} {tag};"
+        );
+        let b = gsub(&code, true, None);
+        let features = records(&b, u16_at(&b, 6), u16_at(&b, 6));
+        let named: Vec<usize> = features.iter().filter(|r| r.0 == tag.as_bytes()).map(|r| u16_at(&b, r.1)).collect();
+        assert!(!named.is_empty() && named.iter().all(|params| *params != 0), "{tag}: {named:?}");
+        assert!(features.iter().all(|r| r.0 == tag.as_bytes()), "a stand-in tag is left: {features:?}");
+        let want = std::collections::BTreeSet::from([(0, 1, 2)]);
+        assert_eq!(rules(&b, b"latn", b"dflt", normalized(700.0)), want, "{tag}");
+        assert!(rules(&b, b"latn", b"dflt", normalized(500.0)).is_empty(), "{tag}");
+    }
+}
+
+// ── Conditions of different blocks together ─────────────────────────────────────────────────
+
+/// The variable font of `code` as the assembly compiles it, with the conditions of all its blocks.
+fn overlaid(code: &str, generated: Option<&glyphcraft_fea::GeneratedLookups>) -> Result<glyphcraft_fea::Compiled, Vec<String>> {
+    let (directives, _) = crate::lower::lower(code, true).unwrap();
+    let mut syntax = VariableSyntax::new(weight(), LowerTarget::Variable);
+    let text = syntax.lower(&directives).unwrap().text;
+    let conditions = syntax.conditions();
+    let files = VirtualFiles::new("features.fea", &text).unwrap();
+    let order = GlyphOrder::new(GLYPHS.iter().map(|g| g.to_string()).collect()).unwrap();
+    let axes = Wght::new();
+    let mut request = CompileRequest::new(&files, &order);
+    request.variations = Some(&axes);
+    request.overlaid = &conditions;
+    request.generated = generated;
+    glyphcraft_fea::compile(&request).map_err(|d| d.into_iter().map(|d| d.message).collect())
+}
+
+/// Weights in and outside the overlaps of the conditions below, none on a limit.
+const SAMPLES: [f64; 6] = [450.0, 550.0, 650.0, 750.0, 850.0, 890.0];
+
+#[test]
+fn features_whose_conditions_overlap_apply_together_as_in_the_static_font() {
+    let codes = [
+        // One inside the other, a partial overlap, and disjoint ones.
+        "feature ccmp { condition 500 < wght; sub a by b; } ccmp; feature liga { condition 600 < wght; sub c by d; } liga;",
+        "feature ccmp { condition 500 < wght < 700; sub a by b; } ccmp; feature liga { condition 600 < wght < 800; sub c by d; } liga;",
+        "feature ccmp { condition wght < 500; sub a by b; } ccmp; feature liga { condition 600 < wght; sub c by d; } liga;",
+        // Three, with rules outside the conditions.
+        "feature ccmp { sub e by f; condition 500 < wght; sub a by b; } ccmp; feature liga { condition 600 < wght < 800; sub c by d; } liga; \
+         feature calt { condition 700 < wght; sub b by c; } calt;",
+        // Two blocks of one tag.
+        "feature ccmp { condition 500 < wght < 800; sub a by b; } ccmp; feature ccmp { condition 600 < wght; sub c by d; } ccmp;",
+    ];
+    let axes = weight();
+    for body in codes {
+        let code = format!("{SYSTEMS}{body}");
+        let varied = overlaid(&code, None).unwrap_or_else(|e| panic!("{code}\n{e:?}")).gsub.unwrap_or_default();
+        for wght in SAMPLES {
+            let plain = gsub(&at(&code, &axes, &[wght]), false, None);
+            for script in [b"DFLT", b"latn"] {
+                assert_eq!(rules(&varied, script, b"dflt", normalized(wght)), rules(&plain, script, b"dflt", 0), "{body} at {wght}");
+            }
+        }
+    }
+}
+
+#[test]
+fn positioning_features_whose_conditions_overlap_apply_together() {
+    let bodies = [
+        "feature kern { condition 500 < wght < 700; pos a 10; } kern; feature cpsp { condition 600 < wght < 800; pos b 20; } cpsp;",
+        // One condition inside another of the same feature: the rules of the outer one apply once.
+        "feature kern { condition 500 < wght; pos a 10; condition 600 < wght < 800; pos b 20; } kern;",
+        "feature kern { condition 500 < wght; pos a 10; condition 600 < wght < 800; pos b 20; } kern; \
+         feature cpsp { condition 700 < wght; pos a 40; } cpsp;",
+    ];
+    let axes = weight();
+    for body in bodies {
+        let code = format!("{SYSTEMS}{body}");
+        let varied = overlaid(&code, None).unwrap_or_else(|e| panic!("{code}\n{e:?}")).gpos.unwrap_or_default();
+        for wght in SAMPLES {
+            let files = VirtualFiles::new("features.fea", &at(&code, &axes, &[wght])).unwrap();
+            let order = GlyphOrder::new(GLYPHS.iter().map(|g| g.to_string()).collect()).unwrap();
+            let plain = glyphcraft_fea::compile(&CompileRequest::new(&files, &order)).unwrap().gpos.unwrap_or_default();
+            assert_eq!(advances(&varied, b"latn", b"dflt", normalized(wght)), advances(&plain, b"latn", b"dflt", 0), "{body} at {wght}");
+        }
+    }
+}
+
+/// The upper limit is inclusive in a variable font, so both conditions hold there.
+#[test]
+fn conditions_that_share_a_limit_both_apply_at_it() {
+    let code = format!(
+        "{SYSTEMS}feature ccmp {{ condition 500 < wght < 600; sub a by b; }} ccmp; feature liga {{ condition 600 < wght; sub c by d; }} liga;"
+    );
+    let varied = overlaid(&code, None).unwrap().gsub.unwrap_or_default();
+    assert_eq!(rules(&varied, b"latn", b"dflt", normalized(600.0)), std::collections::BTreeSet::from([(0, 1, 2), (0, 3, 4)]));
+}
+
+#[test]
+fn a_variation_block_of_the_same_feature_applies_beside_a_condition() {
+    let code = format!(
+        "{SYSTEMS}feature ccmp {{ condition 500 < wght; sub a by b; }} ccmp;\n\
+         conditionset heavy {{ wght 600 900; }} heavy;\nvariation ccmp heavy {{ sub c by d; }} ccmp;"
+    );
+    let varied = overlaid(&code, None).unwrap().gsub.unwrap_or_default();
+    for (wght, want) in [(450.0, vec![]), (550.0, vec![(0, 1, 2)]), (650.0, vec![(0, 1, 2), (0, 3, 4)])] {
+        assert_eq!(rules(&varied, b"latn", b"dflt", normalized(wght)).into_iter().collect::<Vec<_>>(), want, "at {wght}");
+    }
+}
+
+/// The record of a condition both blocks have does not say which of its rules the inner condition has again.
+#[test]
+fn two_blocks_of_a_feature_with_a_condition_inside_a_shared_one_are_refused() {
+    let code = format!(
+        "{SYSTEMS}feature ccmp {{ condition 500 < wght; sub a by b; condition 600 < wght < 700; sub c by d; }} ccmp; \
+         feature ccmp {{ condition 500 < wght; sub e by f; }} ccmp;"
+    );
+    let errors = overlaid(&code, None).err().unwrap_or_default();
+    assert!(errors.iter().any(|e| e.contains("several blocks of the feature `ccmp`")), "{errors:?}");
+}
+
+#[test]
+fn generated_substitutions_apply_beside_features_whose_conditions_overlap() {
+    use glyphcraft_fea::{Condition, FeatureVariation, GeneratedLookups, GlyphId16};
+    let wght = Tag::new(b"wght");
+    let generated = GeneratedLookups {
+        feature_variations: vec![FeatureVariation {
+            tag: Tag::new(b"rvrn"),
+            conditions: vec![Condition { axis: wght, min: 0.5, max: 1.0 }],
+            substitutions: vec![(GlyphId16::new(5), GlyphId16::new(6))],
+        }],
+        axes: vec![wght],
+        ..GeneratedLookups::default()
+    };
+    let code = format!(
+        "{SYSTEMS}feature ccmp {{ condition 500 < wght; sub a by b; }} ccmp; feature liga {{ condition 600 < wght < 800; sub c by d; }} liga;"
+    );
+    let varied = overlaid(&code, Some(&generated)).unwrap().gsub.unwrap_or_default();
+    for at in SAMPLES {
+        let mut want = std::collections::BTreeSet::new();
+        if at > 500.0 {
+            want.insert((0, 1, 2));
+        }
+        if at > 600.0 && at < 800.0 {
+            want.insert((0, 3, 4));
+        }
+        if at >= 650.0 {
+            want.insert((0, 5, 6));
+        }
+        assert_eq!(rules(&varied, b"latn", b"dflt", normalized(at)), want, "at {at}");
+    }
+}
+
+#[test]
+fn a_script_only_a_condition_names_has_the_default_rules_outside_it() {
+    let bodies = [
+        "condition 600 < wght; script grek; sub a by b;",
+        "sub c by d; condition 600 < wght; script grek; sub a by b;",
+        "sub c by d; condition 600 < wght; script grek; language TRK; sub a by b;",
+        // The default script has rules under a condition only.
+        "condition 500 < wght; sub a by b; condition 600 < wght; script grek; sub c by d;",
+    ];
+    let axes = weight();
+    for body in bodies {
+        let code = format!("{SYSTEMS}feature ccmp {{ {body} }} ccmp;");
+        let varied = overlaid(&code, None).unwrap_or_else(|e| panic!("{code}\n{e:?}")).gsub.unwrap_or_default();
+        for wght in SAMPLES {
+            let plain = gsub(&at(&code, &axes, &[wght]), false, None);
+            for (script, language) in [(b"DFLT", b"dflt"), (b"latn", b"dflt"), (b"grek", b"dflt"), (b"grek", b"TRK ")] {
+                assert_eq!(
+                    rules(&varied, script, language, normalized(wght)),
+                    rules(&plain, script, language, 0),
+                    "{body} at {wght}: {script:?} {language:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Generated substitutions are for every script, and don't stand for rules of the code.
+#[test]
+fn a_script_only_a_condition_names_has_the_default_rules_where_only_generated_substitutions_apply() {
+    use glyphcraft_fea::{Condition, FeatureVariation, GeneratedLookups, GlyphId16};
+    let wght = Tag::new(b"wght");
+    let generated = GeneratedLookups {
+        feature_variations: vec![FeatureVariation {
+            tag: Tag::new(b"rvrn"),
+            conditions: vec![Condition { axis: wght, min: 0.55, max: 1.0 }],
+            substitutions: vec![(GlyphId16::new(5), GlyphId16::new(6))],
+        }],
+        axes: vec![wght],
+        ..GeneratedLookups::default()
+    };
+    let code = format!("{SYSTEMS}feature ccmp {{ sub c by d; condition 600 < wght < 800; script grek; sub a by b; }} ccmp;");
+    let varied = overlaid(&code, Some(&generated)).unwrap().gsub.unwrap_or_default();
+    let wanted = [(450.0, vec![(0, 3, 4)]), (650.0, vec![(0, 1, 2)]), (750.0, vec![(0, 1, 2), (0, 5, 6)]), (850.0, vec![(0, 3, 4), (0, 5, 6)])];
+    for (at, want) in wanted {
+        assert_eq!(rules(&varied, b"grek", b"dflt", normalized(at)).into_iter().collect::<Vec<_>>(), want, "at {at}");
+    }
+}
+
+/// A hundred intervals that each overlap all the others cut the axis into 5,050.
+#[test]
+fn too_many_overlaps_are_refused_with_the_features() {
+    let mut code = SYSTEMS.to_string();
+    for i in 0..100 {
+        code.push_str(&format!("feature f{i:03} {{ condition {} < wght < {}; sub a by b; }} f{i:03};\n", 400 + i, 650 + i));
+    }
+    let errors = overlaid(&code, None).err().unwrap_or_default();
+    assert!(errors.iter().any(|e| e.contains("`f000`") && e.contains("more than 4096 regions")), "{errors:?}");
+}

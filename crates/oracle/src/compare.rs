@@ -17,6 +17,8 @@
 //! | meta | the reserved field of the header |
 //! | fvar, gvar, avar, HVAR, VVAR, MVAR, STAT, cvar, CFF2 | skipped when the reference is variable: `variable` compares them. `STAT` of a static font is compared record by record |
 //! | DSIG | skipped |
+//! | COLR, CPAL | value by value (`color`): the paint graph, clip boxes and variations of each colour glyph, whatever the offsets and the sharing; the palettes with their types and labels |
+//! | CFF, CFF2 | beside the outlines (`cff`): the Top, Font and Private DICT values, FDSelect, CIDs, the encoding, and each glyph's width, stem hints and masks |
 //! | others | compared as bytes |
 //!
 //! Glyphs are matched by name. When the two fonts have as many glyphs and a glyph's name is only in
@@ -35,7 +37,9 @@ use skrifa::raw::tables::loca::LocaGlyph;
 use skrifa::raw::types::{GlyphId, Tag};
 use skrifa::raw::{FontRef, TableProvider};
 
+use crate::cff::{HintRules, Hinter, compare_dicts, compare_hints, compare_widths};
 use crate::outline::{self, Match};
+use crate::values::Found;
 use crate::{Difference, Finding, FindingKind, GlyphCounts, Oracle, Status, TableResult};
 
 /// Most differences kept per table before the rest are only counted.
@@ -334,13 +338,22 @@ fn table(
             notes.extend(off_by_one_note(&g));
             (d, (!notes.is_empty()).then(|| notes.join("; ")))
         }
-        "CFF " => {
-            let (d, g) = cff(a, b, common, options);
+        "CFF " | "CFF2" => {
+            let (d, g) = cff(a, b, common, options, tag == "CFF2");
             glyphs = Some(g);
-            let mut notes = vec!["decoded outlines compared; size and encoding are not".to_string()];
+            let mut notes = vec!["outlines, hints and DICT values compared; how they are stored is not".to_string()];
             notes.extend(off_by_one_note(&g));
             (d, Some(notes.join("; ")))
         }
+        "COLR" => {
+            // A variable font against a static one: its default location is compared.
+            let deltas = variable(a) == variable(b);
+            let (names_a, names_b) = (|g| a.name(GlyphId::new(g)), |g| b.name(GlyphId::new(g)));
+            let d = crate::color::compare_colr((&a.font, &names_a), (&b.font, &names_b), common, deltas);
+            let note = if deltas { "paints compared by value" } else { "paints compared by value, at the default location of the variable font" };
+            (d, Some(note.to_string()))
+        }
+        "CPAL" => (crate::color::compare_cpal(&a.font, &b.font), None),
         "loca" => (Vec::new(), Some("offsets: compared through glyf".to_string())),
         "kern" | "JSTF" | "MATH" => (dumped(a, b, tag), Some("compared as its XML dump".to_string())),
         "meta" => (meta(raw_a, raw_b), Some("the header's reserved field is not compared".to_string())),
@@ -435,17 +448,17 @@ fn feature_parameters(s: &Side, tag: &str) -> BTreeMap<String, BTreeSet<String>>
     for record in list.feature_records().iter().take(MAX_FEATURES) {
         let Some(params) = record.feature(list.offset_data()).ok().and_then(|f| f.feature_params()) else { continue };
         let text = match params {
-            Ok(FeatureParams::StylisticSet(p)) => name_texts(s, p.ui_name_id().to_u16()),
-            Ok(FeatureParams::Size(p)) => name_texts(s, p.name_entry()),
+            Ok(FeatureParams::StylisticSet(p)) => name_texts(&s.font, p.ui_name_id().to_u16()),
+            Ok(FeatureParams::Size(p)) => name_texts(&s.font, p.name_entry()),
             Ok(FeatureParams::CharacterVariant(p)) => {
                 let mut parts = vec![
-                    format!("label {}", name_texts(s, p.feat_ui_label_name_id().to_u16())),
-                    format!("tooltip {}", name_texts(s, p.feat_ui_tooltip_text_name_id().to_u16())),
-                    format!("sample {}", name_texts(s, p.sample_text_name_id().to_u16())),
+                    format!("label {}", name_texts(&s.font, p.feat_ui_label_name_id().to_u16())),
+                    format!("tooltip {}", name_texts(&s.font, p.feat_ui_tooltip_text_name_id().to_u16())),
+                    format!("sample {}", name_texts(&s.font, p.sample_text_name_id().to_u16())),
                 ];
                 let first = p.first_param_ui_label_name_id().to_u16();
                 for k in 0..p.num_named_parameters().min(MAX_PARAMETERS) {
-                    parts.push(format!("parameter {}", name_texts(s, first.saturating_add(k))));
+                    parts.push(format!("parameter {}", name_texts(&s.font, first.saturating_add(k))));
                 }
                 parts.extend(p.character().iter().map(|c| format!("U+{:04X}", c.get().to_u32())));
                 parts.join("; ")
@@ -459,8 +472,8 @@ fn feature_parameters(s: &Side, tag: &str) -> BTreeMap<String, BTreeSet<String>>
 
 /// Every record of name `id`, as `platform/encoding/language text`; nothing for the id 0, which
 /// stands for no name here.
-fn name_texts(s: &Side, id: u16) -> String {
-    let Some(name) = s.font.name().ok().filter(|_| id != 0) else { return String::new() };
+pub(crate) fn name_texts(font: &FontRef, id: u16) -> String {
+    let Some(name) = font.name().ok().filter(|_| id != 0) else { return String::new() };
     let data = name.string_data();
     let mut out: Vec<String> = name
         .name_record()
@@ -1019,16 +1032,32 @@ fn bounds_within_one(x: &str, y: &str) -> bool {
     }
 }
 
-fn cff(a: &Side, b: &Side, common: &Common, options: &CompareOptions) -> (Vec<Difference>, GlyphCounts) {
-    let mut out = Vec::new();
+/// Outlines, then hints and widths glyph by glyph, then the DICTs ([`crate::cff`]).
+fn cff(a: &Side, b: &Side, common: &Common, options: &CompareOptions, cff2: bool) -> (Vec<Difference>, GlyphCounts) {
+    let table = if cff2 { "CFF2" } else { "CFF" };
+    let mut out = Found::default();
     let mut counts = GlyphCounts::default();
-    for outline in outline_matches("CFF", a, b, common, options) {
+    let mut hinters = Hinter::new(&a.font, cff2).zip(Hinter::new(&b.font, cff2));
+    let (hmtx_a, hmtx_b) = (a.font.hmtx().ok(), b.font.hmtx().ok());
+    for ((name, ga, gb), outline) in common.iter().zip(outline_matches(table, a, b, common, options)) {
         counts.count(&outline);
+        let same = outline == OutlineMatch::Same;
         if let OutlineMatch::Different(d) = outline {
-            out.push(d);
+            out.push(d.key, d.ours, d.theirs);
         }
+        let Some((x, y)) = &mut hinters else { continue };
+        let (x, y) = (x.hints(*ga), y.hints(*gb));
+        if let (Ok(p), Ok(q)) = (&x, &y) {
+            let advance = |t: &Option<skrifa::raw::tables::hmtx::Hmtx>, g: GlyphId| t.as_ref().and_then(|t| t.advance(g));
+            compare_widths(name, (p.width(), advance(&hmtx_a, *ga)), (q.width(), advance(&hmtx_b, *gb)), &mut out);
+        }
+        let rules = HintRules { tolerance: 0.0, places: same };
+        compare_hints(x, y, &rules, |what| format!("{table} {name} {what}"), &mut out);
     }
-    (out, counts)
+    for d in compare_dicts(&a.font, &b.font, common, cff2) {
+        out.push(d.key, d.ours, d.theirs);
+    }
+    (out.0, counts)
 }
 
 /// Each common glyph's outline match, with the off-by-one budget spent: the budget is the given

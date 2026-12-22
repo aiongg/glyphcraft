@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape};
+use glyphcraft_model::{Anchor, Axis, Component, Font, Guide, Layer, Master, Path as Contour, Shape, guide_data};
 use serde_json::json;
 
 use crate::Session;
@@ -183,14 +183,13 @@ fn a_scaled_source_scales_kerning_and_transforms_a_composite_once() {
 }
 
 #[test]
-fn locked_glyphs_and_bad_options_write_nothing() {
+fn locked_glyphs_are_skipped_and_bad_options_write_nothing() {
     let dir = scratch("refused");
     let mut font = two_masters();
     font.glyph_mut("A").unwrap().info.locked = true;
     let input = saved(&dir, &font);
     let out = dir.join("out.glyphcraft");
     for params in [
-        json!({"rotate": 90, "glyphs": ["A"]}),
         json!({"rotate": 90, "glyphs": ["nope"]}),
         json!({"rotate": 90, "fd": [0]}),
         json!({"scale": 1.0e5}),
@@ -201,6 +200,12 @@ fn locked_glyphs_and_bad_options_write_nothing() {
     }
     let r = run(&input, &out, json!({"translate": [5, 0]})).unwrap();
     assert!(r["warnings"].to_string().contains("locked"), "{r}");
+    assert_eq!(r["skipped"], json!([{"glyph": "A", "reason": "the glyph is locked"}]), "{r}");
+    let named = dir.join("named.glyphcraft");
+    let r = run(&input, &named, json!({"rotate": 90, "glyphs": ["A"]})).unwrap();
+    assert_eq!(r["skipped"], json!([{"glyph": "A", "reason": "the glyph is locked"}]), "{r}");
+    let (after, _) = crate::io::open(&named, None).unwrap();
+    assert_eq!(nodes(layer(&after, "A", "m01")), nodes(layer(&font, "A", "m01")), "a locked glyph that is named stays");
     let (after, _) = crate::io::open(&out, None).unwrap();
     assert_eq!(nodes(layer(&after, "A", "m01"))[0], (0.0, 0.0));
     // The composite moves; its locked base does not, so the offset takes the whole shift.
@@ -228,12 +233,42 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Dropping `A` turns `B` into outlines; `C`, which uses `B`, stays where the UFO puts it.
+#[test]
+fn a_glyph_table_keeps_the_component_offsets_a_ufo_states() {
+    let dir = scratch("table-ufo");
+    let mut font = Session::with_document().font().unwrap().clone();
+    font.glyph_mut("A").unwrap().layers[0].shapes = vec![Shape::Path(Contour::rect(0.0, 0.0, 200.0, 700.0))];
+    font.glyph_mut("B").unwrap().layers[0].shapes = vec![Shape::Component(Component::new("A", 30.0, 40.0))];
+    font.glyph_mut("C").unwrap().layers[0].shapes = vec![Shape::Component(Component::new("B", 10.0, 20.0))];
+    let (input, out) = (dir.join("in.ufo"), dir.join("out.ufo"));
+    for path in [&input, &out] {
+        let _ = std::fs::remove_dir_all(path);
+    }
+    crate::io::save(&font, &input, crate::io::SaveFormat::Ufo).unwrap();
+    let table = json!([
+        {"source": ".notdef", "output": ".notdef", "x": 0, "y": 0},
+        {"source": "B", "output": "B", "x": 0, "y": 0},
+        {"source": "C", "output": "C", "x": 0, "y": 0}
+    ]);
+    run(&input, &out, json!({"glyphTable": table})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    let shapes = |glyph: &str| after.glyph(glyph).unwrap().layers[0].shapes.clone();
+    assert!(matches!(shapes("B").as_slice(), [Shape::Path(_)]), "{:?}", shapes("B"));
+    let c = component(&after.glyph("C").unwrap().layers[0]);
+    assert_eq!((c[4], c[5]), (10.0, 20.0));
+    assert_ne!(after.info.settings.disables_automatic_alignment, Some(true));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn a_source_moves_guides_by_what_they_count_from() {
     let dir = scratch("guides");
     let mut font = two_masters();
     let guide = |orientation: Option<&str>, x: f64| Guide { x, y: 20.0, angle: 45.0, orientation: orientation.map(Into::into), ..Default::default() };
     font.glyph_mut("A").unwrap().layers[0].info.guides = vec![guide(None, 10.0), guide(Some("center"), 100.0), guide(Some("right"), -50.0)];
+    // Of the masters' guides, one referenced to both counts from the middle, which moves by half the shift.
+    std::sync::Arc::make_mut(&mut font.masters)[0].guides = vec![guide(None, 10.0), guide(Some("center"), -30.0), guide(Some("right"), -50.0)];
     let input = saved(&dir, &font);
     let out = dir.join("out.glyphcraft");
     run(&input, &out, json!({"scale": [2, 1], "translate": [10, 30]})).unwrap();
@@ -241,8 +276,65 @@ fn a_source_moves_guides_by_what_they_count_from() {
     let guides = &layer(&after, "A", "m01").info.guides;
     // The right-referenced guide keeps counting from the advance, which became 2 · width + 10.
     assert_eq!(guides.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(30.0, 50.0), (210.0, 50.0), (-100.0, 50.0)]);
+    let master = &after.master("m01").unwrap().guides;
+    assert_eq!(master.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(30.0, 50.0), (-55.0, 50.0), (-100.0, 50.0)]);
     let turned = 0.5f64.atan().to_degrees();
     assert!(guides.iter().all(|g| (g.angle - turned).abs() < 1e-6), "stretched sideways, a 45° line is flatter: {guides:?}");
+    // With the widths kept, neither the right edge nor the middle moves: every guide takes the whole shift.
+    let out = dir.join("kept.glyphcraft");
+    run(&input, &out, json!({"translate": [10, 30], "widths": "keep"})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    let master = &after.master("m01").unwrap().guides;
+    assert_eq!(master.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(20.0, 50.0), (-20.0, 50.0), (-40.0, 50.0)]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_masters_guide_with_no_one_right_place_is_reported() {
+    let dir = scratch("guides-kept");
+    let mut font = two_masters();
+    let guide = |orientation: Option<&str>, x: f64| Guide { x, y: 20.0, orientation: orientation.map(Into::into), ..Default::default() };
+    Arc::make_mut(&mut font.masters)[0].guides = vec![guide(None, 10.0), guide(Some("center"), -30.0), guide(Some("right"), -50.0)];
+    let out = dir.join("out.glyphcraft");
+    let go = |font: &Font, params: serde_json::Value| {
+        let report = run(&saved(&dir, font), &out, params).unwrap();
+        let told = report["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with("2 of the masters' guides"));
+        let (after, _) = crate::io::open(&out, None).unwrap();
+        (told, after.master("m01").unwrap().guides.iter().map(|g| g.x).collect::<Vec<_>>())
+    };
+    // Twice as wide in the old widths, each glyph's right edge and middle lie somewhere else.
+    let twice = json!({"scale": [2, 1], "translate": [10, 0], "widths": "keep"});
+    assert_eq!(go(&font, twice.clone()), (true, vec![30.0, -50.0, -90.0]));
+    // Following widths and a plain shift have one place for all glyphs.
+    assert!(!go(&font, json!({"scale": [2, 1]})).0);
+    assert!(!go(&font, json!({"translate": [10, 0], "widths": "keep"})).0);
+    // So has a master whose glyphs are all 600 wide: the middle, 300 - 30, goes to 550, and the
+    // guide 50 left of the right edge to 1110.
+    for i in 0..font.glyphs.len() {
+        for l in &mut font.glyphs.get_mut_at(i).unwrap().layers {
+            l.width = 600.0;
+        }
+    }
+    assert_eq!(go(&font, twice), (false, vec![30.0, 250.0, 510.0]));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_source_scales_the_thickness_and_markers_of_its_guides() {
+    let dir = scratch("guide-data");
+    let mut font = two_masters();
+    let mut guide = Guide { x: 10.0, y: 20.0, ..Default::default() };
+    guide_data::set_thickness(&mut guide, Some(20.0)).unwrap();
+    guide_data::set_markers(&mut guide, &[-10.0, 30.0]).unwrap();
+    font.glyph_mut("A").unwrap().layers[0].info.guides = vec![guide.clone()];
+    Arc::make_mut(&mut font.masters)[0].guides = vec![guide];
+    let out = dir.join("out.glyphcraft");
+    // Along the horizontal guide lengths grow by 3, across it by 2, and the mirror turns the band over.
+    run(&saved(&dir, &font), &out, json!({"scale": [3, -2]})).unwrap();
+    let (after, _) = crate::io::open(&out, None).unwrap();
+    for g in [&layer(&after, "A", "m01").info.guides[0], &after.master("m01").unwrap().guides[0]] {
+        assert_eq!((g.y, guide_data::thickness(g), guide_data::markers(g)), (-40.0, Some(-40.0), vec![-30.0, 90.0]));
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
