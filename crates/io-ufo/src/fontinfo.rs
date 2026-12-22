@@ -31,6 +31,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use glyphcraft_model::ufo_instance::{CODE_PAGE_BITS, NAMES, RENAMED};
 use glyphcraft_model::{DEFAULT_LANGUAGE, Family, Localized, Param, Params, Properties, Property, PropertyValue};
 use glyphcraft_plist::{Array, Dict, Num, Number, Value};
 
@@ -172,23 +173,6 @@ fn kind_of(ufo_key: &str) -> Option<Kind> {
     UFO_KEYS.iter().find(|(k, _)| *k == ufo_key).map(|(_, kind)| *kind)
 }
 
-/// Names: (UFO key, property key, localised, name id of its localised records).
-const NAMES: &[(&str, &str, bool, Option<u16>)] = &[
-    ("copyright", "copyrights", true, Some(0)),
-    ("trademark", "trademarks", true, Some(7)),
-    ("openTypeNameManufacturer", "manufacturers", true, Some(8)),
-    ("openTypeNameManufacturerURL", "manufacturerURL", false, None),
-    ("openTypeNameDesigner", "designers", true, Some(9)),
-    ("openTypeNameDesignerURL", "designerURL", false, None),
-    ("openTypeNameDescription", "descriptions", true, Some(10)),
-    ("openTypeNameLicense", "licenses", true, Some(13)),
-    ("openTypeNameLicenseURL", "licenseURL", false, None),
-    ("openTypeNameSampleText", "sampleTexts", true, Some(19)),
-    ("openTypeNameVersion", "versionString", false, None),
-    ("openTypeOS2VendorID", "vendorID", false, None),
-    ("openTypeNameUniqueID", "uniqueID", false, None),
-];
-
 /// The family name's localised values live in a property of their own; its default value is the
 /// font's family name.
 const FAMILY_NAMES: &str = "familyNames";
@@ -203,49 +187,6 @@ const PROPERTY_PARAMS: &[(&str, &str)] = &[
     ("preferredSubfamilyNames", "openTypeNamePreferredSubfamilyName"),
     ("WWSFamilyName", "openTypeNameWWSFamilyName"),
     ("WWSSubfamilyName", "openTypeNameWWSSubfamilyName"),
-];
-
-/// Parameters whose reference name differs from the UFO key: (reference name, UFO key). A value
-/// is the same on both sides, except `winAscent` and `winDescent`, which are absolute values.
-const RENAMED: &[(&str, &str)] = &[
-    ("compatibleFullName", "openTypeNameCompatibleFullName"),
-    ("preferredFamilyName", "openTypeNamePreferredFamilyName"),
-    ("preferredSubfamilyName", "openTypeNamePreferredSubfamilyName"),
-    ("WWSFamilyName", "openTypeNameWWSFamilyName"),
-    ("WWSSubfamilyName", "openTypeNameWWSSubfamilyName"),
-    ("hheaAscender", "openTypeHheaAscender"),
-    ("hheaDescender", "openTypeHheaDescender"),
-    ("hheaLineGap", "openTypeHheaLineGap"),
-    ("panose", "openTypeOS2Panose"),
-    ("fsType", "openTypeOS2Type"),
-    ("typoAscender", "openTypeOS2TypoAscender"),
-    ("typoDescender", "openTypeOS2TypoDescender"),
-    ("typoLineGap", "openTypeOS2TypoLineGap"),
-    ("unicodeRanges", "openTypeOS2UnicodeRanges"),
-    ("strikeoutSize", "openTypeOS2StrikeoutSize"),
-    ("strikeoutPosition", "openTypeOS2StrikeoutPosition"),
-    ("subscriptXSize", "openTypeOS2SubscriptXSize"),
-    ("subscriptYSize", "openTypeOS2SubscriptYSize"),
-    ("subscriptXOffset", "openTypeOS2SubscriptXOffset"),
-    ("subscriptYOffset", "openTypeOS2SubscriptYOffset"),
-    ("superscriptXSize", "openTypeOS2SuperscriptXSize"),
-    ("superscriptYSize", "openTypeOS2SuperscriptYSize"),
-    ("superscriptXOffset", "openTypeOS2SuperscriptXOffset"),
-    ("superscriptYOffset", "openTypeOS2SuperscriptYOffset"),
-    ("vheaVertAscender", "openTypeVheaVertTypoAscender"),
-    ("vheaVertDescender", "openTypeVheaVertTypoDescender"),
-    ("vheaVertLineGap", "openTypeVheaVertTypoLineGap"),
-    ("blueScale", "postscriptBlueScale"),
-    ("blueShift", "postscriptBlueShift"),
-    ("isFixedPitch", "postscriptIsFixedPitch"),
-    ("underlinePosition", "postscriptUnderlinePosition"),
-    ("underlineThickness", "postscriptUnderlineThickness"),
-    ("winAscent", "openTypeOS2WinAscent"),
-    ("winDescent", "openTypeOS2WinDescent"),
-    ("weightClass", "openTypeOS2WeightClass"),
-    ("widthClass", "openTypeOS2WidthClass"),
-    // glyphsLib's other spelling of the gasp parameter's name is handled with it.
-    ("GASP Table", "openTypeGaspRangeRecords"),
 ];
 
 /// Further reference names for the same UFO keys, accepted when writing. The last ones are the
@@ -278,41 +219,6 @@ const GASP_PARAM: &str = "GASP Table";
 const RECORDS: &str = "openTypeNameRecords";
 const NAME_ENTRY: &str = "Name Table Entry";
 const CREATED: &str = "openTypeHeadCreated";
-
-/// Windows code pages and their `ulCodePageRange` bits (from glyphsLib's `CODEPAGE_RANGES`).
-const CODE_PAGE_BITS: &[(i64, i64)] = &[
-    (1252, 0),
-    (1250, 1),
-    (1251, 2),
-    (1253, 3),
-    (1254, 4),
-    (1255, 5),
-    (1256, 6),
-    (1257, 7),
-    (1258, 8),
-    (874, 16),
-    (932, 17),
-    (936, 18),
-    (949, 19),
-    (950, 20),
-    (1361, 21),
-    (869, 48),
-    (866, 49),
-    (865, 50),
-    (864, 51),
-    (863, 52),
-    (862, 53),
-    (861, 54),
-    (860, 55),
-    (857, 56),
-    (855, 57),
-    (852, 58),
-    (775, 59),
-    (737, 60),
-    (708, 61),
-    (850, 62),
-    (437, 63),
-];
 
 /// Languages whose value is the property's default rather than a name record.
 const DEFAULT_LANGUAGES: [&str; 3] = [DEFAULT_LANGUAGE, "default", "ENG"];

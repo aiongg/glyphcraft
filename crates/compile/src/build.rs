@@ -577,6 +577,7 @@ pub fn assemble(
 ) -> Result<Vec<u8>, CompileError> {
     let mut info = info::derive(font, &options.style_name, warnings);
     info::add_names(&mut info, &extra.names);
+    info::add_localized_names(&mut info, &extra.localized_names);
     let blocks = &layout.compiled;
     let generated_version = info.name(5);
     let generated_unique = info.name(3);
