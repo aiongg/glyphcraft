@@ -63,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Kerning Pairs",
             [],
             None,
-            "{pairs?: [{left: name|\"@group\", right: name|\"@group\", value?: number}], query?: {term?, match?, kind?, side?, glyphs?} (the pairs kerning.listPairs lists for it; give one of the two), value?: number, add?: units, factor?: number (one of the three, or a value in every pair), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} sets the pairs of one master in one undo step: to `value` (or each to its own), each stored value plus `add`, or each stored value times `factor`. Results are rounded half up to whole units and must be from -32767 to 32767. `add` and `factor` need stored pairs; a new pair's glyphs and groups must exist. A refused pair leaves every pair as it was. At most 500000 pairs → {master, direction, count, pairs: [{left, right, value, previous: number|null}]}",
+            "{pairs?: [{left: name|\"@group\", right: name|\"@group\", value?: number}], query?: {term?, match?, kind?, side?, glyphs?} (the pairs kerning.listPairs lists for it; give one of the two), value?: number, add?: units, factor?: number, text?: string (one of the four, or a value in every pair), master?: id (default: the first master), direction?: \"ltr\"|\"rtl\"|\"vertical\" (default ltr)} sets the pairs of one master in one undo step: to `value` (or each to its own), each stored value plus `add`, or each stored value times `factor`. `text` is a value typed for several rows: `5` or `=-10` sets, `+10` and `-10` add, `*0.9` multiplies. Results are rounded half up to whole units and must be from -32767 to 32767. `add` and `factor` need stored pairs; a new pair's glyphs and groups must exist. A refused pair leaves every pair as it was. At most 500000 pairs → {master, direction, count, pairs: [{left, right, value, previous: number|null}]}",
             has_doc,
             set_pairs
         ),
@@ -434,11 +434,42 @@ enum Change {
     Times(f64),
 }
 
+/// Most characters of a typed value text.
+const MAX_VALUE_TEXT: usize = 64;
+
+/// What a value typed for several rows does: `+10` and `-10` add, `*0.9` multiplies, a number or
+/// `=-10` sets. `None` when the text is none of these or its number is not finite.
+fn value_text(text: &str) -> Option<Change> {
+    let text = text.trim();
+    let number = |t: &str| t.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    if let Some(rest) = text.strip_prefix('=') {
+        return number(rest).map(Change::To);
+    }
+    if let Some(rest) = text.strip_prefix('*') {
+        return number(rest).map(Change::Times);
+    }
+    if text.starts_with(['+', '-']) {
+        return number(text).map(Change::Add);
+    }
+    number(text).map(Change::To)
+}
+
+fn text_param(p: &Params) -> Result<Option<Change>> {
+    let Some(text) = p.opt_str("text")? else { return Ok(None) };
+    if text.chars().nth(MAX_VALUE_TEXT).is_some() {
+        return Err(p.bad(format!("`text` holds at most {MAX_VALUE_TEXT} characters")));
+    }
+    value_text(text)
+        .map(Some)
+        .ok_or_else(|| p.bad(format!("`text` must be a number, `=number`, `+number`, `-number` or `*number`, got `{}`", clip(text))))
+}
+
 fn change_param(p: &Params, list: &[Value]) -> Result<Change> {
     let given: Vec<Change> = [
         p.opt_f64("value")?.map(Change::To),
         p.opt_f64("add")?.map(Change::Add),
         p.opt_f64("factor")?.map(Change::Times),
+        text_param(p)?,
         list.iter().any(|pair| pair.get("value").is_some()).then_some(Change::Each),
     ]
     .into_iter()
@@ -446,7 +477,7 @@ fn change_param(p: &Params, list: &[Value]) -> Result<Change> {
     .collect();
     match <[Change; 1]>::try_from(given) {
         Ok([one]) => Ok(one),
-        Err(_) => Err(p.bad("give one of `value`, `add` and `factor`, or a value in every pair")),
+        Err(_) => Err(p.bad("give one of `value`, `add`, `factor` and `text`, or a value in every pair")),
     }
 }
 
