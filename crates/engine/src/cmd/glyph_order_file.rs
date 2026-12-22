@@ -21,6 +21,7 @@ use crate::{EngineError, Result, Session};
 use glyphcraft_features::glyph_refs::{Form, Renamer};
 use glyphcraft_model::{Features, GlyphReference};
 use glyphcraft_tables::goadb::{self, Goadb};
+use glyphcraft_tables::patch::set_code_points;
 use glyphcraft_tables::rename::{RenameOptions, rename_glyphs};
 use glyphcraft_tables::reorder::{self, ReorderOptions, SortKey};
 use glyphcraft_tables::sfnt::{SfntFont, WriteOptions};
@@ -35,7 +36,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyphs in Font",
             [],
             None,
-            "{font: path, face?: int, renames?: {old: new}, goadb?: path, map?: path, reverse?: bool, productionNames?: bool, updateUnicodes?: bool, order?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} renames glyphs of a compiled font (post names and the CFF charset; the glyphs of a CID-keyed font are named cidNNNNN and take new CIDs as names, cidN or /N) or a source (with its components, kerning and groups). A GOADB renames from its second column to its first and is applied before `map` (new name, then old name per line) and `renames`; `reverse` applies the GOADB and map the other way; `productionNames` derives names from code points; `order` also puts the glyphs in the GOADB's order. In a source the glyph names of the feature code follow, and `stillUsed` lists the places that may still use an old name. Fails, writing nothing, when two glyphs would get the same name → {output, renamed: [{from, to}], missing: [names], stillUsed: [{name, place}]}",
+            "{font: path, face?: int, renames?: {old: new}, goadb?: path, map?: path, reverse?: bool, productionNames?: bool, updateUnicodes?: bool, order?: bool, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool} renames glyphs of a compiled font (post names and the CFF charset; the glyphs of a CID-keyed font are named cidNNNNN and take new CIDs as names, cidN or /N) or a source (with its components, kerning and groups). A GOADB renames from its second column to its first and is applied before `map` (new name, then old name per line) and `renames`; `reverse` applies the GOADB and map the other way; `productionNames` derives names from code points; `updateUnicodes` gives the glyphs the code points of the GOADB's third column; `order` also puts the glyphs in the GOADB's order. In a source the glyph names of the feature code follow, and `stillUsed` lists the places that may still use an old name. Fails, writing nothing, when two glyphs would get the same name → {output, renamed: [{from, to}], missing: [names], stillUsed: [{name, place}]}",
             always,
             rename
         ).files(const { &[FileParam::read("font"), FileParam::read("goadb"), FileParam::read("map"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -111,9 +112,6 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let input = read_input(&path)?;
     if input.kind.is_font() {
-        if update_unicodes {
-            return Err(EngineError::Unsupported("setting code points from a GOADB in a compiled font".into()));
-        }
         let font = binary(&p, input.kind, &input.bytes)?;
         let old = reorder::glyph_names(&font)?;
         let mut map = pairs;
@@ -136,6 +134,9 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         let result = rename_glyphs(font, &options)?;
         let new = reorder::glyph_names(&result.font)?;
         let mut font = result.font;
+        if update_unicodes && let Some(g) = &goadb {
+            font = set_code_points(&font, &goadb_code_points(g, reverse, &old, &new))?;
+        }
         if reorder_too && let Some(g) = &goadb {
             let wanted: Vec<String> =
                 g.entries.iter().map(|e| if reverse { e.source_name.clone() } else { e.final_name.clone() }).filter(|n| new.contains(n)).collect();
@@ -146,6 +147,23 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({ "output": output, "renamed": renamed, "missing": result.missing, "stillUsed": [] }));
     }
     rename_source(s, &p, &path, goadb, pairs, reverse, production, update_unicodes, reorder_too)
+}
+
+/// The code points the GOADB gives glyphs of a compiled font, by glyph id. A line names its
+/// glyph by the name it had, or by its new name when the font already carried that.
+fn goadb_code_points(goadb: &Goadb, reverse: bool, old: &[String], new: &[String]) -> Vec<(u16, Vec<u32>)> {
+    use std::collections::HashMap;
+    let index = |names: &[String]| -> HashMap<String, u16> { names.iter().cloned().zip(0..).collect() };
+    let (old, new) = (index(old), index(new));
+    goadb
+        .entries
+        .iter()
+        .filter(|e| !e.code_points.is_empty())
+        .filter_map(|e| {
+            let (from, to) = if reverse { (&e.final_name, &e.source_name) } else { (&e.source_name, &e.final_name) };
+            old.get(from).or_else(|| new.get(to)).map(|g| (*g, e.code_points.clone()))
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
