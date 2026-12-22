@@ -2384,6 +2384,7 @@ status = "inferred"
 notes = "Built in M3.11: keys not given keep their values; `width: null` removes every stroke attribute. Stored as the `.glyphs` path attributes `strokeWidth`, `strokeHeight`, `strokePos`, `lineJoin`, `lineCapStart`, `lineCapEnd` and `fill`. M3.36: a UFO glyph keeps them, with the mask, colours, lock and the forced cap axis, in its lib under `com.glyphcraft.pathAttributes` (one dictionary per contour, `.glyphs` key names), and reading the UFO gives them back; gradients, shadows and other stored attributes are listed as lost when saving."
 guesses = [
   "The axis-aligned cap is stored as cap code 4; not confirmed against the reference's files.",
+  "Between masters, a master without a stroke on a path counts as width 0 there and the instance's report names the glyph; settle by generating an instance from a stroked and an unstroked master in the reference app.",
   "A forced cap axis is kept in the native key `lineCapAxis`, which .glyphs files do not hold, so saving as .glyphs loses it (a known loss).",
   "A UFO keeps strokes, masks and the other path attributes in GlyphCraft's own glyph lib key `com.glyphcraft.pathAttributes` (glyphsLib keeps none); the key's name and form are ours, so the reference app and glyphsLib drop it when they read the UFO.",
   "A UFO does not record the .glyphs format version, so an intersecting mask is also written as `maskMode: intersect` in `com.glyphcraft.pathAttributes`, and reading it back gives the path the native `maskMode` attribute.",
@@ -2452,6 +2453,20 @@ summary = "Option variant of Expand Outline that expands the stroke on all maste
 ref = "Edit View › Creating Strokes"
 status = "handbook"
 notes = "Built in M3.11: master layers only; `shapes` is matched by index in each master layer, and a master layer without a stroked path there is skipped and listed."
+
+[[behavior]]
+id = "stroke.interpolates"
+area = "path-ops"
+milestone = "M9"
+summary = "Stroke width, height, position and node widths of matching paths interpolate between masters, so an instance between a light and a bold master has a stroke between theirs."
+ref = "Edit View › Creating Strokes; Interpolation › Working with Multiple Fonts"
+status = "inferred"
+notes = "Static instances and interpolated layers (docs/spec/03a § 17). Variable fonts expand each master's strokes on their own and need the results to be compatible."
+guesses = [
+  "Joins, caps, fill and masks are the heaviest master's when masters disagree; settle by generating an instance from masters with different joins.",
+  "A master that leaves a height out counts its width before blending, and a node without its own widths counts its path's; settle by generating an instance from such masters.",
+  "A width that extrapolation takes below 0 stops at 0, which leaves the path without a stroke; settle by generating an instance well below the lightest master.",
+]
 
 [[behavior]]
 id = "stroke.position"
