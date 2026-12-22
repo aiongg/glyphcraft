@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use glyphcraft_compile::var::VarValue;
 use glyphcraft_compile::var::gvar::{Models, SourceOutlines};
 
-use super::{MAX_NAMED, Master, bad, listed, value};
+use super::{MAX_NAMED, Master, bad, cff, listed, value};
 use crate::instance::glyf::{Glyph, Metrics, has_outline, read_glyf, read_metrics, write_glyf};
 use crate::instance::iup::Pair;
 use crate::instance::static_tables::{put_u16, u16_at};
@@ -31,6 +31,8 @@ pub(super) struct MasterGlyphs {
     vmtx: Option<Metrics>,
     /// This master's glyph id of each glyph of the default master.
     pub ids: Vec<Option<usize>>,
+    /// The outlines of a CFF master, whose `glyphs` then hold the same points.
+    pub cff: Option<cff::CffGlyphs>,
 }
 
 impl MasterGlyphs {
@@ -48,8 +50,8 @@ impl MasterGlyphs {
     fn read_font(font: &SfntFont, default: Option<&MasterGlyphs>) -> Result<Self> {
         let count = u16_at(table(font, *b"maxp")?, 4).map(usize::from).ok_or_else(|| bad("the 'maxp' table is too short"))?;
         let names = crate::ttx::glyph_order(font)?;
-        // Versions 1, 2, 2.5 and 4 of `post` name the glyphs.
-        let stores_names = font.get(*b"post").and_then(|p| u16_at(p, 0)).is_some_and(|v| matches!(v, 1 | 2 | 4));
+        // Versions 1, 2, 2.5 and 4 of `post` name the glyphs, as the charset of a CFF table does.
+        let stores_names = font.get(*b"CFF ").is_some() || font.get(*b"post").and_then(|p| u16_at(p, 0)).is_some_and(|v| matches!(v, 1 | 2 | 4));
         let ids = match default {
             None => (0..count).map(Some).collect(),
             Some(d) if stores_names && d.stores_names => {
@@ -67,11 +69,20 @@ impl MasterGlyphs {
                 )));
             }
         };
-        let long_loca = u16_at(table(font, *b"head")?, 50).is_some_and(|f| f != 0);
-        let glyphs = read_glyf(table(font, *b"glyf")?, table(font, *b"loca")?, long_loca, count)?;
+        let head = table(font, *b"head")?;
+        let (cff, glyphs) = if font.get(*b"CFF ").is_some() {
+            let (cff, glyphs) = cff::read(font, u16_at(head, 18).unwrap_or(1000))?;
+            if glyphs.len() != count {
+                return Err(bad(format!("its 'CFF ' table has {} glyphs and its 'maxp' table {count}", glyphs.len())));
+            }
+            (Some(cff), glyphs)
+        } else {
+            let long_loca = u16_at(head, 50).is_some_and(|f| f != 0);
+            (None, read_glyf(table(font, *b"glyf")?, table(font, *b"loca")?, long_loca, count)?)
+        };
         let hmtx = metrics(font, *b"hmtx", *b"hhea", count)?.ok_or_else(|| bad("the font has no 'hmtx' table"))?;
         let vmtx = metrics(font, *b"vmtx", *b"vhea", count)?;
-        Ok(Self { glyphs, names, stores_names, hmtx, vmtx, ids })
+        Ok(Self { glyphs, names, stores_names, hmtx, vmtx, ids, cff })
     }
 
     /// The name of a glyph of this master.
