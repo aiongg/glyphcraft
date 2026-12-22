@@ -87,8 +87,11 @@ fn axis_records(data: &[u8]) -> Result<AxisRecords> {
     let list = u32_at(data, 12)?;
     if list != 0 {
         let count = u32_at(data, list)?;
+        if count > MAX_CONDITIONS {
+            return Err(TablesError::TooLarge { what: "the conditions of a VARC table", limit: MAX_CONDITIONS });
+        }
         let mut stack: Vec<usize> = Vec::new();
-        for c in 0..count.min(MAX_CONDITIONS) {
+        for c in 0..count {
             stack.push(add(list, u32_at(data, list + 4 + 4 * c)?)?);
         }
         let mut seen: BTreeSet<usize> = BTreeSet::new();

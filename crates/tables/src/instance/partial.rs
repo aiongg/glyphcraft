@@ -152,9 +152,7 @@ pub fn partial_instance_with(font: &SfntFont, options: &InstanceOptions) -> Resu
     st::reduce_stat_ranges(&mut out, &ranges)?;
     partial_fvar(&mut out, &limits, &removed)?;
     super::varc::renumber(&mut out, &removed)?;
-    let names_after = st::variation_name_ids(&out);
-    let unused: Vec<u16> = names_before.into_iter().filter(|id| !names_after.contains(id)).collect();
-    st::prune_names(&mut out, &unused)?;
+    st::prune_variation_names(&mut out, names_before)?;
 
     if out.get(*b"OS/2").is_some() {
         let hmtx = match gvar_result {
@@ -422,7 +420,7 @@ struct TupleVar {
 }
 
 /// The tuple variations once rebased: the deltas folded into the default (`None` when nothing
-/// was), and the rest, merged by region and rounded.
+/// was), and the rest, merged by region.
 #[derive(Debug, Default)]
 struct Rebased {
     default: Option<Vec<f64>>,
@@ -483,7 +481,16 @@ fn change_axis(mut var: TupleVar, axis: usize, range: AxisRange, out: &mut Vec<T
 }
 
 /// fontTools' `instantiateTupleVariationStore`, with inferred deltas already filled in.
-fn rebase_vars(mut vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> Result<Rebased> {
+fn rebase_vars(vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> Result<Rebased> {
+    let mut rebased = rebase_vars_exact(vars, limits, budget)?;
+    for d in rebased.kept.iter_mut().flat_map(|v| &mut v.deltas) {
+        *d = ot_round(*d);
+    }
+    Ok(rebased)
+}
+
+/// [`rebase_vars`] without rounding the deltas that are kept.
+fn rebase_vars_exact(mut vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> Result<Rebased> {
     for &axis in &limits.order {
         let Some(range) = limits.norm.get(axis).copied().flatten() else { continue };
         let mut next: Vec<TupleVar> = Vec::with_capacity(vars.len());
@@ -522,11 +529,6 @@ fn rebase_vars(mut vars: Vec<TupleVar>, limits: &Limits, budget: &mut usize) -> 
         }
     }
     let default = merged.iter().position(|v| v.axes.is_empty()).map(|k| merged.remove(k).deltas);
-    for v in &mut merged {
-        for d in &mut v.deltas {
-            *d = ot_round(*d);
-        }
-    }
     Ok(Rebased { default, kept: merged })
 }
 
@@ -782,7 +784,12 @@ fn tuple_size(deltas: &[GlyphDelta]) -> usize {
 // cvar
 
 fn partial_cvar(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Result<()> {
-    let (Some(data), Some(cvt)) = (out.get(*b"cvar"), out.get(*b"cvt ")) else { return Ok(()) };
+    let Some(data) = out.get(*b"cvar") else { return Ok(()) };
+    let Some(cvt) = out.get(*b"cvt ") else {
+        // Nothing to vary, and its tuples still count the axes that go.
+        out.remove(*b"cvar");
+        return Ok(());
+    };
     let count = cvt.len() / 2;
     let axis_count = limits.axes.len();
     let cvar = ReadCvar::read(FontData::new(data)).map_err(|e| bad(format!("the cvar table cannot be read: {e}")))?;
@@ -1119,7 +1126,8 @@ fn partial_cff2(out: &mut SfntFont, limits: &Limits, options: &InstanceOptions, 
             let deltas: Vec<f64> = members.iter().map(|i| table.items.get(*i).and_then(|it| it.deltas.get(j)).copied().unwrap_or(0.0)).collect();
             vars.push(TupleVar { axes, deltas });
         }
-        let rebased = rebase_vars(vars, limits, budget)?;
+        // `Table::resolve` rounds the coordinates the deltas lead to, not each delta.
+        let rebased = rebase_vars_exact(vars, limits, budget)?;
         if let Some(d) = &rebased.default {
             for (pos, i) in members.iter().enumerate() {
                 if let Some(slot) = add.get_mut(*i) {
@@ -1246,7 +1254,9 @@ fn partial_layout(out: &mut SfntFont, limits: &Limits, budget: &mut usize) -> Re
 /// fontTools' `_instantiateFeatureVariations`: conditions renormalised to the new ranges,
 /// conditions on pinned axes settled, records that can no longer hold dropped, the first record
 /// that holds at the new default applied to the features, and a catch-all record (no
-/// conditions) that restores the old features where no kept record holds.
+/// conditions) that restores the old features where no kept record holds. A record left with no
+/// condition always holds, so it takes the catch-all's place and the records after it go; when
+/// no record comes before it either, the features it is applied to are enough.
 fn partial_feature_variations(
     features: &mut OffsetMarker<FeatureList>,
     variations: &mut NullableOffsetMarker<FeatureVariations, 4>,
@@ -1261,7 +1271,6 @@ fn partial_feature_variations(
     let mut defaults: Option<FeatureTableSubstitution> = None;
     for rec in &fv.feature_variation_records {
         let mut applies = true;
-        let mut keep = false;
         let mut conditions: Option<Vec<ConditionFormat1>> = Some(Vec::new());
         let given: Vec<&Condition> = rec.condition_set.as_ref().map(|s| s.conditions.iter().map(|c| &**c).collect()).unwrap_or_default();
         for c in given {
@@ -1287,7 +1296,6 @@ fn partial_feature_variations(
                     break;
                 }
                 let (lo, hi) = (triple.renormalize(min, false), triple.renormalize(max, false));
-                keep = true;
                 if (lo != -1.0 || hi != 1.0)
                     && let Some(list) = conditions.as_mut()
                 {
@@ -1296,9 +1304,8 @@ fn partial_feature_variations(
                 }
             }
         }
-        let kept = conditions.filter(|_| keep);
-        let is_universal = kept.as_ref().is_some_and(Vec::is_empty);
-        if let Some(list) = &kept {
+        universal = conditions.as_ref().is_some_and(Vec::is_empty);
+        if let Some(list) = conditions.as_ref().filter(|_| !(universal && records.is_empty())) {
             let mut key: Vec<(u16, i16, i16)> =
                 list.iter().map(|c| (c.axis_index, c.filter_range_min_value.to_bits(), c.filter_range_max_value.to_bits())).collect();
             key.sort_unstable();
@@ -1323,7 +1330,6 @@ fn partial_feature_variations(
             }
             applied = true;
         }
-        universal = is_universal;
         if universal {
             break;
         }
