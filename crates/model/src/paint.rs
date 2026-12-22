@@ -49,17 +49,47 @@ impl Color {
     }
 }
 
-/// What a gradient paints outside its stops' range.
+/// What a gradient paints before 0 and after 1. Between them, a first stop after 0 and a last stop
+/// before 1 continue their colours to the end in every mode, as in SVG.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Extend {
     /// The end colours continue.
     #[default]
     Pad,
-    /// The stops repeat.
+    /// The colours from 0 to 1 repeat.
     Repeat,
-    /// The stops repeat, every other run mirrored.
+    /// The colours from 0 to 1 repeat, every other run mirrored.
     Reflect,
+}
+
+/// Gives sorted `stops` of a repeating gradient a stop at 0 and at 1 where they have none. A colour
+/// line of a `COLR` paint repeats from its first stop to its last, so there these stops make it
+/// repeat over 0 to 1.
+pub fn add_range_stops(stops: &mut Vec<ColorStop>, extend: Extend) {
+    if extend == Extend::Pad {
+        return;
+    }
+    if let Some(first) = stops.first().copied().filter(|s| s.offset > 0.0) {
+        stops.insert(0, ColorStop { offset: 0.0, ..first });
+    }
+    if let Some(last) = stops.last().copied().filter(|s| s.offset < 1.0) {
+        stops.push(ColorStop { offset: 1.0, ..last });
+    }
+}
+
+/// Takes off `stops` those [`add_range_stops`] puts back: one at 0 or 1 in the colour of the stop
+/// beside it. Two stops always stay.
+pub fn drop_range_stops(stops: &mut Vec<ColorStop>, extend: Extend) {
+    if extend == Extend::Pad {
+        return;
+    }
+    if matches!(stops.as_slice(), [end, next, _, ..] if end.offset == 0.0 && next.offset > 0.0 && end.color == next.color) {
+        stops.remove(0);
+    }
+    if matches!(stops.as_slice(), [_, .., next, end] if end.offset == 1.0 && next.offset < 1.0 && end.color == next.color) {
+        stops.pop();
+    }
 }
 
 /// One colour of a gradient.

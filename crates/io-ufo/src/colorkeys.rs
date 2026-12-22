@@ -25,7 +25,10 @@
 //! geometry is written as the compiler paints it (`glyphcraft-color`'s `paint::glyph_paint`): a
 //! linear gradient's third point is the start-to-end vector turned −90° about the start, a radial
 //! gradient with both radii 0 runs from its start point to the box's farthest corner, stops are
-//! sorted and their offsets clamped to 0..1. Under any other transform than an even scale, the
+//! sorted and their offsets clamped to 0..1. A repeating gradient repeats over 0 to 1, where a colour
+//! line repeats from its first stop to its last: the writer adds the stops at 0 and 1 such a gradient
+//! lacks, the reader takes them off again, and a repeating line that covers only part of 0..1 opens
+//! as the gradient over that part and is written back as it was while it is unchanged. Under any other transform than an even scale, the
 //! gradient is measured on the box of the moved outline and its points are moved back into the
 //! paint's own space: a linear gradient under any transform that can be undone, a radial one
 //! under one that turns, mirrors and scales evenly (radii scale with it), a sweep one under one
@@ -61,7 +64,7 @@ use std::sync::Arc;
 
 use glyphcraft_model::{
     Color, ColorStop, Component, ComponentInfo, Extend, Family, Font, Glyph, Gradient, GradientKind, Layer, MAX_COORDINATE, MAX_GRADIENT_STOPS,
-    Master, PaletteEntry, Shape, ShapeAttrs, Transform,
+    Master, PaletteEntry, Shape, ShapeAttrs, Transform, add_range_stops, drop_range_stops,
 };
 use glyphcraft_plist::{Dict, Num, Number, Value};
 
@@ -82,6 +85,9 @@ const PAINT_TRANSFORM: &str = "paintTransform";
 /// What a component's fill paint had of a variable paint (`PaintVarSolid` and the variable
 /// gradients): the static format it stands for, its `VarIndexBase` and each colour stop's.
 const PAINT_VAR: &str = "paintVar";
+/// A component's gradient paint as the file had it, in its static form, when its repeating colour
+/// line covers only part of 0..1 ([`over_unit_range`]).
+const PAINT_RANGE: &str = "paintRange";
 /// Most passes over one master's list: an entry whose `PaintColrGlyph` names a glyph typed in a
 /// later pass waits for it.
 const MAX_PASSES: usize = 16;
@@ -714,6 +720,7 @@ fn leaf(font: &Font, master: &str, c: &Component, base: usize, added: &mut Vec<[
         dict(vec![("Format", int(format::COLR_GLYPH)), ("Glyph", string(&c.glyph))])
     } else {
         let fill = fill_value(font, master, c, &m, base, added)?;
+        let fill = with_range(fill, c.extra.get(Family::Ufo, PAINT_RANGE));
         let fill = with_var(fill, c.extra.get(Family::Ufo, PAINT_VAR));
         dict(vec![("Format", int(format::GLYPH)), ("Glyph", string(&c.glyph)), ("Paint", fill)])
     };
@@ -765,6 +772,77 @@ fn colr_reaches(font: &Font, master: &str, from: &str, target: &str, seen: &mut 
         }
     }
     false
+}
+
+/// The gradient paint `d` of static format `f` with a repeating colour line that starts after 0 or
+/// ends before 1, as the paint that draws the same with a line from 0 to 1. `None` for a paint that
+/// needs no change, a line without extent and offsets outside 0..1.
+fn over_unit_range(d: &Dict, f: i64) -> Option<Dict> {
+    let mut line = d.get("ColorLine")?.as_dict()?.clone();
+    if !matches!(line.get("Extend")?.as_str()?, "repeat" | "reflect") {
+        return None;
+    }
+    let Some(Value::Array(stops)) = line.get_mut("ColorStop") else { return None };
+    let offsets = stops.items.iter().map(|s| s.as_dict()?.get("StopOffset").and_then(coordinate)).collect::<Option<Vec<f64>>>()?;
+    let from = offsets.iter().copied().fold(f64::INFINITY, f64::min);
+    let to = offsets.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !(from >= 0.0 && to <= 1.0 && from < to) || (from == 0.0 && to == 1.0) {
+        return None;
+    }
+    let span = to - from;
+    for (s, offset) in stops.items.iter_mut().zip(offsets) {
+        if let Value::Dict(s) = s {
+            s.insert("StopOffset", number((offset - from) / span));
+        }
+    }
+    let mut out = d.clone();
+    out.insert("ColorLine", Value::Dict(line));
+    let ends: &[(&str, &str)] = match f {
+        format::LINEAR => &[("x0", "x1"), ("y0", "y1")],
+        format::RADIAL => &[("x0", "x1"), ("y0", "y1"), ("r0", "r1")],
+        format::SWEEP => &[("startAngle", "endAngle")],
+        _ => return None,
+    };
+    let n = |k: &str| d.get(k).and_then(coordinate);
+    for (a, b) in ends {
+        let (start, end) = (n(a)?, n(b)?);
+        out.insert(*a, number(start + (end - start) * from));
+        out.insert(*b, number(start + (end - start) * to));
+    }
+    if f == format::LINEAR {
+        // The third point keeps its direction from the start, at the new length.
+        for (a, b, c) in [("x0", "x1", "x2"), ("y0", "y1", "y2")] {
+            let (start, end, third) = (n(a)?, n(b)?, n(c)?);
+            out.insert(c, number(start + (end - start) * from + (third - start) * span));
+        }
+    }
+    Some(out)
+}
+
+/// The paint `d` without its variation indices, in static format `f`.
+fn static_paint(d: &Dict, f: i64) -> Value {
+    let mut d = d.clone();
+    d.entries.retain(|(k, _)| k.as_str() != "VarIndexBase");
+    d.insert("Format", int(f));
+    if let Some(Value::Dict(line)) = d.get_mut("ColorLine")
+        && let Some(Value::Array(stops)) = line.get_mut("ColorStop")
+    {
+        for s in &mut stops.items {
+            if let Value::Dict(s) = s {
+                s.entries.retain(|(k, _)| k.as_str() != "VarIndexBase");
+            }
+        }
+    }
+    Value::Dict(d)
+}
+
+/// `paint`, or the paint `record` ([`PAINT_RANGE`]) holds while that one draws the same.
+fn with_range(paint: Value, record: Option<&Value>) -> Value {
+    let Some(r) = record.and_then(Value::as_dict) else { return paint };
+    match paint_format(r).and_then(|f| over_unit_range(r, f)) {
+        Some(moved) if close(&Value::Dict(moved), &paint) => crate::libkeys::sorted_keys(Value::Dict(r.clone())),
+        _ => paint,
+    }
 }
 
 /// `paint` as the variable paint `record` ([`PAINT_VAR`]) says it was, while it is still of the
@@ -876,6 +954,7 @@ fn gradient_value(font: &Font, master: &str, glyph: &str, g: &Gradient, m: &[f64
     let (w, h) = (x1 - x0, y1 - y0);
     let mut stops: Vec<ColorStop> = g.stops.iter().map(|st| ColorStop { offset: st.offset.clamp(0.0, 1.0), color: st.color }).collect();
     stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    add_range_stops(&mut stops, g.extend);
     let mut stop_values = Vec::with_capacity(stops.len());
     for st in &stops {
         let (index, alpha) = color_fields(st.color, base, added)?;
@@ -1066,13 +1145,16 @@ fn read_leaf(font: &Font, master: &str, base: &str, v: &Value, first: bool, seen
         if own && !(first && wrappers.is_empty() && crate::colorglyphs::can_paint_own(font, master, base)) {
             return None;
         }
-        let (attrs, var) = read_fill(font, master, name, &m, d.get("Paint")?)?;
-        if own && var.is_some() {
+        let (attrs, var, range) = read_fill(font, master, name, &m, d.get("Paint")?)?;
+        if own && (var.is_some() || range.is_some()) {
             return None;
         }
         c.info.attrs = attrs;
         if let Some(var) = var {
             c.extra.insert(Family::Ufo, PAINT_VAR, var);
+        }
+        if let Some(range) = range {
+            c.extra.insert(Family::Ufo, PAINT_RANGE, range);
         }
     }
     let [xx, yx, xy, yy, dx, dy] = m;
@@ -1088,9 +1170,10 @@ fn read_leaf(font: &Font, master: &str, base: &str, v: &Value, first: bool, seen
     Some(c)
 }
 
-/// The fill colour or gradient the paint `v` gives a component of `glyph` moved by `m`, and for a
-/// variable paint its record ([`PAINT_VAR`]).
-fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) -> Option<(ShapeAttrs, Option<Value>)> {
+/// The fill colour or gradient the paint `v` gives a component of `glyph` moved by `m`, for a
+/// variable paint its record ([`PAINT_VAR`]), and for a repeating line over part of 0..1 its own
+/// ([`PAINT_RANGE`]).
+fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) -> Option<(ShapeAttrs, Option<Value>, Option<Value>)> {
     let d = v.as_dict()?;
     let mut attrs = ShapeAttrs::default();
     let read_format = paint_format(d)?;
@@ -1111,7 +1194,7 @@ fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) ->
     };
     if f == format::SOLID {
         attrs.fill_color = Some(read_color(d)?);
-        return Some((attrs, record(Vec::new())));
+        return Some((attrs, record(Vec::new()), None));
     }
     if ![format::LINEAR, format::RADIAL, format::SWEEP].contains(&f) {
         return None;
@@ -1122,12 +1205,22 @@ fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) ->
     if !(w > 0.0 && h > 0.0) {
         return None;
     }
-    let n = |k: &str| d.get(k).and_then(coordinate);
+    let moved = over_unit_range(d, f);
+    let range = moved.is_some().then(|| static_paint(d, f));
+    let paint = moved.as_ref().unwrap_or(d);
+    let n = |k: &str| paint.get(k).and_then(coordinate);
     let frac = |x: f64, y: f64| {
         let (x, y) = space.font(x, y);
         ((x - x0) / w, (y - y0) / h)
     };
-    let (stops, extend, stop_vars) = read_line(d.get("ColorLine")?)?;
+    let (mut stops, extend, stop_vars) = read_line(paint.get("ColorLine")?)?;
+    // A variable paint's record counts the stops, so they all stay.
+    if !var {
+        drop_range_stops(&mut stops, extend);
+    }
+    if stops.len() > MAX_GRADIENT_STOPS {
+        return None;
+    }
     let kind = if f == format::LINEAR {
         GradientKind::Linear { start: frac(n("x0")?, n("y0")?).into(), end: frac(n("x1")?, n("y1")?).into() }
     } else if f == format::RADIAL {
@@ -1156,7 +1249,7 @@ fn read_fill(font: &Font, master: &str, glyph: &str, m: &[f64; 6], v: &Value) ->
         return None;
     }
     attrs.gradient = Some(gradient);
-    Some((attrs, record(stop_vars)))
+    Some((attrs, record(stop_vars), range))
 }
 
 /// A palette entry with an alpha from 0 to 1: `PaletteIndex` (65535 the text colour) and `Alpha`.
@@ -1179,7 +1272,8 @@ fn read_line(v: &Value) -> Option<(Vec<ColorStop>, Extend, Vec<Value>)> {
         _ => return None,
     };
     let items = &d.get("ColorStop")?.as_array()?.items;
-    if items.len() > MAX_GRADIENT_STOPS {
+    // Two more than a gradient holds: the writer adds as many to one that repeats.
+    if items.len() > MAX_GRADIENT_STOPS + 2 {
         return None;
     }
     let mut stops = Vec::with_capacity(items.len());

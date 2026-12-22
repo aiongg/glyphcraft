@@ -92,7 +92,8 @@ pub enum Paint {
     },
 }
 
-/// A gradient's stops and what it paints beyond them.
+/// A gradient's stops and what it paints before 0 and after 1. A repeating line repeats over 0 to 1,
+/// wherever its first and last stops are, as in SVG; the `COLR` writer adds the stops that takes.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ColorLine {
     /// In offset order.
