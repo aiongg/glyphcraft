@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use linesweeper::topology::{BinaryWindingNumber, Topology};
 
-use crate::contour::{Contour, Node, NodeKind, RNode, Ring, dist_to_segment, round_to_grid};
+use crate::contour::{Contour, Node, NodeKind, RNode, Ring, angle_degrees, dist_to_segment, round_to_grid};
 use crate::{MAX_SEGMENTS, PathOpError, is_straight, merge_close_points, prepare, snap_point};
 
 /// A result node with no input node at its place is smooth when its two directions are within
@@ -14,9 +14,13 @@ use crate::{MAX_SEGMENTS, PathOpError, is_straight, merge_close_points, prepare,
 pub const SMOOTH_MAX_DEGREES: f64 = 1.0;
 /// A closed result contour with less area than this, in square units, after rounding is dropped.
 const MIN_AREA: f64 = 1e-9;
-/// An on-curve point between two quadratic pieces this close to the midpoint of their off-curve
-/// points is an implied point of one spline.
-const IMPLIED_EPSILON: f64 = 1e-9;
+/// An on-curve point between two quadratic pieces this close, in units, to the midpoint of their
+/// off-curve points is an implied point of one spline: the engine's input has all three rounded to
+/// 1 / [`crate::SNAP`] units.
+const IMPLIED_EPSILON: f64 = 2.0 / crate::SNAP;
+/// An input node keeps its smooth flag while the path turns there by at most this many degrees more
+/// than it did in the input. Rounding turns a short handle by some degrees.
+const MAX_SMOOTH_DRIFT: f64 = 15.0;
 /// A point between two straight segments this close, in units, to the line through its neighbours
 /// is on that line. Inputs are rounded to 1 / [`crate::SNAP`] units, which moves a point of one
 /// contour off the edge of another by less than this.
@@ -246,6 +250,8 @@ struct InputNodes {
     flat: HashSet<(u64, u64)>,
     /// The straight curves of the input contours, by their ends: the engine gets them as lines.
     straight: HashMap<(PointKey, PointKey), (NodeKind, Vec<Node>)>,
+    /// How far the input path turns at each smooth node of `on`, in degrees.
+    turns: HashMap<(u64, u64), f64>,
 }
 
 impl InputNodes {
@@ -255,6 +261,7 @@ impl InputNodes {
         let mut starts = Vec::with_capacity(inputs.len());
         let mut flat = HashSet::new();
         let mut straight = HashMap::new();
+        let mut turns = HashMap::new();
         for ring in inputs {
             if let Some(first) = ring.nodes.first() {
                 starts.push(key(first.node.point, grid));
@@ -272,19 +279,27 @@ impl InputNodes {
                         straight.entry(ends).or_insert((seg.kind, seg.ctrl.to_vec()));
                     }
                 }
-                on.entry(key(r.node.point, grid)).or_insert(r.node);
+                on.entry(key(r.node.point, grid)).or_insert_with(|| {
+                    if r.node.smooth
+                        && let Some(turn) = turn_at(ring, j)
+                    {
+                        turns.insert(key(r.node.point, grid), turn);
+                    }
+                    r.node
+                });
                 for c in &r.ctrl {
                     off.entry(key(c.point, grid)).or_insert(*c);
                 }
             }
         }
-        Self { on, off, starts, flat, straight }
+        Self { on, off, starts, flat, straight, turns }
     }
 }
 
 /// Rule 7: engine results as contours. The explicit closing line goes (the close draws it),
 /// points are rounded to `grid`, nodes that are input nodes keep the input's point, tag and smooth
-/// flag, and each contour starts at the first input start point it passes through. Contours that
+/// flag (unless the operation made a corner there: another contour passes through the node), and
+/// each contour starts at the first input start point it passes through. Contours that
 /// do are ordered by that input contour; the others follow in engine order. Quadratic pieces that
 /// meet at the midpoint of their off-curve points become one spline again. A point the operation
 /// left on a straight line goes; a node an input contour already had on a straight line stays, and
@@ -454,6 +469,11 @@ fn settle(mut ring: Ring, known: &InputNodes, grid: f64) -> Option<(usize, Ring)
             if let Some(r) = ring.nodes.get_mut(j) {
                 r.node.smooth = smooth;
             }
+        } else if let Some(before) = ring.nodes.get(j).filter(|r| r.node.smooth).and_then(|r| known.turns.get(&key(r.node.point, grid)))
+            && turn_at(&ring, j).is_some_and(|now| now > before + MAX_SMOOTH_DRIFT)
+            && let Some(r) = ring.nodes.get_mut(j)
+        {
+            r.node.smooth = false;
         }
     }
     for r in &mut ring.nodes {
@@ -463,6 +483,11 @@ fn settle(mut ring: Ring, known: &InputNodes, grid: f64) -> Option<(usize, Ring)
         return None;
     }
     Some((order, ring))
+}
+
+/// How far the path turns at node `j`, in degrees.
+fn turn_at(ring: &Ring, j: usize) -> Option<f64> {
+    Some(angle_degrees(ring.tangent_in(j)?, ring.tangent_out(j)?))
 }
 
 /// Does node `j` lie on a straight line, between two straight segments that run the same way?
@@ -646,6 +671,34 @@ mod tests {
         assert_eq!(out[0].nodes.iter().filter(|n| n.on_curve()).count(), 3, "{out:?}");
         let d = coverage_difference(&bez(&a), &bez(&out)).unwrap();
         assert!(d.max_pixel < 1e-9, "{d:?}");
+    }
+
+    #[test]
+    fn a_smooth_node_that_becomes_a_corner_is_no_longer_smooth() {
+        // A circle whose right node lies on the top edge of a block: the merged outline turns there.
+        let svg = "M100,50 C100,78 78,100 50,100 C22,100 0,78 0,50 C0,22 22,0 50,0 C78,0 100,22 100,50 Z";
+        let mut circle = crate::contour::contours_from_bez(&BezPath::from_svg(svg).unwrap()).remove(0);
+        for n in circle.nodes.iter_mut().filter(|n| n.on_curve()) {
+            n.smooth = true;
+        }
+        let out = remove_overlap(&[circle, rect(60.0, -100.0, 200.0, 50.0)], OverlapOptions::default()).unwrap();
+        assert_eq!(out.len(), 1);
+        let smooth = |x: f64, y: f64| out[0].nodes.iter().find(|n| n.on_curve() && n.point == Point::new(x, y)).map(|n| n.smooth);
+        assert_eq!(smooth(100.0, 50.0), Some(false));
+        assert_eq!((smooth(50.0, 100.0), smooth(0.0, 50.0), smooth(50.0, 0.0)), (Some(true), Some(true), Some(true)));
+    }
+
+    #[test]
+    fn a_spline_off_the_grid_stays_a_spline() {
+        // Coordinates in thirds, as interpolation gives them: rounding the engine's input moves the
+        // implied points off the midpoints.
+        let third = |x: i32, y: i32| Point::new(f64::from(x) / 3.0, f64::from(y) / 3.0);
+        let mut nodes = vec![Node::new(third(301, 0), NodeKind::QCurve)];
+        let off = [(301, 125), (125, 301), (-125, 301), (-301, 125), (-301, -125), (-125, -301), (125, -301), (301, -125)];
+        nodes.extend(off.map(|(x, y)| Node::off(third(x, y))));
+        let round = Contour::new(true, nodes);
+        let out = remove_overlap(std::slice::from_ref(&round), OverlapOptions { grid: 0.0, ..OverlapOptions::default() }).unwrap();
+        assert_eq!(out, vec![round]);
     }
 
     #[test]

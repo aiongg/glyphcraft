@@ -605,9 +605,12 @@ How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_ou
 | Fill | A closed path's own area is added to the ring |
 
 The pieces (one per segment, join and cap) are united with the nonzero rule, so the outline has no
-overlaps. The result does not interpolate yet (M9). Expand Outline on a layer drawn with quadratic
-curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves)
-rewrites the outline's cubics, caps and joins included, as quadratic splines within 0.25 units.
+overlaps. A curve that turns tighter than the band reaches is cut into stretches that turn by about
+a quarter turn at most, and each stretch's band is united on its own first, so no part of the stroke
+cancels another. The result does not interpolate yet (M9). Expand Outline on a layer drawn with
+quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic
+curves) rewrites the outline's cubics, caps and joins included, as quadratic splines within 0.25
+units.
 
 The offsets, the mitre, the arcs, the cap edges and the axis-aligned cut are the ones Offset
 Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke with equal width and
