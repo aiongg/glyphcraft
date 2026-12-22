@@ -2924,19 +2924,80 @@ label = "Text Preview Layout"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text, master?|instance?|location?, size?, lineLength?, lineUnit?: units|em|points, direction?: default|ltr|rtl, orientation?: horizontal|vertical, runs?, features?, color?, palette?, firstLine?, lineCount?, text: string (at most 1,000,000 characters)} → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items, end, shaped, runs, glyphs: [{name|char, source, item, x, y, advance, centre?}]}], colors?}"
+params = "{text, master?|instance?|location?|font?: path, face?: index, size?, lineLength?, lineUnit?: units|em|points, direction?: default|ltr|rtl, orientation?: horizontal|vertical, runs?, features?, color?, palette?, firstLine?, lineCount?, text: string (at most 1,000,000 characters)} → {direction, unitsPerEm, scale, lineHeight, ascender, lineLength, master, instance, file?, shaped, features, message, lineTotal, firstLine, nextLine, lines: [{index, baseline, length, items, end, shaped, runs, glyphs: [{name|char, source, item, x, y, advance, centre?}]}], colors?}"
 area = "proofing"
 milestone = "M8"
 summary = "Query returning Text Preview's layout of a text without a window: the lines as broken and ordered, each glyph placed with its advance and source (a glyph of the font, or a character drawn in the interface font), the bidirectional runs, why each line ends, and with `color` the colour layers of the glyphs. Our own command: the window and the query share the layout code (`crates/textlayout/src/preview.rs`)."
 ref = "Edit View › Entering Text › Text Preview"
 status = "inferred"
 own = true
-notes = "Laid out as rows `textPreview.shaping`, `textPreview.unicodeBidi` and `textPreview.lineBreaking` describe: one item per character, lines broken on widths shaped through the full preview font, each listed line shaped through it. A master shapes with the master's preview font, the one `font.features.compile` and the window keep; an instance with a font compiled as that instance (`instance_layout_font_of`, `GPOS` included), so its kerning, marks and feature parameters apply. `end` is `mandatory` after a hard line break, `allowed` at a UAX #14 opportunity, `forced` inside a word wider than the line and `end` for the last line."
+notes = "Laid out as rows `textPreview.shaping`, `textPreview.unicodeBidi` and `textPreview.lineBreaking` describe: one item per character, lines broken on widths shaped through the full preview font, each listed line shaped through it. A master shapes with the master's preview font, the one `font.features.compile` and the window keep; an instance with a font compiled as that instance (`instance_layout_font_of`, `GPOS` included), so its kerning, marks and feature parameters apply. With `font` a compiled font file is laid out from its own cmap, metrics and layout tables, a member of a collection by `face`, and no document needs to be open; `file` names it. `end` is `mandatory` after a hard line break, `allowed` at a UAX #14 opportunity, `forced` inside a word wider than the line and `end` for the last line."
 guesses = [
   "A location has no compiled font, so its text is laid out by code point with the kerning interpolated there, unshaped, and `message` says so.",
   "`features` switch features on top of the script's defaults (a leading `-` switches one off), for the widths lines break on as well as for the shaped lines; the window itself shapes with the defaults only.",
-  "`colors` lists each glyph's colour layers in the model with the palette's colours; the window draws from the compiled colour font, which the query does not build.",
+  "`colors` lists each glyph's colour layers in the model with the palette's colours; the window draws from the compiled colour font, as `textPreview.render` does.",
   "An answer lists at most 5,000 glyphs and 1,000 lines; `nextLine` is where the next call starts, and a single line longer than the limit is listed only in part.",
+]
+
+[[command]]
+id = "textPreview.fontFiles"
+label = "List Preview Font Files"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{source?: lastExport|folder, folder?: path} → {source, folder, files: [{path, file, family, style, faces, modified, error?}], truncated}"
+area = "proofing"
+milestone = "M14"
+summary = "Query listing the compiled font files Text Preview can draw: those the last export of the session wrote, or the ones in a folder, each with its names, when it changed, and why it cannot be read. Our own command."
+ref = "Our design, after the reference vendor's free font-preview companion tool"
+status = "inferred"
+own = true
+notes = "`engine/src/cmd/text_preview_fonts.rs`. The session keeps the font files the last command that exported fonts wrote (any export, a step of a batch included), at most 64, whoever ran it; a planned or failed export and a command that only rewrites a font file leave it. A folder lists its .ttf, .otf, .woff, .woff2, .ttc and .otc files by name, at most 64, without subfolders. A file must hold `head`, `maxp`, `hhea`, `hmtx` and `cmap` to be listed without an error. Each file passes the automation read root before it is read. There is no watching: a front end asks again, and a file whose size and modification time are unchanged is not read twice."
+guesses = [
+  "`family` and `style` are the typographic names, else those of the four-style family, in English where the font has them; of a collection, the first font's.",
+  "The last export is remembered for the session only, not saved with the document.",
+]
+
+[[command]]
+id = "textPreview.waterfall"
+label = "Text Preview Waterfall"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text?: string | glyphs?: [names], sizes?: [points], useOpticalSize?: bool, master?|instance?, direction?: ltr|rtl} → {unitsPerEm, direction, master, instance, opticalSize, cut, message, warnings, lines: [{size, opticalSize, location, scale, length, lineHeight, ascender, shaped, glyphs}]}"
+area = "proofing"
+milestone = "M14"
+summary = "Query returning one line of text laid out at each of a list of sizes; with an optical-size axis each line stands at its own size on the axis. Our own command: the data behind `view.previewWaterfall`."
+ref = "FontLab 8 What's new › Test & adjust › Previewing and printing (Echo text in waterfall; Optical size toggle)"
+status = "inferred"
+own = true
+notes = "`engine/src/cmd/text_preview_waterfall.rs`. The caller passes the Edit View tab's text or the Font View selection. A line at the shown master or instance is laid out as `textPreview.layout` lays it out. Lines are in font units with their scale; outlines come from `font.glyphOutlines` at the line's location."
+guesses = [
+  "Sizes 72, 64, 48, 36, 30, 24, 18, 14, 12, 10, 9, 8, 6, 5 and 4 points by default, at most 32, each from 4 to 1,000.",
+  "Optical size is on by default; a line's axis value is its size in points, kept within the axis range and mapped to the internal scale by the font's axis mapping.",
+  "At its optical size a line's outlines and widths are interpolated, but its substitutions, kerning and mark positions are the shown style's, so that one preview font is compiled and not one per size.",
+  "The line runs in the direction of its first letter; line breaks and other control characters are left out, and items after the first 500 are cut.",
+]
+
+[[command]]
+id = "textPreview.render"
+label = "Render Text Preview"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{text, …the layout parameters of textPreview.layout, format?: png|svg, color?: bool, palette?, pixelsPerPoint?: number} → {format, width, height, scale, origin, direction, master, instance, file?, compiled, shaped, lineTotal, firstLine, nextLine, glyphs, colorGlyphs, warnings, png?|svg?}"
+area = "proofing"
+milestone = "M11"
+summary = "Query drawing a paragraph as Text Preview shows it, from the compiled font: a master, any static instance, or a font file, with its colour tables. Our own command."
+ref = "Color Fonts › Working with Color Fonts › Previewing Color Fonts"
+status = "inferred"
+own = true
+notes = "`engine/src/cmd/text_preview_picture.rs`, from the font `engine/src/preview_font.rs` compiles with the colour tables and export switches and keeps per document revision (the last 4). Outlines are the compiled font's too (TrueType curves, overlaps kept). An instance between masters is compiled as itself. A location, a document that does not compile and a glyph the compiled font lacks are drawn from the model's outlines without colour, with a warning for the first two. The picture is black on white with 8 pixels around, as wide as its longest line; it holds the lines that fit 16,384 pixels a side and 16,777,216 in all, and `nextLine` is where the next begins. In an SVG each distinct colour glyph is one embedded PNG at twice the size."
+guesses = [
+  "`size` is in points and `pixelsPerPoint`, 1 by default, gives the pixels.",
+  "`palette` counts the palettes of the compiled font, where the one `Color Palette for CPAL` names comes first, and not the document's.",
+  "A character the font lacks leaves its room empty and is named in a warning: the engine has no interface font to draw it in, where the window draws it in one.",
+  "Colour glyphs are laid over the outlines whatever the order of the text.",
 ]
 
 [[command]]
@@ -3348,10 +3409,10 @@ summary = "Text Preview can show the compiled fonts of the last export, or every
 ref = "Our design, after the reference vendor's free font-preview companion tool"
 status = "inferred"
 own = true
-notes = "Built in M13.70 (`app/models/text_preview/exported.rs`): the files are read through the host's jobs under the engine's file size limit, opened as File › Open opens a compiled font, and shaped through a shaping font made from the file's own bytes; lines break on unshaped widths. The last export is the font files the latest export command of the session reported writing. A folder lists its .ttf, .otf, .woff, .woff2, .ttc and .otc files by name, at most 64. While a file shows, the document's kerning, colour drawings and styles do not apply."
+notes = "Built in M13.70 (`app/models/text_preview/exported.rs`): the files are read through the host's jobs under the engine's file size limit, opened as File › Open opens a compiled font, and shaped through a shaping font made from the file's own bytes; lines break on unshaped widths. The last export is the font files the latest export command of the session reported writing. A folder lists its .ttf, .otf, .woff, .woff2, .ttc and .otc files by name, at most 64. While a file shows, the document's kerning, colour drawings and styles do not apply. Without a window: `textPreview.fontFiles` lists the files, and `textPreview.layout` and `textPreview.render` take one as `font`."
 guesses = [
   "A watched file is read again when its size or modification time changes, looked at once a second; a user report of missed or slow updates would settle it.",
-  "A collection file shows its first font only.",
+  "A collection file shows its first font only in the window; `face` picks another in the queries.",
   "The last export is remembered for the session only, not saved with the document.",
 ]
 
@@ -3368,7 +3429,7 @@ summary = "Switches Text Preview between the open document, the fonts of the las
 ref = "Our design"
 status = "inferred"
 own = true
-notes = "Built in M13.70 (`shell/text_preview.rs`): a Source pop-up in the Text Preview's top row offers the open document and the last export, and a Font File pop-up picks among several files; a folder is given through the command only. Without font the first file read is drawn."
+notes = "Built in M13.70 (`shell/text_preview.rs`): a Source pop-up in the Text Preview's top row offers the open document and the last export, and a Font File pop-up picks among several files; a folder is given through the command only. Without font the first file read is drawn. The data is `textPreview.fontFiles`; which source and file show is the front end's state."
 guesses = [
   "The switch is a pop-up in the Text Preview window with no menu item; nothing in the reference app settles a place.",
   "font names a file by its file name rather than its PostScript name, since two files of a folder can share a PostScript name.",
