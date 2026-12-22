@@ -20,6 +20,35 @@ pub fn live_ids() -> BTreeSet<&'static str> {
     glyphcraft_engine::command_specs().iter().map(|c| c.id).chain(ui_commands().map(|c| c.id)).collect()
 }
 
+/// Commands of the engine's registry: the ones that run without the window.
+fn engine_ids() -> BTreeSet<&'static str> {
+    glyphcraft_engine::command_specs().iter().map(|c| c.id).collect()
+}
+
+/// How the command rows divide: the ones that run without the window, the ones only the window
+/// has, and the ones not built.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Headless {
+    headless: usize,
+    window: usize,
+    unbuilt: usize,
+}
+
+/// Divides the command ids of the inventory by the rule `docs/parity.md` states.
+fn split<'a>(commands: impl Iterator<Item = &'a str>, live: &BTreeSet<&str>, engine: &BTreeSet<&str>) -> Headless {
+    let mut out = Headless::default();
+    for id in commands {
+        if engine.contains(id) {
+            out.headless += 1;
+        } else if live.contains(id) {
+            out.window += 1;
+        } else {
+            out.unbuilt += 1;
+        }
+    }
+    out
+}
+
 fn pct(done: usize, total: usize) -> String {
     if total == 0 { "–".into() } else { format!("{:.1}%", 100.0 * done as f64 / total as f64) }
 }
@@ -29,6 +58,9 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&'static str>) -> String {
     let is_live = |r: &spec::Row| live.contains(r.key.as_str());
     let commands = count("command", &|_| true);
     let commands_live = count("command", &is_live);
+    let engine = engine_ids();
+    let is_headless = |r: &spec::Row| engine.contains(r.key.as_str());
+    let Headless { headless, window, unbuilt } = split(inv.rows.iter().filter(|r| r.kind == "command").map(|r| r.key.as_str()), live, &engine);
     let mut out = String::new();
     let _ = writeln!(out, "# Parity: inventory against the live command registry\n");
     let _ = writeln!(
@@ -45,15 +77,30 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&'static str>) -> String {
         pct(commands_live, commands),
         inv.rows.len()
     );
+    let _ = writeln!(out, "## Headless completeness\n");
+    let _ = writeln!(
+        out,
+        "**{headless} of {commands} spec commands run without the window ({}).** Window only: {window}. Not built: {unbuilt}.\n",
+        pct(headless, commands)
+    );
+    let _ = writeln!(out, "How this is counted:\n");
+    let _ = writeln!(out, "- The total is every command row of `spec/inventory/*.toml`, built or not.");
+    let _ = writeln!(
+        out,
+        "- A command runs without the window when its id is in the engine's registry, which the command line, the control channel and MCP run with no window open."
+    );
+    let _ = writeln!(out, "- A command of the window's own table does not count, including view and window state that a script has no use for.");
+    let _ = writeln!(out, "- The figure says that a command exists headless, not that it does all the reference does.\n");
 
     let _ = writeln!(out, "## By area\n");
-    let _ = writeln!(out, "| Area | Weight | Commands | Live | Tools | Panels | Behaviours | Other rows |");
-    let _ = writeln!(out, "|---|---:|---:|---:|---:|---:|---:|---:|");
+    let _ = writeln!(out, "| Area | Weight | Commands | Live | Headless | Tools | Panels | Behaviours | Other rows |");
+    let _ = writeln!(out, "|---|---:|---:|---:|---:|---:|---:|---:|---:|");
     let mut weighted = 0.0;
     let mut weights = 0.0;
     for a in &inv.areas {
         let in_area = |r: &spec::Row| r.area == a.id;
         let (c, l) = (count("command", &in_area), count("command", &|r| in_area(r) && is_live(r)));
+        let h = count("command", &|r| in_area(r) && is_headless(r));
         let other: usize = KINDS.iter().filter(|k| !matches!(**k, "command" | "tool" | "panel" | "behavior")).map(|k| count(k, &in_area)).sum();
         if c > 0 {
             weighted += f64::from(a.weight) * l as f64 / c as f64;
@@ -61,11 +108,12 @@ pub fn render(inv: &Inventory, live: &BTreeSet<&'static str>) -> String {
         }
         let _ = writeln!(
             out,
-            "| {} (`{}`) | {} | {c} | {l} ({}) | {} | {} | {} | {other} |",
+            "| {} (`{}`) | {} | {c} | {l} ({}) | {h} ({}) | {} | {} | {} | {other} |",
             a.title,
             a.id,
             a.weight,
             pct(l, c),
+            pct(h, c),
             count("tool", &in_area),
             count("panel", &in_area),
             count("behavior", &in_area)
@@ -305,6 +353,14 @@ mod tests {
 
     fn names(doc: &str) -> Vec<String> {
         param_keys(doc).iter().map(|k| format!("{}{}", k.name, if k.optional { "?" } else { "" })).collect()
+    }
+
+    #[test]
+    fn window_and_unbuilt_commands_do_not_run_headless() {
+        let engine = BTreeSet::from(["a.edit", "a.query"]);
+        let live = BTreeSet::from(["a.edit", "a.query", "view.zoom"]);
+        let rows = ["a.edit", "a.query", "view.zoom", "a.planned", "view.planned"];
+        assert_eq!(split(rows.into_iter(), &live, &engine), Headless { headless: 2, window: 1, unbuilt: 2 });
     }
 
     #[test]
