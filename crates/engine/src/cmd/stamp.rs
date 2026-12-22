@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn the_parameter_reads_keep_and_times() {
-        let read = |v: serde_json::Value| Stamp::from_params(&Params::new("t", &v)).ok();
+        let read = |v: serde_json::Value| Params::new("t", &v).and_then(|p| Stamp::from_params(&p)).ok();
         assert_eq!(read(json!({"timestamp": "keep"})), Some(Stamp::Keep));
         assert_eq!(read(json!({"timestamp": 5})), Some(Stamp::At(5)));
         assert_eq!(read(json!({"timestamp": "yesterday"})), None);

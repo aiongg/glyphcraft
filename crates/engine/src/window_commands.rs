@@ -32,8 +32,6 @@ pub struct WindowSpec {
     pub params: &'static str,
     /// Where the shortcut works, as `CommandSpec::when` names it; `None` is everywhere.
     pub when: Option<&'static str>,
-    /// The command its menu row runs while Option (Alt) is held; that command has no row of its own.
-    pub alternate: Option<&'static str>,
     /// The menu row flips a switch and shows a check mark while it is on.
     pub switch: Option<Switch>,
     /// Its key belongs to one area and cannot be changed. The user can still give
@@ -59,17 +57,12 @@ const fn window(
     shortcut: Option<&'static str>,
     params: &'static str,
 ) -> WindowSpec {
-    WindowSpec { id, label, menu, shortcut, params, when: None, alternate: None, switch: None, fixed: false, query: false }
+    WindowSpec { id, label, menu, shortcut, params, when: None, switch: None, fixed: false, query: false }
 }
 
 impl WindowSpec {
     const fn when(mut self, when: &'static str) -> Self {
         self.when = Some(when);
-        self
-    }
-
-    const fn alternate(mut self, id: &'static str) -> Self {
-        self.alternate = Some(id);
         self
     }
 
@@ -114,9 +107,6 @@ impl WindowSpec {
         if let Some(when) = self.when {
             out.insert("when".into(), json!(when));
         }
-        if let Some(alternate) = self.alternate {
-            out.insert("alternate".into(), json!(alternate));
-        }
         if let Some(switch) = self.switch {
             out.insert("switch".into(), json!({"key": switch.key, "default": switch.default}));
         }
@@ -142,11 +132,6 @@ pub const WINDOW_COMMANDS: &[WindowSpec] = table::ROWS;
 /// The window command `id`.
 pub fn find(id: &str) -> Option<&'static WindowSpec> {
     WINDOW_COMMANDS.iter().find(|c| c.id == id)
-}
-
-/// Whether `id` takes the place of another row while Option is held, and so has none of its own.
-pub fn is_alternate(id: &str) -> bool {
-    WINDOW_COMMANDS.iter().any(|c| c.alternate == Some(id))
 }
 
 /// Masters with a shortcut: Cmd+1 to Cmd+9.

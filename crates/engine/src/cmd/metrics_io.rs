@@ -146,7 +146,7 @@ fn export_metrics(s: &mut Session, v: &Value) -> Result<Value> {
             let doc = metrics_text(font, direction, &master);
             let text = kerning_text::write(&doc).map_err(|e| p.bad(e.to_string()))?;
             sections.extend(doc.sections().map(|(d, _)| d.name()));
-            vertical_glyphs = direction.is_none_or(|d| d == Direction::Vertical).then(|| doc.vertical_metrics.len());
+            vertical_glyphs = direction.is_none_or(|d| d == Direction::Vertical).then_some(doc.vertical_metrics.len());
             (text, doc.metrics.len(), doc.pair_count(), doc.groups.len())
         }
         Format::Afm => {

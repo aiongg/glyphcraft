@@ -14,7 +14,7 @@ use super::*;
 use crate::menu_tables::{self, MENU_ORDER};
 use crate::params::Params;
 use crate::shortcuts::{Custom, Platform, display};
-use crate::window_commands::{self, WINDOW_COMMANDS, WindowSpec};
+use crate::window_commands::{WINDOW_COMMANDS, WindowSpec};
 
 /// The command a recent file's row runs; its submenu takes the place of its own row.
 const OPEN_RECENT: &str = "file.openRecent";
@@ -89,7 +89,7 @@ fn menu_bar(s: &mut Session, v: &Value) -> Result<Value> {
         }
     }
     if window {
-        for spec in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty() && !window_commands::is_alternate(c.id)) {
+        for spec in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty()) {
             place(&mut menus, spec.menu, window_row(spec, &custom, &switches));
         }
     }
@@ -134,21 +134,14 @@ fn switches(p: &Params, s: &Session) -> Result<BTreeMap<String, bool>> {
 
 /// The row of a window command, checked when its switch is on: as `switches` says, else as in a new window.
 fn window_row(spec: &WindowSpec, custom: &Custom, switches: &BTreeMap<String, bool>) -> Value {
-    let named = |c: &WindowSpec| {
-        let mut row = json!({"command": c.id, "label": c.label, "shortcut": c.shown_shortcut(custom), "enabled": true, "host": true});
-        if let (Some(row), Some(help)) = (row.as_object_mut(), crate::help::text(c.id)) {
-            row.insert("tooltip".into(), json!(help));
-        }
-        row
-    };
-    let mut row = named(spec);
+    let mut row = json!({"command": spec.id, "label": spec.label, "shortcut": spec.shown_shortcut(custom), "enabled": true, "host": true});
     if let Some(out) = row.as_object_mut() {
+        if let Some(help) = crate::help::text(spec.id) {
+            out.insert("tooltip".into(), json!(help));
+        }
         out.insert("path".into(), json!(spec.menu));
         if let Some(switch) = spec.switch {
             out.insert("checked".into(), json!(switches.get(switch.key).copied().unwrap_or(switch.default)));
-        }
-        if let Some(alternate) = spec.alternate.and_then(window_commands::find) {
-            out.insert("alternate".into(), named(alternate));
         }
     }
     row

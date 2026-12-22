@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 use glyphcraft_engine::shortcuts::{Chord, WindowCommand};
-use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, find, is_alternate};
+use glyphcraft_engine::window_commands::{WINDOW_COMMANDS, find};
 use glyphcraft_engine::{Session, find_command};
 use serde_json::{Value, json};
 
@@ -83,9 +83,6 @@ fn ids_are_unique_and_never_the_engines() {
         assert!(seen.insert(c.id), "{} is listed twice", c.id);
         assert!(find_command(c.id).is_none(), "{} is an engine command", c.id);
         assert!(c.shortcut.is_none_or(|text| Chord::parse(text).is_ok()), "{}: {:?}", c.id, c.shortcut);
-        if let Some(alternate) = c.alternate {
-            assert!(find(alternate).is_some_and(|a| !a.menu.is_empty()), "{}: {alternate}", c.id);
-        }
     }
 }
 
@@ -110,7 +107,7 @@ fn the_menu_bar_lists_window_commands_only_when_asked() {
     assert!(all_rows(&plain).iter().all(|r| r.get("host").is_none() && r["command"] != "view.zoomIn"));
 
     let bar = query(&mut s, "menus.bar", json!({"window": true}));
-    for c in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty() && !is_alternate(c.id)) {
+    for c in WINDOW_COMMANDS.iter().filter(|c| !c.menu.is_empty()) {
         let r = row(&bar, c.id);
         assert_eq!((&r["host"], &r["enabled"], &r["path"], &r["label"]), (&json!(true), &json!(true), &json!(c.menu), &json!(c.label)));
         assert_eq!(r.get("checked").is_some(), c.switch.is_some(), "{r}");
