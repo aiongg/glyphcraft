@@ -763,3 +763,31 @@ fn a_scripts_italic_angle_measures_its_glyphs_and_the_cache_notices_it() {
     same_as_scan(&mut cache, &font, "the parameter");
     assert_eq!(cache.glyph("o").iter().filter(|f| f.layer == "m01").count(), 1, "o reads n, which measures differently now");
 }
+
+/// The measures that are given the glyph read its script from it. They do not look for the layer in the font, so
+/// measuring every glyph stays linear and a copy of a layer measures as the layer does.
+#[test]
+fn a_measure_given_the_glyph_takes_its_scripts_angle_for_a_copied_layer() {
+    let mut f = font();
+    f.glyph_mut("n").unwrap().info.script = Some("cyrillic".into());
+    Arc::make_mut(&mut f.info).params.set("italicAngle", Value::String(Str::new("cyrillic: 9")));
+    let n = f.glyph("n").unwrap();
+    let layer = &n.layers[0];
+    let copy = layer.clone();
+    let tan = 9f64.to_radians().tan();
+    let upright = crate::measure::upright_bounds(&f, layer).unwrap().unwrap();
+    for field in [Field::Left, Field::Right, Field::Top, Field::Width] {
+        let given = glyph_metric(&f, n, &copy, field).unwrap();
+        assert_eq!(given, metric(&f, layer, field).unwrap(), "{field:?}");
+    }
+    let left = glyph_metric(&f, n, &copy, Field::Left).unwrap().unwrap();
+    assert!((left - upright.x0).abs() > 10.0, "slanted back: {left}");
+    let bounds = crate::measure::glyph_bounds(&f, n, &copy).unwrap().unwrap();
+    assert_eq!(bounds.x0, left);
+    let outline = crate::measure::glyph_measured_outline(&f, n, &copy).unwrap();
+    assert_eq!(glyphcraft_geom::Shape::bounding_box(&outline), bounds);
+    // 100 units higher, the measuring line has moved right by 100 times the tangent.
+    let at = |y: f64| glyph_sidebearings_at_height(&f, n, &copy, y).unwrap().unwrap();
+    assert_eq!(at(100.0), sidebearings_at_height(&f, layer, 100.0).unwrap().unwrap());
+    assert!((at(100.0).0 - at(200.0).0 - 100.0 * tan).abs() < 1e-6, "{:?} {:?}", at(100.0), at(200.0));
+}

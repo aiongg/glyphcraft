@@ -7,7 +7,8 @@
 //!   gradient and shadows on full-colour layers only; a node's type on every named on-curve node, and its name when it
 //!   had one. No point moves.
 //! - A stroke's width and height and the shadows are lengths: pasted into a font of other units per em than they were
-//!   copied in, they are scaled to it ([`super::paste_scale`]).
+//!   copied in, they are scaled to it ([`super::paste_scale`]). A mask keeps doing what it does in a font of another
+//!   file format version.
 //! - Copying a glyph's tags (`tags: true`) takes its tag list; pasting adds the tags to every glyph in `glyphs`, keeping the
 //!   tags those glyphs have.
 //! - The text is untrusted: its numbers, colours, stroke, name and tags are checked before anything changes.
@@ -67,6 +68,9 @@ struct Clip {
     /// The units per em of the font a path's attributes come from.
     #[serde(default, rename = "unitsPerEm", skip_serializing_if = "Option::is_none")]
     units_per_em: Option<u16>,
+    /// The file format version of that font, as its mask reads ([`paste_scale::mask_version`]).
+    #[serde(default, rename = "glyphsVersion", skip_serializing_if = "Option::is_none")]
+    glyphs_version: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     path: Option<ShapeAttrs>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -155,7 +159,15 @@ fn copy(s: &mut Session, v: &Value) -> Result<Value> {
     let t = targets(&p)?;
     let r = t.resolve(s.font()?)?;
     let on_curve: Vec<&Node> = t.points.iter().filter_map(|&(i, k)| r.parts.node(i, k)).filter(|n| n.on_curve()).collect();
-    let mut clip = Clip { format: ATTRIBUTES_FORMAT.into(), version: ATTRIBUTES_VERSION, units_per_em: None, path: None, node: None, tags: None };
+    let mut clip = Clip {
+        format: ATTRIBUTES_FORMAT.into(),
+        version: ATTRIBUTES_VERSION,
+        units_per_em: None,
+        glyphs_version: None,
+        path: None,
+        node: None,
+        tags: None,
+    };
     if let (None, [node]) = (whole_path(r.parts, &t), on_curve.as_slice()) {
         clip.node = Some(NodeAttrs { smooth: node.smooth, name: node.info.name.clone() });
     } else {
@@ -169,7 +181,9 @@ fn copy(s: &mut Session, v: &Value) -> Result<Value> {
         let mut attrs = ShapeAttrs::default();
         put(&mut attrs, &path.info.attrs, true);
         clip.path = Some(attrs);
-        clip.units_per_em = Some(s.font()?.units_per_em);
+        let font = s.font()?;
+        clip.units_per_em = Some(font.units_per_em);
+        clip.glyphs_version = Some(paste_scale::mask_version(font));
     }
     let kind = if clip.node.is_some() { "node" } else { "path" };
     let text = serde_json::to_string(&clip).map_err(|e| p.bad(format!("the attributes cannot be written as text: {e}")))?;
@@ -185,8 +199,15 @@ fn copy_tags(s: &mut Session, p: &Params) -> Result<Value> {
     let font = s.font()?;
     let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("the font has no glyph `{name}`")))?;
     let tags = glyph.info.tags.clone();
-    let clip =
-        Clip { format: ATTRIBUTES_FORMAT.into(), version: ATTRIBUTES_VERSION, units_per_em: None, path: None, node: None, tags: Some(tags.clone()) };
+    let clip = Clip {
+        format: ATTRIBUTES_FORMAT.into(),
+        version: ATTRIBUTES_VERSION,
+        units_per_em: None,
+        glyphs_version: None,
+        path: None,
+        node: None,
+        tags: Some(tags.clone()),
+    };
     let text = serde_json::to_string(&clip).map_err(|e| p.bad(format!("the tags cannot be written as text: {e}")))?;
     Ok(json!({"text": text, "kind": "tags", "tags": tags}))
 }
@@ -279,6 +300,9 @@ fn paste(s: &mut Session, v: &Value) -> Result<Value> {
     let t = targets(&p)?;
     let mut scale = None;
     if let Some(attrs) = &mut clip.path {
+        if let Some(from) = clip.glyphs_version {
+            glyphcraft_io_glyphs::keep_attrs_mask_mode(attrs, from, paste_scale::mask_version(s.font()?));
+        }
         scale = PasteScale::new(&p, clip.units_per_em, s.font()?)?;
         if let Some(scale) = &scale {
             scale.scaler.attrs(attrs, "a copied stroke or shadow").map_err(|e| paste_scale::refused(&p, &e))?;

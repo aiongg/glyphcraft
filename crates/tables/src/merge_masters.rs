@@ -31,7 +31,9 @@
 //! - a vertical origin varies only where the default master has a `VORG` table;
 //! - an outline whose advance is 65,535 moves with the advance the other masters give at that
 //!   location, where `varLib` writes deltas towards 65,535 into `gvar`;
-//! - `HVAR` is left out when no advance varies.
+//! - `HVAR` is left out when no advance varies;
+//! - the `GSUB` lookups `JSTF` names are followed when the rules' lookups go before them; `varLib` leaves the old indices,
+//!   which then name other lookups.
 
 use glyphcraft_compile::var::avar::{NormalizedMapping, build_avar_with};
 use glyphcraft_compile::var::fvar::build_fvar;

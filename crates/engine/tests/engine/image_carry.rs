@@ -189,6 +189,53 @@ fn export_ufo_takes_the_images_and_leaves_the_document_alone() {
     assert_eq!(path_of(&s, "A"), before);
 }
 
+#[test]
+fn images_placed_in_an_opened_ufo_go_into_its_images_folder_on_save() {
+    let dir = folder("placed-in-ufo");
+    let ufo_path = dir.join("Pictures.ufo");
+    ufo(&ufo_path, &picture(200));
+    // `b` names a file its images folder lacks; one of that name lies beside the UFO.
+    std::fs::remove_file(ufo_path.join("images/photo.png")).unwrap();
+    let missing = std::fs::read_to_string(ufo_path.join("glyphs/b.glif")).unwrap().replace("photo.png", "gone.png");
+    write(&ufo_path.join("glyphs/b.glif"), missing.as_bytes());
+    write(&dir.join("gone.png"), &picture(1));
+    write(&dir.join("beside.png"), &picture(70));
+    write(&dir.join("scans/unused.png"), &picture(80));
+    let mut s = open(&ufo_path);
+    let add = |s: &mut Session, file: PathBuf| run(s, "glyph.addImage", json!({"files": [file], "glyphs": ["a"]}));
+
+    // Beside the UFO.
+    add(&mut s, dir.join("beside.png"));
+    assert_eq!(path_of(&s, "a"), "./beside.png");
+    let report = run(&mut s, "file.lossReport", json!({}));
+    assert!(report["losses"].to_string().contains("images folder (1)"), "only the missing file: {report}");
+    let exported = run(&mut s, "file.exportUfo", json!({"destination": dir.join("out")}));
+    assert!(exported["losses"].to_string().contains("images folder (1)"), "{exported}");
+    let one = PathBuf::from(exported["files"][0]["path"].as_str().unwrap());
+    assert_eq!(std::fs::read(one.join("images/beside.png")).unwrap(), picture(70));
+    let saved = run(&mut s, "file.save", json!({}));
+    assert!(saved["losses"].to_string().contains("images folder (1)"), "{saved}");
+    assert_eq!(std::fs::read(ufo_path.join("images/beside.png")).unwrap(), picture(70));
+    assert_eq!([path_of(&s, "a"), path_of(&s, "b")], ["beside.png", "gone.png"]);
+    assert!(!ufo_path.join("images/gone.png").exists(), "a missing file of the UFO is not taken from beside it");
+
+    // From another folder, under a name the images folder has for another picture.
+    add(&mut s, dir.join("scans/unused.png"));
+    assert_eq!(path_of(&s, "a"), "scans/unused.png");
+    run(&mut s, "file.save", json!({}));
+    assert_eq!(std::fs::read(ufo_path.join("images/unused.png")).unwrap(), picture(9));
+    assert_eq!(std::fs::read(ufo_path.join("images/unused_1.png")).unwrap(), picture(80));
+    assert_eq!(path_of(&open(&ufo_path), "a"), "unused_1.png");
+
+    // An undone step names the file on disk from the folder the UFO was saved into since.
+    add(&mut s, dir.join("beside.png"));
+    add(&mut s, dir.join("scans/unused.png"));
+    std::fs::create_dir_all(dir.join("moved")).unwrap();
+    run(&mut s, "file.saveAs", json!({"path": dir.join("moved/Pictures.ufo")}));
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(path_of(&s, "a"), "../beside.png");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_images_folder_leading_out_of_the_write_root_refuses_the_save() {

@@ -312,7 +312,9 @@ the name fontmake gives it.
   the pair, else zero. The lookups, features, glyph classes, mark sets, caret counts and the set of anchors must
   agree.
 - `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
-  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
+  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`. Under
+  `rvrn` alone their lookups go first; the lookup indices in a `JSTF` table then move with the lookups, which fontTools
+  leaves out.
 - `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
   `<designspace>-VF.ttf`, or `.otf` for CFF masters.
 - Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
@@ -1759,7 +1761,10 @@ its compiled font move alike. A component takes own ∘ component ∘ base⁻¹:
 transformed base is transformed once. Anchors, layer guides and annotations move, and advances follow
 `--widths`. PostScript hints stay under a shift or a positive axis scale and are removed otherwise;
 TrueType instructions are removed. Kerning scales, and master guides move, only when the whole font is
-transformed. Master metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
+transformed. A guide's thickness and markers scale with it. Where the widths do not follow the matrix, a
+master's guide that counts from the right sidebearing or the middle of the width has one place only when
+those move alike in all glyphs; otherwise it is placed as for a width of 0, with a warning. Master
+metrics, zones and stems stay. Locked glyphs are skipped, or refused when named.
 `--fd`, `--exclude-fd` and `--to` apply to compiled fonts only. A component left sheared over its base
 cannot be saved to `.glyphs`.
 

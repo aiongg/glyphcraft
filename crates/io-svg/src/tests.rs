@@ -165,6 +165,7 @@ fn sample_fragment() -> Fragment {
         anchors: vec![Anchor::new("top", 250.0, 700.0)],
         guides: vec![FragmentGuide { scope: GuideScope::Local, guide: guide.clone() }, FragmentGuide { scope: GuideScope::Global, guide }],
         units_per_em: Some(2048),
+        glyphs_version: Some(4),
     }
 }
 

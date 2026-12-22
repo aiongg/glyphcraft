@@ -28,6 +28,8 @@ pub(crate) mod names;
 mod svg;
 pub(crate) mod tables;
 
+pub(crate) use math::shift_jstf_gsub;
+
 use std::collections::HashMap;
 
 use read_fonts::tables::cmap::{Cmap, PlatformId};

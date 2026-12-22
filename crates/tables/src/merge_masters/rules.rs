@@ -4,8 +4,9 @@
 //!
 //! The rules come overlaid, so that no two records hold at one place. Each distinct set of
 //! substitutions becomes one lookup: before every other lookup when the only feature is `rvrn`,
-//! which shapers run first, else after them. A feature the font has keeps its own lookups beside
-//! the rules'; one it lacks is added to every language system.
+//! which shapers run first, else after them. Going first moves every lookup index up: in the
+//! features, in the contextual lookups and in `JSTF`. A feature the font has keeps its own lookups
+//! beside the rules'; one it lacks is added to every language system.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -22,9 +23,12 @@ use write_fonts::types::{F2Dot14, Tag as OtTag};
 use super::glyphs::MasterGlyphs;
 use super::{GSUB, bad, dump, listed};
 use crate::merge::layout::{shift_nested, single_subst};
-use crate::sfnt::SfntFont;
+use crate::reorder::shift_jstf_gsub;
+use crate::sfnt::{SfntFont, Tag};
 use crate::{Result, TablesError};
 
+/// Its lists name `GSUB` lookups by their index.
+const JSTF: Tag = *b"JSTF";
 /// Most records: one designspace's overlaid rules.
 const MAX_RECORDS: usize = 65_535;
 /// The value of a language system without a required feature.
@@ -86,6 +90,10 @@ pub(super) fn add(font: &mut SfntFont, records: &[RuleRecord], features: &[OtTag
         }
         for i in gsub.feature_list.feature_records.iter_mut().flat_map(|r| r.feature.lookup_list_indices.iter_mut()) {
             *i = i.checked_add(count).ok_or(TablesError::TooLarge { what: "the lookup count", limit: 65_535 })?;
+        }
+        if let Some(jstf) = font.get(JSTF) {
+            let jstf = shift_jstf_gsub(jstf, count)?;
+            font.insert(JSTF, jstf);
         }
     }
     let at = if first { 0 } else { existing };

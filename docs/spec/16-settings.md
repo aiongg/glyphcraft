@@ -159,7 +159,7 @@ with an automation root; its page shows the text session `1` in the first master
 
 | Step | What happens |
 |---|---|
-| Turn on | The app listens on a free port of every IPv4 interface, under a random path. `sharing.status` gives the address to type on the device. |
+| Turn on | The app listens on a free port of every IPv4 interface, under a random path. `sharing.status` gives the address to type on the device. When it cannot start (no network), `sharing.status` says why and the app tries again every 30 seconds. |
 | First visit | The device, known by its IP address, gets a page asking it to wait. The page reloads every 2 seconds. `sharing.status` lists the device as waiting. |
 | Answer | `sharing.answerDevice {device, trust}`. Trusted devices are kept in the user's settings (`sharing.trustedDevices`). Refused devices are turned away while the preview runs. |
 | Watch | A trusted device gets the active tab's glyphs, filled on one line in the tab's master, as SVG inside the page. The page reloads every second with a meta refresh and has no script. The browser's own zoom and scrolling apply. |

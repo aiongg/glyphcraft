@@ -210,16 +210,6 @@ fn every_paint_kind_goes_to_the_colour_layer_list_and_back() {
     assert!(back.masters[0].user_data.get(COLOR_LAYERS).is_none());
     assert_eq!(crate::ufo::write(&back).unwrap(), out, "written again the same");
 
-    // The list's radial paints are circles, so a gradient as wide and high as its shape's box is told as left out.
-    for circle in [false, true] {
-        let mut oval = plain();
-        let kind = GradientKind::Radial { start: (0.5, 0.5).into(), end: (0.5, 0.5).into(), start_radius: 0.0, end_radius: 0.5, angle: 0.0, circle };
-        let layer = full(&m, 0, painted("a.color0", Transform::default(), gradient(kind, Extend::Pad)));
-        oval.glyph_mut("a").unwrap().layers.push(layer);
-        let told = losses(&oval);
-        assert_eq!(told.iter().any(|l| l.contains("ellipses")), !circle, "circle {circle}: {told:?}");
-    }
-
     // A radial gradient with both radii 0 runs to the farthest corner, as the compiler paints it.
     let mut corner = plain();
     let radial = gradient(
@@ -416,4 +406,68 @@ fn a_spent_box_budget_is_reported_on_save_and_on_read() {
     let (back, warnings) = crate::ufo::read_reporting(&out).unwrap();
     assert!(warnings.iter().any(|w| w.contains("stay user data")), "{warnings:?}");
     assert!(back.masters[0].user_data.get(COLOR_LAYERS).is_some(), "the entry stays user data");
+}
+
+#[test]
+fn ellipses_and_sweep_knobs_of_listed_gradients_come_back() {
+    let radial = |start_radius: f64, end_radius: f64, angle: f64, circle: bool| GradientKind::Radial {
+        start: (0.5, 0.5).into(),
+        end: (0.5, 0.5).into(),
+        start_radius,
+        end_radius,
+        angle,
+        circle,
+    };
+    let mut font = plain();
+    let m = master(&font);
+    let kinds = [
+        radial(0.0, 0.5, 0.0, true),
+        radial(0.125, 0.5, 0.0, false),
+        radial(0.0, 0.85, 30.0, false),
+        GradientKind::Conic { center: (0.5, 0.5).into(), start_angle: 0.0, angle: 90.0, control_radius: 0.25 },
+    ];
+    let layers: Vec<Layer> = kinds
+        .iter()
+        .enumerate()
+        .map(|(k, kind)| full(&m, k, painted(if k % 2 == 0 { "a.color0" } else { "a.color1" }, Transform::default(), gradient(*kind, Extend::Pad))))
+        .collect();
+    font.glyph_mut("a").unwrap().layers.extend(layers.clone());
+    assert!(!losses(&font).iter().any(|l| l.contains("other than a fill colour or gradient")), "{:?}", losses(&font));
+
+    let out = crate::ufo::write(&font).unwrap();
+    let text = String::from_utf8(out["lib.plist"].clone()).unwrap();
+    assert_eq!(text.matches("<key>geometry</key>").count(), 3, "the circle needs no entry: {text}");
+    let read = |files: &Files| {
+        let (font, warnings) = crate::ufo::read_reporting(files).unwrap();
+        (font, warnings.into_iter().filter(|w| w.contains("geometry of gradients")).collect::<Vec<String>>())
+    };
+    let (back, warnings) = read(&out);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(other_layers(&back, "a"), layers);
+    assert!(back.masters[0].user_data.get(GRADIENTS).is_none());
+    assert_eq!(crate::ufo::write(&back).unwrap(), out, "written again the same");
+
+    // Another tool changes one radius: its paint is what it says, the other gradients stay ours.
+    // The third paint's: 0.85 of the box's width of 200.
+    assert_eq!(text.matches("<integer>170</integer>").count(), 1, "{text}");
+    let mut edited = out.clone();
+    edited.insert("lib.plist".into(), text.replace("<integer>170</integer>", "<integer>120</integer>").into_bytes());
+    let (back, warnings) = read(&edited);
+    assert!(warnings.len() == 1 && warnings[0].contains("no longer fits"), "{warnings:?}");
+    let got: Vec<GradientKind> = other_layers(&back, "a")
+        .iter()
+        .map(|l| match l.shapes.as_slice() {
+            [Shape::Component(c)] => c.info.attrs.gradient.as_ref().unwrap().kind,
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!((got[1], got[3]), (kinds[1], kinds[3]));
+    assert!(matches!(got[2], GradientKind::Radial { angle: 0.0, circle: true, end_radius, .. } if (end_radius - 0.6).abs() < 1e-9), "{:?}", got[2]);
+
+    // An entry that does not read stays in the lib.
+    let mut odd = out.clone();
+    odd.insert("lib.plist".into(), text.replace("conic", "cone").into_bytes());
+    let (back, warnings) = read(&odd);
+    assert!(warnings.len() == 1 && warnings[0].contains("could not be read"), "{warnings:?}");
+    assert!(back.masters[0].user_data.get(GRADIENTS).is_some());
 }

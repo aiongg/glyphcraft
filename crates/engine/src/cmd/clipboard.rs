@@ -166,7 +166,8 @@ fn gather(font: &Font, p: &Params) -> Result<Copied> {
     let parts = r.parts;
     let mut copied = Targets::new(p.command(), t.glyph.clone(), t.layer.clone());
     copied.side = t.side;
-    let mut fragment = Fragment { units_per_em: Some(font.units_per_em), ..Fragment::default() };
+    let mut fragment =
+        Fragment { units_per_em: Some(font.units_per_em), glyphs_version: Some(paste_scale::mask_version(font)), ..Fragment::default() };
     let mut skipped = 0usize;
     // Where the whole shapes copied are in the fragment.
     let mut places: BTreeMap<usize, usize> = BTreeMap::new();
@@ -438,7 +439,7 @@ fn layer_fragment(layer: &Layer, flavour: &'static str) -> Pasted {
         relink(&mut g.guide, |shape| kept.binary_search(&shape).ok());
     }
     let notes = (left_out > 0).then(|| format!("{left_out} images or unread shapes left out"));
-    (Fragment { shapes, anchors: layer.anchors.clone(), guides, units_per_em: None }, flavour, notes)
+    (Fragment { shapes, anchors: layer.anchors.clone(), guides, units_per_em: None, glyphs_version: None }, flavour, notes)
 }
 
 /// A pasted GLIF document's layer as a fragment.
@@ -614,6 +615,7 @@ fn scale_fragment(f: Fragment, scale: &PasteScale) -> std::result::Result<Fragme
         anchors: layer.anchors,
         guides: scopes.into_iter().zip(guides).map(|(scope, guide)| FragmentGuide { scope, guide }).collect(),
         units_per_em: None,
+        glyphs_version: None,
     })
 }
 
@@ -713,6 +715,16 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let descender = font.metric_pos(r.master, metric::DESCENDER, -em * 0.2);
     let step = grid(font);
 
+    if let Some(from) = fragment.glyphs_version {
+        for shape in &mut fragment.shapes {
+            let attrs = match shape {
+                FragmentShape::Path(path) if path.info.attrs.mask.is_some() => &mut path.info.attrs,
+                FragmentShape::Component(c) if c.info.attrs.mask.is_some() => &mut c.info.attrs,
+                _ => continue,
+            };
+            glyphcraft_io_glyphs::keep_attrs_mask_mode(attrs, from, paste_scale::mask_version(font));
+        }
+    }
     let scale = PasteScale::new(&p, fragment.units_per_em, font)?;
     if let Some(scale) = &scale {
         fragment = scale_fragment(fragment, scale).map_err(|e| paste_scale::refused(&p, &e))?;

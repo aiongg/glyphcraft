@@ -374,7 +374,8 @@ neither cannot be resized by its bounding box.
 - The corner glyph is a reference: renaming it (`glyph.rename`) renames it in every layer and
   background that uses it, and removing it (`glyph.removeGlyph`) asks whether its corners go or are
   fitted first. An export with a corner whose glyph is missing leaves it out and warns once per
-  missing glyph. Caps, segment components and brushes work the same way.
+  missing glyph; what another master holds in its place goes with it, so the masters stay
+  compatible, and a warning says so. Caps, segment components and brushes work the same way.
 
 ### 7.3 Info box (`infoBox.cornerComponent`)
 

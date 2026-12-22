@@ -280,6 +280,52 @@ fn a_sub_space_compiles_its_default_sources_feature_file() {
     }
 }
 
+/// The variable font, the static masters and the instances of the italics have the glyph classes the
+/// italics' UFOs state, whether the glyph stores the uprights' class or the rules give it.
+#[test]
+fn a_sub_space_takes_its_default_sources_glyph_classes() {
+    use glyphcraft_compile::{Compiled, Flavour, compile};
+    use glyphcraft_model::Target;
+    let class = |made: &Compiled| {
+        let gid = made.glyph_order.iter().position(|n| n == "A").unwrap() as u16;
+        let classes = FontRef::new(&made.bytes).unwrap().gdef().unwrap().glyph_class_def().unwrap().unwrap();
+        classes.get(skrifa::raw::types::GlyphId16::new(gid))
+    };
+    // With an attaching anchor the rules class `A` a base, so the glyph does not store it.
+    for anchor in ["", "<anchor name=\"top\" x=\"175\" y=\"700\"/>\n"] {
+        let ufos: BTreeMap<String, Files> = SOURCES
+            .iter()
+            .map(|(file, _, _, i, width)| {
+                let mut files = ufo(file, *width, *i == 1);
+                let states = if *i == 1 { "ligature" } else { "base" };
+                files.insert(
+                    "lib.plist".into(),
+                    plist(&format!("<dict><key>public.openTypeCategories</key><dict><key>A</key><string>{states}</string></dict></dict>")),
+                );
+                let glif = String::from_utf8(files["glyphs/A_.glif"].clone()).unwrap();
+                files.insert("glyphs/A_.glif".into(), glif.replace("<outline>", &format!("{anchor}<outline>")).into_bytes());
+                (format!("{file}.ufo"), files)
+            })
+            .collect();
+        let font = designspace::read(&document(""), &ufos).unwrap();
+        let stored = font.glyph("A").unwrap().info.opentype_category.is_some();
+        assert_eq!(stored, anchor.is_empty());
+
+        let split = with_subspace_settings(&font).unwrap().unwrap();
+        for (name, want) in [("VF-ital0", 1), ("VF-ital1", 2)] {
+            let made = compile_variable(&split, Some(setting(&split, name)), &Options::default(), &VariableOptions::default()).unwrap();
+            assert_eq!(class(&made.compiled), want, "{name}, {anchor}");
+        }
+        let instance = |name: &str| Target::Instance(font.instances.iter().position(|i| i.name == name).unwrap());
+        let master = |at: [f64; 3]| Target::Master(font.masters.iter().find(|m| m.location == at).unwrap().id.clone());
+        for (target, want) in
+            [(instance("Medium"), 1), (instance("Medium Italic"), 2), (master([700.0, 75.0, 0.0]), 1), (master([700.0, 75.0, 1.0]), 2)]
+        {
+            assert_eq!(class(&compile(&font, &target, Flavour::TrueType, &Options::default()).unwrap()), want, "{target:?}, {anchor}");
+        }
+    }
+}
+
 /// An axis the font got after its designspace was read is in every variable font, as it is once the
 /// document is saved, which adds it to the subsets.
 #[test]

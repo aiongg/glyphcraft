@@ -232,7 +232,8 @@ errors}`: `busy` is true while a gesture is unfinished (send its `up`), `overlay
 canvas draws for the tool (marquee, snapping lines, hover), `errors` the messages of commands that
 failed. Use `space: "screen"` with the Hand tool: it scrolls by the pointer's movement on screen.
 
-`ui.key` resolves a key as the keyboard does: first the Edit View keys of the tools (tool letters
+`ui.key` resolves a key as the keyboard does: first the user's shortcuts of macros and filter modules, which run on
+the selection as their menu rows do, then the Edit View keys of the tools (tool letters
 `V` Select, `Shift+V` Lasso Select, then Select All Layers, `P` Draw, `B` Pencil, `F` Primitives, `H` Hand, `Z` Zoom,
 `E` Erase, `Shift+E` Knife, `R` Rotate, `S` Scale, `L` Measurement, `A` Annotation; a letter shared by several
 tools keeps the one in use, else picks the one used last, and `Shift` with it steps to the next; `Space` held for the Hand tool; arrows with the font's increments;

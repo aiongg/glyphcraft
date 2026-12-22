@@ -774,6 +774,7 @@ guesses = [
   "Several files chosen at once each open, the last one shown; when some fail, the status bar lists the failures.",
   "A .glyphcraftproject file given to file.open opens as a project, as project.open does, since the reference app's File › Open opens project files.",
   "A font file dropped on the window opens as with File › Open…, recognised by its extension; an SVG file is left to the image drop, which places it on a glyph, so a dropped SVG font does not open.",
+  "With `layer`, where the other UFO layer draws another outline than the default layer and has no hints of its own, the default layer's hints (PostScript, TrueType, corner and cap components) and instructions are left out of the document, with a warning, because they name nodes and places of the outline that was replaced; the file keeps them until it is saved over. Where both layers have the same shapes the hints stay. The PostScript tools give a processed layer hints of its own; no source says what to do when it has none.",
 ]
 observe = [
   "Drop a .glyphs file on an open font window and note whether it opens as a new document.",
