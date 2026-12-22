@@ -38,6 +38,8 @@
 //! A layer's background is remapped against the background before the edit, apart from the
 //! layer's own hints.
 //!
+//! Power-guide links follow their nodes by the same steps (`remap_guides`).
+//!
 //! Left alone: layers and backgrounds without hints, those whose stored hints the command changed
 //! (a command that edits hints keeps its own references right), those the command lists in
 //! [`Renumbered`] (it renumbered them itself, with [`renumber_side`]), references that dangled
@@ -59,7 +61,7 @@ use std::sync::Arc;
 use glyphcraft_model::attach;
 use glyphcraft_model::corner::{CornerTarget, corner_hint, is_corner};
 use glyphcraft_model::plist::Value;
-use glyphcraft_model::{Background, Font, Hint, Layer, LayerSide, Node, NodeKind, Path, Shape};
+use glyphcraft_model::{Background, Font, Glyph, Hint, Layer, LayerSide, Node, NodeKind, Path, Shape};
 
 use crate::noderef::{Syntax, put};
 use crate::{Edge, HintingError, MAX_LAYER_HINTS, NodeOrder, NodeRef, PsHint, TtInstruction, TtKind, TtPoint};
@@ -140,17 +142,12 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
     if std::ptr::eq(now, before) {
         return Ok((new, report));
     }
+    // Before the hints: guide links are followed on every changed side, those in `skip` included.
+    crate::remap_guides::remap_guide_links(old, &mut new, &mut report);
+    let now = new.glyphs.as_arcs();
     let mut edits: Vec<(usize, Vec<(usize, Layer)>)> = Vec::new();
     for (i, g) in now.iter().enumerate() {
-        let prev = match before.get(i) {
-            Some(b) if Arc::ptr_eq(b, g) => continue,
-            Some(b) if b.name == g.name => b,
-            _ => match old.glyph(&g.name) {
-                Some(b) if Arc::ptr_eq(b, g) => continue,
-                Some(b) => b,
-                None => continue,
-            },
-        };
+        let Some(prev) = changed_from(old, i, g) else { continue };
         let mut layers = Vec::new();
         for (li, layer) in g.layers.iter().enumerate() {
             let own = !layer.info.hints.is_empty() && !skip.contains(&g.name, &layer.id, LayerSide::Foreground);
@@ -180,6 +177,39 @@ pub fn remap_after_edit(old: &Font, mut new: Font, mode: RemapMode, skip: &Renum
         }
     }
     Ok((new, report))
+}
+
+/// The glyph of `old` that `new`, at index `i` of the edited font, was before the edit; `None`
+/// for a glyph the edit added or left as it was.
+pub(crate) fn changed_from<'a>(old: &'a Font, i: usize, new: &Arc<Glyph>) -> Option<&'a Arc<Glyph>> {
+    let prev = match old.glyphs.as_arcs().get(i) {
+        Some(b) if b.name == new.name => b,
+        _ => old.glyph(&new.name)?,
+    };
+    (!Arc::ptr_eq(prev, new)).then_some(prev)
+}
+
+/// A node as a guide link names it: the index of its shape and of the node in it.
+pub(crate) type ShapeNode = (usize, usize);
+
+/// Where the nodes `wanted` of the shapes `old` are in `new`, found by the steps of the module
+/// doc: only the nodes that are elsewhere now (`Some`) or gone (`None`). A node that did not
+/// resolve before the edit is left out.
+pub(crate) fn node_moves(old: &[Shape], new: &[Shape], wanted: &BTreeSet<ShapeNode>) -> BTreeMap<ShapeNode, Option<ShapeNode>> {
+    let (old_slots, new_slots) = (slots(old), slots(new));
+    let (old_paths, new_paths) = (shape_paths(old), shape_paths(new));
+    if old_slots == new_slots && old_paths.len() == new_paths.len() && old_paths.iter().zip(&new_paths).all(|(a, b)| same_nodes(a, b)) {
+        return BTreeMap::new();
+    }
+    let mut m = Matcher { old: old_paths, new: new_paths, known: None, grid: None, created: None, keys: None, path_match: HashMap::new() };
+    wanted
+        .iter()
+        .filter_map(|&(shape, node)| {
+            let path = old_slots.binary_search(&shape).ok()?;
+            let after = m.locate(NodeRef::new(path, node))?.and_then(|r| new_slots.get(r.path).map(|s| (*s, r.node)));
+            (after != Some((shape, node))).then_some(((shape, node), after))
+        })
+        .collect()
 }
 
 /// The hints of `new` remapped against `old` (the same layer of glyph `glyph` before the edit);
@@ -493,7 +523,11 @@ fn point_text(p: &TtPoint) -> String {
 
 /// The shape index of each path of the layer, in shape order.
 fn path_slots(layer: &Layer) -> Vec<usize> {
-    layer.shapes.iter().enumerate().filter_map(|(i, s)| matches!(s, Shape::Path(_)).then_some(i)).collect()
+    slots(&layer.shapes)
+}
+
+fn slots(shapes: &[Shape]) -> Vec<usize> {
+    shapes.iter().enumerate().filter_map(|(i, s)| matches!(s, Shape::Path(_)).then_some(i)).collect()
 }
 
 /// A corner, cap or segment component or a brush the remap can follow: its index in the stored
@@ -543,8 +577,11 @@ fn corners(layer: &Layer, slots: &[usize], order: &NodeOrder) -> Vec<Corner> {
 
 /// The layer's paths in shape order, as node references count them.
 fn paths(layer: &Layer) -> Vec<&Path> {
-    layer
-        .shapes
+    shape_paths(&layer.shapes)
+}
+
+fn shape_paths(shapes: &[Shape]) -> Vec<&Path> {
+    shapes
         .iter()
         .filter_map(|s| match s {
             Shape::Path(p) => Some(p),
