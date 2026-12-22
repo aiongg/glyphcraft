@@ -70,6 +70,18 @@ fn metrics_curve_bounds_are_exact_and_statistics_match_the_statistics_pen() {
 }
 
 #[test]
+fn an_extreme_on_a_whole_unit_is_measured_as_that_unit() {
+    // The cubic of fontTools' `Tests/merge/data/CFFFont1.ttx` whose right extreme is 649, and a
+    // quadratic whose top is 27.
+    let cubic = Seg::Cubic(pt(648.0, -188.0), pt(650.0, -186.0), pt(649.0, -185.0), pt(645.0, -186.0));
+    let c = Contour { start: pt(648.0, -188.0), segs: vec![cubic, Seg::Line(pt(645.0, -186.0), pt(648.0, -188.0))] };
+    let [x_min, y_min, x_max, _] = exact_bounds(&[c]).unwrap();
+    assert_eq!([x_min, y_min, x_max], [645.0, -188.0, 649.0]);
+    let quad = Seg::Quad(pt(0.0, 0.0), pt(50.0, 45.0), pt(100.0, 15.0));
+    assert_eq!(exact_bounds(&[Contour { start: pt(0.0, 0.0), segs: vec![quad] }]), Some([0.0, 0.0, 100.0, 27.0]));
+}
+
+#[test]
 fn metrics_truetype_contours_get_implied_points() {
     let off = |x: f64, y: f64| TtPoint { x, y, on: false };
     let on = |x: f64, y: f64| TtPoint { x, y, on: true };
