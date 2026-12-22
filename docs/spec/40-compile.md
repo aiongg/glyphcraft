@@ -809,7 +809,9 @@ causes; none comes from the handbook's keys, which no corpus instance at a maste
 | PANOSE, between masters | the digits every source with PANOSE shares, 0 where they differ; none when all are 0 or the default source has none |
 | Embedding type, underline thickness and position | glyphsLib's `[3]`, 50 and -100 where no source states them |
 | `usWeightClass`, `usWidthClass` | the user location on a `wght` or `wdth` axis (weight truncated, width the nearest class), over the masters' classes; the instance's own parameters win |
-| `<rules>` the reader does not make alternate layers | glyphs swapped where a rule holds at the instance's design location; in a variable font, feature variations under each tag of the lib key, `rclt` for `processing="last"`, else `rvrn` |
+| `public.openTypeCategories` | the default source's map; an instance on another source that states a map takes that one (ufo2ft 3.11) |
+| `public.fontInfo` in the designspace's and the instance's lib | font information laid over the result (`compile.instancePublicFontInfo`): the designspace's over interpolated values and under the instance's names, the instance's over everything, location classes included |
+| `<rules>` the reader does not make alternate layers | glyphs swapped where a rule holds at the instance's design location, with their names in kerning pairs and groups; in a variable font, feature variations under each tag of the lib key, `rclt` for `processing="last"`, else `rvrn` |
 
 **Static instances inside overlapping bracket ranges.** glyphsLib writes one designspace rule per
 range between bracket thresholds and gives neighbouring ranges the same bound (`155–165` and

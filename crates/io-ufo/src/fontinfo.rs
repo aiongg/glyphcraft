@@ -647,6 +647,52 @@ fn assemble(items: Vec<Item>) -> Info {
     info
 }
 
+/// The model's properties and parameters for font information laid over an instance
+/// (`public.fontInfo`, [`crate::public_info`]): only the keys `info` states, a value equal to a
+/// default included, name records as `Name Table Entry` parameters. The keys of [`ELSEWHERE`]
+/// are the caller's. The second value names what was left out.
+pub(crate) fn overrides(info: &Dict, upm: f64) -> (Info, Vec<String>) {
+    let mut clean = Dict::new();
+    let mut left_out = Vec::new();
+    for (key, v) in &info.entries {
+        let key = key.as_str();
+        if ELSEWHERE.contains(&key) {
+            continue;
+        }
+        let Some(kind) = kind_of(key) else {
+            left_out.push(format!("`{key}` is not a font information key"));
+            continue;
+        };
+        if design::KEYS.contains(&key) {
+            left_out.push(format!("`{key}` is a master's design value and is not taken from an instance"));
+            continue;
+        }
+        let value = coerce(kind, v).filter(|v| match key {
+            SELECTION | CODE_PAGES => ints_of(v).is_some(),
+            GASP => gasp_to_model(v).is_some(),
+            RECORDS => v.as_array().is_some_and(|a| a.items.iter().all(|r| record_of(r).is_some())),
+            CREATED => v.as_str().and_then(ufo_date_to_model).is_some(),
+            _ => true,
+        });
+        match value {
+            Some(value) => clean.insert(key, value),
+            None => left_out.push(format!("`{key}` has a value of the wrong type")),
+        }
+    }
+    let mut out = assemble(derive(&clean, upm, &[], Records::Entries));
+    // `derive` reads a whole file: a missing key means ufo2ft's default there, and the
+    // reference's default is no parameter. Here a missing key changes nothing.
+    for key in DEFAULTED {
+        let name = RENAMED.iter().find(|(_, u)| *u == key).map_or(key, |(g, _)| *g);
+        match clean.get(key) {
+            None => out.params.0.retain(|p| p.name != name),
+            Some(v) if out.params.get(name).is_none() => out.params.0.push(Param::new(name, v.clone())),
+            Some(_) => {}
+        }
+    }
+    (out, left_out)
+}
+
 /// `openTypeGaspRangeRecords` as the reference's `GASP Table`: maximum size (as text) → the
 /// behaviour bits as one number, in record order.
 fn gasp_to_model(v: &Value) -> Option<Value> {
@@ -775,7 +821,7 @@ pub(crate) fn holds(name: &str, mine: Option<&Dict>) -> bool {
 }
 
 /// The UFO key a parameter of the model is written to, when it has one of its own.
-fn ufo_key_of(name: &str) -> &str {
+pub(crate) fn ufo_key_of(name: &str) -> &str {
     RENAMED.iter().chain(ALIASES.iter()).find(|(g, _)| *g == name).map_or(name, |(_, u)| *u)
 }
 

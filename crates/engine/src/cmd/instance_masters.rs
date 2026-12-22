@@ -468,7 +468,7 @@ fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
 pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>)> {
     let inst = font.instances.get(index).ok_or_else(|| p.bad(format!("there is no instance #{index}")))?;
     let options = options_for(font, index).map_err(|e| interp_error(p, e))?;
-    let (mut out, notes) = instance_font_with_notes(font, index, &options).map_err(|e| interp_error(p, e))?;
+    let (mut out, mut notes) = instance_font_with_notes(font, index, &options).map_err(|e| interp_error(p, e))?;
     let name = target::instance_name(inst).to_string();
     let location = out.masters.first().map(|m| m.location.clone()).unwrap_or_default();
     for m in Arc::make_mut(&mut out.masters).iter_mut() {
@@ -481,6 +481,7 @@ pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(F
     if !family.is_empty() {
         out.family_name = family;
     }
+    glyphcraft_io_ufo::public_info::apply(font, index, &mut out, None, &mut notes);
     let mut kept = inst.clone();
     kept.location = location;
     kept.manual_interpolation = false;
