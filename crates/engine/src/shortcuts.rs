@@ -260,6 +260,84 @@ pub fn meet(a: Option<&str>, b: Option<&str>) -> bool {
     }
 }
 
+/// Where a key press lands: what [`works_in`] compares a command's `when` with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    FontView,
+    EditView,
+    /// The edit view in text mode.
+    TextMode,
+}
+
+impl Place {
+    /// `fontView`, `editView` or `textMode`.
+    pub fn parse(text: &str) -> Option<Place> {
+        match text {
+            "fontView" => Some(Place::FontView),
+            "editView" => Some(Place::EditView),
+            "textMode" => Some(Place::TextMode),
+            _ => None,
+        }
+    }
+}
+
+/// Whether the shortcut of a command whose `when` (`CommandSpec::when`) is `when` works in `place` with the tool `tool`
+/// current. `fontView` works only in Font View; `editView`, `textMode` and `tool:<id>` (that tool current) only in the
+/// edit view. A command with no `when`, or one that names a panel or a dialog, works everywhere: the panel or dialog
+/// that has the keyboard keeps its own keys. The window keeps its own copy (`shortcut_works` in the UI's catalog) until
+/// it is replaced.
+pub fn works_in(when: Option<&str>, place: Place, tool: &str) -> bool {
+    let edit = place != Place::FontView;
+    match when {
+        Some("fontView") => !edit,
+        Some("editView" | "textMode") => edit,
+        Some(when) => when.strip_prefix("tool:").is_none_or(|own| edit && own == tool),
+        None => true,
+    }
+}
+
+/// The engine command a key combination runs ([`resolve`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resolved {
+    pub command: &'static str,
+    pub label: &'static str,
+    /// Its shortcut, in Mac notation.
+    pub shortcut: String,
+    /// The shortcut is the user's own, not the built-in one.
+    pub custom: bool,
+}
+
+/// The engine command whose shortcut, the user's own (`custom`) or else the built-in one, is `chord` as pressed on this
+/// platform and works in `place` with `tool` current. When several do, a shortcut of the user's own comes first, then
+/// the command whose `when` names the place most narrowly (a tool, text mode, a view, nowhere), then the first in the
+/// registry.
+pub fn resolve(chord: &Chord, custom: &Custom, place: Place, tool: &str) -> Option<Resolved> {
+    let pressed = chord.pressed();
+    let narrowness = |when: Option<&str>| match when {
+        Some(w) if w.starts_with("tool:") => 3,
+        Some("textMode") => 2,
+        Some("editView" | "fontView") => 1,
+        _ => 0,
+    };
+    let mut best: Option<(bool, u8, Resolved)> = None;
+    for spec in crate::cmd::command_specs() {
+        if !works_in(spec.when, place, tool) {
+            continue;
+        }
+        let Some(text) = custom.shortcut(spec.id, spec.shortcut) else { continue };
+        if Chord::parse(&text).ok().map(|c| c.pressed()) != Some(pressed) {
+            continue;
+        }
+        let own = custom.get(spec.id).is_some();
+        let rank = narrowness(spec.when);
+        if best.as_ref().is_some_and(|(b_own, b_rank, _)| (*b_own, *b_rank) >= (own, rank)) {
+            continue;
+        }
+        best = Some((own, rank, Resolved { command: spec.id, label: spec.label, shortcut: text, custom: own }));
+    }
+    best.map(|(_, _, found)| found)
+}
+
 /// A command of the window, or a key the window keeps for itself, that the shortcut commands list with the engine's
 /// own. The window hands them over when it starts (`Session::set_window_commands`); without a window there are none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
