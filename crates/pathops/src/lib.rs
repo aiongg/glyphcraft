@@ -647,7 +647,7 @@ mod tests {
         let _ = boolean(ca, cb, BoolOp::Intersection, 1.0);
         let _ = correct_direction(&contours);
         for c in &contours {
-            let _ = add_extremes(c, None, ExtremesOptions { force: seed.is_multiple_of(2), grid: 1.0 });
+            let _ = add_extremes(c, None, ExtremesOptions { force: seed.is_multiple_of(2), grid: 1.0, min_segment: None });
             let _ = tidy_up(c, None);
             let all: Vec<usize> = (0..c.nodes.len()).collect();
             let _ = open_corners(c, &all, glyphcraft_geom::Vec2::new(10.0, 20.0), 1.0);

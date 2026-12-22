@@ -56,7 +56,7 @@ const OWN_STDOUT: &[&str] = &["dump", "stems"];
 const JOBS: &[&str] = &["compile", "info", "tables", "subset", "optimize", "woff", "outlines", "autohint", "stems", "dehint", "check", "metrics"];
 
 /// Subcommands that open a UFO as a document, so `--layer` can choose its glyph layer.
-const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run"];
+const LAYER: &[&str] = &["compile", "convert", "autohint", "stems", "run", "outlines"];
 
 /// Subcommands that write a changed UFO, so `--write-layer` can choose the layer that gets the
 /// changes. `stems` only writes reports.

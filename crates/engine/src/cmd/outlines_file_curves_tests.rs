@@ -92,11 +92,16 @@ fn outlines_convert_curves_on_a_source_and_a_binary() {
         json!({"input": binary, "to": "quadratic", "allCubic": true, "output": refused}),
         json!({"input": binary, "to": "cubic", "maxError": 0, "output": refused}),
         json!({"inputs": [binary, source], "to": "quadratic", "interpolatable": true, "outputDir": dir.join("set")}),
-        json!({"input": source, "to": "quadratic", "mixed": true, "output": dir.join("mixed.glyphcraft")}),
     ] {
         assert!(session.execute("outlines.convertCurves", &bad).is_err(), "{bad}");
     }
-    assert!(!refused.exists() && !dir.join("set").exists() && !dir.join("mixed.glyphcraft").exists());
+    assert!(!refused.exists() && !dir.join("set").exists());
+    // `mixed` on a source: the curve that needs five quadratic pieces stays cubic.
+    let mixed = dir.join("mixed.glyphcraft");
+    session.execute("outlines.convertCurves", &json!({"input": source, "to": "quadratic", "mixed": true, "output": mixed})).unwrap();
+    let (font, _) = crate::io::open(&mixed, None).unwrap();
+    let k = kinds(&font, "O");
+    assert!(k.contains(&NodeKind::Curve) && !k.contains(&NodeKind::QCurve), "{k:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
