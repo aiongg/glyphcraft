@@ -26,6 +26,9 @@ pub(crate) type Found = (Range<usize>, String);
 /// The glyphs a place in a rule matches; `None` when the code does not say.
 type Set = Option<Rc<BTreeSet<String>>>;
 
+/// The classes on one side of a subtable's class pairs, and all their glyphs.
+type Side = (BTreeSet<Rc<BTreeSet<String>>>, HashSet<String>);
+
 /// The specification's warnings, at most `max`.
 pub(crate) fn warnings(root: &Node, max: usize) -> Vec<Found> {
     let mut walk = Walk::new(Want::Warnings, max);
@@ -65,7 +68,7 @@ struct Run {
     contexts: Vec<Context>,
     positions: bool,
     /// The class pairs of the subtable being filled: its two sides' classes and their glyphs.
-    classes: [(BTreeSet<Rc<BTreeSet<String>>>, HashSet<String>); 2],
+    classes: [Side; 2],
     /// The first glyphs of the lookup's earlier class subtables.
     earlier: HashSet<String>,
     /// A pair rule of this lookup could not be read, so its subtables are not known.
@@ -252,7 +255,7 @@ impl Walk {
                 Kind::GlyphRange => {
                     let mut ends = n.iter_children().filter_map(NodeOrToken::as_token).filter(|t| t.kind == Kind::GlyphName);
                     let (from, to) = (ends.next()?, ends.next()?);
-                    let names = crate::lift::expand(from.text.trim_start_matches('\\'), to.text.trim_start_matches('\\'))?;
+                    let names = crate::lift::expand(from.text.trim_start_matches('\\'), to.text.trim_start_matches('\\'))?.names;
                     self.spend(names.len()).then(|| Rc::new(names.into_iter().collect()))
                 }
                 _ => None,

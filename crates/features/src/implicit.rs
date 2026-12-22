@@ -168,8 +168,8 @@ fn anchor_slots(lookups: &mut [GeneratedLookup]) -> Vec<(GlyphId16, AnchorKind, 
             }
             GeneratedRules::Cursive { glyphs } => {
                 for (g, entry, exit) in glyphs {
-                    out.extend(entry.as_mut().map(|a| (*g, AnchorKind::CursiveEntry, a)));
-                    out.extend(exit.as_mut().map(|a| (*g, AnchorKind::CursiveExit, a)));
+                    out.extend(entry.as_mut().map(|a| (*g, AnchorKind::CursiveEntry(class.clone()), a)));
+                    out.extend(exit.as_mut().map(|a| (*g, AnchorKind::CursiveExit(class.clone()), a)));
                 }
             }
             GeneratedRules::Pair { .. } => {}

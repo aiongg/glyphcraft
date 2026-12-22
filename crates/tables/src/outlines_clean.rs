@@ -7,8 +7,8 @@ use std::collections::BTreeSet;
 use glyphcraft_pathops as po;
 
 use super::{
-    Anchor, GlyphFailure, Outline, OutlineOptions, Parsed, Pt, Report, Work, area_of_bounds, from_po, limited, reversed, same_ordered,
-    same_unordered, signed_area, to_po,
+    Anchor, CUBIC_MESSAGE, GlyphFailure, Outline, OutlineOptions, Parsed, Pt, Report, Work, area_of_bounds, from_po, limited, reversed,
+    same_ordered, same_unordered, signed_area, to_po,
 };
 use crate::Result;
 
@@ -27,6 +27,7 @@ impl Work {
         order.sort_unstable();
         for (_, gid) in order {
             let drawn = match self.glyphs.get(gid).map(|g| &g.parsed) {
+                Some(Parsed::Simple { cubic: true, .. }) => Err(CUBIC_MESSAGE.into()),
                 Some(Parsed::Simple { outline, .. }) if !outline.is_empty() => Ok(outline.clone()),
                 Some(Parsed::Composite { comps, .. }) if steps.0 => match self.components_overlap(comps) {
                     Ok(true) => self.draw(gid),
@@ -40,7 +41,7 @@ impl Work {
             match result {
                 Ok(None) => {}
                 Ok(Some(_)) if pinned.contains(&gid) => report.failed.push(GlyphFailure { glyph: self.name(gid), reason: PINNED.into() }),
-                Ok(Some(outline)) => match self.set_simple(gid, outline, Vec::new()) {
+                Ok(Some(outline)) => match self.set_simple(gid, outline, Vec::new(), !steps.0 && self.may_overlap(gid)) {
                     Ok(()) => {
                         report.changed.insert(gid);
                     }

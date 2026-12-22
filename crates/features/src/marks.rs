@@ -206,6 +206,9 @@ pub struct MarkFeatures {
 /// An anchor position in font units, rounded.
 pub type Point16 = (i16, i16);
 
+/// A glyph's entry and exit anchor of one suffix.
+type EntryExit = (Option<Point16>, Option<Point16>);
+
 /// The rules of one generated lookup.
 #[derive(Clone, Debug, PartialEq)]
 pub enum MarkRules {
@@ -535,7 +538,7 @@ fn read_list(glyph: &str, list: &[MarkAnchor], quantization: u32, left_out: &mut
         let q = f64::from(quantization);
         let position = |v: f64| {
             // The option is the mark writer's: carets and cursive anchors are other writers'.
-            let marks = !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_) | AnchorKind::CursiveEntry | AnchorKind::CursiveExit);
+            let marks = !matches!(kind, AnchorKind::Caret(_) | AnchorKind::VCaret(_) | AnchorKind::CursiveEntry(_) | AnchorKind::CursiveExit(_));
             if quantization > 1 && marks { q * (v / q + 0.5).floor() } else { v }
         };
         let (Some(x), Some(y)) = (round_i16(position(a.x)), round_i16(position(a.y))) else {
@@ -966,7 +969,7 @@ impl<'a> MarkWriter<'a> {
         budget: &mut Budget,
     ) -> Result<Vec<MarkLookup>, FeatureError> {
         // Per suffix, the entry and exit of each glyph that has one.
-        let mut pairs: BTreeMap<&str, BTreeMap<GlyphId16, (Option<Point16>, Option<Point16>)>> = BTreeMap::new();
+        let mut pairs: BTreeMap<&str, BTreeMap<GlyphId16, EntryExit>> = BTreeMap::new();
         for (gid, anchors) in &self.anchors {
             budget.spend(anchors.len())?;
             for anchor in anchors {

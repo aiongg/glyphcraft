@@ -867,9 +867,12 @@ pub fn contextual_marks(req: &ContextualRequest) -> Result<Option<ContextualMark
     Ok(write(req, false)?.map(|(found, _)| found))
 }
 
+/// The code, and the anchors of its placeholders.
+type Written = (ContextualMarks, Vec<(GlyphId16, AnchorKind)>);
+
 /// [`contextual_marks`]; with `placeholders`, every anchor is written as a numbered placeholder
 /// and returned in placeholder order.
-fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<(ContextualMarks, Vec<(GlyphId16, AnchorKind)>)>, FeatureError> {
+fn write(req: &ContextualRequest, placeholders: bool) -> Result<Option<Written>, FeatureError> {
     let m = req.marks;
     let tags = m.tags;
     if req.contexts.is_empty() || !(tags.mark || tags.mkmk || tags.abvm || tags.blwm) {
