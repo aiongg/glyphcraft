@@ -510,14 +510,19 @@ pub fn tt_instructions(layer: &Layer) -> Result<Vec<(usize, TtInstruction)>, Hin
         .enumerate()
         .filter_map(|(i, h)| TtInstruction::from_hint(i, h, &order).map(|r| r.map(|t| (i, t))))
         .collect::<Result<_, _>>()?;
+    number_triples(out.iter_mut().map(|(_, t)| t));
+    Ok(out)
+}
+
+/// Gives the Stem instructions flagged as part of a triple hint their groups, by threes in list order.
+pub(crate) fn number_triples<'a>(list: impl Iterator<Item = &'a mut TtInstruction>) {
     let mut flagged = 0u32;
-    for (_, t) in &mut out {
+    for t in list {
         if let TtKind::Stem { triple: Some(group), .. } = &mut t.kind {
             *group = flagged / 3;
             flagged = flagged.saturating_add(1);
         }
     }
-    Ok(out)
 }
 
 /// Replaces the layer's TrueType instructions by `instructions`, in order, at the place of the
