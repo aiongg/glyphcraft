@@ -121,7 +121,8 @@ fn run(args: &[String]) -> Outcome {
         "remove-overlaps" => {
             // INPUT [GLYPH...], as in the reference tool.
             let mut glyphs: Vec<String> = parsed.positional.iter().skip(1).cloned().collect();
-            glyphs.extend(glyph_list(&parsed, "glyphs")?);
+            // Read already, by `shared_params`: a list from a pipe is there once.
+            glyphs.extend(params.get("glyphs").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string));
             if !glyphs.is_empty() {
                 params.insert("glyphs".into(), json!(glyphs));
             }

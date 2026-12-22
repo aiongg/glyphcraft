@@ -227,15 +227,18 @@ impl Parsed {
     }
 }
 
+/// A subcommand and, when its first argument is one of its actions, that action.
+pub type Current = (&'static str, Option<&'static str>);
+
 /// The subcommand that runs: what [`behaviours`] is asked about.
-static CURRENT: Mutex<Option<&'static str>> = Mutex::new(None);
+static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 
 /// Sets the subcommand that runs; answers the one before.
-pub fn set_current(name: Option<&'static str>) -> Option<&'static str> {
-    CURRENT.lock().map(|mut c| std::mem::replace(&mut *c, name)).unwrap_or(None)
+pub fn set_current(current: Option<Current>) -> Option<Current> {
+    CURRENT.lock().map(|mut c| std::mem::replace(&mut *c, current)).unwrap_or(None)
 }
 
-fn current() -> Option<&'static str> {
+fn current() -> Option<Current> {
     CURRENT.lock().ok().and_then(|c| *c)
 }
 
@@ -377,11 +380,11 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_outp
     apply_globals(&parsed, &globals, levels)?;
     io::set_json(parsed.switch("json"));
     if !parsed.help {
-        if let Some(name) = current() {
+        if let Some((name, action)) = current() {
             if cfg!(windows) {
-                expand_inputs(name, &mut parsed.positional)?;
+                expand_inputs(name, action, &mut parsed.positional)?;
             }
-            for i in behaviours::inputs(name, &parsed.positional) {
+            for i in behaviours::inputs(name, action, &parsed.positional) {
                 if let Some(input) = parsed.positional.get(i) {
                     io::warn_mismatch(input);
                 }
@@ -402,9 +405,9 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_outp
 
 /// Replaces each input of `name` among `positional` that holds a wildcard with the files it
 /// matches.
-fn expand_inputs(name: &str, positional: &mut Vec<String>) -> Result<(), Failure> {
+fn expand_inputs(name: &str, action: Option<&str>, positional: &mut Vec<String>) -> Result<(), Failure> {
     // From the back, so that the places before stay where they are.
-    for i in behaviours::inputs(name, positional).into_iter().rev() {
+    for i in behaviours::inputs(name, action, positional).into_iter().rev() {
         let Some(found) = positional.get(i).map(|p| expand_wildcards(p)).transpose()? else { continue };
         positional.splice(i..=i, found);
     }

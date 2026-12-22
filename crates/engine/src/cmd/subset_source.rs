@@ -47,6 +47,7 @@ pub(super) struct Selection<'a> {
 /// Subsets the source at `input` and writes it in its own format.
 pub(super) fn run(p: &Params<'_>, input: &Path, request: &OutputRequest, sel: &Selection<'_>) -> Result<Value> {
     use crate::io::SaveFormat;
+    crate::cmd::stamp::Stamp::refuse(p, "a source")?;
     for key in COMPILED_ONLY {
         match p.get(key) {
             None | Some(Value::Bool(false)) => {}
