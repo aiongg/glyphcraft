@@ -1,6 +1,7 @@
 //! The `GPOS` of an instance, interpolated from the compiled masters of a designspace: a port of
 //! fontTools' `varLib.interpolate_layout` and of the `InstancerMerger` of `varLib.merger` (MIT
-//! License, Copyright (c) 2017 Google Inc. and the fontTools authors).
+//! License, Copyright (c) 2017 Google Inc. and the fontTools authors). The same walk builds the
+//! variable `GPOS` of merged masters, as `VariationMerger` does ([`variable`]).
 //!
 //! The masters' `GPOS` tables are walked in parallel. Every value record, anchor and the parts
 //! that hold them are aligned across the masters the way the variation merger aligns them for a
@@ -22,8 +23,11 @@
 //! Glyphs are matched by name, so masters may number their glyphs differently, except in
 //! contextual lookups, which must then be identical glyph by glyph.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
+use std::rc::Rc;
 
+use glyphcraft_geom::variation::VariationModel;
 use read_fonts::{FontData, FontRead};
 use write_fonts::from_obj::ToOwnedTable;
 use write_fonts::tables::gpos::{
@@ -31,7 +35,8 @@ use write_fonts::tables::gpos::{
     Mark2Array, Mark2Record, MarkArray, MarkBasePosFormat1, MarkLigPosFormat1, MarkMarkPosFormat1, MarkRecord, PositionLookup, PositionLookupList,
     SinglePos, ValueFormat, ValueRecord,
 };
-use write_fonts::tables::layout::{ClassDef, ClassRangeRecord, CoverageTable, Lookup, LookupFlag};
+use write_fonts::tables::layout::{ClassDef, ClassRangeRecord, CoverageTable, DeviceOrVariationIndex, Lookup, LookupFlag};
+use write_fonts::tables::variations::ivs_builder::VariationStoreBuilder;
 use write_fonts::types::GlyphId16;
 
 use crate::limits::MAX_INTERPOLATED_LAYOUT_ITEMS;
@@ -41,6 +46,7 @@ use crate::{Result, TablesError};
 mod pair;
 #[cfg(test)]
 mod tests;
+pub(crate) mod variable;
 
 /// The most masters one interpolation reads.
 pub const MAX_LAYOUT_MASTERS: usize = 256;
@@ -91,7 +97,7 @@ pub fn interpolate_gpos(masters: &[SfntFont], base: usize, scalars: &[f64]) -> R
         let own = crate::ttx::glyph_order(m)?;
         remap.push(if own == names { None } else { Some(own.iter().map(|n| index.get(n.as_str()).copied()).collect::<Vec<_>>()) });
     }
-    let ctx = Ctx { scalars: scalars.to_vec(), remap, names, base };
+    let ctx = Ctx { scalars: scalars.to_vec(), remap, names, base, variable: None };
     let gpos = merge_gpos(&ctx, base, &tables)?;
     let bytes = write_fonts::dump_table(&gpos).map_err(|e| bad(format!("the interpolated GPOS table cannot be written: {e}")))?;
     Ok(Some(bytes))
@@ -106,6 +112,51 @@ pub(crate) struct Ctx {
     names: Vec<String>,
     /// The index of the base master, whose tables the merged ones start from.
     base: usize,
+    /// Set to vary the numbers instead of interpolating them with `scalars`.
+    variable: Option<Variable>,
+}
+
+/// What a variable merge turns the masters' numbers into: the base master's number and deltas in
+/// an item variation store.
+pub(crate) struct Variable {
+    /// The model of the masters' locations, in their order.
+    model: VariationModel,
+    axis_count: u16,
+    /// Shared by the tables that keep their deltas in `GDEF`'s store.
+    store: Rc<RefCell<VariationStoreBuilder>>,
+}
+
+/// A merged number: its value and, when it varies, the temporary id of its deltas.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Num {
+    value: i16,
+    var: Option<u32>,
+}
+
+impl Variable {
+    /// One value per master, the base master at `base`.
+    fn number(&self, base: usize, values: &[i32]) -> Result<Num> {
+        let too_big = || bad("a value or delta does not fit in 16 bits");
+        let value = values.get(base).copied().and_then(|v| i16::try_from(v).ok()).ok_or_else(too_big)?;
+        if values.iter().all(|v| *v == i32::from(value)) {
+            return Ok(Num { value, var: None });
+        }
+        let rows: Vec<Vec<f64>> = values.iter().map(|v| vec![f64::from(*v)]).collect();
+        let deltas = self.model.deltas_with(&rows, f64::round_ties_even).map_err(|e| bad(e.to_string()))?;
+        let mut out = Vec::new();
+        for (region, delta) in self.model.regions().into_iter().zip(deltas).skip(1) {
+            let delta = delta.first().copied().unwrap_or(0.0);
+            if !(f64::from(i16::MIN)..=f64::from(i16::MAX)).contains(&delta) {
+                return Err(too_big());
+            }
+            if delta != 0.0 {
+                let region = glyphcraft_compile::var::hvar::variation_region(&region, self.axis_count, "GDEF").map_err(|e| bad(e.to_string()))?;
+                out.push((region, delta as i32));
+            }
+        }
+        let var = (!out.is_empty()).then(|| self.store.borrow_mut().add_deltas(out));
+        Ok(Num { value, var })
+    }
 }
 
 impl Ctx {
@@ -148,12 +199,23 @@ impl Ctx {
         }
     }
 
+    /// [`Ctx::value`], or in a variable merge the base master's value and its deltas. `values`
+    /// holds one value per master.
+    fn number(&self, values: impl IntoIterator<Item = i32>) -> Result<Num> {
+        match &self.variable {
+            Some(v) => v.number(self.base, &values.into_iter().collect::<Vec<_>>()),
+            None => Ok(Num { value: self.value(values)?, var: None }),
+        }
+    }
+
     fn anchor(&self, anchors: &[Option<Anchor>]) -> Result<Option<Anchor>> {
         if anchors.iter().all(Option::is_none) {
             return Ok(None);
         }
         let all: Vec<Anchor> = anchors.iter().map(|a| a.ok_or_else(|| bad("an anchor is missing in some masters"))).collect::<Result<_>>()?;
-        Ok(Some(Anchor { x: self.value(all.iter().map(|a| i32::from(a.x)))?, y: self.value(all.iter().map(|a| i32::from(a.y)))?, format: 1 }))
+        let x = self.number(all.iter().map(|a| i32::from(a.x)))?;
+        let y = self.number(all.iter().map(|a| i32::from(a.y)))?;
+        Ok(Some(Anchor { x: x.value, y: y.value, format: 1, x_var: x.var, y_var: y.var }))
     }
 }
 
@@ -163,11 +225,13 @@ impl Ctx {
 const DEVICE_BITS: u16 = 0x00F0;
 
 /// A value record: which of XPlacement, YPlacement, XAdvance and YAdvance it holds (format bits
-/// 1, 2, 4, 8), and their values (0 when not held).
+/// 1, 2, 4, 8), their values (0 when not held), and in a variable merge the deltas of those that
+/// vary (their device bits, 16 to 128, set in the mask).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Vr {
     mask: u16,
     v: [i16; 4],
+    var: [Option<u32>; 4],
 }
 
 const FIELD_BITS: [u16; 4] = [1, 2, 4, 8];
@@ -183,24 +247,31 @@ impl Vr {
             return Ok(None);
         }
         let v = [r.x_placement.unwrap_or(0), r.y_placement.unwrap_or(0), r.x_advance.unwrap_or(0), r.y_advance.unwrap_or(0)];
-        Ok(Some(Vr { mask: format, v }))
+        Ok(Some(Vr { mask: format, v, var: [None; 4] }))
     }
 
     /// fontTools' `ValueRecord(format, src)`: every field of `format`, valued from `src` where it
     /// holds the field.
     fn with_format(format: u16, src: Option<&Vr>) -> Vr {
-        let mut v = [0i16; 4];
-        for ((slot, bit), from) in v.iter_mut().zip(FIELD_BITS).zip(src.map_or([0; 4], |s| s.v)) {
-            if format & bit != 0 && src.is_some_and(|s| s.mask & bit != 0) {
-                *slot = from;
+        let mut out = Vr { mask: format & 0x00FF, v: [0; 4], var: [None; 4] };
+        if let Some(src) = src {
+            for (((slot, var), bit), (from, from_var)) in out.v.iter_mut().zip(&mut out.var).zip(FIELD_BITS).zip(src.v.into_iter().zip(src.var)) {
+                if format & bit != 0 && src.mask & bit != 0 {
+                    *slot = from;
+                    *var = from_var;
+                }
             }
         }
-        Vr { mask: format & 0x000F, v }
+        out
     }
 
-    /// The format bits of the fields that are not zero.
+    /// The format bits of the fields that are not zero or that vary.
     fn effective(&self) -> u16 {
-        self.v.iter().zip(FIELD_BITS).filter(|(v, _)| **v != 0).fold(0, |f, (_, b)| f | b)
+        self.v.iter().zip(self.var).zip(FIELD_BITS).fold(0, |f, ((v, var), bit)| match var {
+            Some(_) => f | bit | (bit << 4),
+            None if *v != 0 => f | bit,
+            None => f,
+        })
     }
 
     fn field(&self, i: usize) -> i16 {
@@ -223,6 +294,14 @@ impl Vr {
         if format & 8 != 0 {
             r.y_advance = Some(get(3));
         }
+        let device = |i: usize, bit: u16| {
+            let var = v.and_then(|v| v.var.get(i).copied().flatten()).filter(|_| format & (bit << 4) != 0);
+            var.map(DeviceOrVariationIndex::pending_variation_index)
+        };
+        r.x_placement_device = device(0, 1).into();
+        r.y_placement_device = device(1, 2).into();
+        r.x_advance_device = device(2, 4).into();
+        r.y_advance_device = device(3, 8).into();
         r.with_explicit_value_format(ValueFormat::from_bits_truncate(format))
     }
 }
@@ -243,9 +322,13 @@ impl Ctx {
         let mut r = *out;
         for (i, bit) in FIELD_BITS.iter().enumerate() {
             if r.mask & bit != 0
-                && let Some(slot) = r.v.get_mut(i)
+                && let (Some(slot), Some(var)) = (r.v.get_mut(i), r.var.get_mut(i))
             {
-                *slot = self.value(masters.iter().map(|m| m.map_or(0, |m| i32::from(m.field(i)))))?;
+                let n = self.number(masters.iter().map(|m| m.map_or(0, |m| i32::from(m.field(i)))))?;
+                (*slot, *var) = (n.value, n.var);
+                if n.var.is_some() {
+                    r.mask |= bit << 4;
+                }
             }
         }
         Ok(Some(r))
@@ -257,19 +340,26 @@ pub(crate) struct Anchor {
     x: i16,
     y: i16,
     format: u8,
+    x_var: Option<u32>,
+    y_var: Option<u32>,
 }
 
 impl Anchor {
     fn read(a: &AnchorTable) -> Anchor {
-        match a {
-            AnchorTable::Format1(t) => Anchor { x: t.x_coordinate, y: t.y_coordinate, format: 1 },
-            AnchorTable::Format2(t) => Anchor { x: t.x_coordinate, y: t.y_coordinate, format: 2 },
-            AnchorTable::Format3(t) => Anchor { x: t.x_coordinate, y: t.y_coordinate, format: 3 },
-        }
+        let (x, y, format) = match a {
+            AnchorTable::Format1(t) => (t.x_coordinate, t.y_coordinate, 1),
+            AnchorTable::Format2(t) => (t.x_coordinate, t.y_coordinate, 2),
+            AnchorTable::Format3(t) => (t.x_coordinate, t.y_coordinate, 3),
+        };
+        Anchor { x, y, format, x_var: None, y_var: None }
     }
 
     fn write(self) -> AnchorTable {
-        AnchorTable::format_1(self.x, self.y)
+        if self.x_var.is_none() && self.y_var.is_none() {
+            return AnchorTable::format_1(self.x, self.y);
+        }
+        let device = |var: Option<u32>| var.map(DeviceOrVariationIndex::pending_variation_index);
+        AnchorTable::format_3(self.x, self.y, device(self.x_var), device(self.y_var))
     }
 }
 
@@ -892,7 +982,7 @@ mod single {
         let mut handled = std::collections::HashSet::new();
         for k in &keys {
             let glyphs = by_key.get(k).cloned().unwrap_or_default();
-            if glyphs.len() * k.mask.count_ones() as usize > 5 {
+            if glyphs.len() * (k.mask & 0x000F).count_ones() as usize > 5 {
                 result.push(subtable(&glyphs.iter().map(|g| (*g, *k)).collect::<Vec<_>>()));
                 handled.insert(*k);
             }

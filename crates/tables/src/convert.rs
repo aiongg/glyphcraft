@@ -60,6 +60,7 @@ pub use glyphcraft_cff::write_options::{CffWriteOptions, CharstringForm};
 pub use outline::QuadToCubic;
 use outline::{Contour, GlyfOutlines, PsOutlines};
 pub use postscript::{PsInput, PsReadOptions, PsSource, convert_postscript, read_postscript, read_postscript_with};
+pub(crate) use postscript::{cff_private, draw, hints};
 pub(crate) use prepare::font_dict_of_glyphs;
 pub use prepare::{FontDictFilter, GoadbUse, PrepareOptions, convert_prepared, glyph_cids, glyph_font_dicts, prepare};
 

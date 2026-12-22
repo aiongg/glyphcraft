@@ -1,4 +1,4 @@
-//! `font.mergeMasters` (P12.cli.16): a designspace and its compiled TrueType masters made into a
+//! `font.mergeMasters` (P12.cli.16, .17): a designspace and its compiled masters made into a
 //! variable font.
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -133,8 +133,8 @@ impl OutlinePen for Points {
     fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
         self.0.extend([('C', cx, cy), ('Q', x, y)]);
     }
-    fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {
-        panic!("a TrueType outline has no cubic curves");
+    fn curve_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.0.extend([('A', ax, ay), ('B', bx, by), ('E', x, y)]);
     }
     fn close(&mut self) {}
 }
@@ -297,5 +297,46 @@ fn a_run_that_fails_writes_nothing() {
     let e = refused(json!({ "input": input, "masterFinder": FINDER, "noClobber": true }));
     assert!(e.contains("noClobber"), "{e}");
     assert_eq!(std::fs::read(dir.join("Merge-VF.ttf")).unwrap(), b"earlier");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn cff_masters_make_a_cff2_font_that_draws_each_master() {
+    let dir = temp("cff");
+    std::fs::create_dir_all(dir.join("masters")).unwrap();
+    let mut masters = Vec::new();
+    for made in compile_masters(&family(), Flavour::Cff, &Options::default()).unwrap() {
+        let (stem, wght) = match (made.source.master.as_str(), &made.source.intermediate) {
+            ("thin", None) => ("Thin", 100.0),
+            ("black", None) => ("Black", 900.0),
+            _ => ("Thin-{500}", 500.0),
+        };
+        std::fs::write(dir.join(format!("masters/{stem}.otf")), &made.compiled.bytes).unwrap();
+        masters.push((wght, made.compiled.bytes));
+    }
+    let input = designspace(&dir, &[WEIGHT, SOURCES]);
+    let finder = "masters/{stem}.otf";
+    let e = refused(json!({ "input": input, "masterFinder": finder, "format": "variable" }));
+    assert!(e.contains("CFF masters"), "{e}");
+    let e = refused(json!({ "input": input, "masterFinder": finder, "dropImpliedOncurves": true }));
+    assert!(e.contains("TrueType"), "{e}");
+    assert!(!dir.join("Merge-VF.otf").exists());
+
+    let made = run(json!({ "input": input, "masterFinder": finder, "format": "variable-cff2", "timestamp": 0 }));
+    assert_eq!(made["fonts"][0]["outlines"], json!("cff2"), "{made}");
+    let merged = std::fs::read(dir.join("Merge-VF.otf")).unwrap();
+    let read = FontRef::new(&merged).unwrap();
+    assert!(read.cff2().is_ok() && read.gvar().is_err() && read.hvar().is_ok());
+    for (wght, master) in &masters {
+        // The layer's master has `b` alone.
+        let chars: &[char] = if *wght == 500.0 { &['b'] } else { &['a', 'o', 'b', 'd'] };
+        for c in chars {
+            let ((a, advance), (b, own_advance)) = (drawn(&merged, *c, *wght), drawn(master, *c, *wght));
+            assert_eq!(a.len(), b.len(), "`{c}` at {wght}");
+            let near = |x: f32, y: f32| (x - y).abs() <= 1.0;
+            assert!(a.iter().zip(&b).all(|(p, q)| p.0 == q.0 && near(p.1, q.1) && near(p.2, q.2)), "`{c}` at {wght}: {a:?} and {b:?}");
+            assert!(near(advance, own_advance), "`{c}` at {wght}: {advance} and {own_advance}");
+        }
+    }
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -39,7 +39,7 @@
 use std::collections::HashMap;
 
 use glyphcraft_autohint::{FdDict, GlyphHints};
-use glyphcraft_cff::cff2::{Blend, BlendOp, BlendStem, Cff2Built, Cff2Font, Cff2Glyph, Cff2Hints, Cff2Private, RegionAxis};
+use glyphcraft_cff::cff2::{Blend, BlendOp, BlendStem, Cff2Built, Cff2Font, Cff2Glyph, Cff2Hints, Cff2Private, RegionAxis, SharedHints};
 use glyphcraft_cff::{CharstringHints, Number, PathOp, PrivateDict, StemHint};
 use glyphcraft_geom::BezPath;
 use glyphcraft_geom::variation::{Region, VariationModel};
@@ -435,6 +435,12 @@ fn glyph_hints(
             None => Ok(Blend::fixed(values.first().copied().unwrap_or(0.0))),
         }
     };
+    let hints = blended_hints(shared, blend)?;
+    Ok((!hints.is_empty()).then_some(hints))
+}
+
+/// `shared` with each stem's edge and width, one value per master, blended by `blend`.
+fn blended_hints(shared: SharedHints, blend: impl Fn(Vec<f64>) -> Result<Blend, CompileError>) -> Result<Cff2Hints, CompileError> {
     let stems = |list: &[Vec<StemHint>]| -> Result<Vec<BlendStem>, CompileError> {
         list.iter()
             .map(|per_master| {
@@ -445,8 +451,7 @@ fn glyph_hints(
             })
             .collect()
     };
-    let hints = Cff2Hints { h_stems: stems(&shared.h_stems)?, v_stems: stems(&shared.v_stems)?, masks: shared.masks, counters: shared.counters };
-    Ok((!hints.is_empty()).then_some(hints))
+    Ok(Cff2Hints { h_stems: stems(&shared.h_stems)?, v_stems: stems(&shared.v_stems)?, masks: shared.masks, counters: shared.counters })
 }
 
 /// A master's normalized location and its Private DICT values.
@@ -779,4 +784,103 @@ pub fn write(font: &Cff2Font, warnings: &mut Vec<String>) -> Result<Cff2Built, C
         ));
     }
     Ok(built)
+}
+
+/// One glyph of already compiled CFF masters.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompiledSources {
+    pub glyph: String,
+    /// Normalized location of each master that draws the glyph; the first is the origin.
+    pub locations: Vec<Vec<f64>>,
+    /// Per master, the drawing steps of its charstring, the same kinds in each.
+    pub ops: Vec<Vec<PathOp>>,
+    /// Per master, the hints of its charstring.
+    pub hints: Vec<Option<CharstringHints>>,
+}
+
+/// The `CFF2` contents of `glyphs` (in glyph order) merged from compiled CFF masters, as
+/// fontTools' `varLib.cff` merges them: the charstrings' numbers blended, the hints merged where
+/// every master has the same stems and masks (a glyph whose masters differ there is written
+/// without hints, with one warning naming them), and the Private DICT of `privates` (the masters',
+/// the origin first) blended.
+pub fn cff2_from_compiled(
+    axis_count: u16,
+    glyphs: &[CompiledSources],
+    privates: &[MasterPrivate],
+    units_per_em: u16,
+    warnings: &mut Vec<String>,
+) -> Result<Cff2Font, CompileError> {
+    let bad = |glyph: &str, e: String| CompileError::Glyph { glyph: glyph.to_string(), message: e };
+    let mut store = Store::default();
+    let master_locations: Vec<Vec<f64>> = privates.iter().map(|(l, _)| l.clone()).collect();
+    let master_model = VariationModel::new(&master_locations, false).map_err(|e| bad("", e.to_string()))?;
+    store.list(&master_model)?;
+    let private = private(&master_model, privates, warnings)?;
+
+    let mut models = Models::default();
+    let mut unhinted = Vec::new();
+    let mut out = Vec::with_capacity(glyphs.len());
+    for g in glyphs {
+        crate::check_stop()?;
+        let shape = g.ops.first().map_or(&[][..], Vec::as_slice);
+        let same =
+            |o: &Vec<PathOp>| o.len() == shape.len() && o.iter().zip(shape).all(|(a, b)| std::mem::discriminant(a) == std::mem::discriminant(b));
+        if g.ops.len() != g.locations.len() || !g.ops.iter().all(same) {
+            return Err(bad(&g.glyph, "its masters do not draw the same segments, so it cannot vary in CFF2".into()));
+        }
+        let model = match g.locations.len() {
+            0 | 1 => None,
+            _ => Some(models.get(&g.locations).map_err(|e| bad(&g.glyph, e))?),
+        };
+        let values: Vec<Vec<f64>> = g.ops.iter().map(|o| flat(o)).collect();
+        let (vsindex, default, rest) = match model {
+            Some(m) => {
+                let mut deltas = m.deltas_with(&values, round_tolerant).map_err(|e| bad(&g.glyph, e.to_string()))?.into_iter();
+                (store.list(m)?, deltas.next().unwrap_or_default(), deltas.collect::<Vec<_>>())
+            }
+            None => (0, values.into_iter().next().unwrap_or_default(), Vec::new()),
+        };
+        let hints = match g.hints.iter().cloned().collect::<Option<Vec<CharstringHints>>>() {
+            Some(list) if !list.is_empty() => match glyphcraft_cff::cff2::shared_hints(&list, crate::cff::ROUND_TOLERANCE) {
+                Ok(shared) => {
+                    let blend = |values: Vec<f64>| -> Result<Blend, CompileError> {
+                        match model {
+                            Some(m) => blend_with(m, &values, round_tolerant).map_err(|e| bad(&g.glyph, e)),
+                            None => Ok(Blend::fixed(values.first().copied().unwrap_or(0.0))),
+                        }
+                    };
+                    let hints = blended_hints(shared, blend)?;
+                    (!hints.is_empty()).then_some(hints)
+                }
+                Err(_) => {
+                    unhinted.push(g.glyph.clone());
+                    None
+                }
+            },
+            _ => {
+                if g.hints.iter().any(Option::is_some) {
+                    unhinted.push(g.glyph.clone());
+                }
+                None
+            }
+        };
+        out.push(Cff2Glyph { name: g.glyph.clone(), vsindex, path: blend_ops(shape, &default, &rest), hints });
+    }
+    if !unhinted.is_empty() {
+        warnings.push(format!("the masters hint these glyphs differently, so they are written without hints: {}", crate::cid::list(&unhinted)));
+    }
+    let upm = f64::from(units_per_em);
+    let font_matrix = (units_per_em != 1000 && units_per_em > 0).then(|| [1.0 / upm, 0.0, 0.0, 1.0 / upm, 0.0, 0.0]);
+    Ok(Cff2Font {
+        axis_count,
+        regions: store.regions,
+        region_lists: store.lists,
+        glyphs: out,
+        private,
+        fd_privates: Vec::new(),
+        fd_select: Vec::new(),
+        font_matrix,
+        round_tolerance: CFF2_ROUND_TOLERANCE,
+        generic: false,
+    })
 }

@@ -210,7 +210,7 @@ fn r2(v: f64) -> f64 {
 type SeacArgs = (f64, f64, u8, u8);
 
 /// The outline of a glyph's operations, and the seac call if it ends with one.
-fn draw(ops: &[PsOp]) -> (Vec<PathOp>, Option<SeacArgs>) {
+pub(crate) fn draw(ops: &[PsOp]) -> (Vec<PathOp>, Option<SeacArgs>) {
     let mut path = Vec::new();
     let mut seac = None;
     for op in ops {
@@ -247,7 +247,7 @@ fn stem_index(stems: &mut Vec<StemHint>, stem: StemHint) -> usize {
 /// A Type 1 glyph's hints as charstring hints: the distinct stems, a hint mask per replacement
 /// set when there is more than one set, the `hstem3`/`vstem3` stems as one counter group (and
 /// counter stems by their groups), flex on the curves a flex draws.
-fn hints(ops: &[PsOp]) -> Option<CharstringHints> {
+pub(crate) fn hints(ops: &[PsOp]) -> Option<CharstringHints> {
     let mut h = Vec::new();
     let mut v = Vec::new();
     let mut groups = vec![Group { op: 0, h: Vec::new(), v: Vec::new() }];
@@ -348,7 +348,7 @@ fn cff_top(top: &TopDict) -> glyphcraft_cff::TopDict {
     }
 }
 
-fn cff_private(p: &PrivateDict) -> glyphcraft_cff::PrivateDict {
+pub(crate) fn cff_private(p: &PrivateDict) -> glyphcraft_cff::PrivateDict {
     let defaults = glyphcraft_cff::PrivateDict::default();
     let list = |v: &[f64]| v.iter().copied().map(number).collect::<Vec<_>>();
     glyphcraft_cff::PrivateDict {
