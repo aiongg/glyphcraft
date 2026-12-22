@@ -17,11 +17,17 @@
 //! which the autohinter cannot make: it is made here (`cff_hints::overlap_free`) for each layer
 //! whose glyph the options select, and passed only when removing overlaps changes the outline.
 //!
+//! `hint.ps.autohintGlyph` also hints a layer that is not a master layer (a brace, bracket or
+//! backup layer, named by its id): a brace layer is hinted against the zones and stems of the
+//! masters interpolated at its location, any other layer against its master's, and the stems land
+//! on that layer.
+//!
 //! Every run is one undo step; a refusal (an unknown glyph or master, a locked glyph, fontinfo
 //! text that cannot be read) changes nothing. A glyph the autohinter cannot hint is listed under
 //! `skipped` and left as it was.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
 
 use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, hint_glyph, hint_masters};
@@ -30,6 +36,8 @@ use glyphcraft_compile::cff_hints::{self, contours, master_autohint_dict};
 use glyphcraft_geom::BezPath;
 use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints};
 use glyphcraft_hinting::{Edge, NodeRef, PsHint};
+use glyphcraft_interp::instance::{InterpOptions, master_at};
+use glyphcraft_model::pinned::{intermediate_location, is_outline_layer};
 use glyphcraft_model::{Font, Layer, Shape};
 use serde_json::{Value, json};
 
@@ -59,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint",
             ["Glyph", "PostScript Hinting"],
             None,
-            "{glyphs: [names], layer?: master id (default: the first master)} run the PostScript autohinter on each glyph's layer of that master and store its stems as the layer's PostScript hints, replacing those it has; the glyph then counts as manually hinted; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings}",
+            "{glyphs: [names], layer?: master id or a layer id of the glyphs (a brace, bracket or backup layer; default: the first master)} run the PostScript autohinter on each glyph's layer and store its stems as the layer's PostScript hints, replacing those it has; a brace layer is hinted with the zones and stems of the masters interpolated at its location, any other special layer with those of its master; the glyph then counts as manually hinted; one undo step → {hinted: [{glyph, master, layer?, horizontal, vertical}], skipped: [{glyph, master, layer?, reason}], warnings}",
             has_doc,
             autohint_glyph
         )
@@ -71,6 +79,8 @@ pub fn specs() -> Vec<CommandSpec> {
 pub(super) struct Hinted {
     pub(super) glyph: String,
     pub(super) master: String,
+    /// The id of the layer when it is not the master's own layer.
+    pub(super) layer: Option<String>,
     pub(super) hints: Vec<PsHint>,
     pub(super) counts: (usize, usize),
 }
@@ -126,12 +136,20 @@ fn autohint_glyph(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("hint.ps.autohintGlyph", v)?;
     let font = s.font()?;
     let glyphs = p.opt_glyphs("glyphs", font)?.ok_or_else(|| p.bad("`glyphs` is required"))?;
-    let master = match p.opt_str("layer")? {
-        Some(id) => font.master(id).map_err(|_| p.bad(format!("`layer`: there is no master `{id}`")))?.id.clone(),
-        None => font.default_master()?.id.clone(),
-    };
     let options = Options { explicit_glyphs: true, ..Options::default() };
-    let outcome = hint_layers(&p, font, &glyphs, &[master], &options, true, None)?;
+    let outcome = match p.opt_str("layer")? {
+        Some(id) if font.master(id).is_err() => {
+            if !glyphs.iter().filter_map(|g| font.glyph(g)).any(|g| g.layers.iter().any(|l| l.id == id)) {
+                return Err(p.bad(format!("`layer`: there is no master or layer `{id}`")));
+            }
+            hint_special_layers(&p, font, &glyphs, id, &options)?
+        }
+        Some(id) => {
+            let master = font.master(id).map_err(|_| p.bad(format!("`layer`: there is no master `{id}`")))?.id.clone();
+            hint_layers(&p, font, &glyphs, &[master], &options, true, None)?
+        }
+        None => hint_layers(&p, font, &glyphs, &[font.default_master()?.id.clone()], &options, true, None)?,
+    };
     store(s, "Autohint", outcome)
 }
 
@@ -250,7 +268,7 @@ fn hint_layers(
                         out.skipped.push(json!({"glyph": name, "master": m, "reason": e.to_string()}));
                         continue;
                     }
-                    out.hinted.push(Hinted { glyph: name.clone(), master: m.to_string(), hints, counts: (h.h.len(), h.v.len()) });
+                    out.hinted.push(Hinted { glyph: name.clone(), master: m.to_string(), layer: None, hints, counts: (h.h.len(), h.v.len()) });
                 }
                 Ok(_) => out.skipped.push(json!({"glyph": name, "master": m, "reason": "the autohinter found no stems"})),
                 Err(e) => out.skipped.push(json!({"glyph": name, "master": m, "reason": e})),
@@ -258,6 +276,104 @@ fn hint_layers(
         }
     }
     Ok(out)
+}
+
+/// Hints the layer `layer_id` of each of `glyphs`, a layer that is not a master layer, without
+/// changing the font. A glyph without such a layer, and a colour layer, is skipped. The layer is
+/// hinted alone: a brace layer against the zones and stems of the masters interpolated at its
+/// location, any other layer against those of its master.
+fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &str, options: &Options) -> Result<Outcome> {
+    if glyphs.len() > MAX_LAYERS_PER_RUN {
+        return Err(p.bad(format!("{} glyphs: one run hints at most {MAX_LAYERS_PER_RUN} layers", glyphs.len())));
+    }
+    let mut out = Outcome::default();
+    // The zones and stems per master and location, each worked out once.
+    let mut dicts: BTreeMap<(String, Vec<u64>), std::result::Result<Option<FdDict>, String>> = BTreeMap::new();
+    crate::work::plan(glyphs.len());
+    for name in glyphs {
+        crate::work::check()?;
+        crate::work::advance(1, name);
+        let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
+        crate::check_unlocked(glyph)?;
+        let Some(layer) = glyph.layers.iter().find(|l| l.id == layer_id) else {
+            out.skipped.push(json!({"glyph": name, "layer": layer_id, "reason": "the glyph has no such layer"}));
+            continue;
+        };
+        let skip =
+            |out: &mut Outcome, reason: String| out.skipped.push(json!({"glyph": name, "master": layer.master, "layer": layer_id, "reason": reason}));
+        if !is_outline_layer(layer) {
+            skip(&mut out, "a colour layer is not hinted".into());
+            continue;
+        }
+        let at = intermediate_location(font, layer);
+        let key = (layer.master.clone(), at.iter().flatten().map(|v| v.to_bits()).collect::<Vec<u64>>());
+        if !dicts.contains_key(&key) {
+            let made = layer_dict(font, layer, at.as_deref(), &mut out.warnings);
+            dicts.insert(key.clone(), made);
+        }
+        let dict = match dicts.get(&key) {
+            Some(Ok(Some(dict))) => dict,
+            Some(Err(e)) => {
+                skip(&mut out, e.clone());
+                continue;
+            }
+            _ => {
+                skip(&mut out, "the master's alignment zones and standard stems cannot be used".into());
+                continue;
+            }
+        };
+        let outline = match font.layer_outline_of(glyph, layer) {
+            Ok(o) => o,
+            Err(e) => {
+                skip(&mut out, e.to_string());
+                continue;
+            }
+        };
+        let (contours, _) = contours(&path_ops(&outline, true));
+        let input = HintInput { name, contours: &contours, without_overlap: None, dict, options };
+        match hint_glyph(&input) {
+            Ok(h) if !h.is_empty() => {
+                out.warnings.extend(h.warnings.iter().map(|w| format!("glyph `{name}`, layer `{layer_id}`: {w}")));
+                let hints = layer_hints(layer, &h);
+                if let Err(e) = set_ps_hints(&mut layer.clone(), &hints) {
+                    skip(&mut out, e.to_string());
+                    continue;
+                }
+                out.hinted.push(Hinted {
+                    glyph: name.clone(),
+                    master: layer.master.clone(),
+                    layer: Some(layer.id.clone()),
+                    hints,
+                    counts: (h.h.len(), h.v.len()),
+                });
+            }
+            Ok(_) => skip(&mut out, "the autohinter found no stems".into()),
+            Err(e) => skip(&mut out, e.to_string()),
+        }
+    }
+    Ok(out)
+}
+
+/// The zones and stems `layer` is hinted with: its master's, or, for a layer at the design
+/// location `at` (a brace layer), those of the masters interpolated there.
+fn layer_dict(font: &Font, layer: &Layer, at: Option<&[f64]>, warnings: &mut Vec<String>) -> std::result::Result<Option<FdDict>, String> {
+    let Some(at) = at else {
+        return master_autohint_dict(font, &layer.master, warnings).map_err(|e| format!("master `{}`: {e}", layer.master));
+    };
+    let (interpolated, notes) =
+        master_at(font, at, &InterpOptions::default()).map_err(|e| format!("the masters cannot be interpolated at the layer's location: {e}"))?;
+    warnings.extend(notes.into_iter().map(|n| format!("layer at {at:?}: {n}")));
+    // The layer's master, with the values interpolated at the layer's location.
+    let mut shifted = font.clone();
+    let slot = Arc::make_mut(&mut shifted.masters)
+        .iter_mut()
+        .find(|m| m.id == layer.master)
+        .ok_or_else(|| format!("the layer's master `{}` is missing", layer.master))?;
+    let (id, name) = (slot.id.clone(), slot.name.clone());
+    *slot = interpolated;
+    slot.id = id;
+    slot.name = name;
+    master_autohint_dict(&shifted, &layer.master, warnings).map_err(|e| format!("the masters interpolated at the layer's location: {e}"))
 }
 
 /// `contours` with their overlaps removed, when that changes the outline
@@ -311,13 +427,25 @@ pub(super) fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Va
     s.edit(label, |font| {
         for h in &hinted {
             let mut glyph = font.glyph_mut(&h.glyph)?;
-            let layer =
-                glyph.layer_mut(&h.master).ok_or_else(|| crate::EngineError::Internal(format!("glyph `{}` has no layer `{}`", h.glyph, h.master)))?;
+            let id = h.layer.as_deref().unwrap_or(&h.master);
+            let layer = glyph
+                .layers
+                .iter_mut()
+                .find(|l| l.id == id)
+                .ok_or_else(|| crate::EngineError::Internal(format!("glyph `{}` has no layer `{id}`", h.glyph)))?;
             set_ps_hints(layer, &h.hints).map_err(|e| crate::EngineError::Internal(format!("glyph `{}`: {e}", h.glyph)))?;
         }
         Ok(())
     })?;
-    let list: Vec<Value> =
-        hinted.iter().map(|h| json!({"glyph": h.glyph, "master": h.master, "horizontal": h.counts.0, "vertical": h.counts.1})).collect();
+    let list: Vec<Value> = hinted
+        .iter()
+        .map(|h| {
+            let mut row = json!({"glyph": h.glyph, "master": h.master, "horizontal": h.counts.0, "vertical": h.counts.1});
+            if let (Some(id), Some(map)) = (&h.layer, row.as_object_mut()) {
+                map.insert("layer".into(), json!(id));
+            }
+            row
+        })
+        .collect();
     Ok(json!({"hinted": list, "skipped": skipped, "warnings": warnings}))
 }

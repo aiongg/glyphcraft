@@ -302,7 +302,13 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
                         slot.skipped.push(json!({"glyph": name, "reason": e.to_string()}));
                         continue;
                     }
-                    slot.hinted.push(Hinted { glyph: name.clone(), master: member.master.clone(), hints: stems, counts: (h.h.len(), h.v.len()) });
+                    slot.hinted.push(Hinted {
+                        glyph: name.clone(),
+                        master: member.master.clone(),
+                        layer: None,
+                        hints: stems,
+                        counts: (h.h.len(), h.v.len()),
+                    });
                 }
             }
             Err(e) => {
