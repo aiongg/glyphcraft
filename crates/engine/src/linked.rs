@@ -148,7 +148,7 @@ pub(crate) fn unlinked(font: &Font) -> Cow<'_, Font> {
     Cow::Owned(out)
 }
 
-fn is_linked(data: &UserData) -> bool {
+pub(crate) fn is_linked(data: &UserData) -> bool {
     data.get(LINKED_SOURCE).is_some()
 }
 

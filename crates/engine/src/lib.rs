@@ -41,6 +41,7 @@ pub mod file_access;
 pub mod glyph_data;
 pub(crate) mod glyph_renames;
 pub mod help;
+mod image_carry;
 pub mod interp_cache;
 pub mod io;
 pub(crate) mod linked;
