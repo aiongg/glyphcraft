@@ -177,7 +177,8 @@ pair the wrong points.
   between are tested. `Enforce Compatibility Check` checked tests all masters; added and
   unchecked hides the indicators (colour fonts).
 - Export of interpolated instances and of variable fonts fails while incompatible glyphs remain
-  (`compatibility.exportBlocked`).
+  (`compatibility.exportBlocked`). `strict: false` on a static export skips those instances
+  instead.
 
 `interpolation.checkCompatibility` returns the same verdicts as data, with the first mismatch per
 layer pair.

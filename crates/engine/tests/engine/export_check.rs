@@ -69,21 +69,49 @@ fn one_run_lists_every_problem_and_writes_nothing() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// An instance that cannot be interpolated is skipped with its reason and the glyph that keeps it
-/// from being; the fonts at the masters are written, and the check says so before.
+/// By default an instance with incompatible layers stops every static export and the plan, naming
+/// the glyph, and nothing is written; instances at the masters export on their own.
+#[test]
+fn an_incompatible_instance_stops_a_static_export() {
+    let dir = temp("strict");
+    let mut s = two_masters(&dir, true);
+    let out = dir.join("out");
+    for command in ["file.exportStatic", "file.exportAll", "font.compile", "font.compilePlan"] {
+        let params = match command {
+            "font.compilePlan" => json!({ "formats": ["ttf"] }),
+            "font.compile" => json!({ "formats": ["ttf"], "destination": out, "timestamp": 0 }),
+            _ => json!({ "destination": out, "timestamp": 0 }),
+        };
+        let error = s.execute(command, &params).unwrap_err().to_string();
+        assert!(error.contains("`A`") && error.contains("not compatible"), "{command}: {error}");
+        assert!(!out.exists(), "{command} wrote something");
+    }
+    let check = run(&mut s, "file.exportCheck", json!({}));
+    assert_eq!((&check["ok"], kinds(&check["errors"])), (&json!(false), vec!["incompatible"]), "{check}");
+    assert_eq!((&check["errors"][0]["glyph"], &check["errors"][0]["instances"]), (&json!("A"), &json!(["Medium"])), "{check}");
+    let data = s.execute("file.exportStatic", &json!({ "destination": out })).unwrap_err().data().cloned().unwrap();
+    assert_eq!(kinds(&data["errors"]), ["incompatible"], "{data}");
+    run(&mut s, "file.exportStatic", json!({ "instances": ["Regular"], "destination": out, "timestamp": 0 }));
+    assert!(out.join("TestSans-Regular.ttf").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// With `strict: false` an instance that cannot be interpolated is skipped with its reason and the
+/// glyph that keeps it from being; the fonts at the masters are written, and the check says so
+/// before.
 #[test]
 fn a_skipped_instance_names_its_glyphs() {
     let dir = temp("skipped");
     let mut s = two_masters(&dir, true);
-    let check = run(&mut s, "file.exportCheck", json!({ "params": { "destination": dir.join("out") } }));
-    let reply = run(&mut s, "file.exportStatic", json!({ "destination": dir.join("out"), "timestamp": 0 }));
+    let check = run(&mut s, "file.exportCheck", json!({ "params": { "destination": dir.join("out"), "strict": false } }));
+    let reply = run(&mut s, "file.exportStatic", json!({ "destination": dir.join("out"), "strict": false, "timestamp": 0 }));
     assert_eq!((&check["ok"], &check["files"]), (&json!(true), &json!(reply["fonts"].as_array().unwrap().len())), "{check}");
     assert_eq!(check["skipped"], reply["skipped"], "{check} {reply}");
     let skipped = &reply["skipped"][0];
     assert_eq!((&skipped["instance"], &skipped["glyphs"][0]["glyph"]), (&json!("Medium"), &json!("A")), "{reply}");
     assert!(skipped["glyphs"][0]["layer"].is_string(), "{reply}");
 
-    let only = s.execute("file.exportStatic", &json!({ "instances": ["Medium"] })).unwrap_err();
+    let only = s.execute("file.exportStatic", &json!({ "instances": ["Medium"], "strict": false })).unwrap_err();
     assert_eq!(only.data().unwrap()["skipped"][0]["instance"], "Medium");
     let variable = run(&mut s, "file.exportCheck", json!({ "tab": "variable" }));
     assert_eq!((kinds(&variable["errors"]), &variable["errors"][0]["glyph"]), (vec!["incompatible"], &json!("A")), "{variable}");

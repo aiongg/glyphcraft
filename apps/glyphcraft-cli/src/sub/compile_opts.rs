@@ -127,6 +127,7 @@ pub const OPTIONS: &[CompileOpt] = &[
     row(&["--cid-keyed"], "cff.cidKeyed", Kind::OptionalFolder, "R-O-S"),
     row(&["--warn-unhinted"], "cff.warnUnhinted", Kind::Flag(true), ""),
     row(&["--no-warn-unhinted"], "cff.warnUnhinted", Kind::Flag(false), ""),
+    row(&["--skip-incompatible"], "strict", Kind::Flag(false), ""),
     // Glyph set, names and version.
     row(&["--glyphs"], "glyphs", Kind::List, "NAME,..."),
     row(&["--notdef"], "notdef", Kind::Choice(&["auto", "replace", "allow-missing"]), "auto|replace|allow-missing"),
@@ -651,6 +652,12 @@ mod tests {
         std::fs::write(&file, "jobs = 2\nkeep-overlaps = true\n").unwrap();
         assert_eq!(expand(&["--options".to_string(), file.clone()]).unwrap(), ["--jobs=2", "--keep-overlaps"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skip_incompatible_turns_strict_off() {
+        let (_, p) = parsed(&["--skip-incompatible"]);
+        assert_eq!(p["strict"], json!(false));
     }
 
     #[test]
