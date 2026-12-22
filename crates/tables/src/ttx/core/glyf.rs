@@ -38,11 +38,13 @@ pub(super) fn write(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<(
     let offsets = loca_offsets(loca, font)?;
     let order = w.glyph_order(font)?;
     let mut pos = *offsets.first().ok_or_else(|| TablesError::invalid("the 'loca' table is empty"))?;
-    let mut glyphs: HashMap<String, &[u8]> = HashMap::new();
+    let mut glyphs: HashMap<&str, &[u8]> = HashMap::new();
     for (i, next) in offsets.iter().skip(1).enumerate() {
-        let name = order.get(i).cloned().unwrap_or_else(|| format!("ttxautoglyph{i}"));
         let bytes = data.get(pos..*next).ok_or_else(|| TablesError::invalid("not enough 'glyf' table data"))?;
-        glyphs.insert(name, bytes);
+        // Glyphs past the glyph order are read and not written.
+        if let Some(name) = order.get(i) {
+            glyphs.insert(name.as_str(), bytes);
+        }
         pos = *next;
     }
     let mut names: Vec<&String> = order.iter().collect();
@@ -74,11 +76,13 @@ pub(crate) fn write_split(
     let offsets = loca_offsets(loca, font)?;
     let order = w.glyph_order(font)?;
     let mut pos = *offsets.first().ok_or_else(|| TablesError::invalid("the 'loca' table is empty"))?;
-    let mut glyphs: HashMap<String, &[u8]> = HashMap::new();
+    let mut glyphs: HashMap<&str, &[u8]> = HashMap::new();
     for (i, next) in offsets.iter().skip(1).enumerate() {
-        let name = order.get(i).cloned().unwrap_or_else(|| format!("ttxautoglyph{i}"));
         let bytes = data.get(pos..*next).ok_or_else(|| TablesError::invalid("not enough 'glyf' table data"))?;
-        glyphs.insert(name, bytes);
+        // Glyphs past the glyph order are read and not written.
+        if let Some(name) = order.get(i) {
+            glyphs.insert(name.as_str(), bytes);
+        }
         pos = *next;
     }
     let mut names: Vec<&String> = order.iter().collect();

@@ -228,13 +228,13 @@ pub(crate) struct Walker<'a> {
     /// The tag of the table being walked; lookup subtables follow it (`JSTF` holds GPOS lookups).
     table: Tag,
     order: Rc<Vec<String>>,
-    /// The `name` table, for the comments after name IDs.
-    name_table: Option<&'a [u8]>,
+    /// The names of the `name` table, for the comments after name IDs.
+    names: Option<super::DebugNames<'a>>,
 }
 
 impl<'a> Walker<'a> {
     pub(crate) fn new(data: &'a [u8], table: Tag, order: Rc<Vec<String>>, name_table: Option<&'a [u8]>) -> Self {
-        Walker { data, table, order, name_table }
+        Walker { data, table, order, names: name_table.map(super::DebugNames::new) }
     }
 
     fn err(&self, what: impl std::fmt::Display) -> TablesError {
@@ -609,8 +609,8 @@ impl<'a> Walker<'a> {
         let comment = match ty {
             Ty::LookupFlag => lookup_flag_comment(v),
             Ty::StatFlags => stat_flags_comment(v),
-            Ty::NameId if v != 0 => self.name_table.map(|data| match super::debug_name(data, v) {
-                Some(n) => n,
+            Ty::NameId if v != 0 => self.names.as_ref().map(|names| match names.get(v) {
+                Some(n) => n.to_string(),
                 None if v == 0xFFFF => "None".to_string(),
                 None => "missing from name table".to_string(),
             }),
@@ -627,7 +627,8 @@ impl<'a> Walker<'a> {
 
     fn value_record(&self, element: &str, format: i64, r: &mut Reader, w: &mut XmlWriter, index: Option<&str>, depth: usize) -> Result<()> {
         if format & 0xFFFF == 0 {
-            return Ok(());
+            // Nothing is read or written, however many records the table counts.
+            return w.work(1);
         }
         let mut simple: Vec<(&str, String)> = Vec::new();
         if let Some(i) = index {
@@ -704,6 +705,7 @@ impl<'a> Walker<'a> {
         let words = shorts & 0x7FFF;
         let (big, small) = if long_words { (4, 2) } else { (2, 1) };
         let (n1, n2) = (regions.min(words), regions.max(words));
+        w.work(usize::try_from(n2).unwrap_or(0))?;
         let mut values = self.ints(r, n1, big)?;
         values.extend(self.ints(r, n2.saturating_sub(n1), small)?);
         if n2 > regions {
@@ -723,15 +725,17 @@ impl<'a> Walker<'a> {
 
     /// The glyph IDs of the coverage table at the reader, in the order fontTools lists them
     /// (ranges sorted by their coverage index). An unknown format lists nothing.
-    fn coverage_ids(&self, r: &mut Reader) -> Result<Vec<u32>> {
+    fn coverage_ids(&self, r: &mut Reader, w: &XmlWriter) -> Result<Vec<u32>> {
         let format = self.u16(r)?;
         match format {
             1 => {
                 let count = self.u16(r)?;
+                w.work(usize::from(count))?;
                 self.uints(r, i64::from(count), 2)
             }
             2 => {
                 let count = self.u16(r)?;
+                w.work(usize::from(count))?;
                 let mut ranges = Vec::with_capacity(usize::from(count));
                 for _ in 0..count {
                     let start = self.u16(r)?;
@@ -747,6 +751,7 @@ impl<'a> Walker<'a> {
                         if ids.len().saturating_add(len) > MAX_LAYOUT_ITEMS {
                             return Err(TablesError::TooLarge { what: "the glyphs of a coverage table", limit: MAX_LAYOUT_ITEMS });
                         }
+                        w.work(len)?;
                         ids.extend(start..=end);
                     }
                 }
@@ -757,15 +762,15 @@ impl<'a> Walker<'a> {
     }
 
     /// The coverage at an offset from the reader's table; a null offset covers nothing.
-    fn coverage_at(&self, r: &Reader, offset: u16) -> Result<Vec<u32>> {
+    fn coverage_at(&self, r: &Reader, offset: u16, w: &XmlWriter) -> Result<Vec<u32>> {
         if offset == 0 {
             return Ok(Vec::new());
         }
-        self.coverage_ids(&mut r.sub(u32::from(offset)))
+        self.coverage_ids(&mut r.sub(u32::from(offset)), w)
     }
 
     fn coverage(&self, r: &mut Reader, w: &mut XmlWriter, element: &str, attrs: &[(&str, String)]) -> Result<()> {
-        let ids = self.coverage_ids(r)?;
+        let ids = self.coverage_ids(r, w)?;
         let attrs: Vec<(&str, &str)> = attrs.iter().map(|(k, v)| (*k, v.as_str())).collect();
         w.open(element, &attrs);
         for id in ids {
@@ -799,10 +804,12 @@ impl<'a> Walker<'a> {
                     if class == 0 || end < start {
                         continue;
                     }
-                    work = work.saturating_add(usize::try_from(end - start + 1).unwrap_or(usize::MAX));
+                    let len = usize::try_from(end - start + 1).unwrap_or(usize::MAX);
+                    work = work.saturating_add(len);
                     if work > MAX_LAYOUT_ITEMS {
                         return Err(TablesError::TooLarge { what: "the glyphs of a class definition table", limit: MAX_LAYOUT_ITEMS });
                     }
+                    w.work(len)?;
                     for id in start..=end {
                         classes.insert(id, class);
                     }
@@ -822,12 +829,14 @@ impl<'a> Walker<'a> {
     }
 
     /// Glyph IDs at an offset from `r`'s table, as a `GlyphCount`-prefixed array.
-    fn glyph_list_at(&self, r: &Reader, offset: u16, what: &str) -> Result<Vec<u32>> {
+    fn glyph_list_at(&self, r: &Reader, offset: u16, what: &str, w: &XmlWriter) -> Result<Vec<u32>> {
         if offset == 0 {
             return Err(self.err(format!("a null offset to a {what}")));
         }
         let mut sub = r.sub(u32::from(offset));
         let count = self.u16(&mut sub)?;
+        // Every glyph's offset can point at one list.
+        w.work(usize::from(count))?;
         self.uints(&mut sub, i64::from(count), 2)
     }
 
@@ -843,14 +852,14 @@ impl<'a> Walker<'a> {
                 match format {
                     1 => {
                         let delta = u32::from(self.u16(r)?);
-                        for id in self.coverage_at(&table, coverage_offset)? {
+                        for id in self.coverage_at(&table, coverage_offset, w)? {
                             mapping.insert(self.name(id), self.name(id.wrapping_add(delta) % 65536));
                         }
                     }
                     2 => {
                         let count = self.u16(r)?;
                         let substitutes = self.uints(r, i64::from(count), 2)?;
-                        let input = self.coverage_at(&table, coverage_offset)?;
+                        let input = self.coverage_at(&table, coverage_offset, w)?;
                         if input.len() != usize::from(count) {
                             return Err(self.err("a single substitution whose coverage and substitutes differ in length"));
                         }
@@ -874,17 +883,18 @@ impl<'a> Walker<'a> {
                 let offsets = self.offsets16(r, count)?;
                 let mut sequences = Vec::with_capacity(offsets.len());
                 for offset in offsets {
-                    sequences.push(self.glyph_list_at(&table, offset, "sequence")?);
+                    sequences.push(self.glyph_list_at(&table, offset, "sequence", w)?);
                     w.check()?;
                 }
-                let input = self.coverage_at(&table, coverage_offset)?;
-                let mut mapping: BTreeMap<String, String> = BTreeMap::new();
+                let input = self.coverage_at(&table, coverage_offset, w)?;
+                let mut mapping: BTreeMap<String, Vec<u32>> = BTreeMap::new();
                 for (id, out) in input.into_iter().zip(sequences) {
-                    let out: Vec<String> = out.into_iter().map(|g| self.name(g)).collect();
-                    mapping.insert(self.name(id), out.join(","));
+                    mapping.insert(self.name(id), out);
                 }
                 w.open(element, &attrs);
                 for (from, to) in mapping {
+                    // Named as they are written: the names of every list at once can take gigabytes.
+                    let to = to.into_iter().map(|g| self.name(g)).collect::<Vec<_>>().join(",");
                     w.simple("Substitution", &[("in", &from), ("out", &to)]);
                     w.check()?;
                 }
@@ -897,10 +907,10 @@ impl<'a> Walker<'a> {
                 let offsets = self.offsets16(r, count)?;
                 let mut sets = Vec::with_capacity(offsets.len());
                 for offset in offsets {
-                    sets.push(self.glyph_list_at(&table, offset, "set of alternates")?);
+                    sets.push(self.glyph_list_at(&table, offset, "set of alternates", w)?);
                     w.check()?;
                 }
-                let input = self.coverage_at(&table, coverage_offset)?;
+                let input = self.coverage_at(&table, coverage_offset, w)?;
                 if input.len() != sets.len() {
                     return Err(self.err("an alternate substitution whose coverage and sets differ in length"));
                 }
@@ -926,10 +936,10 @@ impl<'a> Walker<'a> {
                 let offsets = self.offsets16(r, count)?;
                 let mut sets = Vec::with_capacity(offsets.len());
                 for offset in offsets {
-                    sets.push(self.ligature_set(&table, offset)?);
+                    sets.push(self.ligature_set(&table, offset, w)?);
                     w.check()?;
                 }
-                let input = self.coverage_at(&table, coverage_offset)?;
+                let input = self.coverage_at(&table, coverage_offset, w)?;
                 if input.len() != sets.len() {
                     return Err(self.err("a ligature substitution whose coverage and sets differ in length"));
                 }
@@ -954,7 +964,7 @@ impl<'a> Walker<'a> {
     }
 
     /// The ligatures of a ligature set: each ligature glyph with its components after the first.
-    fn ligature_set(&self, r: &Reader, offset: u16) -> Result<Vec<(u32, Vec<u32>)>> {
+    fn ligature_set(&self, r: &Reader, offset: u16, w: &XmlWriter) -> Result<Vec<(u32, Vec<u32>)>> {
         if offset == 0 {
             return Err(self.err("a null offset to a ligature set"));
         }
@@ -969,6 +979,8 @@ impl<'a> Walker<'a> {
             let mut lig = table.sub(u32::from(offset));
             let glyph = u32::from(self.u16(&mut lig)?);
             let components = self.u16(&mut lig)?;
+            // A ligature takes the memory of several glyph ids besides its components.
+            w.work(usize::from(components).saturating_add(8))?;
             ligatures.push((glyph, self.uints(&mut lig, i64::from(components) - 1, 2)?));
         }
         Ok(ligatures)

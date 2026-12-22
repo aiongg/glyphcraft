@@ -546,14 +546,14 @@ fn trak(data: &[u8], font: &SfntFont, w: &mut XmlWriter) -> Result<()> {
     }
     val(w, "version", py_float(version));
     val(w, "format", format);
-    let names = font.get(*b"name");
+    let names = font.get(*b"name").map(super::otdata::DebugNames::new);
     for (name, tracks) in ["horizData", "vertData"].iter().zip(&directions) {
         w.open(name, &[]);
         let sizes = tracks.first().map_or(0, |t| t.2.len());
         w.comment(&format!("nTracks={}, nSizes={sizes}", tracks.len()));
         for (track, name_id, values) in tracks {
             w.open("trackEntry", &[("value", &fixed_to_str(*track, 16)), ("nameIndex", &name_id.to_string())]);
-            if let Some(text) = names.and_then(|n| super::otdata::debug_name(n, i64::from(*name_id))) {
+            if let Some(text) = names.as_ref().and_then(|n| n.get(i64::from(*name_id))) {
                 w.comment(&text);
             }
             for (size, value) in values {
@@ -605,21 +605,18 @@ fn ltag(data: &[u8], w: &mut XmlWriter) -> Result<()> {
     if version != 1 {
         return Err(TablesError::invalid(format!("unknown 'ltag' version {version}")));
     }
-    let mut tags = Vec::new();
+    val(w, "version", version);
+    val(w, "flags", flags);
+    // Written as they are read: every record can name the same 64 KB.
     for i in 0..count as usize {
-        let pos = 12 + 4 * i;
+        let pos = 12usize.saturating_add(i.saturating_mul(4));
         let offset = usize::from(u16_at(data, pos)?);
         let length = usize::from(u16_at(data, pos + 2)?);
         let bytes = slice(data, offset, offset + length);
         if !bytes.is_ascii() {
             return Err(TablesError::invalid("an 'ltag' language tag is not ASCII"));
         }
-        tags.push(latin1(bytes));
-    }
-    val(w, "version", version);
-    val(w, "flags", flags);
-    for tag in tags {
-        w.simple("LanguageTag", &[("tag", &tag)]);
+        w.simple("LanguageTag", &[("tag", &latin1(bytes))]);
         w.check()?;
     }
     Ok(())
