@@ -368,6 +368,8 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.outlines,
             input.synthesised_notdef,
             input.hinting,
+            input.two_decimals,
+            input.project,
             input.rounding,
             input.cff.warn_unhinted,
             warnings,
@@ -382,6 +384,7 @@ fn postscript(input: &CffInput, builder: &mut FontBuilder, warnings: &mut Vec<St
             input.synthesised_notdef,
             input.hinting,
             input.two_decimals,
+            input.project,
             input.rounding,
             input.cff,
             warnings,
@@ -520,6 +523,8 @@ struct CffInput<'a> {
     /// Coordinates to two decimals and the reference's glyph boxes
     /// ([`crate::makeotf::Finish::two_decimals`]).
     two_decimals: bool,
+    /// What a project compile reads for the Top DICT strings.
+    project: Option<&'a crate::makeotf::metrics::Source>,
     /// How coordinates are rounded otherwise.
     rounding: cff::Rounding,
     cff: &'a crate::CffOptions,
@@ -676,6 +681,7 @@ pub fn assemble(
                     subroutinize,
                     cid: extra.cid.as_ref(),
                     two_decimals: options.project.as_ref().is_some_and(|p| p.two_decimals),
+                    project: options.project.as_ref().and_then(|p| p.metrics.as_ref()),
                     rounding: cff::Rounding::new(options.cff.round_tolerance, source, font),
                     cff: &options.cff,
                 };
@@ -714,6 +720,11 @@ pub fn assemble(
         }
     }
     let cmap = Cmap::from_mappings(mappings).map_err(|e| CompileError::Table { table: "cmap", message: e.to_string() })?;
+    if options.project.as_ref().is_some_and(|p| p.metrics.is_some()) {
+        // The reference reads no range bits from the source; the feature code's still win below.
+        info.unicode_ranges = Some(crate::makeotf::coverage::unicode_ranges(&code_points));
+        info.code_pages = Some(crate::makeotf::coverage::code_pages(&code_points, extra.cid.as_ref().and_then(crate::cid::CidPlan::mac_script)));
+    }
 
     let mut mac_style = MacStyle::empty();
     if info.selection.contains(SelectionFlags::BOLD) {

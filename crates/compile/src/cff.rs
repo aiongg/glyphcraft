@@ -20,6 +20,9 @@
 //! | stems | `StemSnapH`/`StemSnapV` sorted and `StdHW`/`StdVW` the first of each list, only when both directions have stems |
 //! | widths | `defaultWidthX` and `nominalWidthX` from the source when it sets either, else optimised |
 //!
+//! A project compile writes `version`, `Notice`, `Copyright` and `FullName` as makeotf does
+//! ([`top_dict`]).
+//!
 //! Outlines arrive decomposed and in their drawn direction ([`crate::outline`]). Each closed
 //! contour loses its closing line back to the start, unless the point before it is already at
 //! the start (the reference's segment pens keep that one to keep the duplicate point), and
@@ -61,7 +64,8 @@ pub(crate) fn table_error(e: cff::Error) -> CompileError {
 /// from, which holds the hints and the hint settings; without it the glyphs are unhinted.
 /// `hinting` holds the export's Autohint option and whether every hint is left out.
 /// `two_decimals`: keep coordinates to two decimals ([`two_decimals`]) instead of rounding them
-/// by `rounding`, and every segment the outline draws. `cff_options`: the operators, and whether
+/// by `rounding`, and every segment the outline draws. `project`: what a project compile reads
+/// for the Top DICT strings ([`top_dict`]). `cff_options`: the operators, and whether
 /// the glyphs without stem hints are reported.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn build(
@@ -74,6 +78,7 @@ pub(crate) fn build(
     synthesised_notdef: bool,
     hinting: &HintingOptions,
     two_decimals: bool,
+    project: Option<&crate::makeotf::metrics::Source>,
     rounding: Rounding,
     cff_options: &crate::CffOptions,
     warnings: &mut Vec<String>,
@@ -99,8 +104,7 @@ pub(crate) fn build(
         crate::check_stop()?;
         let mut path = match prepared {
             Prepared::Empty => Vec::new(),
-            // The reference's converter also keeps each contour's line back to its start.
-            Prepared::Simple(path) if two_decimals => path_ops(path, false).into_iter().map(two_decimal_op).collect(),
+            Prepared::Simple(path) if two_decimals => two_decimal_ops(path),
             Prepared::Simple(path) => rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef))),
             Prepared::Composite(_) | Prepared::Points(_) => {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
@@ -117,15 +121,9 @@ pub(crate) fn build(
     if cff_options.warn_unhinted {
         warnings.extend(cff_hints::unhinted_warning(glyphs.iter().map(|g| (g.name.as_str(), cff_hints::is_unhinted(g)))));
     }
-    let mut top = top_dict(font, info, warnings);
-    if two_decimals {
-        // A project compile writes the notices as the reference's UFO reader keeps them.
-        top.notice = project_notice(text(font, "trademarks", &["trademark"]));
-        top.copyright = project_notice(text(font, "copyrights", &["copyright"]));
-    }
     let cff_font = cff::Font {
         name: font_name(info, warnings),
-        top,
+        top: top_dict(font, info, project, warnings),
         private,
         glyphs,
         widths: widths(font),
@@ -180,8 +178,10 @@ pub fn two_decimals(v: f64) -> f64 {
     f64::from((f64::from((single * 100.0).round()) / 100.0) as f32)
 }
 
-fn two_decimal_op(op: PathOp) -> PathOp {
-    map_op(op, two_decimals)
+/// The drawing of `path` in a project compile: coordinates to two decimals, and each contour's
+/// line back to its start kept, as the reference's converter keeps it.
+pub(crate) fn two_decimal_ops(path: &BezPath) -> Vec<PathOp> {
+    path_ops(path, false).into_iter().map(|op| map_op(op, two_decimals)).collect()
 }
 
 fn map_op(op: PathOp, round: impl Fn(f64) -> f64) -> PathOp {
@@ -337,21 +337,34 @@ fn project_notice(s: Option<&str>) -> Option<String> {
     (!kept.trim().is_empty()).then_some(kept)
 }
 
-pub(crate) fn top_dict(font: &Resolved, info: &Info, warnings: &mut Vec<String>) -> TopDict {
+/// The Top DICT entries. `project`: what a project compile reads from the source; its notices are
+/// written as the reference's UFO reader keeps them, its full name only when the source states
+/// one, and its version as the source states it.
+pub(crate) fn top_dict(font: &Resolved, info: &Info, project: Option<&crate::makeotf::metrics::Source>, warnings: &mut Vec<String>) -> TopDict {
     let (family, subfamily) = typographic_names(info);
+    let (trademark, copyright) = (text(font, "trademarks", &["trademark"]), text(font, "copyrights", &["copyright"]));
     // A static instance also reads the plural key, as the handbook describes it.
-    let full = text(font, "postscriptFullName", &["postscriptFullName"])
+    let stated = text(font, "postscriptFullName", &["postscriptFullName"])
         .or_else(|| font.style.as_ref().and_then(|_| text(font, "postscriptFullNames", &[])))
-        .map_or_else(|| format!("{family} {subfamily}"), str::to_string);
+        .map(str::to_string);
+    let (version, notice, copyright, full) = match project {
+        Some(p) => (p.version.clone(), project_notice(trademark), project_notice(copyright), p.full_name.clone()),
+        None => (
+            Some(format!("{}.{}", info.version_major, info.version_minor)),
+            Some(notice(trademark)),
+            Some(notice(copyright)),
+            stated.or_else(|| Some(format!("{family} {subfamily}"))),
+        ),
+    };
     let weight = param(&font.params, &["postscriptWeightName"], |v| v.as_str().map(str::to_string));
     let m = &info.metrics;
     let upm = f64::from(font.units_per_em.max(1));
     let scale = Number::Real(1.0 / upm);
     TopDict {
-        version: Some(format!("{}.{}", info.version_major, info.version_minor)),
-        notice: Some(notice(text(font, "trademarks", &["trademark"]))),
-        copyright: Some(notice(text(font, "copyrights", &["copyright"]))),
-        full_name: Some(latin1(&full, "the full name", warnings)),
+        version,
+        notice,
+        copyright,
+        full_name: full.map(|f| latin1(&f, "the full name", warnings)),
         family_name: Some(latin1(&family, "the family name", warnings)),
         weight: weight.map(|w| ascii(&w, "the weight name", warnings)),
         is_fixed_pitch: Number::Int(i64::from(info.fixed_pitch)),

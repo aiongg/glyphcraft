@@ -49,7 +49,7 @@ use write_fonts::types::Tag;
 
 pub use cmap::{CMap, CodeKind, MAX_CMAP_BYTES, MAX_CMAP_CODES, parse_cmap};
 
-use crate::cff::{Rounding, hint_settings, numbers, path_ops, table_error};
+use crate::cff::{Rounding, hint_settings, numbers, path_ops, table_error, two_decimal_ops};
 use crate::info::{Info, boolean, float};
 use crate::outline::Prepared;
 use crate::{CompileError, Compiled, HintingOptions, cff_hints, ot_round};
@@ -101,6 +101,13 @@ pub(crate) struct CidPlan {
     /// Name and stored `PrivateDict` of each sub-font; empty: one sub-font named after the font.
     subfonts: Vec<(String, Option<Dict>)>,
     mac: Option<MacPlan>,
+}
+
+impl CidPlan {
+    /// The script id of the Macintosh subtable; `None` when the font gets none.
+    pub(crate) fn mac_script(&self) -> Option<u16> {
+        self.mac.as_ref().map(|m| m.script)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -443,6 +450,8 @@ pub(crate) fn build(
     outlines: &[Prepared],
     synthesised_notdef: bool,
     hinting: &HintingOptions,
+    two_decimals: bool,
+    project: Option<&crate::makeotf::metrics::Source>,
     rounding: Rounding,
     warn_unhinted: bool,
     warnings: &mut Vec<String>,
@@ -484,6 +493,7 @@ pub(crate) fn build(
     for (gid, ((g, prepared), cid)) in order.iter().zip(outlines).zip(&cids).enumerate() {
         let mut path = match prepared {
             Prepared::Empty => Vec::new(),
+            Prepared::Simple(path) if two_decimals => two_decimal_ops(path),
             Prepared::Simple(path) => rounding.apply(path_ops(path, !(gid == 0 && synthesised_notdef))),
             Prepared::Composite(_) | Prepared::Points(_) => {
                 return Err(CompileError::Glyph { glyph: g.name.clone(), message: "a CFF outline cannot hold components or TrueType points".into() });
@@ -504,15 +514,15 @@ pub(crate) fn build(
     let supplement = i64::from(plan.ros.supplement);
     let cid_font = cff::cid::CidFont {
         name,
-        top: crate::cff::top_dict(font, info, warnings),
+        top: crate::cff::top_dict(font, info, project, warnings),
         ros: cff::cid::Ros { registry: plan.ros.registry.clone(), ordering: plan.ros.ordering.clone(), supplement },
         cid_count: None,
         font_dicts,
         glyphs,
-        round_tolerance: rounding.tolerance(),
+        round_tolerance: if two_decimals { 0.0 } else { rounding.tolerance() },
         specialise: true,
     };
-    let built = cff::cid::build(&cid_font).map_err(table_error)?;
+    let built = cff::cid::build_with(&cid_font, cff::BuildOptions { keep_topology: two_decimals }).map_err(table_error)?;
     let (default_width_x, nominal_width_x) = built.widths.first().copied().unwrap_or((0, 0));
     Ok(cff::Built { table: built.table, font_bbox: built.font_bbox, default_width_x, nominal_width_x, glyph_bounds: built.glyph_bounds })
 }

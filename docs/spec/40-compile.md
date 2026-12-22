@@ -908,7 +908,9 @@ same synthetic CID-keyed UFO and CMaps the CID data, sub-fonts, Private values, 
 
 | What | makeotf | GlyphCraft |
 |---|---|---|
-| charstring coordinates | fractions kept | rounded, as every GlyphCraft CFF (`compile.cffRoundTolerance`) |
+| charstring coordinates | fractions kept | two decimals in a project compile, as makeotf; otherwise rounded, as every GlyphCraft CFF (`compile.cffRoundTolerance`) |
+| `CIDFontVersion` | the source's version numbers (2.005 for 2 and 5) | not written |
+| a `Copyright` with `©` | the sign's UTF-8 bytes | in a project compile `©` spelt `Copyright`, as makeotf writes a name-keyed font's |
 | `defaultWidthX`, `nominalWidthX` | its own choice per sub-font | fontTools' method per sub-font |
 | no Unicode CMap given | stops | encodes the source's own code points |
 
@@ -929,7 +931,29 @@ makeotf in these points:
 
 - The source's OpenType values, kerning, groups and anchors are not used. The name table holds
   IDs 1 to 6, the menu names and the feature code's names.
-- The version is 1.000 unless the feature code's `table head` sets a FontRevision.
+- The version is 1.000 unless the feature code's `table head` sets a FontRevision. Only the CFF
+  `version` string holds the source's own numbers, joined by a point: one alone when the UFO
+  states one, no string when it states neither. The CFF `FullName` is the source's
+  `postscriptFullName`, and there is none without it (P12.compile.12).
+- A glyph whose name the glyph name list knows gets no code point, with a warning, when another
+  glyph is named `uniXXXX` for that code point: `Delta` gives U+2206 to `uni2206`. The name
+  alone counts, whatever code points the GlyphOrderAndAliasDB gives that glyph, and a `uXXXX`
+  name does not (that stops the build). The legacy double mapping can still give the first glyph
+  its second code point; it skips glyphs with code points in the GlyphOrderAndAliasDB.
+- `ulUnicodeRange` and `ulCodePageRange` are worked out from the mapped code points, whatever
+  the source states (`crates/compile/src/makeotf/coverage.rs`). A range bit needs more than a
+  third of the characters of one of its blocks, or any character of a CJK, Hangul or Private Use
+  block; bit 57 any character beyond the BMP. A code page bit needs one of the page's marker
+  characters (ê for Latin 1, ň or Č for Latin 2, and so on); bits 29 and 30 bring Latin 1 along,
+  and so does a font without any marker. The markers of Macintosh encodings without a bit count
+  as markers, so a font whose only one is `dcroat` has no code page bit. Bopomofo with an
+  ideograph gives Traditional or Simplified Chinese by the Macintosh script of a CID-keyed font,
+  else Simplified when half of the 26 accented Pinyin letters are there; Hangul gives bits 19
+  and 21, kana bit 17.
+- A UFO that states no underline position or thickness gets the CFF defaults, −100 and 50 at any
+  size of the em. The UFO reader stores ufo2ft's shares of the em for a missing value; the
+  compile sees in the kept `fontinfo.plist` that the file states none, and leaves alone a value
+  changed after the file was read.
 - Weight and width classes come from the full name; fsSelection from the bold and italic
   options and the weight class; cap height, x-height, typographic, Windows and `hhea` metrics
   from the glyphs d, O, o and the font box. The feature code's blocks override them.
@@ -989,22 +1013,21 @@ name record, every `cmap` subtable, `GDEF`, the `GSUB` and `GPOS` lookup and fea
 the CFF top dictionary strings, and added three synthetic UFOs and seven lookup-flag variants
 (makeotf 5.0.1 against `glyphcraft-cli compile UFO --no-release`). Over the 10 corpus UFOs the
 differing fields (outlines left out) went from 171 to 38; every one left is a row of the table
-below, a negative advance or the `threequarters` move. The three synthetic UFOs went from refused (a code point
+below, a negative advance or the `threequarters` move. P12.compile.12 then followed the range
+and code page bits, the CFF strings, the missing underline and the `uniXXXX` rule; the measure
+has not been run again since. The three synthetic UFOs went from refused (a code point
 mapped twice) to 13 differing fields, all rows of the table.
 
-These differences are ours on purpose or not yet followed:
+These differences are ours on purpose:
 
 | What | makeotf | GlyphCraft | Why |
 |---|---|---|---|
 | a negative advance | wrapped to a large unsigned number (-78 becomes 65458) | 0, with a warning | a negative advance is not a valid `hmtx` value |
 | a contour that starts with a line, in a component drawn in after the reader's list of path operations has grown past a multiple of 50 | the contour's move is sometimes lost, which joins it to the contour before it (`threequarters` of `Oswald-Regular-Round.ufo`) | the contour as drawn | a fault in makeotf: in `parseXMLContour` of `uforead.cpp`, the closing line can move the list, and the move is then written into the old copy |
-| a UFO without `postscriptUnderlinePosition` | the CFF default −100, so `post` holds −100 plus half the thickness | ufo2ft's −0.075 em, which the UFO reader stores for a missing value, so the compile cannot tell it was missing | the reader keeps the value every other compile needs |
-| `ulUnicodeRange` and `ulCodePageRange` bits | its own coverage rule (`map.cpp`, not ported): a block's bit needs more than a few of its characters (4 Basic Latin characters set none) | the source's stated bits, else the ordinary compile's rule | not yet followed |
 | feature records | one per language system, even when two point to the same lookups | one shared record where fea-rs can share it | same lookups for every script and language |
-| CFF `FullName` and `version` | no `FullName` without a `postscriptFullName`; `version` from the source's version numbers | a full name made from the family and style names; `version` 1.0 | not yet followed; no shaping or naming reads these strings |
-| two glyphs whose names give one code point (`Delta` by the glyph name list and `uni2206`) | warns and maps the code point to the `uniXXXX` glyph only | stops: the code point would be mapped twice | not yet followed |
+| a CFF `FullName` with characters outside ASCII | their UTF-8 bytes | Latin-1, `?` for characters it lacks, with a warning | the CFF table's strings are read as Latin-1 |
+| `-cs` for a name-keyed font | also chooses between the Chinese code pages | not used, with a warning | the Macintosh script options are read for CID-keyed fonts only |
 | a `lookupflag` that changes between two rules of one type in a feature block | stops: "Lookup flags different from previous rules in this block" | a new lookup with the new flags, as fea-rs and feaLib build it | a font builds where makeotf builds none; every case makeotf accepts (a flag change at a change of rule type, the same flags stated again) groups the same in both |
-| CID-keyed project compile | fractions kept | integers | the CID-keyed build rounds as every CID-keyed build does |
 | class pair subtables | classes numbered in the order the feature code names them, the first first class in class 0; `-skco` adds an empty class record at the end | sorted by size, the largest first class in class 0, as feaLib and fea-rs | every pair gets the same value; the pair positioning builder sorts its classes (`compile.kernClassOptimisation`) |
 
 ## 4b. FontDame conversion against mtiLib
