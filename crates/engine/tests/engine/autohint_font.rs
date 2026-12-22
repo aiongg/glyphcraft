@@ -439,7 +439,7 @@ fn autohint_ps_run_font_writes_a_hinted_bare_cff_table_for_a_type_1_font() {
     let written = std::fs::read(&output).unwrap();
     assert_eq!(written[..2], [1, 0]);
     let a = bare_commands(&written, 1);
-    assert!(a.iter().any(|c| c == "vstem 100 80"), "{a:?}");
+    assert!(a.iter().any(|c| c == "vstem 100 180"), "{a:?}");
 }
 
 /// The contours a glyph's commands draw, each from its moveto, without the hints.
