@@ -16,8 +16,11 @@
 //! After each request the session's event log gets a `tool` event when the chosen tool changed and a `selection`
 //! event when the selection did ([`Session::record_host_event`]).
 //!
+//! The selection and path focus commands ([`commands::IDS`](crate::commands::IDS)) are the window's, not the engine's:
+//! the session answers them itself, whether a tool key, a menu shortcut or `edit.command` asks.
+//!
 //! [`ToolSession::call`] is the JSON face the headless MCP backend and the control channel route: `edit.tool.select`,
-//! `edit.tool.list`, `edit.pointer`, `edit.key` and `edit.selection` (`docs/control-protocol.md`).
+//! `edit.tool.list`, `edit.pointer`, `edit.key`, `edit.selection` and `edit.command` (`docs/control-protocol.md`).
 
 use glyphcraft_engine::events::HostEvent;
 use glyphcraft_engine::model::LayerSide;
@@ -33,6 +36,7 @@ use glyphcraft_tools::{
 };
 use serde_json::{Value, json};
 
+use crate::commands::{self, Change};
 use crate::lock::{LOCKED, without_outline_edits};
 use crate::marks::{ImageSizes, compat_ends, hoi_marks, ps_marks, scene_image, tt_badges};
 use crate::options::Options;
@@ -73,6 +77,8 @@ pub struct Report {
     /// What is edited: the glyph, layer and side the selection belongs to.
     pub target: Option<Target>,
     pub selection: Selection,
+    /// Path focus: the only shapes whose nodes can be hit and selected, when set.
+    pub focus: Option<Vec<usize>>,
     /// What the active tool asks to draw, in font units.
     pub overlays: Vec<Overlay>,
     /// The view switches the tools read.
@@ -102,6 +108,7 @@ impl Report {
             "interaction": self.interaction,
             "target": self.target.as_ref().map(|t| json!({"glyph": t.glyph, "layer": t.layer, "side": t.side.as_str()})),
             "selection": serde_json::to_value(&self.selection).unwrap_or(Value::Null),
+            "focus": self.focus,
             "overlays": serde_json::to_value(&self.overlays).unwrap_or(Value::Null),
             "options": self.options.to_json(),
             "hoiPicks": serde_json::to_value(&self.hoi_picks).unwrap_or(Value::Null),
@@ -239,6 +246,7 @@ impl ToolSession {
             interaction: session.interaction().map(str::to_string),
             target: self.kept.target().cloned(),
             selection: self.kept.selection.clone(),
+            focus: self.edit.focus.clone(),
             overlays: self.toolbox.overlays(),
             options: self.options.clone(),
             hoi_picks: self.toolbox.hoi_picks().to_vec(),
@@ -516,6 +524,31 @@ impl ToolSession {
         Ok(())
     }
 
+    /// Runs command `id` of [`commands::IDS`](crate::commands::IDS) on the selection or the path focus. Nothing
+    /// changes when it fails. The caller has called [`ToolSession::sync`].
+    fn selection_command(&mut self, session: &mut Session, id: &str, params: &Value) -> Result<(), String> {
+        if id == "path.clearFocusOnPaths" {
+            self.edit.focus = None;
+            return Ok(());
+        }
+        let no_glyph = "no glyph is being edited (open a glyph first)";
+        let font = session.font().map_err(|e| e.to_string())?;
+        let data = session.glyph_data().ok();
+        let scene = scene(font, data.as_deref(), &self.edit, self.scene_options).ok_or(no_glyph)?;
+        if id == "edit.recallSelection" {
+            let query = commands::recall_query(params, &scene)?;
+            drop(scene);
+            let found = session.query("edit.getStoredSelections", &query).map_err(|e| e.to_string())?;
+            self.kept.selection = commands::recalled(params, &found)?;
+            return Ok(());
+        }
+        match commands::change(id, params, &scene, &self.kept.selection)? {
+            Change::Select(selection) => self.kept.selection = selection,
+            Change::Focus(shapes) => self.edit.focus = Some(shapes),
+        }
+        Ok(())
+    }
+
     /// A command a tool runs on its own: `tool.select` switches the tool, others run with the selection's targets
     /// when they were given no parameters.
     fn run(&mut self, session: &mut Session, invocation: Invocation) -> Result<(), String> {
@@ -539,6 +572,9 @@ impl ToolSession {
                 Some(e) => Err(e),
                 None => Ok(()),
             };
+        }
+        if commands::IDS.contains(&invocation.id.as_str()) {
+            return self.selection_command(session, &invocation.id, &invocation.params).map_err(|e| format!("{}: {e}", invocation.id));
         }
         let params = self.with_targets(session, &invocation.id, invocation.params);
         let reply = session.execute(&invocation.id, &params).map_err(|e| format!("{}: {e}", invocation.id))?;
@@ -614,7 +650,7 @@ impl ToolSession {
 }
 
 /// The names of the methods [`ToolSession::call`] answers.
-pub const METHODS: &[&str] = &["edit.tool.select", "edit.tool.list", "edit.pointer", "edit.key", "edit.selection"];
+pub const METHODS: &[&str] = &["edit.tool.select", "edit.tool.list", "edit.pointer", "edit.key", "edit.selection", "edit.command"];
 
 impl ToolSession {
     /// Answers one of [`METHODS`] with JSON params and a JSON reply; `None` when `method` is not one of them.
@@ -625,6 +661,7 @@ impl ToolSession {
             "edit.pointer" => self.call_pointer(session, params),
             "edit.key" => self.call_key(session, params),
             "edit.selection" => self.call_selection(session, params),
+            "edit.command" => self.call_command(session, params),
             _ => return None,
         })
     }
@@ -643,6 +680,26 @@ impl ToolSession {
             object.insert("previous".into(), json!(previous));
         }
         Ok(reply)
+    }
+
+    /// `{id, params?}`: runs a selection or path focus command ([`commands::IDS`](crate::commands::IDS)) → the report.
+    fn call_command(&mut self, session: &mut Session, params: &Value) -> Result<Value, String> {
+        const M: &str = "edit.command";
+        let id = params.get("id").and_then(Value::as_str).ok_or_else(|| format!("{M}: `id` (a command id) is required"))?;
+        if !commands::IDS.contains(&id) {
+            return Err(format!("{M}: `{id}` is not one of its commands: {}", commands::IDS.join(", ")));
+        }
+        let inner = match params.get("params") {
+            None | Some(Value::Null) => json!({}),
+            Some(value @ Value::Object(_)) => value.clone(),
+            Some(_) => return Err(format!("{M}: `params` must be an object")),
+        };
+        self.sync(session);
+        let before = self.seen();
+        self.selection_command(session, id, &inner).map_err(|e| format!("{M}: {id}: {e}"))?;
+        let report = self.report(session, Vec::new());
+        self.record_changes(session, before);
+        Ok(report.to_json())
     }
 
     /// `{events: [{kind: down | drag | up | move | doubleclick, x, y, mods?}]}`: positions are font units of the
@@ -710,10 +767,13 @@ impl ToolSession {
                 status = status.or(report.status);
                 dialog = dialog.or(report.dialog);
                 if pressed && !taken && menu_shortcuts {
+                    let before = self.seen();
                     match self.menu_shortcut(session, name, mods) {
                         Ok(id) => ran = id,
                         Err(e) => errors.push(e),
                     }
+                    self.sync(session);
+                    self.record_changes(session, before);
                 }
             }
         }
@@ -728,9 +788,10 @@ impl ToolSession {
         Ok(reply)
     }
 
-    /// Runs the engine command whose shortcut (the user's own, else the built-in one) is `key` with `mods` in the edit
-    /// view with the current tool, with the selection's targets when it takes some. Returns its id; `None` when no
-    /// command has that shortcut.
+    /// Runs the command whose shortcut (the user's own, else the built-in one) is `key` with `mods` in the edit view
+    /// with the current tool: an engine command, with the selection's targets when it takes some, or a selection
+    /// command ([`commands::IDS`](crate::commands::IDS)). A user's own shortcut wins over a built-in one. Returns its
+    /// id; `None` when no command has that shortcut.
     fn menu_shortcut(&mut self, session: &mut Session, key: &str, mods: Modifiers) -> Result<Option<String>, String> {
         let mut text = String::new();
         for (held, name) in [(mods.cmd, "Cmd+"), (mods.ctrl, "Ctrl+"), (mods.alt, "Alt+"), (mods.shift, "Shift+")] {
@@ -742,9 +803,15 @@ impl ToolSession {
         // A key the shortcuts cannot name runs nothing.
         let Ok(chord) = Chord::parse(&text) else { return Ok(None) };
         let custom = Custom::of(session.settings());
-        let Some(found) = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id()) else { return Ok(None) };
-        self.run(session, Invocation::new(found.command, Value::Null))?;
-        Ok(Some(found.command.to_string()))
+        let engine = shortcuts::resolve(&chord, &custom, Place::EditView, self.toolbox.base_id());
+        let id = match (engine, commands::shortcut(&chord, &custom)) {
+            (Some(found), Some((id, true))) if !found.custom => id,
+            (Some(found), _) => found.command,
+            (None, Some((id, _))) => id,
+            (None, None) => return Ok(None),
+        };
+        self.run(session, Invocation::new(id, Value::Null))?;
+        Ok(Some(id.to_string()))
     }
 
     /// `{glyph?, layer?, master?, side?, selection?, clear?, options?}`: names what is edited and what is selected, and
@@ -783,6 +850,7 @@ impl ToolSession {
         }
         let view = parse_view(M, params.get("view"), &mut options, self.view)?;
         self.sync(session);
+        edit.focus.clone_from(&self.edit.focus);
         let before = self.seen();
         self.options = options;
         if let Some((view, size)) = view {

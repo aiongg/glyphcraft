@@ -2282,7 +2282,7 @@ milestone = "M3"
 summary = "With the Annotation tool active, Edit > Select All selects every annotation on the active layer instead of the outline. In GlyphCraft this is the context-specific behaviour of the Select All command."
 ref = "Edit View › Annotating"
 status = "handbook"
-notes = "Built in M3.16: Cmd+A is the Annotation tool's own key (decision 0004, D1: the active tool's keys come before the menu shortcuts), so the command carries no shortcut of its own and Edit > Select All keeps Cmd+A. The selection holds the annotations only."
+notes = "Built in M3.16: Cmd+A is the Annotation tool's own key (decision 0004, D1: the active tool's keys come before the menu shortcuts), so the command carries no shortcut of its own and Edit > Select All keeps Cmd+A. The selection holds the annotations only. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 
 [[command]]
 id = "annotation.setTool"

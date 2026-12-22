@@ -633,7 +633,7 @@ summary = "Selects the nodes recorded in a stored selection; on another compatib
 ref = "FontLab 8 What's new › Edit & refine › Selections panel"
 status = "docs"
 origin = "fontlab"
-notes = "Documented, not yet observed. Works on the edited glyph and layer; glyph and layer, when given, must name them. Replaces the Edit View selection with what resolves on the edited layer."
+notes = "Documented, not yet observed. Works on the edited glyph and layer; glyph and layer, when given, must name them. Replaces the Edit View selection with what resolves on the edited layer. A headless tool session takes it too (`edit.command`, `crates/editing/src/commands.rs`)."
 guesses = [
   "On a layer where only part of a stored selection resolves (an incompatible master), the parts that resolve are selected and the reply counts the rest as missing; recalling where nothing resolves is refused. FontLab's panel on an incompatible master would settle it.",
 ]
