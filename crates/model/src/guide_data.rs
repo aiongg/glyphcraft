@@ -9,6 +9,8 @@
 //!
 //! A stored value that is not of the documented shape reads as absent.
 
+use std::collections::HashSet;
+
 use glyphcraft_plist::{Array, Dict, Number, Value};
 
 use crate::fc_keys::{GUIDE_MAGNETIC, GUIDE_MARKERS, GUIDE_THICKNESS, POWER_GUIDE_LINKS};
@@ -192,6 +194,7 @@ pub fn set_magnetism(g: &mut Guide, m: Option<f64>) -> Result<(), String> {
 pub fn links(g: &Guide) -> Vec<Link> {
     let Some(list) = get(g, POWER_GUIDE_LINKS).and_then(Value::as_array) else { return Vec::new() };
     let mut out: Vec<Link> = Vec::new();
+    let mut seen: HashSet<Link> = HashSet::new();
     for item in list.items.iter().take(MAX_POWER_LINKS) {
         let Some(parts) = item.as_array().map(|a| a.items.as_slice()) else { continue };
         let link = match parts {
@@ -204,12 +207,22 @@ pub fn links(g: &Guide) -> Vec<Link> {
             _ => None,
         };
         if let Some(link) = link
-            && !out.contains(&link)
+            && seen.insert(link.clone())
         {
             out.push(link);
         }
     }
     out
+}
+
+/// The guide's links as stored; `None` for a guide without any.
+pub(crate) fn stored_links(g: &Guide) -> Option<&Value> {
+    get(g, POWER_GUIDE_LINKS)
+}
+
+/// Stores `links`, as [`stored_links`] gave them and an edit left them.
+pub(crate) fn store_links(g: &mut Guide, links: Value) {
+    put(g, POWER_GUIDE_LINKS, Some(links));
 }
 
 /// Whether the guide is a power guide: it has at least one link.
@@ -246,6 +259,19 @@ pub fn set_links(g: &mut Guide, links: &[Link]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_links_are_read_in_order_without_repeats_and_quickly() {
+        let mut g = Guide::default();
+        let mut all: Vec<Link> = (0..MAX_POWER_LINKS - 1).map(|i| Link::local(0, i)).collect();
+        all.push(Link::local(0, 3));
+        set_links(&mut g, &all).unwrap();
+        let start = std::time::Instant::now();
+        let read = links(&g);
+        assert!(start.elapsed().as_secs() < 5, "the work grows with the links, not with their square");
+        all.pop();
+        assert_eq!(read, all);
+    }
 
     #[test]
     fn values_live_in_the_guide_user_data_and_clear_it_when_removed() {
