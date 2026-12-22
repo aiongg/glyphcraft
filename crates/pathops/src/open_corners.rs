@@ -13,6 +13,9 @@
 //!   share of the whole segment, both shares are under a half, or one is under 0.3 and the other
 //!   under 0.99. So the loop is small next to what stays visible; a larger one is left as drawn.
 //! - Neither share is 0.001 or less: the segments have to cross, not touch at their ends.
+//!
+//! [`erase_unfilled_loops_within`] applies the same rule without the size limits on the shares, so every outward
+//! loop closed by a straight segment goes.
 
 use glyphcraft_geom::{BezPath, Line, ParamCurve as _, PathEl, PathSeg, Point, Rect, Segment, Shape as _};
 
@@ -54,10 +57,19 @@ pub fn erase_invisible_corners(path: &BezPath) -> Option<BezPath> {
 
 /// [`erase_invisible_corners`] with the work it may do, which it takes off `work`.
 pub fn erase_invisible_corners_within(path: &BezPath, work: &mut usize) -> Option<BezPath> {
+    erase_in(path, false, work)
+}
+
+/// [`erase_invisible_corners_within`] for loops of any size (the font parameter `unfilledLoops`).
+pub fn erase_unfilled_loops_within(path: &BezPath, work: &mut usize) -> Option<BezPath> {
+    erase_in(path, true, work)
+}
+
+fn erase_in(path: &BezPath, any_size: bool, work: &mut usize) -> Option<BezPath> {
     let mut changed = false;
     let mut out = BezPath::new();
     for mut sub in subpaths(path) {
-        changed |= erase(&mut sub.segs, sub.closed, work);
+        changed |= erase(&mut sub.segs, sub.closed, any_size, work);
         let Some(start) = sub.segs.first().map(PathSeg::start).or(sub.start) else { continue };
         out.move_to(start);
         for seg in &sub.segs {
@@ -142,12 +154,12 @@ fn subpaths(path: &BezPath) -> Vec<Subpath> {
 }
 
 /// Erases the invisible open corners of one subpath's segments.
-fn erase(segs: &mut Vec<PathSeg>, closed: bool, work: &mut usize) -> bool {
+fn erase(segs: &mut Vec<PathSeg>, closed: bool, any_size: bool, work: &mut usize) -> bool {
     let mut changed = false;
     let (mut i, mut steps) = (0, 0);
     while i < segs.len() && segs.len() > 2 && steps < MAX_STEPS && *work > 0 {
         steps += 1;
-        match corner_cut(segs, closed, i, work) {
+        match corner_cut(segs, closed, i, any_size, work) {
             Some((before, a, after, b)) => {
                 if let Some(s) = segs.get_mut(before) {
                     *s = a;
@@ -169,14 +181,14 @@ fn erase(segs: &mut Vec<PathSeg>, closed: bool, work: &mut usize) -> bool {
 
 /// What the neighbours of segment `i` become when it is an invisible open corner: the place and
 /// the new form of the one before and of the one after.
-fn corner_cut(segs: &[PathSeg], closed: bool, i: usize, work: &mut usize) -> Option<(usize, PathSeg, usize, PathSeg)> {
+fn corner_cut(segs: &[PathSeg], closed: bool, i: usize, any_size: bool, work: &mut usize) -> Option<(usize, PathSeg, usize, PathSeg)> {
     let n = segs.len();
     let (before, after) = if closed { ((i + n).checked_sub(1)?.checked_rem(n)?, (i + 1).checked_rem(n)?) } else { (i.checked_sub(1)?, i + 1) };
     let (a, b) = (*segs.get(before)?, *segs.get(after)?);
     if !matches!(segs.get(i)?, PathSeg::Line(_)) {
         return None;
     }
-    let (ta, tb) = invisible_corner(a, b, work)?;
+    let (ta, tb) = invisible_corner(a, b, any_size, work)?;
     let a = a.subsegment(0.0..ta);
     let (x, end) = (a.end(), b.end());
     let b = match b.subsegment(tb..1.0) {
@@ -213,7 +225,7 @@ fn corner_nodes(ring: &Ring, j: usize, grid: f64, work: &mut usize) -> Option<[(
     let last = a.len().checked_sub(1)?;
     // A spline has a piece per off-curve node, all of them made for each look at it.
     *work = work.saturating_sub((a.len() + b.len()) / SEGMENTS_PER_STEP);
-    let (ta, tb) = invisible_corner(path_seg(a.last()?), path_seg(b.first()?), work)?;
+    let (ta, tb) = invisible_corner(path_seg(a.last()?), path_seg(b.first()?), false, work)?;
     let mut head = split_segment(ring, before, &[(last, ta)])?;
     let mut tail = split_segment(ring, after, &[(0, tb)])?;
     if head.len() < 2 || tail.len() < 2 {
@@ -237,8 +249,8 @@ fn path_seg(piece: &Piece) -> PathSeg {
 }
 
 /// Where `a` and `b`, the segments before and after a straight one, cross, as their parameters,
-/// when the loop beyond the crossing is an invisible open corner.
-fn invisible_corner(a: PathSeg, b: PathSeg, work: &mut usize) -> Option<(f64, f64)> {
+/// when the loop beyond the crossing is an invisible open corner, or with `any_size` whatever its size.
+fn invisible_corner(a: PathSeg, b: PathSeg, any_size: bool, work: &mut usize) -> Option<(f64, f64)> {
     let line = Line::new(a.end(), b.start());
     let before = match a {
         PathSeg::Line(l) => l.p0,
@@ -258,7 +270,7 @@ fn invisible_corner(a: PathSeg, b: PathSeg, work: &mut usize) -> Option<(f64, f6
     // The share of each segment beyond the crossing.
     let (beyond_a, beyond_b) = (1.0 - ta, tb);
     let small = (beyond_a < 0.5 && beyond_b < 0.5) || (beyond_a < 0.3 && beyond_b < 0.99) || (beyond_a < 0.99 && beyond_b < 0.3);
-    (small && beyond_a > 0.001 && beyond_b > 0.001).then_some((ta, tb))
+    ((any_size || small) && beyond_a > 0.001 && beyond_b > 0.001 && beyond_a < 0.999 && beyond_b < 0.999).then_some((ta, tb))
 }
 
 /// The first crossing of two segments, as their parameters: of a curve and a line the one

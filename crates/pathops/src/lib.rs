@@ -78,7 +78,8 @@ pub use inflections::{MIN_INFLECTION_DISTANCE, add_inflections};
 pub use limit::{TIME_LIMIT, Unfinished, catch_panic, run_with_time_limit};
 pub use mask::{LayerShape, MAX_MASKS, MaskMode, composite};
 pub use open_corners::{
-    MAX_CORNER_WORK, OpenCorner, erase_invisible_corners, erase_invisible_corners_in, erase_invisible_corners_within, find_open_corners,
+    MAX_CORNER_WORK, OpenCorner, erase_invisible_corners, erase_invisible_corners_in, erase_invisible_corners_within, erase_unfilled_loops_within,
+    find_open_corners,
 };
 pub use quadratic::{QUADRATIC_TOLERANCE, contours_quadratic, make_quadratic};
 pub use stroke::{
