@@ -795,7 +795,7 @@ summary = "Query returning the state of every on/off switch of the edit view, th
 ref = "Edit View › Glyph Display › View Options"
 status = "inferred"
 own = true
-notes = "Every switch the session holds (`crates/engine/src/view_state.rs`) by its camelCase name (`nodes`, `metrics`, `fillPreview`…; `indexes` is an object of five), `metricsBeamY` and `guideOpacity`. Through a window the reply also has what the window keeps: `palette`, `zoom`, `center` (the edited glyph's units), `tab`, `direction` and `previewFeatures`."
+notes = "Every switch the session holds (`crates/engine/src/view_state.rs`) by its camelCase name (`nodes`, `metrics`, `fillPreview`…; `indexes` is an object of five), `metricsBeamY`, `guideOpacity`, `instructor` (the TrueType Instructor's direction, pixel size, point numbers, pixel preview, rendering intent, previewed instance and selected instructions) and `hoiAxis`. Through a window the reply also has what the window keeps: `palette`, `zoom`, `center` (the edited glyph's units), `tab`, `direction` and `previewFeatures`."
 
 [[behavior]]
 id = "view.reporterPluginsInViewMenu"

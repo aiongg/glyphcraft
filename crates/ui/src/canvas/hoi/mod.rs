@@ -31,13 +31,7 @@ pub const MODULE: Module = Module { commands: COMMANDS, run };
 /// Most dots drawn in one frame; the dotted lines past it are drawn solid.
 const MAX_DOTS: usize = 20_000;
 
-const COMMANDS: &[UiCommand] = &[UiCommand {
-    id: "hoi.selectAxis",
-    label: "HOI Axis",
-    menu: &[],
-    shortcut: None,
-    params: "{axis: tag} the axis along which the Higher-Order Interpolation tool finds the neighbouring layers and edits their curves; the first axis until one is chosen. ui.inspect reports {axis, picked: [{shape, node, toward, index}]} under hoi",
-}];
+const COMMANDS: &[UiCommand] = &[];
 
 /// The tool's view state.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -46,7 +40,7 @@ pub struct HoiView {
     pub axis: Option<String>,
 }
 
-fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
+pub(crate) fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> {
     let font = app.session.font().map_err(|e| e.to_string())?;
     let tag = string(&command.params, "axis")?.ok_or("`axis` (an axis tag) is required")?;
     if !font.axes.iter().any(|a| a.tag == tag) {

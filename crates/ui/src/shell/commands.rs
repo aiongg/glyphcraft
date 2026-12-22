@@ -103,7 +103,7 @@ pub fn find(id: &str) -> Option<(&'static Module, &'static UiCommand)> {
 }
 
 /// The handler of an engine command the window runs on state of its own: its Edit View tabs, with the master, the layers
-/// and the side each shows, and its previews' settings. The engine keeps those for hosts without this window
+/// and the side each shows, its previews' settings, the TrueType Instructor's view state and the interpolation axis. The engine keeps those for hosts without this window
 /// (`glyphcraft_engine::edit_tabs`), whose strip stays empty here.
 pub fn own(id: &str) -> Option<Handler> {
     Some(match id {
@@ -125,6 +125,15 @@ pub fn own(id: &str) -> Option<Handler> {
         | "preview.setBlur"
         | "preview.alwaysCenterActiveGlyph"
         | "preview.setOffset" => super::preview::run,
+        "hint.tt.toggleDirection"
+        | "hint.tt.increasePixelSize"
+        | "hint.tt.decreasePixelSize"
+        | "hint.tt.showPointIndexes"
+        | "hint.tt.selectInstructions"
+        | "hint.tt.showPixelPreview"
+        | "hint.tt.setPixelSize"
+        | "hint.tt.setRenderingIntent" => crate::canvas::hinting::commands::run,
+        "hoi.selectAxis" => crate::canvas::hoi::run,
         _ => return None,
     })
 }
@@ -145,7 +154,12 @@ pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
     (module.run)(app, command)
 }
 
-/// Keys the window takes for a shell command in one place only. A command's own `shortcut` is bound everywhere, so these stay out of it; the inventory
+/// Whether `id` has a key in [`SCOPED_KEYS`]: the window binds it nowhere else.
+pub fn is_scoped(id: &str) -> bool {
+    SCOPED_KEYS.iter().any(|(scoped, _)| *scoped == id)
+}
+
+/// Keys the window takes for a command in one place only. A shell command's own `shortcut` is bound everywhere, so these stay out of it; the inventory
 /// check reads them through [`shown_shortcut`].
 ///
 /// - Escape: text mode and edit mode in the edit view (`canvas::text::input`).
@@ -171,10 +185,13 @@ mod tests {
     use super::{SCOPED_KEYS, find, own};
 
     #[test]
-    fn scoped_keys_name_shell_commands_without_a_global_shortcut() {
-        for (id, _) in SCOPED_KEYS {
-            let found = find(id).map(|(_, command)| command.shortcut);
-            assert_eq!(found, Some(None), "{id}: a shell command with no shortcut of its own");
+    fn scoped_keys_name_commands_the_window_does_not_bind_everywhere() {
+        for (id, key) in SCOPED_KEYS {
+            match find(id) {
+                Some((_, command)) => assert_eq!(command.shortcut, None, "{id}: a shell command with no shortcut of its own"),
+                // The engine's own command has the same key; `catalog` and `control::pointer` leave it unbound.
+                None => assert_eq!(glyphcraft_engine::find_command(id).and_then(|c| c.shortcut), Some(*key), "{id}"),
+            }
         }
     }
 

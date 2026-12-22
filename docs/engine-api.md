@@ -94,7 +94,7 @@ The session keeps the last 1,000 events in a ring (`crates/engine/src/events.rs`
 - `interaction`: `begun`, `previewed` (with `changes`; the previews of one drag replace each other in the ring),
   `committed` or `cancelled`.
 - `settings` (the keys changed) and `session` (extensions, glyph data, the edit view's switches or a document's Edit View tabs
-  changed; for `view`, `switches` has the changed ones with their state, and for `tabs`, `document` and `tab` say whose
+  changed; for `view`, `switches` has the changed ones with their state (or `instructor` or `hoiAxis` the new tool state), and for `tabs`, `document` and `tab` say whose
   and which one shows).
 - `tool` and `selection`: recorded by a host with `Session::record_host_event`, as the headless tool driver does.
 - `error`: a failure that was not a command run.
@@ -142,7 +142,7 @@ code. The ones a menu or the canvas needs:
 | The Layers palette | `layers.rows`, `layers.list` |
 | Font View cells and lists | `glyphs.cellMarks`, `fontView.queryGlyphs` |
 | Edit View tabs, with each tab's glyph, layer, master and previews | `tabs.list` |
-| View switches | `view.getDisplayOptions` |
+| View switches, Instructor state, HOI axis | `view.getDisplayOptions` |
 | Edit View text and kerning | `editView.getText`, `editView.kerningContext` |
 | The menu bar with shortcuts, Undo and Redo labels, recent files, document rows; with `window` the host's own rows and their check marks | `menus.bar {window?, switches?, platform?, ...}` |
 | The Script and Filter menus' rows | `menus.dynamicRows` |

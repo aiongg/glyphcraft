@@ -268,6 +268,7 @@ mod find_outline;
 mod geometry_helpers;
 mod glyph_artwork;
 mod glyph_outlines;
+mod hint_view;
 mod kerning_audit;
 pub mod layer_display;
 pub mod math_base;
@@ -735,6 +736,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     component_describe::specs,
     layer_display::specs,
     view_switches::specs,
+    hint_view::specs,
     tabs::specs,
     tab_previews::specs,
     glyph_artwork::specs,

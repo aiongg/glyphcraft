@@ -114,7 +114,7 @@ fn chord_text(name: &str, mods: Modifiers) -> String {
 fn shortcut_command(chord: &Binding, custom: &Custom, font_view: bool, tool: &str) -> Option<CommandRef> {
     let engine = glyphcraft_engine::cmd::command_specs()
         .iter()
-        .filter(|spec| crate::app::catalog::shortcut_works(spec.id, font_view, tool))
+        .filter(|spec| !crate::shell::commands::is_scoped(spec.id) && crate::app::catalog::shortcut_works(spec.id, font_view, tool))
         .filter_map(|spec| Some((spec.id, custom.shortcut(spec.id, spec.shortcut)?)));
     let shell =
         crate::shell::commands::MODULES.iter().flat_map(|m| m.commands.iter()).filter_map(|c| Some((c.id, custom.shortcut(c.id, c.shortcut)?)));

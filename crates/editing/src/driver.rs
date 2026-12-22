@@ -221,6 +221,7 @@ impl ToolSession {
     pub fn sync(&mut self, session: &mut Session) {
         let hints_shown = self.options.show_hints;
         self.options.follow(session.view_switches());
+        self.options.follow_tools(session.tool_state());
         if hints_shown && !self.options.show_hints {
             // Hidden hints cannot be acted on.
             self.kept.selection.hints.clear();

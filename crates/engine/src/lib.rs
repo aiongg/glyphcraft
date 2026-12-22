@@ -537,6 +537,8 @@ pub struct Session {
     sharing: cmd::sharing::SharingState,
     /// Edit View's on/off switches ([`view_state`]).
     view_switches: view_state::ViewSwitches,
+    /// The TrueType Instructor's view state and the interpolation tool's axis ([`view_state`]).
+    tool_state: view_state::ToolState,
     /// The window's commands that can have a keyboard shortcut ([`shortcuts`]).
     window_commands: Vec<shortcuts::WindowCommand>,
     /// What happened: commands run, documents opened, saved and closed, hosts' failures ([`events`]).
@@ -1099,8 +1101,8 @@ impl Session {
         if logged {
             self.observe_events();
         }
-        // A view switch changes no document, so it may be flipped during a drag.
-        let edits = spec.is_some_and(|c| c.journal) && view_state::switch_key(id).is_none();
+        // A view switch or a tool's view state changes no document, so it may change during a drag.
+        let edits = spec.is_some_and(|c| c.journal) && !view_state::is_view_command(id);
         let result = if self.depth == 0 && self.interaction.is_some() && edits {
             Err(EngineError::Disabled(id.to_string(), "an interaction is running: commit or cancel it first".into()))
         } else {
@@ -1133,6 +1135,7 @@ impl Session {
             extensions: (self.extensions.revision(), self.extensions.safe_mode),
             glyph_data: self.glyph_data_revision,
             view: self.view_switches,
+            tools: self.tool_state.clone(),
         };
         self.events.observe(&self.docs, self.active);
         self.events.observe_session(marks);
@@ -1218,8 +1221,10 @@ impl Session {
         }
         // Snapshot for rollback. It copies pointers and labels, no glyph data, but it does walk
         // each document's history, so queries (which change nothing) skip it.
-        let snapshot =
-            spec.journal.then(|| (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), self.view_switches));
+        let snapshot = spec.journal.then(|| {
+            let view = (self.view_switches, self.tool_state.clone());
+            (self.docs.clone(), self.active, self.untitled, self.settings.clone(), self.projects.clone(), view)
+        });
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
@@ -1269,9 +1274,9 @@ impl Session {
                 Ok(value)
             }
             Err(e) => {
-                if let Some((docs, active, untitled, settings, projects, view_switches)) = snapshot {
+                if let Some((docs, active, untitled, settings, projects, view)) = snapshot {
                     (self.docs, self.active, self.untitled, self.settings, self.projects) = (docs, active, untitled, settings, projects);
-                    self.view_switches = view_switches;
+                    (self.view_switches, self.tool_state) = view;
                 }
                 Err(e)
             }
@@ -1350,7 +1355,7 @@ impl Session {
             None => return Err(EngineError::Interaction("no interaction is running: begin one first".into())),
         };
         let spec = cmd::registry::lookup(id)?;
-        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::switch_key(id).is_some() || edit_tabs::TAB_COMMANDS.contains(&id) {
+        if !spec.journal || matches!(id, "edit.undo" | "edit.redo") || view_state::is_view_command(id) || edit_tabs::TAB_COMMANDS.contains(&id) {
             return Err(EngineError::Interaction(format!("`{id}` cannot be previewed: only editing commands can")));
         }
         let i = self.interaction_doc(doc_id)?;

@@ -240,6 +240,17 @@ fn lock_outline_drops_a_node_drag_and_says_why_but_commands_still_edit() {
 }
 
 #[test]
+fn the_instructors_direction_is_the_sessions_until_given_here() {
+    let (mut s, mut tools) = session();
+    run(&mut s, "hint.tt.toggleDirection", json!({}));
+    let read = |tools: &mut ToolSession, s: &mut Session, params: Value| call(tools, s, "edit.selection", params)["options"]["ttDirection"].clone();
+    assert_eq!(read(&mut tools, &mut s, json!({})), "horizontal");
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"ttDirection": "vertical"}})), "vertical");
+    assert_eq!(read(&mut tools, &mut s, json!({})), "vertical", "its own, not the session's");
+    assert_eq!(read(&mut tools, &mut s, json!({"options": {"ttDirection": null}})), "horizontal");
+}
+
+#[test]
 fn options_are_checked_whole_and_read_back() {
     let (mut s, mut tools) = session();
     let reply =

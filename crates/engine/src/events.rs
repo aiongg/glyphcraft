@@ -17,7 +17,7 @@ use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
 use crate::edit_tabs::DocTabs;
-use crate::view_state::ViewSwitches;
+use crate::view_state::{ToolState, ViewSwitches};
 use crate::{DocState, EngineError, Result};
 
 /// Most entries the ring keeps; the oldest goes when a new one arrives.
@@ -82,6 +82,8 @@ pub(crate) struct SessionMarks {
     pub(crate) glyph_data: u64,
     /// Edit View's on/off switches.
     pub(crate) view: ViewSwitches,
+    /// The state tools read beside the switches.
+    pub(crate) tools: ToolState,
 }
 
 /// The ring and the documents [`EventLog::observe`] saw last.
@@ -223,6 +225,13 @@ impl EventLog {
         let switches = self.marks.view.changed_since(before.view);
         if !switches.is_empty() {
             self.push("session", json!({"area": "view", "switches": switches}));
+        }
+        let active = self.active;
+        if before.tools.instructor != self.marks.tools.instructor {
+            self.push("session", json!({"area": "view", "instructor": self.marks.tools.instructor.to_json(active)}));
+        }
+        if before.tools.hoi_axis != self.marks.tools.hoi_axis {
+            self.push("session", json!({"area": "view", "hoiAxis": self.marks.tools.hoi_axis}));
         }
     }
 

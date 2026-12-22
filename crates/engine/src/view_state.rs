@@ -5,7 +5,14 @@
 //! The commands are `cmd/view_switches.rs`; a host may also call [`Session::set_view_switch`]. A change goes into the
 //! event log as a `session` entry with `area: "view"`. A command that fails puts the switches back, and undo does not
 //! touch them. The metrics beam's height belongs to its document ([`BeamHeight`]).
+//!
+//! The same holds for the state some tools read ([`ToolState`]): the TrueType Instructor's direction, pixel size, point
+//! numbers, previews, rendering intent and selected instructions, and the Higher-Order Interpolation axis. Its commands
+//! are `cmd/hint_view.rs`; a change is reported under `instructor` or `hoiAxis` in a `view` event.
 
+use std::collections::BTreeSet;
+
+use glyphcraft_hinting::Direction;
 use glyphcraft_model::{Font, metric};
 use serde_json::{Map, Value, json};
 
@@ -260,6 +267,108 @@ impl ViewSwitches {
     }
 }
 
+/// The pixel size the TrueType Instructor starts with.
+pub const DEFAULT_INSTRUCTOR_PPM: u16 = 12;
+
+/// The commands of `cmd/hint_view.rs`. Like the switches, they change view state alone: they run during a drag and
+/// cannot be previewed.
+pub const TOOL_STATE_COMMANDS: &[&str] = &[
+    "hint.tt.toggleDirection",
+    "hint.tt.increasePixelSize",
+    "hint.tt.decreasePixelSize",
+    "hint.tt.showPointIndexes",
+    "hint.tt.selectInstructions",
+    "hint.tt.showPixelPreview",
+    "hint.tt.setPixelSize",
+    "hint.tt.setRenderingIntent",
+    "hoi.selectAxis",
+];
+
+/// Whether the command `id` changes view state alone: a switch or the state of a tool.
+pub(crate) fn is_view_command(id: &str) -> bool {
+    switch_key(id).is_some() || TOOL_STATE_COMMANDS.contains(&id)
+}
+
+/// Instructions selected in one layer of one glyph, by their position in its instruction list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedInstructions {
+    /// The document's id ([`DocState::id`]).
+    pub doc: u64,
+    pub glyph: String,
+    pub layer: String,
+    pub instructions: BTreeSet<usize>,
+}
+
+/// The TrueType Instructor's view state.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Instructor {
+    /// The direction new instructions take.
+    pub direction: Direction,
+    /// The preview pixel size, in pixels per em.
+    pub ppm: u16,
+    /// Point numbers beside the on-curve nodes.
+    pub point_indexes: bool,
+    /// The outlines that compare a glyph before and after its instructions.
+    pub pixel_preview: bool,
+    /// `grayscale`, `cleartype` or `directwrite`.
+    pub intent: &'static str,
+    /// The previewed instance of a document, as it was named; none previews the edited master.
+    pub instance: Option<(u64, String)>,
+    pub selected: Option<SelectedInstructions>,
+}
+
+impl Default for Instructor {
+    fn default() -> Self {
+        Instructor {
+            direction: Direction::Vertical,
+            ppm: DEFAULT_INSTRUCTOR_PPM,
+            point_indexes: false,
+            pixel_preview: true,
+            intent: "grayscale",
+            instance: None,
+            selected: None,
+        }
+    }
+}
+
+/// The state of a session that tools read, beside the switches.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToolState {
+    pub instructor: Instructor,
+    /// The axis tag the Higher-Order Interpolation tool works along; none, or a tag the font has no axis of: the first.
+    pub hoi_axis: Option<String>,
+}
+
+/// The name commands use for a hinting direction.
+pub(crate) fn direction_name(direction: Direction) -> &'static str {
+    match direction {
+        Direction::Vertical => "vertical",
+        Direction::Horizontal => "horizontal",
+    }
+}
+
+impl Instructor {
+    /// The state as `view.getDisplayOptions` and events give it, seen from the document `doc`: an instance or a
+    /// selection of another document reads as none.
+    pub fn to_json(&self, doc: Option<u64>) -> Value {
+        let instance = self.instance.as_ref().filter(|(of, _)| Some(*of) == doc).map(|(_, name)| name);
+        let selected = self
+            .selected
+            .as_ref()
+            .filter(|s| Some(s.doc) == doc)
+            .map(|s| json!({"glyph": s.glyph, "layer": s.layer, "instructions": s.instructions}));
+        json!({
+            "direction": direction_name(self.direction),
+            "ppm": self.ppm,
+            "pointIndexes": self.point_indexes,
+            "pixelPreview": self.pixel_preview,
+            "intent": self.intent,
+            "instance": instance,
+            "selected": selected,
+        })
+    }
+}
+
 /// The height the metrics beam was set to in a document, in font units (`view.showMetricsBeam`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct BeamHeight(pub(crate) f64);
@@ -286,6 +395,11 @@ impl Session {
     /// needs it on. Returns false, changing nothing, for a key of no switch.
     pub fn set_view_switch(&mut self, key: &str, on: bool) -> bool {
         self.view_switches.set(key, on)
+    }
+
+    /// The state tools read beside the switches.
+    pub fn tool_state(&self) -> &ToolState {
+        &self.tool_state
     }
 
     /// The height the active document's metrics beam was set to; `None` while it was never set.

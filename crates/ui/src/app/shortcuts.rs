@@ -43,7 +43,8 @@ pub fn window_commands() -> Vec<WindowCommand> {
     out.extend(glyphcraft_tools::TOOLS.iter().map(|t| fixed(format!("{TOOL_PREFIX}{}", t.id), t.label, TOOLS_SECTION, t.shortcut)));
     let numbered = numbered_keys::all();
     // The first of a numbered series is listed with the series.
-    let scoped = SCOPED_KEYS.iter().filter(|(id, _)| !numbered.iter().any(|n| n.command.id == *id));
+    // The engine lists its own commands' keys itself.
+    let scoped = SCOPED_KEYS.iter().filter(|(id, _)| !numbered.iter().any(|n| n.command.id == *id) && glyphcraft_engine::find_command(id).is_none());
     out.extend(scoped.map(|(id, key)| fixed((*id).to_string(), find(id).map_or(*id, |(_, c)| c.label), AREA_SECTION, key)));
     out.extend(numbered.iter().map(|n| fixed(n.command.id.clone(), &n.label, AREA_SECTION, &n.shortcut)));
     out
