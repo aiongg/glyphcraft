@@ -88,7 +88,14 @@ pub fn rebuild_cmap(font: &SfntFont) -> Result<CmapRebuild> {
             }
         }
     }
-    let format4 = format_4(&map)?;
+    let format4 = match format_4(&map) {
+        // Fewer or shorter segments may still fit.
+        Err(e) => {
+            let bmp: Vec<(u32, u16)> = map.range(..0xFFFF).map(|(cp, gid)| (*cp, *gid)).collect();
+            crate::reorder::cmap::fit_format4(0, &bmp).map_err(|_| e)?
+        }
+        done => done?,
+    };
     let beyond = map.keys().any(|cp| *cp > 0xFFFF);
     let format12 = if beyond { Some(format_12(&map)?) } else { None };
     let mut subtables: Vec<(u16, u16, &[u8])> = vec![(0, 3, &format4)];
