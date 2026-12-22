@@ -110,6 +110,19 @@ fn run(font: &Font, data: &GlyphData, text: &str) -> Vec<String> {
 }
 
 #[test]
+fn a_key_path_names_contextual_and_cursive_anchors() {
+    let (mut font, data) = (font(), data());
+    for (name, y) in [("#exit", 10.0), ("*origin", 20.0)] {
+        font.glyph_mut("a").unwrap().layers[0].anchors.push(glyphcraft_model::Anchor::new(name, 5.0, y));
+    }
+    assert_eq!(run(&font, &data, "layer.anchors.#exit.y == 10"), ["a"]);
+    assert_eq!(run(&font, &data, "layer.anchors.*origin.x == 5 AND layer.anchors.*origin.y > 15"), ["a"]);
+    for text in ["#exit == 1", "name == a #comment", "layer*2 == 4"] {
+        assert!(parse(text).is_err(), "{text}");
+    }
+}
+
+#[test]
 fn the_handbooks_examples_select_their_glyphs() {
     let (font, data) = (font(), data());
     let cases: &[(&str, &[&str])] = &[

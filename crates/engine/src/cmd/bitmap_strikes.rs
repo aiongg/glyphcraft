@@ -637,6 +637,7 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
     let mut out = Vec::with_capacity(chosen.len());
     for strike in &chosen {
         let file = to_bitmap_font(font, strike);
+        let mut held = strike.glyphs.len();
         let mut file_warnings = match format {
             Format::Pcf | Format::PcfGz => glyphcraft_io_bitmap::pcf_losses(&file),
             Format::Pk => glyphcraft_io_bitmap::pk_losses(&file),
@@ -648,6 +649,7 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
             Format::PcfGz => glyphcraft_io_bitmap::write_pcf_gz(&file, PcfLayout::default()),
             Format::Fnt => glyphcraft_io_bitmap::write_fnt(&file).map(|w| {
                 file_warnings = w.warnings;
+                held = w.glyphs;
                 w.bytes
             }),
             Format::Pk => glyphcraft_io_bitmap::write_pk(&file),
@@ -658,7 +660,7 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
         // PK leaves out bitmaps without a code, or with one an earlier bitmap has.
         let written = match format {
             Format::Pk => file.glyphs.iter().filter_map(|g| g.encoding).collect::<HashSet<u32>>().len(),
-            _ => strike.glyphs.len(),
+            _ => held,
         };
         out.push((strike.label(), written, bytes, file_warnings));
     }
@@ -686,7 +688,7 @@ fn export_fon(font: &Font, p: &Params<'_>, chosen: &[&BitmapStrike], path: Optio
     let written = glyphcraft_io_bitmap::write_fon(&files).map_err(|e| p.bad(e.to_string()))?;
     write_file(Path::new(path), &written.bytes)?;
     let labels: Vec<String> = chosen.iter().map(|s| s.label()).collect();
-    let glyphs: usize = chosen.iter().map(|s| s.glyphs.len()).sum();
+    let glyphs = written.glyphs;
     let mut entry = json!({"strike": labels.join(", "), "strikes": labels, "path": path, "glyphs": glyphs, "bytes": written.bytes.len()});
     if !written.warnings.is_empty()
         && let Some(o) = entry.as_object_mut()

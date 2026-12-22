@@ -2341,3 +2341,25 @@ fn rules_an_earlier_rule_covers_are_found() {
     // Notes only: the compile itself does not say them.
     assert!(!warns(&ok(&block("ignore sub a b'; sub a b' by c;")), "never matches"));
 }
+
+/// Values stated in several files count in the order their includes put them, whatever the files are
+/// called: a file that includes shared values can change them behind the include, and not before it.
+#[test]
+fn lifted_values_follow_the_include_order() {
+    let table = |rise: i32, advance: i32| {
+        format!("table hhea {{ CaretSlopeRise {rise}; }} hhea;\ntable vmtx {{ VertAdvanceY a {advance}; }} vmtx;\nanon t{rise} {{\nx\n}} t{rise};\n")
+    };
+    for shared in ["a.fea", "z.fea"] {
+        let include = format!("include({shared});\n");
+        for (root, last) in [(format!("{}{include}", table(1, 100)), 2), (format!("{include}{}", table(1, 100)), 1)] {
+            let c = run_files(&with_files(&root, &[(shared, &table(2, 200))])).unwrap_or_else(|d| panic!("{d:#?}"));
+            assert_eq!(c.hhea.caret_slope_rise, Some(last), "{shared}: {root}");
+            assert_eq!(c.vmtx.advances, BTreeMap::from([(id("a"), Metric::fixed(if last == 1 { 100 } else { 200 }))]), "{shared}: {root}");
+            let tags: Vec<&str> = c.anonymous.iter().map(|b| b.tag.as_str()).collect();
+            assert_eq!(tags, if last == 1 { ["t2", "t1"] } else { ["t1", "t2"] }, "{shared}: {root}");
+        }
+    }
+    // Two files side by side, and one included twice: the last include counts.
+    let c = run_files(&with_files("include(z.fea);\ninclude(a.fea);\n", &[("a.fea", &table(1, 100)), ("z.fea", &table(2, 200))])).unwrap();
+    assert_eq!(c.hhea.caret_slope_rise, Some(1));
+}
