@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Rename Glyphs by Name List…",
             ["Font"],
             None,
-            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too; false leaves them all, and stillUsed lists them. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
+            "{namelist?: path | \"nice\" | \"production\", text?: string (a name list's lines, in place of namelist; exactly one of the two), glyphs?: [names] (default every glyph), updateReferences?: bool (default true), updateFeatureCode?: bool (default false), createMissing?: bool (default false)} renames each glyph to the name the name list gives the glyph's first code point (a glyph whose first code point the list does not name keeps its name); an unencoded glyph whose name is a renamed glyph's name plus a suffix follows it (uni0041.sc becomes A.sc). A name list is a text file of lines `0x0041 A`, `U+0041 A`, `A;0041` or a bare name `A`; nice and production are the glyph data's names. updateReferences renames components, metrics keys, kerning, groups and the glyphOrder parameter too; false leaves them all, and stillUsed lists them. updateFeatureCode, whatever updateReferences says, rewrites the glyph names in hand-written feature code as glyph.rename does. Glyphs keep their code points and places. createMissing adds an empty glyph without a code point, in every master, for each bare name of the list that no glyph has after the renaming (all of them, whatever `glyphs` says; a list of bare names only is then accepted); the renames and the new glyphs are one undo step. Refused whole when a new name breaks the naming rules or is taken → {renamed: [{from, to}], created: [names], updated: [{name, place}], stillUsed: [{name, place}]}",
             has_doc,
             rename_by_namelist
         ).files(const { &[FileParam::read("namelist").keywords(&["nice", "production"])] })
@@ -690,6 +690,8 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
     let source = name_source(&p)?;
     let update = p.bool_or("updateReferences", true)?;
     let create = p.bool_or("createMissing", false)?;
+    let scope = rename_code::scope(&p)?;
+    let command = p.command();
     let data = s.glyph_data()?;
     let font = s.font()?;
     let targets = p.opt_glyphs("glyphs", font)?;
@@ -708,21 +710,24 @@ fn rename_by_namelist(s: &mut Session, v: &Value) -> Result<Value> {
         return Ok(json!({"renamed": [], "created": [], "updated": [], "stillUsed": []}));
     }
     let report = s.edit_renaming("Rename Glyphs by Name List", |font, renames| {
-        let report = if pairs.is_empty() {
-            RenameReport::default()
-        } else if update {
-            rename_glyphs(font, &pairs)?
-        } else {
-            rename_names_only(font, &pairs)?
-        };
+        let report = rename_code::glyphs(command, font, &pairs, scope, |font| {
+            Ok(if pairs.is_empty() {
+                RenameReport::default()
+            } else if update {
+                rename_glyphs(font, &pairs)?
+            } else {
+                rename_names_only(font, &pairs)?
+            })
+        })?;
         renames.extend_from_slice(&report.renamed);
         let fresh = missing.iter().map(|name| super::glyph_set::fresh_glyph(font, &data, name, &[])).collect();
         insert_by_sort_key(font, &data, fresh)?;
         Ok(report)
     })?;
-    let refs = |list: &[glyphcraft_model::GlyphReference]| Value::Array(list.iter().map(|x| json!({"name": x.name, "place": x.place})).collect());
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
-    Ok(json!({"renamed": renamed, "created": missing, "updated": refs(&report.updated), "stillUsed": refs(&report.still_used)}))
+    Ok(
+        json!({"renamed": renamed, "created": missing, "updated": rename_code::references(&report.updated), "stillUsed": rename_code::references(&report.still_used)}),
+    )
 }
 
 // ── Writing encoding files and name lists ───────────────────────────────────────────────────────

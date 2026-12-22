@@ -1,5 +1,6 @@
 //! The glyph names feature code holds: where they are, which of them a font lacks, and the code
-//! with glyphs renamed (`check.layout.undefinedGlyphInFeatures`, `font.renameGlyphs`).
+//! with glyphs renamed (`check.layout.undefinedGlyphInFeatures`; [`crate::rename`] for the rename
+//! commands).
 //!
 //! The code is read as tokens, not compiled, so code that would not compile is read as far as its
 //! tokens allow. A glyph name is:
@@ -10,13 +11,15 @@
 //! - the glyph of a `VertOriginY` or `VertAdvanceY` statement.
 //!
 //! Tags, lookup names, keywords, numbers, class names, CIDs (`\123`), strings, comments,
-//! anonymous blocks and `$…` tokens are not. Included files are not read.
+//! anonymous blocks and `$…` tokens are not; [`Renamer`] also renames the glyph of a
+//! `${glyph:…}` token. Included files are not read.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use glyphcraft_model::{Font, Snippet};
 
+use crate::tokens::{TokenName, token_names};
 use crate::{MAX_ENTRIES, MAX_ENTRY_BYTES};
 
 /// Most glyph names the ranges of one run are expanded to.
@@ -128,7 +131,7 @@ pub fn tokenize(code: &str) -> Vec<Tok> {
                 continue;
             }
             b'#' => {
-                i = bytes.iter().skip(i).position(|&c| c == b'\n').map_or(bytes.len(), |p| i + p);
+                i = bytes.iter().skip(i).position(|&c| crate::tokens::is_line_end(c)).map_or(bytes.len(), |p| i + p);
                 continue;
             }
             b'"' => {
@@ -136,25 +139,7 @@ pub fn tokenize(code: &str) -> Vec<Tok> {
                 Kind::Str
             }
             b'$' => {
-                i += 1;
-                match bytes.get(i) {
-                    Some(&open @ (b'[' | b'{')) => {
-                        let close = if open == b'[' { b']' } else { b'}' };
-                        let mut depth = 0usize;
-                        while let Some(&c) = bytes.get(i) {
-                            i += 1;
-                            if c == open {
-                                depth += 1;
-                            } else if c == close {
-                                depth = depth.saturating_sub(1);
-                                if depth == 0 {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    _ => i = word_end(bytes, i),
-                }
+                i = crate::tokens::token_end(code, start).max(start + 1);
                 Kind::Token
             }
             b'@' => {
@@ -388,10 +373,46 @@ pub fn undefined_glyphs(font: &Font) -> Result<Vec<Undefined>, String> {
 pub struct Rewritten {
     /// The new code; `None` when nothing changed.
     pub code: Option<String>,
-    /// Old names the code may still use: in a `${…}` or `$[…]` token, in code too large to read
-    /// or whose ranges are too large to expand, or where the new name cannot be written in feature
-    /// code. Each once.
+    /// Each place written anew: the old name and its byte offset in the old code, in code order.
+    pub renamed: Vec<(String, usize)>,
+    /// Old names the code may still use: in the words of a `$[…]` token or of one that is not
+    /// closed, in code too large to read or whose ranges are too large to expand, or where the
+    /// new name cannot be written. Each once.
     pub still_used: Vec<String>,
+    /// The code is longer than [`MAX_ENTRY_BYTES`], or would be with the new names; it is left
+    /// as it was.
+    pub too_large: bool,
+}
+
+impl Rewritten {
+    /// `code` with `edits` made: each range replaced by its text.
+    pub(crate) fn from_edits(
+        code: &str,
+        mut edits: Vec<(Range<usize>, String)>,
+        mut renamed: Vec<(String, usize)>,
+        mut still_used: Vec<String>,
+    ) -> Self {
+        edits.sort_by_key(|(span, _)| span.start);
+        renamed.sort_by_key(|(_, at)| *at);
+        let mut out = String::with_capacity(code.len());
+        let mut copied = 0;
+        for (span, text) in &edits {
+            if span.start < copied {
+                continue;
+            }
+            out.push_str(code.get(copied..span.start).unwrap_or_default());
+            out.push_str(text);
+            copied = span.end;
+        }
+        out.push_str(code.get(copied..).unwrap_or_default());
+        let too_large = out.len() > MAX_ENTRY_BYTES;
+        if too_large {
+            still_used.extend(std::mem::take(&mut renamed).into_iter().map(|(name, _)| name));
+        }
+        let mut seen = HashSet::new();
+        still_used.retain(|name| seen.insert(name.clone()));
+        Self { code: (!too_large && out != code).then_some(out), renamed, still_used, too_large }
+    }
 }
 
 /// Renames glyphs in pieces of code. `known` holds every glyph name before the rename.
@@ -407,8 +428,8 @@ fn writable(name: &str) -> bool {
     !name.is_empty() && !name.bytes().any(delimiter) && !name.starts_with(['\\', '-']) && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 
-/// The words of `text` that could be glyph names.
-fn words(text: &str) -> impl Iterator<Item = &str> {
+/// The words of `text` that could be names.
+pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !(c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))).filter(|w| !w.is_empty())
 }
 
@@ -420,39 +441,36 @@ impl<'a> Renamer<'a> {
     /// `code` with the renamed glyphs under their new names. A range whose new ends no longer
     /// stand for the same glyphs is written out as its members.
     pub fn rewrite(&mut self, code: &str, form: Form) -> Rewritten {
-        let mut still: Vec<String> = Vec::new();
-        let mut listed: HashSet<String> = HashSet::new();
         let map = self.map;
-        let mut keep = |name: &str| {
-            if map.contains_key(name) && listed.insert(name.to_string()) {
-                still.push(name.to_string());
-            }
+        let old_words = |text: &str| -> Vec<String> {
+            let mut seen = HashSet::new();
+            words(text).filter(|w| map.contains_key(*w) && seen.insert(*w)).map(str::to_string).collect()
         };
         if code.len() > MAX_ENTRY_BYTES {
-            words(code).for_each(&mut keep);
-            return Rewritten { code: None, still_used: still };
+            return Rewritten { still_used: old_words(code), too_large: true, ..Rewritten::default() };
         }
         let known = self.known;
-        let mut out = String::with_capacity(code.len());
-        let mut copied = 0;
+        let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+        let mut renamed: Vec<(String, usize)> = Vec::new();
+        let mut still: Vec<String> = Vec::new();
         let mut unread = false;
         for m in mentions(code, form, &|n| known.contains(n)) {
-            let (span, replacement) = match m {
+            match m {
                 Mention::Name { name, span } => {
                     let Some(&new) = map.get(name.as_str()) else { continue };
                     if !writable(new) {
-                        keep(&name);
+                        still.push(name);
                         continue;
                     }
                     let escaped = code.get(span.clone()).is_some_and(|w| w.starts_with('\\'));
-                    (span, if escaped { format!("\\{new}") } else { name_text(new) })
+                    renamed.push((name, span.start));
+                    edits.push((span, if escaped { format!("\\{new}") } else { name_text(new) }));
                 }
                 Mention::Range { first, last, spaced, span } => {
                     let members = match expand(&first, &last, &mut self.budget) {
                         Expanded::Names(members) => members,
                         Expanded::NoRange => {
-                            keep(&first);
-                            keep(&last);
+                            still.extend([first, last].into_iter().filter(|n| map.contains_key(n.as_str())));
                             continue;
                         }
                         Expanded::OverBudget => {
@@ -464,29 +482,49 @@ impl<'a> Renamer<'a> {
                         continue;
                     }
                     let new: Vec<&str> = members.iter().map(|n| map.get(n.as_str()).copied().unwrap_or(n)).collect();
-                    if !new.iter().all(|n| writable(n)) {
-                        members.iter().for_each(|n| keep(n));
-                        continue;
+                    let text = new.iter().all(|n| writable(n)).then(|| range_text(&new, spaced));
+                    let old = members.iter().filter(|n| map.contains_key(n.as_str())).cloned();
+                    match text {
+                        Some(text) => {
+                            renamed.extend(old.map(|n| (n, span.start)));
+                            edits.push((span, text));
+                        }
+                        None => still.extend(old),
                     }
-                    (span, range_text(&new, spaced))
                 }
-            };
-            out.push_str(code.get(copied..span.start).unwrap_or_default());
-            out.push_str(&replacement);
-            copied = span.end;
+            }
+        }
+        let (names, beyond) = token_names(code);
+        for (what, span) in names {
+            let Some((&old, &new)) = code.get(span.clone()).and_then(|n| map.get_key_value(n)) else { continue };
+            if what != TokenName::Glyph {
+                continue;
+            }
+            // The token reads the glyph's name up to the first `:`, without the white space around it.
+            if new.is_empty() || new.contains([':', '$', '{', '}', ';']) || new.contains(char::is_whitespace) {
+                still.push(old.to_string());
+                continue;
+            }
+            renamed.push((old.to_string(), span.start));
+            edits.push((span, new.to_string()));
         }
         for t in tokenize(code).iter().filter(|t| t.kind == Kind::Token) {
             let token = text(code, t);
-            if token.starts_with("${") || token.starts_with("$[") {
-                words(token).for_each(&mut keep);
+            if token.starts_with("$[") || (token.starts_with("${") && !token.ends_with('}')) {
+                still.extend(old_words(token));
             }
         }
-        out.push_str(code.get(copied..).unwrap_or_default());
+        if let Some(at) = beyond {
+            still.extend(old_words(code.get(at..).unwrap_or_default()));
+        }
+        let mut out = Rewritten::from_edits(code, edits, renamed, still);
         // Which names an unexpanded range holds is unknown: whatever the code still spells is listed.
         if unread {
-            words(&out).for_each(&mut keep);
+            let left = old_words(out.code.as_deref().unwrap_or(code));
+            let new: Vec<String> = left.into_iter().filter(|n| !out.still_used.contains(n)).collect();
+            out.still_used.extend(new);
         }
-        Rewritten { code: (out != code).then_some(out), still_used: still }
+        out
     }
 }
 

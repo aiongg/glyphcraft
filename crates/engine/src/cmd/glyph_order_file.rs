@@ -11,16 +11,16 @@
 //! font has.
 
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::file_io::{self, InputKind, OutputRequest, output_path, read_input, write_output};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
-use glyphcraft_features::glyph_refs::{Form, Renamer};
 use glyphcraft_model::plist::{Array, Str, Value as PValue};
-use glyphcraft_model::{Features, GLYPH_ORDER_PARAM, GlyphReference};
+use glyphcraft_model::GLYPH_ORDER_PARAM;
+use glyphcraft_features::rename::Scope;
 use glyphcraft_tables::goadb::{self, Goadb};
 use glyphcraft_tables::patch::set_code_points;
 use glyphcraft_tables::rename::{RenameOptions, new_names, rename_glyphs};
@@ -226,12 +226,9 @@ fn rename_source(
         }
     }
     let renames: Vec<(String, String)> = names.iter().filter_map(|n| after.get(n).filter(|t| *t != n).map(|t| (n.clone(), t.clone()))).collect();
-    // The model reads feature code as plain text: it renames the font without it, and the code is
-    // rewritten by its own tokens.
-    let features = std::mem::take(&mut font.features);
-    let report = glyphcraft_model::rename_glyphs(&mut font, &renames)?;
-    let (features, code_still) = rename_in_features(features, &names, &renames);
-    font.features = features;
+    // No Update runs on the file, so automatic entries are rewritten too.
+    let report =
+        super::rename_code::glyphs(p.command(), &mut font, &renames, Scope::All, |font| Ok(glyphcraft_model::rename_glyphs(font, &renames)?))?;
     if update_unicodes && let Some(g) = &goadb {
         for e in g.entries.iter().filter(|e| !e.code_points.is_empty()) {
             let name = if reverse { &e.source_name } else { &e.final_name };
@@ -246,38 +243,9 @@ fn rename_source(
         reorder_source(&mut font, &order)?;
     }
     let output = save_source(p, path, &font, ".renamed")?;
-    let still: Vec<Value> = code_still.iter().chain(&report.still_used).map(|r| json!({"name": r.name, "place": r.place})).collect();
+    let still = super::rename_code::references(&report.still_used);
     let renamed: Vec<Value> = report.renamed.iter().map(|r| json!({"from": r.from, "to": r.to})).collect();
     Ok(json!({ "output": output, "renamed": renamed, "missing": missing, "stillUsed": still }))
-}
-
-/// The feature code with `renames` applied to the glyph names it holds, switched-off and
-/// automatic entries included, and the places that may still use an old name. `names` are the
-/// glyph names before the rename.
-fn rename_in_features(features: Arc<Features>, names: &[String], renames: &[(String, String)]) -> (Arc<Features>, Vec<GlyphReference>) {
-    let known: HashSet<&str> = names.iter().map(String::as_str).collect();
-    let map: HashMap<&str, &str> = renames.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let mut still = Vec::new();
-    if map.is_empty() {
-        return (features, still);
-    }
-    let mut renamer = Renamer::new(&known, &map);
-    let mut out = (*features).clone();
-    let lists = [
-        ("prefix", Form::Statements, &mut out.prefixes),
-        ("class", Form::Members, &mut out.classes),
-        ("feature", Form::Statements, &mut out.features),
-    ];
-    for (kind, form, list) in lists {
-        for s in list.iter_mut() {
-            let result = renamer.rewrite(&s.code, form);
-            if let Some(code) = result.code {
-                s.code = code;
-            }
-            still.extend(result.still_used.into_iter().map(|name| GlyphReference { name, place: format!("{kind} `{}`", s.name) }));
-        }
-    }
-    (Arc::new(out), still)
 }
 
 /// Moves the glyphs named in `order` to the front, in that order; the others follow in the order

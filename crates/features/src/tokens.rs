@@ -154,6 +154,62 @@ pub fn token_ranges(code: &str) -> Vec<Range<usize>> {
     scan(code, MAX_TOKENS).tokens.into_iter().map(|t| t.range).collect()
 }
 
+/// What a name inside a token stands for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum TokenName {
+    /// The glyph of `${glyph:…}`.
+    Glyph,
+    /// A number value, in `$name` or an expression. `beside_glyph`: in a `${glyph:…}` token, where
+    /// a property of the same name comes first.
+    Number { beside_glyph: bool },
+    /// The class of a predicate's `class(Name)`.
+    Class,
+}
+
+/// The names the tokens of `code` read, with their byte ranges, in code order; and the offset of
+/// the first token past [`MAX_TOKENS`], from which nothing was read. Tokens that cannot be
+/// expanded give no names.
+pub(crate) fn token_names(code: &str) -> (Vec<(TokenName, Range<usize>)>, Option<usize>) {
+    let scanned = scan(code, MAX_TOKENS);
+    let mut out = Vec::new();
+    for token in &scanned.tokens {
+        match &token.body {
+            Body::Name(name) => out.push((TokenName::Number { beside_glyph: false }, name.clone())),
+            Body::Expression(inner) => {
+                let text = code.get(inner.clone()).unwrap_or_default();
+                let (glyph, expression) = text.split_once(':').map_or((None, text), |(g, e)| (Some(g), e));
+                if let Some(glyph) = glyph {
+                    let name = glyph.trim();
+                    let start = inner.start + (glyph.len() - glyph.trim_start().len());
+                    if !name.is_empty() {
+                        out.push((TokenName::Glyph, start..start + name.len()));
+                    }
+                }
+                let base = inner.end - expression.len();
+                for (at, item) in lex_at(expression).unwrap_or_default() {
+                    let Item::Name(name) = item else { continue };
+                    let property = glyph.is_some() && GlyphMetric::from_name(name).is_some();
+                    if !property && !name.contains('.') {
+                        out.push((TokenName::Number { beside_glyph: glyph.is_some() }, base + at..base + at + name.len()));
+                    }
+                }
+            }
+            Body::Predicate(inner) => {
+                let text = code.get(inner.clone()).unwrap_or_default();
+                let classes = crate::tokens_predicate::class_names(text);
+                out.extend(classes.into_iter().map(|r| (TokenName::Class, inner.start + r.start..inner.start + r.end)));
+            }
+            Body::Broken(_) => {}
+        }
+    }
+    (out, scanned.beyond)
+}
+
+/// The end of the token whose `$` is at `start`.
+pub(crate) fn token_end(code: &str, start: usize) -> usize {
+    scan_token(code, start).range.end
+}
+
 /// Whether the token starting at byte `at` of `code` stands inside class brackets.
 #[cfg(test)]
 pub(crate) fn token_in_brackets(code: &str, at: usize) -> bool {
@@ -670,14 +726,19 @@ impl Item<'_> {
 }
 
 fn lex(text: &str) -> Result<Vec<Item<'_>>, String> {
+    Ok(lex_at(text)?.into_iter().map(|(_, item)| item).collect())
+}
+
+/// The items of an expression with their byte offsets.
+fn lex_at(text: &str) -> Result<Vec<(usize, Item<'_>)>, String> {
     let mut items = Vec::new();
     let mut chars = text.char_indices().peekable();
     while let Some((i, c)) = chars.next() {
         match c {
             c if c.is_whitespace() => {}
-            '+' | '-' | '*' | '/' => items.push(Item::Op(c)),
-            '(' => items.push(Item::Open),
-            ')' => items.push(Item::Close),
+            '+' | '-' | '*' | '/' => items.push((i, Item::Op(c))),
+            '(' => items.push((i, Item::Open)),
+            ')' => items.push((i, Item::Close)),
             c if c.is_ascii_digit() || c == '.' => {
                 let mut end = i + c.len_utf8();
                 while let Some(&(j, d)) = chars.peek() {
@@ -692,7 +753,7 @@ fn lex(text: &str) -> Result<Vec<Item<'_>>, String> {
                 if !v.is_finite() || v.abs() > f64::from(i32::MAX) {
                     return Err(format!("the number `{literal}` is too large"));
                 }
-                items.push(Item::Number(v));
+                items.push((i, Item::Number(v)));
             }
             c if is_name_char(c) => {
                 let mut end = i + c.len_utf8();
@@ -703,7 +764,7 @@ fn lex(text: &str) -> Result<Vec<Item<'_>>, String> {
                     end = j + d.len_utf8();
                     chars.next();
                 }
-                items.push(Item::Name(text.get(i..end).unwrap_or_default()));
+                items.push((i, Item::Name(text.get(i..end).unwrap_or_default())));
             }
             c => return Err(format!("`{c}` cannot be used in a token's expression")),
         }
