@@ -484,8 +484,8 @@ gives no sizes):
   defaults. A click on an existing annotation selects it instead, with any sub-tool. Dragging an
   annotation moves the selected ones (`annotation.move`); dragging the handle of a selected one
   runs `annotation.update`. Each drag is one undo step.
-- Handles show and work on selected annotations only. Editing a note's text by double-click is
-  not built yet; `annotation.update` with `text` does it.
+- Handles show and work on selected annotations only. A double-click on a text note with an
+  annotation tool edits its text; headless, `annotation.update` with `text` does it.
 
 ## Images
 
@@ -631,3 +631,5 @@ the active Edit View tab and is blank otherwise.
 16. Edit > Info for Selection is given as Cmd+Alt+I in the guides section of this chapter but
     as Cmd+Shift+I (the Show Info shortcut) in the Palette chapter; one of them is a typo.
 17. The portable replacement for the UnicodeChecker hand-off and for the OS character picker.
+    **Decided for the hand-off** (the owner, 2026-12-22): the app shows the character's details, with a
+    link to its page on the Unicode site. The picker is open.

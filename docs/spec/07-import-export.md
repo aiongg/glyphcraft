@@ -362,6 +362,8 @@ Export:
 7. Remove Overlap at export when the filter is also set by custom parameter: is it really run
    twice, or detected?
 8. Test Install: mechanism per platform, and what replaces it on Linux, Windows and the web.
+   **Decided** (the owner, 2026-12-22): copy into the user's font folder and replace the previous test
+   copy; no system font cache refresh.
 9. Metrics file: actual syntax and extension of the reference's format; do we read it at all?
    **Answered for M5 (our decision):** the reference's metrics file is undocumented, so GlyphCraft
    neither reads nor writes it; the Metrics tab writes our kerning-text format or AFM
@@ -384,7 +386,8 @@ Export:
     source master defaults to the source file's first master; the default mode is LSB and width;
     the Glyphs and UFO dialog offers Selected Glyphs too (`file.importMetrics`,
     `import.metricsModes`).
-18. Import Features: merge or replace on name clashes; are classes and prefixes imported too?
+18. Import Features: merge or replace on name clashes; are classes and prefixes imported too? A `kern`
+    feature stays feature code (the owner, 2026-12-22).
 19. Pasted-outline correction: threshold, and whether it translates only.
 20. Projects: file syntax; is the font link stored relative or absolute; does the project keep
     its own copy of the instances or overrides on top of the font's?
