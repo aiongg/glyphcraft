@@ -23,12 +23,14 @@
 //! | `sub x [a b]' by c;` where the in-line lookup of an earlier rule makes something else of `b` | `by [c c]`: 1.0.0 looks at the first glyph only when it chooses the lookup, and at every pair of two classes |
 //! | the same for a ligature and for several glyphs, and alternates in-line beside several glyphs | `subtable;` before the rule, behind which 1.0.0 begins new in-line lookups; it would put the glyphs into several lookups and apply the last of them only |
 //!
-//! A file included in a feature or lookup block is read by itself: the statements in it that depend
-//! on the block around them, which are those of language systems and the substitutions, stay as they
-//! are, and what is in force behind the include statement counts as unknown.
+//! The code of a file included in a block stands in the statement's place by now (`splice.rs`), so it
+//! is read with the block. A class name whose definition is in a file included more than once outside
+//! the blocks counts where the file is included last.
 //!
-//! So is a class name whose definition is in a file included more than once: it counts where the file
-//! is included last.
+//! A `variation` block is written as a feature block is, but for the rows about the languages a
+//! statement names and the default lookups they take: its `language` statements only get the script
+//! before them. The tables have one list of lookups in a condition for all languages of a feature
+//! that have no others, which a language made up here would take from them.
 //!
 //! What this module writes is counted against the size the code may have, before it is written: all
 //! but the single characters (a `\`, a `'`, a space), and with it the lists of default lookups that
@@ -150,7 +152,6 @@ pub(crate) fn tag(text: &str) -> Option<Tag> {
 enum Event<'t> {
     /// A [`MARKER`] comment between statements, at this offset.
     Marker(usize),
-    Include,
     /// The tokens before an opening brace, and its offset.
     Open(&'t [Tok], usize),
     /// A closing brace, at this offset.
@@ -197,7 +198,6 @@ fn walk(text: &str, mut visit: impl FnMut(Event<'_>)) {
                 // The path may hold any character.
                 let Some(len) = bytes.get(tok.end..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { return };
                 pos = tok.end.saturating_add(len).saturating_add(1);
-                visit(Event::Include);
             }
             _ if tokens.len() < MAX_STATEMENT_TOKENS => tokens.push(tok),
             _ => whole = false,
@@ -380,7 +380,7 @@ impl<'a> Survey<'a> {
                     survey.later_markers.entry(later.1).or_default().push(later.2);
                 }
                 Event::Statement(tokens, _) => survey.statement(file, text, tokens),
-                Event::Include | Event::Label(..) => {}
+                Event::Label(..) => {}
             });
         }
         let mut classes = std::mem::take(&mut survey.classes);
@@ -475,7 +475,7 @@ struct File<'a> {
     systems: usize,
     /// What the in-line lookups of the contextual lookup so far make of each glyph or sequence, both
     /// as hashes; `None` for one of which rules make different things. The lookup may go on behind
-    /// `lookupflag`, a reference to a lookup and an include statement; where it does not, what is
+    /// `lookupflag` and a reference to a lookup; where it does not, what is
     /// written for a clash changes nothing.
     in_line: HashMap<u64, Option<u64>>,
     /// Whether the in-line substitutions with several glyphs are of alternates.
@@ -506,6 +506,7 @@ impl Beside {
 }
 
 enum Block {
+    /// A feature or `variation` block.
     Feature,
     Lookup(Lookup),
     /// `rules`: an `aalt` feature, which holds substitutions.
@@ -534,8 +535,10 @@ struct Lookup {
 struct Feature {
     tag: Option<Tag>,
     at: Place,
-    /// The script in force, and whether it is with the default language; `None` when an included
-    /// file may have changed them.
+    /// It is a `variation` block.
+    variation: bool,
+    /// The script in force, and whether it is with the default language; `None` behind a statement
+    /// that cannot be read.
     system: Option<(Tag, bool)>,
     /// A `script` or `language` statement has set them.
     set: bool,
@@ -758,12 +761,6 @@ impl Pass<'_> {
             // In a lookup block a marker has no meaning, which it would get if the block is taken away.
             Event::Marker(at) if matches!(file.blocks.as_slice(), [Block::Feature, Block::Lookup(_)]) => unmark(&mut file, at),
             Event::Marker(_) => {}
-            Event::Include => {
-                file.note_rule(None);
-                if let Some(feature) = &mut file.feature {
-                    (feature.system, feature.flags, feature.set) = (None, None, true);
-                }
-            }
             Event::Open(tokens, at) => self.open(&mut file, tokens, at),
             Event::Close(at) => {
                 file.end_in_line();
@@ -804,11 +801,12 @@ impl Pass<'_> {
         let block = match (name(0), name(1)) {
             ("feature", "aalt") if file.blocks.is_empty() => Block::Other { rules: true },
             ("feature", "size") if file.blocks.is_empty() => Block::Other { rules: false },
-            ("feature", name) if file.blocks.is_empty() => {
+            (keyword @ ("feature" | "variation"), name) if file.blocks.is_empty() => {
                 let at = place(&self.survey.places, file.path, tokens.first().map_or(0, |t| t.start));
                 let (script, language) = self.survey.systems.first_before(&at);
                 let system = Some((script, language == DFLT_LANGUAGE));
-                file.feature = Some(Feature { tag: tag(name), at, system, flags: Some(String::new()), ..Feature::default() });
+                let variation = keyword == "variation";
+                file.feature = Some(Feature { tag: tag(name), at, variation, system, flags: Some(String::new()), ..Feature::default() });
                 Block::Feature
             }
             ("lookup", _) => {
@@ -884,7 +882,7 @@ impl Pass<'_> {
         let after = match current {
             Some(false) => String::new(),
             Some(true) if !set => self.flags_again(file, span.clone()),
-            // Behind an included file this changes nothing when the system is another one.
+            // Where the system is not known this changes nothing when it is another one.
             Some(true) | None => " language dflt;".to_string(),
         };
         if !self.takes(file.path, span.clone(), STATEMENT_BYTES) {
@@ -936,6 +934,12 @@ impl Pass<'_> {
 
     /// Writes the language statements of a feature block that closes at `close`.
     fn finish_feature(&mut self, file: &mut File<'_>, feature: Feature, close: usize) {
+        if feature.variation {
+            for LanguageStatement { number, start, script_statement, .. } in feature.languages {
+                file.beside(start, script_statement, Beside::Before, number);
+            }
+            return;
+        }
         if feature.base > 0 {
             self.blocks.push((feature.tag, self.file, close));
             self.lookups = self.lookups.saturating_add(feature.base);

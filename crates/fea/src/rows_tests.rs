@@ -444,8 +444,10 @@ fn fea_include_contexts() {
     );
     assert_eq!(gsub(&run_files(&f).unwrap()), [1]);
     // A missing file is named at its statement.
-    let d = run_files(&files("lookup L { include(gone.fea); } L;")).unwrap_err();
-    assert!(d.iter().any(|d| d.message.contains("`gone.fea` was not found") && d.file == "features.fea"), "{d:#?}");
+    for code in ["lookup L { include(gone.fea); } L;", "feature liga { include(gone.fea); } liga;"] {
+        let d = run_files(&files(code)).unwrap_err();
+        assert!(d.iter().any(|d| d.message.contains("`gone.fea` was not found") && d.file == "features.fea"), "{code}: {d:#?}");
+    }
 }
 
 #[test]
@@ -457,10 +459,11 @@ fn an_error_in_code_included_into_a_block_names_the_file_and_the_place() {
     assert_eq!(error.file, "os2.fea", "{d:#?}");
     assert!(error.span.start >= table.find("TypoDescender").unwrap() && error.span.end <= table.len(), "{d:#?}");
     let rule = "sub a by b;\nsub nosuch by c;\n";
-    let f = with_files("lookup L { include(rule.fea); } L;", &[("rule.fea", rule)]);
-    let d = run_files(&f).unwrap_err();
     let at = rule.find("nosuch").unwrap();
-    assert!(d.iter().any(|d| d.file == "rule.fea" && d.span == (at..at + 6)), "{d:#?}");
+    for code in ["lookup L { include(rule.fea); } L;", "feature liga { include(rule.fea); } liga;"] {
+        let d = run_files(&with_files(code, &[("rule.fea", rule)])).unwrap_err();
+        assert!(d.iter().any(|d| d.file == "rule.fea" && d.span == (at..at + 6)), "{code}: {d:#?}");
+    }
 }
 
 fn run_with(order: &GlyphOrder, code: &str) -> Result<Compiled, Vec<Diagnostic>> {
@@ -2429,6 +2432,73 @@ fn script_statements_follow_the_system_in_force() {
         &[("systems.fea", "languagesystem latn dflt; languagesystem cyrl dflt;")],
     );
     assert_eq!(langs(&run_files(&f).unwrap(), b"ss01"), ["cyrl/dflt"]);
+}
+
+/// A file included in a feature block compiles as its text at the include statement does.
+#[test]
+fn code_included_in_a_feature_block_is_part_of_the_block() {
+    let flags = |c: &Compiled| lookup_flags(c.gsub.as_deref().unwrap());
+    // What is before the include statement, in the file and behind the statement.
+    let cases = [
+        // `latn` is in force from the start, so the flags stay; `cyrl` clears them.
+        ("lookupflag IgnoreMarks;", "script latn; sub a by b;", "sub c by d;"),
+        ("lookupflag IgnoreMarks;", "script cyrl; sub a by b;", "sub c by d;"),
+        ("script latn; lookupflag IgnoreMarks; sub a by b;", "script latn;", "sub c by d;"),
+        ("script cyrl; lookupflag IgnoreMarks;", "sub a by b;", "script cyrl; sub c by d;"),
+        // Flags and systems set in the file hold behind it.
+        ("sub a by b;", "lookupflag IgnoreMarks;", "script latn; sub c by d;"),
+        ("sub a by b;", "script cyrl; lookupflag IgnoreMarks;", "script cyrl; sub c by d;"),
+        // Languages: the script in force, the default lookups before the file, one named again.
+        ("lookupflag IgnoreMarks;", "language DEU exclude_dflt; sub a by b;", "sub c by d;"),
+        ("sub a by b;", "language DEU; sub c by d;", "sub e by f;"),
+        ("script latn; sub a by b;", "language DEU FRA; sub c by d;", "language TRK; sub e by f;"),
+        ("script latn; language TRK; sub a by b;", "script latn; sub c by d;", "language TRK; sub e by f;"),
+        ("sub a by b; language DEU;", "sub c by d;", "language DEU exclude_dflt; sub e by f;"),
+        // In-line rules that clash, either one in the file, and with a class of the file.
+        ("sub x a' by b;", "sub y [d a]' by c;", ""),
+        ("", "sub x a' by b;", "sub y [d a]' by c;"),
+        ("@T = [e f]; sub x a' by b;", "@T = [d a];", "sub y @T' by c;"),
+        ("sub x a' from [b c];", "sub y [d a]' by f e;", ""),
+        // A lookup block of the file that goes on behind a script statement.
+        ("lookupflag IgnoreMarks;", "lookup L { sub a by b; script cyrl; sub c by d; } L;", "sub e by f;"),
+    ];
+    for (before, included, behind) in cases {
+        let code = |middle: &str| format!("languagesystem latn dflt; feature ss01 {{ {before} {middle} {behind} }} ss01;");
+        let written = ok(&code(included));
+        let nested = format!("include(inner.fea); # {included}");
+        for others in [&[("rule.fea", included)][..], &[("rule.fea", nested.as_str()), ("inner.fea", included)][..]] {
+            let c = run_files(&with_files(&code("include(rule.fea);"), others)).unwrap_or_else(|d| panic!("{}: {d:#?}", code(included)));
+            assert_eq!(flags(&c), flags(&written), "{}", code(included));
+            assert_eq!(c.gsub, written.gsub, "{}", code(included));
+        }
+    }
+    // The same file in two blocks takes the script and flags of each.
+    let twice = "languagesystem latn dflt; feature ss01 { lookupflag IgnoreMarks; include(rule.fea); } ss01; feature ss02 { script cyrl; include(rule.fea); } ss02;";
+    let c = run_files(&with_files(twice, &[("rule.fea", "script latn; sub a by b;")])).unwrap();
+    assert_eq!(flags(&c), [8, 0]);
+}
+
+#[test]
+fn includes_in_a_feature_block_keep_the_limits() {
+    let chain = |length: usize| {
+        let mut f = files("feature ss01 { include(f1.fea); } ss01;");
+        for i in 1..length {
+            f.insert(&format!("f{i}.fea"), &format!("include(f{}.fea);", i + 1)).unwrap();
+        }
+        f.insert(&format!("f{length}.fea"), "sub a by b;").unwrap();
+        run_files(&f)
+    };
+    // The root file is one of the 50.
+    assert_eq!(gsub(&chain(49).unwrap()), [1]);
+    let d = chain(50).unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("nested at most 50 deep")), "{d:#?}");
+    let mut f = files("feature ss01 { include(l0.fea); } ss01;");
+    for i in 0..40 {
+        f.insert(&format!("l{i}.fea"), &format!("include(l{0}.fea); include(l{0}.fea);\n", i + 1)).unwrap();
+    }
+    f.insert("l40.fea", "sub a by b;").unwrap();
+    let d = run_files(&f).unwrap_err();
+    assert!(d.iter().any(|d| d.message.contains("comes to more than")), "{d:#?}");
 }
 
 #[test]

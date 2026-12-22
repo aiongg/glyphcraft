@@ -35,7 +35,7 @@
 //! An anonymous block's text passes through as it is, whatever its braces and quotes.
 //!
 //! A one-member class is known from its definition in the same text or in a text lowered before
-//! it with the same [`SingleClasses`]; a member with a hyphen is a glyph when the font has it.
+//! it with the same [`FileState`]; a member with a hyphen is a glyph when the font has it.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -48,35 +48,39 @@ use crate::source_map::OffsetMap;
 /// assembled text's cap).
 pub const MAX_LOWER_BYTES: usize = 16 << 20;
 
-/// The one-member classes defined so far in one feature file.
+/// What the texts of one feature file lowered so far leave for the next one: the one-member classes
+/// and the language system a feature block starts in.
 #[derive(Clone, Debug, Default)]
-pub struct SingleClasses {
+pub struct FileState {
     /// Class name (with its `@`) to glyph.
     classes: HashMap<String, String>,
     /// The font's glyph names with a hyphen, which would read as ranges without this.
     hyphenated: HashSet<String>,
+    /// The first of the `languagesystem` statements by script and language; `None` without any, which
+    /// is `DFLT dflt`.
+    first_system: Option<(String, String)>,
 }
 
-impl SingleClasses {
+impl FileState {
     /// For a feature file of a font with `glyphs`.
     pub fn new<'n>(glyphs: impl IntoIterator<Item = &'n str>) -> Self {
-        Self { classes: HashMap::new(), hyphenated: glyphs.into_iter().filter(|g| g.contains('-')).map(str::to_string).collect() }
+        Self { classes: HashMap::new(), first_system: None, hyphenated: glyphs.into_iter().filter(|g| g.contains('-')).map(str::to_string).collect() }
     }
 }
 
 /// `code` with the extensions lowered, and the map from the result back to `code`. Diagnostics
 /// have no file; their spans are in `code`.
 pub fn lower(code: &str, variable: bool) -> Result<(String, OffsetMap), Vec<Diagnostic>> {
-    lower_after(code, variable, &mut SingleClasses::default())
+    lower_after(code, variable, &mut FileState::default())
 }
 
-/// [`lower`] for one text of a feature file: `classes` holds the one-member classes of the texts
-/// before it and gets those of `code`.
-pub fn lower_after(code: &str, variable: bool, classes: &mut SingleClasses) -> Result<(String, OffsetMap), Vec<Diagnostic>> {
+/// [`lower`] for one text of a feature file: `state` is what the texts before it leave, and gets
+/// what `code` adds.
+pub fn lower_after(code: &str, variable: bool, state: &mut FileState) -> Result<(String, OffsetMap), Vec<Diagnostic>> {
     if code.len() > MAX_LOWER_BYTES {
         return Err(vec![error(0..0, format!("the feature code is larger than {} MB", MAX_LOWER_BYTES >> 20))]);
     }
-    let (text, map) = Lowering::new(code, variable, classes).run()?;
+    let (text, map) = Lowering::new(code, variable, state).run()?;
     match split_languages(&text, variable) {
         Ok(None) => Ok((text, map)),
         Ok(Some((split, split_map))) => Ok((split, OffsetMap::compose(&map, &split_map))),
@@ -375,10 +379,11 @@ impl<'a> Out<'a> {
 struct FeatureState {
     tag: String,
     use_extension: bool,
-    /// (tag, statement)
-    script: Option<(String, String)>,
-    /// (first tag, statement)
-    language: Option<(String, String)>,
+    /// The script and language in force; of several languages in a statement the first.
+    system: (String, String),
+    /// The statements that set them: none for the language system the block starts in.
+    script: Option<String>,
+    language: Option<String>,
     lookupflag: Option<String>,
     /// Where the block starts in the output, when its standalone lookups are moved before it
     /// instead of splitting it ([`hoists_standalone`]).
@@ -411,6 +416,7 @@ enum Pending {
 
 #[derive(Clone, Copy)]
 enum RecordKind {
+    System,
     Script,
     Language,
     Lookupflag,
@@ -449,13 +455,13 @@ struct Lowering<'a> {
     /// Rewrites planned for the current substitution, last first.
     rewrites: Vec<(Range<usize>, String)>,
     skip_until: usize,
-    singletons: &'a mut SingleClasses,
+    state: &'a mut FileState,
     /// The brace depth of the open `#ifdef`/`#ifndef` block whose contents are kept.
     open_if: Option<usize>,
 }
 
 impl<'a> Lowering<'a> {
-    fn new(code: &'a str, variable: bool, singletons: &'a mut SingleClasses) -> Self {
+    fn new(code: &'a str, variable: bool, state: &'a mut FileState) -> Self {
         Self {
             code,
             variable,
@@ -475,7 +481,7 @@ impl<'a> Lowering<'a> {
             recording: None,
             rewrites: Vec::new(),
             skip_until: 0,
-            singletons,
+            state,
             open_if: None,
         }
     }
@@ -667,7 +673,8 @@ impl<'a> Lowering<'a> {
     fn statement(&mut self, tok: Tok, lexer: &Lexer<'a>) {
         self.stmt_start = false;
         let text = self.text(tok);
-        let in_feature_block = self.feature.is_some() && matches!(self.stack.last(), Some(Frame::Feature));
+        // Also in a lookup block: what is behind the statement goes on in a lookup of its own.
+        let in_feature_block = self.feature.is_some() && matches!(self.stack.last(), Some(Frame::Feature | Frame::Lookup { .. }));
         match text {
             "feature" => {
                 let hoist_to = (self.stack.is_empty() && hoists_standalone(lexer)).then(|| self.out.cut(tok.start));
@@ -682,6 +689,7 @@ impl<'a> Lowering<'a> {
                     self.recording = Some((RecordKind::Lookupflag, vec![text]));
                 }
             }
+            "languagesystem" if self.stack.is_empty() => self.recording = Some((RecordKind::System, vec![text])),
             "script" if in_feature_block => self.recording = Some((RecordKind::Script, vec![text])),
             "language" if in_feature_block => self.recording = Some((RecordKind::Language, vec![text])),
             "sub" | "substitute" => self.plan_singletons(lexer),
@@ -761,8 +769,8 @@ impl<'a> Lowering<'a> {
             _ => None,
         };
         match member.and_then(|m| self.single_member(m)) {
-            Some(glyph) => self.singletons.classes.insert(name.to_string(), glyph),
-            None => self.singletons.classes.remove(name),
+            Some(glyph) => self.state.classes.insert(name.to_string(), glyph),
+            None => self.state.classes.remove(name),
         };
     }
 
@@ -770,8 +778,8 @@ impl<'a> Lowering<'a> {
     fn single_member(&self, member: Tok) -> Option<String> {
         let text = self.text(member);
         match member.kind {
-            Kind::Word if text.starts_with('@') => self.singletons.classes.get(text).cloned(),
-            Kind::Word => Some(text.to_string()).filter(|g| single_glyph(g) || self.singletons.hyphenated.contains(g)),
+            Kind::Word if text.starts_with('@') => self.state.classes.get(text).cloned(),
+            Kind::Word => Some(text.to_string()).filter(|g| single_glyph(g) || self.state.hyphenated.contains(g)),
             _ => None,
         }
     }
@@ -869,21 +877,33 @@ impl<'a> Lowering<'a> {
     }
 
     fn record(&mut self, kind: RecordKind, words: &[&str]) {
+        let tag = |i: usize| words.get(i).map(|w| w.trim_matches('"').trim_end().to_string()).unwrap_or_default();
+        if let RecordKind::System = kind {
+            let system = (tag(1), tag(2));
+            if self.state.first_system.as_ref().is_none_or(|first| system < *first) {
+                self.state.first_system = Some(system);
+            }
+            return;
+        }
         let Some(feature) = &mut self.feature else { return };
         let statement = format!("{};", words.join(" "));
-        let tag = words.get(1).copied().unwrap_or_default().to_string();
         match kind {
             RecordKind::Script => {
-                // fea-rs ignores a script statement that names the language system already in
-                // effect; any other one resets the language and the lookup flags.
-                let current = feature.script.as_ref().is_some_and(|(t, _)| *t == tag) && feature.language.as_ref().is_none_or(|(l, _)| l == "dflt");
-                if !current {
-                    feature.script = Some((tag, statement));
-                    feature.language = None;
+                // A script statement clears the lookup flags, but not one that names the script in
+                // force with the default language.
+                let system = (tag(1), "dflt".to_string());
+                if feature.system != system {
                     feature.lookupflag = None;
                 }
+                feature.system = system;
+                feature.script = Some(statement);
+                feature.language = None;
             }
-            RecordKind::Language => feature.language = Some((tag, statement)),
+            RecordKind::Language => {
+                feature.system.1 = tag(1);
+                feature.language = Some(statement);
+            }
+            RecordKind::System => {}
             RecordKind::Lookupflag => feature.lookupflag = Some(statement),
         }
     }
@@ -891,7 +911,8 @@ impl<'a> Lowering<'a> {
     fn open_brace(&mut self, tok: Tok) {
         let frame = match std::mem::take(&mut self.pending) {
             Pending::Feature { tag: Some(tag), use_extension, hoist_to } => {
-                self.feature = Some(FeatureState { tag, use_extension, hoist_to, ..FeatureState::default() });
+                let system = self.state.first_system.clone().unwrap_or_else(|| ("DFLT".to_string(), "dflt".to_string()));
+                self.feature = Some(FeatureState { tag, use_extension, system, hoist_to, ..FeatureState::default() });
                 Frame::Feature
             }
             Pending::Lookup { name: Some(name), split } => {
@@ -942,9 +963,7 @@ impl<'a> Lowering<'a> {
     fn reopen_text(&self) -> String {
         let Some(feature) = &self.feature else { return String::new() };
         let mut text = format!("\nfeature {}{} {{", feature.tag, if feature.use_extension { " useExtension" } else { "" });
-        let script = feature.script.as_ref().map(|(_, s)| s);
-        let language = feature.language.as_ref().map(|(_, s)| s);
-        for statement in [script, language, feature.lookupflag.as_ref()].into_iter().flatten() {
+        for statement in [&feature.script, &feature.language, &feature.lookupflag].into_iter().flatten() {
             text.push(' ');
             text.push_str(statement);
         }

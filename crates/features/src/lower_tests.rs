@@ -5,7 +5,7 @@ use glyphcraft_fea::{CompileRequest, Compiled, GlyphOrder, Tag, VirtualFiles};
 use read_fonts::tables::gsub::Gsub;
 use read_fonts::{FontData, FontRead};
 
-use super::{SingleClasses, TopLevel, lower, lower_after, top_level};
+use super::{FileState, TopLevel, lower, lower_after, top_level};
 
 const GLYPHS: &[&str] = &[
     ".notdef",
@@ -145,6 +145,64 @@ fn a_script_statement_resets_the_flags_the_split_repeats() {
     let lowered = static_text(written);
     assert!(lowered.contains("lookup x { sub a by b; } x;"), "{lowered}");
     assert!(lowered.ends_with("feature ccmp { script latn; } ccmp;"), "{lowered}");
+}
+
+/// The flags of each lookup.
+fn lookup_flags(gsub: &[u8]) -> Vec<u16> {
+    let at = |i: usize| u16::from_be_bytes([gsub[i], gsub[i + 1]]);
+    let list = usize::from(at(8));
+    (0..usize::from(at(list))).map(|i| at(list + usize::from(at(list + 2 + 2 * i)) + 2)).collect()
+}
+
+#[test]
+fn the_flags_in_force_before_a_standalone_lookup_hold_in_it_and_after_it() {
+    let systems = ["", "languagesystem latn dflt;", "languagesystem latn dflt; languagesystem cyrl dflt;", "languagesystem latn DEU;"];
+    let statements = ["", "lookupflag IgnoreMarks;", "script latn;", "script cyrl;", "language DEU;"];
+    let mut bodies = vec![
+        "language dflt; lookupflag IgnoreMarks; script latn;".to_string(),
+        "lookupflag IgnoreMarks; lookupflag; script latn;".to_string(),
+        "script latn; lookup k { lookupflag IgnoreMarks; sub b by a; script latn; sub d by a; } k;".to_string(),
+        "lookup k { sub b by a; script latn; lookupflag IgnoreMarks; sub d by a; } k; script latn;".to_string(),
+    ];
+    for a in statements {
+        for b in statements {
+            bodies.extend(["", "script latn;"].iter().map(|c| format!("{a} {b} {c}")));
+        }
+    }
+    // With the language behind the lookup it is moved before the feature block, which stays whole.
+    for behind in ["sub e by f;", "sub e by f; language TRK; sub a by c;"] {
+        for system in systems {
+            for body in &bodies {
+                let written = format!("{system} feature ccmp {{ {body} sub a by b; standalone lookup x {{ sub c by d; }} x; {behind} }} ccmp;");
+                let lowered = static_text(&written);
+                // In the feature, a lookup block has the flags in force too.
+                let mut want = lookup_flags(&gsub(&written.replace("standalone ", "")));
+                if lowered.find("lookup x") < lowered.find("feature ccmp") {
+                    let x = want.remove(want.len() - behind.matches("sub").count() - 1);
+                    want.insert(0, x);
+                }
+                assert_eq!(lookup_flags(&gsub(&lowered)), want, "{written}\n{lowered}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_feature_block_starts_in_the_first_language_system_of_the_texts_before_it() {
+    let feature = "feature ccmp { lookupflag IgnoreMarks; script latn; standalone lookup x { sub a by b; } x; } ccmp;";
+    let reopened = |systems: &[&str]| {
+        let mut state = FileState::default();
+        for text in systems {
+            lower_after(text, false, &mut state).unwrap();
+        }
+        lower_after(feature, false, &mut state).unwrap().0.contains("script latn; lookupflag IgnoreMarks;")
+    };
+    assert!(reopened(&["languagesystem thai dflt;", "languagesystem latn dflt;"]));
+    assert!(!reopened(&["languagesystem latn dflt;", "languagesystem latn DEU;"]));
+    assert!(reopened(&["languagesystem \"latn\" \"dflt\";"]));
+    assert!(!reopened(&["languagesystem latn dflt;", "languagesystem DFLT dflt;"]));
+    // A block has the systems declared before it only.
+    assert!(!reopened(&[]));
 }
 
 #[test]
@@ -397,7 +455,7 @@ fn languages_written_out_keep_their_rules_out_of_a_condition() {
 #[test]
 fn a_one_member_class_of_an_earlier_text_repeats_too() {
     // featureCode.multipleSubstitutionSingletons: a class entry is a text of its own.
-    let mut classes = SingleClasses::new(["a", "halant-deva"]);
+    let mut classes = FileState::new(["a", "halant-deva"]);
     lower_after("@One = [ e\n];", false, &mut classes).unwrap();
     lower_after("@Alias = @One;\n@Halant = [halant-deva];\n@Range = [a - c];", false, &mut classes).unwrap();
     let text = lower_after("feature ccmp { sub @Sym by @SymL @Alias @Halant @Range; } ccmp;", false, &mut classes).unwrap().0;
