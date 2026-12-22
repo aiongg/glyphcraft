@@ -119,15 +119,14 @@ pub fn lookup(given: &str) -> Result<Option<&'static Subcommand>, Failure> {
     Ok(full_name(given, &[])?.and_then(find))
 }
 
-/// The option spellings of a subcommand in [`OWN_PARSERS`], so that [`args::take_globals`]
-/// leaves a prefix of one of them to the subcommand.
-fn own_spellings(name: &str) -> Vec<&'static str> {
+/// The option spellings of a subcommand in [`OWN_PARSERS`] besides `compile`, and those of them
+/// that take a value ([`args::own_args`]).
+fn own_spellings(name: &str) -> (&'static [&'static str], &'static [&'static str]) {
     match name {
-        "compile" => compile_opts::OPTIONS.iter().flat_map(|o| o.flags.iter().copied()).collect(),
-        "control" => control::SPELLINGS.to_vec(),
-        "mcp" => mcp::SPELLINGS.to_vec(),
-        "oracle" => oracle::SPELLINGS.to_vec(),
-        _ => Vec::new(),
+        "control" => (control::SPELLINGS, control::VALUED),
+        "mcp" => (mcp::SPELLINGS, mcp::VALUED),
+        "oracle" => (oracle::SPELLINGS, oracle::VALUED),
+        _ => (&[], &[]),
     }
 }
 
@@ -154,20 +153,35 @@ pub fn run(sub: &Subcommand, args: &[String]) -> Outcome {
         return out(&short_help(sub));
     }
     // A line of a script leaves the next one its own switches.
-    let before = (output::dry_run(), output::no_clobber(), io::layer(), args::set_current(Some(sub.name)));
-    let refused = [(before.0, "dry-run"), (before.1, "no-clobber")];
-    let result = match refused.iter().find(|(on, option)| *on && crate::behaviours::refuses(sub.name, option)) {
+    let (dry_run, no_clobber, switches) = (output::dry_run(), output::no_clobber(), io::switches());
+    let outer = args::set_current(Some(sub.name));
+    let in_script = outer.is_some();
+    if in_script {
+        io::enter_script_line();
+    }
+    // The common options given before the name. A script's lines make do without what they cannot
+    // use of the run's, except where that would write a file the run promised not to.
+    let given = [
+        (dry_run, "dry-run"),
+        (no_clobber, "no-clobber"),
+        (!in_script && io::layer().is_some(), "layer"),
+        (!in_script && io::write_layer().is_some(), "write-layer"),
+        (!in_script && io::wants_saved_options(), "save-options"),
+    ];
+    let result = match given.iter().find(|(on, option)| *on && crate::behaviours::refuses(sub.name, option)) {
         Some((_, option)) => Err(usage(format!("--{option} does not apply to `{}`", sub.name))),
         None => run_current(sub, args),
     };
     let result = result.and_then(|()| io::open_log_file());
-    let (dry_run, no_clobber, layer, current) = before;
-    if current.is_some() {
+    if in_script {
+        if let Err(failure) = &result {
+            io::report_failure(None, failure);
+        }
         output::set_dry_run(dry_run);
         output::set_no_clobber(no_clobber);
-        io::set_layer(layer);
+        io::restore(switches);
     }
-    args::set_current(current);
+    args::set_current(outer);
     result
 }
 
@@ -178,12 +192,33 @@ fn run_current(sub: &Subcommand, args: &[String]) -> Outcome {
     if args.iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
         return out(&help(sub));
     }
-    let args = if sub.name == "compile" { compile_opts::expand(args)? } else { args.to_vec() };
-    (sub.run)(&args::take_globals(&args, &own_spellings(sub.name))?)
+    if sub.name == "compile" {
+        return (sub.run)(&args::take_globals(&compile_opts::expand(args)?, &compile_opts::spellings())?);
+    }
+    let (spellings, valued) = own_spellings(sub.name);
+    (sub.run)(&args::own_args(args, spellings, valued)?)
+}
+
+/// Most characters of a line of the common options in a help text.
+const COMMON_WIDTH: usize = 100;
+
+/// The common options `name` takes, wrapped, for the end of its help.
+fn common_options(name: &str) -> String {
+    let mut lines = vec!["COMMON OPTIONS:".to_string()];
+    for spec in args::GLOBAL.iter().filter(|s| !crate::behaviours::refuses(name, s.name)) {
+        let short = spec.short.map(|c| format!("-{c}/")).unwrap_or_default();
+        let value = if spec.value_name.is_empty() { String::new() } else { format!(" {}", spec.value_name) };
+        let word = format!(" {short}--{}{value},", spec.name);
+        match lines.last_mut() {
+            Some(line) if line.len().saturating_add(word.len()) <= COMMON_WIDTH => line.push_str(&word),
+            _ => lines.push(word.trim_start().to_string()),
+        }
+    }
+    format!("{} (`glyphcraft-cli help` describes them)", lines.join("\n").trim_end_matches(','))
 }
 
 /// The help text of a subcommand: its usage and options, the engine command it runs, and a
-/// pointer to the common options.
+/// common options it takes.
 pub fn help(sub: &Subcommand) -> String {
     let mut text = format!("glyphcraft-cli {}: {}\n\nUSAGE:\n{}", sub.name, sub.summary, args::help(sub.usage, sub.options));
     let commands: Vec<String> = commands::ENGINE_COMMANDS
@@ -194,11 +229,8 @@ pub fn help(sub: &Subcommand) -> String {
     if !commands.is_empty() {
         text.push_str(&format!("\n\nENGINE COMMANDS: {}", commands.join(", ")));
     }
-    text.push_str(
-        "\n\nCOMMON OPTIONS: -q, -v, -vv, --log LEVEL, --log-file FILE, --color auto|always|never, --timing,\n\
-         --backtrace, -j/--jobs N, --dry-run, --no-clobber, --options FILE, --save-options FILE, --trace FILE,\n\
-         --layer NAME, -V/--version (`glyphcraft-cli help` describes them)",
-    );
+    text.push_str("\n\n");
+    text.push_str(&common_options(sub.name));
     text
 }
 
