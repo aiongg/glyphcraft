@@ -52,3 +52,23 @@ fn roots_are_checked_at_start_and_confine_the_server() {
     assert!(out.contains("\"isError\":false") && base.join("out/x.glyphcraft").exists(), "{out}");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// The session behind `mcp --headless` answers the pointer tools and the live previews, not only commands.
+#[test]
+fn a_headless_server_runs_the_pointer_tools_and_live_previews() {
+    let call = |id: u32, name: &str, arguments: serde_json::Value| {
+        format!("{}\n", serde_json::json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": name, "arguments": arguments}}))
+    };
+    let input = [
+        call(1, "edit_tool_select", serde_json::json!({"tool": "rectangle"})),
+        call(2, "interaction_begin", serde_json::json!({"label": "Drag"})),
+        call(3, "interaction_cancel", serde_json::json!({})),
+    ]
+    .concat();
+    let (code, out, err) = mcp(&["--headless", "--settings-dir", ""], &input);
+    assert_eq!(code, 0, "{err}");
+    let replies: Vec<serde_json::Value> =
+        out.lines().filter_map(|l| serde_json::from_str(l).ok()).filter(|r: &serde_json::Value| r["id"].is_u64()).collect();
+    assert_eq!(replies.len(), 3, "{out}");
+    assert!(replies.iter().all(|r| r["result"]["isError"] == false), "{out}");
+}
