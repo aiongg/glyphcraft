@@ -585,7 +585,7 @@ pub(crate) fn next_token(bytes: &[u8], mut pos: usize) -> Option<Tok> {
 
 /// The names between the ends of a glyph range: one letter changes (`a.sc-c.sc`), or the last run
 /// of digits counts up (`g01-g03`, kept at the first end's width when both ends have one).
-fn expand(from: &str, to: &str) -> Option<Vec<String>> {
+pub(crate) fn expand(from: &str, to: &str) -> Option<Vec<String>> {
     let prefix = from.bytes().zip(to.bytes()).take_while(|(a, b)| a == b).count();
     let (f, t) = (from.get(prefix..)?, to.get(prefix..)?);
     let suffix = f.bytes().rev().zip(t.bytes().rev()).take_while(|(a, b)| a == b).count();

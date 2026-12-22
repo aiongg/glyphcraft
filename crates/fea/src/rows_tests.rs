@@ -2058,3 +2058,103 @@ fn feature_variations_need_a_variable_font_and_ranges_on_its_axes() {
         vec![FeatureVariation { conditions: vec![Condition { axis: Tag::new(b"wdth"), min: 0.0, max: 1.0 }], ..variation(0.0, 1.0) }];
     assert!(compile_with("", &g).is_err(), "an axis the font does not have");
 }
+
+// ------------------------------------------------------------------------------------------
+// Warnings the specification asks for (`advice.rs`)
+
+#[test]
+fn advice_warns_of_what_the_specification_asks_for_and_of_nothing_else() {
+    const PAIRS: &str = "@L1 = [a b]; @L2 = [b c]; @R = [d]; @S = [e];";
+    // (code, the warning's words or "" for none)
+    let cases = [
+        ("languagesystem DFLT dflt; feature ss01 { sub a by b; } ss01; languagesystem latn dflt;".to_string(), "after a feature block"),
+        ("lookup x { sub a by b; } x; languagesystem latn dflt; feature ss01 { lookup x; } ss01;".to_string(), ""),
+        (
+            "languagesystem latn dflt; languagesystem latn DEU; feature ss01 { script latn; language DEU excludeDFLT; sub a by b; } ss01;".into(),
+            "write `exclude_dflt`",
+        ),
+        (
+            "languagesystem latn dflt; languagesystem latn DEU; feature ss01 { script latn; language DEU includeDFLT; sub a by b; } ss01;".into(),
+            "write `include_dflt`",
+        ),
+        ("languagesystem latn dflt; languagesystem latn DEU; feature ss01 { script latn; language DEU exclude_dflt; sub a by b; } ss01;".into(), ""),
+        ("table head { FontRevision 1.5; } head;".into(), "read as 1.500"),
+        ("table head { FontRevision 1.05; } head;".into(), "read as 1.050"),
+        ("table head { FontRevision 1.500; } head;".into(), ""),
+        // A break between classes that share a first glyph, written and made by the compiler.
+        (format!("{PAIRS} feature kern {{ pos @L1 @R -10; subtable; pos @L2 @R -20; }} kern;"), "`b` of its first class"),
+        (format!("{PAIRS} feature kern {{ pos @L1 @R -10; pos @L2 @R -20; }} kern;"), "`b` of its first class"),
+        // A second class that does not fit starts a subtable the first class is already in.
+        (format!("{PAIRS} @T = [d e]; feature kern {{ pos @L1 @R -10; pos @L1 @T -20; }} kern;"), "`a` of its first class"),
+        (format!("{PAIRS} feature kern {{ pos @L1 @R -10; pos @L1 @S -20; pos @S @R -5; subtable; pos @R @S -5; }} kern;"), ""),
+        (format!("{PAIRS} feature kern {{ pos a d -10; subtable; pos @L2 @R -20; }} kern;"), ""),
+        // Another lookup starts afresh.
+        (format!("{PAIRS} feature kern {{ pos @L1 @R -10; lookupflag IgnoreMarks; pos @L2 @R -20; }} kern;"), ""),
+        (format!("{PAIRS} lookup one {{ pos @L1 @R -10; }} one; lookup two {{ pos @L2 @R -20; }} two;"), ""),
+    ];
+    const WORDS: [&str; 5] = ["after a feature block", "is deprecated", "three decimal places", "may never apply", "never matches"];
+    for (code, expected) in cases {
+        let c = ok(&code);
+        let advised: Vec<&str> = c.warnings.iter().map(|d| d.message.as_str()).filter(|m| WORDS.iter().any(|w| m.contains(w))).collect();
+        if expected.is_empty() {
+            assert!(advised.is_empty(), "{code}: {advised:?}");
+        } else {
+            assert_eq!(advised.len(), 1, "{code}: {advised:?}");
+            assert!(advised[0].contains(expected), "{code}: {advised:?}");
+        }
+    }
+}
+
+#[test]
+fn advice_is_placed_given_once_for_a_file_included_twice_and_kept_beside_errors() {
+    let code = "include(rev.fea);\ninclude(rev.fea);\n";
+    let mut files = files(code);
+    let revision = "# revision\ntable head { FontRevision 1.5; } head;\n";
+    files.insert("rev.fea", revision).unwrap();
+    let c = run_files(&files).unwrap();
+    let found: Vec<&Diagnostic> = c.warnings.iter().filter(|d| d.message.contains("three decimal places")).collect();
+    assert_eq!(found.len(), 1, "{:?}", c.warnings);
+    assert_eq!(found[0].file, "rev.fea");
+    assert!(revision[found[0].span.clone()].starts_with("FontRevision"), "{:?}", found[0]);
+    let d = fails("table head { FontRevision 1.5; } head; feature ss01 { sub nosuch by b; } ss01;");
+    assert!(d[0].is_error(), "errors come first: {d:?}");
+    assert!(d.iter().any(|d| d.message.contains("three decimal places")), "{d:?}");
+}
+
+#[test]
+fn rules_an_earlier_rule_covers_are_found() {
+    let found = |code: &str| unreachable_rules(&CompileRequest::new(&files(code), &order()));
+    let block = |rules: &str| format!("@V = [a e]; feature calt {{ {rules} }} calt;");
+    let never = [
+        "ignore sub a b'; sub a b' by c;",
+        "sub b' by c; sub a b' by d;",
+        "sub [b d]' @V by c; sub x b' a by z;",
+        "sub b' c' by f; sub b' c' d by g;",
+        "ignore sub @V b', d'; sub e d' by c;",
+        "ignore pos a b'; pos a b' -10;",
+        "sub a b' by c; subtable; sub a b' by d;",
+    ];
+    for rules in never {
+        let d = found(&block(rules));
+        assert_eq!(d.len(), 1, "{rules}: {d:?}");
+        assert!(d[0].message.contains("never matches") && d[0].severity == Severity::Warning, "{d:?}");
+    }
+    let reachable = [
+        "ignore sub a b'; sub b' by c;",
+        "sub a b' by c; sub e b' by c;",
+        "sub b' a by c; sub b' by d;",
+        "sub [a b]' by c; sub [b d]' by e;",
+        "sub b' c' by f; sub b' by g;",
+        "ignore sub a b'; lookupflag IgnoreMarks; sub a b' by c;",
+        "ignore sub a b'; sub c by d; sub a b' by c;",
+        "ignore pos a b'; sub a b' by c;",
+        "sub a by b; sub a by b;",
+    ];
+    for rules in reachable {
+        assert_eq!(found(&block(rules)), [], "{rules}");
+    }
+    assert_eq!(found("feature calt { ignore sub a b'; } calt; feature liga { sub a b' by c; } liga;"), []);
+    assert_eq!(found("feature calt { sub a b' by c"), [], "code that does not parse is the compiler's to report");
+    // Notes only: the compile itself does not say them.
+    assert!(!warns(&ok(&block("ignore sub a b'; sub a b' by c;")), "never matches"));
+}

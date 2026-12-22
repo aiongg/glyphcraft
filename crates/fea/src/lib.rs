@@ -62,6 +62,7 @@
 //!   conditions hold (`feature_variations.rs`). Without an instance or axes both are errors.
 #![forbid(unsafe_code)]
 
+mod advice;
 mod alias;
 mod base;
 mod check;
@@ -167,6 +168,17 @@ thread_local! {
 /// must compile the code once per edit. [`first_pass`] and [`validate`] are not counted.
 pub fn compiles_on_this_thread() -> u64 {
     COMPILES.with(std::cell::Cell::get)
+}
+
+/// The rules of the code that can never match because an earlier rule of their lookup matches
+/// wherever they would, as warnings (`glyphcraft-cli features lint --warnings all`). Contextual
+/// and `ignore` rules are compared. Empty for code that does not parse, which [`compile`] and
+/// [`validate`] report.
+pub fn unreachable_rules(req: &CompileRequest) -> Vec<Diagnostic> {
+    match run::run(req, run::Mode::Unreachable) {
+        Ok(run::Output::Compiled(compiled)) => compiled.warnings,
+        _ => Vec::new(),
+    }
 }
 
 /// Parses and validates the request's files and compiles `GSUB` alone, without the generated
