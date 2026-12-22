@@ -9,6 +9,7 @@ use crate::args::{self, OptSpec, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::collection::{check_stdin, keep_inputs, reading};
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "instance",
@@ -75,13 +76,28 @@ fn run(args: &[String]) -> Outcome {
         return out(&super::help(&SUBCOMMAND));
     }
     let params = params(&parsed)?;
+    let inputs: Vec<String> = parsed.positional.iter().take(1).cloned().collect();
+    // The named instances of a font have names of their own.
+    let picked = parsed.switch("all") || parsed.value("named").is_some_and(|v| !v.is_empty()) || !parsed.list("index").is_empty();
+    let named = parsed.value("output").is_some() || (picked && parsed.value("output-dir").is_some());
+    check_stdin(&parsed, &inputs, named)?;
+    let _inputs = keep_inputs(&parsed, &inputs);
     let mut session = glyphcraft_engine::Session::new();
-    let result = io::execute(&mut session, "font.instantiate", &params).map_err(|f| match f {
-        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-        other => other,
-    })?;
+    let mut result = io::execute(&mut session, "font.instantiate", &params).map_err(reading)?;
+    let input = inputs.first().map(String::as_str).unwrap_or_default();
     if parsed.switch("json") {
-        return io::out_json(&result);
+        let results = result.get("results").and_then(Value::as_array).into_iter().flatten();
+        let outputs: Vec<Value> = results.filter_map(|r| r.get("output").cloned()).collect();
+        if let Some(map) = result.as_object_mut() {
+            map.insert("outputs".into(), Value::Array(outputs));
+        }
+        return io::with_input(input, || io::out_json(&result));
+    }
+    let entries = result.get("results").and_then(Value::as_array).into_iter().flatten();
+    for warnings in std::iter::once(&result).chain(entries).filter_map(|v| v.get("warnings")).filter_map(Value::as_array) {
+        for w in warnings.iter().filter_map(Value::as_str) {
+            io::with_input(input, || io::warn(w));
+        }
     }
     for r in result.get("results").and_then(Value::as_array).into_iter().flatten() {
         out(r.get("output").and_then(Value::as_str).unwrap_or_default())?;

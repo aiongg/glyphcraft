@@ -138,7 +138,12 @@ fn standard_input_and_output_carry_fonts() {
     let built = cli(&dir, &["compile", "Source.glyphcraft", "--format", "otf", "-o", "-"]);
     assert_eq!(built.code, 0, "{}", built.stderr);
     assert_eq!(&built.stdout[..4], b"OTTO");
-    assert!(!dir.join("<stdout>").exists() && !dir.join("<stdout>.otf").exists());
+    let deleted = cli(&dir, &["tables", "delete", "Font.ttf", "post", "-o", "-"]);
+    assert_eq!(deleted.code, 0, "{}", deleted.stderr);
+    assert_eq!(&deleted.stdout[..4], [0, 1, 0, 0]);
+    let folder = cli(&dir, &["glyphs", "rename", "Old.ufo", "A=Alpha", "-o", "-"]);
+    assert_ne!((folder.code, folder.stdout.len()), (0, 0), "a UFO cannot be piped: {}", folder.stderr);
+    assert!(!dir.join("-").exists() && !dir.join("<stdout>").exists() && !dir.join("<stdout>.otf").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

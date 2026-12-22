@@ -149,15 +149,18 @@ impl OutputRequest {
 
 /// The output path for `input`. Without `output` the name is the input's stem, then `suffix`
 /// (`.subset`), then `extension` (or the input's own): `A.ttf` with `.subset` gives
-/// `A.subset.ttf`, in `outputDir` or beside the input. A derived path equal to the input is
-/// refused unless `inPlace` is set. An `output` that is a folder, and not a source of its own (a
-/// UFO), stands for `outputDir`.
+/// `A.subset.ttf`, in `outputDir` or beside the input. An `output` that is a folder, and not a UFO
+/// or a package, gets the file under that name. A derived path equal to the input is refused
+/// unless `inPlace` is set.
 pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: Option<&str>) -> Result<PathBuf> {
     if req.in_place {
         return Ok(input.to_path_buf());
     }
-    let folder = req.output.as_ref().filter(|o| o.is_dir() && crate::io::SaveFormat::of_path(o).is_none());
-    if let Some(out) = req.output.as_ref().filter(|_| folder.is_none()) {
+    if let Some(folder) = req.output.as_ref().filter(|o| is_plain_folder(o)) {
+        let into = OutputRequest { output: None, output_dir: Some(folder.clone()), ..req.clone() };
+        return output_path(input, &into, suffix, extension);
+    }
+    if let Some(out) = &req.output {
         if resolved(out) == resolved(input) {
             return Err(EngineError::Io(format!("the output {} is the input: pass inPlace to replace it", out.display())));
         }
@@ -169,12 +172,40 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
         Some(ext) if !ext.is_empty() => format!("{stem}{suffix}.{ext}"),
         _ => format!("{stem}{suffix}"),
     };
-    let dir = folder.or(req.output_dir.as_ref()).cloned().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let dir = req.output_dir.clone().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = dir.join(name);
     if resolved(&path) == resolved(input) {
         return Err(EngineError::Io(format!("the output {} would replace the input: give output, outputDir or inPlace", path.display())));
     }
     Ok(path)
+}
+
+/// Whether `path` is a folder that holds files, rather than a font stored as a folder.
+fn is_plain_folder(path: &Path) -> bool {
+    let font = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));
+    !font && crate::io::is_folder(path) && !output::exists(&path.join("metainfo.plist"))
+}
+
+/// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
+pub fn designspace_ufos(path: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
+    glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))
+}
+
+/// Refuses to write the designspace `output` where its UFOs would replace those of the designspace
+/// `input`: the copy names them as `input` does, each relative to its own folder.
+pub fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
+    let ufos = designspace_ufos(input)?;
+    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
+    for ufo in &ufos {
+        if resolved(&from.join(ufo)) == resolved(&to.join(ufo)) {
+            return Err(EngineError::Io(format!(
+                "the result's UFO {ufo} would replace the one of {}: give an output in another folder, or inPlace",
+                input.display()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Refuses `inPlace` on a collection of several fonts, for the commands that read one of them and

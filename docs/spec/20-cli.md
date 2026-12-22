@@ -117,7 +117,10 @@ root of `ttFont` or `designspace`, a property list that is a `.glyphs` file, a d
   derived name: a new extension for a format change (`Font.otf` → `Font.ttf`), otherwise a
   dot-separated suffix naming the operation (`Font.subset.ttf`, `Font.instance.ttf`).
 - The input is never overwritten unless `--in-place` is given. In-place writes are atomic: the result is
-  written to a temporary file in the same directory and renamed.
+  written to a temporary file in the same directory and renamed. The other files a run reads (the UFOs of
+  a designspace, lists, donors) are not overwritten either.
+- Several inputs whose outputs would be one file (`a/Font.ttf b/Font.ttf --output-dir out`) are a usage
+  error, and nothing is written.
 - Existing outputs are replaced. `--no-clobber` makes that an error. No numbered alternative names.
 - `--name-by postscript-name` names compiled or extracted fonts `<PostScript name>.<ext>` (the makeotf
   and `tx -A` convention) instead of after the input file.
@@ -125,7 +128,8 @@ root of `ttFont` or `designspace`, a property list that is a `.glyphs` file, a d
 ### Standard input and output (`cli.global.stdinStdout`)
 
 `-` as an input reads one font, XML dump or feature file from standard input. Directory formats cannot
-be piped. A run with `-o -` prints its messages on standard error. A binary result is never written to a terminal: if standard output is a terminal and `-o -`
+be piped. Standard input has no name to call an output after, so a run that writes a font from it needs
+`-o`, and `--in-place` is refused. A run with `-o -` prints its messages on standard error. A binary result is never written to a terminal: if standard output is a terminal and `-o -`
 was asked for, the run stops with a usage error. This allows pipelines such as
 
 ```
@@ -1099,6 +1103,7 @@ Rewrites a font or source in another format while keeping its content: between o
 
 ```
 glyphcraft-cli convert INPUT... --to FORMAT [-o PATH | --output-dir DIR] [options]
+glyphcraft-cli convert IN OUT | IN -o OUT
 ```
 
 **Scope.** `convert` never changes what the font *is*: the glyph set, metrics, layout behaviour and names
@@ -1768,7 +1773,7 @@ Engine command: `font.transform`.
 
 ### `optimize`
 
-Re-encodes parts of an existing binary font more compactly, or more simply for speed, without changing how it renders or shapes: CFF subroutines and operator forms, CFF default and nominal widths, class-kerning subtable layout, shared variation-store data, gvar delta optimisation, implied on-curve points and table order. Without options it applies every lossless size optimisation.
+Re-encodes parts of an existing binary font more compactly, or more simply for speed, without changing how it renders or shapes: CFF subroutines and operator forms, CFF default and nominal widths, class-kerning subtable layout, shared variation-store data, gvar delta optimisation, implied on-curve points and table order. Without options it applies every lossless size optimisation; `--no-STEP` (`--no-subroutinize`, `--no-varstore`) leaves one out.
 
 ```
 glyphcraft-cli optimize FONT... [--for size|speed] [--subroutinize | --desubroutinize] [--cff-widths] [--charstrings specialize|generalize] [--gpos-compaction N] [--varstore] [--gvar-iup] [options] [-o OUT]
@@ -2020,7 +2025,8 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
   metrics, code points and glyph properties; for the other parts, each field with both values.
 - Every change has an id. `merge` applies the chosen ids from OTHER to BASE and writes BASE's
   format. A change whose place in BASE no longer matches what `diff` saw refuses the whole merge.
-  The merge is two-way: there is no common ancestor.
+  The merge is two-way: there is no common ancestor. BASE changes only with `--in-place`, OTHER never;
+  a designspace is refused where its UFOs would replace theirs.
 - Exit status of `diff`: 1 when the sources differ.
 
 Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`.
