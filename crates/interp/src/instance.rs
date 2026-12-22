@@ -58,7 +58,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::parallel;
 use glyphcraft_geom::variation::VariationModel;
-use glyphcraft_model::param_names::{by_name, catalogue_name};
+use glyphcraft_model::param_names::{STYLE_FLAGS, by_name, catalogue_name};
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
@@ -1429,6 +1429,7 @@ fn interpolate_master(
         }
     }
     out.params = interpolate_params(&origin.params, &weights.x, |id| get(id).map(|m| &m.params));
+    out.params.remove(STYLE_FLAGS);
     interpolate_family_zones(&mut out.params, origin, &weights.y, get, notes);
     // The masters' Axis Location parameters map design to user coordinates; the one master left
     // carries the instance's user location, read through the whole font's map (its own where the

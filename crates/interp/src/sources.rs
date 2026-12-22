@@ -36,7 +36,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use glyphcraft_model::alternates::{has_range, partner};
+use glyphcraft_model::alternates::{coverage, has_range, partner};
+use glyphcraft_model::axes::design_spans;
 use glyphcraft_model::fc_keys::SOURCE_INACTIVE;
 use glyphcraft_model::plist::{Number, Value};
 use glyphcraft_model::{Font, Glyph, GlyphTable, Layer};
@@ -65,6 +66,10 @@ pub struct Source {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AlternateSet {
     pub ranges: RangeSet,
+    /// How much of the font's designspace the ranges cover
+    /// ([`glyphcraft_model::alternates::coverage`]). It counts every axis of the font, so that one
+    /// set is the narrower one in every designspace made of the font.
+    pub coverage: f64,
     /// The set's layers in glyph order, then the main sources taken for masters the set has no
     /// layer for, in master order.
     pub sources: Vec<Source>,
@@ -181,6 +186,7 @@ impl GlyphSources {
         check_distinct(glyph, &out.main)?;
 
         let mut boxes: Vec<Vec<(u64, u64)>> = Vec::new();
+        let spans = if g.layers.iter().any(has_range) { design_spans(font) } else { Vec::new() };
         for layer in &g.layers {
             if !has_range(layer) || (!layer.is_master_layer() && !is_outline_layer(layer)) {
                 continue;
@@ -192,6 +198,7 @@ impl GlyphSources {
             }
             let ranges = RangeSet::from_rules(designspace, &layer.info.attrs.axis_rules)?;
             let key = range_box(designspace, &ranges);
+            let covers = coverage(&attrs.axis_rules, &spans);
             let (location, is_master) =
                 if layer.info.attrs.coordinates.is_empty() { (m.location.clone(), true) } else { (own_location(designspace, m, layer)?, false) };
             let source = Source { layer_id: layer.id.clone(), master: m.id.clone(), location, is_master };
@@ -209,11 +216,13 @@ impl GlyphSources {
                         return Err(InterpError::LimitExceeded { what: "alternate range sets in one glyph", limit: MAX_RANGE_SETS });
                     }
                     boxes.push(key);
-                    out.alternates.push(AlternateSet { ranges, sources: Vec::new() });
+                    out.alternates.push(AlternateSet { ranges, coverage: covers, sources: Vec::new() });
                     out.alternates.last_mut()
                 }
             };
             if let Some(set) = set {
+                // The layers of a set can differ on an axis the designspace holds at one value.
+                set.coverage = set.coverage.min(covers);
                 push_limited(&mut set.sources, source)?;
             }
         }
@@ -232,13 +241,28 @@ impl GlyphSources {
     /// the main ones. The two never mix: an intermediate layer of the normal shape is no source
     /// of the alternate one, and one that is alternate too is.
     ///
-    /// Bounds are inclusive. When several sets contain the location, the one with the most bounds
-    /// applies, the last of those in the glyph.
+    /// Bounds are inclusive. When several sets contain the location, the narrowest applies
+    /// ([`GlyphSources::precedence`]).
     pub fn at(&self, location: &Location) -> Vec<&Source> {
-        let bounds = |a: &&AlternateSet| a.ranges.axes.iter().map(|r| usize::from(r.min.is_some()) + usize::from(r.max.is_some())).sum::<usize>();
-        // `max_by_key` gives the last of equals.
-        let set = self.alternates.iter().filter(|a| a.ranges.contains(location)).max_by_key(bounds);
-        set.map_or(&self.main, |a| &a.sources).iter().collect()
+        let holding = self.alternates.iter().zip(self.precedence()).filter(|(a, _)| a.ranges.contains(location));
+        let set = holding.max_by_key(|(_, precedence)| *precedence);
+        set.map_or(&self.main, |(a, _)| &a.sources).iter().collect()
+    }
+
+    /// The precedence of each alternate set, parallel to `alternates`: where several sets hold,
+    /// the one with the highest number applies. The set that covers less of the designspace has
+    /// the higher one; of two that cover as much, the later in the glyph.
+    pub fn precedence(&self) -> Vec<usize> {
+        let mut widest_first: Vec<(usize, f64)> = self.alternates.iter().map(|a| a.coverage).enumerate().collect();
+        // Stable, so sets that cover as much stay in glyph order.
+        widest_first.sort_by(|a, b| b.1.total_cmp(&a.1));
+        let mut out = vec![0; widest_first.len()];
+        for (place, (set, _)) in widest_first.into_iter().enumerate() {
+            if let Some(slot) = out.get_mut(set) {
+                *slot = place;
+            }
+        }
+        out
     }
 
     /// Whether the glyph has intermediate layers (a source that is not at a master's location).
@@ -424,6 +448,27 @@ pub(crate) mod tests {
         let second = s.alternates.get(1).unwrap();
         assert_eq!(ids(&second.sources), ["low-thin", "black"], "Black has no layer for this range: its master layer stands in");
         assert!(second.sources.iter().all(|x| x.is_master));
+    }
+
+    #[test]
+    fn the_narrowest_of_the_sets_that_hold_applies() {
+        // Thin at 100, Black at 900. The set from 600 has one bound and is the widest; the one
+        // from 850 also has one bound and is narrower than 700 to 860, which has two.
+        let mut layers = vec![layer("thin", "thin", vec![rect(100.0)]), layer("black", "black", vec![rect(300.0)])];
+        let sets = [("mid", Some(700.0), Some(860.0)), ("wide", Some(600.0), None), ("top", Some(850.0), None)];
+        for (name, min, max) in sets {
+            for master in ["thin", "black"] {
+                layers.push(ranged(layer(master, &format!("{name}-{master}"), vec![rect(200.0)]), &[(min, max)]));
+            }
+        }
+        let font = two_masters(vec![glyph("g", layers)]);
+        let s = sources(&font, "g").unwrap();
+        assert_eq!(s.precedence(), [1, 0, 2]);
+        let first = |v: f64| s.at(&Location(vec![v])).first().unwrap().layer_id.clone();
+        let cases = [(500.0, "thin"), (650.0, "wide-thin"), (750.0, "mid-thin"), (855.0, "top-thin"), (900.0, "top-thin")];
+        for (at, want) in cases {
+            assert_eq!(first(at), want, "{at}");
+        }
     }
 
     #[test]

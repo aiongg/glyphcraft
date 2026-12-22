@@ -31,6 +31,8 @@ pub const VIRTUAL_UNKNOWN_AXIS: &str = "virtual-master-unknown-axis";
 pub const AXIS_WITHOUT_RANGE: &str = "axis-without-range";
 /// An axis mapping that neither rises nor falls.
 pub const MAPPING_IGNORED: &str = "axis-mapping-ignored";
+/// An axis mapping whose internal values fall as the external ones rise.
+pub const MAPPING_FALLS: &str = "axis-mapping-falls";
 /// A variable font cannot start from the origin master.
 pub const ORIGIN_NOT_MINIMAL: &str = "origin-not-minimal";
 /// Every variable font setting disables a master.
@@ -50,13 +52,14 @@ pub const ALTERNATE_SET_INCOMPLETE: &str = "alternate-set-incomplete";
 pub const DUPLICATE_INSTANCE: &str = "duplicate-instance";
 
 /// Every code.
-pub const CODES: [&str; 14] = [
+pub const CODES: [&str; 15] = [
     UNUSABLE,
     SHARED_LOCATION,
     VIRTUAL_SHARES_LOCATION,
     VIRTUAL_UNKNOWN_AXIS,
     AXIS_WITHOUT_RANGE,
     MAPPING_IGNORED,
+    MAPPING_FALLS,
     ORIGIN_NOT_MINIMAL,
     MASTER_NOT_EXPORTED,
     UNKNOWN_DISABLED_MASTER,
@@ -127,7 +130,11 @@ pub fn problems(font: &Font) -> Vec<Problem> {
     match Designspace::new(font) {
         Ok(ds) => {
             axes_without_range(&ds, &mut out);
-            out.extend(ds.warnings().iter().map(|w| Problem::new(MAPPING_IGNORED, sentence(w))));
+            let falling: Vec<(usize, String)> = ds.axes().iter().filter_map(|a| Some((a.font_axis, a.falling_map_warning()?))).collect();
+            out.extend(ds.warnings().iter().map(|w| match falling.iter().find(|(_, warning)| warning == w) {
+                Some((axis, _)) => Problem::new(MAPPING_FALLS, sentence(w)).axis(*axis),
+                None => Problem::new(MAPPING_IGNORED, sentence(w)),
+            }));
             virtual_masters(font, &ds, &mut out);
             origins(font, &mut out);
             settings(font, &mut out);
@@ -481,6 +488,23 @@ mod tests {
 
         Arc::make_mut(&mut f.info).params.set(params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
         assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED], "the export leaves Ultra out, so nothing is extrapolated");
+    }
+
+    /// A mapping that falls is told apart from one that is ignored, and names its axis.
+    #[test]
+    fn a_falling_mapping_is_a_problem_of_its_axis() {
+        let mut f = font(&[("Width", "wdth"), ("Weight", "wght")], &[("Light", &[80.0, 100.0]), ("Bold", &[80.0, 50.0]), ("Wide", &[120.0, 100.0])]);
+        f.instances = Arc::new(Vec::new());
+        let map = |f: &mut Font, points: &[(f64, f64)]| {
+            let set = params::set_axis_mappings(&f.info.params, "wght", points).unwrap();
+            Arc::make_mut(&mut f.info).params = set;
+        };
+        map(&mut f, &[(300.0, 100.0), (700.0, 50.0)]);
+        let found = problems(&f);
+        assert_eq!(found.iter().map(|p| (p.code, p.axis)).collect::<Vec<_>>(), [(MAPPING_FALLS, Some(1))], "{found:?}");
+        assert!(CODES.contains(&MAPPING_FALLS) && found[0].message.starts_with("The mapping of axis Weight falls"), "{found:?}");
+        map(&mut f, &[(300.0, 50.0), (700.0, 100.0)]);
+        assert_eq!(codes(&f), [] as [&str; 0]);
     }
 
     /// Each layer and instance problem appears with what it names and goes when it is mended.
