@@ -1701,7 +1701,7 @@ options = [
   "--force-overlap / --force-no-overlap: account for overlap in every glyph (default with --reference and for variable fonts) or in none (default for single static fonts)",
   "--loose-overlap-mapping: relax the matching between an overlap-removed outline and the original when many segments cannot be mapped",
   "--write-layer NAME|processed: UFO layer that receives the hinted glyphs; default the font's own glyphs, 'processed' writes to the AFDKO layer com.adobe.type.processedglyphs instead",
-  "-w, --write-to-default-layer: write the hints to the default layer, where they go anyway (accepted for scripts written for otfautohint)",
+  "-w, --write-to-default-layer: write the hints to the default layer, where they go anyway (accepted for scripts written for otfautohint); refused with --write-layer",
   "--keep-conflicts: when hinting a variable font, keep a stem whose order relative to another stem changes between masters instead of removing it",
   "--allow-changes: allow small outline changes that improve hinting: reorder contours to reduce hint substitution and turn nearly straight curves into lines",
   "--report-only: analyse and report without writing",

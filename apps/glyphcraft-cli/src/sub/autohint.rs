@@ -33,7 +33,8 @@ const USAGE: &str = "\
       the masters of one glyph hinted together. Override sets in a file named fontinfo beside
       an input apply unless --ignore-fontinfo or --fontinfo-file. With --tt-options or --tt-control the TrueType
       autohinter stores its instructions on the main master instead. Layers that already have
-      hints are left alone unless --all. Each output is INPUT.autohinted.EXT unless -o (one
+      hints are left alone unless --all; with --write-layer, so are glyphs that layer already
+      holds hints for, made for the outline they have. Each output is INPUT.autohinted.EXT unless -o (one
       per input, comma-separated), --output-dir or --in-place says otherwise. In a compiled
       CFF or CFF2 font (OTF) every glyph's charstring is hinted again, as with --all, and the
       font is written with its other tables unchanged; in a variable CFF2 font the masters of
@@ -78,7 +79,12 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("glyphs-file", "FILE", "", "read the glyphs to hint from FILE (comma or whitespace separated)"),
     OptSpec::list("exclude-glyphs", "SELECTOR", "", "hint every glyph but these").short('x'),
     OptSpec::value("exclude-glyphs-file", "FILE", "", "read the glyphs not to hint from FILE"),
-    OptSpec::switch("all", false, "also hint layers that already have hints, replacing them").short('a'),
+    OptSpec::switch(
+        "all",
+        false,
+        "also hint layers that already have hints, replacing them, and glyphs whose hints on the --write-layer layer are up to date",
+    )
+    .short('a'),
     OptSpec::value(
         "reference",
         "FONT",
@@ -98,7 +104,8 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("force-overlap", false, "account for overlaps in every glyph"),
     OptSpec::switch("force-no-overlap", false, "account for overlaps in no glyph (default: those hinted in several masters)"),
     OptSpec::switch("loose-overlap-mapping", false, "match the overlap-free outline to the original loosely"),
-    OptSpec::switch("write-to-default-layer", false, "write the hints to the default layer, where they always go").short('w'),
+    OptSpec::switch("write-to-default-layer", false, "write the hints to the default layer, where they go unless --write-layer names another")
+        .short('w'),
     OptSpec::switch("keep-conflicts", false, "keep a stem whose order against another changes between masters").short('k'),
     OptSpec::switch(
         "allow-changes",
@@ -362,6 +369,9 @@ pub(super) fn overlap_params(parsed: &Parsed, params: &mut Map<String, Value>) {
 /// --allow-changes with --report-only.
 fn refuse_conflicts(parsed: &Parsed) -> Outcome {
     refuse_overlap_conflicts(parsed)?;
+    if parsed.switch("write-to-default-layer") && io::write_layer().is_some() {
+        return Err(usage("--write-to-default-layer and --write-layer name two layers for the hints: give one"));
+    }
     if parsed.switch("allow-changes") && parsed.switch("report-only") {
         return Err(usage("--allow-changes changes what is written, and --report-only writes nothing: give one"));
     }
@@ -612,6 +622,9 @@ fn hint_one(
     }
     if let Some(text) = extra.fontinfo.map(|f| f.text_for(input)).transpose()?.flatten() {
         params.insert("fontinfo".into(), json!(text));
+    }
+    if let Some(layer) = io::write_layer().filter(|_| hinter == Hinter::PostScript) {
+        params.insert("writeLayer".into(), json!(layer));
     }
     let result = execute(&mut session, hinter.command(), &Value::Object(params))?;
     if !write {
@@ -1062,6 +1075,7 @@ mod tests {
         // Built options get past the checks to the missing input.
         assert_eq!(code(&["/nonexistent/in.ufo", "--keep-conflicts", "--decimal", "--allow-changes", "-w", "--force-overlap"]), 3);
         assert_eq!(code(&["/nonexistent/in.ufo", "--write-layer", "processed"]), 3, "a layer to write to is built");
+        assert_eq!(code(&["/nonexistent/in.ufo", "-w", "--write-layer", "processed"]), 2, "two layers for the hints");
     }
 
     #[test]

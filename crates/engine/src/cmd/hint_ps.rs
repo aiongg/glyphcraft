@@ -714,6 +714,8 @@ fn clear(s: &mut Session, v: &Value) -> Result<Value> {
                     .iter_mut()
                     .find(|l| l.id == *id)
                     .ok_or_else(|| crate::EngineError::Internal(format!("glyph `{g}` has no layer `{id}`")))?;
+                // A hint dictionary read from a UFO goes too, or its file would still be hinted.
+                glyphcraft_io_ufo::pskeys::clear(layer);
                 set_ps_hints(layer, &[]).map_err(|e| crate::EngineError::Internal(format!("glyph `{g}`: {e}")))?;
             }
             Ok(())

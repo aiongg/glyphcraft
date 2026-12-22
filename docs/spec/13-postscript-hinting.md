@@ -219,7 +219,7 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | `--loose-overlap-mapping` | `autohint.ps.looseOverlapMapping` | off | Looser segment matching after overlap removal |
 | `-o` | `autohint.ps.output` | in place | Write to new files, one per input |
 | `-r`, `-b` | `autohint.ps.referenceFont` | none | Hint the inputs compatibly with a reference source; the reference is hinted and written too |
-| `-a` | `autohint.ps.hintAll` | off | Re-hint glyphs even if unchanged (UFO) |
+| `-a` | `autohint.ps.hintAll` | off | Re-hint glyphs even if unchanged (UFO, by the id in the hint dictionary) |
 | `-w` | `autohint.ps.writeToDefaultLayer` | off | Write into the default layer (UFO) |
 | `-k` | `autohint.ps.variable.keepConflicts` | off | Keep stems whose order inverts in the design space |
 | `-c` | `autohint.ps.allowChanges` | off | May reorder contours and flatten near-straight curves; GlyphCraft keeps the contour order |
@@ -234,6 +234,25 @@ Derived from otfautohint. Commands: `autohint.ps.run`, `autohint.ps.reportStems`
 | `-p` | `autohint.ps.parallelism` | CPU count | Worker processes; negative = cores minus N |
 | `-v`, `--log` | `autohint.ps.diagnostics` | quiet | Verbosity, log file, near-miss reports |
 | stemhist `-z`, `-a` | `autohint.ps.reportZones`, `autohint.ps.reportStems` | stems, straight only | Zone report; include curved stems |
+
+### Hints in a UFO
+
+otfautohint keeps its result in the GLIF lib, and so does GlyphCraft (`crates/io-ufo/src/pskeys.rs`):
+
+- `com.adobe.type.autohint.v2`: `hintSetList`, each set a `pointTag` (the point before whose
+  segment the set takes over) and `stems`; `flexList`, the first point of each flex; `id`.
+- A stem is `hstem` or `vstem` with a position and a width; `hstem3` and `vstem3` list the pairs of
+  counter-controlling stems. Width −20 is a top ghost, −21 a bottom ghost.
+- The point of a line is its end, of a curve its first handle; a contour's start point also stands
+  for its closing line. Points without a name get `hintRef0000`, `hintRef0001`…
+- `id` is `w`, the advance, then per point the first letter of its type (nothing for a handle), x
+  and y, up to four decimals; its SHA-512 from 128 characters.
+- `public.postscript.hints` (UFO 3) has the same parts and `formatVersion` `"1"`; its id puts a
+  space for a handle, a comma between x and y, and up to three decimals. Read, and written back
+  while it is current; new hints go under the first key.
+
+The hints are used only while the id is the outline's. The model keeps the stems as PostScript
+hints and the dictionary beside them; an edit of the outline or of the hints ends the dictionary.
 
 ### Concepts
 

@@ -1925,10 +1925,9 @@ mod tests {
         // Autohinting (the default for UFO instances) stores PostScript hints on the glyphs.
         let r = s.execute("font.instantiate", &json!({ "input": ds, "outputDir": dir.join("hinted") })).unwrap();
         let glyphs = Path::new(r["results"][0]["output"].as_str().unwrap()).join("glyphs");
-        let hinted = std::fs::read_dir(&glyphs)
-            .unwrap()
-            .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
-            .any(|text| text.contains("<glyph name=\"A\"") && text.contains("com.schriftgestaltung.hints"));
+        let hinted = std::fs::read_dir(&glyphs).unwrap().map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap()).any(|text| {
+            text.contains("<glyph name=\"A\"") && (text.contains("com.adobe.type.autohint.v2") || text.contains("com.schriftgestaltung.hints"))
+        });
         assert!(hinted, "glyph A carries PostScript hints");
         let _ = std::fs::remove_dir_all(&dir);
     }

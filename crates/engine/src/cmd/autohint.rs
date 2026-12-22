@@ -22,6 +22,9 @@
 //! masters interpolated at its location, any other layer against its master's, and the stems land
 //! on that layer.
 //!
+//! In a document read from a UFO the hints are also kept as otfautohint stores them, hint sets and
+//! flex by point ([`super::autohint_marks`]), so that the file written is hinted for AFDKO's tools.
+//!
 //! Every run is one undo step; a refusal (an unknown glyph or master, a locked glyph, fontinfo
 //! text that cannot be read) changes nothing. A glyph the autohinter cannot hint is listed under
 //! `skipped` and left as it was.
@@ -30,26 +33,25 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_autohint::fontinfo::{self, FontInfo};
-use glyphcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, hint_glyph, hint_masters};
+use glyphcraft_autohint::{FdDict, GlyphHints, HintInput, MAX_SEGMENTS, Options, Stem, hint_glyph, hint_masters};
 use glyphcraft_compile::cff::path_ops;
-use glyphcraft_compile::cff_hints::{self, contours, master_autohint_dict};
+use glyphcraft_compile::cff_hints::{self, PathOp, contours, master_autohint_dict};
 use glyphcraft_geom::BezPath;
-use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints};
-use glyphcraft_hinting::{Edge, NodeRef, PsHint};
+use glyphcraft_hinting::PsHint;
+use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints, stem_hint};
 use glyphcraft_interp::instance::{InterpOptions, master_at};
+use glyphcraft_io_ufo::pskeys::{self, HintMark};
 use glyphcraft_model::pinned::{intermediate_location, is_outline_layer};
-use glyphcraft_model::{Font, Layer, Shape};
+use glyphcraft_model::{Font, Layer};
 use serde_json::{Value, json};
 
+use super::autohint_marks::{hinted_on_layer, marks, unmarked_warning};
 use super::*;
 use crate::params::{Params, TargetKind};
 
 /// Most glyph layers one run hints (glyphs times masters). The autohinter bounds the work per
 /// glyph by its own limits (`glyphcraft_autohint::MAX_ELEMENTS`, `MAX_SEGMENTS`).
 const MAX_LAYERS_PER_RUN: usize = 1 << 20;
-/// How far a node may lie from a stem edge and still carry it, in font units (charstring
-/// coordinates are whole units).
-const EDGE_TOLERANCE: f64 = 0.5;
 /// Most near-miss reports one run returns (`verbose`); the autohinter keeps at most
 /// `glyphcraft_autohint::MAX_INFO` per glyph.
 pub(super) const MAX_NEAR_MISSES: usize = 10_000;
@@ -61,7 +63,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Autohint PostScript",
             [],
             None,
-            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], masters?: [id] (default: every master), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted; a value under 100 does not apply to named glyphs; default and at most 100), hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false), fontinfo?: text (override sets: FDDict and GlyphSet blocks; once a set is defined, glyphs no set takes are hinted without alignment zones), overlap?: \"auto\"|\"all\"|\"none\" (hint on the outline with overlaps removed: auto for the glyphs in overlapGlyphs and glyphs hinted in several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), allowChanges?: bool (let the autohinter read nearly straight curves as lines, and a line that is a curve in another master as a curve, while it works; the outlines stored are not changed), keepConflicts?: bool (keep a stem whose order against another changes between masters), decimal?: bool (keep fractional coordinates instead of rounding them before hinting), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex; default false)} run the PostScript autohinter on the glyphs in each master and store its stems as PostScript hints on the master layers, the masters of one glyph hinted together so their hints match; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings, nearMisses?: [{glyph, master, message}] (with verbose)}",
+            "{glyphs?: [names] (default: every exporting glyph), excludeGlyphs?: [names], masters?: [id] (default: every master), flex?: bool (default true), hintSubstitution?: bool (default true), maxSegments?: number (a direction with more segments is left unhinted; a value under 100 does not apply to named glyphs; default and at most 100), hintAll?: bool (also glyphs whose layer already has PostScript hints, which are replaced; default false), writeLayer?: string (the UFO layer the document will be saved on, a layer name or processed: without hintAll, a glyph that layer already holds hints for, made for the outline it has now, is skipped), fontinfo?: text (override sets: FDDict and GlyphSet blocks; once a set is defined, glyphs no set takes are hinted without alignment zones), overlap?: \"auto\"|\"all\"|\"none\" (hint on the outline with overlaps removed: auto for the glyphs in overlapGlyphs and glyphs hinted in several masters; default auto), overlapGlyphs?: [names], looseOverlapMapping?: bool (match the overlap-free outline to the original loosely), allowChanges?: bool (let the autohinter read nearly straight curves as lines, and a line that is a curve in another master as a curve, while it works; the outlines stored are not changed), keepConflicts?: bool (keep a stem whose order against another changes between masters), decimal?: bool (keep fractional coordinates instead of rounding them before hinting), verbose?: bool (also return the near misses: stems a unit or two off a standard stem width, edges just outside an alignment zone, counters almost equal, curve pairs that almost take flex; default false)} run the PostScript autohinter on the glyphs in each master and store its stems as PostScript hints on the master layers, the masters of one glyph hinted together so their hints match; one undo step → {hinted: [{glyph, master, horizontal, vertical}], skipped: [{glyph, master, reason}], warnings, nearMisses?: [{glyph, master, message}] (with verbose)}",
             has_doc,
             run
         ),
@@ -85,6 +87,8 @@ pub(super) struct Hinted {
     /// The id of the layer when it is not the master's own layer.
     pub(super) layer: Option<String>,
     pub(super) hints: Vec<PsHint>,
+    /// In a UFO document, the hints by point; [`store`] then takes the stems from them.
+    pub(super) marks: Option<Vec<HintMark>>,
     pub(super) counts: (usize, usize),
 }
 
@@ -94,6 +98,8 @@ pub(super) struct Outcome {
     pub(super) hinted: Vec<Hinted>,
     pub(super) skipped: Vec<Value>,
     pub(super) warnings: Vec<String>,
+    /// The glyphs of a UFO document whose [`Hinted::marks`] could not be made.
+    pub(super) unmarked: Vec<String>,
     /// The autohinter's near-miss reports, `{glyph, master?, message}`, at most
     /// [`MAX_NEAR_MISSES`].
     pub(super) near_misses: Vec<Value>,
@@ -148,10 +154,11 @@ fn run(s: &mut Session, v: &Value) -> Result<Value> {
         loose_overlap_mapping: p.bool_or("looseOverlapMapping", false)?,
         ..Options::default()
     };
-    let hint_all = p.bool_or("hintAll", false)?;
+    let write_layer = p.opt_str("writeLayer")?.map(super::file::ufo_layer_name).filter(|n| *n != "default");
+    let keep = (!p.bool_or("hintAll", false)?).then_some(Keep { write_layer });
     let fontinfo = p.opt_str("fontinfo")?;
     let verbose = p.bool_or("verbose", false)?;
-    let outcome = hint_layers(&p, font, &glyphs, &masters, &options, hint_all, fontinfo)?;
+    let outcome = hint_layers(&p, font, &glyphs, &masters, &options, keep, fontinfo)?;
     store(s, "Autohint PostScript", Outcome { verbose, ..outcome })
 }
 
@@ -169,9 +176,9 @@ fn autohint_glyph(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Some(id) => {
             let master = font.master(id).map_err(|_| p.bad(format!("`layer`: there is no master `{id}`")))?.id.clone();
-            hint_layers(&p, font, &glyphs, &[master], &options, true, None)?
+            hint_layers(&p, font, &glyphs, &[master], &options, None, None)?
         }
-        None => hint_layers(&p, font, &glyphs, &[font.default_master()?.id.clone()], &options, true, None)?,
+        None => hint_layers(&p, font, &glyphs, &[font.default_master()?.id.clone()], &options, None, None)?,
     };
     store(s, "Autohint", outcome)
 }
@@ -201,15 +208,22 @@ pub(super) fn glyph_dict<'a>(dicts: &'a MasterDicts, glyph: &str) -> &'a FdDict 
     dicts.1.as_ref().and_then(|info| info.dict_for(glyph)).unwrap_or(&dicts.0)
 }
 
-/// Hints `glyphs` in `masters` without changing the font. `replace`: hint layers that already
-/// have PostScript hints too. `fontinfo`: override sets, read against each master's set.
+/// The layers a run leaves as they are: those with PostScript hints, and those whose hints on the
+/// UFO layer `write_layer` were made for the outline they have.
+#[derive(Clone, Copy)]
+struct Keep<'a> {
+    write_layer: Option<&'a str>,
+}
+
+/// Hints `glyphs` in `masters`, but the layers `keep` names (`None`: every layer), without
+/// changing the font. `fontinfo`: override sets, read against each master's set.
 fn hint_layers(
     p: &Params,
     font: &Font,
     glyphs: &[String],
     masters: &[String],
     options: &Options,
-    replace: bool,
+    keep: Option<Keep<'_>>,
     fontinfo: Option<&str>,
 ) -> Result<Outcome> {
     if glyphs.len().saturating_mul(masters.len()) > MAX_LAYERS_PER_RUN {
@@ -243,8 +257,8 @@ fn hint_layers(
         crate::work::advance(1, name);
         let glyph = font.glyph(name).ok_or_else(|| p.bad(format!("there is no glyph `{name}`")))?;
         crate::check_unlocked(glyph)?;
-        // The layers to hint, with their charstring paths.
-        let mut layers: Vec<(&str, &FdDict, Vec<BezPath>, Vec<usize>)> = Vec::new();
+        // The layers to hint, with their charstring paths and drawing steps.
+        let mut layers: Vec<(&str, &FdDict, Vec<BezPath>, Vec<PathOp>)> = Vec::new();
         for (m, dict) in masters.iter().zip(&dicts) {
             let skip = |out: &mut Outcome, reason: String| out.skipped.push(json!({"glyph": name, "master": m, "reason": reason}));
             let Some(dict) = dict else {
@@ -255,8 +269,12 @@ fn hint_layers(
                 skip(&mut out, "the glyph has no layer for this master".into());
                 continue;
             };
-            if !replace && has_ps_hints(layer) {
+            if keep.is_some() && has_ps_hints(layer) {
                 skip(&mut out, "the layer already has PostScript hints".into());
+                continue;
+            }
+            if let Some(on) = keep.and_then(|k| k.write_layer).filter(|on| hinted_on_layer(glyph, layer, on)) {
+                skip(&mut out, format!("the layer `{on}` already has PostScript hints for this outline"));
                 continue;
             }
             let outline = match font.outline_of(glyph, m) {
@@ -266,8 +284,8 @@ fn hint_layers(
                     continue;
                 }
             };
-            let (contours, starts) = contours(&path_ops(&outline, true));
-            layers.push((m.as_str(), glyph_dict(dict, name), contours, starts));
+            let path = path_ops(&outline, true);
+            layers.push((m.as_str(), glyph_dict(dict, name), contours(&path).0, path));
         }
         // As the autohinter decides (`overlapForcing`): the overlap-free outline is only made
         // for the glyphs it would use it for.
@@ -287,7 +305,7 @@ fn hint_layers(
             Some(list) => list.into_iter().map(Ok).collect(),
             None => inputs.iter().map(|i| hint_glyph(i).map_err(|e| e.to_string())).collect(),
         };
-        for (k, ((m, _, _, _), result)) in layers.iter().zip(results).enumerate() {
+        for (k, ((m, _, _, path), result)) in layers.iter().zip(results).enumerate() {
             let Some(layer) = glyph.layer(m) else { continue };
             if let (Ok(h), true) = (&result, k == 0 || !joint) {
                 note_near_misses(&mut out.near_misses, name, Some(*m), &h.info);
@@ -301,7 +319,9 @@ fn hint_layers(
                         out.skipped.push(json!({"glyph": name, "master": m, "reason": e.to_string()}));
                         continue;
                     }
-                    out.hinted.push(Hinted { glyph: name.clone(), master: m.to_string(), layer: None, hints, counts: (h.h.len(), h.v.len()) });
+                    let marks = marks(font, name, layer, path, &h, options, &mut out.unmarked);
+                    let counts = (h.h.len(), h.v.len());
+                    out.hinted.push(Hinted { glyph: name.clone(), master: m.to_string(), layer: None, hints, marks, counts });
                 }
                 Ok(_) => out.skipped.push(json!({"glyph": name, "master": m, "reason": "the autohinter found no stems"})),
                 Err(e) => out.skipped.push(json!({"glyph": name, "master": m, "reason": e})),
@@ -362,7 +382,8 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
                 continue;
             }
         };
-        let (contours, _) = contours(&path_ops(&outline, true));
+        let path = path_ops(&outline, true);
+        let (contours, _) = contours(&path);
         let input = HintInput { name, contours: &contours, without_overlap: None, dict, options };
         match hint_glyph(&input) {
             Ok(h) if !h.is_empty() => {
@@ -372,11 +393,13 @@ fn hint_special_layers(p: &Params, font: &Font, glyphs: &[String], layer_id: &st
                     skip(&mut out, e.to_string());
                     continue;
                 }
+                let marks = marks(font, name, layer, &path, &h, options, &mut out.unmarked);
                 out.hinted.push(Hinted {
                     glyph: name.clone(),
                     master: layer.master.clone(),
                     layer: Some(layer.id.clone()),
                     hints,
+                    marks,
                     counts: (h.h.len(), h.v.len()),
                 });
             }
@@ -420,43 +443,16 @@ pub(super) fn overlap_free(glyph: &str, master: &str, contours: &[BezPath], warn
 
 /// The autohinter's stems as PostScript hints on `layer`.
 pub(super) fn layer_hints(layer: &Layer, hints: &GlyphHints) -> Vec<PsHint> {
-    let mut out = Vec::with_capacity(hints.h.len() + hints.v.len());
-    for (horizontal, stems) in [(true, &hints.h), (false, &hints.v)] {
-        for s in stems {
-            let edge = |v: f64| edge_on(layer, horizontal, v);
-            out.push(if horizontal && s.rt < s.lb {
-                // A ghost: a top ghost is (edge, edge − 20), a bottom ghost (edge + 21, edge).
-                if s.lb - s.rt == 20.0 { PsHint::ghost(true, edge(s.lb)) } else { PsHint::ghost(false, edge(s.rt)) }
-            } else {
-                PsHint::stem(horizontal, edge(s.lb.min(s.rt)), edge(s.lb.max(s.rt)))
-            });
-        }
-    }
+    let stems = |horizontal: bool, list: &[Stem]| list.iter().map(|s| stem_hint(layer, horizontal, s.lb, s.rt)).collect::<Vec<_>>();
+    let mut out = stems(true, &hints.h);
+    out.extend(stems(false, &hints.v));
     out
-}
-
-/// The layer's first on-curve node at `v` (its y for a horizontal hint, else its x), the nearest
-/// within [`EDGE_TOLERANCE`]; else the number.
-fn edge_on(layer: &Layer, horizontal: bool, v: f64) -> Edge {
-    let mut best: Option<(f64, NodeRef)> = None;
-    let paths = layer.shapes.iter().filter_map(|s| match s {
-        Shape::Path(p) => Some(p),
-        _ => None,
-    });
-    for (pi, path) in paths.enumerate() {
-        for (ni, node) in path.nodes.iter().enumerate().filter(|(_, n)| n.on_curve()) {
-            let d = ((if horizontal { node.y } else { node.x }) - v).abs();
-            if d <= EDGE_TOLERANCE && best.is_none_or(|(b, _)| d < b) {
-                best = Some((d, NodeRef::new(pi, ni)));
-            }
-        }
-    }
-    best.map_or(Edge::Value(v), |(_, r)| Edge::Node(r))
 }
 
 /// Stores what `outcome` hinted as one undo step and reports it.
 pub(super) fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Value> {
-    let Outcome { hinted, skipped, warnings, near_misses, verbose } = outcome;
+    let Outcome { hinted, skipped, mut warnings, unmarked, near_misses, verbose } = outcome;
+    warnings.extend(unmarked_warning(&unmarked));
     s.edit(label, |font| {
         for h in &hinted {
             let mut glyph = font.glyph_mut(&h.glyph)?;
@@ -466,7 +462,14 @@ pub(super) fn store(s: &mut Session, label: &str, outcome: Outcome) -> Result<Va
                 .iter_mut()
                 .find(|l| l.id == id)
                 .ok_or_else(|| crate::EngineError::Internal(format!("glyph `{}` has no layer `{id}`", h.glyph)))?;
-            set_ps_hints(layer, &h.hints).map_err(|e| crate::EngineError::Internal(format!("glyph `{}`: {e}", h.glyph)))?;
+            let failed = |e: String| crate::EngineError::Internal(format!("glyph `{}`: {e}", h.glyph));
+            match &h.marks {
+                Some(marks) => pskeys::set_autohint(layer, marks).map_err(failed)?,
+                None => {
+                    pskeys::clear(layer);
+                    set_ps_hints(layer, &h.hints).map_err(|e| failed(e.to_string()))?;
+                }
+            }
         }
         Ok(())
     })?;
