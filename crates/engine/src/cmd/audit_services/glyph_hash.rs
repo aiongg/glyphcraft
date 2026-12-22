@@ -18,13 +18,20 @@ const MAX_DEPTH: usize = 10;
 /// hash and is examined every run.
 const MAX_TEXT: usize = 1 << 22;
 
+/// Longest hash text built for all glyphs of a font together. The glyphs past it have no hash.
+pub(super) const MAX_FONT_TEXT: usize = 1 << 29;
+
 /// The hash of `glyph` over its master layers, or `None` when a component cannot be followed (a
-/// missing base glyph, a chain deeper than [`MAX_DEPTH`]) or the text is too long.
-pub(super) fn glyph_hash(font: &Font, glyph: &Glyph) -> Option<String> {
+/// missing base glyph, a chain deeper than [`MAX_DEPTH`]) or the text is too long. `left` is what
+/// remains of [`MAX_FONT_TEXT`].
+pub(super) fn glyph_hash(font: &Font, glyph: &Glyph, left: &mut usize) -> Option<String> {
     let mut text = String::new();
     for layer in glyph.layers.iter().filter(|l| l.is_master_layer()) {
-        let mut budget = MAX_TEXT;
-        layer_text(font, layer, layer.width, 0, &mut text, &mut budget)?;
+        let allowed = MAX_TEXT.min(*left);
+        let mut budget = allowed;
+        let done = layer_text(font, layer, layer.width, 0, &mut text, &mut budget);
+        *left = left.saturating_sub(allowed.saturating_sub(budget));
+        done?;
         text.push('|');
     }
     if text.len() >= 128 {
@@ -142,7 +149,7 @@ mod tests {
     fn a_moved_point_or_a_changed_width_changes_the_hash() {
         let hash = |shapes, width| {
             let font = font_with(shapes, width);
-            glyph_hash(&font, font.glyph("A").unwrap())
+            glyph_hash(&font, font.glyph("A").unwrap(), &mut { MAX_FONT_TEXT })
         };
         let base = hash(vec![square(0.0)], 500.0);
         assert!(base.is_some());
@@ -157,6 +164,9 @@ mod tests {
     #[test]
     fn a_component_to_a_missing_glyph_has_no_hash() {
         let font = font_with(vec![Shape::Component(Component::new("nosuch", 0.0, 0.0))], 500.0);
-        assert_eq!(glyph_hash(&font, font.glyph("A").unwrap()), None);
+        assert_eq!(glyph_hash(&font, font.glyph("A").unwrap(), &mut { MAX_FONT_TEXT }), None);
+        // Nor does any glyph once the font's share is used up.
+        let font = font_with(vec![square(0.0)], 500.0);
+        assert_eq!(glyph_hash(&font, font.glyph("A").unwrap(), &mut 10), None);
     }
 }
