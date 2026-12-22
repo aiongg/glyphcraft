@@ -9,7 +9,7 @@ use glyphcraft_model::{Font, Path as Contour, Shape};
 use super::*;
 use crate::outline::{Match, Segment};
 
-fn sample() -> Font {
+pub(crate) fn sample() -> Font {
     let mut f = Font::new("Oracle Test");
     f.glyph_mut("A").unwrap().layers[0].shapes.push(Shape::Path(Contour::rect(60.0, 0.0, 560.0, 700.0)));
     f.glyph_mut("B").unwrap().layers[0].shapes.push(Shape::Path(Contour::rect(80.0, 0.0, 500.0, 700.0)));
@@ -17,11 +17,11 @@ fn sample() -> Font {
 }
 
 /// `f` compiled with its contours as drawn (overlap removal would also fix their direction).
-fn build(f: &Font, timestamp: i64) -> Vec<u8> {
+pub(crate) fn build(f: &Font, timestamp: i64) -> Vec<u8> {
     compile_ttf(f, &Options { timestamp, remove_overlap: false, ..Default::default() }).unwrap().bytes
 }
 
-fn table<'a>(c: &'a compare::Comparison, tag: &str) -> &'a TableResult {
+pub(crate) fn table<'a>(c: &'a compare::Comparison, tag: &str) -> &'a TableResult {
     c.tables.iter().find(|t| t.tag == tag).unwrap_or_else(|| panic!("no {tag} in {:?}", c.tables))
 }
 
@@ -575,7 +575,7 @@ fn variable_locations_are_masters_instances_and_midpoints_and_each_is_compared()
 /// Light (wght 100, the origin) and Bold (900): `A V` −40 and −100; `V A` only in Light; `T o`
 /// an exception in Light only, over a `T @o` group pair in both; `top` anchors on `A` and
 /// `acutecomb` that move between the masters.
-fn variable_layout_font() -> Font {
+pub(crate) fn variable_layout_font() -> Font {
     use std::sync::Arc;
 
     use glyphcraft_model::{Anchor, Axis, Glyph, GlyphTable, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning};
@@ -1044,7 +1044,7 @@ fn report_of(label: &str) -> SourceReport {
 }
 
 /// `bytes` with its tables changed by `edit`.
-fn with_tables(bytes: &[u8], edit: impl FnOnce(&mut glyphcraft_tables::sfnt::SfntFont)) -> Vec<u8> {
+pub(crate) fn with_tables(bytes: &[u8], edit: impl FnOnce(&mut glyphcraft_tables::sfnt::SfntFont)) -> Vec<u8> {
     use glyphcraft_tables::sfnt;
     let mut font = sfnt::read(bytes, 0).unwrap();
     edit(&mut font);

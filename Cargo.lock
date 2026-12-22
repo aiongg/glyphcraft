@@ -3410,7 +3410,9 @@ dependencies = [
 name = "glyphcraft-oracle"
 version = "0.0.1"
 dependencies = [
+ "glyphcraft-cff",
  "glyphcraft-compile",
+ "glyphcraft-decompile",
  "glyphcraft-engine",
  "glyphcraft-features",
  "glyphcraft-geom",
