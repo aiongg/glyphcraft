@@ -527,3 +527,44 @@ fn check_outlines_judges_its_options_and_each_input() {
     assert_eq!(run(&["--report", report.to_str().unwrap()]).0, 4);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn check_loads_modules_and_profiles_only_from_a_named_settings_folder() {
+    let dir = scratch("setup");
+    let (source, _) = fixtures(&dir);
+    let settings = dir.join("settings");
+    let folder = settings.to_str().unwrap();
+    let save = r#"{"profile": "mine", "checks": ["check.outlines.overlap"]}"#;
+    let (code, _, stderr) = cli(&["run", "--settings-dir", folder, "--cmd", "audit.profile.save", "--params", save]);
+    assert_eq!(code, 0, "{stderr}");
+    let modules = settings.join("Modules");
+    std::fs::create_dir_all(&modules).unwrap();
+    let output = json!({"findings": [{"name": "path", "severity": "warning", "message": "a path"}]}).to_string();
+    let manifest = glyphcraft_plugins::wat::manifest("org.test.paths", "check", "{}");
+    std::fs::write(modules.join("paths.wasm"), glyphcraft_plugins::fixtures::returning(&manifest, &output)).unwrap();
+
+    let from_module = |stdout: &str| {
+        let doc: Value = serde_json::from_str(stdout).unwrap();
+        doc["results"].as_array().unwrap().iter().any(|r| r["check"].as_str().unwrap().starts_with("check.plugin.org.test.paths"))
+    };
+    // A module that was never turned on does not run, and the run records nothing about it.
+    let (code, stdout, stderr) = cli(&["check", source.as_str(), "--json", "--settings-dir", folder]);
+    assert!(code == 0 || code == 1, "{stderr}");
+    assert!(!from_module(&stdout), "{stdout}");
+    assert!(stderr.contains("org.test.paths"), "{stderr}");
+    assert!(!modules.join(".switches.json").exists());
+
+    std::fs::write(modules.join(".switches.json"), r#"{"version": 1, "modules": {"paths.wasm": true}}"#).unwrap();
+    let (code, stdout, stderr) = cli(&["check", source.as_str(), "--json", "--settings-dir", folder]);
+    assert!(code == 0 || code == 1, "{stderr}");
+    assert!(from_module(&stdout), "{stdout}");
+    let (_, stdout, _) = cli(&["check", source.as_str(), "--json"]);
+    assert!(!from_module(&stdout), "{stdout}");
+
+    let (code, _, stderr) = cli(&["check", source.as_str(), "--profile", "mine", "--settings-dir", folder]);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(cli(&["check", source.as_str(), "--profile", "mine"]).0, 2);
+    let missing = dir.join("nowhere");
+    assert_eq!(cli(&["check", source.as_str(), "--settings-dir", missing.to_str().unwrap()]).0, 3);
+    assert!(!missing.exists());
+}

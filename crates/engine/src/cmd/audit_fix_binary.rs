@@ -7,7 +7,8 @@
 //! fix in the order of the file-target table of `docs/spec/21-qa.md` § 5 › Fix calls, and runs
 //! the calls one after the other on a temporary copy next to the output, each reading what the
 //! previous one wrote. The copy replaces the output (or the input with `inPlace`) only when every
-//! call succeeded; otherwise it is removed and nothing is written.
+//! call succeeded; otherwise it is removed and nothing is written. A named output (`output` or
+//! `outputDir`) is written as an unchanged copy when there is nothing to fix.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -518,7 +519,9 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
     let mut report = FileReport::default();
     let mut calls = plan(&results, safe_only, chosen.as_deref(), matches!(source.kind, file_io::InputKind::TrueType), &mut report);
     name_outline_glyphs(&mut calls, &source.bytes)?;
-    if dry_process && !calls.is_empty() {
+    // A named output gets a copy of a font with nothing to fix, so whoever reads it next finds a font.
+    let writes = !calls.is_empty() || req.output.is_some() || req.output_dir.is_some();
+    if dry_process && writes {
         glyphcraft_format::output::plan_whole(&output, None)?;
     }
     if dry {
@@ -527,7 +530,7 @@ pub(super) fn fix_file(s: &mut Session, v: &Value) -> Result<Value> {
         let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"output": output, "applied": [], "skipped": report.skipped, "planned": planned, "remaining": before, "dryRun": true}));
     }
-    if calls.is_empty() {
+    if !writes {
         let before = capped(s, &mut run, max, before)?;
         return Ok(json!({"output": Value::Null, "applied": [], "skipped": report.skipped, "remaining": before, "dryRun": false}));
     }
@@ -797,7 +800,9 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         f.calls.push(Call { fix: "syncFamilyValues", command: "tables.recalculate", params, checks });
     }
 
-    let outputs: Vec<&PathBuf> = files.iter().filter(|f| !f.calls.is_empty()).map(|f| &f.output).collect();
+    // In a named folder every font gets its output, a copy where there is nothing to fix.
+    let copies = req.output_dir.is_some();
+    let outputs: Vec<&PathBuf> = files.iter().filter(|f| copies || !f.calls.is_empty()).map(|f| &f.output).collect();
     if dry_process {
         for path in &outputs {
             glyphcraft_format::output::plan_whole(path, None)?;
@@ -830,7 +835,7 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
     };
     let mut staged = Vec::new();
     let mut applied = Vec::new();
-    for (n, f) in files.iter().enumerate().filter(|(_, f)| !f.calls.is_empty()) {
+    for (n, f) in files.iter().enumerate().filter(|(_, f)| copies || !f.calls.is_empty()) {
         let one = match super::file_io::stage(&f.output, &f.bytes, n) {
             Ok(one) => one,
             Err(e) => {
@@ -872,8 +877,8 @@ fn fix_family(s: &mut Session, p: &Params) -> Result<Value> {
         file_io::remove_created(&created);
         return Err(e);
     }
-    // The family as written: the outputs, and the files that needed nothing.
-    let written: Vec<&PathBuf> = files.iter().map(|f| if f.calls.is_empty() { &f.input } else { &f.output }).collect();
+    // The family as written: the outputs, and the files that got none.
+    let written: Vec<&PathBuf> = files.iter().map(|f| if copies || !f.calls.is_empty() { &f.output } else { &f.input }).collect();
     run.insert("target".into(), json!(written));
     run.insert("maxResults".into(), json!(max));
     let (remaining, warnings) = match super::audit::check_files(s, &Value::Object(run)) {

@@ -1,7 +1,7 @@
 //! `audit.fix` on a source file (M12.84): the fixes of the open document, made on the source in a
 //! session of its own and written through the save path ([`crate::io::save`], each file
 //! atomically). The open documents do not change, and nothing is written unless every step of
-//! the call went through and changed the source.
+//! the call went through and either changed the source or the call names an output.
 // The browser reads and writes no files by path.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 
@@ -92,7 +92,9 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     };
     let doc = own.doc()?;
     let changed = !dry && doc.modified() && !doc.font.same_as(&doc.saved);
-    if changed {
+    // A named output gets a copy of an unchanged source, so whoever reads it next finds a font.
+    let written = changed || (!dry && (req.output.is_some() || req.output_dir.is_some()));
+    if written {
         crate::work::check()?;
         file_io::check_write(&output)?;
         if req.no_clobber && !req.in_place && glyphcraft_format::output::exists(&output) {
@@ -120,20 +122,20 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
 
     // What the file holds now: a check run that fails after the write is reported, not an error.
     let mut run = passed(p, &RUN_KEYS);
-    run.insert("target".into(), if changed { json!(output) } else { json!(target) });
+    run.insert("target".into(), if written { json!(output) } else { json!(target) });
     if let Some(max) = p.get("maxResults") {
         run.insert("maxResults".into(), max.clone());
     }
     let remaining = match super::audit::check_files(s, &Value::Object(run)) {
         Ok(report) => report,
-        Err(e) if changed => {
-            problems.push(format!("the fixed file was written, but checking it again failed: {e}"));
+        Err(e) if written => {
+            problems.push(format!("the output was written, but checking it again failed: {e}"));
             Value::Null
         }
         Err(e) => return Err(e),
     };
     result.insert("remaining".into(), remaining);
-    result.insert("output".into(), if changed || dry { json!(output) } else { Value::Null });
+    result.insert("output".into(), if written || dry { json!(output) } else { Value::Null });
     if !problems.is_empty() {
         result.insert("warnings".into(), json!(problems));
     }
