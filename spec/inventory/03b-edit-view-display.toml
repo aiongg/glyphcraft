@@ -233,6 +233,38 @@ ref = "Edit View › Measuring › Measuring with the Info box"
 status = "handbook"
 
 [[command]]
+id = "selection.setHandleVector"
+label = "Set Handle Vector"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, handle: [shape, node], dx?: number, dy?: number, length?: number} → {glyph, layer, handle, node, x, y, dx, dy, length}"
+area = "drawing"
+milestone = "M3"
+summary = "Places one handle relative to its on-curve node, as typing into the Info box's delta X, delta Y or length field does: dX and dY set the offset from the node (one left out keeps its value), a length alone keeps the handle's direction. A length on a handle that lies on its node is refused."
+ref = "Edit View › Measuring › Measuring with the Info box"
+status = "inferred"
+guesses = [
+  "A length typed for a handle that lies on its node is refused, since it has no direction to keep.",
+]
+
+[[command]]
+id = "selection.setBoxSize"
+label = "Set Selection Size"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer?: id, side?, points?, segments?, shapes?, anchors?, guides?, annotations?, width?: number, height?: number, lock?: bool, referencePoint?: bottomLeft|bottom|bottomRight|left|center|right|topLeft|top|topRight} → {width, height, scale: {x, y}, referencePoint}"
+area = "drawing"
+milestone = "M3"
+summary = "Gives the selection's bounding box a width and/or height by scaling it about the reference point, as typing into the Info box's width or height field does; with the lock closed the other side scales by the same factor. Sizes must be more than 0, and a side of size 0 cannot be given a size."
+ref = "Edit View › Measuring › Measuring with the Info box"
+status = "inferred"
+guesses = [
+  "With the lock closed, giving both width and height is refused rather than one of them winning.",
+]
+
+[[command]]
 id = "component.setBaseGlyph"
 label = "Change Component Glyph"
 menu = []

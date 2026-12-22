@@ -144,6 +144,7 @@ mod result_notice;
 mod sample_strings;
 mod scale_upm;
 mod selection_describe;
+mod selection_edits;
 mod session;
 mod settings;
 mod shape_order_view;
@@ -468,6 +469,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     spacing_shared::specs,
     glyph_properties::specs,
     selection_describe::specs,
+    selection_edits::specs,
     transform_metrics::specs,
     kerning::specs,
     kerning_context::specs,

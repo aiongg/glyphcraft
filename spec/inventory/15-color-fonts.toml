@@ -496,7 +496,7 @@ label = "Add Gradient Stop"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer: id, shapes?: [index], offset: 0..1, color?: \"#RRGGBBAA\", side?}"
+params = "{glyph: name, layer: id, shapes?: [index], offset?: 0..1, color?: \"#RRGGBBAA\", side?}"
 area = "color"
 milestone = "M11"
 summary = "Inserts a colour stop at a position along the gradient; in the UI, a click at any spot on the gradient bar does this. The colour a new stop starts with is not documented (interpolating the bar at that position is our default)."
@@ -505,6 +505,23 @@ status = "handbook"
 notes = "Documented in the handbook; not yet observed in the reference app."
 guesses = [
   "A new stop takes the colour of the gradient at its offset. Settled by clicking the gradient bar in the reference.",
+  "A stop added without an offset goes into the middle of the widest gap between the stops, 0 and 1 counting as ends.",
+]
+
+[[command]]
+id = "attributes.setGradientStops"
+label = "Set Gradient Stops"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name, layer: id, side?, shapes?: [index], stops: [{offset: 0..1, color: \"#RRGGBBAA\"}]} → {glyph, layer, shapes, attributes}"
+area = "color"
+milestone = "M11"
+summary = "Replaces the colour stops of the gradient of each path with the given list, sorted by offset, as one undo step: one gradient bar edit that adds, removes, moves and recolours stops at once. Two to 256 stops; a path without a gradient refuses it."
+ref = "Color Fonts › SVG Color Fonts › Creating SVG Glyphs › Gradient"
+status = "inferred"
+guesses = [
+  "Stops given at one offset keep the order they are listed in.",
 ]
 observe = ["Full-colour font: click the gradient bar between two stops; note the colour of the new stop."]
 
