@@ -487,26 +487,27 @@ fn vendor(font: &SfntFont) -> String {
 }
 
 /// fontTools' `setRibbiBits`: `head.macStyle` and `OS/2.fsSelection` from the Windows English
-/// subfamily name when it is Regular, Bold, Italic or Bold Italic.
+/// subfamily name when it is Regular, Bold, Italic or Bold Italic. fontTools leaves `macStyle` as
+/// it is for Regular, so a font whose default is bold stays bold there, and clears its other
+/// bits for the rest; here only the two bits follow the name.
 pub(super) fn set_ribbi_bits(font: &mut SfntFont) -> Result<()> {
     let Some(data) = font.get(*b"name") else { return Ok(()) };
     let names = Names::read(data)?;
     let Some(style) = names.get(2, (3, 1, 0x409)) else { return Ok(()) };
     let style = style.to_lowercase();
-    let (mac, sel): (Option<u16>, u16) = match style.as_str() {
-        "regular" => (None, 1 << 6),
-        "bold" => (Some(0b01), 1 << 5),
-        "italic" => (Some(0b10), 1),
-        "bold italic" => (Some(0b11), 1 | (1 << 5)),
+    let (mac, sel): (u16, u16) = match style.as_str() {
+        "regular" => (0b00, 1 << 6),
+        "bold" => (0b01, 1 << 5),
+        "italic" => (0b10, 1),
+        "bold italic" => (0b11, 1 | (1 << 5)),
         _ => return Ok(()),
     };
-    if let Some(m) = mac
-        && let Some(head) = font.get(*b"head")
-        && head.len() >= 46
+    if let Some(head) = font.get(*b"head")
+        && let Some(old) = u16_at(head, 44)
     {
         let mut h = head.to_vec();
         if let Some(slot) = h.get_mut(44..46) {
-            slot.copy_from_slice(&m.to_be_bytes());
+            slot.copy_from_slice(&((old & !0b11) | mac).to_be_bytes());
         }
         font.insert(*b"head", h);
     }
