@@ -20,10 +20,14 @@ use crate::type1::{
     PsGlyph, PsKind, PsOp, StemKind, TOO_MANY_OPS, TopDict, be_i32, list, short_number, to_font,
 };
 use crate::{DecompileError, Decompiled};
-use glyphcraft_model::MAX_COORDINATE;
+use glyphcraft_model::{MAX_COORDINATE, MAX_NAME_LEN};
 
 /// Most operands one DICT entry may have.
 const MAX_DICT_OPERANDS: usize = 64;
+/// Longest DICT read, in bytes: a file's many font dicts can all name the same Private dict.
+const MAX_DICT_BYTES: usize = 65_536;
+/// Longest Top DICT string read, in bytes; a longer one is cut there.
+const MAX_STRING_BYTES: usize = 65_535;
 /// Most font dicts of a CID-keyed font.
 pub const MAX_FONT_DICTS: usize = 256;
 
@@ -87,7 +91,10 @@ fn index(data: &[u8], pos: usize) -> Result<(Vec<&[u8]>, usize), DecompileError>
 }
 
 /// A DICT as (operator, operands): two-byte operators are 1200 + their second byte.
-fn dict(data: &[u8]) -> Vec<(u16, Vec<f64>)> {
+fn dict(data: &[u8]) -> Result<Vec<(u16, Vec<f64>)>, DecompileError> {
+    if data.len() > MAX_DICT_BYTES {
+        return Err(bad(format!("a CFF DICT is {} bytes; the limit is {MAX_DICT_BYTES}", data.len())));
+    }
     let mut out = Vec::new();
     let mut operands = Vec::new();
     let mut i = 0usize;
@@ -147,7 +154,7 @@ fn dict(data: &[u8]) -> Vec<(u16, Vec<f64>)> {
             operands.push(value);
         }
     }
-    out
+    Ok(out)
 }
 
 fn deltas(v: &[f64]) -> Vec<f64> {
@@ -164,14 +171,25 @@ fn deltas(v: &[f64]) -> Vec<f64> {
 struct Strings<'a>(Vec<&'a [u8]>);
 
 impl Strings<'_> {
+    /// A Top DICT string.
     fn get(&self, sid: f64) -> Option<String> {
+        self.at_most(sid, MAX_STRING_BYTES)
+    }
+
+    /// A glyph name. Every glyph of a font may name the same string, so it is cut at the longest
+    /// name the model holds.
+    fn glyph_name(&self, sid: f64) -> Option<String> {
+        self.at_most(sid, MAX_NAME_LEN)
+    }
+
+    fn at_most(&self, sid: f64, max: usize) -> Option<String> {
         if !(0.0..=65535.0).contains(&sid) {
             return None;
         }
         let sid = sid as usize;
         match STANDARD_STRINGS.get(sid) {
             Some(s) => Some((*s).to_string()),
-            None => self.0.get(sid - STANDARD_STRINGS.len()).map(|b| b.iter().map(|&c| char::from(c)).collect()),
+            None => self.0.get(sid - STANDARD_STRINGS.len()).map(|b| b.iter().take(max).map(|&c| char::from(c)).collect()),
         }
     }
 }
@@ -198,7 +216,7 @@ fn private<'a>(data: &'a [u8], range: &[f64]) -> Result<Private<'a>, DecompileEr
     let (start, size) = (offset_in(data, offset, "Private dict")?, size as usize);
     let body = data.get(start..start.saturating_add(size)).ok_or_else(|| bad("the Private dict runs past the end of the data"))?;
     let p = &mut out.dict;
-    for (op, v) in dict(body) {
+    for (op, v) in dict(body)? {
         match op {
             6 => p.blue_values = deltas(&v),
             7 => p.other_blues = deltas(&v),
@@ -265,7 +283,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     let mut t = TopDict::default();
     let (mut charset_at, mut encoding_at, mut charstrings_at) = (0.0, 0.0, None);
     let (mut private_range, mut fd_array, mut fd_select) = (Vec::new(), None, None);
-    for (op, v) in dict(top_data) {
+    for (op, v) in dict(top_data)? {
         let s = || first(&v).and_then(|sid| strings.get(sid));
         match op {
             0 => t.version = s(),
@@ -320,7 +338,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
         let fd_array = fd_array.ok_or_else(|| bad("the CID-keyed CFF has no FDArray"))?;
         let (fds, _) = index(bytes, offset_in(bytes, fd_array, "FDArray")?)?;
         for fd in fds.iter().take(MAX_FONT_DICTS) {
-            let range = dict(fd).into_iter().find(|(op, _)| *op == 18).map(|(_, v)| v).unwrap_or_default();
+            let range = dict(fd)?.into_iter().find(|(op, _)| *op == 18).map(|(_, v)| v).unwrap_or_default();
             privates.push(private(bytes, &range)?);
         }
         if let Some(at) = fd_select.filter(|o| *o >= 0.0) {
@@ -437,7 +455,7 @@ fn glyph_names(data: &[u8], at: f64, count: usize, cid: bool, strings: &Strings)
             } else if cid {
                 format!("cid{id:05}")
             } else {
-                strings.get(id as f64).unwrap_or_else(|| format!("glyph{gid:05}"))
+                strings.glyph_name(id as f64).unwrap_or_else(|| format!("glyph{gid:05}"))
             }
         })
         .collect())
@@ -488,7 +506,7 @@ fn encoding(data: &[u8], at: f64, cid: bool, names: &[String], strings: &Strings
             let rec = pos + 1 + k * 3;
             let code = *data.get(rec).ok_or_else(short)?;
             let sid = u16_at(data, rec + 1).ok_or_else(short)?;
-            let Some(name) = strings.get(sid as f64) else { continue };
+            let Some(name) = strings.glyph_name(sid as f64) else { continue };
             if let Some(g) = names.iter().position(|n| *n == name)
                 && let Some(c) = codes.get_mut(g)
             {
@@ -991,14 +1009,21 @@ mod tests {
     /// A bare CFF font with these charstrings and Private dict, `top_extra` (DICT entries) at
     /// the end of its Top DICT.
     fn font(charstrings: &[Vec<u8>], private: &[u8], top_extra: &[u8]) -> Vec<u8> {
+        font_with(charstrings, private, &[], &[], |_| top_extra.to_vec())
+    }
+
+    /// [`font`] with these strings (from string id 391) and `data` at the end of the file; the
+    /// Top DICT's last entries come from the offset of `data`, their length the same for any.
+    fn font_with(charstrings: &[Vec<u8>], private: &[u8], strings: &[Vec<u8>], data: &[u8], top_extra: impl Fn(usize) -> Vec<u8>) -> Vec<u8> {
         let header = vec![1, 0, 4, 4];
         let names = index_of(&[b"T".to_vec()]);
         let charstrings = index_of(charstrings);
-        let top_len = index_of(&[vec![0; 17 + top_extra.len()]]).len();
-        let cs_at = header.len() + names.len() + top_len + 4;
+        let strings = index_of(strings);
+        let top_len = index_of(&[vec![0; 17 + top_extra(0).len()]]).len();
+        let cs_at = header.len() + names.len() + top_len + strings.len() + 2;
         let private_at = cs_at + charstrings.len();
-        let top = [int5(cs_at), vec![17], int5(private.len()), int5(private_at), vec![18], top_extra.to_vec()].concat();
-        [header, names, index_of(&[top]), index_of(&[]), index_of(&[]), charstrings, private.to_vec()].concat()
+        let top = [int5(cs_at), vec![17], int5(private.len()), int5(private_at), vec![18], top_extra(private_at + private.len())].concat();
+        [header, names, index_of(&[top]), strings, index_of(&[]), charstrings, private.to_vec(), data.to_vec()].concat()
     }
 
     /// `0 0 rmoveto`, `count` times `1 1 rlineto`, `endchar`.
@@ -1087,5 +1112,26 @@ mod tests {
         for (k, (private, extra)) in cases.iter().enumerate() {
             assert!(read_cff(&font(&[lines(1)], private, extra), &mut Vec::new()).is_err(), "case {k}");
         }
+    }
+
+    #[test]
+    fn a_long_string_every_glyph_names_is_cut_at_the_name_limit() {
+        // Three glyphs after .notdef, all named by the 100,000-byte string 391.
+        let charset = [vec![0], [1u8, 0x87].repeat(3)].concat();
+        let strings = [vec![b'n'; 100_000]];
+        let bytes =
+            font_with(&[lines(1), lines(1), lines(1), lines(1)], &[], &strings, &charset, |at| [int5(at), vec![15], int5(391), vec![1]].concat());
+        let ps = read_cff(&bytes, &mut Vec::new()).unwrap();
+        assert_eq!(ps.glyphs.iter().skip(1).map(|g| g.name.len()).collect::<Vec<_>>(), vec![MAX_NAME_LEN; 3]);
+        assert_eq!(ps.top.notice.as_deref().map(str::len), Some(MAX_STRING_BYTES));
+        assert_eq!(decompile_cff(&bytes).unwrap().font.glyphs.len(), 4);
+    }
+
+    #[test]
+    fn a_dict_past_the_size_limit_is_refused() {
+        // `0 BlueFuzz`, over and over.
+        let private = |entries: usize| [139u8, 12, 11].repeat(entries);
+        assert!(read_cff(&font(&[lines(1)], &private(1_000), &[]), &mut Vec::new()).is_ok());
+        assert!(read_cff(&font(&[lines(1)], &private(30_000), &[]), &mut Vec::new()).is_err());
     }
 }
