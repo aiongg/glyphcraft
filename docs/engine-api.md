@@ -144,8 +144,8 @@ frames. Long work stays on that thread and is cancelled from another one through
 `glyphcraft_engine::file_access` confines the files a request may reach: `AutomationRoots::new(read, write)` and
 `confine(Some(&roots), || ...)` put a read root and a write root in force on the calling thread. While they are,
 every command's declared file parameters are checked before it runs, the files a document links to are read only
-inside the read root, and commands that open files no parameter names (macros, recent documents, URLs) are
-refused. A UI acting for the person at the computer runs without roots; a host that forwards an agent's requests
+inside the read root, and commands that open files no parameter names (macros, recent documents, URLs, copies of
+unsaved work) are refused. A UI acting for the person at the computer runs without roots; a host that forwards an agent's requests
 puts them in force around each one. Details: the module's documentation and `docs/mcp.md` § Confining file
 access.
 

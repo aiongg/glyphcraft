@@ -434,7 +434,7 @@ kind = "engine"
 params = "{key?: string, answer?: \"recover\" | \"discard\" | \"later\"} → {pending: [{key, title, original, ageSeconds}], recovered?: {title, path, glyphs, document, warnings} | {project, warnings}}"
 area = "ui-chrome"
 milestone = "M14"
-summary = "Copies of documents with unsaved changes are kept in a recovery folder of the app's own while they are open: at most every 30 seconds, and when the window loses the focus. Saving or closing a document, or closing the window after answering for it, removes its copy. After a run that ended any other way, the next start asks about each copy it left, with the time it was written: Recover opens it as a document with unsaved changes, Discard removes it, Escape keeps it for the next start. No copy is ever written into the user's own file, and a recovered document's Save asks before it replaces that file. A copy that cannot be written is reported once, tried again every 30 seconds and stops nothing."
+summary = "Copies of documents with unsaved changes are kept in a recovery folder of the app's own while they are open: at most every 30 seconds, and when the window loses the focus. Saving or closing a document, or closing the window after answering for it, removes its copy. After a run that ended any other way, the next start asks about each copy it left, with the time it was written: Recover opens it as a document with unsaved changes, Discard removes it, Escape keeps it for the next start. No copy is ever written into the user's own file, and a recovered document's Save asks before it replaces that file. A copy that cannot be written is reported once, tried again every 30 seconds and stops nothing. An agent confined to certain folders (automation roots) can neither list the copies nor answer for them, and is given no path outside those folders."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
 own = true
@@ -640,7 +640,11 @@ milestone = "M14"
 summary = "Shortcuts are stored in Mac notation. On Windows and Linux, Cmd maps to Ctrl and Alt stays Alt; a shortcut that already uses Ctrl together with Cmd gets a documented alternative, since the two would collide. The mapping table lives with the shortcut editor."
 ref = "GlyphCraft design, following the sibling apps"
 status = "inferred"
-notes = "The mapping is `Chord::pressed_on` (crates/engine/src/shortcuts.rs): off macOS Cmd and Ctrl are one key, so Cmd+Ctrl+Alt+N is Ctrl+Alt+N. Not built: the documented alternatives. Three pairs of built-in shortcuts are one combination off macOS: Show Font View and Fit Curve step 1 (Ctrl+Alt+1), Invert Selection and Autohint (Ctrl+Alt+Shift+I), Macro Panel and Update Metrics for All Masters (Ctrl+Alt+M)."
+notes = "The mapping is `Chord::pressed_on` (crates/engine/src/shortcuts.rs): off macOS Cmd and Ctrl are one key, so Cmd+Ctrl+Alt+N is Ctrl+Alt+N. The alternatives are the table `OFF_MAC` in the same file, which settings.listShortcuts, menus.bar, commands.list and editView.key follow; a test reads every built-in shortcut on each platform and fails when two commands that can get the same press share one."
+guesses = [
+  "Off macOS the right-side kerning keys are Ctrl+Alt+Home (decrease) and Ctrl+Alt+End (increase), the right-sidebearing keys Ctrl+Home and Ctrl+End, and the keys that shift the outline Alt+Home (left) and Alt+End (right), each with Shift for steps of 10: Home stands for Left and End for Right, and the arrows with Ctrl stay the left side's.",
+  "Off macOS Fit Curve step 1 is Ctrl+Alt+Shift+1, Create Composite Ctrl+Shift+K, Update Metrics for All Masters Ctrl+Alt+Shift+M, Autohint Ctrl+Alt+Shift+H, Reverse Contours Ctrl+Alt+Shift+V and Swap with Background Ctrl+Shift+J; the command each would otherwise share a key with keeps it.",
+]
 
 [[command]]
 id = "dialog.open"

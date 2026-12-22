@@ -57,6 +57,9 @@ the text cursor (`spacing.currentGlyphFollowsCursor`).
 
 - Scheme: Ctrl = left side, Cmd = right side, both = shift within the width, Shift = ×10
   (`spacing.shortcutModifierScheme`). The arrow shows which way the addressed edge moves.
+- On Windows and Linux Ctrl is the only one of the two keys, so the left side keeps the arrows with Ctrl, the right side
+  has Ctrl+Home for Cmd+Left and Ctrl+End for Cmd+Right, and the outline shifts with Alt+Home and Alt+End; Shift is ×10
+  there too. Home and End are the same in every writing direction. The keys are ours (`shortcuts.platformMapping`).
 - There is no 100-unit shortcut step; that exists only in Info box fields.
 - In top-to-bottom text (`vertical: true`) the left-side shortcuts act on TSB and the right-side
   ones on BSB; a shift moves the outline up (Left) or down (Right) inside the vertical width by
@@ -200,6 +203,8 @@ ending alignment; meant for composites whose marks reach outside the glyph box.
   glyph). Ctrl picks the left pair, Cmd the right pair, Alt distinguishes kerning from spacing,
   Shift = ×10 (`kerning.shortcutModifierScheme`). In top-to-bottom text Up stands for Left and Down for Right: the pair
   with the glyph above, the pair with the glyph below, among the vertical pairs (guess).
+- On Windows and Linux the right pair has Ctrl+Alt+Home for Cmd+Alt+Left and Ctrl+Alt+End for Cmd+Alt+Right, with Shift
+  for ×10 (`shortcuts.platformMapping`).
 - The line kerns a pair in the master both items show (an item's own layer, a layer picked in the Layers section), else in
   the tab's master; the keys write that value (guess, `kerning.increaseLeft`). The Info box has no kern field between
   glyphs of different masters (`infoBox.kerning`).

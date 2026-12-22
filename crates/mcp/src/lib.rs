@@ -642,7 +642,7 @@ impl Server {
             list.retain(|c| {
                 let id = c.get("id").and_then(Value::as_str).unwrap_or("");
                 let facts = policy::CommandFacts::from_entry(c).map(|(_, f)| f);
-                policy.admit(id, facts.as_ref()).is_ok() && !(confined && policy::INDIRECT_COMMANDS.contains(&id))
+                policy.admit(id, facts.as_ref()).is_ok() && !(confined && glyphcraft_engine::file_access::command::always_refused(id))
             });
         }
         if detail {
@@ -1053,7 +1053,7 @@ mod tests {
         // Macros run steps the server cannot see in advance; they are not even listed.
         let (is_error, text) = tool(&mut s, "run_command", json!({"command": "script.run", "params": {"macro": "missing"}}));
         assert!(is_error && text.contains("automation roots"), "{text}");
-        assert!(!listed(&mut s).iter().any(|i| i == "script.run"));
+        assert!(!listed(&mut s).iter().any(|i| i == "script.run" || i == "app.recoverDocuments"));
         std::fs::remove_dir_all(&dir).ok();
     }
 

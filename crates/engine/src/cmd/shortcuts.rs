@@ -9,7 +9,9 @@ use super::*;
 use crate::EngineError;
 use crate::params::Params;
 use crate::settings::Reserved;
-use crate::shortcuts::{Chord, Custom, MAX_CUSTOM, Place, Platform, arg_key, arg_name, arg_params, display, meet, read_arg, script_module, system};
+use crate::shortcuts::{
+    Chord, Custom, MAX_CUSTOM, Place, Platform, arg_key, arg_name, arg_params, built_in, display, meet, read_arg, script_module, system,
+};
 use crate::window_commands::{self, WINDOW_COMMANDS};
 use glyphcraft_plugins::Kind;
 
@@ -27,7 +29,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Shortcuts",
             [],
             None,
-            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area; every macro of the Macros folder and every script module under Script and every filter module under Filter, each with the params (script.run {macro} or {module}, plugin.runFilter {id}) its shortcut runs. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one; fixed ones cannot be changed, and params is what the row runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read and those whose macro or module is gone (kept, and listed) → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
+            "{scope?: \"all\" | \"customized\" | \"menu\" | \"commands\" (default all; commands: what the open document allows now), search?: string, platform?: \"mac\" | \"windows\" | \"linux\" (default this one)} every command that can have a keyboard shortcut, under its menu or the area its id starts with: the engine's, then the window's (those commands.list {host: true} gives, unless a window handed over its own list), the tools' letters and the keys of one area; every macro of the Macros folder and every script module under Script and every filter module under Filter, each with the params (script.run {macro} or {module}, plugin.runFilter {id}) its shortcut runs. shortcut is the one it has now in Mac notation, display the same as menus on `platform` show it, default the built-in one on this platform (some differ on Windows and Linux, where Cmd is Ctrl); fixed ones cannot be changed, and params is what the row runs its command with; when says where it works; system says what the operating system does with the combination; problems names stored shortcuts that cannot be read and those whose macro or module is gone (kept, and listed) → {shortcuts: [{command, label, section, default, shortcut, display, customized, fixed?, params?, when?, system?}], problems: [string]}",
             always,
             list
         ),
@@ -337,7 +339,7 @@ fn actions(s: &Session, custom: &Custom) -> Vec<Action> {
         id: spec.id.to_string(),
         label: spec.label.to_string(),
         section: section_of(spec.id, spec.menu),
-        default: spec.shortcut.map(str::to_string),
+        default: spec.shortcut.map(|text| built_in(spec.id, text, Platform::here()).to_string()),
         when: spec.when,
         menu: !spec.menu.is_empty(),
         fixed: false,

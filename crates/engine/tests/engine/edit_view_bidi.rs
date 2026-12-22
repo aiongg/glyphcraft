@@ -179,7 +179,10 @@ fn kerning_keys_take_the_pair_and_the_direction_of_the_run() {
     assert_eq!((&c["edges"][0]["neighbour"], &c["edges"][1]["neighbour"]), (&json!("bet"), &Value::Null));
     assert_eq!((&c["edges"][1]["pair"], &c["preceding"]), (&Value::Null, &Value::Null));
     let revision = s.doc().unwrap().revision;
-    assert!(s.execute("editView.key", &json!({"key": "Right", "mods": ["cmd", "alt", "shift"]})).is_err());
+    // Increase Kerning on Right Side by 10.
+    let key = if cfg!(target_os = "macos") { "Right" } else { "End" };
+    let refused = s.execute("editView.key", &json!({"key": key, "mods": ["cmd", "alt", "shift"]}));
+    assert!(refused.is_err_and(|e| e.to_string().contains("a glyph on each side of the pair")));
     assert_eq!(s.doc().unwrap().revision, revision);
     // The digit 1 follows the first space on the line and the second one in the text.
     run(&mut s, "editView.setCursor", json!({"index": 7}));
