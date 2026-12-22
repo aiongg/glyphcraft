@@ -168,7 +168,7 @@ milestone = "M9"
 summary = "Besides outlines, per-master data must interpolate between masters: advance widths, anchors, component placement, vertical metrics, kerning, and stems and number values matched by name. The chapter only says an instance has outlines and metrics; the name-matching rule for stems and numbers is in the Font Info chapter, and the rest of the list is our reading of what an instance needs."
 ref = "Interpolation › Working with Multiple Fonts; Font Info › Masters"
 status = "inferred"
-notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
+notes = "In variable fonts, kerning and anchors vary through GPOS device deltas (M9.9, `compile.instanceLayoutInterpolation`); a master linked with Link Metrics With Master takes the kerning of the master it names. Static instances also interpolate stroke values (`stroke.interpolates`), a layer's guides, the `place` numbers of its hints and its annotations' positions and widths (H2.int.1); fontmake carries none of these, so the rule follows the handbook's picture of an instance as the masters blended."
 guesses = [
   "A named guide matches the guide of the same name in each master; unnamed guides, hints and annotations match by index, and only when every weighted master has as many; settle by generating an instance in the reference app from masters whose guides differ in count and order.",
   "Where guides, hints or annotations do not match, the instance keeps those of its heaviest master unchanged rather than refusing the glyph; settle as above.",
@@ -215,7 +215,7 @@ kind = "engine"
 params = "{glyph: name, location: {tag: number}, coordinates?: internal|external, model?: default|variable}"
 area = "interpolation"
 milestone = "M9"
-summary = "Query: returns the interpolated layer (shapes, anchors, width) of one glyph at an arbitrary location, applying intermediate layers, alternate-layer switching and the nodes' higher-order interpolation curves as an export would. Fails with a compatibility report when the contributing layers are incompatible."
+summary = "Query: returns the interpolated layer (shapes with their stroke values, anchors, width) of one glyph at an arbitrary location, applying intermediate layers, alternate-layer switching and the nodes' higher-order interpolation curves as an export would. Fails with a compatibility report when the contributing layers are incompatible."
 ref = "Interpolation › Setting up Instances"
 status = "inferred"
 guesses = [

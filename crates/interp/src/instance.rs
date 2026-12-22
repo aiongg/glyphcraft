@@ -43,6 +43,7 @@
 //!   static instances, the preview and `interpolation.interpolateGlyph`; the interpolated layer
 //!   then keeps no curves. The variable compile's probes at intermediate locations turn it off.
 //!   A glyph without curves interpolates exactly as without this step.
+//! - Stroke widths, heights, positions and node widths interpolate too (`stroke.rs`).
 //! - A failure changes nothing and leaves the input untouched.
 //! - A UFO or designspace source's instance also gets the font information fontmake's instancer
 //!   gives it ([`ufo_instance_info`]): every number of the font information interpolated, as
@@ -62,7 +63,11 @@ use crate::compat::{self, MasterPairs};
 use crate::designspace::{Designspace, Location, NormLocation, Placement};
 use crate::hoi;
 use crate::sources::{GlyphSources, Source};
+use crate::stroke;
 use crate::{MAX_CACHED_MODELS, MAX_COORDINATE, MAX_GLYPHS, MAX_KERN_PAIRS, MAX_LAYER_NUMBERS};
+
+/// The most glyphs one note of the export report names.
+const MAX_NAMED_GLYPHS: usize = 20;
 
 /// Which variation model static instances use (the Font Type setting; a guess on
 /// `fontInfo.fontType`).
@@ -189,7 +194,7 @@ pub fn interpolate_layer_in(
     let (layers, locations, weights) = glyph_inputs(designspace, glyph, sources, &at, None, options, &mut cache)?;
     let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
     let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
-    match combine(&filled, &weights, false)? {
+    match combine(&filled, &weights, false, &mut stroke::Issues::default())? {
         Some(mut layer) => {
             if options.hoi {
                 apply_hoi(designspace, &layers, &locations, &weights, &mut layer)?;
@@ -261,6 +266,8 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     // Glyphs.
     let local = local_interpolation(font, &designspace, inst, &location)?;
     let mut glyphs = Vec::with_capacity(font.glyphs.len());
+    // Glyphs whose strokes the report names, one list per kind of [`stroke::Issues`].
+    let (mut differ, mut expressions, mut vanished) = (Vec::new(), Vec::new(), Vec::new());
     for g in font.glyphs.iter() {
         let mut out = Glyph::clone(g);
         let sources = match GlyphSources::of(font, &designspace, &g.name) {
@@ -296,11 +303,12 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             }
             _ => at.clone(),
         };
+        let mut issues = stroke::Issues::default();
         let layer = match glyph_inputs(&designspace, g, &sources, &at, manual.as_ref(), options, &mut cache).and_then(|(layers, locations, w)| {
             let heaviest = w.x.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).map_or(0, |(i, _)| i);
             let filled = with_smart_defaults(font, with_vertical_defaults(font, layers.clone()));
             let filled: Vec<&Layer> = filled.iter().map(|l| l.as_ref()).collect();
-            let mut combined = combine(&filled, &w, false)?;
+            let mut combined = combine(&filled, &w, false, &mut issues)?;
             // As fontmake's instancer: the vertical origin is the origin master's, not interpolated.
             if let Some(layer) = combined.as_mut()
                 && let Some(o) = layers.iter().find(|l| l.master == origin.id && l.is_master_layer())
@@ -331,8 +339,28 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
             }
             Err(e) => return Err(e),
         };
+        for (found, names) in [(issues.differ, &mut differ), (issues.expression, &mut expressions), (issues.vanished, &mut vanished)] {
+            if found {
+                names.push(g.name.as_str());
+            }
+        }
         out.layers = vec![as_master_layer(layer, &origin.id)];
         glyphs.push(Arc::new(out));
+    }
+    for (names, what) in [
+        (
+            differ,
+            "the masters disagree on having a stroke, or on its join, cap, fill or mask (a master without a stroke counts as width 0; the rest is the heaviest master's)",
+        ),
+        (expressions, "a stroke value is an expression, so the heaviest master's is kept"),
+        (vanished, "a stroke's width comes out as 0, so its path has no stroke"),
+    ] {
+        if !names.is_empty() {
+            let more = names.len().saturating_sub(MAX_NAMED_GLYPHS);
+            let list = names.iter().take(MAX_NAMED_GLYPHS).map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ");
+            let rest = if more > 0 { format!(" and {more} more") } else { String::new() };
+            notes.push(format!("instance `{label}`: {what}: {list}{rest}"));
+        }
     }
 
     // A designspace's own rules swap glyphs in a static instance, as fontmake's instancer does.
@@ -881,9 +909,9 @@ fn is_one(w: f64) -> bool {
 
 /// `layers` combined with `weights`; `None` when they are not compatible. A source with weight
 /// one and all others zero is copied. With `round`, the width, coordinates, component positions
-/// and anchors are rounded as fontmake rounds an instance's glyphs; scales, angles and smart
-/// values are not.
-fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<Layer>, InterpError> {
+/// and anchors are rounded as fontmake rounds an instance's glyphs; scales, angles, smart
+/// values and stroke values ([`stroke::blend`]) are not.
+fn combine(layers: &[&Layer], weights: &Weights, round: bool, issues: &mut stroke::Issues) -> Result<Option<Layer>, InterpError> {
     if weights.x.len() != layers.len() || weights.y.len() != layers.len() {
         return Err(InterpError::Variation(glyphcraft_geom::variation::VariationError::BadValues));
     }
@@ -980,6 +1008,7 @@ fn combine(layers: &[&Layer], weights: &Weights, round: bool) -> Result<Option<L
         }
         seen.insert(name.clone());
     }
+    stroke::blend(layers, &weights.x, &weights.y, &mut out, issues);
     combine_extras(layers, weights, round, &mut out);
     Ok(Some(out))
 }
