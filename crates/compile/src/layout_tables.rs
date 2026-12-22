@@ -22,7 +22,7 @@
 //! License, see `NOTICE`), which fontc ports too (`fontbe/src/os2/max_context.rs`).
 
 use read_fonts::tables::gpos::{Gpos, PositionSubtables};
-use read_fonts::tables::gsub::{Gsub, SubstitutionSubtables};
+use read_fonts::tables::gsub::{Gsub, SingleSubst, SubstitutionSubtables};
 use read_fonts::tables::layout::{ChainedSequenceContext, ExtensionLookup, SequenceContext, Subtables};
 use read_fonts::tables::name::Encoding;
 use read_fonts::{FontData, FontRead, ReadError};
@@ -391,6 +391,52 @@ pub(crate) fn merge_names(records: &mut Vec<NameRecord>, code: &[u8], protected:
         ));
     }
     records.sort_by_key(|r| (r.platform, r.encoding, r.language, r.id));
+}
+
+/// The glyphs the single substitutions of a `vrt2` feature give, each with the first glyph it
+/// replaces, both by glyph id (row `fea.table.vmtx`: such a glyph's vertical advance defaults to
+/// the horizontal advance of the upright glyph). Empty when `gsub` is absent, unreadable or has
+/// no `vrt2` feature.
+pub(crate) fn vrt2_sources(gsub: Option<&[u8]>) -> std::collections::BTreeMap<u16, u16> {
+    read_vrt2_sources(gsub).unwrap_or_default()
+}
+
+fn read_vrt2_sources(gsub: Option<&[u8]>) -> Option<std::collections::BTreeMap<u16, u16>> {
+    let table = Gsub::read(FontData::new(gsub?)).ok()?;
+    let features = table.feature_list().ok()?;
+    let lookups = table.lookup_list().ok()?;
+    let mut wanted = std::collections::BTreeSet::new();
+    for record in features.feature_records() {
+        if record.feature_tag().into_bytes() != *b"vrt2" {
+            continue;
+        }
+        let feature = record.feature(features.offset_data()).ok()?;
+        wanted.extend(feature.lookup_list_indices().iter().map(|i| i.get()));
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for index in wanted {
+        let lookup = lookups.lookups().get(usize::from(index)).ok()?;
+        let SubstitutionSubtables::Single(subtables) = lookup.subtables().ok()? else { continue };
+        for st in subtables.iter() {
+            let pairs: Vec<(u16, u16)> = match st.ok()? {
+                SingleSubst::Format1(f) => {
+                    let delta = i32::from(f.delta_glyph_id());
+                    f.coverage()
+                        .ok()?
+                        .iter()
+                        .map(|g| (g.to_u16(), u16::try_from((i32::from(g.to_u16()) + delta).rem_euclid(65_536)).unwrap_or(0)))
+                        .collect()
+                }
+                SingleSubst::Format2(f) => {
+                    f.coverage().ok()?.iter().map(|g| g.to_u16()).zip(f.substitute_glyph_ids().iter().map(|g| g.get().to_u16())).collect()
+                }
+            };
+            for (from, to) in pairs {
+                out.entry(to).or_insert(from);
+            }
+        }
+    }
+    Some(out)
 }
 
 #[cfg(test)]
