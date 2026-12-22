@@ -2,7 +2,7 @@
 //! the corpus comparison set, measured as `docs/plans/M3.md` § 5 asks.
 //!
 //! For each layer with closed paths (components and open paths are left out) it records the
-//! outcome (result, error, panic or hang), the time of the operation, the coverage difference
+//! outcome (result, error, panic or hang), the times of the operation, the coverage difference
 //! between input and result, whether a second run changes the result, whether the result's
 //! orientation is consistent, and whether it gained on-curve points. It writes the inputs to
 //! `OUT/layers.jsonl`, for `crates/pathops/crosscheck/reference.py`; given that script's output
@@ -13,6 +13,10 @@
 //! merge points left on straight lines. A result whose coverage fails the rule, while the same
 //! operation without rounding to the grid passes it, is counted apart: it differs by the rounding
 //! of its new points alone. `--dump` writes every result to `OUT/ours.jsonl`.
+//!
+//! Two times are reported per layer, both wall time. The first run is a single sample, as in the
+//! tables of `docs/plans/M3.md`, and other work on the machine can stretch it many times over. The
+//! fastest of up to [`RUNS`] runs is the one to compare between two builds.
 //!
 //! Each layer is also paired with a copy of itself moved by [`SHIFT`] and with a band at half the
 //! x-height, the second operands of the difference and intersection references.
@@ -38,6 +42,10 @@ const MAX_PIXEL: f64 = 0.5;
 const MAX_SHARE: f64 = 0.005;
 /// A layer whose operation takes longer than this is reported as hung.
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// Most runs of the operation per layer…
+const RUNS: usize = 20;
+/// …and the time after which no further run starts, so that a slow layer is not repeated.
+const RUNS_TIME: Duration = Duration::from_millis(20);
 /// How far the second operand of the "shift" pair is moved, right and up.
 const SHIFT: f64 = 37.0;
 /// Half the height of the "band" pair's bar, and how far it reaches past the layer's sides.
@@ -50,8 +58,15 @@ const ON_LINE: f64 = 0.01;
 /// Layers listed per category in the summary.
 const LIST: usize = 25;
 
+/// The wall time of an operation, in microseconds: its first run, and the fastest of its runs.
+#[derive(Clone, Copy, Default)]
+struct Times {
+    first: f64,
+    fastest: f64,
+}
+
 enum Outcome {
-    Done { out: Vec<BezPath>, again: Option<Vec<BezPath>>, micros: f64 },
+    Done { out: Vec<BezPath>, again: Option<Vec<BezPath>>, times: Times },
     Error(String),
     Panic(String),
     Hang,
@@ -235,30 +250,46 @@ fn bez_of(contours: &[Contour]) -> Vec<BezPath> {
     contours.iter().filter_map(|c| c.to_bez().ok()).collect()
 }
 
+/// The result of `run` and its times, over up to [`RUNS`] runs within [`RUNS_TIME`].
+fn repeated<T>(run: impl Fn() -> T) -> (T, Times) {
+    let begin = Instant::now();
+    let once = || {
+        let start = Instant::now();
+        let result = run();
+        (start.elapsed().as_secs_f64() * 1e6, result)
+    };
+    let (first, result) = once();
+    let mut fastest = first;
+    for _ in 1..RUNS {
+        if begin.elapsed() >= RUNS_TIME {
+            break;
+        }
+        fastest = fastest.min(once().0);
+    }
+    (result, Times { first, fastest })
+}
+
 /// Runs the union, and the union of its result, on a thread of its own so that a hang is
 /// reported instead of stopping the run. A hung thread is left behind. With `contours` it is the
 /// editor's contour-level operation.
 fn measure(input: Vec<BezPath>, contours: Option<Vec<Contour>>) -> Outcome {
     let options = OverlapOptions { grid: GRID, open_paths: OpenPaths::Remove };
     timed(move || {
-        let start = Instant::now();
         if let Some(contours) = contours {
-            let first = remove_overlap(&contours, options);
-            let micros = start.elapsed().as_secs_f64() * 1e6;
+            let (first, times) = repeated(|| remove_overlap(&contours, options));
             return match first {
                 Ok(out) => {
                     let again = remove_overlap(&out, options).ok().map(|a| bez_of(&a));
-                    Outcome::Done { out: bez_of(&out), again, micros }
+                    Outcome::Done { out: bez_of(&out), again, times }
                 }
                 Err(e) => Outcome::Error(e.to_string()),
             };
         }
-        let first = union(&input);
-        let micros = start.elapsed().as_secs_f64() * 1e6;
+        let (first, times) = repeated(|| union(&input));
         match first {
             Ok(out) => {
                 let again = union(&out).ok();
-                Outcome::Done { out, again, micros }
+                Outcome::Done { out, again, times }
             }
             Err(e) => Outcome::Error(e.to_string()),
         }
@@ -408,7 +439,7 @@ fn pair_report(rows: &[Row], reference: &References, op: BoolOp, mut dump: Optio
             let (a, b) = (r.contours.clone(), r.pair(pair).iter().flat_map(contours_from_bez).collect::<Vec<_>>());
             let (a0, b0) = (a.clone(), b.clone());
             let outcome = timed(move || match boolean(&a, &b, op, GRID) {
-                Ok(out) => Outcome::Done { out: bez_of(&out), again: None, micros: 0.0 },
+                Ok(out) => Outcome::Done { out: bez_of(&out), again: None, times: Times::default() },
                 Err(e) => Outcome::Error(e.to_string()),
             });
             let out = match outcome {
@@ -538,7 +569,7 @@ fn describe(d: &CoverageDiff) -> String {
 fn summarise(rows: &[Row], reference: Option<&References>, editor: bool) -> String {
     let mut s = String::new();
     let (mut errors, mut panics, mut hangs) = (Vec::new(), Vec::new(), Vec::new());
-    let mut times = Vec::new();
+    let (mut firsts, mut fastest) = (Vec::new(), Vec::new());
     let (mut alone_ok, mut alone_bad) = (0usize, Vec::new());
     let (mut alone_rounding, mut ref_rounding) = (0usize, 0usize);
     let (mut idem_exact, mut idem_cov, mut idem_bad) = (0usize, 0usize, Vec::new());
@@ -558,7 +589,7 @@ fn summarise(rows: &[Row], reference: Option<&References>, editor: bool) -> Stri
     for r in rows {
         let key = (r.source.clone(), r.glyph.clone(), r.layer.clone(), operation(BoolOp::Union, ""));
         let name = r.name();
-        let Outcome::Done { out, again, micros } = &r.outcome else {
+        let Outcome::Done { out, again, times } = &r.outcome else {
             match &r.outcome {
                 Outcome::Error(e) => errors.push(format!("{name}: {e}")),
                 Outcome::Panic(e) => panics.push(format!("{name}: {e}")),
@@ -566,8 +597,9 @@ fn summarise(rows: &[Row], reference: Option<&References>, editor: bool) -> Stri
             }
             continue;
         };
-        times.push(*micros);
-        slowest.push((*micros, format!("{name} ({} input points)", on_curve(&r.input))));
+        firsts.push(times.first);
+        fastest.push(times.fastest);
+        slowest.push((times.fastest, format!("(first run {:.0} µs) {name} ({} input points)", times.first, on_curve(&r.input))));
         quad_in += usize::from(has_quad(&r.input));
         quad_out += usize::from(has_quad(out));
         cubic_added += usize::from(!has_cubic(&r.input) && has_cubic(out));
@@ -648,18 +680,20 @@ fn summarise(rows: &[Row], reference: Option<&References>, editor: bool) -> Stri
             }
         }
     }
-    let done = times.len();
-    times.sort_by(f64::total_cmp);
-    let mean = times.iter().sum::<f64>() / done.max(1) as f64;
+    let done = firsts.len();
     writeln!(s, "\noutcomes: {done} done, {} errors, {} panics, {} hangs (> {} s)", errors.len(), panics.len(), hangs.len(), TIMEOUT.as_secs()).ok();
-    writeln!(
-        s,
-        "time per layer (µs): median {:.1}, mean {mean:.1}, p99 {:.1}, max {:.1}",
-        percentile(&times, 0.5),
-        percentile(&times, 0.99),
-        times.last().copied().unwrap_or(0.0)
-    )
-    .ok();
+    for (what, times) in [(format!("fastest of up to {RUNS} runs"), &mut fastest), ("first run".to_string(), &mut firsts)] {
+        times.sort_by(f64::total_cmp);
+        writeln!(
+            s,
+            "time per layer (µs), {what}: median {:.1}, mean {:.1}, p99 {:.1}, max {:.1}",
+            percentile(times, 0.5),
+            times.iter().sum::<f64>() / done.max(1) as f64,
+            percentile(times, 0.99),
+            times.last().copied().unwrap_or(0.0)
+        )
+        .ok();
+    }
     writeln!(
         s,
         "alone (result vs input, ≤ {MAX_PIXEL}/px and ≤ {}% of ink): {alone_ok} of {done}, {alone_rounding} more before rounding to the grid",
@@ -705,7 +739,7 @@ fn summarise(rows: &[Row], reference: Option<&References>, editor: bool) -> Stri
         ("errors", errors),
         ("panics", panics),
         ("hangs", hangs),
-        ("slowest", slowest.into_iter().map(|(t, n)| format!("{t:.0} µs {n}")).collect()),
+        ("slowest by the fastest run", slowest.into_iter().map(|(t, n)| format!("{t:.0} µs {n}")).collect()),
         ("result differs from input", alone_bad.into_iter().map(|x| x.1).collect()),
         ("second run changes the result", idem_bad),
         ("inconsistent orientation", orient_bad),
