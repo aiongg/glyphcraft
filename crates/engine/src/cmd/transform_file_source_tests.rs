@@ -234,6 +234,8 @@ fn a_source_moves_guides_by_what_they_count_from() {
     let mut font = two_masters();
     let guide = |orientation: Option<&str>, x: f64| Guide { x, y: 20.0, angle: 45.0, orientation: orientation.map(Into::into), ..Default::default() };
     font.glyph_mut("A").unwrap().layers[0].info.guides = vec![guide(None, 10.0), guide(Some("center"), 100.0), guide(Some("right"), -50.0)];
+    // Of the masters' guides, one referenced to both counts from the middle, which moves by half the shift.
+    std::sync::Arc::make_mut(&mut font.masters)[0].guides = vec![guide(None, 10.0), guide(Some("center"), -30.0), guide(Some("right"), -50.0)];
     let input = saved(&dir, &font);
     let out = dir.join("out.glyphcraft");
     run(&input, &out, json!({"scale": [2, 1], "translate": [10, 30]})).unwrap();
@@ -241,6 +243,8 @@ fn a_source_moves_guides_by_what_they_count_from() {
     let guides = &layer(&after, "A", "m01").info.guides;
     // The right-referenced guide keeps counting from the advance, which became 2 · width + 10.
     assert_eq!(guides.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(30.0, 50.0), (210.0, 50.0), (-100.0, 50.0)]);
+    let master = &after.master("m01").unwrap().guides;
+    assert_eq!(master.iter().map(|g| (g.x, g.y)).collect::<Vec<_>>(), [(30.0, 50.0), (-55.0, 50.0), (-100.0, 50.0)]);
     let turned = 0.5f64.atan().to_degrees();
     assert!(guides.iter().all(|g| (g.angle - turned).abs() < 1e-6), "stretched sideways, a 45° line is flatter: {guides:?}");
     let _ = std::fs::remove_dir_all(&dir);

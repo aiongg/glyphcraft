@@ -1010,7 +1010,7 @@ pub(crate) fn background_layer(b: &glyphcraft_model::Background, master: &str, o
     l.id = format!("{master}#{BACKGROUND}");
     l.shapes = b.shapes.clone();
     l.anchors = b.anchors.clone();
-    l.info.guides = b.guides.iter().map(|g| glyphcraft_model::guide_follow::placed(g, over)).collect();
+    l.info.guides = b.guides.iter().map(|g| glyphcraft_model::guide_follow::placed(g, glyphcraft_model::guide_follow::Holder::Layer, over)).collect();
     l.info.image = b.image.clone();
     l.info.vert_width = number("height").filter(|h| h.abs() <= glyphcraft_model::MAX_COORDINATE);
     if let Some(lib) = ufo_get(&b.extra, "lib").and_then(Value::as_dict) {
@@ -2052,8 +2052,8 @@ fn info_entries(font: &Font, master: &Master, read: &Dict) -> fontinfo::Written 
 /// A master's design values as a UFO holds them: as zones, the overshoots of every metric except
 /// the italic angle, then the master's other zones (glyphsLib's alignment zones of a format 3
 /// master); its stem values split by their definitions' direction; its guides. A guide referenced to
-/// the right goes out at its stored x, for a UFO's global guide has one place in every glyph
-/// ([`design::write`] names the reference as lost).
+/// the right or to both sidebearings goes out at its stored x, for a UFO's global guide has one
+/// place in every glyph ([`design::write`] names the reference as lost).
 fn design_of(font: &Font, m: &Master) -> Design {
     Design { zones: font.alignment_zones(m), stems_h: font.stem_widths(m, true), stems_v: font.stem_widths(m, false), guides: m.guides.clone() }
 }
@@ -4067,11 +4067,14 @@ mod tests {
             l.info.background =
                 Some(Background { shapes: vec![Shape::Path(Path::rect(0.0, 0.0, 9.0, 9.0))], guides: vec![right.clone()], ..Default::default() });
         }
-        Arc::make_mut(&mut font.masters)[0].guides.push(right);
+        let both = Guide { x: -31.0, angle: 90.0, orientation: Some("center".into()), ..Default::default() };
+        Arc::make_mut(&mut font.masters)[0].guides.extend([right, both]);
         let files = write(&font).unwrap();
         let placed = files.values().filter(|f| std::str::from_utf8(f).is_ok_and(|t| t.contains("<guideline x=\"385\"/>"))).count();
         assert_eq!(placed, 2, "the layer's guide and the background's");
-        assert!(s(&files["fontinfo.plist"]).contains("<integer>-74</integer>"), "a global guide has no width to add");
+        for x in ["<integer>-74</integer>", "<integer>-31</integer>"] {
+            assert!(s(&files["fontinfo.plist"]).contains(x), "a global guide has no width to add: {x}");
+        }
     }
 
     /// A font whose glyph `A` has, beside its master layer, the layers a `.glyphs` source has.

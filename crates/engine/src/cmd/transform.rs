@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{Affine, Point, Rect, Shape as _, Vec2, round_point};
 use glyphcraft_model::glyphdata::GlyphData;
-use glyphcraft_model::guide_follow::{can_place, edit_placed, placed, placed_x};
+use glyphcraft_model::guide_follow::{Holder, can_place, edit_placed, placed, placed_x};
 use glyphcraft_model::{
     Component, Font, Guide, Layer, LayerParts, LayerSide, MAX_COORDINATE, MAX_GLYPHS, Master, Metrics, Node, NodeKind, Shape, Transform, metric,
 };
@@ -618,9 +618,9 @@ pub fn selection_box(font: &Font, master: &Master, parts: LayerParts, sel: &Sele
     let guides = glyphcraft_geom::bounds(
         sel.local_guides
             .iter()
-            .filter_map(|i| parts.guides.get(*i))
-            .chain(sel.global_guides.iter().filter_map(|i| master.guides.get(*i)))
-            .map(|g| Point::new(placed_x(g, parts.width), g.y)),
+            .filter_map(|i| Some((Holder::Layer, parts.guides.get(*i)?)))
+            .chain(sel.global_guides.iter().filter_map(|i| Some((Holder::Master, master.guides.get(*i)?))))
+            .map(|(holder, g)| Point::new(placed_x(g, holder, parts.width), g.y)),
     );
     let notes = glyphcraft_geom::bounds(sel.annotations.iter().filter_map(|i| parts.annotations.get(*i)).map(|a| Point::new(a.x, a.y)));
     union(union(main, anchors), union(guides, notes))
@@ -743,13 +743,15 @@ fn follow_base(p: &Params, t: &Transform, m: Affine, base: Affine) -> Result<Tra
 }
 
 /// A guide through the mapped point, along the mapped direction, in a layer `width` wide.
-fn map_guide(p: &Params, g: &mut Guide, m: Affine, width: f64) -> Result<()> {
-    let mut to = placed(g, width);
+fn map_guide(p: &Params, g: &mut Guide, m: Affine, holder: Holder, width: f64) -> Result<()> {
+    let mut to = placed(g, holder, width);
     map_placed(p, &mut to, m)?;
-    if !can_place(g, to.x, width) {
-        return Err(p.bad(format!("the result puts a guide further than {MAX_COORDINATE} from the right sidebearing, which it is referenced to")));
+    if !can_place(g, to.x, holder, width) {
+        return Err(p.bad(format!(
+            "the result puts a guide further than {MAX_COORDINATE} from what its x counts from: the right sidebearing, or the middle of the width"
+        )));
     }
-    edit_placed(g, width, |g| {
+    edit_placed(g, holder, width, |g| {
         *g = to;
         Ok(())
     })
@@ -808,7 +810,7 @@ pub(crate) fn apply(p: &Params, layer: &mut Layer, side: LayerSide, sel: &Select
     }
     for &i in &sel.local_guides {
         let g = parts.guides.get_mut(i).ok_or_else(|| p.bad(format!("local guide {i} does not resolve")))?;
-        map_guide(p, g, m, parts.width)?;
+        map_guide(p, g, m, Holder::Layer, parts.width)?;
     }
     for &i in &sel.annotations {
         let a = parts.annotations.get_mut(i).ok_or_else(|| p.bad(format!("annotation {i} does not resolve")))?;
@@ -1023,7 +1025,7 @@ fn run_jobs(
                 let master = masters.iter_mut().find(|x| x.id == master).ok_or_else(|| p.bad(format!("there is no master `{master}`")))?;
                 for &i in &sel.global_guides {
                     let g = master.guides.get_mut(i).ok_or_else(|| p.bad(format!("global guide {i} does not resolve")))?;
-                    map_guide(p, g, m, width)?;
+                    map_guide(p, g, m, Holder::Master, width)?;
                 }
             }
         }
@@ -1373,14 +1375,14 @@ fn align_units(font: &Font, master: &Master, parts: LayerParts, sel: &Selection)
         let Some(a) = parts.anchors.get(i) else { continue };
         units.push(Unit { bounds: dot(Point::new(a.x, a.y)), sel: Selection { anchors: BTreeSet::from([i]), ..Selection::default() } });
     }
-    let at = |g: &Guide| Point::new(placed_x(g, parts.width), g.y);
+    let at = |g: &Guide, holder: Holder| Point::new(placed_x(g, holder, parts.width), g.y);
     for &i in &sel.local_guides {
         let Some(g) = parts.guides.get(i) else { continue };
-        units.push(Unit { bounds: dot(at(g)), sel: Selection { local_guides: BTreeSet::from([i]), ..Selection::default() } });
+        units.push(Unit { bounds: dot(at(g, Holder::Layer)), sel: Selection { local_guides: BTreeSet::from([i]), ..Selection::default() } });
     }
     for &i in &sel.global_guides {
         let Some(g) = master.guides.get(i) else { continue };
-        units.push(Unit { bounds: dot(at(g)), sel: Selection { global_guides: BTreeSet::from([i]), ..Selection::default() } });
+        units.push(Unit { bounds: dot(at(g, Holder::Master)), sel: Selection { global_guides: BTreeSet::from([i]), ..Selection::default() } });
     }
     for &i in &sel.annotations {
         let Some(a) = parts.annotations.get(i) else { continue };
@@ -1438,7 +1440,7 @@ fn align(s: &mut Session, v: &Value, id: &'static str, label: &str, edge: Edge) 
             let m = masters.iter_mut().find(|x| x.id == master).ok_or_else(|| p.bad(format!("there is no master `{master}`")))?;
             for (i, d) in global {
                 let g = m.guides.get_mut(i).ok_or_else(|| p.bad(format!("global guide {i} does not resolve")))?;
-                map_guide(&p, g, Affine::translate(d), width)?;
+                map_guide(&p, g, Affine::translate(d), Holder::Master, width)?;
                 moved += 1;
             }
         }
