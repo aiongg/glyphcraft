@@ -150,6 +150,8 @@ fn swappable() -> Session {
     for name in ["x.aa.bb", "x.bb.aa"] {
         run(&mut s, "glyph.newGlyph", json!({"name": name, "unicodes": []}));
     }
+    // Swapping the names of two equal glyphs would leave the font as it was.
+    run(&mut s, "spacing.setWidth", json!({"glyphs": ["x.bb.aa"], "value": 345}));
     run(&mut s, "editView.setText", json!({"text": "A/x.aa.bb/Placeholder/x.bb.aa B"}));
     run(&mut s, "editView.setCursor", json!({"index": 1, "selectionLength": 2, "glyph": "x.aa.bb"}));
     s
