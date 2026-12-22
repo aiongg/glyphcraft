@@ -931,7 +931,7 @@ fn decompose_master(font: &Font, master: &str, data: &GlyphData, propagates: boo
         let start = MAX_OUTLINE_ELEMENTS.min(budget);
         let mut layer_budget = start;
         let mut shapes = Vec::with_capacity(layer.shapes.len());
-        let result = decompose(&out, &layer.shapes, master, Affine::IDENTITY, 0, &mut layer_budget, &mut shapes);
+        let result = decompose(&out, &layer.shapes, master, (Affine::IDENTITY, false), 0, &mut layer_budget, &mut shapes);
         budget = budget.saturating_sub(start.saturating_sub(layer_budget));
         match result {
             Ok(()) => changes.push((i, shapes)),
@@ -973,13 +973,13 @@ fn inherited_anchors(font: &Font, master: &str, data: &GlyphData, warnings: &mut
 
 /// Adds `shapes` to `out` with every component replaced by its base glyph's shapes in `master`,
 /// moved by `affine` (a path under a mirroring transform is reversed, as export decomposition
-/// does). A component whose base is missing stays a component. Each node and each component takes
-/// one from `budget`.
+/// does) and turned round when `reversed`. A component whose base is missing stays a component.
+/// Each node and each component takes one from `budget`.
 fn decompose(
     font: &Font,
     shapes: &[Shape],
     master: &str,
-    affine: Affine,
+    (affine, reversed): (Affine, bool),
     depth: usize,
     budget: &mut usize,
     out: &mut Vec<Shape>,
@@ -999,7 +999,7 @@ fn decompose(
                         n.x = at.x;
                         n.y = at.y;
                     }
-                    if affine.determinant() < 0.0 {
+                    if (affine.determinant() < 0.0) != reversed {
                         path.reverse();
                     }
                 }
@@ -1008,11 +1008,13 @@ fn decompose(
             Shape::Component(c) => {
                 *budget = budget.checked_sub(1).ok_or_else(too_big)?;
                 match font.glyph(&c.glyph).and_then(|g| g.layer(master)) {
-                    Some(base) => decompose(font, &base.shapes, master, affine * c.affine(), depth + 1, budget, out)?,
+                    Some(base) => decompose(font, &base.shapes, master, (affine * c.affine(), reversed != c.is_reversed()), depth + 1, budget, out)?,
                     None => {
                         let mut c = c.clone();
                         if depth > 0 {
                             c.transform = Transform::Matrix((affine * c.affine()).as_coeffs());
+                            c.info.attrs.reverse_paths = reversed != c.is_reversed();
+                            c.info.tidy();
                         }
                         out.push(Shape::Component(c));
                     }
