@@ -122,8 +122,8 @@ pub fn between(old: &Font, new: &Font) -> Changes {
     out
 }
 
-/// The glyphs that differ, and whether the shared ones moved. One pass over each table's pointers; a glyph is
-/// compared by contents only when its pointer differs.
+/// The glyphs that differ, and whether the shared ones moved. A glyph is compared by contents only when its
+/// pointer differs.
 fn glyph_changes(old: &[Arc<Glyph>], new: &[Arc<Glyph>], out: &mut Changes) {
     if std::ptr::eq(old, new) {
         return;
@@ -135,6 +135,15 @@ fn glyph_changes(old: &[Arc<Glyph>], new: &[Arc<Glyph>], out: &mut Changes) {
             out.glyphs_truncated = true;
         }
     };
+    // The same names in the same places, as after most edits and every step of a drag: compare in place.
+    if old.len() == new.len() && old.iter().zip(new).all(|(o, n)| Arc::ptr_eq(o, n) || o.name == n.name) {
+        for (o, n) in old.iter().zip(new).filter(|(o, n)| !Arc::ptr_eq(o, n)) {
+            if o != n {
+                named(&n.name, out);
+            }
+        }
+        return;
+    }
     let old_by_name: HashMap<&str, &Arc<Glyph>> = old.iter().map(|g| (g.name.as_str(), g)).collect();
     let new_names: HashSet<&str> = new.iter().map(|g| g.name.as_str()).collect();
     for g in new {
