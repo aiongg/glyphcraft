@@ -287,6 +287,19 @@ fn pcf_refuses_hostile_tables() {
     assert!(matches!(read_pcf(&file), Err(BitmapError::Pcf { table: "properties", .. })));
 }
 
+/// 300 names all pointing at one string of 64 KiB. With as many names as a file may hold, a few
+/// hundred kilobytes would have become 4 GiB of names.
+#[test]
+fn pcf_refuses_names_that_repeat_one_long_string() {
+    let bitmaps = le(&[1, 0, 1, 2, 4, 8], 4).into_iter().chain([0xff]).collect::<Vec<u8>>();
+    let mut names = le(&[300], 4);
+    names.extend(le(&[0; 300], 4));
+    names.extend(le(&[MAX_STRING_BYTES as i64], 4));
+    names.resize(names.len() + MAX_STRING_BYTES, b'n');
+    let file = pcf_file(&[(4, 0, metrics_body(&[[0, 8, 8, 1, 0]])), (8, 0, bitmaps), (128, 0, names)]);
+    assert_eq!(limit(read_pcf(&file)), "bytes of names and strings");
+}
+
 #[test]
 fn truncated_files_fail_with_a_message() {
     let font = sample();

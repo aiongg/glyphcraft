@@ -67,8 +67,9 @@ pub fn read_pcf(bytes: &[u8]) -> Result<Import> {
 
     let mut warnings = Warnings::default();
     let mut budget = PixelBudget::default();
+    let mut strings = StringBudget::default();
     let properties = match open(PROPERTIES, "properties")? {
-        Some(mut t) => read_properties(&mut t)?,
+        Some(mut t) => read_properties(&mut t, &mut strings)?,
         None => Vec::new(),
     };
     let mut metrics_table = open(METRICS, "metrics")?.ok_or_else(|| not_pcf("the file has no metrics table"))?;
@@ -80,7 +81,7 @@ pub fn read_pcf(bytes: &[u8]) -> Result<Import> {
         None => vec![None; metrics.len()],
     };
     let names = match open(GLYPH_NAMES, "glyph names")? {
-        Some(mut t) => read_names(&mut t)?,
+        Some(mut t) => read_names(&mut t, &mut strings)?,
         None => Vec::new(),
     };
     if !names.is_empty() && names.len() != metrics.len() {
@@ -229,21 +230,38 @@ impl<'a> Table<'a> {
     }
 }
 
+/// Counts the bytes of the names and property strings read. Many offsets may point at one string,
+/// so this, not the file size, bounds the memory they take; a file whose strings are apart never
+/// reaches it.
+#[derive(Default)]
+struct StringBudget(usize);
+
+impl StringBudget {
+    fn spend(&mut self, bytes: usize) -> Result<()> {
+        self.0 = self.0.saturating_add(bytes);
+        if self.0 > MAX_FILE_BYTES {
+            return Err(BitmapError::Limit { what: "bytes of names and strings", limit: MAX_FILE_BYTES });
+        }
+        Ok(())
+    }
+}
+
 /// The NUL-terminated string at `offset` of a string pool.
-fn pool_string(table: &Table<'_>, pool: &[u8], offset: i32) -> Result<String> {
+fn pool_string(table: &Table<'_>, pool: &[u8], offset: i32, budget: &mut StringBudget) -> Result<String> {
     let start = usize::try_from(offset).ok();
     let rest = start.and_then(|s| pool.get(s..)).ok_or_else(|| table.error("a string offset is past its pool"))?;
     let bytes = rest.split(|b| *b == 0).next().unwrap_or(&[]);
     if bytes.len() > MAX_STRING_BYTES {
         return Err(table.error(format!("a string is longer than {MAX_STRING_BYTES} bytes")));
     }
+    budget.spend(bytes.len())?;
     Ok(match std::str::from_utf8(bytes) {
         Ok(text) => text.to_owned(),
         Err(_) => bytes.iter().map(|b| char::from(*b)).collect(),
     })
 }
 
-fn read_properties(t: &mut Table<'_>) -> Result<Vec<Property>> {
+fn read_properties(t: &mut Table<'_>, budget: &mut StringBudget) -> Result<Vec<Property>> {
     let count = t.count("font properties", MAX_PROPERTIES)?;
     let mut raw = Vec::with_capacity(count);
     for _ in 0..count {
@@ -259,8 +277,8 @@ fn read_properties(t: &mut Table<'_>) -> Result<Vec<Property>> {
     let pool = t.take(size)?;
     let mut properties = Vec::with_capacity(count);
     for (name, is_string, value) in raw {
-        let name = pool_string(t, pool, name)?;
-        let value = if is_string { PropertyValue::Text(pool_string(t, pool, value)?) } else { PropertyValue::Integer(i64::from(value)) };
+        let name = pool_string(t, pool, name, budget)?;
+        let value = if is_string { PropertyValue::Text(pool_string(t, pool, value, budget)?) } else { PropertyValue::Integer(i64::from(value)) };
         properties.push(Property { name, value });
     }
     Ok(properties)
@@ -405,7 +423,7 @@ fn read_encodings(t: &mut Table<'_>, glyphs: usize, warnings: &mut Warnings) -> 
     Ok(codes)
 }
 
-fn read_names(t: &mut Table<'_>) -> Result<Vec<String>> {
+fn read_names(t: &mut Table<'_>, budget: &mut StringBudget) -> Result<Vec<String>> {
     let count = t.count("glyph names", MAX_GLYPHS)?;
     let mut offsets = Vec::with_capacity(count);
     for _ in 0..count {
@@ -413,7 +431,7 @@ fn read_names(t: &mut Table<'_>) -> Result<Vec<String>> {
     }
     let size = t.length("the string pool")?;
     let pool = t.take(size)?;
-    offsets.into_iter().map(|offset| pool_string(t, pool, offset)).collect()
+    offsets.into_iter().map(|offset| pool_string(t, pool, offset, budget)).collect()
 }
 
 fn read_swidths(t: &mut Table<'_>) -> Result<Vec<i32>> {
