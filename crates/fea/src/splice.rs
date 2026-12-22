@@ -2,9 +2,10 @@
 //! statements fea-rs cannot follow, and glyph names for CIDs.
 //!
 //! fea-rs follows an include statement outside every block and directly in a feature block
-//! (`fea.include.contexts`). Anywhere else (a lookup, table, `featureNames`, `cvParameters`,
-//! name or `AxisValue` block) it reads the file as top-level code, so the file's code is put in
-//! the statement's place here. In a CID-keyed font `\101` and ranges such as `[\1-\31]` are
+//! (`fea.include.contexts`), and reads the file as top-level code anywhere else. The code of a
+//! file included in a block of any kind is put in the statement's place here, for what it does
+//! depends on the block around it: the script, language and lookup flags in force, the rules
+//! before it. In a CID-keyed font `\101` and ranges such as `[\1-\31]` are
 //! written as the names of the glyphs with those CIDs (`fea.cid`, `fea.glyphRange.cid`),
 //! which fea-rs, knowing each glyph by one name, needs.
 //!
@@ -119,9 +120,8 @@ impl Splicer<'_> {
         }
     }
 
-    /// Adds `path` to `out`. `blocks` holds the blocks open around it, `true` for a feature
-    /// block that is not inside another block.
-    fn file(&mut self, path: &str, blocks: &mut Vec<bool>, depth: usize, out: &mut Output) -> Result<(), Diagnostic> {
+    /// Adds `path` to `out`. `open` counts the blocks open around it, `depth` the files.
+    fn file(&mut self, path: &str, open: &mut usize, depth: usize, out: &mut Output) -> Result<(), Diagnostic> {
         let Some(text) = self.files.get(path).cloned() else { return Ok(()) };
         let bytes = text.as_bytes();
         // What of the text is in `out`, and the first token of the statement being read.
@@ -133,33 +133,35 @@ impl Splicer<'_> {
             pos = tok.end.max(pos + 1);
             match tok.kind {
                 Kind::Punct(b'{') => {
-                    if blocks.is_empty()
+                    if *open == 0
                         && let Some(start) = first.filter(|t| matches!(word(&text, *t), "anon" | "anonymous"))
                         && let Some(span) = anonymous_block(&text, start.start)
                     {
                         pos = span.end.max(pos);
                     } else {
-                        blocks.push(blocks.is_empty() && first.is_some_and(|t| word(&text, t) == "feature"));
+                        *open = open.saturating_add(1);
                     }
                     first = None;
                 }
                 Kind::Punct(b'}') => {
-                    blocks.pop();
+                    *open = open.saturating_sub(1);
                     first = None;
                 }
                 Kind::Punct(b';') => first = None,
                 Kind::Punct(b'[') => brackets = brackets.saturating_add(1),
                 Kind::Punct(b']') => brackets = brackets.saturating_sub(1),
                 Kind::Word if word(&text, tok) == "include" && next_token(bytes, tok.end).is_some_and(|t| t.is(b'(')) => {
-                    let Some(open) = next_token(bytes, tok.end).map(|t| t.end) else { break };
+                    let Some(start) = next_token(bytes, tok.end).map(|t| t.end) else { break };
                     // The path may hold any character.
-                    let Some(len) = bytes.get(open..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { break };
-                    let end = open.saturating_add(len).saturating_add(1);
+                    let Some(len) = bytes.get(start..).and_then(|rest| rest.iter().position(|b| *b == b')')) else { break };
+                    let end = start.saturating_add(len).saturating_add(1);
                     pos = end;
-                    if blocks.last() != Some(&false) {
+                    // In a file whose code goes elsewhere no statement can stay, for a path is looked up
+                    // from the file it stands in.
+                    if *open == 0 && depth <= 1 {
                         continue;
                     }
-                    let raw = text.get(open..open.saturating_add(len)).unwrap_or("").trim_matches(|c: char| c.is_ascii_whitespace());
+                    let raw = text.get(start..start.saturating_add(len)).unwrap_or("").trim_matches(|c: char| c.is_ascii_whitespace());
                     let Some(target) = resolve(self.root_dir, path, raw, |p| self.files.contains_key(p)) else {
                         return Err(Diagnostic::at(path, tok.start..end, Severity::Error, format!("the included file `{raw}` was not found")));
                     };
@@ -170,7 +172,7 @@ impl Splicer<'_> {
                     let after = next_token(bytes, end).filter(|t| t.is(b';')).map_or(end, |t| t.end);
                     self.copy(path, &text, copied..tok.start, out)?;
                     out.changed = true;
-                    self.file(&target, blocks, depth + 1, out)?;
+                    self.file(&target, open, depth + 1, out)?;
                     // A comment on the file's last line must not run on into this one.
                     if !out.text.ends_with('\n') {
                         self.write(path, after..after, "\n", out)?;
@@ -274,7 +276,7 @@ pub(crate) fn splice(root: &str, files: &Loaded, order: &GlyphOrder, limits: &Li
     while let Some(path) = waiting.pop() {
         let mut out = Output::default();
         // Its messages are placed in the files as written already.
-        splicer.file(&path, &mut Vec::new(), 1, &mut out).map_err(|d| vec![d])?;
+        splicer.file(&path, &mut 0, 1, &mut out).map_err(|d| vec![d])?;
         for (raw, _) in include_statements(&out.text, View::Written) {
             if let Some(target) = resolve(root_dir, &path, raw, |p| files.contains_key(p))
                 && seen.insert(target.clone())
@@ -320,11 +322,17 @@ mod tests {
 
     #[test]
     fn included_code_goes_into_the_block_and_places_lead_back() {
-        let root = "lookup L { include(one.fea); } L;\ninclude(top.fea);";
+        for block in ["lookup", "feature"] {
+            let root = format!("{block} L {{ include(one.fea); }} L;\ninclude(top.fea);");
+            included_code_goes_into(block, &root);
+        }
+    }
+
+    fn included_code_goes_into(block: &str, root: &str) {
         let one = "sub a by b; # last line";
         let out = spliced(&[("root.fea", root), ("one.fea", one), ("top.fea", "@x = [a];")], &GlyphOrder::default());
         let text = out.files.get("root.fea").cloned().unwrap_or_default();
-        assert_eq!(&*text, "lookup L { sub a by b; # last line\n } L;\ninclude(top.fea);");
+        assert_eq!(&*text, format!("{block} L {{ sub a by b; # last line\n }} L;\ninclude(top.fea);"));
         // The included file is read no more; the one fea-rs includes still is.
         assert_eq!(out.files.keys().collect::<Vec<_>>(), ["root.fea", "top.fea"]);
         let at = |needle: &str| text.find(needle).unwrap_or(0);
