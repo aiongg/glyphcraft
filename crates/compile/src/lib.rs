@@ -767,7 +767,9 @@ pub(crate) fn layout_tables(
     // The code's own name IDs start above the source's and a variable font's axis, instance and
     // `STAT` names (`compile.nameFeaOverrides`).
     let first_name_id = match font {
-        Some(f) if !f.features.is_empty() => info::first_free_name_id(resolved, &options.style_name).max(variable.map_or(256, |v| v.first_name_id)),
+        Some(f) if !f.features.is_empty() || f.master(&resolved.master).is_ok_and(|m| has_own_features(f, m)) => {
+            info::first_free_name_id(resolved, &options.style_name).max(variable.map_or(256, |v| v.first_name_id))
+        }
         _ => 256,
     };
     let input = layout::LayoutInput {
@@ -790,6 +792,11 @@ pub(crate) fn layout_tables(
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());
     }
     Ok(tables)
+}
+
+/// Whether `master` compiles a feature file of its own.
+fn has_own_features(font: &Font, master: &glyphcraft_model::Master) -> bool {
+    matches!(glyphcraft_features::per_master::master_code(font, master), glyphcraft_features::per_master::MasterCode::Own(code) if !code.is_empty())
 }
 
 /// An empty `GSUB` table, version 1.0: a script list, feature list and lookup list with no

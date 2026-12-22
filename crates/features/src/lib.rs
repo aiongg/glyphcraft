@@ -69,6 +69,7 @@ pub mod lower;
 pub mod marks;
 pub mod optical;
 pub mod params;
+pub mod per_master;
 mod properties;
 pub mod registry;
 mod resolve;

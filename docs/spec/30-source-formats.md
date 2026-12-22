@@ -250,7 +250,7 @@ also be an alternate).
 | Disabled | `disabled` | none (comment the code out) | glyphsLib comments out a disabled feature's code after `# disabled` and writes disabled prefixes and classes as live code; GlyphCraft comments those out too. |
 | Stylistic-set names | `labels[]` | `featureNames { name … }` inside the feature | Written as glyphsLib writes them (Windows language ids; labels without text or with an unknown language left out); read back only from automatic features, as glyphsLib reads them. |
 | Includes | not in the format document | `include(path);` resolved relative to the UFO | |
-| Per master | one set for the font | one file per UFO; they normally match but need not (`fontir` models a feature source per set of locations) | |
+| Per master | one set for the font | one file per UFO; they normally match but need not (`fontir` models a feature source per set of locations) | The font's features are the default source's. Another master whose file differs keeps both texts; the compiler reads it (`compile.featureCompilation`, 40-compile.md § 1.6) and the UFO writer writes it back, while the font's features are unchanged. |
 | Package storage `[4]` | `features/<tag>.fea`, `features/@<Class>.fea`, `features/_<Prefix>.fea`; clashes get `.2`, `.3` | — | |
 | Generated mark/kern code | not stored (compile time) | lib `com.github.googlei18n.ufo2ft.featureWriters`, `…filters` configure the UFO tool chain | |
 
