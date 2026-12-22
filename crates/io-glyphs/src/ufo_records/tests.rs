@@ -64,6 +64,45 @@ fn records_of_every_level_come_back_in_every_version() {
     }
 }
 
+/// Booleans and dates in user data come back as they were, and an entry changed in the file since keeps the file's value.
+#[test]
+fn user_data_keeps_its_types() {
+    let typed = "<dict><key>on</key><true/><key>list</key><array><false/><date>2026-10-08T12:00:00Z</date><integer>1</integer></array></dict>";
+    let one = Value::Number(glyphcraft_plist::Number::int(1));
+    let mut user = Dict::new();
+    user.insert("a.typed", xmlplist::parse_fragment(typed).unwrap());
+    user.insert("b.on", Value::Bool(true));
+    user.insert("c.number", one.clone());
+    let user = UserData(user);
+    for version in [3, 4] {
+        let mut font = Font::new("Types");
+        font.source.glyphs_version = Some(version);
+        Arc::make_mut(&mut font.info).user_data = user.clone();
+        Arc::make_mut(&mut font.masters)[0].user_data = user.clone();
+        Arc::make_mut(&mut font.instances).push(glyphcraft_model::Instance { name: "Bold".into(), user_data: user.clone(), ..Default::default() });
+        {
+            let mut a = font.glyph_mut("A").unwrap();
+            a.info.user_data = user.clone();
+            a.layers[0].info.user_data = user.clone();
+        }
+        assert_eq!(info_losses(&font), Vec::<String>::new());
+        let written = write(&font).unwrap();
+        let all = |f: &Font| {
+            let a = f.glyph("A").unwrap();
+            [&f.info.user_data, &f.masters[0].user_data, &f.instances[0].user_data, &a.info.user_data, &a.layers[0].info.user_data]
+                .map(UserData::clone)
+        };
+        assert_eq!(all(&read_reporting(&written).unwrap().0), all(&font), "{version}");
+        let edited = written.replace("b.on = 1;", "b.on = 0;");
+        assert_ne!(edited, written, "{written}");
+        for u in all(&read_reporting(&edited).unwrap().0) {
+            assert_eq!(u.get("a.typed"), user.get("a.typed"), "{version}");
+            assert_eq!(u.get("b.on"), Some(&Value::Number(glyphcraft_plist::Number::int(0))), "{version}");
+            assert_eq!(u.get("c.number"), Some(&one), "{version}");
+        }
+    }
+}
+
 #[test]
 fn a_record_past_the_size_cap_is_left_out_and_reported() {
     let mut big = Font::new("Big");
