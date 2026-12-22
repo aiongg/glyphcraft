@@ -163,6 +163,7 @@ fn two_dict_cid_font() -> SfntFont {
         top: glyphcraft_cff::TopDict::default(),
         ros: ros("Adobe", "Identity", 0),
         cid_count: None,
+        version: None,
         font_dicts: vec![dict("Test-Zero"), dict("Test-One")],
         glyphs: vec![glyph(0, 0, Vec::new()), glyph(1, 0, square(0.0, 0.0, 400.0)), glyph(5, 1, square(50.0, 0.0, 300.0))],
         round_tolerance: 0.5,

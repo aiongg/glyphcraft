@@ -27,10 +27,10 @@ use std::collections::HashSet;
 use crate::charstring;
 use crate::dict;
 use crate::index;
-use crate::number::{encode_dict_int, ot_round};
+use crate::number::{encode_dict_int, encode_dict_number, ot_round};
 use crate::strings::Strings;
 use crate::width;
-use crate::{Bounds, BuildOptions, Error, Glyph, PrivateDict, TopDict, Widths};
+use crate::{Bounds, BuildOptions, Error, Glyph, Number, PrivateDict, TopDict, Widths};
 
 /// Highest CID: `CIDCount` is at most 65,535, counting CID 0.
 pub const MAX_CID: u32 = 65_534;
@@ -78,6 +78,8 @@ pub struct CidFont {
     pub ros: Ros,
     /// `CIDCount`; `None`: the highest CID plus one.
     pub cid_count: Option<u32>,
+    /// `CIDFontVersion`; `None`: not written, which reads as 0.
+    pub version: Option<Number>,
     /// At least one, at most [`MAX_FONT_DICTS`].
     pub font_dicts: Vec<FontDict>,
     /// In glyph order, CIDs strictly increasing, the first CID 0.
@@ -270,6 +272,10 @@ fn top_dict(font: &CidFont, head: &Head, at: &At) -> Result<Vec<u8>, Error> {
     encode_dict_int(supplement, "ROS", &mut out)?;
     op(&mut out, &[12, 30]);
     out.extend(dict::top_dict(&font.top, &head.sids, head.font_bbox, &dict::Pointers::default())?);
+    if let Some(version) = font.version {
+        encode_dict_number(version, "CIDFontVersion", &mut out)?;
+        op(&mut out, &[12, 31]);
+    }
     encode_dict_int(head.cid_count, "CIDCount", &mut out)?;
     op(&mut out, &[12, 34]);
     encode_dict_int(at.charset as i64, "charset", &mut out)?;
