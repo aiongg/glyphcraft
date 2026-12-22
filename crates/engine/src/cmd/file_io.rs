@@ -156,7 +156,7 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
         return Ok(input.to_path_buf());
     }
     if let Some(out) = &req.output {
-        if out == input {
+        if resolved(out) == resolved(input) {
             return Err(EngineError::Io(format!("the output {} is the input: pass inPlace to replace it", out.display())));
         }
         return Ok(out.clone());
@@ -169,7 +169,7 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
     };
     let dir = req.output_dir.clone().or_else(|| input.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = dir.join(name);
-    if path == input {
+    if resolved(&path) == resolved(input) {
         return Err(EngineError::Io(format!("the output {} would replace the input: give output, outputDir or inPlace", path.display())));
     }
     Ok(path)

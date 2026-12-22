@@ -459,7 +459,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Interpolation",
             [],
             None,
-            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source or designspace: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run; with showAll, `glyphsWithoutProblems` lists the other glyphs",
+            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95 (10 or more is read as a percentage), kinkiness?: number = 0.5, ignoreMissing?: bool, showAll?: bool} the master-compatibility audit of a multi-master source or designspace: missing glyphs, open paths, path, node and node-type mismatches, contour order, start points, kinks and thin interpolations, each master compared with its neighbour toward the default master. Results keep the problem-type order → the result document of audit.run; with showAll, `glyphsWithoutProblems` lists the other glyphs of the selection",
             always,
             check_interpolation
         )
@@ -469,7 +469,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Interpolation Report",
             [],
             None,
-            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
+            "{target?: \"document\" | path (default the open document), glyphs?: [names, indexes, ranges, /CID], masters?: [ids], tolerance?: number = 0.95, kinkiness?: number = 0.5, ignoreMissing?: bool, pdf?: path, html?: path, format?: \"pdf\" | \"html\" = \"pdf\", noClobber?: bool} runs audit.checkInterpolation with the same parameters and draws its findings: one page per glyph with problems, in font order, showing the two layers its first problem compares and their halfway interpolation side by side (points, handles, contour numbers at their start points, a ring around each point a problem names), then every problem of the glyph. The report goes to `pdf` and `html` when given, written once both are made, never over the audited file; without either, the file of `format` comes back as dataBase64. A font without problems gives a report that says so → {report: the audit.checkInterpolation result, glyphs: [{glyph, masters: [layer ids], problems}], pages, files: [{format, path}], dataBase64?}",
             always,
             interpolation_report
         )
@@ -556,7 +556,7 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     });
     let mut q = Map::new();
     pass(&p, &mut q, &["target", "glyphs", "glyphFile", "skipGlyphs"]);
-    let covered = examined_glyphs(s, &p)?;
+    let (examined, skipped) = examined_glyphs(s, &p)?;
     q.insert("profile".into(), json!("strict"));
     q.insert("checks".into(), json!(checks));
     q.insert("config".into(), config.clone());
@@ -591,25 +591,29 @@ fn check_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     if quiet && let Some(o) = report.as_object_mut() {
         o.remove("results");
     }
-    if let (Some(o), Some((examined, skipped))) = (report.as_object_mut(), covered) {
+    if let Some(o) = report.as_object_mut() {
         o.insert("examined".into(), json!(examined));
         o.insert("skipped".into(), json!(skipped));
     }
     Ok(report)
 }
 
-/// The glyphs a `check_outlines` call on the open document covers, in font order, and the glyphs
-/// of its selection (`glyphs` and `glyphFile`) that `skipGlyphs` leaves out. `None` for a file
-/// target, which is not opened as a document.
-fn examined_glyphs(s: &Session, p: &Params) -> Result<Option<(Vec<String>, Vec<String>)>> {
-    if p.get("target").is_some_and(|t| t.as_str() != Some("document")) {
-        return Ok(None);
-    }
-    let font = s.font()?;
-    let chosen = super::audit::selection_param(p, font, &mut Vec::new())?;
-    let selected = font.glyphs.as_arcs().iter().map(|g| g.name.clone()).filter(|n| chosen.as_ref().is_none_or(|c| c.contains(n)));
+/// The glyphs an `audit.run` with this target and selection covers, in font order (those of
+/// several fonts by name, in the order of the fonts), and the glyphs of the selection that
+/// `skipGlyphs` leaves out. The selection is `glyphs` and `glyphFile`, read as `audit.run` reads
+/// it: against the target's first font.
+fn examined_glyphs(s: &Session, p: &Params) -> Result<(Vec<String>, Vec<String>)> {
+    let fonts = super::audit::target_models(s, p)?;
+    let mut ignored = Vec::new();
+    let chosen = match fonts.first() {
+        Some(first) => super::audit::selection_param(p, first, &mut ignored)?,
+        None => None,
+    };
     let skip: HashSet<&str> = p.opt_strings("skipGlyphs")?.unwrap_or_default().into_iter().collect();
-    Ok(Some(selected.partition(|n| !skip.contains(n.as_str()))))
+    let mut seen: HashSet<&str> = HashSet::new();
+    let names = fonts.iter().flat_map(|f| f.glyphs.as_arcs()).map(|g| g.name.as_str());
+    let selected = names.filter(|n| chosen.as_ref().is_none_or(|c| c.contains(*n)) && seen.insert(*n)).map(str::to_string);
+    Ok(selected.partition(|n| !skip.contains(n.as_str())))
 }
 
 fn glyph_hashes(s: &mut Session, v: &Value) -> Result<Value> {
@@ -711,6 +715,7 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
     q.insert("profile".into(), json!("strict"));
     q.insert("checks".into(), json!(checks));
     q.insert("config".into(), Value::Object(config));
+    q.insert("maxResults".into(), json!(ALL_FINDINGS));
     q.insert("includePassed".into(), json!(show_all));
     let mut report = s.execute("audit.run", &Value::Object(q))?;
     if let Some(Value::Array(results)) = report.get_mut("results") {
@@ -721,8 +726,11 @@ fn check_interpolation(s: &mut Session, v: &Value) -> Result<Value> {
         results.sort_by_key(rank);
     }
     if show_all {
-        let names = glyph_names(s, &p)?;
-        let with: Vec<String> = glyphs_of(&report);
+        let mut selection = Map::new();
+        pass(&p, &mut selection, &["target", "glyphs"]);
+        let selection = Value::Object(selection);
+        let (names, _) = examined_glyphs(s, &Params::new("audit.checkInterpolation", &selection)?)?;
+        let with: HashSet<String> = glyphs_of(&report).into_iter().collect();
         let without: Vec<String> = names.into_iter().filter(|n| !with.contains(n)).collect();
         if let Some(o) = report.as_object_mut() {
             o.insert("glyphsWithoutProblems".into(), json!(without));
@@ -773,7 +781,13 @@ fn interpolation_report(s: &mut Session, v: &Value) -> Result<Value> {
             }
         }
         // Both files are made before either is written, so a refusal leaves nothing behind.
+        if let [(a, ..), (b, ..)] = made.as_slice()
+            && super::file_io::resolved(a) == super::file_io::resolved(b)
+        {
+            return Err(p.bad("`pdf` and `html` name the same file"));
+        }
         for (path, _, _) in &made {
+            super::audit_reports::refuse_audited(&report, path)?;
             if req.no_clobber && glyphcraft_format::output::exists(path) {
                 return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
             }
@@ -937,19 +951,6 @@ fn report_pages(font: &Font, report: &Value) -> (Vec<glyphcraft_proof::ReportGly
         pages.push(ReportGlyph { name: glyph.name.clone(), drawings, problems });
     }
     (pages, listed)
-}
-
-/// The glyph names of the target, in font order.
-fn glyph_names(s: &Session, p: &Params) -> Result<Vec<String>> {
-    match p.get("target").and_then(Value::as_str) {
-        None | Some("document") => Ok(s.font()?.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect()),
-        Some(path) => target_glyph_names(path),
-    }
-}
-
-fn target_glyph_names(path: &str) -> Result<Vec<String>> {
-    let (font, _) = crate::io::open(std::path::Path::new(path), None)?;
-    Ok(font.glyphs.as_arcs().iter().map(|g| g.name.clone()).collect())
 }
 
 // ── audit.compareFamily ─────────────────────────────────────────────────────────────────────────

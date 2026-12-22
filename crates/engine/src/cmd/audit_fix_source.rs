@@ -32,6 +32,9 @@ pub(super) fn fix_source(s: &mut Session, p: &Params, target: &str) -> Result<Va
     if p.get("results").is_some() {
         return Err(p.bad("`results` applies to the open document; on a file, select results with `checks` and the other filters"));
     }
+    if p.get("fixes").is_some() {
+        return Err(p.bad("`fixes` applies to compiled fonts; on a source, select results with `checks` and the other filters"));
+    }
     let dry = p.bool_or("dryRun", false)?;
     let req = OutputRequest::from_params(p)?;
     let input = Path::new(target);

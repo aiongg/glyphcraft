@@ -260,7 +260,16 @@ fn decompose(s: &mut Session, v: &Value) -> Result<Value> {
             crate::check_unlocked(r.glyph)?;
             let hints = &r.layer.info.hints;
             let which: Vec<usize> = match &chosen {
-                Some(list) => list.clone(),
+                Some(list) => {
+                    // The model's decompose takes segment components and brushes too.
+                    for &i in list {
+                        let hint = hints.get(i).ok_or_else(|| p.bad(format!("`caps`: {i} does not resolve: the layer has {} hints", hints.len())))?;
+                        if !attach::is_cap(hint) {
+                            return Err(p.bad(format!("`caps`: hint {i} is not a cap component")));
+                        }
+                    }
+                    list.clone()
+                }
                 None => hints.iter().enumerate().filter(|(_, h)| attach::is_cap(h)).map(|(i, _)| i).collect(),
             };
             if which.is_empty() {

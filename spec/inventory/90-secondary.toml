@@ -1917,7 +1917,7 @@ guesses = [
   "The gap is the smallest horizontal distance between the two outlines at any height, measured on the decomposed and overlap-removed outlines; FontLab says only that the pair's minimum horizontal gap becomes the value.",
   "The smallest distance is found on rows at most one unit apart, then refined between the neighbouring rows by a golden-section search on the outlines' exact crossings; the value is rounded to a whole unit.",
   "Without `pairs` or glyph lists, every pair stored in the master is set; FontLab applies the command to the pairs selected in its window.",
-  "A group side is measured on the member named like the group, else its first member, not on every member; a pair whose value is 0 is stored only where another pair would otherwise apply.",
+  "A group side is measured on the member named like the group, else its first member, not on every member; a pair whose value is 0 is stored only where another pair would otherwise apply, and a stored pair that comes to 0 elsewhere is removed.",
 ]
 observe = [
   "FontLab: set To and an AV whose closest points lie at different heights to a distance of 40 and write down the values.",
@@ -5928,7 +5928,7 @@ ref = "FontLab 8 What's new › Test & adjust › Actions"
 status = "inferred"
 notes = "GlyphCraft: crates/engine/src/cmd/actions_plan.rs, from the Actions window (crates/ui/src/dialogs/actions/mod.rs: `scope_glyphs`, `scope_layers`, `build_steps`). The window's state (shown glyph and layer, Font View selection, visible layers) is given in the parameters. A command that takes `layers` gets them in one step; with every master and a command that takes `allMasters`, that; one that takes one `layer` runs once per layer; any other runs once. With asSet the glyphs and layers are placeholders and a scope without glyphs is no error."
 guesses = [
-  "Without a shown layer the active layer is the default master's layer, or the master the `master` parameter names; the window uses the master it shows.",
+  "Without a shown layer the active layer is the default master's layer, or the master the `master` parameter names; the window uses the master it shows. The shown layer is taken for the shown glyph only, also when nothing is selected and it stands for the selection.",
   "`visible` adds the layers of the scope's glyphs that are marked visible, after the active layer, unless `visibleLayers` names them.",
 ]
 

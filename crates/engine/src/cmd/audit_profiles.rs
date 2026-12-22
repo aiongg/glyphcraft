@@ -73,7 +73,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Delete Audit Profile",
             [],
             None,
-            "{profile: id, store?: \"user\" | \"project\" (needed only when both hold the id)} deletes a user or project profile. Refused while another profile of its store includes it. A document or application default that named it is cleared: the document falls back to the application default, else universal → {deleted, store, defaultCleared: bool}",
+            "{profile: id, store?: \"user\" | \"project\" (needed only when both hold the id)} deletes a user or project profile. Refused while another profile of its store includes it. The default kept in the same store that named it is cleared (the open document's for a project profile, the application's for a user profile); a document whose default no longer exists falls back to the application default, else universal → {deleted, store, defaultCleared: bool}",
             always,
             profile_delete
         ),
@@ -217,11 +217,21 @@ pub(crate) fn user_store(s: &Session) -> (UserStore, Vec<String>) {
             None
         }
     };
-    let Some(Value::Object(o)) = stored else { return (out, problems) };
+    let o = match stored {
+        None | Some(Value::Null) => return (out, problems),
+        Some(Value::Object(o)) => o,
+        Some(_) => {
+            problems.push("the stored user profiles are not an object and were dropped".into());
+            return (out, problems);
+        }
+    };
     if let Some(d) = o.get("default").and_then(Value::as_str) {
         out.default = Some(d.to_string());
     }
     if let Some(list) = o.get("profiles").and_then(Value::as_array) {
+        if list.len() > prof::MAX_PROFILES {
+            problems.push(format!("{} user profiles past the first {} were dropped", list.len() - prof::MAX_PROFILES, prof::MAX_PROFILES));
+        }
         for (i, item) in list.iter().take(prof::MAX_PROFILES).enumerate() {
             let read = to_plist(item, 0)
                 .and_then(|v| v.ok_or_else(|| "empty".to_string()))
@@ -844,7 +854,7 @@ fn list_ignored(s: &mut Session, v: &Value) -> Result<Value> {
     Params::new("audit.listIgnored", v)?;
     let (doc, problems) = doc_settings(s);
     let report = if doc.ignored.is_empty() { None } else { kept_results(s) };
-    let ran: BTreeSet<String> = report
+    let mut ran: BTreeSet<String> = report
         .as_ref()
         .and_then(|r| r.get("checks"))
         .and_then(Value::as_array)
@@ -855,6 +865,8 @@ fn list_ignored(s: &mut Session, v: &Value) -> Result<Value> {
                 .collect()
         })
         .unwrap_or_default();
+    // The document lists neither the checks that found nothing nor those with ignored results only.
+    ran.extend(s.active().into_iter().flat_map(super::audit::kept_run_checks).map(str::to_string));
     let found: Vec<(String, Option<String>, Option<String>, Location)> = report
         .as_ref()
         .and_then(|r| r.get("results"))

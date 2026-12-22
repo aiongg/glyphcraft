@@ -466,3 +466,61 @@ fn a_file_target_refuses_an_all_that_is_not_a_boolean() {
     assert!(e.contains("`all` must be true or false"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The result cap counts what the call lists: results on the ignore list stay apart, and the
+/// summary of a check over the cap is listed whatever `minSeverity` is.
+#[test]
+fn the_result_cap_leaves_ignored_results_apart_and_survives_min_severity() {
+    const CHECK: &str = "check.outlines.collinearLines";
+    let mut s = Session::with_document();
+    let glyphs = ["a", "b", "c", "d", "e"];
+    for g in glyphs {
+        square_with_extra_node(&mut s, g);
+    }
+    let select = json!({"checks": [CHECK], "glyphs": glyphs, "maxResults": 3, "minSeverity": "warn"});
+    let doc = run(&mut s, "audit.run", select.clone());
+    assert_eq!(doc["results"].as_array().unwrap().len(), 1, "{doc}");
+    assert_eq!(doc["results"][0]["code"], json!("too-many-results"));
+    assert_eq!(doc["summary"]["passed"], json!(0), "the check did not pass: {doc}");
+
+    for g in ["a", "b"] {
+        run(&mut s, "audit.ignoreIssue", json!({"check": CHECK, "glyph": g}));
+    }
+    let doc = run(&mut s, "audit.run", select);
+    let listed: Vec<&str> = doc["results"].as_array().unwrap().iter().filter_map(|r| r["location"]["glyph"].as_str()).collect();
+    assert_eq!(listed, ["c", "d", "e"], "three results are not more than three: {doc}");
+    assert_eq!(doc["summary"]["ignored"], json!(2));
+}
+
+#[test]
+fn audit_fix_leaves_results_on_the_ignore_list_alone_unless_named() {
+    const CHECK: &str = "check.outlines.overlap";
+    let mut s = Session::with_document();
+    overlapping_squares(&mut s, "A");
+    overlapping_squares(&mut s, "B");
+    run(&mut s, "audit.ignoreIssue", json!({"check": CHECK, "glyph": "A"}));
+    let shapes = |s: &Session, g: &str| s.font().unwrap().glyph(g).unwrap().layers[0].shapes.len();
+    let fixed = run(&mut s, "audit.fix", json!({"checks": [CHECK], "safeOnly": false}));
+    assert_eq!((shapes(&s, "A"), shapes(&s, "B")), (2, 1), "only B is fixed: {fixed}");
+    assert_eq!(fixed["remaining"]["summary"]["ignored"], json!(0), "A is not one of the glyphs involved");
+
+    let doc = run(&mut s, "audit.run", json!({"checks": [CHECK], "includeIgnored": true}));
+    let id = doc["results"].as_array().unwrap().iter().find(|r| r["location"]["glyph"] == "A").unwrap()["id"].clone();
+    run(&mut s, "audit.fix", json!({"results": [id], "safeOnly": false}));
+    assert_eq!(shapes(&s, "A"), 1, "a result named by its id is fixed");
+    // `fixes` chooses among the fixes of a compiled font; nothing may be fixed as if it were absent.
+    assert!(s.execute("audit.fix", &json!({"checks": [CHECK], "fixes": ["tidyPaths"]})).is_err());
+}
+
+#[test]
+fn describe_says_what_a_check_reads_and_when_it_is_skipped() {
+    let mut s = Session::new();
+    let mut texts = |id: &str| -> Vec<String> {
+        let d = run(&mut s, "audit.describe", json!({"check": id}));
+        d["preconditions"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_string()).collect()
+    };
+    assert_eq!(texts("check.outlines.flatCurve")[0], "the source is read as it is: no compile");
+    let binary = texts("check.tables.fsType");
+    assert!(binary[0].starts_with("reads a compiled font"), "{binary:?}");
+    assert!(binary.iter().any(|t| t == "skipped when the project does not set `fsType`"), "{binary:?}");
+}

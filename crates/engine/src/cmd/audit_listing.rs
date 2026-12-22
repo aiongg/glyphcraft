@@ -39,7 +39,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "{report?: result document (as audit.run or audit.results gives it; default the kept run of the target), runId?: id (refused unless the kept run is that one; not with report), target?: \"document\" (default) | path (not with report), filter?: {severity?: \"info\" | \"warn\" | \"fail\" = \"info\" (the least severe listed), ignored?: bool = false (also list results on the ignore list), fixable?: bool (true: only results audit.fix can repair; false: only the others), glyph?: name (only that glyph's results), text?: string (matched, ignoring case, against the check id, the glyph, the table or instance and the message), groups?: [check group]}, groupBy?: \"check\" | \"glyph\" | \"severity\" = \"check\"} the results the filter keeps, grouped: groups in the order their first result comes (by severity: failures, warnings, notes), results in report order within a group. A group's key is the grouping and the value (`check:<id>`, `glyph:<name>`, `severity:<name>`; font-wide results group under `glyph:`), its name the check's description, the glyph or the severity. The kept run is read as audit.results reads it, with the ignore list as it is now and stale results marked; changes nothing → {runId, groupBy, groups: [{key, name, items: [result ids]}], counts: {results (in the report), listed, groups, fail, warn, info, ignored, fixable, stale (each among the listed)}}",
             always,
             list_results
-        ),
+        )
+        .files(const { &[FileParam::read("target").keywords(&["document"])] }),
         cmd!(
             query "audit.revealPlan",
             "Plan Reveal of Audit Result",
