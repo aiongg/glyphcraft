@@ -24,6 +24,10 @@ pub struct Built {
     pub shaped: Option<Shaped>,
     /// The fields the dialog fills from the parameters ([`super::spec::Annotate`]): shown, never sent.
     pub annotated: Vec<String>,
+    /// The window title.
+    pub title: String,
+    /// The fields that must be given a value.
+    pub required: Vec<String>,
 }
 
 /// The spec `id` names and its tabs; a dialog with tabs gives the tab `tab` (its id, its dialog's id or its position;
@@ -63,6 +67,8 @@ pub fn build(
 ) -> Result<Built, String> {
     let mut shaped = None;
     let mut given = given.clone();
+    let mut title = None;
+    let mut required = Vec::new();
     let fields = match spec.fields {
         Fields::Filter => fields::filter_fields(&super::filter_entry(spec.command).ok_or_else(|| format!("`{}` is not a filter", spec.command))?)?,
         Fields::Fixed(list) => list(session),
@@ -70,6 +76,13 @@ pub fn build(
         Fields::TargetedShaped(list, params) => {
             shaped = Some(Shaped { fields: |_| Vec::new(), given: |_, given| Ok(given.clone()), params, link: |_, _| {} });
             list(session, &given)?
+        }
+        Fields::Made(make, params) => {
+            shaped = Some(Shaped { fields: |_| Vec::new(), given: |_, given| Ok(given.clone()), params, link: |_, _| {} });
+            let made = make(session, &given)?;
+            title = made.title;
+            required = made.required;
+            made.fields
         }
         Fields::Shaped(s) => {
             shaped = Some(s);
@@ -90,7 +103,8 @@ pub fn build(
     {
         values.insert("master".into(), v);
     }
-    let mut built = Built { id: super::id_of(&spec), spec, tabs, fields, values, targets, shaped, annotated: Vec::new() };
+    let title = title.unwrap_or_else(|| spec.title.to_string());
+    let mut built = Built { id: super::id_of(&spec), spec, tabs, fields, values, targets, shaped, annotated: Vec::new(), title, required };
     built.link("");
     built.annotate(session);
     Ok(built)
@@ -156,10 +170,32 @@ impl Built {
         if let Some(validate) = self.spec.validate {
             errors.extend(validate(&self.values).into_iter().map(|(key, text)| (Some(key.to_string()), text)));
         }
-        if self.spec.mode == Mode::Preview && self.targets.is_empty() {
-            errors.push((None, format!("{}: select a glyph first", self.spec.title)));
+        for key in &self.required {
+            if self.values.get(key).is_none_or(Value::is_null) && !errors.iter().any(|(k, _)| k.as_deref() == Some(key)) {
+                let label = self.fields.iter().find(|f| &f.key == key).map_or(key.as_str(), |f| f.label.as_str());
+                errors.push((Some(key.clone()), format!("`{key}`: {label} is required")));
+            }
+        }
+        if self.needs_targets() {
+            errors.push((None, format!("{}: select a glyph first", self.title)));
         }
         errors
+    }
+
+    /// A previewing dialog with nothing to act on. A module's dialog is given the module's id, which names no glyph.
+    pub fn needs_targets(&self) -> bool {
+        if self.spec.mode != Mode::Preview {
+            return false;
+        }
+        if self.spec.command == "plugin.runFilter" {
+            return !self.targets.contains_key("glyph") && !self.targets.contains_key("glyphs");
+        }
+        self.targets.is_empty()
+    }
+
+    /// The command [`Built::run`] names.
+    pub fn runs(&self) -> &'static str {
+        if self.spec.through.is_empty() { self.spec.command } else { self.spec.through }
     }
 
     /// The third button, while the dialog has the field it answers.
@@ -189,7 +225,7 @@ impl Built {
     /// selection shown in several layers) one `command.batch` that runs it on each set as one step.
     pub fn run(&self, also: &[Map<String, Value>]) -> Value {
         if also.is_empty() {
-            return json!({"command": self.spec.command, "params": self.params_on(&self.targets)});
+            return json!({"command": self.runs(), "params": self.params_on(&self.targets)});
         }
         let label = crate::find_command(self.spec.command).map_or(self.spec.title, |c| c.label);
         let steps: Vec<Value> = std::iter::once(&self.targets)
@@ -224,6 +260,9 @@ impl Built {
                         m.insert("lockedWith".into(), json!(lock.lock));
                     }
                 }
+                if self.required.contains(&f.key) {
+                    m.insert("required".into(), json!(true));
+                }
                 if self.annotated.contains(&f.key) {
                     m.insert("readOnly".into(), json!(true));
                 }
@@ -232,8 +271,11 @@ impl Built {
             .collect();
         let mut out = Map::new();
         out.insert("id".into(), json!(self.id));
-        out.insert("title".into(), json!(spec.title));
+        out.insert("title".into(), json!(self.title));
         out.insert("command".into(), json!(spec.command));
+        if !spec.through.is_empty() {
+            out.insert("through".into(), json!(spec.through));
+        }
         out.insert("mode".into(), json!(spec.mode.word()));
         out.insert("buttons".into(), json!({"ok": caption(ok, "OK"), "cancel": caption(cancel, "Cancel")}));
         if !spec.message.is_empty() {
@@ -252,7 +294,7 @@ impl Built {
         out.insert("values".into(), Value::Object(self.values.clone()));
         out.insert("targets".into(), Value::Object(self.targets.clone()));
         out.insert("needsDestination".into(), json!(self.needs_destination()));
-        out.insert("needsTargets".into(), json!(spec.mode == Mode::Preview && self.targets.is_empty()));
+        out.insert("needsTargets".into(), json!(self.needs_targets()));
         Value::Object(out)
     }
 }

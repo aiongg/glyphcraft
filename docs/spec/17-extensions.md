@@ -72,6 +72,10 @@ GlyphCraft:
   tasks to command ids and an optional Python client for the control channel
   (`script.importExistingPython`).
 
+Without a window, `dialog.describe {command: "script.run", params: {macro}}` gives a macro's declared arguments as a
+form, and `dialog.describe {command: "plugin.runFilter", params: {id}}` a filter module's parameters. Fields are keyed
+`args.<name>` and `params.<name>`; `dialog.params` returns the run.
+
 ## Macro Panel
 
 Reference: Window › Macro Panel, Cmd+Alt+M (`window.macroPanel`). The chapters read here only say
