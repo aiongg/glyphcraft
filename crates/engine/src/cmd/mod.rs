@@ -108,6 +108,7 @@ mod kerning_views;
 mod kerning_window;
 mod layer;
 mod layers;
+pub mod layers_menu;
 pub mod layers_rows;
 mod loss_report;
 pub mod masters;
@@ -475,6 +476,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     background::specs,
     layers::specs,
     layers_rows::specs,
+    layers_menu::specs,
     transform::specs,
     guide::specs,
     measure::specs,
