@@ -1,0 +1,144 @@
+//! Dialogs as engine data: what a dialog shows, how its values are checked, and the command run its OK makes.
+//!
+//! A dialog over one command's parameters is a spec ([`spec::DialogSpec`]): a package lists its specs and adds one line
+//! to [`SPECS`]. Every filter of the Filter menu that takes parameters gets a dialog from its `filter.list` schema
+//! without a spec. The engine keeps no dialog state: `dialog.describe` gives the fields and the values a dialog opens
+//! with, `dialog.check` checks values and brings linked fields in step, and `dialog.params` turns values into the
+//! command run (`crate::cmd::dialog`). What a window supplies (the targets from its selection, the current master) is
+//! given to them as parameters.
+
+pub mod common;
+pub mod fields;
+mod filters;
+pub mod form;
+mod glyph_set;
+mod guide_properties;
+mod guide_scope;
+mod import;
+pub mod interp;
+mod layers;
+mod path;
+pub mod primitive_measurements;
+pub mod spec;
+
+use serde_json::{Map, Value};
+
+use self::spec::{DialogSpec, Fields, Tab};
+
+/// Every package's dialog specs, one line each.
+pub const SPECS: &[&[DialogSpec]] = &[
+    filters::SPECS,
+    glyph_set::SPECS,
+    import::SPECS,
+    path::SPECS,
+    guide_properties::SPECS,
+    guide_scope::SPECS,
+    interp::SPECS,
+    primitive_measurements::SPECS,
+    layers::SPECS,
+];
+
+fn specs() -> impl Iterator<Item = &'static DialogSpec> {
+    SPECS.iter().flat_map(|specs| specs.iter())
+}
+
+/// Every dialog: the specs, the tabs of those with tabs, and the generated filter dialogs.
+pub fn all() -> Vec<DialogSpec> {
+    let mut out = Vec::new();
+    for d in specs() {
+        out.push(*d);
+        if let Fields::Tabs(list) = d.fields {
+            out.extend(list.iter().map(|t| t.dialog));
+        }
+    }
+    out.extend(filters_with_params().into_iter().map(|(command, title)| generated(command, title)));
+    out
+}
+
+/// The dialog with this id: a spec or a tab of one, else one generated for a filter. Ids are not unique (Find and
+/// Replace Outline share one): the first spec of the id is found.
+pub fn find(id: &str) -> Option<DialogSpec> {
+    if let Some(d) = specs().find(|d| d.id == id) {
+        return Some(*d);
+    }
+    if let Some((list, at)) = tab_of(id) {
+        return list.get(at).map(|t| t.dialog);
+    }
+    filters_with_params().into_iter().find(|(command, _)| generated_id(command) == id).map(|(command, title)| generated(command, title))
+}
+
+/// The tabs `id` is one of, and its position among them.
+pub fn tab_of(id: &str) -> Option<(&'static [Tab], usize)> {
+    specs().find_map(|d| match d.fields {
+        Fields::Tabs(list) => list.iter().position(|t| t.dialog.id == id).map(|at| (list, at)),
+        _ => None,
+    })
+}
+
+/// The dialog of the command `command`, if it has one. Follow-up questions are not.
+pub fn for_command(command: &str) -> Option<DialogSpec> {
+    if let Some(d) = specs().find(|d| d.command == command && !d.follow_up) {
+        return Some(*d);
+    }
+    filters_with_params().into_iter().find(|(c, _)| *c == command).map(|(command, title)| generated(command, title))
+}
+
+/// Every command that has a dialog ([`for_command`]).
+pub fn commands_with_dialogs() -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = specs().filter(|d| !d.follow_up).map(|d| d.command).collect();
+    out.extend(filters_with_params().into_iter().map(|(command, _)| command));
+    out
+}
+
+/// The follow-up dialog that `command`, run with `request` and returning `result`, asks, with the parameters to open
+/// it with; `None` when the result asks nothing.
+pub fn after(command: &str, request: &Value, result: &Value) -> Option<(DialogSpec, Map<String, Value>)> {
+    specs().find_map(|d| {
+        let after = d.after.filter(|a| a.command == command)?;
+        (after.params)(request, result).map(|given| (*d, given))
+    })
+}
+
+/// The id a dialog answers to: its spec's, or for a generated filter dialog the one [`generated_id`] makes.
+pub fn id_of(spec: &DialogSpec) -> String {
+    if spec.id.is_empty() { generated_id(spec.command) } else { spec.id.to_string() }
+}
+
+fn generated(command: &'static str, title: &'static str) -> DialogSpec {
+    DialogSpec::new("", title, command, Fields::Filter)
+}
+
+/// The id of a generated filter dialog: the command's, with `filter.` turned into `dialog.filter` and the next letter
+/// capitalized (`filter.roundCorners` → `dialog.filterRoundCorners`).
+pub fn generated_id(command: &str) -> String {
+    let rest = command.strip_prefix("filter.").unwrap_or(command);
+    let mut chars = rest.chars();
+    chars.next().map_or_else(String::new, |c| format!("dialog.filter{}{}", c.to_ascii_uppercase(), chars.as_str()))
+}
+
+/// The filter commands in the Filter menu that take parameters, with their labels.
+fn filters_with_params() -> Vec<(&'static str, &'static str)> {
+    let entries = filter_list();
+    crate::command_specs()
+        .iter()
+        .filter(|c| c.id.starts_with("filter.") && c.menu == ["Filter"])
+        .filter(|c| {
+            entries.iter().any(|e| {
+                e.get("command").and_then(Value::as_str) == Some(c.id) && e.get("params").and_then(Value::as_array).is_some_and(|p| !p.is_empty())
+            })
+        })
+        .map(|c| (c.id, c.label))
+        .collect()
+}
+
+/// The entries of `filter.list`. It reads no document, so a scratch session answers it.
+fn filter_list() -> Vec<Value> {
+    let mut scratch = crate::Session::new();
+    let Ok(all) = scratch.execute("filter.list", &Value::Null) else { return Vec::new() };
+    all.get("filters").and_then(Value::as_array).cloned().unwrap_or_default()
+}
+
+/// The `filter.list` entry of the filter command `command`.
+pub fn filter_entry(command: &str) -> Option<Value> {
+    filter_list().into_iter().find(|f| f.get("command").and_then(Value::as_str) == Some(command))
+}
