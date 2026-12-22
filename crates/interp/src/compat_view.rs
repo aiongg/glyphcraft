@@ -19,6 +19,8 @@
 //!   or closedness differs is one of the segment's nodes (so every later segment is too). When the node counts differ,
 //!   a closed path's closing segment is incompatible on both layers, since it joins different nodes on each. Otherwise
 //!   it turns when its chord turns by more than [`crate::ANGLE_WARNING_DEGREES`] against another layer of the group.
+//! - Where the stored nodes agree but the layers differ once corners and attachments are fitted
+//!   ([`MismatchKind::Attachment`]), the segments that meet at the host node are incompatible.
 //! - Lines join one group's layers in placed order; a layer that lacks the element gives its (0, 0). At most
 //!   [`MAX_LINES`] line pieces are made, and as many for the probe lines of selected nodes.
 //! - Nothing here fails: an unreadable path or component is left out of the shapes.
@@ -29,6 +31,7 @@ use glyphcraft_geom::{Affine, BezPath, PathSeg, Piece, Point, Segment, segments}
 use glyphcraft_model::{Component, Font, Glyph, Layer, Path, Shape};
 
 use crate::ANGLE_WARNING_DEGREES;
+use crate::compat::{MismatchKind, attachment_difference, fitted_shapes};
 use crate::designspace::Designspace;
 use crate::labels::layer_title;
 use crate::sources::GlyphSources;
@@ -212,9 +215,29 @@ pub fn view(font: &Font, glyph: &Glyph, current: &Layer, points: &BTreeSet<(usiz
     }
     let mut out = CompatView { complete: all_placed, ..CompatView::default() };
     let mut budget = Budget { notes: 0, comparisons: 0, complete: true };
+    let fitted = fitted_shapes(font, glyph);
     for (p, layer) in placed.iter().zip(&layers) {
         let others: Vec<&Layer> = placed.iter().zip(&layers).filter(|(q, l)| q.group == p.group && l.id != layer.id).map(|(_, l)| *l).collect();
-        out.layers.push(place_layer(font, layer, p, &others, layer.id == current.id, &mut budget));
+        let mut view = place_layer(font, layer, p, &others, layer.id == current.id, &mut budget);
+        for other in &others {
+            let Some(MismatchKind::Attachment { kind, glyph, shape, node, .. }) = attachment_difference(layer, other, &fitted) else {
+                continue;
+            };
+            // Stored differences are marked segment by segment already.
+            for s in view.segments.iter_mut().filter(|s| s.shape == shape && (s.start == node || s.end == node)) {
+                if s.state != SegmentState::Incompatible {
+                    s.state = SegmentState::Incompatible;
+                    s.note = format!(
+                        "{}: the {kind} `{glyph}` at node {} of shape {} gives another outline than on {}",
+                        view.title,
+                        node.saturating_add(1),
+                        shape.saturating_add(1),
+                        layer_title(font, other)
+                    );
+                }
+            }
+        }
+        out.layers.push(view);
     }
     let (links, links_complete) = links(font, &placed, &layers);
     out.links = links;

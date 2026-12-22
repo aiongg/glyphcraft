@@ -611,31 +611,17 @@ pub fn insert_all(font: &Font) -> (Font, AttachOutlines) {
     let mut brushes: BTreeSet<String> = BTreeSet::new();
     let mut changes: Vec<(usize, usize, Vec<Shape>)> = Vec::new();
     for (gi, glyph) in font.glyphs.iter().enumerate() {
-        let hinted = |l: &Layer| l.info.hints.iter().any(|h| is_attachment(h) || h.kind() == Some(CORNER_HINT));
-        if !glyph.layers.iter().any(hinted) {
+        if !has_fitted_hints(glyph) {
             continue;
         }
-        let mut groups: Vec<Vec<usize>> = Vec::new();
-        for (li, layer) in glyph.layers.iter().enumerate() {
+        for layer in &glyph.layers {
             for (kind, name) in layer.info.hints.iter().filter_map(used_glyph) {
                 if kind == "brush" {
                     brushes.insert(name.to_string());
                 }
             }
-            // Backups, colour layers and the like interpolate with nothing.
-            let interpolates = |l: &Layer| (l.is_master_layer() || !l.info.attrs.is_empty()) && crate::pinned::is_outline_layer(l);
-            let found = groups.iter().position(|g| {
-                let first = g.first().and_then(|&i| glyph.layers.get(i));
-                interpolates(layer) && first.is_some_and(|l| interpolates(l) && l.info.attrs.axis_rules == layer.info.attrs.axis_rules)
-            });
-            match found.and_then(|i| groups.get_mut(i)) {
-                Some(g) => g.push(li),
-                None => groups.push(vec![li]),
-            }
         }
-        for group in groups {
-            fit_group(font, glyph, gi, &group, &mut changes, &mut report.failed);
-        }
+        fit_glyph(font, glyph, gi, &mut changes, &mut report.failed);
     }
     for name in brushes {
         let extra = font.glyph(&name).is_some_and(|g| g.layers.iter().any(|l| l.is_master_layer() && l.shapes.len() > 1));
@@ -657,6 +643,49 @@ pub fn insert_all(font: &Font) -> (Font, AttachOutlines) {
         }
     }
     (out, report)
+}
+
+fn has_fitted_hints(glyph: &Glyph) -> bool {
+    glyph.layers.iter().any(|l| l.info.hints.iter().any(|h| is_attachment(h) || h.kind() == Some(CORNER_HINT)))
+}
+
+/// The layers of `glyph` whose outlines [`insert_all`] changes, each as its index in the glyph's
+/// layers with the shapes it gets.
+pub fn fitted_glyph(font: &Font, glyph: &Glyph) -> Vec<(usize, Vec<Shape>)> {
+    let mut changes = Vec::new();
+    if has_fitted_hints(glyph) {
+        fit_glyph(font, glyph, 0, &mut changes, &mut Vec::new());
+    }
+    changes.into_iter().map(|(_, layer, shapes)| (layer, shapes)).collect()
+}
+
+/// [`insert_all`] for `glyph` (number `gi`), one group of interpolating layers at a time.
+fn fit_glyph(font: &Font, glyph: &Glyph, gi: usize, changes: &mut Vec<(usize, usize, Vec<Shape>)>, failed: &mut Vec<String>) {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (li, layer) in glyph.layers.iter().enumerate() {
+        // Backups, colour layers and the like interpolate with nothing.
+        let interpolates = |l: &Layer| (l.is_master_layer() || !l.info.attrs.is_empty()) && crate::pinned::is_outline_layer(l);
+        let found = groups.iter().position(|g| {
+            let first = g.first().and_then(|&i| glyph.layers.get(i));
+            interpolates(layer) && first.is_some_and(|l| interpolates(l) && l.info.attrs.axis_rules == layer.info.attrs.axis_rules)
+        });
+        match found.and_then(|i| groups.get_mut(i)) {
+            Some(g) => g.push(li),
+            None => groups.push(vec![li]),
+        }
+    }
+    for group in groups {
+        fit_group(font, glyph, gi, &group, changes, failed);
+    }
+}
+
+/// The corner or attachment `hint` places: its kind, its glyph and `origin` as stored (the index of
+/// the host shape in the layer's shapes, and the node in file order, a closed path's start node last).
+pub fn hint_origin(hint: &Hint) -> Option<(&'static str, &str, usize, usize)> {
+    let (kind, name) = used_glyph(hint)?;
+    let origin = hint.value.as_dict()?.get("origin").and_then(numbers)?;
+    let index = |v: &f64| (v.is_finite() && *v >= 0.0 && v.fract() == 0.0 && *v <= f64::from(u32::MAX)).then_some(*v as usize);
+    Some((kind, name, index(origin.first()?)?, index(origin.get(1)?)?))
 }
 
 /// [`insert_all`] for the layers of `glyph` (number `gi`) that interpolate with one another.
