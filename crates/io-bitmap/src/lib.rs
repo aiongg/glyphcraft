@@ -60,6 +60,43 @@ pub use nfnt::{MAX_MAC_STRIKES, MAX_RESOURCE_TYPES, MAX_RESOURCES, is_mac_font, 
 pub use pcf::{PcfLayout, read_pcf, write_pcf};
 pub use pk::{read_pk, write_pk};
 
+/// What a PK file of `font` leaves out, one line for each reason: PK knows a glyph by its code
+/// alone, and holds each code once.
+pub fn pk_losses(font: &BitmapFont) -> Vec<String> {
+    let none = names(font, |g| g.encoding.is_none());
+    let lines = [(none, "have no code and were left out"), (repeated_codes(font), "have a code an earlier glyph has and were left out")];
+    lines.into_iter().filter_map(|(names, what)| loss(&names, what)).collect()
+}
+
+/// What a PCF file of `font` leaves out, one line for each reason: a glyph with a code past
+/// U+FFFF, or one an earlier glyph has, is written by name without its code.
+pub fn pcf_losses(font: &BitmapFont) -> Vec<String> {
+    let beyond = names(font, |g| g.encoding.is_some_and(|c| c > u32::from(u16::MAX)));
+    let lines = [
+        (beyond, "have a code above U+FFFF, which PCF does not hold, and were written without it"),
+        (repeated_codes(font), "have a code an earlier glyph has and were written without it"),
+    ];
+    lines.into_iter().filter_map(|(names, what)| loss(&names, what)).collect()
+}
+
+fn names(font: &BitmapFont, mut lost: impl FnMut(&BitmapGlyph) -> bool) -> Vec<&str> {
+    font.glyphs.iter().filter(|g| lost(g)).map(|g| g.name.as_str()).collect()
+}
+
+/// The glyphs whose code an earlier glyph has.
+fn repeated_codes(font: &BitmapFont) -> Vec<&str> {
+    let mut seen = std::collections::HashSet::new();
+    names(font, |g| g.encoding.is_some_and(|c| !seen.insert(c)))
+}
+
+/// `names` and what became of them, the first ten named; `None` without any.
+fn loss(names: &[&str], what: &str) -> Option<String> {
+    const SHOWN: usize = 10;
+    let more = if names.len() > SHOWN { "…" } else { "" };
+    let shown: Vec<&str> = names.iter().take(SHOWN).copied().collect();
+    (!names.is_empty()).then(|| format!("{} glyphs {what}: {}{more}", names.len(), shown.join(", ")))
+}
+
 /// Largest file either reader accepts.
 pub const MAX_FILE_BYTES: usize = 16 << 20;
 /// Most glyphs in one font.
