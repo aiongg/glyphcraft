@@ -431,7 +431,17 @@ impl DocState {
     /// Records the format of the document's file, with what the file looks like now.
     pub(crate) fn set_file_format(&mut self, format: glyphcraft_model::SourceFormat) {
         self.set_ext(SavedAs(format));
-        self.stamp = self.path.as_deref().and_then(|p| io::document_stamp(p, &self.saved, format));
+        self.stamp = self.stamp_now();
+    }
+
+    /// What the document's file looks like now, to compare with [`DocState::stamp`]; `None` without a file.
+    pub(crate) fn stamp_now(&self) -> Option<io::Stamp> {
+        io::stamp_with(self.path.as_deref()?, &self.saved, self.file_format(), self.written_ufos())
+    }
+
+    /// The names of the UFOs saves of this designspace wrote, beside those its masters name.
+    pub(crate) fn written_ufos(&self) -> &[String] {
+        self.ext::<WrittenUfos>().map_or(&[], |w| w.0.as_slice())
     }
 
     /// Whether Save has no format to write the document back in, so it is view-only until Save As
@@ -465,6 +475,9 @@ fn format_name(format: glyphcraft_model::SourceFormat) -> &'static str {
 /// ([`DocState::file_format`]).
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 pub(crate) struct SavedAs(pub glyphcraft_model::SourceFormat);
+
+/// The UFOs the last save of a designspace wrote, or began to ([`DocState::written_ufos`]).
+pub(crate) struct WrittenUfos(pub Vec<String>);
 
 /// A document read from a native file of a newer format version than this build writes. It
 /// stays on the document after Save As, so later native saves leave the newer keys out too.

@@ -93,9 +93,8 @@ pub fn changed_on_disk(s: &Session) -> Vec<DiskChange> {
         .iter()
         .enumerate()
         .filter_map(|(index, d)| {
-            let path = d.path.as_deref()?;
             let read = d.stamp.as_ref()?;
-            let now = crate::io::document_stamp(path, &d.saved, d.file_format());
+            let now = d.stamp_now();
             (now.is_some() && now.as_ref() != Some(read)).then(|| DiskChange {
                 doc: d.id,
                 index,
@@ -125,11 +124,11 @@ fn review(s: &mut Session, v: &Value) -> Result<Value> {
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let path = doc.path.clone().ok_or_else(|| p.bad(format!("{} has no file on disk: save it first", doc.title)))?;
     // Without a font the file was read into, every item of the file would count as changed by it.
-    if doc.stamp.is_none() && crate::io::document_stamp(&path, &doc.saved, doc.file_format()).is_some() {
+    if doc.stamp.is_none() && doc.stamp_now().is_some() {
         return Err(p.bad(format!("{} was not read here: save elsewhere, or pass force: true to file.save", path.display())));
     }
     // Taken before the read: a change made while reading shows on the next check.
-    let stamp = crate::io::document_stamp(&path, &doc.saved, doc.file_format());
+    let stamp = doc.stamp_now();
     let (disk, mut warnings) = read_disk(s, &path, doc.collection_face())?;
     let doc = s.documents().get(i).ok_or(EngineError::NoDocument)?;
     let (title, was_modified) = (doc.title.clone(), doc.modified());
