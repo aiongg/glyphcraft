@@ -333,7 +333,9 @@ fn group_of(id: &str) -> &str {
 fn profile_param(p: &Params) -> Result<Option<Profile>> {
     match p.opt_str("profile")? {
         None => Ok(None),
-        Some(id) => Profile::parse(id).map(Some).ok_or_else(|| p.bad(format!("there is no profile `{id}`: outlines, opentype, universal or strict"))),
+        Some(id) => Profile::parse(id)
+            .map(Some)
+            .ok_or_else(|| p.bad(format!("there is no profile `{id}`: outlines, opentype, universal, strict or legibility"))),
     }
 }
 

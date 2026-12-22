@@ -99,10 +99,12 @@ pub enum Profile {
     Opentype,
     Universal,
     Strict,
+    /// Opt-in: suitability for in-vehicle displays. No other profile holds its checks.
+    Legibility,
 }
 
 impl Profile {
-    pub const ALL: [Profile; 4] = [Profile::Outlines, Profile::Opentype, Profile::Universal, Profile::Strict];
+    pub const ALL: [Profile; 5] = [Profile::Outlines, Profile::Opentype, Profile::Universal, Profile::Strict, Profile::Legibility];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -110,6 +112,7 @@ impl Profile {
             Profile::Opentype => "opentype",
             Profile::Universal => "universal",
             Profile::Strict => "strict",
+            Profile::Legibility => "legibility",
         }
     }
 
@@ -118,13 +121,15 @@ impl Profile {
     }
 
     /// Does this profile run the checks whose home profile is `home`? `outlines` and `opentype`
-    /// are disjoint, `universal` holds both, `strict` holds everything.
+    /// are disjoint, `universal` holds both, `strict` holds everything but `legibility`, which holds
+    /// only its own.
     pub fn includes(self, home: Profile) -> bool {
         match self {
             Profile::Outlines => home == Profile::Outlines,
             Profile::Opentype => home == Profile::Opentype,
-            Profile::Universal => home != Profile::Strict,
-            Profile::Strict => true,
+            Profile::Universal => !matches!(home, Profile::Strict | Profile::Legibility),
+            Profile::Strict => home != Profile::Legibility,
+            Profile::Legibility => home == Profile::Legibility,
         }
     }
 }
