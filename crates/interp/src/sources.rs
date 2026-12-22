@@ -239,13 +239,13 @@ impl GlyphSources {
 
 /// A layer that draws the glyph's outline, as opposed to a colour, SVG, bitmap or smart-glyph
 /// pole layer.
-fn is_outline_layer(layer: &Layer) -> bool {
+pub(crate) fn is_outline_layer(layer: &Layer) -> bool {
     let a = &layer.info.attrs;
     a.color_palette.is_none() && !a.full_color && !a.svg && a.sbix_size.is_none() && a.smart_poles.is_empty()
 }
 
 /// An alternate layer with at least one bound.
-fn has_range(layer: &Layer) -> bool {
+pub(crate) fn has_range(layer: &Layer) -> bool {
     layer.info.attrs.axis_rules.iter().any(|r| r.min.is_some() || r.max.is_some())
 }
 
@@ -259,7 +259,7 @@ fn partner<'a>(g: &'a Glyph, master: &str) -> Option<&'a Layer> {
 
 /// An intermediate layer's location: its coordinates matched to the designspace's axes, a
 /// missing one taking its master's value.
-fn own_location(designspace: &Designspace, master: &MasterInfo, layer: &Layer) -> Result<Location, InterpError> {
+pub(crate) fn own_location(designspace: &Designspace, master: &MasterInfo, layer: &Layer) -> Result<Location, InterpError> {
     let coords = &layer.info.attrs.coordinates;
     if coords.len() > MAX_AXES {
         return Err(InterpError::LimitExceeded { what: "coordinates on one layer", limit: MAX_AXES });
@@ -290,7 +290,7 @@ fn bits(v: f64) -> u64 {
 }
 
 /// The box a range set covers, an empty bound standing for the axis end.
-fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u64, u64)> {
+pub(crate) fn range_box(designspace: &Designspace, ranges: &RangeSet) -> Vec<(u64, u64)> {
     designspace
         .axes()
         .iter()

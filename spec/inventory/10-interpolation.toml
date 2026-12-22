@@ -237,6 +237,7 @@ summary = "Query: returns axes with internal and external ranges, masters and vi
 ref = "Interpolation › Setting up Axes; Setting up Masters; Setting up Instances"
 status = "inferred"
 guesses = [
+  "Our problem codes for layers and instances: an intermediate layer outside an axis or where another source of its glyph is, an alternate set without a layer under a master the glyph draws (spec 10, invariants), and two exported instances with one family, name and location.",
   "A query of ours: one reply with axes (internal and external ranges, mapping), masters, virtual masters, the origin, instances with an extrapolated flag and the glyphs with special layers; the reference app spreads these facts over Font Info and the glyph windows.",
 ]
 
@@ -462,9 +463,10 @@ summary = "Query: reports per glyph whether its layers are compatible and, if no
 ref = "Interpolation › Outline Compatibility"
 status = "inferred"
 guesses = [
+  "Crossing shapes: another order is reported when its matching cost is below 0.95 of the stored order's and it keeps the layers compatible; each layer is compared with the last one before it that had no crossing, so the first layer's order is taken as right.",
   "The 20° warning measures the angle of each segment's chord from its start node to its end node; settle with the Master Compatibility view on a segment that turns by 19° and 21°.",
 ]
-notes = "GlyphCraft does not yet warn about crossing shape correspondences; the command reports shape count and kind, node count, segment type, component glyph and anchor differences, and the angle warnings."
+notes = "GlyphCraft: the command reports shape count and kind, node count, segment type, component glyph and anchor differences, the angle warnings, and crossing shape correspondences: compatible layers whose shapes match better in another order (the matching of check.variations.contourOrder, from fontTools), with that order."
 observe = [
   "In F5 (incompatible), open the glyphs whose segment turns by 19° and by 21° between masters: note the segment colours of each.",
 ]
@@ -698,7 +700,7 @@ milestone = "M9"
 summary = "Layers can be formally compatible yet interpolate badly when same-index shapes sit in different places on different masters; the view exposes this as crossing connecting lines. Fixes: Correct Path Direction, the Shape Order window, or dragging a line end to the right shape."
 ref = "Interpolation › Outline Compatibility › Master Compatibility"
 status = "handbook"
-notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The lines of same-index shapes cross; dragging an end to the right shape (masterCompatibility.dragLineEnds) uncrosses them."
+notes = "Documented, not yet observed. GlyphCraft: crates/ui/src/canvas/compatibility.rs, drawn over Edit View for the edited glyph. The lines of same-index shapes cross; dragging an end to the right shape (masterCompatibility.dragLineEnds) uncrosses them. interpolation.checkCompatibility lists such shapes under `crossings` with the order that fits."
 
 [[behavior]]
 id = "masterCompatibility.alternateLayersOffset"
@@ -987,7 +989,7 @@ milestone = "M9"
 summary = "Alternate layers are per glyph, and one must be added under each master so the alternate shape can itself interpolate across the whole designspace; all carry the same range."
 ref = "Interpolation › Switching Shapes › Alternate Layers"
 status = "handbook"
-notes = "The handbook asks for one alternate layer under every master and does not say what happens without one. Both oracles (fontc `glyphs2fontir/src/source.rs`, glyphsLib `builder/bracket_layers.py`) take the master layer where a range set has no layer under a master, and `glyphcraft_interp::sources` does the same."
+notes = "The handbook asks for one alternate layer under every master and does not say what happens without one. Both oracles (fontc `glyphs2fontir/src/source.rs`, glyphsLib `builder/bracket_layers.py`) take the master layer where a range set has no layer under a master, and `glyphcraft_interp::sources` does the same. interpolation.describeDesignspace reports the set as `alternate-set-incomplete`."
 
 [[behavior]]
 id = "alternateLayer.bracketLabel"
