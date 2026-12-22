@@ -564,9 +564,9 @@ pub(super) fn prepare(
         Ok(want)
     };
     let mut converted = Vec::new();
-    // Image shapes (version 4) become the layer image where the format has no image shapes.
+    // Image shapes (version 4) become the layer image where the format has no image shapes. A UFO
+    // keeps them, in GlyphCraft's lib key.
     let mut image_lines = Vec::new();
-    let mut image_family = "glyphs";
     // A UFO's own image names stand as they are in a UFO.
     let from_elsewhere = !glyphcraft_model::is_ufo_family(font.source.format) || !glyphcraft_model::is_ufo_family(doc.file_format());
     let version = match format {
@@ -592,8 +592,6 @@ pub(super) fn prepare(
         }
         SaveFormat::Ufo | SaveFormat::Ufoz | SaveFormat::Designspace => {
             let v = pick(font.source.ufo_version, 2..=3)?;
-            image_lines = glyphcraft_io_glyphs::images_to_layer_images(font);
-            image_family = "ufo";
             let layer_sources = || font.masters.iter().any(|m| m.extra.get(glyphcraft_model::Family::Designspace, "layer").is_some());
             if v == 2 && format == SaveFormat::Designspace && layer_sources() {
                 return Err(p.bad("a UFO 2 has no layers for the masters stored as layers of another UFO: save the designspace with version 3"));
@@ -607,7 +605,7 @@ pub(super) fn prepare(
     };
     if !image_lines.is_empty() {
         let what = "images among the shapes, which the format holds as the layer image";
-        converted.push(serde_json::json!({ "family": image_family, "entries": image_lines.len(), "what": what, "items": image_lines }));
+        converted.push(serde_json::json!({ "family": "glyphs", "entries": image_lines.len(), "what": what, "items": image_lines }));
     }
     let carried = if format.is_ufo() { Default::default() } else { crate::image_carry::out_of_ufo(font, images.to)? };
     let kept = doc.ext::<crate::io::ParkedFiles>();
@@ -895,18 +893,11 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     let (cleaned, stray_loss) = without_stray_handles(written)?;
     let written = cleaned.as_ref().unwrap_or(written);
     let parked = parked_export_loss(s.doc()?);
-    // Image files outside a UFO go into the UFOs, image shapes first becoming the layer image.
+    // Image files outside a UFO go into the UFOs.
     let carry = !glyphcraft_model::is_ufo_family(written.source.format) || !glyphcraft_model::is_ufo_family(s.doc()?.file_format());
-    let mut shaped = written.clone();
-    let image_lines = if carry { glyphcraft_io_glyphs::images_to_layer_images(&mut shaped) } else { Vec::new() };
-    let written = &shaped;
-    let image_losses = (!image_lines.is_empty()).then(|| {
-        json!({ "family": "ufo", "entries": image_lines.len(), "what": "images among the shapes, which the format holds as the layer image", "items": image_lines })
-    });
     let (named, name_losses) = if production { super::import_naming::production_copy(written, &data) } else { (written.clone(), Vec::new()) };
     if p.bool_or("strict", false)? {
         let mut losses = crate::io::export_losses_with(written, carry.then_some(assets.as_ref()));
-        losses.extend(image_losses.clone());
         losses.extend(parked.clone());
         losses.extend(name_losses.clone());
         losses.extend(smart.dropped.iter().cloned());
@@ -922,7 +913,6 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     }
     glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
     let mut exported = crate::io::export_ufos(&named, &masters, &destination, carry.then_some(assets.as_ref()))?;
-    exported.losses.extend(image_losses);
     exported.losses.extend(parked);
     exported.losses.extend(smart.dropped);
     exported.losses.extend(smart.losses);

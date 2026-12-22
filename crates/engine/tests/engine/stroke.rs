@@ -464,7 +464,7 @@ fn saving_names_the_path_data_a_format_drops() {
     assert!(v3.contains("intersecting masks, which read back as subtracting masks (1)"), "{v3}");
     assert!(!v3.contains(unnamed), "{v3}");
     let ufo = saved("paths.ufo", 3);
-    assert!(ufo.contains("the paths' contour names (1)"), "{ufo}");
+    assert!(!ufo.contains("contour names"), "a UFO keeps them: {ufo}");
     assert!(!ufo.contains("axis-aligned") && !ufo.contains("intersecting") && !ufo.contains(unnamed), "{ufo}");
 }
 

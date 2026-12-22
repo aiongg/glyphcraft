@@ -46,6 +46,7 @@ mod ownkeys;
 mod pathkeys;
 pub mod pskeys;
 pub mod public_info;
+mod shapedata;
 mod shapekeys;
 pub mod ttkeys;
 pub mod ufo;
