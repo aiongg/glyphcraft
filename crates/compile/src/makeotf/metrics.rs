@@ -21,13 +21,16 @@ use crate::info::Info;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Source {
     /// The PostScript full name (a UFO's `postscriptFullName`), which the weight and width
-    /// classes are read from. The reference does not make one up when the source has none.
+    /// classes and the CFF `FullName` are read from. The reference does not make one up when the
+    /// source has none.
     pub full_name: Option<String>,
     /// The project's bold and italic style link.
     pub bold: bool,
     pub italic: bool,
     /// The source's trademark notice, which the vendor id is read from ([`vendor`]).
     pub trademark: Option<String>,
+    /// The CFF `version` string: the source's version numbers, which no other table gets.
+    pub version: Option<String>,
 }
 
 /// Words of the full name and the weight class each gives, tried in this order (a word that
