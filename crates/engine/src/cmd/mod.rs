@@ -45,6 +45,7 @@ mod compile_outlines;
 mod compile_project;
 mod compile_select;
 mod component;
+mod contour_order;
 mod crash_reports;
 mod custom_params;
 mod decompose;

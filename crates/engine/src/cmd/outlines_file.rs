@@ -33,7 +33,7 @@ fn repair_specs() -> Vec<CommandSpec> {
             "Remove Overlaps (Whole Font)",
             [],
             None,
-            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs → {input, output, kind, changed: [names], failed: [{glyph, reason}]}",
+            "{input: path, face?: int, glyphs?: [names], excludeGlyphs?: [names], keepHinting?: bool = false, ignoreErrors?: bool = false, keepUnusedSubroutines?: bool = false, minArea?: number = 25, keepContourOrder?: bool = true, output?: path, outputDir?: path, inPlace?: bool, noClobber?: bool}. Merges overlapping contours of every selected glyph and writes the result; the input is never changed. With keepContourOrder a changed glyph keeps the order and start points of its contours as path.removeOverlap does, and a glyph whose contours then equal the drawn ones is left alone. A TrueType font: composites whose components overlap are decomposed first, a changed glyph loses its instructions, and without keepHinting every processed glyph does. A CFF or static CFF2 font: a changed glyph loses its hints, the others keep theirs, and subroutines no glyph calls any more are removed unless keepUnusedSubroutines. Other tables are copied. A source: path.removeOverlapForAllMasters on the glyphs → {input, output, kind, changed: [names], failed: [{glyph, reason}]}",
             always,
             remove_overlaps
         ).files(const { &[FileParam::read("input"), FileParam::write("output"), FileParam::write("outputDir")] }).writes_files(),
@@ -107,7 +107,7 @@ fn remove_overlaps(_: &mut Session, v: &Value) -> Result<Value> {
     let mut o = common_options(&p, OutlineAction::RemoveOverlaps)?;
     o.keep_hinting = p.bool_or("keepHinting", false)?;
     o.keep_unused_subroutines = p.bool_or("keepUnusedSubroutines", false)?;
-    p.bool_or("keepContourOrder", true)?;
+    o.keep_contour_order = p.bool_or("keepContourOrder", true)?;
     if let Some(area) = p.opt_f64("minArea")? {
         o.min_area = area;
     }
@@ -340,7 +340,9 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
     match o.action {
-        OutlineAction::RemoveOverlaps => steps.push(("path.removeOverlapForAllMasters", json!({"glyphs": glyphs}))),
+        OutlineAction::RemoveOverlaps => {
+            steps.push(("path.removeOverlapForAllMasters", json!({"glyphs": glyphs, "keepContourOrder": o.keep_contour_order})))
+        }
         OutlineAction::CorrectDirection => match o.winding {
             Winding::Auto | Winding::PostScript => steps.push(("path.correctPathDirectionForAllMasters", json!({"glyphs": glyphs}))),
             Winding::TrueType => {

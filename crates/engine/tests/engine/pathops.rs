@@ -120,6 +120,48 @@ fn remove_overlap_deletes_open_paths_unless_asked_to_keep_them() {
     }
 }
 
+/// An `o` with a bar over its right side and an open path among its paths: after the union the
+/// counter keeps index 2 and its start node, the merged outline starts where the outer contour
+/// started, and the open path keeps its slot. Without keepContourOrder the same outlines come
+/// back in the engine's order.
+#[test]
+fn remove_overlap_keeps_the_contour_order_and_start_points() {
+    let counter = [(400.0, 400.0), (400.0, 100.0), (100.0, 100.0), (100.0, 400.0)];
+    let setup = || {
+        let mut s = Session::with_document();
+        add(&mut s, "o", points(&[(0.0, 0.0), (500.0, 0.0), (500.0, 500.0), (0.0, 500.0)]));
+        add_to(&mut s, "o", None, points(&[(0.0, 700.0), (100.0, 700.0)]), false);
+        add(&mut s, "o", points(&counter));
+        add(&mut s, "o", points(&[(450.0, 200.0), (700.0, 200.0), (700.0, 300.0), (450.0, 300.0)]));
+        s
+    };
+    let mut s = setup();
+    run(&mut s, "path.removeOverlap", json!({"glyph": "o", "keepOpenPaths": true}));
+    let kept = paths(&s, "o", None);
+    assert_eq!(kept.len(), 3);
+    assert_eq!(kept[0].nodes.len(), 8, "the outer contour and the bar merge");
+    assert_eq!(xy(&kept[0]).first(), Some(&(0.0, 0.0)), "the merged outline starts where the outer contour started");
+    assert!(!kept[1].closed, "the open path keeps its slot");
+    assert_eq!(xy(&kept[2]), counter, "the counter keeps its place and its start node");
+
+    let mut s = setup();
+    run(&mut s, "path.removeOverlap", json!({"glyph": "o", "keepOpenPaths": true, "keepContourOrder": false}));
+    let engine_order = paths(&s, "o", None);
+    let outlines = |ps: &[Path]| {
+        let mut v: Vec<Vec<(i64, i64)>> = ps
+            .iter()
+            .map(|p| {
+                let mut q: Vec<(i64, i64)> = p.nodes.iter().map(|n| (n.x as i64, n.y as i64)).collect();
+                q.sort_unstable();
+                q
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(outlines(&engine_order), outlines(&kept));
+}
+
 #[test]
 fn batch_and_all_masters_forms_skip_locked_glyphs() {
     let mut s = Session::with_document();
