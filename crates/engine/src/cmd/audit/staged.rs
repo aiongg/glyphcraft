@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             has_doc,
             start
         )
-        .files(const { &[FileParam::read("glyphFile")] }),
+        .files(const { &[FileParam::read("glyphFile"), FileParam::read("configFile")] }),
         cmd!(
             query "audit.step",
             "Continue Audit",
@@ -222,9 +222,9 @@ fn start(s: &mut Session, v: &Value) -> Result<Value> {
         Some(_) => return Err(EngineError::Unsupported("auditing a file or a family of files in steps; use audit.run".into())),
     }
     let doc = s.doc()?;
-    let target = document_target_of(doc);
+    let mut target = document_target_of(doc);
     let font = doc.font.clone();
-    let mut run = read_run(&p, s, &font, &target.settings)?;
+    let mut run = read_run(&p, s, &font, &mut target.settings)?;
     run.keeps_cache = true;
     let values: BTreeSet<String> = target.settings.values.keys().cloned().collect();
     let mut staged = Staged {
