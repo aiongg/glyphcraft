@@ -11,8 +11,10 @@
 //! [`to_font`] makes a one-master document: cubic outlines (flex as its two curves), advance
 //! widths, code points from the glyph names (Adobe Glyph List), `seac` accents as two components,
 //! each glyph's distinct stems as numeric layer hints, a CFF glyph's including those no hint mask
-//! selects (hint replacement and counter hints are not kept), the Private dict as alignment zones, standard stems and the blue parameters. A multiple
-//! master font is read at its own `WeightVector`, the instance it draws by default.
+//! selects (hint replacement and counter hints are not kept), the Private dict as alignment zones,
+//! stems (the standard one first), the blue parameters, family zones and ForceBold, and the
+//! underline, fixed pitch and embedding bits as font parameters. A multiple master font is read at
+//! its own `WeightVector`, the instance it draws by default.
 //!
 //! The decrypted text form that AFDKO `detype1` writes is read too: after the commented-out
 //! `%currentfile eexec` line the Private dictionary is plain text, and each subroutine and glyph
@@ -39,6 +41,7 @@ use glyphcraft_model::{
 use skrifa::outline::OutlinePen;
 use skrifa::raw::ps::encoding::PredefinedEncoding;
 
+use crate::cff_hints::{pairs, private_params, stem_widths, usable};
 use crate::{CubicPen, DecompileError, Decompiled, MASTER, UniqueNames, clean_name};
 
 /// Largest Type 1 or bare CFF file read, in bytes.
@@ -1759,9 +1762,9 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         layer.shapes.extend(draw(&g.ops).into_iter().map(Shape::Path));
         for op in &g.ops {
             if let PsOp::Seac { adx, ady, base, accent } = op {
-                let base = by_ps_name.get(PredefinedEncoding::Standard.name(*base));
-                let accent = by_ps_name.get(PredefinedEncoding::Standard.name(*accent));
-                let (Some(base), Some(accent)) = (base, accent) else {
+                // A code the standard encoding leaves free selects no glyph.
+                let part = |code: u8| Some(PredefinedEncoding::Standard.name(code)).filter(|n| *n != ".notdef").and_then(|n| by_ps_name.get(n));
+                let (Some(base), Some(accent)) = (part(*base), part(*accent)) else {
                     seac_missing += 1;
                     continue;
                 };
@@ -1804,7 +1807,12 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     if top.font_matrix.is_some() && units_per_em == 1000 && top.font_matrix != Some([0.001, 0.0, 0.0, 0.001, 0.0, 0.0]) {
         warnings.push("the font matrix is not a plain scale: outlines were read untransformed at 1000 units per em".into());
     }
-    let family_name = [&top.family_name, &top.full_name].into_iter().flatten().next().cloned().unwrap_or_else(|| ps.font_name.clone());
+    let family_name = [&top.family_name, &top.full_name]
+        .into_iter()
+        .flatten()
+        .find(|n| !clean_name(n).trim().is_empty())
+        .cloned()
+        .unwrap_or_else(|| ps.font_name.clone());
     let style = top.weight.clone().filter(|w| !w.trim().is_empty()).unwrap_or_else(|| "Regular".into());
 
     let (defs, values, zones) = metrics(ps, &glyphs);
@@ -1812,8 +1820,7 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
     let p = &ps.private;
     let mut stems = Vec::new();
     for (horizontal, snaps, std) in [(true, &p.stem_snap_h, p.std_hw), (false, &p.stem_snap_v, p.std_vw)] {
-        let widths: Vec<f64> = if snaps.is_empty() { std.into_iter().collect() } else { snaps.clone() };
-        for (i, w) in widths.into_iter().enumerate() {
+        for (i, w) in stem_widths(snaps, std).into_iter().enumerate() {
             stems.push(StemDef { name: format!("{}Stem{i}", if horizontal { 'h' } else { 'v' }), horizontal, ..Default::default() });
             master.stem_values.push(w);
         }
@@ -1823,11 +1830,22 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
             master.params.set(key, number(v));
         }
     }
-    if !p.family_blues.is_empty() || !p.family_other_blues.is_empty() {
-        warnings.push("FamilyBlues and FamilyOtherBlues were not read".into());
-    }
 
     let mut info = FontInfo::default();
+    private_params(p, &mut info.params);
+    // Under the names an opened OpenType font's values have; the export's defaults are not stated.
+    for (key, v, default) in [("underlinePosition", top.underline_position, -100.0), ("underlineThickness", top.underline_thickness, 50.0)] {
+        if v != default && usable(v) {
+            info.params.set(key, number(v));
+        }
+    }
+    if top.is_fixed_pitch {
+        info.params.set("isFixedPitch", Value::Number(Number::int(1)));
+    }
+    if let Some(fs) = top.fs_type.filter(|fs| *fs != 1 << 3) {
+        let bits = (0..16i64).filter(|b| fs & (1 << b) != 0).map(|b| Value::Number(Number::int(b))).collect();
+        info.params.set("fsType", Value::Array(Array { items: bits, ..Default::default() }));
+    }
     if let Some(c) = top.copyright.as_ref().or(top.notice.as_ref()) {
         info.properties.set("copyrights", c, true);
     }
@@ -1837,6 +1855,8 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         info.properties.set("postscriptFontName", &ps.font_name, false);
     }
     let version = top.version.as_deref().and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(1.0);
+    // Whole thousandths, so 1.9996 is 2.000 and not 1.1000.
+    let thousandths = (version * 1000.0).round();
 
     // The glyph order, as an opened binary records it.
     let mut extra = glyphcraft_model::Extra::new();
@@ -1860,8 +1880,8 @@ pub fn to_font(ps: &PsFont, mut warnings: Vec<String>) -> Result<Decompiled, Dec
         source: Source { format: SourceFormat::Binary, ..Default::default() },
         family_name: clean_name(&family_name),
         units_per_em,
-        version_major: version.trunc().min(f64::from(u16::MAX)) as u16,
-        version_minor: (version.fract() * 1000.0).round().clamp(0.0, f64::from(u16::MAX)) as u16,
+        version_major: (thousandths / 1000.0).floor().min(f64::from(u16::MAX)) as u16,
+        version_minor: (thousandths % 1000.0) as u16,
         axes: Arc::default(),
         metrics: Arc::new(defs),
         stems: Arc::new(stems),
@@ -1901,7 +1921,8 @@ fn extreme(glyphs: &[Glyph], names: &[&str], top: bool) -> Option<f64> {
 /// Vertical metrics measured on the usual glyphs, with the Private dict's zones as overshoots
 /// where a zone starts at a metric, and as extra zones otherwise.
 fn metrics(ps: &PsFont, glyphs: &[Glyph]) -> (Vec<MetricDef>, Vec<MetricValue>, Vec<AlignmentZone>) {
-    let [_, ymin, _, ymax] = ps.top.font_bbox;
+    // A value the model cannot hold would make it refuse the whole font.
+    let [_, ymin, _, ymax] = ps.top.font_bbox.map(|v| if usable(v) { v } else { 0.0 });
     let ascender = extreme(glyphs, &["d", "l", "h"], true).unwrap_or(ymax);
     let cap = extreme(glyphs, &["H", "I"], true).unwrap_or(0.0);
     let x_height = extreme(glyphs, &["x", "z"], true).unwrap_or(0.0);
@@ -1916,7 +1937,7 @@ fn metrics(ps: &PsFont, glyphs: &[Glyph]) -> (Vec<MetricDef>, Vec<MetricValue>, 
     let mut values: Vec<MetricValue> = [ascender, cap, x_height, 0.0, descender].map(|pos| MetricValue { pos, over: 0.0 }).to_vec();
     let mut zones = Vec::new();
     let p = &ps.private;
-    for (i, &[lo, hi]) in p.blue_values.as_chunks::<2>().0.iter().enumerate() {
+    for (i, (lo, hi)) in pairs(&p.blue_values).into_iter().enumerate() {
         if i == 0 && lo <= 0.0 && hi >= 0.0 {
             if let Some(v) = values.get_mut(3) {
                 v.over = lo;
@@ -1929,13 +1950,13 @@ fn metrics(ps: &PsFont, glyphs: &[Glyph]) -> (Vec<MetricDef>, Vec<MetricValue>, 
             None => zones.push(AlignmentZone { pos: lo, size: hi - lo }),
         }
     }
-    for &[lo, hi] in p.other_blues.as_chunks::<2>().0 {
+    for (lo, hi) in pairs(&p.other_blues) {
         match values.get_mut(4).filter(|v| v.pos == hi && v.over == 0.0) {
             Some(v) => v.over = lo - hi,
             None => zones.push(AlignmentZone { pos: hi, size: lo - hi }),
         }
     }
-    if ps.top.italic_angle != 0.0 {
+    if ps.top.italic_angle != 0.0 && usable(ps.top.italic_angle) {
         defs.push(MetricDef::new(metric::ITALIC_ANGLE));
         // PostScript counts counter-clockwise; the metric is positive for a slant to the right.
         values.push(MetricValue { pos: -ps.top.italic_angle, over: 0.0 });
@@ -2089,5 +2110,45 @@ mod tests {
         let pfb = [segment(clear), segment(rest), vec![0x80, 3]].concat();
         let ps = read_type1(&pfb, &mut Vec::new()).unwrap();
         assert_eq!(ps, read_text(&text).0);
+    }
+
+    #[test]
+    fn the_font_dictionary_s_values_become_parameters() {
+        let private = "/FamilyBlues [-15 0 700 715] def\n/StemSnapH [40 50] def\n/StdHW [50] def\n/StdVW [80] def\n/ForceBold true def";
+        let top = "/version (1.9996) def\n/FamilyName () def\n/FullName (Text Bold) def\n/isFixedPitch true def\n/UnderlinePosition -120 def\n\
+                   /UnderlineThickness 60 def\n/FSType 260 def";
+        let d = decompile_type1(text_font(top, private, &[("A", "0 500 hsbw endchar")]).as_bytes()).unwrap();
+        assert!(d.warnings.is_empty(), "{:?}", d.warnings);
+        let (font, params) = (&d.font, &d.font.info.params);
+        assert_eq!((font.version_major, font.version_minor), (2, 0));
+        assert_eq!(font.family_name, "Text Bold", "the family name is blank");
+        assert_eq!(font.masters[0].stem_values, [50.0, 40.0, 80.0]);
+        let int = |v: i64| Value::Number(Number::int(v));
+        for (key, v) in [("isFixedPitch", 1), ("underlinePosition", -120), ("underlineThickness", 60), ("postscriptForceBold", 1)] {
+            assert_eq!(params.get(key), Some(&int(v)), "{key}");
+        }
+        let items = |key: &str| params.get(key).and_then(Value::as_array).map(|a| a.items.clone()).unwrap_or_default();
+        assert_eq!(items("fsType"), [int(2), int(8)]);
+        assert_eq!(items("Family Alignment Zones").len(), 2);
+
+        // The defaults of the export are not stated.
+        let plain = decompile_type1(text_font("/FSType 8 def", "", &[("A", "0 500 hsbw endchar")]).as_bytes()).unwrap();
+        assert!(plain.font.info.params.is_empty(), "{:?}", plain.font.info.params);
+    }
+
+    #[test]
+    fn dictionary_values_out_of_range_do_not_refuse_the_font() {
+        let top = "/FontBBox {0 -9000000 0 9000000} def\n/ItalicAngle 9000000 def";
+        let private = "/BlueValues [-9000000 0 700 710] def\n/OtherBlues [-9000000 -8000000] def\n/StdHW [9000000] def";
+        let font = decompile_type1(text_font(top, private, &[("A", "0 500 hsbw endchar")]).as_bytes()).unwrap().font;
+        assert_eq!(font.masters[0].zones, [AlignmentZone { pos: 700.0, size: 10.0 }]);
+        assert!(font.stems.is_empty());
+    }
+
+    #[test]
+    fn a_seac_code_without_a_standard_character_is_reported() {
+        let d = decompile_type1(text_font("", "", &[(".notdef", "0 500 hsbw endchar"), ("A", "0 500 hsbw 0 0 0 65 0 seac")]).as_bytes()).unwrap();
+        assert!(d.font.glyph("A").unwrap().layers[0].shapes.is_empty());
+        assert!(d.warnings.iter().any(|w| w.contains("accented")), "{:?}", d.warnings);
     }
 }
