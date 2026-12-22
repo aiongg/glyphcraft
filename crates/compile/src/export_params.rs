@@ -30,22 +30,25 @@
 //!
 //! The parameters that change how the font is written rather than which glyphs it holds are read
 //! here too, each where its stage needs it: [`curve_error`], [`post_type`], [`keeps_glyph_order`],
-//! [`vertical_table`], [`fractional_coordinates`], [`Web`] and [`automatic_disabled`]. Save as
+//! [`vertical_table`], [`fractional_coordinates`], [`Web`], [`automatic_disabled`],
+//! [`without_opentype`] and [`warn_aat`]. Save as
 //! TrueType and Webfont Formats choose the files of an instance, so the engine reads them.
 //!
 //! Rows: `Export Glyphs`, `Keep Glyphs`, `Remove Glyphs`, `Rename Glyphs`, `Reencode Glyphs`,
 //! `Use Arabic Presentation Form Unicodes` (M7.9); `Post Table Type`, `Remove post names for
 //! webfonts`, `Webfont Only`, `TrueType Curve Error`, `TrueType Keep GlyphOrder`, `Export vmtx
-//! Table`, `Grid Spacing`, `DisableAllAutomaticBehaviour`, `fontInfo.grid.fractionalCff` (M2.10).
+//! Table`, `Grid Spacing`, `DisableAllAutomaticBehaviour`, `fontInfo.grid.fractionalCff` (M2.10);
+//! `Export OpenType`, `Export AAT`, `Export morx Table` (P12.files.15).
 
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_features::assemble::MORX_PREFIX;
 use glyphcraft_fontinfo::glyphset::{Entry, FlagKey, GlyphFacts, GlyphList, GlyphPattern, KernSide, MetricsSide, ReencodeList, RenameList};
 use glyphcraft_model::glyphdata::GlyphData;
 use glyphcraft_model::plist::{Str, Value};
-use glyphcraft_model::{Family, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
+use glyphcraft_model::{Family, Features, Font, Glyph, Layer, NodeKind, PaletteEntry, Params, Resolved, ResolvedGlyph, Shape, Target, param_flag};
 
 use crate::CompileError;
 use crate::info::{float, int};
@@ -64,6 +67,9 @@ const CURVE_ERROR: &str = "TrueType Curve Error";
 const KEEP_GLYPH_ORDER: &str = "TrueType Keep GlyphOrder";
 const EXPORT_VMTX: &str = "Export vmtx Table";
 const GRID_SPACING: &str = "Grid Spacing";
+const EXPORT_OPENTYPE: &str = "Export OpenType";
+/// Both ask for a `morx` table, which no export builds.
+const AAT_SWITCHES: [&str; 2] = ["Export AAT", "Export morx Table"];
 /// The parameter that turns automatic export steps off ([`automatic_disabled`]).
 pub const DISABLE_AUTOMATIC: &str = "DisableAllAutomaticBehaviour";
 
@@ -260,6 +266,27 @@ pub(crate) fn vertical_table(params: &Params) -> Option<bool> {
 /// TrueType Curve Error: the cubic to quadratic tolerance in font units, at most one em.
 pub(crate) fn curve_error(params: &Params, units_per_em: f64) -> Option<f64> {
     params.get(CURVE_ERROR).and_then(float).filter(|v| *v > 0.0).map(|v| v.min(units_per_em))
+}
+
+/// Whether Export OpenType is off, which leaves out `GSUB`, `GPOS` and `GDEF`.
+pub(crate) fn without_opentype(params: &Params) -> bool {
+    params.get(EXPORT_OPENTYPE).and_then(param_flag) == Some(false)
+}
+
+/// Warns for each AAT parameter that is on: no `morx` table is built.
+pub(crate) fn warn_aat(params: &Params, warnings: &mut Vec<String>) {
+    for name in AAT_SWITCHES.into_iter().filter(|name| on(params, name)) {
+        warnings.push(format!("`{name}` was not applied: AAT `morx` tables are not built"));
+    }
+}
+
+/// Warns when `entries` holds a `morx` prefix, which the assembly leaves out, unless Export AAT
+/// is off and so asks for that.
+pub(crate) fn warn_morx_prefix(entries: &Features, params: &Params, warnings: &mut Vec<String>) {
+    let held = entries.prefixes.iter().any(|e| !e.disabled && e.name == MORX_PREFIX && !e.code.trim().is_empty());
+    if held && params.get(AAT_SWITCHES[0]).and_then(param_flag) != Some(false) {
+        warnings.push(format!("the feature prefix `{MORX_PREFIX}` was left out: AAT `morx` tables are not built"));
+    }
 }
 
 /// Post Table Type: 2 or 3. Any other value is reported and not applied.

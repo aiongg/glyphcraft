@@ -716,6 +716,7 @@ pub(crate) fn compile_stages_with(
     info::expand_tokens(font, &mut resolved, &mut warnings);
     export_params::without_subset_lists(&mut resolved, options.subset);
     let edits = export_params::apply(font, &mut resolved, &mut warnings)?;
+    export_params::warn_aat(&resolved.params, &mut warnings);
     // From here on the glyphs have their exported names, and so has the source.
     let data = font.filter(|_| !edits.renamed.is_empty()).and_then(|_| compile_glyph_data(options));
     let renamed = match font {
@@ -855,6 +856,10 @@ pub(crate) fn layout_tables(
     let mut tables = layout::build(&input, &layout_options, warnings)?;
     if options.stub_gsub && tables.compiled.gsub.is_none() {
         tables.compiled.gsub = Some(STUB_GSUB.to_vec());
+    }
+    // The code still compiles: its errors stop the export and its table blocks apply.
+    if export_params::without_opentype(&resolved.params) {
+        tables.drop_opentype();
     }
     Ok(tables)
 }

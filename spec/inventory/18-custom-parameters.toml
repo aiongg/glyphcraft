@@ -647,7 +647,8 @@ effect = "other"
 summary = "By default, morx instructions entered as a feature prefix are built into a morx table; setting this off suppresses that and gives a pure OpenType font."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Moved to M14 by the M8 planning pass, with the other Mac-only stand-ins (open decision D10): building morx needs Apple's external ftxenhancer tool in the reference, fontTools and the fontations crates have no MIF compiler, and no corpus source uses it."
+notes = "No morx table is built: there is no MIF compiler among our dependencies or fontTools, and no corpus source uses it. A feature prefix named `morx` is left out of every assembled feature code."
+guesses = ["A value that is on, and a `morx` prefix without the parameter, give an export warning; off says nothing, as the font already has no morx."]
 
 [[parameter]]
 name = "Export COLR Table"
@@ -739,7 +740,8 @@ effect = "other"
 summary = "Adds a morx table built from the feature prefix named `morx`, which must contain metamorphosis input (MIF) code. In the reference this depends on Apple's external ftxenhancer tool being installed."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Moved to M14 by the M8 planning pass, with the other Mac-only stand-ins (open decision D10): building morx needs Apple's external ftxenhancer tool in the reference, fontTools and the fontations crates have no MIF compiler, and no corpus source uses it."
+notes = "No morx table is built: the reference needs Apple's external ftxenhancer tool, and no corpus source uses it."
+guesses = ["A value that is on gives an export warning and no table."]
 
 [[parameter]]
 name = "Export OpenType"
@@ -751,7 +753,8 @@ effect = "other"
 summary = "Setting this off leaves out most OpenType tables; with morx code present in a feature prefix the result is a pure AAT font. The source does not list which tables are affected."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Moved to M14 by the M8 planning pass, with the other Mac-only stand-ins (open decision D10): building morx needs Apple's external ftxenhancer tool in the reference, fontTools and the fontations crates have no MIF compiler, and no corpus source uses it."
+notes = "The source does not say which tables most OpenType tables are."
+guesses = ["Off leaves out GSUB, GPOS, GDEF and Debg, so a variable font also loses its alternate layers' substitutions; BASE, STAT and the other values of the code's table blocks stay.", "The feature code still compiles when off, so an error in it still stops the export."]
 
 [[parameter]]
 name = "Export PostScript Hints"
