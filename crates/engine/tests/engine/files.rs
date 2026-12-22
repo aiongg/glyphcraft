@@ -843,6 +843,37 @@ fn a_save_that_failed_after_its_ufos_can_be_tried_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A UFO a save failed before it got to is not the document's: when another program makes one there, only `true`
+/// replaces it.
+#[test]
+fn a_ufo_a_failed_save_did_not_get_to_is_not_the_documents() {
+    let dir = temp("not-reached");
+    let ds = dir.join("Duo.designspace");
+    let mut s = duo(&dir);
+    run(&mut s, "file.saveAs", json!({ "path": ds }));
+    let copied = run(&mut s, "font.master.duplicate", json!({ "masters": ["m02"] }));
+    run(&mut s, "font.master.set", json!({ "masters": [copied["masters"][0]["id"]], "name": "Zed" }));
+    run(&mut s, "spacing.setWidth", json!({ "glyphs": ["A"], "value": 715, "layer": "m02" }));
+
+    // Bold is written, the save fails at Regular, and Zed comes after it.
+    let (glyphs, aside) = (dir.join("TestSans-Regular.ufo/glyphs"), dir.join("aside"));
+    std::fs::rename(&glyphs, &aside).unwrap();
+    std::fs::write(&glyphs, "a file").unwrap();
+    assert!(s.execute("file.save", &json!({ "force": true })).is_err());
+    std::fs::remove_file(&glyphs).unwrap();
+    std::fs::rename(&aside, &glyphs).unwrap();
+    assert!(std::fs::read_to_string(dir.join("TestSans-Bold.ufo/glyphs/A_.glif")).unwrap().contains("width=\"715\""));
+    let zed = dir.join("TestSans-Zed.ufo");
+    assert!(!zed.exists());
+
+    foreign_ufo(&zed);
+    refused_for(&mut s, &dir, "file.save", json!({ "force": "changed" }), &zed);
+    std::fs::remove_dir_all(&zed).unwrap();
+    run(&mut s, "file.save", json!({ "force": "changed" }));
+    assert!(zed.join("metainfo.plist").is_file());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// A Save As that fails inside a new UFO leaves nothing in its place, so the next one there needs no force.
 #[test]
 fn a_ufo_that_could_not_be_written_whole_does_not_stop_the_next_try() {

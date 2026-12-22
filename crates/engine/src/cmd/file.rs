@@ -569,6 +569,12 @@ fn write_document(
             // writes over them, as over the document's other files.
             let doc = s.doc_mut()?;
             if doc.path.as_ref() == Some(&path) && !ufos.is_empty() {
+                // One it did not get to is not the document's when another program makes it.
+                let dir = path.parent().unwrap_or(std::path::Path::new("."));
+                ufos.retain(|name| {
+                    let ufo = dir.join(name);
+                    begun.contains(&ufo) && io::occupied(&ufo)
+                });
                 ufos.extend_from_slice(doc.written_ufos());
                 doc.set_ext(crate::WrittenUfos(ufos));
             }

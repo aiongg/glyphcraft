@@ -1249,7 +1249,7 @@ pub(crate) fn unread<'a>(targets: &'a [PathBuf], own: &[PathBuf]) -> Vec<&'a Pat
 }
 
 /// Whether something is at `path` that a write there would replace: anything but an empty folder.
-fn occupied(path: &Path) -> bool {
+pub(crate) fn occupied(path: &Path) -> bool {
     use glyphcraft_format::output;
     if output::held_file(path) || output::held_dir(path) {
         return true;
