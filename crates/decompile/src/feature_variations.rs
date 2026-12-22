@@ -14,6 +14,9 @@
 //!   feature code made from the layout tables must not name it outside those lookups either
 //!   ([`crate::fea`] drops a record from the plan when it does, and the record stays code with
 //!   the usual note).
+//! - The substitution holds in one box: at every location the first record that applies
+//!   substitutes `g'` for `g` exactly when the location is in the box around the regions of the
+//!   records that do. A substitution that holds in two separate regions stays code.
 //! - `g` gets, per master layer of `g'`, a copy of it as an alternate layer of the same master.
 //!   Its axis ranges are the box around the regions of the records that substitute `g'` for `g`
 //!   (the overlay of `featvar` cuts one range into several records; the box gives it back),
@@ -148,7 +151,11 @@ pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
             Read::TooMuch => return Alternates { total: out.total, ..Alternates::default() },
         }
     }
+    let uneven = outside_one_box(&converts);
     out.records = converts;
+    if !uneven.is_empty() {
+        out.keep(&uneven);
+    }
 
     // Glyph checks, repeated until no record drops: a record that stays keeps its substitute
     // glyphs, and the components they use, as glyphs.
@@ -186,6 +193,60 @@ pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
         out.keep(&bad);
     }
     out
+}
+
+/// The substitute glyphs of `records` (in the table's order, the first that applies being the one
+/// used) whose substitution does not hold in exactly the box around its records' regions. The
+/// space is cut at every bound the records have, and one location inside each cell is looked at;
+/// when that is more than [`MAX_WORK`] looks, no substitution is known to hold in a box.
+fn outside_one_box(records: &[Record]) -> HashSet<u16> {
+    let mut boxes: BTreeMap<(u16, u16), Vec<(f64, f64)>> = BTreeMap::new();
+    for r in records {
+        for pair in &r.pairs {
+            for (b, (lo, hi)) in boxes.entry(*pair).or_insert_with(|| r.region.clone()).iter_mut().zip(&r.region) {
+                *b = (b.0.min(*lo), b.1.max(*hi));
+            }
+        }
+    }
+    let all = || boxes.keys().map(|(_, alt)| *alt).collect::<HashSet<u16>>();
+    // Per axis, the middle of each cell; cells one F2Dot14 step wide are seams between records.
+    let axes = records.first().map_or(0, |r| r.region.len());
+    let mut middles: Vec<Vec<f64>> = Vec::with_capacity(axes);
+    let mut cells = 1usize;
+    for axis in 0..axes {
+        let mut bounds: Vec<f64> = records.iter().filter_map(|r| r.region.get(axis)).flat_map(|(lo, hi)| [*lo, *hi]).chain([-1.0, 1.0]).collect();
+        bounds.sort_by(f64::total_cmp);
+        bounds.dedup();
+        let inner: Vec<f64> =
+            bounds.iter().zip(bounds.iter().skip(1)).filter(|(a, b)| *b - *a > 2.0 / 16_384.0).map(|(a, b)| (a + b) / 2.0).collect();
+        cells = cells.saturating_mul(inner.len().max(1));
+        middles.push(inner);
+    }
+    if cells.saturating_mul(records.len().saturating_mul(axes.max(1)).saturating_add(boxes.len())) > MAX_WORK {
+        return all();
+    }
+    let within = |at: &[f64], region: &[(f64, f64)]| at.iter().zip(region).all(|(v, (lo, hi))| lo <= v && v <= hi);
+    let mut uneven = HashSet::new();
+    for cell in 0..cells {
+        let mut rest = cell;
+        let at: Vec<f64> = middles
+            .iter()
+            .map(|m| {
+                let n = m.len().max(1);
+                let v = m.get(rest % n).copied().unwrap_or(0.0);
+                rest /= n;
+                v
+            })
+            .collect();
+        let applied: HashSet<(u16, u16)> =
+            records.iter().find(|r| within(&at, &r.region)).map(|r| r.pairs.iter().copied().collect()).unwrap_or_default();
+        for (pair, region) in &boxes {
+            if within(&at, region) != applied.contains(pair) {
+                uneven.insert(pair.1);
+            }
+        }
+    }
+    uneven
 }
 
 enum Read {
@@ -314,7 +375,7 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
 
     let mut font = d.font.clone();
     let mut converted: Vec<String> = Vec::new();
-    let mut left_out = 0usize;
+    let (mut left_out, mut rekerned) = (0usize, 0usize);
     for (alt, (g, region)) in &boxes {
         let (Some(alt_name), Some(g_name)) = (name(*alt), name(*g)) else { continue };
         let Some(source) = font.glyph(&alt_name).cloned() else { continue };
@@ -341,6 +402,7 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
             layers.push(layer);
         }
         let Ok(mut parent) = font.glyph_mut(&g_name) else { continue };
+        rekerned += usize::from(parent.kern_groups != source.kern_groups);
         for mut layer in layers {
             let mut n = parent.layers.len();
             layer.id = format!("{}.alt{n}", layer.master);
@@ -374,6 +436,9 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
         converted.len(),
         shown.join(", ")
     ));
+    if rekerned > 0 {
+        d.warnings.push(format!("{rekerned} of them kerned unlike the glyph they replace; an export kerns them as that glyph"));
+    }
     if left_out > 0 {
         d.warnings.push(format!("{left_out} intermediate layers of glyphs turned into alternate layers were left out"));
     }
