@@ -1123,6 +1123,41 @@ observe = [
 notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.2)."
 
 [[command]]
+id = "fontView.selectEntries"
+label = "Plan Sidebar Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{current?: [path], clicked: path, mode?: \"replace\"|\"toggle\"|\"range\", selected?: [names], search?, master?: id} → {entries: [path], glyphs: [names], count}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless sidebar click: the entries a click, Cmd-click or Shift-click selects, and the selected glyphs the new selection still shows, without changing any state."
+ref = "Font View › Filtering Font View"
+status = "inferred"
+guesses = [
+  "Shift-click selects the entries of the clicked entry's section from the last one selected there to it, in sidebar order, and keeps the other sections' entries; without a selected entry in that section it adds the clicked one.",
+  "Clicking All clears the sidebar selection; selected glyphs the new selection hides are deselected.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.3), ported from the window's fontView.selectSidebarEntries."
+
+[[command]]
+id = "selection.infoCommand"
+label = "Describe Info for Selection"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{front?: \"fontView\"|\"editView\"|\"text\", glyph?, layer?: id, side?, guides?: [{scope, index}], shapes?: [index], nodes?: n} → {action: \"guideScope\"|\"command\"|\"panel\", command?, params?, panel?}"
+area = "font-view"
+milestone = "M4"
+summary = "Our headless rule for what Edit › Info for Selection opens: a global guide's scope rules, Smart Component or Smart Glyph settings, or the Selection Info panel."
+ref = "Font View › Glyph Properties"
+status = "inferred"
+guesses = [
+  "In Edit View's edit mode one global guide selected alone opens its scope rules, a selected smart component its settings, and nothing selected in a smart glyph (one with properties, or named _smart. or _part.) the Smart Glyph settings; everything else shows the Selection Info panel.",
+]
+notes = "Built in crates/engine/src/cmd/font_view.rs (H11.fv.3), ported from the window's edit.infoForSelection."
+
+[[command]]
 id = "fontView.queryGlyphs"
 label = "Query Glyphs"
 menu = []

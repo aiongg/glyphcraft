@@ -193,3 +193,64 @@ fn tab_moves_between_text_cells_and_return_moves_down_the_shown_order() {
     );
     assert_eq!(next(&mut s, json!({"glyph": "a", "column": "width", "direction": "return", "selected": ["a", "b"]})), Value::Null);
 }
+
+/// The sidebar's entries, depth first, sections left out.
+fn sidebar_paths(items: &Value, out: &mut Vec<Vec<String>>) {
+    for item in items.as_array().into_iter().flatten() {
+        let path: Vec<String> = item["path"].as_array().unwrap().iter().map(|p| p.as_str().unwrap().to_string()).collect();
+        if item["kind"] != "section" {
+            out.push(path);
+        }
+        sidebar_paths(&item["children"], out);
+    }
+}
+
+fn joined(paths: &[Vec<String>]) -> Vec<String> {
+    paths.iter().map(|p| p.join("/")).collect()
+}
+
+#[test]
+fn shift_click_ranges_stay_in_the_clicked_section() {
+    let mut s = session(font(vec![
+        glyph("A", Some(600.0), Some(0x41)),
+        glyph("a", Some(500.0), Some(0x61)),
+        glyph("one", Some(500.0), Some(0x31)),
+        glyph("period", Some(200.0), Some(0x2E)),
+        glyph("plus", Some(500.0), Some(0x2B)),
+    ]));
+    let tree = s.execute("fontView.queryGlyphs", &json!({"sidebar": true})).unwrap();
+    let mut all = Vec::new();
+    sidebar_paths(&tree["sidebar"], &mut all);
+    let categories: Vec<Vec<String>> = all.iter().filter(|p| p[0] == "categories").cloned().collect();
+    let other = all.iter().find(|p| p[0] != "categories" && p[0] != "all").cloned().unwrap();
+    assert!(categories.len() >= 3, "{categories:?}");
+    let (first, last) = (categories[0].join("/"), categories[categories.len() - 1].join("/"));
+
+    let r = s
+        .execute("fontView.selectEntries", &json!({"current": [other.join("/"), first], "clicked": last, "mode": "range", "selected": ["a", "plus"]}))
+        .unwrap();
+    let entries: Vec<String> = r["entries"].as_array().unwrap().iter().map(|e| e.as_str().unwrap().to_string()).collect();
+    // The other section's entry stays; the categories span from the anchor to the clicked entry, the anchor last.
+    let mut expected = vec![other.join("/")];
+    expected.extend(joined(&categories[1..]));
+    expected.push(first.clone());
+    assert_eq!(entries, expected);
+
+    // Clicking in a section without a selected entry adds the clicked one; All clears everything.
+    let r = s.execute("fontView.selectEntries", &json!({"current": [first], "clicked": other.join("/"), "mode": "range"})).unwrap();
+    assert_eq!(r["entries"], json!([first, other.join("/")]));
+    let r = s.execute("fontView.selectEntries", &json!({"current": [first], "clicked": "all", "mode": "toggle", "selected": ["a"]})).unwrap();
+    assert_eq!(r["entries"], json!([]));
+    assert_eq!(r["glyphs"], json!(["a"]));
+}
+
+#[test]
+fn info_for_selection_opens_smart_glyph_settings_or_the_panel() {
+    let mut s = session(font(vec![glyph("a", Some(500.0), None), glyph("_part.stem", Some(100.0), None)]));
+    let r = s.execute("selection.infoCommand", &json!({"front": "editView", "glyph": "_part.stem"})).unwrap();
+    assert_eq!(r, json!({"action": "command", "command": "smartGlyph.showSettings"}));
+    let r = s.execute("selection.infoCommand", &json!({"front": "editView", "glyph": "a"})).unwrap();
+    assert_eq!(r["action"], "panel");
+    let r = s.execute("selection.infoCommand", &json!({"front": "fontView"})).unwrap();
+    assert_eq!(r["panel"], "selectionInfo");
+}
