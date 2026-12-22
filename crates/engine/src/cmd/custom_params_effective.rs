@@ -227,7 +227,7 @@ impl<'i> Reading<'i> {
         let level = place.0;
         match usage {
             Use::Elsewhere(why) => no_effect(why, true),
-            Use::Idle(why) => no_effect(why, self.for_other_kind(spec, level)),
+            Use::NoEffect(why) => no_effect(why, self.for_other_kind(spec, level)),
             Use::Unsupported(why) => Verdict::Idle(Effect::Unsupported, Some(why.into()), false),
             Use::First(levels) | Use::Every(levels) if !levels.allows(level) => {
                 let kind = if self.variable { "a variable font" } else { "a static font" };
