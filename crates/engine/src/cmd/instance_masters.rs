@@ -18,7 +18,7 @@ use std::sync::Arc;
 use glyphcraft_compile::hinted_instance_font;
 use glyphcraft_fontinfo::{MAX_FIELD_BYTES, MAX_INSTANCES, MAX_MASTERS, target};
 use glyphcraft_interp::instance::options_for;
-use glyphcraft_interp::{Designspace, GlyphSources, MAX_GENERATED_INSTANCES};
+use glyphcraft_interp::{Designspace, GlyphSources, InterpOptions, MAX_GENERATED_INSTANCES};
 use glyphcraft_model::axes::design_value;
 use glyphcraft_model::{Font, Instance, Kerning, Layer, Master, MetricValue};
 use serde_json::json;
@@ -483,10 +483,11 @@ fn family_of<'a>(font: &'a Font, inst: &'a Instance) -> &'a str {
 }
 
 /// The document made from instance `index` of `font`: its interpolation, with one master named
-/// after the instance and the instance as its only export.
-pub(super) fn generated_font(p: &Params, font: &Font, index: usize) -> Result<(Font, Vec<String>)> {
+/// after the instance and the instance as its only export. `round_kerning`: its kerning in whole
+/// units.
+pub(super) fn generated_font(p: &Params, font: &Font, index: usize, round_kerning: bool) -> Result<(Font, Vec<String>)> {
     let inst = font.instances.get(index).ok_or_else(|| p.bad(format!("there is no instance #{index}")))?;
-    let options = options_for(font, index).map_err(|e| interp_error(p, e))?;
+    let options = InterpOptions { round_kerning, ..options_for(font, index).map_err(|e| interp_error(p, e))? };
     let (mut out, mut notes) = hinted_instance_font(font, index, &options).map_err(|e| interp_error(p, e))?;
     let name = target::instance_name(inst).to_string();
     let location = out.masters.first().map(|m| m.location.clone()).unwrap_or_default();
@@ -584,7 +585,7 @@ fn generate_instances(s: &mut Session, v: &Value) -> Result<Value> {
     let mut made: Vec<(String, Font, Vec<String>)> = Vec::with_capacity(indices.len());
     for &i in &indices {
         let name = font.instances.get(i).map(|inst| target::instance_name(inst).to_string()).unwrap_or_default();
-        let (f, notes) = generated_font(&p, &font, i).map_err(|e| match e {
+        let (f, notes) = generated_font(&p, &font, i, true).map_err(|e| match e {
             EngineError::BadParams { message, .. } => p.bad(format!("instance `{name}`: {message}")),
             other => other,
         })?;
