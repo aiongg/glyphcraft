@@ -29,6 +29,7 @@
 //!   ([`Project::prepare`] leaves them out); the metrics, coordinates and segments follow
 //!   [`metrics`] and [`Finish`].
 
+pub(crate) mod gdef;
 pub mod metrics;
 mod names;
 
@@ -1244,7 +1245,12 @@ impl Project {
             stub_dsig: s.stub_dsig,
             stub_cmap4: s.stub_cmap4,
             two_decimals: true,
-            metrics: Some(metrics::Source { full_name, bold: s.bold, italic: s.italic }),
+            metrics: Some(metrics::Source {
+                full_name,
+                bold: s.bold,
+                italic: s.italic,
+                notice: property_text(&resolved, "trademarks", &["trademark"]),
+            }),
             os2: Some(s.os2_plan()?),
             licence: s.licence.clone(),
         };
