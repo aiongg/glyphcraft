@@ -271,3 +271,72 @@ fn warn_unhinted_lists_the_cff_glyphs_without_stem_hints() {
     assert!(unhinted(&r).is_empty(), "{r}");
     assert!(s.execute("font.compile", &json!({ "formats": ["otf"], "cff": { "warnUnhinted": "yes" } })).is_err());
 }
+
+/// Two instances with one name (two families) each get their raw tables, and `OS/2` names a file, not a folder.
+#[test]
+fn tables_are_written_for_every_font_and_os2_as_one_file() {
+    let dir = temp("raw-names");
+    let mut s = composites();
+    s.edit("instances", |f| {
+        for file in ["First", "Second"] {
+            let mut instance = model::Instance { name: "Bold".into(), exports: true, ..Default::default() };
+            instance.params.set("fileName", model::plist::Value::String(file.into()));
+            std::sync::Arc::make_mut(&mut f.instances).push(instance);
+        }
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.compile", json!({ "formats": ["ttf"], "destination": dir, "timestamp": 0, "tables": ["name", "OS/2"] }));
+    let written: Vec<&str> = r["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(written, ["First.name", "First.OS_2", "Second.name", "Second.OS_2"]);
+    assert!(written.iter().all(|name| dir.join(name).is_file()), "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// `productionNames: false` holds against an instance whose own parameter asks for production names.
+#[test]
+fn production_names_false_wins_over_the_instances_parameter() {
+    use skrifa::MetadataProvider as _;
+    let dir = temp("source-names");
+    let mut s = composites();
+    run(&mut s, "glyph.newGlyph", json!({ "name": "zz" }));
+    s.edit("fixture", |f| {
+        f.glyph_mut("zz")?.info.production = Some("myzz".into());
+        let mut instance = model::Instance { name: "Regular".into(), exports: true, ..Default::default() };
+        instance.params.set(model::DONT_USE_PRODUCTION_NAMES, model::plist::Value::Bool(false));
+        std::sync::Arc::make_mut(&mut f.instances).push(instance);
+        Ok(())
+    })
+    .unwrap();
+    let mut has = |extra: Value, name: &str| {
+        let bytes = build(&mut s, &dir.join("out.ttf"), extra);
+        skrifa::FontRef::new(&bytes).unwrap().glyph_names().iter().any(|(_, n)| n.to_string() == name)
+    };
+    assert!(has(json!({}), "myzz"));
+    assert!(has(json!({ "productionNames": false }), "zz"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A variable font takes `uvsFile`, `cff.warnUnhinted` and `autohint`, which do not depend on static outlines.
+#[test]
+fn variable_fonts_take_sequences_the_unhinted_report_and_autohint() {
+    use skrifa::MetadataProvider as _;
+    let dir = temp("variable-hints");
+    let path = dir.join("TestSans.glyphs");
+    std::fs::write(&path, crate::export::TWO_MASTERS).unwrap();
+    let sequences = dir.join("seq.uvs");
+    std::fs::write(&sequences, "0041 FE00; A\n").unwrap();
+    let mut s = Session::new();
+    run(&mut s, "file.open", json!({ "path": path }));
+    let r = run(&mut s, "font.compile", json!({ "formats": ["variable-cff2"], "timestamp": 0, "cff": { "warnUnhinted": true } }));
+    assert!(all_warnings(&r).iter().any(|w| w.contains("no stem hints") && w.contains("`A`")), "{r}");
+
+    let plain = build(&mut s, &dir.join("plain.ttf"), json!({ "formats": ["variable"] }));
+    let with = build(&mut s, &dir.join("with.ttf"), json!({ "formats": ["variable"], "uvsFile": sequences }));
+    let variant = |bytes: &[u8]| skrifa::FontRef::new(bytes).unwrap().charmap().map_variant(0x41u32, 0xFE00u32);
+    assert_eq!(variant(&plain), None);
+    assert_eq!(variant(&with), Some(skrifa::charmap::MapVariant::UseDefault));
+    let hinted = build(&mut s, &dir.join("hinted.ttf"), json!({ "formats": ["variable"], "autohint": true }));
+    assert_ne!(hinted, plain, "the autohinter runs on the variable font");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

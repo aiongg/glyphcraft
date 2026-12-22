@@ -420,7 +420,7 @@ options = [
   "--ufo-structure package|zip|json, --indent-json: structure of intermediate UFOs",
   "--build-dir DIR: working directory for intermediate and debug files; default 'build'",
   "--emit-debug: write the intermediate representation and per-stage debug files into the build directory",
-  "--tables TAG,...: also write these tables of each static font as raw table files named after the font file with the tag as extension (<stem>.<TAG>) into the output folder; for inspecting one stage; not with -o FILE, a variable format or --collection",
+  "--tables TAG,...: also write these tables of each static font as raw table files named after the font file with the tag as extension (<stem>.<TAG>; OS/2 as <stem>.OS_2) into the output folder; for inspecting one stage; not with -o FILE, a variable format or --collection",
   "--plan: build nothing; print what would be built: the output files, the final glyph order with production names, the tables per output and each static output's assembled feature code (the text --debug-feature-file receives)",
   "--validate-sources: run strict source validation while reading",
   "--warnings default|all|none: none prints no warnings; all prints what default prints",
