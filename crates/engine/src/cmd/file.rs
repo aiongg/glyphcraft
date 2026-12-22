@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Shape};
 use serde_json::{Value, json};
 
 use super::*;
@@ -526,6 +526,57 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> (Option<Font>, Vec<Va
     (Some(drawn), losses)
 }
 
+/// `font` without its stray handles (`Path::stray_handles`), which UFO contours cannot hold,
+/// hints kept on their nodes as when a node is deleted, and the loss that says so. `None` when the
+/// font has none.
+fn without_stray_handles(font: &Font) -> Result<(Option<Font>, Option<Value>)> {
+    let stray = |shapes: &[Shape]| shapes.iter().any(|s| matches!(s, Shape::Path(p) if !p.stray_handles().is_empty()));
+    let found: Vec<(usize, String)> = font
+        .glyphs
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.layers.iter().any(|l| stray(&l.shapes) || l.info.background.as_ref().is_some_and(|b| stray(&b.shapes))))
+        .map(|(i, g)| (i, g.name.to_string()))
+        .collect();
+    if found.is_empty() {
+        return Ok((None, None));
+    }
+    let drop_from = |shapes: &mut [Shape]| {
+        for shape in shapes {
+            let Shape::Path(p) = shape else { continue };
+            let handles = p.stray_handles();
+            if handles.is_empty() {
+                continue;
+            }
+            let mut index = 0usize;
+            p.nodes.retain(|_| {
+                let keep = handles.binary_search(&index).is_err();
+                index += 1;
+                keep
+            });
+        }
+    };
+    let mut out = font.clone();
+    for &(i, _) in &found {
+        let Some(mut g) = out.glyphs.get_mut_at(i) else { continue };
+        for layer in g.layers.iter_mut() {
+            drop_from(&mut layer.shapes);
+            if layer.info.background.as_ref().is_some_and(|b| stray(&b.shapes))
+                && let Some(background) = layer.info.background.as_mut()
+            {
+                drop_from(&mut background.shapes);
+            }
+        }
+    }
+    let (out, report) = glyphcraft_hinting::remap_after_edit(font, out, glyphcraft_hinting::RemapMode::Edit, &Default::default())
+        .map_err(|e| EngineError::Disabled("file.exportUfo".into(), format!("the hints on paths with stray off-curve nodes cannot be kept: {e}")))?;
+    let mut items: Vec<String> = found.iter().map(|(_, name)| format!("glyph `{name}`")).collect();
+    let entries = items.len();
+    items.extend(report.removed);
+    let loss = json!({ "family": "glyphs", "entries": entries, "what": "off-curve nodes before a line node left out (the document keeps them)", "items": items });
+    Ok((Some(out), Some(loss)))
+}
+
 fn save(s: &mut Session, p: &Value) -> Result<Value> {
     use crate::io::SaveFormat;
     let p = Params::new("file.save", p)?;
@@ -608,12 +659,15 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let (smart, smart_losses) = smart_choice(font, outlines);
     let written = smart.as_ref().unwrap_or(font);
+    let (cleaned, stray_loss) = without_stray_handles(written)?;
+    let written = cleaned.as_ref().unwrap_or(written);
     let parked = parked_export_loss(s.doc()?);
     let (named, name_losses) = if production { super::import_naming::production_copy(written, &data) } else { (written.clone(), Vec::new()) };
     if p.bool_or("strict", false)? {
         let mut losses = crate::io::export_losses(written);
         losses.extend(parked.clone());
         losses.extend(name_losses.clone());
+        losses.extend(stray_loss.clone());
         refuse_losses(&p, "UFO", &losses)?;
     }
     glyphcraft_format::output::create_dir_all(&destination).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", destination.display())))?;
@@ -621,6 +675,7 @@ fn export_ufo(s: &mut Session, p: &Value) -> Result<Value> {
     exported.losses.extend(parked);
     exported.losses.extend(smart_losses);
     exported.losses.extend(name_losses);
+    exported.losses.extend(stray_loss);
     let files: Vec<Value> =
         exported.files.iter().map(|(path, master, n)| json!({ "path": path.to_string_lossy(), "master": master, "filesWritten": n })).collect();
     Ok(json!({ "files": files, "losses": exported.losses }))
@@ -698,4 +753,50 @@ fn close(s: &mut Session, p: &Value) -> Result<Value> {
     let title = s.doc()?.title.clone();
     s.close_active()?;
     Ok(json!({ "closed": title }))
+}
+
+#[cfg(test)]
+mod stray_handle_tests {
+    #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
+    use glyphcraft_hinting::{Edge, NodeRef, PsHint, ps_hints, set_ps_hints};
+    use glyphcraft_model::{Node, NodeKind, Path};
+
+    use super::*;
+
+    #[test]
+    fn leaving_out_stray_handles_keeps_hints_on_their_nodes() {
+        let mut font = Font::new("Stray");
+        font.add_glyph("stray", Vec::new(), 600.0).unwrap();
+        let n = |x, y, kind| Node::new(x, y, kind);
+        let path = Path::new(
+            true,
+            vec![
+                n(0.0, 0.0, NodeKind::Line),
+                n(50.0, -20.0, NodeKind::OffCurve),
+                n(100.0, 0.0, NodeKind::Line),
+                n(100.0, 700.0, NodeKind::Line),
+                n(0.0, 700.0, NodeKind::Line),
+            ],
+        );
+        {
+            let mut g = font.glyph_mut("stray").unwrap();
+            let l = g.layer_mut("m01").unwrap();
+            l.shapes = vec![Shape::Path(path)];
+            let node = |i| Edge::Node(NodeRef::new(0, i));
+            set_ps_hints(l, &[PsHint::stem(true, node(2), node(3))]).unwrap();
+        }
+        let (out, loss) = without_stray_handles(&font).unwrap();
+        let out = out.unwrap();
+        let layer = out.glyph("stray").unwrap().layer("m01").unwrap();
+        let Shape::Path(p) = &layer.shapes[0] else { panic!("not a path") };
+        assert_eq!(p.nodes.len(), 4);
+        let edges: Vec<_> = ps_hints(layer).unwrap().into_iter().map(|(_, h)| (h.origin, h.other)).collect();
+        let node = |i| Edge::Node(NodeRef::new(0, i));
+        assert_eq!(edges, [(node(1), Some(node(2)))]);
+        assert_eq!(loss.unwrap()["entries"], 1);
+        // The document's font is untouched, and a font without stray handles is left alone.
+        let Shape::Path(kept) = &font.glyph("stray").unwrap().layer("m01").unwrap().shapes[0] else { panic!("not a path") };
+        assert_eq!(kept.nodes.len(), 5);
+        assert!(without_stray_handles(&out).unwrap().0.is_none());
+    }
 }

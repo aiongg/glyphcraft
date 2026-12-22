@@ -560,8 +560,16 @@ notes = "GlyphCraft: a person's UFO export asks first when a UFO cannot hold par
 id = "export.ufoSmartComponentsAsOutlines"
 area = "import-export"
 milestone = "M2"
-summary = "Writing a UFO or designspace keeps smart components as components, their values in the glyph lib key com.schriftgestaltung.componentsSmartComponentValues, unless smart components are to be drawn as outlines (file.saveAs and convert with smartComponents outlines, file.exportUfo with decomposeSmartStuff, which is on by default). Then, as glyphsLib does, each component of a glyph with smart properties and more than one pole layer for the layer's master becomes the pole layers' outlines interpolated at the component's values: the master layer (else the first pole layer) is the default location, the others sit at -1 or 1 on each property whose end differs from it, values are normalized with the property's bottom, default and top, and a variation model with extrapolation weighs the layers. Smart components inside pole layers are drawn first; the component's transform is applied and contours are reversed when it flips them. One pole layer: a plain component. A smart component that cannot be interpolated (pole layers with different node counts, no pole layer for the master) stays a component and is listed in the losses. The document keeps its components."
+summary = "Writing a UFO or designspace keeps smart components as components, their values in the glyph lib key com.schriftgestaltung.componentsSmartComponentValues, unless smart components are to be drawn as outlines (file.saveAs and convert with smartComponents outlines, file.exportUfo with decomposeSmartStuff, which is on by default). Then, as glyphsLib does, each component of a glyph with smart properties and more than one pole layer for the layer's master becomes the pole layers' outlines interpolated at the component's values: the master layer (a pole layer while its master has one mapped, whether it maps a property itself or not; else the first pole layer) is the default location, the others sit at -1 or 1 on each property whose end differs from it, an end the default does not name being the top and one another layer does not name the default's, values are normalized with the property's bottom, default and top, and a variation model with extrapolation weighs the layers. Smart components inside pole layers are drawn first; the component's transform is applied and contours are reversed when it flips them. One pole layer: a plain component. A smart component that cannot be interpolated (pole layers with different node counts, no pole layer for the master) stays a component and is listed in the losses. The document keeps its components."
 ref = "glyphsLib builder/smart_components.py, builder/components.py; docs/spec/31-glyphslib-crosswalk.md § 9.3"
+status = "docs"
+
+[[behavior]]
+id = "export.strayOffCurveNodes"
+area = "import-export"
+milestone = "M2"
+summary = "Off-curve nodes before a line node belong to no segment. Outlines are drawn and compiled without them, and file.exportUfo leaves them out, hints staying on their nodes as when a node is deleted, and lists the glyphs in its losses. The document keeps them for editing."
+ref = "glyphsLib builder/paths.py (the reference compilers' handling)"
 status = "docs"
 
 [[behavior]]

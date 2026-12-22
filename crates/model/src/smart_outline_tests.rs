@@ -120,3 +120,90 @@ fn a_smart_glyph_that_uses_itself_has_an_outline() {
     // The self-reference makes the plain fallback a cycle, reported as an error, never a hang.
     assert!(font.outline("user", "m01").is_err());
 }
+
+/// `_part` with the properties X (−20 to 80) and U (0 to 100): a 20-unit square at x = 100 on the
+/// master layer and one at x = 300 on a second layer, each mapped as `base` and `alternate` say
+/// (property, top), plus one at x = 700 mapped as `upper` when given. `user` draws it at `x`, `u`.
+fn missing_poles(base: &[(&str, bool)], alternate: &[(&str, bool)], upper: Option<&[(&str, bool)]>, x: f64, u: f64) -> Font {
+    let mut font = Font::new("Missing");
+    let property = |name: &str, bottom_value: f64, top_value: f64| PartProperty {
+        name: name.into(),
+        bottom_value,
+        top_value,
+        bottom_name: None,
+        top_name: None,
+        extra: Default::default(),
+    };
+    let mut part = Glyph::new("_part");
+    part.info = GlyphInfoBox::new(GlyphInfo { parts: vec![property("X", -20.0, 80.0), property("U", 0.0, 100.0)], ..Default::default() });
+    let layers = [("m01", 100.0, Some(base)), ("alternate", 300.0, Some(alternate)), ("upper", 700.0, upper)];
+    for (id, left, poles) in layers {
+        let Some(poles) = poles else { continue };
+        let mut l = Layer::new("m01", 1000.0);
+        l.id = id.into();
+        l.shapes.push(Shape::Path(Path::rect(left, 0.0, left + 20.0, 20.0)));
+        let smart_poles = poles.iter().map(|&(property, top)| SmartPole { property: property.into(), top }).collect();
+        l.info = LayerInfoBox::new(LayerInfo { attrs: LayerAttrs { smart_poles, ..Default::default() }, ..Default::default() });
+        part.layers.push(l);
+    }
+    font.glyphs.push(part);
+    let mut c = Component::new("_part", 0.0, 0.0);
+    let smart_values = vec![SmartValue { property: "X".into(), value: x }, SmartValue { property: "U".into(), value: u }];
+    c.info = ComponentInfoBox::new(ComponentInfo { smart_values, ..Default::default() });
+    let mut user = Glyph::new("user");
+    let mut l = Layer::new("m01", 1000.0);
+    l.shapes.push(Shape::Component(c));
+    user.layers.push(l);
+    font.glyphs.push(user);
+    font
+}
+
+fn square(left: f64) -> Rect {
+    Rect::new(left, 0.0, left + 20.0, 20.0)
+}
+
+/// A property the default pole layer does not name has its top end there, and one another layer
+/// does not name has the default's end.
+#[test]
+fn an_end_a_pole_layer_does_not_name() {
+    let (bottom, top) = (false, true);
+    // The master layer is at X's top (80), the other at its bottom (−20): 30 is halfway.
+    assert_eq!(bounds(&missing_poles(&[("U", bottom)], &[("U", bottom), ("X", bottom)], None, 30.0, 0.0)), square(200.0));
+    // Both at X's top: X moves nothing, U = 50 is halfway.
+    assert_eq!(bounds(&missing_poles(&[("U", bottom)], &[("X", top), ("U", top)], None, 30.0, 50.0)), square(200.0));
+    let upper: &[(&str, bool)] = &[("U", top)];
+    for (base, alternate) in [(bottom, top), (top, bottom)] {
+        let font = missing_poles(&[("U", bottom), ("X", base)], &[("U", bottom), ("X", alternate)], Some(upper), 30.0, 50.0);
+        assert_eq!(bounds(&font), square(500.0), "default at {base}");
+    }
+}
+
+/// A master layer that maps nothing is a pole layer at every property's top while its master has
+/// mapped layers.
+#[test]
+fn a_master_layer_without_a_mapping_is_a_pole_layer() {
+    let upper: &[(&str, bool)] = &[("U", false)];
+    let font = missing_poles(&[], &[("X", false)], Some(upper), 80.0, 50.0);
+    assert_eq!(bounds(&font), square(400.0));
+    let base = font.glyph("_part").unwrap();
+    assert_eq!(pole_layers(base, "m01").count(), 3);
+}
+
+/// Properties without a mapped layer anywhere give nothing to interpolate: the component is a
+/// plain one, and no export note says otherwise.
+#[test]
+fn a_smart_glyph_without_any_mapped_layer_is_a_plain_component() {
+    let mut font = missing_poles(&[], &[], None, 30.0, 0.0);
+    // The second layer maps nothing either, so it is not a pole layer.
+    assert_eq!(pole_layers(font.glyph("_part").unwrap(), "").count(), 0);
+    assert_eq!(bounds(&font), square(100.0));
+    let (_, report) = draw_smart_components(&font);
+    assert_eq!((report.drawn, report.kept.len()), (0, 0));
+    // Mapped layers in another master only: the component cannot be drawn, and says so.
+    let mut bold = Layer::new("m02", 1000.0);
+    bold.info = pole_info("X", false);
+    bold.id = "bold-x".into();
+    font.glyph_mut("_part").unwrap().layers.push(bold);
+    let (_, report) = draw_smart_components(&font);
+    assert_eq!(report.kept.len(), 1, "{:?}", report.kept);
+}

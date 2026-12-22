@@ -544,7 +544,8 @@ pub fn any_smart(font: &Font, shapes: &[Shape], selected: &BTreeSet<usize>) -> b
 }
 
 /// The value of `part` that component `c` of the smart glyph `base` draws in `master`: its stored value, else the end
-/// of the range its glyph's default pole layer (the master layer when it is a pole layer, else the first) draws.
+/// of the range its glyph's default pole layer (the master layer when the master has pole layers, else the first)
+/// draws, the top when that layer does not name one.
 pub fn current_value(base: &Glyph, c: &Component, master: &str, part: &PartProperty) -> f64 {
     if let Some(v) = c.info.smart_values.iter().find(|v| v.property == part.name) {
         return v.value;
@@ -553,8 +554,8 @@ pub fn current_value(base: &Glyph, c: &Component, master: &str, part: &PartPrope
     let first = poles.next();
     let default = if first.is_some_and(|l| l.is_master_layer()) { first } else { poles.find(|l| l.is_master_layer()).or(first) };
     match default.and_then(|l| l.info.attrs.smart_poles.iter().find(|p| p.property == part.name)) {
-        Some(p) if p.top => part.top_value,
-        _ => part.bottom_value,
+        Some(p) if !p.top => part.bottom_value,
+        _ => part.top_value,
     }
 }
 
