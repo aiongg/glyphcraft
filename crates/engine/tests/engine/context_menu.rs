@@ -64,6 +64,29 @@ fn open_corner_is_offered_for_a_closed_corner_node_only() {
 }
 
 #[test]
+fn open_corner_is_offered_for_a_handle_whose_segment_ends_at_a_corner() {
+    let mut s = session();
+    let arch = json!([
+        {"x": 500, "y": 0},
+        {"x": 500, "y": 80, "type": "offcurve"}, {"x": 600, "y": 80, "type": "offcurve"}, {"x": 600, "y": 0, "type": "curve"},
+    ]);
+    for closed in [true, false] {
+        s.execute("path.addPath", &json!({"glyph": "T", "nodes": arch, "closed": closed})).unwrap();
+    }
+    let on_handle = |s: &mut Session, shape: usize| {
+        menu(s, json!({"object": {"kind": "handle", "shape": shape, "node": 1}, "at": [500, 80], "selection": {"points": [[shape, 1]]}}))
+    };
+    let out = on_handle(&mut s, 2);
+    let params = item(&out, "path.openCorner").unwrap_or_else(|| panic!("{out}"))["params"].clone();
+    // Both corners of the open path are its ends.
+    let open = on_handle(&mut s, 3);
+    assert!(item(&open, "path.openCorner").is_none(), "{open}");
+    s.execute("path.openCorner", &params).unwrap();
+    let Shape::Path(p) = &s.font().unwrap().glyph("T").unwrap().layers[0].shapes[2] else { panic!("no path") };
+    assert_eq!(p.nodes.len(), 6, "both ends of the handle's segment opened");
+}
+
+#[test]
 fn reverse_contours_is_labelled_by_what_it_acts_on() {
     let mut s = session();
     let whole = menu(&mut s, json!({"selection": {"shapes": [0]}}));
