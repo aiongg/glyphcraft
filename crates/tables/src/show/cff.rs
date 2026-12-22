@@ -129,6 +129,10 @@ fn string(strings: &Index<'_>, sid: i64) -> Option<String> {
 /// A DICT as one leaf per entry, and its entries.
 fn dict(t: &mut Tree<'_>, k: &mut Kids, d: &[u8], name: &str, bytes: &[u8], cff2: bool, strings: &Index<'_>) -> Vec<DictEntry> {
     let at = start_of(d, bytes);
+    // Charged before parsing: many Font DICTs may name one Private DICT that fails at its end.
+    if !t.charge(bytes.len() / 16) {
+        return Vec::new();
+    }
     let entries = match parse_dict(bytes, cff2) {
         Ok(entries) => entries,
         Err(e) => {
