@@ -270,7 +270,7 @@ guesses = [
   "A variation index in feature code is written at every master, in normalized coordinates, even where the font's regions are finer than the masters; the value then follows the masters' interpolation.",
   "A master takes the name of the named instance at its location, else its axis names and design coordinates; an intermediate layer is named by its coordinates in braces.",
   "A substitute glyph reached through several feature variation records gets one alternate range: the box around their regions, which undoes the overlay the variable export makes of overlapping ranges.",
-  "A feature variation record converts only as a whole: when one of its substitute glyphs must stay a glyph (it has a code point, a glyph that stays uses it, or other feature code names it, mark attachment included), every substitution of the record stays feature code.",
+  "A feature variation record converts only as a whole: when one of its substitute glyphs must stay a glyph (it has a code point, its records do not fill one box, a glyph that stays uses it, or other feature code names it, mark attachment included), every substitution of the record stays feature code.",
   "Intermediate layers of a substitute glyph are left out with a warning; only its master layers become alternate layers.",
 ]
 

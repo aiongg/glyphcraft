@@ -228,3 +228,23 @@ fn normalized_bounds_map_to_design_coordinates_as_masters_do() {
     assert_eq!(design((100.0, 400.0, 900.0), -0.5), 250.0);
     assert_eq!(design((100.0, 400.0, 900.0), 2.0), 900.0);
 }
+
+#[test]
+fn records_convert_only_when_they_apply_in_one_whole_box() {
+    let record = |region: &[(f64, f64)]| Record { region: region.to_vec(), tags: BTreeSet::new(), pairs: vec![(1, 2)], lookups: BTreeSet::from([7]) };
+    let holds = |regions: &[&[(f64, f64)]], with: &[usize]| {
+        let records: Vec<Record> = regions.iter().map(|r| record(r)).collect();
+        is_one_box(&records, &with.iter().copied().collect(), &mut 1_000_000)
+    };
+    assert!(holds(&[&[(0.5, 1.0)]], &[0]));
+    // A range the export cut in two where another range starts.
+    assert!(holds(&[&[(0.7, 1.0)], &[(0.5, 0.7)]], &[0, 1]));
+    // Two separate ranges, and an L shape on two axes, are no box.
+    assert!(!holds(&[&[(-1.0, -0.5)], &[(0.5, 1.0)]], &[0, 1]));
+    assert!(!holds(&[&[(0.6, 1.0), (-1.0, 1.0)], &[(0.4, 1.0), (-1.0, -0.5)]], &[0, 1]));
+    // An earlier record without the glyph takes its part of the range.
+    assert!(!holds(&[&[(0.8, 1.0)], &[(0.5, 1.0)]], &[1]));
+    // Everywhere is no range.
+    assert!(!holds(&[&[(-1.0, 0.0)], &[(0.0, 1.0)]], &[0, 1]));
+    assert!(!is_one_box(&[record(&[(0.5, 1.0)])], &BTreeSet::from([0]), &mut 0), "out of steps");
+}

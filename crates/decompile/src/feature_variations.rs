@@ -11,6 +11,8 @@
 //!   list itself does not use is a single substitution.
 //! - A substitute glyph `g'` converts when it has no code point, is reached from one glyph `g`
 //!   only, is no glyph's substitute source, and no glyph that stays uses it as a component. The
+//!   records that substitute it must together be one box, narrower than the designspace, in which no
+//!   earlier record takes precedence: a rule with two separate ranges stays code. The
 //!   feature code made from the layout tables must not name it outside those lookups either
 //!   ([`crate::fea`] drops a record from the plan when it does, and the record stays code with
 //!   the usual note).
@@ -42,6 +44,10 @@ use crate::Decompiled;
 pub const MAX_RECORDS: usize = 4_096;
 /// Most lookups, subtables and coverage entries read across every record.
 pub const MAX_WORK: usize = 2_000_000;
+/// Most steps spent checking which records convert; past it none does.
+const MAX_CHECKS: usize = 100_000_000;
+/// Normalized ranges narrower than this between two records' bounds are rounding, not a gap.
+const SLIVER: f64 = 2.0 / 16_384.0;
 /// The feature the export switches alternate layers with when the font names none.
 const DEFAULT_FEATURE: &str = "rvrn";
 /// The font parameter naming the features for feature variations.
@@ -154,7 +160,26 @@ pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
     // glyphs, and the components they use, as glyphs.
     let glyphs = d.font.glyphs.as_arcs();
     let index: HashMap<&str, u16> = glyphs.iter().enumerate().filter_map(|(i, g)| Some((g.name.as_str(), u16::try_from(i).ok()?))).collect();
+    let substitutes = out.glyphs();
+    // Which glyph uses which substitute glyph as a component, once each.
+    let mut uses: HashSet<(usize, u16)> = HashSet::new();
+    for (i, g) in glyphs.iter().enumerate() {
+        for s in g.layers.iter().flat_map(|l| &l.shapes) {
+            if let Shape::Component(c) = s
+                && let Some(id) = index.get(c.glyph.as_str()).filter(|id| substitutes.contains(id))
+            {
+                uses.insert((i, *id));
+            }
+        }
+    }
+    let mut checks = MAX_CHECKS;
     for _ in 0..=out.records.len() {
+        let pairs: usize = out.records.iter().map(|r| r.pairs.len()).sum();
+        let Some(left) = checks.checked_sub(pairs.saturating_add(uses.len())) else {
+            out.clear();
+            return out;
+        };
+        checks = left;
         let mut parent: HashMap<u16, u16> = HashMap::new();
         let mut bad: HashSet<u16> = HashSet::new();
         let sources: HashSet<u16> = out.records.iter().flat_map(|r| r.pairs.iter().map(|(g, _)| *g)).collect();
@@ -165,19 +190,30 @@ pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
             }
         }
         let alts: HashSet<u16> = parent.keys().copied().collect();
-        for (i, g) in glyphs.iter().enumerate() {
-            if u16::try_from(i).is_ok_and(|i| alts.contains(&i)) {
-                continue;
+        for (user, used) in &uses {
+            if alts.contains(used) && !u16::try_from(*user).is_ok_and(|i| alts.contains(&i)) {
+                bad.insert(*used);
             }
-            for l in &g.layers {
-                for s in &l.shapes {
-                    if let Shape::Component(c) = s
-                        && let Some(id) = index.get(c.glyph.as_str())
-                        && alts.contains(id)
-                    {
-                        bad.insert(*id);
-                    }
+        }
+        // The records of each substitute glyph; glyphs of the same records are checked once.
+        let mut records_of: BTreeMap<u16, BTreeSet<usize>> = BTreeMap::new();
+        for (i, r) in out.records.iter().enumerate() {
+            for (_, alt) in &r.pairs {
+                records_of.entry(*alt).or_default().insert(i);
+            }
+        }
+        let mut one_box: HashMap<BTreeSet<usize>, bool> = HashMap::new();
+        for (alt, with) in records_of {
+            let holds = match one_box.get(&with) {
+                Some(holds) => *holds,
+                None => {
+                    let holds = is_one_box(&out.records, &with, &mut checks);
+                    one_box.insert(with, holds);
+                    holds
                 }
+            };
+            if !holds {
+                bad.insert(alt);
             }
         }
         if bad.is_empty() {
@@ -186,6 +222,54 @@ pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
         out.keep(&bad);
     }
     out
+}
+
+/// Widens `bounds` to take in `region`.
+fn widen(bounds: &mut [(f64, f64)], region: &[(f64, f64)]) {
+    for (b, (lo, hi)) in bounds.iter_mut().zip(region) {
+        b.0 = b.0.min(*lo);
+        b.1 = b.1.max(*hi);
+    }
+}
+
+/// Whether the records numbered `with` apply everywhere in the box around their regions, the
+/// first record that holds at a location being the one applied, and that box is narrower than
+/// the designspace. `checks` bounds the work; past it the answer is no.
+fn is_one_box(records: &[Record], with: &BTreeSet<usize>, checks: &mut usize) -> bool {
+    let mut regions = with.iter().filter_map(|i| records.get(*i)).map(|r| &r.region);
+    let Some(mut bounds) = regions.next().cloned() else { return false };
+    regions.for_each(|r| widen(&mut bounds, r));
+    if bounds.iter().all(|(lo, hi)| *lo <= -1.0 && *hi >= 1.0) {
+        return false;
+    }
+    // The bounds of every record cut the box into cells; one point inside each decides it.
+    let middles: Vec<Vec<f64>> = bounds
+        .iter()
+        .enumerate()
+        .map(|(axis, (lo, hi))| {
+            let inner = records.iter().filter_map(|r| r.region.get(axis)).flat_map(|(a, b)| [*a, *b]).filter(|v| v > lo && v < hi);
+            let mut cuts: Vec<f64> = inner.chain([*lo, *hi]).collect();
+            cuts.sort_by(f64::total_cmp);
+            let cells: Vec<f64> = cuts.iter().zip(cuts.iter().skip(1)).filter(|(a, b)| *b - *a > SLIVER).map(|(a, b)| (a + b) / 2.0).collect();
+            if cells.is_empty() { vec![(lo + hi) / 2.0] } else { cells }
+        })
+        .collect();
+    let cells = middles.iter().fold(1usize, |n, m| n.saturating_mul(m.len()));
+    let Some(left) = checks.checked_sub(cells.saturating_mul(records.len())) else { return false };
+    *checks = left;
+    (0..cells).all(|cell| {
+        let mut rest = cell;
+        let point: Vec<f64> = middles
+            .iter()
+            .map(|m| {
+                let at = rest.checked_rem(m.len()).unwrap_or(0);
+                rest = rest.checked_div(m.len()).unwrap_or(0);
+                m.get(at).copied().unwrap_or(0.0)
+            })
+            .collect();
+        let first = records.iter().position(|r| r.region.iter().zip(&point).all(|((lo, hi), v)| lo <= v && v <= hi));
+        first.is_some_and(|i| with.contains(&i))
+    })
 }
 
 enum Read {
@@ -244,6 +328,7 @@ fn read_record(
     }
     let Ok(list) = gsub.lookup_list() else { return Read::Stays(lookups) };
     let mut pairs: Vec<(u16, u16)> = Vec::new();
+    let mut covered: HashSet<u16> = HashSet::new();
     let wanted: Vec<u16> = lookups.iter().copied().collect();
     for li in wanted {
         let Ok(lookup) = list.lookups().get(usize::from(li)) else { return Read::Stays(lookups) };
@@ -270,7 +355,7 @@ fn read_record(
                     return Read::Stays(lookups);
                 }
                 // The first subtable that covers a glyph is the one applied.
-                if !pairs.iter().any(|(x, _)| *x == g) {
+                if covered.insert(g) {
                     pairs.push((g, to));
                 }
             }
@@ -306,10 +391,7 @@ pub fn apply(plan: Alternates, d: &mut Decompiled) {
         tags.extend(r.tags.iter().cloned());
         for (g, alt) in &r.pairs {
             let entry = boxes.entry(*alt).or_insert_with(|| (*g, r.region.clone()));
-            for (b, (lo, hi)) in entry.1.iter_mut().zip(&r.region) {
-                b.0 = b.0.min(*lo);
-                b.1 = b.1.max(*hi);
-            }
+            widen(&mut entry.1, &r.region);
         }
     }
     let renames: HashMap<String, String> = boxes.iter().filter_map(|(alt, (g, _))| Some((name(*alt)?, name(*g)?))).collect();
