@@ -2,7 +2,9 @@
 //!
 //! Ported from fontTools `voltLib.voltToFea` (MIT, Copyright (c) 2017 Just van Rossum and
 //! others; see `NOTICE`), and writes its feature code as fontTools' `feaLib.ast` prints it, so
-//! the text equals `fonttools voltLib.voltToFea` output for the same project. The steps:
+//! the text equals `fonttools voltLib.voltToFea` output for the same project, except where that
+//! output loses or breaks something: the device adjustments of an advance alone are kept (fontTools
+//! drops them), and every line of a comment starts with `#`. The steps:
 //!
 //! 1. Glyph definitions: GDEF classes, and, with a glyph order, VOLT names replaced by the
 //!    font's names by glyph id.
@@ -175,6 +177,17 @@ impl G {
     }
 }
 
+/// How many names the items are written with.
+fn weight(items: &[G]) -> usize {
+    items
+        .iter()
+        .map(|g| match g {
+            G::Name(_) | G::ClassRef(..) => 1,
+            G::Class(inner) => 1 + weight(inner),
+        })
+        .sum()
+}
+
 fn join(items: &[G]) -> String {
     items.iter().map(G::fea).collect::<Vec<_>>().join(" ")
 }
@@ -194,7 +207,7 @@ fn value_record(p: &Pos) -> String {
     if !any && p.adv_adjust.is_empty() && p.dx_adjust.is_empty() && p.dy_adjust.is_empty() {
         return "<NULL>".to_string();
     }
-    if p.dx.is_none() && p.dy.is_none() {
+    if p.dx.is_none() && p.dy.is_none() && p.adv_adjust.is_empty() {
         return p.adv.map_or_else(|| "None".to_string(), |a| a.to_string());
     }
     let (x, y, adv) = (p.dx.unwrap_or(0), p.dy.unwrap_or(0), p.adv.unwrap_or(0));
@@ -724,7 +737,7 @@ impl<'a> Converter<'a> {
             (lookup.name.to_lowercase(), l, None)
         };
         if let Some(comments) = &lookup.comments {
-            fea.statements.push(format!("# {comments}"));
+            fea.statements.extend(comments.split('\n').map(|line| format!("# {line}")));
         }
 
         let mut contexts = Vec::new();
@@ -897,6 +910,7 @@ impl<'a> Converter<'a> {
         chained: &str,
         out: &mut Vec<String>,
     ) -> Result<()> {
+        let context_weight = weight(prefix).saturating_add(weight(suffix));
         if kind == Some(SubKind::Reverse) {
             for (key, val) in &sub.pairs {
                 if key.is_empty() || val.is_empty() {
@@ -905,6 +919,8 @@ impl<'a> Converter<'a> {
                 }
                 let glyphs = self.coverage(key, false)?;
                 let replacements = self.coverage(val, false)?;
+                // The context is written out again for every rule.
+                self.spend(context_weight)?;
                 let mut s = "rsub ".to_string();
                 if !prefix.is_empty() || !suffix.is_empty() {
                     if !prefix.is_empty() {
@@ -1137,7 +1153,10 @@ impl<'a> Converter<'a> {
     ) -> Result<()> {
         match pos {
             Position::Pair { first, second, pairs } => {
+                let context_weight = weight(prefix).saturating_add(weight(suffix));
                 for ((i1, i2), _) in pairs {
+                    // The context is written out again for every pair.
+                    self.spend(context_weight)?;
                     let g1 = single(self.coverage(pair_coverage(first, *i1, loc)?, false)?, loc)?;
                     let g2 = single(self.coverage(pair_coverage(second, *i2, loc)?, false)?, loc)?;
                     let glyphs = [g1, g2];
