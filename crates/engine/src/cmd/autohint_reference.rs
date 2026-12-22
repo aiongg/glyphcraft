@@ -19,14 +19,13 @@ use std::path::{Path, PathBuf};
 
 use glyphcraft_autohint::fontinfo::{self, FontInfo};
 use glyphcraft_autohint::{FdDict, HintInput, MAX_MASTERS, MAX_SEGMENTS, Options, hint_masters};
-use glyphcraft_compile::cff::path_ops;
-use glyphcraft_compile::cff_hints::{PathOp, contours, master_autohint_dict};
+use glyphcraft_compile::cff_hints::{PathOp, master_autohint_dict};
 use glyphcraft_geom::BezPath;
 use glyphcraft_hinting::ps::{has_ps_hints, set_ps_hints};
 use glyphcraft_model::Font;
 use serde_json::{Value, json};
 
-use super::autohint::{Hinted, MasterDicts, Outcome as Hints, glyph_dict, layer_hints, note_near_misses, overlap_free, store};
+use super::autohint::{Hinted, MasterDicts, Outcome as Hints, glyph_dict, hinted_outline, layer_hints, note_near_misses, overlap_free, store};
 use super::autohint_marks::{hinted_on_layer, marks, unmarked_warning};
 use super::file_io;
 use super::*;
@@ -308,8 +307,9 @@ fn hint_together(p: &Params<'_>, members: &[Member], found: &mut [Hints], warnin
             }
             match font.outline_of(glyph, &member.master) {
                 Ok(outline) => {
-                    let path = path_ops(&outline, true);
-                    layers.push((i, glyph_dict(dict, name), contours(&path).0, path));
+                    // Each font by itself: one may be drawn as TrueType draws and another not.
+                    let (drawn, path) = hinted_outline(font, &outline, &mut None);
+                    layers.push((i, glyph_dict(dict, name), drawn, path));
                 }
                 Err(e) => {
                     if let Some(slot) = found.get_mut(i) {
