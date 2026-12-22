@@ -592,6 +592,11 @@ fn what_a_variation_block_cannot_say_is_refused_with_the_feature_and_condition()
         "script latn; sub e by f; condition 600 < wght; language TRK; sub a by b; condition; sub c by d;",
         "script latn; sub e by f; condition 600 < wght; language TRK exclude_dflt; sub a by b;",
         "lookupflag IgnoreMarks; condition 600 < wght; lookupflag 0; sub a by b; condition 700 < wght; sub c by d;",
+        // The condition's language leaves out the default rules that the ordinary one has taken.
+        "script latn; sub e by f; language TRK; condition 600 < wght; language TRK exclude_dflt; sub a by b;",
+        // Included rules follow: they have the condition's flags only where it holds.
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d; condition; include(more.fea);",
+        "sub a by b; condition 600 < wght; lookupflag IgnoreMarks; sub c by d; condition; include (more.fea)",
     ];
     for body in bodies {
         let errors = variable(&format!("{SYSTEMS}feature ccmp {{ {body} }} ccmp;"), &weight()).unwrap_err();
