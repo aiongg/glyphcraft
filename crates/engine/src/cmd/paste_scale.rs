@@ -6,6 +6,11 @@
 //! What counts as a length is [`glyphcraft_fontinfo::scale`]'s table, the same as for
 //! `font.info.scaleToUnitsPerEm`: metrics keys, component scales and angles are kept. Results are
 //! rounded to the target font's grid.
+//!
+//! They carry the file format version of that font too ([`mask_version`]): a paste keeps what each
+//! mask does.
+
+use std::sync::Arc;
 
 use glyphcraft_fontinfo::ScaleError;
 use glyphcraft_fontinfo::scale::Scaler;
@@ -16,6 +21,34 @@ use super::common::grid;
 use super::*;
 use crate::EngineError;
 use crate::params::Params;
+
+/// The file format version the masks of `font`'s shapes read as: `mask` 2 intersects in version 4
+/// and subtracts before it ([`glyphcraft_io_glyphs::keep_mask_modes`]).
+pub(crate) fn mask_version(font: &Font) -> u32 {
+    font.source.glyphs_version.unwrap_or(3)
+}
+
+/// Makes the masks of `source`, whose layers go into `font`, do there what they do in it.
+pub(crate) fn keep_masks(source: &mut Font, font: &Font) {
+    let (from, to) = (mask_version(source), mask_version(font));
+    if from != to {
+        glyphcraft_io_glyphs::keep_mask_modes(source, from, to);
+    }
+}
+
+/// Gives the masks of two fonts one form, so that those that do the same compare equal although
+/// the fonts are of format versions that read `mask` 2 differently.
+pub(super) fn comparable_masks(a: &mut Arc<Font>, b: &mut Arc<Font>) {
+    if (mask_version(a) >= 4) == (mask_version(b) >= 4) {
+        return;
+    }
+    for font in [a, b] {
+        let (from, font) = (mask_version(font), Arc::make_mut(font));
+        // First the value says what the mask does, then intersecting is named too.
+        glyphcraft_io_glyphs::keep_mask_modes(font, from, 4);
+        glyphcraft_io_glyphs::keep_mask_modes(font, 4, 3);
+    }
+}
 
 /// The scaling of one paste.
 pub(super) struct PasteScale {

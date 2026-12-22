@@ -349,6 +349,8 @@ struct Clip {
     #[serde(default)]
     units_per_em: Option<u16>,
     #[serde(default)]
+    glyphs_version: Option<u32>,
+    #[serde(default)]
     masters: Vec<ClipMaster>,
     #[serde(default)]
     active_master: Option<String>,
@@ -438,6 +440,9 @@ fn paste_after(s: &mut Session, p: &Value) -> Result<Value> {
         let mut part = Layer::new(master_id.as_str(), src.width);
         part.shapes = src.shapes.iter().filter(|sh| is_outline(sh)).cloned().collect();
         skipped = skipped.saturating_add(src.shapes.len().saturating_sub(part.shapes.len()));
+        if let Some(from) = clip.glyphs_version {
+            glyphcraft_io_glyphs::keep_layer_mask_modes(&mut part, from, paste_scale::mask_version(font));
+        }
         if let Some(scale) = &scale {
             let what = format!("glyph `{}`", c.glyph.name);
             scale.scaler.layer(&mut part, &what).map_err(|e| paste_scale::refused(&p, &e))?;
