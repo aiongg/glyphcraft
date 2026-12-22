@@ -29,6 +29,7 @@ pub mod primitive_measurements;
 pub mod rename_by_namelist;
 mod shape_order;
 mod sidebar_filters;
+pub(crate) use sidebar_filters::MISSING as MISSING_GLYPHS;
 pub mod spec;
 pub mod status_definitions;
 pub mod strike_properties;
@@ -161,14 +162,20 @@ fn filters_with_params() -> Vec<(&'static str, &'static str)> {
         .collect()
 }
 
-/// The entries of `filter.list`. It reads no document, so a scratch session answers it.
-fn filter_list() -> Vec<Value> {
+/// The entries of `filter.list`. It reads no document and no setting, so a scratch session answers it, once. A failure
+/// (the running command was cancelled) is not kept.
+fn filter_list() -> &'static [Value] {
+    static LIST: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    if let Some(list) = LIST.get() {
+        return list;
+    }
     let mut scratch = crate::Session::new();
-    let Ok(all) = scratch.execute("filter.list", &Value::Null) else { return Vec::new() };
-    all.get("filters").and_then(Value::as_array).cloned().unwrap_or_default()
+    let Ok(all) = scratch.execute("filter.list", &Value::Null) else { return &[] };
+    let list = all.get("filters").and_then(Value::as_array).cloned().unwrap_or_default();
+    LIST.get_or_init(|| list)
 }
 
 /// The `filter.list` entry of the filter command `command`.
 pub fn filter_entry(command: &str) -> Option<Value> {
-    filter_list().into_iter().find(|f| f.get("command").and_then(Value::as_str) == Some(command))
+    filter_list().iter().find(|f| f.get("command").and_then(Value::as_str) == Some(command)).cloned()
 }

@@ -1040,3 +1040,29 @@ fn hostile_fonts_do_not_panic() {
         }
     }
 }
+
+#[test]
+fn a_loca_with_entries_past_the_last_glyph_is_reported() {
+    let long = build(&Tt { maxp_glyphs: Some(1), ..clean() });
+    assert!(codes(&long, "check.tables.glyfIntegrity").contains(&"loca-too-long"));
+}
+
+/// The work of a charstring is counted through its subroutines, whether it draws or not, and is the most a run can take
+/// when the count cannot be trusted.
+#[test]
+fn charstring_work_counts_what_draws_nothing() {
+    let work = |charstring: Vec<u8>, global: Vec<Vec<u8>>| {
+        let bytes = otf(&Cff { charstrings: vec![plain_glyph(), charstring], global, ..Cff::default() }, 0x0003_0000, 400);
+        let ctx = BinaryCtx::new("f0", &bytes, 0, &NoServices).unwrap();
+        assert_eq!(ctx.charstring_work(9), 0, "no such glyph");
+        (ctx.charstring_work(0), ctx.charstring_work(1))
+    };
+    let first = || cs(&[(&[-107], &[29]), (&[], ENDCHAR)]);
+    // Eight levels that each call the next four times: 4^8 calls at the bottom.
+    let (plain, nested) = work(first(), chain(9, 4));
+    assert!(plain < 20 && (20_000..250_000).contains(&nested), "{plain} {nested}");
+    let longest = 250_000;
+    assert_eq!(work(first(), vec![cs(&[(&[-107], &[29, 11])])]).1, longest, "a subroutine that calls itself");
+    assert_eq!(work(cs(&[(&[1, 1], &[12, 10]), (&[], ENDCHAR)]), vec![]).1, longest, "an operator that is not followed");
+    assert!(work(cs(&[(&[4, 2], &[12, 12]), (&[], ENDCHAR)]), vec![]).1 < 20, "div is");
+}

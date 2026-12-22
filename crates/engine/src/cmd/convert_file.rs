@@ -1199,7 +1199,7 @@ fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<(PathBuf, PathBuf)> {
     use std::io::Write as _;
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = resolved_target(out)?;
-    if target.is_dir() {
+    if crate::io::is_folder(&target) {
         return Err(EngineError::Io(format!("cannot write {}: it is a folder", target.display())));
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "font".into());
@@ -1225,14 +1225,14 @@ fn stage(out: &Path, bytes: &[u8], n: usize) -> Result<(PathBuf, PathBuf)> {
 fn stage_folder(out: &Path, files: &glyphcraft_io_ufo::Files, n: usize) -> Result<(PathBuf, PathBuf)> {
     let io = |path: &Path, e: std::io::Error| EngineError::Io(format!("cannot write {}: {e}", path.display()));
     let target = resolved_target(out)?;
-    if target.exists() && !(target.is_dir() && target.join("metainfo.plist").is_file()) {
+    if output::exists(&target) && !crate::io::is_file(&target.join("metainfo.plist")) {
         return Err(EngineError::Io(format!("cannot write {}: something that is not a UFO has that name", target.display())));
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "font.ufo".into());
     let temp = target.with_file_name(format!(".{name}.{}-{n}.tmp", std::process::id()));
     file_io::check_write(&temp)?;
     if output::diverted(&target) {
-        output::plan_whole(&target, Some(files.values().map(Vec::len).sum()))?;
+        output::plan_folder(&target, files)?;
         return Ok((temp, target));
     }
     std::fs::create_dir(&temp).map_err(|e| io(&temp, e))?;

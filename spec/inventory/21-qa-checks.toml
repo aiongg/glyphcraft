@@ -1279,10 +1279,10 @@ scope = "binary"
 fixable = false
 area = "qa"
 milestone = "M12"
-summary = "A ligature (from liga, clig, dlig, hlig or rlig) is not wider than its first component, or its left and right sidebearings differ from those of its first and last components by more than `tolerance` units."
+summary = "A ligature (from liga, clig, dlig, hlig or rlig) is not wider than its first component, or its left and right sidebearings differ from those of the components at its left and right ends by more than `tolerance` units."
 ref = "comparefamily single-face test 22 (-tolerance)"
 status = "docs"
-notes = "Ligatures come from the ligature substitutions (type 4) of the five features; comparefamily also reads ligatures out of contextual lookups through spot's listing, which this check does not. Sidebearings are measured from the rounded exact bounds of the outline at the default location; an empty glyph has its edges at 0, as tx reports it."
+notes = "Ligatures come from the ligature substitutions (type 4) of the five features; comparefamily also reads ligatures out of contextual lookups through spot's listing, which this check does not. Sidebearings are measured from the rounded exact bounds of the outline at the default location; an empty glyph has its edges at 0, as tx reports it. In a right-to-left ligature the first component stands at the right end, so the left sidebearing is compared with the last component and the right one with the first. A ligature is right-to-left when only scripts written that way use its lookup, or, when the scripts do not tell, when its first component is mapped from a character of such a script; comparefamily compares every ligature left to right."
 
 [[check]]
 id = "check.metrics.accentedWidths"
@@ -1346,6 +1346,7 @@ milestone = "M12"
 summary = "A name record every font needs is missing or empty: family (ID 1), subfamily (ID 2), full name (ID 4) or PostScript name (ID 6), for Windows platform 3, encoding 1, language 0x409. Missing version, copyright, trademark, manufacturer or licence-URL records are warnings."
 ref = "fontbakery name_id_1; fontbakery name_id_2; fontbakery googlefonts/name/mandatory_entries; fontbakery typenetwork/name/mandatory_entries; fontbakery adobefonts/nameid_1_win_english; fontbakery microsoft/copyright; fontbakery microsoft/manufacturer; fontbakery microsoft/trademark; comparefamily name-table loader (missing record errors)"
 status = "docs"
+notes = "A font whose Windows cmap is a symbol one (encoding 0, with no encoding 1 or 10 beside it) has its Windows names in encoding 0 too: its records are looked up there."
 
 [[check]]
 id = "check.names.emptyRecords"
@@ -1365,9 +1366,10 @@ scope = "binary"
 fixable = true
 area = "qa"
 milestone = "M12"
-summary = "A name record ends in white space, or a menu name (IDs 1, 2, 4, 16, 17, 18) starts with a space or contains two spaces in a row. The fix trims the ends and collapses the runs."
+summary = "A name record starts or ends in white space, or a menu name (IDs 1, 2, 4, 16, 17, 18) contains two spaces in a row. The fix trims the ends and collapses the runs."
 ref = "fontbakery name/trailing_spaces; comparefamily single-face test 20; comparefamily single-face test 21"
 status = "docs"
+notes = "comparefamily looks for a leading space in the menu names only; white space at the start is no more meant in another record, so every record is checked."
 
 [[check]]
 id = "check.names.lineBreaks"
@@ -1674,7 +1676,7 @@ milestone = "M12"
 summary = "The glyf table is damaged: loca points at data that is missing, there is unused data after the last glyph, or the number of loca entries does not match maxp.numGlyphs. This is a compiler fault. Trailing empty glyphs are a known source of false reports in other validators."
 ref = "fontbakery opentype/glyf_unused_data; fontbakery opentype/loca/maxp_num_glyphs; MS Font Validator E1703 (afdko MSFontValidatorIssues.md 5.a)"
 status = "docs"
-notes = "Up to 3 bytes after the last glyph are padding, not unused data. Codes: loca-too-short, offsets-decrease, missing-data, unreachable-data."
+notes = "Up to 3 bytes after the last glyph are padding, not unused data. Codes: loca-too-short, loca-too-long, offsets-decrease, missing-data, unreachable-data. loca-too-long is reported for entries past the one maxp.numGlyphs needs, except the two bytes that pad a short table."
 
 [[check]]
 id = "check.tables.cmapFormat12"
@@ -1698,7 +1700,7 @@ milestone = "M12"
 summary = "The cmap table has subtables other than the usual ones: format 4 for the BMP and format 12 for the full repertoire on the Unicode and Windows platforms, format 14 for variation sequences, and the Mac Roman formats 0 and 6."
 ref = "fontbakery notofonts/cmap/unexpected_subtables"
 status = "docs"
-notes = "Severity is warn, as FontBakery's notofonts check reports it. The accepted subtables are FontBakery's list: Unicode formats 4, 12 and 14, Windows formats 4 and 12, Mac Roman formats 0 and 6, and for CJK fonts (more than 150 code points in the CJK blocks) the Mac format 6 placeholders for Japanese, Chinese and Korean."
+notes = "Severity is warn, as FontBakery's notofonts check reports it. The accepted subtables are FontBakery's list: Unicode formats 4, 12 and 14, Windows formats 4 and 12, Mac Roman formats 0 and 6, and for CJK fonts (more than 150 code points in the CJK blocks) the Mac format 6 placeholders for Japanese, Chinese and Korean. A Windows symbol subtable (3, 0) is not in the list and is reported, as there."
 
 [[check]]
 id = "check.tables.fsSelection"
@@ -2477,6 +2479,7 @@ milestone = "M12"
 summary = "An italic variable font has no upright sibling carrying an ital axis in STAT (failure), or the STAT ital axis is set up wrongly (warnings): it is not the last axis, its value is not 0 for upright or 1 for italic, the upright value is not marked elidable, or the upright value is not linked to 1."
 ref = "fontbakery opentype/STAT/ital_axis"
 status = "docs"
+notes = "When STAT lists several ital values, the one that fits the font (1 for an italic, 0 for an upright) is checked, else the first; FontBakery reads the first whichever it is, and so warns about an italic that lists both."
 guesses = [
   "One font at a time, an italic variable font fails without an ital axis in STAT and a missing upright sibling is not reported; FontBakery pairs the fonts of a family. Comparing verdicts on corpus families with an upright and an italic variable font would settle whether the family checks must cover the pairing.",
 ]
@@ -2491,7 +2494,7 @@ milestone = "M12"
 summary = "A STAT axis value on an axis other than ital is named with the word Italic (the laxer variant also allows it on slnt)."
 ref = "fontbakery STAT_strings; fontbakery adobefonts/STAT_strings"
 status = "docs"
-notes = "The threshold allowOnSlnt (default 0) switches to the laxer rule that also allows Italic on slnt values."
+notes = "The threshold allowOnSlnt (default 0) switches to the laxer rule that also allows Italic on slnt values. A format 4 value that sets ital (or slnt, when allowed) to something other than 0 names an italic and may say so; FontBakery reports it."
 
 [[check]]
 id = "check.variations.statCoversInstances"
@@ -2554,6 +2557,7 @@ milestone = "M12"
 summary = "An axis that is meant to leave text length unchanged (such as GRAD or ROND) alters advance widths or kerning somewhere in the designspace."
 ref = "fontbakery varfont/duplexed_axis_reflow"
 status = "docs"
+notes = "A font without gvar (CFF2 outlines) is read through HVAR: a glyph with a delta in a region that moves with the axis is reported."
 
 [[check]]
 id = "check.variations.staticInstantiation"
@@ -2620,7 +2624,7 @@ milestone = "M12"
 summary = "Reports the file size with and without hinting and the difference in bytes and percent."
 ref = "fontbakery hinting_impact"
 status = "docs"
-notes = "The size without hinting is computed, not written: for TrueType, the file size less the fpgm, prep, cvt, hdmx, LTSH, VDMX and TTFA tables (padded, with their directory entries) and every glyph's instructions; for CFF and CFF2, less an estimate of each glyph's hint operators, operands and masks as its charstring runs, so hints shared through subroutines count once per glyph. The reference check saves a dehinted copy, so its numbers differ in the last bytes; the verdict is always information. For WOFF and WOFF2 input the sizes are those of the unwrapped font. Message code: `size-impact`, with data `hinted`, `dehinted`, `increase`, `percent`. When reading the CFF glyphs runs out of its budget (see `check.hinting.missingStemHints`), no size is reported and the check is skipped with that reason."
+notes = "The size without hinting is computed, not written: for TrueType, the file size less the fpgm, prep, cvt, hdmx, LTSH, VDMX and TTFA tables (padded, with their directory entries) and every glyph's instructions; for CFF and CFF2, less an estimate of each glyph's hint operators, operands and masks as its charstring runs, so hints shared through subroutines count once per glyph. The reference check saves a dehinted copy, so its numbers differ in the last bytes; the verdict is always information. For WOFF and WOFF2 input the sizes are those of the unwrapped font. Message code: `size-impact`, with data `hinted`, `dehinted`, `increase`, `percent`. When reading the CFF glyphs runs out of its budget (see `check.hinting.missingStemHints`), no size is reported and the check is skipped with that reason. For a face of a collection the size is that of its own header, directory and tables, shared ones included."
 
 [[check]]
 id = "check.hinting.gasp"
@@ -2656,7 +2660,7 @@ milestone = "M12"
 summary = "A marking glyph of a CFF font has no stem hints at all. Suppressed with `noHints`. The fix runs the autohinter on the listed glyphs."
 ref = "comparefamily single-face test 18 (missing hints, -nohints)"
 status = "docs"
-notes = "Reads `CFF ` only, as the reference test does; CFF2 fonts are skipped. A glyph is marking when its charstring has a moveto; hints called from subroutines count. One result per glyph, collapsed by the result cap when there are many (an unhinted font). A charstring that cannot be run is left out. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations; past that the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
+notes = "Reads `CFF ` only, as the reference test does; CFF2 fonts are skipped. A glyph is marking when its charstring has a moveto; hints called from subroutines count. One result per glyph, collapsed by the result cap when there are many (an unhinted font). A charstring that cannot be run is left out. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations and a work budget for operations that draw nothing; past either the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
 guesses = [
   "The work budget and its size are ours (the reference check has no limit); a font that needs more is reported as stopped, not checked in full.",
 ]
@@ -2671,7 +2675,7 @@ milestone = "M12"
 summary = "A CFF stem hint is nonsensical: negative width, wider than the glyph's bounding box, or lying above or below (left or right of) the bounding box; edge hints are tested against the box as well. Suppressed with `noHints`. The fix re-hints the glyph."
 ref = "comparefamily single-face test 18 (hint width and position, -nohints)"
 status = "docs"
-notes = "Message codes: `negative-width`, `wider-than-glyph`, `above-glyph`, `below-glyph`, `edge-outside-glyph`. The glyph box is the outline's exact box (curve extremes included) rounded outwards to whole units; the reference reads the box from its own metrics dump. Horizontal stems of width -20 and -21 are edge hints (top edge at the stem's first value, bottom edge at its second) and are tested only against the box. The reference's separate message for a width of exactly 1978 (an old tool's bug) is reported as `wider-than-glyph`. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations; past that the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
+notes = "Message codes: `negative-width`, `wider-than-glyph`, `above-glyph`, `below-glyph`, `edge-outside-glyph`. The glyph box is the outline's exact box (curve extremes included) rounded outwards to whole units; the reference reads the box from its own metrics dump. Horizontal stems of width -20 and -21 are edge hints (top edge at the stem's first value, bottom edge at its second) and are tested only against the box. The reference's separate message for a width of exactly 1978 (an old tool's bug) is reported as `wider-than-glyph`. The CFF glyphs are read once per font for all hinting checks, up to 20 million drawing and hint operations and a work budget for operations that draw nothing; past either the glyphs read so far are checked and the check is skipped with a reason naming the glyph reading stopped before."
 
 [[check]]
 id = "check.hinting.forceBold"
@@ -3291,7 +3295,7 @@ milestone = "M12"
 summary = "The font is rejected by a browser-style table sanitiser (structural errors that make browsers refuse the file); sanitiser warnings are passed on as warnings. GlyphCraft needs its own strict parse pass for this."
 ref = "fontbakery ots"
 status = "docs"
-notes = "Our own strict pass: the sfnt version, the table directory (search fields, order, duplicates, bounds, 4-byte alignment, overlaps), the tables every font needs and an outline table, then every table GlyphCraft reads (head magic, hhea, maxp, hmtx, OS/2, post, name records, cmap subtables, CFF, CFF2, GDEF, GSUB and GPOS lists and lookups, fvar, avar, gvar, HVAR, STAT) and every 'glyf' glyph. An external sanitiser's errors and warnings are added when one is installed and the run asks for it (AuditServices::run_external)."
+notes = "Our own strict pass: the sfnt version, the table directory (search fields, order, duplicates, bounds, 4-byte alignment, overlaps), the tables every font needs and an outline table, then every table GlyphCraft reads (head magic, hhea, maxp, hmtx, OS/2, post, name records, cmap subtables, CFF, CFF2, GDEF, GSUB and GPOS lists and lookups (a null list offset is an empty list, which table sanitisers take), fvar, avar, gvar, HVAR, STAT) and every 'glyf' glyph. An external sanitiser's errors and warnings are added when one is installed and the run asks for it (AuditServices::run_external)."
 guesses = [
   "Unsorted, duplicated, misaligned, overlapping and out-of-bounds tables are failures and wrong search fields a warning, as we read the sanitiser's published behaviour; running the sanitiser on fonts built with each fault would settle it.",
 ]

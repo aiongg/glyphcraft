@@ -260,7 +260,7 @@ impl Done {
 fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
     let request = OutputRequest::from_params(p)?;
     let face = p.opt_int("face", 0, i64::from(u16::MAX))?.map(|f| f as u32);
-    if input.is_dir() {
+    if crate::io::is_folder(input) {
         return prepare_source(p, input, o, request, face);
     }
     let read = file_io::read_input(input)?;
@@ -303,7 +303,6 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
     out
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(path) {
@@ -312,14 +311,8 @@ fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request
     crate::io::save(font, path, format).map(|_| ())
 }
 
-#[cfg(target_arch = "wasm32")]
-fn save_source(_: &glyphcraft_model::Font, _: &Path, _: &str, _: &OutputRequest) -> Result<()> {
-    Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
-}
-
 /// A source: open it, run the document command on the glyphs in a session of its own, keep the
 /// result for writing.
-#[cfg(not(target_arch = "wasm32"))]
 fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputRequest, face: Option<u32>) -> Result<Done> {
     use crate::io::SaveFormat;
     let (mut font, _) = crate::io::open(input, face)?;
@@ -414,11 +407,6 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
 }
 
-#[cfg(target_arch = "wasm32")]
-fn prepare_source(_: &Params, _: &Path, _: &OutlineOptions, _: OutputRequest, _: Option<u32>) -> Result<Done> {
-    Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
-}
-
 // ── M12.29 ──────────────────────────────────────────────────────────────────────────────────────
 
 /// The reference tools' default conversion error, as a fraction of the em.
@@ -433,7 +421,6 @@ struct CurveRequest {
     max_error_em: f64,
     mixed: bool,
     all_cubic: bool,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     keep_direction: bool,
     glyphs: Vec<String>,
     exclude_glyphs: Vec<String>,
@@ -535,7 +522,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
     let request = OutputRequest::from_params(p)?;
     let face = p.opt_int("face", 0, i64::from(u16::MAX))?.map(|f| f as u32);
     let suffix = if r.to_cubic { ".cubic" } else { ".quadratic" };
-    if input.is_dir() {
+    if crate::io::is_folder(input) {
         return prepare_curves_source(p, input, r, request, face, suffix);
     }
     let read = file_io::read_input(input)?;
@@ -568,7 +555,6 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 
 /// A source: the document commands on the selected glyphs of every master, the masters
 /// converted together, new points not rounded.
-#[cfg(not(target_arch = "wasm32"))]
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
     if r.mixed {
@@ -618,11 +604,6 @@ fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: Ou
         after.glyphs.iter().filter(|g| before.glyph(&g.name).is_none_or(|old| old.layers != g.layers)).map(|g| g.name.as_str()).collect();
     let summary = json!({"kind": "source", "changed": changed, "failed": [], "segments": segments, "maxError": max_error});
     Ok(Done { input: input.to_path_buf(), output, request, output_bytes: None, output_source: Some((after, format.name())), summary })
-}
-
-#[cfg(target_arch = "wasm32")]
-fn prepare_curves_source(_: &Params, _: &Path, _: &CurveRequest, _: OutputRequest, _: Option<u32>, _: &str) -> Result<Done> {
-    Err(EngineError::Unsupported("reading and writing files by path in the browser".into()))
 }
 
 fn componentize(_: &mut Session, v: &Value) -> Result<Value> {

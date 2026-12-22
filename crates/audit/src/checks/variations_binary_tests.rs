@@ -764,3 +764,55 @@ fn static_instantiation_stops_at_its_draw_budget() {
     assert_eq!(r.skipped.len(), 1, "{r:?}");
     assert!(r.skipped[0].reason.contains("stopped before glyph 1 of 2"), "{}", r.skipped[0].reason);
 }
+
+#[test]
+fn an_italic_that_lists_both_ital_values_is_checked_on_its_own() {
+    let mut spec = Spec::clean();
+    spec.fs_selection = 0x0001;
+    spec.stat().axes.push((*b"ital", 256, 1));
+    spec.stat().values.push(Val::Linked { axis: 1, flags: ELIDABLE, name: 258, value: 0.0, linked: 1.0 });
+    let check = "check.variations.statItalAxis";
+    assert_eq!(codes(&run_one(&spec, check)), vec!["wrong-ital-axis-value", "wrong-ital-axis-flag"], "the italic value is missing");
+    spec.stat().values.push(Val::One { axis: 1, flags: 0, name: 270, value: 1.0 });
+    spec.set_name(270, "Italic");
+    assert!(codes(&run_one(&spec, check)).is_empty());
+}
+
+#[test]
+fn a_combined_value_that_sets_ital_may_say_italic() {
+    let mut spec = Spec::clean();
+    spec.stat().axes.push((*b"ital", 256, 1));
+    spec.set_name(270, "Bold Italic");
+    let check = "check.variations.statItalicNaming";
+    for (ital, found) in [(1.0, vec![]), (0.0, vec!["bad-italic"])] {
+        let mut spec = spec.clone();
+        spec.stat().values.push(Val::Combo { flags: 0, name: 270, records: vec![(0, 700.0), (1, ital)] });
+        assert_eq!(codes(&run_one(&spec, check)), found, "ital {ital}");
+    }
+}
+
+/// CFF2 outlines have no gvar: the advances vary through HVAR alone.
+#[test]
+fn a_font_without_gvar_reflows_through_hvar() {
+    let hvar = |peaks: [f64; 2], delta: u8| {
+        let mut w = W::default();
+        w.u16(1).u16(0).u32(20).u32(0).u32(0).u32(0);
+        w.u16(1).u32(12).u16(1).u32(28);
+        w.u16(2).u16(1);
+        for peak in peaks {
+            let peak = (peak * 16_384.0) as i16;
+            w.i16(peak.min(0)).i16(peak).i16(peak.max(0));
+        }
+        w.u16(2).u16(0).u16(1).u16(0);
+        w.0.extend([0, delta]);
+        w.0
+    };
+    for (peaks, delta, found) in [([0.0, 1.0], 20, vec!["axis-causes-reflow"]), ([0.0, 1.0], 0, vec![]), ([1.0, 0.0], 20, vec![])] {
+        let mut spec = Spec::clean();
+        spec.tuples.clear();
+        spec.add_axis(b"GRAD", -200.0, 0.0, 150.0);
+        spec.raw.push((*b"HVAR", hvar(peaks, delta)));
+        let r = run_one(&spec, "check.variations.duplexedAxisReflow");
+        assert_eq!(codes(&r), found, "{peaks:?} {delta}: {r:?}");
+    }
+}

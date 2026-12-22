@@ -516,6 +516,9 @@ pub struct Session {
     events: events::EventLog,
     /// The undo memory budget of each document, in bytes; `None` is [`UNDO_BYTES`].
     undo_budget: Option<usize>,
+    /// Messages about undo steps the running command dropped, for the event log once the command is kept: a command
+    /// that fails gets its dropped steps back.
+    dropped_steps: Vec<String>,
     /// Creating a session installs the command tables.
     _tables: TablesInstalled,
 }
@@ -750,7 +753,7 @@ impl Session {
             Some(batch) => batch.changed(doc.id, before, revision, &renames),
             None => {
                 if let Some(dropped) = push_undo(doc, label.into(), before, revision, GlyphRenames::of(&renames).pairs(), budget) {
-                    self.events.error(&dropped);
+                    self.note_dropped(dropped);
                 }
             }
         }
@@ -767,9 +770,32 @@ impl Session {
         doc.history.undo.last().map(|h| (h.label.as_ref(), h.font.as_ref(), doc.revision))
     }
 
+    /// Puts the message about dropped undo steps ([`push_undo`]) in the event log: at once outside a command, else
+    /// when the running command is kept.
+    pub(crate) fn note_dropped(&mut self, message: String) {
+        if self.depth == 0 {
+            self.events.error(&message);
+        } else {
+            self.dropped_steps.push(message);
+        }
+    }
+
     /// How many undo steps the active document has; 0 without a document.
     pub(crate) fn undo_len(&self) -> usize {
         self.active().map_or(0, |d| d.history.undo.len())
+    }
+
+    /// Takes the active document's newest `n` undo steps back: the document has the font from before them again, as
+    /// undoing them gives, and nothing to redo. The font is the very one the steps began from, so a document that was
+    /// unmodified before them is unmodified again.
+    pub(crate) fn withdraw_newest_undo_steps(&mut self, n: usize) -> Result<()> {
+        let doc = self.doc_mut()?;
+        let keep = doc.history.undo.len().saturating_sub(n);
+        let Some(first) = doc.history.undo.drain(keep..).next() else { return Ok(()) };
+        let ufo = glyphcraft_model::is_ufo_family(doc.file_format());
+        doc.font = assets::rebased(first.font, first.path.as_deref(), doc.path.as_deref(), ufo);
+        doc.bump_revision();
+        Ok(())
     }
 
     /// Drops the active document's newest `n` undo steps and keeps its font: their changes join the step before
@@ -814,7 +840,7 @@ impl Session {
                         && !doc.font.same_as(&b.font)
                         && let Some(dropped) = push_undo(doc, batch.label.clone(), b.font, b.revision, b.renames.pairs(), budget)
                     {
-                        self.events.error(&dropped);
+                        self.note_dropped(dropped);
                     }
                 }
             }
@@ -1144,6 +1170,7 @@ impl Session {
         let _modules = extensions::ModuleScope::enter(&self.extensions);
         self.depth = 1;
         self.renumbered = glyphcraft_hinting::Renumbered::default();
+        self.dropped_steps.clear();
         let (outcome, written) = glyphcraft_format::written::collect(|| guard::catch_panic_in(id, || (spec.run)(self, params)));
         self.depth = 0;
         let result = match outcome {
@@ -1173,8 +1200,12 @@ impl Session {
         if let Ok(reply) = &result {
             cmd::note_export(self, reply, &written.files);
         }
+        let dropped = std::mem::take(&mut self.dropped_steps);
         match result {
             Ok(value) => {
+                for message in dropped {
+                    self.events.error(&message);
+                }
                 if spec.journal && record {
                     self.journal.push((id.to_string(), params.clone()));
                     if self.journal.len() > JOURNAL_LIMIT {
@@ -1362,7 +1393,7 @@ impl Session {
         }
         text_session::follow_glyphs(doc, &it.before, &it.renames);
         if let Some(dropped) = push_undo(doc, it.label, it.before, it.revision, it.renames, budget) {
-            self.events.error(&dropped);
+            self.note_dropped(dropped);
         }
         if let Some(entry) = it.last {
             // The interaction counts as one top-level command, its last preview's: the command

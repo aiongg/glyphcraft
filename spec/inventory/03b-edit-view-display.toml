@@ -2238,7 +2238,7 @@ milestone = "M3"
 summary = "Changes an existing annotation: its position, the text or box width of a note, the rotation of an arrow or the diameter of a circle. Covers what dragging the annotation handles and double-click text editing do."
 ref = "Edit View › Annotating"
 status = "handbook"
-notes = "H11.anchor.1: `amend` folds typing a new note's text into the Add Annotation step that made it (newest step, nothing undone after it, the revision unchanged when given); with an empty or blank text it deletes the note, and the add's step goes with it. Ported from `crates/ui/src/canvas/annotation_editor.rs` (`plan`)."
+notes = "H11.anchor.1: `amend` folds typing a new note's text into the Add Annotation step that made it (newest step, nothing undone after it, the document not saved since, the revision unchanged when given); with an empty or blank text it deletes the note, and the add's step goes with it. Ported from `crates/ui/src/canvas/annotation_editor.rs` (`plan`)."
 guesses = [
   "A new text note and the text typed into it are one undo step, and a new note left empty is removed without a step; no source says how the reference app records them.",
 ]

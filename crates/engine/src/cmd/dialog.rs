@@ -70,7 +70,8 @@ fn named(s: &Session, p: &Params) -> Result<Option<(DialogSpec, Map<String, Valu
     } else {
         return Err(p.bad("give `dialog`, `command` or `after`"));
     };
-    if let Some(glyphs) = p.opt_array("glyphs")?
+    // The rows of this dialog's own `glyphs` field are glyphs the font lacks, never the chosen ones.
+    if let Some(glyphs) = p.opt_array("glyphs")?.filter(|_| spec.id != crate::dialog::MISSING_GLYPHS)
         && !given.contains_key("glyph")
         && !given.contains_key("glyphs")
     {

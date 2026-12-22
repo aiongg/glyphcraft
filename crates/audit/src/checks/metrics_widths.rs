@@ -40,6 +40,11 @@ const MAX_NAMES_IN_MESSAGE: usize = 20;
 const MAX_GSUB_WORK: usize = 1_000_000;
 /// Most named instances `check.metrics.tabularWidths` measures the tabular figures at.
 const MAX_INSTANCES: usize = 256;
+/// Scripts written right to left, by OpenType script tag.
+const RTL_SCRIPTS: [&[u8; 4]; 26] = [
+    b"arab", b"hebr", b"syrc", b"thaa", b"nko ", b"adlm", b"rohg", b"mand", b"samr", b"mend", b"yezi", b"ougr", b"sogd", b"sogo", b"chrs", b"elym",
+    b"hatr", b"nbat", b"palm", b"phnx", b"phli", b"phlp", b"prti", b"sarb", b"narb", b"avst",
+];
 
 /// `check.metrics.ligatureWidths` and `check.metrics.accentedWidths`: how far a width or
 /// sidebearing may depart from the glyph it is compared with.
@@ -394,7 +399,7 @@ fn gsub_budget_reason() -> String {
 
 /// The lookups of the GSUB features with one of `tags`, in lookup-list order; `None` when the
 /// font has no such feature. Reading is charged to `left`.
-fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag], left: &mut usize) -> Option<Vec<SubstitutionLookup<'a>>> {
+fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag], left: &mut usize) -> Option<Vec<(u16, SubstitutionLookup<'a>)>> {
     let gsub = font.gsub().ok()?;
     let features = gsub.feature_list().ok()?;
     let mut indices: BTreeSet<u16> = BTreeSet::new();
@@ -416,7 +421,63 @@ fn feature_lookups<'a>(font: &FontRef<'a>, tags: &[Tag], left: &mut usize) -> Op
         return None;
     }
     let Ok(list) = gsub.lookup_list() else { return Some(Vec::new()) };
-    Some(indices.into_iter().filter_map(|i| list.lookups().get(usize::from(i)).ok()).collect())
+    Some(indices.into_iter().filter_map(|i| Some((i, list.lookups().get(usize::from(i)).ok()?))).collect())
+}
+
+/// Which way the scripts that use a lookup are written.
+#[derive(Clone, Copy, Default)]
+struct Directions {
+    ltr: bool,
+    rtl: bool,
+}
+
+/// The directions of the scripts that use each lookup of the features `tags`; the default script says nothing. Reading is
+/// charged to `left`.
+fn lookup_directions(font: &FontRef<'_>, tags: &[Tag], left: &mut usize) -> BTreeMap<u16, Directions> {
+    let mut out: BTreeMap<u16, Directions> = BTreeMap::new();
+    let Ok(gsub) = font.gsub() else { return out };
+    let (Ok(scripts), Ok(features)) = (gsub.script_list(), gsub.feature_list()) else { return out };
+    for rec in scripts.script_records() {
+        let tag = rec.script_tag();
+        if tag == Tag::new(b"DFLT") {
+            continue;
+        }
+        let rtl = RTL_SCRIPTS.iter().any(|t| tag == Tag::new(t));
+        let Ok(script) = rec.script(scripts.offset_data()) else { continue };
+        let languages = script.lang_sys_records().iter().map(|l| l.lang_sys(script.offset_data()));
+        for language in script.default_lang_sys().into_iter().chain(languages).flatten() {
+            let listed = language.feature_indices();
+            if !spend(left, listed.len().saturating_add(1)) {
+                return out;
+            }
+            for index in listed {
+                let Some(feature) = features.feature_records().get(usize::from(index.get())) else { continue };
+                if !tags.contains(&feature.feature_tag()) {
+                    continue;
+                }
+                let Ok(feature) = feature.feature(features.offset_data()) else { continue };
+                let lookups = feature.lookup_list_indices();
+                if !spend(left, lookups.len().saturating_add(1)) {
+                    return out;
+                }
+                for lookup in lookups {
+                    let seen = out.entry(lookup.get()).or_default();
+                    if rtl {
+                        seen.rtl = true;
+                    } else {
+                        seen.ltr = true;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The glyphs mapped from characters of the right-to-left blocks.
+fn right_to_left_glyphs(font: &FontRef<'_>) -> HashSet<GlyphId> {
+    let rtl = |cp: u32| matches!(cp, 0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFE | 0x1_0800..=0x1_0FFF | 0x1_E800..=0x1_EFFF);
+    font.charmap().mappings().take(MAX_CMAP_MAPPINGS).filter(|(cp, _)| rtl(*cp)).map(|(_, gid)| gid).collect()
 }
 
 /// What one lookup's single substitutions turn `gid` into; `gid` itself when none covers it or
@@ -552,7 +613,7 @@ fn tnum_widths(ctx: &BinaryCtx<'_>, names: &Names, sink: &mut Sink) {
     let Some(lookups) = feature_lookups(&ctx.font, &[Tag::new(b"tnum")], &mut left) else { return };
     let charmap = ctx.font.charmap();
     let figures: Vec<GlyphId> =
-        (0x30u32..=0x39).filter_map(|cp| charmap.map(cp)).map(|g| lookups.iter().fold(g, |g, l| substitute(l, g, &mut left))).collect();
+        (0x30u32..=0x39).filter_map(|cp| charmap.map(cp)).map(|g| lookups.iter().fold(g, |g, (_, l)| substitute(l, g, &mut left))).collect();
     if left == 0 {
         sink.skip(gsub_budget_reason());
         return;
@@ -716,17 +777,31 @@ fn h_metrics(adv: &[u16], outlines: &OutlineGlyphCollection<'_>, gid: GlyphId, b
     Some(HMetrics { width, left: r.x0.round(), right: r.x1.round() })
 }
 
+/// A ligature and the components at its left and right ends.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Ligature {
+    glyph: GlyphId,
+    /// The first component in text order.
+    first: GlyphId,
+    left: GlyphId,
+    right: GlyphId,
+}
+
 /// The ligature substitutions of the GSUB `liga`, `clig`, `dlig`, `hlig` and `rlig` features with
-/// two or more components: (ligature, first component, last component), each triple once. Reading
-/// is charged to `left`.
-fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<(GlyphId, GlyphId, GlyphId)> {
+/// two or more components, each once. The first component stands at the right end when only right-to-left scripts use the
+/// lookup, or, when the scripts do not tell, when it is mapped from a character of such a script. Reading is charged to
+/// `left`.
+fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<Ligature> {
     let tags = [Tag::new(b"clig"), Tag::new(b"dlig"), Tag::new(b"hlig"), Tag::new(b"rlig"), Tag::new(b"liga")];
     let mut out = BTreeSet::new();
     let Some(lookups) = feature_lookups(font, &tags, left) else { return out };
-    for lookup in &lookups {
+    let directions = lookup_directions(font, &tags, left);
+    let rtl_glyphs = right_to_left_glyphs(font);
+    for (index, lookup) in &lookups {
         if !spend(left, 1) {
             return out;
         }
+        let used = directions.get(index).copied().unwrap_or_default();
         let Ok(SubstitutionSubtables::Ligature(subtables)) = lookup.subtables() else { continue };
         for subtable in subtables.iter() {
             if !spend(left, 1) {
@@ -753,7 +828,10 @@ fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<(GlyphId, GlyphId
                     }
                     let Ok(ligature) = ligature else { continue };
                     if let Some(last) = ligature.component_glyph_ids().last() {
-                        out.insert((GlyphId::from(ligature.ligature_glyph()), GlyphId::from(first), GlyphId::from(last.get())));
+                        let (first, last) = (GlyphId::from(first), GlyphId::from(last.get()));
+                        let rtl = if used.ltr == used.rtl { rtl_glyphs.contains(&first) } else { used.rtl };
+                        let (at_left, at_right) = if rtl { (last, first) } else { (first, last) };
+                        out.insert(Ligature { glyph: GlyphId::from(ligature.ligature_glyph()), first, left: at_left, right: at_right });
                     }
                 }
             }
@@ -763,8 +841,8 @@ fn ligatures(font: &FontRef<'_>, left: &mut usize) -> BTreeSet<(GlyphId, GlyphId
 }
 
 /// `check.metrics.ligatureWidths` (comparefamily test 22): a ligature is wider than its first
-/// component, its left sidebearing is that of its first component and its right sidebearing that
-/// of its last, each within `tolerance`.
+/// component, and its left and right sidebearings are those of the components at its left and right
+/// ends, each within `tolerance`.
 pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &mut Sink) {
     let Some(adv) = advances(&ctx.font) else {
         sink.skip("the font has no readable 'hmtx' or 'maxp' table");
@@ -780,7 +858,7 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
     if left == 0 {
         sink.skip(gsub_budget_reason());
     }
-    for (lig, first, last) in ligatures {
+    for Ligature { glyph: lig, first, left: at_left, right: at_right } in ligatures {
         let lig_name = names.name(lig);
         if budget.spent() {
             sink.skip(format!(
@@ -789,8 +867,14 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
             ));
             break;
         }
-        let mut of = |gid: GlyphId| *measured.entry(gid).or_insert_with(|| h_metrics(&adv, &outlines, gid, &mut budget));
-        let (Some(l), Some(f), Some(z)) = (of(lig), of(first), of(last)) else { continue };
+        let mut of = |gid: GlyphId| {
+            *measured.entry(gid).or_insert_with(|| {
+                budget.charge_units(ctx.charstring_work(gid.to_u32()));
+                h_metrics(&adv, &outlines, gid, &mut budget)
+            })
+        };
+        let (Some(l), Some(f), Some(a), Some(z)) = (of(lig), of(first), of(at_left), of(at_right)) else { continue };
+        let (left_end, right_end) = if at_left == first { ("first", "last") } else { ("last", "first") };
         let place = || glyph_place(ctx, &names, lig);
         if l.width <= f.width - tolerance {
             let msg = format!(
@@ -801,20 +885,22 @@ pub(crate) fn ligature_widths(ctx: &BinaryCtx<'_>, params: &Params<'_>, sink: &m
             );
             sink.push(Hit::new("not-wider", msg).data("width", l.width).data("expected", f.width).place(place()));
         }
-        if (l.left - f.left).abs() > tolerance {
+        if (l.left - a.left).abs() > tolerance {
             let msg = format!(
-                "The left sidebearing of the ligature {lig_name} is {} but that of its first component {} is {}.",
+                "The left sidebearing of the ligature {lig_name} is {} but that of its {} component {} is {}.",
                 num(l.left),
-                names.name(first),
-                num(f.left)
+                left_end,
+                names.name(at_left),
+                num(a.left)
             );
-            sink.push(Hit::new("left-sidebearing", msg).data("value", l.left).data("expected", f.left).place(place()));
+            sink.push(Hit::new("left-sidebearing", msg).data("value", l.left).data("expected", a.left).place(place()));
         }
         if (z.rsb() - l.rsb()).abs() > tolerance {
             let msg = format!(
-                "The right sidebearing of the ligature {lig_name} is {} but that of its last component {} is {}.",
+                "The right sidebearing of the ligature {lig_name} is {} but that of its {} component {} is {}.",
                 num(l.rsb()),
-                names.name(last),
+                right_end,
+                names.name(at_right),
                 num(z.rsb())
             );
             sink.push(Hit::new("right-sidebearing", msg).data("value", l.rsb()).data("expected", z.rsb()).place(place()));

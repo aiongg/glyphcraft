@@ -779,3 +779,50 @@ fn disable_masters_takes_a_master_id_at_export() {
     let max = |name: &str| skrifa::FontRef::new(instance(&fonts, name)).unwrap().axes().get(0).unwrap().max_value();
     assert_eq!((max("Full"), max("Reduced")), (1000.0, 900.0), "{out}");
 }
+
+/// `n` with an `*origin` anchor at x 40 in every source, and `m` a composite of it whose intermediate layer draws `n` at
+/// that location: the filter runs on every source of `m` with the same shift.
+#[test]
+fn a_filter_shifts_every_source_of_a_composite_by_its_bases_origin() {
+    let layer = |master: &str, id: &str, shape: Shape| {
+        let mut l = Layer::new(master, 600.0);
+        l.id = id.into();
+        l.shapes = vec![shape];
+        l
+    };
+    let rect = |x1: f64| Shape::Path(Contour::rect(0.0, 0.0, x1, 700.0));
+    let component = || Shape::Component(Component::new("n", 0.0, 0.0));
+    let mut f = Font::new("Origin Filter");
+    f.axes = Arc::new(vec![Axis { name: "Weight".into(), tag: "wght".into(), ..Axis::default() }]);
+    let template = f.masters[0].clone();
+    f.masters = Arc::new(vec![
+        Master { id: "thin".into(), name: "Thin".into(), location: vec![100.0], ..template.clone() },
+        Master { id: "black".into(), name: "Black".into(), location: vec![900.0], ..template },
+    ]);
+    let filter = Params(vec![Param::new("Filter", text("Transformations;OffsetX:20;"))]);
+    f.instances = Arc::new(vec![Instance { name: "VF".into(), kind: Some("variable".into()), params: filter, ..Instance::default() }]);
+    let mut n = Glyph::new("n");
+    n.unicodes = vec![0x6E];
+    n.layers = vec![layer("thin", "thin", rect(100.0)), layer("black", "black", rect(300.0)), layer("thin", "n500", rect(260.0))];
+    let mut m = Glyph::new("m");
+    m.unicodes = vec![0x6D];
+    m.layers = vec![layer("thin", "thin", component()), layer("black", "black", component()), layer("thin", "m500", component())];
+    for g in [&mut n, &mut m] {
+        g.layers[2].info.attrs.coordinates = vec![Some(500.0)];
+    }
+    for l in &mut n.layers {
+        l.anchors.push(Anchor::new("*origin", 40.0, 0.0));
+    }
+    f.glyphs = GlyphTable::from_glyphs(vec![Arc::new(n), Arc::new(m)]);
+    let mut s = Session::new();
+    s.add_document(f, None).unwrap();
+    let out = run(&mut s, "file.exportVariable", json!({"timestamp": 0}));
+    let data = out["fonts"][0]["files"][0]["dataBase64"].as_str().unwrap();
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+    for c in ['n', 'm'] {
+        for (wght, right) in [(100.0, 100.0), (500.0, 260.0), (900.0, 300.0)] {
+            let p = probe_at(&bytes, c, wght);
+            assert!((p.x_min + 20.0).abs() < 0.5 && (p.x_max - (right - 20.0)).abs() < 0.5, "`{c}` at {wght}: {} to {}", p.x_min, p.x_max);
+        }
+    }
+}
