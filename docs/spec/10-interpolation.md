@@ -303,7 +303,9 @@ Rules:
 Export:
 
 - Static: the instance uses the alternate layers when its location is inside the range
-  (`alternateLayer.staticExport`).
+  (`alternateLayer.staticExport`). The alternate shape interpolates from its own layers, master and
+  intermediate, and a master layer where it has none; intermediate layers of the normal shape do
+  not count there (guess).
 - Variable: a feature variation switches the glyph inside the range. The feature is set by
   `Feature for Feature Variations`; `rvrn` is a common choice
   (`alternateLayer.variableExport`). Features run at different stages of shaping depending on
