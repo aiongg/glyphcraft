@@ -294,7 +294,7 @@ impl Done {
             file_io::write_output(&self.output, bytes, &self.request)?;
         }
         if let Some((font, format)) = &self.output_source {
-            save_source(font, &self.output, format, &self.request)?;
+            save_source(font, &self.input, &self.output, format, &self.request)?;
         }
         let mut summary = self.summary;
         if let Some(map) = summary.as_object_mut() {
@@ -353,10 +353,13 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
     out
 }
 
-fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
+fn save_source(font: &glyphcraft_model::Font, input: &Path, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
+    }
+    if format == crate::io::SaveFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, path)?;
     }
     crate::io::save(font, path, format).map(|_| ())
 }

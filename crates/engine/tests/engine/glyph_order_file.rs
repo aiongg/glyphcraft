@@ -137,6 +137,36 @@ fn a_rename_that_clashes_or_names_a_bad_glyph_writes_nothing() {
     assert!(s.execute("font.renameGlyphs", &json!({"font": d.at("missing.glyphcraft"), "renames": {"A": "B"}})).is_err(), "no such file");
 }
 
+/// A designspace saved beside its input names the same UFOs: writing it would change the input.
+#[test]
+fn a_changed_designspace_does_not_replace_the_ufos_of_its_input() {
+    let d = Dir::new("own-ufos");
+    let mut font = source();
+    let mut bold = font.masters[0].clone();
+    bold.id = "m02".into();
+    bold.name = "Bold".into();
+    Arc::make_mut(&mut font.masters).push(bold);
+    let input = d.at("Order.designspace");
+    save(&font, &input, SaveFormat::Designspace).unwrap();
+    let ufo = std::fs::read_dir(&d.0).unwrap().map(|e| e.unwrap().path()).find(|p| p.extension().is_some_and(|x| x == "ufo")).unwrap();
+    let lib = ufo.join("lib.plist");
+    let before = std::fs::read(&lib).unwrap();
+    let mut s = Session::new();
+    for (id, p) in [
+        ("font.reorderGlyphs", json!({"font": input, "order": ["C"]})),
+        ("font.renameGlyphs", json!({"font": input, "renames": {"A": "Alpha"}})),
+        ("font.transform", json!({"font": input, "scale": 0.5})),
+        ("outlines.convertCurves", json!({"input": input, "to": "quadratic"})),
+    ] {
+        let e = s.execute(id, &p).unwrap_err().to_string();
+        assert!(e.contains("UFO"), "{id}: {e}");
+        assert_eq!(std::fs::read(&lib).unwrap(), before, "{id}");
+    }
+    std::fs::create_dir_all(d.at("elsewhere")).unwrap();
+    run(&mut s, "font.reorderGlyphs", json!({"font": input, "order": ["C"], "outputDir": d.at("elsewhere")}));
+    assert_eq!(std::fs::read(&lib).unwrap(), before);
+}
+
 #[test]
 fn reordering_a_source_by_an_order_file_keeps_notdef_first_and_refuses_unknown_names() {
     let d = Dir::new("order-source");

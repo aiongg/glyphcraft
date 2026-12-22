@@ -400,6 +400,9 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
+    if format == SaveFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, &output)?;
+    }
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
