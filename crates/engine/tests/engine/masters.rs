@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use glyphcraft_engine::cmd::masters::MASTER_ICONS;
 use glyphcraft_engine::{EngineError, Session};
+use glyphcraft_interp::Designspace;
 use glyphcraft_model::fc_keys::LINKED_SOURCE;
-use glyphcraft_model::plist::{Str, Value as Plist};
-use glyphcraft_model::{Axis, Font, Layer, Master, MetricValue, Param};
+use glyphcraft_model::plist::{Array, Dict, Str, Value as Plist};
+use glyphcraft_model::{Axis, Component, Font, Instance, Layer, Master, MetricValue, Param, Shape, fc_keys};
 use serde_json::{Value, json};
 
 fn run(s: &mut Session, id: &str, p: Value) -> Value {
@@ -239,4 +240,155 @@ fn set_icon_takes_a_built_in_icon_or_a_glyph() {
     refused(&mut s, "font.master.setIcon", json!({"masters": ["m02"], "icon": "Heavy"}), "not a built-in master icon");
     refused(&mut s, "font.master.setIcon", json!({"masters": ["m02"], "glyph": "nosuch"}), "no glyph `nosuch`");
     refused(&mut s, "font.master.setIcon", json!({"masters": ["m02"], "icon": "Bold", "glyph": "n"}), "not both");
+}
+
+fn text(s: &str) -> Plist {
+    Plist::String(Str::new(s))
+}
+
+fn names(list: &[&str]) -> Plist {
+    Plist::Array(Array { items: list.iter().map(|n| text(n)).collect(), ..Default::default() })
+}
+
+/// `two_masters` and Black (`m03`, wght 900), with a variable font setting whose Disable Masters
+/// is `disabled`, and the font parameters `params`.
+fn with_setting(disabled: Plist, params: &[(&str, &str)]) -> Session {
+    let mut s = two_masters();
+    s.edit("setting", |font| {
+        let masters = Arc::make_mut(&mut font.masters);
+        let mut black = masters[1].clone();
+        (black.id, black.name, black.location) = ("m03".into(), "Black".into(), vec![900.0]);
+        masters.push(black);
+        for i in 0..font.glyphs.len() {
+            let mut g = font.glyphs.get_mut_at(i).unwrap();
+            let width = g.layers[0].width;
+            g.layers.push(Layer::new("m03", width));
+        }
+        let mut setting = Instance { name: "Trial".into(), kind: Some("variable".into()), ..Default::default() };
+        setting.params.0.push(Param::new("Disable Masters", disabled));
+        Arc::make_mut(&mut font.instances).push(setting);
+        for (name, value) in params {
+            Arc::make_mut(&mut font.info).params.0.push(Param::new(*name, text(value)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    s
+}
+
+/// The ids of the masters the variable font setting keeps.
+fn kept(s: &Session) -> Vec<String> {
+    Designspace::for_setting(font(s), 0).unwrap().masters().iter().map(|m| m.id.clone()).collect()
+}
+
+fn disable_masters(s: &Session) -> &Plist {
+    font(s).instances[0].params.get("Disable Masters").unwrap()
+}
+
+#[test]
+fn a_renamed_master_stays_disabled() {
+    for (value, renamed) in [(names(&["Bold", "Gone"]), names(&["Heavy", "Gone"])), (text("Bold, Gone"), text("Heavy, Gone"))] {
+        let mut s = with_setting(value.clone(), &[]);
+        assert_eq!(kept(&s), ["m01", "m03"]);
+        let r = run(&mut s, "font.master.set", json!({"masters": ["Bold"], "name": " Heavy "}));
+        assert_eq!(r, json!({"masters": ["m02"], "warnings": []}));
+        assert_eq!(font(&s).masters[1].name, "Heavy");
+        assert_eq!(disable_masters(&s), &renamed);
+        assert_eq!(kept(&s), ["m01", "m03"]);
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!((disable_masters(&s), font(&s).masters[1].name.as_str()), (&value, "Bold"), "one undo step");
+
+        // Font Info writes the name through its own command.
+        run(&mut s, "font.info.set", json!({"scope": "master", "targets": ["m02"], "values": {"name": "Heavy"}}));
+        assert_eq!(disable_masters(&s), &renamed);
+    }
+    // A comma would split the name in a text.
+    let mut s = with_setting(text("Bold"), &[]);
+    run(&mut s, "font.master.set", json!({"masters": ["Bold"], "name": "Bold, wide"}));
+    assert_eq!(disable_masters(&s), &names(&["Bold, wide"]));
+    assert_eq!(kept(&s), ["m01", "m03"]);
+}
+
+#[test]
+fn disable_masters_keeps_its_masters_when_names_are_shared() {
+    // Bold and its copy are both left out; renaming one leaves both out.
+    let mut s = with_setting(names(&["Bold"]), &[]);
+    run(&mut s, "font.master.duplicate", json!({"masters": ["m02"]}));
+    assert_eq!(kept(&s), ["m01", "m03"]);
+    run(&mut s, "font.master.set", json!({"masters": ["m02"], "name": "Heavy"}));
+    assert_eq!(disable_masters(&s), &names(&["Bold", "Heavy"]));
+    assert_eq!(kept(&s), ["m01", "m03"]);
+
+    // Black takes the name of a master left out: names cannot tell them apart.
+    let mut s = with_setting(names(&["Bold"]), &[]);
+    let r = run(&mut s, "font.master.set", json!({"masters": ["Black"], "name": "Bold"}));
+    let w = r["warnings"][0].as_str().unwrap();
+    assert!(w.contains("export `Trial`") && w.contains("master #2"), "{r}");
+}
+
+#[test]
+fn parameters_that_name_one_master_stay_on_it() {
+    let origin = |s: &Session| Designspace::new(font(s)).unwrap().origin().unwrap().id.clone();
+    let value = |s: &Session, name: &str| font(s).info.params.get(name).and_then(Plist::as_str).unwrap().to_string();
+
+    for name in ["Variable Font Origin", "Variation Font Origin"] {
+        let mut s = with_setting(names(&[]), &[(name, "Bold")]);
+        assert_eq!(origin(&s), "m02");
+        run(&mut s, "font.master.set", json!({"masters": ["m02"], "name": "Heavy"}));
+        assert_eq!((value(&s, name), origin(&s)), ("Heavy".to_string(), "m02".to_string()));
+    }
+    // An id stays, and so does a name no master has.
+    let mut s = with_setting(names(&[]), &[("Variable Font Origin", "m02"), ("Link Metrics With Master", "Gone")]);
+    run(&mut s, "font.master.set", json!({"masters": ["m02"], "name": "Heavy"}));
+    assert_eq!((value(&s, "Variable Font Origin"), value(&s, "Link Metrics With Master")), ("m02".into(), "Gone".into()));
+    assert_eq!(font(&s).masters[0].params.get("Get Hints From Master").and_then(Plist::as_str), Some("Heavy"), "a master's parameter too");
+
+    // Regular, first in the list, takes the name: the id says which master is meant.
+    let mut s = with_setting(names(&[]), &[("Variable Font Origin", "Bold")]);
+    let r = run(&mut s, "font.master.set", json!({"masters": ["m01"], "name": "Bold"}));
+    assert_eq!((value(&s, "Variable Font Origin"), origin(&s)), ("m02".to_string(), "m02".to_string()));
+    assert_eq!(r["warnings"], json!([]));
+    // The older parameter takes no id.
+    let mut s = with_setting(names(&[]), &[("Variation Font Origin", "Bold")]);
+    let r = run(&mut s, "font.master.set", json!({"masters": ["m01"], "name": "Bold"}));
+    assert!(r["warnings"][0].as_str().unwrap().contains("Variation Font Origin"), "{r}");
+}
+
+#[test]
+fn removing_a_master_reports_disable_masters_and_pinned_components() {
+    let mut s = with_setting(names(&["Bold", "Black"]), &[("Variation Font Origin", "Bold")]);
+    s.edit("pin and ignore", |font| {
+        {
+            let mut g = font.glyph_mut("b")?;
+            let mut c = Component::new("a", 0.0, 0.0);
+            c.info.master_id = Some("m02".into());
+            g.layers[0].shapes = vec![Shape::Component(c)];
+        }
+        let ignored = |master: &str| {
+            let mut d = Dict::new();
+            d.insert("check", text("check.outlines.overlap"));
+            d.insert("master", text(master));
+            Plist::Dict(d)
+        };
+        let mut audit = Dict::new();
+        audit.insert("ignored", Plist::Array(Array { items: vec![ignored("m02"), ignored("m01")], ..Default::default() }));
+        Arc::make_mut(&mut font.info).user_data.0.insert(fc_keys::AUDIT, Plist::Dict(audit));
+        Ok(())
+    })
+    .unwrap();
+    let r = run(&mut s, "font.master.remove", json!({"masters": ["m02"]}));
+    let has = |needle: &str| r["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().contains(needle));
+    assert!(has("export `Trial`'s parameter `Disable Masters` names the removed master `Bold`"), "{r}");
+    assert!(has("the font's parameter `Variation Font Origin`") && has("components in `b`"), "{r}");
+    assert_eq!(disable_masters(&s), &names(&["Bold", "Black"]), "the parameter stays");
+    let audit = font(&s).info.user_data.get(fc_keys::AUDIT).unwrap().as_dict().unwrap();
+    let left = audit.get("ignored").unwrap().as_array().unwrap();
+    assert_eq!(left.items.len(), 1);
+    assert_eq!(left.items[0].as_dict().unwrap().get("master").and_then(Plist::as_str), Some("m01"));
+
+    // A copy of the same name is still left out by it.
+    let mut s = with_setting(names(&["Bold"]), &[]);
+    run(&mut s, "font.master.duplicate", json!({"masters": ["m02"]}));
+    let r = run(&mut s, "font.master.remove", json!({"masters": ["m02"]}));
+    assert!(!r["warnings"].to_string().contains("Disable Masters"), "{r}");
 }

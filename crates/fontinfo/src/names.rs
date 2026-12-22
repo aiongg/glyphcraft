@@ -13,13 +13,9 @@ const MAX_NAMES: usize = 10_000;
 /// Most unknown names listed; the rest are counted.
 pub const MAX_LISTED: usize = 8;
 
-/// What the value of the parameter `name` names; a spelling of `Variable Font Origin` older files use names a master.
+/// What the value of the parameter `name` names.
 pub fn names_of(name: &str) -> Names {
-    match catalog::lookup(name) {
-        Some(spec) => spec.names,
-        None if name == "Variation Font Origin" => Names::Master,
-        None => Names::Nothing,
-    }
+    catalog::lookup(name).map(|spec| spec.names).unwrap_or_default()
 }
 
 /// The glyph names one line of a glyph parameter's value mentions: the old name of a Rename Glyphs pair, the glyph of a
@@ -138,6 +134,7 @@ mod tests {
         assert_eq!(of("Local Interpolation", "95; include: e, o.x, g"), ["o.x"]);
         assert_eq!(of("Style Name as STAT entry", "wgth"), ["wgth"]);
         assert_eq!(of("Disable Masters", "Regular, Nowhere"), ["Nowhere"]);
+        assert_eq!(of("Variation Font Origin", "Nowhere"), ["Nowhere"], "the older spelling names a master too");
         assert!(of("Filter", "Nothing;1").is_empty());
         let long: String = (0..20).map(|i| format!("x{i}\n")).collect();
         let (listed, count) = unknown(&font, "Keep Glyphs", &text(&long));
