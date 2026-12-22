@@ -432,6 +432,12 @@ fn fea_include_contexts() {
     assert_eq!(run_files(&f).unwrap().os2.fs_type, Some(8));
     let f = with_files("feature ss01 { featureNames { include(n.fea); }; sub a by b; } ss01;", &[("n.fea", "name \"Alt\";")]);
     assert!(run_files(&f).unwrap().name.is_some());
+    // The byte order mark of a file put in place does not come along.
+    let f = with_files(
+        "lookup L { include(rule.fea); } L; feature ss01 { lookup L; } ss01;",
+        &[("rule.fea", "\u{feff}include(in.fea);"), ("in.fea", "\u{feff}sub a by b;")],
+    );
+    assert_eq!(gsub(&run_files(&f).unwrap()), [1]);
     // A missing file is named at its statement.
     let d = run_files(&files("lookup L { include(gone.fea); } L;")).unwrap_err();
     assert!(d.iter().any(|d| d.message.contains("`gone.fea` was not found") && d.file == "features.fea"), "{d:#?}");
@@ -468,6 +474,12 @@ fn fea_cid_and_ranges_name_the_glyphs_of_a_cid_keyed_font() {
     same("feature ss01 { sub [\\1-\\3] by \\101; } ss01;", "feature ss01 { sub [a b c] by e; } ss01;");
     let gap = same("@x = [\\2 - \\5]; feature ss01 { sub @x by \\1; } ss01;", "feature ss01 { sub [b c d] by a; } ss01;");
     assert!(warns(&gap, "leaves out 1 CID(s)"), "{:#?}", gap.warnings);
+    // A value after a CID is no range.
+    for code in ["pos \\1 \\2 -20;", "pos \\1 \\2-20;", "pos \\1 -20;", "enum pos [\\1-\\2] \\3 -20;"] {
+        let named = code.replace("\\1", "a").replace("\\2", "b").replace("\\3", "c").replace("b-20", "b -20").replace("[a-b]", "[a b]");
+        let compiled = run_with(&cids, &format!("feature kern {{ {code} }} kern;")).unwrap_or_else(|d| panic!("{code}: {d:#?}"));
+        assert_eq!(compiled.gpos, ok(&format!("feature kern {{ {named} }} kern;")).gpos, "{code}");
+    }
     let d = run_with(&cids, "feature ss01 { sub \\9 by a; } ss01;").unwrap_err();
     assert!(d.iter().any(|d| d.message.contains("CID not in font")), "{d:#?}");
 }
@@ -2297,7 +2309,8 @@ fn advice_warns_of_what_the_specification_asks_for_and_of_nothing_else() {
         (format!("{PAIRS} @T = [d e]; feature kern {{ pos @L1 @R -10; pos @L1 @T -20; }} kern;"), "`a` of its first class"),
         (format!("{PAIRS} feature kern {{ pos @L1 @R -10; pos @L1 @S -20; pos @S @R -5; subtable; pos @R @S -5; }} kern;"), ""),
         (format!("{PAIRS} feature kern {{ pos a d -10; subtable; pos @L2 @R -20; }} kern;"), ""),
-        // Another lookup starts afresh.
+        // Another lookup starts afresh, also after a contextual rule.
+        (format!("{PAIRS} feature kern {{ pos a' -5 d; pos @L1 @R -10; pos a' -5 e; pos @L2 @R -20; }} kern;"), ""),
         (format!("{PAIRS} feature kern {{ pos @L1 @R -10; lookupflag IgnoreMarks; pos @L2 @R -20; }} kern;"), ""),
         (format!("{PAIRS} lookup one {{ pos @L1 @R -10; }} one; lookup two {{ pos @L2 @R -20; }} two;"), ""),
     ];
