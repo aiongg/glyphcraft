@@ -607,9 +607,27 @@ How GlyphCraft builds a stroke (our construction, `glyphcraft_pathops::stroke_ou
 The pieces (one per segment, join and cap) are united with the nonzero rule, so the outline has no
 overlaps. A curve that turns tighter than the band reaches is cut into stretches that turn by about
 a quarter turn at most, and each stretch's band is united on its own first, so no part of the stroke
-cancels another. The result does not interpolate yet (M9). Expand Outline on a layer drawn with quadratic
+cancels another. Expand Outline on a layer drawn with quadratic
 curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves)
 rewrites the outline's cubics, caps and joins included, as quadratic splines within 0.25 units.
+
+**Between masters** (`stroke.interpolates`, `crates/interp/src/stroke.rs`): a static instance and
+an interpolated layer blend the strokes of matching paths before the outline is built.
+
+| Value | Rule |
+|---|---|
+| Width, position | Weighted as horizontal coordinates |
+| Height | Weighted as vertical coordinates. A master without a height counts its width. Written when a master states one, or when the two directions' weights give a height other than the width |
+| Node widths | Weighted as horizontal coordinates, when some master gives the node its own. A master that does not counts the path's |
+| Master without a stroke on the path | Width 0; its position is that of the heaviest stroked master |
+| Join, caps, fill, mask | The heaviest master's |
+| Expression that is not a number | The heaviest master's value |
+| Limits | Widths from 0 to 10,000; height within a factor of 100 of the width; position from −100 % to 100 % |
+
+The export report of an instance names the glyphs whose masters disagree on having a stroke or on
+a join, cap, fill or mask, those with such an expression, and those whose width comes out as 0.
+Values are not rounded. Variable fonts do not interpolate strokes: each master is expanded on its
+own.
 
 The offsets, the mitre, the arcs, the cap edges and the axis-aligned cut are the ones Offset
 Curve's Make Stroke uses (`crates/pathops/src/stroker.rs`). A centred stroke with equal width and
@@ -985,8 +1003,8 @@ Question 31 stays open and blocks only `path.sharpenCorner`.
     **Answered for M3 (our decision, 2026-10-09):** joins: miter, round, bevel, round full. Caps:
     butt, round, square, round inset, axis-aligned. A positive position is to the right of the path
     direction. Every join and cap is our construction on kurbo's offset curves (§ 17). Export
-    expands strokes; their interpolation is M9. A tutorial video showing it would confirm or
-    correct this.
+    expands strokes; static instances interpolate them first (§ 17). A tutorial video showing it
+    would confirm or correct this.
 22. **Pen points**: units and zero direction of the angle; interpolation law behind the
     progression values; default progression.
     **Deferred** to the interaction-fidelity pass: the pen-point rows carry the reason in `notes`.
