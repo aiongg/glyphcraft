@@ -46,6 +46,8 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(30);
 const ACCEPT_POLL: Duration = Duration::from_millis(25);
 /// A connection refused for being one too many gets this long to take its 503.
 const BUSY_WRITE_TIMEOUT: Duration = Duration::from_secs(1);
+/// Seconds after which a browser told that the server is busy asks again.
+const BUSY_RETRY_SECS: u32 = 2;
 /// After the reply, at most this much of what the peer still sends is read, for at most
 /// [`LINGER_TIME`], so the reply is not lost to a reset.
 const LINGER_BYTES: usize = 64 << 10;
@@ -468,8 +470,9 @@ fn reason(status: u16) -> &'static str {
 
 /// Writes `reply`, its body unless it answers `HEAD`, and closes the writing side.
 fn write_reply(mut stream: &TcpStream, reply: &Reply) -> io::Result<()> {
+    // A drawing holds what is no flat fill as `data:` images.
     let mut head = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; font-src 'self'; style-src 'unsafe-inline'\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nContent-Security-Policy: default-src 'none'; font-src 'self'; img-src data:; style-src 'unsafe-inline'\r\nConnection: close\r\n",
         reply.status,
         reason(reply.status),
         reply.content_type,
@@ -477,6 +480,10 @@ fn write_reply(mut stream: &TcpStream, reply: &Reply) -> io::Result<()> {
     );
     if reply.status == 405 {
         head.push_str("Allow: GET, HEAD\r\n");
+    }
+    if matches!(reply.status, 429 | 503) {
+        // A page that reloads itself was replaced by this reply: the browser asks again for it.
+        let _ = write!(head, "Refresh: {BUSY_RETRY_SECS}\r\n");
     }
     if let Some(location) = &reply.location {
         let _ = write!(head, "Location: {location}\r\n");
@@ -589,6 +596,18 @@ mod tests {
         let (at, path) = split(&server.address);
         let codes: Vec<u16> = (0..4).map(|_| get(at, &path).0).collect();
         assert!(codes.contains(&429), "{codes:?}");
+        // A page that reloads itself goes on once there is room again.
+        for (status, retries) in [(200, false), (404, false), (429, true), (503, true)] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+            let (served, _) = listener.accept().unwrap();
+            write_reply(&served, &Reply::text(status, "x")).unwrap();
+            drop(served);
+            let mut head = String::new();
+            client.read_to_string(&mut head).unwrap();
+            assert_eq!(head.contains("\r\nRefresh: "), retries, "{head}");
+            assert!(head.contains("img-src data:"), "{head}");
+        }
 
         let mut slow = TcpStream::connect(at).unwrap();
         slow.write_all(b"GET / HTTP/1.1\r\n").unwrap();

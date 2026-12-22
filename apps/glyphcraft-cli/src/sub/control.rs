@@ -49,7 +49,8 @@ const USAGE: &str = "\
       list those an earlier run left (app.recoverDocuments); copies of documents still unsaved
       when the server ends stay for the next start.
       While the setting sharing.enableExternalPreview is on, trusted devices of the local network
-      can watch the text of tab \"1\" (sharing.status gives the address); never with a root.
+      can watch the showing Edit View tab, else the text of tab \"1\" (sharing.status gives the
+      address); never with a root.
 ";
 
 fn control_cmd(args: &[String]) -> Outcome {
