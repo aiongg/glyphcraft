@@ -44,8 +44,25 @@ Reference (`window.pluginManager`, Window › Plugin Manager; no shortcut given)
 GlyphCraft: an Extension Manager over extension indexes (JSON files listing modules and macros),
 local files and HTTPS URLs, with no main index (`docs/plans/M13.md` § 7 question 5).
 Install and remove take effect immediately because modules load at run time. Each entry shows its
-kind, size and checksum; updates are offered, and installed automatically only where the user
-turned that on. `pluginManager.list` gives agents the catalogue.
+kind, size and checksum; updates install automatically unless the index's line starts with
+`manual `. `pluginManager.list` gives the whole catalogue: links, screenshot, titles by language,
+last error, and the files that could not be loaded.
+
+A host without the window does the same work (`glyphcraft_engine::extension_sync`):
+
+- The engine opens no connection. `sync(session, options, fetch)` takes the host's fetch, reads the
+  indexes, and installs the automatic updates. `install` does one entry. `pluginManager.downloads`
+  lists what to fetch, for a host that schedules its own downloads.
+- Downloads are untrusted. Each has a size limit (16 MiB for an index, the entry's stated size for
+  its file, 8 MiB for a screenshot), and one run downloads at most 256 files and 512 MiB. A file is
+  checked against its entry's size, SHA-256, kind and id before anything is written.
+- A failed download or install leaves the installed version in place.
+- An index names no path to write: a module goes into the Modules folder under a free name, a macro
+  into the Macros folder under its id.
+- A module that is off stays off after an update.
+- A macro is updated when its file differs from the index's. One the user wrote or edited is only
+  offered (`edited`).
+- An address with a user name and password is shown without them in replies, errors and the log.
 
 ## Scripts
 
@@ -157,8 +174,8 @@ reference app are in `docs/plans/M13.md` § 8.
   order, folders first (`script.menu.mirrorsFolder` guess); § 8 checks the reference.
 - **Folder locations.** Ours: `Macros` and `Modules` in the per-user application data folder
   (`plugin.pluginsFolder` guess). § 8 notes the reference's path.
-- **Automatic updates.** Ours: offered, and installed automatically only where the user turned it
-  on per index (`pluginManager.automaticUpdates` guess). § 8 looks for a switch in the reference.
+- **Automatic updates.** Ours: installed automatically, and only offered for an index whose line
+  starts with `manual ` (`pluginManager.automaticUpdates` guess). § 8 looks for a switch in the reference.
 - **What Remove does to manually installed plug-ins.** Open; § 8 checks it. GlyphCraft lists every
   module in its folder, however it got there, and Remove works on all of them.
 - **What a reporter receives and when it is redrawn; a filter's dialog and export-string

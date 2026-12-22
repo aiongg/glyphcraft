@@ -1,16 +1,19 @@
 //! The Extension Manager's engine commands: reading the user's extension indexes with their
-//! updates, and turning a module on or off. Rows: `pluginManager.reloadIndexes`,
-//! `plugin.setEnabled`, `pluginManager.repositories`, `pluginManager.automaticUpdates`,
-//! `addons.alternatePluginRepos`, `addons.repo.*`. The index format is in
-//! `crate::extension_index`; installing and listing are in `super::plugin`.
+//! updates, listing the files a host has to download, and turning a module on or off. Rows:
+//! `pluginManager.reloadIndexes`, `pluginManager.downloads`, `plugin.setEnabled`,
+//! `pluginManager.repositories`, `pluginManager.automaticUpdates`, `addons.alternatePluginRepos`,
+//! `addons.repo.*`. The index format is in `crate::extension_index`; installing and listing are in
+//! `super::plugin`.
 //!
-//! The engine reads local indexes itself and takes HTTPS ones as bytes the desktop app fetched
+//! The engine reads local indexes itself and takes HTTPS ones as bytes the host fetched
 //! (`fetched`, by position in the list), so no URL with credentials appears in the parameters.
 //! An index that cannot be read is reported and left out; the others still load. After loading,
-//! every installed module that an index lists in another version is offered as an update; from
-//! an index whose updates are automatic, an update whose file is local is installed at once
-//! (outside safe mode), and one on the network is marked for the desktop app to download and
-//! install with `pluginManager.install`. An update keeps the module's switch.
+//! every installed module that an index lists in another version, and every macro whose file
+//! differs from the index's, is offered as an update; from an index whose updates are automatic,
+//! an update whose file is local is installed at once (outside safe mode), and one on the network
+//! is marked for the host to download and install with `pluginManager.install`. A macro the user
+//! wrote or edited is never replaced without asking. An update keeps the module's switch.
+//! `crate::extension_sync` does the whole run for a host that has a fetch.
 
 use std::io::Read as _;
 use std::path::Path;
@@ -19,7 +22,8 @@ use base64::Engine as _;
 use serde_json::{Value, json};
 
 use super::*;
-use crate::extension_index::{EntryKind, Index, IndexSource, Location, MAX_INDEX_BYTES, MAX_INDEXES, SOURCES_SETTING, parse_sources, redact};
+use crate::extension_index::{Index, Location, MAX_INDEX_BYTES, MAX_INDEXES, parse_sources, redact};
+use crate::extension_sync;
 use crate::extensions::{self, LoadedIndex};
 use crate::params::Params;
 
@@ -30,12 +34,21 @@ pub fn specs() -> Vec<CommandSpec> {
             "Reload Extension Indexes",
             [],
             None,
-            "{indexes?: [line] (default: the lines of the addons.alternatePluginRepos setting; each a full path or an https:// URL, starting with \"manual \" when its updates are only offered), fetched?: [base64 | null] (the HTTPS indexes the desktop app downloaded, by position in the list), automaticUpdates?: bool (true: install the updates of indexes whose line is not manual)} read every index in order, replacing the ones the session knows; an index that cannot be read is reported and left out. Then offer each installed module that an index lists in another version (the first index listing an id wins) and install the automatic updates whose files are local, keeping each module's switch; in safe mode nothing is installed → {indexes: [{source, entries?, automaticUpdates, error?}], updates: [{id, kind, version, installedVersion, index, automatic, network, installed}], failed: [{id, error}]}",
+            "{indexes?: [line] (default: the lines of the addons.alternatePluginRepos setting; each a full path or an https:// URL, starting with \"manual \" when its updates are only offered), fetched?: [base64 | null] (the HTTPS indexes the host downloaded, by position in the list), automaticUpdates?: bool (true: install the updates of indexes whose line is not manual)} read every index in order, replacing the ones the session knows; an index that cannot be read is reported and left out. Then offer each installed module that an index lists in another version, and each macro whose file differs from the one an index lists (the first index listing an id wins), and install the automatic updates whose files are local, keeping each module's switch; a macro written or edited by the user (`edited`) is only offered, and in safe mode nothing is installed → {indexes: [{source, entries?, automaticUpdates, error?}], updates: [{id, kind, version, installedVersion?, index, automatic, edited, network, installed}], failed: [{id, error}]}",
             always,
             reload_indexes
         )
         .files(const { &[FileParam::read("indexes")] })
         .writes_files(),
+        cmd!(
+            query "pluginManager.downloads",
+            "List Extension Downloads",
+            [],
+            None,
+            "{phase: \"indexes\" | \"updates\" | \"install\" | \"screenshot\", id?: entry id (install and screenshot need it), version?: string (install; default: the first listed)} the files the host has to download: the HTTPS indexes of the addons.alternatePluginRepos setting, the automatic updates on the network (none in safe mode), an entry's file, or its screenshot; a file the engine reads from disk is not listed. `index` is an index's position in the list, for the `fetched` of pluginManager.reloadIndexes; `source` is the address without its user name and password; refuse a body over `maxBytes`. At most 256 are listed; `left` counts the others → {downloads: [{purpose: \"index\" | \"update\" | \"install\" | \"screenshot\", id?, version?, index?, source, maxBytes}], left}",
+            always,
+            downloads
+        ),
         cmd!(
             "plugin.setEnabled",
             "Turn Module On or Off",
@@ -57,10 +70,7 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     let sources = match p.opt_strings("indexes")? {
         Some(lines) if lines.len() > MAX_INDEXES => return Err(p.bad(format!("at most {MAX_INDEXES} indexes"))),
         Some(lines) => parse_sources(&lines.join("\n")),
-        None => {
-            let text = s.settings().get(SOURCES_SETTING).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-            parse_sources(&text)
-        }
+        None => extension_sync::user_sources(s),
     };
     let fetched = p.opt_array("fetched")?.map(Vec::as_slice).unwrap_or_default();
     if fetched.len() > MAX_INDEXES {
@@ -69,7 +79,7 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
     let automatic = p.bool_or("automaticUpdates", true)?;
 
     let mut report = Vec::new();
-    let mut loaded: Vec<(IndexSource, LoadedIndex)> = Vec::new();
+    let mut loaded = Vec::new();
     for (i, source) in sources.into_iter().enumerate() {
         let shown = redact(&source.location);
         match read_index(&source.location, fetched.get(i)) {
@@ -80,37 +90,52 @@ fn reload_indexes(s: &mut Session, v: &Value) -> Result<Value> {
                     Ok(Location::Local(path)) => path.display().to_string(),
                     _ => source.location.clone(),
                 };
-                loaded.push((source, LoadedIndex { source: location, index }));
+                loaded.push(LoadedIndex { source: location, index, manual_updates: !source.automatic_updates });
             }
             Err(error) => report.push(json!({"source": shown, "automaticUpdates": source.automatic_updates, "error": error})),
         }
     }
     crate::work::seal()?;
-    s.extensions_mut().indexes = loaded.iter().map(|(_, l)| l.clone()).collect();
+    s.extensions_mut().indexes = loaded;
 
-    let mut updates = offered_updates(s, &loaded);
+    let install = automatic && !s.extensions().safe_mode;
+    let mut updates = Vec::new();
     let mut failed = Vec::new();
-    if automatic && !s.extensions().safe_mode {
-        for u in updates.iter_mut().filter(|u| u.automatic && !u.network) {
-            match install_update(s, &u.id, &u.version) {
-                Ok(()) => u.installed = true,
-                Err(e) => failed.push(json!({"id": u.id, "error": e})),
+    for u in extension_sync::updates(s.extensions()) {
+        let mut installed = false;
+        if install && u.automatic && !u.network {
+            match super::plugin::install_from_index(s, &json!({"id": u.id, "version": u.version})) {
+                Ok(_) => installed = true,
+                Err(e) => failed.push(json!({"id": u.id, "error": e.to_string()})),
             }
         }
+        let mut row = json!({
+            "id": u.id, "kind": u.kind.name(), "version": u.version, "index": redact(&u.index), "automatic": u.automatic && automatic,
+            "edited": u.edited, "network": u.network, "installed": installed,
+        });
+        if let (Some(version), Some(o)) = (u.installed_version, row.as_object_mut()) {
+            o.insert("installedVersion".into(), json!(version));
+        }
+        updates.push(row);
     }
-    let updates: Vec<Value> = updates
-        .iter()
-        .map(|u| {
-            json!({
-                "id": u.id, "kind": u.kind.name(), "version": u.version, "installedVersion": u.installed_version,
-                "index": redact(&u.index), "automatic": u.automatic && automatic, "network": u.network, "installed": u.installed,
-            })
-        })
-        .collect();
     Ok(json!({"indexes": report, "updates": updates, "failed": failed}))
 }
 
-/// Reads one index: a local file, or the base64 the desktop app fetched for an HTTPS one.
+fn downloads(s: &mut Session, v: &Value) -> Result<Value> {
+    let p = Params::new("pluginManager.downloads", v)?;
+    let phase = p.str("phase")?;
+    let (found, left) = match phase {
+        "indexes" => (extension_sync::index_downloads(&extension_sync::user_sources(s)), 0),
+        "updates" => extension_sync::update_downloads(s),
+        "install" => (extension_sync::install_download(s, p.str("id")?, p.opt_str("version")?).map_err(|e| p.bad(e))?.into_iter().collect(), 0),
+        "screenshot" => (extension_sync::screenshot_download(s, p.str("id")?).map_err(|e| p.bad(e))?.into_iter().collect(), 0),
+        other => return Err(p.bad(format!("`phase` is \"indexes\", \"updates\", \"install\" or \"screenshot\", not {other:?}"))),
+    };
+    let found: Vec<Value> = found.iter().map(extension_sync::Download::to_json).collect();
+    Ok(json!({"downloads": found, "left": left}))
+}
+
+/// Reads one index: a local file, or the base64 the host fetched for an HTTPS one.
 fn read_index(location: &str, fetched: Option<&Value>) -> std::result::Result<Index, String> {
     let bytes = match Location::of_source(location)? {
         Location::Local(path) => read_index_file(&path)?,
@@ -121,7 +146,7 @@ fn read_index(location: &str, fetched: Option<&Value>) -> std::result::Result<In
             Some(Value::String(data)) => {
                 base64::engine::general_purpose::STANDARD.decode(data.trim()).map_err(|e| format!("the fetched index is not base64: {e}"))?
             }
-            _ => return Err("not fetched yet: the desktop app downloads HTTPS indexes".into()),
+            _ => return Err("not fetched yet: the host downloads HTTPS indexes".into()),
         },
     };
     Index::parse(&bytes).map_err(|e| e.to_string())
@@ -137,63 +162,6 @@ pub(super) fn read_index_file(path: &Path) -> std::result::Result<Vec<u8>, Strin
         return Err(format!("{}: the index is larger than {} MiB", path.display(), MAX_INDEX_BYTES >> 20));
     }
     Ok(bytes)
-}
-
-/// An installed module that an index lists in another version.
-struct Update {
-    id: String,
-    kind: EntryKind,
-    version: String,
-    installed_version: String,
-    /// The index's location (with credentials; redacted in results).
-    index: String,
-    automatic: bool,
-    /// The entry's file is fetched over HTTPS by the desktop app.
-    network: bool,
-    installed: bool,
-}
-
-fn offered_updates(s: &Session, loaded: &[(IndexSource, LoadedIndex)]) -> Vec<Update> {
-    let ext = s.extensions();
-    let mut seen = std::collections::BTreeSet::new();
-    let mut updates = Vec::new();
-    for (source, l) in loaded {
-        let Ok(location) = Location::of_source(&l.source) else { continue };
-        for e in &l.index.entries {
-            // The first index listing an id wins, as in the listing.
-            if !seen.insert(e.id.as_str()) || e.kind == EntryKind::Macro {
-                continue;
-            }
-            let Some(m) = ext.registry.get(&e.id) else { continue };
-            let installed_version = &m.plugin.manifest().version;
-            if *installed_version == e.version {
-                continue;
-            }
-            updates.push(Update {
-                id: e.id.clone(),
-                kind: e.kind,
-                version: e.version.clone(),
-                installed_version: installed_version.clone(),
-                index: l.source.clone(),
-                automatic: source.automatic_updates,
-                network: matches!(location.resolve(&e.url), Location::Https(_)),
-                installed: false,
-            });
-        }
-    }
-    updates
-}
-
-/// Installs version `version` of the module `id` from the session's indexes as
-/// `pluginManager.install` does, then puts back the switch it had.
-fn install_update(s: &mut Session, id: &str, version: &str) -> std::result::Result<(), String> {
-    let was_on = s.extensions().registry.get(id).map(|m| m.enabled);
-    super::plugin::install_from_index(s, &json!({"id": id, "version": version})).map_err(|e| e.to_string())?;
-    if was_on == Some(false) {
-        s.extensions_mut().set_module_enabled(id, false)?;
-        save_switches(s).map_or(Ok(()), Err)?;
-    }
-    Ok(())
 }
 
 /// Writes the module switches to the Modules folder; the problem, if any.

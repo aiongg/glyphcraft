@@ -2999,7 +2999,6 @@ dependencies = [
 name = "glyphcraft-cli"
 version = "0.0.1"
 dependencies = [
- "base64 0.22.1",
  "glyphcraft-decompile",
  "glyphcraft-engine",
  "glyphcraft-host",

@@ -122,13 +122,14 @@ label = "List Extensions"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{state?: \"all\"|\"installed\"|\"notInstalled\", type?: string, query?: string}"
+params = "{state?: \"all\"|\"installed\"|\"notInstalled\", type?: string, query?: string, language?: string}"
 area = "extensions"
 milestone = "M13"
 summary = "The reference has no headless listing; the catalogue is only visible in the window. GlyphCraft: a read-only query returns index entries (id, kind, title, vendor, version, installed, size, checksum) so agents and the CLI can browse and choose; without any index it lists the installed modules and macros only."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
+notes = "`homepage`, `funding`, `screenshot` (its path, or its address without user name and password) and `network` (its file has to be downloaded) come from the index entry; `lastError` is a module's last failure; `failed` lists the files of the Modules and Macros folders that could not be loaded. Titles and descriptions come in `language`, else its base language, else English."
 
 [[command]]
 id = "pluginManager.install"
@@ -139,9 +140,10 @@ kind = "engine"
 params = "{id: string, version?: string, index?: path, dataBase64?: string}"
 area = "extensions"
 milestone = "M13"
-summary = "Downloads and installs the extension whose green Install button is clicked; plug-ins and modules become usable after a relaunch, scripts after reloading the Script menu. GlyphCraft: copies a module or macro named by an index entry into its folder after checking its size and SHA-256, and makes it usable at once, with no relaunch. The entry's file is read from a path (beside a local index), or downloaded over HTTPS by the desktop app and handed over as `dataBase64` (docs/plans/M13.md § 7 question 5); an installed copy is replaced."
+summary = "Downloads and installs the extension whose green Install button is clicked; plug-ins and modules become usable after a relaunch, scripts after reloading the Script menu. GlyphCraft: copies a module or macro named by an index entry into its folder after checking its size and SHA-256, and makes it usable at once, with no relaunch. The entry's file is read from a path (beside a local index), or downloaded over HTTPS by the host and handed over as `dataBase64` (docs/plans/M13.md § 7 question 5); an installed copy is replaced."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
+notes = "The file must hold the module the entry names, by id and kind. An installed copy keeps its file name and its switch. A new module takes the file name of the entry's address, or its id when another file in the Modules folder has that name, so an index never overwrites another module."
 guesses = [
   "An install from an index entry whose checksum does not match the downloaded bytes is refused and nothing is written; the reference's handling of a failed download is not documented.",
   "A macro installed from an index is saved in the Macros folder as `<id>.fcmacro`, so the listing and Remove find it by the entry's id; the reference's scripts keep their repository's file names.",
@@ -172,11 +174,26 @@ kind = "engine"
 params = "{indexes?: [string], fetched?: [string|null], automaticUpdates?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "The reference reads its repositories itself. GlyphCraft: reads the user's extension indexes in order (local files directly, HTTPS indexes as bytes the desktop app fetched), reports each one's entries or error, offers updates of installed modules and installs the automatic ones whose files are local."
+summary = "The reference reads its repositories itself. GlyphCraft: reads the user's extension indexes in order (local files directly, HTTPS indexes as bytes the host fetched), reports each one's entries or error, offers updates of installed modules and macros and installs the automatic ones whose files are local."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 own = true
-notes = "GlyphCraft (M13.10): the list defaults to the lines of `addons.alternatePluginRepos`; `fetched` gives the downloaded HTTPS indexes by position, so no URL with credentials appears in the parameters, and both are left out of the command log."
+notes = "GlyphCraft (M13.10): the list defaults to the lines of `addons.alternatePluginRepos`; `fetched` gives the downloaded HTTPS indexes by position, so no URL with credentials appears in the parameters, and both are left out of the command log. `glyphcraft_engine::extension_sync::sync` does the whole run for a host that has a fetch: it downloads the indexes, runs this command, then downloads and installs the automatic updates on the network, at most 256 files and 512 MiB, and reports how many are left. `glyphcraft-cli extensions` uses it."
+
+[[command]]
+id = "pluginManager.downloads"
+label = "List Extension Downloads"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{phase: \"indexes\"|\"updates\"|\"install\"|\"screenshot\", id?: string, version?: string}"
+area = "extensions"
+milestone = "M13"
+summary = "The reference downloads its repositories and extensions itself. GlyphCraft: a read-only query lists the files the host has to fetch for the engine (the HTTPS indexes, the automatic updates, one entry's file or its screenshot), each with the largest size to accept and its address without user name and password."
+ref = "Extensions › Plugin Manager"
+status = "inferred"
+own = true
+notes = "The address with its user name and password is only in the Rust API (`extension_sync::Download::url`), never in a reply. At most 256 files are listed. An HTTPS index that names a file:// address is refused."
 
 [[command]]
 id = "plugin.setEnabled"
@@ -208,7 +225,7 @@ guesses = [
   "The enlarged screenshot opens in its own window and closes from that window or by running the command without an id; the reference app's full-size view would settle where it appears and how it closes.",
   "The screenshot shows inside the Extension Manager at the largest thumbnail size rather than in a window of its own; the reference app's full-size view would settle it.",
 ]
-notes = "GlyphCraft (M13.10): the screenshot is read beside a local index or downloaded by the desktop app (at most 8 MiB, PNG, JPEG or TIFF) and shown at full size in its own window; without `id` the preview closes. In `crates/ui` it shows under the list in the Extension Manager, fitted to the largest thumbnail size, with Close Preview; it is decoded on a background job and refused beyond 16 megapixels."
+notes = "`pluginManager.list` gives the picture as `screenshot`, and `pluginManager.downloads` says whether it has to be fetched. GlyphCraft (M13.10): the screenshot is read beside a local index or downloaded by the desktop app (at most 8 MiB, PNG, JPEG or TIFF) and shown at full size in its own window; without `id` the preview closes. In `crates/ui` it shows under the list in the Extension Manager, fitted to the largest thumbnail size, with Close Preview; it is decoded on a background job and refused beyond 16 megapixels."
 
 [[command]]
 id = "pluginManager.openWebsite"
@@ -223,7 +240,7 @@ summary = "The grey link under an entry's description opens the extension's webs
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["The Website button shows on every index entry and the command fails with a message when the entry has no `homepage`; the reference app with an entry that lacks a website would settle whether the link is hidden instead."]
-notes = "GlyphCraft (M13.10): opens the entry's `homepage` (an https:// or http:// link; an index with another scheme is refused). Without a system browser, as in tests and the web build, the command fails with a message. Both windows open the link through the same checked call (`craft_ext::platform::open`), which takes only http(s) links with a host and no spaces or control characters; in `crates/ui` the Website button is under the selected row."
+notes = "`pluginManager.list` gives the link as `homepage`. GlyphCraft (M13.10): opens the entry's `homepage` (an https:// or http:// link; an index with another scheme is refused). Without a system browser, as in tests and the web build, the command fails with a message. Both windows open the link through the same checked call (`craft_ext::platform::open`), which takes only http(s) links with a host and no spaces or control characters; in `crates/ui` the Website button is under the selected row."
 
 [[command]]
 id = "pluginManager.openDonationPage"
@@ -238,7 +255,7 @@ summary = "Entries whose vendor accepts donations show PayPal or Ko-fi icons tha
 ref = "Extensions › Plugin Manager"
 status = "inferred"
 guesses = ["One Donate button stands for every donation service, opening the entry's single `funding` link; an index entry in the reference format that lists several services would settle whether one button is enough."]
-notes = "GlyphCraft (M13.10): `service` is accepted and ignored, since an entry has one `funding` link. The link opens as Open Website's does; in `crates/ui` the Donate button is under the selected row."
+notes = "`pluginManager.list` gives the link as `funding`. GlyphCraft (M13.10): `service` is accepted and ignored, since an entry has one `funding` link. The link opens as Open Website's does; in `crates/ui` the Donate button is under the selected row."
 
 [[behavior]]
 id = "pluginManager.relaunchForPluginsAndModules"
@@ -263,11 +280,12 @@ guesses = [
 id = "pluginManager.automaticUpdates"
 area = "extensions"
 milestone = "M13"
-summary = "Installed extensions are updated to newer versions automatically. GlyphCraft: when an index lists another version of an installed module, the update is installed when the indexes are read (`pluginManager.reloadIndexes`), as the handbook describes; turning automatic updates off for an index makes the Extension Manager only offer its updates."
+summary = "Installed extensions are updated to newer versions automatically. GlyphCraft: when an index lists another version of an installed module, or another file for an installed macro, the update is installed when the indexes are read (`pluginManager.reloadIndexes`), as the handbook describes; turning automatic updates off for an index makes the Extension Manager only offer its updates."
 ref = "Extensions › Plugin Manager"
 status = "inferred"
-notes = "GlyphCraft (M13.10): automatic updates are on for every index unless its line in the list starts with `manual `. An update keeps the module's on/off switch. Nothing is installed in safe mode. Updates whose files are on the network are downloaded and installed by the desktop app. Macros have no installed version, so only modules are updated. Documented in the handbook, not yet observed."
+notes = "GlyphCraft (M13.10): automatic updates are on for every index unless its line in the list starts with `manual `. An update keeps the module's on/off switch. Nothing is installed in safe mode. Updates whose files are on the network are downloaded by the host. A macro has no version of its own: it is updated when the SHA-256 of its file differs from the index's. A module whose file is the index's is up to date whatever version the entry states. A failed update leaves the installed copy in place. Documented in the handbook, not yet observed."
 guesses = [
+  "A macro is updated without asking only while its file is as an index installed it, which the hidden file `.installed.json` in the Macros folder records; one the user wrote or edited is only offered, so that no work is lost. The reference does not say what its updates do to a script the user changed.",
   "Automatic updates can be turned off per index, and are then offered with an Update button; the reference installs them automatically and does not say whether that can be turned off (open question in docs/spec/17-extensions.md).",
   "Any version other than the installed one counts as an update, so an index can also roll a module back; the reference's version comparison is not documented.",
 ]

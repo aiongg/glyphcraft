@@ -723,6 +723,7 @@ plugin.info
 app.info
 app.loadExtensions
 pluginManager.reloadIndexes
+pluginManager.downloads
 plugin.setEnabled
 plugin.reporterDrawing
 script.run

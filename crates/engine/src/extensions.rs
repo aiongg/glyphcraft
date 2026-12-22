@@ -37,10 +37,11 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glyphcraft_plugins::reporter::ReporterCache;
-use glyphcraft_plugins::{FolderReport, Kind, Plugin, Registry};
+use glyphcraft_plugins::{FolderReport, Kind, Plugin, Registry, sha256};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use crate::extension_index::{SOURCES_SETTING, redact_lines};
 use crate::log::CommandLog;
 use crate::macros::{
     FolderFile, MAX_MACRO_RUN_BYTES, MAX_MACRO_RUN_STEPS, MAX_MACRO_TEXT, MAX_RESOLVED_VALUES, Macro, Recording, file_stem, natural_cmp,
@@ -63,10 +64,17 @@ pub const REMOVED_FOLDER: &str = "Removed";
 /// The file in the Modules folder that keeps the switch per module file (a hidden file, so
 /// folder listings skip it).
 pub const SWITCHES_FILE: &str = ".switches.json";
+/// The file in the Macros folder that keeps what extension indexes installed there (hidden, so
+/// folder listings skip it).
+pub const MACRO_INSTALLS_FILE: &str = ".installed.json";
 /// Most bytes of module files read from the Modules folder in one sync.
 pub const MAX_MODULES_FOLDER_BYTES: u64 = 512 << 20;
 /// Largest switches file read.
 const MAX_SWITCHES_BYTES: u64 = 1 << 20;
+/// Largest [`MACRO_INSTALLS_FILE`] read.
+const MAX_MACRO_INSTALLS_BYTES: u64 = 4 << 20;
+/// Longest version kept per installed macro, in characters.
+const MAX_MACRO_VERSION_CHARS: usize = crate::extension_index::MAX_INDEX_STRING;
 /// Longest error kept per module for `plugin.info`, in characters.
 const MAX_MODULE_ERROR_CHARS: usize = 1_000;
 
@@ -145,6 +153,18 @@ pub struct LoadedIndex {
     /// The index file's path or URL; an entry's relative `url` is a path beside a local index.
     pub source: String,
     pub index: crate::extension_index::Index,
+    /// Its updates are only offered (its line starts with
+    /// [`MANUAL_PREFIX`](crate::extension_index::MANUAL_PREFIX)).
+    pub manual_updates: bool,
+}
+
+/// A macro an extension index installed, as its file was written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MacroInstall {
+    /// The index entry's version.
+    pub version: String,
+    /// SHA-256 of the file, lowercase hex. The file on disk has another once the user edits it.
+    pub sha256: String,
 }
 
 /// Everything about extensions a session keeps.
@@ -163,6 +183,12 @@ pub struct ExtensionState {
     pub recording: Option<Recording>,
     /// The macros of the Macros folder that could be read, by their path in `macros`.
     pub macro_files: BTreeMap<String, Macro>,
+    /// SHA-256 of each macro file of `macro_files` read from the folder or installed, lowercase
+    /// hex, by path. A macro saved from the app has none until the folder is read again.
+    pub macro_sums: BTreeMap<String, String>,
+    /// What extension indexes installed, by path in the Macros folder. Kept in
+    /// [`MACRO_INSTALLS_FILE`].
+    pub macro_installs: BTreeMap<String, MacroInstall>,
     /// Each title of `macros` that can run, with the path of the first such macro in menu order.
     macro_titles: BTreeMap<String, String>,
     /// The macros running now, outermost first: their folder path or file (empty for one given
@@ -224,7 +250,9 @@ impl ExtensionState {
     /// to the recording.
     pub fn after_command(&mut self, command: &str, params: &Value, journal: bool, result: &crate::Result<Value>) {
         let logged = without_session_params(command, params);
-        self.log.push_command(command, logged.as_ref(), result.as_ref().map_err(ToString::to_string));
+        let logged = without_index_passwords(command, logged.as_ref());
+        let shown = result.as_ref().map(|r| without_index_passwords(command, r));
+        self.log.push_command(command, logged.as_ref(), shown.as_ref().map(|r| r.as_ref()).map_err(ToString::to_string));
         if journal
             && result.is_ok()
             && !matches!(command, "edit.undo" | "edit.redo")
@@ -455,6 +483,43 @@ pub fn save_switches(dir: &Path, switches: &BTreeMap<String, bool>) -> Result<()
     write_file(&dir.join(SWITCHES_FILE), text.as_bytes())
 }
 
+/// What extension indexes installed in the Macros folder `dir`: `{"version": 1, "macros": {file:
+/// {"version", "sha256"}}}`. A missing file has none; an unreadable one is an error, and stays
+/// until the next install from an index writes the record again.
+pub fn read_macro_installs(dir: &Path) -> Result<BTreeMap<String, MacroInstall>, String> {
+    let path = dir.join(MACRO_INSTALLS_FILE);
+    let file = match std::fs::File::open(&path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(BTreeMap::new()),
+        Err(e) => return Err(format!("{}: {e}", path.display())),
+    };
+    let mut bytes = Vec::new();
+    file.take(MAX_MACRO_INSTALLS_BYTES.saturating_add(1)).read_to_end(&mut bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > MAX_MACRO_INSTALLS_BYTES {
+        return Err(format!("{}: larger than {} MiB", path.display(), MAX_MACRO_INSTALLS_BYTES >> 20));
+    }
+    let value: Value = serde_json::from_slice(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let macros = value.get("macros").and_then(Value::as_object).ok_or_else(|| format!("{}: no `macros` object", path.display()))?;
+    Ok(macros
+        .iter()
+        .filter_map(|(file, m)| {
+            let version = m.get("version")?.as_str()?.chars().take(MAX_MACRO_VERSION_CHARS).collect();
+            let sha256 = m.get("sha256")?.as_str().filter(|s| s.len() == 64)?.to_ascii_lowercase();
+            Some((file.clone(), MacroInstall { version, sha256 }))
+        })
+        .take(MAX_FOLDER_FILES)
+        .collect())
+}
+
+/// Writes `installs` to the Macros folder `dir` (creating it when missing).
+pub fn save_macro_installs(dir: &Path, installs: &BTreeMap<String, MacroInstall>) -> Result<(), String> {
+    glyphcraft_format::output::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let macros: serde_json::Map<String, Value> =
+        installs.iter().map(|(file, i)| (file.clone(), json!({"version": i.version, "sha256": i.sha256}))).collect();
+    let text = serde_json::to_string_pretty(&json!({"version": 1, "macros": macros})).map_err(|e| e.to_string())?;
+    write_file(&dir.join(MACRO_INSTALLS_FILE), text.as_bytes())
+}
+
 /// Writes `bytes` to `path` in one step where the platform allows it.
 pub fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -513,8 +578,9 @@ pub fn poll_modules(ext: &mut ExtensionState) -> Option<Result<FolderReport, Str
 }
 
 /// Sets the session's extension folders inside the per-user data folder `data_dir`
-/// ([`MODULES_FOLDER`], [`MACROS_FOLDER`]) and reads the module switches; `safe_mode` keeps
-/// every module from running. The folders are read by the first [`poll_folders`]. Returns the
+/// ([`MODULES_FOLDER`], [`MACROS_FOLDER`]) and reads the module switches and the record of
+/// installed macros; `safe_mode` keeps every module from running. The folders are read by the
+/// first [`poll_folders`]. Returns the
 /// problems found, one line each.
 pub fn open_folders(ext: &mut ExtensionState, data_dir: Option<&Path>, safe_mode: bool) -> Vec<String> {
     ext.safe_mode = safe_mode;
@@ -525,6 +591,12 @@ pub fn open_folders(ext: &mut ExtensionState, data_dir: Option<&Path>, safe_mode
         match read_switches(dir) {
             Ok(switches) => ext.module_switches = switches,
             Err(e) => problems.push(format!("module switches: {e}")),
+        }
+    }
+    if let Some(dir) = &ext.macros_dir {
+        match read_macro_installs(dir) {
+            Ok(installs) => ext.macro_installs = installs,
+            Err(e) => problems.push(format!("installed macros: {e}")),
         }
     }
     problems
@@ -576,6 +648,48 @@ fn without_session_params<'a>(command: &str, params: &'a Value) -> std::borrow::
     std::borrow::Cow::Owned(kept)
 }
 
+/// A settings command's parameters or result without the user names and passwords of the index
+/// list ([`SOURCES_SETTING`]), for the log.
+fn without_index_passwords<'a>(command: &str, value: &'a Value) -> std::borrow::Cow<'a, Value> {
+    if !matches!(command, "settings.set" | "settings.get" | "settings.schema" | "settings.exportText" | "settings.importText") {
+        return std::borrow::Cow::Borrowed(value);
+    }
+    let hide = |v: &mut Value| {
+        if let Some(text) = v.as_str() {
+            *v = json!(redact_lines(text));
+        }
+    };
+    let mut kept = value.clone();
+    // `settings.set` and `settings.get {id}`; `settings.get {}`; `settings.schema`.
+    if kept.get("id").and_then(Value::as_str) == Some(SOURCES_SETTING)
+        && let Some(v) = kept.get_mut("value")
+    {
+        hide(v);
+    }
+    match kept.get_mut("settings") {
+        Some(Value::Object(all)) => {
+            if let Some(v) = all.get_mut(SOURCES_SETTING) {
+                hide(v);
+            }
+        }
+        Some(Value::Array(all)) => {
+            for s in all.iter_mut().filter(|s| s.get("id").and_then(Value::as_str) == Some(SOURCES_SETTING)) {
+                if let Some(v) = s.get_mut("value") {
+                    hide(v);
+                }
+            }
+        }
+        _ => {}
+    }
+    // A whole settings text is left out rather than parsed.
+    if let Some(v) = kept.get_mut("text")
+        && v.as_str().is_some_and(|t| t.contains(SOURCES_SETTING) && t.contains('@'))
+    {
+        *v = json!("(not logged: it holds the extension index list)");
+    }
+    std::borrow::Cow::Owned(kept)
+}
+
 /// The macro half: the Macros folder's listing.
 impl ExtensionState {
     /// Replaces the macro listing with the files read from the Macros folder (paths relative to
@@ -584,13 +698,15 @@ impl ExtensionState {
     pub fn sync_macros(&mut self, files: Vec<FolderFile>, stamps: FolderStamps) -> bool {
         let mut entries = Vec::new();
         let mut bodies = BTreeMap::new();
+        let mut sums = BTreeMap::new();
         for (path, bytes) in files.into_iter().take(MAX_FOLDER_FILES) {
             if path.is_empty() || path.len() > MAX_MACRO_TEXT || bodies.contains_key(&path) || entries.iter().any(|e: &MacroEntry| e.path == path) {
                 continue;
             }
             let stem = file_stem(&path).to_string();
-            match bytes.and_then(|b| Macro::parse(&b).map_err(|e| e.to_string())) {
-                Ok(m) => {
+            match bytes.and_then(|b| Macro::parse(&b).map(|m| (m, sha256::hex(&b))).map_err(|e| e.to_string())) {
+                Ok((m, sum)) => {
+                    sums.insert(path.clone(), sum);
                     let title = if m.title.trim().is_empty() { stem } else { m.title.trim().to_string() };
                     entries.push(MacroEntry { path: path.clone(), title, description: m.description.clone(), error: None });
                     bodies.insert(path, m);
@@ -600,6 +716,7 @@ impl ExtensionState {
         }
         entries.sort_by(menu_order);
         self.macros_stamps = stamps;
+        self.macro_sums = sums;
         let changed = entries != self.macros || bodies != self.macro_files;
         if changed {
             self.macros = entries;
@@ -618,6 +735,7 @@ impl ExtensionState {
         self.macros.retain(|e| e.path != path);
         self.macros.push(MacroEntry { path: path.clone(), title, description: m.description.clone(), error: None });
         self.macros.sort_by(menu_order);
+        self.macro_sums.remove(&path);
         self.macro_files.insert(path, m);
         self.index_titles();
         self.macros_revision = self.macros_revision.wrapping_add(1);
@@ -628,6 +746,8 @@ impl ExtensionState {
     pub fn forget_macro(&mut self, path: &str) -> bool {
         let before = self.macros.len();
         self.macros.retain(|e| e.path != path);
+        self.macro_sums.remove(path);
+        self.macro_installs.remove(path);
         let removed = self.macro_files.remove(path).is_some() || self.macros.len() != before;
         if removed {
             self.index_titles();

@@ -33,6 +33,7 @@ pub mod events;
 pub(crate) mod export_steps;
 pub use export_steps::filtered_master;
 pub mod extension_index;
+pub mod extension_sync;
 pub mod extensions;
 pub mod external_autohint;
 pub mod feature_state;
