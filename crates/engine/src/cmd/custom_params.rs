@@ -23,6 +23,7 @@ use glyphcraft_model::plist::Value as Plist;
 use glyphcraft_model::{Extra, Font, Localized, Param, Params, Properties, PropertyValue};
 use serde_json::{Value, json};
 
+use super::metric_defs::HintLists;
 use super::*;
 use crate::params::Params as Args;
 
@@ -351,6 +352,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     let prop_value = property.map(|localized| property_value(&p, name, localized, &value)).transpose()?;
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     s.edit("Add Custom Parameter", |font| {
+        let hints = HintLists::of(font);
         for &i in &indexes {
             let at = where_(scope, font, i);
             let (params, properties) = slot(&p, font, scope, i)?;
@@ -372,7 +374,8 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
         }
-        Ok(())
+        // Get Hints From Master may name another master now.
+        hints.follow_main(&p, font)
     })?;
     let font = s.font()?;
     let mut out = json!({
@@ -423,6 +426,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     let mut property = false;
     s.edit("Set Custom Parameter", |font| {
+        let hints = HintLists::of(font);
         for &i in &indexes {
             let at = where_(scope, font, i);
             let (params, properties) = slot(&p, font, scope, i)?;
@@ -475,7 +479,8 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 param.disabled = !on;
             }
         }
-        Ok(())
+        // Get Hints From Master may name another master now.
+        hints.follow_main(&p, font)
     })?;
     let font = s.font()?;
     let mut out = json!({
@@ -504,6 +509,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
     let indexes = targets(&p, s.font()?, scope, "targets")?;
     let mut property = false;
     s.edit("Remove Custom Parameter", |font| {
+        let hints = HintLists::of(font);
         for &i in &indexes {
             let at = where_(scope, font, i);
             let (params, properties) = slot(&p, font, scope, i)?;
@@ -520,7 +526,8 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
                 params.0.remove(row);
             }
         }
-        Ok(())
+        // Get Hints From Master may name another master now.
+        hints.follow_main(&p, font)
     })?;
     let font = s.font()?;
     Ok(json!({
