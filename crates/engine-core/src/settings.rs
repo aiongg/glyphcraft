@@ -194,6 +194,11 @@ pub const SETTINGS: &[SettingDef] = &[
     SettingDef { id: "editing.powerNudge", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "export.ttfAutohintBinary", kind: Kind::Text, default: DefaultValue::Text("") },
     SettingDef { id: "sharing.enableExternalPreview", kind: Kind::Bool, default: DefaultValue::Bool(false) },
+    SettingDef {
+        id: "snapping.suggestActivation",
+        kind: Kind::Choice(&["immediately", "onPointerIdle", "afterDelay"]),
+        default: DefaultValue::Text("immediately"),
+    },
     SettingDef { id: "start.showAtLaunch", kind: Kind::Bool, default: DefaultValue::Bool(true) },
     SettingDef { id: "user.disableAutomaticAlignmentForImportedFiles", kind: Kind::Bool, default: DefaultValue::Bool(false) },
     SettingDef { id: "user.crashReportEmail", kind: Kind::Text, default: DefaultValue::Text("") },

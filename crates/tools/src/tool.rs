@@ -40,6 +40,11 @@ pub struct ToolSettings {
     pub curve_tension: f64,
     /// The TrueType Instructor's hinting direction (`hint.tt.toggleDirection`).
     pub tt_direction: crate::tt_instructor::TtDirection,
+    /// When snapping suggestions start during a drag (`snapping.suggestActivation`).
+    pub suggest_activation: crate::suggestions::SuggestActivation,
+    /// The time of the pointer event being handled, in milliseconds from any fixed start, when
+    /// the caller knows it.
+    pub event_time: Option<f64>,
 }
 
 impl Default for ToolSettings {
@@ -56,6 +61,8 @@ impl Default for ToolSettings {
             tunni_lines: false,
             curve_tension: crate::rapid::DEFAULT_TENSION,
             tt_direction: Default::default(),
+            suggest_activation: Default::default(),
+            event_time: None,
         }
     }
 }

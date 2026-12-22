@@ -576,3 +576,32 @@ fn a_gradient_knob_drag_runs_set_gradient_position_through_the_driver() {
         &glyphcraft_engine::model::GradientKind::Linear { start: glyphcraft_geom::Point::new(0.0, 0.5), end: glyphcraft_geom::Point::new(1.0, 0.75) }
     );
 }
+
+#[test]
+fn event_times_hold_suggestions_back_until_the_delay_has_passed() {
+    // The first handle of an arch, dragged near the parallel to its other handle.
+    let landed = |last: f64| {
+        let (mut s, mut tools) = session();
+        run(&mut s, "settings.set", json!({"id": "snapping.suggestActivation", "value": "afterDelay"}));
+        let nodes = json!([{"x": 0, "y": 0}, {"x": 100, "y": 50, "type": "offcurve"}, {"x": 300, "y": 200, "type": "offcurve"}, {"x": 400, "y": 0, "type": "curve"}]);
+        run(&mut s, "path.addPath", json!({"glyph": "H", "closed": false, "nodes": nodes}));
+        call(&mut tools, &mut s, "edit.selection", json!({"glyph": "H", "options": {"suggest": {"handles": true}}}));
+        let events = json!([
+            {"kind": "down", "x": 100, "y": 50, "time": 0},
+            {"kind": "drag", "x": -52, "y": 101, "time": 100},
+            {"kind": "drag", "x": -52, "y": 101, "time": last},
+            {"kind": "up", "x": -52, "y": 101, "time": last},
+        ]);
+        call(&mut tools, &mut s, "edit.pointer", json!({"events": events, "view": {"scale": 1}}));
+        let font = s.font().unwrap();
+        let Shape::Path(path) = &font.glyph("H").unwrap().layers[0].shapes[0] else { panic!("a path") };
+        (path.nodes[1].x, path.nodes[1].y)
+    };
+    assert_eq!(landed(400.0), (-52.0, 101.0));
+    assert_ne!(landed(600.0), (-52.0, 101.0));
+
+    let (mut s, mut tools) = session();
+    let bad = json!({"events": [{"kind": "down", "x": 0, "y": 0, "time": "now"}]});
+    let err = tools.call(&mut s, "edit.pointer", &bad).unwrap().unwrap_err();
+    assert!(err.contains("time"), "{err}");
+}
