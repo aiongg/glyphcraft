@@ -3,9 +3,10 @@
 //!
 //! The first font of the font set is read: name-keyed fonts with their charset and encoding
 //! (predefined, custom and supplements), CID-keyed fonts with glyphs named `cidNNNNN` and the first
-//! font dict's Private dict reported. Type 2 charstrings keep their hints in tx's form: hint masks
-//! become replacement sets, a first counter mask of three stems on an axis `hstem3`/`vstem3`,
-//! other counter masks counter groups, the four flex operators flex.
+//! font dict's Private dict and scale (its font matrix times the Top DICT's) reported. Type 2
+//! charstrings keep their hints in tx's form: hint masks become replacement sets, a first counter
+//! mask of three stems on an axis `hstem3`/`vstem3`, other counter masks counter groups, the four
+//! flex operators flex.
 //!
 //! Input is untrusted: every offset and count is checked against the data, and charstrings run
 //! under the limits of [`crate::type1`].
@@ -13,6 +14,9 @@
 //! The first counter mask's reading follows `c/shared/t2cstr.cpp` of AFDKO (Apache License 2.0,
 //! Copyright Adobe).
 
+use skrifa::GlyphId;
+use skrifa::raw::FontData;
+use skrifa::raw::ps::cff::charset::Charset;
 use skrifa::raw::ps::string::STANDARD_STRINGS;
 
 use crate::type1::{
@@ -45,6 +49,11 @@ pub fn is_bare_cff(bytes: &[u8]) -> bool {
 pub fn decompile_cff(bytes: &[u8]) -> Result<Decompiled, DecompileError> {
     let mut warnings = Vec::new();
     let ps = read_cff(bytes, &mut warnings)?;
+    if ps.kind == PsKind::CffCid {
+        warnings.push(
+            "the font is CID-keyed: it opens keyed by glyph name, without its character collection, and with the zones and stems of its first font dict only".into(),
+        );
+    }
     to_font(&ps, warnings)
 }
 
@@ -198,6 +207,27 @@ fn first(v: &[f64]) -> Option<f64> {
     v.first().copied()
 }
 
+/// The FontMatrix of a font that states none.
+const DEFAULT_FONT_MATRIX: [f64; 6] = [0.001, 0.0, 0.0, 0.001, 0.0, 0.0];
+
+/// The six numbers of a FontMatrix entry.
+fn matrix(v: &[f64]) -> Option<[f64; 6]> {
+    v.try_into().ok()
+}
+
+/// `m` with `n` applied after it.
+fn concat(m: [f64; 6], n: [f64; 6]) -> [f64; 6] {
+    let [a, b, c, d, x, y] = m;
+    let [na, nb, nc, nd, nx, ny] = n;
+    [a * na + b * nc, a * nb + b * nd, c * na + d * nc, c * nb + d * nd, x * na + y * nc + nx, x * nb + y * nd + ny]
+}
+
+/// The embedding bits a Top DICT's `PostScript` string states as `/FSType N def`, the entry a Type 1
+/// font has in its FontInfo.
+fn fs_type(text: &str) -> Option<i64> {
+    text.split_once("/FSType")?.1.split_whitespace().next()?.parse().ok()
+}
+
 struct Private<'a> {
     dict: PrivateDict,
     subrs: Vec<&'a [u8]>,
@@ -283,6 +313,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     let mut t = TopDict::default();
     let (mut charset_at, mut encoding_at, mut charstrings_at) = (0.0, 0.0, None);
     let (mut private_range, mut fd_array, mut fd_select) = (Vec::new(), None, None);
+    let mut font_matrix = None;
     for (op, v) in dict(top_data)? {
         let s = || first(&v).and_then(|sid| strings.get(sid));
         match op {
@@ -298,12 +329,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
             1204 => t.underline_thickness = first(&v).unwrap_or(50.0),
             1205 => t.paint_type = first(&v).unwrap_or(0.0) as i64,
             1206 if first(&v) != Some(2.0) => return Err(bad("only Type 2 charstrings are read")),
-            1207 => {
-                if let [a, b, c, d, e, f] = v.as_slice() {
-                    let m = [*a, *b, *c, *d, *e, *f];
-                    t.font_matrix = (m != [0.001, 0.0, 0.0, 0.001, 0.0, 0.0]).then_some(m);
-                }
-            }
+            1207 => font_matrix = matrix(&v),
             13 => t.unique_id = first(&v).map(|u| u as i64),
             5 => {
                 if let [a, b, c, d] = v.as_slice() {
@@ -311,6 +337,7 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
                 }
             }
             1208 => t.stroke_width = first(&v).unwrap_or(0.0),
+            1221 => t.fs_type = s().as_deref().and_then(fs_type),
             1222 => t.base_font_name = s(),
             1230 => font.kind = PsKind::CffCid,
             15 => charset_at = first(&v).unwrap_or(0.0),
@@ -322,7 +349,6 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
             _ => {}
         }
     }
-    font.top = t;
     let charstrings_at = charstrings_at.ok_or_else(|| bad("the CFF has no CharStrings"))?;
     let (charstrings, _) = index(bytes, offset_in(bytes, charstrings_at, "CharStrings")?)?;
     if charstrings.is_empty() {
@@ -337,9 +363,20 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     if cid {
         let fd_array = fd_array.ok_or_else(|| bad("the CID-keyed CFF has no FDArray"))?;
         let (fds, _) = index(bytes, offset_in(bytes, fd_array, "FDArray")?)?;
+        let mut matrices = Vec::new();
         for fd in fds.iter().take(MAX_FONT_DICTS) {
-            let range = dict(fd)?.into_iter().find(|(op, _)| *op == 18).map(|(_, v)| v).unwrap_or_default();
-            privates.push(private(bytes, &range)?);
+            let entries = dict(fd)?;
+            let operands = |op: u16| entries.iter().find(|(o, _)| *o == op).map(|(_, v)| v.as_slice()).unwrap_or_default();
+            privates.push(private(bytes, operands(18))?);
+            // Glyph space goes through the font dict's matrix, then the Top DICT's.
+            matrices.push(match (matrix(operands(1207)), font_matrix) {
+                (Some(own), Some(top)) => Some(concat(own, top)),
+                (own, top) => own.or(top),
+            });
+        }
+        font_matrix = matrices.first().copied().flatten();
+        if matrices.iter().any(|m| m.unwrap_or(DEFAULT_FONT_MATRIX) != font_matrix.unwrap_or(DEFAULT_FONT_MATRIX)) {
+            warnings.push("the font dicts have different font matrices: every glyph was read at the scale of the first".into());
         }
         if let Some(at) = fd_select.filter(|o| *o >= 0.0) {
             read_fd_select(bytes, offset_in(bytes, at, "FDSelect")?, &mut select)?;
@@ -350,6 +387,8 @@ fn read_cff_within(bytes: &[u8], warnings: &mut Vec<String>, mut budget: FontBud
     if privates.is_empty() {
         return Err(bad("the CFF has no Private dict"));
     }
+    t.font_matrix = font_matrix.filter(|m| *m != DEFAULT_FONT_MATRIX);
+    font.top = t;
     font.private = privates.first().map(|p| p.dict.clone()).unwrap_or_default();
 
     let names = glyph_names(bytes, charset_at, count, cid, &strings)?;
@@ -417,9 +456,11 @@ fn glyph_names(data: &[u8], at: f64, count: usize, cid: bool, strings: &Strings)
     let short = || bad("the charset runs past the end of the data");
     let mut ids = vec![0usize];
     if at <= 2.0 {
-        // Predefined charsets: ISOAdobe maps glyph ids to the same string ids; the expert ones are
-        // not carried, so their glyphs get numbered names.
-        ids = (0..count).map(|g| if at == 0.0 { g } else { usize::MAX }).collect();
+        // Predefined charsets: ISOAdobe (0), Expert (1) and ExpertSubset (2). A glyph past the end
+        // of the charset gets a numbered name. They name no CIDs, so those are the glyph ids.
+        let charset = Charset::new(FontData::new(&[]), at as usize, count as u32);
+        let sid = |g: usize| charset.as_ref()?.string_id(GlyphId::new(g as u32)).map(|s| usize::from(s.to_u16()));
+        ids = (0..count).map(|g| if cid { g } else { sid(g).unwrap_or(usize::MAX) }).collect();
     } else {
         let at = offset_in(data, at, "charset")?;
         let format = *data.get(at).ok_or_else(short)?;
@@ -539,6 +580,9 @@ enum Flow {
     End,
 }
 
+/// Elements of the transient array (the Type 2 limit).
+const TRANSIENT_SIZE: usize = 32;
+
 struct T2Run<'a> {
     gsubrs: &'a [&'a [u8]],
     subrs: &'a [&'a [u8]],
@@ -556,6 +600,8 @@ struct T2Run<'a> {
     counter_settled: bool,
     /// The Private dict's `LanguageGroup` is 1: counter masks are always counter groups.
     global_coloring: bool,
+    /// The transient array `put` and `get` use.
+    transient: [f64; TRANSIENT_SIZE],
     ops: Vec<PsOp>,
     work: usize,
 }
@@ -575,6 +621,7 @@ impl<'a> T2Run<'a> {
             first_counter: None,
             counter_settled: false,
             global_coloring: false,
+            transient: [0.0; TRANSIENT_SIZE],
             ops: Vec::new(),
             work: 0,
         }
@@ -894,8 +941,55 @@ impl<'a> T2Run<'a> {
     }
 
     fn escape(&mut self, b: u8) -> Result<(), String> {
+        let flag = |on: bool| if on { 1.0 } else { 0.0 };
         match b {
             0 => self.stack.clear(),
+            3 | 4 | 15 => {
+                let q = self.pop()?;
+                let p = self.pop()?;
+                self.push(flag(match b {
+                    3 => p != 0.0 && q != 0.0,
+                    4 => p != 0.0 || q != 0.0,
+                    _ => p == q,
+                }))?;
+            }
+            5 => {
+                let v = self.pop()?;
+                self.push(flag(v == 0.0))?;
+            }
+            20 => {
+                let i = self.pop()?;
+                let v = self.pop()?;
+                *element(i).and_then(|i| self.transient.get_mut(i)).ok_or(NO_ELEMENT)? = v;
+            }
+            21 => {
+                let i = self.pop()?;
+                let v = *element(i).and_then(|i| self.transient.get(i)).ok_or(NO_ELEMENT)?;
+                self.push(v)?;
+            }
+            22 => {
+                let v2 = self.pop()?;
+                let v1 = self.pop()?;
+                let s2 = self.pop()?;
+                let s1 = self.pop()?;
+                self.push(if v1 <= v2 { s1 } else { s2 })?;
+            }
+            29 => {
+                // A negative index copies the top element.
+                let i = self.pop()?.max(0.0);
+                let v = *element(i).and_then(|i| self.stack.iter().rev().nth(i)).ok_or("operand stack underflow")?;
+                self.push(v)?;
+            }
+            30 => {
+                let by = self.pop()?;
+                let n = element(self.pop()?).ok_or("bad roll operands")?;
+                let start = self.stack.len().checked_sub(n).ok_or("operand stack underflow")?;
+                if n > 0
+                    && let Some(rolled) = self.stack.get_mut(start..)
+                {
+                    rolled.rotate_right((by as i64).rem_euclid(n as i64) as usize);
+                }
+            }
             9 => {
                 let v = self.pop()?;
                 self.push(v.abs())?;
@@ -970,6 +1064,13 @@ impl<'a> T2Run<'a> {
         }
         Ok(())
     }
+}
+
+const NO_ELEMENT: &str = "no such element of the transient array";
+
+/// An operand used as an index or a count.
+fn element(v: f64) -> Option<usize> {
+    (0.0..=65535.0).contains(&v).then_some(v as usize)
 }
 
 fn last2(stack: &[f64]) -> Result<[f64; 2], String> {
@@ -1133,5 +1234,85 @@ mod tests {
         let private = |entries: usize| [139u8, 12, 11].repeat(entries);
         assert!(read_cff(&font(&[lines(1)], &private(1_000), &[]), &mut Vec::new()).is_ok());
         assert!(read_cff(&font(&[lines(1)], &private(30_000), &[]), &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn the_predefined_charsets_name_the_glyphs() {
+        let names = |charset: u8| -> Vec<String> {
+            let bytes = font(&[lines(1), lines(1), lines(1)], &[], &[139 + charset, 15]);
+            read_cff(&bytes, &mut Vec::new()).unwrap().glyphs.into_iter().map(|g| g.name).collect()
+        };
+        // ISOAdobe, Expert and ExpertSubset (TN 5176, appendix C).
+        assert_eq!(names(0), [".notdef", "space", "exclam"]);
+        assert_eq!(names(1), [".notdef", "space", "exclamsmall"]);
+        assert_eq!(names(2), [".notdef", "space", "dollaroldstyle"]);
+        // ISOAdobe ends at glyph 228: string id 229 is no name of glyph 229.
+        let many = read_cff(&font(&vec![lines(1); 231], &[], &[]), &mut Vec::new()).unwrap();
+        assert_eq!(many.glyphs[228].name, "zcaron");
+        assert_eq!(many.glyphs[229].name, "glyph00229");
+    }
+
+    /// The real 0.0005 and the FontMatrix of a font of 2000 units per em.
+    fn matrix_2000() -> Vec<u8> {
+        let real = [30, 0xA0, 0x00, 0x5F];
+        [&real[..], &[139, 139], &real[..], &[139, 139, 12, 7]].concat()
+    }
+
+    /// A CID-keyed font with one font dict of these entries, `top_extra` in its Top DICT.
+    fn cid_font(font_dict: &[u8], top_extra: &[u8]) -> Vec<u8> {
+        let ros = [139, 139, 139, 12, 30];
+        let fds = index_of(&[font_dict.to_vec()]);
+        font_with(&[lines(1), lines(1)], &[], &[], &fds, |at| [&ros[..], top_extra, &int5(at)[..], &[12, 36]].concat())
+    }
+
+    #[test]
+    fn a_cid_keyed_font_takes_its_units_per_em_from_its_font_dicts() {
+        let identity = [140, 139, 139, 140, 139, 139, 12, 7];
+        for (what, fd, top) in [
+            ("in the font dict", matrix_2000(), Vec::new()),
+            ("in the font dict, the Top DICT's the identity", matrix_2000(), identity.to_vec()),
+            ("in the Top DICT", Vec::new(), matrix_2000()),
+        ] {
+            let d = decompile_cff(&cid_font(&fd, &top)).unwrap();
+            assert_eq!(d.font.units_per_em, 2000, "{what}");
+            assert!(!d.warnings.iter().any(|w| w.contains("font matrix")), "{what}: {:?}", d.warnings);
+            assert!(d.warnings.iter().any(|w| w.contains("CID-keyed")), "{what}: {:?}", d.warnings);
+        }
+    }
+
+    #[test]
+    fn the_embedding_bits_come_from_the_postscript_string() {
+        let read = |text: &str| {
+            let bytes = font_with(&[lines(1)], &[], &[text.as_bytes().to_vec()], &[], |_| [int5(391), vec![12, 21]].concat());
+            read_cff(&bytes, &mut Vec::new()).unwrap().top.fs_type
+        };
+        assert_eq!(read("/FSType 4 def"), Some(4));
+        assert_eq!(read("/OrigFontType /Type1 def"), None);
+    }
+
+    #[test]
+    fn the_stack_storage_and_condition_operators_compute() {
+        let n = |v: i16| (139 + v) as u8;
+        let moved = |program: &[u8]| {
+            let cs = [program, &[21, 14]].concat();
+            let mut run = T2Run::new(&[], &[]);
+            run.run(&cs, 0).map(|_| run.ops)
+        };
+        let to = |x: f64, y: f64| Ok(vec![PsOp::Move(x, y)]);
+        // `10 20 30 3 1 roll drop` leaves 30 10; `3 -1 roll` leaves 20 30 10, dropped to 20 30.
+        assert_eq!(moved(&[n(10), n(20), n(30), n(3), n(1), 12, 30, 12, 18]), to(30.0, 10.0));
+        assert_eq!(moved(&[n(10), n(20), n(30), n(3), n(-1), 12, 30, 12, 18]), to(20.0, 30.0));
+        // `5 7 1 index add`: 5 and 7 + 5.
+        assert_eq!(moved(&[n(5), n(7), n(1), 12, 29, 12, 10]), to(5.0, 12.0));
+        // `9 0 put 4 0 get`.
+        assert_eq!(moved(&[n(9), n(0), 12, 20, n(4), n(0), 12, 21]), to(4.0, 9.0));
+        // `7 8 5 4 ifelse`, `0 not`; then `1 2 3 4 ifelse`, `2 2 eq`.
+        assert_eq!(moved(&[n(7), n(8), n(5), n(4), 12, 22, n(0), 12, 5]), to(8.0, 1.0));
+        assert_eq!(moved(&[n(1), n(2), n(3), n(4), 12, 22, n(2), n(2), 12, 15]), to(1.0, 1.0));
+        // `6 0 and`, `6 0 or`.
+        assert_eq!(moved(&[n(6), n(0), 12, 3, n(6), n(0), 12, 4]), to(0.0, 1.0));
+        for bad in [&[n(1), n(32), 12, 20][..], &[n(-1), 12, 21], &[n(1), n(9), 12, 29], &[n(1), n(9), n(1), 12, 30]] {
+            assert!(moved(bad).is_err(), "{bad:?}");
+        }
     }
 }
