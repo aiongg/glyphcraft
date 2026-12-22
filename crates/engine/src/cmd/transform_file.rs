@@ -70,6 +70,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         InputKind::Ttx => return Err(EngineError::Unsupported("transforming TTX files: compile the TTX first".into())),
         _ => {}
     }
+    file_io::check_in_place(&file, &request)?;
     let face = super::dehint::face_index(&p, &file.bytes)?;
     let font = glyphcraft_tables::read(&file.bytes, face)?;
     options.glyphs = selection(&p, &font)?;

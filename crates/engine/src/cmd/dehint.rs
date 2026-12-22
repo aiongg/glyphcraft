@@ -59,6 +59,7 @@ fn remove_hints(_: &mut Session, v: &Value) -> Result<Value> {
             input.display()
         )));
     }
+    file_io::check_in_place(&file, &request)?;
     let face = face_index(&p, &file.bytes)?;
     let font = glyphcraft_tables::read(&file.bytes, face)?;
 

@@ -121,3 +121,30 @@ fn refused_parameters_write_nothing() {
     assert_eq!(std::fs::read(&out).unwrap(), b"taken", "noClobber leaves an existing output");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A command that reads one font of a collection and writes one font does not replace the collection with it.
+#[test]
+fn in_place_on_a_collection_is_refused() {
+    let dir = temp("collection");
+    let mut s = session();
+    let ttf = hinted_ttf(&mut s, &dir);
+    let ttc = dir.join("Two.ttc");
+    run(&mut s, "collection.pack", json!({"fonts": [ttf, ttf], "output": ttc}));
+    let before = std::fs::read(&ttc).unwrap();
+    for (id, p) in [
+        ("hints.remove", json!({"input": ttc, "inPlace": true})),
+        ("font.subset", json!({"font": ttc, "keep": {"text": "l"}, "inPlace": true})),
+        ("font.freezeFeatures", json!({"font": ttc, "features": ["smcp"], "inPlace": true})),
+        ("font.transform", json!({"font": ttc, "unitsPerEm": 2000, "inPlace": true})),
+        ("font.instantiate", json!({"input": ttc, "inPlace": true})),
+        ("outlines.componentize", json!({"font": ttc, "detect": true, "inPlace": true})),
+    ] {
+        let e = s.execute(id, &p).unwrap_err().to_string();
+        assert!(e.contains("is a collection"), "{id}: {e}");
+        assert_eq!(std::fs::read(&ttc).unwrap(), before, "{id} changed the collection");
+    }
+    let one = dir.join("One.ttf");
+    run(&mut s, "hints.remove", json!({"input": ttc, "face": 1, "output": one}));
+    assert!(!tags(&mut s, &one).iter().any(|t| t == "fpgm"), "another output takes the one font");
+    let _ = std::fs::remove_dir_all(&dir);
+}
