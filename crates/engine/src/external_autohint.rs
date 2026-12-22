@@ -247,10 +247,25 @@ fn long_options(text: &str) -> Result<Vec<String>, String> {
         };
         let name = if name == "pre-hinting" { "adjust-subglyphs" } else { name };
         if takes_value {
-            let value = match inline {
+            let mut value = match inline {
                 Some(v) => v,
                 None => words.next().ok_or_else(|| bad(format!("`{name}` needs a value")))?,
-            };
+            }
+            .to_string();
+            // A quoted value runs to its closing quote, as `TtAutohintOptions::parse` reads it;
+            // the program gets it without the quotes, since no shell runs in between.
+            if let Some(quote) = value.chars().next().filter(|c| matches!(c, '"' | '\'')) {
+                while value.len() < 2 || !value.ends_with(quote) {
+                    let next = words.next().ok_or_else(|| bad(format!("the value of `{name}` has no closing quote")))?;
+                    value.push(' ');
+                    value.push_str(next);
+                }
+                value = value.get(1..value.len().saturating_sub(1)).unwrap_or_default().to_string();
+            }
+            // The built-in export has already added the family suffix to the names.
+            if name == "family-suffix" {
+                continue;
+            }
             out.push(format!("--{name}={value}"));
         } else if inline.is_some() {
             return Err(bad(format!("`{name}` takes no value")));
@@ -336,6 +351,11 @@ mod tests {
         assert_eq!(
             long_options("-W --hinting-limit 120 -x 0 -p").unwrap(),
             vec!["--windows-compatibility", "--hinting-limit=120", "--increase-x-height=0", "--adjust-subglyphs"]
+        );
+        assert_eq!(
+            long_options("-F \" Hinted\" --default-script=\"latn\" -W").unwrap(),
+            vec!["--default-script=latn", "--windows-compatibility"],
+            "quotes are taken off, and the family suffix the export already applied is not applied twice"
         );
         for bad in ["in.ttf out.ttf", "--dehint /tmp/out.ttf", "--reference=a.ttf", "-m ctl.txt", "--control-file=x", "--help"] {
             assert!(long_options(bad).is_err(), "{bad}");
