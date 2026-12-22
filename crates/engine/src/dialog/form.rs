@@ -207,12 +207,13 @@ impl Built {
     }
 
     /// The command's parameters on `targets`: the targets and every field's value (shaped, when the fields are). An
-    /// empty folder or file field is left out, and so is the lock of a field tied to another.
+    /// empty folder or file field is left out, and so are a list that only shows its rows and the lock of a field tied to
+    /// another.
     pub fn params_on(&self, targets: &Map<String, Value>) -> Map<String, Value> {
         let values: Map<String, Value> = self
             .values
             .iter()
-            .filter(|(k, v)| !self.fields.iter().any(|f| f.key == **k && f.is_empty_path(v)))
+            .filter(|(k, v)| !self.fields.iter().any(|f| f.key == **k && (f.only_shows() || f.is_empty_path(v))))
             .filter(|(k, _)| !self.fields.iter().any(|f| f.same_as.is_some() && lock_key(&f.key) == **k))
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect();
