@@ -184,8 +184,8 @@ add formats (`open.compiledFormats`).
   records' regions as axis ranges in design coordinates; a bound at an axis end stays open. The
   substitute glyph is removed with its lookups, kerning pairs and glyph-order entry, and its
   components name the parent glyphs. It stays a glyph, and its whole record stays feature code
-  with a warning, when it has a code point, is reached from two glyphs, a glyph that stays uses it
-  as a component, or other feature code names it (mark attachment, for one). Features other than
+  with a warning, when it has a code point, is reached from two glyphs, its records do not fill one
+  box (two separate ranges), a glyph that stays uses it as a component, or other feature code names it (mark attachment, for one). Features other than
   `rvrn` go into the Feature for Feature Variations parameter. Limits: 4,096 records and
   2,000,000 lookups, subtables and coverage entries read; past them nothing is converted.
 - PostScript hints: glyph-level stem hints (mostly), alignment zones and standard stems are
