@@ -36,7 +36,8 @@ const USAGE: &str = "\
       Run the PostScript autohinter on each source and store its stems on the master layers,
       the masters of one glyph hinted together. Override sets in a file named fontinfo beside
       an input apply unless --ignore-fontinfo or --fontinfo-file. With --tt-options or --tt-control the TrueType
-      autohinter stores its instructions on the main master instead. Layers that already have
+      autohinter stores its instructions on the main master instead, and with a discrete axis on the
+      hint master of each other value too. Layers that already have
       hints are left alone unless --all; with --write-layer, so are glyphs that layer already
       holds hints for, made for the outline they have. Each output is INPUT.autohinted.EXT unless -o (one
       per input, comma-separated), --output-dir or --in-place says otherwise. In a compiled

@@ -21,8 +21,8 @@ const USAGE: &str = "\
       Without a glyph selection the font-wide hinting data goes too: the CFF zones and stems,
       or the TrueType font programs, cvt, hdmx, VDMX and LTSH, the maxp hinting limits and the
       GPOS device tables. From a source, remove the PostScript hints of every layer and the
-      TrueType instructions of the main master; its zones, stems and font-wide TrueType data
-      stay. Each output is INPUT.dehinted.EXT unless -o, --output-dir or --in-place says
+      TrueType instructions of the main master and, with a discrete axis, of the hint master of
+      each other value; its zones, stems and font-wide TrueType data stay. Each output is INPUT.dehinted.EXT unless -o, --output-dir or --in-place says
       otherwise.
 ";
 

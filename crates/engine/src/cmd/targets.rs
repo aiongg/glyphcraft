@@ -297,13 +297,15 @@ fn on_glyphs(spec: &CommandSpec, font: &Font, given: Map<String, Value>, groups:
 }
 
 /// A hint command on the glyphs of `groups`, each once, on the main master's layer (none for Clear Glyph Hints, which
-/// then clears every layer).
+/// then clears every layer, and for the TrueType commands of a font with several hint masters).
 fn hint_command(spec: &CommandSpec, font: &Font, groups: &[GlyphLayers]) -> Resolved {
     let mut seen = HashSet::new();
     let glyphs: Vec<&str> = groups.iter().flat_map(|group| &group.glyphs).map(String::as_str).filter(|glyph| seen.insert(*glyph)).collect();
     let mut m = Map::new();
     m.insert("glyphs".into(), json!(glyphs));
-    if spec.id != "hint.ps.clearGlyphHints" {
+    // Without a `layer` the TrueType commands run on every hint master.
+    let every = spec.id.starts_with("hint.tt.") && glyphcraft_hinting::settings::hint_masters(font).len() > 1;
+    if spec.id != "hint.ps.clearGlyphHints" && !every {
         m.insert("layer".into(), json!(glyphcraft_hinting::settings::main_master(font)));
     }
     Resolved::Run(spec.id.to_string(), m)
