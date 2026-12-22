@@ -31,7 +31,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Open…",
             ["File"],
             Some("Cmd+O"),
-            "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string} open a font as a new document, recognising it by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. faces (two or more member numbers) opens those members as the masters of one document instead: the first is the default master, a Weight axis and a Width axis are made wherever the members OS/2 classes differ, kerning follows each member, and the OpenType features are the first member. Members must have the same units per em and glyphs with compatible outlines, and no two the same classes, or nothing opens. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. A UFO, a designspace, or a compiled font that opened with anchors (its mark attachment read back) has its composites aligned automatically as it opens, so their metrics follow their bases (aligned counts the glyphs that changed); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on instead. A UFO, designspace or compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. keepGlyphNames (default: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors, advance and PostScript hints): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A Type 1 font (.pfa or .pfb) also reads the kerning of the AFM file beside it (the same name with .afm), else of the PFM file (.pfm), into its default master as glyph pairs when the read roots allow that file; the file's widths are ignored, a file that cannot be read or whose pairs name glyphs the font lacks is told in warnings, and metricsFrom is its name. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, metricsFrom?, warnings}",
+            "{path: string, face?: number, faces?: [number], keepGlyphNames?: bool, layer?: string, module?: id, params?: object} open a font as a new document. A format module reads the file when `module` names one, or when the path's extension is one an installed format module opens (params: the module's parameters); its document opens view-only, is not renamed or aligned, and its Import Font and Import Master parameters are not read; the reply then has module. Otherwise the file is recognised by content: a .glyphcraft file, a .glyphs file (format versions 2 to 4), a .glyphspackage folder, a UFO folder (versions 2 and 3), a .designspace file with the UFOs it names (one document, a master per source), or a compiled font (TrueType, OpenType with CFF, a collection member chosen by face, WOFF, WOFF2). A compiled font opens view-only: save it with Save As to a source format. A collection of several fonts needs face (collection.list gives the members); each member opens as its own document, titled with its family and style. faces (two or more member numbers) opens those members as the masters of one document instead: the first is the default master, a Weight axis and a Width axis are made wherever the members OS/2 classes differ, kerning follows each member, and the OpenType features are the first member. Members must have the same units per em and glyphs with compatible outlines, and no two the same classes, or nothing opens. A UFOZ is saved back as a UFOZ. GlyphData*.xml files beside the source and in an Info folder beside it add to the glyph data for this document, unless the font's Ignore custom GlyphData file parameter is on. A UFO, a designspace, or a compiled font that opened with anchors (its mark attachment read back) has its composites aligned automatically as it opens, so their metrics follow their bases (aligned counts the glyphs that changed); with the user setting user.disableAutomaticAlignmentForImportedFiles on, the font's Disable Automatic Alignment option is switched on instead. A UFO, designspace or compiled font has its glyphs renamed to the nice names the glyph data gives their names (`uni0041` becomes `A`), keeping their places and code points (renamed counts them); a glyph whose name feature code or other text uses keeps it, with a warning. keepGlyphNames (default: the user setting user.keepGlyphNamesFromImportedFiles) or the font's Use Custom Naming option keeps the file's names. layer reads another glyph layer of a UFO, UFOZ or designspace in place of the default one, for each glyph that has it (its outlines, anchors, advance and PostScript hints): the name of a UFO layer, default, or processed for the layer of processed glyphs that PostScript tools write beside it, which may be missing. warnings lists what reading the file left out (the tables of a compiled font that are not read, the parts of a source that could not be read) and the glyph data files that could not be used. A Type 1 font (.pfa or .pfb) also reads the kerning of the AFM file beside it (the same name with .afm), else of the PFM file (.pfm), into its default master as glyph pairs when the read roots allow that file; the file's widths are ignored, a file that cannot be read or whose pairs name glyphs the font lacks is told in warnings, and metricsFrom is its name. A .glyphcraftproject file opens as a project, as project.open does, with its reply → {title, path, format, version?, glyphs, masters, viewOnly, face?, aligned, renamed, metricsFrom?, warnings}",
             always,
             open
         ).files(const { &[FileParam::read("path")] }),
@@ -127,21 +127,31 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
             json!({ "title": doc.title, "path": doc.path.as_ref().map(|p| p.to_string_lossy()), "alreadyOpen": true, "glyphs": doc.font.glyphs.len() }),
         );
     }
+    let module = super::format_module::for_open(s, &p, &path)?;
+    if module.is_some() && (face.is_some() || faces.is_some()) {
+        return Err(p.bad("`face` and `faces` choose members of a font collection, which no format module reads"));
+    }
     let mut native = false;
     let mut metrics_from = None;
     let mut newer = None;
-    let (font, mut warnings) = match &faces {
-        Some(list) => super::collection_masters::open(&path, list)?,
-        None => crate::io::open_source_reporting(&path, face, &mut native, &mut metrics_from, Some(&mut newer))?,
+    let (font, mut warnings) = match (&faces, &module) {
+        (Some(list), _) => super::collection_masters::open(&path, list)?,
+        (None, Some(id)) => super::format_module::open(s, &p, id, &path)?,
+        (None, None) => crate::io::open_source_reporting(&path, face, &mut native, &mut metrics_from, Some(&mut newer))?,
     };
     let font = match p.opt_str("layer")? {
         Some(name) => with_layer(&p, font, name)?,
         None => font,
     };
-    let font = crate::linked::resolve(&font, Some(&path), &mut warnings)?.unwrap_or(font);
+    // A module's font cannot make the host read other files.
+    let font = match &module {
+        Some(_) => font,
+        None => crate::linked::resolve(&font, Some(&path), &mut warnings)?.unwrap_or(font),
+    };
     // A native file holds its composites' positions and its glyphs' names, whatever format its
     // font was first read from.
-    let (font, aligned) = if native { (font, 0) } else { super::shared::align_imported(s, font, &mut warnings) };
+    let as_written = native || module.is_some();
+    let (font, aligned) = if as_written { (font, 0) } else { super::shared::align_imported(s, font, &mut warnings) };
     let glyph_data = crate::glyph_data::source_files(&path, &mut warnings);
     // Every reader checks the font it returns.
     s.push_document(font, Some(path.clone()));
@@ -157,7 +167,7 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     }
     s.load_source_filters(&path, &mut warnings)?;
     // After the glyph data beside the source is in place, so its names count.
-    let renamed = if keep_names || native { 0 } else { super::import_naming::name_imported(s, &mut warnings) };
+    let renamed = if keep_names || as_written { 0 } else { super::import_naming::name_imported(s, &mut warnings) };
     let member = face.filter(|_| super::collection::is_collection_file(&path));
     if let Some(face) = member {
         let doc = s.doc_mut()?;
@@ -181,6 +191,9 @@ pub(super) fn open(s: &mut Session, p: &Value) -> Result<Value> {
     if let (Some(version), Some(map)) = (newer, reply.as_object_mut()) {
         map.insert("format".into(), json!(crate::io::SaveFormat::Native.name()));
         map.insert("newerVersion".into(), json!(version));
+    }
+    if let (Some(id), Some(map)) = (&module, reply.as_object_mut()) {
+        map.insert("module".into(), json!(id));
     }
     if let (Some(face), Some(map)) = (member, reply.as_object_mut()) {
         map.insert("face".into(), json!(face));

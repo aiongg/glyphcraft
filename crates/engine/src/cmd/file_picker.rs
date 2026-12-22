@@ -52,6 +52,7 @@ pub const PICKED: &[(&str, &str)] = &[
     ("file.open", "path"),
     ("file.openFolder", "path"),
     ("file.saveAs", "path"),
+    ("file.exportWithModule", "path"),
     ("file.save", "path"),
     ("file.importOutlines", "files"),
     ("file.print", "output"),
@@ -150,9 +151,9 @@ struct Picker {
     mode: &'static str,
     purpose: &'static str,
     title: String,
-    filters: Vec<(&'static str, Vec<&'static str>)>,
+    filters: Vec<(&'static str, Vec<String>)>,
     file_name: Option<String>,
-    suggested_extension: Option<&'static str>,
+    suggested_extension: Option<String>,
 }
 
 impl Picker {
@@ -160,15 +161,15 @@ impl Picker {
         Picker { mode, purpose, title: title.to_string(), filters: Vec::new(), file_name: None, suggested_extension: None }
     }
 
-    fn filter(mut self, name: &'static str, extensions: &[&'static str]) -> Self {
-        self.filters.push((name, extensions.to_vec()));
+    fn filter(mut self, name: &'static str, extensions: &[&str]) -> Self {
+        self.filters.push((name, extensions.iter().map(|e| (*e).to_string()).collect()));
         self
     }
 
     /// A save picker that offers `file_name` and adds `extension` to a name typed without one.
-    fn named(mut self, file_name: String, extension: &'static str) -> Self {
+    fn named(mut self, file_name: String, extension: &str) -> Self {
         self.file_name = Some(file_name);
-        self.suggested_extension = Some(extension);
+        self.suggested_extension = Some(extension.to_string());
         self
     }
 
@@ -183,7 +184,7 @@ impl Picker {
         if let Some(name) = &self.file_name {
             out.insert("fileName".into(), json!(name));
         }
-        if let Some(extension) = self.suggested_extension {
+        if let Some(extension) = &self.suggested_extension {
             out.insert("suggestedExtension".into(), json!(extension));
         }
         out.insert("fill".into(), json!(fill));
@@ -214,15 +215,23 @@ fn picker_request(s: &mut Session, raw: &Value) -> Result<Value> {
     let one = |picker: Picker| Some((picker, "one"));
     let request = match command {
         "file.open" => {
-            let all: Vec<&'static str> = OPEN_EXTENSIONS.iter().chain(EXTENSION_FILES.iter()).copied().collect();
+            let modules = super::format_module::open_extensions(s);
+            let fonts: Vec<&str> = OPEN_EXTENSIONS.iter().copied().chain(modules.iter().map(String::as_str)).collect();
+            let all: Vec<&str> = fonts.iter().copied().chain(EXTENSION_FILES).collect();
             let picker = Picker::new("openMany", "document", "Open")
                 .filter("Fonts, modules and macros", &all)
-                .filter("Fonts", OPEN_EXTENSIONS)
+                .filter("Fonts", &fonts)
                 .filter("Modules and macros", &EXTENSION_FILES);
             Some((picker, "each"))
         }
         "file.openFolder" => one(Picker::new("folder", "document", "Open Folder")),
         "file.saveAs" => save_as(s, "Save As").and_then(one),
+        "file.exportWithModule" => params.get("module").and_then(Value::as_str).zip(s.active()).and_then(|(id, doc)| {
+            let man = s.extensions().registry.get(id)?.plugin.manifest();
+            let first = man.extensions.first()?;
+            let all: Vec<&str> = man.extensions.iter().map(String::as_str).collect();
+            one(Picker::new("save", "export", "Export").filter("Module format", &all).named(format!("{}.{first}", doc.title), first))
+        }),
         "file.save" if s.active().is_some_and(needs_save_path) => save_as(s, "Save").and_then(one),
         "file.importOutlines" => Some((Picker::new("openMany", "import", "Import Outlines").filter("SVG or EPS", &["svg", "eps"]), "all")),
         "file.print" if params.get("saveAs").and_then(Value::as_bool) == Some(true) => {
@@ -305,13 +314,19 @@ fn classify(name: &str) -> (&'static str, Option<String>) {
     ("none", None)
 }
 
-fn classify_path(_: &mut Session, raw: &Value) -> Result<Value> {
+fn classify_path(s: &mut Session, raw: &Value) -> Result<Value> {
     let p = Params::new("file.classifyPath", raw)?;
     let path = p.str("path")?;
     // A folder path may end in a separator (`Font.ufo/`); its name is the last component.
     let trimmed = path.trim_end_matches(['/', '\\']);
     let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
-    let (opens_as, format) = classify(name);
+    let (mut opens_as, mut format) = classify(name);
+    if opens_as == "none" {
+        let claimed = super::format_module::extension_of(name).filter(|e| super::format_module::open_extensions(s).contains(e));
+        if claimed.is_some() {
+            (opens_as, format) = ("font", claimed);
+        }
+    }
     let mut out = Map::new();
     out.insert("opensAs".into(), json!(opens_as));
     if let Some(format) = format {

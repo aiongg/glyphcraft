@@ -269,6 +269,7 @@ mod expressions;
 pub mod external_changes;
 mod file_helpers;
 mod find_outline;
+mod format_module;
 mod geometry_helpers;
 mod glyph_artwork;
 mod glyph_outlines;
@@ -719,6 +720,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     reporter_draw::specs,
     script::specs,
     script_module::specs,
+    format_module::specs,
     url::specs,
     detect::specs,
     expressions::specs,
