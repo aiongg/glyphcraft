@@ -403,8 +403,17 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
     }
+    if format == SaveFormat::Designspace && font.source.format == glyphcraft_model::SourceFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, &output)?;
+    }
     let done = source::transform(p, font, o, table)?;
-    crate::io::save(&done.font, &output, format)?;
+    file_io::check_write(&output)?;
+    let created = file_io::create_output_dir(request)?;
+    let saved = crate::io::save(&done.font, &output, format);
+    if saved.is_err() {
+        file_io::remove_created(&created);
+    }
+    saved?;
     let report = TransformReport {
         matrix: done.matrix,
         units_per_em: done.units_per_em,

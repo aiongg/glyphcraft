@@ -227,3 +227,40 @@ fn a_glyph_table_keeps_and_renames_the_listed_glyphs() {
     assert_eq!(nodes(renamed)[0], (30.0, 920.0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Every file under `dir` with its bytes.
+fn contents(dir: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            out.extend(contents(&path));
+        } else {
+            out.insert(path.clone(), std::fs::read(&path).unwrap());
+        }
+    }
+    out
+}
+
+#[test]
+fn a_designspace_keeps_its_ufos_and_a_missing_output_folder_is_made() {
+    let dir = scratch("designspace");
+    let input = dir.join("In.designspace");
+    crate::io::save(&two_masters(), &input, crate::io::SaveFormat::Designspace).unwrap();
+    let before = contents(&dir);
+
+    // Beside the input, however the folder is spelled, the copy's UFOs would be the input's.
+    let mut s = Session::new();
+    assert!(s.execute("font.transform", &json!({"font": input, "translate": [5, 0]})).is_err());
+    std::fs::create_dir_all(dir.join("sub")).unwrap();
+    assert!(run(&input, &dir.join("sub").join("..").join("Out.designspace"), json!({"translate": [5, 0]})).is_err());
+    assert_eq!(contents(&dir), before);
+
+    let new = dir.join("new").join("folder");
+    s.execute("font.transform", &json!({"font": input, "translate": [5, 0], "outputDir": new})).unwrap();
+    let (after, _) = crate::io::open(&new.join("In.transformed.designspace"), None).unwrap();
+    let base = after.masters[0].id.clone();
+    let left = nodes(layer(&after, "A", &base)).iter().map(|n| n.0).fold(f64::MAX, f64::min);
+    assert_eq!(left, 5.0);
+    let _ = std::fs::remove_dir_all(&dir);
+}

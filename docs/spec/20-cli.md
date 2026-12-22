@@ -2016,7 +2016,8 @@ glyphcraft-cli sources merge BASE OTHER (--take ID,... | --take-all) [--parts LI
   metrics, code points and glyph properties; for the other parts, each field with both values.
 - Every change has an id. `merge` applies the chosen ids from OTHER to BASE and writes BASE's
   format. A change whose place in BASE no longer matches what `diff` saw refuses the whole merge.
-  The merge is two-way: there is no common ancestor.
+  The merge is two-way: there is no common ancestor. BASE changes only with `--in-place`, OTHER never;
+  a designspace is refused where its UFOs would replace theirs.
 - Exit status of `diff`: 1 when the sources differ.
 
 Engine commands: `source.diff` (the glyph part is `font.compareGlyphs`) and `source.merge`.
