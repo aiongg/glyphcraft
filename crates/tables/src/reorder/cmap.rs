@@ -2,7 +2,7 @@
 //! 0, 6, 13 and 14 have their glyph ids rewritten in place, formats 4 and 12 are encoded again
 //! from their mappings. Formats 2, 8 and 10 are refused.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use read_fonts::tables::cmap::{Cmap4, Cmap12};
 use read_fonts::{FontData, FontRead};
@@ -13,6 +13,20 @@ use crate::limits::MAX_CODE_POINTS;
 use crate::{Result, TablesError};
 
 const TAG: [u8; 4] = *b"cmap";
+
+/// Most mappings read over all subtables. Subtables, and the tables of a format 14 subtable, may
+/// share their bytes, so a small `cmap` can hold very many.
+const MAX_MAPPINGS: usize = 8 * MAX_CODE_POINTS;
+
+/// What is left of [`MAX_MAPPINGS`].
+struct Budget(usize);
+
+impl Budget {
+    fn charge(&mut self, mappings: usize) -> Result<()> {
+        self.0 = self.0.checked_sub(mappings).ok_or(TablesError::TooLarge { what: "the mappings of the cmap table", limit: MAX_MAPPINGS })?;
+        Ok(())
+    }
+}
 
 pub(crate) fn cmap(table: &[u8], order: &Order) -> Result<Vec<u8>> {
     let d = Data::new(TAG, table);
@@ -25,11 +39,12 @@ pub(crate) fn cmap(table: &[u8], order: &Order) -> Result<Vec<u8>> {
     let mut body: Vec<u8> = Vec::new();
     let mut placed: HashMap<usize, usize> = HashMap::new();
     let header_len = 4 + 8 * count;
+    let mut budget = Budget(MAX_MAPPINGS);
     for (ids, at) in &records {
         let new_at = match placed.get(at) {
             Some(new_at) => *new_at,
             None => {
-                let sub = subtable(d, *at, order)?;
+                let sub = subtable(d, *at, order, &mut budget)?;
                 let new_at = header_len + body.len();
                 body.extend(sub);
                 while !body.len().is_multiple_of(4) {
@@ -46,10 +61,11 @@ pub(crate) fn cmap(table: &[u8], order: &Order) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
+fn subtable(d: Data<'_>, at: usize, order: &Order, budget: &mut Budget) -> Result<Vec<u8>> {
     let format = d.u16(at)?;
     match format {
         0 => {
+            budget.charge(256)?;
             let mut sub = d.slice(at, 262)?.to_vec();
             for slot in sub.iter_mut().skip(6) {
                 let new = order.map(u16::from(*slot))?;
@@ -59,6 +75,7 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
         }
         6 => {
             let count = usize::from(d.u16(at + 8)?);
+            budget.charge(count)?;
             let mut sub = d.slice(at, 10 + 2 * count)?.to_vec();
             for i in 0..count {
                 let old = d.u16(at + 10 + 2 * i)?;
@@ -72,6 +89,8 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
             let table =
                 Cmap4::read(FontData::new(d.slice(at, len)?)).map_err(|e| d.bad(format!("has a format 4 subtable that cannot be read: {e}")))?;
             let mut map = Vec::new();
+            // A segment costs its code points even where it maps none of them.
+            budget.charge(0x1_0000)?;
             for (cp, gid) in table.iter() {
                 let old = u16::try_from(gid.to_u32()).map_err(|_| d.bad("maps to a glyph id past 65535"))?;
                 if old != 0 && cp < 0xFFFF {
@@ -87,6 +106,7 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
                 Cmap12::read(FontData::new(d.slice(at, len)?)).map_err(|e| d.bad(format!("has a format 12 subtable that cannot be read: {e}")))?;
             let mut map = Vec::new();
             for (cp, gid) in table.iter() {
+                budget.charge(1)?;
                 if map.len() >= MAX_CODE_POINTS {
                     return Err(TablesError::TooLarge { what: "the mappings of a cmap subtable", limit: MAX_CODE_POINTS });
                 }
@@ -103,6 +123,7 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
             if len < 16 + 12 * groups {
                 return Err(d.bad("has a format 13 subtable shorter than its groups"));
             }
+            budget.charge(groups)?;
             let mut sub = d.slice(at, len)?.to_vec();
             for g in 0..groups {
                 let slot = 16 + 12 * g + 8;
@@ -119,13 +140,17 @@ fn subtable(d: Data<'_>, at: usize, order: &Order) -> Result<Vec<u8>> {
             let len = d.u32_usize(at + 2)?;
             let mut sub = d.slice(at, len)?.to_vec();
             let records = capped(d.u32_usize(at + 6)?)?;
+            budget.charge(records)?;
+            let mut done = HashSet::new();
             for r in 0..records {
                 let rec = at + 10 + 11 * r;
                 let non_default = d.u32_usize(rec + 7)?;
-                if non_default == 0 {
+                // Selectors may share one table of mappings.
+                if non_default == 0 || !done.insert(non_default) {
                     continue;
                 }
                 let count = capped(d.u32_usize(at + non_default)?)?;
+                budget.charge(count)?;
                 for m in 0..count {
                     let slot = non_default + 4 + 5 * m + 3;
                     let old = d.u16(at + slot)?;
@@ -252,5 +277,30 @@ mod tests {
         let table = Cmap12::read(FontData::new(&bytes)).unwrap();
         let back: Vec<(u32, u16)> = table.iter().map(|(cp, g)| (cp, g.to_u32() as u16)).collect();
         assert_eq!(back, map);
+    }
+
+    /// A thousand format 12 subtables of one group each, every one mapping 64,999 glyphs: 36
+    /// kilobytes that would give 65 million mappings.
+    #[test]
+    fn many_small_subtables_cannot_multiply_the_mappings() {
+        let glyphs = 65_000u32;
+        let records = 1_000usize;
+        let mut table = Vec::new();
+        put_u16(&mut table, 0);
+        put_u16(&mut table, records as u16);
+        for i in 0..records {
+            put_u16(&mut table, 3);
+            put_u16(&mut table, 10);
+            put_u32(&mut table, (4 + 8 * records + 28 * i) as u32);
+        }
+        for _ in 0..records {
+            put_u16(&mut table, 12);
+            put_u16(&mut table, 0);
+            for v in [28, 0, 1, 0x1_0000, 0x1_0000 + glyphs - 2, 1] {
+                put_u32(&mut table, v);
+            }
+        }
+        let order = Order::new((0..glyphs as u16).collect());
+        assert!(matches!(cmap(&table, &order), Err(TablesError::TooLarge { .. })));
     }
 }

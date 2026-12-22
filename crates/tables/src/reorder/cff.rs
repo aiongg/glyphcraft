@@ -758,7 +758,8 @@ impl<'a> Cff<'a> {
         standard_encoding: bool,
     ) -> Result<Vec<u8>> {
         let old = |g: usize| usize::from(new_to_old.get(g).copied().unwrap_or(0));
-        let encoding = if standard_encoding { None } else { self.encoding };
+        // Written once the charset is known: an Encoding follows glyph order and glyph names.
+        let has_encoding = !standard_encoding && self.encoding.is_some();
         let top: Vec<Entry> = if standard_encoding { self.top.iter().filter(|e| e.op != ENCODING).cloned().collect() } else { self.top.clone() };
         let n = new_to_old.len();
         let mut strings: Vec<Vec<u8>> = self.strings.iter().map(|s| s.to_vec()).collect();
@@ -821,7 +822,7 @@ impl<'a> Cff<'a> {
             } else if !self.privates.is_empty() {
                 r.push((PRIVATE, vec![private.0, private.1]));
             }
-            if encoding.is_some() {
+            if has_encoding {
                 r.push((ENCODING, vec![enc]));
             }
             r
@@ -877,11 +878,90 @@ impl<'a> Cff<'a> {
                 out.extend_from_slice(subrs);
             }
         }
-        if let Some(enc) = encoding {
-            out.extend_from_slice(enc);
+        if has_encoding && let Some(enc) = self.encoding {
+            out.extend(remap_encoding(enc, &self.charset, new_to_old, &charset));
         }
         Ok(out)
     }
+}
+
+/// A custom Encoding for a new glyph order: glyph `new_to_old[g]` of the old order is glyph `g`,
+/// and `charset` and `new_charset` give the string id of each glyph in the two orders. Every
+/// character code stays with its glyph; a glyph taken twice keeps its codes on its first place,
+/// and the codes of a glyph left out go. An Encoding the new order leaves true is copied.
+fn remap_encoding(enc: &[u8], charset: &[u16], new_to_old: &[u16], new_charset: &[u16]) -> Vec<u8> {
+    let byte = |i: usize| enc.get(i).copied().unwrap_or(0);
+    // The old glyph of each code; a later entry wins, the supplement last.
+    let mut glyph_of = [None::<usize>; 256];
+    let mut set = |code: usize, gid: usize| {
+        if let Some(slot) = glyph_of.get_mut(code) {
+            *slot = Some(gid);
+        }
+    };
+    let format = byte(0);
+    let count = usize::from(byte(1));
+    let mut gid = 1usize;
+    if format & 0x7F == 0 {
+        for i in 0..count {
+            set(usize::from(byte(2 + i)), gid);
+            gid += 1;
+        }
+    } else {
+        for i in 0..count {
+            for code in 0..=usize::from(byte(3 + 2 * i)) {
+                set(usize::from(byte(2 + 2 * i)) + code, gid);
+                gid += 1;
+            }
+        }
+    }
+    if format & 0x80 != 0 {
+        let at = 2 + count * if format & 0x7F == 0 { 1 } else { 2 };
+        for i in 0..usize::from(byte(at)) {
+            let sid = u16::from_be_bytes([byte(at + 2 + 3 * i), byte(at + 3 + 3 * i)]);
+            if let Some(gid) = charset.iter().position(|s| *s == sid) {
+                set(usize::from(byte(at + 1 + 3 * i)), gid);
+            }
+        }
+    }
+    let in_place = |gid: usize| {
+        new_to_old.get(gid).is_some_and(|old| usize::from(*old) == gid)
+            && new_to_old.iter().position(|old| usize::from(*old) == gid) == Some(gid)
+            && charset.get(gid) == new_charset.get(gid)
+    };
+    if gid <= new_to_old.len() && glyph_of.iter().flatten().all(|gid| in_place(*gid)) {
+        return enc.to_vec();
+    }
+    let mut new_of: HashMap<usize, usize> = HashMap::with_capacity(new_to_old.len());
+    for (new, old) in new_to_old.iter().enumerate() {
+        new_of.entry(usize::from(*old)).or_insert(new);
+    }
+    let mut codes_of: Vec<Vec<u8>> = vec![Vec::new(); new_to_old.len()];
+    for (code, gid) in glyph_of.iter().enumerate() {
+        if let (Ok(code), Some(gid)) = (u8::try_from(code), gid)
+            && let Some(codes) = new_of.get(gid).and_then(|new| codes_of.get_mut(*new))
+        {
+            codes.push(code);
+        }
+    }
+    // The glyphs from 1 that all have a code take their first one from the format 0 list; every
+    // other code is a supplement entry, which names its glyph by string id.
+    let listed: Vec<u8> = codes_of.iter().skip(1).map_while(|c| c.first().copied()).take(usize::from(u8::MAX)).collect();
+    let mut supplement: Vec<(u8, u16)> = Vec::new();
+    for (new, codes) in codes_of.iter().enumerate().skip(1) {
+        let sid = new_charset.get(new).copied().unwrap_or(0);
+        supplement.extend(codes.iter().skip(usize::from(new <= listed.len())).map(|code| (*code, sid)));
+    }
+    supplement.truncate(usize::from(u8::MAX));
+    let mut out = vec![if supplement.is_empty() { 0 } else { 0x80 }, listed.len() as u8];
+    out.extend_from_slice(&listed);
+    if !supplement.is_empty() {
+        out.push(supplement.len() as u8);
+        for (code, sid) in supplement {
+            out.push(code);
+            put_u16(&mut out, sid);
+        }
+    }
+    out
 }
 
 fn ints_entry(op: u16, values: &[i64]) -> Result<Entry> {
@@ -1138,6 +1218,23 @@ mod tests {
         assert_eq!(write_charset(&scattered), [0, 0, 9, 0, 3, 0, 7]);
         let bytes = write_charset(&identity);
         assert_eq!(read_charset(Data::new(TAG, &bytes), 0, 300).unwrap(), identity);
+    }
+
+    /// A custom Encoding keeps each code with its glyph when the order changes, codes past the
+    /// first of a glyph and glyphs after an uncoded one in the supplement.
+    #[test]
+    fn an_encoding_follows_its_glyphs() {
+        // Glyphs 1, 2, 3 have the codes 65, 66, 67; the supplement gives glyph 1 (sid 34) 97 too.
+        let enc = [0x80, 3, 65, 66, 67, 1, 97, 0, 34];
+        let charset = [0u16, 34, 35, 36];
+        assert_eq!(remap_encoding(&enc, &charset, &[0, 1, 2, 3], &charset), enc, "the same order");
+        // Reversed: glyph 1 is C, 2 is B, 3 is A.
+        assert_eq!(remap_encoding(&enc, &charset, &[0, 3, 2, 1], &[0, 36, 35, 34]), [0x80, 3, 67, 66, 65, 1, 97, 0, 34]);
+        // B alone after a glyph of another font, which has no code.
+        assert_eq!(remap_encoding(&enc, &charset, &[0, 0, 2], &[0, 400, 35]), [0x80, 0, 1, 66, 0, 35]);
+        // Format 1: codes 65 to 67 as one range; a renamed glyph changes no code.
+        assert_eq!(remap_encoding(&[1, 1, 65, 2], &charset, &[0, 2, 1, 3], &[0, 35, 34, 36]), [0, 3, 66, 65, 67]);
+        assert_eq!(remap_encoding(&[1, 1, 65, 2], &charset, &[0, 1], &[0, 34]), [0, 1, 65], "the glyphs left out lose their codes");
     }
 
     #[test]
