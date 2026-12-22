@@ -605,8 +605,8 @@ mod tests {
         assert!(conflicting(&[(1.0, f64::NAN)]), "not a number differs even from itself");
         assert!(!conflicting(&[(f64::NAN, 1.0), (f64::NAN, 2.0)]));
         let m = Mapping::new(vec![(100.0, 10.0), (200.0, 30.0), (300.0, 30.0)], 100.0);
-        assert_eq!(m.to_user(30.0), 300.0, "the later point wins backwards");
-        assert_eq!(m.to_user(20.0), 200.0);
+        assert_eq!(m.to_user(30.0), 200.0, "the first point wins backwards");
+        assert_eq!(m.to_user(20.0), 150.0);
     }
 
     #[test]
