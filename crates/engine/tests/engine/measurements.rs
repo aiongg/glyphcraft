@@ -239,3 +239,28 @@ fn font_recalculate_measurements_refuses_an_empty_font() {
     assert!(s.execute("font.recalculateMeasurements", &json!({})).is_err());
     assert_eq!(serde_json::to_value(s.font().unwrap()).unwrap(), before);
 }
+
+/// A width between two grid steps is rounded with the nodes, and the reply gives the width the stem has.
+#[test]
+fn autometer_set_stem_width_reports_the_width_on_the_grid() {
+    let mut s = with_h();
+    let found = run(&mut s, "autometer.measure", json!({"glyph": "H"}));
+    let left = vertical_at(&found, 0.0);
+    let out = run(&mut s, "autometer.setStemWidth", json!({"glyph": "H", "stem": left, "width": 85.5}));
+    let p = points(&mut s, "H");
+    assert_eq!(out["width"].as_f64().unwrap(), p[1].0 - p[0].0, "{out} {p:?}");
+}
+
+/// A height the font has no metric for is skipped: measuring one master must not add a metric at 0 to the others.
+#[test]
+fn font_recalculate_measurements_adds_no_metric() {
+    let mut s = Session::with_document();
+    rect(&mut s, "x", 0, 0, 400, 480);
+    rect(&mut s, "H", 0, 0, 80, 690);
+    run(&mut s, "font.metrics.remove", json!({"metric": "x-height"}));
+    let count = s.font().unwrap().metrics.len();
+    let out = run(&mut s, "font.recalculateMeasurements", json!({"fields": ["xHeight", "capHeight"]}));
+    assert_eq!(out["masters"][0]["values"], json!({"capHeight": 690.0}));
+    assert_eq!(out["skipped"][0]["field"], "xHeight");
+    assert_eq!(s.font().unwrap().metrics.len(), count);
+}

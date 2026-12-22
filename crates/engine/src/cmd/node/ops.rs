@@ -96,6 +96,13 @@ pub(super) fn on_curve_order(path: &Path, segs: &[Segment]) -> Vec<usize> {
 
 /// The path drawn the other way round. A closed path keeps its start node.
 pub(super) fn reversed(path: &Path) -> Result<Path, String> {
+    if path.is_implied_spline() {
+        let mut out = path.clone();
+        if let Some(rest) = out.nodes.get_mut(1..) {
+            rest.reverse();
+        }
+        return Ok(out);
+    }
     let segs = path.segments();
     let Some(last) = segs.last() else { return Ok(path.clone()) };
     let node = |i: usize| path.nodes.get(i).ok_or_else(malformed);

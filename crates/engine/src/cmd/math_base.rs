@@ -273,12 +273,21 @@ fn remove_key(d: &mut Dict, key: &str) {
     }
 }
 
-/// Puts the anchor `name` at `x` (keeping its height, else at 0), or removes it.
+/// Puts the anchor `name` at `x` (keeping its height, place in the list and other data, else new
+/// at height 0), or removes it.
 fn set_anchor(anchors: &mut Vec<Anchor>, name: &str, x: Option<f64>) {
-    let y = anchors.iter().find(|a| a.name == name).map_or(0.0, |a| a.y);
-    anchors.retain(|a| a.name != name);
-    if let Some(x) = x {
-        anchors.push(Anchor::new(name, x, y));
+    let mut found = false;
+    anchors.retain_mut(|a| {
+        if a.name != name {
+            return true;
+        }
+        let Some(x) = x.filter(|_| !found) else { return false };
+        found = true;
+        a.x = x;
+        true
+    });
+    if let Some(x) = x.filter(|_| !found) {
+        anchors.push(Anchor::new(name, x, 0.0));
     }
 }
 
@@ -636,7 +645,8 @@ pub fn baselines(font: &Font) -> std::result::Result<Option<(String, Baselines)>
 
 fn tag_param(p: &Params, what: &str, v: Option<&Value>) -> Result<String> {
     let t = v.and_then(Value::as_str).map(str::trim).ok_or_else(|| p.bad(format!("{what} must be a tag")))?;
-    if !valid_tag(t) {
+    // Punctuation the reader lets through would leave feature code that does not compile.
+    if !valid_tag(t) || !t.bytes().all(|b| b.is_ascii_alphanumeric()) {
         return Err(p.bad(format!("{what} must be one to four letters or digits, got \"{t}\"")));
     }
     Ok(t.to_string())
