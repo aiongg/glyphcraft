@@ -116,6 +116,7 @@ mod features_entries;
 mod features_io;
 mod file_format_picks;
 mod file_helpers;
+mod file_picker;
 mod files;
 mod files_store;
 mod filters;

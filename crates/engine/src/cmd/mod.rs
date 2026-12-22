@@ -62,6 +62,8 @@ mod features_highlight;
 mod features_io;
 pub mod features_targets;
 mod file;
+mod file_picker;
+#[cfg(not(target_arch = "wasm32"))]
 mod file_versions;
 mod files_store;
 pub mod filter;
@@ -654,6 +656,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     component::specs,
     overlay::specs,
     files_store::specs,
+    file_picker::specs,
 ];
 
 /// Installs every command table for this process; later calls do nothing. Sessions call it when

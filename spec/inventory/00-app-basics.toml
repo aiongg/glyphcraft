@@ -822,3 +822,41 @@ guesses = [
   "From Font View a filter run gets the current master's layer as `layers`, as from the text selection; a macro gets `layers` only from the edit view.",
   "The canvas hint and Instructor targets (selected hints, instructions) are not part of it; the edit view gives only the selection's object lists.",
 ]
+
+[[command]]
+id = "file.pickerRequest"
+label = "Get File Picker Request"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{command: id, params?: {…}} → null | {param, mode: open|openMany|save|folder, purpose, title, filters: [{name, extensions}], fileName?, suggestedExtension?, fill: one|each|all}"
+area = "import-export"
+milestone = "M1"
+summary = "The file picker a command needs when it arrives without its path, as a query: the kind of picker, its title, the file types offered, the suggested name and the parameter the chosen path fills. File › Open… asks for several files of every kind Open reads, plus modules and macros, and runs once per file; Save As offers the document's title with the extension of the format it was read or last saved in; Save asks as Save As for a document never saved or read from a compiled font, which it saves as a native file. A command whose path is given, or that needs no file, answers null. Covers file.open, file.openFolder, file.save, file.saveAs, file.importOutlines, file.print with saveAs, project.save, project.linkFont, project.setExportDestination, the Table Viewer's two file commands, plugin.installFromFile, view.filterByEncodingFile, the shortcut import and export, kerning.loadPairList and the Macro Panel's open and save."
+ref = "GlyphCraft design; platform convention (Save of an untitled document asks for a file)"
+status = "inferred"
+own = true
+notes = "A query (H11.file.1); it changes nothing (`crates/engine/src/cmd/file_picker.rs`). It answers what the desktop app's picker table asks; front ends show the picker and run the command again with the answer. `purpose` groups pickers that share a remembered folder."
+guesses = [
+  "Save of a compiled font offers a native file, not a compiled one: Save never writes a compiled font.",
+  "The Link Font and export destination pickers are titled `Link Font` and `Export Destination`; no source names them.",
+]
+
+[[command]]
+id = "file.classifyPath"
+label = "Classify Path"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{path: string} → {opensAs: font|project|extension|macro|image|none, format?, saveFormat?}"
+area = "import-export"
+milestone = "M1"
+summary = "What opening a path does, judged by its name: a font or a project opens as a document, a `.wasm` module or `.fcmacro` macro installs, an image (PNG, JPEG, TIFF, PDF, PSD, SVG) is placed on a glyph, anything else is left alone. Fonts include `.pcf.gz` and `.bdf.gz`, TeX bitmap fonts named by resolution (`cmr10.600pk`), `.sfdir` and `.ufoz`. `format` names the file kind; `saveFormat` the format Save writes the opened font back in, absent where Save asks for a new file. Open, a file dropped on the window and a launch argument use the same answer."
+ref = "GlyphCraft design"
+status = "inferred"
+own = true
+notes = "A query (H11.file.1) that reads no file (`crates/engine/src/cmd/file_picker.rs`)."
+guesses = [
+  "An SVG path classifies as an image, which a drop places on a glyph; File › Open… with an explicit path still reads it as an SVG font.",
+  "A `.gz` file other than `.pcf.gz` or `.bdf.gz` is left alone rather than opened.",
+]
