@@ -285,6 +285,28 @@ fn has_special_layers(g: &glyphcraft_model::Glyph) -> bool {
     g.layers.iter().any(|l| !l.info.attrs.axis_rules.is_empty() || (!l.is_master_layer() && !l.info.attrs.coordinates.is_empty()))
 }
 
+/// Each combination of the discrete axes' values with the masters that interpolate there; empty
+/// for a font without discrete axes.
+fn sub_spaces_json(font: &Font, warnings: &mut Vec<String>) -> Vec<Value> {
+    if !glyphcraft_interp::regions::has_discrete_axes(font) {
+        return Vec::new();
+    }
+    let combinations = glyphcraft_interp::regions::discrete_combinations(font);
+    let locations = glyphcraft_interp::regions::sub_space_locations(font);
+    let (Ok(combinations), Ok(locations)) = (combinations, locations) else {
+        warnings.push("the discrete axes have too many combinations of values to list".to_string());
+        return Vec::new();
+    };
+    let mut out = Vec::with_capacity(combinations.len());
+    for (values, at) in combinations.iter().zip(&locations) {
+        let values: Map<String, Value> = values.iter().filter_map(|&(i, v)| Some((font.axes.get(i)?.tag.clone(), json!(v)))).collect();
+        let masters: Vec<&str> =
+            font.masters.iter().filter(|m| glyphcraft_interp::regions::same_sub_space(font, at, &m.location)).map(|m| m.id.as_str()).collect();
+        out.push(json!({"values": values, "masters": masters}));
+    }
+    out
+}
+
 fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("interpolation.describeDesignspace", p)?;
     let font = s.font()?;
@@ -327,7 +349,17 @@ fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
     for (i, inst) in font.instances.iter().enumerate().take(MAX_INSTANCES) {
         let name = target::instance_name(inst);
         if inst.kind.as_deref() == Some("variable") {
-            settings.push(json!({"index": i, "name": name}));
+            let mut entry = json!({"index": i, "name": name});
+            if let Value::Object(m) = &mut entry {
+                match Designspace::for_setting(font, i) {
+                    Ok(part) => {
+                        let ranges: Map<String, Value> = part.axes().iter().map(|a| (a.tag.clone(), range_json(&a.external))).collect();
+                        m.insert("axisSubset".into(), Value::Object(ranges));
+                    }
+                    Err(e) => warnings.push(format!("variable font setting `{name}`: {e}")),
+                }
+            }
+            settings.push(entry);
             continue;
         }
         match ds.instance_location(font, i) {
@@ -373,11 +405,13 @@ fn describe_designspace(s: &mut Session, p: &Value) -> Result<Value> {
         Some(m) => json!({"id": m.id, "name": m.name}),
         None => Value::Null,
     };
+    let sub_spaces = sub_spaces_json(font, &mut warnings);
     Ok(json!({
         "setting": setting_json,
         "axes": axes,
         "origin": origin,
         "masters": masters,
+        "subSpaces": sub_spaces,
         "virtualMasters": virtual_masters,
         "instances": instances,
         "settings": settings,

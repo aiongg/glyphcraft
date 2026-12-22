@@ -78,6 +78,9 @@ pub(super) fn instantiate(p: &Params<'_>, input: &Path, req: &OutputRequest) -> 
     }
     let mut font = read_source(input)?;
     super::source::refuse_without_axes(p, &font)?;
+    if glyphcraft_interp::regions::has_discrete_axes(&font) {
+        return Err(p.bad("binary layout tables are not interpolated in a designspace with discrete axes"));
+    }
     let ds = Designspace::new(&font).map_err(|e| p.bad(e.to_string()))?;
     let mut notes = Vec::new();
     let jobs = jobs(p, &mut font, &ds, p.bool_or("clamp", true)?, &mut notes)?;

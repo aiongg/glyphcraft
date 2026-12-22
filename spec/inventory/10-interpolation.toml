@@ -235,6 +235,7 @@ milestone = "M9"
 summary = "Query: returns axes with internal and external ranges, masters and virtual masters with locations, the origin master, instances with an inside/extrapolated flag, mappings, the glyphs carrying intermediate or alternate layers, and the problems of the set-up, each with a code."
 ref = "Interpolation › Setting up Axes; Setting up Masters; Setting up Instances"
 status = "inferred"
+notes = "With discrete axes the reply lists each sub-space with its masters, and each variable font setting its axis ranges."
 guesses = [
   "A query of ours: one reply with axes (internal and external ranges, mapping), masters, virtual masters, the origin, instances with an extrapolated flag and the glyphs with special layers; the reference app spreads these facts over Font Info and the glyph windows.",
 ]
@@ -246,6 +247,7 @@ milestone = "M9"
 summary = "An instance holds one coordinate per axis, so a Weight × Width font can define styles such as Thin Condensed or Bold Expanded at any combination."
 ref = "Interpolation › Interpolation Applications"
 status = "handbook"
+notes = "An instance interpolates only the masters with its discrete axis values; a value the axis does not list is refused."
 
 [[behavior]]
 id = "instances.extrapolatedExcludedFromVariable"
@@ -395,6 +397,7 @@ milestone = "M9"
 summary = "Compatibility is tested only between masters that are both needed to interpolate some defined instance. Adding Enforce Compatibility Check and leaving it on widens the test to all masters; adding it unchecked hides the red indicators altogether, for fonts whose masters differ on purpose such as colour fonts."
 ref = "Interpolation › Outline Compatibility › Identifying Incompatible Outlines; Appendix › Custom Parameters › Enforce Compatibility Check"
 status = "handbook"
+notes = "Masters at different values of a discrete axis are never compared."
 guesses = [
   "Masters needed by an instance are those with a non-zero scalar at the instance's location in the variation model; variable font settings count as needing every master they do not disable. Settle by observing the indicators with an instance between two of three masters.",
   "The scope is the union of the masters of every instance that needs two or more masters, rather than the pairs each instance needs; as compatibility is an equivalence the two differ only when two groups of masters share no instance. Settle with two instances, each between a different pair of four masters, and one pair incompatible with the other.",
