@@ -662,11 +662,11 @@ fn taken(v: &Value, mut take: impl FnMut(&str, &Value) -> bool) -> Option<Value>
 fn with_rest(now: Option<Value>, kept: Option<&Value>) -> Option<Value> {
     match (now, kept) {
         (Some(Value::Dict(mut d)), Some(Value::Dict(rest))) => {
-            for (k, v) in &rest.entries {
-                if d.get(k.as_str()).is_none() {
-                    d.insert(k.as_str(), v.without_spellings());
-                }
-            }
+            let more: Vec<(Str, Value)> = {
+                let has = d.lookup();
+                rest.lookup().into_iter().filter(|(k, _)| !has.contains_key(k)).map(|(k, v)| (Str::from(k), v.without_spellings())).collect()
+            };
+            d.extend(more);
             d.entries.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
             Some(Value::Dict(d))
         }

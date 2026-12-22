@@ -693,6 +693,45 @@ mod tests {
     }
 
     #[test]
+    fn many_changes_at_once_give_what_one_after_another_gives() {
+        for entries in 0..4usize {
+            // White space of its own at each entry, and comments.
+            let body: String =
+                (0..entries).map(|i| format!("{}<!-- {i} --> <key>k{i}</key>{}<true/>", " ".repeat(i + 1), "\n".repeat(i + 1))).collect();
+            let doc = parse(&format!("<plist version=\"1.0\">\n<dict>{body} <!-- end -->\n\n</dict>\n</plist>")).unwrap();
+            let Value::Dict(read) = &doc.root else { panic!("no dictionary") };
+            let written = |d: &Dict| write(&Document { root: Value::Dict(d.clone()), ..doc.clone() });
+            for mask in 0..1usize << entries {
+                let stays = |i: usize| mask & (1 << i) == 0;
+                let mut at_once = read.clone();
+                let mut at = 0..entries;
+                at_once.retain(|_, _| at.next().is_some_and(stays));
+                let mut in_turn = read.clone();
+                for i in (0..entries).rev().filter(|i| !stays(*i)) {
+                    in_turn.remove_at(i);
+                }
+                assert_eq!(written(&at_once), written(&in_turn), "{entries} entries without {mask:b}");
+            }
+            for places in (0..=entries).flat_map(|a| (a..=entries).flat_map(move |b| (b..=entries).map(move |c| [a, b, c]))) {
+                let new = || places.iter().enumerate().map(|(n, at)| (*at, Str::new(format!("new{n}")), Value::Bool(false)));
+                let mut at_once = read.clone();
+                at_once.insert_all(new().collect());
+                let mut in_turn = read.clone();
+                for (n, (at, k, v)) in new().enumerate() {
+                    in_turn.insert_at(at + n, k, v);
+                }
+                assert_eq!(written(&at_once), written(&in_turn), "{entries} entries, new ones at {places:?}");
+            }
+            let given = || ["k1", "x", "k0", "x", "y"].into_iter().zip(0..).map(|(k, n)| (Str::new(k), Value::Number(Number::int(n))));
+            let mut at_once = read.clone();
+            at_once.extend(given());
+            let mut in_turn = read.clone();
+            given().for_each(|(k, v)| in_turn.insert(k, v));
+            assert_eq!(written(&at_once), written(&in_turn), "{entries} entries, extended");
+        }
+    }
+
+    #[test]
     fn a_long_indentation_is_not_multiplied() {
         let text = format!("<plist version=\"1.0\">\n{0}<array> <array> <string>a</string> </array> </array>\n</plist>", " ".repeat(100_000));
         let doc = parse(&text).unwrap();

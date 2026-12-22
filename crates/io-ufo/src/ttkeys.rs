@@ -30,7 +30,7 @@
 //! `public.truetype.roundOffsetToGrid` and `public.truetype.useMyMetrics` in `public.objectLibs`)
 //! and a glyph's `public.truetype.overlap` stay user data, written back as they were read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
 
 use glyphcraft_hinting::imported::{ImportedProgram, imported_program};
@@ -420,10 +420,10 @@ fn master_programs(m: &Master) -> Option<FontPrograms> {
 /// of a UFO whose `lib.plist` as read is `kept`: they do unless that file held them as
 /// glyphsLib's master parameters, the user data has a dictionary the reader could not use (which
 /// is written as it is), or the reader could not use the one they make.
-pub(crate) fn writes_font_key(m: &Master, kept: &Dict, master_param_prefix: &str) -> bool {
+pub(crate) fn writes_font_key(m: &Master, kept: &HashMap<&str, &Value>, master_param_prefix: &str) -> bool {
     m.user_data.get(INSTRUCTIONS).is_none_or(|v| font_programs(v).is_ok())
         && font_to_ufo(m, None).is_some_and(|v| font_programs(&v).is_ok())
-        && !PARAMS.iter().any(|n| kept.get(&format!("{master_param_prefix}{n}")).is_some())
+        && !PARAMS.iter().any(|n| kept.contains_key(format!("{master_param_prefix}{n}").as_str()))
 }
 
 /// The master's parameters without those [`font_to_ufo`] writes.
@@ -453,11 +453,7 @@ pub(crate) fn font_to_ufo(m: &Master, kept: Option<&Value>) -> Option<Value> {
     if let Some(cvt) = &p.cvt {
         let mut cv: Vec<(String, i64)> = cvt.iter().enumerate().map(|(i, x)| (i.to_string(), *x)).collect();
         cv.sort();
-        let mut d = Dict::new();
-        for (i, x) in cv {
-            d.insert(i, int(x));
-        }
-        entries.push((CONTROL_VALUE.into(), Value::Dict(d)));
+        entries.push((CONTROL_VALUE.into(), Value::Dict(cv.into_iter().map(|(i, x)| (Str::from(i), int(x))).collect())));
     }
     if let Some(t) = &p.prep {
         entries.push((CONTROL_VALUE_PROGRAM.into(), string(t)));
