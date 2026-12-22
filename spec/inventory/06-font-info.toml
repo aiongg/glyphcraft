@@ -3170,6 +3170,24 @@ guesses = [
 ]
 
 [[command]]
+id = "font.settings.schema"
+label = "Get Font Settings Schema"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{}"
+area = "font-info"
+milestone = "M7"
+summary = "Describes the Other Settings keys for a settings screen: each key's kind, range or choices, default and the open font's value."
+ref = "Font Info › Other Settings"
+status = "inferred"
+own = true
+notes = "GlyphCraft (H9.api.3): the bounds are the ones font.settings.set checks (spacing 0 to 10000, subdivision 1 to 1000 as a whole number, the keyboard increments above 0 to 10000, file format version 2, 3 or 4, font type default or variable)."
+guesses = [
+  "Our own query; the reference has no headless access to these settings, so there is nothing to settle.",
+]
+
+[[command]]
 id = "font.settings.set"
 label = "Set Font Settings"
 menu = []

@@ -67,6 +67,18 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// The kind as a settings screen needs it: `{kind: "bool"|"choice"|"number"|"text"|"color"}`, with `choices` for a
+    /// choice and `min` and `max` for a number.
+    pub fn describe(&self) -> Value {
+        match *self {
+            Kind::Bool => json!({"kind": "bool"}),
+            Kind::Choice(choices) => json!({"kind": "choice", "choices": choices}),
+            Kind::Number { min, max } => json!({"kind": "number", "min": min, "max": max}),
+            Kind::Text => json!({"kind": "text"}),
+            Kind::Color => json!({"kind": "color"}),
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Kind::Bool => "true or false",
