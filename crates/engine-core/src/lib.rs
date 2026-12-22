@@ -84,11 +84,14 @@ impl EngineError {
     }
 
     /// This error as met while reading an input: what a file, format or table error says becomes
-    /// an [`EngineError::Input`] with the same message. Other errors stay.
+    /// an [`EngineError::Input`] with the same message. Other errors stay, and so does a table
+    /// error about the options (a face the file does not have) or about a tool not built yet: the
+    /// input itself is readable.
     #[must_use]
     pub fn reading(self) -> Self {
         match self {
             EngineError::Io(message) => EngineError::Input(message),
+            e @ EngineError::Tables(glyphcraft_tables::TablesError::BadOptions(_) | glyphcraft_tables::TablesError::NotBuilt(_)) => e,
             e @ (EngineError::Format(_) | EngineError::Glyphs(_) | EngineError::Ufo(_) | EngineError::Decompile(_) | EngineError::Tables(_)) => {
                 EngineError::Input(e.to_string())
             }

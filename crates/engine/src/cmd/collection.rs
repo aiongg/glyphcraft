@@ -98,8 +98,8 @@ fn container_error(e: glyphcraft_container::Error) -> EngineError {
 fn list(_: &mut Session, p: &Value) -> Result<Value> {
     let p = Params::new("collection.list", p)?;
     let input = font_input(p.str("file")?)?;
-    let members = collection::list(&input.bytes)?;
-    let sfnt = glyphcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
+    let members = collection::list(&input.bytes).map_err(file_io::input_error)?;
+    let sfnt = glyphcraft_container::to_sfnt(&input.bytes).map_err(file_io::input_error)?;
     let file = skrifa::raw::FileRef::new(&sfnt).ok();
     let rows: Vec<Value> = members
         .iter()
@@ -277,8 +277,8 @@ fn unpack(_: &mut Session, p: &Value) -> Result<Value> {
         "index" => true,
         other => return Err(p.bad(format!("`nameBy` must be \"postscript-name\" or \"index\", got \"{other}\""))),
     };
-    let fonts = collection::unpack(&input.bytes)?;
-    let members = collection::list(&input.bytes)?;
+    let fonts = collection::unpack(&input.bytes).map_err(file_io::input_error)?;
+    let members = collection::list(&input.bytes).map_err(file_io::input_error)?;
     let chosen: Vec<usize> = match p.get("face") {
         None => (0..fonts.len()).collect(),
         Some(Value::String(name)) => {
@@ -439,7 +439,9 @@ fn compress(_: &mut Session, p: &Value) -> Result<Value> {
     let extras = Extras { version: None, metadata: read_block("metadata")?, private: read_block("privateData")? };
     let glyf = p.bool_or("glyfTransform", true)?;
     let hmtx = p.bool_or("hmtxTransform", false)?;
-    let plain = glyphcraft_container::to_sfnt(&input.bytes).map_err(container_error)?;
+    // A damaged font is told apart from one the container cannot hold before it is packed.
+    collection::list(&input.bytes).map_err(file_io::input_error)?;
+    let plain = glyphcraft_container::to_sfnt(&input.bytes).map_err(file_io::input_error)?;
     let bytes = if format == "woff2" {
         woff2::encode(&plain, &woff2::Options { transform_glyf: glyf, transform_hmtx: hmtx, extras }).map_err(container_error)?
     } else {
@@ -482,7 +484,7 @@ fn decompress(_: &mut Session, p: &Value) -> Result<Value> {
         InputKind::Woff2 => woff2::decode(&input.bytes),
         _ => return Err(p.bad(format!("{path_text} is not a WOFF or WOFF2 file"))),
     }
-    .map_err(container_error)?;
+    .map_err(file_io::input_error)?;
     let ext = match glyphcraft_container::sniff(&unwrapped.sfnt) {
         Some(glyphcraft_container::Kind::Collection) => "ttc",
         Some(glyphcraft_container::Kind::Cff) => "otf",

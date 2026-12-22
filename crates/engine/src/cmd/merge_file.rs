@@ -201,12 +201,12 @@ fn read_font(path: &Path, face: Option<&Params<'_>>, what: &str, notes: &mut Vec
         return Ok((crate::cmd::file_io::input_font(&file.bytes, index)?, None));
     }
     let Some(program) = PsSource::sniff(&file.bytes) else {
-        return Err(EngineError::Unsupported(format!("merging {}: give compiled fonts, Type 1 fonts or bare CFF tables", path.display())));
+        return Err(EngineError::Input(format!("cannot merge {}: give compiled fonts, Type 1 fonts or bare CFF tables", path.display())));
     };
     if face.is_some_and(|p| p.get("face").is_some()) {
         return Err(EngineError::Unsupported(format!("`face` ({what}): {} holds one font", path.display())));
     }
-    let input = read_postscript(&file.bytes)?;
+    let input = read_postscript(&file.bytes).map_err(file_io::input_error)?;
     notes.extend(input.notes.iter().map(|n| format!("{what}: {n}")));
     Ok((input.font, Some(program)))
 }

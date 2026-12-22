@@ -300,7 +300,7 @@ fn layout_font(r: &str, font: &Font, open_document: bool) -> Result<glyphcraft_t
     if !open_document {
         let input = super::file_io::read_input(std::path::Path::new(r))?;
         if input.kind.is_font() {
-            return Ok(glyphcraft_tables::sfnt::read(&input.bytes, 0)?);
+            return super::file_io::input_font(&input.bytes, 0);
         }
     }
     #[cfg(target_arch = "wasm32")]

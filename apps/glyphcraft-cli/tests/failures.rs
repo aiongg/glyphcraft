@@ -1,5 +1,5 @@
-//! How `check`, `autohint` and `compile` fail (`cli.global.exitCodes`, `.json`, `.batch`): an input
-//! that cannot be read is 3, a refused operation 4, some inputs of a batch 5.
+//! How `check`, `autohint`, `compile` and the font file tools fail (`cli.global.exitCodes`, `.json`,
+//! `.batch`): an input that cannot be read is 3, a refused operation 4, some inputs of a batch 5.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use std::path::{Path, PathBuf};
@@ -69,6 +69,50 @@ fn a_missing_or_malformed_input_is_status_3_with_its_json_line() {
             let doc = failed(&stdout);
             assert!(doc["errors"][0].as_str().is_some_and(|e| !e.is_empty()), "{line:?}: {doc}");
         }
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_damaged_container_is_status_3_in_the_file_tools() {
+    let dir = scratch("containers");
+    let file = |name: &str, bytes: &[u8]| {
+        std::fs::write(dir.join(name), bytes).unwrap();
+        text(&dir.join(name))
+    };
+    let (ttc, woff, woff2) = (file("Cut.ttc", b"ttcf\x00\x01"), file("Cut.woff", b"wOFF\x00\x01"), file("Cut.woff2", b"wOF2\x00\x01"));
+    let (junk, broken) = (file("Junk.ttf", b"not a font at all"), file("Broken.designspace", b"<designspace><sources>"));
+    let out = text(&dir.join("out.ttf"));
+    for line in [
+        vec!["collection", "list", &ttc],
+        vec!["collection", "unpack", &ttc],
+        vec!["woff", "decompress", &woff, "-o", &out],
+        vec!["woff", "decompress", &woff2, "-o", &out],
+        vec!["woff", "compress", &ttc],
+        vec!["tables", "delete", &woff, "GSUB", "-o", &out],
+        vec!["tables", "checksum", &ttc],
+        vec!["optimize", &ttc, "-o", &out],
+        vec!["optimize", &woff2, "-o", &out],
+        vec!["convert", &junk, "--to", "otf", "-o", &out],
+        vec!["merge", &junk, &ttc, "-o", &out],
+        vec!["instance", &broken, "wght=500"],
+    ] {
+        let (code, _, stderr) = cli(&line);
+        assert_eq!(code, 3, "{line:?}: {stderr}");
+    }
+    assert!(!Path::new(&out).exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_face_the_font_does_not_have_is_not_an_unreadable_input() {
+    let dir = scratch("face");
+    let font = dir.join("Font.ttf");
+    Session::with_document().execute("file.exportStatic", &json!({"destination": font, "timestamp": 0})).unwrap();
+    let (font, out) = (text(&font), text(&dir.join("out.ttf")));
+    for line in [vec!["dump", &font, "-t", "head", "--face", "5"], vec!["subset", &font, "--glyphs", "A", "--face", "5", "-o", &out]] {
+        let (code, _, stderr) = cli(&line);
+        assert_eq!(code, 4, "{line:?}: {stderr}");
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
