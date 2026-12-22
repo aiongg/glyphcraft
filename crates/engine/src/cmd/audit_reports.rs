@@ -10,6 +10,7 @@
 //! of an external validator's messages filters them with
 //! `glyphcraft_audit::export::known_validator_issue`.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use glyphcraft_audit::Severity;
@@ -33,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Export Audit Report",
             [],
             None,
-            "{path: path, format?: \"json\" | \"text\" | \"markdown\" | \"html\" (default from the extension of path: .json, .txt, .md, .html; else json), target?: \"document\" | path (default \"document\"), results?: a result document (written instead of the target's last results), runId?: id (without results: refused unless the document still keeps that run), minSeverity?: \"info\" | \"warn\" | \"fail\" = \"info\", noClobber?: bool} writes the last results of the target (those audit.results returns) to a file: the JSON result document, a plain-text log with one line per result (SEVERITY check-id [font] place: message) and a summary line, a Markdown report grouped by check with each check's description, or a self-contained HTML page with the same sections. Results below minSeverity are left out and the summary counts follow. The file is written in one step; nothing is written when the call fails → {path, format, results: count written, bytes}",
+            "{path: path, format?: \"json\" | \"text\" | \"markdown\" | \"html\" (default from the extension of path: .json, .txt, .md, .html; else json), target?: \"document\" | path (default \"document\"), results?: a result document (written instead of the target's last results), runId?: id (without results: refused unless the document still keeps that run), minSeverity?: \"info\" | \"warn\" | \"fail\" = \"info\", noClobber?: bool} writes the last results of the target (those audit.results returns) to a file: the JSON result document, a plain-text log with one line per result (SEVERITY check-id [font] place: message) and a summary line, a Markdown report grouped by check with each check's description, or a self-contained HTML page with the same sections. Results below minSeverity are left out and the summary counts follow. A path that is one of the audited files is refused. The file is written in one step; nothing is written when the call fails → {path, format, results: count written, bytes}",
             always,
             export_report
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -107,6 +108,7 @@ fn export_report(s: &mut Session, v: &Value) -> Result<Value> {
             s.execute("audit.results", &Value::Object(q))?
         }
     };
+    refuse_audited(&doc, &path)?;
     let written = keep_at_least(&p, &mut doc, min)?;
     let bytes = match format {
         ExportFormat::Json => {
@@ -120,7 +122,20 @@ fn export_report(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"path": path.to_string_lossy(), "format": format.as_str(), "results": written, "bytes": bytes.len()}))
 }
 
-/// Drops the results below `min` and recounts the summary; returns how many results are left.
+/// Refuses a report at `path` when that is a file the result document `doc` says it examined.
+pub(super) fn refuse_audited(doc: &Value, path: &Path) -> Result<()> {
+    let fonts = doc.pointer("/target/fonts").and_then(Value::as_array).into_iter().flatten().take(MAX_FAMILY_FONTS);
+    let audited = fonts.filter_map(|f| f.get("path")).chain(doc.pointer("/target/path")).filter_map(Value::as_str);
+    let output = file_io::resolved(path);
+    let files: BTreeSet<&str> = audited.collect();
+    if files.into_iter().any(|f| file_io::resolved(Path::new(f)) == output) {
+        return Err(EngineError::Io(format!("the report {} would replace a file it reports on: give another path", path.display())));
+    }
+    Ok(())
+}
+
+/// Drops the results below `min` and recounts the summary, where results on the ignore list count
+/// only as `ignored`; returns how many results are left.
 fn keep_at_least(p: &Params, doc: &mut Value, min: Severity) -> Result<usize> {
     let Some(obj) = doc.as_object_mut() else { return Err(p.bad("the result document is not an object")) };
     let results = match obj.get_mut("results") {
@@ -132,18 +147,23 @@ fn keep_at_least(p: &Params, doc: &mut Value, min: Severity) -> Result<usize> {
         return Err(p.bad(format!("the result document holds {} results; at most {} can be exported", results.len(), export::MAX_EXPORT_RESULTS)));
     }
     results.retain(|r| severity_of(r) <= min);
+    let flag = |r: &Value, key: &str| r.get(key).and_then(Value::as_bool).unwrap_or(false);
     let mut counts = [0usize; 3];
-    for r in results.iter() {
+    for r in results.iter().filter(|r| !flag(r, "ignored")) {
         if let Some(n) = counts.get_mut(severity_of(r) as usize) {
             *n += 1;
         }
     }
+    let stale = results.iter().filter(|r| flag(r, "stale")).count();
     let written = results.len();
     if let Some(Value::Object(summary)) = obj.get_mut("summary") {
         let [fail, warn, info] = counts;
         summary.insert("fail".into(), json!(fail));
         summary.insert("warn".into(), json!(warn));
         summary.insert("info".into(), json!(info));
+        if summary.contains_key("stale") {
+            summary.insert("stale".into(), json!(stale));
+        }
     }
     Ok(written)
 }
@@ -285,6 +305,16 @@ fn load_faces(p: &Params, with_layout: bool) -> Result<(Vec<FaceInfo>, Vec<Value
     }
     if let Some(dir) = directory {
         for path in list_directory(Path::new(dir))? {
+            // The check on the folder does not cover a link inside it that leads out of the read
+            // root.
+            if let Err(reason) = crate::file_access::check_read(&path) {
+                skipped.push(json!({"path": path.display().to_string(), "reason": reason}));
+                continue;
+            }
+            // Only fonts are read whole; one that cannot be opened is reported below.
+            if std::fs::File::open(&path).is_ok() && !super::audit::is_compiled_font(&path) {
+                continue;
+            }
             add_file(p, &path, false, with_layout, &mut faces, &mut skipped)?;
         }
     }
