@@ -295,6 +295,11 @@ fn hints(ops: &[PsOp]) -> Option<CharstringHints> {
             }
             PsOp::Seac { .. } => {}
         }
+        // More stems than a charstring holds: the caller drops the hints. Going on would compare
+        // each stem with all the others.
+        if h.len() + v.len() > glyphcraft_cff::MAX_STEM_HINTS {
+            return Some(CharstringHints { h_stems: h, v_stems: v, masks: Vec::new(), counters: Vec::new(), flex: Vec::new() });
+        }
     }
     if h.is_empty() && v.is_empty() && flex.is_empty() {
         return None;
