@@ -186,7 +186,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Set Cross-Axis Mappings",
             [],
             None,
-            "{mappings: [{input: {axisTag: number}, output: {axisTag: number}, description?: string}] (at most 1024), description?: string (of the whole list)} replaces the font's cross-axis mappings (the second version of the avar table): where the location reaches input, the axes in output take the values given there. Locations are design coordinates by axis tag; each side names at least one of the font's axes. Descriptions hold at most 4096 bytes. An empty list without a description removes the mappings. Exporting them waits for the variable-font compiler → {description?, mappings: [{description?, input, output}]}",
+            "{mappings: [{input: {axisTag: number}, output: {axisTag: number}, description?: string}] (at most 1024), description?: string (of the whole list)} replaces the font's cross-axis mappings (the second version of the avar table): where the location reaches input, the axes in output take the values given there. Locations are design coordinates by axis tag; each side names at least one of the font's axes. Descriptions hold at most 4096 bytes. An empty list without a description removes the mappings. A variable export writes them into a version 2 avar table → {description?, mappings: [{description?, input, output}]}",
             has_doc,
             set_mappings
         ),
