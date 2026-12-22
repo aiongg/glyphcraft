@@ -635,6 +635,26 @@ that form. No stored position is a centred stroke. Cap code 4 and the forced cap
 key `lineCapAxis`, `x` or `y`) are not confirmed against the reference's files; UFO keeps none of
 these attributes.
 
+### Compatible strokes
+
+`glyphcraft_pathops::stroke_outlines_compatible` strokes one path as several masters draw it, so
+that every master gets the same points:
+
+- Each segment is split at equal parameters into the number of parts (a power of two, at most 32)
+  that the master needing the most takes to stay within 0.05 units.
+- Each band, corner, cap and fill is its own path with a fixed number of points; round arcs are two
+  cubics. A piece that covers nothing stays.
+- A corner that turns left in one master and right in another has a piece for each direction.
+- The paths overlap and are not united. All of them run counter-clockwise.
+- A line in one master may be a curve in another. Joins, caps and fill must agree. With node widths
+  on only some masters, the others may not use a different height, the round full join, or the
+  round inset or axis-aligned cap.
+
+`path.expandOutline` with `keepCompatible` writes these paths. On a quadratic layer each curve
+becomes the same number of quadratic curves in every master. `path.expandOutlineForAllMasters`
+writes them only where the united outlines of the masters would differ in points. Mask paths are
+not expanded this way.
+
 ### Pen points
 
 Local overrides along a stroked path (`penPoints.overrideStrokeLocally`).

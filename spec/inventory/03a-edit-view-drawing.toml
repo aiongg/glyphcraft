@@ -2423,14 +2423,15 @@ menu = []
 context = ["canvas.path"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path)}"
+params = "{glyph: name, layer?: id (default: the first master's layer), side?: \"foreground\" | \"background\", shapes?: [index] (stroked paths; default: every stroked path), keepCompatible?: bool = false}"
 area = "path-ops"
 milestone = "M3"
 summary = "Context-menu command that replaces a stroked path by ordinary closed outlines of its stroke and drops the stroke attributes."
 ref = "Edit View › Creating Strokes"
 status = "handbook"
-notes = "Built in M3.11: the new paths have no overlaps, outer paths run counter-clockwise, points are on the grid, and they keep the mask flag and colour label of the stroked path. With `glyphs` (Font View) every stroked path of each layer is expanded. M3.36: hints, instructions and corner components on the other paths are renumbered so they stay on the same nodes (node references count paths only, corner components count shapes), in the foreground or background that was expanded. On an expanded path a PostScript hint end becomes a number at its node's last position, and a TrueType instruction or corner component is removed and reported under `hintUpkeep.removed`, as docs/plans/M10.md § Node references says for every edit that removes a linked node; documented, not yet observed for Expand Outline. H2.path.2: on a layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves) the new paths are quadratic splines within 0.25 units of the stroke, caps and joins included (test expand_outline_keeps_a_quadratic_layer_quadratic)."
+notes = "Built in M3.11: the new paths have no overlaps, outer paths run counter-clockwise, points are on the grid, and they keep the mask flag and colour label of the stroked path. With `glyphs` (Font View) every stroked path of each layer is expanded. M3.36: hints, instructions and corner components on the other paths are renumbered so they stay on the same nodes (node references count paths only, corner components count shapes), in the foreground or background that was expanded. On an expanded path a PostScript hint end becomes a number at its node's last position, and a TrueType instruction or corner component is removed and reported under `hintUpkeep.removed`, as docs/plans/M10.md § Node references says for every edit that removes a linked node; documented, not yet observed for Expand Outline. H2.path.2: on a layer drawn with quadratic curves (a quadratic segment among its paths, or no curve in a font drawn with quadratic curves) the new paths are quadratic splines within 0.25 units of the stroke, caps and joins included (test expand_outline_keeps_a_quadratic_layer_quadratic). P12.outlines.4: with `keepCompatible` the outlines are built together with the glyph's master layers (docs/spec/03a § 17 › Compatible strokes); masters whose stroked paths differ in place or structure, and mask paths, are refused."
 guesses = [
+  "Expanding with compatible points writes one overlapping path for each segment, corner, cap and fill; no source says what the reference writes.",
   "Expand Outline gives a quadratic layer quadratic outlines, converted from our cubic stroke within 0.25 units.",
   "Expand Outline treats a hint on an expanded path as any edit treats a hint on a removed node (a PostScript end becomes a number, an instruction or corner component is removed); the running app would show whether it moves them to the new outline instead.",
 ]
@@ -2451,7 +2452,10 @@ milestone = "M3"
 summary = "Option variant of Expand Outline that expands the stroke on all masters of the glyph. The alternate item's label is not given in the reference."
 ref = "Edit View › Creating Strokes"
 status = "handbook"
-notes = "Built in M3.11: master layers only; `shapes` is matched by index in each master layer, and a master layer without a stroked path there is skipped and listed."
+notes = "Built in M3.11: master layers only; `shapes` is matched by index in each master layer, and a master layer without a stroked path there is skipped and listed. P12.outlines.4: where the united outlines of the master layers differ in points, the compatible ones are written and the layers listed in `compatible`."
+guesses = [
+  "All-masters expansion keeps united outlines when the masters agree in points and writes overlapping compatible pieces when they do not.",
+]
 
 [[behavior]]
 id = "stroke.position"
@@ -2469,7 +2473,7 @@ milestone = "M3"
 summary = "A stroke has one join style out of four, and open paths have a cap style out of five chosen separately for the start and the end node. The axis-aligned cap cuts the end parallel to the X or Y axis, picking whichever is closer to the cap's natural orientation unless an axis is forced."
 ref = "Edit View › Stroke Style"
 status = "handbook"
-notes = "Built in M3.11: documented, not yet observed. H2.path.2: Expand Outline and Offset Curve's Make Stroke on a layer drawn with quadratic curves give the joins and caps as quadratic splines within 0.25 units; the stroke the canvas draws and export compiles stays our cubic construction."
+notes = "Built in M3.11: documented, not yet observed. H2.path.2: Expand Outline and Offset Curve's Make Stroke on a layer drawn with quadratic curves give the joins and caps as quadratic splines within 0.25 units; the stroke the canvas draws and export compiles stays our cubic construction. P12.outlines.4: the compatible builder gives every join and cap a fixed number of points, with two cubics for each round arc."
 guesses = [
   "Every join and cap shape is our construction on offset curves (docs/spec/03a § 17): miter up to 4 half widths, then bevel.",
   "Round full is round on the outer side and fills the inner corner with an arc of half the stroke width; round inset is a round cap that ends at the end node.",
