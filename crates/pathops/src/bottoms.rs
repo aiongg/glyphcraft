@@ -773,9 +773,9 @@ mod tests {
 
     #[test]
     fn a_curve_there_and_back_between_two_near_bottoms_goes() {
-        // Two bowls whose bottoms, `a` and `b`, are 15/1024 of a unit apart, each with a reach of
-        // half that.
-        let (a, b) = (Point::new(50.0, 0.0), Point::new(50.0146484375, 0.0));
+        // Two bowls whose bottoms, `a` and `b`, are 20/1024 of a unit apart, each with a reach of
+        // 15/1024, the end of the piece within both.
+        let (a, b) = (Point::new(50.0, 0.0), Point::new(50.01953125, 0.0));
         let bowls = [path(BOWL), glyphcraft_geom::Affine::translate((b.x - a.x, 0.0)) * path(BOWL)];
         let bottoms = Bottoms::new(&[&bowls[0], &bowls[1]], 1e-6);
         let at_a = bottoms.by_point.get(&key(a)).copied();
@@ -796,9 +796,9 @@ mod tests {
             let (repaired, _) = bottoms.redrawn(&steps, 0.02);
             repaired.segments().map(|s| (s.start().x, s.start().y)).collect::<Vec<_>>()
         };
-        assert_eq!(nodes("M50,0 C50.012,0 50.013,0.0000001 50.009,0.0000002"), [(0.0, 50.0), (50.0, 0.0), (100.0, 50.0)]);
+        assert_eq!(nodes("M50,0 C50.017,0 50.018,0.0000001 50.009,0.0000002"), [(0.0, 50.0), (50.0, 0.0), (100.0, 50.0)]);
         // One that leaves their height is part of the shape.
-        assert_eq!(nodes("M50,0 C50.012,0 50.013,0.01 50.009,0.0000002"), [(0.0, 50.0), (50.0, 0.0), (50.0, 0.0), (100.0, 50.0)]);
+        assert_eq!(nodes("M50,0 C50.017,0 50.018,0.01 50.009,0.0000002"), [(0.0, 50.0), (50.0, 0.0), (50.0, 0.0), (100.0, 50.0)]);
     }
 
     #[test]
