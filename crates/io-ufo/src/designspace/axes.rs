@@ -16,7 +16,7 @@ use crate::{Result, bad};
 
 const LANG: &str = "xml:lang";
 
-fn lang_names(el: &Element) -> Vec<LangName> {
+pub(super) fn lang_names(el: &Element) -> Vec<LangName> {
     el.elements()
         .filter(|e| e.name() == "labelname")
         .take(MAX_ITEMS)
@@ -24,7 +24,7 @@ fn lang_names(el: &Element) -> Vec<LangName> {
         .collect()
 }
 
-fn flag(el: &Element, attr: &str) -> bool {
+pub(super) fn flag(el: &Element, attr: &str) -> bool {
     el.attr(attr) == Some("true")
 }
 
@@ -192,7 +192,7 @@ pub(super) fn map_and_range(font: &Font, i: usize) -> (Vec<(f64, f64)>, AxisRang
     (map, range)
 }
 
-fn lang_elements(names: &[LangName]) -> Vec<Element> {
+pub(super) fn lang_elements(names: &[LangName]) -> Vec<Element> {
     let mut sorted: Vec<&LangName> = names.iter().collect();
     sorted.sort_by(|a, b| a.language.cmp(&b.language));
     sorted.into_iter().map(|n| Element::new("labelname").with_attr(LANG, &n.language).with_text(&n.name)).collect()
