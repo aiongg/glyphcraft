@@ -2755,11 +2755,15 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
                     counts[5] += usize::from(data && !(kept && crate::shapedata::keeps_attrs(&i.attrs)));
                     counts[9] += usize::from(ufo2 && i.identifier.is_some());
                 }
-                // Their lib key needs no identifiers.
+                // Their lib key needs no identifiers; what it cannot hold is counted below.
                 Shape::Image(_) => counts[8] += usize::from(split && !in_background),
                 Shape::Raw(_) => {}
             }
         }
+        if !split {
+            counts[8] += crate::shapedata::images_left_out(&l.shapes);
+        }
+        counts[8] += background.map_or(0, |b| crate::shapedata::images_left_out(&b.shapes));
         for a in l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter())) {
             counts[6] += usize::from(!libs && (a.info.locked || !a.info.orientation.is_left()));
             counts[9] += usize::from(ufo2 && (a.info.identifier.is_some() || a.info.color.is_some()));

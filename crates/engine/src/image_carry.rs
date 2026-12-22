@@ -70,7 +70,7 @@ pub(crate) fn on_disk(path: &str) -> bool {
 /// `path`, of a file on disk, as a UFO's document stores it: with a folder ([`on_disk`]), `./` for
 /// a file beside the UFO.
 pub(crate) fn disk_path(path: String) -> String {
-    if on_disk(&path) { path } else { format!("./{path}") }
+    if path.is_empty() || on_disk(&path) { path } else { format!("./{path}") }
 }
 
 /// Points the images of glyph `i` that `renames` names, by (layer's master, stored path), at their
