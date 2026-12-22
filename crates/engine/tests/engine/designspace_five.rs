@@ -240,6 +240,43 @@ fn instances_and_checks_stay_inside_a_sub_space() {
     assert!(refused.contains("0.5") && refused.contains("0, 1"), "{refused}");
 }
 
+/// The value of the pair `A A` in the font's `kern` feature.
+fn pair(compiled: &glyphcraft_compile::Compiled) -> i32 {
+    let gid = compiled.glyph_order.iter().position(|n| n == "A").unwrap() as u16;
+    let pairs = glyphcraft_features::evaluate::PairEvaluator::new(&compiled.bytes).unwrap();
+    pairs.value(skrifa::raw::types::Tag::new(b"DFLT"), gid, gid)
+}
+
+/// The italics share a feature file that says more than other numbers: it is the code of their
+/// variable font and of the instances between them, as their default source has it.
+#[test]
+fn a_sub_space_compiles_its_default_sources_feature_file() {
+    let upright = "feature kern { pos A A -10; } kern;\n";
+    let slanted = "feature kern { lookup it { pos A A -50; } it; } kern;\n";
+    let ufos: BTreeMap<String, Files> = SOURCES
+        .iter()
+        .map(|(file, _, _, i, width)| {
+            let mut files = ufo(file, *width, *i == 1);
+            files.insert("features.fea".into(), if *i == 1 { slanted } else { upright }.as_bytes().to_vec());
+            (format!("{file}.ufo"), files)
+        })
+        .collect();
+    let font = designspace::read(&document(""), &ufos).unwrap();
+
+    let split = with_subspace_settings(&font).unwrap().unwrap();
+    for (name, want) in [("VF-ital0", -10), ("VF-ital1", -50)] {
+        let made = compile_variable(&split, Some(setting(&split, name)), &Options::default(), &VariableOptions::default()).unwrap().compiled;
+        assert_eq!(pair(&made), want, "{name}");
+        assert!(!made.warnings.iter().any(|w| w.contains("features.fea")), "{:?}", made.warnings);
+    }
+    for (name, want) in [("Medium", -10), ("Medium Italic", -50)] {
+        let index = font.instances.iter().position(|i| i.name == name).unwrap();
+        let target = glyphcraft_model::Target::Instance(index);
+        let made = glyphcraft_compile::compile(&font, &target, glyphcraft_compile::Flavour::TrueType, &Options::default()).unwrap();
+        assert_eq!(pair(&made), want, "{name}");
+    }
+}
+
 /// An axis the font got after its designspace was read is in every variable font, as it is once the
 /// document is saved, which adds it to the subsets.
 #[test]
