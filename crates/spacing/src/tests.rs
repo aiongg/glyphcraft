@@ -510,6 +510,32 @@ fn update_order_puts_a_metric_after_the_ones_that_change_it_on_its_layer() {
     assert_eq!(order.iter().map(|s| s.field).collect::<Vec<_>>(), [Field::Width, Field::Left]);
 }
 
+/// `=|` beside a width key is half the sum of the two sidebearings, and is set after the width; what reads either
+/// sidebearing, or shows the glyph, comes after it.
+#[test]
+fn a_self_mirrored_key_beside_a_width_key_centres_in_that_width() {
+    let mut f = font();
+    // ka: L10 R90 in 200.
+    set_glyph_key(&mut f, "ka", Field::Right, "=|");
+    assert_eq!(evaluate(&f, "ka", "m01", Field::Right), Ok(Some(10.0)), "no width key: the other side");
+    set_glyph_key(&mut f, "ka", Field::Width, "=ka-deva");
+    assert_eq!(evaluate(&f, "ka", "m01", Field::Right), Ok(Some(50.0)));
+    // The vertical width key does not bear on the left and right sides, nor the width key on the top.
+    set_glyph_key(&mut f, "o", Field::Left, "=|");
+    set_glyph_key(&mut f, "o", Field::VertWidth, "=1000");
+    assert_eq!(evaluate(&f, "o", "m01", Field::Left), Ok(Some(50.0)));
+
+    set_glyph_key(&mut f, "n", Field::Left, "=ka");
+    set_glyph_key(&mut f, "H", Field::Right, "=ka");
+    let slot = |g: &str, field| Slot { glyph: g.into(), layer: "m01".into(), field };
+    let given = [slot("n", Field::Left), slot("H", Field::Right), slot("ka", Field::Right), slot("ka", Field::Width), slot("ka-deva", Field::Width)];
+    let order = update_order(&f, &given);
+    let at = |g: &str, field| order.iter().position(|s| *s == slot(g, field)).unwrap();
+    assert_eq!(order.len(), given.len());
+    assert!(at("ka-deva", Field::Width) < at("ka", Field::Width) && at("ka", Field::Width) < at("ka", Field::Right), "{order:?}");
+    assert!(at("ka", Field::Right) < at("n", Field::Left) && at("ka", Field::Right) < at("H", Field::Right), "{order:?}");
+}
+
 #[test]
 fn linked_masters_name_their_source() {
     let mut f = font();
