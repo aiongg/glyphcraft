@@ -100,11 +100,15 @@ pub struct InterpOptions {
     /// Nodes follow their higher-order interpolation curves ([`crate::hoi`]); off, every node
     /// moves in a straight line and keeps the curves its layer had.
     pub hoi: bool,
+    /// The model is anchored at the font's origin even where that master cannot span the axes
+    /// ([`Designspace::for_static`] picks another one): a source of a variable font must come from
+    /// the variable font's own model.
+    pub keep_origin: bool,
 }
 
 impl Default for InterpOptions {
     fn default() -> Self {
-        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true }
+        Self { extrapolate: true, model: ModelKind::Default, weight_y: None, hoi: true, keep_origin: false }
     }
 }
 
@@ -141,7 +145,7 @@ pub fn options_for(font: &Font, instance: usize) -> Result<InterpOptions, Interp
         }
         None => None,
     };
-    Ok(InterpOptions { extrapolate: true, model, weight_y, hoi: true })
+    Ok(InterpOptions { model, weight_y, ..InterpOptions::default() })
 }
 
 /// Whether static instance `instance` sets something only interpolation applies: manual master
@@ -258,7 +262,8 @@ pub fn instance_font(font: &Font, instance: usize, options: &InterpOptions) -> R
 pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOptions) -> Result<(Font, Vec<String>), InterpError> {
     let inst = font.instances.get(instance).ok_or(InterpError::UnknownInstance(instance))?;
     let label = if inst.name.is_empty() { format!("#{instance}") } else { inst.name.clone() };
-    let (designspace, declared) = Designspace::for_static(font, &inst.location)?;
+    let (designspace, declared) =
+        if options.keep_origin { (Designspace::for_discrete(font, &inst.location)?, None) } else { Designspace::for_static(font, &inst.location)? };
     // `anchor` is the origin of the model; `origin` the declared one, which everything that does
     // not interpolate comes from. They differ only where the declared one cannot span the axes.
     let anchor = designspace.origin().ok_or_else(|| InterpError::BadMasterSetup("the font has no masters".into()))?;
@@ -441,13 +446,16 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
     let mut kerning = interpolate_kerning(font, &weights.x, &origin.id)?;
     // As fontmake's instancer: a source that states classes gives them to the instance on it.
     if let Some(categories) = source_categories(font, &inst.location) {
-        take_categories(categories, origin, &mut glyphs, &mut master);
+        // The glyphs hold the classes of the font's own origin.
+        let read_from = glyphcraft_model::axes::origin(font).unwrap_or(origin);
+        take_categories(categories, read_from, &mut glyphs, &mut master);
     }
     // The pairs are interpolated under the names the masters kern; the swaps then rename them.
     crate::doc_rules::rename_references(&renamed, &mut kerning, &mut out.groups, &mut master);
     out.kerning = Arc::new(kerning);
-    // An instance compiles the default source's feature code, as fontmake's instancer keeps it.
-    master.extra.remove(glyphcraft_model::Family::Ufo, glyphcraft_model::feature_text::UFO_FEATURES);
+    // The master keeps the feature file of the origin, as fontmake's instancer takes the default
+    // source's. It has one of its own where the instance's part of the discrete axes has another
+    // default source than the font.
     out.masters = Arc::new(vec![master]);
     out.glyphs = GlyphTable::from_glyphs(glyphs);
     Ok((out, notes))
@@ -455,20 +463,26 @@ pub fn instance_font_with_notes(font: &Font, instance: usize, options: &InterpOp
 
 /// The `public.openTypeCategories` of the source a static instance at the design `location` takes
 /// in place of the default source's (ufo2ft's instantiator, 3.11; MIT License): the map of the
-/// master at that location, when that is not the origin and its map says something else. `None`
-/// otherwise, and for a font that is not of the UFO family.
+/// master at that location, else of the default source of the location's part of the discrete
+/// axes, when that is not the font's origin and its map says something else. `None` otherwise,
+/// and for a font that is not of the UFO family.
 pub fn source_categories<'f>(font: &'f Font, location: &[f64]) -> Option<&'f Dict> {
     if !glyphcraft_model::is_ufo_family(font.source.format) {
         return None;
     }
-    let at = font.master_at(location)?;
+    let at = match font.master_at(location) {
+        Some(master) => master,
+        None if regions::has_discrete_axes(font) => font.master(&Designspace::for_discrete(font, location).ok()?.origin()?.id).ok()?,
+        None => return None,
+    };
     let map = ufo_classes::kept_map(&at.extra).filter(|m| !m.is_empty())?;
     let designspace = Designspace::new(font).ok()?;
     let origin = font.master(&designspace.origin()?.id).ok()?;
     (at.id != origin.id && ufo_classes::kept_map(&origin.extra) != Some(map)).then_some(map)
 }
 
-/// Gives the instance's glyphs and its one master (a copy of `origin`) the class map of a source.
+/// Gives the instance's glyphs and its one master the class map of a source. `origin` is the master
+/// whose classes the glyphs hold.
 /// A glyph whose stored class is not what the origin's map says was classed since the file was
 /// read, and keeps it.
 fn take_categories(categories: &Dict, origin: &Master, glyphs: &mut [Arc<Glyph>], master: &mut Master) {
