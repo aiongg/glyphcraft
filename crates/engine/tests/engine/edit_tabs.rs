@@ -209,6 +209,7 @@ fn removed_glyphs_leave_the_tabs() {
     assert_eq!((&list["tabs"][0]["glyph"], &list["tabs"][0]["layers"]), (&json!("B"), &json!({})));
     assert!(s.text_session("3").is_none());
 
+    run(&mut s, "view.showTab", json!({"index": 2}));
     let own = first_layer(&s, "B");
     run(&mut s, "layers.select", json!({"glyphs": ["B"], "layer": own}));
     run(&mut s, "glyph.rename", json!({"glyph": "B", "newName": "B.alt"}));
