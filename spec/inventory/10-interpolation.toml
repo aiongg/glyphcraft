@@ -139,7 +139,7 @@ summary = "The origin master is a designer's choice only for variable fonts. Whe
 ref = "Interpolation › Setting up Masters › Minimal Multiple Masters Setup"
 status = "handbook"
 guesses = [
-  "Static instances use the same variation model as the variable font, anchored at the variable origin. Where no variable font can start from that origin (`masters.minimalSetup`), static instances, previews and interpolateGlyph anchor the model at the first master one can start from, else at the origin itself; names, parameters and everything else that does not interpolate still come from the variable origin, and the export report names both masters. Settle by comparing instances of an irregular two-axis setup in the reference app (docs/plans/M9.md § 8).",
+  "Static instances use the same variation model as the variable font, anchored at the variable origin. Where no variable font can start from that origin (`masters.minimalSetup`), static instances, previews and interpolateGlyph anchor the model at the first master one can start from, else at the origin itself; a glyph that master lacks is interpolated from the variable origin, whose glyphs make the instance; names, parameters and everything else that does not interpolate still come from the variable origin, and the export report names both masters. Settle by comparing instances of an irregular two-axis setup in the reference app (docs/plans/M9.md § 8).",
 ]
 observe = [
   "In F3 (irregular two axes), export the instance at (650, 60) with Font Type Default, then Variable: note whether the outlines differ, which shows whether a static export picks its origin automatically.",

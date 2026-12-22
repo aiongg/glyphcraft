@@ -54,6 +54,14 @@ impl LayerAt for KeyInterp {
                 .as_ref()
                 .map_err(Clone::clone)?,
         };
+        // As an instance: a glyph the master the model starts from lacks starts from the declared origin.
+        let declared;
+        let ds = if ds.origin().is_some_and(|m| glyph.layer(&m.id).is_none()) {
+            declared = Designspace::for_discrete(font, location).map_err(|e| e.to_string())?;
+            &declared
+        } else {
+            ds
+        };
         let at: Option<Vec<f64>> = ds.axes().iter().map(|a| location.get(a.font_axis).copied()).collect();
         let at = Location(at.ok_or("the location has no value on an axis that interpolates")?);
         let sources = GlyphSources::of(font, ds, &glyph.name).map_err(|e| e.to_string())?;
