@@ -5,8 +5,9 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, OptSpec, Parsed};
-use crate::io::{Failure, Outcome, execute, out, out_json, usage};
+use crate::io::{Failure, Outcome, execute, out, out_json, usage, with_input};
 
+use super::collection::{keep_inputs, reading, refuse_options};
 use super::{Subcommand, help};
 
 pub const SUBCOMMAND: Subcommand =
@@ -39,6 +40,18 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::switch("in-place", false, "merge: replace BASE"),
     OptSpec::switch("no-clobber", false, "merge: refuse to replace an existing output"),
 ];
+
+/// The options `diff` reads.
+const DIFF: &[&str] = &["parts", "glyphs", "glyph-file", "tolerance", "format"];
+const MERGE: &[&str] = &["parts", "glyphs", "glyph-file", "tolerance", "take", "take-all", "output", "in-place", "no-clobber"];
+
+/// Refuses a source that is not there, before the engine reads either.
+fn check_sources(files: &[&String]) -> Outcome {
+    match files.iter().find(|f| std::fs::metadata(f.as_str()).is_err()) {
+        Some(f) => Err(Failure::Input(format!("cannot read {f}: there is no such file"))),
+        None => Ok(()),
+    }
+}
 
 fn run(argv: &[String]) -> Outcome {
     let parsed = args::parse(OPTIONS, argv)?;
@@ -97,6 +110,7 @@ fn glyph_names(text: &str) -> Vec<String> {
 
 fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
     let [a, b] = files else { return Err(usage("sources diff needs two sources: A B")) };
+    refuse_options(parsed, OPTIONS, DIFF, "sources diff")?;
     let json_out = match parsed.value("format").unwrap_or("text") {
         "text" => false,
         "json" => true,
@@ -105,10 +119,11 @@ fn diff(parsed: &Parsed, files: &[String]) -> Outcome {
     let mut params = common(parsed)?;
     params.insert("a".into(), json!(a));
     params.insert("b".into(), json!(b));
-    let result = execute(&mut Session::new(), "source.diff", &Value::Object(params))?;
+    check_sources(&[a, b])?;
+    let result = execute(&mut Session::new(), "source.diff", &Value::Object(params)).map_err(reading)?;
     let changes = result.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
     if json_out {
-        out_json(&result)?;
+        with_input(a, || out_json(&result))?;
     } else {
         for c in &changes {
             out(&change_line(c))?;
@@ -139,6 +154,7 @@ fn change_line(c: &Value) -> String {
 
 fn merge(parsed: &Parsed, files: &[String]) -> Outcome {
     let [base, other] = files else { return Err(usage("sources merge needs BASE and OTHER")) };
+    refuse_options(parsed, OPTIONS, MERGE, "sources merge")?;
     let take = match (parsed.switch("take-all"), parsed.list("take")) {
         (true, []) => json!("all"),
         (false, []) => return Err(usage("sources merge needs --take ID,... or --take-all")),
@@ -162,8 +178,10 @@ fn merge(parsed: &Parsed, files: &[String]) -> Outcome {
     if parsed.switch("no-clobber") {
         params.insert("noClobber".into(), json!(true));
     }
-    let result = execute(&mut Session::new(), "source.merge", &Value::Object(params))?;
-    out_json(&result)
+    check_sources(&[base, other])?;
+    let _inputs = keep_inputs(parsed, [base, other]);
+    let result = execute(&mut Session::new(), "source.merge", &Value::Object(params)).map_err(reading)?;
+    with_input(base, || out_json(&result))
 }
 
 #[cfg(test)]

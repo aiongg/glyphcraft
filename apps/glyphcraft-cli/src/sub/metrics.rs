@@ -8,18 +8,19 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::autohint::{judged, one_of, refuse_inputs_as_outputs};
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "metrics", summary: "Report glyph metrics and kerning", usage: USAGE, options: OPTIONS, actions: &[], run };
 
 const USAGE: &str = "\
-  glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR]
+  glyphcraft-cli metrics FONT... [--format text|json|csv|afm] [--precision integer|real] [--aggregate-bbox] [--kerning] [--statistics] [--glyphs SELECTOR] [--json]
 ";
 
 /// The options, as data (M12.16).
 const OPTIONS: &[OptSpec] = &[
     OptSpec::value("format", "FORMAT", "text", "text (the default), json, csv or afm (a font metrics file)"),
-    OptSpec::value("precision", "integer|real", "integer", "round values to integers, or print exact values"),
+    OptSpec::value("precision", "integer|real", "integer", "text, csv and afm: round values to integers, or print exact values, as json always does"),
     OptSpec::switch("aggregate-bbox", false, "add the font bounding box and the glyphs that set its edges"),
     OptSpec::switch(
         "sidebearings",
@@ -36,9 +37,9 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::list("fd", "LIST", "", "font dictionaries of a CID-keyed font to keep"),
     OptSpec::list("location", "AXIS=VALUE", "", "measure a variable font at this location (axis tags)"),
     OptSpec::value("face", "N|NAME", "", "the face of a collection, by number or PostScript name"),
-    OptSpec::value("output", "PATH", "", "write the report to PATH (one FONT only)").short('o'),
+    OptSpec::value("output", "PATH", "", "write the report to PATH (one FONT only); - prints it").short('o'),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing output"),
-    OptSpec::switch("quiet", false, "print no warnings").short('q'),
+    OptSpec::switch("json", false, "print one JSON result per FONT, each on a line of its own"),
 ];
 
 fn run(argv: &[String]) -> Outcome {
@@ -52,35 +53,46 @@ fn run(argv: &[String]) -> Outcome {
     if parsed.value("output").is_some() && parsed.positional.len() > 1 {
         return Err(usage("--output takes one FONT; give one FONT per run"));
     }
+    let fonts: Vec<&str> = parsed.positional.iter().map(String::as_str).collect();
+    refuse_inputs_as_outputs(&fonts, &[parsed.value("output")])?;
     let params = params(&parsed)?;
-    let format = parsed.value("format").unwrap_or("text");
+    let format = match parsed.value("format") {
+        _ if parsed.switch("json") => "lines",
+        Some("json") => "json",
+        _ => "text",
+    };
+    // `--format json` reports a font that fails as JSON too.
+    io::set_json(format != "text");
     let several = parsed.positional.len() > 1;
-    let mut results = Vec::with_capacity(parsed.positional.len());
-    for font in &parsed.positional {
+    let results = io::batch(&parsed.positional, parsed.jobs()?, |font| {
         let mut p = params.clone();
         p.insert("font".into(), json!(font));
-        let mut session = Session::new();
-        let result = io::execute(&mut session, "font.reportMetrics", &Value::Object(p))
-            .map_err(|f| match f {
-                Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-                other => other,
-            })
-            .and_then(|r| print(font, &r, format, several, parsed.switch("quiet")));
-        if let Err(e) = &result {
-            io::note(&format!("{font}: {}", e.message()));
+        io::execute(&mut Session::new(), "font.reportMetrics", &Value::Object(p)).map_err(|f| judged(&[font], f))
+    })?;
+    for (font, result) in parsed.positional.iter().zip(&results) {
+        match result {
+            Ok(r) => io::with_input(font, || print(font, r, format, several))?,
+            Err(e) => io::error(&format!("{font}: {}", e.message())),
         }
-        results.push(result);
     }
     io::batch_outcome(&results)
 }
 
 /// The command's parameters from the parsed options.
 fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
+    one_of(parsed, "format", &["text", "json", "csv", "afm"])?;
+    one_of(parsed, "precision", &["integer", "real"])?;
+    if let Some(option) = ["control-box", "font-only"].iter().find(|o| parsed.switch(o) && !parsed.switch("statistics")) {
+        return Err(usage(format!("--{option} needs --statistics")));
+    }
     let mut p = Map::new();
     for (opt, key) in [("format", "format"), ("precision", "precision"), ("output", "output")] {
-        if let Some(v) = parsed.value(opt) {
+        if let Some(v) = parsed.value(opt).filter(|v| opt != "output" || *v != "-") {
             p.insert(key.into(), json!(v));
         }
+    }
+    if parsed.switch("json") {
+        p.insert("format".into(), json!("json"));
     }
     match parsed.value("units") {
         Some("1000") => p.insert("units".into(), json!(1000)),
@@ -131,17 +143,16 @@ fn params(parsed: &args::Parsed) -> Result<Map<String, Value>, Failure> {
     Ok(p)
 }
 
-fn print(font: &str, result: &Value, format: &str, several: bool, quiet: bool) -> Outcome {
-    if !quiet {
-        for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
-            io::note(&format!("{font}: {w}"));
-        }
+/// Prints one font's report: `format` is `lines` (`--json`), `json` (`--format json`) or `text`.
+fn print(font: &str, result: &Value, format: &str, several: bool) -> Outcome {
+    for w in result.get("warnings").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        io::warn(&format!("{font}: {w}"));
     }
-    if result.get("written").is_some() {
-        return Ok(());
+    if let Some(written) = result.get("written") {
+        return if format == "lines" { io::out_json_line(&json!({"outputs": [written], "warnings": result.get("warnings")})) } else { Ok(()) };
     }
-    if format == "json" {
-        return io::out_json(result);
+    if format != "text" {
+        return if format == "lines" { io::out_json_line(result) } else { io::out_json(result) };
     }
     if several {
         out(&format!("## {font}"))?;

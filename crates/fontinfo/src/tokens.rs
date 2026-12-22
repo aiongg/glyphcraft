@@ -535,7 +535,9 @@ mod tests {
     #[test]
     fn vertical_sidebearings_measure_to_the_advance_box() {
         let mut f = font();
-        if let Some(layer) = f.glyphs.get_mut("zero").and_then(|g| g.layers.first_mut()) {
+        if let Some(mut g) = f.glyphs.get_mut("zero")
+            && let Some(layer) = g.layers.first_mut()
+        {
             layer.info.vert_origin = Some(20.0);
             layer.info.vert_width = Some(1000.0);
         }

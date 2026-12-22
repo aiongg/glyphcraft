@@ -9,6 +9,7 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::autohint::{judged, one_of, refuse_inputs_as_outputs, refuse_stdout, refuse_unnamed_output};
 
 pub const SUBCOMMAND: Subcommand = Subcommand { name: "proof", summary: "Make proof sheets", usage: USAGE, options: OPTIONS, actions: &[], run };
 
@@ -81,7 +82,6 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("output-dir", "DIR", "", "write proofs into this folder"),
     OptSpec::switch("no-clobber", false, "refuse to replace an existing file"),
     OptSpec::switch("json", false, "print the result as JSON"),
-    OptSpec::switch("quiet", false, "print nothing but errors").short('q'),
 ];
 
 fn run(args: &[String]) -> Outcome {
@@ -105,6 +105,17 @@ fn run(args: &[String]) -> Outcome {
     if parsed.positional.is_empty() {
         return Err(usage(super::help(&SUBCOMMAND)));
     }
+    let fonts: Vec<&str> = parsed.positional.iter().map(String::as_str).collect();
+    let (output, error_log) = (parsed.value("output"), parsed.value("error-log"));
+    if output.is_some() && parsed.value("output-dir").is_some() {
+        return Err(usage("-o names the output and --output-dir its folder: give one"));
+    }
+    one_of(&parsed, "format", &["pdf", "svg", "html"])?;
+    one_of(&parsed, "codes", &["hex", "decimal"])?;
+    one_of(&parsed, "metrics", &["h", "v", "both"])?;
+    refuse_unnamed_output(&parsed)?;
+    refuse_stdout(output.into_iter().chain(error_log))?;
+    refuse_inputs_as_outputs(&fonts, &[output, error_log])?;
     let mut params = params(&parsed)?;
     if !settings.is_empty() {
         params.insert("settings".into(), Value::Object(settings));
@@ -135,11 +146,20 @@ fn run(args: &[String]) -> Outcome {
             .collect();
         params.insert("panels".into(), Value::Array(list));
     }
-    let result = io::execute(&mut session, "font.proof", &Value::Object(params))?;
+    let mut result = io::execute(&mut session, "font.proof", &Value::Object(params)).map_err(|f| judged(&fonts, f))?;
     if parsed.switch("json") {
-        return io::out_json(&result);
+        let proofs = result.get("proofs").and_then(Value::as_array).into_iter().flatten();
+        let mut outputs: Vec<Value> = proofs.flat_map(|p| p.get("files").and_then(Value::as_array).cloned().unwrap_or_default()).collect();
+        outputs.extend(result.get("errorLog").cloned());
+        if let Some(obj) = result.as_object_mut() {
+            obj.insert("outputs".into(), Value::Array(outputs));
+        }
+        return match fonts.as_slice() {
+            [one] => io::with_input(one, || io::out_json(&result)),
+            _ => io::out_json(&result),
+        };
     }
-    if parsed.switch("quiet") && !parsed.switch("open") {
+    if io::level() == io::Level::Error && !parsed.switch("open") {
         return Ok(());
     }
     for proof in result.get("proofs").and_then(|p| p.as_array()).into_iter().flatten() {

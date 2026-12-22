@@ -106,6 +106,9 @@ pub(super) fn document_index(s: &Session, p: &Params, what: &str, v: &Value) -> 
 
 fn side(s: &Session, p: &Params, key: &str) -> Result<Side> {
     let obj = p.opt_object(key)?;
+    if let Some(k) = obj.and_then(|o| o.keys().find(|k| !matches!(k.as_str(), "document" | "master"))) {
+        return Err(p.bad(format!("`{key}` takes `document` and `master`, not `{k}`")));
+    }
     let field = |name: &str| obj.and_then(|o| o.get(name)).filter(|v| !v.is_null());
     let index = match field("document") {
         Some(v) => document_index(s, p, &format!("{key}.document"), v)?,

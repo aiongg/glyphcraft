@@ -294,7 +294,7 @@ impl Done {
             file_io::write_output(&self.output, bytes, &self.request)?;
         }
         if let Some((font, format)) = &self.output_source {
-            save_source(font, &self.output, format, &self.request)?;
+            save_source(font, &self.input, &self.output, format, &self.request)?;
         }
         let mut summary = self.summary;
         if let Some(map) = summary.as_object_mut() {
@@ -320,13 +320,11 @@ fn prepare(p: &Params, input: &Path, o: &OutlineOptions) -> Result<Done> {
             }
             let font = glyphcraft_tables::read(&read.bytes, face.unwrap_or(0))?;
             let report = outlines::repair_report(&font, o)?;
-            // A WOFF or WOFF2 input comes out as a plain font: the containers are written by `woff`.
-            let extension = match read.kind {
-                InputKind::Woff | InputKind::Woff2 | InputKind::Collection => Some(if font.is_cff() { "otf" } else { "ttf" }),
-                _ => None,
-            };
+            // A WOFF or WOFF2 input comes out as a plain font, unless it is written in place.
+            let extension = file_io::plain_extension(read.kind, font.is_cff());
             let output = file_io::output_path(input, &request, "", extension)?;
-            let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
+            let bytes =
+                file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
             Ok(Done {
                 input: input.to_path_buf(),
                 output,
@@ -355,10 +353,13 @@ fn summary(kind: &str, r: &OutlineReport) -> Value {
     out
 }
 
-fn save_source(font: &glyphcraft_model::Font, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
+fn save_source(font: &glyphcraft_model::Font, input: &Path, path: &Path, format: &str, request: &OutputRequest) -> Result<()> {
     let format = crate::io::SaveFormat::parse(format).ok_or_else(|| EngineError::Internal(format!("unknown save format `{format}`")))?;
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(path) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
+    }
+    if format == crate::io::SaveFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, path)?;
     }
     crate::io::save(font, path, format).map(|_| ())
 }
@@ -513,6 +514,12 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
     glyphs.retain(|g| !o.exclude_glyphs.contains(g));
     let settings = font.info.settings.clone();
     let mut steps: Vec<(&str, Value)> = Vec::new();
+    if o.action == OutlineAction::RemoveOverlaps && o.min_area != OutlineOptions::new(o.action).min_area {
+        return Err(p.bad(format!("`minArea` applies to compiled fonts; {} is a source, whose merged contours all stay", input.display())));
+    }
+    if o.action == OutlineAction::Round && !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
+        return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
+    }
     match o.action {
         OutlineAction::Clean { .. } => {
             return Err(EngineError::Unsupported("the outline check's repairs on a source are audit.checkOutlines".into()));
@@ -537,9 +544,6 @@ fn prepare_source(p: &Params, input: &Path, o: &OutlineOptions, request: OutputR
             steps.push(("path.addExtremes", params));
         }
         OutlineAction::Round if o.tolerance.is_some() => {
-            if !(o.grid.is_finite() && o.grid > 0.0 && o.grid <= MAX_GRID) {
-                return Err(p.bad(format!("`grid` is above 0 and at most {MAX_GRID} units")));
-            }
             if o.tolerance.is_some_and(|t| !(t.is_finite() && t >= 0.0)) {
                 return Err(p.bad("`tolerance` is a number of units, 0 or more"));
             }
@@ -735,7 +739,8 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
                 _ => None,
             };
             let output = file_io::output_path(input, &request, suffix, extension)?;
-            let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
+            let bytes =
+                file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
             let failed: Vec<Value> = report.failed.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
             let summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "failed": failed, "segments": report.segments, "maxError": max_error});
             Ok(Done { input: input.to_path_buf(), output, request, output_bytes: Some(bytes), output_source: None, summary })
@@ -749,7 +754,7 @@ fn prepare_curves(p: &Params, input: &Path, r: &CurveRequest) -> Result<Done> {
 /// converted together, new points not rounded.
 fn prepare_curves_source(p: &Params, input: &Path, r: &CurveRequest, request: OutputRequest, face: Option<u32>, suffix: &str) -> Result<Done> {
     use crate::io::SaveFormat;
-    let (font, _) = crate::io::open(input, face)?;
+    let (mut font, _) = crate::io::open(input, face)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));
     }
@@ -820,7 +825,10 @@ fn prepare_curves_masters(p: &Params, inputs: &[&str], r: &CurveRequest) -> Resu
     super::master_set::check_count(p, inputs.len())?;
     let mut fonts = Vec::with_capacity(inputs.len());
     for input in inputs {
-        let font = super::master_set::open(input)?;
+        let mut font = super::master_set::open(input)?;
+        if let Some(name) = p.opt_str("layer")? {
+            font = std::sync::Arc::new(super::file::with_layer(p, glyphcraft_model::Font::clone(&font), name)?);
+        }
         if font.source.format == glyphcraft_model::SourceFormat::Binary || super::audit::is_compiled_font(Path::new(input)) {
             return Err(EngineError::Unsupported(format!("`interpolatable` converts master sources together: {input} is a compiled font")));
         }
@@ -916,7 +924,7 @@ fn componentize(_: &mut Session, v: &Value) -> Result<Value> {
     }
     let report = curves::componentize_report(&font, &options)?;
     let output = file_io::output_path(input, &request, ".components", extension)?;
-    let bytes = glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?;
+    let bytes = file_io::in_container(&read, &request, glyphcraft_tables::write(&report.result.font, &glyphcraft_tables::WriteOptions::default())?)?;
     let skipped: Vec<Value> = report.skipped.iter().map(|f| json!({"glyph": f.glyph, "reason": f.reason})).collect();
     let mut summary = json!({"kind": read.kind.name(), "changed": report.result.changed, "skipped": skipped});
     if let (Some(path), Some(map)) = (&reference_path, summary.as_object_mut()) {

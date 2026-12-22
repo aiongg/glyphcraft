@@ -38,6 +38,8 @@ fn contradictory_or_incomplete_options_are_refused() {
         (vec!["--gftools-bin", "/x"], "for --mode gftools"),
         (vec!["--variable", "--cache", "c"], "applies to the static comparison"),
         (vec!["--report", "html"], "--report needs --output-dir"),
+        (vec!["--report=pdf"], "--report must be json or html"),
+        (vec!["-x"], "unknown oracle option `-x`"),
         (vec!["--report", "pdf"], "--report must be json or html"),
         (vec!["--html-only"], "--html-only runs nothing"),
     ] {

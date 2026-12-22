@@ -20,6 +20,7 @@ use crate::io::{self, Failure, Outcome, out, usage};
 use crate::user_settings;
 
 use super::Subcommand;
+use super::collection::refuse_options;
 
 pub const SUBCOMMAND: Subcommand = Subcommand {
     name: "extensions",
@@ -50,14 +51,19 @@ const OPTIONS: &[OptSpec] = &[
         "LINE",
         "",
         "an index: a full path, a file:// URL or an https:// URL (user:password@ allowed); repeatable, a line starting \"manual \" is read as the setting does; default: the addons.alternatePluginRepos setting",
-    ),
+    )
+    .repeat(),
     OptSpec::value("settings-dir", "DIR", "", "the settings folder whose settings and Modules folder apply (default: the app's)"),
     OptSpec::value("state", "all|installed|notInstalled", "all", "list: which entries"),
     OptSpec::value("type", "KIND", "", "list: only filters, reporters, checks or macros"),
     OptSpec::switch("json", false, "print each result as a JSON line"),
-    OptSpec::switch("quiet", false, "print nothing but errors").short('q'),
-    OptSpec::switch("verbose", false, "print more detail on stderr").short('v'),
 ];
+
+/// The options `list` reads: all of them.
+const LIST: &[&str] = &["index", "settings-dir", "state", "type", "json"];
+/// The options `install` and `update` read.
+const INSTALL: &[&str] = &["index", "settings-dir", "json"];
+const REMOVE: &[&str] = &["settings-dir", "json"];
 
 /// `value`'s member `key`, or null.
 fn field<'a>(value: &'a Value, key: &str) -> &'a Value {
@@ -80,13 +86,6 @@ fn run_with(raw: &[String], fetch: &Fetch) -> Outcome {
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
-    io::set_verbosity(if parsed.switch("quiet") {
-        0
-    } else if parsed.switch("verbose") {
-        2
-    } else {
-        1
-    });
     let Some((action, ids)) = parsed.positional.split_first() else { return Err(usage(super::help(&SUBCOMMAND))) };
     match action.as_str() {
         "list" if ids.len() > 1 => return Err(usage("extensions list takes at most one QUERY")),
@@ -94,6 +93,12 @@ fn run_with(raw: &[String], fetch: &Fetch) -> Outcome {
         "list" | "install" | "update" | "remove" => {}
         other => return Err(usage(format!("unknown extensions action `{other}` (actions: list, install, update, remove)"))),
     }
+    let read = match action.as_str() {
+        "list" => LIST,
+        "remove" => REMOVE,
+        _ => INSTALL,
+    };
+    refuse_options(&parsed, OPTIONS, read, &format!("extensions {action}"))?;
     let json = parsed.switch("json");
     let mut session = Session::new();
     let folder = user_settings::open(&mut session, parsed.value("settings-dir").filter(|d| !d.is_empty()));
@@ -200,7 +205,7 @@ fn finish(names: &[String], results: &[Result<Value, Failure>], json: bool, verb
             Ok(r) if json => io::out_json_line(r)?,
             Ok(r) if field(r, "upToDate") == &json!(true) => out(&format!("{name}: up to date"))?,
             Ok(r) => out(&format!("{verb} {} {}", field(r, "id").as_str().unwrap_or(name), field(r, "version").as_str().unwrap_or_default()))?,
-            Err(e) => io::note(&format!("{name}: {}", e.message())),
+            Err(e) => io::error(&format!("{name}: {}", e.message())),
         }
     }
     io::batch_outcome(results)
@@ -224,7 +229,7 @@ fn remove(session: &mut Session, ids: &[String], json: bool) -> Outcome {
         match result {
             Ok(r) if json => io::out_json_line(r)?,
             Ok(r) => out(&format!("removed {id}{}", field(r, "movedTo").as_str().map(|p| format!(" (moved to {p})")).unwrap_or_default()))?,
-            Err(e) => io::note(&format!("{id}: {}", e.message())),
+            Err(e) => io::error(&format!("{id}: {}", e.message())),
         }
     }
     io::batch_outcome(&results)
@@ -402,6 +407,14 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), text("Mine"));
         run_with(&args(&["update", "tighten"]), &no_network).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), text("Two"));
+    }
+
+    #[test]
+    fn every_index_line_is_read_and_options_of_other_actions_are_refused() {
+        let parsed = args::parse(OPTIONS, &s(&["list", "--index", "/a.json", "--index", "/b.json"])).unwrap();
+        assert_eq!(parsed.list("index"), ["/a.json", "/b.json"]);
+        assert_eq!(run_with(&s(&["remove", ID, "--index", "/a.json"]), &no_network).unwrap_err().exit_code(), 2);
+        assert_eq!(run_with(&s(&["install", ID, "--state", "installed"]), &no_network).unwrap_err().exit_code(), 2);
     }
 
     #[test]

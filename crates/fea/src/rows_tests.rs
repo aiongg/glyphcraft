@@ -2126,8 +2126,7 @@ fn joined_generated_entries_make_one_lookup() {
         filter_set: None,
         rules: GeneratedRules::MarkToBase { marks: vec![(gid(mark), anchor(0, 500))], bases: vec![(gid("a"), anchor(250, 450))] },
     };
-    let mut g = GeneratedLookups::default();
-    g.lookups = vec![entry("top", "acute", false), entry("bottom", "grave", true)];
+    let mut g = GeneratedLookups { lookups: vec![entry("top", "acute", false), entry("bottom", "grave", true)], ..Default::default() };
     g.features.insert(FeatureKey { feature: Tag::new(b"mark"), script: Tag::new(b"DFLT"), language: Tag::new(b"dflt") }, vec![0, 1]);
     assert_eq!(gpos(&compile_with("", &g).unwrap()), [4]);
     // The first entry has nothing to join.
@@ -2367,4 +2366,26 @@ fn rules_an_earlier_rule_covers_are_found() {
     assert_eq!(found("feature calt { sub a b' by c"), [], "code that does not parse is the compiler's to report");
     // Notes only: the compile itself does not say them.
     assert!(!warns(&ok(&block("ignore sub a b'; sub a b' by c;")), "never matches"));
+}
+
+/// Values stated in several files count in the order their includes put them, whatever the files are
+/// called: a file that includes shared values can change them behind the include, and not before it.
+#[test]
+fn lifted_values_follow_the_include_order() {
+    let table = |rise: i32, advance: i32| {
+        format!("table hhea {{ CaretSlopeRise {rise}; }} hhea;\ntable vmtx {{ VertAdvanceY a {advance}; }} vmtx;\nanon t{rise} {{\nx\n}} t{rise};\n")
+    };
+    for shared in ["a.fea", "z.fea"] {
+        let include = format!("include({shared});\n");
+        for (root, last) in [(format!("{}{include}", table(1, 100)), 2), (format!("{include}{}", table(1, 100)), 1)] {
+            let c = run_files(&with_files(&root, &[(shared, &table(2, 200))])).unwrap_or_else(|d| panic!("{d:#?}"));
+            assert_eq!(c.hhea.caret_slope_rise, Some(last), "{shared}: {root}");
+            assert_eq!(c.vmtx.advances, BTreeMap::from([(id("a"), Metric::fixed(if last == 1 { 100 } else { 200 }))]), "{shared}: {root}");
+            let tags: Vec<&str> = c.anonymous.iter().map(|b| b.tag.as_str()).collect();
+            assert_eq!(tags, if last == 1 { ["t2", "t1"] } else { ["t1", "t2"] }, "{shared}: {root}");
+        }
+    }
+    // Two files side by side, and one included twice: the last include counts.
+    let c = run_files(&with_files("include(z.fea);\ninclude(a.fea);\n", &[("a.fea", &table(1, 100)), ("z.fea", &table(2, 200))])).unwrap();
+    assert_eq!(c.hhea.caret_slope_rise, Some(1));
 }

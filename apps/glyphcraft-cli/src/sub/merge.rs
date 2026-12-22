@@ -6,9 +6,10 @@ use glyphcraft_engine::Session;
 use serde_json::{Map, Value, json};
 
 use crate::args::{self, Kind, OptSpec};
-use crate::io::{Failure, Outcome, execute, note, out, out_json, read_input, usage};
+use crate::io::{Failure, Outcome, execute, note, out, out_json, read_input, usage, warn};
 
 use super::Subcommand;
+use super::collection::{keep_inputs, reading};
 
 pub const SUBCOMMAND: Subcommand = Subcommand { name: "merge", summary: "Merge fonts into one", usage: USAGE, options: OPTIONS, actions: &[], run };
 
@@ -77,6 +78,10 @@ fn run(args: &[String]) -> Outcome {
     }
     let Some(output) = parsed.value("output") else { return Err(usage("give the output file with -o")) };
 
+    let read: Vec<String> =
+        listed.iter().flat_map(|f| ["path", "map"].into_iter().filter_map(move |k| f.get(k)).filter_map(Value::as_str)).map(str::to_string).collect();
+    let files = ["input-list", "import-ttx", "cid-info", "hint-dict-from"].into_iter().filter_map(|o| parsed.value(o)).map(str::to_string);
+    let _inputs = keep_inputs(&parsed, read.into_iter().chain(files));
     let mut params = Map::new();
     params.insert("fonts".into(), Value::Array(listed.into_iter().map(Value::Object).collect()));
     params.insert("output".into(), json!(output));
@@ -101,18 +106,18 @@ fn run(args: &[String]) -> Outcome {
         params.insert("dropTables".into(), json!(parsed.list("drop-tables")));
     }
 
-    let result = execute(&mut Session::new(), "font.merge", &Value::Object(params)).map_err(|f| match f {
-        Failure::Failed(m) if m.contains("cannot open") || m.contains("cannot read") => Failure::Input(m),
-        other => other,
-    })?;
+    let result = execute(&mut Session::new(), "font.merge", &Value::Object(params)).map_err(reading)?;
     if parsed.switch("json") {
         return out_json(&result);
     }
     let strings = |key: &str| -> Vec<String> {
         result.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect()).unwrap_or_default()
     };
-    for line in strings("conflicts").iter().chain(strings("warnings").iter()) {
-        note(line);
+    for line in strings("conflicts") {
+        note(&line);
+    }
+    for line in strings("warnings") {
+        warn(&line);
     }
     out(&format!(
         "{} glyphs -> {}",
@@ -140,7 +145,8 @@ fn split(args: &[String]) -> Result<Split, Failure> {
             break;
         }
         let Some(body) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-').filter(|b| b.len() == 1)) else {
-            if arg.starts_with('@') {
+            // `-vv`, which is not the short option of one letter read below.
+            if arg.starts_with('@') || (arg.starts_with('-') && arg.len() > 1) {
                 rest.push(arg.clone());
             } else {
                 fonts.push(font_item(arg));
@@ -159,7 +165,10 @@ fn split(args: &[String]) -> Result<Split, Failure> {
             let Some(font) = fonts.last_mut() else { return Err(usage(format!("--{name} must follow the FONT it applies to"))) };
             let value = match *key {
                 "glyphs" | "excludeGlyphs" => json!(value.split(',').filter(|s| !s.is_empty()).collect::<Vec<_>>()),
-                "fd" | "excludeFd" => json!(value.split(',').filter_map(|s| s.trim().parse::<u64>().ok()).collect::<Vec<_>>()),
+                "fd" | "excludeFd" => {
+                    let number = |s: &str| s.trim().parse::<u64>().map_err(|_| usage(format!("--{name} needs Font DICT indexes: `{s}` is not one")));
+                    json!(value.split(',').filter(|s| !s.trim().is_empty()).map(number).collect::<Result<Vec<u64>, Failure>>()?)
+                }
                 "face" => value.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(value)),
                 _ => json!(value),
             };
@@ -168,7 +177,7 @@ fn split(args: &[String]) -> Result<Split, Failure> {
         }
         rest.push(arg.clone());
         // A value option given as two arguments takes the next one with it.
-        let spec = OPTIONS.iter().find(|s| s.name == name || (name.len() == 1 && s.short.is_some_and(|c| name.starts_with(c))));
+        let spec = OPTIONS.iter().chain(args::GLOBAL).find(|s| s.name == name || (name.len() == 1 && s.short.is_some_and(|c| name.starts_with(c))));
         if inline.is_none()
             && spec.is_some_and(|s| s.kind != Kind::Switch)
             && let Some(value) = it.next()

@@ -173,7 +173,7 @@ pub fn plan(font: &FontRef, d: &Decompiled) -> Alternates {
     for (i, g) in glyphs.iter().enumerate() {
         for s in g.layers.iter().flat_map(|l| &l.shapes) {
             if let Shape::Component(c) = s
-                && let Some(id) = index.get(c.glyph.as_str()).filter(|id| substitutes.contains(id))
+                && let Some(id) = index.get(c.glyph.as_str()).filter(|id| substitutes.contains(*id))
             {
                 uses.insert((i, *id));
             }

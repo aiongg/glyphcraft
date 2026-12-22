@@ -149,11 +149,16 @@ impl OutputRequest {
 
 /// The output path for `input`. Without `output` the name is the input's stem, then `suffix`
 /// (`.subset`), then `extension` (or the input's own): `A.ttf` with `.subset` gives
-/// `A.subset.ttf`, in `outputDir` or beside the input. A derived path equal to the input is
-/// refused unless `inPlace` is set.
+/// `A.subset.ttf`, in `outputDir` or beside the input. An `output` that is a folder, and not a UFO
+/// or a package, gets the file under that name. A derived path equal to the input is refused
+/// unless `inPlace` is set.
 pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: Option<&str>) -> Result<PathBuf> {
     if req.in_place {
         return Ok(input.to_path_buf());
+    }
+    if let Some(folder) = req.output.as_ref().filter(|o| is_plain_folder(o)) {
+        let into = OutputRequest { output: None, output_dir: Some(folder.clone()), ..req.clone() };
+        return output_path(input, &into, suffix, extension);
     }
     if let Some(out) = &req.output {
         if resolved(out) == resolved(input) {
@@ -175,14 +180,90 @@ pub fn output_path(input: &Path, req: &OutputRequest, suffix: &str, extension: O
     Ok(path)
 }
 
+/// Whether `path` is a folder that holds files, rather than a font stored as a folder.
+fn is_plain_folder(path: &Path) -> bool {
+    let font = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("ufo") || e.eq_ignore_ascii_case("glyphspackage"));
+    !font && crate::io::is_folder(path) && !output::exists(&path.join("metainfo.plist"))
+}
+
+/// The file names of the master UFOs the designspace at `path` lists, relative to its folder.
+pub fn designspace_ufos(path: &Path) -> Result<Vec<String>> {
+    let text = std::fs::read_to_string(path).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", path.display())))?;
+    glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", path.display())))
+}
+
+/// Refuses to write the designspace `output` where its UFOs would replace those of the designspace
+/// `input`: the copy names them as `input` does, each relative to its own folder. Any other input
+/// has none to replace.
+pub fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
+    if crate::io::SaveFormat::of_path(input) != Some(crate::io::SaveFormat::Designspace) {
+        return Ok(());
+    }
+    let ufos = designspace_ufos(input)?;
+    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
+    for ufo in &ufos {
+        if resolved(&from.join(ufo)) == resolved(&to.join(ufo)) {
+            return Err(EngineError::Io(format!("the output's UFO {ufo} would replace the input's: give an output in another folder, or inPlace")));
+        }
+    }
+    Ok(())
+}
+
 /// Refuses `inPlace` on a collection of several fonts, for the commands that read one of them and
 /// write a single font: the file would lose its other fonts.
 pub fn check_in_place(input: &Input, req: &OutputRequest) -> Result<()> {
-    if req.in_place && glyphcraft_tables::sfnt::face_count(&input.bytes)? > 1 {
+    // A WOFF2 file can hold a collection, which shows once it is unwrapped.
+    if req.in_place
+        && input.kind.is_font()
+        && glyphcraft_tables::sfnt::face_count(&glyphcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Tables(e.into()))?)? > 1
+    {
         let shown = input.path.display();
         return Err(EngineError::Io(format!("{shown} is a collection: inPlace would replace all its fonts with one; give output or outputDir")));
     }
     Ok(())
+}
+
+/// `sfnt`, a command's result for `input`, as `inPlace` writes it back: in the WOFF or WOFF2
+/// container the input has, with its metadata and private data, so the file keeps the form its name
+/// says. Any other output is a plain font under a name of its own ([`plain_extension`]).
+pub fn in_container(input: &Input, req: &OutputRequest, sfnt: Vec<u8>) -> Result<Vec<u8>> {
+    use glyphcraft_container::{woff, woff2};
+    match input.kind {
+        InputKind::Woff if req.in_place => woff::encode(&sfnt, &extras(input.kind, &input.bytes)).map_err(|e| EngineError::Io(format!("WOFF: {e}"))),
+        InputKind::Woff2 if req.in_place => {
+            let options = woff2::Options { extras: extras(input.kind, &input.bytes), ..woff2::Options::default() };
+            woff2::encode(&sfnt, &options).map_err(|e| EngineError::Io(format!("WOFF2: {e}")))
+        }
+        _ => Ok(sfnt),
+    }
+}
+
+/// The extension of a plain font made from a file of `kind`: `None`, the input's own, for a plain
+/// input; that of its outlines for one read out of a container or collection.
+pub fn plain_extension(kind: InputKind, cff: bool) -> Option<&'static str> {
+    match kind {
+        InputKind::Woff | InputKind::Woff2 | InputKind::Collection => Some(if cff { "otf" } else { "ttf" }),
+        _ => None,
+    }
+}
+
+/// The version, metadata and private data of a WOFF or WOFF2 input, which a WOFF or WOFF2
+/// output keeps; none for other inputs or when they cannot be read.
+pub fn extras(kind: InputKind, bytes: &[u8]) -> glyphcraft_container::Extras {
+    let none = glyphcraft_container::Extras::default();
+    match kind {
+        InputKind::Woff => glyphcraft_container::woff::decode(bytes).map_or(none, |u| glyphcraft_container::Extras {
+            version: Some(u.version),
+            metadata: u.metadata,
+            private: u.private,
+        }),
+        InputKind::Woff2 => {
+            let Ok(dir) = glyphcraft_container::woff2::directory(bytes) else { return none };
+            let Ok((metadata, private)) = glyphcraft_container::woff2::extras(bytes, &dir) else { return none };
+            glyphcraft_container::Extras { version: Some(dir.version), metadata, private }
+        }
+        _ => none,
+    }
 }
 
 /// Writes `bytes` to `path` atomically, creating `outputDir` when it is missing. With
@@ -370,10 +451,27 @@ fn write_tree(root: &Path, target: &Path, files: &std::collections::BTreeMap<Str
 }
 
 /// Moves every staged output into place. A staged folder is swapped in: the folder it replaces
-/// is moved aside first, then removed. If one cannot be moved, the ones after it are discarded
-/// and the error says which were written.
+/// is moved aside first, then removed. If one cannot be moved, the ones after it are discarded and
+/// those before it put back as they were; the error names any that could not be.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn commit(staged: &[Staged]) -> Result<()> {
+    undone(glyphcraft_format::rollback::atomic(|| move_all(staged)))
+}
+
+/// The error of a failed [`glyphcraft_format::rollback::atomic`] run, naming what was not put back.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn undone<T>(run: std::result::Result<T, (EngineError, Vec<PathBuf>)>) -> Result<T> {
+    run.map_err(|(e, left)| {
+        if left.is_empty() {
+            return e;
+        }
+        let left: Vec<String> = left.iter().map(|p| p.display().to_string()).collect();
+        EngineError::Io(format!("{e}; these files were changed and could not be put back: {}", left.join(", ")))
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn move_all(staged: &[Staged]) -> Result<()> {
     if let Some(e) = staged.iter().find_map(|s| output::check_clobber(&s.target).err()) {
         discard(staged);
         return Err(e.into());
@@ -385,8 +483,7 @@ pub fn commit(staged: &[Staged]) -> Result<()> {
         let moved = if s.folder { swap_folder(s) } else { std::fs::rename(&s.temp, &s.target) };
         if let Err(e) = moved {
             discard(staged.get(i..).unwrap_or_default());
-            let before = if i == 0 { String::new() } else { format!("; the {i} outputs before it were written") };
-            return Err(EngineError::Io(format!("cannot write {}: {e}{before}", s.target.display())));
+            return Err(EngineError::Io(format!("cannot write {}: {e}", s.target.display())));
         }
         glyphcraft_format::written::record(&s.target);
     }

@@ -638,7 +638,8 @@ fn generated_format(source: &Font) -> crate::io::SaveFormat {
     }
 }
 
-/// The file each generated document is written to in `dir` ([`generated_format`]). A file an open document was opened from,
+/// The file each generated document is written to in `dir` ([`generated_format`]), all of them or, when one cannot
+/// be written, none. A file an open document was opened from,
 /// or that the active document reads, is never replaced.
 #[cfg(not(target_arch = "wasm32"))]
 fn target_paths(
@@ -649,6 +650,11 @@ fn target_paths(
     made: &[(String, Font, Vec<String>)],
 ) -> Result<Vec<Option<std::path::PathBuf>>> {
     use super::file_io::resolved;
+    super::file_io::undone(glyphcraft_format::rollback::atomic(|| save_each(p, source, dir, made)))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn save_each(p: &Params, source: &Font, dir: &std::path::Path, made: &[(String, Font, Vec<String>)]) -> Result<Vec<Option<std::path::PathBuf>>> {
     if glyphcraft_format::output::exists(dir) && !crate::io::is_folder(dir) {
         return Err(p.bad(format!("{} is a file: give a folder", dir.display())));
     }

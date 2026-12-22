@@ -171,6 +171,13 @@ fn an_unknown_pattern_glyph_or_layer_is_refused_and_nothing_changes() {
     assert!(e.contains("no glyph"), "{e}");
     let e = run_err(&mut s, REPLACE, json!({"patternGlyph": "a", "replacementGlyph": "b", "layer": "m09"}));
     assert!(e.contains("m09"), "{e}");
+    let square = json!([{"nodes": [{"x": 0, "y": 0}, {"x": 9, "y": 0}, {"x": 9, "y": 9}]}]);
+    for layers in [json!({"layer": "m09"}), json!({"layers": ["m01", "m09"]})] {
+        let mut p = layers;
+        p["pattern"] = square.clone();
+        let e = run_err(&mut s, FIND, p);
+        assert!(e.contains("m09"), "{e}");
+    }
     let e = run_err(&mut s, FIND, json!({"pattern": [], "glyph": "i"}));
     assert!(!e.is_empty());
 }

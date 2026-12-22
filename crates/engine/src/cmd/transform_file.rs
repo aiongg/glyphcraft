@@ -92,7 +92,7 @@ fn transform_font(_: &mut Session, v: &Value) -> Result<Value> {
         report.warnings.extend(c.left_behind.into_iter().map(|l| format!("left behind by the conversion: {l}")));
         converted = true;
     }
-    let bytes = glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?;
+    let bytes = file_io::in_container(&file, &request, glyphcraft_tables::write(&out, &WriteOptions { order: TableOrder::Keep })?)?;
     let extension = match file.kind {
         InputKind::TrueType | InputKind::Cff if !converted => None,
         _ if out.is_cff() => Some("otf"),
@@ -405,19 +405,20 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
     let format = SaveFormat::of_path(&output)
         .or_else(|| SaveFormat::of_source(font.source.format))
         .ok_or_else(|| EngineError::Io(format!("cannot tell which format to save {} in", output.display())))?;
+    if format == SaveFormat::Designspace && !request.in_place {
+        file_io::refuse_shared_ufos(input, &output)?;
+    }
     if request.no_clobber && !request.in_place && glyphcraft_format::output::exists(&output) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", output.display())));
-    }
-    if format == SaveFormat::Designspace && !request.in_place {
-        refuse_shared_ufos(input, &output)?;
     }
     let done = source::transform(p, font, o, table)?;
     file_io::check_write(&output)?;
     let created = file_io::create_output_dir(request)?;
-    if let Err(e) = crate::io::save(&done.font, &output, format) {
+    let saved = crate::io::save(&done.font, &output, format);
+    if saved.is_err() {
         file_io::remove_created(&created);
-        return Err(e);
     }
+    saved?;
     let report = TransformReport {
         matrix: done.matrix,
         units_per_em: done.units_per_em,
@@ -427,22 +428,6 @@ fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: O
         ..TransformReport::default()
     };
     Ok(result(&output, &report))
-}
-
-/// A designspace written beside its input would write its UFOs over the input's.
-fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
-    if crate::io::SaveFormat::of_path(input) != Some(crate::io::SaveFormat::Designspace) {
-        return Ok(());
-    }
-    let text = std::fs::read_to_string(input).map_err(|e| EngineError::Io(format!("cannot read {}: {e}", input.display())))?;
-    let ufos = glyphcraft_io_ufo::designspace::ufo_paths(&text).map_err(|e| EngineError::Io(format!("{}: {e}", input.display())))?;
-    let (from, to) = (input.parent().unwrap_or(Path::new(".")), output.parent().unwrap_or(Path::new(".")));
-    match ufos.iter().find(|ufo| file_io::resolved(&from.join(ufo)) == file_io::resolved(&to.join(ufo))) {
-        Some(ufo) => {
-            Err(EngineError::Io(format!("the transformed UFO {ufo} would replace the input's: give an output in another folder, or inPlace")))
-        }
-        None => Ok(()),
-    }
 }
 
 #[cfg(test)]

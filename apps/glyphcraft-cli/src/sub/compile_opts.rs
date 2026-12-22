@@ -285,36 +285,48 @@ fn full_flag(name: &str) -> Option<&'static str> {
     args::pick(&long, name).ok().flatten()
 }
 
+/// Every spelling of every option.
+pub fn spellings() -> Vec<&'static str> {
+    OPTIONS.iter().flat_map(|o| o.flags.iter().copied()).collect()
+}
+
 /// Whether the option takes no value.
 fn is_switch(kind: Kind) -> bool {
     matches!(kind, Kind::Flag(_) | Kind::Word | Kind::FlagAndWord(_) | Kind::Item(_))
 }
 
-/// What the option `key` of an options file takes.
+/// Whether the option may be given several times, each time adding to its list.
+fn repeats(kind: Kind) -> bool {
+    matches!(kind, Kind::List | Kind::TextItem | Kind::IntItem(..))
+}
+
+/// What the option `key` of an options file takes: one of `compile`'s, else a common one.
 fn shape(key: &str) -> Option<Shape> {
     let flag = format!("--{key}");
-    let opt = find(&flag)?;
+    let Some(opt) = find(&flag) else { return args::common_shape(key) };
     let on = opt.flags.iter().find(|f| **f == flag).copied()?.to_string();
     if is_switch(opt.kind) {
         let off = format!("--no-{key}");
         return Some(Shape::Switch { on, off: find(&off).map(|_| off.clone()) });
     }
-    Some(Shape::Value { name: on, path: options_file::is_path(opt.value) })
+    Some(Shape::Value { name: on, path: options_file::is_path(opt.value), each: repeats(opt.kind) })
 }
 
 /// `args` with its response, options and project files read.
 pub fn expand(args: &[String]) -> Result<Vec<String>, Failure> {
+    let own = spellings();
     let takes_next = |arg: &str| {
-        let name = if arg.starts_with("--") { full_flag(arg).unwrap_or(arg) } else { arg };
-        if matches!(arg, "--log" | "--log-file" | "--color" | "--jobs" | "-j" | "--save-options" | "--trace" | "--layer") {
+        if args::global_arg(arg, &own) == Some(true) {
             return true;
         }
+        let name = if arg.starts_with("--") { full_flag(arg).unwrap_or(arg) } else { arg };
         find(name).is_some_and(|o| !is_switch(o.kind) && !matches!(o.kind, Kind::Instances | Kind::OptionalFolder))
     };
-    options_file::expand(args, &shape, &takes_next)
+    options_file::expand(args, &own, &shape, &takes_next)
 }
 
-/// The options of `args`, as `--save-options` writes them: each under its long name.
+/// The options of `args`, as `--save-options` writes them: each under its long name, in the order
+/// in which each was last given, since a later option overrides an earlier one.
 pub fn options_table(args: &[String]) -> toml::Table {
     let mut table = toml::Table::new();
     let mut it = args.iter().peekable();
@@ -337,23 +349,19 @@ pub fn options_table(args: &[String]) -> toml::Table {
             _ => inline.or_else(|| it.next().cloned()),
         };
         let value = value.map(|v| if options_file::is_path(opt.value) { options_file::path_value(&v) } else { v });
-        let repeats = matches!(opt.kind, Kind::List | Kind::TextItem | Kind::IntItem(..));
-        match (value, table.get_mut(&key)) {
-            (Some(v), Some(toml::Value::Array(items))) if repeats => items.push(toml::Value::String(v)),
-            (Some(v), _) if repeats => {
-                table.insert(key, toml::Value::Array(vec![toml::Value::String(v)]));
+        let earlier = table.remove(&key);
+        let value = match (value, earlier) {
+            (Some(v), Some(toml::Value::Array(mut items))) if repeats(opt.kind) => {
+                items.push(toml::Value::String(v));
+                toml::Value::Array(items)
             }
-            (Some(v), _) => {
-                table.insert(key, toml::Value::String(v));
-            }
-            (None, _) if is_switch(opt.kind) => {
-                table.insert(key, toml::Value::Boolean(true));
-            }
+            (Some(v), _) if repeats(opt.kind) => toml::Value::Array(vec![toml::Value::String(v)]),
+            (Some(v), _) => toml::Value::String(v),
+            (None, _) if is_switch(opt.kind) => toml::Value::Boolean(true),
             // A bare option whose value may be left out.
-            (None, _) => {
-                table.insert(key, toml::Value::String(String::new()));
-            }
-        }
+            (None, _) => toml::Value::String(String::new()),
+        };
+        table.insert(key, value);
     }
     table
 }
@@ -619,6 +627,30 @@ mod tests {
         let (_, p) = parsed(&["--autohint=-w g -x 14", "--ttf-curves", "keep-cubic", "--check-compatibility=fix", "--no-prefer-simple-glyphs"]);
         assert_eq!((&p["autohint"], &p["checkCompatibility"]), (&json!("-w g -x 14"), &json!("fix")));
         assert_eq!((&p["outlines"]["curves"], &p["outlines"]["preferSimpleGlyphs"]), (&json!("keep-cubic"), &json!(false)));
+    }
+
+    /// What `--save-options` wrote gives the same parameters when `--options` reads it.
+    #[test]
+    fn saved_options_give_the_same_build() {
+        let dir = std::env::temp_dir().join(format!("glyphcraft-compile-saved-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("saved.toml").to_string_lossy().into_owned();
+        for line in [
+            &["--remove-overlaps", "--keep-overlaps"][..],
+            &["--keep-overlaps", "--remove-overlaps", "--keep-overlaps"],
+            &["--release", "--no-subset-to-goadb"],
+            &["--no-subset-to-goadb", "--release"],
+            &["--filter", "a;1,2", "--filter", "b", "--fs-selection-on", "7", "-osbOn", "8", "--format", "ttf,otf"],
+        ] {
+            let line: Vec<String> = line.iter().map(|s| s.to_string()).collect();
+            options_file::save(&file, &options_table(&line)).unwrap();
+            let read = expand(&["--options".to_string(), file.clone()]).unwrap();
+            assert_eq!(parse(&read).unwrap().1, parse(&line).unwrap().1, "{line:?}: {read:?}");
+        }
+        // A file for `compile` may set the common options too.
+        std::fs::write(&file, "jobs = 2\nkeep-overlaps = true\n").unwrap();
+        assert_eq!(expand(&["--options".to_string(), file.clone()]).unwrap(), ["--jobs=2", "--keep-overlaps"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

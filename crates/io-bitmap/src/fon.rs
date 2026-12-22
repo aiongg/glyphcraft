@@ -164,15 +164,17 @@ pub fn write_fon(fonts: &[BitmapFont]) -> Result<Written> {
     let mut warnings = Warnings::default();
     let mut fnts = Vec::with_capacity(fonts.len());
     let mut total = 0usize;
+    let mut glyphs = 0usize;
     for font in fonts {
         let mut own = Warnings::default();
-        let bytes = fnt::build(font, &mut own).map_err(|e| match e {
+        let (bytes, held) = fnt::build(font, &mut own).map_err(|e| match e {
             BitmapError::Write(m) => BitmapError::Write(format!("the {} pixel strike: {m}", font.pixel_size)),
             other => other,
         })?;
         for m in own.finish() {
             warnings.push(format!("the {} pixel strike: {m}", font.pixel_size));
         }
+        glyphs = glyphs.saturating_add(held);
         // Stop as soon as the fonts cannot fit, rather than building every one first.
         total = total.saturating_add(bytes.len());
         if total > MAX_FILE_BYTES {
@@ -321,5 +323,5 @@ pub fn write_fon(fonts: &[BitmapFont]) -> Result<Written> {
         out.extend_from_slice(blob);
     }
     out.resize(size, 0);
-    Ok(Written { bytes: out, warnings: warnings.finish() })
+    Ok(Written { bytes: out, glyphs, warnings: warnings.finish() })
 }

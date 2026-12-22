@@ -37,7 +37,7 @@
 //! parameter is turned off, so export uses exactly the anchors read.
 //!
 //! `GDEF` comes back too ([`read_gdef`], [`apply_gdef`]): ligature carets by position become
-//! `caret_1`, `caret_2`… anchors on the ligature (carets that vary with the axes stay feature code), and a glyph class that the glyph data's
+//! `caret_1`, `caret_2`… anchors on the ligature and a glyph class that the glyph data's
 //! category does not give sets a category override (mark `Mark`/`Nonspacing`, ligature the
 //! subcategory `Ligature`). When the mark writer's classes from the categories and anchors equal
 //! the font's, the `GlyphClassDef` statement leaves the feature code; when the carets and classes
@@ -741,12 +741,12 @@ pub(crate) fn apply(found: &Found, dropped: &HashSet<u16>, d: &mut Decompiled) {
     }
 
     let mut per_glyph: BTreeMap<u16, Vec<(&str, Pos)>> = BTreeMap::new();
-    let mut placed: HashSet<(u16, &str)> = HashSet::new();
+    let mut listed: HashSet<(u16, &str)> = HashSet::new();
     let mut roles: HashMap<u16, Role> = HashMap::new();
     for l in found.lookups.iter().filter(|l| dropped.contains(&l.index)) {
         for (g, name, p) in &l.anchors {
             let list = per_glyph.entry(*g).or_default();
-            if placed.insert((*g, name.as_str())) {
+            if listed.insert((*g, name.as_str())) {
                 list.push((name.as_str(), *p));
             }
         }
@@ -896,8 +896,6 @@ pub(crate) fn read_gdef<'a>(font: &FontRef<'a>, glyph_count: usize) -> Option<Gd
                     match caret.ok()? {
                         CaretValue::Format1(c) => carets.push((c.coordinate(), None)),
                         CaretValue::Format2(_) => return None,
-                        // Feature code holds a caret that varies with the axes; an anchor here would not.
-                        CaretValue::Format3(c) if matches!(c.device(), Ok(DeviceOrVariationIndex::VariationIndex(_))) => return None,
                         CaretValue::Format3(c) => {
                             let (index, lost) = variation(Some(c.device()));
                             out.approximate += usize::from(lost);

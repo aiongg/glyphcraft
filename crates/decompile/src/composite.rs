@@ -57,6 +57,7 @@ impl<'a, 'f> Points<'a, 'f> {
     }
 
     /// Each component's offset, and the composite's points.
+    #[allow(clippy::type_complexity)]
     fn place(&mut self, glyph: &CompositeGlyph, depth: usize) -> (Vec<Option<(f64, f64)>>, Vec<(f64, f64)>) {
         let (mut offsets, mut placed) = (Vec::new(), Vec::new());
         for comp in glyph.components() {

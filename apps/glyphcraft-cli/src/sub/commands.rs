@@ -116,6 +116,14 @@ fn commands(args: &[String]) -> Outcome {
         [pattern] => Some(pattern.as_str()),
         _ => return Err(usage("commands takes at most one PATTERN")),
     };
+    let narrowing = ["kind", "area"].into_iter().filter(|o| parsed.value(o).is_some()).collect::<Vec<_>>();
+    let describes = parsed.value("describe").is_some();
+    if parsed.switch("cli") && (describes || !narrowing.is_empty()) {
+        return Err(usage("--cli lists the subcommands; --kind, --area and --describe are about the engine's commands"));
+    }
+    if describes && (pattern.is_some() || !narrowing.is_empty()) {
+        return Err(usage("--describe prints one command: leave out PATTERN, --kind and --area"));
+    }
     if parsed.switch("cli") {
         return if parsed.switch("json") { print_json(&cli_list(pattern)) } else { print_cli(pattern) };
     }

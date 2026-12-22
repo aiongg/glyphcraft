@@ -180,6 +180,10 @@ fn help_and_the_cli_listing_cover_every_subcommand() {
     assert_eq!(code, 0);
     assert!(stdout.contains("tables list"), "{stdout}");
     assert_eq!(cli(&["help", "nosuch"]).0, 2);
+    // `bench` would take the word for the subcommand to time.
+    let (code, _, stderr) = cli(&["help", "bench", "commands"]);
+    assert_eq!(code, 2);
+    assert!(stderr.contains("has no action"), "{stderr}");
 
     let (code, stdout, _) = cli(&["commands", "--cli"]);
     assert_eq!(code, 0);
@@ -239,6 +243,9 @@ fn commands_narrow_by_kind_and_area_and_describe_one() {
     let (code, _, stderr) = cli(&["commands", "--describe", "no.such.command"]);
     assert_eq!(code, 2, "{stderr}");
     assert_eq!(cli(&["commands", "--kind", "gui"]).0, 2);
+    // Options that would do nothing together.
+    assert_eq!(cli(&["commands", "--cli", "--kind", "ui"]).0, 2);
+    assert_eq!(cli(&["commands", "glyph", "--describe", "font.compile"]).0, 2);
 }
 
 #[test]

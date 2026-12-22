@@ -635,7 +635,8 @@ pub fn find_base(code: &str) -> Option<(std::ops::Range<usize>, std::result::Res
 /// `Ok(None)` when no entry has one.
 pub fn baselines(font: &Font) -> std::result::Result<Option<(String, Baselines)>, String> {
     let f = &font.features;
-    for e in f.prefixes.iter().chain(&f.classes).chain(&f.features) {
+    // A disabled entry is not compiled: its block says nothing about the font.
+    for e in f.prefixes.iter().chain(&f.classes).chain(&f.features).filter(|e| !e.disabled) {
         if let Some((_, parsed)) = find_base(&e.code) {
             return parsed.map(|b| Some((e.name.clone(), b)));
         }
@@ -742,7 +743,7 @@ fn set_baselines(s: &mut Session, v: &Value) -> Result<Value> {
         let f = Arc::make_mut(&mut font.features);
         if had_block {
             for list in [&mut f.prefixes, &mut f.classes, &mut f.features] {
-                let Some(e) = list.iter_mut().find(|e| find_base(&e.code).is_some()) else { continue };
+                let Some(e) = list.iter_mut().find(|e| !e.disabled && find_base(&e.code).is_some()) else { continue };
                 if let Some((range, _)) = find_base(&e.code) {
                     let before = e.code.get(..range.start).unwrap_or_default();
                     let after = e.code.get(range.end..).unwrap_or_default();
@@ -753,7 +754,7 @@ fn set_baselines(s: &mut Session, v: &Value) -> Result<Value> {
                 break;
             }
             // A prefix left empty by removing its block goes.
-            f.prefixes.retain(|e| !(e.name == entry && e.code.trim().is_empty()));
+            f.prefixes.retain(|e| e.disabled || !(e.name == entry && e.code.trim().is_empty()));
         } else if !block.is_empty() {
             f.prefixes.push(Snippet { name: BASE_ENTRY.into(), code: block.clone(), ..Default::default() });
         }

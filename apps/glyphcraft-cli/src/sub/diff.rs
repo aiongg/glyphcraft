@@ -9,6 +9,7 @@ use crate::args::{self, OptSpec};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
+use super::collection::io_failure;
 
 pub const SUBCOMMAND: Subcommand =
     Subcommand { name: "diff", summary: "Compare two fonts table by table", usage: USAGE, options: OPTIONS, actions: &[], run };
@@ -26,8 +27,8 @@ const OPTIONS: &[OptSpec] = &[
         "fields",
         "tables, offset (first differing byte), hex (diff of hex dumps), fields (diff of the decoded tables) or verbose (fields with every line)",
     ),
-    OptSpec::list("table", "TAG", "", "compare only these tables").short('t'),
-    OptSpec::list("exclude-table", "TAG", "", "compare all but these tables").short('x'),
+    OptSpec::list("table", "TAG", "", "compare only these tables; repeatable").short('t').repeat(),
+    OptSpec::list("exclude-table", "TAG", "", "compare all but these tables; repeatable").short('x').repeat(),
     OptSpec::switch("compare-identical", false, "also decode and compare tables whose bytes are equal"),
     OptSpec::value("context", "N", "3", "unchanged lines shown around each difference"),
     OptSpec::value("normalize", "MODE", "none", "none, dump (the normalised dump) or compiler (hide what two compilers may do differently)"),
@@ -70,7 +71,7 @@ fn run(args: &[String]) -> Outcome {
     let quiet = parsed.switch("quiet");
     if !quiet {
         if parsed.switch("json") {
-            io::out_json(&result)?;
+            io::with_input(a, || io::out_json(&result))?;
         } else {
             print(&parsed, a, b, &result)?;
         }
@@ -132,6 +133,8 @@ fn params(parsed: &args::Parsed, a: &str, b: &str) -> Result<Map<String, Value>,
             t.insert("args".into(), json!(args));
         }
         p.insert("tool".into(), Value::Object(t));
+    } else if parsed.value("tool-args").is_some() {
+        return Err(usage("--tool-args needs --tool"));
     }
     for (option, key) in [("face-a", "faceA"), ("face-b", "faceB")] {
         if let Some(face) = parsed.value(option) {
@@ -141,6 +144,7 @@ fn params(parsed: &args::Parsed, a: &str, b: &str) -> Result<Map<String, Value>,
     if let Some(dir) = parsed.value("output-dir") {
         p.insert("outputDir".into(), json!(dir));
     }
+    p.insert("compareIdentical".into(), json!(parsed.switch("compare-identical")));
     p.insert("similarity".into(), json!(parsed.switch("similarity")));
     p.insert("all".into(), json!(parsed.switch("all")));
     Ok(p)
@@ -153,7 +157,8 @@ fn execute(params: Map<String, Value>) -> Result<Value, Failure> {
         glyphcraft_engine::EngineError::BadParams { .. } => Failure::Usage(e.to_string()),
         // A comparison whose part has not landed yet is a failed run, not an unreadable input.
         glyphcraft_engine::EngineError::Tables(ref t) if t.to_string().ends_with("is not built yet") => Failure::Failed(e.to_string()),
-        glyphcraft_engine::EngineError::Io(_) | glyphcraft_engine::EngineError::Tables(_) => Failure::Input(e.to_string()),
+        glyphcraft_engine::EngineError::Io(_) => io_failure(e.to_string()),
+        glyphcraft_engine::EngineError::Tables(_) => Failure::Input(e.to_string()),
         other => Failure::Failed(other.to_string()),
     })
 }
@@ -228,6 +233,15 @@ mod tests {
 
     fn a(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn every_table_named_and_compare_identical_reach_the_engine() {
+        let parsed = args::parse(OPTIONS, &a(&["A.ttf", "B.ttf", "-t", "head", "-t", "name", "--compare-identical"])).unwrap();
+        let p = params(&parsed, "A.ttf", "B.ttf").unwrap();
+        assert_eq!((&p["tables"], &p["compareIdentical"]), (&json!(["head", "name"]), &json!(true)));
+        let alone = args::parse(OPTIONS, &a(&["A.ttf", "B.ttf", "--tool-args", "-u"])).unwrap();
+        assert_eq!(params(&alone, "A.ttf", "B.ttf").unwrap_err().exit_code(), 2, "--tool-args without --tool");
     }
 
     /// A small font written by the engine, at `path`.

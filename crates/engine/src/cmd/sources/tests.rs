@@ -332,3 +332,23 @@ fn font_compare_glyphs_compares_substitutions_positioning_and_bitmaps() {
     let kinds: Vec<Value> = rows.iter().map(|r| r["difference"].clone()).collect();
     assert_eq!(kinds, [json!("strikeOnlyInA"), json!("strikeOnlyInB")]);
 }
+
+#[test]
+fn a_merge_never_replaces_other_and_keeps_the_ufos_of_both() {
+    let d = dir("keeps-other");
+    let (a, b) = (d.join("A.designspace"), d.join("b").join("B.designspace"));
+    std::fs::create_dir_all(d.join("b")).unwrap();
+    std::fs::create_dir_all(d.join("c")).unwrap();
+    crate::io::save(&version_a(), &a, SaveFormat::Designspace).unwrap();
+    let mut other = version_a();
+    set_glyph(&mut other, "A", |g| g.layers[0].width += 40.0);
+    crate::io::save(&other, &b, SaveFormat::Designspace).unwrap();
+    let mut s = Session::new();
+    let mut merge = |out: PathBuf| s.execute("source.merge", &json!({ "base": a, "other": b, "take": "all", "output": out }));
+    assert!(merge(b.clone()).is_err(), "OTHER itself");
+    assert!(merge(d.join("b").join("Out.designspace")).is_err(), "beside OTHER");
+    assert!(merge(d.join("c").join("..").join("Out.designspace")).is_err(), "beside BASE, its folder spelled another way");
+    assert!(!d.join("Out.designspace").exists() && !d.join("b").join("Out.designspace").exists());
+    merge(d.join("c").join("Out.designspace")).unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+}

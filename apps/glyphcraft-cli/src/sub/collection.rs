@@ -1,10 +1,15 @@
 //! `glyphcraft-cli collection`: `list`, `pack` and `unpack`, over the engine commands
 //! `collection.list`, `collection.pack` and `collection.unpack`.
 
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
 use glyphcraft_engine::Session;
+use glyphcraft_engine::cmd::file_io;
+use glyphcraft_engine::format::output;
 use serde_json::{Value, json};
 
-use crate::args::{self, OptSpec};
+use crate::args::{self, Kind, OptSpec, OptValue, Parsed};
 use crate::io::{self, Failure, Outcome, out, usage};
 
 use super::Subcommand;
@@ -40,9 +45,12 @@ const OPTIONS: &[OptSpec] = &[
     OptSpec::value("container", "plain|woff2", "plain", "pack: write a plain collection or a WOFF2 collection"),
     OptSpec::value("name-by", "postscript-name|index", "postscript-name", "unpack: name files by PostScript name or as STEM-fontN"),
     OptSpec::switch("json", false, "print the engine's result as JSON"),
-    OptSpec::switch("quiet", false, "print nothing but errors").short('q'),
-    OptSpec::switch("verbose", false, "print more detail on stderr").short('v'),
 ];
+
+/// The options `list` reads.
+const LIST: &[&str] = &["json"];
+const PACK: &[&str] = &["output", "no-clobber", "share-table", "share", "container", "json"];
+const UNPACK: &[&str] = &["output", "output-dir", "no-clobber", "face", "name-by", "json"];
 
 fn run(raw: &[String]) -> Outcome {
     let merged = merge_repeated(&args::spell_out(OPTIONS, raw)?, "share-table");
@@ -50,13 +58,6 @@ fn run(raw: &[String]) -> Outcome {
     if parsed.help {
         return out(&super::help(&SUBCOMMAND));
     }
-    io::set_verbosity(if parsed.switch("quiet") {
-        0
-    } else if parsed.switch("verbose") {
-        2
-    } else {
-        1
-    });
     let Some((first, rest)) = parsed.positional.split_first() else { return Err(usage(super::help(&SUBCOMMAND))) };
     let (action, files): (&str, &[String]) = if SUBCOMMAND.actions.contains(&first.as_str()) {
         (first.as_str(), rest)
@@ -65,27 +66,36 @@ fn run(raw: &[String]) -> Outcome {
     } else {
         return Err(usage(format!("unknown collection action `{first}` (actions: {})", SUBCOMMAND.actions.join(", "))));
     };
-    for f in files {
-        if !std::path::Path::new(f).is_file() {
-            return Err(Failure::Input(format!("cannot read {f}: not a file")));
-        }
+    let read = match action {
+        "list" => LIST,
+        "pack" => PACK,
+        _ => UNPACK,
+    };
+    refuse_options(&parsed, OPTIONS, read, &format!("collection {action}"))?;
+    let is_file = |f: &str| if Path::new(f).is_file() { Ok(()) } else { Err(Failure::Input(format!("cannot read {f}: not a file"))) };
+    if action != "list" {
+        files.iter().try_for_each(|f| is_file(f))?;
     }
     let json_out = parsed.switch("json");
-    let mut session = Session::new();
+    let _inputs = keep_inputs(&parsed, files);
     match action {
         "list" => {
             if files.is_empty() {
                 return Err(usage("collection list needs FILE"));
             }
-            for file in files {
-                let result = io::execute(&mut session, "collection.list", &json!({ "file": file }))?;
-                if json_out {
-                    io::out_json(&result)?;
-                } else {
-                    print_list(file, &result)?;
+            let results = io::batch(files, 1, |file| {
+                is_file(file)?;
+                io::execute(&mut Session::new(), "collection.list", &json!({ "file": file })).map_err(reading)
+            })?;
+            for (file, result) in files.iter().zip(&results) {
+                match result {
+                    Ok(r) if json_out => io::with_input(file, || if files.len() > 1 { io::out_json_line(r) } else { io::out_json(r) })?,
+                    Ok(r) => print_list(file, r)?,
+                    Err(_) => {}
                 }
             }
-            Ok(())
+            report_errors(files, &results);
+            io::batch_outcome(&results)
         }
         "pack" => {
             if files.is_empty() {
@@ -106,7 +116,7 @@ fn run(raw: &[String]) -> Outcome {
                 "container": parsed.value("container").unwrap_or("plain"),
                 "noClobber": parsed.switch("no-clobber"),
             });
-            let result = io::execute(&mut session, "collection.pack", &params)?;
+            let result = io::execute(&mut Session::new(), "collection.pack", &params).map_err(reading)?;
             if json_out {
                 return io::out_json(&result);
             }
@@ -135,9 +145,9 @@ fn run(raw: &[String]) -> Outcome {
                     obj.insert("output".into(), json!(o));
                 }
             }
-            let result = io::execute(&mut session, "collection.unpack", &params)?;
+            let result = io::execute(&mut Session::new(), "collection.unpack", &params).map_err(reading)?;
             if json_out {
-                return io::out_json(&result);
+                return io::with_input(file, || io::out_json(&result));
             }
             for o in result.get("outputs").and_then(|o| o.as_array()).map(Vec::as_slice).unwrap_or_default() {
                 out(o.get("path").and_then(|p| p.as_str()).unwrap_or_default())?;
@@ -165,6 +175,109 @@ fn print_list(file: &str, result: &Value) -> Outcome {
         ))?;
     }
     Ok(())
+}
+
+// ── Checks the subcommands that write files share ────────────────────────────────────────────────
+
+/// What `-` among the inputs is read into ([`io::stdin_place`]).
+const STDIN: &str = "<stdin>";
+
+/// A failure to read an input, which the engine reports as any other, with its own exit status.
+pub(super) fn reading(failure: Failure) -> Failure {
+    match failure {
+        Failure::Failed(m) => io_failure(m),
+        other => other,
+    }
+}
+
+/// The failure an engine's message about a file means: an input that cannot be read, or an output
+/// that cannot be written.
+pub(super) fn io_failure(message: String) -> Failure {
+    const READING: [&str; 4] = ["cannot open", "cannot read", "is larger than", "is not a compiled font"];
+    if READING.iter().any(|r| message.contains(r)) { Failure::Input(message) } else { Failure::Failed(message) }
+}
+
+/// Whether the line sets `spec` to something other than its default.
+pub(super) fn is_given(parsed: &Parsed, spec: &OptSpec) -> bool {
+    match parsed.values.get(spec.name) {
+        None => false,
+        Some(OptValue::Switch(on)) => *on != (spec.default == "true"),
+        Some(OptValue::Value(v)) => spec.kind == Kind::OptionalValue || v != spec.default,
+        Some(OptValue::List(items)) => items.join(",") != spec.default,
+    }
+}
+
+/// Refuses an option of `specs` given on the line that is not among those `what` reads.
+pub(super) fn refuse_options(parsed: &Parsed, specs: &[OptSpec], read: &[&str], what: &str) -> Outcome {
+    match specs.iter().find(|s| !read.contains(&s.name) && is_given(parsed, s)) {
+        Some(spec) => Err(usage(format!("--{} does not apply to {what}", spec.name))),
+        None => Ok(()),
+    }
+}
+
+/// Keeps every output of the run off `files`, the files it reads, until the answer is dropped.
+/// With `--in-place` they are there to be replaced.
+pub(super) fn keep_inputs<P: AsRef<Path>>(parsed: &Parsed, files: impl IntoIterator<Item = P>) -> output::Protected {
+    if parsed.switch("in-place") {
+        return output::protect(Vec::<PathBuf>::new());
+    }
+    output::protect(files)
+}
+
+/// Refuses standard input where the run would need its name: to call the output after it (`named`
+/// says the line names the output), or to replace it.
+pub(super) fn check_stdin(parsed: &Parsed, inputs: &[String], named: bool) -> Outcome {
+    if !inputs.iter().any(|i| i == STDIN) {
+        return Ok(());
+    }
+    if parsed.switch("in-place") {
+        return Err(usage("--in-place cannot replace standard input: give -o OUT"));
+    }
+    if named { Ok(()) } else { Err(usage("standard input has no name to call the output after: give -o OUT (- is standard output)")) }
+}
+
+/// Refuses, before anything is written, two inputs whose results would be one file. `name` gives an
+/// output's name, without what the run adds to every name.
+pub(super) fn distinct_outputs(parsed: &Parsed, inputs: &[String], name: impl Fn(&str) -> String) -> Outcome {
+    let mut taken: BTreeMap<PathBuf, &String> = BTreeMap::new();
+    for input in inputs {
+        let path = if parsed.switch("in-place") {
+            PathBuf::from(input)
+        } else {
+            let dir = match parsed.value("output-dir").filter(|d| !d.is_empty()) {
+                Some(dir) => PathBuf::from(dir),
+                None => Path::new(input).parent().map(Path::to_path_buf).unwrap_or_default(),
+            };
+            file_io::resolved(&dir.join(".")).join(name(input))
+        };
+        let mut place = file_io::resolved(&path);
+        if cfg!(any(windows, target_os = "macos")) {
+            // Names that differ in letter case only are usually one file there.
+            place = PathBuf::from(place.to_string_lossy().to_lowercase());
+        }
+        if let Some(first) = taken.insert(place, input) {
+            return Err(usage(format!("{first} and {input} would be written to one file: run them separately, or into different folders")));
+        }
+    }
+    Ok(())
+}
+
+/// The name of `path` without its folder and extension.
+pub(super) fn stem(path: &str) -> String {
+    Path::new(path).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Reports the failure of each input of a run with several; a lone one's is reported when the run
+/// ends.
+pub(super) fn report_errors<T>(inputs: &[String], results: &[Result<T, Failure>]) {
+    if inputs.len() < 2 {
+        return;
+    }
+    for (input, result) in inputs.iter().zip(results) {
+        if let Err(e) = result {
+            io::with_input(input, || io::error(e.message()));
+        }
+    }
 }
 
 /// The values of every `--NAME V` and `--NAME=V` in `args` joined into one `--NAME=V1,V2`, so a

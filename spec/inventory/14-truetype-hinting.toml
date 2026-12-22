@@ -115,10 +115,10 @@ label = "Autohint TrueType"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [names], excludeGlyphs?: [names], instance?: name, options?: string, controlInstructions?: string}"
+params = "{glyphs?: [names], excludeGlyphs?: [names], instance?: name, options?: string, controlInstructions?: string, hintAll?: bool}"
 area = "hinting-tt"
 milestone = "M10"
-summary = "Runs the TrueType autohinter over the glyphs of the font (every exporting glyph unless some are named) and stores its Snap and Stem instructions on each glyph's main-master layer, replacing the instructions there, with the TTFAutohint options and control instructions of an instance or given as parameters. The export's Autohint option runs the same autohinter on the build; exposing it as a command is our design."
+summary = "Runs the TrueType autohinter over the glyphs of the font (every exporting glyph unless some are named) and stores its Snap and Stem instructions on each glyph's main-master layer, replacing the instructions there (with `hintAll` false, a layer that has some is left as it is), with the TTFAutohint options and control instructions of an instance or given as parameters. The export's Autohint option runs the same autohinter on the build; exposing it as a command is our design."
 ref = "TrueType Hinting › Autohinting"
 status = "inferred"
 guesses = ["Above 3/4 pixel of overshoot a GlyphCraft autohinted build keeps flat extremes on the zone's row and puts round ones the rounded overshoot past it, where ttfautohint leaves both to its free edges, whose flat tops are then off the row by up to half a pixel.", "The built-in TrueType autohinter is GlyphCraft's own (decided in M10 § 7, question 2): Snap and Stem instructions from the PostScript autohinter's zone and stem analysis, compiled with the manual-instruction compiler; ttfautohint runs instead when the TTFAutohint binary path parameter names one; the reference app's built-in autohinter is ttfautohint."]
@@ -1408,6 +1408,7 @@ milestone = "M10"
 summary = "Context-menu item on a Stem instruction that swaps its originating and target points."
 ref = "TrueType Hinting › Stem (S)"
 status = "handbook"
+guesses = ["A Stem whose target an earlier instruction touched and whose origin none did, as Reverse can leave, is compiled from the target: the touched point stays and the origin moves to the stem's width from it; what the reference app does is not documented."]
 notes = "M10.6, crates/engine/src/cmd/hint_tt.rs: swaps origin and target of Stem instructions, without checking the touched state; reversing a member dissolves its triple hint (guess on hint.tt.makeTripleHint). The canvas context menu offers it in the instruction section a right-click on a badge opens while the Instructor is active; a badge that is not selected becomes the selection first, and the item is greyed out unless only Stem instructions are selected (crates/ui/src/app/context_menu). Documented, not yet observed."
 
 [[command]]

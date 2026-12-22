@@ -324,11 +324,19 @@ fn extract_path(font: &Path, out_dir: Option<&Path>, tag: Tag, file: Option<&Pat
     dir.join(format!("{stem}.{part}"))
 }
 
-/// Writes the extracted tables, refusing before writing any when `noClobber` forbids one.
-fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBuf>)], warnings: &mut Vec<String>) -> Result<Vec<Value>> {
+/// Writes the extracted tables, refusing before writing any when `noClobber` forbids one, or when
+/// one would replace the font, another table or `output`, the changed font.
+fn write_extracted(
+    p: &Params<'_>,
+    loaded: &Loaded,
+    items: &[(Tag, Option<PathBuf>)],
+    output: Option<&Path>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Value>> {
     let out_dir = p.opt_str("outputDir")?.map(PathBuf::from);
     let no_clobber = p.bool_or("noClobber", false)?;
     let mut planned = Vec::new();
+    let mut places = std::collections::BTreeSet::new();
     let font = file_io::resolved(&loaded.path);
     for (tag, file) in items {
         let Some(data) = loaded.font.get(*tag) else {
@@ -337,8 +345,15 @@ fn write_extracted(p: &Params<'_>, loaded: &Loaded, items: &[(Tag, Option<PathBu
         };
         let path = extract_path(&loaded.path, out_dir.as_deref(), *tag, file.as_ref());
         // Resolved: another spelling of the font's path, or a link to it, is the font too.
-        if file_io::resolved(&path) == font {
+        let place = file_io::resolved(&path);
+        if place == font {
             return Err(EngineError::Io(format!("extracting '{}' would replace the font itself", tag_text(*tag))));
+        }
+        if output.is_some_and(|o| file_io::resolved(o) == place) {
+            return Err(EngineError::Io(format!("extracting '{}' would write {}, the changed font", tag_text(*tag), path.display())));
+        }
+        if !places.insert(place) {
+            return Err(p.bad(format!("two tables would both be written to {}", path.display())));
         }
         if no_clobber && glyphcraft_format::output::exists(&path) {
             return Err(EngineError::Io(format!("{} exists and noClobber is set", path.display())));
@@ -435,7 +450,7 @@ fn tables_extract(_: &mut Session, p: &Value) -> Result<Value> {
         None => return Err(p.bad("`tables` is required")),
     };
     let mut warnings = Vec::new();
-    let files = write_extracted(&p, &loaded, &items, &mut warnings)?;
+    let files = write_extracted(&p, &loaded, &items, None, &mut warnings)?;
     Ok(json!({ "files": files, "warnings": warnings }))
 }
 
@@ -526,7 +541,7 @@ fn tables_edit(_: &mut Session, p: &Value) -> Result<Value> {
     if let Some(out) = output.as_ref().filter(|o| req.no_clobber && !req.in_place && glyphcraft_format::output::exists(o)) {
         return Err(EngineError::Io(format!("{} exists and noClobber is set", out.display())));
     }
-    let files = write_extracted(&p, &loaded, &extract, &mut warnings)?;
+    let files = write_extracted(&p, &loaded, &extract, output.as_deref(), &mut warnings)?;
     if let (Some(bytes), Some(out)) = (&bytes, &output) {
         file_io::write_output(out, bytes, &req)?;
     }
