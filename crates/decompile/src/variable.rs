@@ -4,7 +4,9 @@
 //!
 //! Contract:
 //! - Axes come from `fvar` (tags, names, ranges, hidden flags) with their `avar` maps written as
-//!   the Axis Mappings parameter; named instances become instances, STAT labels axis labels.
+//!   the Axis Mappings parameter; named instances become instances, STAT labels axis labels. The
+//!   variation store of an `avar` version 2 becomes the font's cross-axis mappings
+//!   ([`fc_keys::CROSS_AXIS_MAPPINGS`], [`crate::cross_axis`]).
 //! - One master per peak region that every varying glyph uses at a corner of the designspace, and
 //!   per peak only `MVAR` or `GDEF` values (kerning, anchors, feature code) have; regions that only
 //!   some glyphs use become intermediate layers of those glyphs. Each source's
@@ -17,8 +19,8 @@
 //!   charstring there ([`crate::cff_hints::Cff2Hints`]). Intermediate layers get no hints.
 //! - Vertical metrics follow the masters and intermediate layers through `VVAR`; the metrics
 //!   `MVAR` varies become parameters of the masters where the export would write another value.
-//! - What is left out (`avar` version 2 mappings, values that vary where only some glyphs have a
-//!   layer) is listed in [`crate::Decompiled::warnings`].
+//! - What is left out (values that vary where only some glyphs have a layer, cross-axis mappings
+//!   that cannot be read) is listed in [`crate::Decompiled::warnings`].
 //! - Counts read from the file are checked before allocation: at most [`MAX_NAMED_INSTANCES`]
 //!   named instances, [`MAX_SOURCES`] masters and intermediate locations, [`MAX_OPENED_LAYERS`]
 //!   layers, [`MAX_MAPPING_POINTS`] `avar` points per axis, and per glyph the tuple and point
@@ -44,10 +46,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use glyphcraft_model::axes::{AXIS_MAPPINGS, MAX_MAPPING_POINTS, ORIGIN, number_value, piecewise_linear_map, whole};
-use glyphcraft_model::plist::{Dict, Number, Str, Value};
+use glyphcraft_model::plist::{Array, Dict, Number, Str, Value};
 use glyphcraft_model::{
     Axis, AxisLabel, AxisRange, Component, Font, Hint, Instance, Layer, LayerAttrs, LayerInfo, LayerInfoBox, MAX_AXIS_VALUES, Master, MasterKerning,
-    Node, NodeKind, Path, Shape, Transform, metric,
+    Node, NodeKind, Path, Shape, Transform, fc_keys, metric,
 };
 use skrifa::MetadataProvider;
 use skrifa::metrics::GlyphMetrics;
@@ -502,6 +504,72 @@ fn mappings_value(axes: &[VarAxis]) -> Value {
     Value::Dict(all)
 }
 
+/// The cross-axis mappings of an `avar` version 2, as `font.setCrossAxisMappings` stores them, in
+/// design coordinates; `None` for a font without any. There are at most
+/// [`crate::cross_axis::MAX_INPUT_LOCATIONS`], which that command takes too.
+fn cross_axis_mappings(sfnt: &FontRef, axes: &[VarAxis], warnings: &mut Vec<String>) -> Option<Value> {
+    let avar = sfnt.avar().ok()?;
+    let _ = avar.var_store()?;
+    let read = match crate::cross_axis::read(&avar, axes.len()) {
+        Ok(read) => read,
+        Err(e) => {
+            warnings.push(format!("the avar table maps axes together (version 2), which could not be read ({e}): only each axis's own map was"));
+            return None;
+        }
+    };
+    if !read.exact {
+        warnings.push("the avar table maps axes together (version 2) in a way cross-axis mappings only approximate between their locations".into());
+    }
+    // Whether the axis has values on the side of its default that `n` is on.
+    let reaches = |a: &VarAxis, n: f64| n == 0.0 || if n < 0.0 { a.min < a.default } else { a.default < a.max };
+    let mut beyond = 0usize;
+    let mut items = Vec::new();
+    for m in &read.mappings {
+        // Nobody can choose a location on a side its axis does not have.
+        if !m.input.iter().all(|&(i, n)| axes.get(i).is_some_and(|a| reaches(a, n))) {
+            continue;
+        }
+        let mut input: Vec<(&str, f64)> = m.input.iter().filter_map(|&(i, n)| axes.get(i).map(|a| (a.tag.as_str(), a.design(n)))).collect();
+        let mut output = Vec::new();
+        for &(i, n) in &m.output {
+            let Some(a) = axes.get(i) else { continue };
+            // On the F2Dot14 grid, so the coordinate gives the same delta again.
+            let n = ot_round(n * f64::from(ONE)) / f64::from(ONE);
+            beyond += usize::from(n.abs() > 1.0 || !reaches(a, n));
+            output.push((a.tag.as_str(), a.design(n)));
+            if m.input.is_empty() && input.is_empty() {
+                // Every side names an axis: the default location by this one's default.
+                input.push((a.tag.as_str(), a.default));
+            }
+        }
+        if output.is_empty() {
+            // A location that moves nothing bounds the mappings around it, so it stays, mapped to itself.
+            output.clone_from(&input);
+        }
+        let mut d = Dict::new();
+        for (key, mut side) in [("input", input), ("output", output)] {
+            side.sort_by_key(|(tag, _)| *tag);
+            let mut values = Dict::new();
+            for (tag, v) in side {
+                if let Some(v) = number_value(v) {
+                    values.insert(tag, v);
+                }
+            }
+            d.insert(key, Value::Dict(values));
+        }
+        items.push(Value::Dict(d));
+    }
+    if beyond > 0 {
+        warnings.push(format!("{beyond} cross-axis mapping values beyond the range of their axis were put at its end"));
+    }
+    if items.is_empty() {
+        return None;
+    }
+    let mut root = Dict::new();
+    root.insert("mappings", Value::Array(Array { items, ..Default::default() }));
+    Some(Value::Dict(root))
+}
+
 /// A component's base glyph name, matrix and offset.
 type PlacedComponent = (String, [f64; 4], (f64, f64));
 
@@ -774,9 +842,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
             "metrics, kerning or feature code may vary at {shared_with_layers} locations where only some glyphs have a layer; they keep their values at the masters"
         ));
     }
-    if sfnt.avar().is_ok_and(|a| a.var_store().is_some()) {
-        d.warnings.push("the avar table maps axes together (version 2), which was not read: only each axis's own map was".into());
-    }
+    let cross_axis = cross_axis_mappings(sfnt, &axes, &mut d.warnings);
     master_peaks.sort_by_key(|p| (p.iter().filter(|b| **b != 0).count(), p.clone()));
     let is_master: BTreeSet<&Peak> = master_peaks.iter().collect();
 
@@ -908,6 +974,9 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
     let info = Arc::make_mut(&mut font.info);
     info.params.set(AXIS_MAPPINGS, mappings_value(&axes));
     info.params.set(ORIGIN, Value::String(Str::new(MASTER)));
+    if let Some(mappings) = cross_axis {
+        info.user_data.0.insert(fc_keys::CROSS_AXIS_MAPPINGS, mappings);
+    }
     vary_metrics(sfnt, font, &sources, &mut d.warnings);
     vary_kerning(sfnt, font, &sources, &names, &mut d.warnings);
     if let Some(h) = &cff2_hints {

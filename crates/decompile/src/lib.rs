@@ -4,7 +4,7 @@
 //! Opening a compiled font is a reconstruction, not a load (`open.compiledIsLossy`): the result is
 //! a document with the outlines, advance widths, code points, glyph names, vertical metrics and
 //! names of the font. A static font opens with one master; a variable font (one with `fvar`)
-//! opens with its axes, masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
+//! opens with its axes and the mappings across them ([`cross_axis`]), masters, intermediate layers and named instances ([`variable`]), and the `GSUB` feature variations that switch glyphs as alternate layers ([`feature_variations`]). TrueType outlines stay quadratic and composite glyphs stay
 //! components (`open.truetypeKeepsQuadratic`, `open.truetypeKeepsComponents`); CFF outlines come
 //! back cubic. Pair kerning and kerning groups come back from the GPOS `kern` feature
 //! (`gpos_kern`), mark, mark-to-mark and cursive attachment as anchors (`anchors`), and the rest
@@ -37,6 +37,7 @@ pub mod charstrings;
 pub mod cid;
 pub mod color;
 mod composite;
+pub mod cross_axis;
 pub mod fea;
 pub mod feature_variations;
 mod gpos_kern;
