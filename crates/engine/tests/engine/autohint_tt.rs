@@ -311,4 +311,13 @@ fn autohinting_for_an_italic_instance_hints_the_italic_hint_master() {
     assert_eq!(r["skipped"][0]["glyph"], json!("l"), "{r}");
     let r = run(&mut s, "autohint.tt.run", json!({"glyphs": ["l"], "instance": "Regular", "hintAll": false}));
     assert_eq!(counts(&s), [4, 4], "{r}");
+    // Without an instance or a layer every hint master is hinted, in one step.
+    for (command, params) in [("autohint.tt.run", json!({"glyphs": ["l"]})), ("hint.tt.autohintGlyph", json!({"glyphs": ["l"]}))] {
+        run(&mut s, "hint.tt.removeHints", json!({"glyphs": ["l"]}));
+        assert_eq!(counts(&s), [0, 0], "{command}");
+        let r = run(&mut s, command, params);
+        assert_eq!((counts(&s), &r["hinted"][1]["layer"]), ([4, 4], &json!("m02")), "{command}: {r}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(counts(&s), [0, 0], "{command}");
+    }
 }

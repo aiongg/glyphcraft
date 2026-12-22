@@ -257,7 +257,7 @@ fn list_instructions_reports_every_field() {
         json!({
             "glyph": "I",
             "layer": "m01",
-            "mainMaster": true,
+            "mainMaster": true, "hintMaster": true,
             "instructions": [
                 {"index": 0, "type": "snap", "direction": "vertical", "target": [0, 0], "zone": "auto", "rounding": "round"},
                 {"index": 1, "type": "stem", "direction": "vertical", "origin": [0, 0], "target": [0, 1], "stem": "auto", "rounding": "none"},
