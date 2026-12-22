@@ -47,6 +47,7 @@ mod shapekeys;
 pub mod ttkeys;
 pub mod ufo;
 mod ufo1;
+mod valid;
 pub mod zip;
 
 /// A UFO's files: relative path (with `/`) → contents.
