@@ -625,27 +625,34 @@ fn losses(font: &Font, targets: &[Family]) -> Vec<Value> {
             counts.entry(family_name(e.family)).or_default().add(1, current.get());
         }
     };
-    count(&font.extra);
-    // A UFO keeps these with the metric (`com.glyphcraft.metrics`).
-    if !targets.contains(&Family::Ufo) {
-        font.metrics.iter().for_each(|m| count(&m.extra));
-    }
-    font.masters.iter().for_each(|m| count(&m.extra));
+    // A UFO keeps the keys a `.glyphs` file or a newer GlyphCraft had, except on shapes, in
+    // GlyphCraft's own lib keys.
+    let ufo = targets.contains(&Family::Ufo);
+    let rest = |x: &glyphcraft_model::Extra| {
+        let mut x = x.clone();
+        if ufo {
+            x.retain(|e| !matches!(e.family, Family::Glyphs | Family::Native));
+        }
+        x
+    };
+    count(&rest(&font.extra));
+    font.metrics.iter().for_each(|m| count(&rest(&m.extra)));
+    font.masters.iter().for_each(|m| count(&rest(&m.extra)));
     for g in font.glyphs.iter() {
         current.set(Some(&g.name));
-        count(&g.extra);
+        count(&rest(&g.extra));
         for l in &g.layers {
-            count(&l.extra);
-            count(&l.info.attrs.extra);
-            l.info.guides.iter().for_each(|g| count(&g.extra));
-            l.info.annotations.iter().for_each(|a| count(&a.extra));
-            l.info.image.iter().for_each(|i| count(&i.extra));
+            count(&rest(&l.extra));
+            count(&rest(&l.info.attrs.extra));
+            l.info.guides.iter().for_each(|g| count(&rest(&g.extra)));
+            l.info.annotations.iter().for_each(|a| count(&rest(&a.extra)));
+            l.info.image.iter().for_each(|i| count(&rest(&i.extra)));
             let background = l.info.background.as_ref();
             if let Some(b) = background {
-                count(&b.extra);
-                b.guides.iter().for_each(|g| count(&g.extra));
-                b.annotations.iter().for_each(|a| count(&a.extra));
-                b.image.iter().for_each(|i| count(&i.extra));
+                count(&rest(&b.extra));
+                b.guides.iter().for_each(|g| count(&rest(&g.extra)));
+                b.annotations.iter().for_each(|a| count(&rest(&a.extra)));
+                b.image.iter().for_each(|i| count(&rest(&i.extra)));
             }
             let anchors = l.anchors.iter().chain(background.into_iter().flat_map(|b| b.anchors.iter()));
             anchors.for_each(|a| count(&a.extra));
@@ -779,9 +786,8 @@ fn placed(font: &Font, format: SaveFormat) -> Option<(Font, Vec<Value>)> {
     Some((font, losses))
 }
 
-/// Layers a UFO has no place for yet: alternate layers (a designspace holds them, in a font with
-/// axes), layers without a name, and the other layers of masters stored as a layer of another
-/// UFO.
+/// Layers a UFO has no place for: the other layers of masters stored as a layer of another UFO, and
+/// in a UFO 2 every layer but the masters' own.
 fn ufo_layer_losses(font: &Font, designspace: bool) -> Option<Value> {
     let mut lost = Lost::default();
     for (glyph, n) in glyphcraft_io_ufo::ufo::layers_left_out_by_glyph(font, designspace) {
@@ -789,10 +795,8 @@ fn ufo_layer_losses(font: &Font, designspace: bool) -> Option<Value> {
     }
     let what = if font.source.ufo_version == Some(2) {
         "layers other than the masters' own, and backgrounds, which a UFO 2 has no place for"
-    } else if designspace {
-        "layers without a name, alternate layers in a font without axes, and other layers of masters stored as a layer of another UFO, which a designspace cannot hold yet"
     } else {
-        "alternate layers and layers without a name, which a UFO cannot hold yet"
+        "other layers of masters stored as a layer of another UFO, which have no UFO layer of their own"
     };
     (!lost.is_empty()).then(|| lost.entry("glyphs", what))
 }

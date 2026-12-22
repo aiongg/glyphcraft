@@ -20,6 +20,7 @@
 
 mod codec;
 mod features;
+mod layers;
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -37,8 +38,8 @@ use crate::ufo::{self, FilesFrom};
 use crate::{designspace, libkeys};
 use codec::{
     Def, Fields, INSTANCE_ORDER, INSTANCE_PARAMS, INSTANCE_PROPERTIES, Item, MAX_LIST, Metric, axes_of, axes_value, changed_names, defs_of,
-    defs_value, instance_fields, items_of, list, list_of, list_value, location_of, location_value, num, pairs_of, pairs_value, same_defs, same_list,
-    set_instance_field, set_setting, settings_fields, string, take_theirs, text, values_for, zones_of, zones_value,
+    defs_value, extra_of, extra_value, instance_fields, items_of, list, list_of, list_value, location_of, location_value, num, pairs_of, pairs_value,
+    same_defs, same_list, set_instance_field, set_setting, settings_fields, string, take_theirs, text, values_for, zones_of, zones_value,
 };
 
 // The font's, in the default source.
@@ -46,6 +47,7 @@ const SETTINGS: &str = "com.glyphcraft.settings";
 const FONT_PARAMS: &str = "com.glyphcraft.font.customParameters";
 const FONT_PROPERTIES: &str = "com.glyphcraft.font.properties";
 const DATE: &str = "com.glyphcraft.font.date";
+const FONT_EXTRA: &str = "com.glyphcraft.font.extra";
 const FEATURES: &str = "com.glyphcraft.features";
 const CONTEXTUAL: &str = "com.glyphcraft.kerning.contextual";
 const FLIPPED: &str = "com.glyphcraft.kerning.flippedGlyphs";
@@ -60,19 +62,19 @@ const METRICS: &str = "com.glyphcraft.metrics";
 const ZONES: &str = "com.glyphcraft.alignmentZones";
 const STEMS: &str = "com.glyphcraft.stems";
 const NUMBERS: &str = "com.glyphcraft.numbers";
+const GUIDES: &str = "com.glyphcraft.guides";
 const RIGHT_TO_LEFT: &str = "com.glyphcraft.kerning.rightToLeft";
 const VERTICAL: &str = "com.glyphcraft.kerning.vertical";
 /// An instance's, in its element's lib.
 const INSTANCE: &str = "com.glyphcraft.instance";
-/// A glyph's, in the lib of its GLIF.
-const GLYPH: &str = "com.glyphcraft.glyph";
 
 /// Every key of a `lib.plist`.
-const LIB_KEYS: [&str; 18] = [
+const LIB_KEYS: [&str; 20] = [
     SETTINGS,
     FONT_PARAMS,
     FONT_PROPERTIES,
     DATE,
+    FONT_EXTRA,
     FEATURES,
     CONTEXTUAL,
     FLIPPED,
@@ -85,6 +87,7 @@ const LIB_KEYS: [&str; 18] = [
     ZONES,
     STEMS,
     NUMBERS,
+    GUIDES,
     RIGHT_TO_LEFT,
     VERTICAL,
 ];
@@ -273,6 +276,7 @@ fn metric_defs(defs: &[MetricDef]) -> Vec<Metric> {
 /// reads back as not stated.
 fn master_fields(m: &Master, axes: Option<usize>) -> Fields {
     let mut f = Fields::default();
+    f.opt("extra", extra_value(&m.extra));
     f.opt("customName", m.name_parts.custom.as_deref().map(text));
     f.opt("iconName", m.icon.as_deref().map(text));
     f.opt("location", axes.map(|n| location_value(&m.location, n)));
@@ -322,6 +326,10 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
     if info.date != back.info.date {
         out.put(default, DATE, Some(info.date.as_deref().map_or(Value::Bool(false), text)));
     }
+    let extra = extra_value(&font.extra);
+    if extra != extra_value(&back.extra) {
+        out.put(default, FONT_EXTRA, extra);
+    }
     let family = holds_family(font, doc);
     if family {
         if !font.axes.is_empty() {
@@ -355,6 +363,10 @@ fn records(font: &Font, back: &Font, doc: Doc<'_>) -> Records {
         }
         if stems_differ {
             out.put(i, STEMS, defs_value(&font.stems, &m.stem_values));
+        }
+        let guides = layers::guides_value(&m.guides);
+        if guides != layers::guides_value(&b.guides) {
+            out.put(i, GUIDES, guides);
         }
         if numbers_differ {
             out.put(i, NUMBERS, defs_value(&font.numbers, &m.number_values));
@@ -580,23 +592,6 @@ fn contexts_of(v: &Value) -> Option<Vec<KernContext>> {
 
 // ── glyphs ─────────────────────────────────────────────────────────────────────────────────────
 
-/// The glyph data stored in the lib of its GLIF.
-fn glyph_fields(g: &Glyph) -> Fields {
-    let mut f = Fields::default();
-    f.opt("bottomKerningGroup", g.kern_groups.bottom.as_deref().map(text));
-    f.opt("topKerningGroup", g.kern_groups.top.as_deref().map(text));
-    f
-}
-
-/// Takes one of [`glyph_fields`]; `false` when it is not one.
-fn set_glyph_field(g: &mut Glyph, key: &str, v: &Value) -> bool {
-    match key {
-        "bottomKerningGroup" => string(v).map(|s| g.kern_groups.bottom = Some(s)).is_some(),
-        "topKerningGroup" => string(v).map(|s| g.kern_groups.top = Some(s)).is_some(),
-        _ => false,
-    }
-}
-
 /// The layer whose GLIF holds the glyph's data: its layer of the default source, else of the first
 /// source that has the glyph.
 fn data_layer(g: &Glyph, masters: &[String]) -> Option<usize> {
@@ -609,30 +604,6 @@ fn lib_ids(font: &Font, doc: Doc<'_>) -> Vec<String> {
     let mut all = libs(font, doc);
     all.sort_by_key(|i| Some(*i) != default);
     all.into_iter().filter_map(|i| Some(font.masters.get(i)?.id.clone())).collect()
-}
-
-fn stow_glyphs(font: &mut Font, doc: Doc<'_>) {
-    let masters = lib_ids(font, doc);
-    let found: Vec<(usize, usize, Value)> = font
-        .glyphs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, g)| {
-            let fields = glyph_fields(g);
-            (!fields.0.is_empty()).then_some(())?;
-            Some((i, data_layer(g, &masters)?, fields.value()))
-        })
-        .collect();
-    for (i, li, v) in found {
-        if let Some(mut g) = font.glyphs.get_mut_at(i)
-            && let Some(l) = g.layers.get_mut(li)
-        {
-            let v = with_rest(Some(v), l.info.user_data.get(GLYPH));
-            if let Some(v) = v {
-                l.info.user_data.0.insert(GLYPH, v);
-            }
-        }
-    }
 }
 
 /// The parts of a dictionary entry `take` takes, taken; the others, as an entry of their own.
@@ -665,32 +636,6 @@ fn rest_names(key: &str, rest: &Value) -> Vec<String> {
     match rest.as_dict() {
         Some(d) => d.entries.iter().map(|(k, _)| format!("`{key}` › `{}`", k.as_str())).collect(),
         None => vec![format!("`{key}`")],
-    }
-}
-
-fn unstow_glyphs(font: &mut Font, bad: &mut Vec<String>) {
-    let found: Vec<(usize, usize)> = font
-        .glyphs
-        .iter()
-        .enumerate()
-        .flat_map(|(i, g)| g.layers.iter().enumerate().map(move |(li, l)| (i, li, l)))
-        .filter(|(_, _, l)| l.info.user_data.get(GLYPH).is_some())
-        .map(|(i, li, _)| (i, li))
-        .collect();
-    let mut done: HashSet<usize> = HashSet::new();
-    for (i, li) in found {
-        let Some(mut g) = font.glyphs.get_mut_at(i) else { continue };
-        let g: &mut Glyph = &mut g;
-        let Some(v) = g.layers.get(li).and_then(|l| l.info.user_data.get(GLYPH)).cloned() else { continue };
-        // Another master's copy of the entry stays with its layer.
-        let rest = if done.insert(i) { taken(&v, |k, v| set_glyph_field(g, k, v)) } else { Some(v) };
-        if let Some(rest) = &rest {
-            bad.extend(rest_names(GLYPH, rest).into_iter().map(|n| format!("{n} of glyph `{}`", g.name)));
-        }
-        if let Some(l) = g.layers.get_mut(li) {
-            set_entry(&mut l.info.user_data.0, GLYPH, rest);
-            l.info.tidy();
-        }
     }
 }
 
@@ -779,7 +724,7 @@ pub(crate) fn stow(font: &Font, doc: Doc<'_>) -> Font {
             }
         }
     }
-    stow_glyphs(&mut out, doc);
+    layers::stow(font, &mut out, doc);
     out
 }
 
@@ -822,6 +767,7 @@ fn set_master_field(m: &mut Master, key: &str, v: &Value) -> bool {
     };
     match key {
         "customName" => keep(&mut m.name_parts.custom),
+        "extra" => extra_of(v).map(|x| x.iter().for_each(|e| m.extra.insert(e.family, e.key.clone(), e.value.clone()))).is_some(),
         "iconName" => keep(&mut m.icon),
         "location" => location_of(v).map(|l| m.location = l).is_some(),
         "visible" => v.as_bool().map(|b| m.visible = b).is_some(),
@@ -884,6 +830,10 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
     if let Some(d) = claim(font, default, DATE, bad, date) {
         Arc::make_mut(&mut font.info).date = d;
     }
+    if let Some(x) = claim(font, default, FONT_EXTRA, bad, |_, v| extra_of(v)) {
+        let extra = Arc::make_mut(&mut font.extra);
+        x.iter().for_each(|e| extra.insert(e.family, e.key.clone(), e.value.clone()));
+    }
     if holds_family(font, doc) {
         if let Some(a) = claim(font, default, AXES, bad, |_, v| axes_of(v)) {
             font.axes = Arc::new(a);
@@ -941,7 +891,11 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
         let params = claim(font, i, MASTER_PARAMS, bad, |f, v| list_of::<Param>(v, &f.masters.get(i)?.params.0));
         let properties = claim(font, i, MASTER_PROPERTIES, bad, |f, v| list_of::<Property>(v, &f.masters.get(i)?.properties.0));
         let zones = claim(font, i, ZONES, bad, |_, v| zones_of(v));
-        if params.is_none() && properties.is_none() && zones.is_none() {
+        let guides = claim(font, i, GUIDES, bad, |f, v| {
+            let mut guides = f.masters.get(i)?.guides.clone();
+            layers::set_guides(&mut guides, v, None).then_some(guides)
+        });
+        if params.is_none() && properties.is_none() && zones.is_none() && guides.is_none() {
             continue;
         }
         let Some(m) = Arc::make_mut(&mut font.masters).get_mut(i) else { continue };
@@ -953,6 +907,9 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
         }
         if let Some(z) = zones {
             m.zones = z;
+        }
+        if let Some(g) = guides {
+            m.guides = g;
         }
     }
     if doc == Doc::Designspace && font.instances.iter().any(|i| i.user_data.get(INSTANCE).is_some()) {
@@ -1225,7 +1182,7 @@ pub(crate) fn unstow(font: &mut Font, doc: Doc<'_>) -> Vec<String> {
         }
         restore_text(font, doc, &mut bad);
     }
-    unstow_glyphs(font, &mut bad);
+    layers::unstow(font, &mut bad);
     if let Err(e) = font.check() {
         *font = read.clone();
         bad = vec![format!("every entry ({e})")];
@@ -1297,7 +1254,7 @@ pub(crate) struct Carried {
     pub info: bool,
     /// The font's settings and the masters' names and flags.
     pub settings: bool,
-    /// Metrics, alignment zones, stems and numbers.
+    /// Metrics, alignment zones, stems, numbers and the masters' guides.
     pub design: bool,
     /// The instances (in a UFO of its own: and the axes).
     pub instances: bool,
@@ -1333,8 +1290,8 @@ pub(crate) fn carried(font: &Font, files: FilesFrom) -> Carried {
         let Some(back) = back else { return Carried { info: false, settings: false, design: false, instances: false, features } };
         let left = records(&bare, &back, doc);
         out.info &= !left.any(&[FONT_PARAMS, FONT_PROPERTIES, DATE, MASTER_PARAMS, MASTER_PROPERTIES]);
-        out.settings &= !left.any(&[SETTINGS, MASTER]);
-        out.design &= !left.any(&[METRICS, ZONES, STEMS, NUMBERS]);
+        out.settings &= !left.any(&[SETTINGS, FONT_EXTRA, MASTER]);
+        out.design &= !left.any(&[METRICS, ZONES, STEMS, NUMBERS, GUIDES]);
         let same = |a: &Instance, b: &Instance| instance_record(a, b, bare.axes.len(), None, false).is_none();
         out.instances &= !matches!(doc, Doc::Part(_))
             && bare.instances.len() == back.instances.len()
