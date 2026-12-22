@@ -3,8 +3,11 @@
 // Integration tests may unwrap and panic, unlike shipped code (AGENTS.md › Never crash).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
+use std::sync::Arc;
+
 use glyphcraft_engine::Session;
-use glyphcraft_model::Font;
+use glyphcraft_model::plist::{Array, Number, Value as Plist};
+use glyphcraft_model::{Font, Param};
 use serde_json::{Value, json};
 
 fn session() -> Session {
@@ -99,4 +102,36 @@ fn the_stored_value_of_a_row_opens_in_its_editor() {
     s.execute("font.customParameters.add", &json!({"scope": "font", "name": "fsType", "value": [3]})).unwrap();
     let editor = query(&mut s, "font.customParameters.editor", json!({"name": "fsType", "scope": "font"}));
     assert_eq!(entry(&editor, 3)["checked"], true, "{editor}");
+}
+
+/// A UFO's spelling gets the parameter's editor, and `index` counts the rows of every spelling, as
+/// `font.customParameters.list` does.
+#[test]
+fn a_row_under_another_spelling_opens_the_same_editor() {
+    let mut s = session();
+    let bits = |n: i64| Plist::Array(Array { items: vec![Plist::Number(Number::int(n))], ..Default::default() });
+    s.edit("rows", |f| {
+        let params = &mut Arc::make_mut(&mut f.info).params;
+        params.0.push(Param::new("openTypeOS2Type", bits(2)));
+        params.0.push(Param::new("fsType", bits(8)));
+        Ok(())
+    })
+    .unwrap();
+    let checked = |e: &Value| -> Vec<Value> {
+        assert_eq!(e["kind"], "bits", "{e}");
+        e["entries"].as_array().unwrap().iter().filter(|e| e["checked"] == true).map(|e| e["value"].clone()).collect()
+    };
+    let first = query(&mut s, "font.customParameters.editor", json!({"scope": "font", "name": "openTypeOS2Type"}));
+    assert_eq!(checked(&first), [json!(2)]);
+    let second = query(&mut s, "font.customParameters.editor", json!({"scope": "font", "name": "fsType", "index": 1}));
+    assert_eq!(checked(&second), [json!(8)]);
+}
+
+#[test]
+fn a_bit_list_past_the_limit_is_refused_and_not_cut() {
+    let mut s = session();
+    let many: Vec<i64> = (2_000..2_300).collect();
+    let out = query(&mut s, "font.customParameters.encode", json!({"name": "codePageRanges", "kept": many}));
+    assert!(out["error"].as_str().is_some_and(|e| e.contains("at most")), "{out}");
+    assert!(s.query("font.customParameters.editor", &json!({"name": "codePageRanges", "value": many})).is_err());
 }

@@ -496,7 +496,14 @@ fn derive_layer(
 fn build(p: &Params, font: &Font, plans: &[Plan], masters: &[MasterCx], derived_name: &dyn Fn(&str) -> String, made: &mut Made) -> Result<()> {
     let step = grid(font);
     let planned: HashSet<&str> = plans.iter().map(|pl| pl.name.as_str()).collect();
-    let mut bases: HashMap<String, String> = plans.iter().map(|pl| (pl.source.clone(), pl.name.clone())).collect();
+    // Two new glyphs may come from one source (`i.sc` and `dotlessi.sc` from `I`): components of the
+    // source then point at the source's own derived glyph.
+    let mut bases: HashMap<String, String> = HashMap::new();
+    for pl in plans {
+        if !bases.contains_key(&pl.source) || derived_name(&pl.source) == pl.name {
+            bases.insert(pl.source.clone(), pl.name.clone());
+        }
+    }
     let mut work = MAX_STEM_FILTER_WORK;
     for plan in plans {
         let Some(source) = font.glyph(&plan.source) else {

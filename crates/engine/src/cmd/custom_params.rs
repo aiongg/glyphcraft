@@ -432,7 +432,12 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
                 if enabled == Some(false) {
                     return Err(p.bad(format!("`{}` is a name property, which has no checkbox", spec.name)));
                 }
-                let Some(value) = &value else { continue };
+                let Some(value) = &value else {
+                    if properties.get(spec.name).is_none() {
+                        return Err(p.bad(format!("{at} has no `{}`: add it first", spec.name)));
+                    }
+                    continue;
+                };
                 let pv = property_value(&p, spec.name, localized, value)?;
                 if add_missing && properties.get(spec.name).is_none() {
                     if scope == Scope::Master {

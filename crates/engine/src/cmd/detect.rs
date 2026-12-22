@@ -2,7 +2,8 @@
 //! `font.detectComposites`, `path.detectComponent` (`spec/inventory/90-secondary.toml`).
 //!
 //! A base glyph is one whose layer (the same layer id as the target's) holds closed paths and no
-//! components. Its outline is matched against the target layer's closed, unlocked paths up to
+//! components, and no corner components or other attachments, which draw more than the paths. Its
+//! outline is matched against the target layer's closed, unlocked paths up to
 //! translation (and mirroring with `flips`); the matched paths are replaced by a component of
 //! the base glyph where the first of them was. Other paths, components, anchors and hints stay;
 //! hints on replaced paths go.
@@ -47,7 +48,7 @@ use glyphcraft_pathops::{Contour, Node as PNode, NodeKind as PKind};
 use serde_json::{Value, json};
 
 use super::common::{Outcome, grid};
-use super::shared::renumber_hints;
+use super::shared::{hint_shapes, renumber_hints};
 use super::*;
 use crate::params::{MAX_TARGETS, Params, TargetKind, Targets, kind};
 
@@ -68,7 +69,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Detect Composites",
             ["Font"],
             None,
-            "{glyphs?: [names] (default: every glyph), layer?: id or layers?: [ids] (default: every master layer), tolerance?: number (font units, 0 to 10, default 0.5), flips?: bool (default false: translation only)} in each layer, replace every group of closed, unlocked paths that repeats the whole outline of another glyph's layer with the same id (closed paths, no components) by a component of that glyph. Bases are tried from the largest down; a base must have fewer nodes than the glyph, or as many and be a combining mark (`…comb` or `…cmb`) where the glyph is not, or have fewer suffixes, or come earlier in the font. An enclosing mark (`enclosingcirclecomb`) does not count as a combining mark. A glyph that holds two or more other glyphs' outlines itself is a base only for a glyph whose whole outline it is, unless it is a mark, or a letter with marks that the glyph database does not decompose (`i`). Of bases with the same outline, in order: one that is not a copy of a basic Latin letter among them, nor the original of such a copy (`A` rather than `Alpha`, in either font order); one whose attaching anchor (`_bottom`) meets the anchor of that name of a component already placed, then one with attaching anchors; one whose code point is in the glyph's canonical decomposition, or that the glyph database's recipe names; the one whose name spells more of the glyph's name (`sub` read as `below`); one whose suffix gives it the glyph's case (`.uc`, `.case` and `.tonos` upper, `.lc` lower, `.sc`, `.c2sc` and `.smcp` small capitals), and not one of another case; one with fewer suffixes the glyph lacks; a combining mark; the one drawn closest to where the glyph has it. With `flips`, mirrored and half-turned copies are found too. Paths no whole base matches are searched for a base and an attachment that overlap removal merged into one outline (an ogonek, a cedilla, a bar across a stem): the base is one the glyph database's recipe names or a letter whose name starts the glyph's name (`L` in `Lslash`), placed where most of its nodes kept their places; the attachment is any earlier-ranked glyph that, filled with the base, draws those paths within the tolerance (one more unit at the joins); translations only. A component's offset is rounded to the font's grid when the match still holds. New components keep automatic alignment where aligning leaves them and the width in place (within the tolerance); it is turned off on the others. Locked glyphs are skipped and listed; master layers that end up with different components are named in `warnings`. Past the work limit the run stops, keeps what it found and says so in `stopped` → {glyphs: [names], components: number, skipped: [{glyph, layer?, reason}], warnings: [string], stopped: string | null}",
+            "{glyphs?: [names] (default: every glyph), layer?: id or layers?: [ids] (default: every master layer), tolerance?: number (font units, 0 to 10, default 0.5), flips?: bool (default false: translation only)} in each layer, replace every group of closed, unlocked paths that repeats the whole outline of another glyph's layer with the same id (closed paths, no components, no corner components or other attachments) by a component of that glyph; paths that hold attachments stay. Bases are tried from the largest down; a base must have fewer nodes than the glyph, or as many and be a combining mark (`…comb` or `…cmb`) where the glyph is not, or have fewer suffixes, or come earlier in the font. An enclosing mark (`enclosingcirclecomb`) does not count as a combining mark. A glyph that holds two or more other glyphs' outlines itself is a base only for a glyph whose whole outline it is, unless it is a mark, or a letter with marks that the glyph database does not decompose (`i`). Of bases with the same outline, in order: one that is not a copy of a basic Latin letter among them, nor the original of such a copy (`A` rather than `Alpha`, in either font order); one whose attaching anchor (`_bottom`) meets the anchor of that name of a component already placed, then one with attaching anchors; one whose code point is in the glyph's canonical decomposition, or that the glyph database's recipe names; the one whose name spells more of the glyph's name (`sub` read as `below`); one whose suffix gives it the glyph's case (`.uc`, `.case` and `.tonos` upper, `.lc` lower, `.sc`, `.c2sc` and `.smcp` small capitals), and not one of another case; one with fewer suffixes the glyph lacks; a combining mark; the one drawn closest to where the glyph has it. With `flips`, mirrored and half-turned copies are found too. Paths no whole base matches are searched for a base and an attachment that overlap removal merged into one outline (an ogonek, a cedilla, a bar across a stem): the base is one the glyph database's recipe names or a letter whose name starts the glyph's name (`L` in `Lslash`), placed where most of its nodes kept their places; the attachment is any earlier-ranked glyph that, filled with the base, draws those paths within the tolerance (one more unit at the joins); translations only. A component's offset is rounded to the font's grid when the match still holds. New components keep automatic alignment where aligning leaves them and the width in place (within the tolerance); it is turned off on the others. Locked glyphs are skipped and listed; master layers that end up with different components are named in `warnings`. Past the work limit the run stops, keeps what it found and says so in `stopped` → {glyphs: [names], components: number, skipped: [{glyph, layer?, reason}], warnings: [string], stopped: string | null}",
             has_doc,
             detect_composites
         )
@@ -78,7 +79,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Detect Component",
             ["Path", "Convert"],
             None,
-            "{glyph: name, layer?: id, shapes?: [indices] (`paths` is accepted in place of `shapes`; default: every path of the layer), tolerance?: number (0 to 10, default 0.5), flips?: bool} find the first glyph, in font order, whose layer with the same id has closed paths only and whose whole outline equals the chosen paths after a translation (or a flip with `flips`), and replace the chosen paths by a component of it where the first of them was. The component keeps automatic alignment unless aligning would move it or change the width. A chosen shape that is not a closed, unlocked path, or no such glyph, is an error → {glyph, layer, component: name, transform: [xx, yx, xy, yy, dx, dy], selection: {glyph, layer, shapes}}",
+            "{glyph: name, layer?: id, shapes?: [indices] (`paths` is accepted in place of `shapes`; default: every path of the layer), tolerance?: number (0 to 10, default 0.5), flips?: bool} find the first glyph, in font order, whose layer with the same id has closed paths only and whose whole outline equals the chosen paths after a translation (or a flip with `flips`), and replace the chosen paths by a component of it where the first of them was. The component keeps automatic alignment unless aligning would move it or change the width. A chosen shape that is not a closed, unlocked path without corner components or other attachments, or no such glyph, is an error → {glyph, layer, component: name, transform: [xx, yx, xy, yy, dx, dy], selection: {glyph, layer, shapes}}",
             has_doc,
             detect_component
         )
@@ -164,8 +165,19 @@ struct Base<'f> {
     rank: Rank,
 }
 
-/// The layer of a glyph as a base outline: closed, non-empty paths and no components.
+/// The shapes of `layer` that corner components, cap components, segment components or brushes sit
+/// on: they draw more than their nodes say, so their outline is no other glyph's.
+fn dressed(layer: &Layer) -> HashSet<usize> {
+    let hints = layer.info.hints.iter();
+    hints.filter(|h| glyphcraft_model::corner::is_corner(h) || glyphcraft_model::attach::is_attachment(h)).flat_map(hint_shapes).collect()
+}
+
+/// The layer of a glyph as a base outline: closed, non-empty paths, no components and nothing
+/// attached to the paths ([`dressed`]).
 fn base_outline(layer: &Layer) -> Option<(Vec<Contour>, usize)> {
+    if !dressed(layer).is_empty() {
+        return None;
+    }
     let mut contours = Vec::new();
     let mut nodes = 0usize;
     for shape in &layer.shapes {
@@ -570,7 +582,7 @@ fn spend(work: &mut usize, units: usize) -> bool {
     }
 }
 
-/// The closed, unlocked paths of a target layer and the bases that may stand in them.
+/// The closed, unlocked paths of a target layer with nothing attached, and the bases that may stand in them.
 struct Target {
     /// Shape index of each contour.
     slots: Vec<usize>,
@@ -588,11 +600,13 @@ struct Target {
 fn target(layer: &Layer, name: &str, order: usize, bases: &Bases, work: &mut usize) -> Option<Target> {
     let mut slots = Vec::new();
     let mut contours = Vec::new();
+    let dressed = dressed(layer);
     for (i, shape) in layer.shapes.iter().enumerate() {
         if let Shape::Path(p) = shape
             && p.closed
             && !p.nodes.is_empty()
             && !p.info.locked
+            && !dressed.contains(&i)
         {
             slots.push(i);
             contours.push(contour(p));
@@ -1276,8 +1290,12 @@ fn detect_component(s: &mut Session, value: &Value) -> Result<Value> {
             return Err(p.bad("the layer has no paths"));
         }
         let mut contours = Vec::with_capacity(which.len());
+        let dressed = dressed(layer);
         for &i in &which {
             match layer.shapes.get(i) {
+                Some(Shape::Path(_)) if dressed.contains(&i) => {
+                    return Err(p.bad(format!("path {i} holds corner components or other attachments: decompose or remove them first")));
+                }
                 Some(Shape::Path(path)) if path.info.locked => return Err(p.bad(format!("path {i} is locked"))),
                 Some(Shape::Path(path)) if path.closed && !path.nodes.is_empty() => contours.push(contour(path)),
                 Some(Shape::Path(_)) => return Err(p.bad(format!("path {i} is open or empty; only closed paths make a component"))),
