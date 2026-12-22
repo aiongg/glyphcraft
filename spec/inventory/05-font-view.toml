@@ -1054,7 +1054,7 @@ label = "List Font View Rows"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{glyphs?: [names] | query?: {entries?, rules?, search?}, columns?: [column], sort?: {column, ascending?}, master?: id, from?: n, count?: n (at most 5,000)} → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text], derived: [column], status: {code, name, color}|null}], total, next}"
+params = "{glyphs?: [names] | query?: {entries?, rules?, search?}, columns?: [column, also topGroup|bottomGroup|tsb|bsb|vertWidth|vertOrigin], sort?: {column, ascending?}, master?: id, from?: n, count?: n (at most 5,000)} → {columns: [{id, label, numeric}], rows: [{glyph, cells: [text], derived: [column], status: {code, name, color}|null}], total, next}"
 area = "font-view"
 milestone = "M4"
 summary = "Our headless List View: the text of every requested column for a page of rows, in the order the list shows them, so a UI draws the table without computing cells or sort keys itself."
@@ -1065,7 +1065,7 @@ guesses = [
   "Numbers sort as numbers, everything else as lowercased text; Color sorts by label index with own colours after the twelve labels; Exports sorts exported glyphs first.",
   "Column labels come back in English beside the stable column id; a UI translates by the id.",
 ]
-notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1). Column ids are the ones fontView.setColumns and fontView.sortByColumn take."
+notes = "Built in crates/engine/src/cmd/font_view_rows.rs (H11.fv.1). The default column ids are the ones fontView.setColumns and fontView.sortByColumn take."
 
 [[command]]
 id = "fontView.visibleGlyphs"
@@ -1073,7 +1073,7 @@ label = "List Visible Glyphs"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{query?: {entries?, rules?, search?}, sort?: {column, ascending?}, master?: id} → {glyphs: [names], count}"
+params = "{query?: {entries?, rules?, search?}, sort?: {column, ascending?}, master?: id} → {glyphs: [names], count, sections?: [{title, at}]}"
 area = "font-view"
 milestone = "M4"
 summary = "Our headless query for the glyphs Font View shows, in the order it shows them; Edit › Select All and Invert Selection act on this list while Font View shows."
@@ -1185,10 +1185,11 @@ kind = "engine"
 params = "{entries?: [path], rules?: ruleTree, search?: {query, fields?, matchCase?, regex?} | string, master?: id, sidebar?: bool, knownCompatibility?: bool}"
 area = "font-view"
 milestone = "M4"
-summary = "Our headless filter evaluation: returns the glyph names matching the given sidebar entries, an ad-hoc smart-filter rule tree and/or a search query, without touching the window state."
+summary = "Our headless filter evaluation: returns the glyph names matching the given sidebar entries, an ad-hoc smart-filter rule tree and/or a search query, with the glyphOrder section headers among them, without touching the window state."
 ref = "Font View › Filtering Font View"
 status = "inferred"
 guesses = [
+  "Glyphs the glyphOrder parameter does not name follow its last section header and count to that section. A section with no glyph shown has no header.",
   "Our own query for agents; it must give the glyphs the sidebar and search would show for the same entries and text.",
 ]
 notes = "Paths name the section first (all, categories/Letter/Uppercase, languages/latin/<language>, filters/<folder>/<filter>), as text or as a list of names. `master` picks the layer the layer rules read (default the first master). `sidebar: true` adds every entry with its count and, for entries that know their full set, how many of the expected glyphs the font has. The evaluator is crates/glyphquery. The engine gives it the built-in language sets (crates/glyphdata/data/sets.bin) and the entries of the user's Groups*.plist files (Session::set_user_groups; the desktop app reads them from the Info folder of its settings folder). `knownCompatibility: true` takes the Master Compatible rule's answers from the glyphs already checked, which the window uses while it checks a large font in slices; `compatibilityPending` counts the others."
@@ -1539,6 +1540,7 @@ ref = "Font View › Filtering Font View"
 status = "handbook"
 notes = "Entries, counts and badges come from fontView.queryGlyphs with sidebar: true. The actions menu at the sidebar's foot holds Add Smart Filter, Add List Filter, Add Folder, Edit Filter, Remove Filter and Edit Languages List; an entry's context menu offers Show Missing Glyphs, and for filters Edit Filter and Remove Filter. Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs4.0-4000.html): an option hides the counts beside the sidebar's items (4.0, build 3852), and CJK Unicode blocks are listed (build 3845)."
 guesses = [
+  "The CJK Unicode blocks are entries under the Han script (languages/han/<block>): the two radical blocks and the ideograph and compatibility ideograph blocks, by code point, listed when the Han script is. A block expects its assigned code points.",
   "The sections start open; categories, scripts, folders and groups start closed. Settled by opening a new document in the reference.",
   "The actions menu sits at the foot of the sidebar, below the entries. Settled by a screenshot of the reference's Font View.",
   "A script entry shows the Unicode Script property value its glyph-data id stands for (`Latin`, `Tibetan`, `Canadian Aboriginal`), not the id; paths and parameters keep the id. Settled by a screenshot of the reference's Languages section.",
@@ -2183,8 +2185,9 @@ milestone = "M4"
 summary = "List View has a column for every property the Glyph Properties section describes: besides ID, Char, Name, Unicode, Note, Components and Last Changed, these are the metrics (LSB, RSB, width), kerning groups, Exports, colour label, tags, production name, script, category, subcategory, case, writing direction and sort name."
 ref = "Font View › List View"
 status = "handbook"
-notes = "The handbook says each column is a glyph property and points at Glyph Properties for the list (05 question 14, checked in the M4 planning pass). Every cell with a setter is edited in place (M4.32): metric cells take a number or a key and set the layer of the master Font View shows. Documented, not yet observed."
+notes = "The handbook says each column is a glyph property and points at Glyph Properties for the list (05 question 14, checked in the M4 planning pass). Every cell with a setter is edited in place (M4.32): metric cells take a number or a key and set the layer of the master Font View shows. Documented, not yet observed. The kerning groups and metrics of vertical text (topGroup, bottomGroup, tsb, bsb, vertWidth, vertOrigin) are columns too."
 guesses = [
+  "The six columns of vertical text are not shown by default.",
   "Every column is shown by default, in this order: ID, Char, Name, Unicode, Production Name, Script, Category, Subcategory, Case, Direction, Exports, Color, Tags, Sort Name, Note, Components, Last Changed, LSB, RSB, Width, Left Group, Right Group. Settled by observation (05 question 14).",
   "Besides the four cells the handbook calls editable (Name, Unicode, Note, Components), cells of properties that have a set command (Exports, colour, tags, production name, script, category, subcategory, case, direction, sort name) are editable too. Settled by observation.",
 ]
@@ -3949,6 +3952,10 @@ milestone = "M4"
 summary = "A list filter is a named list of glyph names separated by spaces or line breaks. Selecting it shows the glyphs of the font whose names are in the list; listed names the font lacks count as missing and can be generated from the sidebar."
 ref = "Font View › Filtering Font View › List Filters"
 status = "handbook"
+notes = "Release notes (\"What's new in Glyphs\", updates.glyphsapp.com/Glyphs3.4-3434.html): a list filter takes single characters as well as names (version 3, build 3177)."
+guesses = [
+  "A one-character word that names no glyph of the open font stands for the glyph data's name for that character; ASCII letters stay names. It is replaced when the filter is added or edited, so the stored filter holds names.",
+]
 
 [[behavior]]
 id = "listFilter.order"
