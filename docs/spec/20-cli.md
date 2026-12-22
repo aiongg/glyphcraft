@@ -404,8 +404,8 @@ is written. The argument after the option is its folder only when it is not an o
 not end in a source extension.
 
 **Looking inside a build.** `--plan` answers questions such as "what will the glyph order be" or "what
-feature code is actually compiled" without building (`font.compilePlan`). `--tables GSUB,GPOS` builds
-just those tables for inspection. `--emit-debug` keeps every intermediate file.
+feature code is actually compiled" without building (`font.compilePlan`). `--tables GSUB,GPOS`
+also writes those tables of each static or variable font as raw files. `--emit-debug` keeps every intermediate file.
 
 Engine commands: `font.compile`, `font.compilePlan`. Autohinting delegates to `autohint.ps.run` or
 `autohint.tt.run`. The pipeline stages are specified in `docs/spec/40-compile.md`.

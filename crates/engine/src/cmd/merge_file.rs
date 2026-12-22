@@ -162,6 +162,11 @@ fn merge_fonts(_: &mut Session, v: &Value) -> Result<Value> {
             return Err(EngineError::Io(format!("the output {} would replace one of the merged fonts: give another output", path.display())));
         }
     }
+    for item in items {
+        if item.get("map").and_then(Value::as_str).is_some_and(|map| file_io::resolved(Path::new(map)) == target) {
+            return Err(p.bad(format!("the output {} is the `map` file of one of the fonts", path.display())));
+        }
+    }
     for key in ["importTtx", "cidInfo", "hintDictFrom"] {
         if p.opt_str(key)?.is_some_and(|input| file_io::resolved(Path::new(input)) == target) {
             return Err(p.bad(format!("the output {} is the `{key}` file", path.display())));
@@ -390,6 +395,24 @@ mod tests {
             .unwrap_err();
         assert!(e.to_string().contains("one of the merged fonts"), "{e}");
         assert_eq!(std::fs::read(&b).unwrap(), bytes_b, "the inputs are never changed");
+        // Nor a map file, of the first font or a later one, however the output spells its place.
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let mut outputs = vec![map.clone(), dir.join("sub/../b.map")];
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&dir, dir.join("sub/link")).unwrap();
+            outputs.push(dir.join("sub/link/b.map"));
+        }
+        for over in outputs {
+            let first = json!([{"path": b, "map": map}, a]);
+            for (at, fonts) in [first, json!([a, {"path": b, "map": map}])].into_iter().enumerate() {
+                std::fs::write(&map, if at == 0 { "mergefonts\n.notdef .notdef\nB.alt B\n" } else { "mergefonts\nB.alt B\n" }).unwrap();
+                let held = std::fs::read(&map).unwrap();
+                let e = session.execute("font.merge", &json!({"fonts": fonts, "output": over})).unwrap_err().to_string();
+                assert!(e.contains("`map` file"), "{at} {}: {e}", over.display());
+                assert_eq!(std::fs::read(&map).unwrap(), held);
+            }
+        }
         std::fs::remove_dir_all(&dir).ok();
     }
 
