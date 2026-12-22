@@ -250,7 +250,7 @@ fn default_file_name(font: &Font, master: &str) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
+pub(super) fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         glyphcraft_format::output::create_dir_all(dir).map_err(|e| EngineError::Io(format!("cannot create {}: {e}", dir.display())))?;
     }
@@ -259,7 +259,7 @@ fn write_text(path: &std::path::Path, text: &str) -> Result<()> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn write_text(_: &std::path::Path, _: &str) -> Result<()> {
+pub(super) fn write_text(_: &std::path::Path, _: &str) -> Result<()> {
     Err(EngineError::Unsupported("writing a file by path in the browser; leave out `path` and `destination` to get the text".into()))
 }
 
