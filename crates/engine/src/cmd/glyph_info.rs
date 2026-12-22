@@ -710,7 +710,7 @@ fn set_layer_color_label(s: &mut Session, v: &Value) -> Result<Value> {
 
 /// A tag as stored: trimmed, not empty, at most [`MAX_NAME_LEN`] bytes, no comma or control
 /// character.
-fn tag(p: &Params, text: &str) -> Result<String> {
+pub(super) fn tag(p: &Params, text: &str) -> Result<String> {
     let t = text.trim();
     if t.is_empty() {
         return Err(p.bad("a tag is empty"));
@@ -724,7 +724,7 @@ fn tag(p: &Params, text: &str) -> Result<String> {
     Ok(t.to_string())
 }
 
-fn sorted_tags(mut tags: Vec<String>) -> Vec<String> {
+pub(super) fn sorted_tags(mut tags: Vec<String>) -> Vec<String> {
     tags.sort();
     tags.dedup();
     tags

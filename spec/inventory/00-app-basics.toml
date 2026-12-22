@@ -75,13 +75,13 @@ label = "Copy Attributes"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index]} → {text: string, kind: path|node}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], tags?: bool} → {text: string, kind: path|node|tags, tags?: [string]}"
 area = "drawing"
 milestone = "M3"
 summary = "Copies how the selected path is drawn (stroke, fill, colours, gradient, shadows, mask), or the type and name of one selected node, for Paste Attributes. The text goes on the system clipboard."
 ref = "Release notes 4.1 (4100), builds 3820 and 3824"
 status = "docs"
-notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html): path and node attributes can be copied and pasted (build 3824), and the Shape sidebar has Copy and Paste Attributes (build 3820). Built in M3.57 (`crates/engine/src/cmd/attributes_clipboard.rs`); the same note's copying of glyph tags is not built."
+notes = "Release notes of the reference app (updates.glyphsapp.com/Glyphs4.1-4100.html): path and node attributes can be copied and pasted (build 3824), and the Shape sidebar has Copy and Paste Attributes (build 3820). Built in M3.57 (`crates/engine/src/cmd/attributes_clipboard.rs`). With `tags: true` the command copies a glyph's tags (kind `tags`); edit.pasteAttributes adds them to the glyphs named in `glyphs`."
 guesses = [
   "The attributes are the stroke's width, height, position, join, caps and cap axis, the fill flag, the fill and stroke colours, gradient, shadows and mask of a path, and the type and name of a node; no source lists them.",
   "The items are in the Edit menu; the release notes name only a sidebar.",
@@ -98,14 +98,15 @@ label = "Paste Attributes"
 menu = ["Edit"]
 shortcut = ""
 kind = "engine"
-params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], text: string} → {glyph, kind: path|node, changed: count, selection}"
+params = "{glyph: name, layer?: id, side?: foreground|background, points?: [[shape, node]], shapes?: [index], glyphs?: [name], text: string} → {glyph, kind: path|node|tags, changed: count, selection}"
 area = "drawing"
 milestone = "M3"
 summary = "Gives the attributes copied with Copy Attributes to every selected path, or the copied node's type and name to every selected on-curve node, as one undo step. No point moves."
 ref = "Release notes 4.1 (4100), builds 3820 and 3824"
 status = "docs"
-notes = "See edit.copyAttributes. The window reads the system clipboard as Paste does; the text is checked before anything changes."
+notes = "See edit.copyAttributes. The window reads the system clipboard as Paste does; the text is checked before anything changes. Copied glyph tags go to the glyphs in `glyphs` (Font View's selection) and are added to the tags those glyphs have."
 guesses = [
+  "Pasted glyph tags are added to the target glyphs' own tags, none are taken away; no source says whether the reference adds or replaces.",
   "Pasting replaces: a path without a stroke takes the target's stroke away. Colours, gradient and shadows arrive on full-colour layers only.",
   "A pasted node type changes the type alone, as Toggle Node Type with Option does; a node copied without a name leaves the target's name.",
 ]
