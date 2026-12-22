@@ -435,7 +435,7 @@ fn is_type1_font(path: &Path) -> bool {
 
 /// A bare CFF table or a Type 1 font, by its first bytes.
 fn is_font_program(path: &Path) -> bool {
-    matches!(magic(path), [1, 0, 4.., 1..=4]) || is_type1_font(path)
+    matches!(magic(path), [1, 0, 4..=u8::MAX, 1..=4]) || is_type1_font(path)
 }
 
 /// The outlines of a compiled font.
