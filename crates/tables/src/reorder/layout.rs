@@ -113,11 +113,10 @@ fn remap_classes(cd: &mut ClassDef, order: &Order) -> Result<()> {
         if work > budget {
             return Err(TablesError::invalid("a class definition has too many overlapping ranges"));
         }
-        if let Some(new) = order.old_to_new.get(g).filter(|new| **new != Order::DROPPED) {
-            let new = usize::from(*new);
-            if new < n {
-                entries.push((new, class));
-            }
+        match order.old_to_new.get(g) {
+            Some(new) if *new != Order::DROPPED && usize::from(*new) < n => entries.push((usize::from(*new), class)),
+            None if order.keep_past && g <= usize::from(u16::MAX) => entries.push((g, class)),
+            _ => {}
         }
         Ok(())
     };
@@ -131,7 +130,8 @@ fn remap_classes(cd: &mut ClassDef, order: &Order) -> Result<()> {
         ClassDef::Format2(f) => {
             for r in &f.class_range_records {
                 // Ranges hold input glyph ids; a subset has fewer output glyphs than input ones.
-                let end = usize::from(r.end_glyph_id.to_u16()).min(order.old_to_new.len().saturating_sub(1));
+                let last = if order.keep_past { usize::from(u16::MAX) } else { order.old_to_new.len().saturating_sub(1) };
+                let end = usize::from(r.end_glyph_id.to_u16()).min(last);
                 for g in usize::from(r.start_glyph_id.to_u16())..=end {
                     set(g, r.class)?;
                 }
@@ -446,5 +446,32 @@ mod tests {
         remap_classes(&mut cd, &identity).unwrap();
         let ClassDef::Format1(f) = cd else { panic!("{cd:?}") };
         assert_eq!((f.start_glyph_id, f.class_value_array), (G::new(1), vec![5, 0, 5, 7]));
+    }
+
+    #[test]
+    fn glyphs_the_font_does_not_have_keep_their_ids_when_asked() {
+        let past = Order::keeping_past(vec![0, 2, 1]);
+        let mut cov = coverage(&[G::new(1), G::new(2), G::new(3), G::new(u16::MAX)]);
+        let mut list = vec!["one", "two", "three", "last"];
+        remap_parallel(&mut cov, &mut list, &past).unwrap();
+        assert_eq!(coverage_glyphs(&cov), [G::new(1), G::new(2), G::new(3), G::new(u16::MAX)]);
+        assert_eq!(list, ["two", "one", "three", "last"]);
+
+        let classes = || ClassDef::Format2(ClassDefFormat2::new(vec![ClassRangeRecord::new(G::new(2), G::new(u16::MAX), 5)]));
+        let ranges = |order: &Order| {
+            let mut cd = classes();
+            remap_classes(&mut cd, order).unwrap();
+            let ClassDef::Format2(f) = cd else { panic!("{cd:?}") };
+            f.class_range_records.iter().map(|r| (r.start_glyph_id.to_u16(), r.end_glyph_id.to_u16())).collect::<Vec<_>>()
+        };
+        assert_eq!(ranges(&past), [(1, 1), (3, u16::MAX)]);
+
+        let strict = Order::new(vec![0, 2, 1]);
+        assert!(remap_coverage(&mut coverage(&[G::new(3)]), &strict).is_err());
+        // The strict order leaves the classes of such glyphs out.
+        let mut cd = classes();
+        remap_classes(&mut cd, &strict).unwrap();
+        let ClassDef::Format1(f) = cd else { panic!("{cd:?}") };
+        assert_eq!((f.start_glyph_id, f.class_value_array), (G::new(1), vec![5]));
     }
 }
