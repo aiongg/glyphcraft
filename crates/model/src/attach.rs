@@ -52,7 +52,7 @@
 //! the brush outline before `start` and after `end` does not stretch: it moves rigidly with the
 //! host's direction at that end. Fitting order: caps, then segment components, then brushes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_geom::{Affine, CubicBez, ParamCurve, ParamCurveNearest, Point, QuadBez, Shape as _, Vec2};
 use glyphcraft_plist::{Array, Dict, Layout, Num, Number, Str, Value};
@@ -587,6 +587,10 @@ fn fit_one(font: &Font, master: &str, shapes: &[Shape], hint: Hint) -> Result<Ve
 pub struct AttachOutlines {
     /// Layers whose attachments or corners were fitted.
     pub layers: usize,
+    /// The hints fitted into those layers, by kind ([`used_glyph`]).
+    pub fitted: BTreeMap<&'static str, usize>,
+    /// Hints taken off those layers, and not drawn, because their glyph does not exist.
+    pub missing: usize,
     /// What was left out, and why.
     pub failed: Vec<String>,
     /// Brush glyphs that hold more than the one closed path drawn.
@@ -634,7 +638,7 @@ pub fn insert_all(font: &Font) -> (Font, AttachOutlines) {
             }
         }
         for group in groups {
-            fit_group(font, glyph, gi, &group, &mut changes, &mut report.failed);
+            fit_group(font, glyph, gi, &group, &mut changes, &mut report);
         }
     }
     for name in brushes {
@@ -660,7 +664,7 @@ pub fn insert_all(font: &Font) -> (Font, AttachOutlines) {
 }
 
 /// [`insert_all`] for the layers of `glyph` (number `gi`) that interpolate with one another.
-fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &mut Vec<(usize, usize, Vec<Shape>)>, failed: &mut Vec<String>) {
+fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &mut Vec<(usize, usize, Vec<Shape>)>, report: &mut AttachOutlines) {
     let label = |l: &Layer| l.info.name.clone().unwrap_or_else(|| l.id.clone());
     let shared = |h: &Hint| {
         let (kind, name) = used_glyph(h)?;
@@ -671,6 +675,8 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
     for _ in 0..MAX_MASTER_ROUNDS {
         let mut fitted = Vec::new();
         let mut found: Vec<String> = Vec::new();
+        let mut kinds: Vec<&'static str> = Vec::new();
+        let mut missing = 0;
         let before = left_out.len();
         for &li in group {
             let Some(layer) = glyph.layers.get(li) else { continue };
@@ -681,6 +687,13 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
             trimmed.info.hints = hints.into_iter().cloned().collect();
             match fit_layer(font, &trimmed) {
                 Ok(Some(fit)) => {
+                    for (i, (kind, name)) in trimmed.info.hints.iter().enumerate().filter_map(|(i, h)| Some((i, used_glyph(h)?))) {
+                        if font.glyph(name).is_none() {
+                            missing += 1;
+                        } else if !fit.failed.iter().any(|f| f.hint == i) {
+                            kinds.push(kind);
+                        }
+                    }
                     for f in fit.failed {
                         left_out.extend(trimmed.info.hints.get(f.hint).and_then(shared));
                         let f = Unfitted { hint: positions.get(f.hint).copied().unwrap_or(f.hint), ..f };
@@ -693,10 +706,13 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
                     fitted.push((gi, li, fit.shapes));
                 }
                 // Everything it had is left out: its hints go all the same.
-                Ok(None) if trimmed.info.hints.len() < layer.info.hints.len() => fitted.push((gi, li, trimmed.shapes)),
+                Ok(None) if trimmed.info.hints.len() < layer.info.hints.len() => {
+                    missing += trimmed.info.hints.iter().filter_map(used_glyph).filter(|(_, name)| font.glyph(name).is_none()).count();
+                    fitted.push((gi, li, trimmed.shapes));
+                }
                 Ok(None) => {}
                 Err(e) => {
-                    failed.push(format!(
+                    report.failed.push(format!(
                         "glyph `{}` layer `{}`: nothing was fitted on the glyph's masters, so their paths were written without attachments: {e}",
                         glyph.name,
                         label(layer)
@@ -705,15 +721,19 @@ fn fit_group(font: &Font, glyph: &Glyph, gi: usize, group: &[usize], changes: &m
                 }
             }
         }
-        found.retain(|m| !failed.contains(m));
-        failed.append(&mut found);
+        found.retain(|m| !report.failed.contains(m));
+        report.failed.append(&mut found);
         // Every failure is now left out of every layer, unless this round found a new one.
         if left_out.len() == before {
             changes.append(&mut fitted);
+            for kind in kinds {
+                *report.fitted.entry(kind).or_default() += 1;
+            }
+            report.missing += missing;
             return;
         }
     }
-    failed.push(format!("glyph `{}`: leaving attachments out keeps making others fail, so none was fitted", glyph.name));
+    report.failed.push(format!("glyph `{}`: leaving attachments out keeps making others fail, so none was fitted", glyph.name));
 }
 
 /// Why one fit stopped: this attachment cannot be fitted, or the layer passes a limit.

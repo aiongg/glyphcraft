@@ -5,7 +5,7 @@
 //!
 //! | Stage | Where | What it does |
 //! |---|---|---|
-//! | Source preparation | [`prepare_source`] | corner components fitted into their paths, then smart components drawn as outlines, as both reference compilers do when they load a source |
+//! | Source preparation | [`prepare_source`] | caps, segments, brushes and corners fitted into their paths, then smart and pinned components drawn, as both reference compilers do when they load a source |
 //! | Resolve | [`drawing::resolve`] | one master, or an instance at a master (an instance elsewhere first becomes a one-master font, [`sources_at`]), as the compiler reads it: glyphs, contours, components, metrics, names; strokes expanded and masks applied |
 //! | Preflight | [`preflight`] | component cycles refused, missing components dropped, non-exported glyphs inlined and removed, code point conflicts refused |
 //! | Glyph data | [`fill_glyph_data`] | production names and categories a glyph does not store, from the glyph database; non-spacing marks get no advance |
@@ -444,46 +444,25 @@ pub fn compile(font: &Font, target: &Target, flavour: Flavour, options: &Options
     Ok(compiled)
 }
 
-/// `font` as the compile stages read it: the cap, segment and brush components and then the
-/// corner components of every layer fitted into its paths
-/// ([`glyphcraft_model::attach::insert_all`]), then every smart component
-/// drawn as outlines ([`glyphcraft_model::smart::draw_smart_components`]), the order in which
-/// both reference compilers apply them when they load a source. Corners go first because a
-/// smart glyph's pole layers can hold corners. Last, components pinned to another master or layer
-/// become the paths they draw ([`glyphcraft_model::pinned::draw_pinned_components`]). A corner, cap,
-/// segment or brush that cannot be fitted is left out on every master, and a
+/// `font` as the compile stages read it: corners, caps, segments, brushes, smart and pinned
+/// components drawn into the paths ([`glyphcraft_model::smart_stuff::draw_smart_stuff`]). A corner,
+/// cap, segment or brush that cannot be fitted is left out on every master, and a
 /// smart component that cannot be drawn stays as it is, with a warning. A corner, cap, segment or
 /// brush whose glyph does not exist is left out, with one warning per missing glyph. A font with none
 /// is borrowed, not copied. Callers of [`compile_resolved_from`] resolve the prepared font and
 /// pass the source as it is stored.
 pub fn prepare_source<'a>(font: &'a Font, warnings: &mut Vec<String>) -> Cow<'a, Font> {
     missing_attachment_glyphs(font, warnings);
-    let mut out = Cow::Borrowed(font);
-    let hinted = |h: &glyphcraft_model::Hint| glyphcraft_model::attach::is_attachment(h) || glyphcraft_model::corner::is_corner(h);
-    if font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(hinted))) {
-        let (fitted, report) = glyphcraft_model::attach::insert_all(&out);
-        warnings.extend(report.failed.into_iter().map(|e| format!("a corner, cap, segment component or brush was not fitted: {e}")));
-        // One export prepares a source several times.
-        for note in report.notes {
-            if !warnings.contains(&note) {
-                warnings.push(note);
-            }
+    let (out, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
+    warnings.extend(done.attachments.failed.into_iter().map(|e| format!("a corner, cap, segment component or brush was not fitted: {e}")));
+    // One export prepares a source several times.
+    for note in done.attachments.notes {
+        if !warnings.contains(&note) {
+            warnings.push(note);
         }
-        out = Cow::Owned(fitted);
     }
-    if out.glyphs.iter().any(|g| !g.info.parts.is_empty()) {
-        let (drawn, report) = glyphcraft_model::smart::draw_smart_components(&out);
-        warnings.extend(report.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
-        out = Cow::Owned(drawn);
-    }
-    let pinned = |l: &glyphcraft_model::Layer| {
-        l.shapes.iter().any(|s| matches!(s, glyphcraft_model::Shape::Component(c) if glyphcraft_model::pinned::is_redirected(&out, c, l)))
-    };
-    if out.glyphs.iter().any(|g| g.layers.iter().any(pinned)) {
-        let (drawn, report) = glyphcraft_model::pinned::draw_pinned_components(&out);
-        warnings.extend(report.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
-        out = Cow::Owned(drawn);
-    }
+    warnings.extend(done.smart.kept.into_iter().map(|e| format!("a smart component was written as a plain component: {e}")));
+    warnings.extend(done.pinned.kept.into_iter().map(|e| format!("a pinned component was written from its glyph's own layer: {e}")));
     out
 }
 
