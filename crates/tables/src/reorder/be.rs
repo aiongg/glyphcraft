@@ -38,6 +38,10 @@ impl<'a> Data<'a> {
         Ok(self.u16(at)? as i16)
     }
 
+    pub fn u24(&self, at: usize) -> Result<usize> {
+        Ok(usize::from(self.u8(at)?) << 16 | usize::from(self.u16(at + 1)?))
+    }
+
     pub fn u32(&self, at: usize) -> Result<u32> {
         Ok(u32::from(self.u16(at)?) << 16 | u32::from(self.u16(at + 2)?))
     }

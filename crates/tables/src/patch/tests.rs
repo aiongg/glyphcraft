@@ -66,6 +66,52 @@ fn rebuild_cmap_writes_format_4_and_12_from_the_union() {
     assert_eq!(keys, [(0, 3), (3, 1)], "no format 12 without code points beyond the BMP");
 }
 
+/// A cmap table of subtables given as (platform, encoding, bytes).
+fn cmap_of(subtables: &[(u16, u16, &[u8])]) -> Vec<u8> {
+    let mut out = vec![0, 0, 0, subtables.len() as u8];
+    let mut at = 4 + 8 * subtables.len();
+    for (platform, encoding, bytes) in subtables {
+        out.extend(platform.to_be_bytes());
+        out.extend(encoding.to_be_bytes());
+        out.extend((at as u32).to_be_bytes());
+        at += bytes.len();
+    }
+    subtables.iter().for_each(|(_, _, b)| out.extend_from_slice(b));
+    out
+}
+
+#[test]
+fn set_code_points_replaces_the_code_points_of_the_named_glyphs_only() {
+    // A Macintosh format 6 subtable (A to glyph 1), and a Windows one: A 1, B 2, C 3.
+    let mac: &[u8] = &[0, 6, 0, 12, 0, 0, 0, 0x41, 0, 1, 0, 1];
+    let bmp: &[u8] = &[0, 4, 0, 32, 0, 0, 0, 4, 0, 4, 0, 1, 0, 0, 0, 0x43, 0xFF, 0xFF, 0, 0, 0, 0x41, 0xFF, 0xFF, 0xFF, 0xC0, 0, 1, 0, 0, 0, 0];
+    let mut maxp = vec![0, 0, 0x50, 0];
+    maxp.extend(5u16.to_be_bytes());
+    let font = with(vec![(b"cmap", cmap_of(&[(1, 0, mac), (3, 1, bmp)])), (b"maxp", maxp), (b"OS/2", vec![0; 78])]);
+    assert_eq!(mappings(&font)[1].2, [(0x41, 1), (0x42, 2), (0x43, 3)], "the fixture");
+
+    // Glyph 1 gets two others, one past the BMP; glyph 4 takes B from glyph 2.
+    let out = set_code_points(&font, &[(1, vec![0xC5, 0x1F600]), (4, vec![0x42])]).unwrap();
+    let got = mappings(&out);
+    let keys: Vec<(u16, u16)> = got.iter().map(|(p, e, _)| (*p, *e)).collect();
+    assert_eq!(keys, [(0, 3), (0, 4), (1, 0), (3, 1), (3, 10)]);
+    assert_eq!(got[3].2, [(0x42, 4), (0x43, 3), (0xC5, 1)]);
+    assert_eq!(got[4].2, [(0x42, 4), (0x43, 3), (0xC5, 1), (0x1F600, 1)]);
+    assert_eq!(got[2].2, [(0x41, 1)], "the Macintosh subtable is copied");
+    let field = |name: &str| read_field(&out, *b"OS/2", name).unwrap();
+    assert_eq!((field("usFirstCharIndex"), field("usLastCharIndex")), (PatchValue::Number(66.0), PatchValue::Number(65535.0)));
+
+    // Without a change the table keeps its bytes; an empty list takes the code points away.
+    assert_eq!(set_code_points(&font, &[(1, vec![0x41])]).unwrap(), font);
+    assert_eq!(mappings(&set_code_points(&font, &[(3, vec![])]).unwrap()).last().unwrap().2, [(0x41, 1), (0x42, 2)]);
+
+    for bad in
+        [vec![(1, vec![0x61]), (2, vec![0x61])], vec![(0, vec![0x61])], vec![(5, vec![0x61])], vec![(1, vec![0xD800])], vec![(1, vec![0xFFFF])]]
+    {
+        assert!(matches!(set_code_points(&font, &bad), Err(TablesError::BadOptions(_))), "{bad:?}");
+    }
+}
+
 #[test]
 fn rebuild_cmap_reports_many_conflicts_in_linear_time() {
     // Two format 12 subtables over the same 262,136 code points, one glyph apart: every code
