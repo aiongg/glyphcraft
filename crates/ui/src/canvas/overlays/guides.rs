@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 use egui::{Align2, Color32, Pos2, Rect, Shape, Stroke};
 use glyphcraft_engine::Session;
-use glyphcraft_engine::model::guide_follow::placed_x;
+use glyphcraft_engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_engine::model::{Font, Guide};
 use glyphcraft_tools::{GuideRef, GuideScope};
 use serde_json::Value;
@@ -338,9 +338,9 @@ pub(super) fn clip(at: Pos2, dir: egui::Vec2, rect: Rect) -> Option<(Pos2, Pos2)
 }
 
 /// The line across the canvas of a guide of a layer `width` wide, its left end first, and its knob.
-fn guide_line(cx: &PaintCx<'_>, g: &Guide, width: f64) -> Option<(Pos2, Pos2, Pos2)> {
+fn guide_line(cx: &PaintCx<'_>, g: &Guide, holder: Holder, width: f64) -> Option<(Pos2, Pos2, Pos2)> {
     let a = if g.angle.is_finite() { g.angle.to_radians() } else { 0.0 };
-    let x = placed_x(g, width);
+    let x = placed_x(g, holder, width);
     let at = screen(cx, x, g.y)?;
     let ahead = screen(cx, x + a.cos(), g.y + a.sin())?;
     let dir = (ahead - at).normalized();
@@ -394,7 +394,7 @@ pub fn guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             })
             .gamma_multiply(cx.tokens.guide_opacity);
         colors.insert(r, color);
-        let Some((left, right, knob)) = guide_line(cx, g, glyph.layer.width) else { continue };
+        let Some((left, right, knob)) = guide_line(cx, g, r.scope.into(), glyph.layer.width) else { continue };
         out.shapes.push(Shape::line_segment([left, right], Stroke::new(t.guide_width, color)));
         if usable(knob) && cx.rect.contains(knob) {
             if g.locked {

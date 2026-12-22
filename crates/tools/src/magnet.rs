@@ -55,7 +55,7 @@ pub fn guide_at(cx: &Context<'_>, pos: Point) -> Option<GuideHit> {
         if g.locked {
             continue;
         }
-        let Some((d, foot)) = line_distance(pos, scene.knob(g), g.angle) else { continue };
+        let Some((d, foot)) = line_distance(pos, scene.knob(r.scope, g), g.angle) else { continue };
         if d <= tolerance && best.is_none_or(|(b, _)| d < b) {
             best = Some((d, GuideHit { guide: r, at: foot }));
         }
@@ -357,7 +357,7 @@ fn editable_guide_at(cx: &Context<'_>, pos: Point) -> Option<GuideHit> {
 /// units), a marker for an `Alt` click. `None` when nothing would change.
 fn guide_release(cx: &Context<'_>, press: GuidePress, pos: Point) -> Option<Invocation> {
     let g = guide(cx.scene, press.hit.guide)?;
-    let knob = cx.scene.knob(g);
+    let knob = cx.scene.knob(press.hit.guide.scope, g);
     let (sin, cos) = g.angle.to_radians().sin_cos();
     let target = ("guide", guide_json(press.hit.guide));
     if press.shift {

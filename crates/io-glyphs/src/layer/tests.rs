@@ -411,12 +411,12 @@ fn version_2_colour_layer_names_give_their_attributes() {
 /// version 2 names the key `alignment`.
 #[test]
 fn guides_keep_their_reference_and_offset() {
-    use glyphcraft_model::guide_follow::{Reference, placed_x, reference};
+    use glyphcraft_model::guide_follow::{Holder, Reference, placed_x, reference};
     let guides = "{\nangle = 8.1446;\nlockAngle = 1;\nlocked = 1;\npos = (151,402);\nshowMeasurement = 1;\n},\n{\nname = \"guide name\";\npos = (186,310);\n},\n{\nangle = 90;\norientation = right;\npos = (-74,271);\n},\n{\nangle = 90;\norientation = center;\npos = (-1000,0);\n},\n{\nangle = 90;\norientation = left;\npos = (20,0);\n}";
     let text = format!("{{\nguides = (\n{guides}\n);\nlayerId = m01;\nwidth = 459;\n}}");
     let (l, out) = round_trip(&text, 3);
     assert_eq!(out, text);
-    let at: Vec<(Reference, f64, f64)> = l.info.guides.iter().map(|g| (reference(g), g.x, placed_x(g, l.width))).collect();
+    let at: Vec<(Reference, f64, f64)> = l.info.guides.iter().map(|g| (reference(g), g.x, placed_x(g, Holder::Layer, l.width))).collect();
     let expected = [
         (Reference::Left, 151.0, 151.0),
         (Reference::Left, 186.0, 186.0),
@@ -440,11 +440,11 @@ fn guides_keep_their_reference_and_offset() {
 #[test]
 fn a_guide_reference_under_another_versions_key_is_not_written_again() {
     use glyphcraft_model::Family;
-    use glyphcraft_model::guide_follow::{Reference, placed_x, reference, set_reference};
+    use glyphcraft_model::guide_follow::{Holder, Reference, placed_x, reference, set_reference};
     let layer = |key: &str, guide: &str| format!("{{\n{key} = (\n{{\n{guide}\n}}\n);\nlayerId = m01;\nwidth = 459;\n}}");
 
     let l = read(&layer("guideLines", "angle = 90;\norientation = right;\nposition = \"{-74, 271}\";"), 2);
-    assert_eq!((reference(&l.info.guides[0]), placed_x(&l.info.guides[0], l.width)), (Reference::Right, 385.0));
+    assert_eq!((reference(&l.info.guides[0]), placed_x(&l.info.guides[0], Holder::Layer, l.width)), (Reference::Right, 385.0));
     assert_eq!(write(&l, 2), layer("guideLines", "alignment = right;\nangle = 90;\nposition = \"{-74, 271}\";"));
     let both = read(&layer("guideLines", "alignment = center;\norientation = right;"), 2);
     assert_eq!(write(&both, 2), layer("guideLines", "alignment = center;"));
@@ -459,7 +459,7 @@ fn a_guide_reference_under_another_versions_key_is_not_written_again() {
     g.extra.push(Family::Glyphs, "orientation", string("right"));
     let mut dragged = g.clone();
     dragged.x = 385.0;
-    set_reference(&mut g, Reference::Left, l.width);
+    set_reference(&mut g, Reference::Left, Holder::Layer, l.width);
     assert!(g.extra.is_empty());
     l.info.guides = vec![g, dragged];
     for version in [2, 3, 4] {

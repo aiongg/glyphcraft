@@ -158,7 +158,7 @@ pub struct Guide {
     /// The glyphs it is shown in, as a glyph predicate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<String>,
-    /// The sidebearing the guide follows (`left`, `center` or `right`), and for `right` what `x`
+    /// The sidebearing the guide follows (`left`, `center` or `right`), which can be what `x`
     /// counts from: [`crate::guide_follow`] gives the guide's place in a layer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub orientation: Option<String>,

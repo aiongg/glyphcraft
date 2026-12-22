@@ -12,7 +12,7 @@
 
 use egui::{Color32, Pos2, Shape, Stroke};
 use glyphcraft_engine::model::guide_data::{self, Link};
-use glyphcraft_engine::model::guide_follow::placed_x;
+use glyphcraft_engine::model::guide_follow::{Holder, placed_x};
 use glyphcraft_engine::model::{Guide, Layer, Shape as ModelShape};
 use glyphcraft_geom::{Point, Vec2};
 
@@ -61,7 +61,7 @@ pub fn power_guide_shapes(cx: &PaintCx<'_>) -> Drawn {
     let layer = &glyph.layer;
     for g in &layer.info.guides {
         let color = g.color.as_deref().and_then(parse_color).unwrap_or(t.guide_local).gamma_multiply(cx.tokens.guide_opacity);
-        guide(cx, &t, layer, g, color, |l| l.glyph.is_none(), &mut out);
+        guide(cx, &t, layer, (Holder::Layer, g), color, |l| l.glyph.is_none(), &mut out);
     }
     let data = cx.overlays.data;
     let own = !cx.edit_background && layer.is_master_layer();
@@ -70,13 +70,21 @@ pub fn power_guide_shapes(cx: &PaintCx<'_>) -> Drawn {
             continue;
         }
         let color = g.color.as_deref().and_then(parse_color).unwrap_or(t.guide_global).gamma_multiply(cx.tokens.guide_opacity);
-        guide(cx, &t, layer, g, color, |l| own && l.glyph.as_deref() == Some(glyph.name.as_str()), &mut out);
+        guide(cx, &t, layer, (Holder::Master, g), color, |l| own && l.glyph.as_deref() == Some(glyph.name.as_str()), &mut out);
     }
     out
 }
 
-fn guide(cx: &PaintCx<'_>, t: &OverlayTokens, layer: &Layer, g: &Guide, color: Color32, mine: impl Fn(&Link) -> bool, out: &mut Drawn) {
-    let knob = Point::new(placed_x(g, layer.width), g.y);
+fn guide(
+    cx: &PaintCx<'_>,
+    t: &OverlayTokens,
+    layer: &Layer,
+    (holder, g): (Holder, &Guide),
+    color: Color32,
+    mine: impl Fn(&Link) -> bool,
+    out: &mut Drawn,
+) {
+    let knob = Point::new(placed_x(g, holder, layer.width), g.y);
     if !(knob.x.is_finite() && knob.y.is_finite()) {
         return;
     }

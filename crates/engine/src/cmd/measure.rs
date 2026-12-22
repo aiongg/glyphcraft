@@ -529,7 +529,7 @@ pub(super) fn ruler(s: &mut Session, p: &Value) -> Result<Value> {
             };
             let guide = list.get(g.index).ok_or_else(|| p.bad(format!("{} guide {} does not resolve", g.scope.as_str(), g.index)))?;
             let a = guide.angle.to_radians();
-            let x = placed_x(guide, r.layer.width);
+            let x = placed_x(guide, g.scope.into(), r.layer.width);
             if !(x.is_finite() && guide.y.is_finite() && a.is_finite()) {
                 return Err(p.bad("the guide's position or angle is not a number"));
             }

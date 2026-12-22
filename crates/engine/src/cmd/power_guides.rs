@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{BezPath, Line, Point, Vec2, round_to_grid};
 use glyphcraft_model::guide_data::{self, Link, MAX_GUIDE_MARKERS, MAX_MAGNETISM, MetricLine};
-use glyphcraft_model::guide_follow::{can_place, place_x, placed};
+use glyphcraft_model::guide_follow::{Holder, can_place, place_x, placed};
 use glyphcraft_model::{Font, Guide, LayerSide, MAX_COORDINATE, MAX_LAYER_GUIDES, Master, MetricValue, Path, Shape};
 use glyphcraft_pathops::stems::{StemDirection, StemOptions, detect_stems};
 use serde_json::{Value, json};
@@ -527,7 +527,7 @@ fn make_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
         }
         let picked = match &nodes {
             Some(list) => list.clone(),
-            None => nodes_on(rt.parts.shapes, &placed(&g, rt.layer.width)),
+            None => nodes_on(rt.parts.shapes, &placed(&g, r.scope.into(), rt.layer.width)),
         };
         if picked.is_empty() {
             return Err(p.bad(format!("no node lies on {} guide {}: give `nodes`", r.scope.as_str(), r.index)));
@@ -613,7 +613,7 @@ fn add_power_guides(s: &mut Session, v: &Value) -> Result<Value> {
                 }
                 let width = layer.width;
                 let list = &mut layer.info.guides;
-                let index = match list.iter().position(|g| !g.locked && parallel(g, &new) && on_guide(&placed(g, width), knob(&new))) {
+                let index = match list.iter().position(|g| !g.locked && parallel(g, &new) && on_guide(&placed(g, Holder::Layer, width), knob(&new))) {
                     Some(i) => i,
                     None => {
                         if list.len() >= MAX_LAYER_GUIDES {
@@ -838,7 +838,7 @@ fn anchors_for(
             if nodes.is_empty() {
                 continue;
             }
-            let at = (knob(&placed(g, width)) - origin).dot(n);
+            let at = (knob(&placed(g, scope.into(), width)) - origin).dot(n);
             if at.is_finite() {
                 out.push(Anchor { at, delta: 0.0, nodes });
             }
@@ -864,13 +864,13 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
     }
     let rt = t.resolve(font)?;
     let width = rt.layer.width;
-    let old = placed(&stored, width);
+    let old = placed(&stored, r.scope.into(), width);
     if r.scope == GuideScope::Local {
         crate::check_unlocked(rt.glyph)?;
     }
     let step = grid(font);
     let (nx, ny) = (round_to_grid(x.unwrap_or(old.x), step), round_to_grid(y.unwrap_or(old.y), step));
-    if !(in_range(nx) && in_range(ny) && can_place(&stored, nx, width)) {
+    if !(in_range(nx) && in_range(ny) && can_place(&stored, nx, r.scope.into(), width)) {
         return Err(p.bad(format!("`x` and `y` must be within the coordinate limit of {MAX_COORDINATE}")));
     }
     let delta = (Point::new(nx, ny) - knob(&old)).dot(normal(&old));
@@ -921,7 +921,7 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             let local = layer.parts(side).guides.to_vec();
             let global_here: &[Guide] = if layer.is_master_layer() && side == LayerSide::Foreground { &global } else { &[] };
             // A global guide has its own place in each glyph.
-            let here = placed(&stored, layer.width);
+            let here = placed(&stored, r.scope.into(), layer.width);
             let mut anchors = anchors_for(&here, delta, nodes, &local, global_here, layer.width, &name, Some(r));
             if layer.is_master_layer() && side == LayerSide::Foreground && parallel(&here, &level(0.0)) {
                 let (origin, n) = (knob(&here), normal(&here));
@@ -939,7 +939,7 @@ fn move_power_guide(s: &mut Session, v: &Value) -> Result<Value> {
             done.push(name);
         }
         change_guide(font, &t, r, &p, |g| {
-            place_x(g, nx, width);
+            place_x(g, nx, r.scope.into(), width);
             g.y = ny;
             Ok(())
         })
@@ -1076,7 +1076,7 @@ fn add_markers(s: &mut Session, v: &Value) -> Result<Value> {
     }
     if auto {
         let rt = t.resolve(font)?;
-        markers.extend(crossings(rt.parts.shapes, &placed(&g, rt.layer.width)));
+        markers.extend(crossings(rt.parts.shapes, &placed(&g, r.scope.into(), rt.layer.width)));
     }
     markers.sort_by(f64::total_cmp);
     markers.dedup_by(|a, b| (*a - *b).abs() < MARKER_MERGE);

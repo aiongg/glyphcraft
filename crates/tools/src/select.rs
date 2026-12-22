@@ -364,7 +364,7 @@ impl SelectTool {
         // added to them; Alt duplicates.
         let guide = match hit.hit {
             Hit::Guide { guide } if !ev.mods.alt => {
-                let knob = crate::guide_drag::guide(scene, guide).is_some_and(|g| crate::guide_drag::on_knob(cx, g, ev.pos));
+                let knob = crate::guide_drag::guide(scene, guide).is_some_and(|g| crate::guide_drag::on_knob(cx, guide.scope, g, ev.pos));
                 if (knob || ev.mods.shift) && selection.len() > 1 { None } else { GuideDrag::press(cx, guide, ev.pos, hit.at) }
             }
             _ => None,

@@ -68,7 +68,8 @@ use glyphcraft_geom::expr::{Expr, MAX_EXPR_BYTES, MAX_EXPR_DEPTH};
 use glyphcraft_geom::{Affine, Point, Rect, Shape as _};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{
-    Alignment, ColorLabel, Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, Metrics, Shape, Transform, guide_follow,
+    Alignment, ColorLabel, Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, Metrics, Shape, Transform,
+    guide_follow::{self, Holder},
     metric, shown_metrics,
 };
 
@@ -990,7 +991,7 @@ impl<'a> MasterCx<'a> {
             let anchors = effective_anchors_with(self.font, self.data, name, id)
                 .map(|list| list.into_iter().map(|a| (a.name, a.x, a.y)).collect())
                 .unwrap_or_default();
-            let guides = layer.map(|l| l.info.guides.iter().map(|g| guide_follow::placed(g, l.width)).collect()).unwrap_or_default();
+            let guides = layer.map(|l| l.info.guides.iter().map(|g| guide_follow::placed(g, Holder::Layer, l.width)).collect()).unwrap_or_default();
             Rc::new(Facts { bounds, width, height, anchors, guides })
         });
         self.cache.insert(name.to_string(), f.clone());
@@ -1208,7 +1209,7 @@ impl<'a> MasterCx<'a> {
         let mut name = name;
         if let Some(g) = self.master.guides.iter().find(|g| g.name.as_deref() == Some(name)) {
             if !is_base {
-                return (Point::new(guide_follow::placed_x(g, f.width), g.y), g.angle, fixed);
+                return (Point::new(guide_follow::placed_x(g, Holder::Master, f.width), g.y), g.angle, fixed);
             }
             name = match dir {
                 Dir::X => "center",

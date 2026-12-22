@@ -61,7 +61,7 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     let anchors: Vec<Value> = r.parts.anchors.iter().map(|a| json!({"name": a.name, "x": a.x, "y": a.y})).collect();
-    let guide = |scope: GuideScope, (index, g): (usize, &glyphcraft_model::Guide)| json!({"scope": scope.as_str(), "index": index, "x": placed_x(g, r.layer.width), "y": g.y, "angle": g.angle, "locked": g.locked});
+    let guide = |scope: GuideScope, (index, g): (usize, &glyphcraft_model::Guide)| json!({"scope": scope.as_str(), "index": index, "x": placed_x(g, scope.into(), r.layer.width), "y": g.y, "angle": g.angle, "locked": g.locked});
     let guides: Vec<Value> = r
         .parts
         .guides

@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use base64::Engine as _;
 use glyphcraft_fontinfo::target;
 use glyphcraft_geom::{BezPath, PathEl, Point, Rect, Shape as _};
-use glyphcraft_model::guide_follow::placed;
+use glyphcraft_model::guide_follow::{Holder, placed};
 use glyphcraft_model::{Font, Guide, Layer, Master, NodeKind, Shape, metric};
 use glyphcraft_proof::{Mark, Segment, VectorArt, VectorFormat, VectorGlyph, VectorInk, VectorPage};
 use glyphcraft_textlayout::{Direction, KerningMode, LENGTH_RANGE, Options, Shaping, Text};
@@ -333,9 +333,9 @@ fn export_window(s: &mut Session, v: &Value) -> Result<Value> {
     if outlined {
         let mut seen = HashSet::new();
         for d in drawn.iter().filter(|d| edited.as_ref().is_none_or(|e| e.contains(&d.item))) {
-            let guides = d.layer.info.guides.iter().chain(&master.guides);
-            for g in guides {
-                if let Some((from, to)) = guide_line(&placed(g, d.layer.width), |x, y| to_page(d.x + x, d.y + y), [page_w, page_h])
+            let local = d.layer.info.guides.iter().map(|g| (Holder::Layer, g));
+            for (holder, g) in local.chain(master.guides.iter().map(|g| (Holder::Master, g))) {
+                if let Some((from, to)) = guide_line(&placed(g, holder, d.layer.width), |x, y| to_page(d.x + x, d.y + y), [page_w, page_h])
                     && seen.insert(key_of(from, to))
                 {
                     marks.push(Mark::Line { from, to, ink: VectorInk::Guide })?;

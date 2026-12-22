@@ -9,6 +9,7 @@ use glyphcraft_model::shown_metrics::{SHOULDER_HEIGHT, shown_metrics};
 use glyphcraft_model::{Component, Font, Guide, Layer, LayerSide, Node, Path, Shape, metric};
 
 use crate::geometry::{bounds, usable, winding};
+use crate::selection::GuideScope;
 use crate::{MAX_COMPONENT_POINTS, SmartHandle, SmartSize};
 
 /// Points sampled along each curve of a component's outline for inside tests.
@@ -354,14 +355,20 @@ impl<'a> Scene<'a> {
         self.global_guides.iter().enumerate().filter(|(i, _)| !self.hidden_global_guides.contains(i))
     }
 
+    /// The guides that show in this glyph, the local ones first.
+    pub fn shown_guides(&self) -> impl Iterator<Item = (GuideScope, &Guide)> + '_ {
+        let global = self.shown_global_guides().map(|(_, g)| (GuideScope::Global, g));
+        self.local_guides().iter().map(|g| (GuideScope::Local, g)).chain(global)
+    }
+
     /// The layer's own guides.
     pub fn local_guides(&self) -> &[Guide] {
         &self.layer.info.guides
     }
 
-    /// Where a guide of the scene, local or global, lies in this layer.
-    pub fn knob(&self, g: &Guide) -> Point {
-        Point::new(glyphcraft_model::guide_follow::placed_x(g, self.layer.width), g.y)
+    /// Where a guide of the scene lies in this layer; `scope` is the guide's own.
+    pub fn knob(&self, scope: GuideScope, g: &Guide) -> Point {
+        Point::new(glyphcraft_model::guide_follow::placed_x(g, scope.into(), self.layer.width), g.y)
     }
 
     /// Whether the shape at `shape` can be hit and selected (path focus).
