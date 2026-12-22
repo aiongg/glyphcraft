@@ -73,6 +73,11 @@ pub fn validate(name: &str, exports: bool) -> Result<(), NameError> {
     Ok(())
 }
 
+/// How many dots `name` holds.
+pub(crate) fn dots(name: &str) -> usize {
+    name.bytes().filter(|b| *b == b'.').count()
+}
+
 /// Splits `name` at its first dot: (`A`, `Some("sc.ss01")`) for `A.sc.ss01`.
 pub fn split_first_dot(name: &str) -> (&str, Option<&str>) {
     name.split_once('.').map_or((name, None), |(base, suffix)| (base, Some(suffix)))
