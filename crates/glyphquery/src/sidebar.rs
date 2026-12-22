@@ -14,7 +14,7 @@
 //! except that a selected list filter shows its glyphs in list order.
 
 use std::cell::OnceCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
 
 use serde::{Deserialize, Serialize};
@@ -231,8 +231,12 @@ pub fn parse_path(v: &Value) -> Result<Vec<String>, QueryError> {
     Ok(segments)
 }
 
-/// A usable script id: lowercase letters, digits, `_` or `-`, at most 64 bytes.
-pub fn check_script_id(id: &str) -> Result<String, QueryError> {
+/// A usable script id: one the glyph data gives a glyph (`latin`, `phaistosDisc`, `old georgian`),
+/// or lowercase letters, digits, `_` or `-`, at most 64 bytes.
+pub fn check_script_id(id: &str, data: &GlyphData) -> Result<String, QueryError> {
+    if data.has_script(id) {
+        return Ok(id.to_string());
+    }
     if id.is_empty() || id.len() > 64 || !id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-') {
         return fail(format!("`{}` is not a script id (lowercase letters such as latin)", short(id)));
     }
@@ -516,6 +520,7 @@ impl<'a> Catalog<'a> {
     /// reference does; a glyph with the character under another name then counts as missing.
     pub fn with_missing_by_name(mut self, by_name: bool) -> Self {
         self.missing_by_name = by_name;
+        self.hits = OnceCell::new();
         self
     }
 
@@ -568,7 +573,7 @@ impl<'a> Catalog<'a> {
             {
                 glyphs.push(i);
             }
-            let present = !glyphs.is_empty();
+            let present = if self.missing_by_name { self.env.font.glyphs.position(name).is_some() } else { !glyphs.is_empty() };
             Hit { present, glyphs }
         }))
     }
@@ -607,17 +612,9 @@ impl<'a> Catalog<'a> {
     /// glyphs for, alphabetically.
     pub fn shown_scripts(&self) -> Vec<String> {
         let mut out = self.visible_scripts.clone();
-        let mut more: Vec<String> = Vec::new();
-        for s in &self.subjects {
-            if let Some(script) = s.props(&self.env).script.as_deref()
-                && !out.iter().any(|o| o == script)
-                && !more.iter().any(|o| o == script)
-            {
-                more.push(script.to_string());
-            }
-        }
-        more.sort();
-        out.extend(more);
+        let used: BTreeSet<&str> = self.subjects.iter().filter_map(|s| s.props(&self.env).script.as_deref()).collect();
+        let chosen: HashSet<&str> = self.visible_scripts.iter().map(String::as_str).collect();
+        out.extend(used.into_iter().filter(|s| !chosen.contains(s)).map(str::to_string));
         out
     }
 
@@ -814,7 +811,9 @@ impl<'a> Catalog<'a> {
         }
         match rest {
             [script] => {
-                let script = check_script_id(script)?;
+                // A glyph may store any text as its script, and the sidebar lists it.
+                let used = self.subjects.iter().any(|s| s.props(&self.env).script.as_deref() == Some(script.as_str()));
+                let script = if used { script.clone() } else { check_script_id(script, self.env.data)? };
                 let member = Member::Pred(Expr::Test(Test::new(Attr::Script, Op::Eq, Literal::Str(script.clone()))?));
                 Ok((member, self.script_expected(&script)))
             }
@@ -1018,10 +1017,12 @@ impl<'a> Catalog<'a> {
 
     fn category_items(&self) -> Vec<SidebarItem> {
         // A font has a handful of categories and labels: short lists beat hashing every glyph's.
+        // A glyph may store any text for either; only the ones listed below are counted, so the
+        // lists stay short.
         let mut counts: Vec<CategoryCount> = Vec::new();
         for s in &self.subjects {
             let p = s.props(&self.env);
-            let Some(cat) = p.category.as_deref() else { continue };
+            let Some(cat) = p.category.as_deref().filter(|c| Category::parse(c).is_some()) else { continue };
             let at = match counts.iter().position(|(c, ..)| *c == cat) {
                 Some(at) => at,
                 None => {
@@ -1031,7 +1032,8 @@ impl<'a> Catalog<'a> {
             };
             let Some((_, n, children)) = counts.get_mut(at) else { continue };
             *n += 1;
-            for label in child_labels(p.sub_category.as_deref(), p.case.as_deref()) {
+            let sub = p.sub_category.as_deref().filter(|s| SubCategory::parse(s).is_some() || CASE_GROUPS.iter().any(|(l, _)| l == s));
+            for label in child_labels(sub, p.case.as_deref()) {
                 match children.iter_mut().find(|(l, _)| *l == label) {
                     Some((_, n)) => *n += 1,
                     None => children.push((label, 1)),

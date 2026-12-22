@@ -2768,7 +2768,7 @@ milestone = "M4"
 summary = "Nice names start from the Adobe Glyph List with adjustments; glyphs outside it get a short invented name based on the Unicode description. A hyphen plus script tag separates scripts: short tags for common scripts (-ar, -cy), the full script name for most others."
 ref = "GlyphsInfo README.md"
 status = "docs"
-notes = "GlyphData::nice_name (code point to name) and GlyphData::canonical_name (legacy, production, alternative and code-point names to the nice name, suffixes kept) in crates/glyphdata (M4.1)."
+notes = "GlyphData::nice_name (code point to name) and GlyphData::canonical_name (legacy, production, alternative and code-point names to the nice name, suffixes kept) in crates/glyphdata (M4.1). A ligature of code-point names gets no nice name when the joined name would read as other glyphs (uni002C_uni0627 is not comma_alef-ar, which reads as an Arabic comma and an alef)."
 
 [[behavior]]
 id = "glyphData.implicitProductionName"
@@ -3913,7 +3913,7 @@ notes = "Evaluated by crates/glyphquery, the same evaluator smart-filter rules c
 guesses = [
   "lastChange compares dates in time order and ignores a time zone: the files we read store UTC dates (+0000), and a date without a time counts as midnight.",
   "hasAlignedWidth holds when every master layer holds automatically aligned components and no paths, the layers whose width alignment writes; the reference's layer property is read for all masters, as isAligned is.",
-  "baseString is the glyph's first code point as text, else the characters the glyph data gives the `_`-separated parts of its name before the first dot (f_i.alt gives fi), and empty when a part has none.",
+  "baseString is the glyph's first code point as text, else the characters the glyph data gives the `_`-separated parts of its name before the first dot (f_i.alt gives fi; a script suffix at the end counts for every part, as in lam_alef-ar), and empty when a part has none.",
   "glyphDataEntryString is the glyph's effective record written as a line of the glyph data file: <glyph unicode=… name=… category=… subCategory=… case=… script=… production=… description=… />, each attribute only when it has a value.",
   "The language adds matches (a regular expression over the whole value), which fea-rs refuses, because the Glyph Name rule offers matches and compiles to this language; && and || stand for AND and OR, and a yes-or-no attribute alone means == true. A comparison on tags holds when it holds for one tag. Settled by trying these forms in the reference's Custom rule.",
 ]

@@ -85,8 +85,8 @@ pub enum Literal {
     List(Vec<Literal>),
 }
 
-/// A regular expression, or a `like` pattern with wildcards, anchored to the whole value and
-/// built within [`REGEX_SIZE_LIMIT`].
+/// A regular expression, or a `like` pattern with wildcards, anchored to the whole value
+/// (except by [`Pattern::anywhere`]) and built within [`REGEX_SIZE_LIMIT`].
 #[derive(Clone, Debug)]
 pub struct Pattern {
     source: String,
@@ -97,7 +97,7 @@ pub struct Pattern {
 
 impl PartialEq for Pattern {
     fn eq(&self, other: &Self) -> bool {
-        self.source == other.source && self.case_insensitive == other.case_insensitive && self.wildcard == other.wildcard
+        self.regex.as_str() == other.regex.as_str() && self.case_insensitive == other.case_insensitive && self.wildcard == other.wildcard
     }
 }
 
@@ -118,7 +118,15 @@ pub(crate) fn limited_regex(source: &str, compiled: &str, case_insensitive: bool
 
 impl Pattern {
     pub fn new(source: &str, case_insensitive: bool) -> Result<Pattern, QueryError> {
+        // `a)|(b` would close the group it is wrapped in: it has to be an expression by itself.
+        limited_regex(source, source, case_insensitive)?;
         let regex = limited_regex(source, &format!("^(?:{source})$"), case_insensitive)?;
+        Ok(Pattern { source: source.to_string(), case_insensitive, wildcard: false, regex })
+    }
+
+    /// A regular expression that may match anywhere in the value.
+    pub fn anywhere(source: &str, case_insensitive: bool) -> Result<Pattern, QueryError> {
+        let regex = limited_regex(source, source, case_insensitive)?;
         Ok(Pattern { source: source.to_string(), case_insensitive, wildcard: false, regex })
     }
 
@@ -750,15 +758,17 @@ fn layer_has_paths(layer: &Layer) -> bool {
 }
 
 /// The characters `glyph` stands for: its first code point, else the code points the glyph data
-/// gives the `_`-separated parts of its name before the first dot (`f_i.alt` → `fi`); none when
-/// a part has no code point.
+/// gives the `_`-separated parts of its name before the first dot (`f_i.alt` → `fi`), a script
+/// suffix at the end counting for every part (`lam_alef-ar`); none when a part has no code point.
 fn base_string(glyph: &Glyph, env: &Env) -> Option<String> {
     if let Some(c) = glyph.unicodes.first().and_then(|&u| char::from_u32(u)) {
         return Some(c.to_string());
     }
     let base = glyph.name.split('.').next().unwrap_or_default();
     let mut out = String::new();
-    for part in base.split('_').filter(|p| !p.is_empty()) {
+    let parts = env.data.split_ligature(base).unwrap_or_else(|| vec![base.to_string()]);
+    // A name that starts with `_` has an empty first part, or only the shared suffix there.
+    for part in parts.iter().filter(|p| !p.is_empty() && !p.starts_with('-')) {
         out.push(env.data.lookup(part, &[]).unicode.and_then(|u| char::from_u32(u.value))?);
     }
     (!out.is_empty()).then_some(out)
@@ -981,15 +991,24 @@ impl Test {
                 }
             }
             Val::List(items) => match (self.op, &self.value) {
-                (Op::Ne, value) => !items.iter().any(|t| text_holds(Op::Eq, value, t)),
                 (Op::Eq, Literal::Nil) => items.is_empty(),
-                (Op::InList, Literal::List(wanted)) => items.iter().any(|t| wanted.iter().any(|w| text_holds(Op::Eq, w, t))),
+                (Op::Ne, Literal::Nil) => !items.is_empty(),
+                (Op::Ne, value) => !items.iter().any(|t| text_holds(Op::Eq, value, t)),
+                (Op::InList, Literal::List(wanted)) => wanted.iter().any(|w| match w {
+                    Literal::Nil => items.is_empty(),
+                    w => items.iter().any(|t| text_holds(Op::Eq, w, t)),
+                }),
                 (op, value) => items.iter().any(|t| text_holds(op, value, t)),
             },
             Val::Date(v) => match (self.op, &self.value, v) {
                 (Op::Eq, Literal::Nil, v) => v.is_none(),
                 (Op::Ne, Literal::Nil, v) => v.is_some(),
                 (Op::Ne, Literal::Str(_), None) => true,
+                (Op::InList, Literal::List(items), v) => items.iter().any(|i| match (i, &v) {
+                    (Literal::Nil, None) => true,
+                    (Literal::Str(want), Some(have)) => want == have,
+                    _ => false,
+                }),
                 (op, Literal::Str(want), Some(have)) => {
                     let order = have.as_str().cmp(want.as_str());
                     match op {
@@ -1013,7 +1032,11 @@ impl Test {
             Val::Num(v) => match (self.op, &self.value) {
                 (Op::Eq, Literal::Nil) => v.is_none(),
                 (Op::Ne, Literal::Nil) => v.is_some(),
-                (Op::InList, Literal::List(items)) => v.is_some_and(|x| items.iter().any(|i| matches!(i, Literal::Num(n) if *n == x))),
+                (Op::InList, Literal::List(items)) => items.iter().any(|i| match (i, v) {
+                    (Literal::Nil, None) => true,
+                    (Literal::Num(n), Some(x)) => *n == x,
+                    _ => false,
+                }),
                 (Op::Between, Literal::List(items)) => match (v, items.as_slice()) {
                     (Some(x), [Literal::Num(low), Literal::Num(high)]) => *low <= x && x <= *high,
                     _ => false,

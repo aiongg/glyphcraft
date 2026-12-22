@@ -218,8 +218,30 @@ fn hostile_predicates_and_classes_fail_with_a_message() {
         assert!(e.0.contains(needle), "{name}: {e}");
     }
     assert_eq!(feature_classes(&font, &data, None, Some(["Many"].as_slice())).unwrap().get("Many").map(|m| m.len()), Some(font.glyphs.len()));
-    // A broken class leaves Font View's class tests false instead of failing the query.
-    assert_eq!(run(&font, &data, "name in class(C20)"), Vec::<String>::new());
+    // In Font View a broken class has no members; the font's other classes keep theirs.
+    assert_eq!(run(&font, &data, "name in class(X) OR name in class(Open)"), Vec::<String>::new());
+    assert_eq!(run(&font, &data, "name in class(C20)"), vec!["a"]);
+    assert_eq!(run(&font, &data, "name in class(Many)").len(), font.glyphs.len());
+}
+
+/// `nil` means no value on every kind of attribute, alone, negated and in a list.
+#[test]
+fn nil_and_lists_of_values_work_on_every_kind_of_attribute() {
+    let (mut font, data) = (font(), data());
+    font.glyph_mut("a").unwrap().info.last_change = Some("2024-02-01 00:00:00 +0000".into());
+    font.glyph_mut("b").unwrap().info.last_change = Some("2024-02-01 09:00:00 +0000".into());
+    font.glyph_mut("a").unwrap().info.color = Some(glyphcraft_model::ColorLabel::Index(3));
+    font.glyph_mut("b").unwrap().info.color = Some(glyphcraft_model::ColorLabel::Index(4));
+    let all = font.glyphs.len();
+    for (attr, with_value) in [("tags", vec!["b", "c", "d"]), ("lastChange", vec!["a", "b"]), ("colorIndex", vec!["a", "b"]), ("note", vec!["e"])] {
+        assert_eq!(run(&font, &data, &format!("{attr} != nil")), with_value, "{attr}");
+        assert_eq!(run(&font, &data, &format!("{attr} == nil")).len(), all - with_value.len(), "{attr}");
+        assert_eq!(run(&font, &data, &format!("NOT {attr} in {{nil}}")), with_value, "{attr}");
+    }
+    assert_eq!(run(&font, &data, "NOT tags in {nil, \"ipa\"}"), ["c", "d"]);
+    assert_eq!(run(&font, &data, "NOT colorIndex in {nil, 3}"), ["b"]);
+    assert_eq!(run(&font, &data, "lastChange in {\"2024-02-01\", \"2020-01-01\"}"), ["a"]);
+    assert_eq!(run(&font, &data, "lastChange in {\"2024-02-01 09:00\"}"), ["b"]);
 }
 
 /// Each predicate token naming a large class shares its resolved set instead of copying it.
@@ -287,6 +309,8 @@ fn compatibility_dates_alignment_corners_and_glyph_data_attributes() {
     let (mut font, data) = (font(), data());
     font.add_glyph("_corner.serif", vec![], 600.0).unwrap();
     font.add_glyph("f_i.alt", vec![], 600.0).unwrap();
+    font.add_glyph("lam_alef-ar.fina", vec![], 600.0).unwrap();
+    font.add_glyph("comma_alef-ar", vec![], 600.0).unwrap();
     font.glyph_mut("a").unwrap().info.last_change = Some("2023-07-06 13:12:48 +0000".into());
     font.glyph_mut("b").unwrap().info.last_change = Some("2024-02-01 09:00:00 +0000".into());
     font.glyph_mut("c").unwrap().info.last_change = Some("2024-02-01".into());
@@ -318,6 +342,9 @@ fn compatibility_dates_alignment_corners_and_glyph_data_attributes() {
     assert!(run(&font, &data, "hasAlignedWidth").is_empty());
 
     assert_eq!(run(&font, &data, "baseString == \"fi\""), ["f_i.alt"]);
+    // The script suffix at the end counts for every part: the comma is the Arabic one.
+    assert_eq!(run(&font, &data, "baseString == \"\u{0644}\u{0627}\""), ["lam_alef-ar.fina"]);
+    assert_eq!(run(&font, &data, "baseString == \"\u{060C}\u{0627}\""), ["comma_alef-ar"]);
     assert_eq!(run(&font, &data, "baseString == \"Á\""), ["Aacute"]);
     assert!(run(&font, &data, "baseString == nil").contains(&"_corner.serif".to_string()));
     assert_eq!(run(&font, &data, "glyphDataEntryString contains \"name=\\\"A\\\"\""), ["A"]);

@@ -65,9 +65,10 @@ struct Part {
     bases: OnceLock<HashSet<String>>,
 }
 
-/// The name before the first dot: `a` of `a.ss01`; `None` for a name without a suffix.
-fn base_of(name: &str) -> Option<&str> {
-    name.split_once('.').map(|(base, _)| base).filter(|b| !b.is_empty())
+/// Every name `name` adds a suffix to: `one` and `one.tf` of `one.tf.sc`; none for a name
+/// without a suffix.
+fn bases_of(name: &str) -> impl Iterator<Item = &str> {
+    name.match_indices('.').filter_map(move |(dot, _)| name.get(..dot)).filter(|b| !b.is_empty())
 }
 
 /// `00FE`, `U+00FE`, `0x00fe`: four to six hexadecimal digits.
@@ -159,7 +160,8 @@ impl Matcher {
     }
 
     fn is_alternate(&self, part: &Part, glyph: &Glyph, font: Option<&Font>) -> bool {
-        let (Some(font), Some(cp), Some(base)) = (font, part.character, base_of(&glyph.name)) else { return false };
-        part.bases.get_or_init(|| font.glyphs.iter().filter(|g| g.unicodes.contains(&cp)).map(|g| g.name.clone()).collect()).contains(base)
+        let (Some(font), Some(cp)) = (font, part.character) else { return false };
+        let encoded = part.bases.get_or_init(|| font.glyphs.iter().filter(|g| g.unicodes.contains(&cp)).map(|g| g.name.clone()).collect());
+        bases_of(&glyph.name).any(|base| encoded.contains(base))
     }
 }

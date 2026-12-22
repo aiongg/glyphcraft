@@ -465,6 +465,11 @@ impl Tables {
         self.str_ref(self.bytes(&self.scrv), usize::from(i) * 4)
     }
 
+    /// Whether a record carries this script id.
+    pub fn has_script(&self, script: &str) -> bool {
+        self.bytes(&self.scrv).chunks_exact(4).any(|entry| self.str_ref(entry, 0) == Some(script))
+    }
+
     /// Whether the data's script id is written right to left.
     pub fn is_rtl_script(&self, script: &str) -> bool {
         self.bytes(&self.rtls).iter().any(|i| self.script_name(*i) == Some(script))
