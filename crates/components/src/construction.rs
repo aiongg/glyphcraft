@@ -69,7 +69,7 @@ use glyphcraft_geom::{Affine, Point, Rect, Shape as _};
 use glyphcraft_glyphdata::GlyphData;
 use glyphcraft_model::{
     Alignment, ColorLabel, Component, Font, Glyph, Guide, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, Metrics, Shape, Transform, guide_follow,
-    metric,
+    metric, shown_metrics,
 };
 
 use crate::auto_layer::reaches;
@@ -865,6 +865,9 @@ pub fn build_rule(font: &Font, data: Option<&GlyphData>, kern: KernFn<'_>, rule:
     for id in masters {
         let master = font.master(id).map_err(|e| fail(e.to_string()))?;
         let mut cx = MasterCx::new(font, data, master);
+        // The glyph built may have an `italicAngle` of its script.
+        let glyph = font.glyph(&rule.glyph).map(|g| &**g);
+        cx.italic = shown_metrics::glyph_italic_angle(font, master, glyph, data).unwrap_or(0.0);
         let layer = cx.build(rule, kern, &mut warnings).map_err(fail)?;
         layers.push(layer);
     }

@@ -9,6 +9,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use glyphcraft_color::export;
 use glyphcraft_fontinfo::{MAX_MASTERS, MAX_METRIC_DEFS, MAX_STEM_DEFS, target, value};
 use glyphcraft_model::{Font, Glyph, Layer, MAX_COORDINATE, MAX_NAME_LEN, Master, MetricDef, MetricValue, metric};
 use serde_json::{Map, Value, json};
@@ -64,7 +65,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "List Masters",
             [],
             None,
-            "{} the masters in list order → {masters: [{index, id, name, icon, axes: {tag: number}}]}",
+            "{} the masters in list order, each with the colours it is displayed in (the Master Color, Master Background Color and Master Stroke Color parameters and their Dark forms, as [r, g, b, a] from 0 to 255; null when the parameter is missing, disabled or not a colour) → {masters: [{index, id, name, icon, axes: {tag: number}, colors: {color, colorDark, background, backgroundDark, stroke, strokeDark}}]}",
             has_doc,
             list
         ),
@@ -188,6 +189,19 @@ fn summary_json(font: &Font, i: usize, m: &Master) -> Value {
     json!({"index": i, "id": m.id, "name": m.name, "icon": m.icon, "axes": axes_json(font, m)})
 }
 
+/// The colours `m` is displayed in, by the parameters that give them.
+fn display_colors(m: &Master) -> Value {
+    let color = |name: &str| m.params.get(name).and_then(export::master_color).map(|c| json!([c.r, c.g, c.b, c.a]));
+    json!({
+        "color": color("Master Color"),
+        "colorDark": color("Master Color Dark"),
+        "background": color("Master Background Color"),
+        "backgroundDark": color("Master Background Color Dark"),
+        "stroke": color("Master Stroke Color"),
+        "strokeDark": color("Master Stroke Color Dark"),
+    })
+}
+
 fn master_json(font: &Font, i: usize, m: &Master) -> Value {
     let mut metrics = Map::new();
     for (k, def) in font.metrics.iter().enumerate() {
@@ -244,7 +258,18 @@ fn shared(a: &Value, b: &Value) -> Value {
 fn list(s: &mut Session, p: &Value) -> Result<Value> {
     Params::new("font.master.list", p)?;
     let font = s.font()?;
-    let masters: Vec<Value> = font.masters.iter().enumerate().map(|(i, m)| summary_json(font, i, m)).collect();
+    let masters: Vec<Value> = font
+        .masters
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            let mut v = summary_json(font, i, m);
+            if let Some(o) = v.as_object_mut() {
+                o.insert("colors".into(), display_colors(m));
+            }
+            v
+        })
+        .collect();
     Ok(json!({"masters": masters}))
 }
 

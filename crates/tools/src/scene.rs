@@ -158,7 +158,9 @@ impl<'a> Scene<'a> {
             let shown = glyphcraft_model::shown_metrics::shown_metrics(font, master, g, data);
             let snapped = [metric::DESCENDER, metric::X_HEIGHT, metric::CAP_HEIGHT, metric::ASCENDER];
             let mut lines = vec![0.0];
-            lines.extend(shown.iter().filter(|m| m.is_plain() && snapped.contains(&m.kind.as_str()) && m.y.is_finite()).map(|m| m.y));
+            // A script's shoulder height snaps in the x-height's place.
+            let snaps = |m: &&glyphcraft_model::shown_metrics::ShownMetric| (m.is_plain() && snapped.contains(&m.kind.as_str())) || m.for_x_height;
+            lines.extend(shown.iter().filter(snaps).filter(|m| m.y.is_finite()).map(|m| m.y));
             scene.metric_lines = lines;
         }
         let mut components = Vec::new();

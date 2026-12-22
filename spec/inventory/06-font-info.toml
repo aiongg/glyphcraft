@@ -1149,12 +1149,12 @@ kind = "engine"
 params = "{}"
 area = "interpolation"
 milestone = "M7"
-summary = "Returns the masters in list order with id, name, icon and axis coordinates."
+summary = "Returns the masters in list order with id, name, icon, axis coordinates and the colours each is displayed in: the Master Color, Master Background Color and Master Stroke Color parameters and their Dark forms."
 ref = "Font Info › Masters › Managing Masters"
 status = "inferred"
 notes = "M7 plan § 4: M7.5."
 guesses = [
-  "The list gives id, name, icon and axis coordinates only, our choice of the fields a script needs to pick a master; the reference app's scripting access to masters would settle it.",
+  "The list gives id, name, icon, axis coordinates and display colours only, our choice of the fields a script needs to pick a master; the reference app's scripting access to masters would settle it.",
 ]
 
 [[command]]
@@ -1666,7 +1666,7 @@ milestone = "M7"
 summary = "The master's italic angle feeds the sidebearing calculation, the alignment of anchors between selected nodes and every transformation that offers to respect the italic angle."
 ref = "Font Info › Masters › Metrics & Alignment Zones"
 status = "handbook"
-notes = "Documented, not yet observed. Spacing (M5), Align Selection (M3) and the transformations (M3) read the master's italic angle already. M7 plan § 4: M7.6 (test that editing the angle changes them)."
+notes = "Documented, not yet observed. Sidebearings, anchor alignment, the slant-aware filters and the measurement queries read the master's italic angle, or the glyph's script's `italicAngle` entry. M7 plan § 4: M7.6 (test that editing the angle changes them)."
 
 [[behavior]]
 id = "fontInfo.metrics.scopeHidesLine"

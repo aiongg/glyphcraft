@@ -7,8 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glyphcraft_model::metric;
-use glyphcraft_model::{Layer, Node, NodeKind, Shape};
+use glyphcraft_model::{Layer, Node, NodeKind, Shape, shown_metrics};
 
 use super::*;
 
@@ -86,8 +85,12 @@ fn quick_outline_errors(s: &mut Session, v: &Value) -> Result<Value> {
         None => font.default_master()?.id.clone(),
     };
     let layer = glyph.layers.iter().find(|l| l.id == layer_id).ok_or_else(|| p.bad(format!("glyph `{name}` has no layer `{layer_id}`")))?;
-    let italic =
-        font.master(&layer.master).ok().and_then(|m| font.metric(m, metric::ITALIC_ANGLE)).map(|m| m.pos).filter(|a| a.is_finite()).unwrap_or(0.0);
+    let italic = font
+        .master(&layer.master)
+        .ok()
+        .and_then(|m| shown_metrics::glyph_italic_angle(font, m, Some(glyph), None))
+        .filter(|a| a.is_finite())
+        .unwrap_or(0.0);
     let (overlaps, segments, truncated) = scan(layer, max, italic);
     let count = overlaps.len() + segments.len();
     let mut out = json!({

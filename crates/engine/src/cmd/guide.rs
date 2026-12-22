@@ -148,7 +148,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Display Lines",
             [],
             None,
-            "{glyph: name, layer?: id} the lines Edit View draws for a layer besides guides: the grid, the master's metrics with the per-script ascender, cap height and descender parameters and the small-cap and shoulder heights applied, the alignment zones, and the CJK grid, CJK guide and design grid parameters (one without a script prefix only for a glyph of the han, hangul, kana or bopomofo script, as stored or as the glyph data gives it) → {glyph, layer, master, width, grid: {spacing, subdivision, step}, metrics: [{kind, name?, filter?, y, overshoot, source: \"master\" | \"parameter\"}], zones: [{pos, size}], cjk?: {box: [x0, y0, x1, y1], rows?, columns?, guide?: [x0, y0, x1, y1]}, designGrid?: [numbers]}",
+            "{glyph: name, layer?: id} the lines Edit View draws for a layer besides guides: the grid, the master's metrics with the per-script ascender, cap height and descender parameters and the small-cap and shoulder heights applied (a shoulder height for the glyph's script takes the x-height line's place), the italic angle the glyph is measured at (its script's italicAngle parameter, else the plain one, else the master's), the alignment zones, and the CJK grid, CJK guide and design grid parameters (one without a script prefix only for a glyph of the han, hangul, kana or bopomofo script, as stored or as the glyph data gives it) → {glyph, layer, master, width, italicAngle, grid: {spacing, subdivision, step}, metrics: [{kind, name?, filter?, y, overshoot, source: \"master\" | \"parameter\"}], zones: [{pos, size}], cjk?: {box: [x0, y0, x1, y1], rows?, columns?, guide?: [x0, y0, x1, y1]}, designGrid?: [numbers]}",
             has_doc,
             display_lines
         )
@@ -694,6 +694,7 @@ fn display_lines(s: &mut Session, p: &Value) -> Result<Value> {
         "layer": r.layer.id,
         "master": master.id,
         "width": r.layer.width,
+        "italicAngle": shown_metrics::glyph_italic_angle(font, master, Some(r.glyph), Some(&*data)).unwrap_or(0.0),
         "grid": grid,
         "metrics": metrics,
         "zones": zones,
