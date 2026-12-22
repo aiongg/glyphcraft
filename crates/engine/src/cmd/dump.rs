@@ -93,9 +93,6 @@ mod ttx {
             "crlf" => "\r\n",
             other => return Err(p.bad(format!("`newline` must be \"lf\", \"cr\" or \"crlf\", got \"{other}\""))),
         };
-        if p.bool_or("normalize", false)? {
-            return Err(EngineError::Unsupported("the normalised dump is not built yet".into()));
-        }
         let bitmap_form = match p.opt_str("bitmapFormat")?.unwrap_or("raw") {
             "raw" => BitmapForm::Raw,
             "row" => BitmapForm::Row,

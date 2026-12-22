@@ -61,6 +61,8 @@ mod spot_raw_tests;
 mod spot_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ttxn_tests;
 
 /// Largest text one view produces, in bytes (the limit of the TTX dump).
 pub const MAX_TEXT_OUTPUT: usize = crate::limits::MAX_TTX_OUTPUT;
