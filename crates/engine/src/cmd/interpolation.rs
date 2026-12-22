@@ -95,6 +95,24 @@ pub fn specs() -> Vec<CommandSpec> {
             remove_point
         ),
         cmd!(
+            query "axisMappings.points",
+            "List Mapping Points",
+            [],
+            None,
+            "{axis: tag, variableFontSetting?: id|name|index} the points of the axis's mapping as the mapping commands read and edit them, in external order: the setting's own Axis Mappings, else the font's, else the map the font implies (Axis Location, else the locations of the instances or masters) → {axis, source: \"setting\" | \"font\" | \"implied\", points: [{external, internal}]}",
+            has_doc,
+            list_points
+        ),
+        cmd!(
+            query "axisMappings.suggestPoint",
+            "Suggest Mapping Point",
+            [],
+            None,
+            "{axis: tag, variableFontSetting?: id|name|index, selected?: index (default 0)} where a new point of the axis's mapping goes: halfway on the internal axis, rounded, between the selected point and the next one (the one before it, for the last point), with the external value on the current mapping line, so `axisMappings.addPoint` with `internal` alone adds it without changing the mapping. With one point, one past it; with none, 0. An index past the last point is refused → {axis, internal, external: number | null}",
+            has_doc,
+            suggest_point
+        ),
+        cmd!(
             query "axisMappings.convertCoordinate",
             "Convert Axis Coordinate",
             [],
@@ -592,6 +610,57 @@ fn remove_point(s: &mut Session, p: &Value) -> Result<Value> {
     let index = index_param(&p)?;
     let (tag, points) = edit_mapping(s, &p, "Remove Mapping Point", |_, _, _, _| Ok(MappingEdit::Remove { index }))?;
     Ok(json!({"axis": tag, "points": points_json(&points)}))
+}
+
+/// The axis `axis` names, the font as the mapping edit sees it, and the axis's points with where they come from:
+/// the setting's own Axis Mappings, the font's, or the map the font implies.
+fn mapping_points<'f>(p: &Params, font: &'f Font) -> Result<(String, usize, Cow<'f, Font>, &'static str, Vec<(f64, f64)>)> {
+    let tag = p.str("axis")?.to_string();
+    let axis = font.axes.iter().position(|a| a.tag == tag).ok_or_else(|| p.bad(format!("the font has no axis `{tag}`")))?;
+    let setting = opt_setting(p, font)?;
+    let own = setting.and_then(|i| font.instances.get(i)).is_some_and(|inst| inst.params.get(AXIS_MAPPINGS).is_some());
+    let base = mapping_base(font, setting);
+    let stored = iparams::axis_mappings(&base).ok().and_then(|list| list.into_iter().find(|(t, _)| *t == tag));
+    let (source, points) = match stored {
+        Some((_, points)) => (if own { "setting" } else { "font" }, points),
+        None => ("implied", glyphcraft_model::axes::mapping(&base, axis).into_pairs()),
+    };
+    Ok((tag, axis, base, source, points))
+}
+
+fn list_points(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("axisMappings.points", p)?;
+    let (tag, _, _, source, points) = mapping_points(&p, s.font()?)?;
+    Ok(json!({"axis": tag, "source": source, "points": points_json(&points)}))
+}
+
+/// Where a new point goes on the internal axis: halfway between the point at `selected` and the next one (the one
+/// before it, for the last point), rounded; one past a single point; 0 without points. `points` are
+/// `(external, internal)` in external order.
+fn new_point_internal(points: &[(f64, f64)], selected: usize) -> f64 {
+    let pair = match (points.get(selected), points.get(selected.saturating_add(1))) {
+        (Some(a), Some(b)) => Some((a.1, b.1)),
+        (Some(a), None) => selected.checked_sub(1).and_then(|i| points.get(i)).map(|b| (b.1, a.1)),
+        _ => None,
+    };
+    match pair {
+        Some((a, b)) => ((a + b) / 2.0).round(),
+        None => points.first().map_or(0.0, |p| p.1 + 1.0),
+    }
+}
+
+fn suggest_point(s: &mut Session, p: &Value) -> Result<Value> {
+    let p = Params::new("axisMappings.suggestPoint", p)?;
+    let max = i64::try_from(glyphcraft_interp::MAX_MAPPING_POINTS).unwrap_or(i64::MAX);
+    let selected = p.opt_int("selected", 0, max)?.and_then(|i| usize::try_from(i).ok()).unwrap_or(0);
+    let font = s.font()?;
+    let (tag, axis, base, _, points) = mapping_points(&p, font)?;
+    if selected > 0 && selected >= points.len() {
+        return Err(p.bad(format!("there is no point {selected}: the axis has {} points", points.len())));
+    }
+    let internal = new_point_internal(&points, selected);
+    let external = glyphcraft_model::axes::mapping(&base, axis).to_user(internal);
+    Ok(json!({"axis": tag, "internal": internal, "external": external.is_finite().then_some(external)}))
 }
 
 // ── axisMappings.convertCoordinate ──────────────────────────────────────────────────────────────

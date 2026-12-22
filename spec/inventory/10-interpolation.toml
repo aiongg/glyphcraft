@@ -1773,6 +1773,38 @@ guesses = [
   "A query of ours: internal to external goes through Axis Location and then the inverse of Axis Mappings, external to internal the other way; comparing with the reference app's displayed external values on a test font would settle edge cases between mapping points.",
 ]
 
+[[command]]
+id = "axisMappings.points"
+label = "List Mapping Points"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{axis: tag, variableFontSetting?: id|name|index} → {axis, source: setting|font|implied, points: [{external, internal}]}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: the points of an axis's mapping as the Axis Mappings window shows them and the mapping commands edit them, in external order: the variable font setting's own Axis Mappings, else the font's, else the map the font implies from Axis Location, the instances or the masters, with which of the three it is."
+ref = "Interpolation › Variable Font Options › Axis Mappings"
+status = "inferred"
+guesses = [
+  "Without an Axis Mappings parameter the window shows the map the font implies, so the first edit starts from what the font already does.",
+]
+
+[[command]]
+id = "axisMappings.suggestPoint"
+label = "Suggest Mapping Point"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{axis: tag, variableFontSetting?: id|name|index, selected?: index} → {axis, internal, external}"
+area = "interpolation"
+milestone = "M9"
+summary = "Query: where the plus button puts a new mapping point: halfway on the internal axis, rounded, between the selected point and the next one (the one before it for the last point), on the current mapping line so adding it changes no location."
+ref = "Interpolation › Variable Font Options › Axis Mappings"
+status = "inferred"
+guesses = [
+  "The plus button adds a point halfway between the selected point and the next one, on the current mapping line.",
+]
+
 [[behavior]]
 id = "stat.purpose"
 area = "compile"
