@@ -890,7 +890,7 @@ fn output_order(plan: &Plan) -> Order {
             *slot = new as u16;
         }
     }
-    Order { new_to_old, old_to_new }
+    Order { new_to_old, old_to_new, keep_past: false }
 }
 
 // ── GDEF ──

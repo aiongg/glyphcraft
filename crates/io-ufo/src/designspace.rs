@@ -320,6 +320,16 @@ fn brace_source(i: usize, elements: &[&Element], sources: &[SourceInfo], main_of
     (c.get(..n) == Some(stated) && main.location.get(n..) == Some(rest)).then_some(c)
 }
 
+/// The place of the default source among `sources`, each its location, `None` for a layer source: the
+/// first at the axes' defaults, else the first so near to them that only the rounding of the user value
+/// lies between, else the first of all.
+fn default_place(sources: &[Option<&[f64]>], axes: &[AxisInfo]) -> usize {
+    let defaults: Vec<f64> = axes.iter().map(AxisInfo::design_default).collect();
+    let near = |s: &[f64]| s.iter().zip(&defaults).all(|(a, b)| (a - b).abs() <= axes::SAME_PLACE);
+    let exact = sources.iter().position(|s| *s == Some(defaults.as_slice()));
+    exact.or_else(|| sources.iter().position(|s| s.is_some_and(near))).unwrap_or(0)
+}
+
 /// Reads a designspace; with `convert`, sparse sources and rules in glyphsLib's form as the
 /// layers they were made from. Whether anything was so read, and the reading's warnings.
 fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<(Font, bool, Vec<String>)> {
@@ -349,14 +359,8 @@ fn read_as(text: &str, ufos: &BTreeMap<String, Files>, convert: bool) -> Result<
             location: read_location(el, &axes, &labels)?,
         });
     }
-    let defaults: Vec<f64> = axes.iter().map(AxisInfo::design_default).collect();
-    // The source at the default, else the one so near to it that only the rounding of the user value lies between.
-    let near = |s: &SourceInfo| s.location.iter().zip(&defaults).all(|(a, b)| (a - b).abs() <= axes::SAME_PLACE);
-    let default_index = sources
-        .iter()
-        .position(|s| s.layer.is_none() && s.location == defaults)
-        .or_else(|| sources.iter().position(|s| s.layer.is_none() && near(s)))
-        .unwrap_or(0);
+    let places: Vec<Option<&[f64]>> = sources.iter().map(|s| s.layer.is_none().then_some(s.location.as_slice())).collect();
+    let default_index = default_place(&places, &axes);
 
     // Read each source's UFO as its master; a UFO two sources share is read for each.
     let mut warnings: Vec<String> = Vec::new();
@@ -2119,11 +2123,15 @@ mod tests {
         let mut back = read(&out.document, &out.ufos).unwrap();
         assert_eq!((back.masters.len(), back.instances.len()), (1, 2));
 
-        // A location the model holds without axes is not written into the kept document either.
+        // A location the model holds without axes gets no element in the kept document either: our lib
+        // keys have it.
         Arc::make_mut(&mut back.masters)[0].location = vec![400.0];
         Arc::make_mut(&mut back.instances)[0].location = vec![700.0];
         let again = write(&back).unwrap();
-        assert_eq!(again.document, out.document);
+        assert!(!again.document.contains("<location"), "{}", again.document);
+        assert!(again.document.contains("<axis-subsets/>"), "{}", again.document);
+        let same = read(&again.document, &again.ufos).unwrap();
+        assert_eq!((&same.masters[0].location, &same.instances[0].location), (&vec![400.0], &vec![700.0]));
     }
 
     fn two_masters() -> (String, BTreeMap<String, Files>) {
@@ -2716,6 +2724,11 @@ mod tests {
             file_of.insert(id.clone(), el.attr("filename").unwrap_or("").to_string());
             masters.push(Master { id, name: el.attr("stylename").unwrap_or("").into(), location, ..Default::default() });
         }
+        // As the reader keeps it, so that no default moves.
+        let places: Vec<Option<&[f64]>> =
+            elements.iter().zip(&masters).map(|(el, m)| el.attr("layer").is_none().then_some(m.location.as_slice())).collect();
+        let default = masters.get(default_place(&places, &axes)).map(|m: &Master| m.id.clone()).unwrap_or_default();
+        ds(Arc::make_mut(&mut font.extra), DEFAULT_SOURCE, Value::String(default.into()));
         let model_axes = model_axes(root).unwrap();
         let refs: Vec<&[f64]> = masters.iter().map(|m| m.location.as_slice()).collect();
         if let Some(v) = doc_mappings(root, &model_axes, &refs).unwrap() {

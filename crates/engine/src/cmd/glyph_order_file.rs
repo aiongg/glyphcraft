@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::file_io::{self, InputKind, OutputRequest, output_path, read_input, write_output};
+use super::file_io::{self, InputKind, OutputRequest, output_path, read_input, read_unless_folder, write_output};
 use super::{CommandSpec, FileParam, always, cmd};
 use crate::params::Params;
 use crate::{EngineError, Result, Session};
@@ -112,8 +112,7 @@ fn rename(s: &mut Session, v: &Value) -> Result<Value> {
     if (update_unicodes || reorder_too) && goadb.is_none() {
         return Err(p.bad("`updateUnicodes` and `order` need a `goadb`"));
     }
-    let input = read_input(&path)?;
-    if input.kind.is_font() {
+    if let Some(input) = read_unless_folder(&path)?.filter(|i| i.kind.is_font()) {
         let font = binary(&p, input.kind, &input.bytes)?;
         let old = reorder::glyph_names(&font)?;
         // The library applies the GOADB first, then the map; reversing swaps the GOADB's columns.
@@ -362,8 +361,7 @@ fn reorder_cmd(_: &mut Session, v: &Value) -> Result<Value> {
         None => None,
     };
     let order = order_param(&p)?;
-    let input = read_input(&path)?;
-    if input.kind.is_font() {
+    if let Some(input) = read_unless_folder(&path)?.filter(|i| i.kind.is_font()) {
         let font = binary(&p, input.kind, &input.bytes)?;
         let names = reorder::glyph_names(&font)?;
         let wanted = match (order, sort) {

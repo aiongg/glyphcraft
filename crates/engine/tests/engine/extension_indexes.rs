@@ -338,7 +338,7 @@ fn plugin_manager_downloads_lists_each_phase_without_the_password() {
     let indexes = run(&mut s, "pluginManager.downloads", json!({"phase": "indexes"}));
     assert_eq!(
         indexes,
-        json!({"downloads": [{"purpose": "index", "index": 1, "source": "https://example.com/ext/index.json", "maxBytes": 16 << 20}], "left": 0})
+        json!({"downloads": [{"purpose": "index", "index": 1, "source": "https://example.com/ext/index.json", "maxBytes": 16 << 20}], "failed": [], "left": 0})
     );
     run(&mut s, "pluginManager.reloadIndexes", json!({"fetched": [null, fetched]}));
     let updates = run(&mut s, "pluginManager.downloads", json!({"phase": "updates"}));

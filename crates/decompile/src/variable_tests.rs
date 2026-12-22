@@ -730,6 +730,27 @@ fn opens_with_both_kernings(bytes: &[u8]) {
     assert_eq!(pair(900.0, "V", "A"), Some(-30.0));
 }
 
+/// Past the work the masters may take, the rest get the default master's kerning, and the document says so.
+#[test]
+fn masters_whose_kerning_is_not_read_get_the_defaults() {
+    let bytes = kerned_two_masters(200.0);
+    let sfnt = FontRef::new(&bytes).unwrap();
+    let mut font = decompile(&bytes, None).unwrap().font;
+    let names: Vec<String> = font.glyphs.iter().map(|g| g.name.clone()).collect();
+    let sources: Vec<Source> = [(MASTER, 0.0), ("second", 0.5), ("third", 1.0)]
+        .into_iter()
+        .map(|(master, at)| Source { peak: Vec::new(), coords: vec![F2Dot14::from_f64(at)], master: master.into() })
+        .collect();
+    Arc::make_mut(&mut font.kerning).ltr.0.retain(|m| m.master == MASTER);
+    for (steps, second, third, warned) in [(0, -50.0, -50.0, true), (1, -75.0, -50.0, true), (MAX_MASTER_KERNING, -75.0, -100.0, false)] {
+        let (mut f, mut warnings) = (font.clone(), Vec::new());
+        vary_kerning(&sfnt, &mut f, &sources, &names, steps, &mut warnings);
+        let pair = |master: &str| f.kerning.ltr.get(master, "A", "V");
+        assert_eq!((pair(MASTER), pair("second"), pair("third")), (Some(-50.0), Some(second), Some(third)), "{steps}");
+        assert_eq!(warnings.iter().any(|w| w.starts_with("kerning was read only in part")), warned, "{steps}: {warnings:?}");
+    }
+}
+
 #[test]
 fn design_coordinates_normalize_back_to_the_fonts_own_values() {
     for (min, default, max) in [(0.0, 0.0, 1.0), (100.0, 400.0, 900.0), (-0.25, 0.0, 0.5), (0.0, 1000.0, 65_535.0)] {

@@ -412,7 +412,7 @@ fn saved_options_hold_what_a_subcommand_reads_itself() {
     ok(&dir, &["proof", "--options", "p.toml", "--save-options", "p2.toml"]);
     assert_eq!(saved("p2.toml"), table);
 
-    let ran = ok(&dir, &["merge", "Font.ttf", "--glyphs", "space", "-o", "M.ttf", "--save-options", "m.toml"]);
+    let ran = ok(&dir, &["merge", "Font.ttf", "--glyphs", ".notdef,space", "-o", "M.ttf", "--save-options", "m.toml"]);
     assert!(ran.stderr.contains("does not hold") && !saved("m.toml").contains_key("glyphs"), "{}", ran.stderr);
 }
 
@@ -434,7 +434,7 @@ fn several_inputs_are_each_worked_on() {
     std::fs::copy(dir.join("Font.ttf"), dir.join("Second.ttf")).unwrap();
     let ran = ok(&dir, &["transform", "Font.ttf", "Second.ttf", "--upem", "2048", "--output-dir", "scaled"]);
     assert_eq!(ran.text().lines().count(), 2, "{}", ran.text());
-    assert!(dir.join("scaled/Font.ttf").is_file() && dir.join("scaled/Second.ttf").is_file());
+    assert!(dir.join("scaled/Font.transformed.ttf").is_file() && dir.join("scaled/Second.transformed.ttf").is_file());
     let text = ok(&dir, &["glyphs", "list", "Font.ttf", "Second.ttf"]).text();
     assert!(text.contains("=== Font.ttf") && text.contains("=== Second.ttf"), "{text}");
     ok(&dir, &["glyphs", "rename", "Font.ttf", "Second.ttf", "A=Alpha", "--output-dir", "named"]);

@@ -17,30 +17,49 @@ pub struct SmartStuff {
     pub pinned: PinnedOutlines,
 }
 
-/// `font` with the cap, segment and brush components and then the corner components of every layer
-/// fitted into its paths ([`insert_all`]), then every smart component drawn as outlines
-/// ([`draw_smart_components`]), the order in which both reference compilers apply them when they
-/// load a source. Corners go first because a smart glyph's pole layers can hold corners. Last,
-/// components pinned to another master or layer become the paths they draw
-/// ([`draw_pinned_components`]). A font with none of these is borrowed, not copied.
+/// `font` with its attachments fitted ([`fit_attachments`]) and then its smart and pinned components
+/// drawn ([`draw_components`]), the order in which both reference compilers apply them when they
+/// load a source. Corners go first because a smart glyph's pole layers can hold corners. A font with
+/// none of these is borrowed, not copied.
 pub fn draw_smart_stuff(font: &Font) -> (Cow<'_, Font>, SmartStuff) {
-    let mut done = SmartStuff::default();
-    let mut out = Cow::Borrowed(font);
-    if font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(|h| is_attachment(h) || is_corner(h)))) {
-        let (fitted, report) = insert_all(&out);
-        done.attachments = report;
-        out = Cow::Owned(fitted);
+    let (fitted, attachments) = fit_attachments(font);
+    let (out, smart, pinned) = match fitted {
+        Cow::Borrowed(font) => draw_components(font),
+        Cow::Owned(fitted) => {
+            let (drawn, smart, pinned) = draw_components(&fitted);
+            let drawn = if let Cow::Owned(drawn) = drawn { Some(drawn) } else { None };
+            (Cow::Owned(drawn.unwrap_or(fitted)), smart, pinned)
+        }
+    };
+    (out, SmartStuff { attachments, smart, pinned })
+}
+
+/// `font` with the cap, segment and brush components and then the corner components of every layer
+/// fitted into its paths ([`insert_all`]); borrowed when there are none.
+pub fn fit_attachments(font: &Font) -> (Cow<'_, Font>, AttachOutlines) {
+    if !font.glyphs.iter().any(|g| g.layers.iter().any(|l| l.info.hints.iter().any(|h| is_attachment(h) || is_corner(h)))) {
+        return (Cow::Borrowed(font), AttachOutlines::default());
     }
+    let (fitted, report) = insert_all(font);
+    (Cow::Owned(fitted), report)
+}
+
+/// `font` with every smart component drawn as outlines ([`draw_smart_components`]), then every
+/// component pinned to another master or layer replaced by the paths it draws
+/// ([`draw_pinned_components`]); borrowed when there are none. The other shapes stay as they are.
+pub fn draw_components(font: &Font) -> (Cow<'_, Font>, SmartOutlines, PinnedOutlines) {
+    let (mut smart, mut pinned_done) = (SmartOutlines::default(), PinnedOutlines::default());
+    let mut out = Cow::Borrowed(font);
     if out.glyphs.iter().any(|g| !g.info.parts.is_empty()) {
         let (drawn, report) = draw_smart_components(&out);
-        done.smart = report;
+        smart = report;
         out = Cow::Owned(drawn);
     }
     let pinned = |l: &crate::Layer| l.shapes.iter().any(|s| matches!(s, Shape::Component(c) if is_redirected(&out, c, l)));
     if out.glyphs.iter().any(|g| g.layers.iter().any(pinned)) {
         let (drawn, report) = draw_pinned_components(&out);
-        done.pinned = report;
+        pinned_done = report;
         out = Cow::Owned(drawn);
     }
-    (out, done)
+    (out, smart, pinned_done)
 }

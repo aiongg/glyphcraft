@@ -985,7 +985,7 @@ mod tests {
         assert!(out.document.contains("<lib>\n    <dict>\n      <key>Some Key</key>\n      <string>Some Value</string>"), "{}", out.document);
         let libs: Vec<String> = out.ufos.values().map(|f| text(f, "lib.plist")).collect();
         for lib in &libs {
-            assert!(lib.contains("GSFont.Import Font") && !lib.contains("fontUserData") && !lib.contains("Axis Mappings"), "{lib}");
+            assert!(lib.contains("GSFont.Import Font") && !lib.contains("fontUserData") && !lib.contains("GSFont.Axis Mappings"), "{lib}");
         }
         let back = designspace::read(&out.document, &out.ufos).unwrap();
         assert_eq!(back.info.user_data, font.info.user_data);

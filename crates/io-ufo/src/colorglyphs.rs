@@ -890,7 +890,7 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
     }
     if settled.uncoloured > 0 {
         out.push(format!(
-            "the full colour of layers with a component of a glyph whose colour layers the colour layer list does not hold, or of glyphs that use each other ({})",
+            "the full colour of master layers with a component of a glyph whose colour layers the colour layer list does not hold, or of glyphs that use each other ({})",
             settled.uncoloured
         ));
     }
@@ -898,12 +898,6 @@ pub(crate) fn losses(font: &Font) -> Vec<String> {
         out.push(format!(
             "colour palette layers of the colour layer list written as UFO layers, because the list cannot hold every palette layer of their glyph ({})",
             settled.unlisted
-        ));
-    }
-    if settled.plain > 0 {
-        out.push(format!(
-            "the palette entries of colour palette layers beside full-colour layers that the colour layer list cannot hold, written as UFO layers named `color.<index>` ({})",
-            settled.plain
         ));
     }
     out

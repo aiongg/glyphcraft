@@ -814,6 +814,17 @@ impl SeenOps {
 /// The operator (12-escaped ones as `1200 + b1`) and operands of each DICT entry; of a repeated
 /// operator the first.
 pub(super) fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
+    parse_dict_with(data, None)
+}
+
+/// The entries of a CFF2 Private DICT with each `blend` resolved to its default values. `regions`
+/// holds the region count of each item variation data, by `vsindex`.
+fn parse_private_at_default(data: &[u8], regions: &[usize]) -> Vec<(u16, Vec<Operand>)> {
+    parse_dict_with(data, Some(regions))
+}
+
+fn parse_dict_with(data: &[u8], regions: Option<&[usize]>) -> Vec<(u16, Vec<Operand>)> {
+    let mut vsindex = 0usize;
     let mut out = Vec::new();
     let mut seen = SeenOps::new();
     let mut stack: Vec<Operand> = Vec::new();
@@ -829,11 +840,24 @@ pub(super) fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
                 } else {
                     u16::from(b0)
                 };
+                i += 1;
+                if let Some(regions) = regions {
+                    match op {
+                        // Most values of a Private DICT have a `blend` of their own.
+                        23 => {
+                            let count = stack.pop().map_or(0, |n| n.0.max(0.0) as usize);
+                            let deltas = count.saturating_mul(regions.get(vsindex).copied().unwrap_or(0));
+                            stack.truncate(stack.len().saturating_sub(deltas));
+                            continue;
+                        }
+                        22 => vsindex = stack.first().map_or(0, |v| v.0.max(0.0) as usize),
+                        _ => {}
+                    }
+                }
                 let operands = std::mem::take(&mut stack);
                 if seen.first(op) {
                     out.push((op, operands));
                 }
-                i += 1;
             }
             28 => {
                 let v = i16::from_be_bytes([byte(i + 1).unwrap_or(0), byte(i + 2).unwrap_or(0)]);
@@ -1077,7 +1101,7 @@ fn cff_dicts(font: &SfntFont, data: &[u8], cff2: bool, out: &mut Out) -> Result<
         let (size, off) = (size as usize, off as usize);
         let Some(private) = data.get(off..off.saturating_add(size)) else { continue };
         crate::limits::charge_private(&mut private_bytes, private.len())?;
-        let pops = if cff2 { at_default(parse_dict(private), &regions) } else { parse_dict(private) };
+        let pops = if cff2 { parse_private_at_default(private, &regions) } else { parse_dict(private) };
         let delta = |v: &Vec<Operand>| -> Vec<f64> {
             let mut acc = 0.0;
             v.iter()
@@ -1147,29 +1171,6 @@ fn product(a: &[f64; 6], b: &[f64; 6]) -> [f64; 6] {
 fn units_of(m: &[f64; 6]) -> Option<i64> {
     let largest = m.iter().take(4).fold(0.0f64, |max, v| max.max(v.abs()));
     (largest > 0.0 && largest.is_finite()).then(|| (1.0 / largest + 0.5) as i64)
-}
-
-/// The entries of a CFF2 Private DICT with each `blend` (23) resolved to its default values.
-/// `regions` holds the region count of each item variation data, by `vsindex`.
-fn at_default(entries: Vec<(u16, Vec<Operand>)>, regions: &[usize]) -> Vec<(u16, Vec<Operand>)> {
-    let mut out = Vec::with_capacity(entries.len());
-    let mut stack: Vec<Operand> = Vec::new();
-    let mut vsindex = 0usize;
-    for (op, mut operands) in entries {
-        stack.append(&mut operands);
-        match op {
-            23 => {
-                let count = stack.pop().map_or(0, |n| n.0.max(0.0) as usize);
-                let deltas = count.saturating_mul(regions.get(vsindex).copied().unwrap_or(0));
-                stack.truncate(stack.len().saturating_sub(deltas));
-                continue;
-            }
-            22 => vsindex = stack.first().map_or(0, |v| v.0.max(0.0) as usize),
-            _ => {}
-        }
-        out.push((op, std::mem::take(&mut stack)));
-    }
-    out
 }
 
 /// A name record as `tx` puts it in the Top DICT of a CFF2 font: the ASCII characters of it.

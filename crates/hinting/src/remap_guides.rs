@@ -14,7 +14,7 @@ use std::sync::Arc;
 use glyphcraft_model::guide_data::{self, Link, MetricLine};
 use glyphcraft_model::{Font, Glyph, Guide, LayerSide, Shape};
 
-use crate::remap::{RemapReport, ShapeNode, changed_from, node_moves};
+use crate::remap::{RemapReport, Renumbered, ShapeNode, changed_from, node_moves};
 
 type Moves = BTreeMap<ShapeNode, Option<ShapeNode>>;
 
@@ -29,10 +29,11 @@ struct SideEdit {
     guides: Vec<(usize, Vec<Link>)>,
 }
 
-/// Follows the links of the guides of `new` from where their nodes are in `old`.
-pub(crate) fn remap_guide_links(old: &Font, new: &mut Font, report: &mut RemapReport) {
-    remap_global(old, new, report);
-    remap_local(old, new, report);
+/// Follows the links of the guides of `new` from where their nodes are in `old`. `done` says which
+/// glyphs the edit renamed.
+pub(crate) fn remap_guide_links(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
+    remap_global(old, new, done, report);
+    remap_local(old, new, done, report);
 }
 
 /// Keeps each metric line's links with its metric when the font's metric list changes; the links
@@ -146,10 +147,10 @@ fn side_guides(glyph: &Glyph) -> impl Iterator<Item = &[Guide]> {
     glyph.layers.iter().flat_map(|l| std::iter::once(l.info.guides.as_slice()).chain(l.info.background.as_ref().map(|b| b.guides.as_slice())))
 }
 
-fn remap_local(old: &Font, new: &mut Font, report: &mut RemapReport) {
+fn remap_local(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
     let mut edits = Vec::new();
     for (i, g) in new.glyphs.as_arcs().iter().enumerate() {
-        let Some(prev) = changed_from(old, i, g) else { continue };
+        let Some(prev) = changed_from(old, i, g, done) else { continue };
         for (li, layer) in g.layers.iter().enumerate() {
             let Some(was) = prev.layers.iter().find(|l| l.id == layer.id) else { continue };
             let back = layer.info.background.as_ref().zip(was.info.background.as_ref());
@@ -223,7 +224,7 @@ fn remap_local(old: &Font, new: &mut Font, report: &mut RemapReport) {
 /// What the guides and lines of one master (by index) are linked to.
 type MasterLinks = (usize, Vec<(Holder, Vec<Link>)>);
 
-fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
+fn remap_global(old: &Font, new: &mut Font, done: &Renumbered, report: &mut RemapReport) {
     // Per master: the new links of its guides and lines.
     let mut edits: Vec<MasterLinks> = Vec::new();
     for (mi, master) in new.masters.iter().enumerate() {
@@ -253,11 +254,13 @@ fn remap_global(old: &Font, new: &mut Font, report: &mut RemapReport) {
         // Per glyph that changed: where its linked nodes went; `None` for a removed glyph.
         let mut changes: BTreeMap<&str, Option<Moves>> = BTreeMap::new();
         for (&name, nodes) in &wanted {
-            let Some(was) = old.glyph(name) else { continue };
             let Some(now) = new.glyph(name) else {
-                changes.insert(name, None);
+                if old.glyph(name).is_some() {
+                    changes.insert(name, None);
+                }
                 continue;
             };
+            let Some(was) = done.glyph_before(old, name) else { continue };
             if Arc::ptr_eq(was, now) {
                 continue;
             }

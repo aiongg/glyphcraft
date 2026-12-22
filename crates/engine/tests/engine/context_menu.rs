@@ -401,7 +401,7 @@ fn show_in_font_view_and_the_swatches_carry_their_steps_and_text_mode_acts_on_th
         show["steps"],
         json!([
             {"command": "fontView.setSelection", "params": {"glyphs": ["T"], "reveal": true}, "shell": true},
-            {"command": "fontView.show", "params": {}, "shell": true},
+            {"command": "fontView.show", "params": {}},
         ])
     );
     let glyph = out["sections"].as_array().unwrap().iter().find(|s| s["context"] == "canvas").unwrap();

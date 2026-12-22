@@ -141,7 +141,7 @@ fn kerning_groups_editor_lists_groups_members_and_the_combinations_of_a_group_pa
         ]
     );
     assert!(s.query("kerning.groupsEditor", &json!({"pair": {"left": "nope", "right": "@o"}})).is_err());
-    assert!(s.query("kerning.groupsEditor", &json!({"side": "top"})).is_err());
+    assert!(s.query("kerning.groupsEditor", &json!({"side": "middle"})).is_err());
 }
 
 #[test]

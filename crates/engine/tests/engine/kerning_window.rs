@@ -275,7 +275,7 @@ fn kerning_paste_refuses_hostile_kerning_text() {
         ("A\tV\t40000".into(), "outside"),
         ("@bad name\tV\t1".into(), "group name"),
         ("\tV\t1".into(), "empty"),
-        ("kerning-text\t2\nA\tV\t1".into(), "version"),
+        ("kerning-text\t3\nA\tV\t1".into(), "version"),
         ("A\tV\t1\nkerning-text\t1".into(), "first line"),
         ("direction\tsideways\nA\tV\t1".into(), "direction"),
         ("group\tmiddle\tV\tV".into(), "group side"),

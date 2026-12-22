@@ -94,6 +94,9 @@ const READ_HERE: &[&str] = &["fvar", "avar", "gvar", "cvar", "HVAR", "VVAR", "MV
 const ONE: i16 = 16_384;
 /// Most comparisons of a kerning value's regions with the masters.
 const MAX_PEAK_WORK: usize = 10_000_000;
+/// Most units of work spent on the kerning of every master but the default: the lookups are read again
+/// for each, and a small font can have [`MAX_SOURCES`].
+const MAX_MASTER_KERNING: usize = 8 * gpos_kern::MAX_STEPS;
 
 /// A normalized location, one F2Dot14 value (as bits) per axis.
 type Peak = Vec<i16>;
@@ -1022,7 +1025,7 @@ fn read_variable(sfnt: &FontRef) -> Result<Decompiled, DecompileError> {
         info.user_data.0.insert(fc_keys::CROSS_AXIS_MAPPINGS, mappings);
     }
     vary_metrics(sfnt, font, &sources, &mut d.warnings);
-    vary_kerning(sfnt, font, &sources, &names, &mut d.warnings);
+    vary_kerning(sfnt, font, &sources, &names, MAX_MASTER_KERNING, &mut d.warnings);
     if let Some(h) = &cff2_hints {
         for (i, source) in sources.iter().enumerate() {
             cff_hints::import_cff2_master(h, &source.coords, font, i, &mut d.warnings);
@@ -1132,18 +1135,30 @@ fn vary_metrics(sfnt: &FontRef, font: &mut Font, sources: &[Source], warnings: &
 /// master's location. The groups and the pairs are the default master's; a pair whose value is
 /// 0 at a master is left out there. Kerning that did not come from GPOS (the legacy `kern`
 /// table) and tables the pair reader does not give (vertical) are constant across the axes.
-/// Values that also peak between the masters are counted in a warning.
-fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[String], warnings: &mut Vec<String>) {
+/// Values that also peak between the masters are counted in a warning. Once `steps` units of work
+/// are spent, the masters left get the default master's kerning, with a warning.
+fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[String], mut steps: usize, warnings: &mut Vec<String>) {
     if font.kerning.is_empty() || sources.len() < 2 {
         return;
     }
     let from_gpos = !gpos_kern::read(sfnt, names, MASTER, &mut Vec::new()).kerning.is_empty();
     let kerning = Arc::make_mut(&mut font.kerning);
     let mut varied = std::collections::BTreeSet::new();
+    let mut deltas = crate::peaks::DeltaWork::default();
+    let mut unread = 0usize;
     for source in sources.iter().skip(1) {
-        if from_gpos {
+        if from_gpos && steps == 0 {
+            unread += 1;
+            for table in [&mut kerning.ltr, &mut kerning.rtl] {
+                if let Some(base) = table.0.iter().find(|m| m.master == MASTER).cloned() {
+                    table.0.push(MasterKerning { master: source.master.clone(), ..base });
+                }
+            }
+        } else if from_gpos {
             // The default read already warned about what is not read; the text is not repeated.
-            let read = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, &mut Vec::new());
+            let read = gpos_kern::read_at(sfnt, names, &source.master, &source.coords, deltas, &mut Vec::new());
+            deltas = read.deltas;
+            steps = steps.saturating_sub(read.steps);
             // Every location meets the same values.
             varied = read.varied;
             let at = read.kerning;
@@ -1158,6 +1173,12 @@ fn vary_kerning(sfnt: &FontRef, font: &mut Font, sources: &[Source], names: &[St
         if let Some(base) = kerning.vertical.0.iter().find(|m| m.master == MASTER).cloned() {
             kerning.vertical.0.push(MasterKerning { master: source.master.clone(), ..base });
         }
+    }
+    if unread > 0 {
+        warnings.push(format!("kerning was read only in part: it is too large to read at every master, and {unread} have the default master's"));
+    }
+    if deltas.cut {
+        warnings.push("kerning was read only in part: its variations are too large to work out at every master".into());
     }
     let Some(store) = sfnt.gdef().ok().and_then(|g| g.item_var_store()).and_then(Result::ok) else { return };
     let masters = sources.iter().map(|s| s.coords.as_slice());

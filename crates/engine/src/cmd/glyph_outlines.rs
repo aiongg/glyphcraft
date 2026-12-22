@@ -64,7 +64,7 @@ fn glyph_outlines(s: &mut Session, v: &Value) -> Result<Value> {
     let view = match p.opt_object("location")? {
         Some(map) => {
             let loc = location_of(&p, &font, &master.location, map)?;
-            let view = s.location_view(&loc, &page).map_err(|e| p.bad(format!("`location`: {e}")))?;
+            let view = s.location_view(&loc, &page).map_err(|e| e.refusing(|why| p.bad(format!("`location`: {why}"))))?;
             let id = view.masters.first().map(|m| m.id.clone()).ok_or_else(|| p.bad("`location` gave no layer"))?;
             Some((view, id))
         }

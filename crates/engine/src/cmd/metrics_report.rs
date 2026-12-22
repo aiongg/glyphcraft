@@ -86,16 +86,17 @@ fn report_metrics(_: &mut Session, p: &Value) -> Result<Value> {
         return Err(p.bad("the report is written with `output`; `inPlace` and `outputDir` do not apply"));
     }
 
-    let input = file_io::read_input(Path::new(path))?;
-    let font = if input.kind.is_font() {
-        read_face(&p, &input.bytes)?
-    } else if input.kind == file_io::InputKind::Ttx {
-        return Err(p.bad(format!("{path} is TTX text; compile it with `ttx` before measuring it")));
-    } else {
-        if p.get("face").is_some_and(|v| !v.is_null()) {
-            return Err(p.bad("`face` chooses a face of a compiled collection; a source has none"));
+    let font = match file_io::read_unless_folder(Path::new(path))? {
+        Some(input) if input.kind.is_font() => read_face(&p, &input.bytes)?,
+        Some(input) if input.kind == file_io::InputKind::Ttx => {
+            return Err(p.bad(format!("{path} is TTX text; compile it with `ttx` before measuring it")));
         }
-        compile_source(Path::new(path))?
+        _ => {
+            if p.get("face").is_some_and(|v| !v.is_null()) {
+                return Err(p.bad("`face` chooses a face of a compiled collection; a source has none"));
+            }
+            compile_source(Path::new(path))?
+        }
     };
     let font = if limits.is_empty() {
         font

@@ -195,8 +195,9 @@ fn a_designspace_and_its_variable_font_start_from_the_origin_set_last() {
     let document = std::fs::read_to_string(&path).unwrap();
     assert!(document.contains(" default=\"900\""), "{document}");
     std::fs::write(&path, document.replacen(" default=\"900\"", " default=\"100\"", 1)).unwrap();
+    // The document is the one first saved again: nothing in it says that a parameter was ever set.
     let mut s = open();
-    assert_eq!((origin(&s), start(&mut s, "moved")), (Some(thin), 100.0));
+    assert_eq!((origin(&s), start(&mut s, "moved")), (None, 100.0));
     let _ = std::fs::remove_dir_all(&dir);
 }
 

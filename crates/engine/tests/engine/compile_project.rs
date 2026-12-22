@@ -92,14 +92,14 @@ fn write_ufo(dir: &Path) -> PathBuf {
     ufo
 }
 
-/// Opens the UFO in `dir`, runs `font.compile` into `out.otf` with `extra`, and returns the bytes
+/// Opens the UFO in `dir`, runs `font.compile` into one file with `extra`, and returns the bytes
 /// and the result. The UFO keeps its glyph names on opening, since the GOADB names them as the
 /// file does.
 fn build(dir: &Path, extra: Value) -> (Vec<u8>, Value) {
     let ufo = write_ufo(dir);
     let mut s = Session::new();
     s.execute("file.open", &json!({ "path": ufo, "keepGlyphNames": true })).unwrap();
-    let out = dir.join("out.otf");
+    let out = dir.join(if extra["formats"][0] == "ttf" { "out.ttf" } else { "out.otf" });
     let mut params = json!({"formats": ["otf"], "destination": out, "timestamp": 0});
     for (k, v) in extra.as_object().unwrap() {
         params[k] = v.clone();

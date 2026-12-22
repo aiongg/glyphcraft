@@ -91,17 +91,16 @@ impl Built {
 /// The features of one script, by language and feature.
 type OfScript = BTreeMap<Tag, BTreeMap<Tag, Built>>;
 
-/// The scripts and languages a static font has rules of the code for: everywhere, and by the number
-/// of the record where only conditions give them. The generated substitutions, which every language
-/// system has, are not counted.
+/// The scripts and languages of a static font of the code. The generated substitutions, which every
+/// language system has, are not counted.
 #[derive(Default)]
 struct Ruled {
+    /// Those with rules at every location, and those the `variation` blocks of the code name, which
+    /// a static font lists without lookups where the block does not hold.
     everywhere: BTreeSet<(Tag, Tag)>,
+    /// By the number of the record, those that features with [`crate::ConditionBlock`]s have rules
+    /// for there: the static font has them only where the conditions hold.
     under: BTreeSet<(usize, Tag, Tag)>,
-    /// The languages in [`Self::under`] for a feature with [`crate::ConditionBlock`]s, whose rules the
-    /// static font has only where they hold. Those of other `variation` blocks are in the font
-    /// everywhere.
-    conditional: BTreeSet<(Tag, Tag)>,
 }
 
 impl Ruled {
@@ -122,12 +121,13 @@ impl Ruled {
 /// once, so each language of such a script gets, where no condition holds and under each record, the
 /// features a shaper finds for it in the static font there. So does a language that only conditions
 /// give lookups, under a script that has some everywhere: a shaper takes the script's default language.
+/// Conditions here are [`crate::ConditionBlock`]s ([`Ruled::under`]).
 fn fall_back(built: &mut BTreeMap<Key, Built>, ruled: &Ruled, room: &mut usize) -> Result<(), String> {
     let dflt = Tag::new(b"dflt");
     let only: BTreeSet<Tag> =
         built.iter().filter(|(key, b)| !ruled.script(None, key.2) && b.conditional.values().any(|l| !l.is_empty())).map(|(key, _)| key.2).collect();
     let mut languages: BTreeMap<Tag, BTreeSet<Tag>> = BTreeMap::new();
-    for (script, language) in &ruled.conditional {
+    for (_, script, language) in &ruled.under {
         if *language != dflt && !only.contains(script) && !ruled.everywhere.contains(&(*script, *language)) {
             languages.entry(*script).or_default().insert(*language);
         }
@@ -423,9 +423,10 @@ impl Dialect {
                     let list = there.or_else(|| before.get(usize::from(*old)).map(|r| &r.feature.lookup_list_indices));
                     let counts = of_code(*old) && (there.is_some() || named);
                     if counts && list.is_some_and(|list| list.iter().any(|lookup| !apart.contains(lookup))) {
-                        ruled.under.insert((n, script, language));
                         if with_conditions.contains(&tag) {
-                            ruled.conditional.insert((script, language));
+                            ruled.under.insert((n, script, language));
+                        } else {
+                            ruled.everywhere.insert((script, language));
                         }
                     }
                     lists.extend(list);

@@ -305,10 +305,15 @@ fn corpus_cases(cases: &mut Cases, tests: &Path) {
         ("TTGlyphPen test_e2e_linesAndSimpleComponents", "TestTTF-Regular.ttx"),
         ("TTGlyphPen test_e2e_curvesAndComponentTransforms", "TestTTFComplex-Regular.ttx"),
     ] {
-        let path = tests.join("ttLib/data").join(file);
+        let data = tests.join("ttLib/data");
         cases.add(name, move || {
-            let text = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let font = import(SfntFont::new(Flavour::TrueType), &text, &ImportOptions::default()).map_err(|e| e.to_string())?;
+            let read = |file: &str| std::fs::read_to_string(data.join(file)).map_err(|e| format!("{file}: {e}"));
+            // The second file has no `head`, `hhea` and `loca`, which reading outlines takes: both
+            // get those of the first. Reading `glyf` fills in what depends on the glyphs.
+            let headers = ImportOptions { tables: vec![*b"head", *b"hhea", *b"loca"], ..ImportOptions::default() };
+            let base = import(SfntFont::new(Flavour::TrueType), &read("TestTTF-Regular.ttx")?, &headers).map_err(|e| e.to_string())?;
+            let text = read(file)?;
+            let font = import(base, &text, &ImportOptions::default()).map_err(|e| e.to_string())?;
             let work = Work::read(&font).map_err(|e| e.to_string())?;
             let mut simple = 0;
             for (gid, glyph) in work.glyphs.iter().enumerate().filter(|(_, g)| matches!(g.parsed, Parsed::Simple { .. })) {

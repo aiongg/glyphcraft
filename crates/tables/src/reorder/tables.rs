@@ -9,6 +9,8 @@ use crate::{Result, TablesError};
 pub(crate) struct Order {
     pub new_to_old: Vec<u16>,
     pub old_to_new: Vec<u16>,
+    /// Ids past the glyph count stay as they are instead of being refused.
+    pub keep_past: bool,
 }
 
 impl Order {
@@ -22,7 +24,13 @@ impl Order {
                 *slot = new as u16;
             }
         }
-        Order { new_to_old, old_to_new }
+        Order { new_to_old, old_to_new, keep_past: false }
+    }
+
+    /// [`Order::new`] for `cmap`, `GDEF`, `GSUB` and `GPOS`: they may name glyphs the font does not
+    /// have, whose ids stay, as in fontTools' `reorderGlyphs`.
+    pub fn keeping_past(new_to_old: Vec<u16>) -> Self {
+        Order { keep_past: true, ..Order::new(new_to_old) }
     }
 
     pub fn len(&self) -> usize {
@@ -35,10 +43,11 @@ impl Order {
         Order::new(self.old_to_new.clone())
     }
 
-    /// The new id of old glyph `old`; ids past the glyph count, and glyphs a subset drops, are
-    /// an error.
+    /// The new id of old glyph `old`; a glyph a subset drops is an error, and so is an id past the
+    /// glyph count without `keep_past`.
     pub fn map(&self, old: u16) -> Result<u16> {
         match self.old_to_new.get(usize::from(old)).copied() {
+            None if self.keep_past => Ok(old),
             None => Err(TablesError::invalid(format!("glyph id {old} is past the glyph count"))),
             Some(Self::DROPPED) => Err(TablesError::invalid(format!("glyph id {old} is not in the subset but a table still refers to it"))),
             Some(new) => Ok(new),

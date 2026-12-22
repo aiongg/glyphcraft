@@ -45,6 +45,10 @@ pub struct Source {
     /// only when set, so a `.glyphs` file saved through one keeps its key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub glyphs_v2_kerning: bool,
+    /// A compiled font with TrueType outlines: its contours run the TrueType way, outer ones
+    /// clockwise, where every other source draws them the PostScript way. Stored only when set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub truetype_outlines: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

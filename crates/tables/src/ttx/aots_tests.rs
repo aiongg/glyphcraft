@@ -5,11 +5,18 @@
 //!
 //! Each font's tables are dumped against the suite's expected text and compiled from it; the font
 //! goes through `glyphs reorder` and back, through a subset that keeps everything, and through the
-//! listings. One accepted difference: the suite decodes the Graphite tables (`Silf`, `Glat`,
-//! `Feat`, `Sill`), which are dumped as hex here and must come back byte for byte.
+//! listings. Accepted differences:
+//!
+//! - The suite decodes the Graphite tables (`Silf`, `Glat`, `Feat`, `Sill`), which are dumped as hex
+//!   here and must come back byte for byte.
+//! - The character names after `cmap` mappings are not written: none are bundled (row `dump`,
+//!   `--unicode-data`).
+//!
+//! Some fonts name glyphs past their glyph count, written `glyphNNNNN`; their own glyphs are all
+//! called `gN`. A subset leaves out what needs such a glyph, as the reference's does.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
@@ -18,7 +25,7 @@ use read_fonts::{FontData, FontRead};
 
 use super::{DumpOptions, ImportOptions, dump, import};
 use crate::fea_write::{DecompileOptions, decompile};
-use crate::layout_rules::layout_rules;
+use crate::layout_rules::{Rules, layout_rules};
 use crate::normalize::{NormalizeOptions, normalize};
 use crate::reorder::{ReorderOptions, glyph_names, reorder_glyphs};
 use crate::sfnt::{SfntFont, Tag, read, tag_str};
@@ -186,7 +193,9 @@ fn mappings(font: &SfntFont) -> Result<Vec<Mappings>, String> {
                 }
             }
             _ => {
-                for (code, gid) in sub.iter().filter(|(_, g)| g.to_u32() != 0) {
+                // U+FFFF ends a format 4 subtable and is no character.
+                let end = if sub.format() == 4 { 0xFFFF } else { u32::MAX };
+                for (code, gid) in sub.iter().filter(|(c, g)| *c != end && g.to_u32() != 0) {
                     map.insert((code, 0), name(gid.to_u32()));
                 }
             }
@@ -198,7 +207,14 @@ fn mappings(font: &SfntFont) -> Result<Vec<Mappings>, String> {
 
 /// The expected dump of `tag` is what the font dumps, and what the table compiled from it dumps.
 fn expected_dump(report: &mut Report, name: &str, font: &SfntFont, tag: Tag, expected: &str) {
-    let want = body(expected);
+    let mut want = body(expected);
+    if tag == *b"cmap" {
+        for line in want.iter_mut().filter(|l| l.trim_start().starts_with("<map ")) {
+            if let Some((mapping, _)) = line.split_once("<!--") {
+                *line = mapping.to_string();
+            }
+        }
+    }
     let what = tag_str(tag);
     report.check(name, &format!("dump {what}"), || same(&dumped(font, tag)?, &want));
     report.check(name, &format!("compile {what}"), || {
@@ -206,6 +222,11 @@ fn expected_dump(report: &mut Report, name: &str, font: &SfntFont, tag: Tag, exp
         // The table comes from the text alone. `CFF ` and `maxp` stay: they give the glyph order.
         if tag != *b"CFF " && tag != *b"maxp" {
             base.remove(tag);
+        }
+        // Compiling `OS/2` takes the first and last character from the font's `cmap`; the suite
+        // compiles it alone.
+        if tag == *b"OS/2" {
+            base.remove(*b"cmap");
         }
         let options = ImportOptions { keep_bounds: true, ..ImportOptions::default() };
         let compiled = text(import(base, expected, &options))?;
@@ -245,6 +266,53 @@ fn reordered(report: &mut Report, name: &str, font: &SfntFont) {
     });
 }
 
+/// Whether a rule names a glyph past the glyph count.
+fn names_missing_glyph(rule: &str) -> bool {
+    rule.split(|c: char| !c.is_ascii_alphanumeric() && c != '.')
+        .filter_map(|word| word.strip_prefix("glyph"))
+        .any(|number| number.trim_start_matches('.').parse::<u32>().is_ok())
+}
+
+/// The rules between glyphs the font has.
+fn between_own_glyphs(mut rules: Rules) -> Rules {
+    rules.values_mut().for_each(|set| set.retain(|rule| !names_missing_glyph(rule)));
+    rules.retain(|_, set| !set.is_empty());
+    rules
+}
+
+/// Feature code with the body of each lookup in place of its name, and without the lookups no
+/// feature reaches: a subset drops those and so numbers the others again.
+fn reached_rules(code: &str) -> Vec<String> {
+    fn written_out(line: &str, lookups: &HashMap<&str, String>) -> String {
+        let (mut out, mut rest) = (String::new(), line);
+        while let Some((before, after)) = rest.split_once("lookup ") {
+            let end = after.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(after.len());
+            let (name, tail) = after.split_at(end);
+            out += before;
+            match lookups.get(name) {
+                Some(body) => out += &format!("{{ {body} }}"),
+                None => out += &format!("lookup {name}"),
+            }
+            rest = tail;
+        }
+        out + rest
+    }
+    // A lookup is written before those that call it.
+    let mut lookups: HashMap<&str, String> = HashMap::new();
+    let mut out = Vec::new();
+    let mut lines = code.lines().filter(|l| !l.is_empty());
+    while let Some(line) = lines.next() {
+        if let Some(name) = line.strip_prefix("lookup ").and_then(|l| l.strip_suffix(" {")) {
+            let end = format!("}} {name};");
+            let body: Vec<String> = lines.by_ref().take_while(|l| *l != end).map(|l| written_out(l.trim(), &lookups)).collect();
+            lookups.insert(name, body.join(" "));
+        } else {
+            out.push(written_out(line, &lookups));
+        }
+    }
+    out
+}
+
 /// A subset that keeps everything keeps every rule and every character.
 fn subsetted(report: &mut Report, name: &str, font: &SfntFont) {
     report.check(name, "subset", || {
@@ -259,18 +327,30 @@ fn subsetted(report: &mut Report, name: &str, font: &SfntFont) {
             ..SubsetOptions::default()
         };
         let kept = text(subset(font, &options))?.font;
-        if text(layout_rules(&kept, true, true))? != text(layout_rules(font, true, true))? {
+        let (got, want) = (text(layout_rules(&kept, true, true))?, text(layout_rules(font, true, true))?);
+        if got.substitutions != between_own_glyphs(want.substitutions) || got.positioning != between_own_glyphs(want.positioning) {
             return Err("the substitution or positioning rules differ".to_string());
         }
         // Feature code names the glyphs of contextual rules too, and no class numbers.
-        let rules = |f: &SfntFont| -> Result<Vec<String>, String> {
-            Ok(text(decompile(f, &DecompileOptions::default()))?.lines().map(str::to_string).collect())
-        };
-        same(&rules(&kept)?, &rules(font)?).map_err(|e| format!("feature code: {e}"))?;
+        let code = |f: &SfntFont| text(decompile(f, &DecompileOptions::default()));
+        let (kept_code, all_code) = (code(&kept)?, code(font)?);
+        if all_code.lines().any(names_missing_glyph) {
+            if let Some(line) = kept_code.lines().find(|l| names_missing_glyph(l)) {
+                return Err(format!("feature code: `{line}` names a glyph the font does not have"));
+            }
+        } else {
+            if got.skipped != want.skipped {
+                return Err(format!("{} contextual lookups, not {}", got.skipped, want.skipped));
+            }
+            same(&reached_rules(&kept_code), &reached_rules(&all_code)).map_err(|e| format!("feature code: {e}"))?;
+        }
         let got = mappings(&kept)?;
+        let own: BTreeSet<String> = text(glyph_names(font))?.into_iter().chain(["<default>".to_string()]).collect();
+        let mut wanted = mappings(font)?;
+        wanted.iter_mut().for_each(|w| w.map.retain(|_, glyph| own.contains(&*glyph)));
         // As the reference, the subsetter drops format 0, and a format 12 subtable that repeats
         // its BMP sibling.
-        for w in mappings(font)?.iter().filter(|w| w.format != 0 && !w.map.is_empty()) {
+        for w in wanted.iter().filter(|w| w.format != 0 && !w.map.is_empty()) {
             let own = got.iter().find(|g| (g.platform, g.encoding) == (w.platform, w.encoding));
             let found = match own {
                 Some(g) => g.map == w.map,

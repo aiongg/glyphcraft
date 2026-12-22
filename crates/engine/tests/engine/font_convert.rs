@@ -239,7 +239,7 @@ fn font_convert_makes_cff_cid_keyed_and_selects_by_cid_and_font_dict() {
     let many = vec!["/0-65535"; 60_000];
     let r = run(&mut s, "font.convert", json!({ "input": cid_otf, "to": "otf", "output": dir.join("Many.otf"), "glyphs": many }));
     assert_eq!(r["results"][0]["glyphs"], json!(glyphs.len()));
-    let too_many = vec!["/0-65535"; 70_000];
+    let too_many = "/0-65535 ".repeat(1_000_001);
     assert!(s.execute("font.convert", &json!({ "input": cid_otf, "to": "otf", "output": dir.join("x.otf"), "glyphs": too_many })).is_err());
     assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
     let _ = std::fs::remove_dir_all(&dir);

@@ -419,6 +419,39 @@ fn audit_fix_reverses_a_path_that_runs_the_other_way_in_a_master() {
     assert_eq!(g.layers[0], before, "the reference master is left as it was");
 }
 
+/// A frame crossed by a bar, its counter, and two crossing strokes inside the counter: the strokes
+/// stay, though the counter overlaps nothing and no result names it.
+#[test]
+fn audit_fix_merges_overlaps_without_losing_what_stands_in_a_counter() {
+    let mut s = Session::with_document();
+    let frame = |x0: f64, y0: f64, x1: f64, y1: f64| json!([line(x0, y0), line(x1, y0), line(x1, y1), line(x0, y1)]);
+    let counter = |x0: f64, y0: f64, x1: f64, y1: f64| json!([line(x0, y0), line(x0, y1), line(x1, y1), line(x1, y0)]);
+    let paths = [
+        frame(0.0, 0.0, 600.0, 600.0),
+        counter(100.0, 100.0, 500.0, 500.0),
+        frame(-50.0, 250.0, 50.0, 350.0),
+        frame(200.0, 200.0, 400.0, 260.0),
+        frame(220.0, 180.0, 260.0, 400.0),
+        // A ring beside the frame, which nothing overlaps.
+        frame(700.0, 0.0, 900.0, 200.0),
+        counter(750.0, 50.0, 850.0, 150.0),
+    ];
+    for nodes in paths {
+        add(&mut s, "A", nodes);
+    }
+    let drawn = |s: &Session| -> Vec<glyphcraft_geom::BezPath> {
+        let layer = &s.font().unwrap().glyph("A").unwrap().layers[0];
+        layer.shapes.iter().filter_map(|x| if let Shape::Path(p) = x { p.to_bez().ok() } else { None }).collect()
+    };
+    let before = drawn(&s);
+    let r = fix_one(&mut s, "check.outlines.overlap", Some("A"), "path.removeOverlap");
+    assert_eq!(r["applied"][0]["params"]["shapes"], json!([0, 1, 2, 3, 4]), "{r}");
+    let after = drawn(&s);
+    assert_eq!(after.len(), 5, "the frame with its bar, the counter, the strokes and the ring");
+    let d = glyphcraft_pathops::coverage_difference(&before, &after).unwrap();
+    assert!(d.within(0.01, 1e-4), "{} square units are drawn otherwise", d.total);
+}
+
 #[test]
 fn audit_fix_last_stage_renames_a_mistyped_language_tag_in_the_feature_code() {
     let mut s = Session::with_document();

@@ -200,12 +200,16 @@ impl GlyphSet {
                 match self.glyphs {
                     GlyphSet::Single(gid) => f.write_str(&self.names.get(*gid)),
                     GlyphSet::Multiple(gids) => {
+                        let mut names: Vec<Cow<'_, str>> = gids.iter().map(|gid| self.names.get(*gid)).collect();
+                        if self.names.by_name {
+                            names.sort_unstable();
+                        }
                         f.write_str("[")?;
-                        for (i, gid) in gids.iter().enumerate() {
+                        for (i, name) in names.iter().enumerate() {
                             if i > 0 {
                                 f.write_str(",")?;
                             }
-                            f.write_str(&self.names.get(*gid))?;
+                            f.write_str(name)?;
                         }
                         f.write_str("]")
                     }

@@ -442,6 +442,20 @@ fn t1_leniv_replaces_the_fonts_own_padding_length() {
     assert_ne!(bytes(&PsReadOptions { len_iv: Some(1), ..PsReadOptions::default() }), Some(own));
 }
 
+#[test]
+fn a_hint_set_replaced_before_anything_is_drawn_leaves_no_stems() {
+    let stem = |x: f64| PsOp::VStem { x, dx: 40.0, kind: StemKind::Stem };
+    let edges = |ops: &[PsOp]| {
+        let h = hints(ops).unwrap();
+        (h.v_stems.iter().map(|s| s.edge).collect::<Vec<_>>(), h.masks.iter().map(|(op, m)| (*op, m.v.clone())).collect::<Vec<_>>())
+    };
+    // 10..50 and 30..70 overlap and must not act together.
+    let mut ops = vec![stem(10.0), stem(200.0), PsOp::NewHints, stem(30.0), stem(200.0), PsOp::Move(30.0, 0.0), PsOp::Line(70.0, 0.0)];
+    assert_eq!(edges(&ops), (vec![30.0, 200.0], vec![]));
+    ops.extend([PsOp::NewHints, stem(10.0), PsOp::Line(70.0, 9.0)]);
+    assert_eq!(edges(&ops), (vec![30.0, 200.0, 10.0], vec![(0, vec![true, true, false]), (2, vec![false, false, true])]));
+}
+
 /// A glyph of 200,000 distinct stems: more than a charstring holds, so its hints are dropped
 /// without comparing every stem with all the others.
 #[test]

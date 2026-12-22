@@ -42,7 +42,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save",
             ["File"],
             Some("Cmd+S"),
-            "{path?: string, force?: bool|\"path\"|\"changed\", document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, dropNewer?: bool} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents and dropNewer as in file.saveAs; layer (UFO, UFOZ and designspace): writes the master layers' outlines, anchors, widths and hints into the UFO layer of that name and nothing else; the document keeps its other changes and stays unsaved while it has any (`unsaved` in the reply). a document read from a newer format version is view-only, so it needs a path. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true or \"changed\". A designspace save also refuses, naming the path and writing nothing, when a file or UFO it would replace is one the document neither read nor wrote, or that changed since; force: true replaces it, force: \"changed\" only the document's own file and UFOs and those that file names, and force: \"path\" is as in file.saveAs. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path?: string, force?: bool|\"path\"|\"changed\", document?: number, smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string, dropNewer?: bool} write the document to its file in the format it was opened or last saved in (or to `path`, choosing the format from its extension). smartComponents and dropNewer as in file.saveAs; layer (UFO, UFOZ and designspace): writes the master layers' outlines, anchors, widths and hints into the UFO layer of that name and nothing else; the document keeps its other changes and stays unsaved while it has any (`unsaved` in the reply). a document read from a newer format version is view-only, so it needs a path. strict: true refuses, writing nothing, when the format cannot hold part of the document (file.lossReport lists it); in the window, a person's Save asks first when the report has something the file did not already leave out, unless strict is given. document: the session id of the document meant, which the app passes when it asks to overwrite; refused when another document is active, and left out of the command log. Refuses when the file changed on disk since it was read (for a designspace: the document or any of its UFOs), unless force is true or \"changed\". A designspace save also refuses, naming the path and writing nothing, when a file or UFO it would replace is one the document neither read nor wrote, or that changed since; force: true replaces it; force: \"changed\" replaces only the document's own file and UFOs and those that file names; force: \"path\" is as in file.saveAs. Single files (a UFOZ among them) are written atomically; a package or UFO folder rewrites only changed files; a designspace writes its UFOs, then the document → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -51,7 +51,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Save As…",
             ["File"],
             Some("Cmd+Shift+S"),
-            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool|\"path\"|\"changed\", smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened; a document that has no .glyphcraft file of its own is compressed when it is larger than the setting files.compressNativeAbove, in bytes). dropNewer: a document read from a .glyphcraft file of a newer format version is view-only; writing it as .glyphcraft again drops the keys this build does not know and is refused until this is true. No save of such a document writes over a file of a newer version. smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. A save over the document's own file refuses, as file.save does, when that file changed on disk. A designspace save refuses, naming the path and writing nothing, when the .designspace or a UFO it would replace is one the document neither read nor wrote, or that changed since; force: true replaces all of them, force: \"path\" the file at path and the UFOs it names, and still refuses any other (for a caller whose user has chosen to replace that file); force: \"changed\" is \"path\" that also replaces the document's own file and UFOs when they changed on disk. The other formats replace what is at path. → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
+            "{path: string, format?: \"glyphcraft\"|\"glyphs\"|\"glyphspackage\"|\"ufo\"|\"ufoz\"|\"designspace\", version?: 2|3|4, compress?: bool, dropNewer?: bool, masterDir?: string, instanceDir?: string, familyName?: string, normalize?: bool, force?: bool|\"path\"|\"changed\", smartComponents?: \"components\"|\"outlines\", strict?: bool, layer?: string} write the document to a new file and make that its file; format defaults to the path's extension, version to the one the document has (3 for a new document; .glyphs has 2 to 4, UFO 2 and 3); another version converts the document, which then has that version, and losses lists what the version cannot hold. A single UFO holds one master; a UFOZ is a UFO in a ZIP archive, under a folder named after the file; a designspace writes a UFO per master beside it. masterDir and instanceDir (designspace): the folder, beside the designspace, the master UFOs and the instance UFOs go into (a UFO Filename parameter names an instance file; the instance default is its own folder name instance_ufos is replaced); familyName: the family name the document and the master file names take; normalize: write the document from the model, with generated master file names, not patched into the text it was read from. compress: gzip a .glyphcraft file (default: as it was opened; a document that has no .glyphcraft file of its own is compressed when it is larger than the setting files.compressNativeAbove, in bytes). dropNewer: a document read from a .glyphcraft file of a newer format version is view-only; writing it as .glyphcraft again drops the keys this build does not know and is refused until this is true. No save of such a document writes over a file of a newer version. smartComponents (UFO, UFOZ and designspace): \"components\" (default) keeps smart, corner, cap, segment, brush and pinned data in the glyphs and their lib; \"outlines\" draws all of them into the paths, as file.exportUfo's decomposeSmartStuff does; the document keeps them. losses lists what the format cannot hold; strict: true refuses instead, writing nothing. In the window a person's Save As asks first (file.lossReport), unless strict is given. Image files follow: those layers name in a UFO's images folder go into `<name> images/` beside a .glyphs, package or .glyphcraft file, and from a document or font that is not a UFO's, those layers name go into a UFO's images folder as PNG files; a file with other content is never replaced. A save over the document's own file refuses, as file.save does, when that file changed on disk. A designspace save refuses, naming the path and writing nothing, when the .designspace or a UFO it would replace is one the document neither read nor wrote, or that changed since; force: true replaces all of them; force: \"path\" replaces the file at path and the UFOs it names, and still refuses any other (for a caller whose user has chosen to replace that file); force: \"changed\" is \"path\" that also replaces the document's own file and UFOs when they changed on disk. The other formats replace what is at path. → {path, format, version?, bytes, filesWritten, filesRemoved, losses}",
             has_doc,
             save_as
         ).files(const { &[FileParam::write("path")] }).writes_files(),
@@ -935,7 +935,7 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> Result<SmartChoice> {
     if !outlines {
         return Ok(choice);
     }
-    let (drawn, done) = glyphcraft_model::smart_stuff::draw_smart_stuff(font);
+    let (drawn, done, removed) = drawn_outlines(font)?;
     let loss = |entries: usize, what: String| json!({ "family": "glyphs", "entries": entries, "what": what });
     let listed = |items: &[String], what: &str| json!({ "family": "glyphs", "entries": items.len(), "what": what, "items": items });
     let kinds = [("corner", "corner components"), ("cap", "cap components"), ("segment", "segment components"), ("brush", "brushes")];
@@ -962,17 +962,37 @@ pub(super) fn smart_choice(font: &Font, outlines: bool) -> Result<SmartChoice> {
     if !done.attachments.failed.is_empty() {
         choice.dropped.push(listed(&done.attachments.failed, "corners, caps, segments or brushes not fitted into the outlines"));
     }
-    if let std::borrow::Cow::Owned(f) = drawn {
-        let (f, removed) = keep_references(font, f)?;
-        if !removed.is_empty() {
-            choice.dropped.push(listed(&removed, "hints and guide links whose nodes are not in the outlines"));
-        }
-        choice.drawn = Some(f);
+    if !removed.is_empty() {
+        choice.dropped.push(listed(&removed, "hints and guide links whose nodes are not in the outlines"));
     }
+    choice.drawn = drawn;
     Ok(choice)
 }
 
-/// `drawn`, made from `font` by fitting attachments and drawing components, with the references to
+/// `font` as [`glyphcraft_model::smart_stuff::draw_smart_stuff`] draws it (`None` when it has nothing
+/// to draw), its references kept on their nodes ([`keep_references`]), what drawing did, and the
+/// references that had to go. They are followed after each of the two stages: the first changes the
+/// nodes of paths and the second puts paths between them, which together would hide where a path went.
+fn drawn_outlines(font: &Font) -> Result<(Option<Font>, glyphcraft_model::smart_stuff::SmartStuff, Vec<String>)> {
+    use std::borrow::Cow;
+
+    use glyphcraft_model::smart_stuff::{SmartStuff, draw_components, fit_attachments};
+    let mut removed = Vec::new();
+    let mut keep = |from: &Font, drawn: Cow<'_, Font>| -> Result<Option<Font>> {
+        let Cow::Owned(drawn) = drawn else { return Ok(None) };
+        let (drawn, gone) = keep_references(from, drawn)?;
+        removed.extend(gone);
+        Ok(Some(drawn))
+    };
+    let (fitted, attachments) = fit_attachments(font);
+    let fitted = keep(font, fitted)?;
+    let from = fitted.as_ref().unwrap_or(font);
+    let (drawn, smart, pinned) = draw_components(from);
+    let drawn = keep(from, drawn)?;
+    Ok((drawn.or(fitted), SmartStuff { attachments, smart, pinned }, removed))
+}
+
+/// `drawn`, made from `font` by fitting attachments or drawing components, with the references to
 /// nodes that are left (stem hints, instructions, power-guide links) moved to where their nodes
 /// went, and what had to go.
 fn keep_references(font: &Font, mut drawn: Font) -> Result<(Font, Vec<String>)> {
@@ -1438,14 +1458,14 @@ mod drawn_reference_tests {
     }
 
     /// Fitted corners add nodes before the ones a stem hint links, and a pinned component drawn before a path adds paths:
-    /// the stem stays where it was in both.
+    /// the stem stays where it was in each and in both together.
     #[test]
     fn stem_hints_stay_on_their_nodes_in_the_drawn_outlines() {
         let mut font = Font::new("Drawn");
         let mut bold = font.masters[0].clone();
         bold.id = "m02".into();
         Arc::make_mut(&mut font.masters).push(bold);
-        for g in ["_corner.one", "base", "corner_host", "pin_host"] {
+        for g in ["_corner.one", "base", "corner_host", "pin_host", "both_host"] {
             font.add_glyph(g, Vec::new(), 600.0).unwrap();
         }
         let points = [(0.0, 50.0), (-50.0, 50.0), (-50.0, 0.0), (25.0, 0.0)];
@@ -1457,7 +1477,8 @@ mod drawn_reference_tests {
             ("_corner.one", vec![Shape::Path(corner)]),
             ("base", vec![Shape::Path(Path::rect(0.0, 0.0, 50.0, 60.0)), Shape::Path(Path::rect(60.0, 0.0, 90.0, 70.0))]),
             ("corner_host", vec![host()]),
-            ("pin_host", vec![Shape::Component(pinned), host()]),
+            ("pin_host", vec![Shape::Component(pinned.clone()), host()]),
+            ("both_host", vec![Shape::Component(pinned), host()]),
         ];
         for (name, shapes) in drawings {
             for layer in &mut font.glyph_mut(name).unwrap().layers {
@@ -1466,14 +1487,14 @@ mod drawn_reference_tests {
                     let node = |i| Edge::Node(NodeRef::new(0, i));
                     set_ps_hints(layer, &[PsHint::stem(true, node(1), node(2))]).unwrap();
                 }
-                if name == "corner_host" {
-                    // On the first node, which the file counts last.
-                    layer.info.hints.push(CornerHint::new("_corner.one", 0, 3).to_hint());
+                // On the first node of the host, which the file counts last.
+                if let Some(shape) = ["corner_host", "both_host"].iter().position(|n| *n == name) {
+                    layer.info.hints.push(CornerHint::new("_corner.one", shape, 3).to_hint());
                 }
             }
         }
         let drawn = smart_choice(&font, true).unwrap().drawn.unwrap();
-        for name in ["corner_host", "pin_host"] {
+        for name in ["corner_host", "pin_host", "both_host"] {
             let layer = |f: &Font| f.glyph(name).unwrap().layer("m01").unwrap().clone();
             assert_ne!(layer(&drawn).shapes, layer(&font).shapes, "{name} is drawn");
             assert_eq!(stem(&layer(&font)), [(400.0, 0.0), (400.0, 500.0)]);
