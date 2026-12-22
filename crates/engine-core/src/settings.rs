@@ -534,6 +534,17 @@ impl UserSettings {
         }
     }
 
+    /// The ids whose stored values differ from `before`'s (set, changed or removed), sorted.
+    pub fn changed_keys(&self, before: &UserSettings) -> Vec<String> {
+        if Arc::ptr_eq(&self.values, &before.values) {
+            return Vec::new();
+        }
+        let mut keys: Vec<String> = self.values.iter().filter(|(k, v)| before.values.get(*k) != Some(*v)).map(|(k, _)| k.clone()).collect();
+        keys.extend(before.values.keys().filter(|k| !self.values.contains_key(*k)).cloned());
+        keys.sort();
+        keys
+    }
+
     /// The stored ids and values, without the defaults: what a settings file keeps.
     pub fn stored(&self) -> &BTreeMap<String, Value> {
         &self.values
@@ -623,6 +634,21 @@ mod tests {
         let mut back = back;
         back.set("appearance.displayUnicodeValue", Value::Null).unwrap();
         assert_eq!(back.get("appearance.displayUnicodeValue").unwrap(), json!(false));
+    }
+
+    #[test]
+    fn changed_keys_name_what_was_set_changed_or_removed() {
+        let mut s = UserSettings::new();
+        s.set("appearance.displayUnicodeValue", json!(true)).unwrap();
+        s.set_reserved(Reserved::VisibleScripts, &["latin"]).unwrap();
+        let before = s.clone();
+        assert!(s.changed_keys(&before).is_empty());
+        s.set("appearance.displayUnicodeValue", json!(true)).unwrap();
+        assert!(s.changed_keys(&before).is_empty(), "the same value again is no change");
+        s.set("appearance.displayUnicodeValue", Value::Null).unwrap();
+        s.set_reserved(Reserved::VisibleScripts, &["greek"]).unwrap();
+        s.set("appearance.alwaysLightModeEditView", json!(true)).unwrap();
+        assert_eq!(s.changed_keys(&before), ["appearance.alwaysLightModeEditView", "appearance.displayUnicodeValue", Reserved::VisibleScripts.id()]);
     }
 
     #[test]

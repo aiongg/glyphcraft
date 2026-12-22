@@ -4,13 +4,15 @@
 //! whether it succeeded or not, and an interaction's commit records the command it kept. Documents opened, saved
 //! and closed are found by comparing the open documents with what [`EventLog::observe`] saw last, so they are
 //! caught whichever path changed them; the session compares before and after each recorded command and when the
-//! ring is read. A change of the active document is found the same way. A host records its own failures that are
-//! not command runs with [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window
-//! and are not seen here.
+//! ring is read. A change of the active document is found the same way, and so are changes to the user's settings,
+//! the extensions and the glyph data ([`EventLog::observe_session`]), whether a command or the host made them. A
+//! host records its own failures that are not command runs with
+//! [`Session::record_error`](crate::Session::record_error). Form dialogs belong to the window and are not seen here.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
+use glyphcraft_engine_core::settings::UserSettings;
 use glyphcraft_model::Font;
 use serde_json::{Map, Value, json};
 
@@ -50,6 +52,17 @@ impl SeenDocument {
     }
 }
 
+/// The session-wide state [`EventLog::observe_session`] compares.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SessionMarks {
+    /// The user's settings: a clone shares the stored values until either side changes them.
+    pub(crate) settings: UserSettings,
+    /// The extensions' revision (modules and macros) and whether safe mode is on.
+    pub(crate) extensions: (u64, bool),
+    /// The glyph data revision ([`crate::Session::glyph_data_revision`]).
+    pub(crate) glyph_data: u64,
+}
+
 /// The ring and the documents [`EventLog::observe`] saw last.
 #[derive(Debug, Default)]
 pub struct EventLog {
@@ -59,6 +72,8 @@ pub struct EventLog {
     documents: Vec<SeenDocument>,
     /// The id of the active document [`EventLog::observe`] saw last.
     active: Option<u64>,
+    /// What [`EventLog::observe_session`] saw last.
+    marks: SessionMarks,
 }
 
 /// What [`EventLog::after`] returns: the entries, oldest first, the newest sequence number, and whether entries
@@ -155,6 +170,23 @@ impl EventLog {
         }
         for event in found {
             self.push("document", event);
+        }
+    }
+
+    /// Compares the session-wide state with what it saw last and records a `settings` entry with the ids whose
+    /// stored values changed, then a `session` entry for the extensions and one for the glyph data if they changed.
+    pub(crate) fn observe_session(&mut self, now: SessionMarks) {
+        let before = std::mem::replace(&mut self.marks, now);
+        let keys = self.marks.settings.changed_keys(&before.settings);
+        if !keys.is_empty() {
+            let keys: Vec<&str> = keys.iter().map(|k| clip(k)).collect();
+            self.push("settings", json!({"keys": keys, "revision": self.marks.settings.revision()}));
+        }
+        if before.extensions != self.marks.extensions {
+            self.push("session", json!({"area": "extensions"}));
+        }
+        if before.glyph_data != self.marks.glyph_data {
+            self.push("session", json!({"area": "glyphData"}));
         }
     }
 

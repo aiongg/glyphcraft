@@ -312,3 +312,58 @@ fn a_change_of_the_active_document_is_an_event() {
     let last = s.events(0).events.last().unwrap().clone();
     assert_eq!((&last["action"], &last["document"], &last["previous"]), (&json!("activated"), &json!(second), &json!(first)));
 }
+
+#[test]
+fn settings_extensions_and_glyph_data_changes_are_events() {
+    let dir = folder("settings");
+    let mut s = Session::new();
+    run(&mut s, "settings.set", json!({"id": "appearance.displayUnicodeValue", "value": true}));
+    let events = s.events(0).events;
+    let last = events.last().unwrap();
+    assert_eq!(last["kind"], "settings", "{events:?}");
+    assert_eq!(last["keys"], json!(["appearance.displayUnicodeValue"]));
+    assert_eq!(last["revision"], json!(s.settings().revision()));
+    assert_eq!(events[events.len() - 2]["command"], "settings.set", "the command comes first");
+
+    // The same value again changes nothing; a host's own change is seen when the ring is read.
+    let before = s.events(0).last;
+    run(&mut s, "settings.set", json!({"id": "appearance.displayUnicodeValue", "value": true}));
+    assert!(s.events(before).events.iter().all(|e| e["kind"] != "settings"));
+    s.settings_mut().set("appearance.alwaysLightModeEditView", json!(true)).unwrap();
+    let events = s.events(before).events;
+    let settings: Vec<&Value> = events.iter().filter(|e| e["kind"] == "settings").collect();
+    assert_eq!(settings.len(), 1, "{events:?}");
+    assert_eq!(settings[0]["keys"], json!(["appearance.alwaysLightModeEditView"]));
+
+    // Opening a file puts it first among the recent documents, a reserved setting.
+    let (a, b) = (dir.join("A.glyphcraft"), dir.join("B.glyphcraft"));
+    for path in [&a, &b] {
+        run(&mut s, "file.new", json!({}));
+        run(&mut s, "file.saveAs", json!({"path": path.to_string_lossy()}));
+        run(&mut s, "file.close", json!({}));
+    }
+    let before = s.events(0).last;
+    run(&mut s, "file.open", json!({"path": a.to_string_lossy()}));
+    let events = s.events(before).events;
+    let settings: Vec<&Value> = events.iter().filter(|e| e["kind"] == "settings").collect();
+    assert_eq!(settings.len(), 1, "{events:?}");
+    assert_eq!(settings[0]["keys"], json!(["file.recentDocuments"]));
+
+    let before = s.events(0).last;
+    let problems = s.set_user_glyph_data(&[]);
+    assert!(problems.is_empty(), "{problems:?}");
+    s.extensions_mut().safe_mode = true;
+    let events = s.events(before).events;
+    let areas: Vec<&str> = events.iter().filter(|e| e["kind"] == "session").map(|e| e["area"].as_str().unwrap()).collect();
+    assert_eq!(areas, ["extensions", "glyphData"], "{events:?}");
+
+    let before = s.events(0).last;
+    run(&mut s, "app.loadExtensions", json!({}));
+    let events = s.events(before).events;
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert_eq!(
+        (&events[0]["command"], &events[1]["kind"], &events[1]["area"]),
+        (&json!("app.loadExtensions"), &json!("session"), &json!("extensions"))
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
