@@ -91,7 +91,7 @@ Notation in the tables: `[4]` = only in Glyphs format version 4; `[≤3]` = remo
 | Other PostScript privates | custom parameters | `postscriptBlueFuzz`, `postscriptBlueShift`, `postscriptBlueScale`, `postscriptForceBold` | |
 | Per-master overrides | `customParameters[]`, `properties[]` | the `fontinfo.plist` of that UFO | In UFO every font-info value is per master by construction. |
 | Global guides | master `guides[]` | `fontinfo.plist` `guidelines[]` | Equivalent scope, since one UFO is one master. |
-| Sparse master | intermediate layers inside individual glyphs | `<source filename="X.ufo" layer="…">` pointing at a non-default UFO layer that holds only some glyphs | In fontc test data the converter's layer names are the coordinates, e.g. `{600, 400}`. |
+| Sparse master | intermediate layers inside individual glyphs | `<source filename="X.ufo" layer="…">` pointing at a non-default UFO layer that holds only some glyphs | In fontc test data the converter's layer names are the coordinates, e.g. `{600, 400}`. The source belongs to the UFO of the source without a `layer` that spells `filename` alike, else of the first whose name differs only by `.` folders (`./X.ufo` for `X.ufo`); both keep their spelling when saved. |
 | Linked metrics | master custom parameters `Link Metrics With First Master`, `Link Metrics With Master` | none | |
 | Muting | none | deprecated `<glyph mute>`, `<kerning mute>`, `<info copy>`, `<lib copy>`, `<features copy>` inside `<source>` | DS only; kept verbatim. |
 | User data | `userData`; autosave files add `tempData` | the UFO's `lib.plist` | |

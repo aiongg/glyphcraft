@@ -977,11 +977,13 @@ fn restore(font: &mut Font, doc: Doc<'_>, bad: &mut Vec<String>) {
         let file = |m: &Master| m.extra.get(Family::Designspace, "filename").and_then(Value::as_str).map(str::to_string);
         let by_file: HashMap<String, Vec<MetricValue>> =
             values.iter().rev().filter_map(|(i, v)| Some((file(font.masters.get(*i)?)?, v.clone()))).collect();
+        let of_layers: Vec<Option<Vec<MetricValue>>> =
+            font.masters.iter().map(|m| if is_layer(m) { by_file.get(crate::designspace::ufo_of(font, m)?).cloned() } else { None }).collect();
         font.metrics = Arc::new(defs.into_iter().map(|d| d.0).collect());
         let masters = Arc::make_mut(&mut font.masters);
-        for m in masters.iter_mut().filter(|m| is_layer(m)) {
-            if let Some(v) = file(m).and_then(|f| by_file.get(&f)) {
-                m.metric_values = v.clone();
+        for (m, v) in masters.iter_mut().zip(of_layers) {
+            if let Some(v) = v {
+                m.metric_values = v;
             }
         }
         for (i, v) in values {
