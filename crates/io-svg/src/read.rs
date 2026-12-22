@@ -37,9 +37,9 @@ pub struct SvgOutlines {
 /// Paths and basic shapes (`rect`, `circle`, `ellipse`, `line`, `polyline`, `polygon`) are read,
 /// through groups, `use` references, symbols and nested `svg` elements, with every transform
 /// applied; arcs and quadratic segments become cubic ones. Parts hidden by a `display` or
-/// `visibility` attribute, or by the same property in `style`, are not read. Other styling and everything that is not
-/// geometry is left out and reported in [`SvgOutlines::dropped`]. A stroked path gives its centre
-/// line, not the stroke's outline.
+/// `visibility` attribute, or by the same property in `style`, are not read. Other styling and
+/// everything that is not geometry is left out and reported in [`SvgOutlines::dropped`]. A
+/// stroked path gives its centre line, not the stroke's outline.
 pub fn read_svg(data: &[u8], placement: Placement) -> Result<SvgOutlines, SvgError> {
     if data.len() > MAX_SVG_BYTES {
         return Err(SvgError::TooLarge { size: data.len() });

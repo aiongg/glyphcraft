@@ -1,14 +1,16 @@
 //! How large an SVG file becomes once usvg follows its references, counted before usvg reads it.
 //!
 //! usvg copies what a `use` names into its place, a marker's content to each vertex of a marked
-//! path, and a clip path, mask, filter, pattern or gradient in bounding-box units to each element that
-//! uses it. A small file can double itself that way until memory runs out, which no panic guard
-//! catches, so a file whose copies hold more than [`MAX_SVG_EXPANDED_BYTES`] is refused.
+//! path, and a clip path, mask, filter, pattern or gradient in bounding-box units to each
+//! element that uses it. A small file can double itself that way until memory runs out, which no
+//! panic guard catches, so a file whose copies hold more than [`MAX_SVG_EXPANDED_BYTES`] is
+//! refused.
 //!
 //! The count errs high: every number of a path is taken as a vertex, every copy as a full one,
 //! and a style sheet rule applies to every element its last simple selector could match. What
 //! usvg shares between its users (clip paths, masks, filters, patterns and gradients in user
-//! space) counts once. A reference back to an element being counted counts as nothing, as usvg drops it.
+//! space) counts once. A reference back to an element being counted counts as nothing, as usvg
+//! drops it.
 
 use std::collections::{HashMap, HashSet};
 

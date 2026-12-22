@@ -59,6 +59,21 @@ fn sample() -> BitmapFont {
 }
 
 #[test]
+fn glyphs_a_format_cannot_code_are_named() {
+    let mut font = sample();
+    assert_eq!(pcf_losses(&font), Vec::<String>::new(), "PCF keeps a glyph without a code by its name");
+    assert_eq!(pk_losses(&font), ["1 glyphs have no code and were left out: odd"]);
+    font.glyphs[1].encoding = Some(0x1_F600);
+    font.glyphs[2].encoding = Some(65);
+    let pcf = pcf_losses(&font);
+    assert!(matches!(pcf.as_slice(), [a, b] if a.contains("above U+FFFF") && a.ends_with(": wide") && b.ends_with(": odd")), "{pcf:?}");
+    assert_eq!(pk_losses(&font), ["1 glyphs have a code an earlier glyph has and were left out: odd"]);
+    // What is reported is what the file holds.
+    let back = read_pcf(&write_pcf(&font, PcfLayout::default()).unwrap()).unwrap().font;
+    assert_eq!(back.glyphs.iter().map(|g| g.encoding).collect::<Vec<_>>(), [Some(65), None, None]);
+}
+
+#[test]
 fn bdf_reads_the_strike_its_glyphs_and_properties() {
     let import = read_bdf(SAMPLE.as_bytes()).unwrap();
     assert!(import.warnings.is_empty(), "{:?}", import.warnings);
