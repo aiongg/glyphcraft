@@ -468,10 +468,10 @@ reference compilers.
 | post | S O V C | read-fonts | write-fonts | helper only for 2.0; 3.0 by setting fields |
 | glyf | S V | read-fonts | write-fonts | no instruction assembler; no cubic outlines |
 | loca | S V | read-fonts | write-fonts | none |
-| CFF  | O | read-fonts | none-yet | whole writer: DICTs, INDEXes, charsets, charstrings, specialiser, subroutiniser, CID structures |
+| CFF | O | read-fonts | own | no version 1 writer in the crate; `glyphcraft_cff` writes DICTs, INDEXes, charsets, charstrings, subroutines and CID structures |
 | CFF2 | C | read-fonts | own (M9.13, M12.25c, M12.25d, H.out.5) | hints only where every source's hints share one structure |
 | vhea, vmtx | s o v c | read-fonts | write-fonts | none |
-| VORG | o c | read-fonts | none-yet | generated code exists in the repository but is not compiled into the crate |
+| VORG | o c | read-fonts | own | generated code is not compiled into the crate |
 | GSUB | s o v c | read-fonts | write-fonts | none (contextual lookups assembled by fea-rs) |
 | GPOS | s o v c | read-fonts | write-fonts | none |
 | GDEF | s o v c | read-fonts | write-fonts | none |
@@ -489,11 +489,11 @@ reference compilers.
 | fpgm, prep | s v | own (raw bytes) | own | assembler and disassembler |
 | COLR | s o v c | read-fonts | write-fonts | none in the crate; v1 variable paints need our source model |
 | CPAL | s o v c | read-fonts | write-fonts | none |
-| sbix | s v | read-fonts | write-fonts | builder from placed images |
-| SVG  | s o | read-fonts | none-yet | document index writer, SVG generation |
-| CBDT (+CBLC) | s | read-fonts | none-yet | both writers |
+| sbix | s v | read-fonts | own | built from placed images |
+| SVG | s o | read-fonts | own | document index writer, SVG generation |
+| CBDT (+CBLC) | s | read-fonts | own | the crate writes neither |
 | EBDT (+EBLC, EBSC) | s | read-fonts | own | written from bitmap strikes by bitmap.exportStrikes; font.compile passes them through |
-| kern | s | read-fonts | none-yet | format 0 writer |
+| kern | s | read-fonts | own | format 0 writer (`compile/src/kern_table.rs`) |
 | meta | s o v c | read-fonts | write-fonts | none |
 | DSIG | s o v c | read-fonts | write-fonts | stub only; no signing |
 | hdmx | s | read-fonts | own | computed from interpreter runs (`deviceTables`) |
@@ -506,8 +506,8 @@ reference compilers.
 Containers: read-fonts reads collections (`CollectionRef`); nothing in fontations reads or writes
 WOFF or WOFF2, and `TTCHeader` writing panics as unsupported.
 
-Counts from the inventory: 50 table rows, of which 32 are written with write-fonts, 4 are trivial
-"own" byte arrays and 14 have no writer yet.
+Counts from the inventory: 50 table rows, of which 31 are written with write-fonts, 15 with our own
+writers and 4 (JSTF, morx, kerx, trak) are only passed through.
 
 ---
 

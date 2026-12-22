@@ -2689,7 +2689,7 @@ milestone = "M3"
 summary = "Opens a dialog listing the layer's shapes for reordering by drag and drop; OK applies the new order. With an explicit order it reorders without the dialog."
 ref = "Edit View › Masking"
 status = "handbook"
-notes = "Built in M3.11 (engine form): `order` is required. Filter › Shape Order opens dialog.shapeOrder, which supplies it (M3.14). Hints that refer to a path by its index are not renumbered."
+notes = "Built in M3.11 (engine form): `order` is required. Filter › Shape Order opens dialog.shapeOrder, which supplies it (M3.14). Hints that refer to a path follow it."
 
 [[panel]]
 id = "dialog.shapeOrder"

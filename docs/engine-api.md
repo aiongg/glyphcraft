@@ -177,8 +177,11 @@ with the queries it reads, the commands it runs and the events that should make 
 checks it against the registry and writes `docs/panels.md`. A test (`crates/engine/tests/engine/query_shapes.rs`)
 runs the panel queries and compares their replies with their params docs.
 
-Window and view state (Font View selection, open tabs, zoom, the selection in Edit View) stays in the host. The
-headless tool driver keeps its own copy for the `edit.*` methods (`crates/editing/src/driver.rs`).
+The session also keeps the edit state a second UI or an agent must see the same way
+([decision 0010](decisions/0010-hosting-the-engine.md)): each document's tabs with their text, master, shown layers
+and preview settings, the View menu's switches, and the state some tools and palettes read (`edit_tabs.rs`,
+`view_state.rs`). Camera, scroll, dock, palette placement, hover and selections stay in the host. The headless tool
+driver keeps its own selection for the `edit.*` methods (`crates/editing/src/driver.rs`).
 
 ## The same surface over a wire
 
