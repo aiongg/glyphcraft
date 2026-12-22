@@ -191,7 +191,7 @@ fn settings(font: &Font, out: &mut Vec<Problem>) {
             return;
         }
         let setting = font.instances.get(*i).map_or("", |s| s.name.as_str());
-        for name in names.iter().filter(|n| !font.masters.iter().any(|m| m.name == **n)) {
+        for name in names.iter().filter(|n| !font.masters.iter().any(|m| params::names_master(n, m))) {
             let message = format!("{setting}: Disable Masters names {name}, which is not a master.");
             out.push(Problem::new(UNKNOWN_DISABLED_MASTER, message).instances(vec![*i]));
         }
@@ -211,7 +211,7 @@ fn settings(font: &Font, out: &mut Vec<Problem>) {
         return;
     }
     for (k, m) in font.masters.iter().enumerate().take(MAX_SOURCES) {
-        if disabled.iter().all(|(_, names)| names.contains(&m.name)) {
+        if disabled.iter().all(|(_, names)| names.iter().any(|n| params::names_master(n, m))) {
             let message = format!("Every variable font setting leaves the master {} out (Disable Masters).", m.name);
             out.push(Problem::new(MASTER_NOT_EXPORTED, message).masters(vec![k]).instances(disabled.iter().map(|(i, _)| *i).collect()));
         }
@@ -284,6 +284,13 @@ mod tests {
         assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED, INSTANCE_EXTRAPOLATED], "{found:?}");
         assert_eq!((found[1].masters.as_slice(), found[2].instances.as_slice()), ([2].as_slice(), [0].as_slice()));
         assert!(found.iter().all(|p| CODES.contains(&p.code) && p.message.ends_with('.')), "{found:?}");
+
+        // The master's id stands for its name.
+        let setting = &mut Arc::make_mut(&mut f.instances)[1];
+        setting.params = params::set_disabled_masters(&setting.params, &["copy".into(), "Gone".into()]);
+        let found = problems(&f);
+        assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED, INSTANCE_EXTRAPOLATED], "{found:?}");
+        assert!(found[0].message.contains("Gone") && !found[0].message.contains("copy"), "{found:?}");
 
         Arc::make_mut(&mut f.info).params.set(params::IGNORE_OUT_OF_BOUNDS, glyphcraft_model::plist::Value::Bool(true));
         assert_eq!(codes(&f), [UNKNOWN_DISABLED_MASTER, MASTER_NOT_EXPORTED], "the export leaves Ultra out, so nothing is extrapolated");
