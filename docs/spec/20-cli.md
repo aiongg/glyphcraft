@@ -312,7 +312,9 @@ the name fontmake gives it.
   the pair, else zero. The lookups, features, glyph classes, mark sets, caret counts and the set of anchors must
   agree.
 - `<rules>` become `GSUB` feature variations under `rvrn` (`rclt` with `processing="last"`, or the features of the
-  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`.
+  `com.github.fonttools.varLib.featureVarsFeatureTag` lib key), joined to the default master's `GSUB`. Under
+  `rvrn` alone their lookups go first; the lookup indices in a `JSTF` table then move with the lookups, which fontTools
+  leaves out.
 - `<variable-fonts>` gives one font each, named by its file name or name; without them the file is
   `<designspace>-VF.ttf`, or `.otf` for CFF masters.
 - Refused, naming the master: outlines that do not match (with the glyphs), two masters at one location, no source at
