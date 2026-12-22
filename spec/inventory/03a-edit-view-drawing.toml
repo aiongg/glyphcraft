@@ -3455,3 +3455,41 @@ notes = "plan36 H11.ev.1, ported from the window's `item_at` (`app/models/text.r
 guesses = [
   "`side` is the visual half of the item's advance box (left or right, top or bottom in vertical text), not the logical one.",
 ]
+
+# ── plan36 H11.ev.2: the Text tool headless. ──
+
+[[command]]
+id = "editView.pointer"
+label = "Text Tool Pointer"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, events: [{kind: \"down\" | \"drag\" | \"up\" | \"double\", x, y, mods?: [names]}], measurementLine?: bool, master?: id, width?: units, layers?: [{item, layer}], origin?: \"text\" | \"edited\"}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command running the Text tool's clicks on a tab's text: a press places the cursor, a drag selects, Shift with a press extends the selection, a double-click on a glyph makes it the current glyph and asks to leave text mode, and Cmd+Ctrl+Alt with a press or drag moves the measurement line."
+ref = "Edit View › Entering Text › Text Tool"
+status = "inferred"
+notes = "plan36 H11.ev.2, ported from the window's `canvas/text/input.rs` (`pointer`, `measurement_pointer`). Points are in editView.layout's coordinates; the cursor place is editView.hit's `index`, the double-clicked glyph its `item`. The drag's start and the measurement line's height live in the tab's text session, so a press and its drag may come in separate calls; editView.layout's measurement line uses the height. Leaving text mode is view state: the reply's `mode: \"edit\"` asks the caller to switch."
+guesses = [
+  "A double-click puts the cursor before the glyph without selecting it, as the window does before it leaves text mode.",
+  "The caller says whether the measurement line shows (`measurementLine`); the flag is view state the engine does not keep.",
+]
+
+[[command]]
+id = "editView.key"
+label = "Text Tool Key"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{tab?: id, key: key name, mods?: [names], listed?: [names], master?: id, width?: units, layers?: [{item, layer}]}"
+area = "edit-text"
+milestone = "M5"
+summary = "Command running one key of the Text tool on a tab's text: typing, Return, Backspace and Delete, Cmd+A, Escape, Home and End, the arrows by writing direction (Alt by word, Cmd to the text's ends, Shift extends), and the spacing and kerning shortcuts of text mode on the glyphs at the cursor."
+ref = "Edit View › Entering Text › Text Tool; Spacing and Kerning › Keyboard Shortcuts"
+status = "inferred"
+notes = "plan36 H11.ev.2, ported from the window's `canvas/text/input.rs` (`key`, `across_lines`, `shortcut_key`, `shortcut`). The shortcut table is the commands with `when = textMode` and the user's custom shortcuts; the spacing key acts on the current glyph in its item's layer, the kerning key on the pair left or right of the current glyph as the text shows it (right to left reversed), in the master the line kerns that pair in, and the command runs inside editView.key's undo step. A character with Cmd or Ctrl answers `handled: false` so the caller can route it to the app's shortcuts."
+guesses = [
+  "A refused shortcut (spacing keys in locked mode, kerning keys without kerning, a pair missing a glyph) fails the command, which changes nothing; the window shows the same text as an error.",
+  "Without `master` the shortcuts kern and space in the first master, as editView.getText lays out; the window uses the tab's current master.",
+]

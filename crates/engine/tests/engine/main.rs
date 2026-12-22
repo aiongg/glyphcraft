@@ -103,6 +103,7 @@ mod display_aids;
 mod display_strings;
 mod drag_aids;
 mod dump_normalize;
+mod edit_view_input;
 mod edit_view_layout;
 mod encodings;
 mod engine;

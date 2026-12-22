@@ -212,7 +212,10 @@ chooses, so CLI and MCP can type, move the cursor and read the laid-out line wit
 the window runs the same commands on its live tab's text. `editView.layout` answers with what
 the window draws around the text (item places and layers, kerned gaps, selection boxes, cursor,
 metrics labels, measurement line, group members) and `editView.hit` with where a click lands
-(cursor index, item under the point); both lay out at `appearance.textViewWidth`. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
+(cursor index, item under the point); both lay out at `appearance.textViewWidth`.
+`editView.pointer` and `editView.key` run the Text tool itself on a tab: clicks, drags,
+Shift-clicks, double-clicks and the measurement-line drag, and typing, deleting, arrows by
+writing direction and the spacing and kerning shortcuts of text mode. The system character picker (`edit.emojiAndSymbols`, Cmd+Ctrl+Space)
 and OS text services are platform features.
 
 **Find glyphs** (`edit.find`, Cmd+F; panel `editView.findGlyphs`; query `glyph.search`):

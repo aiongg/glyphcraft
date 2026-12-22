@@ -56,6 +56,7 @@ mod designspace_layout;
 mod dialog;
 mod dimensions;
 mod edit;
+mod edit_view_input;
 mod edit_view_layout;
 mod features;
 pub mod features_check;
@@ -523,6 +524,7 @@ pub const COMMAND_TABLES: &[CommandTable] = &[
     glyph_data_file::specs,
     text::specs,
     edit_view_layout::specs,
+    edit_view_input::specs,
     sample_strings::specs,
     space_center::specs,
     custom_params::specs,
