@@ -198,7 +198,7 @@ fn set_feature(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    let tab = tab(&Params::new("editView.setFeature", v)?)?;
+    let tab = tab(s, &Params::new("editView.setFeature", v)?)?;
     Ok(with_features(reply, s, &tab))
 }
 
@@ -208,7 +208,7 @@ fn clear_features(s: &mut Session, v: &Value) -> Result<Value> {
         session.features.localized = false;
         Ok(())
     })?;
-    let tab = tab(&Params::new("editView.clearTabFeatures", v)?)?;
+    let tab = tab(s, &Params::new("editView.clearTabFeatures", v)?)?;
     Ok(with_features(reply, s, &tab))
 }
 
@@ -245,7 +245,7 @@ fn set_localized(s: &mut Session, v: &Value) -> Result<Value> {
         }
         Ok(())
     })?;
-    let tab = tab(&Params::new("editView.setTabLocalizedForms", v)?)?;
+    let tab = tab(s, &Params::new("editView.setTabLocalizedForms", v)?)?;
     Ok(with_features(reply, s, &tab))
 }
 

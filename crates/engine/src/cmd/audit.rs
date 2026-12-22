@@ -2651,7 +2651,8 @@ fn profile_list(s: &mut Session, _: &Value) -> Result<Value> {
         Profile::Outlines => "Per-glyph outline checks of a source; fast enough to run after every edit",
         Profile::Opentype => "Conformance of a compiled font with the OpenType specification",
         Profile::Universal => "Outlines and OpenType, plus practices that hold for any professional font",
-        Profile::Strict => "Every check, house-style and heuristic ones included",
+        Profile::Strict => "Every check but the legibility ones, house-style and heuristic ones included",
+        Profile::Legibility => "Suitability for in-vehicle displays; no other profile runs these checks",
     };
     let mut profiles: Vec<Value> = Profile::ALL
         .into_iter()

@@ -155,7 +155,7 @@ mod m12_12 {
 
     use super::super::file_io::{OutputRequest, output_path, read_input, write_output};
     use crate::params::Params;
-    use crate::{Result, Session};
+    use crate::{EngineError, Result, Session};
     use glyphcraft_tables::fea_write::{DecompileOptions, decompile_report};
     use glyphcraft_tables::features::{FeatureEntry, list_features as list, lookup_kinds};
     use glyphcraft_tables::sfnt::{SfntFont, Tag, parse_tag, tag_str};
