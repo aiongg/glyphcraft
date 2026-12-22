@@ -1357,7 +1357,12 @@ impl<'a> Scope<'a> {
         fn file(m: &Master) -> Option<&str> {
             m.extra.get(Family::Designspace, "filename").and_then(Value::as_str)
         }
-        let in_layer = |m: &&'a Master| m.extra.get(Family::Designspace, "layer").is_some() && file(m).is_some() && file(m) == file(master);
+        let held = crate::designspace::ufo_of(font, master);
+        let in_layer = |m: &&'a Master| {
+            m.extra.get(Family::Designspace, "layer").is_some()
+                && file(m).zip(held).is_some_and(|(a, b)| crate::designspace::same_place(a, b))
+                && crate::designspace::ufo_of(font, m) == held
+        };
         let dirs = |key: &str| ufo_get(&master.extra, key).and_then(Value::as_dict).into_iter().flat_map(|d| &d.entries);
         let mut read: HashSet<&'a str> = HashSet::new();
         for (dir, contents) in ufo_get(&master.extra, "contents").and_then(Value::as_dict).into_iter().flat_map(|d| &d.entries) {
@@ -2201,7 +2206,7 @@ pub(crate) fn files_prefix(font: &Font, files: FilesFrom, master: &str) -> Optio
     match files {
         FilesFrom::Single => Some(String::new()),
         FilesFrom::PerMaster => Some(m.and_then(|m| designspace_file(font, m)).map(|f| format!("{f}/")).unwrap_or_default()),
-        FilesFrom::Designspace => m.and_then(|m| m.extra.get(Family::Designspace, "filename")).and_then(Value::as_str).map(|f| format!("{f}/")),
+        FilesFrom::Designspace => m.and_then(|m| crate::designspace::ufo_of(font, m)).map(|f| format!("{f}/")),
     }
 }
 
@@ -3206,8 +3211,8 @@ fn write_kerning(font: &Font, master: &Master, version: u32) -> Dict {
 
 /// The file name of `master`'s UFO in `font`, a designspace: a designspace's masters keep their UFO's other files under
 /// it ([`Font::files`]). `None` in any other document, also one that was a designspace before.
-pub(crate) fn designspace_file<'a>(font: &Font, master: &'a Master) -> Option<&'a str> {
-    (font.source.format == SourceFormat::Designspace).then(|| master.extra.get(Family::Designspace, "filename").and_then(Value::as_str))?
+pub(crate) fn designspace_file<'a>(font: &'a Font, master: &'a Master) -> Option<&'a str> {
+    (font.source.format == SourceFormat::Designspace).then(|| crate::designspace::ufo_of(font, master))?
 }
 
 /// Whether `master` was read from a UFO.

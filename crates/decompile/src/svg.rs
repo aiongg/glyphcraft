@@ -10,8 +10,13 @@
 //!   the layer's image transform the identity. Of the root element, the namespace declarations and
 //!   the attributes that style its children are kept; its size, position and `viewBox`, which the
 //!   table's renderers ignore, are not.
-//! - A document shared by a range of glyphs holds one `glyph<id>` element for each. A glyph's
-//!   file keeps its own element and drops the others, so the layer draws only that glyph.
+//! - A glyph's file draws the document's `glyph<id>` element alone, as the table's specification
+//!   has it: the content is in a `defs`, followed by a `use` of that element
+//!   ([`glyphcraft_color::svg_draw::glyph_alone`] draws the document the same way). Of the other
+//!   glyphs' elements the file has only those the glyph refers to, directly or through others, and
+//!   the style sheets in them; everything outside them stays.
+//! - A document without that element is kept whole when no other glyph uses it. When others do,
+//!   nothing in it says what the glyph is: the glyph gets no layer, with a warning.
 //! - Documents made from paints come back as svg layers too: no paint is recovered. Exporting the
 //!   layers again writes documents that draw the same, not the same bytes: the export reads the
 //!   file with usvg and writes it back.
@@ -21,7 +26,7 @@
 //!   [`glyphcraft_color::svg_import::check_text`].
 
 use std::collections::hash_map::Entry;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -48,7 +53,7 @@ struct Record {
     len: usize,
 }
 
-/// A document, parsed once for all the glyphs its record covers.
+/// A document, parsed once for all the glyphs its records cover.
 struct Parsed {
     text: String,
     /// The root's namespace declarations and inherited attributes, as text for a start tag: the
@@ -57,11 +62,27 @@ struct Parsed {
     attributes: String,
     /// The root element's content, from its first child to its last.
     content: Range<usize>,
-    /// The content without the outermost elements whose id is `glyph<number>`.
+    /// The number of the glyph whose element the root is.
+    root: Option<u32>,
+    /// The content without the parts: the outermost elements below the root whose id is
+    /// `glyph<number>`. The style sheets in a part are here too, at its place.
     common: String,
-    /// Those elements by number, each with its place in `common`, in document order.
-    glyphs: HashMap<u32, Vec<(usize, Range<usize>)>>,
+    /// The parts, each with its place in `common`, in document order.
+    parts: Vec<(usize, Range<usize>)>,
+    /// The part that holds the first element of each glyph, as a node of `links`.
+    glyphs: HashMap<u32, usize>,
+    /// What each node refers to: [`EVERY`], [`OUTSIDE`], the parts from [`PARTS`] on, then the
+    /// rules and the class and id names of the style sheets.
+    links: Vec<Vec<usize>>,
 }
+
+/// The node of [`Parsed::links`] for what applies to every glyph: the root's attributes and the
+/// style rules that name no class or id.
+const EVERY: usize = 0;
+/// The node for the content outside the parts.
+const OUTSIDE: usize = 1;
+/// The node of the first part.
+const PARTS: usize = 2;
 
 fn be16(data: &[u8], at: usize) -> Option<u16> {
     data.get(at..at.checked_add(2)?).and_then(|b| <[u8; 2]>::try_from(b).ok()).map(u16::from_be_bytes)
@@ -125,7 +146,7 @@ fn parse(text: String) -> Result<Parsed, String> {
     // The parser recurses on nested elements and expands entities without a limit on their size.
     glyphcraft_color::svg_import::check_text(&text).map_err(|e| e.to_string())?;
     let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: MAX_SVG_NODES, ..roxmltree::ParsingOptions::default() };
-    let (content, glyphs, namespaces, attributes) = {
+    let (namespaces, attributes, content, root, common, parts, glyphs, links) = {
         let xml = roxmltree::Document::parse_with_options(&text, options).map_err(|e| e.to_string())?;
         let root = xml.root_element();
         if root.tag_name().name() != "svg" {
@@ -135,18 +156,86 @@ fn parse(text: String) -> Result<Parsed, String> {
             (Some(a), Some(b)) => a.range().start..b.range().end,
             _ => 0..0,
         };
-        let mut glyphs: Vec<(u32, Range<usize>)> = Vec::new();
+
+        let mut parts: Vec<Range<usize>> = Vec::new();
+        let mut glyphs: HashMap<u32, usize> = HashMap::new();
+        // The node with the first element of each id, the one a reference means.
+        let mut ids: HashMap<&str, usize> = HashMap::new();
+        let mut references: Vec<(usize, &str)> = Vec::new();
+        // The classes and ids elements have, by node.
+        let mut names: Vec<(usize, &str)> = Vec::new();
+        let mut sheets: Vec<Sheet> = Vec::new();
         let mut covered = 0usize;
-        for node in root.descendants().skip(1).filter(|n| n.is_element()) {
-            let Some(number) = node.attribute("id").and_then(|id| id.strip_prefix("glyph")).and_then(|n| n.parse::<u32>().ok()) else { continue };
-            let range = node.range();
-            // An element inside one already taken goes with it.
-            if range.start < covered {
-                continue;
+        for element in root.descendants().filter(|n| n.is_element()) {
+            let id = element.attribute("id");
+            let number = id.and_then(glyph_number);
+            let range = element.range();
+            let node = if element == root {
+                EVERY
+            } else if range.start < covered {
+                // Inside the last part.
+                PARTS + parts.len().saturating_sub(1)
+            } else if number.is_some() {
+                covered = range.end;
+                parts.push(range);
+                PARTS + parts.len().saturating_sub(1)
+            } else {
+                OUTSIDE
+            };
+            if let Some(number) = number {
+                glyphs.entry(number).or_insert(node);
             }
-            covered = range.end;
-            glyphs.push((number, range));
+            if let Some(id) = id {
+                ids.entry(id).or_insert(node);
+                names.push((node, id));
+            }
+            names.extend(element.attribute("class").into_iter().flat_map(str::split_ascii_whitespace).map(|class| (node, class)));
+            for a in element.attributes() {
+                if a.name() == "href" {
+                    references.extend(a.value().trim().strip_prefix('#').map(|id| (node, id)));
+                }
+                references.extend(url_ids(a.value()).map(|id| (node, id)));
+            }
+            if element.tag_name().name() == "style" {
+                let css: String = element.descendants().filter(|n| n.is_text()).filter_map(|n| n.text()).collect();
+                let mut tag = "<style".to_string();
+                for name in ["type", "media"] {
+                    if let Some(value) = element.attribute(name) {
+                        tag.push_str(&format!(" {name}=\"{}\"", escape(value)));
+                    }
+                }
+                sheets.push(Sheet { node, text: format!("{tag}>{}</style>", escape(&css).replace('>', "&gt;")), css: without_comments(&css) });
+            }
         }
+
+        let mut links: Vec<Vec<usize>> = vec![Vec::new(); PARTS + parts.len()];
+        // The nodes of the names that style rules select.
+        let mut selected: HashMap<&str, usize> = HashMap::new();
+        for (selectors, body) in sheets.iter().flat_map(|s| style_rules(&s.css)) {
+            let rule = links.len();
+            links.push(url_ids(body).filter_map(|id| ids.get(id).copied()).collect());
+            for selector in selectors.split(',') {
+                let from = match last_name(selector) {
+                    None => EVERY,
+                    Some(name) => *selected.entry(name).or_insert_with(|| {
+                        links.push(Vec::new());
+                        links.len().saturating_sub(1)
+                    }),
+                };
+                link(&mut links, from, rule);
+            }
+        }
+        for (node, id) in references {
+            if let Some(to) = ids.get(id) {
+                link(&mut links, node, *to);
+            }
+        }
+        for (node, name) in names {
+            if let Some(to) = selected.get(name) {
+                link(&mut links, node, *to);
+            }
+        }
+
         let mut namespaces = String::new();
         for ns in root.namespaces() {
             // `svg` elements without a prefix, `xlink` and `xml` are declared already.
@@ -158,18 +247,79 @@ fn parse(text: String) -> Result<Parsed, String> {
         for a in root.attributes().filter(|a| a.namespace().is_none() && !ROOT_ONLY.contains(&a.name())) {
             attributes.push_str(&format!(" {}=\"{}\"", a.name(), escape(a.value())));
         }
-        (content, glyphs, namespaces, attributes)
+
+        let mut common = String::new();
+        let mut placed: Vec<(usize, Range<usize>)> = Vec::with_capacity(parts.len());
+        let mut at = content.start;
+        let mut inside = sheets.iter().filter(|s| s.node >= PARTS).peekable();
+        for (i, range) in parts.into_iter().enumerate() {
+            common.push_str(text.get(at..range.start).unwrap_or_default());
+            at = range.end;
+            while let Some(sheet) = inside.next_if(|s| s.node == PARTS + i) {
+                common.push_str(&sheet.text);
+            }
+            placed.push((common.len(), range));
+        }
+        common.push_str(text.get(at..content.end).unwrap_or_default());
+        let number = root.attribute("id").and_then(glyph_number);
+        (namespaces, attributes, content, number, common, placed, glyphs, links)
     };
-    let mut common = String::new();
-    let mut by_number: HashMap<u32, Vec<(usize, Range<usize>)>> = HashMap::new();
-    let mut at = content.start;
-    for (number, range) in glyphs {
-        common.push_str(text.get(at..range.start).unwrap_or_default());
-        at = range.end;
-        by_number.entry(number).or_default().push((common.len(), range));
+    Ok(Parsed { text, namespaces, attributes, content, root, common, parts, glyphs, links })
+}
+
+/// A `style` element: the node it is in, the element written anew, and its rules without comments.
+struct Sheet {
+    node: usize,
+    text: String,
+    css: String,
+}
+
+fn link(links: &mut [Vec<usize>], from: usize, to: usize) {
+    if let Some(list) = links.get_mut(from) {
+        list.push(to);
     }
-    common.push_str(text.get(at..content.end).unwrap_or_default());
-    Ok(Parsed { text, namespaces, attributes, content, common, glyphs: by_number })
+}
+
+/// The number of an id `glyph<number>` as the table's specification spells it, without zeros before it.
+fn glyph_number(id: &str) -> Option<u32> {
+    let digits = id.strip_prefix("glyph")?;
+    digits.parse::<u32>().ok().filter(|n| n.to_string() == digits)
+}
+
+/// The ids `text`, an attribute's value or style text, refers to as `url(#id)`.
+fn url_ids(text: &str) -> impl Iterator<Item = &str> {
+    text.split("url(").skip(1).filter_map(|rest| {
+        let id = rest.trim_start_matches(|c: char| c.is_whitespace() || c == '"' || c == '\'').strip_prefix('#')?;
+        id.split([')', '"', '\'']).next().map(str::trim_end)
+    })
+}
+
+/// The rules of a style sheet that refer to elements, as selectors and declarations.
+fn style_rules(css: &str) -> impl Iterator<Item = (&str, &str)> {
+    css.split('}').filter_map(|rule| rule.rsplit_once('{')).filter(|(_, body)| body.contains("url("))
+}
+
+/// The last class or id a selector names, which an element has or has around it where the selector
+/// applies; `None` when it names none, or may name it in a form not read here.
+fn last_name(selector: &str) -> Option<&str> {
+    if selector.contains(['(', '[', '\\', '"', '\'']) {
+        return None;
+    }
+    let (_, name) = selector.rsplit_once(['.', '#'])?;
+    name.split(|c: char| c.is_ascii() && !c.is_ascii_alphanumeric() && c != '-' && c != '_').next().filter(|n| !n.is_empty())
+}
+
+/// `css` with a space for each comment.
+fn without_comments(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some((before, after)) = rest.split_once("/*") {
+        out.push_str(before);
+        out.push(' ');
+        rest = after.split_once("*/").map_or("", |(_, after)| after);
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Attributes of a root `svg` element that say nothing about its children. A `transform` is left
@@ -196,27 +346,49 @@ fn escape(s: &str) -> String {
 }
 
 impl Parsed {
-    /// The layer file for `gid`: the content in a square of `upm` units, moved down by `upm`. A
-    /// document of several glyphs (`shared`) keeps only `gid`'s element among the `glyph<id>` ones.
-    fn file(&self, gid: u16, upm: u16, shared: bool) -> String {
-        let u = upm;
+    /// The layer file for `gid`: in a square of `upm` units, moved down by `upm`, the glyph's
+    /// element alone, or the whole content when the root is that element or the document has none.
+    /// `None` when it has none and is `shared` with other glyphs.
+    fn file(&self, gid: u16, upm: u16, shared: bool) -> Option<String> {
+        let (u, number) = (upm, u32::from(gid));
+        let element = self.glyphs.get(&number).filter(|_| self.root != Some(number));
+        if element.is_none() && self.root != Some(number) && shared {
+            return None;
+        }
         let mut out = format!(
             r#"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"{} width="{u}" height="{u}" viewBox="0 0 {u} {u}"><g transform="translate(0 {u})"{}>"#,
             self.namespaces, self.attributes
         );
-        if shared {
+        if let Some(element) = element {
+            out.push_str("<defs>");
             let mut at = 0usize;
-            for (place, range) in self.glyphs.get(&u32::from(gid)).into_iter().flatten() {
+            for (place, range) in self.needed(*element).into_iter().filter_map(|part| self.parts.get(part)) {
                 out.push_str(self.common.get(at..*place).unwrap_or_default());
                 out.push_str(self.text.get(range.clone()).unwrap_or_default());
                 at = *place;
             }
             out.push_str(self.common.get(at..).unwrap_or_default());
+            out.push_str(&format!("</defs><use xlink:href=\"#glyph{number}\"/>"));
         } else {
             out.push_str(self.text.get(self.content.clone()).unwrap_or_default());
         }
         out.push_str("</g></svg>");
-        out
+        Some(out)
+    }
+
+    /// The parts, by place in `parts`, that the node `glyph` needs: its own and those it refers to,
+    /// directly or through others.
+    fn needed(&self, glyph: usize) -> BTreeSet<usize> {
+        let mut seen: HashSet<usize> = HashSet::from([EVERY, glyph]);
+        let mut open = vec![EVERY, glyph];
+        let mut parts = BTreeSet::new();
+        while let Some(node) = open.pop() {
+            if let Some(part) = node.checked_sub(PARTS).filter(|p| *p < self.parts.len()) {
+                parts.insert(part);
+            }
+            open.extend(self.links.get(node).into_iter().flatten().copied().filter(|to| seen.insert(*to)));
+        }
+        parts
     }
 }
 
@@ -244,7 +416,12 @@ fn import_within(sfnt: &FontRef, d: &mut Decompiled, text_limit: usize) {
     let mut seen: HashSet<u16> = HashSet::new();
     let mut budget = MAX_SVG_TOTAL_BYTES;
     let mut text_left = text_limit;
-    let (mut left_out, mut overlaps) = (Vec::<String>::new(), 0usize);
+    let (mut left_out, mut overlaps, mut unnamed) = (Vec::<String>::new(), 0usize, 0usize);
+    // How many glyphs each document is for, all its records together.
+    let mut users: HashMap<(usize, usize), usize> = HashMap::new();
+    for r in records.iter().filter(|r| r.first <= r.last) {
+        *users.entry((r.at, r.len)).or_default() += usize::from(r.last - r.first) + 1;
+    }
     // The limit that stopped the reading.
     let mut stopped: Option<String> = None;
     for r in &records {
@@ -269,14 +446,17 @@ fn import_within(sfnt: &FontRef, d: &mut Decompiled, text_limit: usize) {
                 continue;
             }
         };
-        let shared = r.first != r.last;
+        let shared = users.get(&(r.at, r.len)).is_some_and(|n| *n > 1);
         for gid in r.first..=r.last {
             let Some(name) = names.get(usize::from(gid)) else { break };
             if !seen.insert(gid) {
                 overlaps += 1;
                 continue;
             }
-            let file = doc.file(gid, upm, shared);
+            let Some(file) = doc.file(gid, upm, shared) else {
+                unnamed += 1;
+                continue;
+            };
             if file.len() > budget {
                 stopped = Some(format!("make more than {MAX_SVG_TOTAL_BYTES} bytes of files"));
                 break;
@@ -312,6 +492,11 @@ fn import_within(sfnt: &FontRef, d: &mut Decompiled, text_limit: usize) {
     }
     if overlaps > 0 {
         d.warnings.push(format!("the `SVG ` table has more than one document for {overlaps} glyphs; the first of each was read"));
+    }
+    if unnamed > 0 {
+        d.warnings.push(format!(
+            "{unnamed} glyphs share a document of the `SVG ` table that has no element with their id (`glyph<ID>`): they open with their outlines only"
+        ));
     }
     if let Some(why) = stopped {
         d.warnings.push(format!("the `SVG ` documents {why}: the later glyphs open with their outlines only"));

@@ -399,8 +399,8 @@ impl Job<'_> {
             crate::provider::overlay_code(records, &gpos.feature_list, &self.dialect, &self.overlaid).map_err(|why| not_written("GPOS", why))?;
         }
         // Before the conditions go: a language system without lookups at the location stays one.
-        self.dialect.finish_gsub(&mut c.gsub, self.fixed.is_none()).map_err(|why| not_written("GSUB", why))?;
-        self.dialect.finish_gpos(&mut c.gpos, self.fixed.is_none()).map_err(|why| not_written("GPOS", why))?;
+        self.dialect.finish_gsub(&mut c.gsub, self.fixed.is_none(), &self.overlaid).map_err(|why| not_written("GSUB", why))?;
+        self.dialect.finish_gpos(&mut c.gpos, self.fixed.is_none(), &self.overlaid).map_err(|why| not_written("GPOS", why))?;
         if let Some(at) = &self.fixed {
             settle_gsub(&mut c.gsub, at);
             settle_gpos(&mut c.gpos, at);
@@ -544,7 +544,7 @@ fn first_pass(
             return Err(messages);
         }
     };
-    job.dialect.finish_gsub(&mut compilation.gsub, false).map_err(|why| not_written("GSUB", why))?;
+    job.dialect.finish_gsub(&mut compilation.gsub, false, &[]).map_err(|why| not_written("GSUB", why))?;
     if let Some(at) = &job.fixed {
         settle_gsub(&mut compilation.gsub, at);
     }

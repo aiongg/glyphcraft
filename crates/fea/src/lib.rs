@@ -155,6 +155,19 @@ pub struct ConditionBlock {
     /// Each a list of `(axis tag, minimum, maximum)` in user coordinates. They are in order: the
     /// first that holds has all the rules of the block that apply there.
     pub regions: Vec<Vec<(Tag, f64, f64)>>,
+    /// The languages the code names under these conditions only, though its feature block names them
+    /// too: outside the conditions a shaper finds what it does in a font without them.
+    pub languages: Vec<ConditionLanguage>,
+}
+
+/// A language that only conditions name for a feature ([`ConditionBlock::languages`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConditionLanguage {
+    /// `None` where no `script` statement comes before it: the script of the first language system.
+    pub script: Option<Tag>,
+    pub language: Tag,
+    /// The indexes of the [`ConditionBlock::regions`] whose rules name it.
+    pub regions: Vec<usize>,
 }
 
 impl<'a> CompileRequest<'a> {
