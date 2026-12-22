@@ -248,6 +248,25 @@ changes. This makes one spacing string serve every letter in turn.
 left to right, right to left, top to bottom. Top to bottom switches the Info box to the vertical
 form.
 
+**Lines of both directions.** An option of the tab, off by default
+(`editView.setWritingDirection {bidi: true}`); off, every glyph follows the tab's direction. On,
+horizontal lines are laid out as Text Preview lays them out (UAX #9, with the tab's direction as the
+base):
+
+- each run is shaped, kerned and joined by its cursive anchors in its own direction; no kerning
+  applies where two runs meet;
+- a glyph entered by name, or shown by a placeholder, counts as its code point, else by its stored
+  direction, else as the glyph its name comes from (`alef-ar` for `alef-ar.fina`);
+- the cursor stands on the leading edge of the glyph after it, the right edge in a right-to-left
+  run, so where two runs meet one point is two cursor places; a click takes the nearer edge of the
+  glyph under it;
+- a selection is one box per glyph and can stand in several places on a line;
+- the arrow keys go through the text in its own order, by the tab's direction;
+- a kerning shortcut and the Info box take the pair, its sides and its kerning direction from the
+  run of the current glyph.
+
+Top-to-bottom text ignores the option.
+
 **Sample strings.** Stored application-wide in Settings > Sample Strings.
 `edit.selectSampleText` (Cmd+Alt+F) opens the list (`editView.sampleStrings`), chosen by click
 or arrow keys; a pin keeps it open (`sampleStrings.togglePinned`).
@@ -285,15 +304,14 @@ text out with the Edit View text layout (Unicode mapping, the document's kerning
 direction) and draws characters the font lacks in the interface font (the owner's decision,
 `docs/plans/M5.md` § 7 question 6). A shaping engine comes with M8's features.
 
-Mixed directions in Text Preview follow a simple set of rules (`crates/textlayout/src/bidi.rs`),
-short of the Unicode bidirectional algorithm, which M8 brings. Edit View keeps one direction for
-its whole text by default; `Options::bidi` orders its lines the same way, with the caret and hit test
-across runs, once decision 6 settles it (`editView.getText` takes `bidi`).
+Mixed directions in Text Preview follow the Unicode Bidirectional Algorithm, UAX #9
+(`crates/textlayout/src/bidi.rs`), as an Edit View tab does whose option for lines of both
+directions is on ("Lines of both directions" above):
 
 - Letters of right-to-left scripts (Hebrew, Arabic, Syriac, Thaana, NKo and the other
   right-to-left blocks) form right-to-left runs; other letters form left-to-right runs.
-- Digits, Arabic-Indic digits included, form left-to-right runs. So "12 34" in right-to-left
-  text shows as "12 34", where the Unicode algorithm gives "34 12"; M8's UAX #9 settles it.
+- Digits, Arabic-Indic digits included, form left-to-right runs, one per number: "12 34" in
+  right-to-left text reads "34 12".
 - A neutral (space, punctuation, symbol) between two runs of the same direction takes that
   direction; otherwise it takes the base direction of the text or of its range.
 - A combining mark takes the direction of the character before it.
