@@ -9,7 +9,8 @@
 //!   it reads against the read root, the files it writes against the write root, and the places
 //!   it writes or reads without a parameter (the open documents' files, the open projects' files
 //!   and export destinations) as well. Commands that run steps or open files no parameter names
-//!   (macros, recent documents, URLs) are refused.
+//!   (macros, recent documents, URLs) are refused, and so is `app.recoverDocuments`, whose copies of
+//!   unsaved work lie in the app's own folder and name the files they came from.
 //! - the files a document links to are read only inside the read root ([`check_read`]): Import
 //!   Font and Import Master sources, images, glyph data files and feature includes. A link that
 //!   points outside it is treated as a missing file.
