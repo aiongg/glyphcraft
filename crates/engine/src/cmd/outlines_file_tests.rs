@@ -207,6 +207,8 @@ fn nested() -> Session {
     let mut s = drawn();
     s.edit("setup", |font| {
         use glyphcraft_model::{Component, Shape, Transform};
+        // Automatic alignment would place the components itself.
+        std::sync::Arc::make_mut(&mut font.info).settings.disables_automatic_alignment = Some(true);
         let master = font.masters[0].id.clone();
         {
             let mut colon = font.glyph_mut("C")?;
