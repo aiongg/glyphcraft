@@ -337,12 +337,13 @@ kind = "engine"
 params = "{macro: name | path | {title?, description?, args?, requires?, steps: [{command: id, params?: object}]}, module?: id, args?: object, glyphs?: [name], layers?: [id] | \"active\" | \"visible\" | \"masters\", dryRun?: bool}"
 area = "extensions"
 milestone = "M13"
-summary = "Each installed script is a Script menu item; choosing it runs the script. GlyphCraft: `module` names a script module, whose returned steps run the same way; each macro in the macros folder is a Script menu item; script.run checks every step's command id and placeholders first, then runs the steps in order as one transaction and one undo step, and on the first failing step changes nothing and names the step. Arguments fill the macro's placeholders; the shell passes the Font View or Edit View selection as `glyphs`."
+summary = "Each installed script is a Script menu item; choosing it runs the script. GlyphCraft: `module` names a script module, whose returned steps run the same way; each macro in the macros folder is a Script menu item; script.run checks every step's command id and placeholders first, then runs the steps in order as one transaction and one undo step, and on the first failing step changes nothing and names the step. In a version 2 macro a step takes an earlier step's result with `{\"$step\": n, \"pointer\": …}`. Arguments fill the macro's placeholders; the shell passes the Font View or Edit View selection as `glyphs`."
 ref = "Extensions › Scripts › Run Scripts"
 status = "inferred"
 notes = "The command has no static menu item: the Script menu lists each macro of the Macros folder as an item that runs script.run with its path. Arguments the macro does not declare are refused, and steps are counted from 1 in error messages."
 guesses = [
   "A macro runs as one undo step that is undone as a whole, like command.batch; the reference undoes script edits per glyph and does not say how a script's changes group.",
+  "A step reference counts steps from 1, takes the whole result without a pointer, and one run copies at most 64 MiB of results; the reference has no such placeholder.",
   "One top-level macro run executes at most 1,000,000 steps, the steps of the macros it runs included, and reads at most 256 MiB of macro files; past either it fails as a whole. Our own limit; no source describes one for scripts in the reference.",
 ]
 

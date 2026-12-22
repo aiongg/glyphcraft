@@ -45,7 +45,7 @@ A macro file is UTF-8 JSON of at most 4 MiB, with the extension `.fcmacro`.
 | Key | Required | What it holds |
 |---|---|---|
 | `format` | yes | `"glyphcraft.macro"` |
-| `version` | yes | `1`. A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
+| `version` | yes | `1`, or `2` for a macro that uses [step results](#step-results). A newer version is refused with a message, so an older GlyphCraft never runs a macro it might misread |
 | `title` | no | the Script menu label; the file name when empty |
 | `description` | no | the menu tooltip and the text agents read; may hold line breaks |
 | `args` | no | the arguments the macro takes (below) |
@@ -100,6 +100,36 @@ Two arguments are built in and need no declaration:
 |---|---|
 | `glyphs` | the glyph names selected in Font View, or the glyph being edited, when the macro runs from the menu; the `glyphs` parameter of `script.run` otherwise |
 | `layers` | the `layers` parameter of `script.run`: layer ids, or `"active"`, `"visible"` or `"masters"` |
+
+## Step results
+
+In format version 2 a value `{"$step": n, "pointer": "/json/pointer"}` in a step's parameters
+takes what step `n` returned. Steps are counted from 1, and `n` is an earlier step. `pointer` is a
+[JSON pointer](https://www.rfc-editor.org/rfc/rfc6901) into the result; without it the value is the
+whole result. Each command's result is listed by `commands.list`.
+
+```json
+{
+  "format": "glyphcraft.macro",
+  "version": 2,
+  "title": "Add a Narrow Glyph",
+  "steps": [
+    { "command": "glyph.newGlyph" },
+    { "command": "spacing.setWidth", "params": { "glyphs": [{ "$step": 1, "pointer": "/name" }], "value": 320 } }
+  ]
+}
+```
+
+- Every reference is checked before any step runs, and filled in just before its own step.
+- A result with nothing at the pointer fails that step, so the macro changes nothing.
+- `dryRun` shows the references as written.
+- References inside a macro given to a step belong to that macro and count its steps.
+- An argument's value is never read as a reference.
+- One run copies at most 64 MiB of results into later steps.
+- In a version 1 file `{"$step": …}` is an ordinary object.
+
+A macro given as an object to `script.run` without a `version`, and lines of macro text, may use
+references. In macro text `n` counts the steps of the lines run.
 
 ## Running a macro
 
