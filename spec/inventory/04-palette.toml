@@ -1161,3 +1161,53 @@ guesses = [
   "A glyph with no entry in `layers` is shown in its layer of `master`, else of the first master.",
   "The filter for the current master uses the active row's master, else `master`.",
 ]
+
+[[command]]
+id = "layers.rowMenu"
+label = "List Layer Row Menu"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], layers?: [row ids], row: id} → {row, rows, items: [{id, label, checked, refused}]}"
+area = "layers"
+milestone = "M3"
+summary = "Query returning the items of a Layers row's context menu: the commands whose context is the Layers rows, without the commands that take a status off (the ticked status item does that). An item acts on every selected row when the clicked row is one of them, else on that row alone. Delete and Rename are refused on master layers, Use as Master unless the rows are backups with at most one per master, Intermediate on a master layer, and an unticked status item with several glyphs."
+ref = "Palette › Layers"
+status = "inferred"
+guesses = [
+  "Clicking a row outside the selection makes its menu act on that row alone, and leaves the selection as it was.",
+  "With several glyphs, an unticked Intermediate or Alternate item is refused, because its editor edits the layers of one glyph.",
+]
+
+[[command]]
+id = "layers.menuAction"
+label = "Run Layer Row Menu Item"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyphs: [names], layers?: [row ids], row: id, id: command id, name?: string, utcOffset?: minutes, coordinates?: {tag: number | null}, ranges?: {tag: {min?, max?}}} → {id, steps: [{command, params}], results, editor}"
+area = "layers"
+milestone = "M3"
+summary = "Runs a Layers row menu item on the layers its rows stand for in every glyph of the palette, as one undo step: Delete (master layers skipped; one run when every glyph has the layers under the same ids), Rename of the clicked row, Use as Master (the new backup named `name`, else the local date and time at `utcOffset`, else UTC), Re-Interpolate per glyph and layer, and the status items: on a row with the status they take it off the acted-on rows that have it; on a row without it they need `coordinates` or `ranges`, and without them change nothing and return the editor to open. Refusals are those of layers.rowMenu."
+ref = "Palette › Layers"
+status = "inferred"
+guesses = [
+  "Intermediate acts on the selected rows except master layers; Alternate acts on master layers too.",
+]
+
+[[command]]
+id = "layers.drop"
+label = "Drop Layer Row"
+menu = []
+shortcut = ""
+kind = "engine"
+params = "{glyph: name | glyphs: [names], layer: row id, above?: row id, below?: row id, over?: row id, name?: string, utcOffset?: minutes} → {action, toIndex, steps, results}"
+area = "layers"
+milestone = "M3"
+summary = "Drops a dragged Layers row, given by the rows it lands between and the row under the pointer rather than by pixels. Between rows of its own master it moves there with layers.reorder (the index counts every non-master layer of the master, filtered rows included); onto its own master's row a backup becomes the master layer with layers.useAsMaster and another layer moves to the top; dropped where it is, nothing happens. A master layer, or a drop among another master's rows, is refused."
+ref = "Palette › Layers"
+status = "inferred"
+guesses = [
+  "A backup dropped onto its master's row is restored as the master layer, as Use as Master does.",
+  "A row dropped among another master's rows is refused rather than moved to that master.",
+]
