@@ -8,7 +8,8 @@
 //!
 //! Contract: name IDs for `fvar` and `STAT` are allocated from [`FIRST_FONT_NAME_ID`] upwards in
 //! the order the builders ask, the same text getting the same ID, as fontc allocates them; the
-//! static name records (IDs below 256) keep their IDs. At most 32,767 IDs are allocated.
+//! static name records (IDs below 256) keep their IDs, and an ID the source's own records take
+//! (`Name Table Entry`) is passed over. At most 32,767 IDs are allocated.
 //!
 //! A name with translations is one ID with a record per language, as fontTools'
 //! `addMultilingualName` writes it. It shares an ID, allocated or static, only with a name that has
@@ -19,10 +20,11 @@
 //! location takes ID 2 or 17 when that record holds its name; `STAT` labels may reuse any static
 //! record ([`NameAllocator::id_for_any`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use glyphcraft_interp::{Designspace, InterpError};
-use glyphcraft_model::{Font, Instance, LangName, PropertyValue, language_id};
+use glyphcraft_model::plist::{Number, Value};
+use glyphcraft_model::{Font, Instance, LangName, PropertyValue, Resolved, is_ufo_family, language_id};
 use write_fonts::types::NameId;
 
 use crate::CompileError;
@@ -100,6 +102,8 @@ pub struct NameAllocator {
     index: BTreeMap<(String, Translations), NameId>,
     /// The static records (IDs below 256) a default instance or a `STAT` label may reuse.
     fixed: Vec<(NameId, String)>,
+    /// The font-specific IDs the source's own records take, which are not allocated.
+    taken: BTreeSet<u16>,
     /// The translations of the static records.
     fixed_translations: BTreeMap<NameId, BTreeMap<u16, String>>,
     /// The allocated records in other languages.
@@ -120,22 +124,36 @@ impl NameAllocator {
             records: Vec::new(),
             index: BTreeMap::new(),
             fixed: Vec::new(),
+            taken: BTreeSet::new(),
             fixed_translations: BTreeMap::new(),
             localized: Vec::new(),
         }
     }
 
-    /// An allocator that knows the static name records (`(ID, text)`, IDs below 256; others are
-    /// ignored), so a default instance and `STAT` labels can reuse them.
+    /// An allocator that knows the static name records (`(ID, text)`), so a default instance and
+    /// `STAT` labels can reuse those with an ID below 256; an ID of 256 or more is not allocated
+    /// again.
     pub fn with_static(records: impl IntoIterator<Item = (NameId, String)>) -> Self {
-        let fixed = records.into_iter().filter(|(id, _)| id.to_u16() < FIRST_FONT_NAME_ID).take(MAX_STATIC_RECORDS).collect();
-        Self { fixed, ..Self::new() }
+        let mut out = Self::new();
+        for (id, text) in records.into_iter().take(MAX_STATIC_RECORDS) {
+            if id.to_u16() < FIRST_FONT_NAME_ID {
+                out.fixed.push((id, text));
+            } else {
+                out.taken.insert(id.to_u16());
+            }
+        }
+        out
     }
 
-    /// The static records in other languages, as `(ID, language, text)`.
+    /// The static records in other languages, as `(ID, language, text)`. For the allocator's setup,
+    /// before the first name.
     pub fn add_static_translations(&mut self, records: impl IntoIterator<Item = (NameId, u16, String)>) {
-        for (id, language, text) in records.into_iter().filter(|(id, _, _)| id.to_u16() < FIRST_FONT_NAME_ID).take(MAX_STATIC_RECORDS) {
-            self.fixed_translations.entry(id).or_default().insert(language, text);
+        for (id, language, text) in records.into_iter().take(MAX_STATIC_RECORDS) {
+            if id.to_u16() < FIRST_FONT_NAME_ID {
+                self.fixed_translations.entry(id).or_default().insert(language, text);
+            } else {
+                self.taken.insert(id.to_u16());
+            }
         }
     }
 
@@ -156,6 +174,9 @@ impl NameAllocator {
         let key = (text.to_string(), translations.to_vec());
         if let Some(id) = self.index.get(&key) {
             return Ok(*id);
+        }
+        while self.next <= LAST_FONT_NAME_ID && self.taken.contains(&self.next) {
+            self.next = self.next.saturating_add(1);
         }
         if self.next > LAST_FONT_NAME_ID {
             return Err(CompileError::Table {
@@ -227,6 +248,35 @@ pub struct VariableNames {
     pub postscript_prefix: Option<String>,
     /// The file name without extension.
     pub file_stem: String,
+}
+
+impl VariableNames {
+    /// Puts into `resolved`, the origin of the variable font of `designspace`, what is said of the
+    /// whole font: the family name; the PostScript name, which the unique identifier (name ID 3)
+    /// repeats; and the weight and width classes, which are the axes' defaults in `fvar` (a
+    /// setting's Axis Mappings can move those). For a UFO source the classes take the place of the
+    /// file's own, as fontTools' `varLib` sets them (`set_default_weight_width_slant`, MIT).
+    pub(crate) fn apply(&self, designspace: &Designspace, resolved: &mut Resolved) {
+        resolved.family_name.clone_from(&self.family);
+        if let Some(name) = &self.postscript_name {
+            resolved.properties.set(POSTSCRIPT_FONT_NAME, name, false);
+        }
+        let ufo = is_ufo_family(resolved.format);
+        for axis in designspace.axes().iter().filter(|a| a.external.minimum < a.external.maximum) {
+            let user = axis.external.default;
+            if let Some(slot) = resolved.axes.get_mut(axis.font_axis) {
+                slot.user = user;
+            }
+            let class = match axis.tag.as_str() {
+                "wght" => ("weightClass", crate::info::weight_class_at(user)),
+                "wdth" => ("widthClass", crate::info::nearest_width_class(user)),
+                _ => continue,
+            };
+            if ufo {
+                resolved.params.set(class.0, Value::Number(Number::int(i64::from(class.1))));
+            }
+        }
+    }
 }
 
 /// A text parameter's value, trimmed; `None` when absent, not text, or empty.
@@ -384,8 +434,8 @@ pub fn instance_postscript_name(instance: &Instance) -> Option<String> {
 mod tests {
     use std::sync::Arc;
 
-    use glyphcraft_model::plist::{Str, Value};
-    use glyphcraft_model::{Instance, Param};
+    use glyphcraft_model::Param;
+    use glyphcraft_model::plist::Str;
 
     use super::*;
 
@@ -423,6 +473,15 @@ mod tests {
         }
         assert!(names.id_for("one more").is_err());
         assert!(names.id_for("0").is_ok());
+    }
+
+    #[test]
+    fn an_id_the_source_s_own_records_take_is_passed_over() {
+        let mut names = NameAllocator::with_static([(NameId::new(2), "Regular".to_string()), (NameId::new(256), "Mine".to_string())]);
+        names.add_static_translations([(NameId::new(258), 0x407, "Meins".to_string())]);
+        assert_eq!(names.id_for("Weight").unwrap(), NameId::new(257));
+        assert_eq!(names.id_for("Bold").unwrap(), NameId::new(259));
+        assert_eq!(names.id_for_default_instance("Regular").unwrap(), NameId::new(2));
     }
 
     #[test]

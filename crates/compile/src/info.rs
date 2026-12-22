@@ -688,9 +688,7 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
         param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok())
     } else {
         // Without a weight axis the font's own class, as an opened binary font states it.
-        axis("wght")
-            .map(|w| ot_round(w.clamp(1.0, 1000.0)) as u16)
-            .or_else(|| param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok()))
+        axis("wght").map(weight_class_at).or_else(|| param(params, &["weightClass"], int).and_then(|v| u16::try_from(v).ok()))
     }
     .unwrap_or(400);
     let width_class = if let Some((_, width)) = instance_classes {
@@ -733,11 +731,8 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     let fixed_pitch = param(params, &["isFixedPitch", "postscriptIsFixedPitch"], boolean).unwrap_or(false);
 
     let metrics = metrics(font, italic_angle, ufo);
-    let stated_vertical = if ufo {
-        ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(float).is_some())
-    } else {
-        ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(int).is_some()) || font.vertical_layers
-    };
+    let vhea_stated = ["vheaVertAscender", "vheaVertDescender", "vheaVertLineGap"].iter().all(|n| params.get(n).and_then(float).is_some());
+    let stated_vertical = vhea_stated || (!ufo && font.vertical_layers);
     let vertical = crate::export_params::vertical_table(params).unwrap_or(stated_vertical);
 
     Info {
@@ -763,8 +758,13 @@ pub(crate) fn derive_with_family(font: &Resolved, family: &str, style: &str, war
     }
 }
 
+/// The `OS/2` weight class of a font whose weight axis is at the user coordinate `weight`.
+pub(crate) fn weight_class_at(weight: f64) -> u16 {
+    ot_round(weight.clamp(1.0, 1000.0)) as u16
+}
+
 /// The `OS/2` width class whose percentage is nearest (fontc's `WidthClass::nearest`).
-fn nearest_width_class(percent: f64) -> u16 {
+pub(crate) fn nearest_width_class(percent: f64) -> u16 {
     const PERCENT: [f64; 9] = [50.0, 62.5, 75.0, 87.5, 100.0, 112.5, 125.0, 150.0, 200.0];
     let mut best = (5u16, f64::INFINITY);
     for (class, p) in (1u16..).zip(PERCENT) {
@@ -1276,8 +1276,9 @@ fn ribbi_name(flags: SelectionFlags) -> &'static str {
 fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
     let upm = f64::from(font.units_per_em);
     let p = &font.params;
-    let get = |names: &[&str]| param(p, names, if ufo { float } else { |v: &Value| int(v).map(|i| i as f64) });
-    let getf = |names: &[&str]| param(p, names, float);
+    // A fraction counts too: Scale to UPM leaves one on a grid finer than a unit, and masters that
+    // state fractions interpolate to one.
+    let get = |names: &[&str]| param(p, names, float);
     let m = &font.metrics;
     let (ascender, descender, x_height, cap_height) = (m.ascender, m.descender, m.x_height, m.cap_height);
 
@@ -1290,11 +1291,11 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
     let superscript_y_offset = get(&["superscriptYOffset", "openTypeOS2SuperscriptYOffset"]).unwrap_or(upm * 0.35);
     // The model means the `.glyphs` format's defaults here for every format: a UFO without the
     // keys reads as parameters with ufo2ft's (`crates/io-ufo/src/fontinfo.rs`).
-    let underline_thickness = getf(&["underlineThickness"]).unwrap_or(50.0);
-    let cff_underline_position = getf(&["underlinePosition"]).unwrap_or(-100.0);
-    let underline_position = getf(&[crate::drawing::POST_UNDERLINE_POSITION]).unwrap_or(cff_underline_position);
+    let underline_thickness = get(&["underlineThickness"]).unwrap_or(50.0);
+    let cff_underline_position = get(&["underlinePosition"]).unwrap_or(-100.0);
+    let underline_position = get(&[crate::drawing::POST_UNDERLINE_POSITION]).unwrap_or(cff_underline_position);
     let (vhea_ascender, vhea_descender, vhea_line_gap) = if ufo {
-        (getf(&["vheaVertAscender"]).unwrap_or(0.0), getf(&["vheaVertDescender"]).unwrap_or(0.0), getf(&["vheaVertLineGap"]).unwrap_or(0.0))
+        (get(&["vheaVertAscender"]).unwrap_or(0.0), get(&["vheaVertDescender"]).unwrap_or(0.0), get(&["vheaVertLineGap"]).unwrap_or(0.0))
     } else {
         (get(&["vheaVertAscender"]).unwrap_or(upm / 2.0), get(&["vheaVertDescender"]).unwrap_or(-upm / 2.0), get(&["vheaVertLineGap"]).unwrap_or(upm))
     };
@@ -1342,3 +1343,7 @@ fn metrics(font: &Resolved, italic_angle: f64, ufo: bool) -> GlobalMetrics {
         vhea_caret_offset: r(get(&["openTypeVheaCaretOffset"]).unwrap_or(0.0)),
     }
 }
+
+#[cfg(test)]
+#[path = "info_tests.rs"]
+mod tests;
