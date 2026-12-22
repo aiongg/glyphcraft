@@ -141,6 +141,7 @@ fn build_within(
 }
 
 /// The record of `g` in the `ppem` strike, or `None` with a warning when the image cannot be used.
+#[allow(clippy::too_many_arguments)]
 fn record(
     g: &StrikeGlyph,
     gid: u16,
