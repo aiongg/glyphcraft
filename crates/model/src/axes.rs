@@ -541,6 +541,20 @@ fn virtual_locations(font: &Font, axis: &str) -> Vec<f64> {
     font.info.params.all(VIRTUAL_MASTER).filter_map(virtual_master_coordinates).flatten().filter(|(name, _)| *name == axis).map(|(_, v)| v).collect()
 }
 
+/// The lowest and highest design coordinate of each axis that the masters, the switched-on virtual
+/// masters and the `Axis Mappings` parameter reach.
+pub fn design_spans(font: &Font) -> Vec<(f64, f64)> {
+    font.axes
+        .iter()
+        .enumerate()
+        .map(|(i, axis)| {
+            let masters = font.masters.iter().map(|m| design_value(&m.location, i));
+            let mapped = mapping_parameter(font, &axis.tag).unwrap_or_default().into_iter().map(|(_, design)| design);
+            ends(masters.chain(virtual_locations(font, &axis.name)).chain(mapped).filter(|v| v.is_finite())).unwrap_or((0.0, 0.0))
+        })
+        .collect()
+}
+
 /// The user range of axis `i`: the one the source states, else the one [`mapping`] derives.
 pub fn range(font: &Font, i: usize) -> crate::AxisRange {
     if let Some(r) = font.axes.get(i).and_then(|a| a.range) {

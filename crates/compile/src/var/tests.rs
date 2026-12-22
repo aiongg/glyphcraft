@@ -582,6 +582,42 @@ fn alternate_glyphs_join_feature_code_and_kerning() {
     assert_eq!(eval.value(dflt, gid("a.BRACKET.varAlt01"), gid("o")), -40);
 }
 
+/// Overlapping ranges of one glyph: the narrower one applies in the variable font at every
+/// location where a static instance takes it, whichever comes first in the glyph.
+#[test]
+fn the_narrower_of_two_overlapping_ranges_applies_as_in_a_static_font() {
+    use glyphcraft_interp::{Designspace, GlyphSources, Location};
+    let (inner, outer, high) = ((Some(700.0), Some(800.0)), (Some(600.0), None), (Some(750.0), None));
+    for sets in [vec![inner, outer], vec![outer, inner], vec![high, outer, inner], vec![inner, high, outer]] {
+        let mut f = two_masters();
+        let mut glyphs: Vec<Glyph> = f.glyphs.iter().map(|g| (**g).clone()).collect();
+        let o = glyphs.iter_mut().find(|g| g.name == "o").unwrap();
+        for (n, (min, max)) in sets.iter().enumerate() {
+            for (master, w) in [("thin", 300.0), ("black", 700.0)] {
+                let mut alt = layer(master, w + 10.0 * n as f64, vec![bowl(w - 50.0)]);
+                alt.id = format!("{master}-alt{n}");
+                alt.info.attrs.axis_rules = vec![glyphcraft_model::AxisRule { min: *min, max: *max }];
+                o.layers.push(alt);
+            }
+        }
+        f.glyphs = GlyphTable::from_glyphs(glyphs.into_iter().map(Arc::new).collect());
+        let ds = Designspace::new(&f).unwrap();
+        let sources = GlyphSources::of(&f, &ds, "o").unwrap();
+        let v = build(&f, None);
+        // 100 to 900 is 0 to 1.
+        for wght in [500.0, 650.0, 720.0, 770.0, 850.0] {
+            let subs: Vec<String> = variation_subs(&v, ((wght - 100.0) / 800.0) as f32).into_iter().filter(|s| s.1 == "o").map(|s| s.2).collect();
+            let layer = sources.at(&Location(vec![wght])).first().unwrap().layer_id.clone();
+            let expected: Vec<String> =
+                layer.strip_prefix("thin-alt").map(|n| format!("o.BRACKET.varAlt{:02}", n.parse::<usize>().unwrap() + 1)).into_iter().collect();
+            assert_eq!(subs, expected, "{sets:?} at {wght}");
+        }
+        let at = |range| sets.iter().position(|s| *s == range).map(|n| format!("thin-alt{n}")).unwrap();
+        let taken = |wght: f64| sources.at(&Location(vec![wght])).first().unwrap().layer_id.clone();
+        assert_eq!((taken(650.0), taken(720.0)), (at(outer), at(inner)), "{sets:?}");
+    }
+}
+
 #[test]
 fn touching_alternate_ranges_switch_as_the_oracles_do() {
     // `o` switches from wght 300 to 600 and `a` from 600 on. At 600 both ranges hold; the

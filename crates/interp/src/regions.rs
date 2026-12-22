@@ -154,6 +154,7 @@ pub(crate) fn in_sub_space(
         })
         .map(|set| AlternateSet {
             ranges: RangeSet { axes: ds.axes().iter().map(|a| set.ranges.axes.get(a.font_axis).copied().unwrap_or_default()).collect() },
+            coverage: set.coverage,
             sources: list(&set.sources),
         })
         .collect();
