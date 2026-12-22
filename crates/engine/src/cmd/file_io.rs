@@ -77,7 +77,17 @@ pub fn detect(bytes: &[u8]) -> InputKind {
 /// Face `face` of the compiled font in the bytes of an input. A font that cannot be parsed is an
 /// input error.
 pub(crate) fn input_font(bytes: &[u8], face: u32) -> Result<glyphcraft_tables::SfntFont> {
-    glyphcraft_tables::read(bytes, face).map_err(|e| EngineError::from(e).reading())
+    glyphcraft_tables::read(bytes, face).map_err(input_error)
+}
+
+/// The number of fonts in the bytes of an input: 1 unless it is a collection.
+pub(crate) fn input_face_count(bytes: &[u8]) -> Result<u32> {
+    glyphcraft_tables::sfnt::face_count(bytes).map_err(input_error)
+}
+
+/// What a table or container error met while reading an input means ([`EngineError::reading`]).
+pub(crate) fn input_error(e: impl Into<glyphcraft_tables::TablesError>) -> EngineError {
+    EngineError::Tables(e.into()).reading()
 }
 
 /// An input file read into memory.
@@ -230,10 +240,7 @@ pub fn refuse_shared_ufos(input: &Path, output: &Path) -> Result<()> {
 /// write a single font: the file would lose its other fonts.
 pub fn check_in_place(input: &Input, req: &OutputRequest) -> Result<()> {
     // A WOFF2 file can hold a collection, which shows once it is unwrapped.
-    if req.in_place
-        && input.kind.is_font()
-        && glyphcraft_tables::sfnt::face_count(&glyphcraft_container::to_sfnt(&input.bytes).map_err(|e| EngineError::Tables(e.into()))?)? > 1
-    {
+    if req.in_place && input.kind.is_font() && input_face_count(&glyphcraft_container::to_sfnt(&input.bytes).map_err(input_error)?)? > 1 {
         let shown = input.path.display();
         return Err(EngineError::Io(format!("{shown} is a collection: inPlace would replace all its fonts with one; give output or outputDir")));
     }

@@ -190,7 +190,8 @@ pub fn run(sub: &Subcommand, args: &[String]) -> Outcome {
     }
     // A line of a script leaves the next one its own switches.
     let (dry_run, no_clobber, switches) = (output::dry_run(), output::no_clobber(), io::switches());
-    let outer = args::set_current(Some(sub.name));
+    let action = args.first().and_then(|first| sub.actions.iter().find(|a| *a == first)).copied();
+    let outer = args::set_current(Some((sub.name, action)));
     let in_script = outer.is_some();
     if in_script {
         io::enter_script_line();

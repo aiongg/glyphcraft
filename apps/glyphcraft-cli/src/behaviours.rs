@@ -109,21 +109,23 @@ pub fn gives(name: &str, own: &[String], behaviour: &str) -> bool {
 
 /// The places among the positional arguments of `name` that hold input files: the action of a
 /// subcommand with actions, output names, glyph names and `NAME=VALUE` items are left out. Empty
-/// for a subcommand whose arguments are not files.
-pub fn inputs(name: &str, positional: &[String]) -> Vec<usize> {
-    let action = positional.first().map(String::as_str).unwrap_or_default();
+/// for a subcommand whose arguments are not files. `tables`, `variations` and `features` read their
+/// arguments without the action, which is `action`; the others keep it as the first positional one.
+pub fn inputs(name: &str, action: Option<&str>, positional: &[String]) -> Vec<usize> {
+    let first = positional.first().map(String::as_str).unwrap_or_default();
     let all = 0..positional.len();
     match name {
         "info" | "dump" | "optimize" | "woff" | "outlines" | "autohint" | "stems" | "dehint" | "metrics" | "transform" | "merge" | "diff"
         | "proof" | "check" => all.collect(),
         "subset" | "instance" | "convert" => all.take(1).collect(),
-        "tables" if action == "list" => all.skip(1).collect(),
-        "tables" | "variations" => all.skip(1).take(1).collect(),
-        "collection" if matches!(action, "list" | "pack" | "unpack") => all.skip(1).collect(),
+        "tables" if action == Some("list") => all.collect(),
+        "variations" if action == Some("model") => Vec::new(),
+        "tables" | "variations" => all.take(1).collect(),
+        "collection" if matches!(first, "list" | "pack" | "unpack") => all.skip(1).collect(),
         "collection" => all.collect(),
         "sources" => all.skip(1).collect(),
-        "features" if matches!(action, "list" | "freeze" | "normalize" | "decompile" | "lint") => all.skip(1).take(1).collect(),
-        "features" if matches!(action, "compile" | "convert") => all.skip(1).collect(),
+        "features" if matches!(action, Some("compile" | "convert")) => all.collect(),
+        "features" => all.take(1).collect(),
         _ => Vec::new(),
     }
 }
@@ -155,6 +157,18 @@ pub fn row(name: &str, own: &[String]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_inputs_are_found_with_and_without_the_action() {
+        let at = |name, action, line: &[&str]| inputs(name, action, &line.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert_eq!(at("tables", Some("list"), &["a.ttf", "b.ttf"]), [0, 1]);
+        assert_eq!(at("tables", Some("extract"), &["a.ttf", "cmap"]), [0]);
+        assert_eq!(at("variations", Some("map"), &["a.ttf", "wght=400"]), [0]);
+        assert_eq!(at("features", Some("freeze"), &["a.ttf", "out.ttf"]), [0]);
+        assert_eq!(at("features", Some("convert"), &["a.vtp", "b.vtp"]), [0, 1]);
+        assert_eq!(at("collection", Some("pack"), &["pack", "a.ttf", "b.ttf"]), [1, 2]);
+        assert_eq!(at("sources", Some("diff"), &["diff", "a.ufo", "b.ufo"]), [1, 2]);
+    }
 
     #[test]
     fn the_lists_name_subcommands() {

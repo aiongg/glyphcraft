@@ -367,6 +367,7 @@ fn keep_listed(
 
 fn transform_source(p: &Params<'_>, input: &Path, o: &TransformOptions, table: Option<&[GlyphTableEntry]>, request: &OutputRequest) -> Result<Value> {
     use crate::io::SaveFormat;
+    Stamp::refuse(p, "a source")?;
     let (font, _) = crate::io::open(input, None)?;
     if font.source.format == glyphcraft_model::SourceFormat::Binary {
         return Err(EngineError::Unsupported("this kind of compiled font".into()));

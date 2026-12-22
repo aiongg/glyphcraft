@@ -59,7 +59,7 @@ fn binary(p: &Params<'_>, kind: InputKind, bytes: &[u8]) -> Result<SfntFont> {
         return Err(p.bad(format!("a {} file cannot be changed in place: convert it to a TrueType or CFF font first", kind.name())));
     }
     let face = p.opt_int("face", 0, 255)?.unwrap_or(0) as u32;
-    Ok(glyphcraft_tables::read(bytes, face)?)
+    super::file_io::input_font(bytes, face)
 }
 
 fn text_file(p: &Params<'_>, key: &str) -> Result<Option<String>> {

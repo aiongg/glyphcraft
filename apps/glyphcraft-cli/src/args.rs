@@ -227,30 +227,38 @@ impl Parsed {
     }
 }
 
+/// A subcommand and, when its first argument is one of its actions, that action.
+pub type Current = (&'static str, Option<&'static str>);
+
 /// The subcommand that runs: what [`behaviours`] is asked about.
-static CURRENT: Mutex<Option<&'static str>> = Mutex::new(None);
+static CURRENT: Mutex<Option<Current>> = Mutex::new(None);
 
 /// Sets the subcommand that runs; answers the one before.
-pub fn set_current(name: Option<&'static str>) -> Option<&'static str> {
-    CURRENT.lock().map(|mut c| std::mem::replace(&mut *c, name)).unwrap_or(None)
+pub fn set_current(current: Option<Current>) -> Option<Current> {
+    CURRENT.lock().map(|mut c| std::mem::replace(&mut *c, current)).unwrap_or(None)
 }
 
-fn current() -> Option<&'static str> {
+fn current() -> Option<Current> {
     CURRENT.lock().ok().and_then(|c| *c)
 }
 
 /// Reads `args` against `specs`.
 pub fn parse(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, false)
+    parse_inner(specs, args, false, false)
+}
+
+/// [`parse`] for a subcommand whose second argument is its output: `-` there is standard output.
+pub fn parse_in_out(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
+    parse_inner(specs, args, false, true)
 }
 
 /// Reads `args` against `specs`, also accepting `--opt?` (and `--no-opt?`), which records the
 /// option's value at that point of the line in [`Parsed::queries`].
 pub fn parse_with_queries(specs: &[OptSpec], args: &[String]) -> Result<Parsed, Failure> {
-    parse_inner(specs, args, true)
+    parse_inner(specs, args, true, false)
 }
 
-fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Parsed, Failure> {
+fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool, second_is_output: bool) -> Result<Parsed, Failure> {
     let globals = globals_for(specs);
     let tiers: [&[OptSpec]; 2] = [specs, &globals];
     let mut expanded = Vec::with_capacity(args.len());
@@ -350,6 +358,7 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
             let spec = specs.iter().chain(&globals).find(|s| s.short == Some(c)).ok_or_else(|| usage(format!("unknown option -{c}")))?;
             match spec.kind {
                 Kind::Switch => {
+                    parsed.off.retain(|n| *n != spec.name);
                     parsed.values.insert(spec.name, OptValue::Switch(true));
                 }
                 Kind::OptionalValue => {
@@ -371,14 +380,17 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
     apply_globals(&parsed, &globals, levels)?;
     io::set_json(parsed.switch("json"));
     if !parsed.help {
-        if let Some(name) = current() {
+        if let Some((name, action)) = current() {
             if cfg!(windows) {
-                expand_inputs(name, &mut parsed.positional)?;
+                expand_inputs(name, action, &mut parsed.positional)?;
             }
-            for i in behaviours::inputs(name, &parsed.positional) {
+            for i in behaviours::inputs(name, action, &parsed.positional) {
                 if let Some(input) = parsed.positional.get(i) {
                     io::warn_mismatch(input);
                 }
+            }
+            if second_is_output && let Some(slot) = parsed.positional.get_mut(1).filter(|p| p.as_str() == "-") {
+                *slot = io::stdout_place("")?;
             }
             use_standard_streams(name, &mut parsed)?;
         }
@@ -393,9 +405,9 @@ fn parse_inner(specs: &[OptSpec], args: &[String], queries: bool) -> Result<Pars
 
 /// Replaces each input of `name` among `positional` that holds a wildcard with the files it
 /// matches.
-fn expand_inputs(name: &str, positional: &mut Vec<String>) -> Result<(), Failure> {
+fn expand_inputs(name: &str, action: Option<&str>, positional: &mut Vec<String>) -> Result<(), Failure> {
     // From the back, so that the places before stay where they are.
-    for i in behaviours::inputs(name, positional).into_iter().rev() {
+    for i in behaviours::inputs(name, action, positional).into_iter().rev() {
         let Some(found) = positional.get(i).map(|p| expand_wildcards(p)).transpose()? else { continue };
         positional.splice(i..=i, found);
     }
@@ -481,12 +493,13 @@ fn use_standard_streams(name: &str, parsed: &mut Parsed) -> Result<(), Failure> 
     Ok(())
 }
 
-/// The options of `specs` set to something other than their default, for `--save-options`.
+/// The options of `specs` set to something other than their default, and the switches turned off
+/// on the line (for some that differs from saying nothing), for `--save-options`.
 fn options_table(parsed: &Parsed, specs: &[OptSpec]) -> toml::Table {
     let mut table = toml::Table::new();
     for spec in specs {
         let value = match parsed.values.get(spec.name) {
-            Some(OptValue::Switch(on)) if *on != (spec.default == "true") => toml::Value::Boolean(*on),
+            Some(OptValue::Switch(on)) if *on != (spec.default == "true") || parsed.off.contains(&spec.name) => toml::Value::Boolean(*on),
             Some(OptValue::Value(v)) if v != spec.default => {
                 toml::Value::String(if options_file::is_path(spec.value_name) { options_file::path_value(v) } else { v.clone() })
             }
