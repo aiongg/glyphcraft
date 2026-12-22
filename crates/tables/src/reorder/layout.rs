@@ -107,7 +107,9 @@ fn remap_classes(cd: &mut ClassDef, order: &Order) -> Result<()> {
     // (new glyph, class) in the order the definition assigns them; a later range wins.
     let mut entries: Vec<(usize, u16)> = Vec::new();
     let mut work = 0usize;
-    let budget = 16 * n + 65_536;
+    // The ids a range can hold without overlapping another.
+    let ids = if order.keep_past { usize::from(u16::MAX) + 1 } else { n };
+    let budget = 16 * ids + 65_536;
     let mut set = |g: usize, class: u16| -> Result<()> {
         work += 1;
         if work > budget {
@@ -465,6 +467,11 @@ mod tests {
             f.class_range_records.iter().map(|r| (r.start_glyph_id.to_u16(), r.end_glyph_id.to_u16())).collect::<Vec<_>>()
         };
         assert_eq!(ranges(&past), [(1, 1), (3, u16::MAX)]);
+
+        let long = |class| ClassRangeRecord::new(G::new(3), G::new(u16::MAX), class);
+        let mut overlapping = ClassDef::Format2(ClassDefFormat2::new(vec![long(1), long(2), long(3)]));
+        remap_classes(&mut overlapping, &past).unwrap();
+        assert_eq!(overlapping, ClassDef::Format2(ClassDefFormat2::new(vec![long(3)])), "the last range wins, as within the glyph count");
 
         let strict = Order::new(vec![0, 2, 1]);
         assert!(remap_coverage(&mut coverage(&[G::new(3)]), &strict).is_err());
