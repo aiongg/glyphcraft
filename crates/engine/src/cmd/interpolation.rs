@@ -54,7 +54,7 @@ pub fn specs() -> Vec<CommandSpec> {
             "Check Master Compatibility",
             [],
             None,
-            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string}]}; `glyphs` lists the glyphs with a mismatch, a warning or a crossing",
+            "{glyphs?: [name], masters?: [id|name|index], includeSpecialLayers?: bool = true, enforceAll?: bool = false} check whether each glyph's layers can interpolate: master layers among themselves, intermediate layers against the masters, alternate layers among themselves. Layers that match as stored are compared again with their corners, caps, segment components and brushes fitted as an export fits them; a difference there is a mismatch of kind `attachment` (`attachment`: corner, cap, segment or brush, `glyph`, the host `shape` and `node`, `difference`). `crossings` lists compatible layers whose shapes correspond better in another order: the first shape out of place in layerA, its counterpart in layerB, and the order of layerB's shapes that fits (as `glyph.setShapeOrder` takes it); they do not make a glyph incompatible, and `crossingsSkipped` says why a glyph with very many shapes and layers was not matched to the end. The masters checked are those some instance or variable font setting needs; `enforceAll` takes every master, `masters` exactly those named. Without `glyphs`, every glyph → {masters: [id], indicators: bool, checked: number, incompatible: [glyph], glyphs: [{glyph, ok, mismatches: [{layerA, layerB, kind, message, …}], warnings: [{layerA, layerB, shape, node, degrees}], crossings: [{layerA, layerB, shapeA, shapeB, order: [index], score}], crossingsSkipped?: string}]}; `glyphs` lists the glyphs with a mismatch, a warning or a crossing",
             has_doc,
             check_compatibility
         ),
@@ -411,6 +411,9 @@ fn mismatch_json(font: &Font, m: &Mismatch) -> Value {
         MismatchKind::ComponentGlyph { shape, a, b } => json!({"kind": "componentGlyph", "shape": shape, "a": a, "b": b}),
         MismatchKind::AnchorCount { a, b } => json!({"kind": "anchorCount", "a": a, "b": b}),
         MismatchKind::AnchorName { name } => json!({"kind": "anchorName", "name": name}),
+        MismatchKind::Attachment { kind, glyph, shape, node, difference } => {
+            json!({"kind": "attachment", "attachment": kind, "glyph": glyph, "shape": shape, "node": node, "difference": difference.to_string()})
+        }
     };
     if let Some(o) = v.as_object_mut() {
         o.insert("layerA".into(), json!(m.layer_a));
