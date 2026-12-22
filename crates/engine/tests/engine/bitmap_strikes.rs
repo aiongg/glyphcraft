@@ -699,3 +699,18 @@ fn the_strikes_of_a_compiled_font_import_into_another_font() {
     assert_eq!(out["strikes"][0]["ppem"], 12, "a strike embedded in an outline font is read too");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// PK holds only bitmaps with a code of their own: the reply counts those, not the strike's.
+#[test]
+fn a_pk_export_counts_the_bitmaps_it_writes() {
+    let dir = temp("pk-count");
+    let mut s = session();
+    s.edit("add", |font| Ok(font.add_glyph("odd.alt", Vec::new(), 600.0)?)).unwrap();
+    run(&mut s, "bitmap.setStrikes", json!({ "add": [{"ppem": 8}] }));
+    let strike = strikes(&s).remove(0);
+    let coded = strike.glyphs.iter().filter(|g| !s.font().unwrap().glyph(&g.glyph).unwrap().unicodes.is_empty()).count();
+    assert!(coded < strike.glyphs.len());
+    let out = run(&mut s, "bitmap.exportStrikes", json!({ "path": dir.join("pixel.pk") }));
+    assert_eq!(out["files"][0]["glyphs"], json!(coded));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

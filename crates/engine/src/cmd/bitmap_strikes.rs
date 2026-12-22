@@ -651,7 +651,12 @@ fn export_strikes(s: &mut Session, v: &Value) -> Result<Value> {
             Format::Embedded | Format::Otb | Format::Fon => return Err(p.bad("embedded, otb and fon strikes go into one font file")),
         }
         .map_err(|e| p.bad(format!("strike {}: {e}", strike.label())))?;
-        out.push((strike.label(), strike.glyphs.len(), bytes, file_warnings));
+        // PK leaves out bitmaps without a code, or with one an earlier bitmap has.
+        let written = match format {
+            Format::Pk => file.glyphs.iter().filter_map(|g| g.encoding).collect::<HashSet<u32>>().len(),
+            _ => strike.glyphs.len(),
+        };
+        out.push((strike.label(), written, bytes, file_warnings));
     }
     let mut files = Vec::with_capacity(out.len());
     for ((label, glyphs, bytes, file_warnings), target) in out.into_iter().zip(targets) {
