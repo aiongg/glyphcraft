@@ -7,9 +7,9 @@
 //!   `tests_*.rs`, anything under a `tests/` or `benches/` folder, and the item that follows a
 //!   `#[cfg(test)]` attribute (a test module, or a single test-only item);
 //! * the `description` of every `Cargo.toml`;
-//! * every file under `packaging/`.
+//! * every file under `packaging/`, and `spec/help.toml`, the help text the app shows.
 //!
-//! Markdown and the inventory (`docs/`, `spec/`, `README.md`, `ROADMAP.md`) may name the
+//! Markdown and the rest of the inventory (`docs/`, `spec/`, `README.md`, `ROADMAP.md`) may name the
 //! references: they are how the project is specified.
 //!
 //! A line that must keep a name (an alias old files still use) says `brand-ok` in a comment on
@@ -59,6 +59,8 @@ const DENY: &[&str] = &[
 
 const ALLOW: &str = "brand-ok";
 const SELF: &str = "xtask/src/brands.rs";
+/// The help text of the commands.
+const HELP: &str = "spec/help.toml";
 
 #[derive(Debug, PartialEq)]
 pub struct Hit {
@@ -289,7 +291,7 @@ pub fn scan(root: &Path, files: &[String]) -> Vec<Hit> {
                     hits.push(Hit { path: path.clone(), line: n + 1, term, context: (*l).to_string() });
                 }
             }
-        } else if path.starts_with("packaging/") {
+        } else if path.starts_with("packaging/") || path == HELP {
             for (n, l) in lines.iter().enumerate() {
                 if let Some(term) = find_term(l)
                     && !l.contains(ALLOW)
@@ -361,6 +363,16 @@ mod tests {
         let found: Vec<String> = string_literals(src).into_iter().map(|(_, s)| s).collect();
         assert_eq!(found, ["x \"y\"", "after raw", "Glyphs 3 import", "bytes"]);
         assert_eq!(find_term(&found[2]), Some("glyphs 3"));
+    }
+
+    #[test]
+    fn the_help_text_is_scanned() {
+        let root = std::env::temp_dir().join(format!("glyphcraft-brands-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("spec")).unwrap();
+        std::fs::write(root.join(HELP), "[help]\n\"a.b\" = \"Works like Adobe tools.\"\n").unwrap();
+        let hits = scan(&root, &[HELP.to_string()]);
+        std::fs::remove_dir_all(&root).unwrap();
+        assert_eq!(hits.iter().map(|h| (h.line, h.term)).collect::<Vec<_>>(), [(2, "adobe")]);
     }
 
     #[test]

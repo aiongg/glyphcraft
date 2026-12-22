@@ -59,6 +59,7 @@ mod close_plan;
 mod color_export;
 mod color_layers;
 mod color_palettes;
+mod command_help;
 mod command_sweep;
 mod compare;
 mod compat_view;

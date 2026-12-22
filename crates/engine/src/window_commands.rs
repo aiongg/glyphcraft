@@ -99,7 +99,7 @@ impl WindowSpec {
         if self.fixed { own.or_else(|| self.shortcut.map(str::to_string)) } else { own }
     }
 
-    /// The row as `commands.list` gives it; with `detail`, what its params doc lists as well. A window command is
+    /// The row as `commands.list` gives it; with `detail`, its help text and what its params doc lists as well. A window command is
     /// always `enabled`: whether it can run is the window's to say.
     pub fn info(&self, detail: bool) -> Value {
         let mut out = Map::new();
@@ -124,6 +124,9 @@ impl WindowSpec {
             out.insert("fixed".into(), json!(true));
         }
         if detail {
+            if let Some(help) = crate::help::text(self.id) {
+                out.insert("help".into(), json!(help));
+            }
             let doc = crate::params_doc::parse(self.params);
             out.insert("paramKeys".into(), Value::Array(doc.param_keys_json()));
             out.insert("resultKeys".into(), Value::Array(doc.result_keys_json()));
