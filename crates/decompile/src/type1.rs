@@ -1561,28 +1561,40 @@ pub(crate) fn layer_hints(g: &PsGlyph) -> Vec<Hint> {
     let mut seen = HashSet::new();
     let mut out = Vec::new();
     for op in g.stems.iter().chain(&g.ops) {
-        let (horizontal, pos, delta, kind) = match op {
-            PsOp::HStem { y, dy, kind } => (true, *y, *dy, *kind),
-            PsOp::VStem { x, dx, kind } => (false, *x, *dx, *kind),
-            _ => continue,
-        };
-        if kind == StemKind::Counter {
-            continue;
-        }
-        let (kind, place) = if horizontal && delta == -20.0 {
-            ("TopGhost", (pos, 0.0))
-        } else if horizontal && delta == -21.0 {
-            ("BottomGhost", (pos + delta, 0.0))
-        } else if delta < 0.0 {
-            ("Stem", (pos + delta, -delta))
-        } else {
-            ("Stem", (pos, delta))
-        };
+        let Some((horizontal, kind, place)) = stem_place(op) else { continue };
         if out.len() < glyphcraft_model::MAX_LAYER_HINTS && seen.insert((horizontal, kind, place.0.to_bits(), place.1.to_bits())) {
             out.push(hint(horizontal, kind, place));
         }
     }
     out
+}
+
+/// A stem operator's direction, hint type and (position, width); `None` for a counter hint and
+/// any other operator.
+fn stem_place(op: &PsOp) -> Option<(bool, &'static str, (f64, f64))> {
+    let (horizontal, pos, delta, kind) = match op {
+        PsOp::HStem { y, dy, kind } => (true, *y, *dy, *kind),
+        PsOp::VStem { x, dx, kind } => (false, *x, *dx, *kind),
+        _ => return None,
+    };
+    if kind == StemKind::Counter {
+        return None;
+    }
+    let (kind, place) = if horizontal && delta == -20.0 {
+        ("TopGhost", (pos, 0.0))
+    } else if horizontal && delta == -21.0 {
+        ("BottomGhost", (pos + delta, 0.0))
+    } else if delta < 0.0 {
+        ("Stem", (pos + delta, -delta))
+    } else {
+        ("Stem", (pos, delta))
+    };
+    Some((horizontal, kind, place))
+}
+
+/// Every stem of `stems` as a layer hint, repeats included.
+pub(crate) fn stem_hints(stems: &[PsOp]) -> Vec<Hint> {
+    stems.iter().filter_map(stem_place).map(|(horizontal, kind, place)| hint(horizontal, kind, place)).collect()
 }
 
 fn draw(ops: &[PsOp]) -> Vec<glyphcraft_model::Path> {

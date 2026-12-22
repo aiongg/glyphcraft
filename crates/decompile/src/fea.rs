@@ -348,8 +348,8 @@ fn split_point(seq: &[Id], owner: &dyn Fn(&Id) -> Option<T4>) -> usize {
 
 /// The opened variable font's masters as normalized locations: a coordinate per `fvar` axis,
 /// with the axis tag. Empty for a static font. The coordinates are the F2Dot14 values the font's
-/// regions use: the document stores each design coordinate to three decimals, and rounding to
-/// the F2Dot14 grid gives the font's own peak back.
+/// regions use: rounding a design coordinate to the F2Dot14 grid gives the font's own peak back
+/// ([`crate::variable::design_coordinate`]).
 fn master_locations(font: &FontRef, d: &Decompiled) -> Vec<Vec<(String, f64)>> {
     let Ok(fvar) = font.fvar() else { return Vec::new() };
     let Ok(axes) = fvar.axes() else { return Vec::new() };

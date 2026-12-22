@@ -285,9 +285,7 @@ fn read_record(
 /// The design coordinate of normalized `n` on an axis `(minimum, default, maximum)`, as
 /// [`crate::variable`] places masters.
 fn design((min, default, max): (f64, f64, f64), n: f64) -> f64 {
-    let n = n.clamp(-1.0, 1.0);
-    let v = if n < 0.0 { default + n * (default - min) } else { default + n * (max - default) };
-    (v * 1000.0).round() / 1000.0
+    crate::variable::design_coordinate(min, default, max, n)
 }
 
 /// Carries out `plan` on the opened font `d`. A result the model refuses changes nothing but a
