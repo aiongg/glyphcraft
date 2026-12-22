@@ -4,16 +4,16 @@
 
 use glyphcraft_model::Font;
 use glyphcraft_spacing::kerning::Direction;
-use glyphcraft_textlayout::item_master;
+use glyphcraft_textlayout::{Layout, item_master};
 use serde_json::{Value, json};
 
+use super::edit_view_layout::lay_out_tab;
 use super::kerning::pair_report;
 use super::text::tab;
 use super::*;
 use crate::params::Params;
 use crate::prelude::*;
 use crate::spacing_state::SessionSpacingExt;
-use crate::text_session::WritingDirection;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![cmd!(
@@ -21,7 +21,7 @@ pub fn specs() -> Vec<CommandSpec> {
         "Get Info Box Kerning",
         [],
         None,
-        "{tab?: id (default \"1\"), index?: integer (the item to describe; default the edited glyph: the item after the cursor), textMode?: bool (default false: the glyph before the edited one is described only in text mode), master?: id (default: the first master)} the kerning around the edited glyph of the tab's text → {tab, glyph, index, direction: \"ltr\"|\"rtl\"|\"vertical\", edges: [{edge: \"left\"|\"right\"|\"top\"|\"bottom\", neighbour: glyph name|null, own: \"left\"|\"right\" (the edited glyph's side in the pair), pair: {left, right, master, value: number|null, step, applied: {left, right}|null, kind: \"glyph\"|\"group\"|\"exception\"|null, locks: {left, right: \"closed\"|\"open\"|\"ungrouped\"}, groups: {left, right}, editSides: {left, right} (where a typed value is stored: the group behind a closed lock, else the glyph)}|null}] (the edge drawn first, then the other; pair is null at the start or end of a line, next to a placeholder or a missing glyph, and between glyphs shown in different masters), preceding: pair|null (text mode: the pair with the glyph before the edited one), precedingGroupCommand: the command that sets that glyph's group facing the edited glyph}; pairs are in logical order; `kind` is \"exception\" when a lock is open, else \"group\" when a group takes part in the stored pair that applies, else \"glyph\"",
+        "{tab?: id (default \"1\"), index?: integer (the item to describe; default the edited glyph: the item after the cursor), textMode?: bool (default false: the glyph before the edited one is described only in text mode), master?: id (default: the first master)} the kerning around the edited glyph of the tab's text → {tab, glyph, index, direction: \"ltr\"|\"rtl\"|\"vertical\" (the tab's; with lines of both directions on, that of the run the edited glyph stands in), edges: [{edge: \"left\"|\"right\"|\"top\"|\"bottom\", neighbour: glyph name|null, own: \"left\"|\"right\" (the edited glyph's side in the pair), pair: {left, right, master, value: number|null, step, applied: {left, right}|null, kind: \"glyph\"|\"group\"|\"exception\"|null, locks: {left, right: \"closed\"|\"open\"|\"ungrouped\"}, groups: {left, right}, editSides: {left, right} (where a typed value is stored: the group behind a closed lock, else the glyph)}|null}] (the edge drawn first, then the other; pair is null at the start or end of a line, next to a placeholder or a missing glyph, between glyphs shown in different masters, and where a run of the other direction begins; `neighbour` is the glyph drawn at that edge), preceding: pair|null (text mode: the pair with the glyph before the edited one), precedingGroupCommand: the command that sets that glyph's group facing the edited glyph}; pairs are in logical order; `kind` is \"exception\" when a lock is open, else \"group\" when a group takes part in the stored pair that applies, else \"glyph\"",
         has_doc,
         kerning_context
     )]
@@ -72,6 +72,14 @@ fn item_pair(s: &mut Session, font: &Font, tab: &str, direction: Direction, home
     Some(describe(&left, &right, &master, report))
 }
 
+/// The items drawn on the left and on the right of item `at` on its line.
+fn beside(layout: &Layout, at: usize) -> (Option<usize>, Option<usize>) {
+    let row = layout.placed.get(at).map(|p| layout.visual_items(p.line)).unwrap_or_default();
+    let Some(k) = row.iter().position(|i| *i == at) else { return (None, None) };
+    let item = |k: Option<usize>| k.and_then(|k| row.get(k).copied());
+    (item(k.checked_sub(1)), item(k.checked_add(1)))
+}
+
 fn kerning_context(s: &mut Session, v: &Value) -> Result<Value> {
     let p = Params::new("editView.kerningContext", v)?;
     let tab = tab(&p)?;
@@ -96,20 +104,26 @@ fn kerning_context(s: &mut Session, v: &Value) -> Result<Value> {
         return Err(p.bad("the tab's text has no edited glyph"));
     };
     let glyph = text.item_glyph(at).unwrap_or_default().to_string();
-    let writing = session.direction;
-    let direction = Direction::from_name(writing.layout().name()).unwrap_or(Direction::Ltr);
-    let before = item_pair(s, &font, &tab, direction, &home, at.checked_sub(1));
-    let after = item_pair(s, &font, &tab, direction, &home, Some(at));
-    let neighbour = |offset: isize| {
-        let i = at.checked_add_signed(offset)?;
-        session.text.item_glyph(i).map(str::to_string)
+    // Only the laid-out lines say which run of a mixed line a glyph stands in.
+    let mixed = if session.bidi { Some(lay_out_tab(s, &p, &tab)?.layout).filter(|l| l.levels.is_some()) } else { None };
+    let direction = mixed.as_ref().map_or(session.direction.layout(), |l| l.run_direction(at));
+    let kerned = |a: usize, b: usize| mixed.as_ref().is_none_or(|l| l.same_run(a, b));
+    let (earlier, later) = (at.checked_sub(1), at.checked_add(1));
+    let before = item_pair(s, &font, &tab, direction, &home, earlier.filter(|i| kerned(*i, at)));
+    let after = item_pair(s, &font, &tab, direction, &home, Some(at).filter(|_| later.is_some_and(|i| kerned(at, i))));
+    // The items drawn on the two edges; a mixed line has other neighbours than the text where a run ends.
+    let (first, second) = match (&mixed, direction) {
+        (Some(layout), _) => beside(layout, at),
+        (None, Direction::Rtl) => (later, earlier),
+        (None, Direction::Ltr | Direction::Vertical) => (earlier, later),
     };
-    let (prev, next) = (neighbour(-1), neighbour(1));
+    let glyph_of = |i: Option<usize>| i.and_then(|i| session.text.item_glyph(i)).map(str::to_string);
+    let (first, second) = (glyph_of(first), glyph_of(second));
     let edge = |name: &str, neighbour: Option<String>, own: &str, pair: Option<Value>| json!({"edge": name, "neighbour": neighbour, "own": own, "pair": pair});
-    let (edges, command) = match writing {
-        WritingDirection::Ltr => (vec![edge("left", prev, "right", before.clone()), edge("right", next, "left", after)], "kerning.setRightGroup"),
-        WritingDirection::Rtl => (vec![edge("left", next, "left", after), edge("right", prev, "right", before.clone())], "kerning.setLeftGroup"),
-        WritingDirection::Ttb => (vec![edge("top", prev, "right", before.clone()), edge("bottom", next, "left", after)], "kerning.setBottomGroup"),
+    let (edges, command) = match direction {
+        Direction::Ltr => (vec![edge("left", first, "right", before.clone()), edge("right", second, "left", after)], "kerning.setRightGroup"),
+        Direction::Rtl => (vec![edge("left", first, "left", after), edge("right", second, "right", before.clone())], "kerning.setLeftGroup"),
+        Direction::Vertical => (vec![edge("top", first, "right", before.clone()), edge("bottom", second, "left", after)], "kerning.setBottomGroup"),
     };
     Ok(json!({
         "tab": tab, "glyph": glyph, "index": at, "direction": direction.name(),

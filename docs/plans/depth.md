@@ -122,7 +122,7 @@ directory.
 |---|---|
 | Waves 1 to 13 | M14.3 (built), M8.25, M2.10, M13.40, M12.81, M12.71, M13.79, M3.30, M13.20b, M10.33, M10.21c, X.suite3, M6.22 |
 | Tail (to 51.3%) | M12.72, M3.25, M14.9, M13.67, M13.82, M12.82, M1.10, M12.83, M3.31, M9.31, M1.12, M8.34, M3.32, M5.23, M9.38, M9.39, M14.10, M9.28, M9.33, M9.37, M9.35, M3.34, M3.35, M2.9, M2.11, M5.21, M13.21c, M6.23 (then the writer M6.24), M10.38, M10.39, M8.33 |
-| Waiting | M14.7, M14.8 (upstream); M3.27, M3.38, M5.32 (decisions); then the writer M13.75 |
+| Waiting | M14.7, M14.8 (upstream); M3.27, M3.38 (decisions); then the writer M13.75 |
 | Closes | M6.19, M7.20, M8.24, M9.26, M10.32, M11.20, M12.65, M13.61 |
 
 ## 6. Open decisions
@@ -136,7 +136,6 @@ Each question is open. The packages named wait on it; nothing else does.
 | 3 | Targets for M13.21c | a Rand index of at least 0.6 for Build Groups and a median of at most 20 units for auto-kerning; other targets | M13.21c's verdict (the package can run first) |
 | 4 | Move the Glyph Data Editor rows from M14 to M4 | move; keep in M14 | M4.22, M4.23 |
 | 5 | An in-app Emoji & Symbols picker | the macOS system picker only; an in-app picker; both | M5.31 |
-| 6 | Reorder mixed-direction text in Edit View | build it on a guess; observe the reference first | M5.32 |
 | 7 | Amend decision 0005 for a `script` module kind, macro step results and a `format` module kind | approve each; refuse | M13.72, M13.73, M13.75, M13.77 |
 | 8 | Merge the upstream craft-keymap pull requests 164 and 186 | merge; wait | M14.7, M14.8 |
 

@@ -38,11 +38,11 @@ pub fn specs() -> Vec<CommandSpec> {
             [],
             None,
             "{tab?: id (default \"1\"), master?: id (default: the first master), width?: units (default: appearance.textViewWidth × unitsPerEm / 1000), layers?: [{item: index, layer: id | null}] (items shown in another layer of their glyph for this call), origin?: \"text\" | \"edited\" (default \"text\": the first line's baseline at y = 0; \"edited\": the edited item's origin at 0, 0), selection?: {start, end} (default: the tab's), metrics?: bool (default false), measurement?: bool | {height?: units} (default: off; height default: the tab's, set by dragging the line with editView.pointer, else half the master's x-height), groupMembers?: bool (default false)} \
-             the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
+             the tab's text laid out as Edit View draws it, y up → {tab, master, origin, direction, bidi (the tab has lines of both directions on: editView.setWritingDirection), levels: [UAX #9 level per item of the text, line breaks included] | null (with `bidi`; an item at an odd level reads right to left, one at an even level left to right; null when every item runs in the tab's direction), lineHeight, ascender, descender, edited: {index, glyph, x, y} | null (the item that shows the current glyph, in text coordinates), \
              items: [{index, glyph, layer, x, y, advance, line, missing?: char, extra?: [{glyph, x, y}]}] (every item but line breaks; `layer` is the layer of its glyph it draws, `glyph` null for a missing character), \
-             kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes before an item, while the tab shows kerning), selection: [box] (the selected items' advance boxes), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
+             kerned: [{box: [x0, y0, x1, y1], negative}] (the stretch kerning adds or takes between an item and the one before it in its run, while the tab shows kerning), selection: [box] (the selected items' advance boxes, one per item, so a selection over runs of both directions can leave gaps), caret: [[x, y], [x, y]] | null (the cursor, while nothing is selected), \
              rect: box | null (every glyph's advance box from the descender to the ascender), labels: [{item, box, sides: [start, end] | null, advance, overlap: [start, end]}] (with `metrics`: left and right sidebearings, top and bottom in vertical text, null for an empty layer; `overlap` is how far a neighbour's negative kerning reaches into the box at its left and right), \
-             measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
+             measurement: {height, rules: [y], glyphs: [{item, x0, x1, bottom, top, y, sides: [left, right] | null}]} | null (horizontal text only), members: [{glyph, item, side, x, y}] (with `groupMembers`: the edited glyph's group on its side facing the glyph before it and, in the same run, that glyph's group facing it, each member's facing side lined up with the glyph it stands for), features: [tags] (the tab's active preview features, set with editView.setFeature; the text is shaped with them through the master's preview font), shapingError: string | null (why the text is not shaped as the features ask)}. Boxes are [x0, y0, x1, y1] from the descender to the ascender of each line, one line height wide in vertical text",
             has_doc,
             layout_query
         ),
@@ -176,6 +176,7 @@ pub(crate) fn lay_out_tab(s: &mut Session, p: &Params, tab: &str) -> Result<TabL
         line_width,
         index: index.as_deref(),
         cursive: true,
+        bidi: session.bidi,
         shaping,
         ..Default::default()
     };
@@ -269,7 +270,7 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         _ => Value::Null,
     };
     let members: Vec<Value> = if group_members {
-        members_shown(font, layout, laid.session.direction.layout(), laid.edited, &laid.master)
+        members_shown(font, layout, laid.edited, &laid.master)
             .into_iter()
             .map(|m| {
                 let [x, y] = laid.point(m.x, m.y);
@@ -284,6 +285,8 @@ fn layout_query(s: &mut Session, v: &Value) -> Result<Value> {
         "master": laid.master,
         "origin": if laid.from_edited { "edited" } else { "text" },
         "direction": laid.session.direction.name(),
+        "bidi": laid.session.bidi,
+        "levels": layout.levels,
         "lineHeight": layout.line_height,
         "ascender": layout.ascender,
         "descender": heights.0,
@@ -357,7 +360,7 @@ fn metrics_labels(laid: &TabLayout) -> Vec<Value> {
         let reach = |kern: f64| if kern.is_finite() { kern.min(0.0).abs() } else { 0.0 };
         let next = layout.placed.get(i + 1).filter(|n| n.line == p.line).map_or(0.0, |n| reach(n.kern));
         let (start, end) = (reach(p.kern), next);
-        let overlap = if layout.direction == Direction::Rtl { [end, start] } else { [start, end] };
+        let overlap = if layout.run_direction(i) == Direction::Rtl { [end, start] } else { [start, end] };
         out.push(json!({
             "item": i,
             "box": laid.rect(bounds),
@@ -417,12 +420,14 @@ pub(crate) struct Member {
 }
 
 /// The members to draw (`kerning.groupMembersDisplayScope`): the edited glyph with the group of its side that faces
-/// the glyph before it, and that glyph, on the same line, with the group of its side that faces the edited glyph.
-/// Each member is placed so its facing side lines up with the glyph it stands in for.
-pub(crate) fn members_shown(font: &Font, layout: &Layout, direction: Direction, edited: Option<usize>, master: &str) -> Vec<Member> {
+/// the glyph before it, and that glyph, on the same line and in the same run, with the group of its side that faces the
+/// edited glyph. The sides are those of the run the edited glyph stands in. Each member is placed so its facing side
+/// lines up with the glyph it stands in for.
+pub(crate) fn members_shown(font: &Font, layout: &Layout, edited: Option<usize>, master: &str) -> Vec<Member> {
     let Some(edited) = edited else { return Vec::new() };
+    let direction = layout.run_direction(edited);
     let line = layout.placed.get(edited).map(|p| p.line);
-    let before = edited.checked_sub(1).filter(|i| layout.placed.get(*i).map(|p| p.line) == line);
+    let before = edited.checked_sub(1).filter(|i| layout.placed.get(*i).map(|p| p.line) == line && layout.same_run(*i, edited));
     let mut out = Vec::new();
     for (item, position) in [(before, Position::First), (Some(edited), Position::Second)] {
         let Some(item) = item else { continue };

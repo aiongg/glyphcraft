@@ -97,6 +97,9 @@ pub enum Extent {
 pub struct TextSession {
     pub text: Text,
     pub direction: WritingDirection,
+    /// Lines of both directions: horizontal text is ordered by the Unicode Bidirectional Algorithm with `direction` as
+    /// its base, and each run is shaped and kerned in its own direction. Off, every item follows `direction`.
+    pub bidi: bool,
     pub kerning: KerningMode,
     /// The cursor index where a pointer drag that selects text began (`editView.pointer`).
     pub drag: Option<usize>,
@@ -344,8 +347,8 @@ impl TextSession {
         Some(next)
     }
 
-    /// The session as text commands answer: items, layers, display string, cursor, selection, current glyph, direction
-    /// and kerning mode.
+    /// The session as text commands answer: items, layers, display string, cursor, selection, current glyph, direction,
+    /// whether lines of both directions are on, and kerning mode.
     pub fn reply(&self, font: &Font, tab: &str) -> Value {
         let text = &self.text;
         let items: Vec<Value> = text
@@ -369,6 +372,7 @@ impl TextSession {
             "selection": [selection.start, selection.end],
             "current": text.current_glyph(),
             "direction": self.direction.name(),
+            "bidi": self.bidi,
             "kerning": self.kerning.name(),
         })
     }

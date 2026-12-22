@@ -1,7 +1,7 @@
 //! Bidirectional ordering for horizontal text by the Unicode Bidirectional Algorithm (UAX #9),
 //! through `glyphcraft_shaping::bidi`. Used when [`crate::Options::bidi`] is set (Text Preview, and
-//! Edit View when its switch is on); otherwise text is laid out in one direction. Rows `textPreview.unicodeBidi`,
-//! `textPreview.setWritingDirection`.
+//! an Edit View tab with its option on); otherwise text is laid out in one direction. Rows `textPreview.unicodeBidi`,
+//! `textPreview.setWritingDirection`, `editView.setWritingDirection`.
 //!
 //! - Each line break ends a paragraph, and every paragraph takes the base direction of the text
 //!   (rules P1, P2 and P3 are not used to pick it): Text Preview has one alignment for all of
@@ -10,8 +10,9 @@
 //!   and a pop character (LRE or RLE, then PDF): its levels start one or two above the
 //!   paragraph's, as rule X2 or X3 gives them. An embedding is closed at the end of each
 //!   paragraph and opened again in the next.
-//! - Items are analysed as the characters they were typed as; a glyph without one and a
-//!   placeholder count as an object replacement character (a neutral).
+//! - Items are analysed as the characters they were typed as. A glyph entered by name, and the
+//!   glyph a placeholder shows, count as the character they stand for ([`char_of`]), else as an
+//!   object replacement character (a neutral).
 //! - [`levels`] gives the levels after rules W1 to I2 and L1 for the paragraph's end; the
 //!   layout resets each line's trailing blanks ([`reset_trailing`], rule L1) and reverses its
 //!   runs ([`visual_order`], rule L2).
@@ -21,8 +22,10 @@
 
 use std::ops::Range;
 
+use glyphcraft_model::Font;
 use glyphcraft_shaping::Direction as ShapeDirection;
 use glyphcraft_shaping::bidi::paragraph_runs;
+use glyphcraft_spacing::kerning::Direction;
 
 use crate::text::Item;
 
@@ -41,8 +44,11 @@ pub const MAX_EMBEDDINGS: usize = 1_000;
 const LRE: char = '\u{202A}';
 const RLE: char = '\u{202B}';
 const PDF: char = '\u{202C}';
-/// What a glyph without a character and a placeholder are analysed as.
+/// What a glyph that stands for no character is analysed as.
 const OBJECT: char = '\u{FFFC}';
+/// What a glyph whose stored direction is all that is known is analysed as.
+const LTR_LETTER: char = 'a';
+const RTL_LETTER: char = '\u{5D0}';
 
 /// Whether a character belongs to a right-to-left script. Digits in those blocks are not.
 pub fn is_strong_rtl(c: char) -> bool {
@@ -70,11 +76,54 @@ fn raises_ltr(c: char) -> bool {
     is_rtl_block(u) || is_bidi_control(u)
 }
 
-fn char_of(item: &Item) -> char {
+/// The character `item` is analysed as; `current` is the glyph placeholders show.
+pub(crate) fn char_of(font: &Font, item: &Item, current: Option<&str>) -> char {
     match item {
         Item::Glyph { typed: Some(c), .. } | Item::Missing(c) => *c,
-        Item::Glyph { typed: None, .. } | Item::Placeholder => OBJECT,
+        Item::Glyph { name, typed: None } => stands_for(font, name),
+        Item::Placeholder => current.map_or(OBJECT, |name| stands_for(font, name)),
         Item::LineBreak => '\n',
+    }
+}
+
+/// The character the glyph `name` stands for in the analysis: its own code point; else a letter of its stored
+/// direction; else the code point of the glyph its name comes from (`alef-ar` for `alef-ar.fina`, `lam-ar` for
+/// `lam_alef-ar.fina`). Private-use code points say nothing about the direction and are passed over.
+fn stands_for(font: &Font, name: &str) -> char {
+    let Some(glyph) = font.glyph(name) else { return OBJECT };
+    let encoded = |unicodes: &[u32]| unicodes.iter().filter_map(|u| char::from_u32(*u)).find(|c| !c.is_control() && !is_private_use(*c));
+    if let Some(c) = encoded(&glyph.unicodes) {
+        return c;
+    }
+    match glyph.info.direction.as_deref() {
+        Some("LTR") => return LTR_LETTER,
+        Some("RTL") => return RTL_LETTER,
+        Some("BIDI") => return OBJECT,
+        _ => {}
+    }
+    let of = |name: &str| font.glyph(name).and_then(|g| encoded(&g.unicodes));
+    let base = name.split_once('.').map_or(name, |(base, _)| base);
+    of(base)
+        .or_else(|| {
+            // A ligature's first component, with the script suffix the whole name carries.
+            let (stem, script) = base.rsplit_once('-').map_or((base, None), |(stem, script)| (stem, Some(script)));
+            let (first, _) = stem.split_once('_')?;
+            script.and_then(|script| of(&format!("{first}-{script}"))).or_else(|| of(first))
+        })
+        .unwrap_or(OBJECT)
+}
+
+fn is_private_use(c: char) -> bool {
+    matches!(u32::from(c), 0xE000..=0xF8FF | 0xF_0000..=0x10_FFFF)
+}
+
+/// The direction an item at `level` reads in, in text laid out in `direction`: right to left at an odd level, left to
+/// right at an even one, `direction` without levels.
+pub(crate) fn direction_at(direction: Direction, level: Option<u8>) -> Direction {
+    match level {
+        None => direction,
+        Some(l) if l % 2 == 1 => Direction::Rtl,
+        Some(_) => Direction::Ltr,
     }
 }
 
@@ -98,13 +147,14 @@ fn taken(embeddings: &[Embedding], n: usize) -> Vec<Embedding> {
 }
 
 /// The level of every item: even runs left to right, odd right to left; `None` when every item
-/// runs in the paragraph's direction. Linear in the items: each paragraph (text between line
-/// breaks) is analysed on its own.
-pub(crate) fn levels(items: &[Item], base_rtl: bool, embeddings: &[Embedding]) -> Option<Vec<u8>> {
+/// runs in the paragraph's direction. `chars` holds the character every item is analysed as
+/// ([`char_of`]). Linear in the items: each paragraph (text between line breaks) is analysed on
+/// its own.
+pub(crate) fn levels(items: &[Item], chars: &[char], base_rtl: bool, embeddings: &[Embedding]) -> Option<Vec<u8>> {
     let n = items.len();
     let embeddings = taken(embeddings, n);
     // Left-to-right text with nothing right to left in it skips the analysis.
-    if !base_rtl && embeddings.is_empty() && !items.iter().any(|item| raises_ltr(char_of(item))) {
+    if !base_rtl && embeddings.is_empty() && !chars.iter().any(|c| raises_ltr(*c)) {
         return None;
     }
     let paragraph = u8::from(base_rtl);
@@ -134,7 +184,7 @@ pub(crate) fn levels(items: &[Item], base_rtl: bool, embeddings: &[Embedding]) -
                 text.push(if emb.rtl { RLE } else { LRE });
                 open = Some(emb.items.end);
             }
-            let c = items.get(i).map_or(OBJECT, char_of);
+            let c = chars.get(i).copied().unwrap_or(OBJECT);
             // The paragraph separator stands outside the embedding, which it would close anyway.
             if c == '\n' && open.take().is_some() {
                 text.push(PDF);

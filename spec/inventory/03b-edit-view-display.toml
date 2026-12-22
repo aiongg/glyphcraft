@@ -1200,7 +1200,7 @@ milestone = "M5"
 summary = "Query returning the tab's string as a glyph name list with placeholders and line breaks marked, the cursor index, the current glyph, the writing direction and the active master."
 ref = "Edit View › Entering Text › Text Tool"
 status = "inferred"
-notes = "An engine command on the text session of the tab `tab` names (`text_session.rs`; plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`), and it answers with the text as editView.getText reports it. Items are glyph names, `{placeholder: true}`, `{lineBreak: true}` and `{missing: char}`; the reply also gives the display string, the selection, the items' own layers, the writing direction and the kerning mode, and with `layout` each item's place in a master (Edit View's line width; the preview features only with `shaped`). `bidi` (default off) orders each laid-out line by UAX #9 as Text Preview does (`levels` in the reply); `Layout::caret`, `hit` and `step` then work across runs of both directions (M5.32). With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active features: `features` names them and `localized` turns Localized Forms on for a script and language, the master's `GSUB`-only preview font substitutes, a ligature gives its glyph to the first item and leaves the others without a glyph or advance, and an item whose substitution gives several glyphs has the advance of all of them. `layout.shaped.glyphs` lists every drawn glyph with the item it came from and its own origin, and `shaped.error` says why the text was laid out by character. The window's text mode, group members and features stay in the control channel's ui.inspect key `editText`."
+notes = "An engine command on the text session of the tab `tab` names (`text_session.rs`; plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`), and it answers with the text as editView.getText reports it. Items are glyph names, `{placeholder: true}`, `{lineBreak: true}` and `{missing: char}`; the reply also gives the display string, the selection, the items' own layers, the writing direction and the kerning mode, and with `layout` each item's place in a master (Edit View's line width; the preview features only with `shaped`). `bidi` (default: the tab's option, editView.setWritingDirection) orders each laid-out line by UAX #9 as Text Preview does (`levels` in the reply), with `shaped` too; `Layout::caret`, `hit` and `step` then work across runs of both directions (M5.32). With `shaped` (it needs `layout`) the text is laid out as Edit View draws it with the tab's active features: `features` names them and `localized` turns Localized Forms on for a script and language, the master's `GSUB`-only preview font substitutes, a ligature gives its glyph to the first item and leaves the others without a glyph or advance, and an item whose substitution gives several glyphs has the advance of all of them. `layout.shaped.glyphs` lists every drawn glyph with the item it came from and its own origin, and `shaped.error` says why the text was laid out by character. The window's text mode, group members and features stay in the control channel's ui.inspect key `editText`."
 guesses = [
   "The active features are parameters of the query: the window keeps a tab's features as view state (`editView.toggleFeature`), and a headless tab has none, so the caller names them with `features`.",
   "Localized Forms without a script or language evaluates `locl` for DFLT and dflt; the window picks the first pair the compiled feature has.",
@@ -1221,7 +1221,7 @@ summary = "Query returning the kerning part of the Info box for the edited glyph
 ref = "Edit View › Info Box"
 status = "inferred"
 own = true
-notes = "Moves the window's Info box model (`app/models/info_box_kerning.rs`) into the engine, on the text session of the tab. Edges are as drawn: left to right, the left edge is the pair with the glyph before; right to left, it is the pair with the glyph after; top to bottom, the first edge is the pair with the glyph above. A pair is read in the master both glyphs are shown in, and is absent next to a placeholder, a missing glyph, a line end or a glyph shown in another master. `kind` is `exception` when a lock is open, else `group` when a group takes part in the stored pair, else `glyph`. `editSides` is where a typed value is stored: the group behind a closed lock, else the glyph. The window's text mode is view state, so the caller passes `textMode`."
+notes = "Moves the window's Info box model (`app/models/info_box_kerning.rs`) into the engine, on the text session of the tab. Edges are as drawn: left to right, the left edge is the pair with the glyph before; right to left, it is the pair with the glyph after; top to bottom, the first edge is the pair with the glyph above. A pair is read in the master both glyphs are shown in, and is absent next to a placeholder, a missing glyph, a line end or a glyph shown in another master. In a tab with lines of both directions (`bidi`) the direction, the edges and the groups are those of the run the edited glyph stands in, a pair is absent where a run of the other direction begins, and `neighbour` is the glyph drawn at the edge. `kind` is `exception` when a lock is open, else `group` when a group takes part in the stored pair, else `glyph`. `editSides` is where a typed value is stored: the group behind a closed lock, else the glyph. The window's text mode is view state, so the caller passes `textMode`."
 guesses = [
   "`kind` names the stored pair that applies: an open lock makes it an exception, a pair with a group on either side is a group pair.",
 ]
@@ -1443,15 +1443,17 @@ label = "Writing Direction"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{tab?: id, direction: 'ltr'|'rtl'|'ttb'}"
+params = "{tab?: id, direction?: 'ltr'|'rtl'|'ttb', bidi?: bool} (one of the two at least)"
 area = "edit-text"
 milestone = "M5"
-summary = "Sets the layout of the tab text to left to right, right to left or top to bottom. Bound to the three direction buttons at the bottom right of the Edit View window; top to bottom also switches the Info box to its vertical form."
+summary = "Sets the layout of the tab text to left to right, right to left or top to bottom. Bound to the three direction buttons at the bottom right of the Edit View window; top to bottom also switches the Info box to its vertical form. `bidi` turns lines of both directions on for the tab."
 ref = "Edit View › Entering Text › Writing Direction"
 status = "handbook"
-notes = "An engine command on the text session of the tab `tab` names (`text_session.rs`; plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`), and it answers with the text as editView.getText reports it. Documented, not yet observed. The three bottom-bar buttons show the tab's direction and run the command."
+notes = "An engine command on the text session of the tab `tab` names (`text_session.rs`; plan36 H.et.1): the window runs it on its live tab's text, headless callers name their own tabs (default `1`), and it answers with the text as editView.getText reports it. Documented, not yet observed. The three bottom-bar buttons show the tab's direction and run the command. `bidi` (P12.text.9; the owner's answer to Q55: an option of the tab, off by default) is kept in the text session: `Options::bidi` then orders each line by UAX #9 with the tab's direction as base, as Text Preview does (`textPreview.unicodeBidi`), and shapes, attaches and kerns each run in its own direction. editView.layout (with the levels), .hit, .pointer, .key, .kerningContext and .getText and preview.editViewLine follow it; top-to-bottom text ignores it. The window's own tabs do not keep the option."
 guesses = [
   "Vertical text in text mode draws no horizontal metric lines, since every column has its own; a vertical tab in the reference app settles it.",
+  "Lines of both directions are an option of the tab, off by default, since no source says whether the reference's Edit View reorders mixed text; typing \"abc 123\" in a right-to-left tab in the reference app settles it.",
+  "With the option on, a glyph entered by name and the glyph a placeholder shows are ordered by their code point, else by their stored direction, else by the glyph their name comes from (alef-ar for alef-ar.fina, the first component of a ligature); a glyph none of these settles is neutral.",
 ]
 
 [[command]]
@@ -1587,7 +1589,7 @@ milestone = "M5"
 summary = "Sets the base direction of the whole preview text or of the selected run, from the Writing Direction submenu of the field's context menu. The submenu items are not listed in the handbook, so the parameter values are our guess."
 ref = "Edit View › Entering Text › Text Preview"
 status = "handbook"
-notes = "Documented, not yet observed. A command takes the selection as `range` (character indexes); the context menu fills it from the field's selection. Runs of the other direction keep their own order: a Latin word in right-to-left text reads left to right, and only the order of the runs follows the base direction. Digits and neutral characters resolve by UAX #9 (row `textPreview.unicodeBidi`, `crates/textlayout/src/bidi.rs`), so \"12 34\" in right-to-left text reads \"34 12\". Edit View keeps one direction for its whole text unless `Options::bidi` is switched on (decision 6 open)."
+notes = "Documented, not yet observed. A command takes the selection as `range` (character indexes); the context menu fills it from the field's selection. Runs of the other direction keep their own order: a Latin word in right-to-left text reads left to right, and only the order of the runs follows the base direction. Digits and neutral characters resolve by UAX #9 (row `textPreview.unicodeBidi`, `crates/textlayout/src/bidi.rs`), so \"12 34\" in right-to-left text reads \"34 12\". Edit View keeps one direction for its whole text unless the tab's `bidi` option is on (`editView.setWritingDirection`)."
 guesses = [
   "The default direction of the text comes from its first letter: right to left for Hebrew, Arabic and the other right-to-left scripts, else left to right. The reference follows the Unicode bidirectional algorithm; a mixed text in the reference app would settle how far we differ.",
   "The direction of the selection sits in the text's context menu under its own heading, Selection Direction, below the direction of the whole text, and acts on the text field's last selection; the reference app's context menu would settle the layout.",
@@ -2825,7 +2827,7 @@ status = "handbook"
 notes = "Documented, not yet observed. Settles the M5 guesses on `textPreview.setWritingDirection` about digits and neutral characters. UAX #9 through unicode-bidi (`crates/textlayout/src/bidi.rs`): each line break ends a paragraph; a range with its own direction is an embedding (LRE or RLE … PDF), closed at each line break and opened again after it; levels come from the whole paragraph, and each line resets its trailing blanks and reverses its runs (rules L1 and L2). \"12 34\" in right-to-left text reads \"34 12\"."
 guesses = [
   "A paragraph separator inside a line (U+2029) starts a new bidirectional paragraph whose runs follow the line's earlier runs, each paragraph ordered on its own; pasting text with U+2029 into the reference app's Text Preview would settle it.",
-  "Edit View reorders mixed-direction text as Text Preview does (open decision 6): `Options::bidi` in `crates/textlayout` lays a line out in UAX #9 order, off by default, and `editView.getText` takes `bidi` to ask for it. The cursor stands on the leading edge of the item after it (the right edge of a right-to-left item), so one visual point can be two cursor positions, and the end of the text stands at the far end of its line; arrow keys move one item in logical order. Typing \"abc 123\" in a right-to-left tab in the reference app would settle all three.",
+  "An Edit View tab whose `bidi` option is on (`editView.setWritingDirection`, off by default) orders mixed-direction text as Text Preview does (`Options::bidi` in `crates/textlayout`). The cursor stands on the leading edge of the item after it (the right edge of a right-to-left item), so one visual point can be two cursor positions, and the end of the text stands at the far end of its line; arrow keys move one item in logical order. Typing \"abc 123\" in a right-to-left tab in the reference app would settle all three.",
   "Every paragraph takes the text's base direction (set, or from the text's first letter), not its own first strong character; a text whose second paragraph starts in the other script, in the reference app, would settle it.",
   "A range set to the paragraph's own direction is an embedding too, one or two levels up as UAX #9 gives it, which changes only how neutral characters at its edges resolve; the reference app's Writing Direction on such a range would settle it.",
 ]
@@ -3213,7 +3215,7 @@ label = "Render Preview"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{text?: string, glyphs?: [names], instance?: name|'master', location?: {tag: value}, master?: id, layer?: id|name, layers?: {glyph: layer}, features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', color?: bool, palette?: index, showNodes?: bool, size?: number, perEm?: number, scale?: number, invert?: bool, flip?: bool, blur?: number, format?: 'png'|'svg', reporters?: [module ids]}"
+params = "{text?: string, glyphs?: [names], instance?: name|'master', location?: {tag: value}, master?: id, layer?: id|name, layers?: {glyph: layer}, features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', bidi?: bool, color?: bool, palette?: index, showNodes?: bool, size?: number, perEm?: number, scale?: number, invert?: bool, flip?: bool, blur?: number, format?: 'png'|'svg', reporters?: [module ids]}"
 area = "automation"
 milestone = "M9"
 summary = "Renders the preview line to an image so an agent can inspect what the Preview Area would show. Not a reference feature."
@@ -3237,7 +3239,7 @@ label = "Preview Line"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{target?: 'master'|'instance'|'location'|'all', master?: id|name, instance?: id|name|index, location?: {tag: value}, text?: string, glyphs?: [names], features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', size?: number} → {target, extent, items: [{glyph, x, advance, source}], instances: [{index, name, visible, chosen}], location, range, direction, scale, warnings}"
+params = "{target?: 'master'|'instance'|'location'|'all', master?: id|name, instance?: id|name|index, location?: {tag: value}, text?: string, glyphs?: [names], features?: [tags], script?: tag, language?: tag, direction?: 'ltr'|'rtl', bidi?: bool, size?: number} → {target, extent, items: [{glyph, x, advance, source}], instances: [{index, name, visible, chosen}], location, range, direction, scale, warnings}"
 area = "automation"
 milestone = "M9"
 summary = "Query returning the preview line as data for a front end that draws it itself: each glyph's place and advance on the line at a master, a static instance or a location, or the one glyph once per visible static instance, with the instance pop-up's entries and the location the line stands at. Our own command."
@@ -3271,14 +3273,14 @@ label = "Edit View Preview Line"
 menu = []
 shortcut = ""
 kind = "engine"
-params = "{tab?: id, master?: id|name, features?: [tags], localized?: bool, script?: tag, language?: tag} → {tab, shown, line: {glyphs, master, features, script?, language?, direction, color}}"
+params = "{tab?: id, master?: id|name, features?: [tags], localized?: bool, script?: tag, language?: tag} → {tab, shown, line: {glyphs, master, features, script?, language?, direction, bidi?, color}}"
 area = "automation"
 milestone = "M9"
 summary = "Query returning the line the External Preview page draws for an Edit View tab, as the parameters of `preview.render`: the tab's glyphs, its master, its active features, the localized script and language, its direction and whether Edit View draws in colour. Our own command."
 ref = "Edit View › Previewing & Testing › Previewing Interpolated Instances"
 status = "inferred"
 own = true
-notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the window's `shown_line`. The glyphs are the tab's engine text session (`editView.*`), a placeholder showing the current glyph, glyphs the font lacks dropped, at most 1000; right to left only when the tab writes right to left (top to bottom is left to right). Features that are not valid tags are dropped and at most 256 kept; script and language appear only while Localized Forms is on, an invalid tag reading DFLT or dflt."
+notes = "H11.prev.1 (`engine/src/cmd/preview_line.rs`): the window's `shown_line`. The glyphs are the tab's engine text session (`editView.*`), a placeholder showing the current glyph, glyphs the font lacks dropped, at most 1000; right to left only when the tab writes right to left (top to bottom is left to right); `bidi` is there when the tab has lines of both directions on, and preview.render then orders them the same way. Features that are not valid tags are dropped and at most 256 kept; script and language appear only while Localized Forms is on, an invalid tag reading DFLT or dflt."
 guesses = [
   "The tab's master, active features and Localized Forms are window state with no engine copy, so the caller passes them; `localized` defaults to whether `script` or `language` is given.",
   "`color` is whether Edit View draws the tab's current glyph in colour in the master's own layer, since the engine does not know which layer the window shows.",

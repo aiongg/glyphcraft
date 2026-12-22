@@ -27,16 +27,20 @@
 //! With [`Options::shaping`] (Edit View), the items first go through the compiled preview font:
 //! the substitution features active in the tab replace their glyphs (a ligature shows on its first
 //! component, the others take no room; a glyph that becomes several shows them all on its item),
-//! while advances and kerning stay live from the model. With [`Options::cursive`], right-to-left
-//! text attaches each glyph's `entry` anchor to the previous glyph's `exit` anchor instead of
+//! while advances and kerning stay live from the model. With [`Options::bidi`] each run is shaped in
+//! its own direction. With [`Options::cursive`], right-to-left text attaches each glyph's `entry` anchor to the previous glyph's `exit` anchor instead of
 //! kerning them.
 //!
 //! # Mixed directions ([`bidi`])
-//! With [`Options::bidi`] (Text Preview), horizontal text is ordered by the Unicode
+//! With [`Options::bidi`] (Text Preview, and an Edit View tab with its option on), horizontal text is ordered by the Unicode
 //! Bidirectional Algorithm (UAX #9): a Latin word in right-to-left text keeps its letters in
 //! order, and "12 34" there reads "34 12". [`Embedding`]s give ranges their own base direction.
 //! Kerning applies between neighbours in the same run, from the table of that run's direction.
-//! [`Layout::levels`] keeps the levels. [`Layout::caret`] stands on the leading edge of the item after the cursor, [`Layout::hit`] picks the nearer edge of the item under the point, and [`Layout::step`] moves one item in logical order, so a run boundary can be two cursor positions. Edit View uses it only when the switch is on.
+//! [`Layout::levels`] keeps the levels, [`Layout::run_direction`] gives the direction an item reads in,
+//! [`Layout::same_run`] says whether two neighbours can be kerned and [`Layout::visual_items`] lists a line from left
+//! to right. [`Layout::caret`] stands on the leading edge of the item after the cursor, [`Layout::hit`] picks the
+//! nearer edge of the item under the point, and [`Layout::step`] moves one item in logical order, so a run boundary can
+//! be two cursor positions.
 //!
 //! # Text Preview shaping ([`line_shape`])
 //! [`shape_line`] shapes one line of such a layout through the full preview font: each run of
@@ -111,6 +115,8 @@
 //! Placed { glyph: Option<Arc<str>>, x: f64, y: f64, advance: f64, offset: f64, kern: f64, line: usize,
 //!          extra: Vec<(Arc<str>, f64, f64)>, cursive: bool }
 //! Line { items: Range<usize>, baseline: f64, length: f64 }
+//! Layout::line_at(&self, x: f64, y: f64) -> usize;  run_direction(&self, i: usize) -> Direction;  same_run(&self, a: usize, b: usize) -> bool
+//! Layout::visual_items(&self, line: usize) -> Vec<usize>
 //! Layout::hit(&self, x: f64, y: f64) -> usize;  Layout::caret(&self, index: usize) -> (f64, f64);  Layout::step(&self, index: usize, forward: bool) -> usize
 //! edit_view::{band, full_height, item_box, item_at, far_half, caret, kerned, selection, text_rect}  (Edit View boxes, cursor and hit test; Rect = [x0, y0, x1, y1])
 //! ```
