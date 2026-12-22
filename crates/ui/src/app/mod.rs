@@ -529,6 +529,7 @@ impl GlyphCraftApp {
 
     fn apply_now(&mut self, msg: Msg, ask_files: bool, origin: Origin) -> Result<Value, String> {
         match msg {
+            Msg::Run(command) if command.id == crate::dialogs::form::OPEN => self.apply_now(Msg::Shell(command), ask_files, origin),
             Msg::Run(command) => {
                 // File › Open… of a module or macro installs it, as dropping it on the window does. A request that
                 // names `file.open` gets the engine's answer.

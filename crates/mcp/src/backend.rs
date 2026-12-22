@@ -171,14 +171,34 @@ impl Backend for Headless {
 /// Longest interaction label, in characters.
 const MAX_LABEL: usize = 200;
 
-/// `{running, label, document, revision}`: whether an interaction runs and its label, and the active document's
-/// index and revision (a running interaction's document is the active one).
+/// `{running, label, document, revision, dialog}`: whether an interaction runs and its label, the active document's
+/// index and revision (a running interaction's document is the active one), and the open dialog.
 fn interaction_state(session: &Session) -> Value {
     let inspect = session.inspect();
     let document = inspect.get("active").cloned().unwrap_or(Value::Null);
     let revision =
         document.as_u64().and_then(|i| inspect.get("documents")?.get(usize::try_from(i).ok()?)?.get("revision").cloned()).unwrap_or(Value::Null);
-    json!({"running": session.interaction().is_some(), "label": session.interaction(), "document": document, "revision": revision})
+    json!({
+        "running": session.interaction().is_some(),
+        "label": session.interaction(),
+        "document": document,
+        "revision": revision,
+        "dialog": session.dialog_state(),
+    })
+}
+
+/// What a client that goes away leaves for its server to cancel: a running interaction, or an open dialog with the
+/// number of its session (a dialog that runs its command on OK holds no interaction).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Live(Option<u64>);
+
+impl Live {
+    /// Reads it from an `interaction.state` reply; `None` when nothing runs and no dialog is open.
+    pub(crate) fn of(state: &Value) -> Option<Self> {
+        let dialog = state.get("dialog").and_then(|d| d.get("session")).and_then(Value::as_u64);
+        let running = state.get("running").and_then(Value::as_bool) == Some(true);
+        (running || dialog.is_some()).then_some(Live(dialog))
+    }
 }
 
 /// A running app, over its control port (`docs/control-protocol.md`).

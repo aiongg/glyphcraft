@@ -343,6 +343,7 @@ pub fn run_line(app: &mut GlyphCraftApp, line: &str) -> Result<Value, String> {
     };
     let before = app.session.extensions().log.next_seq();
     let result = match catalog::kind(&id) {
+        Kind::Engine if id == crate::dialogs::form::OPEN => crate::dialogs::form::open_command(app, &params),
         Kind::Engine => app.session.execute(&id, &params).map_err(|e| e.to_string()),
         Kind::Tool(own) => {
             let command = craft::ui::runtime::commands::CommandRef::with_params(id.clone(), params.clone());

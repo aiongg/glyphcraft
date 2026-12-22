@@ -905,20 +905,6 @@ pub fn type_text(app: &mut GlyphCraftApp, text: &str) -> bool {
     true
 }
 
-/// The shell command that opens a dialog.
-pub const MODULE: crate::shell::commands::Module = crate::shell::commands::Module { commands: COMMANDS, run: run_command };
-
-const COMMANDS: &[crate::shell::commands::UiCommand] = &[crate::shell::commands::UiCommand {
-    id: "dialog.open",
-    label: "Open Dialog",
-    menu: &[],
-    shortcut: None,
-    params: "{dialog: id (e.g. \"dialog.filterRoundCorners\") | command: the id of the command it runs, params?: {…}} opens a command's dialog with a live preview. Parameters of its fields set their first values; the rest (glyph, glyphs, layer, points…) say what it acts on, else the selection does. Then ui.dialog.set, ui.dialog.confirm, ui.dialog.cancel → ui.dialog.inspect's reply",
-}];
-
-fn run_command(app: &mut GlyphCraftApp, command: &craft::ui::runtime::commands::CommandRef) -> Result<(), String> {
-    match command.id.as_str() {
-        "dialog.open" => open_command(app, &command.params).map(drop),
-        other => Err(format!("no dialog command `{other}`")),
-    }
-}
+/// The engine command the window answers with a dialog of its own ([`open_command`]): the engine's would preview on
+/// the window's session without the window showing it.
+pub const OPEN: &str = "dialog.open";

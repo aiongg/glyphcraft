@@ -45,7 +45,6 @@ pub const MODULES: &[Module] = &[
     super::masters::MODULE,
     super::command_surfaces::MODULE,
     super::macro_editor::MODULE,
-    crate::dialogs::form::MODULE,
     crate::dialogs::export::MODULE,
     super::kerning_window::MODULE,
     super::kerning_tools::MODULE,
@@ -110,6 +109,9 @@ pub fn run(app: &mut GlyphCraftApp, command: &CommandRef) -> Result<(), String> 
     // The text commands the edit view ran as shell commands are the engine's now; they run on the live tab's text.
     if crate::canvas::text::commands::ENGINE_TEXT.contains(&command.id.as_str()) {
         return app.apply_msg(crate::app::Msg::Run(command.clone()));
+    }
+    if command.id == crate::dialogs::form::OPEN {
+        return crate::dialogs::form::open_command(app, &command.params).map(drop);
     }
     let (module, _) = find(&command.id).ok_or_else(|| format!("no shell command `{}`", command.id))?;
     (module.run)(app, command)
