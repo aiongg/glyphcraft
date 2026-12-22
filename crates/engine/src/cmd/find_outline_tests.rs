@@ -270,3 +270,25 @@ fn replace_outline_keeps_stem_hints_on_their_paths_past_a_component() {
     assert_eq!(unlinked.edges(l).unwrap(), square, "the square's stem keeps its place as numbers");
     assert_eq!(r["hintUpkeep"]["unlinked"], json!(2), "{r}");
 }
+
+/// Many matches of a small pattern times a large replacement: refused, not built first.
+#[test]
+fn a_replacement_that_would_overfill_a_layer_changes_nothing() {
+    let mut s = Session::with_document();
+    s.edit("fixture", |f| {
+        let mut g = f.glyph_mut("i")?;
+        for k in 0..600 {
+            let x = f64::from(k) * 50.0;
+            g.layers[0].shapes.push(Shape::Path(Path::rect(x, 0.0, x + 40.0, 40.0)));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let pattern = json!([{"nodes": nodes(&xy(&paths(&s, "i")[0]))}]);
+    assert_eq!(run(&mut s, FIND, json!({"pattern": pattern, "glyph": "i"}))["count"], 600);
+    let before = s.font().unwrap().clone();
+    let many: Vec<Pt> = (0..1_000).map(|k| (f64::from(k % 40), f64::from(k / 40))).collect();
+    let e = s.execute(REPLACE, &json!({"pattern": pattern, "replacement": [{"nodes": nodes(&many)}], "glyph": "i"})).unwrap_err().to_string();
+    assert!(e.contains("more than 500000 nodes"), "{e}");
+    assert!(s.font().unwrap().same_as(&before));
+}
