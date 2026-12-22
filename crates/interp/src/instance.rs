@@ -57,6 +57,7 @@ use std::sync::Arc;
 
 use glyphcraft_geom::variation::VariationModel;
 use glyphcraft_model::plist::{Array, Dict, Number, Value};
+use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::{
     Family, Font, Glyph, GlyphTable, KernContext, KernFirst, KernTable, Kerning, Layer, Master, MasterKerning, Param, Params, Path, Shape, Transform,
     ufo_classes,
@@ -901,8 +902,8 @@ fn default_vertical_advance(font: &Font, id: &str) -> f64 {
     let master = font.masters.iter().find(|m| m.id == id);
     let number = |name: &str, kind: &str| {
         master
-            .and_then(|m| m.params.get(name))
-            .or_else(|| font.info.params.get(name))
+            .and_then(|m| m.params.get_spelled(name))
+            .or_else(|| font.info.params.get_spelled(name))
             .and_then(Value::as_num)
             .map(|n| n.as_f64())
             .or_else(|| master.map(|m| font.metric_pos(m, kind, 0.0)))
@@ -1455,12 +1456,14 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     let masters: HashMap<&str, &Master> = font.masters.iter().map(|m| (m.id.as_str(), m)).collect();
     for p in font.info.params.0.iter().filter(|p| !p.disabled && !NOT_INTERPOLATED.contains(&p.name.as_str())) {
         let Value::Number(own) = &p.value else { continue };
-        if master.params.get(&p.name).is_some() {
+        let name = catalogue_name(&p.name);
+        // The font's short name wins over another spelling beside it.
+        if master.params.get_spelled(&name).is_some() || (p.name != name && font.info.params.get(&name).is_some()) {
             continue;
         }
         let mut whole = true;
         let sum = weighted(weights, |id| {
-            let n = masters.get(id).and_then(|m| m.params.get(&p.name)).and_then(Value::as_num).unwrap_or_else(|| own.value());
+            let n = masters.get(id).and_then(|m| m.params.get_spelled(&name)).and_then(Value::as_num).unwrap_or_else(|| own.value());
             whole &= matches!(n, glyphcraft_model::plist::Num::Int(_));
             Some(n.as_f64())
         });
@@ -1473,20 +1476,21 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     }
     // A number the font does not set and only some masters do: fontMath counts it as 0 where
     // a master lacks it, so the instance has it wherever a weighted master sets it.
-    let mut names: Vec<&str> = Vec::new();
+    let mut names: Vec<String> = Vec::new();
     for (id, _) in weights.iter().filter(|(_, w)| *w != 0.0) {
         let Some(m) = masters.get(id.as_str()) else { continue };
         for p in m.params.0.iter().filter(|p| !p.disabled && matches!(p.value, Value::Number(_))) {
-            if !names.contains(&p.name.as_str()) {
-                names.push(&p.name);
+            let name = catalogue_name(&p.name);
+            if !names.iter().any(|n| *n == name) {
+                names.push(name.into_owned());
             }
         }
     }
-    for name in names {
-        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || font.info.params.get(name).is_some() {
+    for name in names.iter().map(String::as_str) {
+        if NOT_INTERPOLATED.contains(&name) || MASTER_LINKS.contains(&name) || font.info.params.get_spelled(name).is_some() {
             continue;
         }
-        let of = |id: &str| masters.get(id).and_then(|m| m.params.get(name)).and_then(Value::as_num);
+        let of = |id: &str| masters.get(id).and_then(|m| m.params.get_spelled(name)).and_then(Value::as_num);
         let mut whole = true;
         let sum = weighted(weights, |id| {
             Some(of(id).map_or(0.0, |n| {
@@ -1497,7 +1501,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
         let Some(sum) = sum else { continue };
         #[allow(clippy::cast_possible_truncation)]
         let number = if whole { Some(Number::int(ot_round(sum) as i64)) } else { Number::float(sum) };
-        master.params.0.retain(|p| p.name != name);
+        master.params.0.retain(|p| catalogue_name(&p.name) != name);
         // A class of 0 is not a class: the instance has none, as ufoLib2 refuses it.
         let class = matches!(name, "weightClass" | "widthClass" | "openTypeOS2WeightClass" | "openTypeOS2WidthClass");
         if let Some(n) = number.filter(|n| !(class && n.value().as_f64() < 1.0)) {
@@ -1509,9 +1513,9 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
     }
     let info = Arc::make_mut(&mut out.info);
     use glyphcraft_model::ufo_instance::PANOSE;
-    let panose = glyphcraft_model::ufo_instance::shared_panose(font, font.info.params.get(PANOSE).is_some());
-    info.params.remove(PANOSE);
-    master.params.remove(PANOSE);
+    let panose = glyphcraft_model::ufo_instance::shared_panose(font, font.info.params.get_spelled(PANOSE).is_some());
+    info.params.0.retain(|p| catalogue_name(&p.name) != PANOSE);
+    master.params.0.retain(|p| catalogue_name(&p.name) != PANOSE);
     if let Some(digits) = panose {
         master.params.set(PANOSE, digits);
     }
@@ -1523,7 +1527,7 @@ fn ufo_instance_info(font: &Font, location: &[f64], weights: &[(String, f64)], o
 /// weighted master interpolated; the rest as they are. Parameters linking to another master are
 /// dropped.
 fn interpolate_params<'a>(params: &Params, weights: &[(String, f64)], of: impl Fn(&str) -> Option<&'a Params>) -> Params {
-    let find = |id: &str, name: &str| of(id).and_then(|p| p.0.iter().find(|q| !q.disabled && q.name == name)).map(|q| &q.value);
+    let find = |id: &str, name: &str| of(id).and_then(|p| p.get_spelled(&catalogue_name(name)));
     let mut out = params.clone();
     out.0.retain(|p| !MASTER_LINKS.contains(&p.name.as_str()));
     for p in out.0.iter_mut().filter(|p| !p.disabled) {
@@ -1890,6 +1894,25 @@ mod tests {
         assert_eq!(info.vert_width, Some(1050.0), "midway between the default 1000 and 1100");
         assert_eq!(info.vert_origin, None, "the origin master's origin, not interpolated");
         assert_eq!(out.glyph("n").unwrap().layers[0].info.vert_width, None, "no layer states one: none is made up");
+    }
+
+    #[test]
+    fn masters_interpolate_a_parameter_they_spell_differently() {
+        let number = |v: i64| Value::Number(Number::int(v));
+        let mut font = two(&[500.0], Vec::new());
+        let masters = Arc::make_mut(&mut font.masters);
+        masters[0].params.set("typoAscender", number(800));
+        masters[1].params.set("openTypeOS2TypoAscender", number(900));
+        let out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+        assert_eq!(out.masters[0].params.get_spelled("typoAscender"), Some(&number(850)));
+
+        // A designspace's masters take the font's value where they state none, in any spelling.
+        let mut font = two(&[500.0], Vec::new());
+        font.source.format = glyphcraft_model::SourceFormat::Designspace;
+        Arc::make_mut(&mut font.info).params.set("typoAscender", number(800));
+        Arc::make_mut(&mut font.masters)[1].params.set("openTypeOS2TypoAscender", number(900));
+        let out = instance_font(&font, 0, &InterpOptions::default()).unwrap();
+        assert_eq!(out.masters[0].params.get_spelled("typoAscender"), Some(&number(850)));
     }
 
     #[test]

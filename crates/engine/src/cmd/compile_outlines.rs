@@ -36,6 +36,7 @@ use glyphcraft_components::propagate::PROPAGATE_ANCHORS_PARAM;
 use glyphcraft_container::sfnt;
 use glyphcraft_hinting::settings::TTF_AUTOHINT_OPTIONS;
 use glyphcraft_model::glyphdata::{GlyphData, xml};
+use glyphcraft_model::param_names::catalogue_name;
 use glyphcraft_model::{DONT_USE_PRODUCTION_NAMES, Font, Shape, plist};
 use glyphcraft_tables::Tag;
 
@@ -305,17 +306,18 @@ impl OutputRequest {
         if let Some(on) = self.production_names {
             // A master's or an instance's own parameter would win over the font's. A project compile sets the
             // masters' itself: its glyph names come from the GlyphOrderAndAliasDB.
+            let other = |p: &glyphcraft_model::Param| catalogue_name(&p.name) != DONT_USE_PRODUCTION_NAMES;
             for instance in Arc::make_mut(&mut out.instances).iter_mut() {
-                instance.params.remove(DONT_USE_PRODUCTION_NAMES);
+                instance.params.0.retain(other);
             }
             if !super::compile_project::requested(p) {
                 for master in Arc::make_mut(&mut out.masters).iter_mut() {
-                    master.params.remove(DONT_USE_PRODUCTION_NAMES);
+                    master.params.0.retain(other);
                 }
             }
             let info = Arc::make_mut(&mut out.info);
+            info.params.0.retain(other);
             if on {
-                info.params.remove(DONT_USE_PRODUCTION_NAMES);
                 info.settings.disables_nice_names = None;
             } else {
                 info.params.set(DONT_USE_PRODUCTION_NAMES, plist::Value::Bool(true));

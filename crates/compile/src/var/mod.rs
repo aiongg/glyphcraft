@@ -47,6 +47,7 @@ pub mod stat;
 use std::collections::{HashMap, HashSet};
 
 use glyphcraft_geom::BezPath;
+use glyphcraft_model::param_names::replaces;
 use glyphcraft_model::{Font, ResolvedGlyph, Target};
 use write_fonts::tables::glyf::SimpleGlyph;
 use write_fonts::types::{NameId, Tag};
@@ -199,7 +200,7 @@ const SETTING_PROPERTIES: &[&str] = &[
 ];
 
 /// `font` with the parameters and name properties of the variable font setting at `setting` in
-/// place of the font's and the masters' own of the same name
+/// place of the font's and the masters' own of the same name, in any spelling
 /// (`variableFontSetting.wholeFontParameters`).
 pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::Cow<'_, Font> {
     let Some(inst) = setting.and_then(|s| font.instances.get(s)) else { return std::borrow::Cow::Borrowed(font) };
@@ -208,7 +209,7 @@ pub(crate) fn setting_font(font: &Font, setting: Option<usize>) -> std::borrow::
     if passed.is_empty() && properties.is_empty() {
         return std::borrow::Cow::Borrowed(font);
     }
-    let param_named = |p: &glyphcraft_model::Param| passed.iter().any(|q| q.name == p.name);
+    let param_named = |p: &glyphcraft_model::Param| passed.iter().any(|q| replaces(q, p));
     let property_named = |p: &glyphcraft_model::Property| properties.iter().any(|q| q.key == p.key);
     let mut out = font.clone();
     let info = std::sync::Arc::make_mut(&mut out.info);
@@ -740,8 +741,8 @@ pub fn compile_variable(font: &Font, setting: Option<usize>, options: &Options, 
             let ids: Vec<String> = designspace.masters().iter().map(|m| m.id.clone()).collect();
             let font_dicts = cff2::FontDicts::read(prepared, warnings);
             let hints = cff2::HintContext::new(prepared, &ids, &options.hinting, font_dicts.as_ref(), warnings)?;
-            let cff2_font =
-                cff2::cff2_font(axis_count, &cubic, &masters, origin_resolved.units_per_em, hints.as_ref(), font_dicts.as_ref(), warnings)?;
+            let upm = crate::info::declared_units_per_em(origin_resolved, &mut Vec::new());
+            let cff2_font = cff2::cff2_font(axis_count, &cubic, &masters, upm, hints.as_ref(), font_dicts.as_ref(), warnings)?;
             let built = cff2::write(&cff2_font, warnings)?;
             if options.cff.warn_unhinted {
                 let unhinted = |g: &glyphcraft_cff::cff2::Cff2Glyph| {

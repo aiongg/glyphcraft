@@ -699,7 +699,7 @@ milestone = "M7"
 summary = "Two custom parameters change the UPM of exported files only: Scale to UPM on an instance rescales outlines and metrics to the new value, while unitsPerEm changes the value without scaling anything."
 ref = "Font Info › Font › Units per Em"
 status = "handbook"
-notes = "Documented, not yet observed. The unitsPerEm parameter is read by the compiler since M2; Scale to UPM is M7.4."
+notes = "Documented, not yet observed. The compiler reads the unitsPerEm parameter for head and the CFF FontMatrix; Scale to UPM is M7.4."
 
 [[command]]
 id = "font.info.stepVersion"
@@ -1096,7 +1096,7 @@ milestone = "M7"
 summary = "When one parameter exists at several levels the most specific wins: an export's value overrides the master's and the font's, and a master's value overrides the font's."
 ref = "Font Info › Masters › Custom Parameters; Font Info › Exports › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. Implemented in the model's resolution since M2 (font, then master, then instance values of the same name). M7 plan § 4: M7.2 (test)."
+notes = "Documented, not yet observed. Implemented in the model's resolution (font, then master, then instance values of the same name, in any spelling of customParameters.shortAndLongNames). M7 plan § 4: M7.2 (test)."
 
 [[behavior]]
 id = "fontInfo.customParameters.masterInterpolation"

@@ -38,9 +38,10 @@ milestone = "M7"
 summary = "UFO-derived parameter names are accepted both in the full UFO spelling and in a short form with the keyword prefix dropped, for example `description` for `openTypeNameDescription` and `blueScale` for `postscriptBlueScale`. Both spellings must be read as the same parameter."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Documented, not yet observed. The compiler reads both spellings already for the names it handles (M2, crates/compile/src/info.rs); the catalogue lists every alias so the picker, `describe` and the compiler share one table. M7 plan § 4: M7.2."
+notes = "Documented, not yet observed. At export every spelling the catalogue lists reads as the catalogue's name (crates/model/src/param_names.rs), so a more specific level's long spelling overrides a less specific short one; curly quotes in a name read as straight ones. Stored parameters keep their spelling. The name parameters fill name properties by their own rules. M7 plan § 4: M7.2."
 guesses = [
   "A parameter added under another spelling is stored under the catalogue's spelling (the short name), and set and remove find rows of either spelling; the saved file of the observe step settles which spelling the reference app keeps.",
+  "Where one list holds both spellings of a parameter, the short one is used at export, as glyphsLib does; exporting a font that states both settles it.",
 ]
 observe = [
   "In font A (m7-one), add the parameter `description`, then search the picker for `openTypeNameDescription`: note which spelling the list shows and which the saved file uses.",
@@ -1205,9 +1206,10 @@ effect = "table-value"
 summary = "Replaces the master's italic angle, in degrees clockwise from vertical; a `script: value` form (for example `cyrillic: 9`) limits it to one script. It feeds post.italicAngle, CFF ItalicAngle, the hhea caret slope and, in OS/2, the horizontal offsets for subscript and superscript."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set (M7.21): an angle above -90 and below 90 degrees, with or without a script prefix."
+notes = "Checked when added or set (M7.21): an angle above -90 and below 90 degrees, with or without a script prefix. At export the value without a script replaces the master's metric in post, CFF, the hhea caret slope and the OS/2 sub- and superscript x offsets, per master in a variable font; an entry for one script does not reach the tables, and a more specific level's entry for one script leaves a plain one in force. Outlines are not slanted."
 guesses = [
   "Angles of 90 degrees or more either way are refused; the handbook gives no range.",
+  "The italic style flags (fsSelection, macStyle) follow the master's metric and the style linking, not the parameter; a regular master with `italicAngle` 9 exported from the reference app settles it.",
 ]
 
 [[parameter]]
@@ -2478,7 +2480,10 @@ effect = "table-value"
 summary = "Integer UPM value; default 1000 for CFF-flavoured fonts, and normally a power of two from 16 to 16384 (usually 2048) for TrueType. It changes only the declared value, not coordinates or measurements; use Scale to UPM to rescale."
 ref = "Appendix › Custom Parameters"
 status = "handbook"
-notes = "Checked when added or set: a whole number from 16 to 16384."
+notes = "Checked when added or set: a whole number from 16 to 16384. At export it sets head.unitsPerEm and the CFF FontMatrix, static and variable; a value outside the range is reported and not used."
+guesses = [
+  "Values derived from the units per em (default line gap, sub- and superscript sizes, curve tolerance, hinting and bitmap metrics) come from the source's units per em, not the declared one, since the parameter changes no measurement; comparing OS/2 of an export with and without it settles it.",
+]
 
 [[parameter]]
 name = "Update Features"
