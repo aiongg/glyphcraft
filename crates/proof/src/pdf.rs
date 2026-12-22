@@ -93,7 +93,7 @@ pub(crate) fn write(doc: &Document, face: Option<&Face<'_>>, shaper: Option<&Sha
     pdf.type1_font(label_font).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
     pdf.document_info(info).title(TextStr(&doc.title)).producer(TextStr(PRODUCER));
 
-    let kerning = face.map(|f| Kerning::new(&f.font));
+    let kerning = face.map(|f| Kerning::new(&f.font).scaled(f.scale[0]));
     let mut writer = Writer { doc, face, shaper, glyphs: Glyphs::new(doc), kerning, shaped: HashMap::new(), forms: BTreeMap::new(), next };
     for (page, &page_ref) in doc.pages.iter().zip(&page_refs) {
         let (content, used, links) = writer.page(page)?;

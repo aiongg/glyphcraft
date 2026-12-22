@@ -126,7 +126,7 @@ pub(crate) fn sheet(face: &Face<'_>, doc: &mut Document, options: &ProofOptions,
     let mut ctx = Ctx {
         face,
         shaper: Shaper::new(face, options, options.palt_in_kern),
-        kerning: if options.palt_in_kern { Kerning::with_palt(&face.font) } else { Kerning::new(&face.font) },
+        kerning: if options.palt_in_kern { Kerning::with_palt(&face.font) } else { Kerning::new(&face.font) }.scaled(face.scale[0]),
         glyphs: Glyphs::new(doc),
         runs,
         sizes,
