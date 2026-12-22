@@ -469,8 +469,8 @@ fn type1_and_bare_cff_open_as_one_master_documents() {
         assert_eq!(font.glyphs.len(), 8, "{form}");
         let master = font.masters.first().unwrap();
         assert_eq!(master.name, "Regular");
-        // StemSnapH 40 50, StemSnapV 40 60.
-        assert_eq!(master.stem_values, vec![40.0, 50.0, 40.0, 60.0], "{form}");
+        // The standard widths (50 and 60) first, then the rest of StemSnapH 40 50 and StemSnapV 40 60.
+        assert_eq!(master.stem_values, vec![50.0, 40.0, 60.0, 40.0], "{form}");
         assert_eq!(font.stems.iter().filter(|s| s.horizontal).count(), 2, "{form}");
         // The bottom zone -10..0 is the baseline's overshoot; 700..710 meets no metric.
         // Metrics in order: ascender, cap height, x-height, baseline, descender.

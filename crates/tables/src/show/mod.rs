@@ -302,6 +302,12 @@ impl Tree<'_> {
         }
     }
 
+    /// The text of a value that takes work to write. A node that is only counted (below the depth
+    /// shown) gets none, so records that share long lists cost no more collapsed than open.
+    fn value(&self, write: impl FnOnce() -> String) -> String {
+        if self.counting { String::new() } else { write() }
+    }
+
     /// An array of glyphs, one leaf each, named by position.
     fn glyphs(&mut self, name: &str, offset: Option<usize>, gids: impl Iterator<Item = u32>) -> Option<ShowNode> {
         self.group(name, "array", offset, |t, k| {

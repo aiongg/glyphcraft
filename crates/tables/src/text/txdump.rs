@@ -702,9 +702,27 @@ fn tt_contour(pts: &[(f64, f64, bool)], ops: &mut Vec<String>) {
 #[derive(Clone, Copy)]
 pub(super) struct Operand(pub(super) f64);
 
-/// The operator (12-escaped ones as `1200 + b1`) and operands of each DICT entry.
+/// The operators a DICT reader has met. Readers keep the first entry of each operator, so that a
+/// DICT of millions of repeated operators takes no memory.
+pub(super) struct SeenOps([bool; 512]);
+
+impl SeenOps {
+    pub(super) fn new() -> Self {
+        Self([false; 512])
+    }
+
+    /// Whether `op` (12-escaped ones as `1200 + b1`) is met for the first time.
+    pub(super) fn first(&mut self, op: u16) -> bool {
+        let slot = if op >= 1200 { op - 1200 + 256 } else { op };
+        self.0.get_mut(usize::from(slot)).is_some_and(|s| !std::mem::replace(s, true))
+    }
+}
+
+/// The operator (12-escaped ones as `1200 + b1`) and operands of each DICT entry; of a repeated
+/// operator the first.
 pub(super) fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
     let mut out = Vec::new();
+    let mut seen = SeenOps::new();
     let mut stack: Vec<Operand> = Vec::new();
     let mut i = 0usize;
     let byte = |k: usize| data.get(k).copied();
@@ -718,7 +736,10 @@ pub(super) fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
                 } else {
                     u16::from(b0)
                 };
-                out.push((op, std::mem::take(&mut stack)));
+                let operands = std::mem::take(&mut stack);
+                if seen.first(op) {
+                    out.push((op, operands));
+                }
                 i += 1;
             }
             28 => {
@@ -773,6 +794,9 @@ pub(super) fn parse_dict(data: &[u8]) -> Vec<(u16, Vec<Operand>)> {
     out
 }
 
+/// Most items a CFF INDEX may hold: a font's glyphs and subroutines are numbered in 16 bits.
+const MAX_INDEX_COUNT: usize = 65_536;
+
 /// The items of a CFF INDEX at `pos` and the offset after it.
 pub(super) fn cff_index(data: &[u8], pos: usize, cff2: bool) -> Option<(Vec<&[u8]>, usize)> {
     let rd = |k: usize, n: usize| -> Option<usize> {
@@ -787,12 +811,12 @@ pub(super) fn cff_index(data: &[u8], pos: usize, cff2: bool) -> Option<(Vec<&[u8
         return Some((Vec::new(), pos + head));
     }
     let off_size = rd(pos + head, 1)?;
-    if !(1..=4).contains(&off_size) || count > crate::limits::MAX_SFNT / off_size {
+    if !(1..=4).contains(&off_size) || count > MAX_INDEX_COUNT {
         return None;
     }
     let offsets_at = pos + head + 1;
     let data_at = offsets_at.checked_add((count + 1).checked_mul(off_size)?)?.checked_sub(1)?;
-    let mut items = Vec::with_capacity(count.min(65_536));
+    let mut items = Vec::with_capacity(count);
     let mut prev = rd(offsets_at, off_size)?;
     for k in 1..=count {
         let next = rd(offsets_at + k * off_size, off_size)?;
