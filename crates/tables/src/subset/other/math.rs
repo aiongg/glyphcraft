@@ -9,7 +9,7 @@
 //! conversion would build (shared subtables count once per reference) and refuses a table past
 //! `MAX_LAYOUT_ITEMS`.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::mem::take;
 
 use read_fonts::{FontData, FontRead};
@@ -52,10 +52,14 @@ pub(crate) fn close_glyphs(font: &SfntFont, glyphs: &mut BTreeSet<u32>, n: usize
         }
         lists.push((index, constructions));
     }
+    // Many glyphs can share one construction, which adds its glyphs once.
+    let mut visited: HashSet<usize> = HashSet::new();
     close_over(glyphs, n, false, |g, out| {
         for (index, constructions) in &lists {
             let Some(c) = u16::try_from(g).ok().and_then(|g| index.get(&g)).and_then(|i| constructions.get(*i)) else { continue };
-            construction_glyphs(d, *c, out)?;
+            if visited.insert(*c) {
+                construction_glyphs(d, *c, out)?;
+            }
         }
         Ok(())
     })
