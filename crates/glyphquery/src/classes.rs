@@ -3,14 +3,15 @@
 //! A class entry's code is read as glyph names, `@Other` references and `$[…]` predicate tokens;
 //! `#` starts a comment, and brackets, semicolons and commas separate like spaces. Disabled
 //! classes are left out. References are followed at most [`MAX_CLASS_DEPTH`] deep and a cycle
-//! is an error. The work is capped: [`MAX_CLASS_MEMBERS`] names added over all classes, and
-//! [`MAX_CLASS_GLYPH_TESTS`] glyphs tested by the predicate tokens inside classes.
+//! is an error. The work is capped: [`MAX_CLASS_BYTES`] of code read, [`MAX_CLASS_MEMBERS`]
+//! names added over all classes, and [`MAX_CLASS_GLYPH_TESTS`] glyphs tested by the predicate
+//! tokens inside classes.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use glyphcraft_glyphdata::GlyphData;
-use glyphcraft_model::Font;
+use glyphcraft_model::{Font, Snippet};
 
 use crate::predicate::{parse_predicate, predicate_len};
 use crate::{Env, MAX_PREDICATE_BYTES, QueryError, Subject, fail, short};
@@ -21,6 +22,8 @@ pub const MAX_CLASS_DEPTH: usize = 16;
 pub const MAX_CLASS_MEMBERS: usize = 4_000_000;
 /// Most glyph tests the predicate tokens inside classes may make together.
 pub const MAX_CLASS_GLYPH_TESTS: usize = 16_000_000;
+/// Most bytes of class code read, a class that fails and is tried again counted each time.
+pub const MAX_CLASS_BYTES: usize = 64 << 20;
 
 /// One part of a class entry's code.
 enum Part<'c> {
@@ -64,22 +67,39 @@ fn parts(code: &str) -> Result<Vec<Part<'_>>, QueryError> {
 pub type ClassMembers = HashMap<String, Arc<HashSet<String>>>;
 
 /// Resolves feature classes and keeps what it resolved. The caps ([`MAX_CLASS_MEMBERS`],
-/// [`MAX_CLASS_GLYPH_TESTS`]) count over the resolver's whole life, so a caller that keeps one
+/// [`MAX_CLASS_GLYPH_TESTS`], [`MAX_CLASS_BYTES`]) count over the resolver's whole life, so a caller that keeps one
 /// for many predicates (one feature-code expansion) bounds the work of all of them together.
 pub struct ClassResolver<'a> {
     font: &'a Font,
     data: &'a GlyphData,
     master: Option<&'a str>,
+    /// The first enabled class of each name.
+    enabled: HashMap<&'a str, &'a Snippet>,
     done: HashMap<String, Arc<HashSet<String>>>,
     in_progress: Vec<String>,
     members: usize,
     tests: usize,
+    bytes: usize,
 }
 
 impl<'a> ClassResolver<'a> {
     /// Predicate tokens inside classes read `master`'s layers (the first master's when `None`).
     pub fn new(font: &'a Font, data: &'a GlyphData, master: Option<&'a str>) -> Self {
-        Self { font, data, master, done: HashMap::new(), in_progress: Vec::new(), members: 0, tests: 0 }
+        let mut enabled = HashMap::new();
+        for c in font.features.classes.iter().filter(|c| !c.disabled) {
+            enabled.entry(c.name.as_str()).or_insert(c);
+        }
+        Self { font, data, master, enabled, done: HashMap::new(), in_progress: Vec::new(), members: 0, tests: 0, bytes: 0 }
+    }
+
+    /// The members of every enabled class that can be read, leaving out the others.
+    pub(crate) fn readable(mut self) -> ClassMembers {
+        let font = self.font;
+        for c in font.features.classes.iter().filter(|c| !c.disabled) {
+            // One broken class says nothing about the rest.
+            let _ = self.resolve(&c.name);
+        }
+        self.done
     }
 
     /// The members of the enabled classes named in `names` (all of them when `None`). A name the
@@ -116,10 +136,13 @@ impl<'a> ClassResolver<'a> {
         if self.in_progress.len() >= MAX_CLASS_DEPTH {
             return fail(format!("the classes refer to each other more than {MAX_CLASS_DEPTH} levels deep"));
         }
-        let font = self.font;
-        let Some(entry) = font.features.classes.iter().find(|c| c.name == name && !c.disabled) else {
+        let Some(entry) = self.enabled.get(name).copied() else {
             return fail(format!("the font has no class `{}`", short(name)));
         };
+        self.bytes = self.bytes.saturating_add(entry.code.len());
+        if self.bytes > MAX_CLASS_BYTES {
+            return fail(format!("the feature classes hold more than {MAX_CLASS_BYTES} bytes of code"));
+        }
         self.in_progress.push(name.to_string());
         let result = self.members_of(&entry.code);
         self.in_progress.pop();
