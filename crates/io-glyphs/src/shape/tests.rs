@@ -498,6 +498,46 @@ nodes = (
 }
 
 #[test]
+fn a_circular_radial_gradient_keeps_our_key_and_the_save_names_the_glyph() {
+    let attr = "{
+attr = {
+gradient = {
+colors = (
+(
+(1,0,0,1),
+0
+),
+(
+(0,0,1,1),
+1
+),
+);
+com.glyphcraft.circle = 1;
+end = (0.5,0.5);
+endRadius = 0.25;
+start = (0.5,0.5);
+type = radial;
+};
+};
+closed = 1;
+nodes = (
+(0,0,l),
+(600,0,l),
+(600,200,l),
+);
+}";
+    let l = read(&with_shapes4(attr), 4);
+    let g = path(&l, 0).info.attrs.gradient.as_ref().unwrap();
+    assert!(matches!(g.kind, GradientKind::Radial { end_radius: 0.25, circle: true, .. }), "{:?}", g.kind);
+    assert!(write(&l, 4).contains("com.glyphcraft.circle"));
+    let glyph = std::sync::Arc::new(glyphcraft_model::Glyph { layers: vec![l], ..glyphcraft_model::Glyph::new("sun") });
+    let lost = losses(std::slice::from_ref(&glyph), 4);
+    assert!(lost.iter().any(|x| x.contains("circular radial gradients") && x.contains("`sun`")), "{lost:?}");
+    // Version 3 has no radii at all, which its own line says.
+    assert!(!losses(&[glyph], 3).iter().any(|x| x.contains("circular")));
+}
+
+#[test]
 fn stroke_positions_convert_between_versions_3_and_4() {
     let cases = [
         ("0", "1"),
