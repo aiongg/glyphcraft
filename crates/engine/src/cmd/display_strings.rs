@@ -96,9 +96,12 @@ fn open_strings(s: &mut Session, v: &Value) -> Result<Value> {
     Ok(json!({"tabs": tabs, "warnings": warnings}))
 }
 
+/// Each opened tab's id with the place of its display string, and the warnings.
+type OpenedTabs = (Vec<(u64, usize)>, Vec<String>);
+
 /// Opens an Edit View tab behind the showing one for each display string of the active document: each tab's id with the
 /// string's place, and a warning for each string that was cut or opened no tab.
-pub(super) fn open_tabs(s: &mut Session) -> Result<(Vec<(u64, usize)>, Vec<String>)> {
+pub(super) fn open_tabs(s: &mut Session) -> Result<OpenedTabs> {
     let font = Arc::clone(&s.doc()?.font);
     let strings = &font.display_strings;
     let room = MAX_TEXT_SESSIONS.saturating_sub(s.text_tabs().len());

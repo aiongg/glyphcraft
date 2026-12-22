@@ -1492,10 +1492,8 @@ fn lay_out_definitions(font: &Font, main: &str, values: Option<&[f64]>, out: &mu
     let (Ok(main_settings), Ok(own)) = (HintSettings::for_master(font, main), HintSettings::for_master(out, &id)) else { return };
     let (mut zones, mut stems) = laid_out((main_settings.tt_zones, main_settings.tt_stems), &own.tt_zones, &own.tt_stems);
     if let Some(values) = values {
-        for (z, v) in zones.iter_mut().zip(values.chunks_exact(2)) {
-            if let [position, size] = v {
-                (z.position, z.size) = (*position, *size);
-            }
+        for (z, [position, size]) in zones.iter_mut().zip(values.as_chunks::<2>().0) {
+            (z.position, z.size) = (*position, *size);
         }
         for (s, v) in stems.iter_mut().zip(values.iter().skip(2 * zones.len())) {
             s.size = *v;

@@ -31,8 +31,10 @@ type Outcome = Result<(), String>;
 /// The UFO `lib` key where cu2qu keeps the curves it left.
 const CURVE_TYPE: &str = "com.github.googlei18n.cu2qu.curve_type";
 
+type Case = Box<dyn FnOnce(&FsPath) -> Outcome>;
+
 #[derive(Default)]
-struct Cases(Vec<(String, Box<dyn FnOnce(&FsPath) -> Outcome>)>);
+struct Cases(Vec<(String, Case)>);
 
 impl Cases {
     /// A case gets an empty folder of its own.
@@ -315,7 +317,8 @@ fn roboto(cases: &mut Cases, tests: &FsPath) {
     let ufos = ["Regular", "Bold"].map(|style| tests.join(format!("cu2qu/data/RobotoSubset-{style}.ufo")));
 
     // The em has 2048 units: 0.001 em is cu2qu's default, 0.002 em the 4.096 units of the suite.
-    let lists: [(&str, f64, Value, &'static [(usize, usize)]); 4] = [
+    type Lengths = &'static [(usize, usize)];
+    let lists: [(&str, f64, Value, Lengths); 4] = [
         ("cu2qu FontsToQuadraticTest test_stats", 0.001, json!([]), &[(1, 1), (2, 79), (3, 130), (4, 2)]),
         ("cu2qu FontsToQuadraticTest test_max_err", 0.002, json!([]), &[(1, 5), (2, 193), (3, 14)]),
         ("cu2qu GlyphsToQuadraticTest test_stats", 1.0 / 2048.0, json!(["a"]), &[(2, 1), (3, 7), (4, 3), (5, 1)]),

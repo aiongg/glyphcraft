@@ -425,7 +425,8 @@ fn linked_metrics_and_alternate_glyphs_in_a_variable_font() {
         compile_variable(&read(&dir, file), None, &Options::default(), &VariableOptions::default()).unwrap_or_else(|e| panic!("{file}: {e}")).compiled
     };
     let mut differences = Vec::new();
-    let widths: &[(&str, &str, &[(f32, f32)])] = &[
+    type Widths<'a> = &'a [(f32, f32)];
+    let widths: &[(&str, &str, Widths<'_>)] = &[
         ("glyphs3/LinkMetricsWithFirstMaster.glyphs", "A", &[(400.0, 600.0), (700.0, 600.0)]),
         ("glyphs3/LinkMetricsWithFirstMaster.glyphs", "B", &[(400.0, 650.0), (700.0, 650.0)]),
         ("glyphs3/LinkMetricsWithMaster.glyphs", "A", &[(400.0, 600.0), (700.0, 800.0), (1000.0, 800.0)]),
@@ -490,7 +491,8 @@ fn linked_kerning_at_each_master() {
 fn painted_glyphs_and_their_palette() {
     let Some(dir) = sources() else { return };
     let mut differences = Vec::new();
-    let cases: &[(&str, Option<&[&str]>, &[(u8, u8, u8, u8)])] = &[
+    type Colours<'a> = &'a [(u8, u8, u8, u8)];
+    let cases: &[(&str, Option<&[&str]>, Colours<'_>)] = &[
         ("glyphs3/COLRv1-gradient.glyphs", Some(&["A", "B", "C", "D", "K", "L", "M", "N"]), &[(255, 0, 0, 255), (0, 0, 255, 255)]),
         ("glyphs3/COLRv1-grayscale.glyphs", None, &[(64, 64, 64, 255), (0, 0, 0, 255)]),
     ];
@@ -529,7 +531,8 @@ fn names_of_static_instances() {
     }
     let mut differences = Vec::new();
     // (file, instance, [(name id, text)]); an empty text: no such record.
-    let cases: &[(&str, usize, &[(u16, &str)])] = &[
+    type Texts<'a> = &'a [(u16, &'a str)];
+    let cases: &[(&str, usize, Texts<'_>)] = &[
         ("InstanceFamilyName-G3.glyphs", 0, &[(1, "MyFamily Thin"), (16, "MyFamily"), (17, "Thin")]),
         ("InstanceFamilyName-G3.glyphs", 1, &[(1, "MyFamily Black")]),
         ("InstanceFamilyName-G3.glyphs", 2, &[(1, "MyFamily 12pt Thin"), (16, "MyFamily 12pt")]),

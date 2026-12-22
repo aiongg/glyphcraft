@@ -98,7 +98,9 @@ fn file_name(path: &Path) -> &str {
 }
 
 /// What reading a file through a module takes: the module, its parameters and the file's bytes.
-fn input(s: &Session, id: &str, path: &Path, given: &Map<String, Value>) -> Result<(Arc<Plugin>, Map<String, Value>, Vec<u8>)> {
+type ModuleInput = (Arc<Plugin>, Map<String, Value>, Vec<u8>);
+
+fn input(s: &Session, id: &str, path: &Path, given: &Map<String, Value>) -> Result<ModuleInput> {
     let (plugin, params) = module(s, id, Mode::Open, &Value::Object(given.clone())).map_err(|e| cannot_open(path, id, &e))?;
     Ok((plugin, params, crate::io::read_file(path)?))
 }

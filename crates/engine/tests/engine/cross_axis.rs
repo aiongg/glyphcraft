@@ -374,7 +374,8 @@ fn opening_an_exported_variable_font_reads_the_cross_axis_mappings_back() {
     // of the source (halfway) is 500, 520 is 460 and 430 is 340.
     let mut got = mappings(font).mappings;
     got.sort_by(|a, b| a.input.partial_cmp(&b.input).unwrap());
-    let want: [(&[(&str, f64)], &[(&str, f64)]); 3] =
+    type Place<'a> = &'a [(&'a str, f64)];
+    let want: [(Place<'_>, Place<'_>); 3] =
         [(&[("wdth", 75.0)], &[("wght", 340.0)]), (&[("wght", 500.0)], &[("wght", 460.0), ("wdth", 90.0)]), (&[("wght", 700.0)], &[("wdth", 87.5)])];
     let alike = |got: &[(String, f64)], want: &[(&str, f64)]| {
         got.len() == want.len() && got.iter().zip(want).all(|((t, v), (tag, w))| t == tag && (v - w).abs() < 0.05)

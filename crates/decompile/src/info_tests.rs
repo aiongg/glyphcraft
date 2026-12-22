@@ -299,7 +299,8 @@ fn style_bits_the_name_does_not_give_come_back_on_the_master() {
         (bits, font.head().unwrap().mac_style().bits(), record(bytes, 0x409, 1), record(bytes, 0x409, 2))
     };
     // The style name, the bits the font states, `fsSelection`, `macStyle` and names 1 and 2.
-    let stated: [(&str, &[i64], u16, u16, &str, &str); 5] = [
+    type Case<'a> = (&'a str, &'a [i64], u16, u16, &'a str, &'a str);
+    let stated: [Case<'_>; 5] = [
         ("Condensed Bold", &[5], 0x20, 1, "Info Sans Condensed", "Bold"),
         ("Light Oblique", &[0, 9], 0x201, 2, "Info Sans Light", "Italic"),
         ("Regular", &[], 0, 0, "Info Sans", "Regular"),
