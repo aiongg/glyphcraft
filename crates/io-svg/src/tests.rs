@@ -164,6 +164,7 @@ fn sample_fragment() -> Fragment {
         shapes: vec![FragmentShape::Path(path), FragmentShape::Component(Component::new("acutecomb", 120.0, 0.0))],
         anchors: vec![Anchor::new("top", 250.0, 700.0)],
         guides: vec![FragmentGuide { scope: GuideScope::Local, guide: guide.clone() }, FragmentGuide { scope: GuideScope::Global, guide }],
+        units_per_em: Some(2048),
     }
 }
 
@@ -176,7 +177,10 @@ fn a_fragment_survives_encode_and_decode() {
     assert_eq!(clipboard::decode(&text).unwrap(), f);
     let shapes: Vec<Shape> = f.shapes.into_iter().map(FragmentShape::into_shape).collect();
     assert!(matches!(shapes.as_slice(), [Shape::Path(_), Shape::Component(_)]));
+    // Text that states no units per em, or one that no font has.
     assert_eq!(clipboard::decode(r#"{"format":"glyphcraft-clipboard","version":1}"#).unwrap(), Fragment::default());
+    let huge = r#"{"format":"glyphcraft-clipboard","version":1,"unitsPerEm":100000}"#;
+    assert!(matches!(clipboard::decode(huge), Err(ClipboardError::Invalid(_))));
 }
 
 #[test]

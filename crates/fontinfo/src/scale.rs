@@ -4,14 +4,14 @@
 //!
 //! | Scaled | Kept |
 //! |---|---|
-//! | nodes of every path, in every layer and background | component scales, rotations and slants |
+//! | nodes of every path, in every layer and background, with their higher-order interpolation points and centres | component scales, rotations and slants, interpolation timings |
 //! | component offsets | metrics keys, italic angles, smart-component values |
 //! | anchors, layer and master guides (their positions) | guide angles |
 //! | hint positions and widths (`place`) | hint node references |
 //! | annotation positions and widths | number values (`Font::numbers`) |
 //! | placed images (position and size) | image crops (in image pixels) |
 //! | advance widths, vertical widths and origins | percentages and ratios |
-//! | stroke widths and heights | raw shapes of another family, or with data that does not read |
+//! | stroke widths and heights, shadow offsets and blurs | gradients (fractions of the shape's box), raw shapes of another family, or with data that does not read |
 //! | master metric positions and overshoots, zones, stem widths | |
 //! | raw shapes as stored (shape groups, quartic, Hobby and spiral paths) | |
 //! | kerning in every direction, contextual kerning | |
@@ -26,6 +26,12 @@
 //! nested `shapes`, `paths` and `components` to [`MAX_RAW_DEPTH`]. A raw shape with any of those
 //! in a form that does not read is kept as it was and reported in the warnings.
 //!
+//! A stroke width or height that would round to 0 keeps its unrounded value, so a thin stroke
+//! stays a stroke; shadows are not rounded.
+//!
+//! [`Scaler`] does the same for glyphs, layers and attributes on their way into a font of another
+//! units per em (the paste commands).
+//!
 //! Rows: `font.info.scaleToUnitsPerEm`, `fontInfo.unitsPerEm.resizeTrick` (M7.4); the `Scale to
 //! UPM` parameter at export (`engine/src/export_steps.rs`, M7.10).
 
@@ -34,7 +40,8 @@ use std::sync::Arc;
 
 use glyphcraft_geom::{grid_step, round_to_grid};
 use glyphcraft_model::{
-    Anchor, Annotation, Dimension, Family, Font, Glyph, Guide, Hint, Image, KernTable, Layer, Params, RawShape, Shape, ShapeAttrs, Transform, metric,
+    Anchor, Annotation, Dimension, Family, Font, Glyph, Guide, Hint, HoiCenter, HoiCurve, Image, KernTable, Layer, Node, Params, RawShape, Shape,
+    ShapeAttrs, Transform, metric,
 };
 use glyphcraft_plist::{Number, Str, Value};
 
@@ -51,22 +58,12 @@ pub fn scale_font(font: &Font, units_per_em: u16) -> Result<Font, ScaleError> {
 
 /// [`scale_font`] with its warnings: the raw shapes kept at their old size.
 pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec<String>), ScaleError> {
-    if !crate::UPM_RANGE.contains(&units_per_em) {
-        return Err(ScaleError::UnitsPerEm(u32::from(units_per_em)));
-    }
-    if !crate::UPM_RANGE.contains(&font.units_per_em) {
-        return Err(ScaleError::UnitsPerEm(u32::from(font.units_per_em)));
-    }
+    let settings = &font.info.settings;
+    let grid = grid_step(settings.grid_length.unwrap_or(1.0), settings.grid_sub_division.unwrap_or(1.0));
+    let scaler = Scaler::between(font.units_per_em, units_per_em, grid)?;
     if units_per_em == font.units_per_em {
         return Ok((font.clone(), Vec::new()));
     }
-    let settings = &font.info.settings;
-    let scaler = Scaler {
-        factor: f64::from(units_per_em) / f64::from(font.units_per_em),
-        grid: grid_step(settings.grid_length.unwrap_or(1.0), settings.grid_sub_division.unwrap_or(1.0)),
-        kept: Cell::new(0),
-        first_kept: OnceCell::new(),
-    };
     let mut out = font.clone();
     out.units_per_em = units_per_em;
 
@@ -120,21 +117,12 @@ pub fn scale_font_reporting(font: &Font, units_per_em: u16) -> Result<(Font, Vec
             }
         }
     }
-    let mut warnings = Vec::new();
-    let kept = scaler.kept.get();
-    if kept > 0 {
-        let first = scaler.first_kept.get().map(String::as_str).unwrap_or("a glyph");
-        warnings.push(format!(
-            "{kept} shape{s} kept at the old size because {its} stored data could not be read (the first in {first})",
-            s = if kept == 1 { "" } else { "s" },
-            its = if kept == 1 { "its" } else { "their" },
-        ));
-    }
+    let warnings = scaler.warnings();
     Ok((out, warnings))
 }
 
 /// The factor and the grid every value is scaled and rounded with.
-struct Scaler {
+pub struct Scaler {
     factor: f64,
     /// The grid step; 0 for no rounding.
     grid: f64,
@@ -144,9 +132,42 @@ struct Scaler {
 }
 
 impl Scaler {
+    /// Scales from one units per em to another and rounds to the grid step `grid` (0 for no
+    /// rounding).
+    pub fn between(from: u16, to: u16, grid: f64) -> Result<Self, ScaleError> {
+        for units_per_em in [to, from] {
+            if !crate::UPM_RANGE.contains(&units_per_em) {
+                return Err(ScaleError::UnitsPerEm(u32::from(units_per_em)));
+            }
+        }
+        Ok(Self { factor: f64::from(to) / f64::from(from), grid, kept: Cell::new(0), first_kept: OnceCell::new() })
+    }
+
+    /// The raw shapes kept at their old size, as a warning; empty when there were none.
+    pub fn warnings(&self) -> Vec<String> {
+        let kept = self.kept.get();
+        if kept == 0 {
+            return Vec::new();
+        }
+        let first = self.first_kept.get().map(String::as_str).unwrap_or("a glyph");
+        vec![format!(
+            "{kept} shape{s} kept at the old size because {its} stored data could not be read (the first in {first})",
+            s = if kept == 1 { "" } else { "s" },
+            its = if kept == 1 { "its" } else { "their" },
+        )]
+    }
+
     /// A length or coordinate scaled and rounded; `what` names its place in the refusal.
-    fn len(&self, v: f64, what: &str) -> Result<f64, ScaleError> {
-        let s = round_to_grid(v * self.factor, self.grid);
+    pub fn len(&self, v: f64, what: &str) -> Result<f64, ScaleError> {
+        self.within(round_to_grid(v * self.factor, self.grid), what)
+    }
+
+    /// A length scaled and not rounded.
+    fn exact(&self, v: f64, what: &str) -> Result<f64, ScaleError> {
+        self.within(v * self.factor, what)
+    }
+
+    fn within(&self, s: f64, what: &str) -> Result<f64, ScaleError> {
         if !s.is_finite() || s.abs() > crate::MAX_SCALED_COORDINATE {
             return Err(ScaleError::OutOfRange { what: what.to_string() });
         }
@@ -160,7 +181,8 @@ impl Scaler {
         if s.is_finite() { Ok(s) } else { Err(ScaleError::OutOfRange { what: what.to_string() }) }
     }
 
-    fn glyph(&self, g: &mut Glyph) -> Result<(), ScaleError> {
+    /// Every layer of `g`.
+    pub fn glyph(&self, g: &mut Glyph) -> Result<(), ScaleError> {
         for l in &mut g.layers {
             let what = format!("glyph `{}`, layer `{}`", g.name, l.id);
             self.layer(l, &what)?;
@@ -168,7 +190,8 @@ impl Scaler {
         Ok(())
     }
 
-    fn layer(&self, l: &mut Layer, what: &str) -> Result<(), ScaleError> {
+    /// Everything `l` holds; `what` names the layer in a refusal.
+    pub fn layer(&self, l: &mut Layer, what: &str) -> Result<(), ScaleError> {
         l.width = self.len(l.width, what)?;
         self.shapes(&mut l.shapes, what)?;
         self.anchors(&mut l.anchors, what)?;
@@ -210,6 +233,7 @@ impl Scaler {
                     for n in &mut p.nodes {
                         n.x = self.len(n.x, what)?;
                         n.y = self.len(n.y, what)?;
+                        self.hoi(n, what)?;
                     }
                     if !p.info.is_default() {
                         self.attrs(&mut p.info.attrs, what)?;
@@ -367,10 +391,33 @@ impl Scaler {
         }
     }
 
-    fn attrs(&self, a: &mut ShapeAttrs, what: &str) -> Result<(), ScaleError> {
+    /// A node's intermediate points and rotation centres; timings are fractions and percentages.
+    fn hoi(&self, n: &mut Node, what: &str) -> Result<(), ScaleError> {
+        // Writing through an empty box would allocate one.
+        if n.info.hoi.0.is_empty() {
+            return Ok(());
+        }
+        for axis in &mut n.info.hoi.0 {
+            if let HoiCurve::Point { x, y } | HoiCurve::Rotation { center: Some(HoiCenter::At { x, y }), .. } = &mut axis.curve {
+                *x = self.len(*x, what)?;
+                *y = self.len(*y, what)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The stroke's width and height and the shadows of `a`; expressions are kept.
+    pub fn attrs(&self, a: &mut ShapeAttrs, what: &str) -> Result<(), ScaleError> {
         for d in [&mut a.stroke_width, &mut a.stroke_height] {
             if let Some(Dimension::Number(v)) = d {
-                *v = self.len(*v, what)?;
+                let rounded = self.len(*v, what)?;
+                *v = if rounded == 0.0 { self.exact(*v, what)? } else { rounded };
+            }
+        }
+        for shadow in [&mut a.shadow, &mut a.shadow_in].into_iter().flatten() {
+            shadow.blur = self.exact(shadow.blur, what)?;
+            for v in &mut shadow.offset {
+                *v = self.exact(*v, what)?;
             }
         }
         Ok(())
@@ -546,7 +593,9 @@ fn number_text(v: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glyphcraft_model::{AlignmentZone, Background, Component, KernFirst, LayerInfo, MasterKerning, Param, Path, Rare, StemDef};
+    use glyphcraft_model::{
+        AlignmentZone, Background, Color, Component, Hoi, HoiAxis, HoiTiming, KernFirst, LayerInfo, MasterKerning, Param, Path, Rare, Shadow, StemDef,
+    };
 
     fn font() -> Font {
         let mut font = Font::new("Scale");
@@ -607,6 +656,35 @@ mod tests {
         let font = font();
         let back = scale_font(&scale_font(&font, 2048).unwrap(), 1000).unwrap();
         assert!(back == font, "1000 → 2048 → 1000 changed the font");
+    }
+
+    #[test]
+    fn scale_font_scales_thin_strokes_shadows_and_interpolation_points() {
+        let mut font = font();
+        {
+            let mut g = font.glyph_mut("A").unwrap();
+            let Shape::Path(p) = &mut g.layer_mut("m01").unwrap().shapes[0] else { panic!("not a path") };
+            p.info.attrs.stroke_width = Some(Dimension::Number(31.0));
+            p.info.attrs.stroke_height = Some(Dimension::Number(1.0));
+            p.info.attrs.shadow = Some(Shadow { blur: 5.0, color: Color::Rgba([0.0, 0.0, 0.0, 0.5]), offset: [12.0, -8.0] });
+            p.nodes[0].info.hoi = Hoi(vec![
+                HoiAxis { axis: "wght".into(), curve: HoiCurve::Point { x: 150.0, y: 210.0 } },
+                HoiAxis { axis: "wdth".into(), curve: HoiCurve::Rotation { center: Some(HoiCenter::At { x: 40.0, y: -60.0 }), direction: None } },
+                HoiAxis { axis: "opsz".into(), curve: HoiCurve::Timing(HoiTiming { lower_amplitude: Some(10.0), ..Default::default() }) },
+            ]);
+        }
+        let small = scale_font(&font, 100).unwrap();
+        let glyph = small.glyph("A").unwrap();
+        let Shape::Path(p) = &glyph.layer("m01").unwrap().shapes[0] else { panic!("not a path") };
+        assert_eq!(p.info.attrs.stroke_width, Some(Dimension::Number(3.0)));
+        // 0.1 would round to no stroke at all.
+        assert!(matches!(p.info.attrs.stroke_height, Some(Dimension::Number(v)) if (v - 0.1).abs() < 1e-9));
+        let shadow = p.info.attrs.shadow.unwrap();
+        assert!((shadow.blur - 0.5).abs() < 1e-9 && (shadow.offset[0] - 1.2).abs() < 1e-9 && (shadow.offset[1] + 0.8).abs() < 1e-9);
+        let curves: Vec<&HoiCurve> = p.nodes[0].info.hoi.0.iter().map(|a| &a.curve).collect();
+        assert_eq!(curves[0], &HoiCurve::Point { x: 15.0, y: 21.0 });
+        assert_eq!(curves[1], &HoiCurve::Rotation { center: Some(HoiCenter::At { x: 4.0, y: -6.0 }), direction: None });
+        assert!(matches!(curves[2], HoiCurve::Timing(t) if t.lower_amplitude == Some(10.0)), "a percentage stays");
     }
 
     #[test]
