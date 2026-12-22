@@ -544,11 +544,12 @@ milestone = "M12"
 summary = "An SVG document with a `font` element: `font-face` metrics, `glyph` elements carrying a path, a unicode string and an advance, a `missing-glyph`, and `hkern`/`vkern` pairs. Paths are in font units with the y axis up; kerning is flat and there are no components, hints or layout features."
 ref = "SVG 1.1 › Fonts; AFDKO tx (-svg)"
 status = "docs"
-notes = "Built in M12.31 (`crates/io-svg/src/svg_font.rs`): `read_svg_font` and `write_svg_font`. tx 5.0.1 refuses to read SVG fonts, its own output included, so reading is tested against values worked out from the SVG 1.1 text, and writing against the glyph elements `tx -svg -sa -gn2 -abs` writes. Quadratic segments and arcs are read as cubic curves; vkern, arabic-form, lang and orientation are not read; group kerning is not written. `file.open` does not route SVG fonts here yet (the engine's open path)."
+notes = "Built in M12.31 (`crates/io-svg/src/svg_font.rs`): `read_svg_font` and `write_svg_font`. tx 5.0.1 refuses to read SVG fonts, its own output included, so reading is tested against values worked out from the SVG 1.1 text, and writing against the glyph elements `tx -svg -sa -gn2 -abs` writes. Quadratic segments and arcs are read as cubic curves; arabic-form, lang and orientation are not read; group kerning is not written. H10.svg.1: `vkern` pairs are read into and written from the vertical kerning, the value minus `k` as for `hkern`; `u1`/`u2` take CSS `unicode-range` values (`U+41`, `U+41-5A`, `U+4??`) beside characters, a range naming every glyph whose one-character `unicode` lies inside it. `file.open` does not route SVG fonts here yet (the engine's open path)."
 guesses = [
   "An open subpath in a glyph's path data is read as closed, since SVG fonts fill every subpath; no reference reader was available to settle it.",
   "A glyph without glyph-name is named from its characters through the glyph database (uniXXXX when it cannot be loaded), ligatures joined with underscores; a reference importer of SVG fonts would settle it.",
   "Only the first missing-glyph element is read, as .notdef; later ones are left out with a warning. A reference importer of SVG fonts would settle it.",
+  "A vkern value is negated into the vertical kerning as an hkern value is into the horizontal kerning (k narrows the space in both); a reference importer of SVG fonts would settle it.",
   "A repeated glyph name gets .1, .2…; when the name is too long for its suffix, it is cut to 247 bytes first so the result stays within 255. Importing a font with repeated long names into the reference app would settle it.",
 ]
 
