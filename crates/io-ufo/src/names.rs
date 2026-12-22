@@ -122,5 +122,31 @@ mod tests {
         let name = f(&long);
         assert_eq!(name.chars().count(), 255);
         assert!(name.ends_with(".glif"));
+        // A cut name that is taken makes room for its counter.
+        let second = glyph_file_name(&long, &HashSet::from([name])).unwrap();
+        assert_eq!(second.chars().count(), 255);
+        assert!(second.ends_with("a000000000000001.glif"), "{second}");
+    }
+
+    /// From fontTools' `Tests/ufoLib/filenames_test.py` (MIT; see `NOTICE`): every ASCII
+    /// character, and names that are taken, with a prefix and a suffix.
+    #[test]
+    fn ascii_and_clashes_as_ufolib_names_them() {
+        let ascii: String = (0u8..0x80).map(char::from).collect();
+        let want = "_".repeat(32)
+            + " !_#$%&'____,-._0123456789_;_=__@A_B_C_D_E_F_G_H_I_J_K_L_M_N_O_P_Q_R_S_T_U_V_W_X_Y_Z____^_`abcdefghijklmnopqrstuvwxyz{_}~_";
+        assert_eq!(user_name_to_file_name(&ascii, &HashSet::new(), "", "").as_deref(), Some(want.as_str()));
+
+        let (prefix, suffix) = ("00000.", ".0000000000");
+        let taken = "00000.aaaaa.0000000000";
+        let counted = |n: usize| format!("00000.aaaaa{n:015}.0000000000");
+        for (name, others, want) in [
+            ("the plain name is taken", vec![], counted(1)),
+            ("so is the first counter", vec![counted(1)], counted(2)),
+            ("only the second counter is taken", vec![counted(2)], counted(1)),
+        ] {
+            let existing: HashSet<String> = others.into_iter().chain([taken.to_string()]).collect();
+            assert_eq!(user_name_to_file_name("aaaaa", &existing, prefix, suffix), Some(want), "{name}");
+        }
     }
 }

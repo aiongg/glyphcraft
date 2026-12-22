@@ -62,6 +62,7 @@ use crate::libkeys;
 use crate::names::{glyph_file_name, layer_dir_name};
 use crate::shapekeys;
 use crate::ufo1;
+use crate::valid;
 use crate::{Files, Result, UfoError, bad};
 
 const METAINFO: &str = "metainfo.plist";
@@ -76,6 +77,10 @@ pub(crate) const FEATURES_KEY: &str = glyphcraft_model::feature_text::UFO_FEATUR
 const LAYERINFO: &str = "layerinfo.plist";
 const CONTENTS: &str = "contents.plist";
 const DEFAULT_DIR: &str = "glyphs";
+/// The name only the default layer may have.
+const DEFAULT_LAYER: &str = "public.default";
+/// What a layer without a name is called, with a number.
+const UNNAMED: &str = "layer";
 const KERN1: &str = "public.kern1.";
 const KERN2: &str = "public.kern2.";
 /// `lib.plist` keys that are model fields of their own rather than user data.
@@ -388,24 +393,50 @@ pub(crate) fn listed<S: AsRef<str>>(names: &[S]) -> String {
     out
 }
 
+/// Takes the entries of a `layercontents.plist` that name a directory an earlier entry has out of
+/// `pairs` and out of the list as it was read: two layers cannot be written to one directory.
+fn leave_out_doubled_dirs(pairs: &mut Vec<(String, String)>, root: &mut Value, warnings: &mut Vec<String>) {
+    let mut dirs: HashSet<String> = HashSet::new();
+    let keep: Vec<bool> = pairs.iter().map(|(_, d)| dirs.insert(d.clone())).collect();
+    if keep.iter().all(|k| *k) {
+        return;
+    }
+    let names: Vec<&str> = pairs.iter().zip(&keep).filter(|(_, k)| !**k).map(|((n, _), _)| n.as_str()).collect();
+    warnings.push(format!("{LAYERCONTENTS} lists layers in the directory of an earlier layer, which were left out: {}", listed(&names)));
+    let mut stays = keep.iter().copied();
+    pairs.retain(|_| stays.next().unwrap_or(true));
+    if let Value::Array(list) = root {
+        let mut stays = keep.iter().copied();
+        list.items.retain(|_| stays.next().unwrap_or(true));
+    }
+}
+
 /// Gives the layers of a `layercontents.plist` that share a name a name each, in `pairs` and in
-/// the list as it was read: a layer's id and place in the document follow from its name.
+/// the list as it was read: a layer's id and place in the document follow from its name. So does
+/// a layer without a name, and one other than the default layer named `public.default`.
 fn rename_doubled_layers(pairs: &mut [(String, String)], root: &mut Value, warnings: &mut Vec<String>) {
     let mut taken: HashSet<String> = pairs.iter().map(|(n, _)| n.clone()).collect();
     let mut seen: HashSet<String> = pairs.iter().filter(|(_, d)| d == DEFAULT_DIR).map(|(n, _)| n.clone()).collect();
     let mut next: HashMap<String, usize> = HashMap::new();
     for (i, (name, dir)) in pairs.iter_mut().enumerate() {
-        if dir == DEFAULT_DIR || seen.insert(name.clone()) {
+        let usable = !name.is_empty() && name != DEFAULT_LAYER;
+        if dir == DEFAULT_DIR || usable && seen.insert(name.clone()) {
             continue;
         }
-        let number = next.entry(name.clone()).or_insert(2);
-        let mut new = format!("{name} #{number}");
+        let base = if name.is_empty() { UNNAMED } else { name.as_str() };
+        let number = next.entry(name.clone()).or_insert(if name.is_empty() { 1 } else { 2 });
+        let mut new = format!("{base} #{number}");
         while taken.contains(&new) {
             *number += 1;
-            new = format!("{name} #{number}");
+            new = format!("{base} #{number}");
         }
         if warnings.len() < MAX_WARNINGS {
-            warnings.push(format!("{LAYERCONTENTS} lists two layers named `{name}`: the one in `{dir}` is read as `{new}`"));
+            let what = match name.as_str() {
+                "" => "a layer without a name".to_string(),
+                DEFAULT_LAYER if !seen.contains(DEFAULT_LAYER) => format!("a layer named `{DEFAULT_LAYER}` that is not the default layer"),
+                _ => format!("two layers named `{name}`"),
+            };
+            warnings.push(format!("{LAYERCONTENTS} lists {what}: the one in `{dir}` is read as `{new}`"));
         }
         taken.insert(new.clone());
         seen.insert(new.clone());
@@ -512,7 +543,17 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
         }
     }
     let upm = self::units_per_em(units_per_em).map_or(1000.0, f64::from);
-    let mut font_info = fontinfo::read(info.as_ref().unwrap_or(&Dict::new()), upm);
+    let no_info = Dict::new();
+    let stated = info.as_ref().unwrap_or(&no_info);
+    // What the format does not allow stays in the file and is not used.
+    let bad_info = valid::bad_keys(stated, file_version);
+    if !bad_info.is_empty() {
+        warnings.push(format!("{FONTINFO} has values the format does not allow, which are kept as written and not used: {}", listed(&bad_info)));
+    }
+    for problem in design::guide_problems(stated) {
+        warnings.push(format!("{FONTINFO} has guidelines with {}", problem.text()));
+    }
+    let mut font_info = fontinfo::read_checked(stated, upm, &bad_info);
     let design = std::mem::take(&mut font_info.design);
     let (design_raw, rest): (Vec<Param>, Vec<Param>) =
         std::mem::take(&mut font_info.params.0).into_iter().partition(|p| fontinfo::is_raw(p) && design::KEYS.contains(&p.name.as_str()));
@@ -551,6 +592,7 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
                     _ => return Err(bad(LAYERCONTENTS, "an entry is not a pair of strings")),
                 }
             }
+            leave_out_doubled_dirs(&mut out, &mut root, &mut warnings);
             rename_doubled_layers(&mut out, &mut root, &mut warnings);
             master.extra.push(Family::Ufo, LAYERCONTENTS, root);
             out
@@ -595,6 +637,10 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
         consumed.insert(contents_path.clone());
         let info_path = format!("{dir}/{LAYERINFO}");
         if let Some(v) = plists.value(&info_path)? {
+            let color = v.as_dict().and_then(|d| d.get("color"));
+            if color.is_some_and(|c| !c.as_str().is_some_and(valid::color)) && warnings.len() < MAX_WARNINGS {
+                warnings.push(format!("{info_path} has a colour that is not four numbers from 0 to 1"));
+            }
             layerinfo.insert(layer_name.as_str(), v);
             consumed.insert(info_path);
         }
@@ -602,6 +648,7 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
         let last: HashMap<&str, &Value> = contents.entries.iter().map(|(n, f)| (n.as_str(), f)).collect();
         let mut seen: HashSet<&str> = HashSet::new();
         let (mut doubled, mut absent, mut empty, mut commented) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        let mut problems: BTreeMap<glif::Problem, Vec<String>> = BTreeMap::new();
         let mut skipped = Dict::new();
         for (name, entry) in &contents.entries {
             let name = name.as_str();
@@ -635,6 +682,9 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
             let g = glif::read(glif_text, &path, &id, master_id)?;
             if g.comments {
                 commented.push(name.to_string());
+            }
+            for problem in g.problems {
+                problems.entry(problem).or_default().push(name.to_string());
             }
             let note = g.note;
             let mut layer = g.layer;
@@ -697,6 +747,11 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
         ] {
             if !names.is_empty() {
                 warnings.push(format!("{contents_path} {what}: {}", listed(names)));
+            }
+        }
+        for (problem, names) in &problems {
+            if warnings.len() < MAX_WARNINGS {
+                warnings.push(format!("{contents_path} names files with {}: {}", problem.text(), listed(names)));
             }
         }
         if seen.len() < contents.entries.len() && doubled.is_empty() {
@@ -779,6 +834,11 @@ pub(crate) fn read_master(files: &Files, master_id: &str) -> Result<ReadUfo> {
     };
     let mut other_groups = Vec::new();
     if let Some(groups) = &groups {
+        let nameless: Vec<String> =
+            groups.entries.iter().map(|(k, _)| k.as_str()).filter(|k| ["", KERN1, KERN2].contains(k)).map(|k| format!("`{k}`")).collect();
+        if !nameless.is_empty() {
+            warnings.push(format!("{GROUPS} has groups without a name of their own: {}", listed(&nameless)));
+        }
         let read = kern_sides(groups, &renames);
         let mut doubled = Vec::new();
         for g in &mut ordered {
@@ -1489,7 +1549,11 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
     // keeps this master's own where it differed.
     let family = (!font.family_name.is_empty() || default_info.get("familyName").is_some()).then(|| str_value(&font.family_name));
     let family = font_wide("familyName", family, &same_text(&font.family_name));
-    let style_name = (!master.name.is_empty() || info.get("styleName").is_some()).then(|| str_value(&master.name));
+    let style_name = match info.get("styleName") {
+        // Not text: kept as written while the master has no name.
+        Some(v) if v.as_str().is_none() && master.name.is_empty() => Some(v.clone()),
+        stated => (!master.name.is_empty() || stated.is_some()).then(|| str_value(&master.name)),
+    };
     // A UFO without unitsPerEm reads as 1000; it is not added on saving.
     let upm = (!from_ufo || font.units_per_em != 1000 || default_info.get("unitsPerEm").is_some()).then(|| num_value(f64::from(font.units_per_em)));
     // Read rounded.
@@ -1510,6 +1574,10 @@ pub(crate) fn write_master(font: &Font, target: &Target<'_>) -> Result<Files> {
         let value = font.metric(master, kind).map(|m| if kind == metric::ITALIC_ANGLE && m.pos != 0.0 { -m.pos } else { m.pos });
         // A metric the master has no value for is left out, unless the file had it.
         let value = value.filter(|v| info.get(key).is_some() || !from_ufo || *v != 0.0);
+        // A value that is not a number is kept as written while the model has none.
+        if info.get(key).is_some_and(|v| as_f64(v).is_none()) && value.is_none_or(|v| v == 0.0) {
+            continue;
+        }
         patch(&mut info, key, value.map(num_value));
     }
     // The rest of the font information. As above, a master whose file differed from the default
@@ -2673,6 +2741,7 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
         // A full-colour layer that the colour layer list may split goes through `colorglyphs`,
         // which keeps the fills only; any attribute is counted there.
         let split = crate::colorglyphs::expands(l) || (l.is_master_layer() && l.info.attrs.full_color);
+        counts[11] += usize::from(!ufo2 && identifiers_lost(l));
         let shapes = l.shapes.iter().map(|s| (s, false)).chain(background.into_iter().flat_map(|b| b.shapes.iter().map(|s| (s, true))));
         for (s, in_background) in shapes {
             match s {
@@ -2705,8 +2774,24 @@ pub(crate) fn shape_losses(font: &Font, designspace: bool) -> Vec<String> {
     SHAPE_LOSSES.iter().zip(counts).filter(|(_, n)| *n > 0).map(|(what, n)| format!("{what} ({n})")).collect()
 }
 
+/// Whether an object of the layer has an identifier or a colour the writer leaves out: one that is
+/// not valid, or an identifier another object of the layer has.
+fn identifiers_lost(l: &Layer) -> bool {
+    use glyphcraft_model::Shape;
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut lost = |id: Option<&String>| id.is_some_and(|i| !valid::identifier(i) || !seen.insert(i.clone()));
+    let not_a_color = |c: Option<&String>| c.is_some_and(|c| !valid::color(c));
+    l.info.guides.iter().any(|g| lost(g.identifier.as_ref()) || not_a_color(g.color.as_ref()))
+        || l.shapes.iter().any(|s| match s {
+            Shape::Path(p) => lost(p.info.identifier.as_ref()) || p.nodes.iter().any(|n| lost(n.info.identifier.as_ref())),
+            Shape::Component(c) => lost(c.info.identifier.as_ref()),
+            _ => false,
+        })
+        || l.anchors.iter().any(|a| lost(a.info.identifier.as_ref()) || not_a_color(a.info.color.as_ref()))
+}
+
 /// The kinds of shape data [`shape_losses`] reports, as its lines begin.
-pub const SHAPE_LOSSES: [&str; 11] = [
+pub const SHAPE_LOSSES: [&str; 12] = [
     "the paths' locks and drawing attributes, where neither the path attributes key nor the colour layer list holds them",
     "the nodes' locks and orientations",
     "tangent nodes, written as smooth",
@@ -2718,6 +2803,7 @@ pub const SHAPE_LOSSES: [&str; 11] = [
     "images among the shapes",
     "shape identifiers and anchor colours, which UFO 2 has no place for",
     "the paths' contour names",
+    "layers with identifiers or colours that are not valid or that another object of the glyph has, which are left out",
 ];
 
 /// The kinds of layer data [`layer_losses`] reports, as its lines begin.
@@ -3332,6 +3418,87 @@ mod tests {
         assert_eq!(font.glyph("Alpha").unwrap().layers[0].width, 510.0);
         let out = write(&font).unwrap();
         assert_eq!((&out["glyphs/A_lpha.glif"], &out["glyphs/A_two.glif"]), (&files["glyphs/A_lpha.glif"], &files["glyphs/A_two.glif"]));
+    }
+
+    /// A layer without a name and one that takes the default layer's get names of their own; of
+    /// two layers in one directory the first is read. After `UFO3ReadLayersTestCase` of fontTools'
+    /// `Tests/ufoLib/UFO3_test.py` (MIT; see `NOTICE`), where ufoLib refuses all three.
+    #[test]
+    fn layers_named_or_stored_as_the_format_does_not_allow_stay_apart() {
+        let base = lenient_ufo();
+        let dir = sketch_dir(&base);
+        for (list, warning, name) in [
+            (vec![names(&["public.default", "glyphs"]), names(&["", &dir])], "a layer without a name", "layer #1"),
+            (vec![names(&["fore", "glyphs"]), names(&["public.default", &dir])], "that is not the default layer", "public.default #2"),
+            (
+                vec![names(&["public.default", "glyphs"]), names(&["sketch", &dir]), names(&["again", &dir])],
+                "in the directory of an earlier layer, which were left out: again",
+                "sketch",
+            ),
+            (
+                vec![names(&["public.default", "glyphs"]), names(&["sketch", &dir]), names(&["again", "glyphs"])],
+                "in the directory of an earlier layer, which were left out: again",
+                "sketch",
+            ),
+        ] {
+            let mut files = base.clone();
+            edit_layers(&mut files, |l| *l = list);
+            let (font, warnings) = read_reporting(&files).unwrap();
+            assert!(warnings.iter().any(|w| w.starts_with(LAYERCONTENTS) && w.contains(warning)), "{warning}: {warnings:?}");
+            let layers: Vec<Option<&str>> = font.glyph("Alpha").unwrap().layers.iter().skip(1).map(|l| l.info.name.as_deref()).collect();
+            assert_eq!(layers, [Some(name)], "{warning}");
+            let out = write(&font).unwrap();
+            assert!(out.contains_key(&format!("{dir}/A_lpha.glif")), "{warning}");
+            assert!(read_reporting(&out).unwrap().1.is_empty(), "{warning}: what is written is in order");
+        }
+        // Without the default layer, or with entries of another form, the file is refused.
+        for list in [vec![names(&["sketch", &dir])], vec![names(&["public.default"])], vec![str_value("glyphs")], vec![int(1)]] {
+            let mut files = base.clone();
+            edit_layers(&mut files, |l| *l = list);
+            assert!(read(&files).is_err());
+        }
+    }
+
+    /// What a UFO's files hold that the format does not allow is named with the files' glyphs.
+    #[test]
+    fn problems_of_glyph_files_groups_and_layers_are_named() {
+        let mut files = lenient_ufo();
+        for (file, body) in [
+            ("glyphs/A_lpha.glif", "<anchor x=\"1\" y=\"2\" name=\"a\" color=\"red\"/>"),
+            (
+                "glyphs/B_eta.glif",
+                "<anchor x=\"1\" y=\"2\" name=\"a\" color=\"red\"/><outline><contour><point x=\"1\" y=\"2\" type=\"odd\"/></contour></outline>",
+            ),
+        ] {
+            let name = if file.contains("A_") { "Alpha" } else { "Beta" };
+            files.insert(
+                file.into(),
+                format!("<?xml version='1.0' encoding='UTF-8'?>\n<glyph name=\"{name}\" format=\"2\">{body}</glyph>\n").into_bytes(),
+            );
+        }
+        let dir = sketch_dir(&files);
+        edit_plist(&mut files, &format!("{dir}/{LAYERINFO}"), |d| d.insert("color", str_value("1,0,0")));
+        edit_plist(&mut files, GROUPS, |d| d.insert("public.kern1.", names(&["Alpha"])));
+        let (_, warnings) = read_reporting(&files).unwrap();
+        for want in [
+            "glyphs/contents.plist names files with colours that are not four numbers from 0 to 1, which are not used: Alpha, Beta",
+            "glyphs/contents.plist names files with contours whose points the format does not allow, which are kept as written and not drawn: Beta",
+            "groups.plist has groups without a name of their own: `public.kern1.`",
+        ] {
+            assert!(warnings.iter().any(|w| w == want), "{want}: {warnings:#?}");
+        }
+        assert!(warnings.iter().any(|w| w.starts_with(&dir) && w.ends_with("has a colour that is not four numbers from 0 to 1")), "{warnings:#?}");
+        // Kerning that is not a number, and a first side without pairs, refuse the file.
+        for (value, name) in [(str_value("-10"), "text"), (Value::Dict(Dict::new()), "a dictionary")] {
+            let mut files = lenient_ufo();
+            let mut seconds = Dict::new();
+            seconds.insert("Beta", value);
+            edit_plist(&mut files, KERNING, |d| d.insert("Alpha", Value::Dict(seconds)));
+            assert!(read(&files).is_err(), "{name}");
+        }
+        let mut files = lenient_ufo();
+        edit_plist(&mut files, KERNING, |d| d.insert("Alpha", int(-10)));
+        assert!(read(&files).is_err());
     }
 
     /// Edits the dictionary of a property list of `files` (an empty one when it is not there).
