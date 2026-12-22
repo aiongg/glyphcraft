@@ -54,8 +54,20 @@ pub const SPECS: &[DialogSpec] = &[
         .run_on_ok(),
     DialogSpec::new(SMART, "New Smart Filter", "fontView.addSmartFilter", Fields::Shaped(Shaped { fields: new_smart_fields, given, params, link }))
         .run_on_ok(),
-    DialogSpec::new(LIST, "List Filter", "fontView.editFilter", Fields::Targeted(edit_list_fields)).run_on_ok(),
-    DialogSpec::new(LIST, "New List Filter", "fontView.addListFilter", Fields::Targeted(new_list_fields)).run_on_ok(),
+    DialogSpec::new(
+        LIST,
+        "List Filter",
+        "fontView.editFilter",
+        Fields::Shaped(Shaped { fields: edit_list_fields, given: edit_list_given, params: list_params, link }),
+    )
+    .run_on_ok(),
+    DialogSpec::new(
+        LIST,
+        "New List Filter",
+        "fontView.addListFilter",
+        Fields::Shaped(Shaped { fields: new_list_fields, given: new_list_given, params: list_params, link }),
+    )
+    .run_on_ok(),
     DialogSpec::new(MISSING, "Missing Glyphs", "fontView.generateMissingGlyphs", Fields::Targeted(missing_fields)).buttons("Generate", ""),
 ];
 
@@ -141,18 +153,43 @@ fn joined(v: Option<&Value>) -> String {
     }
 }
 
-fn edit_list_fields(s: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
-    let filter = targets
-        .get("filter")
-        .ok_or("give `filter`: the path of the list filter to edit, such as filters/Name; fontView.addListFilter makes a new one")?;
+/// `p` with glyph names given as a list, such as Font View's selection, as the text the field holds.
+fn names_as_text(p: &Map<String, Value>) -> Map<String, Value> {
+    let mut out = p.clone();
+    if out.get("glyphs").is_some_and(Value::is_array) {
+        let text = joined(out.get("glyphs"));
+        out.insert("glyphs".into(), json!(text));
+    }
+    out
+}
+
+fn edit_list_fields(_: &Session) -> Vec<Field> {
+    list_fields("", "")
+}
+
+fn new_list_fields(s: &Session) -> Vec<Field> {
+    list_fields(&unique_filter_name(s, "New List"), "")
+}
+
+fn new_list_given(_: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    Ok(names_as_text(p))
+}
+
+/// Field values from `{filter, name?, glyphs?}`: the stored filter's name and glyphs unless they are given.
+fn edit_list_given(s: &Session, p: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    let filter =
+        p.get("filter").ok_or("give `filter`: the path of the list filter to edit, such as filters/Name; fontView.addListFilter makes a new one")?;
     let Filter::List { name, glyphs } = stored_filter(s, filter, "list")? else {
         return Err(format!("`{}` is not a list filter", path_of(filter).unwrap_or_default().join("/")));
     };
-    Ok(list_fields(&name, &glyphs.join(" ")))
+    let mut out = names_as_text(p);
+    out.entry("name").or_insert_with(|| json!(name));
+    out.entry("glyphs").or_insert_with(|| json!(glyphs.join(" ")));
+    Ok(out)
 }
 
-fn new_list_fields(s: &mut Session, targets: &Map<String, Value>) -> Result<Vec<Field>, String> {
-    Ok(list_fields(&unique_filter_name(s, "New List"), &joined(targets.get("glyphs"))))
+fn list_params(v: &Map<String, Value>) -> Map<String, Value> {
+    v.clone()
 }
 
 // ── Missing glyphs ──
