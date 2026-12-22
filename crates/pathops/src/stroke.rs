@@ -886,6 +886,15 @@ mod tests {
     }
 
     #[test]
+    fn a_corner_is_one_contour_without_leftovers() {
+        // The bands and the wedge all meet at the node, inside the stroke.
+        for join in [Join::Miter, Join::Bevel] {
+            let out = stroke_outline(&open("M100,100 L400,500 L700,300"), &style(40.0, join, Cap::Butt)).unwrap();
+            assert_eq!(out.len(), 1, "{join:?}: {out:?}");
+        }
+    }
+
+    #[test]
     fn a_straight_curve_that_goes_past_its_end_is_stroked_all_the_way() {
         // Out to about x = 166 and back to 100.
         let path = open("M0,0 C200,0 200,0 100,0");

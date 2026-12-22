@@ -6,13 +6,15 @@ use std::collections::{HashMap, HashSet};
 use glyphcraft_geom::{Affine, BezPath, PathEl, Point, Rect, Shape};
 use linesweeper::topology::{BinaryWindingNumber, Topology};
 
+use crate::bottoms::Bottoms;
 use crate::contour::{Contour, Node, NodeKind, RNode, Ring, angle_degrees, dist_to_segment, round_to_grid};
 use crate::{MAX_SEGMENTS, PathOpError, is_straight, merge_close_points, prepare, snap_point};
 
 /// A result node with no input node at its place is smooth when its two directions are within
 /// this many degrees (the Tidy up Paths rule).
 pub const SMOOTH_MAX_DEGREES: f64 = 1.0;
-/// A closed result contour with less area than this, in square units, after rounding is dropped.
+/// A closed result contour with less area than this, in square units, is dropped, before and after
+/// rounding.
 const MIN_AREA: f64 = 1e-9;
 /// An on-curve point between two quadratic pieces this close, in units, to the midpoint of their
 /// off-curve points is an implied point of one spline: the engine's input has all three rounded to
@@ -60,7 +62,8 @@ impl Default for OverlapOptions {
 
 /// `op` applied to the closed contours of `a` and `b`, each set filled with the nonzero rule.
 /// Each result contour is simple and ends with an explicit line back to its start before the
-/// close; outer contours run counter-clockwise (y up), counters clockwise.
+/// close; outer contours run counter-clockwise (y up), counters clockwise. A counter too narrow to
+/// be more than the rounding of the input is filled.
 ///
 /// When the engine's winding numbers for the input do not fit together (`windings_agree`), the
 /// operation runs again on the input turned by a tiny angle and turns the result back; when no
@@ -94,7 +97,7 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
     let eps = engine_tolerance(bounds);
     let top = topology(&pa, &pb, eps)?;
     if windings_agree(&top) {
-        return Ok(top.contours(inside).into_contours().map(|c| merge_close_points(&c.path)).collect());
+        return Ok(finished(top.contours(inside).into_contours().map(|c| c.path), [&pa, &pb], eps));
     }
     // Turning the input by a tiny angle removes the degenerate configuration (so far always one
     // with a horizontal segment); the result is turned back.
@@ -103,10 +106,27 @@ pub fn binary(a: &[BezPath], b: &[BezPath], op: BoolOp) -> Result<Vec<BezPath>, 
         let top = topology(&(turn * pa.clone()), &(turn * pb.clone()), eps)?;
         if windings_agree(&top) {
             let back = turn.inverse();
-            return Ok(top.contours(inside).into_contours().map(|c| merge_close_points(&turned_back(&c.path, back))).collect());
+            return Ok(finished(top.contours(inside).into_contours().map(|c| turned_back(&c.path, back)), [&pa, &pb], eps));
         }
     }
     Err(PathOpError::Engine("the outlines meet in a way the boolean engine cannot resolve".into()))
+}
+
+/// The engine's `contours` for the prepared `inputs`, put back together at the lowest points of
+/// curves ([`Bottoms`]), without the points it returns twice and without contours that enclose
+/// nothing.
+fn finished(contours: impl Iterator<Item = BezPath>, inputs: [&BezPath; 2], eps: f64) -> Vec<BezPath> {
+    let mut bottoms = Bottoms::new(&inputs, eps);
+    contours.map(|c| merge_close_points(&bottoms.repair(&c).unwrap_or(c))).filter(encloses).collect()
+}
+
+/// Does the result contour `c` enclose anything? A point or a line there and back does not, and a
+/// counter whose mean width is less than 2 / [`crate::SNAP`] units is a gap that rounding the input
+/// left between pieces that touch.
+fn encloses(c: &BezPath) -> bool {
+    let area = c.area();
+    // The perimeter of a narrow gap is twice its length.
+    area >= MIN_AREA || -area >= MIN_AREA.max(c.perimeter(0.1) / crate::SNAP)
 }
 
 /// Angles, in radians, the input is turned by when the engine's first topology is inconsistent.
@@ -686,6 +706,30 @@ mod tests {
         let smooth = |x: f64, y: f64| out[0].nodes.iter().find(|n| n.on_curve() && n.point == Point::new(x, y)).map(|n| n.smooth);
         assert_eq!(smooth(100.0, 50.0), Some(false));
         assert_eq!((smooth(50.0, 100.0), smooth(0.0, 50.0), smooth(50.0, 0.0)), (Some(true), Some(true), Some(true)));
+    }
+
+    #[test]
+    fn identical_curves_keep_their_nodes_at_the_bottom() {
+        // The lowest point lies within a curve, on a node of an oval, and between two curves that
+        // rise differently.
+        for svg in ["M0,75 C0,-25 100,-25 100,75 Z", "M0,50 C0,22 22,0 50,0 C78,0 100,22 100,50 Z", "M0,75 C0,30 40,0 50,0 C70,0 100,30 100,75 Z"] {
+            let one = crate::contour::contours_from_bez(&BezPath::from_svg(svg).unwrap()).remove(0);
+            let both = [one.clone(), one.clone()];
+            let out = remove_overlap(&both, OverlapOptions { grid: 0.0, ..OverlapOptions::default() }).unwrap();
+            assert_eq!(out.len(), 1, "{svg}: {out:?}");
+            assert_eq!(out[0].nodes.len(), one.nodes.len(), "{svg}: {out:?}");
+            let left = boolean(&both[..1], &both[1..], BoolOp::Difference, 0.0).unwrap();
+            assert!(left.is_empty(), "{svg}: {left:?}");
+        }
+    }
+
+    #[test]
+    fn a_gap_that_rounding_left_encloses_nothing() {
+        let slit = |width: f64| BezPath::from_svg(&format!("M0,0 L0,{width} L40,{width} L40,0 Z")).unwrap();
+        assert!(!encloses(&slit(0.001)) && encloses(&slit(0.01)));
+        // Drawn the other way round it is a shape, however thin.
+        assert!(encloses(&slit(0.001).reverse_subpaths()));
+        assert!(!encloses(&BezPath::from_svg("M5,5 Z").unwrap()) && !encloses(&BezPath::from_svg("M0,0 L9,5 Z").unwrap()));
     }
 
     #[test]
