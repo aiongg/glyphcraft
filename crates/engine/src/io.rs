@@ -142,6 +142,11 @@ impl Stamp {
         self.bytes += other.bytes;
         self.modified = self.modified.max(other.modified);
     }
+
+    /// Whether something in it was written after everything in `other`.
+    pub(crate) fn newer_than(&self, other: &Stamp) -> bool {
+        self.modified > other.modified
+    }
 }
 
 /// The stamp of a document's files: the file or folder at `path`, of the format `format`, and for
@@ -1067,6 +1072,12 @@ impl PreparedSave {
         }
     }
 
+    /// The files, packages and UFOs a save to `path` writes.
+    pub(crate) fn targets(&self, path: &Path) -> Vec<PathBuf> {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        std::iter::once(path.to_path_buf()).chain(self.ufos().iter().map(|name| dir.join(name))).collect()
+    }
+
     /// Refuses a designspace save to `path` that cannot write one of its files, or that would
     /// replace a file or UFO `replace` does not cover. [`PreparedSave::write`] checks what the other
     /// formats write.
@@ -1146,14 +1157,19 @@ pub(crate) const OR_FORCE: &str = "choose another folder, or pass force: true to
 /// Refuses the first of `targets` where something is that is none of `own`; `instead` says what
 /// the caller can do.
 pub(crate) fn refuse_unread(targets: &[PathBuf], own: &[PathBuf], instead: &str) -> Result<()> {
-    let own: BTreeSet<PathBuf> = own.iter().map(|p| resolved(p)).collect();
-    match targets.iter().find(|t| occupied(t) && !own.contains(&resolved(t))) {
+    match unread(targets, own).first() {
         None => Ok(()),
         Some(taken) => Err(EngineError::Io(format!(
-            "{} is already there, and what it holds was neither read nor written here, so nothing was written: {instead}",
+            "{} is already there, and what it holds now was neither read nor written here, so nothing was written: {instead}",
             taken.display()
         ))),
     }
+}
+
+/// Those of `targets` where something is that is none of `own`.
+pub(crate) fn unread<'a>(targets: &'a [PathBuf], own: &[PathBuf]) -> Vec<&'a PathBuf> {
+    let own: BTreeSet<PathBuf> = own.iter().map(|p| resolved(p)).collect();
+    targets.iter().filter(|t| occupied(t) && !own.contains(&resolved(t))).collect()
 }
 
 /// Whether something is at `path` that a write there would replace: anything but an empty folder.
@@ -1371,10 +1387,10 @@ pub(crate) fn own_ufos(doc: &crate::DocState) -> Vec<PathBuf> {
     }
 }
 
-/// Refuses to write a UFO to `path` where that is a file, or a folder that is neither empty nor a
-/// UFO, or where writing is not allowed.
+/// Refuses to write a UFO to `path` where that is a file or a link to nothing, or a folder that is
+/// neither empty nor a UFO, or where writing is not allowed.
 fn check_ufo_target(path: &Path) -> Result<()> {
-    if glyphcraft_format::output::held_file(path) || (path.exists() && !path.is_dir()) {
+    if glyphcraft_format::output::held_file(path) || (std::fs::symlink_metadata(path).is_ok() && !path.is_dir()) {
         return Err(EngineError::Io(format!("cannot write a UFO to {}: it is a file", path.display())));
     }
     if glyphcraft_format::output::held_dir(path) && !is_file(&path.join("metainfo.plist")) {
