@@ -665,6 +665,8 @@ fn top_dict(font: &SfntFont) -> glyphcraft_cff::TopDict {
     let number = |v: f64| if v.fract() == 0.0 { Number::Int(v as i64) } else { Number::Real(v) };
     let italic_angle = post.and_then(|p| u32_at(p, 4)).map_or(defaults.italic_angle, |a| number(f64::from(a as i32) / 65_536.0));
     let underline = post.and_then(|p| Some((u16_at(p, 8)?, u16_at(p, 10)?)));
+    // A CFF table states its em: a bare one has no `head`.
+    let em = Number::Real(1.0 / f64::from(units_per_em(font).unwrap_or(1000)));
     glyphcraft_cff::TopDict {
         copyright: latin(name_string(font, 0)),
         notice: latin(name_string(font, 7)),
@@ -674,6 +676,7 @@ fn top_dict(font: &SfntFont) -> glyphcraft_cff::TopDict {
         italic_angle,
         underline_position: underline.map_or(defaults.underline_position, |(pos, _)| Number::Int(i64::from(pos as i16))),
         underline_thickness: underline.map_or(defaults.underline_thickness, |(_, thick)| Number::Int(i64::from(thick as i16))),
+        font_matrix: [em, Number::Int(0), Number::Int(0), em, Number::Int(0), Number::Int(0)],
         is_fixed_pitch: if post.and_then(|p| u32_at(p, 12)).is_some_and(|v| v != 0) { Number::Int(1) } else { defaults.is_fixed_pitch },
         ..defaults
     }
@@ -988,6 +991,8 @@ impl Metrics {
         let mut out = hhea.to_vec();
         let max_advance = self.advances.iter().copied().max().unwrap_or(0);
         put_u16(&mut out, 10, max_advance)?;
+        // A header that counts more long metrics than glyphs would not fit the hmtx written.
+        put_u16(&mut out, 34, u16::try_from(self.long).map_err(|_| TablesError::invalid("more than 65535 glyphs"))?)?;
         let (mut min_lsb, mut min_rsb, mut max_extent) = (i32::MAX, i32::MAX, i32::MIN);
         for (gid, b) in bounds.iter().enumerate() {
             let Some(b) = b else { continue };
@@ -1083,6 +1088,8 @@ fn glyph_names(font: &SfntFont, n: usize, ps: Option<&PsOutlines<'_>>) -> Vec<St
 
 fn unique_names(names: Vec<String>) -> Vec<String> {
     let mut seen: HashSet<String> = HashSet::with_capacity(names.len());
+    // The next number to try for a name, so that a font whose glyphs all share one stays cheap.
+    let mut next: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut out = Vec::with_capacity(names.len());
     for (gid, name) in names.into_iter().enumerate() {
         let clean: String = name.chars().take(63).map(|c| if c.is_ascii_graphic() && !"[](){}<>/%".contains(c) { c } else { '_' }).collect();
@@ -1094,10 +1101,12 @@ fn unique_names(names: Vec<String>) -> Vec<String> {
             clean
         };
         let mut candidate = base.clone();
-        let mut k = 1usize;
-        while seen.contains(&candidate) {
-            candidate = format!("{base}#{k}");
-            k += 1;
+        if seen.contains(&candidate) {
+            let k = next.entry(base.clone()).or_insert(1);
+            while seen.contains(&candidate) {
+                candidate = format!("{base}#{k}");
+                *k += 1;
+            }
         }
         seen.insert(candidate.clone());
         out.push(candidate);

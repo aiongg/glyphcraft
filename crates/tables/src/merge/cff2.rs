@@ -45,8 +45,9 @@ pub(super) struct Inputs<'a> {
     store: Option<Vec<u8>>,
     /// Per font, per glyph: the charstring with its `vsindex` operands moved.
     charstrings: Vec<Vec<Vec<u8>>>,
-    /// Per font, per glyph: the `vsindex` its charstring starts with in the result.
-    start_vsindex: Vec<Vec<usize>>,
+    /// Per font, per glyph: what tells its deltas apart from another glyph's: nothing for a
+    /// charstring that does not vary, else the `vsindex` it starts with in the result.
+    start_vsindex: Vec<Vec<Option<usize>>>,
 }
 
 impl<'a> Inputs<'a> {
@@ -84,7 +85,9 @@ impl<'a> Inputs<'a> {
                 let moved =
                     move_vsindex(cs, vsindex, counts, base).map_err(|e| TablesError::invalid(format!("glyph {gid} of font {}: {e}", i + 1)))?;
                 font_cs.push(moved);
-                font_start.push(vsindex.saturating_add(usize::from(base)));
+                // Without regions to count, only a charstring with `blend` or `vsindex` fails.
+                let varies = move_vsindex(cs, 0, &[], 0).is_err();
+                font_start.push(varies.then(|| vsindex.saturating_add(usize::from(base))));
             }
             charstrings.push(font_cs);
             start_vsindex.push(font_start);
@@ -92,14 +95,15 @@ impl<'a> Inputs<'a> {
         Ok(Inputs { tables, bases, store, charstrings, start_vsindex })
     }
 
-    /// Per glyph of font `font`, what the merge compares to find identical glyphs: the
-    /// `vsindex` it starts with and its charstring.
+    /// Per glyph of font `font`, what the merge compares to find identical glyphs: its
+    /// charstring and, when that varies, the `vsindex` it starts with. The parts of the joined
+    /// store differ in every font, so varying glyphs of two fonts never compare equal.
     pub fn keys(&self, font: usize) -> Vec<Vec<u8>> {
         let (Some(cs), Some(starts)) = (self.charstrings.get(font), self.start_vsindex.get(font)) else { return Vec::new() };
         cs.iter()
             .zip(starts)
             .map(|(c, v)| {
-                let mut key = (*v as u32).to_be_bytes().to_vec();
+                let mut key = v.map_or(u32::MAX, |v| v as u32).to_be_bytes().to_vec();
                 key.extend_from_slice(c);
                 key
             })

@@ -20,6 +20,8 @@ use crate::{Result, TablesError};
 /// One input font's glyphs and metrics.
 pub(super) struct Source<'a> {
     glyphs: Vec<Cow<'a, [u8]>>,
+    /// The `glyf` data as the font stores it, instructions included; empty for a CFF font.
+    stored: Vec<&'a [u8]>,
     h_metrics: Vec<(u16, i16)>,
     v_metrics: Option<Vec<(u16, i16)>>,
 }
@@ -30,7 +32,8 @@ impl<'a> Source<'a> {
     /// first font's.
     pub fn read(font: &'a SfntFont, index: usize) -> Result<Self> {
         let n = num_glyphs(font)?;
-        let mut glyphs = split_glyf(font, n)?.into_iter().map(Cow::Borrowed).collect::<Vec<_>>();
+        let stored = split_glyf(font, n)?;
+        let mut glyphs = stored.iter().map(|g| Cow::Borrowed(*g)).collect::<Vec<_>>();
         if index > 0 {
             let mut bare = SfntFont::new(font.flavour);
             for tag in [*b"head", *b"maxp", *b"glyf", *b"loca"] {
@@ -44,18 +47,19 @@ impl<'a> Source<'a> {
         }
         let h_metrics = metrics(font, *b"hhea", *b"hmtx", n)?.ok_or_else(|| TablesError::MissingTable("hmtx".into()))?;
         let v_metrics = metrics(font, *b"vhea", *b"vmtx", n)?;
-        Ok(Source { glyphs, h_metrics, v_metrics })
+        Ok(Source { glyphs, stored, h_metrics, v_metrics })
     }
 
-    /// The glyphs of a CFF-flavoured font: its charstrings (subroutines expanded) and metrics.
-    pub fn read_cff(font: &'a SfntFont, charstrings: Vec<Vec<u8>>) -> Result<Self> {
+    /// The glyphs of a CFF-flavoured font: what tells two of its glyphs apart (`keys`, one per
+    /// glyph) and the metrics.
+    pub fn read_cff(font: &'a SfntFont, keys: Vec<Vec<u8>>) -> Result<Self> {
         let n = num_glyphs(font)?;
-        if charstrings.len() != n {
-            return Err(TablesError::invalid(format!("the 'CFF ' table has {} charstrings for {n} glyphs", charstrings.len())));
+        if keys.len() != n {
+            return Err(TablesError::invalid(format!("the 'CFF ' table has {} charstrings for {n} glyphs", keys.len())));
         }
         let h_metrics = metrics(font, *b"hhea", *b"hmtx", n)?.ok_or_else(|| TablesError::MissingTable("hmtx".into()))?;
         let v_metrics = metrics(font, *b"vhea", *b"vmtx", n)?;
-        Ok(Source { glyphs: charstrings.into_iter().map(Cow::Owned).collect(), h_metrics, v_metrics })
+        Ok(Source { glyphs: keys.into_iter().map(Cow::Owned).collect(), stored: Vec::new(), h_metrics, v_metrics })
     }
 
     pub fn glyph(&self, gid: u16) -> &[u8] {
@@ -65,6 +69,76 @@ impl<'a> Source<'a> {
     pub fn metric(&self, gid: u16) -> (u16, i16) {
         self.h_metrics.get(usize::from(gid)).copied().unwrap_or_default()
     }
+}
+
+/// Most glyphs compared to find out whether two composites are the same.
+const MAX_SAME_VISITS: usize = 1_024;
+
+/// Glyphs `a` and `b` (font, glyph id) draw the same: equal data as their fonts store it, with
+/// the components compared by what they draw, since two fonts number them differently, and equal
+/// variation data.
+pub(super) fn same_outline(sources: &[Source<'_>], variations: Option<&super::var::Glyphs<'_>>, a: (usize, u16), b: (usize, u16)) -> bool {
+    let mut left = MAX_SAME_VISITS;
+    let mut todo = vec![(a, b)];
+    while let Some((a, b)) = todo.pop() {
+        if a == b {
+            continue;
+        }
+        let Some(rest) = left.checked_sub(1) else { return false };
+        left = rest;
+        let (Some(x), Some(y)) = (sources.get(a.0), sources.get(b.0)) else { return false };
+        if variations.is_some_and(|v| !v.same(a, b)) {
+            return false;
+        }
+        let (Some(p), Some(q)) = (x.stored.get(usize::from(a.1)), y.stored.get(usize::from(b.1))) else {
+            // CFF outlines have no components.
+            if x.glyph(a.1) != y.glyph(b.1) {
+                return false;
+            }
+            continue;
+        };
+        // Glyph data may be padded with zeros after its end.
+        let (p, q) = (unpadded(p), unpadded(q));
+        if p == q && !is_composite(p) {
+            continue;
+        }
+        let (Some((p, p_parts)), Some((q, q_parts))) = (without_component_ids(p), without_component_ids(q)) else { return false };
+        if p != q || p_parts.len() != q_parts.len() {
+            return false;
+        }
+        todo.extend(p_parts.into_iter().zip(q_parts).map(|(c, d)| ((a.0, c), (b.0, d))));
+    }
+    true
+}
+
+fn unpadded(glyph: &[u8]) -> &[u8] {
+    let end = glyph.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
+    glyph.get(..end).unwrap_or_default()
+}
+
+fn is_composite(glyph: &[u8]) -> bool {
+    glyph.first().is_some_and(|b| b & 0x80 != 0)
+}
+
+/// A composite's data with its component glyph ids set to 0, and those ids; `None` for any other
+/// glyph.
+fn without_component_ids(glyph: &[u8]) -> Option<(Vec<u8>, Vec<u16>)> {
+    if !is_composite(glyph) {
+        return None;
+    }
+    // Zeros cut off the end may belong to the last component's record.
+    let mut out = glyph.to_vec();
+    out.extend_from_slice(&[0; 16]);
+    let ids = std::cell::RefCell::new(Vec::new());
+    remap_components(&mut out, |id| {
+        ids.borrow_mut().push(id);
+        Ok(0)
+    })
+    .ok()?;
+    // An id may have been the last thing before the padding.
+    let end = unpadded(&out).len();
+    out.truncate(end);
+    Some((out, ids.into_inner()))
 }
 
 fn split_glyf(font: &SfntFont, n: usize) -> Result<Vec<&[u8]>> {
@@ -625,6 +699,32 @@ mod tests {
             }
         }
         b
+    }
+
+    /// Two fonts that number their glyphs differently: a composite of the same parts is the same
+    /// glyph, and one whose data is equal but names another glyph is not.
+    #[test]
+    fn composites_are_compared_by_what_their_components_draw() {
+        let bar: &[(i16, i16)] = &[(40, 0), (460, 0), (460, 70), (40, 70)];
+        let dot: &[(i16, i16)] = &[(40, 500), (90, 500), (90, 600), (40, 600)];
+        let (bar, dot, empty) = (simple(bar, [40, 0, 460, 70]), simple(dot, [40, 500, 90, 600]), Vec::new());
+        let of = |a: u16, b: u16| composite(&[(a, 0, 0, None), (b, 10, 0, None)], [0; 4]);
+        let one = [empty.clone(), bar.clone(), dot.clone(), of(1, 2)];
+        let mut padded = bar.clone();
+        padded.extend([0, 0, 0]);
+        let two = [empty.clone(), dot.clone(), padded, of(2, 1)];
+        let three = [empty, dot, bar, of(1, 2)];
+        let source = |glyphs: &'static [Vec<u8>]| Source {
+            glyphs: glyphs.iter().map(|g| Cow::Borrowed(g.as_slice())).collect(),
+            stored: glyphs.iter().map(Vec::as_slice).collect(),
+            h_metrics: vec![(500, 0); glyphs.len()],
+            v_metrics: None,
+        };
+        let sources = [source(Vec::leak(one.to_vec())), source(Vec::leak(two.to_vec())), source(Vec::leak(three.to_vec()))];
+        assert!(same_outline(&sources, None, (0, 3), (1, 3)), "the same parts under other ids");
+        assert!(!same_outline(&sources, None, (0, 3), (2, 3)), "equal data, other parts");
+        assert!(same_outline(&sources, None, (0, 1), (1, 2)), "padding does not count");
+        assert!(!same_outline(&sources, None, (0, 1), (1, 1)));
     }
 
     /// The stored bounds of a glyph whose top was written as 0 (as in a corpus font whose

@@ -27,7 +27,7 @@ use std::collections::BTreeMap;
 use glyphcraft_geom::{BezPath, PathEl, Point};
 use glyphcraft_model::{Font, Glyph, glyph_props};
 
-use crate::control::{ControlInstructions, StyleForm, StyleLine};
+use crate::control::{ControlInstructions, GlyphNames, StyleForm, StyleLine};
 use crate::settings::glyph_data;
 use crate::{HintSettings, MAX_TT_ZONES, TtAutohintOptions, TtZone};
 
@@ -234,7 +234,31 @@ impl Styles {
     /// when they give no zone, the glyphs stay with their script. A line that cannot act is warned
     /// about, with its line number.
     pub(crate) fn apply_control(&mut self, font: &Font, settings: &mut HintSettings, control: &ControlInstructions, warnings: &mut Vec<String>) {
-use crate::control::{ControlInstructions, GlyphNames, StyleForm, StyleLine};
+        let keys: Vec<Option<StyleKey>> = control
+            .styles
+            .iter()
+            .map(|s| match self.style_key(s) {
+                Ok(key) => Some(key),
+                Err(why) => {
+                    warnings.push(format!("control instructions, line {}: {why}; the line was left out", s.line));
+                    None
+                }
+            })
+            .collect();
+        // The style of each glyph an `@` line names, and the feature styles in order of their first such line.
+        let mut glyph_names = GlyphNames::new(font);
+        let mut chosen: BTreeMap<String, StyleKey> = BTreeMap::new();
+        let mut features: Vec<(StyleKey, usize)> = Vec::new();
+        for (s, key) in control.styles.iter().zip(&keys) {
+            let (Some(key), StyleForm::Glyphs(names)) = (key, &s.form) else { continue };
+            if matches!(key, StyleKey::Feature(..)) && !features.iter().any(|(k, _)| k == key) {
+                features.push((key.clone(), s.line));
+            }
+            for name in names {
+                if let Some(name) = glyph_names.find(name) {
+                    chosen.insert(name, key.clone());
+                } else {
+                    warnings.push(format!("control instructions, line {}: there is no glyph `{name}`", s.line));
                 }
             }
         }

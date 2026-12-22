@@ -26,8 +26,11 @@ pub(super) struct GlyphDeltas {
     /// The last point of each contour; one per component for a composite.
     pub ends: Vec<usize>,
     /// The linear part each point's deltas take, phantom points left out; `None` leaves the
-    /// glyph's deltas as they are.
+    /// glyph's deltas as they are. A composite the matrix leaves alone has them when the offset of
+    /// one of its components is written in another form.
     pub linear: Option<Vec<Linear>>,
+    /// The matrix applies to the glyph itself.
+    pub selected: bool,
     /// Fill in left-out points first.
     pub densify: bool,
     /// What the x deltas of the two horizontal phantom points are multiplied by; `None` keeps
