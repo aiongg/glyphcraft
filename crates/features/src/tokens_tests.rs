@@ -235,11 +235,19 @@ fn master_values_read_the_master_layer() {
     assert_eq!(values.glyph_metric("A", crate::GlyphMetric::Width), None, "A has no layer on the second master");
     drop(values);
 
-    // Propagated anchors replace the stored ones when the compiler passes them.
-    let values =
-        MasterValues::new(&f, &data, "m01").unwrap().with_anchors(Box::new(|g: &str, a: &str| (g == "b" && a == "top").then_some((1.0, 2.0))));
+    // The anchors the compiler passes stand in for a glyph's stored ones, in tokens and
+    // predicates alike; a glyph the source leaves out keeps its own.
+    let values = MasterValues::new(&f, &data, "m01").unwrap().with_anchors(Box::new(|master: &str| {
+        let x = if master == "m02" { 3.0 } else { 1.0 };
+        crate::AnchorMap::from([("b".to_string(), vec![("top".to_string(), x, 2.0)])])
+    }));
     assert_eq!(values.anchor("b", "top"), Some((1.0, 2.0)));
     assert_eq!(values.anchor("b", "top_special"), None);
+    assert_eq!(values.master_anchor(1, "b", "top"), Some((3.0, 2.0)));
+    assert_eq!(values.anchor("period", "top"), Some((125.0, 500.0)));
+    let selected = |code: &str| expand(code, &values, EntryKind::Class).unwrap().0;
+    assert_eq!(selected("$[layer.anchors.top.y < 100]"), "b");
+    assert_eq!(selected("$[layer.anchors.top_special.x > 0]"), "");
     drop(values);
     // A master that stores fewer values than the font has names reads zero.
     Arc::make_mut(&mut f.masters)[0].number_values.clear();
@@ -272,6 +280,40 @@ fn variable_tokens_vary_only_in_metric_statements() {
         run("sub a by b; # pos\nlookup x { sub c by d; } x; pos a b ${tracking}; Ascender $tracking;"),
         "sub a by b; # pos\nlookup x { sub c by d; } x; pos a b (wght=100:10 wght=900:30); Ascender 10;"
     );
+}
+
+#[test]
+fn property_tokens_and_table_fields_vary_in_the_variable_font() {
+    // token.numberValue.variable: `period` is 250 and 290 wide, its `top` at x 125 and 145.
+    let mut f = font();
+    f.axes = Arc::new(vec![glyphcraft_model::Axis { name: "Weight".into(), tag: "wght".into(), ..Default::default() }]);
+    {
+        let masters = Arc::make_mut(&mut f.masters);
+        masters[0].location = vec![100.0];
+        masters[1].location = vec![900.0];
+    }
+    let data = GlyphData::new().unwrap();
+    let values = MasterValues::new(&f, &data, "m01").unwrap().for_variable_font();
+    let run = |code: &str| expand(code, &values, EntryKind::Feature).unwrap().0;
+    assert_eq!(run("pos a ${period:width};"), "pos a (wght=100:250 wght=900:290);");
+    assert_eq!(run("markClass a <anchor ${period:anchors.top.x} 0> @T;"), "markClass a <anchor (wght=100:125 wght=900:145) 0> @T;");
+    // A table field that can vary takes a variable value, a bare name too.
+    assert_eq!(run("table hhea { CaretOffset $tracking; } hhea;"), "table hhea { CaretOffset (wght=100:10 wght=900:30); } hhea;");
+    assert_eq!(run("table OS/2 { XHeight ${period:width}; } OS/2;"), "table OS/2 { XHeight (wght=100:250 wght=900:290); } OS/2;");
+    assert_eq!(
+        run("table GDEF { LigatureCaretByPos b $tracking ${period:width}; } GDEF;"),
+        "table GDEF { LigatureCaretByPos b (wght=100:10 wght=900:30) (wght=100:250 wght=900:290); } GDEF;"
+    );
+    // A field that cannot vary, and a value already inside a variable one, read the origin.
+    assert_eq!(run("table hhea { LineGap ${period:width}; } hhea;"), "table hhea { LineGap 250; } hhea;");
+    assert_eq!(run("table OS/2 { XHeight ($tracking wght=900:5); } OS/2;"), "table OS/2 { XHeight (10 wght=900:5); } OS/2;");
+    // A part of a variable value already written reads the origin.
+    assert_eq!(run("pos a (wght=100:${period:width} wght=900:5);"), "pos a (wght=100:250 wght=900:5);");
+    assert_eq!(run("pos a ${period:width} (wght:700) 5;"), "pos a 250 (wght:700) 5;");
+    assert_eq!(run("pos a 5 (wght:700) ${period:width};"), "pos a 5 (wght:700) 250;");
+    // A glyph without a layer for a master is named with that master.
+    let errors = expand("pos a ${A:width};", &values, EntryKind::Feature).unwrap_err();
+    assert!(errors[0].message.contains("in master `Bold`"), "{}", errors[0].message);
 }
 
 #[test]

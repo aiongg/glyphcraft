@@ -498,7 +498,7 @@ pub(crate) fn input_hash(s: &Session, doc: &crate::DocState, master: &str) -> Op
     let include_dir = doc.path.as_deref().and_then(super::shared::source_feature_dir);
     let data = s.glyph_data_of(doc).ok()?;
     let font = doc.font.as_ref();
-    let values = MasterValues::new(font, &data, master).ok()?;
+    let values = glyphcraft_compile::token_values(font, &data, master).ok()?;
     let prepared = prepare(font, &font.features, master, include_dir.as_deref(), &values).ok()?;
     prepared.keyed.then_some((prepared.hash, prepared.code_hash))
 }
@@ -619,7 +619,7 @@ fn compile_state(
     builds: &PreviewBuilds,
 ) -> Result<AheadCompile> {
     let CompileOf { revision, master, .. } = *of;
-    let values = MasterValues::new(font, &cx.glyph_data, master).map_err(|e| feature_error(p, e))?;
+    let values = glyphcraft_compile::token_values(font, &cx.glyph_data, master).map_err(|e| feature_error(p, e))?;
     let preview_options = glyphcraft_compile::Options {
         glyph_data: glyphcraft_compile::DataRef(Some(cx.glyph_data.clone())),
         // The folder an export reads includes from; none outside the automation read root.
@@ -1311,7 +1311,7 @@ fn preview_name(s: &mut Session, raw: &Value) -> Result<Value> {
         return Err(p.bad(format!("the font has no class `@{class}`")));
     }
     let master = master_id(&p, font, p.opt_str("master")?)?;
-    let values = MasterValues::new(font, &data, &master).map_err(|e| feature_error(&p, e))?;
+    let values = glyphcraft_compile::token_values(font, &data, &master).map_err(|e| feature_error(&p, e))?;
     let glyphs: HashSet<&str> = font.glyphs.as_arcs().iter().map(|g| g.name.as_str()).collect();
     let mut walk = ClassWalk {
         classes: &classes,
