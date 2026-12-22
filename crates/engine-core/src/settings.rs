@@ -519,6 +519,13 @@ pub const SCREEN: &[ScreenDef] = &[
         "other",
     ),
     screen(
+        POWER_GUIDE_KINDS,
+        "Power Guide Kinds",
+        "Which lines nodes may be linked to: local, global, metric and zone, separated by commas.",
+        "Guides",
+        "other",
+    ),
+    screen(
         "export.ttfAutohintBinary",
         "Trusted ttfautohint Program",
         "Full path of the one ttfautohint program that exports may run.",
