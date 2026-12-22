@@ -2955,6 +2955,7 @@ dependencies = [
  "craft",
  "eframe",
  "glyphcraft-engine",
+ "glyphcraft-host",
  "glyphcraft-net",
  "glyphcraft-ui",
  "objc2-app-kit 0.3.2",
@@ -3001,6 +3002,7 @@ dependencies = [
  "base64 0.22.1",
  "glyphcraft-decompile",
  "glyphcraft-engine",
+ "glyphcraft-host",
  "glyphcraft-mcp",
  "glyphcraft-net",
  "glyphcraft-oracle",
@@ -3271,6 +3273,16 @@ dependencies = [
  "skrifa 0.48.0",
  "thiserror 2.0.21",
  "write-fonts 0.54.0",
+]
+
+[[package]]
+name = "glyphcraft-host"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "glyphcraft-engine",
+ "glyphcraft-textlayout",
+ "serde_json",
 ]
 
 [[package]]
@@ -3554,6 +3566,7 @@ dependencies = [
  "glyphcraft-engine",
  "glyphcraft-geom",
  "glyphcraft-glyphquery",
+ "glyphcraft-host",
  "glyphcraft-io-pdf",
  "glyphcraft-model",
  "glyphcraft-render",

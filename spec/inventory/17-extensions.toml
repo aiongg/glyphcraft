@@ -426,7 +426,7 @@ milestone = "M13"
 summary = "The Script menu is a picture of the Scripts folder: one item per script file. GlyphCraft: the Script menu mirrors the macros folder in the same way."
 ref = "Extensions › Scripts › The Scripts Folder"
 status = "inferred"
-notes = "Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder, labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
+notes = "The folder is read again on the first frame, as the window gains the focus and every 5 seconds with it; crates/host (services::Host::tick) does the same for any front end, and for glyphcraft-cli control, which always counts as focused. Built in M13.6: the Script menu's fixed items come first, then a separator and one item per macro of the Macros folder, labelled with its title (the file name without extension when it has none), running script.run with the macro's path. A file that cannot be read is listed greyed out with the reason as its tooltip."
 guesses = [
   "Script menu items are sorted by title, case-insensitively and with numbers in numeric order, folders before items; the handbook does not give the order.",
 ]

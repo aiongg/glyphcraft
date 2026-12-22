@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 glyphcraft-engine.workspace = true
+glyphcraft-host.workspace = true
 glyphcraft-mcp.workspace = true
 glyphcraft-net.workspace = true
 glyphcraft-oracle.workspace = true

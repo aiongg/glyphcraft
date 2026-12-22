@@ -1,9 +1,9 @@
-//! The web preview server (desktop only): serves pages to the local network on a free port, 4
-//! connections at a time, 64 KB of request headers. Two sites use it:
+//! The web preview server: serves pages to the local network on a free port, 4 connections at a
+//! time, 64 KB of request headers. Two sites use it:
 //! - [`Hinting`]: the preview page and the hinted font while the preview-address dialog is open
-//!   (owner decision M10 § 7, question 5). Rows: `hint.tt.showPreviewAddress`. The UI builds the
-//!   dialog and the page; this module only serves them ([`Host`], the UI's `PreviewHost`).
-//! - External Preview (`crate::external_preview`), which answers by the peer's address.
+//!   (owner decision M10 § 7, question 5). Rows: `hint.tt.showPreviewAddress`. What it serves is
+//!   built in [`crate::hinting_preview`]; [`PreviewServer`] is that module's [`PreviewHost`].
+//! - External Preview ([`crate::external_preview`]), which answers by the peer's address.
 //!
 //! A small HTTP/1.1 server on `std::net`. Everything a peer sends is untrusted:
 //! - Only `GET` and `HEAD` are answered, one request per connection, with no request body.
@@ -27,7 +27,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
-use glyphcraft_ui::app::preview_host::{FONT_FILE, PreviewHost, Scope, Site};
+use crate::Scope;
+use crate::hinting_preview::{FONT_FILE, PreviewHost, Site};
 
 /// Most connections served at once; more are answered 503 and closed.
 pub const MAX_CONNECTIONS: usize = 4;
@@ -100,13 +101,13 @@ impl Pages for Hinting {
     }
 }
 
-/// The app's [`PreviewHost`]: at most one server, replaced when the scope changes.
+/// The [`PreviewHost`] of a desktop app: at most one server, replaced when the scope changes.
 #[derive(Default)]
-pub struct Host {
+pub struct PreviewServer {
     server: Option<Server>,
 }
 
-impl PreviewHost for Host {
+impl PreviewHost for PreviewServer {
     fn serve(&mut self, site: Site, scope: Scope) -> Result<String, String> {
         if let Some(server) = self.server.as_ref().filter(|s| s.scope == scope) {
             server.replace(site);
@@ -129,7 +130,7 @@ impl PreviewHost for Host {
 
 /// One running server. Dropping it stops it.
 pub struct Server<P: Pages = Hinting> {
-    /// The page's address, as the app shows it.
+    /// The page's address, as the person types it.
     pub address: String,
     pub scope: Scope,
     shared: Arc<Shared<P>>,
@@ -599,7 +600,7 @@ mod tests {
 
     #[test]
     fn show_preview_address_host_keeps_the_address_for_the_same_scope() {
-        let mut host = Host::default();
+        let mut host = PreviewServer::default();
         let first = host.serve(site(), Scope::ThisComputer).unwrap();
         let again = host.serve(Site { page: "v2".into(), font: vec![2] }, Scope::ThisComputer).unwrap();
         assert_eq!(first, again);
